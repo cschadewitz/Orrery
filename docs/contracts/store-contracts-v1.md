@@ -256,6 +256,11 @@ runs on memory, file and SQLite. Nothing is wired to it yet, and it is not yet i
   caller's fence, and its `expectedSeq` unless the marker was written at that revision.
 - **Fencing, durability, storage, bounds:** the inbox's. Writes take its fence and guard;
   `<dir>/<outboxId>.jsonl` under `effects/` on every durable backend. Reads never write.
+- **Another writer's unsettled tail:** a write the inbox refuses with `tail-unsettled` settles
+  that record through `settleTail`, under the same fence and guard (a refused settle changes
+  nothing), and is decided once more against the log that now includes it: the same record
+  replays, another conflicts, and a caller's `expectedSeq` that the settled record moved past is
+  `moved`.
 - **Retention:** nothing is removed.
 
 ## Capability matrix
