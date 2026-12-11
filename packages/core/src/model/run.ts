@@ -198,19 +198,41 @@ export const RunOriginSchema = z
 export type RunOrigin = z.infer<typeof RunOriginSchema>;
 
 /**
- * The coordinator a run was admitted through (#1893, protocol 2.87): the workspace of the daemon
- * whose coordinator proposed it, the thread and the approved action. Recorded on `run.created` from
- * `runs.admit` and the operator admission and Request commands. On the daemon that made the call it
- * is the coordinator execution path's own record (it must match `via`); from any other caller it is
- * that caller's statement, never authority, like `origin`. It grants nothing and changes no check.
+ * What a caller states about the coordinator a run is admitted through (#1893, protocol 2.87): the
+ * workspace of the daemon whose coordinator proposed it, the thread and the approved action. The
+ * `coordinator` field `runs.admit` and the operator admission and Request commands take. A caller
+ * never states whether it is verified: that is the daemon's to record (`RunCoordinatorSchema`).
  */
-export const RunCoordinatorSchema = z
+export const RunCoordinatorStatementSchema = z
   .object({
     workspaceId: z.string().regex(CANONICAL_WORKSPACE_ID),
     threadId: CoordinatorThreadIdSchema,
     actionId: z.string().min(1).max(256),
   })
   .strict();
+export type RunCoordinatorStatement = z.infer<typeof RunCoordinatorStatementSchema>;
+
+/**
+ * How the daemon that admitted a run knows the coordinator it records (#1893):
+ *
+ * - `verified`: this daemon's own coordinator execution path made the call for an approved action
+ *   (the guard bound `via`), so the record is that thread and action, under this daemon's workspace.
+ * - `caller-reported`: any other caller (a linked daemon's coordinator, through the credential it
+ *   holds here) stated it. Nothing has verified it; it is that caller's word, like `origin`, and a
+ *   surface shows it as such, never as a run started through the coordinator.
+ */
+export const RUN_COORDINATOR_ATTRIBUTIONS = ["verified", "caller-reported"] as const;
+export const RunCoordinatorAttributionSchema = z.enum(RUN_COORDINATOR_ATTRIBUTIONS);
+export type RunCoordinatorAttribution = z.infer<typeof RunCoordinatorAttributionSchema>;
+
+/**
+ * The coordinator a run was admitted through, as the admitting daemon records it on `run.created`
+ * (#1893, protocol 2.87): the statement and its `attribution`, which only the daemon sets. It is a
+ * record, never authority: it grants nothing and changes no check.
+ */
+export const RunCoordinatorSchema = RunCoordinatorStatementSchema.extend({
+  attribution: RunCoordinatorAttributionSchema,
+}).strict();
 export type RunCoordinator = z.infer<typeof RunCoordinatorSchema>;
 
 /**

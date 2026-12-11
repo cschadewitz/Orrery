@@ -1,5 +1,5 @@
 /** MCP aliases compose existing authenticated services; they own no durable lifecycle. */
-import { OrreryError, type RunCoordinator } from "@orrery/core";
+import { OrreryError, type RunCoordinatorStatement } from "@orrery/core";
 import { coordinatorToRecord } from "./coordinator/admit-field.js";
 import { OperatorMutationContracts, type OperatorMutationName, type OperatorMutationParams } from "@orrery/protocol";
 import type { MethodContext, MethodTable } from "./methods.js";
@@ -25,13 +25,13 @@ export function createOperatorMutationMethods(ctx: MethodContext): MethodTable {
    * The command with the coordinator admit field to record (#1893): checked against the actor the
    * guard bound, and filled in from its `via` for a call this daemon makes for a coordinator action.
    */
-  const withCoordinator = <C extends { coordinator?: RunCoordinator | undefined }>(
+  const withCoordinator = <C extends { coordinator?: RunCoordinatorStatement | undefined }>(
     command: C,
     invocation: MethodContext,
-  ): C => {
+  ) => {
     const { coordinator: stated, ...rest } = command;
     const coordinator = coordinatorToRecord(stated, invocation.mutationActor, ctx.identity?.workspaceId);
-    return { ...rest, ...(coordinator ? { coordinator } : {}) } as C;
+    return { ...rest, ...(coordinator ? { coordinator } : {}) };
   };
   const table: MethodTable = {};
   const add = <N extends OperatorMutationName>(

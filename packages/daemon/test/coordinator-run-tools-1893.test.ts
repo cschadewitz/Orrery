@@ -51,7 +51,7 @@ const AGENT = AgentSpecSchema.parse({ id: "coord", command: "scripted-coordinato
 
 async function setup() {
   const dir = await mkdtemp(join(tmpdir(), "orrery-run-tools-"));
-  cleanups.push(() => rm(dir, { recursive: true, force: true }));
+  cleanups.push(() => rm(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 50 }));
   const stores = fileStores(dir);
   const f = submissionFixture(stores, new MemoryAdmissionStore(), { nativeCorrelation: true });
   f.orc.humanInput = new PausingHumanInput();
@@ -112,7 +112,7 @@ async function setup() {
   // The script is read at each turn, so a test sets its next turn once it knows the preflight.
   const turns: ScriptedCoordinatorStep[][] = [[{ say: "Ready." }]];
   const scratchRoot = await mkdtemp(join(tmpdir(), "orrery-coordinator-"));
-  cleanups.push(() => rm(scratchRoot, { recursive: true, force: true }));
+  cleanups.push(() => rm(scratchRoot, { recursive: true, force: true, maxRetries: 5, retryDelay: 50 }));
   const records: { calls: { tool: string; result: { content: { text?: string }[] } }[] }[] = [];
   const registry = new AgentRegistry().addHost(new LocalHost({ id: "local", type: "local" })).addAgent(AGENT);
   const journal = new InMemoryCoordinatorJournal();
@@ -255,7 +255,8 @@ describe("the coordinator's run tools (#1893)", () => {
     expect(runId).toBeDefined();
     const event = await s.created(runId!);
     const record = { workspaceId: s.workspaceId, threadId: s.threadId, actionId: action!.id };
-    expect(event.payload.coordinator).toEqual(record);
+    // This daemon's own coordinator path made the call, so the record is verified.
+    expect(event.payload.coordinator).toEqual({ ...record, attribution: "verified" });
     // The approver admitted it. Admission binds its execution authority to the principal and credential
     // alone, so the route is the admit field's to record on an admitted run.
     expect(event.payload.actor).toMatchObject({ principalId: "owner" });
@@ -264,7 +265,7 @@ describe("the coordinator's run tools (#1893)", () => {
     expect(event.payload.provenance).toMatchObject({ configGeneration: s.command.expectedConfigGeneration });
 
     const view = RunsGetResultSchema.parse(s.value(await s.call("runs.get", { runId }))).run;
-    expect(view.coordinator).toEqual(record);
+    expect(view.coordinator).toEqual({ ...record, attribution: "verified" });
     expect(view.startedBy).toMatchObject({ principalId: "owner" });
 
     // Never twice: a second approval is refused and there is still one run.
@@ -308,6 +309,7 @@ describe("the coordinator's run tools (#1893)", () => {
       workspaceId: s.workspaceId,
       threadId: s.threadId,
       actionId: action!.id,
+      attribution: "verified",
     });
     expect(event.payload.requestId).toEqual(expect.any(String));
   });
@@ -328,8 +330,26 @@ describe("the coordinator's run tools (#1893)", () => {
       }),
     ).toMatchObject({ ok: false, error: { code: "AUTH_FORBIDDEN" } });
     expect(await s.roots()).toEqual([]);
-    // ...and another daemon's coordinator is recorded as that caller's statement, granting nothing.
+    // ...and another daemon's coordinator is recorded as that caller's unverified report, granting nothing.
     const linked = { workspaceId: randomUUID(), threadId: s.threadId, actionId: "act_linked" };
+    // A caller cannot state the attribution itself, on either door: the daemon records it.
+    for (const attribution of ["verified", "caller-reported"]) {
+      expect(
+        await s.call("operator.admitRun", {
+          target: s.target,
+          command: { ...s.command, coordinator: { ...linked, attribution } },
+          retry: { idempotencyKey: `claims-${attribution}` },
+        }),
+      ).toMatchObject({ ok: false, error: { code: "PROTOCOL_MESSAGE" } });
+      expect(
+        await s.call("runs.admit", {
+          ...s.command,
+          coordinator: { ...linked, attribution },
+          idempotencyKey: `claims-admit-${attribution}`,
+        }),
+      ).toMatchObject({ ok: false, error: { code: "PROTOCOL_MESSAGE" } });
+    }
+    expect(await s.roots()).toEqual([]);
     const admitted = s.value(
       await s.call("operator.admitRun", {
         target: s.target,
@@ -338,8 +358,15 @@ describe("the coordinator's run tools (#1893)", () => {
       }),
     ) as { result: { runId: string } };
     const event = await s.created(admitted.result.runId);
-    expect(event.payload.coordinator).toEqual(linked);
+    expect(event.payload.coordinator).toEqual({ ...linked, attribution: "caller-reported" });
     expect(event.payload.actor?.via).toBeUndefined();
+    const view = RunsGetResultSchema.parse(s.value(await s.call("runs.get", { runId: admitted.result.runId }))).run;
+    expect(view.coordinator).toEqual({ ...linked, attribution: "caller-reported" });
+    // The same statement without a claimed attribution is taken over `runs.admit` too, as a report.
+    const direct = s.value(
+      await s.call("runs.admit", { ...s.command, coordinator: linked, idempotencyKey: "linked-admit" }),
+    ) as { runId: string };
+    expect((await s.created(direct.runId)).payload.coordinator).toEqual({ ...linked, attribution: "caller-reported" });
   });
 
   it("resume_run is an action like the others: proposed, never called on the agent's say-so", async () => {
@@ -357,10 +384,11 @@ describe("the admit field's checks (#1893)", () => {
   const via = { coordinator: "thr_01JZ0000000000000000000000", action: "act_1" };
   const own = { workspaceId, threadId: via.coordinator, actionId: via.action };
   const approver: MutationActor = { principalId: "owner", credentialId: "cred", via };
+  const linkedCaller: MutationActor = { principalId: "linked", credentialId: "cred-linked" };
 
-  it("fills in and pins the record for a call made for a coordinator action", () => {
-    expect(coordinatorToRecord(undefined, approver, workspaceId)).toEqual(own);
-    expect(coordinatorToRecord(own, approver, workspaceId)).toEqual(own);
+  it("fills in and pins the record for a call made for a coordinator action, as verified", () => {
+    expect(coordinatorToRecord(undefined, approver, workspaceId)).toEqual({ ...own, attribution: "verified" });
+    expect(coordinatorToRecord(own, approver, workspaceId)).toEqual({ ...own, attribution: "verified" });
     for (const other of [
       { ...own, actionId: "act_2" },
       { ...own, threadId: "thr_01JZ0000000000000000000001" },
@@ -372,6 +400,26 @@ describe("the admit field's checks (#1893)", () => {
     expect(() => coordinatorToRecord(undefined, approver, undefined)).toThrow(
       expect.objectContaining({ code: "NOT_SUPPORTED" }),
     );
+  });
+
+  it("records any other caller's statement as caller-reported, never verified", () => {
+    const linked = { ...own, workspaceId: randomUUID() };
+    expect(coordinatorToRecord(linked, linkedCaller, workspaceId)).toEqual({
+      ...linked,
+      attribution: "caller-reported",
+    });
+    // Even a statement that claims verification is the caller's report: only `via` verifies.
+    const claimed = { ...linked, attribution: "verified" } as unknown as typeof linked;
+    expect(coordinatorToRecord(claimed, linkedCaller, workspaceId)).toEqual({
+      ...linked,
+      attribution: "caller-reported",
+    });
+    // Without its own workspace id the daemon still records only a report, never a verified record.
+    expect(coordinatorToRecord(linked, linkedCaller, undefined)).toMatchObject({ attribution: "caller-reported" });
+    expect(() => coordinatorToRecord(own, linkedCaller, workspaceId)).toThrow(
+      expect.objectContaining({ code: "AUTH_FORBIDDEN" }),
+    );
+    expect(coordinatorToRecord(undefined, linkedCaller, workspaceId)).toBeUndefined();
   });
 
   it("is not taken with the flag off", () => {

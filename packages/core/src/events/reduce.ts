@@ -42,7 +42,6 @@ export function reduceRun(events: readonly OrreryEvent[]): RunState {
         : {}),
       ...(first.payload.origin ? { origin: { ...first.payload.origin } } : {}),
       ...(first.payload.coordinator ? { coordinator: { ...first.payload.coordinator } } : {}),
-      ...(first.payload.coordinator ? { coordinator: { ...first.payload.coordinator } } : {}),
       ...(first.payload.dryRun ? { dryRun: { ...first.payload.dryRun } } : {}),
       ...(first.payload.actor ? { startedBy: publicActor(first.payload.actor) } : {}),
     },

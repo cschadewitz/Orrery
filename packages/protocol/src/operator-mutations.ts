@@ -1,6 +1,6 @@
 /** Schema-only preparation. These contracts register no RPC, grant or capability. */
 import { z } from "zod";
-import { RunCoordinatorSchema, SubmissionCommandSchema } from "@orrery/core/schemas";
+import { RunCoordinatorStatementSchema, SubmissionCommandSchema } from "@orrery/core/schemas";
 import { RunsStartParamsSchema } from "./control.js";
 import { AdmissionsGetParamsSchema, RetryKeySchema } from "./admission-retry.js";
 import {
@@ -25,12 +25,16 @@ const guards = {
 /**
  * The operator admission and Request commands. Their optional `coordinator` (protocol 2.87, #1893)
  * is the field `runs.admit` takes under the same name: listed in `hello.admitFields`, recorded on the
- * run, never authority. The coordinator's gateway fills it in; a model never types it.
+ * run, never authority. The coordinator's gateway fills it in; a model never types it. A caller states
+ * only workspace, thread and action: the daemon records whether it verified them (`attribution`).
  */
 export const OperatorDirectCommandSchema = RunsStartParamsSchema.omit({ idempotencyKey: true })
-  .extend({ ...guards, coordinator: RunCoordinatorSchema.optional() })
+  .extend({ ...guards, coordinator: RunCoordinatorStatementSchema.optional() })
   .strict();
-export const OperatorRequestCommandSchema = SubmissionCommandSchema.extend(guards);
+export const OperatorRequestCommandSchema = SubmissionCommandSchema.extend({
+  ...guards,
+  coordinator: RunCoordinatorStatementSchema.optional(),
+});
 const failure = z.object({ code: z.string(), recovery: z.literal("reconcile") });
 const direct = z.discriminatedUnion("state", [
   z.strictObject({ state: z.literal("prepared"), admissionId: id }),

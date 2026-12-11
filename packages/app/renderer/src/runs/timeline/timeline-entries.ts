@@ -288,9 +288,15 @@ export function summarise(event: OrreryEvent, subject: string): string {
   switch (event.type) {
     case "run.created": {
       const created = `Run created from ${event.payload.workflowId} v${event.payload.workflowVersion}`;
-      // Started through the coordinator (#1893): the thread and approved action it names, as recorded.
-      const via = event.payload.coordinator;
-      return via ? `${created}, through the coordinator, thread ${via.threadId}, action ${via.actionId}` : created;
+      const c = event.payload.coordinator;
+      if (!c) return created;
+      // Started through this daemon's coordinator (#1893): its own execution path made the call for the
+      // approved action, so the daemon verified the thread and action it names.
+      if (c.attribution === "verified")
+        return `${created}, through the coordinator, thread ${c.threadId}, action ${c.actionId}`;
+      // Anything else is what the admitting caller (a linked daemon's coordinator) said, and nothing has
+      // verified it: shown as that caller's report, never as a run started through the coordinator.
+      return `${created}; the caller reported coordinator thread ${c.threadId}, action ${c.actionId}, workspace ${c.workspaceId} (not verified)`;
     }
     case "run.started":
       return "Run started";

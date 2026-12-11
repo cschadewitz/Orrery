@@ -566,7 +566,9 @@ export type ProtocolVersion = z.infer<typeof ProtocolVersionSchema>;
  * (only with the flag on), and a caller sends it only to a daemon that lists it, never by the minor;
  * with the flag off a daemon refuses it. It is a record, never authority: the daemon's own coordinator
  * path must state exactly the thread and action it executes for, and no other caller may name this
- * daemon's workspace in it. An older client strips the view field. 2.86 (coordinator messaging,
+ * daemon's workspace in it. The daemon records how it knows it (`attribution`: `verified` for its
+ * own coordinator's call, `caller-reported` for any other caller's statement); a caller never sends
+ * it. An older client strips the view field. 2.86 (coordinator messaging,
  * #2132) lands in its own pull request, so a daemon at 2.87 does not by that alone have it.
  */
 export const PROTOCOL_VERSION: ProtocolVersion = { major: 2, minor: 87 };

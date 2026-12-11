@@ -123,10 +123,19 @@ export const RunSummaryViewSchema = z.object({
   origin: z.object({ workspaceId: z.string(), runId: z.string(), stepRunId: z.string().optional() }).optional(),
   /**
    * Protocol 2.87 (#1893, flag `coordinator`): the coordinator workspace, thread and action this run
-   * was admitted through, from its `run.created`. On a run this daemon's coordinator started it
-   * matches `startedBy.via`; on any other it is what the admitting caller stated, never authority.
+   * was admitted through, from its `run.created`, with how this daemon knows it. `verified`: this
+   * daemon's own coordinator made the call for an approved action. `caller-reported`: the admitting
+   * caller (a linked daemon's coordinator) stated it and nothing has verified it; a client shows it
+   * as that caller's report, never as a run started through the coordinator. Never authority.
    */
-  coordinator: z.object({ workspaceId: z.string(), threadId: z.string(), actionId: z.string() }).optional(),
+  coordinator: z
+    .object({
+      workspaceId: z.string(),
+      threadId: z.string(),
+      actionId: z.string(),
+      attribution: z.enum(["verified", "caller-reported"]),
+    })
+    .optional(),
   /**
    * A dry run (#183, protocol 2.8): simulated with fixtures, never work. The exact definition
    * and draft revision it simulated, so a client can tell when later edits made it stale.
