@@ -10,7 +10,8 @@
 #         build  no image record yet, and the release's linux-x64 and linux-arm64 bundles are
 #                recorded (a final still a draft, or a published prerelease);
 #         tag    a published release whose recorded image still needs its VERSION tag
-#                (an rc's at once, a final's once Release (publish final) has published it);
+#                (an rc's at once, a final's once Release (publish final) has published it,
+#                unless the final records the drop_image decision of #1869);
 #         none   nothing to do (said why on stderr): before IMAGE_FROM, no docker/server at
 #                SHA, a bundle not recorded yet, or a final draft already recorded.
 #       Fails on a release that is not what the record or bundle needs, or a malformed record.
@@ -48,6 +49,8 @@ IMAGE_FROM=0.10.0
 RECENT_DAYS=7
 IMAGE_TOKEN=orrery-image-run
 IMAGE_RE='<!-- orrery-image-run: [0-9]+ sha256:[0-9a-f]{64} -->'
+# A final published without its image (#1869, release-image-accept.sh drop): never tagged.
+DROPPED='<!-- orrery-image-dropped -->'
 WORKFLOW=release-image.yml
 TITLE="Release (server image)"
 SIGN_JOB="sign the image index (keyless, GitHub OIDC)"
@@ -160,7 +163,10 @@ case "${1:-}" in
     case "$(image_state "$body")" in
       bad) fail "release $ids has more than one or a malformed server image record; fix it by hand" ;;
       one)
-        if [[ "$published" == true ]]; then
+        if [[ "$published" == true && "$kind" == final ]] && grep -qF "$DROPPED" <<<"$body"; then
+          note "v$version (release $ids) was published without its image (drop_image, #1869); no tag."
+          printf 'action=none\n'
+        elif [[ "$published" == true ]]; then
           printf 'action=tag\n'
         else
           note "v$version (release $ids) already records its image; X.Y.Z is added when it is published."
@@ -281,7 +287,9 @@ case "${1:-}" in
           for p in $PLATFORMS; do [[ "$(bundle_state "$body" "$p")" == one ]] || ready=""; done
           [[ -n "$ready" ]] && why="no image yet"
           ;;
-        false:*:one) [[ "$published_at" > "$since" ]] && why="published recently; its tag" ;;
+        false:*:one)
+          [[ "$published_at" > "$since" ]] && ! grep -qF "$DROPPED" <<<"$body" && why="published recently; its tag"
+          ;;
         *:*:bad) note "$name (release $id): malformed server image record; fix it by hand." ;;
       esac
       [[ -n "$why" ]] || continue

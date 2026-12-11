@@ -609,6 +609,71 @@ fixes in 2026 (TS-2026-005, TS-2026-016, TS-2026-017), so the minimum is Tailsca
 the CLI leaves the ingress disabled outside the vetted range (#1645). Windows hosts cannot use
 this route: serve does not proxy to Unix sockets there.
 
+### Proxy socket, behind a TLS sidecar (containers, Linux)
+
+A daemon in a container (#1863) has no `tailscaled` of its own and no SSH server, and publishing
+its TCP port would make it see Docker's bridge, not loopback. It is reached through the same
+second listener as the tailnet ingress, under the name **proxy socket**: a Unix socket in a
+directory that a TLS-terminating sidecar container shares as a volume. The sidecar is
+`tailscale serve` in a Tailscale container, or Caddy with your own certificate. The daemon
+container publishes no port.
+
+`startDaemon({ proxySocket: { socketPath } })` opens it. From a shell:
+`orrery serve --proxy-socket <socket>`, with the incubating `docker-images` feature
+(`ORRERY_INCUBATING=docker-images`). It differs from the tailnet ingress only in these ways:
+
+- `orrery serve` does not read a local Tailscale release (#1645): there is none in the daemon's
+  container. Pin the sidecar's image in whatever runs it.
+- There is no app capability gate. A proxy other than `tailscale serve` passes a client's own
+  `Tailscale-App-Capabilities` header through, so the daemon never reads it on this listener.
+- It cannot be combined with `--tailnet-ingress`: they are one listener.
+
+Everything else is the tailnet ingress's, above:
+
+- token authentication only, and Linux only;
+- the socket's directory must already exist, owned by the daemon's user with mode `0700`, with
+  no ancestor that another user could swap; a leftover socket is replaced only when it is a dead
+  socket of the daemon's user;
+- the socket is created with mode `0600`, so only root and the daemon's user can connect;
+- `X-Forwarded-Proto` must be `https` (403 `ingress-not-https`), a `Tailscale-Funnel-Request`
+  header is refused (403 `ingress-funnel`), the `Origin` and no-credential-in-URL rules apply,
+  and the bearer credential is the only identity;
+- `X-Forwarded-For` is the audit record's `remote`; the loopback `Host` rule does not apply,
+  because the sidecar forwards the client's `Host`.
+
+#### What the socket cannot prove: the sidecar's deployment requirements
+
+The daemon sees only what the sidecar forwards. Its checks on this socket establish that a
+caller reached the socket's directory and presented a valid bearer credential; they do not
+establish that the caller came from a private network. Refusing a request that carries
+Tailscale's Funnel marker says nothing about a public proxy that never sets it: a Caddy sidecar
+published on the internet passes every check above. The proxy socket's tests show the daemon's
+rules, not these properties. So whoever deploys the sidecar must make it:
+
+- **enforce private ingress itself.** Serve the daemon only on the network you mean (a tailnet
+  name with Funnel off, or a Caddy listener bound to a private address or behind a firewall).
+  Caddy's route can be internet-facing; nothing in the daemon stops that. Where the sidecar can
+  mark a request as public, as `tailscale serve` does with `Tailscale-Funnel-Request`, keep that
+  marker so the daemon can refuse it;
+- **set the forwarded scheme itself:** write `X-Forwarded-Proto: https` for the TLS it
+  terminated, and never pass a client's copy through;
+- **set the audit address itself:** the daemon records the last `X-Forwarded-For` entry, so that
+  entry must be the peer address the sidecar accepted the connection from. A sidecar that passes
+  a client's header through unchanged lets the client choose the audit record's `remote`;
+- **run as root or as the daemon's user**, the only users the `0600` socket admits, and share
+  the socket's directory with that container only.
+
+Caddy's `reverse_proxy` sets `X-Forwarded-Proto` and `X-Forwarded-For` from the connection by
+default and does not trust a client's copies unless `trusted_proxies` says otherwise;
+`tailscale serve` sets both and marks Funnel requests. Keep those defaults. Whatever the sidecar, bearer
+credentials stay mandatory and the only identity: nothing the sidecar forwards (a scheme, an
+address, a Tailscale header) admits a request without one.
+
+Pair the client with a credential the container issues,
+`docker exec <container> orrery auth issue <name> --preset client --expires-at <time>`,
+imported into a saved HTTPS connection
+([daemon connection](daemon-connection.md#saved-https-connections-1646)).
+
 ## Audit
 
 The audit trail is `audit.jsonl`, created with mode `0600` before the daemon listens. Each

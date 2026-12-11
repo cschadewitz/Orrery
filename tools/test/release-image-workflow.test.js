@@ -34,9 +34,21 @@ describe("release-image.yml", () => {
       attest: { contents: "read", "id-token": "write", attestations: "write", packages: "write" },
       verify: { contents: "read", attestations: "read" },
       record: { contents: "write", packages: "read" },
+      accept: { actions: "write" },
       tag: { contents: "read", packages: "write" },
       reconcile: { contents: "write", actions: "write" },
     });
+  });
+
+  it("hands a final's recorded image to its acceptance, without holding the receipt (#1869)", () => {
+    const accept = wf.jobs.accept;
+    expect(accept.needs).toEqual(["resolve", "record"]);
+    expect(accept["continue-on-error"]).toBe(true);
+    expect(accept.if).toContain("needs.resolve.outputs.kind == 'final'");
+    expect(accept.if).toContain("needs.record.result == 'success'");
+    expect(accept.steps.map((s) => s.run).join("\n")).toContain(
+      'gh workflow run release-accept-image.yml --repo "$GITHUB_REPOSITORY" --ref main -f release_id="$ID"',
+    );
   });
 
   it("signs in a job that runs nothing from the release commit", () => {
