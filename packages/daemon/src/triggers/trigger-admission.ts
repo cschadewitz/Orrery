@@ -252,7 +252,17 @@ export function triggerAdmission(
     if (checked.principal.id !== intent.principalId || !checked.binding.principal)
       return { kind: "refused", reason: "principal-revoked" };
     const actor = { principalId: intent.principalId, credentialId: checked.binding.principal.credentialId };
-    const principal = triggerAuthorities(options, intent, boundary.expected, boundary);
+    // The dispatcher's boundary (its lease and its `dispatched` lane) guards the admission call
+    // only. The same authority later attaches the accepted run's execution (`AdmissionRetryModel`),
+    // after the dispatcher has recorded the receipt and moved the lane to `running`, which the
+    // boundary would refuse: then only the binding (enabled, at the sealed revision) and the exact
+    // grant are checked again, as recovery's `current` authority checks them (#1852, C10).
+    const call = { open: true };
+    const admitting: FeedbackDispatchBoundary = {
+      expected: boundary.expected,
+      check: () => (call.open ? boundary.check() : Promise.resolve()),
+    };
+    const principal = triggerAuthorities(options, intent, boundary.expected, admitting);
     const direct = {
       ...directAdmissionAuthority({
         workspaceId: options.workspaceId,
@@ -274,6 +284,11 @@ export function triggerAdmission(
         await options.admissions.admitRetry(command, { idempotencyKey: intent.idempotencyKey }, direct),
       );
     } catch (error) {
+      return await refusedOrPending(error);
+    } finally {
+      call.open = false;
+    }
+    async function refusedOrPending(error: unknown): Promise<FeedbackAdmissionAnswer> {
       const code = codeOf(error);
       if (code === "RETRY_CONFLICT") return { kind: "refused", reason: "retry-conflict" };
       // Final only if nothing is claimed under the key; a lookup that cannot answer is not known.

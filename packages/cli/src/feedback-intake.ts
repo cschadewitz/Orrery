@@ -66,10 +66,22 @@ export interface FeedbackIntakeWiring {
   baseUrl?: string;
   /** Orrery's own effects on a repository (the effect outbox). None known when absent; see above. */
   ownEffects?: (repositoryId: number) => Promise<FeedbackOwnEffects>;
+  /** Tests: the poller's clock, for when a source is due. */
+  now?: () => number;
 }
 
 /** Start the intake poller, or return undefined when the flag is off. */
 export function startFeedbackIntake(wiring: FeedbackIntakeWiring): FeedbackIntakePoller | undefined {
+  const poller = createFeedbackIntake(wiring);
+  poller?.start();
+  return poller;
+}
+
+/**
+ * The intake poller `startFeedbackIntake` starts, built and not started (the acceptance tests
+ * drive its cycles with `tick`); undefined when the flag is off.
+ */
+export function createFeedbackIntake(wiring: FeedbackIntakeWiring): FeedbackIntakePoller | undefined {
   if (!(wiring.enabled ?? (() => featureEnabled("feedback-triggers")))()) return undefined;
   const store = wiring.store ?? FileFeedbackBindingStore.forConfigDir(wiring.configDir);
   const baseUrl = wiring.baseUrl ?? GITHUB_API_URL;
@@ -81,7 +93,7 @@ export function startFeedbackIntake(wiring: FeedbackIntakeWiring): FeedbackIntak
       principals: (id) => wiring.credentials.currentForPrincipal(id),
       audit: wiring.audit,
     });
-  const poller = new FeedbackIntakePoller({
+  return new FeedbackIntakePoller({
     sources: bindingSources(store, wiring.workspaceId),
     journal: jsonlIntakeJournal(wiring.storeDir, { logger: wiring.logger }),
     payloads: new ProtectedIntakePayloadStore(wiring.storeDir),
@@ -102,9 +114,8 @@ export function startFeedbackIntake(wiring: FeedbackIntakeWiring): FeedbackIntak
     leases: wiring.leases,
     holder: wiring.holder,
     logger: wiring.logger.child({ component: "feedback-intake" }),
+    ...(wiring.now ? { now: wiring.now } : {}),
   });
-  poller.start();
-  return poller;
 }
 
 /**
