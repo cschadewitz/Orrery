@@ -1,10 +1,10 @@
-# ADR 0014 — Agent-designed UI: a view is a declarative spec over two closed catalogs
+# ADR 0016 — Agent-designed UI: a view is a declarative spec over two closed catalogs
 
 **Status:** accepted (incubating behind the `agent-ui` flag, #1963; lands through the held branch
 `feature/agent-ui`)
 
-Number 0013 is the coordinator agent's record (#1877), which is not on `main` yet; this one
-takes 0014 so the two do not collide.
+Number 0014 is the coordinator agent's record (#1877); 0013 and 0015 are taken by records on open
+branches that are not on `main` yet. This one takes 0016 so none collide.
 
 ## Context
 Every screen in Orrery ships with the app, and the information architecture says so on purpose:
