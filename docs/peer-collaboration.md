@@ -90,8 +90,11 @@ orrery peers cancel <messageId> --run <runId>     # cancel its deliveries not ye
   one's age. A queue this daemon cannot see (a run another process drives) is `unknown`, never 0.
 - **Messages** list metadata and each recipient's delivery state, attempts and reason. Bodies
   appear only in `orrery peers show`, and artifact references only to a caller with
-  `artifacts.read` that may read the referenced run. `received` is receipt and `acknowledged` is
-  the agent's `inbox_ack`; neither means the agent agreed.
+  `artifacts.read` that may read the run the artifact is really in (and the run the reference
+  claims, if it names one). A withheld reference is still counted: `artifactRefCount` is the
+  message's own in the list and in `show` alike, so a caller who may read only part of a run tree
+  learns that a reference was withheld, never which artifact or run it named. `received` is
+  receipt and `acknowledged` is the agent's `inbox_ack`; neither means the agent agreed.
 - **`peers.changed`** tells a subscribed client that a run tree's peers changed. It names no
   participant or message; the client reads again.
 

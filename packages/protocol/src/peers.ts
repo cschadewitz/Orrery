@@ -136,6 +136,7 @@ export const PeerMessageSummaryViewSchema = z.object({
   createdAt: z.string(),
   expiresAt: z.string(),
   bodyBytes: z.number().int().min(0),
+  /** How many artifacts the message names; `artifactRefs` may hold fewer, withheld from this caller. */
   artifactRefCount: z.number().int().min(0),
   /** A remote sender's message not yet admitted at the scope's home (the delegation bridge). */
   forwarding: z.boolean().optional(),
