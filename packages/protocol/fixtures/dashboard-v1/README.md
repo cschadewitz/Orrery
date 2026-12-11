@@ -36,6 +36,18 @@ against all of them. In protocol 2.150 a daemon answers `ok`, `forbidden` and `u
 whole parts; `not-measured` is part of the contract for a part nothing measures, and a host metric
 the platform does not supply keeps its own status inside the snapshot (`host-metric-unsupported`).
 
+## Unchanged, and what a count is
+
+`overview-unchanged` is the answer to `since` at the current revision. It says every count and
+every discrete state in the packet the consumer holds is still current, a host metric's `status`
+included: a metric that turns `stale` moves the revision even when no new sample was taken. Ages
+are not in the revision. A screen that shows one adds the time between the two packets' `asOf` and
+never works a status out of it.
+
+The eight run counts are separate reads, not one atomic snapshot. A run that changes status while
+they are taken can be counted twice or not at all in one packet, and `total` is the sum of the
+eight as read. A screen shows them as counts, and the next packet corrects them.
+
 ## Cases
 
 Start with a deep copy of the packet named by `base`, then apply `changes` in order. `path` is a

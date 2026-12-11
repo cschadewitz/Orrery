@@ -21,6 +21,8 @@ import {
   type DashboardOverviewPacket,
   type DashboardSessionPacket,
   type DisplayStatus,
+  type HostResourceSnapshot,
+  type ResourceMetric,
 } from "@orrery/protocol";
 import { OrreryError } from "@orrery/core";
 import {
@@ -69,6 +71,8 @@ function facade(start: Principal = owner()) {
     /** Run inside the next read, to move the caller's authority mid-call. */
     during: undefined as (() => void) | undefined,
     workstreams: false,
+    /** Applied to the next host sample, to give its metrics observations of different ages. */
+    sample: undefined as ((sample: HostResourceSnapshot) => HostResourceSnapshot) | undefined,
   };
   const calls: [string, unknown][] = [];
   const answers: Record<DashboardFacadeRead, (params: any) => unknown> = {
@@ -98,7 +102,7 @@ function facade(start: Principal = owner()) {
       claims: [{ workItemId: CANARY }],
     }),
     "operator.hostResources": () => ({
-      ...hostResourceFixture(),
+      ...(state.sample ?? ((sample) => sample))(hostResourceFixture()),
       daemonInstanceId: identity.instanceId,
       sequence: ++state.sequence,
       workstreams: state.workstreams
@@ -329,6 +333,127 @@ describe("dashboard.overview: since and the revision", () => {
     expect((await f.overview(first.revision)).data).toEqual({ unchanged: true });
     f.state.clock += 1;
     expect(isDashboardUnchanged(await f.overview(first.revision))).toBe(false);
+  });
+
+  describe("a held host sample that ages across a freshness boundary", () => {
+    const expiry = HOST_RESOURCE_LIMITS.expiresAfterMs;
+    /** The metric as an observation taken `ageMs` before the sample was collected. */
+    const observed = <T>(metric: ResourceMetric<T>, ageMs: number): ResourceMetric<T> => {
+      if (!("value" in metric)) throw new Error("the fixture metric holds no observation");
+      const { value, source, precision } = metric;
+      const observedAt = new Date(Date.parse(metric.observedAt) - ageMs).toISOString();
+      return ageMs < expiry
+        ? { status: "available", value, observedAt, ageMs, source, precision }
+        : { status: "stale", reason: "expired", value, observedAt, ageMs, source, precision };
+    };
+    const hostOf = (packet: DashboardOverviewPacket) => {
+      if (isDashboardUnchanged(packet)) throw new Error("unchanged");
+      if (packet.data.host.state !== "ok") throw new Error(JSON.stringify(packet.data.host));
+      return packet.data.host.value;
+    };
+
+    it("moves on each metric's own transition within the refresh interval, with no new sample", async () => {
+      const f = facade();
+      // One sample: swap was observed 1 s before it would expire, memory 3 s before.
+      f.state.sample = (sample) => ({
+        ...sample,
+        swap: observed(sample.swap, expiry - 1_000),
+        memory: observed(sample.memory, expiry - 3_000),
+      });
+      const first = await f.full();
+      expect(hostOf(first)).toMatchObject({ swap: { status: "available" }, memory: { status: "available" } });
+
+      // Up to the boundary a conditional poll says unchanged, however far the ages moved.
+      f.state.clock = 999;
+      expect((await f.overview(first.revision)).data).toEqual({ unchanged: true });
+
+      // Swap expires. The same sample, another revision, and the packet says stale.
+      f.state.clock = 1_000;
+      const second = await f.overview(first.revision);
+      expect(hostOf(second)).toMatchObject({
+        sequence: hostOf(first).sequence,
+        swap: { status: "stale", reason: "expired", ageMs: expiry },
+        memory: { status: "available" },
+      });
+      expect(second.revision).not.toBe(first.revision);
+
+      f.state.clock = 2_999;
+      expect((await f.overview(second.revision)).data).toEqual({ unchanged: true });
+
+      // Memory expires too. The warnings are the ones swap already raised; the revision moves anyway.
+      f.state.clock = 3_000;
+      const third = await f.overview(second.revision);
+      expect(hostOf(third)).toMatchObject({
+        sequence: hostOf(first).sequence,
+        swap: { status: "stale" },
+        memory: { status: "stale", reason: "expired", ageMs: expiry },
+      });
+      expect(hostOf(third).warnings).toEqual(hostOf(second).warnings);
+      expect(new Set([first.revision, second.revision, third.revision]).size).toBe(3);
+
+      f.state.clock = HOST_RESOURCE_LIMITS.refreshMs - 1;
+      expect((await f.overview(third.revision)).data).toEqual({ unchanged: true });
+      expect(f.made("operator.hostResources")).toBe(1);
+    });
+
+    it("moves on a transition while the read is busy and the held sample is served past its refresh", async () => {
+      const f = facade();
+      // Stale from the start, so the stale-data warning is already raised when cpu follows.
+      f.state.sample = (sample) => ({
+        ...sample,
+        swap: observed(sample.swap, expiry),
+        cpu: observed(sample.cpu, expiry - 7_000),
+        warnings: [
+          {
+            code: "stale-data",
+            metric: "snapshot",
+            policy: "advisory-v1",
+            basis: "expired-observation",
+            threshold: null,
+          },
+        ],
+      });
+      const first = await f.full();
+      expect(hostOf(first)).toMatchObject({ cpu: { status: "available" }, swap: { status: "stale" } });
+      f.state.fail.set("operator.hostResources", new OrreryError("NOT_SUPPORTED", "retry later"));
+
+      for (const clock of [HOST_RESOURCE_LIMITS.refreshMs, 6_999]) {
+        f.state.clock = clock;
+        expect((await f.overview(first.revision)).data, `at ${clock} ms`).toEqual({ unchanged: true });
+      }
+
+      f.state.clock = 7_000;
+      const second = await f.overview(first.revision);
+      expect(hostOf(second)).toMatchObject({
+        sequence: hostOf(first).sequence,
+        cpu: { status: "stale", reason: "expired", ageMs: expiry },
+      });
+      expect(hostOf(second).warnings).toEqual(hostOf(first).warnings);
+      expect(second.revision).not.toBe(first.revision);
+
+      f.state.clock = expiry - 1;
+      expect((await f.overview(second.revision)).data).toEqual({ unchanged: true });
+      // The held sample's own expiry: the part stops being a value, which is a change as well.
+      f.state.clock = expiry;
+      const gone = await f.overview(second.revision);
+      expect(isDashboardUnchanged(gone)).toBe(false);
+      expect((gone as DashboardOverviewFullPacket).data.host).toEqual({ state: "unavailable", reason: "busy" });
+    });
+
+    it("moves when the held sample as a whole passes its own expiry", async () => {
+      const f = facade();
+      // Collected 1 s before it was read: the snapshot's age reaches its expiry before any metric's does.
+      f.state.sample = (sample) => ({ ...sample, ageMs: 1_000 });
+      const first = await f.full();
+      f.state.fail.set("operator.hostResources", new OrreryError("NOT_SUPPORTED", "retry later"));
+      f.state.clock = expiry - 1_001;
+      expect((await f.overview(first.revision)).data).toEqual({ unchanged: true });
+      f.state.clock = expiry - 1_000;
+      const second = await f.overview(first.revision);
+      expect(hostOf(second)).toMatchObject({ sequence: hostOf(first).sequence, ageMs: expiry });
+      expect(hostOf(second).warnings).toEqual(hostOf(first).warnings);
+      expect(second.revision).not.toBe(first.revision);
+    });
   });
 
   it("is opaque, and belongs to one boot and one principal", async () => {

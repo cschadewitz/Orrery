@@ -19,8 +19,11 @@
  *   health state), and the packet is validated with the contract's own schema before it leaves.
  *   Nothing a run carries (a variable, a prompt, output, an artifact, an error's text) is read
  *   into a packet, and a failed read becomes a fixed word.
- * - **A revision.** Opaque, keyed per boot, over the values a packet counts. `since` equal to it
- *   answers `{ unchanged: true }`.
+ * - **A revision.** Opaque, keyed per boot, over the values a packet counts and every discrete
+ *   state it carries: each part's state, and for the host part each metric's status and reason
+ *   ({@link hostStanding}). `since` equal to it answers `{ unchanged: true }`, so a held host
+ *   sample that ages across a freshness boundary moves it with no new sample. Ages and clocks
+ *   are left out: they move on every read.
  *
  * The methods are mounted only while the incubating `daemon-dashboard` flag is on (`server.ts`
  * installs {@link DashboardFacadeSource} then, and `methodsFor` mounts what it finds), and only
@@ -72,6 +75,7 @@ import {
   type DashboardSessionPacket,
   type DashboardUnavailableReason,
   type DisplayStatus,
+  type ResourceMetric,
 } from "@orrery/protocol";
 import { authForbidden, authRequired } from "../auth/errors.js";
 import { holds, type Permission, type Principal } from "../auth/principal.js";
@@ -244,6 +248,36 @@ function withoutWorkstreamCounts(raw: unknown): DashboardHost {
 }
 const isValued = (metric: unknown): boolean => metric !== null && typeof metric === "object" && "value" in metric;
 
+/**
+ * What the revision holds of a host snapshot: which sample it is, and every discrete state a
+ * reader renders from it. That is each metric's status and reason (`available` turning `stale` is
+ * a change though the sample is the same one), whether the snapshot as a whole is past its own
+ * expiry, what it could measure and what it warns about. No `ageMs`, `observedAt` or
+ * `collectedAt`: those move on every read of a held sample, and a reader that shows an age
+ * advances it by the time between two packets' `asOf`.
+ */
+function hostStanding(host: DashboardHost): unknown {
+  const stands = (metric: ResourceMetric<unknown>) => [metric.status, "reason" in metric ? metric.reason : null];
+  return [
+    host.hostId,
+    host.sequence,
+    host.capabilities,
+    host.ageMs >= host.expiresAfterMs,
+    [
+      host.bootId,
+      host.cpu,
+      host.cpuLimit,
+      host.memory,
+      host.memoryLimit,
+      host.swap,
+      host.swapActivity,
+      host.workstreams,
+    ].map(stands),
+    host.storage.map((disk) => [disk.role, ...stands(disk.measurement)]),
+    host.warnings.map((warning) => [warning.code, warning.metric]),
+  ];
+}
+
 /** `dashboard.session` and `dashboard.overview`, over `source`. */
 export function dashboardMethods(source: DashboardFacadeSource): MethodTable {
   const key = randomBytes(32);
@@ -352,6 +386,9 @@ export function dashboardMethods(source: DashboardFacadeSource): MethodTable {
       part(principal, "runs", RUNS_LIST_METHOD, async () => {
         // One guarded `runs.list` per status, for its total alone: the same filter, scope and
         // recount as the caller's own list, and the counts a list filtered by status will show.
+        // Eight separate reads, not one snapshot: a run that changes status between two of them
+        // is counted under both or neither, and the next packet corrects it. `total` is the sum
+        // of the eight as read, so it agrees with them and may be off by the same run.
         const totals = await Promise.all(
           DISPLAY_STATUSES.map(
             async (status) =>
@@ -408,20 +445,9 @@ export function dashboardMethods(source: DashboardFacadeSource): MethodTable {
       host: machine,
     };
     const context = contextOf(principal);
-    // A snapshot's ages and clock move on every read. Its collection, what it could measure and
-    // what it warns about are what a reader would see change.
-    const counted = {
-      ...data,
-      host:
-        machine.state === "ok"
-          ? [
-              machine.value.hostId,
-              machine.value.sequence,
-              machine.value.capabilities,
-              machine.value.warnings.map((warning) => [warning.code, warning.metric]),
-            ]
-          : machine,
-    };
+    // A snapshot's ages and clock move on every read. Its collection, each metric's freshness
+    // state, what it could measure and what it warns about are what a reader would see change.
+    const counted = { ...data, host: machine.state === "ok" ? hostStanding(machine.value) : machine };
     const revision = revisionOf("overview", context, counted);
     unchanged(invocation, principal);
     const envelope = {

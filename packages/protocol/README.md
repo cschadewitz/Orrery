@@ -1642,7 +1642,18 @@ Every reply is one packet: `{ schema: { major, minor }, kind, context: { workspa
 instanceId, principalId }, asOf, revision, data }`. A reader refuses a `schema.major` it does
 not know and ignores fields it does not know inside one it does. `revision` is opaque and
 bound to the daemon process, the caller and the counted values; it moves when a count, a
-health state, the host sample or the daemon boot changes. `asOf` alone never moves it.
+health state, a section's state, the host sample or the daemon boot changes.
+
+`since` at the current revision answers `{ unchanged: true }`, which says that every count
+and every discrete state in the packet the caller holds is still current. For the host
+section that includes each metric's `status` and `reason`, whether the snapshot's own
+`ageMs` has reached `expiresAfterMs`, the capabilities and the warnings. A held sample is
+aged on every read, and a metric that crosses its expiry and turns `stale` moves the
+revision although the sample (`sequence`) is the same. Ages and clocks (`ageMs`,
+`observedAt`, `collectedAt`, `asOf`) are not in the revision, so time passing moves it only
+at such a boundary. A reader that shows an age adds the time between
+the held packet's `asOf` and the new one; it never derives a status from that age, because a
+status change always arrives as a full packet.
 
 Each section of the overview carries its own state, and a missing value is never a zero:
 
@@ -1663,7 +1674,10 @@ Each section of the overview carries its own state, and a missing value is never
 
 The daemon makes each of those reads as the caller, through the same guard, so a count is
 never larger than the one the caller could read directly, and a section the caller may not
-read costs no denial in the audit log. Neither reply carries a run's variables, agent
+read costs no denial in the audit log. The sections, and the eight run counts inside `runs`,
+are separate reads and not one atomic snapshot: a run that changes status while they are
+taken can be counted under both statuses or under neither, and `total` is the sum of the
+eight as read. The next packet corrects it. Neither reply carries a run's variables, agent
 output, an artifact body, error text or configuration.
 
 The row schemas the dashboard shares with other read clients (a run row, an attention item,

@@ -26,6 +26,17 @@
  * - **Nothing a run carries is here**: no launch variable, prompt, agent output, artifact body,
  *   configuration, path or error text. A failure is a fixed word.
  * - **`mode` is `read-only`.** A build that reads this contract acts on nothing.
+ * - **`unchanged` means every discrete state still holds.** An overview's `revision` covers each
+ *   count, each part's state and, in the host part, which sample it is, each metric's `status`
+ *   and `reason`, whether the snapshot's own `ageMs` has reached `expiresAfterMs`, its
+ *   capabilities and its warnings. A metric that turns `stale` moves the revision though the
+ *   sample is the same one, so a consumer holding the packet `since` names never has to work out
+ *   a status for itself. Ages and clocks (`ageMs`, `observedAt`, `collectedAt`, `asOf`) are not
+ *   in it: a consumer that shows an age adds the time between the held packet's `asOf` and the
+ *   new one, and never derives a status from the result.
+ * - **Run counts are not one snapshot.** The count for each status is a separate read. A run that
+ *   changes status between two of them is counted under both or under neither until the next
+ *   packet, and `total` is the sum of the eight as read, not a count taken on its own.
  *
  * It imports nothing from Node, so the dashboard's web bundle includes it as it is. The canonical
  * fixtures are in `packages/protocol/fixtures/dashboard-v1/`.
@@ -166,7 +177,13 @@ export const DashboardSessionDataSchema = z
   });
 export type DashboardSessionData = z.infer<typeof DashboardSessionDataSchema>;
 
-/** Run counts, one per display status: the eight in `status.ts`, never a ninth. */
+/**
+ * Run counts, one per display status: the eight in `status.ts`, never a ninth.
+ *
+ * The eight are assembled from separate reads, one per status, and are not an atomic snapshot: a
+ * run that moves from one status to another while they are taken is counted under both or under
+ * neither. A consumer treats them as counts that settle on the next packet, not as a ledger.
+ */
 export const DashboardRunCountsSchema = z
   .object({
     counts: z.object(
@@ -175,7 +192,10 @@ export const DashboardRunCountsSchema = z
         typeof ProjectionCountSchema
       >,
     ),
-    /** The eight added up, so the numbers on one packet always agree. */
+    /**
+     * The eight added up, so the numbers on one packet always agree with each other. It is their
+     * sum as read, so it carries the same run twice or not at all when a count does.
+     */
     total: ProjectionCountSchema,
   })
   .refine((runs) => runs.total === DISPLAY_STATUSES.reduce((sum, status) => sum + runs.counts[status], 0), {
@@ -258,7 +278,11 @@ export const DashboardOverviewDataSchema = z.object({
 });
 export type DashboardOverviewData = z.infer<typeof DashboardOverviewDataSchema>;
 
-/** The answer to `since` naming the current revision: nothing to reread. */
+/**
+ * The answer to `since` naming the current revision: nothing to reread. The held packet's counts,
+ * part states and host metric statuses are all current; its ages are older by the time since its
+ * `asOf`.
+ */
 export const DashboardUnchangedDataSchema = z.object({ unchanged: z.literal(true) });
 export type DashboardUnchangedData = z.infer<typeof DashboardUnchangedDataSchema>;
 
@@ -292,7 +316,11 @@ export function isDashboardUnchanged(packet: DashboardOverviewPacket): packet is
 export const DashboardSessionParamsSchema = z.strictObject({});
 export type DashboardSessionParams = z.infer<typeof DashboardSessionParamsSchema>;
 export const DashboardOverviewParamsSchema = z.strictObject({
-  /** The `revision` of the overview the caller holds. Equal to the current one: `{ unchanged: true }`. */
+  /**
+   * The `revision` of the overview the caller holds. Equal to the current one: `{ unchanged: true }`,
+   * which says every count and every discrete state in that packet still holds, a host metric's
+   * `status` included. Only ages have moved, by the time between the two packets' `asOf`.
+   */
   since: ProjectionIdSchema.optional(),
 });
 export type DashboardOverviewParams = z.infer<typeof DashboardOverviewParamsSchema>;
