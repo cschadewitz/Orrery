@@ -462,17 +462,26 @@ holding `mobile.read` and nobody else.
   `attention`. An input opened, answered or expired invalidates `attention`. An artifact event
   invalidates `runs`. Agent output invalidates nothing, because none of it is in a mobile
   packet, so a run's `observedSeq` can trail its log while an agent is only talking.
+- **A bounded intake the device never sees.** A change waits for its check in an intake of at
+  most 1024 collection-and-run entries, folded per run. Nothing in it has passed the device's
+  check, so an entry past the bound is dropped with no frame, no `session` resync and no end of
+  the feed. A flood of runs a run-scoped device may not read therefore changes nothing it can
+  observe; what a full intake costs is the change itself. Only admitted work counts toward a
+  bound the device can see (the whole-collection fold below).
 - **Authorized one by one.** Each notification passes the Authorizer's per-notification check
   for a device (`allowsMobileInvalidation`): the device holds `mobile.read` and the run is
-  within its own scope. A run outside the scope produces no frame, no held state and no timer.
-- **Rechecked after the await.** The device's authority is read again after that check, and
-  again before a held invalidation is sent. If the run left the scope in between, the
+  within its own scope. A run outside the scope produces no frame, no held state, no timer and
+  no read of the device's authority, so it cannot move when a `policy` resync or a close
+  happens either.
+- **Rechecked once admitted.** The device's authority is read again once a change passes that
+  check, and again before a held invalidation is sent; a held follow-up waits for its recheck
+  in its own lane, so a full intake never drops it. If the run left the scope in between, the
   invalidation is dropped. If the device's scope, policy or credential expiry moved, the one
   being decided is dropped and the device is sent `{ collection: "session", reason: "policy" }`.
 - **Coalesced.** At most one invalidation per collection and run per second. The first is sent
   at once. What arrives within the second is folded into one more, sent when the second is up,
-  with the highest position seen. Past 256 runs moving at once in one collection, the rest fold
-  into one invalidation of the whole collection, with no `runId`.
+  with the highest position seen. Past 256 admitted runs moving at once in one collection, the
+  rest fold into one invalidation of the whole collection, with no `runId`.
 
 The socket closes, and the feed with it, in these cases:
 
@@ -546,8 +555,9 @@ credential, so a renewal refills nothing. A restart forgets them. A rate-limited
 denial and is not audited.
 
 `mobile-watch.test.ts` holds this section: the watch-then-snapshot order, coalescing, a device
-revoked while a change is being authorized, runs outside the scope, the close codes, the three
-buckets, and renewal with the key, without it and with a replayed nonce.
+revoked while a change is being authorized, runs outside the scope, a run-scoped device that
+sees the same frames and lifecycle with and without a flood of runs it may not read, the close
+codes, the three buckets, and renewal with the key, without it and with a replayed nonce.
 
 ## Permission matrix
 

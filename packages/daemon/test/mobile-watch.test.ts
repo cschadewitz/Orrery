@@ -5,7 +5,8 @@
  * What is held here: a watch answered before a snapshot misses no change after it; invalidations
  * for one collection and run are coalesced to one per window; a device revoked while a change is
  * being authorized gets nothing and loses the feed; a run outside the device's scope never
- * produces an invalidation; an enrollment holds one socket; each bucket refuses past its size and
+ * produces an invalidation, and a flood of such runs changes nothing a run-scoped device can
+ * observe, overflow included; an enrollment holds one socket; each bucket refuses past its size and
  * refills; and a credential renews only against the enrolled key, once per nonce.
  */
 import { mkdtemp, rm } from "node:fs/promises";
@@ -346,34 +347,28 @@ describe("the mobile.invalidated feed", () => {
     return { ...f, checks };
   }
 
-  it("bounds the work waiting on a stalled check, and resyncs the session past the bound", async () => {
+  it("bounds the unchecked intake under a stalled check, and drops past it with no frame at all", async () => {
     const f = stalled();
-    // A synthetic burst: far more events, over far more runs, than the pending set holds.
+    // A synthetic burst: far more events, over far more runs, than the intake holds.
     const RUNS = MOBILE_WATCH_MAX_PENDING * 8;
     for (let round = 0; round < 5; round++)
       for (let i = 0; i < RUNS; i++) f.emit(stepEvent(`run-${i}`, round * RUNS + i + 1));
     await Promise.resolve();
-    // One check in flight, whatever arrived behind it, and never more held than the bound.
+    // One check in flight, the intake full, and the rest dropped and counted, not owed.
     expect(f.checks).toHaveLength(1);
-    expect(f.watch.backlog).toBeLessThanOrEqual(MOBILE_WATCH_MAX_PENDING);
+    expect(f.watch.backlog).toBe(MOBILE_WATCH_MAX_PENDING);
+    expect(f.watch.unheard).toBeGreaterThan(0);
     expect(f.sent).toEqual([]);
-    // The check in flight finishes. Then one coarse resync, with no run, and nothing unverified.
+    // The check in flight finishes: its run is announced, and nothing coarse follows it. No
+    // `session` resync is owed for what was never checked.
     f.checks[0]!.resolve(true);
-    await f.watch.settled();
-    expect(f.sent).toEqual([
-      { collection: "runs", runId: "run-0", seq: 1, reason: "changed" },
-      { collection: "session", reason: "overflow" },
-    ]);
-    expect(f.checks).toHaveLength(1);
+    await vi.waitFor(() => expect(f.checks).toHaveLength(2));
+    expect(f.sent).toEqual([{ collection: "runs", runId: "run-0", seq: 1, reason: "changed" }]);
+    expect(f.watch.backlog).toBe(MOBILE_WATCH_MAX_PENDING - 1);
+    expect(f.ended).toEqual([]);
+    f.watch.stop();
     expect(f.watch.backlog).toBe(0);
-    // The feed goes on: a change after the resync is checked and announced as usual.
-    f.emit(stepEvent("run-late", 1));
-    await Promise.resolve();
-    expect(f.checks.map((c) => c.runId)).toEqual(["run-0", "run-late"]);
-    f.checks[1]!.resolve(true);
-    await f.watch.settled();
-    expect(f.sent[2]).toEqual({ collection: "runs", runId: "run-late", seq: 1, reason: "changed" });
-    // A burst under the bound is folded per run, not resynced: one check per run, highest seq.
+    // A burst under the bound is folded per run: one check per run, highest seq.
     const g = stalled();
     for (let seq = 1; seq <= 50; seq++) for (const runId of ["run-a", "run-b", "run-c"]) g.emit(stepEvent(runId, seq));
     // run-a's first change is in flight; the other 149 events are three entries.
@@ -391,7 +386,6 @@ describe("the mobile.invalidated feed", () => {
       { collection: "runs", runId: "run-b", seq: 50, reason: "changed" },
       { collection: "runs", runId: "run-c", seq: 50, reason: "changed" },
     ]);
-    f.watch.stop();
     g.watch.stop();
   });
 
@@ -410,6 +404,116 @@ describe("the mobile.invalidated feed", () => {
     expect(f.checks).toHaveLength(1);
     expect(vi.getTimerCount()).toBe(0);
     expect(f.ended).toEqual([]);
+  });
+
+  /**
+   * The #2104 boundary, as a synthetic fixture: a run-scoped device that may read `mine-*` runs
+   * and nothing else, run through one fixed script twice, once alone and once with a flood of
+   * runs it may not read pushed through every phase. What the device can observe (each frame,
+   * in order, whether and why the feed ended, and the timers it holds) must be the same.
+   */
+  it("shows a run-scoped device the same frames and lifecycle with or without a flood it cannot read", async () => {
+    const RUN_SCOPED: ResourceScope = { workflows: ["wf-mine"], runs: "owned" };
+    const FLOOD = MOBILE_WATCH_MAX_PENDING * 4;
+
+    async function script(flooded: boolean) {
+      const asked: string[] = [];
+      // A check for a run the device may read can be held open, to stall the feed behind it.
+      let gate: Promise<void> | undefined;
+      let open!: () => void;
+      const f = feed({
+        allows: async (principal, _method, params) => {
+          const runId = String(params.runId);
+          asked.push(runId);
+          expect(principal.scope).toEqual(RUN_SCOPED);
+          if (!runId.startsWith("mine-")) return false;
+          if (gate) await gate;
+          return true;
+        },
+      });
+      const scoped = viewer({ principal: { ...viewer().principal, scope: RUN_SCOPED } });
+      f.become(scoped);
+      // The authority the feed started under had the default scope: reconcile before the script.
+      f.watch.check();
+      f.sent.length = 0;
+
+      let floodSeq = 0;
+      const flood = () => {
+        if (!flooded) return;
+        for (let i = 0; i < FLOOD; i++) {
+          floodSeq += 1;
+          f.emit(stepEvent(`other-${i}`, floodSeq));
+          if (i % 7 === 0)
+            f.emit({
+              ...stepEvent(`other-${i}`, floodSeq, "run.failed"),
+              payload: { error: { code: "X", message: "m" } },
+            } as never);
+        }
+      };
+      const log: unknown[] = [];
+      const look = async (phase: string) => {
+        await f.watch.settled();
+        log.push({ phase, sent: [...f.sent], ended: [...f.ended], timers: vi.getTimerCount() });
+      };
+
+      // 1. A visible change, then a burst past the intake bound, all in one turn.
+      f.emit(stepEvent("mine-1", 1));
+      flood();
+      await look("burst");
+      // 2. More of the same run inside its window, and a second run, with floods between.
+      f.emit(stepEvent("mine-1", 2));
+      flood();
+      await f.watch.settled();
+      f.emit(stepEvent("mine-2", 1));
+      flood();
+      await look("window");
+      // 3. The window closes and its follow-up waits for its recheck while the intake is full.
+      vi.advanceTimersByTime(1000);
+      flood();
+      await look("closed");
+      // 4. A visible check stalls, and the flood piles up behind it.
+      gate = new Promise<void>((resolve) => (open = resolve));
+      f.emit({ ...stepEvent("mine-3", 4, "run.failed"), payload: { error: { code: "X", message: "m" } } } as never);
+      flood();
+      flood();
+      open();
+      gate = undefined;
+      await look("stalled");
+      // 5. The device's policy moves while only unrelated runs are busy, then a visible change.
+      f.become({ ...scoped, policyRevision: "policy-2" });
+      flood();
+      await look("policy-quiet");
+      vi.advanceTimersByTime(1000);
+      f.emit(stepEvent("mine-1", 9));
+      await look("policy");
+      // 6. Revalidation, more flooding, then every window runs out.
+      f.watch.check();
+      flood();
+      vi.advanceTimersByTime(5000);
+      await look("idle");
+      f.watch.stop();
+      log.push({ phase: "stopped", timers: vi.getTimerCount(), listeners: f.listeners.size, backlog: f.watch.backlog });
+      return { log, asked, unheard: f.watch.unheard, sent: f.sent };
+    }
+
+    const alone = await script(false);
+    const busy = await script(true);
+    // The flood was real: many times the intake put to the check, and more dropped past its bound.
+    expect(busy.asked.filter((r) => r.startsWith("other-")).length).toBeGreaterThan(MOBILE_WATCH_MAX_PENDING * 4);
+    expect(busy.unheard).toBeGreaterThan(0);
+    expect(alone.unheard).toBe(0);
+    // And the device cannot tell: the same frames, at the same points, and the same lifecycle.
+    expect(busy.log).toEqual(alone.log);
+    expect(JSON.stringify(busy.sent)).not.toMatch(/other-|overflow/);
+    // The script did exercise the feed: first frames, a folded follow-up, attention, a resync.
+    expect(alone.sent).toEqual([
+      { collection: "runs", runId: "mine-1", seq: 1, reason: "changed" },
+      { collection: "runs", runId: "mine-2", seq: 1, reason: "changed" },
+      { collection: "runs", runId: "mine-1", seq: 2, reason: "changed" },
+      { collection: "runs", runId: "mine-3", seq: 4, reason: "changed" },
+      { collection: "attention", runId: "mine-3", seq: 4, reason: "changed" },
+      { collection: "session", reason: "policy" },
+    ]);
   });
 });
 

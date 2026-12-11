@@ -408,9 +408,9 @@ export const MobileInvalidatedParamsSchema = z
     runId: id.optional(),
     seq: count.optional(),
     /**
-     * A sanitized word for logs and tests (`changed`, `live-expired`, `policy`, and `overflow` for
-     * a `session` reread sent when more changed at once than the daemon holds for checking). Never
-     * shown.
+     * A sanitized word for logs and tests (`changed`, `live-expired`, `policy`). Never shown. A
+     * 2.122 daemon sends no `overflow`: what overflows its intake was never checked for the
+     * device, so it is dropped without a frame.
      */
     reason: name,
   })
