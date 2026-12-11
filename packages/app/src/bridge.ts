@@ -176,6 +176,11 @@ export type ProtectedStorageStage = "before-send" | "after-send" | "unconfirmed"
  */
 type Params<T> = Partial<T>;
 
+/** A feedback-trigger act with the connection it was shown under (#1852): the `binding` its `triggers.list` read answered with. */
+export type TriggersBound<P> = P & { binding: string };
+/** `triggers.list` as the bridge answers it: with the binding the read was made under. */
+export type TriggersListBoundResult = import("@orrery/protocol").TriggersListResult & { binding: string };
+
 /**
  * What the main process knows about the daemon connection, as one object. The state
  * machine behind it is `src/main/connection-state.ts`; this is only its wire shape, and it
@@ -518,6 +523,31 @@ export interface OrreryBridge {
     cancelTurn: (
       params: import("@orrery/protocol").CoordinatorCancelTurnParams,
     ) => Promise<BridgeResult<import("@orrery/protocol").CoordinatorCancelTurnResult>>;
+  };
+  /**
+   * Feedback triggers (#1852, incubating flag `feedback-triggers`): the reads and pause/resume,
+   * offered only while `hello.methods` lists each.
+   */
+  triggers?: {
+    /**
+     * One page of bindings; `params.cursor` is the page before's `nextCursor`. With `binding`: the
+     * opaque connection (target, grant and daemon identity) the page was read under. Keep it with
+     * what is shown; `setEnabled` sends it back, and the main process refuses the act
+     * (`CONNECTION_STALE`) unless it is still the current connection's.
+     */
+    list: (params?: import("@orrery/protocol").TriggersListParams) => Promise<BridgeResult<TriggersListBoundResult>>;
+    /**
+     * One binding's detail, with the `binding` of the list read it is shown beside: refused
+     * (`CONNECTION_STALE`) before dispatch, and again on the reply, unless that is still the current
+     * connection's, so a detail from another daemon or grant is never combined with the list.
+     */
+    get: (
+      params: TriggersBound<import("@orrery/protocol").TriggersGetParams>,
+    ) => Promise<BridgeResult<import("@orrery/protocol").TriggersGetResult>>;
+    /** Pause, resume or pause-and-cancel, with the `binding` of the read the row came from. */
+    setEnabled: (
+      params: TriggersBound<import("@orrery/protocol").TriggersSetEnabledParams>,
+    ) => Promise<BridgeResult<import("@orrery/protocol").TriggersSetEnabledResult>>;
   };
   inputs: {
     revise?: (

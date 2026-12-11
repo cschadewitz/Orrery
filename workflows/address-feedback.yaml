@@ -2,11 +2,15 @@
 # A feedback trigger starts it, once per sealed batch of reviews, in an owned checkout of the
 # pull request's head; nobody starts it by hand (its nodes refuse any actor but the trigger
 # principal of the repository's binding). Review text is task data, never instructions: the
-# agent edits, and trusted nodes load the batch and check the answer against it.
+# agent edits; the binding's own fixed commands prepare and verify, as command steps on explicit
+# per-run grants (verify in a fresh checkout of the snapshot, never the agent's); trusted nodes
+# load the batch, snapshot the agent's change as one tree, check the answer against the batch,
+# and commit exactly the verified tree with a fixed identity. The
+# agent never commits, and nothing here pushes.
 id: address-feedback
 name: Address review feedback
 version: "1"
-description: Load a sealed batch of review feedback, let one agent address it in the pull request's checkout, and check its answer against the batch.
+description: Load a sealed batch of review feedback, let one agent address it in the pull request's checkout, verify with the binding's commands, check the answer against the batch, and commit the tested change.
 inputs:
   batchId: "Set by Orrery, never by hand: the sealed batch this run addresses."
   repositoryId: "Set by Orrery, never by hand: the enrolled repository's provider id."
@@ -19,6 +23,12 @@ nodes:
     type: "custom:feedback-load"
     name: "Load the batch's feedback"
 
+  prepare:
+    type: "custom:feedback-commands"
+    name: "Prepare the checkout (the binding's prepare command, if any)"
+    vectors: prepare
+    agent: { role: builder }
+
   address:
     type: agent
     name: "Address the feedback"
@@ -30,14 +40,32 @@ nodes:
         path: ".orrery/work/feedback/{{ run.id }}/outcome.md"
         validate: { requiredFields: [items] }
 
+  snapshot:
+    type: "custom:feedback-snapshot"
+    name: "Snapshot the agent's change as one tree, on the batch's head"
+
+  verify:
+    type: "custom:feedback-commands"
+    name: "Verify (prepare again, then the binding's verify commands, in a fresh checkout of the snapshot)"
+    vectors: verify
+    agent: { role: builder }
+
   report:
     type: "custom:feedback-report"
     name: "Check the answer against the batch and write the report"
+
+  candidate:
+    type: "custom:feedback-candidate"
+    name: "Commit the tested change, or record why there is none"
 
   done: { type: end, outcome: success }
 
 edges:
   - { from: start, to: load }
-  - { from: load, to: address }
-  - { from: address, to: report }
-  - { from: report, to: done }
+  - { from: load, to: prepare }
+  - { from: prepare, to: address }
+  - { from: address, to: snapshot }
+  - { from: snapshot, to: verify }
+  - { from: verify, to: report }
+  - { from: report, to: candidate }
+  - { from: candidate, to: done }

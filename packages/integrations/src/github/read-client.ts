@@ -256,6 +256,23 @@ export class GitHubReadClient {
     return this.list(path, { state: "open" }, PullRequestWire, pullRequest, options);
   }
 
+  /**
+   * The highest pull request number of any state, or 0 when the repository has none: one request
+   * for the newest pull request (GitHub's default order for this list is created, newest first,
+   * so no `sort` or `direction` is sent). A baseline records it so that a pull request closed at
+   * enrollment and reopened later is not taken for a new one.
+   */
+  async latestPullRequestNumber(repositoryId: number, signal?: AbortSignal): Promise<number> {
+    const path = `/repositories/${this.id(repositoryId)}/pulls`;
+    const response = await this.transport.request({
+      path,
+      query: { state: "all", per_page: 1 },
+      ...(signal ? { signal } : {}),
+    });
+    const page = parse(z.array(z.object({ number: Id })), response.data, path);
+    return Math.max(0, ...page.map((pr) => pr.number));
+  }
+
   /** Submitted reviews, oldest first (a token's own pending review too, as GitHub shows it). */
   reviews(repositoryId: number, number: number, options?: GitHubListOptions): Promise<GitHubList<GitHubReview>> {
     const path = `/repositories/${this.id(repositoryId)}/pulls/${this.id(number)}/reviews`;

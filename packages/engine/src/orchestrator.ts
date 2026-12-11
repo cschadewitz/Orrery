@@ -3833,8 +3833,10 @@ export class Orchestrator {
     // A code review step's session cannot write (#1176): it is opened for the step alone, so
     // no pooled writable session runs the review, and the read-only one serves no later step.
     const readOnly = options.readOnly === true;
+    // So is a step that runs in a checkout other than the run's (#1852): its own cwd and sandbox.
     const pooling =
       agent.sessionMode === "per-run" &&
+      !options.workspace &&
       !secretEnv &&
       !fork &&
       !outputSchema &&
