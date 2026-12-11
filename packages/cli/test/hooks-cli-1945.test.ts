@@ -227,7 +227,7 @@ describe("orrery hooks list and show (#1945)", () => {
   it("never switches to the store when the daemon was named and does not answer", async () => {
     await expect(hooksCommand(ctx(["list"]).context, deps(noDaemon(), { explicit: true }))).rejects.toMatchObject({
       code: "NOT_SUPPORTED",
-      message: `no daemon answers at ${URL_}: start one with 'orrery serve'`,
+      message: `no daemon answers at ${URL_}: start one with 'orrery serve'; --local acts on this workspace's store directly, as its owner`,
     });
   });
 });

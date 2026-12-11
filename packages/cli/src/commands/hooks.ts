@@ -93,8 +93,9 @@ export const HOOKS_USAGE = `Incubating: needs ORRERY_INCUBATING=hooks.
 
 A reference is daemon/<id>, workflow/<workflowId>/<id> or node/<workflowId>/<nodeId>/<id>.
 --host/--port or ORRERY_DAEMON_URL choose the daemon (default 127.0.0.1:6722). With no daemon
-there (or one with hooks off), list, show, pending, trust, revoke and logs act on this
-workspace's store as its owner; --local does so always. test needs a daemon that offers it.
+at the default address (or one with hooks off), list, show, pending, trust, revoke and logs act
+on this workspace's store as its owner; --local does so always. A named daemon is the only
+target: if it does not answer or lacks hooks, the command fails. test needs a daemon that offers it.
 Saving or applying a configuration never trusts a hook. Trusting copies the program's bytes
 into the store; that copy is what runs. Each trust and revoke is audited.
 `;
@@ -106,6 +107,8 @@ export interface HooksDeps {
   /** The address was named (`--host`, `--port`, `ORRERY_DAEMON_URL`). */
   readonly explicit?: boolean;
   readonly transport?: DaemonTransport;
+  /** Opens this workspace's store side (default: the real store). Tests replace it. */
+  readonly openStore?: (ctx: CommandContext) => Promise<HooksBackend>;
   /** Asks a yes/no question at a terminal; `null` when there is none (nothing is ever assumed yes). */
   readonly confirm?: ((question: string) => Promise<boolean>) | null;
   /** Ends `logs --follow` (default: Ctrl-C or SIGTERM). */
@@ -250,6 +253,7 @@ class HooksCli {
         explicit: this.deps.explicit === true,
         local: this.ctx.flags.local === true,
         note: (line) => this.ctx.err(line),
+        openStore: this.deps.openStore,
       },
       { storeAllowed },
     );

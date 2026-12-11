@@ -2,7 +2,9 @@
   incubating flag `hooks`): `list`, `show`, `pending` (also `trust --pending`), `trust`, `revoke`,
   `test`, `logs` and `validate`, each with `--json` printing the protocol's own result. Each uses
   the running daemon's hook method when it offers it, and otherwise (no daemon, or one with hooks
-  off or too old) this workspace's store as its owner; `--local` chooses the store. `trust` shows
+  off or too old) this workspace's store as its owner; `--local` chooses the store. A daemon
+  named with `--host`, `--port` or `ORRERY_DAEMON_URL` is the only target: when it does not
+  answer or lacks hooks, the command fails instead of acting on the local store. `trust` shows
   the review and, at a terminal, asks before trusting exactly those digests; without a terminal it
   trusts only with `--definition`/`--program`/`--interpreter`, and a changed hook is refused
   `REVISION_STALE`. `test` runs only through a daemon that offers `hooks.test` (`orrery serve`

@@ -523,7 +523,9 @@ address, or the one there has no hooks surface (flag off, a protocol older than 
 or a handshake it refuses), `list`, `show`, `pending`, `trust`, `revoke` and `logs` act on this
 workspace's store as the OS user who owns it, through the same `hooksModel` the daemon uses, with
 audit transport `local`; when a daemon answered, a note on stderr says why. A daemon named
-explicitly that does not answer is an error, and a daemon with hooks that leaves the method out
+explicitly (`--host`, `--port`, `ORRERY_DAEMON_URL`) is the only target: when it does not answer,
+refuses the handshake or has no hooks surface, every subcommand (`trust` and `revoke` included) is
+an error that names `--local`, and the store is never opened. A daemon with hooks that leaves the method out
 (`--read-only`, or a credential without `hooks.trust`) is a refusal that names `--local`, which acts
 on the store directly. Authentication failures are never turned into a store-side act. `test` is
 the daemon's only: when the daemon does not offer `hooks.test` the CLI says so and why (for

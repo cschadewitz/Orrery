@@ -5,10 +5,12 @@
  *
  * - A daemon that answers and offers the method is always used: its run visibility, its audit and
  *   its `hooks.changed` apply.
- * - No daemon at the default address, or one without hooks at all (the flag off there, a protocol
- *   older than the method's minor, or a handshake it refuses), and the command acts on the store,
- *   as `orrery hooks trust`/`revoke` always have (#1934). A daemon named explicitly (`--host`,
- *   `--port`, `ORRERY_DAEMON_URL`) that does not answer is an error, never a silent switch.
+ * - No daemon at the default address, or one there without hooks at all (the flag off there, a
+ *   protocol older than the method's minor, or a handshake it refuses), and the command acts on the
+ *   store, as `orrery hooks trust`/`revoke` always have (#1934).
+ * - A daemon named explicitly (`--host`, `--port`, `ORRERY_DAEMON_URL`) is the only target: when it
+ *   does not answer, refuses the handshake or lacks the method, every subcommand (trust and revoke
+ *   included) is refused and the store is never opened. Only `--local` acts on the store then.
  * - A daemon with hooks that leaves the method out (`--read-only`, or a credential without
  *   `hooks.trust`) is a refusal that says so; `--local` acts on the store instead, explicitly.
  * - `hooks.test` is the daemon's only: there is no store-side test, because a test may run only
@@ -139,7 +141,11 @@ export interface ConnectOptions {
   readonly local: boolean;
   /** Says why the store is used although a daemon answered. */
   readonly note: (line: string) => void;
+  /** Opens this workspace's store side (default: the real store). Tests replace it. */
+  readonly openStore?: ((ctx: CommandContext) => Promise<HooksBackend>) | undefined;
 }
+
+const LOCAL_HINT = "; --local acts on this workspace's store directly, as its owner";
 
 /** Why `hello` leaves `method` out, in words; `hooksOff` when the daemon has no hooks surface at all. */
 export function missingMethod(hello: DaemonHello, method: string, url: string): { reason: string; hooksOff: boolean } {
@@ -182,29 +188,37 @@ export async function connectHooks(
   { storeAllowed = true }: { storeAllowed?: boolean } = {},
 ): Promise<HooksBackend> {
   const { transport } = options;
+  const openStore = options.openStore ?? storeBackend;
   if (options.local) {
     if (!storeAllowed)
       throw new OrreryError("NOT_SUPPORTED", `--local cannot ${methods.join(", ")}: only a daemon can`);
-    return storeBackend(ctx);
+    return openStore(ctx);
   }
+  const hint = storeAllowed ? LOCAL_HINT : "";
   const hello = await transport.hello();
   if (!hello) {
     if (options.explicit || !storeAllowed)
-      throw new OrreryError("NOT_SUPPORTED", `no daemon answers at ${transport.url}: start one with 'orrery serve'`, {
-        url: transport.url,
-      });
-    return storeBackend(ctx);
+      throw new OrreryError(
+        "NOT_SUPPORTED",
+        `no daemon answers at ${transport.url}: start one with 'orrery serve'${options.explicit ? hint : ""}`,
+        { url: transport.url },
+      );
+    return openStore(ctx);
   }
   const missing = methods.find((method) => !hello.methods.includes(method));
   if (missing === undefined)
     return { kind: "daemon", where: `the daemon at ${transport.url}`, call: (m, p, o) => transport.call(m, p, o) };
   const { reason, hooksOff } = missingMethod(hello, missing, transport.url);
-  if (!storeAllowed || !hooksOff) {
-    const hint = storeAllowed ? "; --local acts on this workspace's store directly, as its owner" : "";
-    throw new OrreryError("NOT_SUPPORTED", `${reason}${hint}`);
-  }
+  if (!storeAllowed || !hooksOff) throw new OrreryError("NOT_SUPPORTED", `${reason}${hint}`);
+  // A named daemon is the only target: never a switch to this workspace's store (#1945 review).
+  if (options.explicit)
+    throw new OrreryError(
+      "NOT_SUPPORTED",
+      `${reason}; it was named (--host, --port or ORRERY_DAEMON_URL), so nothing acts on this workspace's store instead${hint}`,
+      { url: transport.url },
+    );
   options.note(`note: ${reason}; acting on this workspace's store directly`);
-  return storeBackend(ctx);
+  return openStore(ctx);
 }
 
 /** The model reads no actor for a review; this one could not act if it did. */
