@@ -14,6 +14,7 @@ import {
   PROTOCOL_VERSION,
   OperatorMutationContracts,
   OperatorDiscoverySchema,
+  discoveredOperations,
   OperatorBoundaryPageResultSchema,
   OperatorPreflightResultSchema,
   ResponseMessageSchema,
@@ -681,7 +682,7 @@ export class ProductionFixture {
     const discovery = OperatorDiscoverySchema.parse(await tool(peer.client, "discover_orrery", {}));
     const tools = (await peer.client.listTools()).tools.map((entry) => entry.name);
     const missing = methods.filter(
-      (method) => !discovery.operations.includes(method) || !tools.includes(aliases[method]),
+      (method) => !discoveredOperations(discovery).includes(method) || !tools.includes(aliases[method]),
     );
     if (!missing.length) return;
     const reason = `BLOCKED: Cal production mount missing ${missing.join(", ")} (${peer.transport}); no substitute handlers installed`;
