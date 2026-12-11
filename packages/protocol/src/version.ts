@@ -498,8 +498,15 @@ export type ProtocolVersion = z.infer<typeof ProtocolVersionSchema>;
  * the same terms as 2.150: answered and listed only with the `daemon-dashboard` flag on, and
  * additions a client that does not know them never meets. A 2.150 daemon with the flag on
  * answers the first two methods and not these, so a client reads `hello.methods` for each.
+ *
+ * 2.152 (#2007) adds `dashboard.watch` and the `dashboard.invalidated` notification, which joins
+ * `NOTIFICATION_METHODS`. A watching caller is told which collection to reread and nothing of
+ * what it holds. On the same terms again: `dashboard.watch` is answered and listed only with the
+ * `daemon-dashboard` flag on, and with it off no daemon sends the notification. An earlier
+ * client's `parseNotification` drops it as a method it does not know, and no `subscribe` produces
+ * it, so a client that never calls `dashboard.watch` never receives one.
  */
-export const PROTOCOL_VERSION: ProtocolVersion = { major: 2, minor: 151 };
+export const PROTOCOL_VERSION: ProtocolVersion = { major: 2, minor: 152 };
 
 /**
  * The previous major this build still speaks, as its last minor, or `undefined` when there is

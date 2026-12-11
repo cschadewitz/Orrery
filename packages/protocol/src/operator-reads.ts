@@ -93,6 +93,8 @@ export const DISCOVERY_ADDED_AFTER_2_36: readonly string[] = [
   "dashboard.run",
   "dashboard.attention",
   "dashboard.agents",
+  // Its invalidations (2.152, #2007), on the same terms.
+  "dashboard.watch",
 ];
 /** The legacy `operations` field: the permitted methods an earlier client knows. */
 export function legacyOperations(all: readonly string[]): string[] {

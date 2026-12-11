@@ -50,8 +50,10 @@ export const AUTH_ERROR_CODES = ["AUTH_REQUIRED", "AUTH_INVALID", "AUTH_FORBIDDE
  * The daemon dashboard's own refusal (#2005, incubating flag `daemon-dashboard`).
  * `RATE_LIMITED`: the caller made more `dashboard.*` reads than one credential or browser session
  * may in a minute. Retryable: `details` has `retryable: true` and `retryAfterMs` (dashboard.ts).
+ * `WATCH_LIMITED` (#2007): the caller asked to hear invalidations while as many callers as the
+ * daemon allows already do. Retryable once one of them stops: `details` names which limit.
  */
-export const DASHBOARD_ERROR_CODES = ["RATE_LIMITED"] as const;
+export const DASHBOARD_ERROR_CODES = ["RATE_LIMITED", "WATCH_LIMITED"] as const;
 
 export type ProtocolOnlyErrorCode =
   | (typeof PROTOCOL_ERROR_CODES)[number]

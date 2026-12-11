@@ -501,7 +501,7 @@ describe("dashboard read contract v1: bytes before meaning", () => {
 
   it("names the refusal past the read limit, and what it tells a caller", () => {
     expect([DASHBOARD_READS_PER_MINUTE, DASHBOARD_RATE_WINDOW_MS]).toEqual([120, 60_000]);
-    expect(DASHBOARD_ERROR_CODES).toEqual([DASHBOARD_RATE_LIMITED]);
+    expect(DASHBOARD_ERROR_CODES).toContain(DASHBOARD_RATE_LIMITED);
     const details = { retryable: true, retryAfterMs: 500, limit: 120, windowMs: 60_000 };
     expect(DashboardRateLimitDetailsSchema.parse(details)).toEqual(details);
     for (const wrong of [

@@ -43,6 +43,11 @@ import { z } from "zod";
 import { AgentUpdateSummarySchema, GateOptionSchema, OrreryEventSchema, RunOutcomeSchema } from "@orrery/core/schemas";
 import { AgentViewSchema } from "./agents.js";
 import { ConfigDocumentSchema } from "./config.js";
+import {
+  DASHBOARD_INVALIDATED,
+  DashboardInvalidatedParamsSchema,
+  type DashboardInvalidatedParams,
+} from "./dashboard.js";
 import { ProtocolVersionSchema } from "./version.js";
 import { InputAgentSchema, InputKindSchema } from "./inputs.js";
 import { LiveDecisionTargetSchema } from "./live-input.js";
@@ -78,6 +83,7 @@ export const NOTIFICATION_METHODS = [
   "config.changed",
   "plan.changed",
   "memory.changed",
+  "dashboard.invalidated",
 ] as const;
 export const NotificationMethodSchema = z.enum(NOTIFICATION_METHODS);
 export type NotificationMethod = z.infer<typeof NotificationMethodSchema>;
@@ -408,6 +414,13 @@ export const MemoryChangedParamsSchema = z.object({
 });
 export type MemoryChangedParams = z.infer<typeof MemoryChangedParamsSchema>;
 
+/**
+ * `dashboard.invalidated` (#2007, protocol 2.152; incubating flag `daemon-dashboard`) is the one
+ * method here no `subscribe` produces. A caller hears it after `dashboard.watch`, or a browser
+ * session on the dashboard's event stream, and it carries no `subscriptionId`: dashboard.ts has
+ * its params and its rules. Naming it in `subscribe.methods` is accepted and sends nothing.
+ */
+
 /** Each notification method's params schema, so a client can validate one it routed by name. */
 export const NOTIFICATION_PARAMS = {
   [RUN_CHANGED]: RunChangedParamsSchema,
@@ -422,6 +435,7 @@ export const NOTIFICATION_PARAMS = {
   [CONFIG_CHANGED]: ConfigChangedParamsSchema,
   [PLAN_CHANGED]: PlanChangedParamsSchema,
   [MEMORY_CHANGED]: MemoryChangedParamsSchema,
+  [DASHBOARD_INVALIDATED]: DashboardInvalidatedParamsSchema,
 } as const satisfies Record<NotificationMethod, z.ZodType>;
 
 /** Method name to params type, for a client that switches on the method. */
@@ -438,6 +452,7 @@ export interface NotificationParamsByMethod {
   "config.changed": ConfigChangedParams;
   "plan.changed": PlanChangedParams;
   "memory.changed": MemoryChangedParams;
+  "dashboard.invalidated": DashboardInvalidatedParams;
 }
 
 /** A parsed notification: a discriminated union, so `switch (n.method)` narrows `n.params`. */

@@ -259,6 +259,7 @@ that the two match. A method that is missing from the table is refused with
 | `dashboard.run` | any authenticated principal | As `dashboard.runs`, for one run: the caller's own guarded `runs.get` and `inputs.list`, so the run check is the guard's. A run outside the caller's scope, a run that does not exist and a dry run answer the same `RUN_NOT_FOUND`. Steps are status and structure only (#2005). | — |
 | `dashboard.attention` | any authenticated principal | As `dashboard.runs`: the caller's own guarded `inputs.list` (and its `waiting` count) and `runs.list` of failed runs. An item says where something waits; never the question, an option, a tool call or an artifact (#2005). | — |
 | `dashboard.agents` | any authenticated principal | Only with the `daemon-dashboard` flag on, token daemons. Configured agents need `agents.read` (the caller's own guarded `agents.list`: kind, host, roles, health, session use; never a command, an environment or error text); steps in progress on an agent need `runs.read` (the caller's own `runs.list` and `runs.get`); session slots are what `hello` tells every caller (#2005). | — |
+| `dashboard.watch` | any authenticated principal | Only with the `daemon-dashboard` flag on, token daemons, and only on `/socket` (`/rpc` answers `NOT_SUPPORTED`). Starts the connection's one stream of `dashboard.invalidated` notifications, each derived from a run, step, ask or agent notification that passed the notification check below for this caller at that moment. At most 16 watches a credential and 128 a daemon; past either the answer is the retryable `WATCH_LIMITED` refusal (#2007). | — |
 | `operator.submitRequest` | `runs.start` | Also requires `plan.write` before validation; current target, workspace Request admission and authorized workflow. | mutation |
 | `operator.admitRun` | `runs.start` | Current target, authorized workflow and linked Request/work-item grants. | mutation |
 | `operator.admission` | `runs.start` | Current target and own operation in this workspace; original grants/resources, including `plan.write` for Request receipts. | — |
@@ -419,7 +420,33 @@ that moment, before it is written to the socket:
 | `plan.changed`                                                                                 | `plan.read`, and the plan in the plan scope            |
 | `workflows.changed`                                                                            | `workflows.read`, and the workflow in scope            |
 | `memory.changed`                                                                               | `memory.read`, and the change touched a shared entry or the caller's own (only with the `project-memory` flag on) |
+| `dashboard.invalidated`                                                                        | Sent only after `dashboard.watch`, never by `subscribe`. Each one stands for a notification above and needs what that one needs: `runs.read` and the run visible, or `agents.read` (only with the `daemon-dashboard` flag on) |
 | anything else                                                                                  | withheld                                               |
+
+`dashboard.invalidated` (incubating `daemon-dashboard` flag, #2007) is the one notification a
+`subscribe` never sends. A connection that called `dashboard.watch` is told which dashboard
+collection to reread and nothing of what it holds: the params are a collection name, at most a
+run id and that run's event position, and a fixed word. The daemon derives each from a run,
+step, ask or agent notification and makes that notification's own check above, for the
+watching principal, twice: before the watch holds anything of the change, and again
+immediately before the frame is written. An `overview` or `agents` invalidation a run caused
+needs that run visible too. The credential is read again before every frame. A revoked or
+expired one closes the connection as above; one whose permissions or scope changed, narrower
+or wider, gets a single `session` invalidation and the watch ends, so nothing held under the
+old grant is sent under the new one. Invalidations are coalesced to one per collection and run
+a second, and nothing is sent because time passed.
+
+A change the watching principal may not see changes nothing about its watch. It is refused by
+the first check, under the grants the watch was opened with, and leaves nothing behind for
+that watcher: no entry held, no count toward a limit, no timer, no read of its credential and
+no frame. A watcher holds changes for at most 256 runs, and only changes that passed its own
+check are counted; past that the watch ends with `overflow`, and a connection holding more
+than 1 MiB of unread frames ends its watch the same way. So a watch overflows only on work its
+own reads show. Changes no watcher has been asked about yet wait in one intake for the whole
+daemon, at most 4096 runs. That intake belongs to no watch: a run that finds it full is put to
+no watcher, no frame is sent for it and no watch ends, so a watch cannot show how busy the
+rest of the daemon is. The cost is the change itself: it is announced to nobody, whoever
+could have seen it.
 
 ## Resource isolation
 

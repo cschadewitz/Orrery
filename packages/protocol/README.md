@@ -5,7 +5,7 @@ both ends validate at the boundary and the TypeScript types fall out of them. It
 `@orrery/core` for the domain types and on nothing else — a client that depends only on this
 package cannot reach the engine, the stores or the transports (ADR 0008).
 
-Everything below is exported from the package root. Current main speaks protocol **2.151**
+Everything below is exported from the package root. Current main speaks protocol **2.152**
 (`PROTOCOL_VERSION` in [`version.ts`](src/version.ts), which also holds the history of every
 minor), store epoch `operator-journals-v4`.
 Protocol 2.0 requires coordinated client/daemon upgrade: old closed capability/event
@@ -43,6 +43,7 @@ current handshake version. See [release history](../../CHANGELOG.md).
 | 2.77 | the `RETRY_EXPIRED` error code for a compacted idempotency key (#399) |
 | 2.150 | the daemon dashboard's read contract, behind the `daemon-dashboard` flag: the packet envelope and section states (`dashboard.ts`), `dashboard.session` and `dashboard.overview` (#2004). Numbered from the block reserved for the dashboard workstream (2.150–2.159, #2002) |
 | 2.151 | the dashboard's row reads, behind the same flag: `dashboard.runs`, `dashboard.run`, `dashboard.attention` and `dashboard.agents`, the `RATE_LIMITED` refusal, and packet schema minor 1 (#2005) |
+| 2.152 | the dashboard's invalidations, behind the same flag: `dashboard.watch` on the socket, the `dashboard.invalidated` notification and the `WATCH_LIMITED` refusal (#2007) |
 
 **A minor is not always an order.** The 2.30–2.41 block was numbered on a branch held apart
 from main, which went on to 2.74 without it. A daemon at 2.42–2.74 is main from before the
@@ -1620,7 +1621,7 @@ Where they differ from the methods they adapt:
 - **`operator.admission`, `reconcileAdmission`, `continuation` and
   `reconcileContinuation`** take `{ target, operationId }` or `{ target, continuationId }`.
 
-## The dashboard reads (2.150, 2.151)
+## The dashboard reads (2.150 to 2.152)
 
 Two reads for the daemon dashboard, behind the incubating flag `daemon-dashboard` and only
 on a token-mode daemon with a workspace identity. With the flag off neither is installed, so
@@ -1764,6 +1765,77 @@ together, counted in memory per daemon process. Past it the answer is the error
 `RATE_LIMITED` with `details: { retryable: true, retryAfterMs, limit: 120, windowMs: 60000 }`
 and no read is made; the same call succeeds after `retryAfterMs`. One caller's refusals do not
 touch another caller, or the refused caller's direct reads.
+
+### Invalidations: `dashboard.watch` and `dashboard.invalidated` (2.152)
+
+A caller that shows these packets asks to be told when one went stale, so it rereads then and
+not on a timer. Behind the same flag, and only where the daemon can push: on `/socket`, with a
+bearer credential. Over `/rpc` the method answers `NOT_SUPPORTED`.
+
+```
+dashboard.watch        params: {}
+                       result: { collections: DashboardCollection[]; intervalMs }
+dashboard.invalidated  notification params: { collection; runId?; daemon?; seq?; reason }
+```
+
+A connection holds one watch: asking again answers the same and starts no second one, and
+closing the connection ends it. `collections` is what this daemon announces (every collection
+but `fleet` on a daemon that reads no member) and `intervalMs` is 1000.
+
+| `collection` | Reread | `runId` |
+| --- | --- | --- |
+| `overview` | `dashboard.overview` | never |
+| `runs` | `dashboard.runs`; `dashboard.run` where that run is shown | the run that changed, with its `seq` |
+| `attention` | `dashboard.attention`; `dashboard.run` where that run is shown | the run the ask is in |
+| `agents` | `dashboard.agents` | never |
+| `fleet` | `dashboard.fleet` (#2012); never sent by a standalone daemon | never |
+| `session` | `dashboard.session`, then everything shown | never |
+
+**It names what to reread and carries nothing of it.** The params are two closed words
+(`collection`, `reason`), two ids (`runId`, and `daemon` for a hub's member) and one whole number
+(`seq`). There is no title, status, text, count, time or subscription id, and a member the
+contract does not name is dropped by `parseDashboardInvalidated`. `seq` is the run's own event
+position, the `observedSeq` of its row, and comes only with a `runId`: a caller that holds the
+run at that position or later rereads nothing. `reason` is `changed`, or on `session`
+`grant-changed` or `overflow`; it is for logs and is never shown.
+
+**Who is sent one.** The daemon derives invalidations from the notifications a `subscribe`
+sends (`run.changed`, `step.changed`, `input.opened`, `input.answered`, `input.invalidated`,
+`agent.changed`), and puts each to the same per-notification check as that subscriber would
+get, for this caller, before the watch holds anything of it and again immediately before the
+frame is written. So a change to a run reaches only a caller whose own reads show that run,
+and that includes the `overview` and `agents` invalidations the run caused; an agent's health
+reaches only a caller with `agents.read`. The caller's credential is read again before every
+frame. A change the caller may not see changes nothing about its watch: it is not held or
+counted for that caller, it sends no frame, and it cannot end the watch.
+
+**How often.** At most one invalidation for one collection and one run in a second. A burst of
+changes to one run is two: the first at once, the rest together when the second ends, carrying
+the latest `seq`. `overview` and `agents` are sent at most once a second however many runs
+caused them.
+
+**What ends a watch.** A revoked or expired credential closes the connection (`4401`), as it
+does for any socket. A credential whose permissions or scope changed, narrower or wider, gets
+one `{ collection: "session", reason: "grant-changed" }` and nothing more, at its next frame or
+on the connection's revalidation interval, whichever comes first. A watcher for which
+more than 256 runs that it may see changed inside a second gets `{ collection: "session",
+reason: "overflow" }` and nothing more, and so does one whose connection has stopped reading
+what it is sent. Runs the caller may not see are never counted toward that. After either, the
+caller rereads `dashboard.session` and what it shows, and calls `dashboard.watch` again.
+
+**What it does not do.** Nothing is replayed: a caller that connects, reconnects or watches
+again rereads. Nothing is sent because time passed: a run whose lease lapsed, a live ask whose
+turn is gone and a host metric that turned stale are not events, so a caller that shows them
+rereads on its own schedule, which `since` makes an `unchanged` answer. A caller that cannot
+decode an invalidation rereads everything.
+
+**Limits.** 16 watches for one credential and 128 for a daemon, counted in memory. Past either
+the answer is the error `WATCH_LIMITED` with `details: { retryable: true, limit: "credential" |
+"daemon" }` and no watch is started. Before any caller is asked about a change, the daemon
+holds it once for all of them, for at most 4096 runs at a time. A run that changes while that
+is full is announced to nobody: no frame is sent for it and no watch ends, so no watch shows
+that it happened. So a caller does not treat the stream as its only reason to reread: it
+rereads on its own schedule too, as it does for what only the clock changes.
 
 ## Template authoring — `templates.*`
 

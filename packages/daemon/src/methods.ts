@@ -215,6 +215,8 @@ import {
   SCHEDULE_EXPLAIN_METHOD,
   SCHEDULE_GET_METHOD,
   SUBSCRIBE_METHOD,
+  DASHBOARD_WATCH_METHOD,
+  DashboardWatchParamsSchema,
   ScheduleExplainParamsSchema,
   ScheduleGetParamsSchema,
   SubscribeParamsSchema,
@@ -1227,6 +1229,13 @@ export function methodsFor(ctx: MethodContext): MethodTable {
     }
   }
   if (ctx.dashboardReads) Object.assign(table, dashboardMethods(ctx.dashboardReads));
+  // Its invalidations (#2007) are the connection's, like a subscription: the socket answers
+  // `dashboard.watch`, and it is in the table so `hello.methods` lists it and `/rpc` says why not.
+  if (ctx.dashboardReads && ctx.source)
+    table[DASHBOARD_WATCH_METHOD] = {
+      params: DashboardWatchParamsSchema,
+      handle: () => socketOnly(DASHBOARD_WATCH_METHOD),
+    };
   if (ctx.hostResourceRead) {
     table["operator.hostResources"] = {
       params: z.unknown(),

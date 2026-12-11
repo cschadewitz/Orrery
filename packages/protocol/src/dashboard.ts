@@ -15,6 +15,7 @@
  * | `dashboard.run { runId, since? }` | `run` | 2.151 |
  * | `dashboard.attention { cursor?, limit?, since? }` | `attention` | 2.151 |
  * | `dashboard.agents { since? }` | `agents` | 2.151 |
+ * | `dashboard.watch {}` | no packet: `{ collections, intervalMs }`, then `dashboard.invalidated` notifications | 2.152 |
  *
  * The run and attention rows are the shapes in read-projections.ts, which this contract shares
  * with the mobile one: the dashboard adds fields beside them and redefines none.
@@ -58,6 +59,10 @@
  *   is the `RATE_LIMITED` refusal ({@link DashboardRateLimitDetailsSchema}); other callers are
  *   not affected.
  *
+ * - **A change is announced, never sent.** A caller that watches (`dashboard.watch`, #2007) is
+ *   told which collection to reread ({@link DashboardInvalidatedParamsSchema}) and nothing of
+ *   what it holds: no title, status, text or count. The rows still come only from the reads above.
+ *
  * It imports nothing from Node, so the dashboard's web bundle includes it as it is. The canonical
  * fixtures are in `packages/protocol/fixtures/dashboard-v1/`.
  */
@@ -67,6 +72,7 @@ import { HostResourceSnapshotSchema } from "./host-resources.js";
 import {
   decodeProjectionJson,
   PROJECTION_ATTENTION_SOURCES,
+  PROJECTION_INVALIDATION_INTERVAL_MS,
   PROJECTION_MAX_PAGE_SIZE,
   PROJECTION_NAME_LENGTH,
   ProjectionCompletenessSchema,
@@ -85,6 +91,7 @@ import {
   ProjectionRunsPageSchema,
   ProjectionRunStepSchema,
   projectionInvalid,
+  projectionInvalidation,
   projectionMember,
   projectionOtherMajor,
   projectionOutOfBounds,
@@ -111,7 +118,11 @@ export const DASHBOARD_RUNS_METHOD = "dashboard.runs";
 export const DASHBOARD_RUN_METHOD = "dashboard.run";
 export const DASHBOARD_ATTENTION_METHOD = "dashboard.attention";
 export const DASHBOARD_AGENTS_METHOD = "dashboard.agents";
-/** Every `dashboard.*` method, all of them reads. A daemon answers them only with the flag on. */
+/**
+ * Every `dashboard.*` method that answers a packet, all of them reads. A daemon answers them only
+ * with the flag on. {@link DASHBOARD_WATCH_METHOD} is not among them: it answers no packet and
+ * exists only where the daemon can push.
+ */
 export const DASHBOARD_METHODS = [
   DASHBOARD_SESSION_METHOD,
   DASHBOARD_OVERVIEW_METHOD,
@@ -644,6 +655,126 @@ export const DashboardAttentionParamsSchema = z.strictObject({
 export type DashboardAttentionParams = z.infer<typeof DashboardAttentionParamsSchema>;
 export const DashboardAgentsParamsSchema = z.strictObject({ since });
 export type DashboardAgentsParams = z.infer<typeof DashboardAgentsParamsSchema>;
+
+// ----------------------------------------------------------------------------------------------
+// Invalidations (#2007, protocol 2.152): what to reread, and nothing of it.
+
+/**
+ * `dashboard.watch {}`: start hearing `dashboard.invalidated` on this connection. Like
+ * `subscribe` it exists only where the daemon can push, so over the WebSocket endpoint with a
+ * bearer credential; over `/rpc` it is refused with `NOT_SUPPORTED`. A connection holds one
+ * watch: calling again answers the same and starts no second one. Closing the connection ends it.
+ */
+export const DASHBOARD_WATCH_METHOD = "dashboard.watch";
+/** The notification a watching caller receives. It names what to reread and carries no content. */
+export const DASHBOARD_INVALIDATED = "dashboard.invalidated";
+
+/**
+ * What an invalidation can name. Each is reread with the method beside it:
+ *
+ * | Collection | Reread | Named when |
+ * | --- | --- | --- |
+ * | `overview` | `dashboard.overview` | a run, a step, an ask or an agent's health changed |
+ * | `runs` | `dashboard.runs`, and `dashboard.run` for `runId` | a run or one of its steps changed |
+ * | `attention` | `dashboard.attention`, and `dashboard.run` for `runId` | an ask opened, was answered or lapsed, or a run changed |
+ * | `agents` | `dashboard.agents` | an agent's health changed, or a step began or ended |
+ * | `fleet` | `dashboard.fleet` | a hub's member changed (#2012). A standalone daemon never names it. |
+ * | `session` | `dashboard.session`, then everything | the caller's own grants changed, or the daemon dropped the watch |
+ */
+export const DASHBOARD_COLLECTIONS = ["overview", "runs", "attention", "agents", "fleet", "session"] as const;
+export type DashboardCollection = (typeof DASHBOARD_COLLECTIONS)[number];
+/** The collections an invalidation can narrow to one run. Every other is reread whole. */
+export const DASHBOARD_RUN_COLLECTIONS = ["runs", "attention"] as const satisfies readonly DashboardCollection[];
+
+/**
+ * Why, as a fixed word for logs and tests. It is never shown, and it never says what changed:
+ * - `changed`: something the collection reads changed.
+ * - `grant-changed`: the caller's own permissions or scope changed. Always on `session`.
+ * - `overflow`: more of what the caller may see changed than the daemon holds for one watcher,
+ *   or its connection stopped reading. Always on `session`.
+ */
+export const DASHBOARD_INVALIDATION_REASONS = ["changed", "grant-changed", "overflow"] as const;
+export type DashboardInvalidationReason = (typeof DASHBOARD_INVALIDATION_REASONS)[number];
+
+/** A daemon sends at most one invalidation for one collection and one run in this long. */
+export const DASHBOARD_INVALIDATION_INTERVAL_MS = PROJECTION_INVALIDATION_INTERVAL_MS;
+
+/**
+ * The params of `dashboard.invalidated`: reread `collection`, or one run of it. Names and ids
+ * only. It carries no title, no status, no text, no count and no time, and no subscription id:
+ * a connection holds one watch.
+ *
+ * - `runId` narrows `runs` or `attention` to one run. A consumer showing that run rereads
+ *   `dashboard.run`; one showing the list rereads the list. The other collections take none.
+ * - `seq` is that run's own event position, the `observedSeq` of the run's row, and comes only
+ *   with a `runId`. A consumer holding the run at that position or later rereads nothing.
+ * - `daemon` names the member a hub's invalidation is about (#2012). A standalone daemon never
+ *   sends it.
+ *
+ * **What it is sent for.** The daemon derives it from its run, step, ask and agent notifications,
+ * each checked against the watcher's grants as they stand at that moment: an invalidation that
+ * a run caused reaches only a caller whose own reads show that run, so it says nothing a reread
+ * would not. Several changes to one collection and run within
+ * {@link DASHBOARD_INVALIDATION_INTERVAL_MS} are one invalidation.
+ *
+ * **What it is not sent for.** Anything only the clock changes: a run whose lease lapsed, a
+ * host metric that turned stale, an age. Those are the absence of an event, and a consumer that
+ * shows them rereads on its own schedule (`since` makes that an `unchanged` answer).
+ *
+ * **`session` ends the watch.** After a `session` invalidation the daemon sends this watcher
+ * nothing more: the caller rereads `dashboard.session` and every collection it shows, and
+ * watches again. Nothing missed is replayed, here or after a dropped connection.
+ */
+export const DashboardInvalidatedParamsSchema = projectionInvalidation(
+  DASHBOARD_COLLECTIONS,
+  DASHBOARD_RUN_COLLECTIONS,
+  DASHBOARD_INVALIDATION_REASONS,
+)
+  .safeExtend({ daemon: ProjectionIdSchema.optional() })
+  .refine((params) => (params.reason === "changed") !== (params.collection === "session"), {
+    path: ["reason"],
+    message: "a session invalidation says why the watch ended, and no other does",
+  });
+export type DashboardInvalidatedParams = z.infer<typeof DashboardInvalidatedParamsSchema>;
+
+export const DashboardWatchParamsSchema = z.strictObject({});
+export type DashboardWatchParams = z.infer<typeof DashboardWatchParamsSchema>;
+/** The answer to `dashboard.watch`: what this daemon announces, and how often at most. */
+export const DashboardWatchResultSchema = z.object({
+  /**
+   * The collections this daemon names in an invalidation. One that is absent is never announced
+   * (`fleet` on a standalone daemon), so a consumer showing it rereads on its own schedule.
+   */
+  collections: z.array(z.enum(DASHBOARD_COLLECTIONS)).max(DASHBOARD_COLLECTIONS.length),
+  /** At most one invalidation for one collection and one run in this many milliseconds. */
+  intervalMs: ProjectionCountSchema.min(1),
+});
+export type DashboardWatchResult = z.infer<typeof DashboardWatchResultSchema>;
+
+/** The code of the refusal to start one more watch (`DASHBOARD_ERROR_CODES` in errors.ts). */
+export const DASHBOARD_WATCH_LIMITED = "WATCH_LIMITED";
+/**
+ * The `details` of a `WATCH_LIMITED` refusal: which limit is full. `credential`: the watches made
+ * from this credential. `daemon`: every watch on this daemon. It is retryable: the same call
+ * succeeds once a watch that counts against that limit has ended. Nothing was started.
+ */
+export const DashboardWatchLimitDetailsSchema = z.object({
+  retryable: z.literal(true),
+  limit: z.enum(["credential", "daemon"]),
+});
+export type DashboardWatchLimitDetails = z.infer<typeof DashboardWatchLimitDetailsSchema>;
+
+/**
+ * Validate the `params` of a `dashboard.invalidated` notification. The value returned holds only
+ * the members this contract names. A refusal is not a reason to ignore the notification: a
+ * consumer that cannot read one rereads everything it holds.
+ */
+export function parseDashboardInvalidated(value: unknown): DashboardDecodeResult<DashboardInvalidatedParams> {
+  const bounds = projectionOutOfBounds(value);
+  if (bounds) return projectionRefusal(bounds);
+  const parsed = DashboardInvalidatedParamsSchema.safeParse(value);
+  return parsed.success ? { ok: true, value: parsed.data } : projectionInvalid(parsed.error);
+}
 
 /** Reads of `dashboard.*` one credential or browser session may make in {@link DASHBOARD_RATE_WINDOW_MS}. */
 export const DASHBOARD_READS_PER_MINUTE = 120;
