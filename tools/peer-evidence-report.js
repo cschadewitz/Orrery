@@ -43,8 +43,9 @@ const STATUSES = new Set(["passed", "failed", "incomplete"]);
 /**
  * One run's status from its structured results, never from its own `status` field alone: failed if
  * an invariant broke or a case failed, incomplete if a required case was skipped or is absent,
- * passed otherwise. Throws on a run whose shape is not evidence, or whose recorded status says
- * more than its results do.
+ * passed otherwise. Throws on a run whose shape is not evidence: a case row twice, a recorded
+ * status that disagrees with its results in either direction (a recorded failure is never read
+ * as a pass), or a recorded `missing` that names other cases than its rows leave unrun.
  */
 export function judgeRun(run, index = 0) {
   const where = `run ${index} (seed ${run?.seed})`;
@@ -59,6 +60,9 @@ export function judgeRun(run, index = 0) {
   for (const f of run.faults)
     if (!REQUIRED_CASES.includes(f?.fault) || !RESULTS.has(f.result) || typeof f.outcome !== "string")
       bad(`a case with an unknown name or result: ${JSON.stringify(f?.fault)} ${JSON.stringify(f?.result)}`);
+  const rows = run.faults.map((f) => f.fault);
+  const twice = rows.filter((name, at) => rows.indexOf(name) !== at);
+  if (twice.length) bad(`a case recorded more than once: ${[...new Set(twice)].join(", ")}`);
   for (const i of run.invariants)
     if (typeof i?.name !== "string" || typeof i.held !== "boolean") bad("an invariant without a name or held");
   const absent = REQUIRED_CASES.filter((name) => !run.faults.some((f) => f.fault === name));
@@ -66,7 +70,10 @@ export function judgeRun(run, index = 0) {
   const missing = [...skipped, ...absent];
   const failed = run.invariants.some((i) => !i.held) || run.faults.some((f) => f.result === "failed");
   const status = failed ? "failed" : missing.length ? "incomplete" : "passed";
-  if (run.status === "passed" && status !== "passed") bad(`recorded as passed, but its results are ${status}`);
+  if (run.status !== status) bad(`recorded as ${run.status}, but its results are ${status}`);
+  const recorded = [...run.missing].sort();
+  if (recorded.length !== missing.length || [...missing].sort().some((name, at) => recorded[at] !== name))
+    bad(`recorded as missing ${JSON.stringify(run.missing)}, but its case rows leave ${JSON.stringify(missing)} unrun`);
   return { status, missing };
 }
 

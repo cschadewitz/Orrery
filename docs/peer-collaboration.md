@@ -241,10 +241,12 @@ node tools/peer-evidence-report.js /tmp/peer-evidence.json --out peer-evidence.m
 ```
 
 The report checks the evidence's structure before it renders anything, and judges each run's
-status from its results rather than trusting the recorded one. It states the level first, then
-each seed's status, each required case with how many runs passed, failed or skipped it and why,
-where each delivery ended and every invariant. It exits 0 only when every run passed, 1 when one
-failed and 3 when none failed but one is incomplete. Its figures state the test's size and make
+status from its results rather than trusting the recorded one. It refuses, with no report and a
+non-zero exit, a run that records a case twice, whose recorded status disagrees with its results
+in either direction, or whose recorded missing cases are not the ones its rows leave unrun. It
+states the level first, then each seed's status, each required case with how many runs passed,
+failed or skipped it and why, where each delivery ended and every invariant. It exits 0 only when
+every run passed, 1 when one failed and 3 when none failed but one is incomplete. Its figures state the test's size and make
 no latency promise.
 
 ## For contributors: the contract

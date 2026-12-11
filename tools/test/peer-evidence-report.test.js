@@ -1,7 +1,7 @@
 // The five-agent evidence report (#1856, C6): rendered from a real run of the proof, honest about
 // its level and about skipped cases, and loud on a file that is not evidence.
 import { execFileSync } from "node:child_process";
-import { mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { existsSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
@@ -37,7 +37,8 @@ async function command(doc) {
     } catch (error) {
       status = error.status;
     }
-    return { status, report: readFileSync(output, "utf8") };
+    // A refused file writes no report.
+    return { status, report: existsSync(output) ? readFileSync(output, "utf8") : undefined };
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }
@@ -82,6 +83,43 @@ describe("the peer evidence report", () => {
     const odd = await evidence([4]);
     odd.runs[0].faults[0].result = "maybe";
     expect(() => renderPeerEvidence(odd)).toThrow(/unknown name or result/);
+  });
+
+  it("never upgrades a run recorded as failed or incomplete, from the command line either", async () => {
+    // Every case ran and every invariant held, but the run says it failed: refused, never exit 0.
+    const failed = await evidence([2], true);
+    failed.runs[0].status = "failed";
+    expect(() => renderPeerEvidence(failed)).toThrow(/recorded as failed, but its results are passed/);
+    const { status, report } = await command(failed);
+    expect(status).not.toBe(0);
+    expect(report).toBeUndefined();
+
+    const incomplete = await evidence([2], true);
+    incomplete.runs[0].status = "incomplete";
+    expect(() => renderPeerEvidence(incomplete)).toThrow(/recorded as incomplete, but its results are passed/);
+    // A case failed, yet the run says only incomplete: its results are worse, and still refused.
+    const understated = await evidence([4]);
+    understated.runs[0].faults.find((f) => f.result === "passed").result = "failed";
+    expect(() => renderPeerEvidence(understated)).toThrow(/recorded as incomplete, but its results are failed/);
+  });
+
+  it("refuses a recorded missing list that disagrees with the case rows", async () => {
+    const unlisted = await evidence([4]);
+    unlisted.runs[0].missing = ["restart-daemon"];
+    expect(() => renderPeerEvidence(unlisted)).toThrow(/recorded as missing \["restart-daemon"\]/);
+    const extra = await evidence([2], true);
+    extra.runs[0].missing = ["steer"];
+    expect(() => renderPeerEvidence(extra)).toThrow(/case rows leave \[\] unrun/);
+  });
+
+  it("refuses a case recorded twice", async () => {
+    const doc = await evidence([2], true);
+    const run = doc.runs[0];
+    // A second, failed row for a case would otherwise hide behind the first one's pass.
+    run.faults.push({ ...run.faults.find((f) => f.fault === "steer"), result: "failed" });
+    run.status = "failed";
+    expect(() => renderPeerEvidence(doc)).toThrow(/a case recorded more than once: steer/);
+    expect((await command(doc)).status).not.toBe(0);
   });
 
   it("requires exactly the cases the driver knows", () => {
