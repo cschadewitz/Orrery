@@ -697,6 +697,31 @@ The tests for this route use a synthetic listener harness that speaks as `tailsc
 the Unix socket; they are not a live tailnet. Qualification on a real tailnet is tracked
 separately in #2016.
 
+#### Enrolling a member for a hub's dashboard (incubating)
+
+One daemon can show other daemons' work on its dashboard: the hub reads its members (#2012). The
+first step is a credential for the hub on each member, separate from the one delegation uses
+(#2011). A member is an entry in the hub's `remotes:`, as in setup 4; it does not need a
+delegating agent. On the hub, with the flag on for both machines' Orrery:
+
+```sh
+export ORRERY_INCUBATING=daemon-dashboard
+# the first time, with the member's host key fingerprint (or --tailnet); later, the pin on file is enough
+orrery remote enroll build-box --dashboard --host-key SHA256:...
+```
+
+The member's own CLI issues the credential over the pinned ssh, from the `dashboard` preset: it
+reads and can change nothing. It is saved for your user alone in
+`auth/remotes/build-box.dashboard.<credential id>.token` and expires after 90 days (or at
+`--expires-at <date>`). Run the same command again to renew it: within 30 days of the expiry it
+issues a new one and revokes the old one on the member, and `--issue` replaces it at once.
+
+It is independent of delegation. `orrery auth revoke <id>` on the member for either credential
+leaves the other working, and enrolling one never touches the other's files. If the member's
+Orrery is older than the `dashboard` preset, or its CLI runs without the flag, enrollment says
+so and saves nothing. The details are in
+[daemon security](daemon-security.md#dashboard-incubating).
+
 ### Windows hosts
 
 Tailscale SSH has no Windows server, so a Windows x64 host uses the OpenSSH Server that Windows

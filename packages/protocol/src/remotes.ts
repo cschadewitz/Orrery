@@ -15,6 +15,13 @@
  *
  * New method names in `hello.methods`: a 2.12 client never calls them, and the app offers its
  * Remote daemons section only to a daemon that lists them. A `--read-only` daemon lists neither.
+ *
+ * Enrollment purposes (#2011, protocol 2.153): an enrollment is for a purpose, `delegation` (all
+ * of the above, and the default) or `dashboard` (a hub's read-only credential on a member, behind
+ * the incubating `daemon-dashboard` flag). `remotes.enroll` takes `purpose`, and with the flag on
+ * each `remotes.list` row carries `purposes`: the enrollment state of every purpose but
+ * delegation, by name. Each purpose has its own credential on the remote, so one is renewed or
+ * revoked without the other.
  */
 import { z } from "zod";
 
@@ -81,6 +88,40 @@ export const RemoteEnrollmentViewSchema = z.discriminatedUnion("state", [
 ]);
 export type RemoteEnrollmentView = z.infer<typeof RemoteEnrollmentViewSchema>;
 
+/**
+ * What a remote's credential is for (#2011, protocol 2.153). `delegation` is what enrollment
+ * meant before purposes, and what a request that names none means. A further purpose is one
+ * more name here (the coordinator workstream plans `coordinator`, #1897).
+ */
+export const REMOTE_ENROLLMENT_PURPOSES = ["delegation", "dashboard"] as const;
+export const RemoteEnrollmentPurposeSchema = z.enum(REMOTE_ENROLLMENT_PURPOSES);
+export type RemoteEnrollmentPurpose = z.infer<typeof RemoteEnrollmentPurposeSchema>;
+
+/**
+ * What a remote's enrollment for a purpose other than delegation says (#2011): the credential's
+ * public id and when it expires, never a token. Not strict, so a later field is dropped by a
+ * client that does not know it instead of failing the row.
+ */
+export const RemotePurposeEnrollmentViewSchema = z.discriminatedUnion("state", [
+  /** No record: the remote holds no credential of this daemon's for the purpose. */
+  z.object({ state: z.literal("none") }),
+  /** A record is on file, but it cannot be read or is for another remote: enroll again. */
+  z.object({ state: z.literal("unreadable") }),
+  z.object({
+    state: z.literal("enrolled"),
+    workspaceId: z.string(),
+    principalId: z.string(),
+    /** The credential's public id, never its secret. */
+    credentialId: z.string(),
+    enrolledAt: z.string(),
+    /** When the credential expires on the remote. Enrolling again before then renews it. */
+    expiresAt: z.string().optional(),
+    /** Whether the configured route is the one the record was enrolled over. */
+    routeCurrent: z.boolean(),
+  }),
+]);
+export type RemotePurposeEnrollmentView = z.infer<typeof RemotePurposeEnrollmentViewSchema>;
+
 export const RemoteViewSchema = z
   .object({
     id: z.string(),
@@ -98,6 +139,14 @@ export const RemoteViewSchema = z
     /** Whether a credential file is saved at the configured path (never its contents). */
     credentialSaved: z.boolean(),
     enrollment: RemoteEnrollmentViewSchema,
+    /**
+     * The remote's enrollment for each purpose other than delegation that this daemon can enroll
+     * (#2011, protocol 2.153), by purpose name: `dashboard` with the incubating `daemon-dashboard`
+     * flag on. Absent when the daemon offers none, which is every daemon with the flag off, so
+     * such a row is what it was before 2.153. A record keyed by name: a purpose added later
+     * arrives as one more key, which a client that does not know it leaves alone.
+     */
+    purposes: z.record(z.string().max(40), RemotePurposeEnrollmentViewSchema).optional(),
   })
   .strict();
 export type RemoteView = z.infer<typeof RemoteViewSchema>;
@@ -138,11 +187,33 @@ export const RemotesEnrollParamsSchema = z
      * a daemon that lists `remotes.binding`.
      */
     expect: Binding.optional(),
+    /**
+     * What the credential is for (#2011, protocol 2.153). Left out: `delegation`. A daemon from
+     * before 2.153 refuses the key (these params are strict), so it never enrolls for delegation
+     * what was asked for another purpose. `dashboard` needs the daemon's incubating
+     * `daemon-dashboard` flag, and its credential is always issued by the remote (the `dashboard`
+     * preset, read-only, with an expiry): `credential` is refused with it. Enrolling again
+     * before the expiry renews it; `rotate` replaces it at once.
+     */
+    purpose: RemoteEnrollmentPurposeSchema.optional(),
+    /**
+     * When the issued credential is to expire, for a purpose whose credentials do (`dashboard`).
+     * Left out: the purpose's own lifetime from now. Naming one always issues a new credential.
+     */
+    expiresAt: z.iso.datetime().optional(),
   })
   .strict()
   .refine((p) => !(p.credential !== undefined && p.rotate), {
     message: "rotate asks the remote to issue a credential; it cannot be combined with a saved one",
     path: ["rotate"],
+  })
+  .refine((p) => !(p.credential !== undefined && (p.purpose ?? "delegation") !== "delegation"), {
+    message: "a credential for this purpose is issued by the remote during enrollment; it cannot be pasted",
+    path: ["credential"],
+  })
+  .refine((p) => !(p.expiresAt !== undefined && (p.purpose ?? "delegation") === "delegation"), {
+    message: "a delegation credential does not expire; expiresAt goes with another purpose",
+    path: ["expiresAt"],
   });
 export type RemotesEnrollParams = z.input<typeof RemotesEnrollParamsSchema>;
 

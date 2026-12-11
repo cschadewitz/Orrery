@@ -356,10 +356,10 @@ that the two match. A method that is missing from the table is refused with
 | `secrets.list` | `secrets.read` | workspace-wide; filtered to the caller's grant | — |
 | `secrets.check` | `secrets.read` | workspace-wide; filtered to the caller's grant | — |
 | `judge.status` | `config.read` | workspace-wide; the caller's own grants; never a key or value | — |
-| `remotes.list` | `config.read` | workspace-wide; the active configuration's delegation remotes with their pinned fingerprints and enrollment record (credential id only, never a token) (#1206) | — |
+| `remotes.list` | `config.read` | workspace-wide; the active configuration's delegation remotes with their pinned fingerprints and enrollment record (credential id only, never a token) (#1206); with the `daemon-dashboard` flag on, each row also carries `purposes`: the enrollment state of every purpose but delegation (2.153, #2011), again a credential id and its expiry and never a token | — |
 | `remotes.binding` | `config.read` | workspace-wide; one remote as it resolves now and an opaque hash over its entry, credential file, credential id, enrollment record and pins (never a token); `remotes.enroll` with it as `expect` refuses a remote that changed since, before contacting it (#1229) | — |
 | `remotes.tailnetBinding` | `config.read` | as `remotes.binding`, plus the tailnet node ID and name a remote is bound to (2.21, `tailnet-hosts` flag only); the only read a bound remote is reviewed through: `remotes.binding`, and `remotes.enroll` without `expect`, refuse one (reason `tailnet-bound`) (#1229) | — |
-| `remotes.enroll` | `config.write` | additionally config.read; workspace-wide; absent on `--read-only`; refused unless the daemon still holds a first-run workspace's writer fence; pins the host keys the caller gave and saves (pasted) or has the remote issue the credential under the enrollment lock, as `orrery remote enroll` (#1206); with `expect`, refused before anything is contacted, saved or issued unless the remote still has that binding (#1229); the audit target is the remote `id` only | mutation |
+| `remotes.enroll` | `config.write` | additionally config.read; workspace-wide; absent on `--read-only`; refused unless the daemon still holds a first-run workspace's writer fence; pins the host keys the caller gave and saves (pasted) or has the remote issue the credential under the enrollment lock, as `orrery remote enroll` (#1206); with `expect`, refused before anything is contacted, saved or issued unless the remote still has that binding (#1229); with `purpose` (2.153, #2011) it enrolls for that purpose instead of delegation: `dashboard` needs the `daemon-dashboard` flag, takes no pasted credential, and has the remote issue a read-only, expiring one into that purpose's own files; the audit target is the remote `id` only, whatever the purpose | mutation |
 | `memory.list` | `memory.read` | workspace-wide; only with the `project-memory` flag on; shared entries and the caller's own person's, decided from the exact credential (memory-people.ts); another person's entries are never listed (#1397) | — |
 | `memory.get` | `memory.read` | as `memory.list`; another person's entry answers not found (#1397) | — |
 | `memory.add` | `memory.write` | flag on; absent on `--read-only`; the daemon owner's entry is active with trust `stated`, anyone else's is a shared proposal; the place is named by kind and filled in from the workspace identity and its configured `memory.repo`; redacted with the configured secrets; the audit target names no text (#1397) | mutation |
@@ -728,6 +728,62 @@ ordinary bearer credential, accepted on every daemon API with its full grants. A
 `--preset dashboard` reads every workflow and run plus host telemetry through any read method a
 client could call, not only through the page. Treat it as any other daemon credential: set
 `--expires-at`, keep it off shared devices, and revoke it when the device is done with it.
+
+**A hub's credential on a member (#2011).** A daemon that will read another daemon for its
+dashboard (the hub reading a member, #2012) holds a credential there that is separate from the
+one delegation uses. Enrollment has a *purpose*:
+
+| Purpose | Enrolled with | Credential the remote issues | Files beside the config (`auth/remotes/`) |
+| --- | --- | --- | --- |
+| `delegation` (the default) | `orrery remote enroll <id>` | `client` preset, scoped to the delegated workflows and the parent's own runs; until revoked | `<id>.json`, `<id>.<credential id>.token`, `<id>.json.pending-revoke` |
+| `dashboard` | `orrery remote enroll <id> --dashboard` | `dashboard` preset: reads only, every workflow and run; expires (90 days, or `--expires-at`) | `<id>.dashboard.json`, `<id>.dashboard.<credential id>.token`, `<id>.dashboard.json.pending-revoke` |
+
+What the purposes share is what says which machine the remote is: the host-key pins
+(`<id>.known_hosts`, and `.jump`) and one enrollment lock per remote. Every purpose verifies the
+hops the same way, against a pin already on file or a fingerprint you give, and refuses before
+ssh starts otherwise. Everything else is per purpose, so:
+
+- **Either is revoked without the other.** `orrery auth revoke <credential id>` on the member
+  ends that one credential. Revoking the dashboard credential leaves delegation to the member
+  working; revoking the delegation credential leaves the hub reading. Re-enrolling or rotating
+  one never reads or writes the other's record, credential file or journal.
+- **The hub's credential cannot change anything on a member.** It is issued by the member's own
+  CLI from the `dashboard` preset (`runs.read`, `artifacts.read`, `workflows.read`, `plan.read`,
+  `agents.read`, `host.telemetry.read`), over the same pinned ssh. Enrollment keeps it only if
+  the record the member printed holds nothing but those permissions, no grant outside
+  `permissions` (secrets, capabilities, disclosures, plan or memory grants) and an expiry, and if
+  the member's daemon then lists no method for it that this release knows as a mutation, a
+  decision or a configuration method. Anything else is refused, revoked on the member and not
+  saved. The purpose takes no credential a person saved or pasted, so the hub cannot be handed a
+  broader one. A member's daemon enforces the grant on every call, as for any credential: used
+  directly against the member, it is refused every mutation, decision and configuration method
+  in the matrix above. Like any `dashboard` token it is still an ordinary bearer credential for
+  the member's read methods, so it is stored readable only by the daemon's user and expires.
+- **Checked before it is sent.** A reader on the hub gets the credential only through the
+  enrolled link (`enrolledLink` in `packages/daemon/src/delegation/links.ts`): a remote that is
+  not enrolled for the purpose, whose record is unreadable or another remote's or another
+  purpose's, whose configured route is not the enrolled one, whose credential file is not the
+  enrolled credential, or whose credential has expired, is refused with nothing connected to and
+  nothing sent. ssh then goes only to the pinned hosts and only while they present the enrolled
+  keys. The member's first answer must name the enrolled workspace and principal; a daemon that
+  names another is refused there and asked nothing else. As with delegation, that first exchange
+  carries the credential (the daemon answers nothing without one), so a different store behind
+  the same host key and port is detected on its first answer, not before it.
+- **Renewal.** Enrolling again within 30 days of the expiry issues a new credential and revokes
+  the old one on the member; before that it reuses the one on file. `--issue` replaces it at
+  once. A credential that could not be revoked stays in that purpose's journal, with a warning,
+  until the next enrollment of that purpose settles it.
+- **Refusals.** Without the incubating flag on the hub, `--dashboard` and `remotes.enroll` with
+  `purpose: dashboard` are refused by name before anything is read. A member whose Orrery has no
+  `dashboard` preset, or whose CLI runs without the flag, refuses to issue: enrollment then fails
+  saying which, and saves nothing (no record, credential, journal entry or pin). On Windows,
+  which cannot order the files across a power loss, a hub cannot enroll for the dashboard yet.
+- **Rolling back.** The delegation files are written exactly as before purposes, and a release
+  from before them never opens the `dashboard` files, so it still delegates.
+
+A further purpose is one more entry in the same table (`PURPOSES` in
+`packages/daemon/src/delegation/purposes.ts`); the coordinator workstream plans `coordinator`
+(#1897).
 
 **Where it is.** `orrery dashboard status` says whether a daemon in this workspace serves the
 dashboard, each listener and its address, and the daemon's role (asked of the daemon with

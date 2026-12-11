@@ -25,6 +25,12 @@
  * in its own generation file beside the config. The record is the commit point: until it is
  * replaced the previous generation stays in use. Credentials enrollment issued and no longer
  * uses are revoked only on the daemon that issued them, and listed as pending until they are.
+ *
+ * An enrollment has a **purpose** (#2011, `purposes.ts`): `delegation`, everything above and the
+ * default, or another (`dashboard`, a hub's read-only credential on a member). Each purpose has
+ * its own record, credential generation file and pending-revoke journal, so one is renewed or
+ * revoked without touching another. The host-key pins and the enrollment lock are per remote and
+ * shared: every purpose verifies the same hops the same way.
  */
 import { createHash, randomUUID } from "node:crypto";
 import {
@@ -43,13 +49,7 @@ import { hostname } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { z } from "zod";
 import { OrreryError, type RemoteDaemonSpec } from "@orrery/core";
-import {
-  daemonRelation,
-  formatProtocolVersion,
-  HelloResultSchema,
-  helloOffer,
-  OperatorDiscoverySchema,
-} from "@orrery/protocol";
+import { HelloResultSchema, helloOffer, OperatorDiscoverySchema } from "@orrery/protocol";
 import {
   LEGACY_SERVER_COMMAND,
   markPinEnrolled,
@@ -60,7 +60,17 @@ import {
   withLegacyServerCommand,
 } from "@orrery/protocol/remote-access";
 import { tailnetHostResolver } from "@orrery/protocol/tailnet";
-import { DELEGATION_METHODS } from "./daemon-session.js";
+import {
+  DEFAULT_PURPOSE,
+  PURPOSES,
+  purposeLabelPattern,
+  purposeRecordName,
+  purposeTokenFileName,
+  purposeTokenFilePattern,
+  type EnrollmentPurpose,
+  type IssuedCredential,
+  type NamedPurpose,
+} from "./purposes.js";
 import { DelegationReceipts } from "./receipts.js";
 import { RemoteDaemonClient, RemoteFault } from "./remote-client.js";
 
@@ -114,49 +124,98 @@ export function sameRoute(a: EnrolledRoute, b: EnrolledRoute): boolean {
   return JSON.stringify(EnrolledRouteSchema.parse(a)) === JSON.stringify(EnrolledRouteSchema.parse(b));
 }
 
-/** The label an issued credential carries on the remote: unique to the one issuing request. */
-const LABEL = /^orrery-delegation-[a-z0-9][a-z0-9-]{0,62}-[0-9a-f]{16}$/;
+const CREDENTIAL_ID = /^[A-Za-z0-9_-]{12}$/;
 
-export const EnrollmentSchema = z
-  .object({
-    version: z.literal(1),
-    profile: z.string().min(1),
-    route: EnrolledRouteSchema,
-    /** `SshTunnel.pinnedKeys` after the enrolling connect: the server's (and jump host's) keys. */
-    keys: z.string().min(1),
-    workspaceId: z.string().min(1),
-    principalId: z.string().min(1),
-    /** The id half of the enrolled credential (`orca1.<id>.<secret>`). Never the secret. */
-    credentialId: z.string().regex(/^[A-Za-z0-9_-]{12}$/),
-    enrolledAt: z.string(),
-    /** Enrollment issued this credential (#883 part 4), so a later enrollment may revoke it. */
-    issued: z.literal(true).optional(),
-    /**
-     * The credential's own file beside this record (`<id>.<credential id>.token`): one enrollment
-     * issued, or (without `issued`) one a person pasted for the app to save (#1206). A
-     * generation file of its own, so the previous record's credential stays where it was until
-     * this record replaces it.
-     */
-    tokenFile: z
-      .string()
-      .regex(/^[a-z0-9][a-z0-9-]{0,62}\.[A-Za-z0-9_-]{12}\.token$/)
-      .optional(),
-    /** The unique label it was issued under on the remote: how its issuer finds it to revoke it. */
-    label: z.string().regex(LABEL).optional(),
-  })
-  .strict()
-  .refine(
-    (r) => (r.issued === true) === (r.label !== undefined) && (r.issued !== true || r.tokenFile !== undefined),
-    "issued, tokenFile and label go together",
-  )
-  .refine(
-    (r) => r.tokenFile === undefined || r.tokenFile === `${r.profile}.${r.credentialId}.token`,
-    "tokenFile names another credential",
+/** What every purpose's record holds. The delegation record is exactly this (see below). */
+const enrollmentShape = (purpose: EnrollmentPurpose) => ({
+  version: z.literal(1),
+  profile: z.string().min(1),
+  route: EnrolledRouteSchema,
+  /** `SshTunnel.pinnedKeys` after the enrolling connect: the server's (and jump host's) keys. */
+  keys: z.string().min(1),
+  workspaceId: z.string().min(1),
+  principalId: z.string().min(1),
+  /** The id half of the enrolled credential (`orca1.<id>.<secret>`). Never the secret. */
+  credentialId: z.string().regex(CREDENTIAL_ID),
+  enrolledAt: z.string(),
+  /** Enrollment issued this credential (#883 part 4), so a later enrollment may revoke it. */
+  issued: z.literal(true).optional(),
+  /**
+   * The credential's own file beside this record (`<id>.<credential id>.token`, or
+   * `<id>.<purpose>.<credential id>.token` for a purpose other than delegation): one enrollment
+   * issued, or (without `issued`) one a person pasted for the app to save (#1206). A
+   * generation file of its own, so the previous record's credential stays where it was until
+   * this record replaces it.
+   */
+  tokenFile: z.string().regex(purposeTokenFilePattern(purpose)).optional(),
+  /** The unique label it was issued under on the remote: how its issuer finds it to revoke it. */
+  label: z.string().regex(purposeLabelPattern(purpose)).optional(),
+});
+
+const coherent = <T extends z.ZodType<Enrollment>>(schema: T, purpose: EnrollmentPurpose) =>
+  schema
+    .refine(
+      (r) => (r.issued === true) === (r.label !== undefined) && (r.issued !== true || r.tokenFile !== undefined),
+      "issued, tokenFile and label go together",
+    )
+    .refine(
+      (r) => r.tokenFile === undefined || r.tokenFile === purposeTokenFileName(r.profile, r.credentialId, purpose),
+      "tokenFile names another credential",
+    );
+
+/**
+ * A remote's enrollment. `purpose` and `expiresAt` are only ever on a record of a purpose other
+ * than delegation (#2011), which lives in a file of its own.
+ */
+export interface Enrollment {
+  version: 1;
+  profile: string;
+  route: EnrolledRoute;
+  keys: string;
+  workspaceId: string;
+  principalId: string;
+  credentialId: string;
+  enrolledAt: string;
+  issued?: true | undefined;
+  tokenFile?: string | undefined;
+  label?: string | undefined;
+  /** What the credential is for. Absent on a delegation record. */
+  purpose?: NamedPurpose | undefined;
+  /** When the issued credential expires on the remote, as the remote stated it. */
+  expiresAt?: string | undefined;
+}
+
+/**
+ * The delegation record, `<id>.json`: the shape from before purposes, strict, and never given a
+ * key that release does not know, so it still reads what this one writes.
+ */
+export const EnrollmentSchema = coherent(z.object(enrollmentShape(DEFAULT_PURPOSE)).strict(), DEFAULT_PURPOSE);
+
+/** A record of any other purpose, `<id>.<purpose>.json`: it names its purpose, and may expire. */
+const purposeEnrollmentSchema = (purpose: NamedPurpose) =>
+  coherent(
+    z
+      .object({
+        ...enrollmentShape(purpose),
+        purpose: z.literal(purpose),
+        expiresAt: z.iso.datetime().optional(),
+      })
+      .strict(),
+    purpose,
   );
-export type Enrollment = z.infer<typeof EnrollmentSchema>;
 
+function enrollmentSchemaFor(purpose: EnrollmentPurpose): z.ZodType<Enrollment> {
+  return purpose === DEFAULT_PURPOSE ? EnrollmentSchema : purposeEnrollmentSchema(purpose);
+}
+
+/** The delegation record's file. Its lock (`.lock`) is the remote's one enrollment lock. */
 export function enrollmentFile(configDir: string, remoteId: string): string {
   return resolve(configDir, "auth", "remotes", `${remoteId}.json`);
+}
+
+/** A purpose's record file for a remote (#2011). Delegation's is `enrollmentFile`. */
+export function purposeEnrollmentFile(configDir: string, remoteId: string, purpose: EnrollmentPurpose): string {
+  return resolve(configDir, "auth", "remotes", purposeRecordName(remoteId, purpose));
 }
 
 /** The credential id of an Orrery token. */
@@ -164,8 +223,11 @@ export function credentialIdOf(token: string): string {
   return token.split(".")[1] ?? "";
 }
 
-/** The enrollment record, or undefined when the remote was never enrolled. Unreadable refuses. */
-export function readEnrollment(file: string): Enrollment | undefined {
+/**
+ * The enrollment record, or undefined when the remote was never enrolled. Unreadable refuses,
+ * and so does a record of another purpose than the one asked for.
+ */
+export function readEnrollment(file: string, purpose: EnrollmentPurpose = DEFAULT_PURPOSE): Enrollment | undefined {
   let text: string;
   try {
     text = readFileSync(file, "utf8");
@@ -173,7 +235,7 @@ export function readEnrollment(file: string): Enrollment | undefined {
     if ((error as NodeJS.ErrnoException).code === "ENOENT") return undefined;
     throw error;
   }
-  return EnrollmentSchema.parse(JSON.parse(text));
+  return enrollmentSchemaFor(purpose).parse(JSON.parse(text));
 }
 
 /**
@@ -266,19 +328,33 @@ export interface IssueRequest {
   principal: string;
   /** Issue a new credential even when the one an earlier enrollment issued still serves. */
   rotate?: boolean;
+  /**
+   * When the credential is to expire, for a purpose whose credentials do (#2011). Left out, the
+   * purpose's own lifetime from now. Naming a date always issues a new credential.
+   */
+  expiresAt?: Date;
 }
 
 export interface EnrollOptions {
   remote: RemoteDaemonSpec;
   profile: ConnectionProfile;
   knownHostsFile: string;
+  /**
+   * What the credential is for (#2011). Left out: delegation. Any other purpose is enrolled only
+   * with `issue`, into `file`, its own record (`purposeEnrollmentFile`).
+   */
+  purpose?: EnrollmentPurpose;
+  /** The purpose's record: `enrollmentFile` for delegation, else `purposeEnrollmentFile`. */
   file: string;
   /**
    * The workflows this config's agents delegate to the remote. An issued credential must be
    * scoped to exactly these; a saved one must at least cover them.
    */
   workflows: readonly string[];
-  /** This daemon's delegation receipts (the store's `delegations/`): what still depends on the current enrollment. */
+  /**
+   * This daemon's delegation receipts (the store's `delegations/`): what still depends on the
+   * current enrollment. Read only for the delegation purpose.
+   */
   receiptsDir: string;
   /** A credential the person saved; or `issue`, to have the remote issue one. */
   token?: string;
@@ -323,9 +399,13 @@ interface Hop {
   state: ReturnType<typeof pinState>;
 }
 
-/** An issued credential's own file, beside the record: one per credential generation. */
-export function tokenFileName(remoteId: string, credentialId: string): string {
-  return `${remoteId}.${credentialId}.token`;
+/** An issued credential's own file, beside the record: one per credential generation and purpose. */
+export function tokenFileName(
+  remoteId: string,
+  credentialId: string,
+  purpose: EnrollmentPurpose = DEFAULT_PURPOSE,
+): string {
+  return purposeTokenFileName(remoteId, credentialId, purpose);
 }
 
 /** The token a record binds through its own generation file, or undefined when it has none or it is unreadable. */
@@ -347,45 +427,45 @@ export function readIssuedToken(file: string, record: Enrollment | undefined): s
  * proven (the entry's unique label found in that daemon's own credential list, over the same
  * route and keys, at the same workspace when known) and has revoked it.
  */
-const PendingRevokeSchema = z
-  .object({
-    /** The unique label it was issued under: how the issuing store is found, even without an id. */
-    label: z.string().regex(LABEL),
-    principal: z.string().min(1),
-    /** Unknown when the issuing answer never arrived or could not be trusted. */
-    credentialId: z
-      .string()
-      .regex(/^[A-Za-z0-9_-]{12}$/)
-      .optional(),
-    /** Its generation file (`<remote>.<credential id>.token`), kept until it is revoked. */
-    tokenFile: z
-      .string()
-      .regex(/^[a-z0-9][a-z0-9-]{0,62}\.[A-Za-z0-9_-]{12}\.token$/)
-      .optional(),
-    route: EnrolledRouteSchema,
-    keys: z.string().min(1),
-    /** Unknown when enrollment stopped before the daemon named its workspace. */
-    workspaceId: z.string().min(1).optional(),
-    reason: z.string(),
-    since: z.string(),
-    /** Why the last attempt left it here, for the person. */
-    unresolved: z.string().optional(),
-  })
-  .strict()
-  .refine(
-    (p) =>
-      p.tokenFile === undefined || (p.credentialId !== undefined && p.tokenFile.endsWith(`.${p.credentialId}.token`)),
-    "tokenFile names another credential",
-  );
-type PendingRevoke = z.infer<typeof PendingRevokeSchema>;
-const PendingRevokesSchema = z.object({ version: z.literal(1), entries: z.array(PendingRevokeSchema) }).strict();
+const pendingRevokeSchema = (purpose: EnrollmentPurpose) =>
+  z
+    .object({
+      /** The unique label it was issued under: how the issuing store is found, even without an id. */
+      label: z.string().regex(purposeLabelPattern(purpose)),
+      principal: z.string().min(1),
+      /** Unknown when the issuing answer never arrived or could not be trusted. */
+      credentialId: z.string().regex(CREDENTIAL_ID).optional(),
+      /** Its generation file (`<remote>.<credential id>.token`), kept until it is revoked. */
+      tokenFile: z.string().regex(purposeTokenFilePattern(purpose)).optional(),
+      route: EnrolledRouteSchema,
+      keys: z.string().min(1),
+      /** Unknown when enrollment stopped before the daemon named its workspace. */
+      workspaceId: z.string().min(1).optional(),
+      reason: z.string(),
+      since: z.string(),
+      /** Why the last attempt left it here, for the person. */
+      unresolved: z.string().optional(),
+    })
+    .strict()
+    .refine(
+      (p) =>
+        p.tokenFile === undefined || (p.credentialId !== undefined && p.tokenFile.endsWith(`.${p.credentialId}.token`)),
+      "tokenFile names another credential",
+    );
+type PendingRevoke = z.infer<ReturnType<typeof pendingRevokeSchema>>;
+/**
+ * One journal per purpose, beside its record. Delegation's is the file and the schema from
+ * before purposes; another purpose's entries are never written into it.
+ */
+const pendingRevokesSchema = (purpose: EnrollmentPurpose) =>
+  z.object({ version: z.literal(1), entries: z.array(pendingRevokeSchema(purpose)) }).strict();
 
 export function pendingRevokeFile(file: string): string {
   return `${file}.pending-revoke`;
 }
 
 /** Credentials still to be revoked for this remote. Unreadable refuses, so none is forgotten. */
-export function readPendingRevokes(file: string): PendingRevoke[] {
+export function readPendingRevokes(file: string, purpose: EnrollmentPurpose = DEFAULT_PURPOSE): PendingRevoke[] {
   let text: string;
   try {
     text = readFileSync(pendingRevokeFile(file), "utf8");
@@ -393,7 +473,7 @@ export function readPendingRevokes(file: string): PendingRevoke[] {
     if ((error as NodeJS.ErrnoException).code === "ENOENT") return [];
     throw error;
   }
-  return PendingRevokesSchema.parse(JSON.parse(text)).entries;
+  return pendingRevokesSchema(purpose).parse(JSON.parse(text)).entries;
 }
 
 function writePendingRevokes(file: string, entries: readonly PendingRevoke[]): void {
@@ -405,9 +485,21 @@ function writePendingRevokes(file: string, entries: readonly PendingRevoke[]): v
 }
 
 /**
+ * The remote's one enrollment lock, whatever the purpose (#2011): beside the delegation record,
+ * where it was before purposes. Every purpose's enrollment may pin a host key, and the pins are
+ * shared, so two never run at once.
+ */
+function enrollmentLockBase(options: Pick<EnrollOptions, "file" | "remote" | "purpose">): string {
+  return (options.purpose ?? DEFAULT_PURPOSE) === DEFAULT_PURPOSE
+    ? options.file
+    : join(dirname(options.file), purposeRecordName(options.remote.id, DEFAULT_PURPOSE));
+}
+
+/**
  * Whether an enrollment of this remote is under way: its lock is held by a live process (or
  * by one this host cannot judge). Delegation does not start new work while it is, so nothing
- * new binds the generation the enrollment may replace.
+ * new binds the generation the enrollment may replace. `file` is the delegation record, whose
+ * lock every purpose's enrollment takes.
  */
 export function enrollmentInProgress(file: string): boolean {
   let text: string;
@@ -513,24 +605,42 @@ function deadOwner(text: string): boolean {
  * file, any newly pinned key) is written before it, and nothing the previous generation uses
  * is touched until it has been replaced, so an enrollment that fails or is cut off at any step
  * leaves the previous one working. Every issued credential that is not the active one is in
- * the revocation journal from before the step that could orphan it (see `PendingRevokeSchema`).
+ * the revocation journal from before the step that could orphan it (see `pendingRevokeSchema`).
  */
 export async function enrollRemote(options: EnrollOptions): Promise<Enrollment> {
   const id = options.remote.id;
+  const purpose = options.purpose ?? DEFAULT_PURPOSE;
+  const spec = PURPOSES[purpose];
   const refuse = (message: string, details: Record<string, unknown> = {}) =>
-    new OrreryError("DELEGATION_REFUSED", message, { reason: "not-enrolled", profile: id, ...details });
+    new OrreryError("DELEGATION_REFUSED", message, {
+      reason: "not-enrolled",
+      profile: id,
+      ...(purpose === DEFAULT_PURPOSE ? {} : { purpose }),
+      ...details,
+    });
   if ([options.token, options.stored, options.issue].filter((o) => o !== undefined).length !== 1)
     throw new OrreryError(
       "INTERNAL",
       "enrollRemote needs exactly one of a token, the stored credential or an issue request",
     );
-  if (options.issue && !options.workflows.length)
+  // A purpose that takes no saved credential holds only what the remote issued for it.
+  if (!spec.takesSaved && !options.issue)
+    throw refuse(
+      `The credential for ${spec.noun} on remote ${id} is issued by the remote during enrollment; one saved or pasted here is not taken. Nothing was sent.`,
+    );
+  if (options.issue?.expiresAt !== undefined && spec.lifetimeMs === undefined)
+    throw new OrreryError("INTERNAL", `a credential for ${spec.noun} does not expire`);
+  if (options.issue?.expiresAt !== undefined && !(options.issue.expiresAt.getTime() > Date.now()))
+    throw new OrreryError("CONFIG_INVALID", "The credential's expiry must be a future date and time.");
+  if (options.issue && spec.scopedToWorkflows && !options.workflows.length)
     throw refuse(`No agent delegates to remote ${id}, so there is no workflow to issue a credential for.`);
   if (options.issue && !durableEnrollment())
     throw refuse(
-      `Issuing the credential for remote ${id} during enrollment is not available on this platform yet: it cannot order the files it writes across a power loss. On the remote run \`orrery auth issue <name> --preset client --json\`, save the token beside this config, then enroll again.`,
+      spec.takesSaved
+        ? `Issuing the credential for remote ${id} during enrollment is not available on this platform yet: it cannot order the files it writes across a power loss. On the remote run \`orrery auth issue <name> --preset ${spec.preset} --json\`, save the token beside this config, then enroll again.`
+        : `Enrolling remote ${id} for ${spec.noun} is not available on this platform yet: it cannot order the files it writes across a power loss, and the credential for ${spec.noun} is only ever issued during enrollment.`,
     );
-  const unlock = lockEnrollment(options.file, id, options.issue !== undefined);
+  const unlock = lockEnrollment(enrollmentLockBase(options), id, options.issue !== undefined);
   try {
     options.locked?.();
     return await enrollLocked(options, refuse);
@@ -539,47 +649,27 @@ export async function enrollRemote(options: EnrollOptions): Promise<Enrollment> 
   }
 }
 
-/** What a credential proved it may do on the remote, checked against what delegation needs. */
-function checkAuthority(
-  hello: z.infer<typeof HelloResultSchema>,
-  discovery: z.infer<typeof OperatorDiscoverySchema>,
-  workflows: readonly string[],
-  exact: { principal: string } | undefined,
-): string | undefined {
-  if (!daemonRelation(hello.protocol))
-    return `it speaks protocol ${formatProtocolVersion(hello.protocol)}, which this daemon cannot delegate to`;
-  const missing = DELEGATION_METHODS.filter((m) => !hello.methods?.includes(m));
-  if (missing.length) return `it does not answer ${missing.join(", ")}`;
-  if (!discovery.operations.includes("runs.admit")) return "the credential may not start runs there";
-  const scope = discovery.scope;
-  if (exact) {
-    // An issued credential is exactly what was asked for: this daemon's principal, its own runs,
-    // and the delegated workflows, no more and no fewer.
-    if (discovery.principalId !== exact.principal) return `the credential answers for ${discovery.principalId}`;
-    if (scope.runs !== "owned") return "the credential may see runs it did not start";
-    const granted = scope.workflows === "*" ? ["*"] : [...scope.workflows].sort();
-    if (JSON.stringify(granted) !== JSON.stringify([...workflows].sort()))
-      return `the credential is scoped to ${granted.join(", ") || "no workflow"}, not ${workflows.join(", ")}`;
-    return undefined;
-  }
-  const uncovered = scope.workflows === "*" ? [] : workflows.filter((w) => !scope.workflows.includes(w));
-  if (uncovered.length) return `the credential may not start ${uncovered.join(", ")} there`;
-  return undefined;
-}
-
 async function enrollLocked(
   options: EnrollOptions,
   refuse: (message: string, details?: Record<string, unknown>) => OrreryError,
 ): Promise<Enrollment> {
   const id = options.remote.id;
+  const purpose = options.purpose ?? DEFAULT_PURPOSE;
+  const spec = PURPOSES[purpose];
   const route = routeOf(options.profile);
   const dir = dirname(options.file);
-  const receipts = new DelegationReceipts(options.receiptsDir);
+  // Only delegation's enrollment is bound by running delegations; another purpose reads none.
+  const receipts = spec.bindsDelegations ? new DelegationReceipts(options.receiptsDir) : undefined;
   // Read before anything is sent: an unreadable record or journal refuses here.
-  const previous = readEnrollment(options.file);
+  const previous = readEnrollment(options.file, purpose);
   // The active generation's credential is never pending, whatever a cut-off run left listed:
-  // this is how a run cut off just before or after its commit is reconciled.
-  let pending = readPendingRevokes(options.file).filter((p) => p.credentialId !== previous?.credentialId);
+  // this is how a run cut off just before or after its commit is reconciled. For a purpose other
+  // than delegation, an entry whose id was never learned is no generation's: it stays, even
+  // while no record is on file, so a credential issued by a first enrollment that was cut off is
+  // still found by its label. Delegation's journal is read exactly as it was before purposes.
+  let pending = readPendingRevokes(options.file, purpose).filter(
+    (p) => (purpose !== DEFAULT_PURPOSE && p.credentialId === undefined) || p.credentialId !== previous?.credentialId,
+  );
   const previousToken = readIssuedToken(options.file, previous);
   // The stored credential, resolved only now that this process holds the lock: another
   // enrollment that finished while this one waited has already replaced what was on file then.
@@ -594,7 +684,7 @@ async function enrollLocked(
   }
   // A re-enrollment is a new binding: delegations still running under the current one would be
   // stranded (and lose their credential on a rotation). They finish first.
-  if (previous) {
+  if (previous && receipts) {
     // Reservations were never sent under; backed out here, a session re-reserves them under
     // whatever this enrollment leaves active (it checks this lock before promoting one).
     receipts.unreserveAll(id);
@@ -662,6 +752,8 @@ async function enrollLocked(
       ...tailnetDial(options.profile),
     });
   let issuing: PendingRevoke | undefined;
+  /** The label of an issuing request the remote answered with a refusal (see `answeredRefusals`). */
+  let refusedLabel: string | undefined;
   let committed = false;
   /** A pasted credential's generation file this enrollment wrote, taken back unless it commits. */
   let staged: string | undefined;
@@ -671,6 +763,8 @@ async function enrollLocked(
   let keys: string | undefined;
   let workspaceId: string | undefined;
   const journal = () => writePendingRevokes(options.file, pending);
+  /** When the credential this enrollment ends with expires, for a purpose whose credentials do. */
+  let expiresAt: string | undefined;
   try {
     try {
       await tunnel.open();
@@ -726,7 +820,7 @@ async function enrollLocked(
           reason: "scope-changed",
           profile: id,
         });
-      return { discovery, problem: checkAuthority(hello, discovery, options.workflows, exact) };
+      return { discovery, problem: spec.authority({ hello, discovery, workflows: options.workflows, exact }) };
     };
 
     let token: string;
@@ -735,14 +829,18 @@ async function enrollLocked(
     let proven: z.infer<typeof OperatorDiscoverySchema> | undefined;
     // A credential this enrollment issued earlier is reused, provenance and all, while it is
     // still bound to this very route and these keys and still grants exactly what the config
-    // delegates; `--issue` (`rotate`), or any of those changing, issues a new one instead.
+    // delegates; `--issue` (`rotate`), or any of those changing, issues a new one instead. One
+    // that expires is reused only while it is not yet due for renewal, and never when a date is
+    // asked for: enrolling again before the expiry is how it is renewed (#2011).
     if (
       options.issue &&
       !options.issue.rotate &&
+      options.issue.expiresAt === undefined &&
       previous?.issued &&
       previousToken &&
       sameRoute(previous.route, route) &&
-      previous.keys === keys
+      previous.keys === keys &&
+      !renewalDue(previous, spec.lifetimeMs, spec.renewWithinMs)
     ) {
       const reused = await prove(previousToken, { principal: options.issue.principal });
       if (!reused.problem && reused.discovery.target.workspaceId === previous.workspaceId) {
@@ -750,13 +848,18 @@ async function enrollLocked(
         tokenFile = previous.tokenFile;
         label = previous.label;
         proven = reused.discovery;
+        expiresAt = previous.expiresAt;
       } else
         options.warn?.(
           `The credential issued for remote ${id} earlier no longer fits (${reused.problem ?? "the daemon names another workspace"}); issuing a new one.`,
         );
     }
     if (!proven && options.issue) {
-      label = `orrery-delegation-${id}-${randomUUID().replace(/-/g, "").slice(0, 16)}`;
+      label = `orrery-${purpose}-${id}-${randomUUID().replace(/-/g, "").slice(0, 16)}`;
+      const until =
+        spec.lifetimeMs === undefined
+          ? undefined
+          : (options.issue.expiresAt ?? new Date(Date.now() + spec.lifetimeMs)).toISOString();
       // Journaled before the request: whatever becomes of the answer, the label finds it.
       issuing = {
         label,
@@ -768,8 +871,13 @@ async function enrollLocked(
       };
       pending = [...pending, issuing];
       journal();
-      const got = await issueOver(tunnel, options.remote, options.issue.principal, options.workflows, label);
-      tokenFile = tokenFileName(id, got.credentialId);
+      const got = await issueOver(tunnel, options.remote, purpose, {
+        principal: options.issue.principal,
+        workflows: options.workflows,
+        label,
+        expiresAt: until,
+      });
+      tokenFile = tokenFileName(id, got.credentialId, purpose);
       issuing.credentialId = got.credentialId;
       issuing.tokenFile = tokenFile;
       journal();
@@ -777,10 +885,13 @@ async function enrollLocked(
       if (fresh.problem)
         throw new OrreryError(
           "DELEGATION_REFUSED",
-          `The daemon on ${id} did not grant the credential it issued what delegation needs: ${fresh.problem}.`,
+          purpose === DEFAULT_PURPOSE
+            ? `The daemon on ${id} did not grant the credential it issued what delegation needs: ${fresh.problem}.`
+            : `The credential remote ${id} issued for ${spec.noun} is not what ${spec.noun} may hold: ${fresh.problem}.`,
           { reason: "credential-missing", profile: id },
         );
       token = got.token;
+      expiresAt = got.expiresAt;
       proven = fresh.discovery;
       workspaceId = issuing.workspaceId = proven.target.workspaceId;
       journal();
@@ -809,7 +920,7 @@ async function enrollLocked(
       } else if (options.saveToken) {
         // Proved, under the lock: its own generation file, never the file the current record
         // names, so a refusal from here to the commit leaves the current enrollment working.
-        tokenFile = tokenFileName(id, credentialIdOf(token));
+        tokenFile = tokenFileName(id, credentialIdOf(token), purpose);
         writeAtomic(join(dir, tokenFile), `${token}\n`, durableEnrollment());
         staged = tokenFile;
       }
@@ -830,6 +941,9 @@ async function enrollLocked(
       credentialId,
       enrolledAt: new Date().toISOString(),
       ...(tokenFile && label ? { issued: true as const, tokenFile, label } : tokenFile ? { tokenFile } : {}),
+      // Only a purpose other than delegation names itself: the delegation record keeps the shape
+      // a release from before purposes reads.
+      ...(purpose === DEFAULT_PURPOSE ? {} : { purpose, ...(expiresAt !== undefined ? { expiresAt } : {}) }),
     };
     // The generation being replaced is journaled before the record stops naming it, so a crash
     // right after the commit still finds it; until then the filter above ignores it.
@@ -867,6 +981,11 @@ async function enrollLocked(
     journal();
     pending = await settlePending(tunnel, options, receipts, pending, { route, keys, workspaceId, credentialId });
     return record;
+  } catch (error) {
+    // Delegation keeps the entry of a refused issue, as it did before purposes.
+    if (purpose !== DEFAULT_PURPOSE && error instanceof Error && answeredRefusals.has(error))
+      refusedLabel = issuing?.label;
+    throw error;
   } finally {
     // Cut off before the commit: the credential it issued must not stay valid. It is taken
     // back only through the journal's proof of its issuer, like any other.
@@ -882,6 +1001,7 @@ async function enrollLocked(
           ...(workspaceId ? { workspaceId } : {}),
           credentialId: previous?.credentialId,
           only: issuing.label,
+          ...(refusedLabel !== undefined ? { refused: refusedLabel } : {}),
         });
       } catch {
         // The journal entry stays for the next enrollment.
@@ -908,7 +1028,7 @@ const RemoteCredentialsSchema = z.array(
 async function settlePending(
   tunnel: SshTunnel,
   options: EnrollOptions,
-  receipts: DelegationReceipts,
+  receipts: DelegationReceipts | undefined,
   pending: readonly PendingRevoke[],
   here: {
     route: EnrolledRoute;
@@ -916,6 +1036,11 @@ async function settlePending(
     workspaceId?: string;
     credentialId: string | undefined;
     only?: string;
+    /**
+     * The label of an issuing request the remote's CLI ran to its end and refused. When the
+     * remote's own list then holds nothing under it, nothing was issued and the entry goes.
+     */
+    refused?: string;
   },
 ): Promise<PendingRevoke[]> {
   const id = options.remote.id;
@@ -956,7 +1081,7 @@ async function settlePending(
       keep(entry, "this daemon's workspace could not be confirmed");
       continue;
     }
-    const busy = entry.credentialId ? receipts.unsettled(id, entry.credentialId) : 0;
+    const busy = entry.credentialId && receipts ? receipts.unsettled(id, entry.credentialId) : 0;
     if (busy) {
       keep(entry, `${busy} delegation${busy === 1 ? " still uses" : "s still use"} it`);
       continue;
@@ -972,6 +1097,9 @@ async function settlePending(
         c.principal === entry.principal &&
         (entry.credentialId === undefined || c.id === entry.credentialId),
     );
+    // The remote's CLI ran, refused to issue and exited; its own list, read after that, holds
+    // nothing under the label. Nothing exists to revoke, so nothing is left behind (#2011).
+    if (!matches.length && here.refused === entry.label && entry.credentialId === undefined) continue;
     if (!matches.length) {
       keep(
         entry,
@@ -994,21 +1122,48 @@ async function settlePending(
       continue;
     }
     // Only the exact generation file of this remote and this credential is ever removed.
-    if (entry.tokenFile && entry.credentialId && entry.tokenFile === tokenFileName(id, entry.credentialId))
+    if (
+      entry.tokenFile &&
+      entry.credentialId &&
+      entry.tokenFile === tokenFileName(id, entry.credentialId, options.purpose ?? DEFAULT_PURPOSE)
+    )
       rmSync(join(dir, entry.tokenFile), { force: true });
   }
   writePendingRevokes(options.file, left);
   return left;
 }
 
+/** The grants a credential record may carry outside `permissions` (credentials.ts). */
+const EXTRA_GRANT_KEYS = ["planPermissions", "memoryPermissions", "secrets", "capabilities", "disclosures"] as const;
+
 const IssuedSchema = z.object({
   token: z.string().regex(/^orca1\.[A-Za-z0-9_-]{12}\.[A-Za-z0-9_-]{43}$/),
-  credential: z.object({
+  credential: z.looseObject({
     id: z.string().regex(/^[A-Za-z0-9_-]{12}$/),
     principal: z.string(),
     label: z.string().optional(),
+    permissions: z.array(z.string()).optional(),
+    scope: z.looseObject({}).optional(),
+    expiresAt: z.string().optional(),
   }),
 });
+
+/**
+ * Refusals to issue that the remote's CLI itself gave: it ran to its end and exited non-zero.
+ * Only then can its credential list, read afterwards, show that nothing was issued.
+ */
+const answeredRefusals = new WeakSet<Error>();
+
+/**
+ * Whether an issued credential that expires is due for renewal: it has no stated expiry, or the
+ * expiry is within the purpose's renewal window. Never for a purpose whose credentials last
+ * until revoked.
+ */
+function renewalDue(previous: Enrollment, lifetimeMs: number | undefined, renewWithinMs: number | undefined): boolean {
+  if (lifetimeMs === undefined) return false;
+  const expires = previous.expiresAt === undefined ? Number.NaN : Date.parse(previous.expiresAt);
+  return !Number.isFinite(expires) || expires - Date.now() <= (renewWithinMs ?? 0);
+}
 
 /**
  * A configured remote's CLI on its server. An omitted `serverCommand` keeps its meaning from
@@ -1029,22 +1184,25 @@ const execCli = (tunnel: SshTunnel, command: string[]) =>
   withLegacyServerCommand((argv) => tunnel.exec(argv, 60_000))(command);
 
 /**
- * Have the remote's Orrery CLI issue this daemon a client credential for exactly `workflows`,
- * under a label no other credential has, over the verified tunnel. Its output is parsed, never
- * shown or logged; an answer that is not exactly what was asked for is not trusted for
- * anything, and the journal entry's label is what finds the credential later.
+ * Have the remote's Orrery CLI issue this daemon a credential for `purpose`, from that purpose's
+ * preset (delegation: a client credential for exactly `workflows`; another purpose: its own
+ * preset, with an expiry), under a label no other credential has, over the verified tunnel. Its
+ * output is parsed, never shown or logged; an answer that is not exactly what was asked for is
+ * not trusted for anything, and the journal entry's label is what finds the credential later.
  */
 async function issueOver(
   tunnel: SshTunnel,
   remote: RemoteDaemonSpec,
-  principal: string,
-  workflows: readonly string[],
-  label: string,
-): Promise<{ token: string; credentialId: string }> {
+  purpose: EnrollmentPurpose,
+  request: { principal: string; workflows: readonly string[]; label: string; expiresAt: string | undefined },
+): Promise<{ token: string; credentialId: string; expiresAt: string | undefined }> {
+  const spec = PURPOSES[purpose];
+  const { principal, label } = request;
   const fail = (why: string) =>
     new OrreryError("DELEGATION_REFUSED", `Remote ${remote.id} did not issue a credential: ${why}.`, {
       reason: "credential-missing",
       profile: remote.id,
+      ...(purpose === DEFAULT_PURPOSE ? {} : { purpose }),
     });
   const command = remoteCliCommand(
     remote,
@@ -1052,8 +1210,9 @@ async function issueOver(
     "issue",
     principal,
     "--preset",
-    "client",
-    ...workflows.flatMap((w) => ["--workflow-scope", w]),
+    spec.preset,
+    ...(spec.scopedToWorkflows ? request.workflows.flatMap((w) => ["--workflow-scope", w]) : []),
+    ...(request.expiresAt !== undefined ? ["--expires-at", request.expiresAt] : []),
     "--label",
     label,
     "--json",
@@ -1064,10 +1223,11 @@ async function issueOver(
   } catch (error) {
     throw fail(error instanceof TunnelRefusal ? `ssh ${error.code}` : "its command could not be run");
   }
-  if (result.code !== 0)
-    throw fail(
-      `\`${command[0]} auth issue\` exited ${result.code} (is Orrery installed there, and serverConfig right?)`,
-    );
+  if (result.code !== 0) {
+    const refusal = fail(issueRefusal(purpose, command[0]!, result.code, result.serverLines));
+    answeredRefusals.add(refusal);
+    throw refusal;
+  }
   let parsed: z.infer<typeof IssuedSchema>;
   try {
     parsed = IssuedSchema.parse(JSON.parse(result.stdout));
@@ -1077,10 +1237,49 @@ async function issueOver(
   if (
     parsed.credential.principal !== principal ||
     parsed.credential.label !== label ||
-    credentialIdOf(parsed.token) !== parsed.credential.id
+    credentialIdOf(parsed.token) !== parsed.credential.id ||
+    // An expiry was asked for: the credential must carry exactly it.
+    (request.expiresAt !== undefined &&
+      (parsed.credential.expiresAt === undefined ||
+        Date.parse(parsed.credential.expiresAt) !== Date.parse(request.expiresAt)))
   )
     throw fail("it answered with a credential other than the one asked for");
-  return { token: parsed.token, credentialId: parsed.credential.id };
+  const issued: IssuedCredential = {
+    permissions: parsed.credential.permissions,
+    scope: parsed.credential.scope,
+    expiresAt: parsed.credential.expiresAt,
+    extraGrants: EXTRA_GRANT_KEYS.filter((key) => holdsGrant(parsed.credential[key])),
+  };
+  const unfit = spec.issued?.(issued);
+  if (unfit) throw fail(`${unfit}, so it was not kept`);
+  return {
+    token: parsed.token,
+    credentialId: parsed.credential.id,
+    expiresAt: request.expiresAt === undefined ? undefined : new Date(parsed.credential.expiresAt!).toISOString(),
+  };
+}
+
+/** Whether a record's optional grant key holds anything: an empty list grants nothing. */
+function holdsGrant(value: unknown): boolean {
+  return value !== undefined && value !== null && !(Array.isArray(value) && value.length === 0);
+}
+
+/**
+ * Why the remote's `auth issue` exited non-zero, as far as its error lines classify it. The
+ * lines themselves are never shown. A purpose with a preset of its own is refused by a release
+ * that predates the preset, and by a CLI running without the purpose's flag.
+ */
+function issueRefusal(purpose: EnrollmentPurpose, cli: string, code: number, serverLines: readonly string[]): string {
+  const spec = PURPOSES[purpose];
+  if (purpose === DEFAULT_PURPOSE)
+    return `\`${cli} auth issue\` exited ${code} (is Orrery installed there, and serverConfig right?)`;
+  const said = (pattern: RegExp) => serverLines.some((line) => pattern.test(line));
+  const ran = `\`${cli} auth issue --preset ${spec.preset}\` exited ${code} there`;
+  if (said(/--preset must be one of/))
+    return `${ran}: its Orrery release has no \`${spec.preset}\` preset. Update Orrery on that machine, then enroll again. Nothing was saved here`;
+  if (spec.flag !== undefined && said(new RegExp(`'${spec.flag}' flag`)))
+    return `${ran}: its CLI runs without the incubating '${spec.flag}' flag, so it does not issue the \`${spec.preset}\` preset. Set ORRERY_INCUBATING=${spec.flag} for Orrery on that machine, then enroll again. Nothing was saved here`;
+  return `${ran}. Its Orrery may predate the \`${spec.preset}\` preset${spec.flag !== undefined ? `, or run without the incubating '${spec.flag}' flag` : ""} (or serverConfig is wrong). Nothing was saved here`;
 }
 
 async function revokeOver(tunnel: SshTunnel, remote: RemoteDaemonSpec, credentialId: string): Promise<void> {
