@@ -95,6 +95,15 @@ export type OrreryErrorCode =
    * original. `details` has `seq` and `type`, and `entryId` when there is one.
    */
   | "MEMORY_INVALID"
+  /**
+   * A device pairing could not go on (#472, incubating flag `mobile-companion`): `details.reason`
+   * is `limit` (too many open pairings), `not-found`, `not-claimed`, `code` (a wrong confirmation
+   * code) or, to a phone, `refused` and nothing more. A pairing that is refused for good is
+   * voided, and the owner begins a new one.
+   */
+  | "DEVICE_PAIRING"
+  /** No enrolled device and no open pairing has that enrollment id (#472). */
+  | "DEVICE_NOT_FOUND"
   | "DEPENDENCY_CYCLE"
   | "STORE_LOCK_TIMEOUT"
   /** A lock holder found, just before committing, that its lock had been recovered by another process. */
