@@ -24,8 +24,9 @@ import {
 } from "../src/auth/index.js";
 import { DASHBOARD_METHODS } from "../src/dashboard/methods.js";
 import { DashboardSessions, SignInLimiter, SIGN_IN_LIMITS } from "../src/dashboard/sessions.js";
-import { DASHBOARD_CSP } from "../src/dashboard/gate.js";
+import { DASHBOARD_CSP } from "../src/dashboard/headers.js";
 import { dashboardMount } from "../src/dashboard/options.js";
+import { createDaemonIdentity } from "../src/daemon-identity.js";
 import { harness, type Harness } from "./security-harness.js";
 
 const linux = process.platform === "linux";
@@ -37,11 +38,14 @@ const resolver: ResourceResolver = {
   claimRun: async () => undefined,
   workflowExists: () => false,
 };
+const SHELL = '<!doctype html><html lang="en"><head><title>Orrery dashboard</title></head><body></body></html>\n';
 const assets = {
   get: (path: string) =>
     path === "assets/app.0123abcd.js"
       ? { bytes: Buffer.from("console.log(1)\n"), contentType: "text/javascript; charset=utf-8", hash: "x" }
-      : undefined,
+      : path === "index.html"
+        ? { bytes: Buffer.from(SHELL), contentType: "text/html; charset=utf-8", hash: "y" }
+        : undefined,
 };
 
 type Target = { listener: "main"; url: string } | { listener: "tailnet-ingress"; socketPath: string };
@@ -278,6 +282,8 @@ describe("a daemon carrying the dashboard", () => {
     storeDir = await mkdtemp(join(tmpdir(), "orrery-dash-2006-store-"));
     await chmod(storeDir, 0o700);
     h = await harness({}, sqliteStores(storeDir), {
+      // An identity, so the read facade (#2004) mounts `dashboard.session` and `dashboard.overview`.
+      identity: createDaemonIdentity("22222222-2222-4222-8222-222222222222"),
       dashboard: {
         assets,
         listeners: linux ? ["main", "tailnet-ingress"] : ["main"],
@@ -297,8 +303,14 @@ describe("a daemon carrying the dashboard", () => {
     h.audit.records.length = 0;
   });
 
+  // The static route (#2008, dashboard-static-2008.test.ts) serves `main` only for now; on the
+  // tailnet ingress it answers 404 until it adopts this PR's ingress-origin rule.
   it("serves the page shell and its files with the strict headers, and no session is needed", async () => {
     for (const target of targets) {
+      if (target.listener === "tailnet-ingress") {
+        expect((await send(target, "/dashboard/", { headers: pageHeaders(target) })).status).toBe(404);
+        continue;
+      }
       const shell = await send(target, "/dashboard/", { headers: pageHeaders(target) });
       expect(shell.status).toBe(200);
       expect(shell.headers["content-type"]).toBe("text/html; charset=utf-8");
@@ -508,7 +520,8 @@ describe("a daemon carrying the dashboard", () => {
       for (const headers of hosts)
         for (const path of ["/dashboard/", "/dashboard/api/session"])
           expect((await send(target, path, { headers })).status, `${target.listener} ${JSON.stringify(headers)}`).toBe(
-            403,
+            // The static route refuses the whole tailnet ingress with 404 for now (#2008).
+            target.listener === "tailnet-ingress" && path === "/dashboard/" ? 404 : 403,
           );
       for (const path of ["/dashboard/", "/dashboard/api/session", "/dashboard/api/rpc"])
         for (const method of ["GET", "POST"])
@@ -571,6 +584,19 @@ describe("a daemon carrying the dashboard", () => {
     // Nothing moved in the engine either: both parked runs still wait on their gates.
     expect((await h.orchestrator.pendingInputs(h.runs.alice)).map((r) => r.id)).toEqual([h.gates.alice]);
     expect((await h.orchestrator.pendingInputs(h.runs.bob)).map((r) => r.id)).toEqual([h.gates.bob]);
+  });
+
+  it("answers the dashboard contract's own reads (#2004) for a session, as its principal", async () => {
+    for (const target of targets) {
+      const cookie = cookieOf(await signIn(target, h.tokens.viewer));
+      for (const method of DASHBOARD_METHODS) {
+        const reply = await rpc(target, cookie, method);
+        expect([reply.status, reply.json?.ok], `${target.listener} ${method}`).toEqual([200, true]);
+        const packet = (reply.json as { result: { kind: string; context: { principalId: string } } }).result;
+        expect(packet.kind).toBe(method.slice("dashboard.".length));
+        expect(packet.context.principalId).toBe("viewer");
+      }
+    }
   });
 
   it("ends the session when its credential is revoked", async () => {

@@ -4,9 +4,10 @@
  * a listener. No listener is a default, and `main` is refused unless it is loopback-only.
  *
  * These tests hold the seam itself, so they stand an empty route table in for the real one
- * (#2006 added routes; dashboard-sessions-2006.test.ts drives them): a `GET /dashboard/` the
- * listener's gate admits answers the daemon's ordinary 404 in every case, and one the gate
- * refuses gets the gate's refusal and reaches no route.
+ * (the routes behind it have tests of their own: dashboard-sessions-2006.test.ts and
+ * dashboard-static-2008.test.ts): a `GET /dashboard/` the listener's gate admits answers the
+ * daemon's ordinary 404 in every case, and one the gate refuses gets the gate's refusal and
+ * reaches no route.
  */
 import { request } from "node:http";
 import { chmod, mkdtemp, rm } from "node:fs/promises";
@@ -15,7 +16,8 @@ import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 // The seam itself: a spy over an empty route table, run the way the real one is, to see which
-// requests reach it.
+// requests reach it. The routes behind the seam have tests of their own (the sessions:
+// dashboard-sessions-2006.test.ts; the static files: dashboard-static-2008.test.ts).
 vi.mock("../src/dashboard/routes.js", async (importOriginal) => {
   const actual = await importOriginal<typeof import("../src/dashboard/routes.js")>();
   return {
@@ -281,6 +283,10 @@ describe("the route table's contract", () => {
       await expect(routeDashboard({ ...admitted(), ingress })).rejects.toThrow(/gate did not admit/);
     }
     expect(calls).toEqual([]);
+  });
+
+  it("hands the seam's requests to an empty table here, which claims none", async () => {
+    expect(await routeDashboard(admitted())).toBe(false);
   });
 });
 

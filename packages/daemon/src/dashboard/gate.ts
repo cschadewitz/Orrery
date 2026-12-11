@@ -19,10 +19,12 @@
  *    sets them is preflighted, which the dashboard never answers with CORS headers.
  * 3. **The session** (routes.ts): the cookie, the session it names, and the credential re-read.
  *
- * No response from the dashboard ever carries an `Access-Control-*` header.
+ * No response from the dashboard ever carries an `Access-Control-*` header. The policy headers
+ * themselves (CSP and the rest) are `DASHBOARD_HEADERS` in `headers.ts` (#2008).
  */
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { authError, type AuthFailureCode } from "../auth/errors.js";
+import { DASHBOARD_HEADERS } from "./headers.js";
 import type { DashboardListener } from "./options.js";
 
 /** The custom header every dashboard API request carries, and its one value. */
@@ -35,23 +37,6 @@ export const SECURE_COOKIE = "__Host-orrery-dash";
  * and `Secure`, because not every browser stores a Secure cookie from `http://localhost`.
  */
 export const LOOPBACK_COOKIE = "orrery-dash";
-
-/** The Content-Security-Policy every dashboard response carries (design, section 6). */
-export const DASHBOARD_CSP =
-  "default-src 'none'; script-src 'self'; style-src 'self'; font-src 'self'; img-src 'self' data:; " +
-  "connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'";
-
-/** Headers on every dashboard response, data or file. */
-export const SECURITY_HEADERS: Readonly<Record<string, string>> = {
-  "content-security-policy": DASHBOARD_CSP,
-  "x-content-type-options": "nosniff",
-  "referrer-policy": "no-referrer",
-  "cross-origin-opener-policy": "same-origin",
-  "cross-origin-resource-policy": "same-origin",
-};
-
-/** Headers on every data reply (the session and rpc routes, and every refusal). */
-export const DATA_HEADERS: Readonly<Record<string, string>> = { ...SECURITY_HEADERS, "cache-control": "no-store" };
 
 /** Whether the listener is served over https, so its cookie can be `Secure` and `__Host-`. */
 export function secureListener(listener: DashboardListener): boolean {
@@ -160,14 +145,17 @@ export function crossSite(
   return undefined;
 }
 
-/** Answer a dashboard data request with JSON and the data headers. */
+/**
+ * Answer a dashboard data request with JSON and `DASHBOARD_HEADERS` (`headers.ts`, the same
+ * policy headers every response under `/dashboard/` carries, `Cache-Control: no-store`).
+ */
 export function sendDashboardJson(
   res: ServerResponse,
   status: number,
   body: unknown,
   headers: Record<string, string | string[]> = {},
 ): void {
-  res.writeHead(status, { "content-type": "application/json", ...DATA_HEADERS, ...headers });
+  res.writeHead(status, { ...DASHBOARD_HEADERS, "content-type": "application/json", ...headers });
   res.end(JSON.stringify(body));
 }
 

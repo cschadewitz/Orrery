@@ -33,6 +33,7 @@ async function fixture(mode = "success", timeoutMs = ANSWER_TIMEOUT_MS) {
     bundlePath,
     `
 import { createServer } from 'node:http';
+import { createHash } from 'node:crypto';
 import { mkdirSync, writeFileSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 const mode = ${JSON.stringify(mode)};
@@ -46,7 +47,10 @@ const option = (key) => args[args.indexOf(key) + 1];
 if (args[0] !== 'serve' || option('--host') !== '127.0.0.1' || option('--port') !== '0' ||
     option('--cwd') !== cwd || !readFileSync(option('--config'), 'utf8').includes('workflows: []') ||
     args.includes('--unauthenticated-loopback')) process.exit(91);
-if (Object.keys(process.env).some((key) => /^(ORRERY_|NODE_OPTIONS|NODE_PATH|KEPLER_|.*_PROXY$)/i.test(key)) ||
+// The probe sets exactly the dashboard's two variables (#2008); nothing else of Orrery's reaches the child.
+const given = { ORRERY_INCUBATING: 'daemon-dashboard', ORRERY_DASHBOARD_LISTENERS: 'main' };
+if (Object.keys(process.env).some((key) => /^(ORRERY_|NODE_OPTIONS|NODE_PATH|KEPLER_|.*_PROXY$)/i.test(key) && process.env[key] !== given[key]) ||
+    Object.entries(given).some(([key, value]) => process.env[key] !== value) ||
     process.env.HOME !== cwd || process.env.USERPROFILE !== cwd || process.env.TMPDIR !== cwd) process.exit(92);
 if (mode === 'early-exit') { console.error('synthetic-private-output'); process.exit(17); }
 if (mode === 'silent') setInterval(() => {}, 1000);
@@ -56,7 +60,25 @@ else {
   mkdirSync(join(cwd, 'auth'), { recursive: true });
   if (mode !== 'missing-token') writeFileSync(tokenFile, mode === 'wrong-token' ? 'synthetic-wrong-token' : 'synthetic-owned-token');
   let calls = 0;
+  const csp = "default-src 'none'; script-src 'self'; style-src 'self'";
+  const policy = { 'content-security-policy': mode === 'dashboard-policy' ? csp + "; script-src 'unsafe-inline'" : csp, 'x-content-type-options': 'nosniff' };
+  const script = 'document.title = "synthetic";';
+  const scriptHash = createHash('sha256').update(mode === 'dashboard-hash' ? 'other' : script).digest('hex');
   const server = createServer((req, res) => {
+    if (req.method === 'GET' && req.url.startsWith('/dashboard/')) {
+      if (mode === 'dashboard-missing') { res.writeHead(503, policy); res.end('no web bundle'); return; }
+      if (req.url === '/dashboard/') {
+        res.writeHead(200, { ...policy, 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-store' });
+        res.end('<script type="module" crossorigin src="/dashboard/assets/index-AbCdEf12.js"></script>');
+      } else if (req.url === '/dashboard/assets/index-AbCdEf12.js') {
+        res.writeHead(200, { ...policy, 'content-type': 'text/javascript', 'cache-control': 'public, max-age=31536000, immutable', etag: '"' + scriptHash + '"' });
+        res.end(script);
+      } else if (req.url === '/dashboard/%2e%2e/%2e%2e/package.json') {
+        res.writeHead(mode === 'dashboard-traversal' ? 200 : 404, policy);
+        res.end();
+      } else process.exit(95);
+      return;
+    }
     calls++;
     if (req.url !== '/rpc' || req.method !== 'POST') process.exit(93);
     if (req.headers.authorization !== 'Bearer synthetic-owned-token') {
@@ -132,6 +154,7 @@ it("authenticates the owned child with current hello and cleans only its workspa
     authenticated: true,
     orreryVersion: version,
     protocol: PROTOCOL_VERSION,
+    dashboard: true,
   });
   expect((await readdir(options.tempParent)).sort()).toEqual(["fixture.mjs", "keep.txt"]);
   expect(inheritedFetch).not.toHaveBeenCalled();
@@ -155,6 +178,10 @@ it.each([
   ["hung-hello", "TIMEOUT", UNANSWERED_TIMEOUT_MS],
   ["oversized-response", "RESPONSE_LIMIT"],
   ["redirect", "HTTP_RESPONSE"],
+  ["dashboard-missing", "DASHBOARD_SHELL"],
+  ["dashboard-policy", "DASHBOARD_POLICY"],
+  ["dashboard-hash", "DASHBOARD_ASSET"],
+  ["dashboard-traversal", "DASHBOARD_PATH"],
 ])("fails safely for %s and removes the owned temporary files", async (mode, code, timeoutMs) => {
   const options = await fixture(mode, timeoutMs);
   await expect(probeBundledDaemon(options)).rejects.toThrow(`Bundled daemon probe failed [${code}]`);

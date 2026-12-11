@@ -1,0 +1,271 @@
+{
+  "session": {
+    "schema": {
+      "major": 1,
+      "minor": 0
+    },
+    "kind": "session",
+    "context": {
+      "workspaceId": "11111111-1111-4111-8111-111111111111",
+      "instanceId": "22222222-2222-4222-8222-222222222222",
+      "principalId": "synthetic-viewer-a"
+    },
+    "asOf": "2026-10-04T12:00:05Z",
+    "revision": "synthetic-session-revision-1",
+    "data": {
+      "protocol": {
+        "major": 2,
+        "minor": 150
+      },
+      "mode": "read-only",
+      "role": "standalone",
+      "scope": {
+        "runs": "all",
+        "workflows": "*",
+        "workflowsCompleteness": "complete"
+      },
+      "sections": {
+        "runs": "ok",
+        "attention": "ok",
+        "sessions": "ok",
+        "agents": "ok",
+        "host": "ok"
+      },
+      "limits": {
+        "pageSize": 50,
+        "maxPageSize": 100,
+        "textBytes": 16384,
+        "packetBytes": 262144
+      },
+      "credentialExpiresAt": "2026-11-03T10:00:00Z"
+    }
+  },
+  "overview": {
+    "schema": {
+      "major": 1,
+      "minor": 0
+    },
+    "kind": "overview",
+    "context": {
+      "workspaceId": "11111111-1111-4111-8111-111111111111",
+      "instanceId": "22222222-2222-4222-8222-222222222222",
+      "principalId": "synthetic-viewer-a"
+    },
+    "asOf": "2026-10-04T12:00:05Z",
+    "revision": "synthetic-overview-revision-1",
+    "data": {
+      "daemon": {
+        "name": "Synthetic build daemon",
+        "release": "0.0.0-synthetic",
+        "protocol": {
+          "major": 2,
+          "minor": 150
+        },
+        "startedAt": "2026-10-04T09:00:00Z",
+        "readOnly": false,
+        "draining": false
+      },
+      "runs": {
+        "state": "ok",
+        "value": {
+          "counts": {
+            "running": 3,
+            "waiting": 2,
+            "succeeded": 21,
+            "failed": 4,
+            "cancelled": 1,
+            "blocked": 1,
+            "held": 0,
+            "stale": 1
+          },
+          "total": 33
+        }
+      },
+      "attention": {
+        "state": "ok",
+        "value": {
+          "waiting": 2
+        }
+      },
+      "sessions": {
+        "state": "ok",
+        "value": {
+          "inUse": 3,
+          "cap": 4,
+          "queued": 1
+        }
+      },
+      "agents": {
+        "state": "ok",
+        "value": {
+          "health": {
+            "unknown": 1,
+            "ok": 2,
+            "degraded": 0,
+            "down": 1
+          },
+          "total": 4
+        }
+      },
+      "host": {
+        "state": "ok",
+        "value": {
+          "version": 1,
+          "target": "daemon-machine",
+          "daemonInstanceId": "22222222-2222-4222-8222-222222222222",
+          "hostId": "10000000-0000-4000-8000-000000000002",
+          "hostIdentityScope": "collector-instance",
+          "bootId": {
+            "status": "available",
+            "value": "10000000-0000-4000-8000-000000000003",
+            "observedAt": "2026-10-04T12:00:00.000Z",
+            "ageMs": 0,
+            "source": "linux-boot-id",
+            "precision": "exact"
+          },
+          "sequence": 1,
+          "collectedAt": "2026-10-04T12:00:00.000Z",
+          "ageMs": 0,
+          "refreshAfterMs": 5000,
+          "expiresAfterMs": 15000,
+          "observationScope": "os-visible-machine",
+          "physicalHostCapacity": "unknown",
+          "configuredLimits": "not-collected",
+          "capabilities": ["cpu", "memory", "swap", "swapActivity", "cpuLimit", "memoryLimit", "storage"],
+          "cpu": {
+            "status": "available",
+            "value": {
+              "utilizationRatio": 0.2,
+              "intervalMs": 5000,
+              "logicalCores": 8
+            },
+            "observedAt": "2026-10-04T12:00:00.000Z",
+            "ageMs": 0,
+            "source": "linux-proc-stat",
+            "precision": "counter"
+          },
+          "cpuLimit": {
+            "status": "available",
+            "value": {
+              "effectiveCores": 2,
+              "quotaCores": 2,
+              "cpusetCores": 8,
+              "scope": "visible-cgroup-hierarchy"
+            },
+            "observedAt": "2026-10-04T12:00:00.000Z",
+            "ageMs": 0,
+            "source": "linux-cgroup-v2",
+            "precision": "counter"
+          },
+          "memory": {
+            "status": "available",
+            "value": {
+              "totalBytes": 16000000000,
+              "availableBytes": 8000000000,
+              "freeBytes": 50000000
+            },
+            "observedAt": "2026-10-04T12:00:00.000Z",
+            "ageMs": 0,
+            "source": "linux-proc-meminfo",
+            "precision": "estimate"
+          },
+          "memoryLimit": {
+            "status": "available",
+            "value": {
+              "limitBytes": 4000000000,
+              "currentBytes": 1000000000,
+              "headroomBytes": 3000000000,
+              "scope": "visible-cgroup-hierarchy"
+            },
+            "observedAt": "2026-10-04T12:00:00.000Z",
+            "ageMs": 0,
+            "source": "linux-cgroup-v2",
+            "precision": "counter"
+          },
+          "swap": {
+            "status": "available",
+            "value": {
+              "totalBytes": 2000000000,
+              "usedBytes": 1000000000
+            },
+            "observedAt": "2026-10-04T12:00:00.000Z",
+            "ageMs": 0,
+            "source": "linux-proc-meminfo",
+            "precision": "estimate"
+          },
+          "swapActivity": {
+            "status": "available",
+            "value": {
+              "inBytesPerSecond": 0,
+              "outBytesPerSecond": 0,
+              "intervalMs": 5000
+            },
+            "observedAt": "2026-10-04T12:00:00.000Z",
+            "ageMs": 0,
+            "source": "linux-proc-vmstat",
+            "precision": "counter"
+          },
+          "storage": [
+            {
+              "role": "store",
+              "measurement": {
+                "status": "available",
+                "value": {
+                  "totalBytes": 100000000000,
+                  "availableBytes": 50000000000,
+                  "backing": "disk",
+                  "backingId": "fs-1",
+                  "capacityRelation": "filesystem-only"
+                },
+                "observedAt": "2026-10-04T12:00:00.000Z",
+                "ageMs": 0,
+                "source": "node-statfs",
+                "precision": "exact"
+              }
+            },
+            {
+              "role": "workspace",
+              "measurement": {
+                "status": "available",
+                "value": {
+                  "totalBytes": 100000000000,
+                  "availableBytes": 50000000000,
+                  "backing": "disk",
+                  "backingId": "fs-1",
+                  "capacityRelation": "filesystem-only"
+                },
+                "observedAt": "2026-10-04T12:00:00.000Z",
+                "ageMs": 0,
+                "source": "node-statfs",
+                "precision": "exact"
+              }
+            },
+            {
+              "role": "temp",
+              "measurement": {
+                "status": "available",
+                "value": {
+                  "totalBytes": 100000000000,
+                  "availableBytes": 50000000000,
+                  "backing": "disk",
+                  "backingId": "fs-1",
+                  "capacityRelation": "filesystem-only"
+                },
+                "observedAt": "2026-10-04T12:00:00.000Z",
+                "ageMs": 0,
+                "source": "node-statfs",
+                "precision": "exact"
+              }
+            }
+          ],
+          "workstreams": {
+            "status": "unavailable",
+            "source": "runtime-ownership",
+            "reason": "scope-unverified"
+          },
+          "warnings": []
+        }
+      }
+    }
+  }
+}

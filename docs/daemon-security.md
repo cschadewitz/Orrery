@@ -253,6 +253,8 @@ that the two match. A method that is missing from the table is refused with
 | `operator.preflight` | `runs.start` | Authorized workflow and captured generation; no side effects. | — |
 | `operator.hostResources` | `host.telemetry.read` | Mounted by `orrery serve` on token daemons; separate caller-visible runs.read checks; policy in host-resource-access-policy.md. | — |
 | `operator.artifact` | `artifacts.read` | Exact run/artifact relation, plus runs.read; bounded sensitive-content projection. | — |
+| `dashboard.session` | any authenticated principal | Only with the `daemon-dashboard` flag on, token daemons. The caller's own principal, scope and credential expiry, and how each part of the overview stands for it (`ok`, `forbidden`, `unavailable`); read-only (#2004). | — |
+| `dashboard.overview` | any authenticated principal | Only with the `daemon-dashboard` flag on, token daemons. Each part checks its own grant in the facade and answers `forbidden` without it: run counts and the waiting count need `runs.read`, agent health `agents.read`, host resources `host.telemetry.read`; session slots are what `hello` tells every caller. Every part is the caller's own guarded read (`runs.list` totals, `inputs.list` `waiting`, `agents.list`, `operator.hostResources`), so the scope filter and recount are the guard's; counts and states only, never a row, a variable, output or error text (#2004). | — |
 | `operator.submitRequest` | `runs.start` | Also requires `plan.write` before validation; current target, workspace Request admission and authorized workflow. | mutation |
 | `operator.admitRun` | `runs.start` | Current target, authorized workflow and linked Request/work-item grants. | mutation |
 | `operator.admission` | `runs.start` | Current target and own operation in this workspace; original grants/resources, including `plan.write` for Request receipts. | — |
@@ -526,11 +528,13 @@ so a revocation or expiry answers `AUTH_INVALID` on the next request and a narro
 applies at once.
 
 - `POST /dashboard/api/rpc` dispatches one request envelope through the same guarded table as
-  `/rpc`, but only for the read methods in `DASHBOARD_METHODS`. Every other operation is
-  `AUTH_FORBIDDEN` before its params are read, whatever the credential holds. The session and
-  credential are checked again after the body is read and again after the method answers: a
-  read still pending at sign-out, revocation or expiry is withheld (`AUTH_INVALID`), and one
-  whose grant narrowed while it ran is withheld (`AUTH_FORBIDDEN`) while the session lives on.
+  `/rpc`, but only for the read methods in `DASHBOARD_METHODS`: the dashboard contract's own
+  `dashboard.session` and `dashboard.overview` (#2004), as the session's principal. Every other
+  operation is `AUTH_FORBIDDEN` before its params are read, whatever the credential holds. The
+  session and credential are checked again after the body is read and again after the method
+  answers: a read still pending at sign-out, revocation or expiry is withheld (`AUTH_INVALID`),
+  and one whose grant narrowed while it ran is withheld (`AUTH_FORBIDDEN`) while the session
+  lives on.
 - `/rpc` and `/socket` never read the cookie.
 - Each listener keeps its transport rules (loopback `Host`, no undeclared proxy, no Funnel, no
   credential in a URL). On the tailnet ingress, where `tailscale serve` sends `Host: localhost`,

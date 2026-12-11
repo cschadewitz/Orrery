@@ -1,0 +1,136 @@
+/**
+ * #2008: the dashboard in a real browser engine with its Content-Security-Policy enforced.
+ * `pnpm run dashboard:policy`, after `pnpm run build`.
+ *
+ * The built CLI serves a synthetic workspace with the `daemon-dashboard` flag on and the
+ * dashboard on its loopback listener; Chromium (the workspace's own Electron, so nothing needs
+ * `playwright install`) opens `/dashboard/`. A preload records every `securitypolicyviolation`
+ * event, and the console is read for "Refused to ..." lines. The page must render (its one
+ * script ran), take its styles and fonts from the bundle (its stylesheet and `font-src` loads
+ * were allowed), and record no violation. A control then inserts an inline script, which the
+ * policy must block and the recorder must see, so a silent recorder cannot pass the test.
+ *
+ * This spec reaches the daemon only over HTTP and starts it as a separate program: the
+ * dashboard's import boundary holds for its tests too.
+ */
+import { test, expect, _electron as electron, type ElectronApplication, type Page } from "@playwright/test";
+import { spawn, type ChildProcess } from "node:child_process";
+import { existsSync } from "node:fs";
+import { mkdtemp, rm, writeFile } from "node:fs/promises";
+import { createRequire } from "node:module";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { fileURLToPath } from "node:url";
+
+const repo = (relative: string) => fileURLToPath(new URL(`../../../../${relative}`, import.meta.url));
+const CLI = repo("packages/cli/dist/main.js");
+const EMBEDDED = repo("packages/dashboard/dist/embedded.js");
+const electronPath = createRequire(repo("packages/app/package.json"))("electron") as unknown as string;
+const osSandboxArgs = process.env.ORRERY_SMOKE_NO_SANDBOX ? ["--no-sandbox"] : [];
+
+/** Electron's main process: one hidden window on the URL it is given, with the recorder. */
+const MAIN = `
+const { app, BrowserWindow } = require("electron");
+const { join } = require("node:path");
+app.whenReady().then(() => {
+  const window = new BrowserWindow({
+    show: false,
+    webPreferences: { preload: join(__dirname, "preload.cjs"), sandbox: true, contextIsolation: true },
+  });
+  window.loadURL(process.argv[process.argv.length - 1]);
+});
+`;
+/** Runs before the page's own script; the DOM is shared, so it hears the page's violations. */
+const PRELOAD = `
+window.addEventListener("securitypolicyviolation", (event) => {
+  console.error("csp-violation " + event.effectiveDirective + " " + event.blockedURI);
+}, true);
+`;
+
+let dir: string;
+let daemon: ChildProcess | undefined;
+let app: ElectronApplication | undefined;
+let page: Page;
+const console_: string[] = [];
+
+/** Start the built CLI on a synthetic workspace and read its URL from its readiness line. */
+async function serve(workspace: string): Promise<string> {
+  const config = join(workspace, "orrery.config.yaml");
+  await writeFile(config, "# Synthetic: no agents or workflows.\nworkflows: []\ntemplates: []\n");
+  daemon = spawn(
+    process.execPath,
+    [CLI, "serve", "--cwd", workspace, "--config", config, "--host", "127.0.0.1", "--port", "0"],
+    {
+      cwd: workspace,
+      env: {
+        PATH: process.env.PATH ?? "",
+        HOME: workspace,
+        TMPDIR: workspace,
+        ORRERY_INCUBATING: "daemon-dashboard",
+        ORRERY_DASHBOARD_LISTENERS: "main",
+      },
+      stdio: ["ignore", "pipe", "pipe"],
+    },
+  );
+  const child = daemon;
+  return new Promise((resolve, reject) => {
+    let out = "";
+    child.stdout?.setEncoding("utf8");
+    child.stdout?.on("data", (chunk: string) => {
+      out += chunk;
+      const ready = /listening on (http:\/\/127\.0\.0\.1:\d+)/.exec(out);
+      if (ready?.[1]) resolve(ready[1]);
+    });
+    child.once("exit", (code) => reject(new Error(`the daemon exited with ${code} before it listened`)));
+  });
+}
+
+test.beforeAll(async () => {
+  if (!existsSync(CLI) || !existsSync(EMBEDDED)) throw new Error("run `pnpm run build` first");
+  dir = await mkdtemp(join(tmpdir(), "orrery-dashboard-policy-"));
+  const url = await serve(dir);
+  await writeFile(join(dir, "main.cjs"), MAIN);
+  await writeFile(join(dir, "preload.cjs"), PRELOAD);
+  app = await electron.launch({
+    executablePath: electronPath,
+    args: [...osSandboxArgs, `--user-data-dir=${join(dir, "profile")}`, join(dir, "main.cjs"), `${url}/dashboard/`],
+  });
+  page = await app.firstWindow();
+  page.on("console", (message) => console_.push(`${message.type()} ${message.text()}`));
+  await page.waitForLoadState("load");
+});
+
+test.afterAll(async () => {
+  await app?.close();
+  daemon?.kill("SIGTERM");
+  if (dir) await rm(dir, { recursive: true, force: true });
+});
+
+test("the page renders under the enforced policy and records no violation", async () => {
+  await expect(page.getByRole("heading", { level: 1 })).toHaveText("Orrery");
+  // The stylesheet and the bundled faces loaded: style-src and font-src allowed them.
+  const fonts = await page.evaluate(async () => {
+    await document.fonts.ready;
+    return {
+      family: getComputedStyle(document.body).fontFamily,
+      plex: document.fonts.check('16px "IBM Plex Sans"'),
+      loaded: [...document.fonts].filter((face) => face.status === "loaded").length,
+    };
+  });
+  expect(fonts.family).toContain("IBM Plex Sans");
+  expect(fonts.plex).toBe(true);
+  expect(fonts.loaded).toBeGreaterThan(0);
+  expect(console_.filter((line) => /csp-violation|Refused to|Content Security Policy/i.test(line))).toEqual([]);
+});
+
+test("the policy blocks an inline script, and the recorder sees it", async () => {
+  const before = console_.length;
+  const ran = await page.evaluate(() => {
+    const script = document.createElement("script");
+    script.textContent = "window.__inlineRan = true;";
+    document.body.append(script);
+    return (window as unknown as { __inlineRan?: boolean }).__inlineRan === true;
+  });
+  expect(ran).toBe(false);
+  await expect.poll(() => console_.slice(before).some((line) => line.includes("csp-violation script-src"))).toBe(true);
+});

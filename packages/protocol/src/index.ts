@@ -52,6 +52,8 @@ export * from "./operator-boundary-projection.js";
 export * from "./host-resources.js";
 export * from "./host-resource-fixtures.js";
 export * from "./operator-host-resources.js";
+export * from "./read-projections.js";
+export * from "./dashboard.js";
 export * from "./templates.js";
 export * from "./workflow-drafts.js";
 export * from "./dry-run.js";

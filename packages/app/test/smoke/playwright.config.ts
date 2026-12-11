@@ -160,6 +160,17 @@ export default defineConfig({
       use: { trace: "off", video: "off" },
     },
     {
+      // The daemon dashboard's page in Chromium with its Content-Security-Policy enforced (#2008):
+      // `pnpm run dashboard:policy`. It launches the workspace's Electron as a plain browser
+      // window on the page the built CLI serves; packages/dashboard/test/browser has the details.
+      name: "dashboard-policy",
+      testDir: here("../../../dashboard/test/browser"),
+      testMatch: "*.spec.ts",
+      outputDir: here("../../../../test-results/dashboard-policy"),
+      // A synthetic workspace with no runs; nothing to record.
+      use: { trace: "off", video: "off", screenshot: "off" },
+    },
+    {
       name: "linux-native",
       testDir: here("../native-linux"),
       testMatch: "*.spec.ts",

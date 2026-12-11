@@ -3,20 +3,23 @@
  * listener that carries the dashboard. `handlerFor` in `server.ts` asks it before its own 404,
  * and only after the listener's `TransportGate` admitted the request.
  *
- * The routes (#2006):
+ * The routes:
  *
- * - `GET /dashboard/` and the static files of the `AssetSource` (a placeholder page while the
- *   bundle holds no `index.html`, until #2008). They hold no data, so they need no session; they
- *   still pass the listener's rules.
- * - `POST /dashboard/api/session` signs in: the credential in a JSON body, checked with the
- *   `CredentialStore`, turned into a session cookie. `GET` says who the session is; `DELETE`
- *   signs out.
- * - `POST /dashboard/api/rpc`: one request envelope from a session, dispatched through the
- *   daemon's guarded method table as the session's principal, after the read-only clamp
- *   (`DASHBOARD_METHODS`). Nothing else of the table is reachable from a browser.
+ * - The static files (#2008, `static.ts`): the web bundle's shell and assets, for every path
+ *   under `/dashboard/` except `/dashboard/api/`. They hold no data, so they need no session;
+ *   they still pass the listener's rules and their own guard.
+ * - `POST /dashboard/api/session` signs in (#2006): the credential in a JSON body, checked with
+ *   the `CredentialStore`, turned into a session cookie. `GET` says who the session is;
+ *   `DELETE` signs out.
+ * - `POST /dashboard/api/rpc` (#2006): one request envelope from a session, dispatched through
+ *   the daemon's guarded method table as the session's principal, after the read-only clamp
+ *   (`DASHBOARD_METHODS`, the dashboard contract's `dashboard.*` reads). Nothing else of the
+ *   table is reachable from a browser.
  *
- * Any other path under `/dashboard/` falls through to the daemon's ordinary 404. `/rpc` and
- * `/socket` never read the cookie, so a session is no credential there.
+ * Any other path under `/dashboard/api/` falls through to the daemon's ordinary 404. `/rpc` and
+ * `/socket` never read the cookie, so a session is no credential there. Every response under
+ * `/dashboard/` carries `DASHBOARD_HEADERS` (`headers.ts`), which `handlerFor` sets before the
+ * gate runs.
  *
  * What every route slice owes, and what this file holds it to:
  *
@@ -42,7 +45,6 @@ import type { Authorizer, RequestMeta } from "../auth/guard.js";
 import type { Principal } from "../auth/principal.js";
 import type { TransportAdmission } from "../auth/transport.js";
 import {
-  SECURITY_HEADERS,
   clearedCookie,
   cookieValue,
   crossSite,
@@ -55,6 +57,8 @@ import {
 import { isDashboardMethod } from "./methods.js";
 import type { DashboardListener, DashboardMount } from "./options.js";
 import type { DashboardSession, DashboardSessions, SignInLimiter } from "./sessions.js";
+import { DASHBOARD_HEADERS } from "./headers.js";
+import { STATIC_ROUTE } from "./static.js";
 
 /**
  * What the routes need of the daemon they run in. `startDaemon` builds one per daemon, so the
@@ -109,14 +113,11 @@ export interface DashboardRoute {
   readonly handle: (request: DashboardRequest) => void | Promise<void>;
 }
 
-const API = "/dashboard/api/";
 const SESSION_PATH = "/dashboard/api/session";
 const RPC_PATH = "/dashboard/api/rpc";
 /** A sign-in body holds one credential; an rpc body one small read envelope. */
 const MAX_SIGN_IN_BYTES = 4096;
 const MAX_RPC_BYTES = 65_536;
-
-const NOT_FOUND = { kind: "response", id: 0, ok: false, error: { code: "PROTOCOL_METHOD", message: "not found" } };
 
 /** Refuse `request` and audit why. The caller sees only the code. */
 function refuse(
@@ -322,7 +323,7 @@ const signOut: DashboardRoute = {
         listener,
         "signed-out",
       );
-    res.writeHead(204, { ...SECURITY_HEADERS, "cache-control": "no-store", "set-cookie": clearedCookie(listener) });
+    res.writeHead(204, { ...DASHBOARD_HEADERS, "set-cookie": clearedCookie(listener) });
     res.end();
   },
 };
@@ -376,57 +377,8 @@ function stillCurrent(request: DashboardRequest, before: { principal: Principal;
   return false;
 }
 
-/** A file name the bundle can hold: plain segments, none starting with a dot. */
-const ASSET_PATH = /^(?:[A-Za-z0-9_-][A-Za-z0-9._-]*\/)*[A-Za-z0-9_-][A-Za-z0-9._-]*$/;
-/** A file name carrying its content hash, which may be cached for good. */
-const HASHED = /\.[0-9a-f]{8,}\.[A-Za-z0-9]+$/;
-
-/** Shown while the daemon is given no bundle with an `index.html` (#2008 builds the real one). */
-const PLACEHOLDER = `<!doctype html>
-<html lang="en">
-<head><meta charset="utf-8"><title>Orrery dashboard</title></head>
-<body><h1>Orrery dashboard</h1><p>This daemon carries the dashboard, but its web bundle is not built in yet.</p></body>
-</html>
-`;
-
-/**
- * `GET /dashboard/` and the bundle's files. Public within the listener's rules: a file holds no
- * data. Any other method on these paths is refused.
- */
-const staticFiles: DashboardRoute = {
-  matches: ({ path }) => path === "/dashboard" || (path.startsWith("/dashboard/") && !path.startsWith(API)),
-  guard: (request) => {
-    const refusal = listenerHost(request.req, request.listener, request.mount.ingressOrigin);
-    return refusal ? refuse(request, refusal) : true;
-  },
-  handle: ({ mount, req, res, path }) => {
-    req.resume();
-    if (req.method !== "GET" && req.method !== "HEAD") {
-      res.writeHead(405, { ...SECURITY_HEADERS, allow: "GET, HEAD", "content-type": "application/json" });
-      return void res.end(JSON.stringify(NOT_FOUND));
-    }
-    if (path === "/dashboard") {
-      res.writeHead(308, { ...SECURITY_HEADERS, location: "/dashboard/" });
-      return void res.end();
-    }
-    const name = path.slice("/dashboard/".length) || "index.html";
-    const asset = ASSET_PATH.test(name) ? mount.assets.get(name) : undefined;
-    const placeholder = !asset && name === "index.html";
-    if (!asset && !placeholder) return sendDashboardJson(res, 404, NOT_FOUND);
-    const bytes = asset ? asset.bytes : Buffer.from(PLACEHOLDER, "utf8");
-    const html = name.endsWith(".html");
-    res.writeHead(200, {
-      ...SECURITY_HEADERS,
-      "content-type": asset ? asset.contentType : "text/html; charset=utf-8",
-      "content-length": String(bytes.byteLength),
-      "cache-control": html ? "no-store" : HASHED.test(name) ? "public, max-age=31536000, immutable" : "no-cache",
-    });
-    res.end(req.method === "HEAD" ? undefined : bytes);
-  },
-};
-
 /** Tried in order; the first that `matches` takes the request. */
-const ROUTES: readonly DashboardRoute[] = [signIn, whoIs, signOut, rpc, staticFiles];
+const ROUTES: readonly DashboardRoute[] = [signIn, whoIs, signOut, rpc, STATIC_ROUTE];
 
 /** Whether `path` (no query string) belongs to the dashboard. */
 export function isDashboardPath(path: string): boolean {
