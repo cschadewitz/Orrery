@@ -166,6 +166,20 @@ envelope from its lifecycle event, and drives records through the bus's own mapp
 (`mapRunEvent`, `checkLifecycleEvent`) into the builder, checking that a canary the run's
 redaction knows, a tool output's digest and an artifact's store digest never reach the bytes.
 
+**The hook journal (#1937)** is `packages/store/src/hook-journal.ts`, exported from
+`@orrery/store`: every observe delivery, recorded before anything acts on it. A delivery is one
+hook told of one lifecycle event, with a stable `deliveryId`; it moves `pending` -> `running` ->
+`succeeded`, `failed` or `skipped`, or from `running` back to `pending` for another attempt, at
+most 5. Each change is one record whose key is unique in the journal, and each is checked against
+the journal's fold before it is written, so a delivery has exactly one final state. A record holds
+ids, the event's name and cursor, attempt numbers and fixed reason codes, never an envelope, a
+hook's output or an error's message. The journal is JSONL files under `<store>/hook-journal/` on
+the file and the SQLite backend alike (no table), flushed before a write resolves. A write takes
+the journal's lock and awaits its caller's guard before it decides, and changes bytes only after
+both pass, so a refused write changes no byte, a last line without its newline included; that
+line was never acknowledged and the next write that goes ahead cuts it off. Store contract
+section 9 ([store contracts](contracts/store-contracts-v1.md)) has the rest.
+
 ## Principles
 
 1. **Hooks only tighten.** At a gate a hook's strongest answer is "no", "ask a person", or "not
