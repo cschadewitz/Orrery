@@ -15,6 +15,7 @@ import {
 } from "@orrery/store";
 import {
   coordinatorDigest,
+  CoordinatorDispatchLapsed,
   CoordinatorGateway,
   CoordinatorService,
   type ExecutedAnswer,
@@ -455,7 +456,7 @@ describe("the gateway's action seams (#1885)", () => {
       outcome: "denied",
       code: "AUTH_FORBIDDEN",
     });
-    expect(await g.execute(OWNER, "respond_to_approval", answer, via)).toMatchObject({
+    expect(await g.execute(OWNER, "respond_to_approval", answer, via, () => true)).toMatchObject({
       outcome: "failed",
       made: false,
       code: "AUTH_FORBIDDEN",
@@ -472,7 +473,7 @@ describe("the gateway's action seams (#1885)", () => {
       method: "operator.answer",
     });
     expect(made).toEqual([]);
-    const done = await g.execute(OWNER, "respond_to_approval", answer, via);
+    const done = await g.execute(OWNER, "respond_to_approval", answer, via, () => true);
     expect(done).toMatchObject({ outcome: "ok", made: true, receipt: "run-gate" });
     expect(made).toEqual([{ method: "operator.answer", params: { ...answer, target }, via }]);
   });
@@ -483,11 +484,222 @@ describe("the gateway's action seams (#1885)", () => {
     expect((await g.call(OWNER, "cancel_run", { runId: "run-gate" })).outcome).toBe("gated");
     allowed = false;
     expect(g.mayDecide(OWNER, "cancel_run")).toBe(false);
-    expect(await g.execute(OWNER, "cancel_run", { runId: "run-gate" }, via)).toMatchObject({
+    expect(await g.execute(OWNER, "cancel_run", { runId: "run-gate" }, via, () => true)).toMatchObject({
       outcome: "failed",
       made: false,
       code: "AUTH_FORBIDDEN",
     });
     expect(made).toEqual([]);
+  });
+});
+
+describe("the approval deadline at dispatch, and a malformed receipt (#1885, review)", () => {
+  const target = {
+    workspaceId: "a05d4634-3cb0-451c-b0ba-6255ac03bf89",
+    instanceId: "030ed95f-f03c-49c0-a3ae-8c932c508311",
+  };
+  const principal: Principal = {
+    id: "laptop",
+    kind: "credential",
+    credentialId: "cred_owner",
+    scope: { runs: "all", workflows: "*" },
+    permissions: new Set(["runs.read", "artifacts.read", "workflows.read", "plan.read", "agents.read"]),
+  };
+
+  /**
+   * The real gateway over a synthetic daemon. `discoverDelay` runs inside `operator.discover` (a slow
+   * discovery); `dispatchDelay` runs inside the guarded dispatch, before it asks `due` the way the
+   * daemon's table does, immediately before the handler. `handler` counts the effects and answers.
+   */
+  function synthetic(options: {
+    discoverDelay?: () => Promise<void>;
+    dispatchDelay?: () => Promise<void>;
+    answer?: unknown;
+  }) {
+    const handled: { method: string; params: unknown; via: CoordinatorVia }[] = [];
+    const reads = new OperatorReadModel({
+      target,
+      orreryVersion: "test",
+      protocol: { major: 2, minor: 85 },
+      current: async () => principal,
+      allowsRun: async () => true,
+      collections: {},
+      operations: () => ["operator.discover", "operator.page", "inputs.list"],
+    });
+    const g = new CoordinatorGateway({
+      invoke: async (_actor, method) => {
+        if (method === "operator.discover") {
+          await options.discoverDelay?.();
+          return reads.discover();
+        }
+        throw new OrreryError("NOT_SUPPORTED", method);
+      },
+      approvals: () => ({ read: "allow", message: "ask", mutate: "ask", run: "ask" }),
+      mayAct: () => true,
+      execute: async (_approver, method, params, via, due) => {
+        await options.dispatchDelay?.();
+        if (!due()) throw new CoordinatorDispatchLapsed();
+        handled.push({ method, params, via });
+        return options.answer ?? { runId: "run-gate", operationId: "op_7", asOf: new Date().toISOString() };
+      },
+    });
+    return { g, handled };
+  }
+
+  function over(journal: InMemoryCoordinatorJournal, g: CoordinatorGateway, clock: FakeClock) {
+    return new CoordinatorService({
+      journal,
+      gateway: g,
+      config: () => ({ maxLiveSessions: 1, idleCloseMinutes: 10 }),
+      clock,
+      executeWithinMs: 60_000,
+    });
+  }
+
+  it("refuses an approval whose executeBy passes during a slow discovery, recording that no effect was attempted", async () => {
+    const clock = new FakeClock(Date.UTC(2026, 11, 11));
+    const journal = new CrashingJournal({ clock });
+    await proposed(journal, clock);
+    let slow = false;
+    const { g, handled } = synthetic({
+      // The approval is checked in time; the discovery the call waits on then takes past executeBy.
+      discoverDelay: async () => {
+        if (slow) clock.advance(60_000);
+      },
+    });
+    const svc = over(journal, g, clock);
+    slow = true;
+    const decided = await svc.actionsDecide(approve(), OWNER);
+    expect(handled).toEqual([]);
+    expect(decided.action).toMatchObject({
+      status: "executed",
+      outcome: "failed",
+      code: "lapsed",
+      attempted: false,
+      idempotencyKey: "coordinator:act_1",
+    });
+    expect((await journal.state(THREAD)).thread!.toolCalls.call_1!.result).toMatchObject({
+      outcome: "error",
+      code: "lapsed",
+      refs: [],
+    });
+    await svc.sweep();
+    expect(handled).toEqual([]);
+    await svc.shutdown();
+  });
+
+  it("refuses inside the guarded dispatch when executeBy passes after the gateway's own checks", async () => {
+    const clock = new FakeClock(Date.UTC(2026, 11, 11));
+    const journal = new CrashingJournal({ clock });
+    await proposed(journal, clock);
+    const { g, handled } = synthetic({ dispatchDelay: async () => clock.advance(60_000) });
+    const svc = over(journal, g, clock);
+    const decided = await svc.actionsDecide(approve(), OWNER);
+    expect(handled).toEqual([]);
+    expect(decided.action).toMatchObject({ status: "executed", outcome: "failed", code: "lapsed", attempted: false });
+    await svc.shutdown();
+  });
+
+  it("makes the call when it is dispatched just before executeBy, as an instant", async () => {
+    const clock = new FakeClock(Date.UTC(2026, 11, 11));
+    const journal = new CrashingJournal({ clock });
+    await proposed(journal, clock);
+    const { g, handled } = synthetic({ dispatchDelay: async () => clock.advance(59_999) });
+    const svc = over(journal, g, clock);
+    const decided = await svc.actionsDecide(approve(), OWNER);
+    expect(handled).toHaveLength(1);
+    expect(decided.action).toMatchObject({ status: "executed", outcome: "ok", receipt: "op_7", attempted: true });
+    await svc.shutdown();
+  });
+
+  it("records a malformed receipt as an unconfirmed outcome, never ok, and never makes the call again", async () => {
+    const clock = new FakeClock(Date.UTC(2026, 11, 11));
+    const journal = new CrashingJournal({ clock });
+    await proposed(journal, clock);
+    const { g, handled } = synthetic({ answer: { runId: 42, operationId: "op_forged" } });
+    const svc = over(journal, g, clock);
+    const decided = await svc.actionsDecide(approve(), OWNER);
+    expect(handled).toHaveLength(1);
+    expect(decided.action).toMatchObject({
+      status: "executed",
+      outcome: "unknown",
+      code: "receipt-malformed",
+      attempted: true,
+      // The key it was made under, not an identifier read out of an answer nobody could verify.
+      receipt: "coordinator:act_1",
+    });
+    const call = (await journal.state(THREAD)).thread!.toolCalls.call_1!.result!;
+    expect(call).toMatchObject({ outcome: "error", code: "outcome-unknown", refs: [] });
+    expect(call.resultDigest).toBeUndefined();
+    // Neither a second decision, a sweep nor a restart makes it again.
+    expect(await refusal(svc.actionsDecide(approve(), OWNER))).toMatchObject({ reason: "not-pending" });
+    await svc.sweep();
+    const again = over(journal, g, clock);
+    await again.ready;
+    clock.advance(120_000);
+    await again.sweep();
+    expect(handled).toHaveLength(1);
+    expect((await journal.read(THREAD)).filter((e) => e.type === "action.executed")).toHaveLength(1);
+    await svc.shutdown();
+    await again.shutdown();
+  });
+
+  it("the gateway answers a malformed receipt unknown and a lapsed dispatch not made", async () => {
+    const malformed = synthetic({ answer: "not a receipt" });
+    expect(
+      await malformed.g.execute(
+        OWNER,
+        "cancel_run",
+        { runId: "run-gate" },
+        { coordinator: THREAD, action: "act_9" },
+        () => true,
+      ),
+    ).toEqual({
+      outcome: "unknown",
+      made: true,
+      refs: [],
+      receipt: "coordinator:act_9",
+      code: "receipt-malformed",
+      message: expect.any(String),
+    });
+    const lapsed = synthetic({});
+    expect(
+      await lapsed.g.execute(
+        OWNER,
+        "cancel_run",
+        { runId: "run-gate" },
+        { coordinator: THREAD, action: "act_9" },
+        () => false,
+      ),
+    ).toMatchObject({ outcome: "failed", made: false, code: "lapsed" });
+    expect(lapsed.handled).toEqual([]);
+  });
+
+  it("the journal refuses an unattempted call recorded as anything but failed", async () => {
+    const clock = new FakeClock(Date.UTC(2026, 11, 11));
+    const journal = new CrashingJournal({ clock });
+    await proposed(journal, clock);
+    await journal.appendDurable(THREAD, {
+      type: "action.decided",
+      origin: { kind: "person", principal: "laptop" },
+      payload: {
+        actionId: "act_1",
+        decision: "approved",
+        argsDigest: DIGEST,
+        executeBy: new Date(clock.now() + 60_000).toISOString(),
+      },
+    });
+    const started = await journal.appendDurable(THREAD, {
+      type: "action.started",
+      origin: { kind: "daemon" },
+      payload: { actionId: "act_1", idempotencyKey: "coordinator:act_1" },
+    });
+    await expect(
+      journal.appendDurable(THREAD, {
+        type: "action.executed",
+        origin: { kind: "daemon" },
+        payload: { actionId: "act_1", startedAt: started.event.at, outcome: "ok", attempted: false },
+      }),
+    ).rejects.toBeInstanceOf(OrreryError);
   });
 });
