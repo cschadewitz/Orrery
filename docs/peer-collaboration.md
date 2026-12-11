@@ -72,7 +72,43 @@ delegated to another daemon through the bridge.
 
 ## Inspect and cancel
 
-_Filled in by pull requests C1 to C4 (#377)._ `orrery peers` and the Messages tab on Runs.
+_Cancel is filled in by pull request C4 (#377)._
+
+An operator reads peer collaboration through the daemon (protocol 2.100). Each read needs
+`runs.read` on the run, and names any run of the tree: the daemon answers for its root run's
+scope. A run, participant or message the caller may not see answers exactly as one that does not
+exist. Reads never wake an agent or change a delivery.
+
+```sh
+orrery peers list <runId>                         # participants: presence, delivery mode, generation, queue
+orrery peers messages <runId> [--participant <id>] [--state pending|claimed|received|...]
+orrery peers show <messageId> --run <runId>       # one message with its body
+```
+
+- **Participants** show presence (`listening`, `busy`, `idle`, `disconnected`, `terminal`,
+  `unknown`), the delivery mode the open session supports (`tools`, `checkpoint`, `none`), whether
+  the node accepts steer messages, the generation, and the queue: live deliveries and the oldest
+  one's age. A queue this daemon cannot see (a run another process drives) is `unknown`, never 0.
+- **Messages** list metadata and each recipient's delivery state, attempts and reason. Bodies
+  appear only in `orrery peers show`, and artifact references only to a caller with
+  `artifacts.read` that may read the referenced run. `received` is receipt and `acknowledged` is
+  the agent's `inbox_ack`; neither means the agent agreed.
+- **`peers.changed`** tells a subscribed client that a run tree's peers changed. It names no
+  participant or message; the client reads again.
+
+In the app, a run whose daemon serves these reads has a **Messages** tab in the docked panel on
+Runs, beside the artifact. It lists the run's participants (presence, how each takes messages,
+its queue) and its messages in the daemon's order, up to 200, each marked with its least settled
+delivery. The tab shows only that first page: with more, its count reads "First 200 messages"
+and there is no next-page control yet. Until there is, read the rest with
+`orrery peers messages <runId> --cursor <cursor>`, or narrow the tab to one participant.
+Press a participant to see only its messages. `J`/`K` move through the list and `Enter` (or
+**Open message**) opens one in place, with its body framed as another agent's words and every
+recipient's state and reason. A step that joined a peer group shows a **Peers** strip in its
+detail; **Open messages** opens the tab on that step's agent. The tab re-reads on
+`peers.changed` and on reconnect, says "Not live" with the time of what it shows while the
+connection is down, and says newly arrived messages once in the live region. With the flag off
+the daemon lists none of the reads, and neither the tab nor the strip appears.
 
 ## Recovery
 
@@ -85,7 +121,11 @@ _Filled in by pull request C6 (#377), with the evidence from #1856._
 | Ids, scope, participant, envelope, delivery states, limits, error codes, journal events, the reducer's signature, the capability token, tool arguments, `PeerService` | `packages/core/src/peers/` |
 | Address and digest derivation (`node:crypto`) | `packages/core/src/peers/address.ts` |
 | `PeerToolHandlers`, tool descriptions, fixed refusal texts, the delivered-message notice | `packages/agents/src/peer-tools.ts` |
-| Wire views, method params and results, `peers.changed` (not registered yet) | `packages/protocol/src/peers.ts` |
+| Wire views, method params and results, `peers.changed` (reads registered at 2.100) | `packages/protocol/src/peers.ts` |
+| The operator read model over `PeerService` | `packages/daemon/src/peers-model.ts` |
+| `orrery peers` | `packages/cli/src/commands/peers.ts` |
+| The app's Messages tab, step strip, their model and hooks | `packages/app/renderer/src/peers/` |
+| Delivery and presence words and glyphs, `peer` and `message` id kinds | `packages/design/semantics.json` |
 | An in-memory `PeerService` for tests | `FakePeerService` in `packages/testing/src/peers/` |
 
 Protocol minors for this work are reserved on the branch as 2.100 to 2.105 and renumbered above

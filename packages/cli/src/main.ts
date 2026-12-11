@@ -90,6 +90,11 @@ const OPTIONS = {
   kind: { type: "string" },
   why: { type: "string" },
   topic: { type: "string" },
+  // `orrery peers messages` (#377): its filters and paging.
+  participant: { type: "string" },
+  state: { type: "string" },
+  limit: { type: "string" },
+  cursor: { type: "string" },
   mine: { type: "boolean" },
   place: { type: "string" },
   shareable: { type: "boolean" },

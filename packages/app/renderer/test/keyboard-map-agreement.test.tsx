@@ -39,6 +39,7 @@ import { harness, installBridge, renderChrome, stubMatchMedia, type Harness } fr
 import type { FakeBridge } from "./fake-bridge.js";
 import { editableConfig } from "./fixtures-config-form.js";
 import { draftBridge } from "./fixtures-workflow-drafts.js";
+import { MESSAGES, PARTICIPANTS_ANSWER, peerConnection } from "./fixtures-peers.js";
 
 let fake: FakeBridge;
 const teardown: (() => void)[] = [];
@@ -100,6 +101,11 @@ const KEYBOARD_MAP: readonly { scope: ShortcutScope; key: string; action: string
   { scope: "plan-journal", key: "ArrowUp", action: "Move selection up" },
   { scope: "panel", key: "[", action: "Previous artifact version" },
   { scope: "panel", key: "]", action: "Next artifact version" },
+  { scope: "peer-messages", key: "J", action: "Move selection down" },
+  { scope: "peer-messages", key: "K", action: "Move selection up" },
+  { scope: "peer-messages", key: "ArrowDown", action: "Move selection down" },
+  { scope: "peer-messages", key: "ArrowUp", action: "Move selection up" },
+  { scope: "peer-messages", key: "Enter", action: "Open the selected message" },
   { scope: "workflow", key: "ArrowDown", action: "Next node in this layer" },
   { scope: "workflow", key: "ArrowUp", action: "Previous node in this layer" },
   { scope: "workflow", key: "ArrowRight", action: "Next layer" },
@@ -270,6 +276,26 @@ async function panelOnAnArtifact(): Promise<Harness> {
 }
 
 /**
+ * The docked panel's Messages tab on a run whose agents collaborate (#377): `peer-messages`.
+ * Only a daemon serving the peer reads offers the tab, so the mounting's connection lists them.
+ */
+async function dockOnPeerMessages(): Promise<Harness> {
+  fake = installBridge({ deepLink: "orrery://run/run-parent/step/build.2", connection: peerConnection() });
+  teardown.push(fake.install());
+  fake.script({
+    "peers.participants.list": () => ({ ok: true, result: PARTICIPANTS_ANSWER }),
+    "peers.messages.list": () => ({ ok: true, result: { messages: MESSAGES } }),
+  });
+  const h = harness();
+  renderChrome(h);
+  await screen.findByRole("log", { name: /^Output of build/ });
+  fireEvent.keyDown(window, { key: "\\", code: "Backslash", metaKey: true });
+  fireEvent.click(await screen.findByRole("button", { name: "Messages" }));
+  await screen.findByRole("listbox", { name: "Peer messages" });
+  return h;
+}
+
+/**
  * The Config surface with an unsaved edit: `config`. The key is registered only while
  * there is a draft to save — a `⌘S` offered over a form nobody has touched would be a
  * command in the palette that does nothing — so the mounting has to type something.
@@ -300,7 +326,7 @@ function Opener({ target }: { target: ArtifactTarget }): null {
 
 describe("every action in the map is registered", () => {
   it("covers the whole table, in the scope the table files it under", async () => {
-    /* Seven mountings rather than one, because the table spans six screens: no single
+    /* Nine mountings rather than one, because the table spans six screens: no single
        screen has a card, a run tree, a stream, an open artifact panel, a graph canvas, a
        config draft and a plan on it at once, and a fourth list on one screen is not a
        missing scope (AGENTS.md). The union is what the app offers across the surfaces that
@@ -315,6 +341,7 @@ describe("every action in the map is registered", () => {
       chromeOnConfig,
       chromeOnThePlan("schedule"),
       chromeOnThePlan("journal"),
+      dockOnPeerMessages,
     ]) {
       for (const slot of slotsOf(await registered(mount))) found.add(slot);
     }
