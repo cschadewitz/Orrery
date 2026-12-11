@@ -27,6 +27,7 @@ export * from "./remotes.js";
 export * from "./memory.js";
 export * from "./mobile.js";
 export * from "./devices.js";
+export * from "./mobile-push.js";
 export * from "./control.js";
 export * from "./recovery.js";
 export * from "./event-support.js";

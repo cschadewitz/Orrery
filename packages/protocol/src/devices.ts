@@ -40,6 +40,7 @@
  * `--read-only` daemon still pairs and revokes: none of this writes the workspace's store.
  */
 import { z } from "zod";
+import { DevicePushHealthSchema } from "./mobile-push.js";
 
 export const DEVICES_PAIR_BEGIN_METHOD = "devices.pairBegin";
 export const DEVICES_PAIR_CLAIM_METHOD = "devices.pairClaim";
@@ -334,6 +335,8 @@ export const DeviceViewSchema = z.object({
   lastSeenAt: z.string().optional(),
   expiresAt: z.string(),
   revokedAt: z.string().optional(),
+  /** Whether alerts reach this device (#475, protocol 2.123). Absent from a daemon before it. */
+  push: DevicePushHealthSchema.optional(),
 });
 export type DeviceView = z.infer<typeof DeviceViewSchema>;
 

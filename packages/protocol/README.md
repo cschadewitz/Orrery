@@ -43,6 +43,7 @@ current handshake version. See [release history](../../CHANGELOG.md).
 | 2.77 | the `RETRY_EXPIRED` error code for a compacted idempotency key (#399) |
 | 2.120 | mobile devices, numbered on the held mobile companion branch (2.120 to 2.129) and behind the `mobile-companion` flag: the eight `devices.*` pairing, inventory and revocation methods, the `devices.manage` permission, and the `DEVICE_PAIRING` and `DEVICE_NOT_FOUND` error codes (#472) |
 | 2.121 | the mobile read facade, on the same held branch and behind the same flag: `mobile.session`, `mobile.runs`, `mobile.run`, `mobile.attention` and `mobile.artifact` for a device credential holding `mobile.read`, the `MOBILE_UNAVAILABLE` error code, and `DevicePolicy.artifactBodies`, the owner's per-enrollment grant without which no artifact body text is sent to a phone (#472) |
+| 2.123 | mobile attention alerts, on the same held branch and behind the same flag: `mobile.pushRegister` and `mobile.pushUnregister` for a device credential holding `mobile.read`, the fixed alert payload, and push health on each `devices.list` device (#475). 2.122 is `mobile.watch`, numbered on its own branch |
 | 2.125 | retry-safe answer and cancel, from the same block but not mobile-specific: an optional `retry` key on `operator.answer` and `operator.cancel`, `presentationRevision` on durable decisions with the `INPUT_STALE` error code, and the `operator.commandStatus` read (#474) |
 
 **A minor is not always an order.** The 2.30–2.41 block was numbered on a branch held apart
