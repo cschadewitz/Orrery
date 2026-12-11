@@ -7,4 +7,7 @@
   it addresses says which revision and stays open until the person resolves it; nothing
   reopens one. Compare draws two revisions of a view side by side under a list of the blocks
   added, removed and changed, by id, with the changed props named. Neither changes which
-  revision a person sees.
+  revision a person sees. A comment's draft, the revision it is written on and Resolve
+  belong to the daemon and the grant of access they were begun under: on a switch of daemon or
+  a new grant the comments are read again, the draft is let go, and a comment or resolve from a
+  screen read before is refused with nothing changed.

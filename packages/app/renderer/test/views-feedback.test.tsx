@@ -13,6 +13,12 @@
  * says it addresses says which, and stays open until the person resolves it; nothing reopens
  * one; and Compare names exactly the nodes that differ between two revisions, beside the two
  * drawn side by side.
+ *
+ * And what a comment is bound to (#1972 review): its draft, the revision it is written on and
+ * the write itself belong to the daemon and the grant they were begun under. A synthetic switch
+ * hides the comments at once and lets go of the draft; a comment or a resolve from a screen read
+ * before it is refused with nothing written; and a late answer, a read's or a write's, is
+ * dropped rather than folded into the comments now on screen.
  */
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { act, cleanup, fireEvent, screen, waitFor, within } from "@testing-library/react";
@@ -24,12 +30,17 @@ import {
   validateUiSpec,
 } from "@orrery/protocol";
 import { outlineOf } from "../src/agent-ui/outline.js";
-import type { FakeBridge } from "./fake-bridge.js";
+import { coordinatorUrl } from "../src/route-table.js";
+import type { UiFeedbackListResult, UiFeedbackResult } from "@orrery/protocol";
+import type { BridgeResult } from "../../src/bridge.js";
+import { FAKE_UI_BINDING, type FakeBridge } from "./fake-bridge.js";
 import {
   ACTIVE_ID,
   PLAN_ID,
+  VIEWS_AS_OF,
   commentedSpecs,
   connectionWithViews,
+  feedbackFixture,
   installViews,
   seedCommented,
   type StoredView,
@@ -88,7 +99,8 @@ async function choose(menu: string | RegExp, item: RegExp): Promise<void> {
 }
 /** Turn Comment on and wait for the docked panel's list. */
 async function comment(): Promise<HTMLElement> {
-  fireEvent.click(action("Comment"));
+  /* The header's controls are handed up in an effect: they follow the open view by a commit. */
+  fireEvent.click(await screen.findByRole("button", { name: "Comment" }));
   const comments = await screen.findByRole("region", { name: "Comments on this view" });
   await waitFor(() => expect(comments.querySelector('[role="status"]')).toBeNull());
   return comments;
@@ -249,7 +261,13 @@ describe("comment mode", () => {
 
     await waitFor(() => expect(rowsUnder("Open")).toHaveLength(4));
     expect(calls(UI_FEEDBACK_ADD_METHOD)).toEqual([
-      { viewId: ACTIVE_ID, revision: 2, nodeId: "in-flight", text: "Caf\u00e9 runs first.\nThen the rest." },
+      {
+        viewId: ACTIVE_ID,
+        revision: 2,
+        nodeId: "in-flight",
+        text: "Caf\u00e9 runs first.\nThen the rest.",
+        binding: FAKE_UI_BINDING,
+      },
     ]);
     const added = rowsUnder("Open")[3]!;
     expect(texts([added])).toEqual(["Caf\u00e9 runs first.\nThen the rest."]);
@@ -272,7 +290,9 @@ describe("comment mode", () => {
     fireEvent.change(field(), { target: { value: "Better." } });
     fireEvent.submit(composer());
     await waitFor(() =>
-      expect(calls(UI_FEEDBACK_ADD_METHOD)).toEqual([{ viewId: ACTIVE_ID, revision: 3, text: "Better." }]),
+      expect(calls(UI_FEEDBACK_ADD_METHOD)).toEqual([
+        { viewId: ACTIVE_ID, revision: 3, text: "Better.", binding: FAKE_UI_BINDING },
+      ]),
     );
   });
 
@@ -327,7 +347,7 @@ describe("comment mode", () => {
     fireEvent.click(first);
     await waitFor(() => expect(rowsUnder("Open")).toHaveLength(2));
     expect(calls(UI_FEEDBACK_RESOLVE_METHOD)).toEqual([
-      { viewId: ACTIVE_ID, feedbackId: "vev_01JZ0000000000000000000002" },
+      { viewId: ACTIVE_ID, feedbackId: "vev_01JZ0000000000000000000002", binding: FAKE_UI_BINDING },
     ]);
     expect(texts(rowsUnder("Resolved"))).toContain("This chart is hard to read.");
     expect(heard.at(-1)).toBe("Comment resolved.");
@@ -448,7 +468,38 @@ describe("comment mode", () => {
     fireEvent.change(field(), { target: { value: "A start." } });
     fireEvent.submit(composer());
     await waitFor(() => expect(texts(rowsUnder("Open"))).toEqual(["A start."]));
-    expect(calls(UI_FEEDBACK_ADD_METHOD)).toEqual([{ viewId: PLAN_ID, revision: 1, text: "A start." }]);
+    expect(calls(UI_FEEDBACK_ADD_METHOD)).toEqual([
+      { viewId: PLAN_ID, revision: 1, text: "A start.", binding: FAKE_UI_BINDING },
+    ]);
+  });
+
+  it("takes the dock back from the coordinator when a person asks for the comments, and only then", async () => {
+    mount();
+    await openActive();
+    const head = (): string => dock()?.querySelector(".orrery-pane__head")?.textContent ?? "";
+    act(() => fake.link(coordinatorUrl()));
+    await waitFor(() => expect(head()).toContain("Coordinator"));
+    /* Turning Comment on is asking to see the comments: they are not left behind the coordinator. */
+    await comment();
+    expect(head()).toContain("Comments");
+    expect(head()).not.toContain("Coordinator");
+
+    /* So is choosing a target in the view. */
+    act(() => fake.link(coordinatorUrl()));
+    await waitFor(() => expect(head()).toContain("Coordinator"));
+    fireEvent.click(target(/^Comment on section In flight/));
+    await waitFor(() => expect(head()).toContain("Comments"));
+
+    /* A re-read of the comments is not: the coordinator stays where the person put it. */
+    act(() => fake.link(coordinatorUrl()));
+    await waitFor(() => expect(head()).toContain("Coordinator"));
+    const reads = calls(UI_FEEDBACK_LIST_METHOD).length;
+    act(() => {
+      store.comment(ACTIVE_ID, { revision: 2, text: "From another window." });
+    });
+    await waitFor(() => expect(calls(UI_FEEDBACK_LIST_METHOD).length).toBeGreaterThan(reads));
+    expect(head()).toContain("Coordinator");
+    expect(viewWrites()).toEqual([]);
   });
 
   it("leaves the dock closed when the person closed it, until they choose a target", async () => {
@@ -632,5 +683,218 @@ describe("compare", () => {
     await choose("Compare", /^With revision 3 /);
     const compared = await screen.findByRole("region", { name: "Revision 2 compared with revision 3" });
     expect(compared.textContent).toContain("The two revisions describe the same view");
+  });
+});
+
+/**
+ * A synthetic switch (#1972 review). The fake bridge keeps the main process's half of the fence
+ * (`main/ui-binding.ts`): `rebind` is the main process on another daemon or grant, and a pushed
+ * connection snapshot with another `authority` is this window hearing of it.
+ */
+describe("comments across a switch of daemon or grant", () => {
+  /** A new grant. `main` is the main process moving, `heard` the window hearing of it. */
+  function regrant(authority: number, { main = true, heard = true }: { main?: boolean; heard?: boolean } = {}): void {
+    if (main) fake.rebind(`grant-${authority}`);
+    if (heard) act(() => fake.connect({ ...fake.connection, authority }));
+  }
+  /** A call the test answers by hand, one at a time. */
+  function byHand<T>() {
+    const pending: ((answer: BridgeResult<T>) => void)[] = [];
+    const handler = (): Promise<BridgeResult<T>> => new Promise((resolve) => pending.push(resolve));
+    return { pending, handler };
+  }
+  const settle = async (run: () => void): Promise<void> => {
+    await act(async () => {
+      run();
+      await Promise.resolve();
+    });
+  };
+  /** One of the protocol's canned comments that is still open. */
+  const first = feedbackFixture().find((item) => item.resolvedAt === undefined)!;
+
+  it("hides the comments at once, lets go of the draft and reads again under the new grant", async () => {
+    mount();
+    await openActive();
+    await comment();
+    fireEvent.click(target(/^Comment on section In flight/));
+    fireEvent.change(field(), { target: { value: "Half a thought" } });
+    const reads = calls(UI_FEEDBACK_LIST_METHOD).length;
+
+    const release = fake.hold(UI_FEEDBACK_LIST_METHOD);
+    regrant(2);
+    /* Before the new grant has answered: none of the old grant's comments, and no draft of its. */
+    await waitFor(() => expect(screen.getByText("Loading the comments")).toBeTruthy());
+    expect(document.querySelectorAll(".orrery-views__comment")).toHaveLength(0);
+    expect(field().value).toBe("");
+    expect(composer().textContent).toContain("the whole view");
+
+    release();
+    await waitFor(() => expect(rowsUnder("Open")).toHaveLength(3));
+    expect(calls(UI_FEEDBACK_LIST_METHOD).length).toBeGreaterThan(reads);
+    expect(feedbackWrites()).toEqual([]);
+  });
+
+  it("has a comment begun under the old grant refused, with nothing written, and keeps what was typed", async () => {
+    mount();
+    await openActive();
+    await comment();
+    fireEvent.change(field(), { target: { value: "Still too wide." } });
+    /* The main process is on a new grant; the draft was begun under the old one. */
+    regrant(2, { heard: false });
+    fireEvent.submit(composer());
+    const sentence =
+      "Could not add the comment: the connection to the daemon changed since this was shown. Nothing was changed.";
+    await waitFor(() => expect(said()).toBe(sentence));
+    expect(heard.at(-1)).toBe(sentence);
+    /* It left the window under the binding the draft was begun under, on the revision on screen. */
+    expect(calls(UI_FEEDBACK_ADD_METHOD)).toEqual([
+      { viewId: ACTIVE_ID, revision: 2, text: "Still too wide.", binding: FAKE_UI_BINDING },
+    ]);
+    expect(store.find(ACTIVE_ID)!.feedback).toHaveLength(4);
+    expect(field().value).toBe("Still too wide.");
+
+    /* When the window is on the new grant the draft is let go; one begun there is taken. */
+    regrant(2, { main: false });
+    await waitFor(() => expect(field().value).toBe(""));
+    await waitFor(() => expect(rowsUnder("Open")).toHaveLength(3));
+    fireEvent.change(field(), { target: { value: "Still too wide." } });
+    fireEvent.submit(composer());
+    await waitFor(() => expect(rowsUnder("Open")).toHaveLength(4));
+    expect(calls(UI_FEEDBACK_ADD_METHOD).at(-1)).toEqual({
+      viewId: ACTIVE_ID,
+      revision: 2,
+      text: "Still too wide.",
+      binding: "grant-2",
+    });
+  });
+
+  it("keeps a draft's binding from its first character, and begins again once it is emptied", async () => {
+    mount();
+    await openActive();
+    await comment();
+    fireEvent.change(field(), { target: { value: "One" } });
+    /* The open view is read again under another binding while the draft stands (the daemon said
+       who it is; the main process moved): the draft still belongs to the one it was begun under. */
+    fake.rebind("grant-2");
+    act(() => store.propose(ACTIVE_ID, commentedSpecs().third));
+    await waitFor(() => expect(calls(UI_FEEDBACK_LIST_METHOD).length).toBeGreaterThan(1));
+    fireEvent.change(field(), { target: { value: "One more" } });
+    fireEvent.submit(composer());
+    await waitFor(() => expect(said()).toContain("Could not add the comment: the connection to the daemon changed"));
+    expect(calls(UI_FEEDBACK_ADD_METHOD).at(-1)).toMatchObject({ text: "One more", binding: FAKE_UI_BINDING });
+    /* Emptied and begun again, it is bound to what is on screen now. */
+    fireEvent.change(field(), { target: { value: "" } });
+    fireEvent.change(field(), { target: { value: "Begun again" } });
+    fireEvent.submit(composer());
+    await waitFor(() => expect(texts(rowsUnder("Open"))).toContain("Begun again"));
+    expect(calls(UI_FEEDBACK_ADD_METHOD).at(-1)).toMatchObject({ text: "Begun again", binding: "grant-2" });
+  });
+
+  it("has a resolve from a screen read under the old grant refused, with nothing resolved", async () => {
+    mount();
+    await openActive();
+    await comment();
+    regrant(2, { heard: false });
+    fireEvent.click(within(rowsUnder("Open")[0]!).getByRole("button", { name: "Resolve" }));
+    await waitFor(() =>
+      expect(said()).toBe(
+        "Could not resolve the comment: the connection to the daemon changed since this was shown. Nothing was changed.",
+      ),
+    );
+    expect(calls(UI_FEEDBACK_RESOLVE_METHOD)).toEqual([
+      { viewId: ACTIVE_ID, feedbackId: "vev_01JZ0000000000000000000002", binding: FAKE_UI_BINDING },
+    ]);
+    expect(store.find(ACTIVE_ID)!.feedback!.filter((item) => item.resolvedAt === undefined)).toHaveLength(3);
+    expect(rowsUnder("Open")).toHaveLength(3);
+  });
+
+  it("drops the old grant's late comments, even ones the main process let through", async () => {
+    mount();
+    await openActive();
+    await comment();
+    const { pending, handler } = byHand<UiFeedbackListResult>();
+    fake.script({ [UI_FEEDBACK_LIST_METHOD]: handler });
+    /* A re-read is out under the old grant when the grant moves. */
+    act(() => store.propose(ACTIVE_ID, commentedSpecs().third));
+    await waitFor(() => expect(pending).toHaveLength(1));
+    regrant(2, { main: false });
+    await waitFor(() => expect(pending).toHaveLength(2));
+    expect(document.querySelectorAll(".orrery-views__comment")).toHaveLength(0);
+
+    const answer = (text: string): BridgeResult<UiFeedbackListResult> => ({
+      ok: true,
+      result: { view: store.find(ACTIVE_ID)!.summary, feedback: [{ ...first, text }], asOf: VIEWS_AS_OF },
+    });
+    await settle(() => pending[0]!(answer("From the old grant.")));
+    expect(screen.queryByText("From the old grant.")).toBeNull();
+    expect(document.querySelectorAll(".orrery-views__comment")).toHaveLength(0);
+    await settle(() => pending[1]!(answer("From this grant.")));
+    await waitFor(() => expect(texts(rowsUnder("Open"))).toEqual(["From this grant."]));
+  });
+
+  it("does not fold a comment's or a resolve's late answer into the comments now on screen", async () => {
+    mount();
+    await openActive();
+    await comment();
+    const adds = byHand<UiFeedbackResult>();
+    const resolves = byHand<UiFeedbackResult>();
+    fake.script({ [UI_FEEDBACK_ADD_METHOD]: adds.handler, [UI_FEEDBACK_RESOLVE_METHOD]: resolves.handler });
+    fireEvent.change(field(), { target: { value: "Sent before the switch." } });
+    fireEvent.submit(composer());
+    fireEvent.click(within(rowsUnder("Open")[0]!).getByRole("button", { name: "Resolve" }));
+    await waitFor(() => expect(adds.pending.length + resolves.pending.length).toBe(2));
+
+    regrant(2);
+    await waitFor(() => expect(rowsUnder("Open")).toHaveLength(3));
+    const said0 = heard.length;
+    const view = store.find(ACTIVE_ID)!.summary;
+    await settle(() =>
+      adds.pending[0]!({
+        ok: true,
+        result: {
+          feedback: { ...first, id: "vev_01JZ0000000000000000000009", text: "Sent before the switch." },
+          view,
+          asOf: VIEWS_AS_OF,
+        },
+      }),
+    );
+    await settle(() =>
+      resolves.pending[0]!({
+        ok: true,
+        result: { feedback: { ...first, resolvedAt: VIEWS_AS_OF }, view, asOf: VIEWS_AS_OF },
+      }),
+    );
+    expect(texts(rowsUnder("Open"))).not.toContain("Sent before the switch.");
+    expect(rowsUnder("Open")).toHaveLength(3);
+    /* Nothing is announced about an answer that is not this connection's, and nothing is left waiting. */
+    expect(heard.slice(said0)).toEqual([]);
+    expect(said()).toBe("");
+    expect(
+      within(rowsUnder("Open")[0]!).getByRole("button", { name: "Resolve" }).getAttribute("aria-disabled"),
+    ).toBeNull();
+    expect(field().readOnly).toBe(false);
+  });
+
+  it("drops a late refusal too, and lets go of the comments when the daemon refuses access", async () => {
+    mount();
+    await openActive();
+    await comment();
+    const adds = byHand<UiFeedbackResult>();
+    fake.script({ [UI_FEEDBACK_ADD_METHOD]: adds.handler });
+    fireEvent.change(field(), { target: { value: "Sent before the switch." } });
+    fireEvent.submit(composer());
+    await waitFor(() => expect(adds.pending).toHaveLength(1));
+    regrant(2);
+    await waitFor(() => expect(rowsUnder("Open")).toHaveLength(3));
+    const said0 = heard.length;
+    await settle(() => adds.pending[0]!({ ok: false, error: { code: "UI_RATE_LIMITED", message: "slow down" } }));
+    expect(said()).toBe("");
+    expect(heard.slice(said0)).toEqual([]);
+
+    /* The daemon refuses this caller: the comments read before are not kept as the last known. */
+    fake.fail(UI_FEEDBACK_LIST_METHOD, { code: "AUTH_FORBIDDEN", message: "not allowed" });
+    act(() => store.propose(ACTIVE_ID, commentedSpecs().third));
+    expect(await screen.findByText("Could not read the comments")).toBeTruthy();
+    expect(document.querySelectorAll(".orrery-views__comment")).toHaveLength(0);
   });
 });

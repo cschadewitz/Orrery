@@ -1,8 +1,8 @@
 /**
- * Agent-designed views bound to the connection they were shown under (#1970, #1971, incubating
- * flag `agent-ui`): the dispatch-boundary half of the fence the renderer keeps
- * (`renderer/src/agent-ui/use-view-data.ts`, `renderer/src/views/use-views.ts`), in the pattern
- * of the feedback-trigger acts.
+ * Agent-designed views bound to the connection they were shown under (#1970, #1971, #1972,
+ * incubating flag `agent-ui`): the dispatch-boundary half of the fence the renderer keeps
+ * (`renderer/src/agent-ui/use-view-data.ts`, `renderer/src/views/use-views.ts`,
+ * `renderer/src/views/use-view-feedback.ts`), in the pattern of the feedback-trigger acts.
  *
  * A read answers with an opaque `binding`: the connection target's epoch, the app's grant on
  * that daemon (`ConnectionMachine.authority`, #882) and the daemon's identity, as they were both
@@ -16,7 +16,9 @@
  * here, before any daemon client is touched, unless that binding is still the current one. A
  * switch to another daemon, or a new grant on the same daemon, therefore makes a choice from an
  * older screen fail rather than land on whichever daemon is current: neither the daemon it was
- * shown under nor the one in front now is written to.
+ * shown under nor the one in front now is written to. A comment and a resolve are the same: a
+ * comment carries the binding its draft was begun under, a resolve the binding of the read that
+ * showed the comment.
  *
  * The renderer also drops late replies and hides what another scope read; this is so that a
  * stale answer or a stale act is refused even if a renderer would have drawn or sent it.
@@ -24,6 +26,11 @@
 import type {
   UiDataQueryParams,
   UiDataQueryResult,
+  UiFeedbackAddParams,
+  UiFeedbackListParams,
+  UiFeedbackListResult,
+  UiFeedbackResolveParams,
+  UiFeedbackResult,
   UiViewResult,
   UiViewsActivateParams,
   UiViewsDeleteParams,
@@ -60,6 +67,9 @@ export type UiClient = Pick<
   | "uiViewsUnpin"
   | "uiViewsRename"
   | "uiViewsDelete"
+  | "uiFeedbackList"
+  | "uiFeedbackAdd"
+  | "uiFeedbackResolve"
 >;
 
 export interface UiBindingDeps {
@@ -127,5 +137,12 @@ export function uiBindingHandlers(deps: UiBindingDeps) {
     viewsUnpin: act<UiViewsPinParams, UiViewResult>((client, params) => client.uiViewsUnpin(params)),
     viewsRename: act<UiViewsRenameParams, UiViewResult>((client, params) => client.uiViewsRename(params)),
     viewsDelete: act<UiViewsDeleteParams, UiViewsDeleteResult>((client, params) => client.uiViewsDelete(params)),
+    /** The person's comments on one of their views, with the binding Resolve sends back. */
+    feedbackList: (params: UiFeedbackListParams): Promise<UiBound<UiFeedbackListResult>> =>
+      read((client) => client.uiFeedbackList(params)),
+    feedbackAdd: act<UiFeedbackAddParams, UiFeedbackResult>((client, params) => client.uiFeedbackAdd(params)),
+    feedbackResolve: act<UiFeedbackResolveParams, UiFeedbackResult>((client, params) =>
+      client.uiFeedbackResolve(params),
+    ),
   };
 }

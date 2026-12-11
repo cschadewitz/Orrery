@@ -1140,12 +1140,9 @@ export function fakeBridge(options: FakeBridgeOptions = {}): FakeBridge {
         delete: (params) => uiAct("ui.views.delete", params),
       },
       feedback: {
-        list: (params) =>
-          call("ui.feedback.list", params) as Promise<BridgeResult<import("@orrery/protocol").UiFeedbackListResult>>,
-        add: (params) =>
-          call("ui.feedback.add", params) as Promise<BridgeResult<import("@orrery/protocol").UiFeedbackResult>>,
-        resolve: (params) =>
-          call("ui.feedback.resolve", params) as Promise<BridgeResult<import("@orrery/protocol").UiFeedbackResult>>,
+        list: (params) => uiRead("ui.feedback.list", params),
+        add: (params) => uiAct("ui.feedback.add", params),
+        resolve: (params) => uiAct("ui.feedback.resolve", params),
       },
     },
     claims: {

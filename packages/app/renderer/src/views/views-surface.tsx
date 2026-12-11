@@ -37,7 +37,9 @@
  * - **A choice belongs to the connection it was shown under.** Each control sends the binding of
  *   the read it was drawn from, and a question (rename, confirm delete) the binding it was
  *   asked under; the main process refuses one whose daemon or grant has changed since. A
- *   question still open when the connection moves is withdrawn, not carried over.
+ *   question still open when the connection moves is withdrawn, not carried over. A comment is
+ *   the same: its draft belongs to the connection it was begun under, is sent under that
+ *   binding with the revision it was written on, and is let go when the connection moves.
  *
  * A view's name is drawn in the list, the header and the frame, and is offered to the palette.
  * It is never put in the title bar, the waiting count, Attention or an OS notification.
@@ -217,7 +219,10 @@ export function ViewsSurface({ connection, open, onOpen, onHeader, onPanel }: Vi
   /* Comment (#1972): on or off for the surface, and where the next comment goes on this view. */
   const [commenting, setCommenting] = useState(false);
   const [anchor, setAnchor] = useState<string | undefined>(undefined);
-  const [draft, setDraft] = useState("");
+  /* What is typed and not yet sent, with the connection it was begun under: the scope it is
+     shown in, and the binding of the revision on screen when the first character was typed. */
+  const [draftOf, setDraftOf] = useState<{ scope: string; binding: string; text: string } | undefined>(undefined);
+  const draft = draftOf !== undefined && draftOf.scope === scope ? draftOf.text : "";
   const [problem, setProblem] = useState<string | undefined>(undefined);
   const [focusRequest, setFocusRequest] = useState(0);
   const focusAnswered = useRef(0);
@@ -230,7 +235,7 @@ export function ViewsSurface({ connection, open, onOpen, onHeader, onPanel }: Vi
     setRenaming(undefined);
     setArmed(undefined);
     setAnchor(undefined);
-    setDraft("");
+    setDraftOf(undefined);
     setProblem(undefined);
     setAgainst(undefined);
   }, [selected?.viewId, scope]);
@@ -319,6 +324,20 @@ export function ViewsSurface({ connection, open, onOpen, onHeader, onPanel }: Vi
 
   const { add } = feedback;
   const viewId = view?.id;
+  /* The connection the revision on screen was read under: what a draft begun now is bound to. */
+  const shownBinding = result?.binding;
+  const writeDraft = useCallback(
+    (text: string) => {
+      setDraftOf((before) => {
+        /* A draft keeps the binding it was begun under; an emptied one begins again. */
+        const begun = before !== undefined && before.scope === scope ? before.binding : shownBinding;
+        return text === "" || begun === undefined ? undefined : { scope, binding: begun, text };
+      });
+      setProblem(undefined);
+    },
+    [scope, shownBinding],
+  );
+  const draftBinding = draftOf !== undefined && draftOf.scope === scope ? draftOf.binding : undefined;
   const submitComment = useCallback(() => {
     if (viewId === undefined || shownNumber === undefined) return;
     const checked = checkComment(draft);
@@ -327,16 +346,20 @@ export function ViewsSurface({ connection, open, onOpen, onHeader, onPanel }: Vi
       return;
     }
     setProblem(undefined);
-    void add({
-      viewId,
-      revision: shownNumber,
-      ...(anchorNode === undefined ? {} : { nodeId: anchorNode.id }),
-      text: checked.text,
-    }).then((taken) => {
+    void add(
+      {
+        viewId,
+        revision: shownNumber,
+        ...(anchorNode === undefined ? {} : { nodeId: anchorNode.id }),
+        text: checked.text,
+      },
+      /* Under the connection the draft was begun under, not whichever is current at the press. */
+      draftBinding,
+    ).then((taken) => {
       // A refusal keeps what was typed.
-      if (taken) setDraft("");
+      if (taken) setDraftOf(undefined);
     });
-  }, [viewId, shownNumber, draft, anchorNode, add]);
+  }, [viewId, shownNumber, draft, draftBinding, anchorNode, add]);
 
   const panel = useMemo<ViewsPanel | null>(
     () =>
@@ -355,10 +378,7 @@ export function ViewsSurface({ connection, open, onOpen, onHeader, onPanel }: Vi
                 blocked={blocked}
                 draft={draft}
                 problem={problem}
-                onDraft={(text) => {
-                  setDraft(text);
-                  setProblem(undefined);
-                }}
+                onDraft={writeDraft}
                 onSubmit={submitComment}
                 onLocate={focusTarget}
                 focusRequest={focusRequest}
@@ -377,6 +397,7 @@ export function ViewsSurface({ connection, open, onOpen, onHeader, onPanel }: Vi
       blocked,
       draft,
       problem,
+      writeDraft,
       submitComment,
       focusRequest,
     ],
