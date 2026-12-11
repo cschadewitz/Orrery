@@ -176,8 +176,14 @@ Nothing writes it while the flag is off.
 - **States written:** `baseline`, `accepted` (needs `payloadRef`) and `suppressed` (needs a
   reason), checked against the envelope schema before any I/O (`INBOX_INVALID`). `tombstone()`
   records that an event is gone at the provider as a tombstone of its last observation, without
-  its payload reference. Nothing is observed of a tombstoned event afterwards (`RETRY_CONFLICT`,
+  its payload reference. That observation is chosen from the same read of the log that the
+  append's compare-and-swap is made against, on every attempt, so an edit that lands first is the
+  one tombstoned. Nothing is observed of a tombstoned event afterwards (`RETRY_CONFLICT`,
   `tombstoned`); its identity is kept.
+- **Revisions:** without `expectedSeq`, a write re-reads the log and decides again when another
+  writer moved it (a bounded number of times, then `RETRY_CONFLICT`, `contended`). With the
+  caller's `expectedSeq` (a `nextSeq` it read), the write happens at exactly that `seq` or is
+  `REVISION_STALE` (`moved`), and is not retried: the caller's revision is never replaced.
 - **Ordering:** `observationSeq` numbers a source's observations gap-free from 0, decided under
   the log's lock; `observedAt` is the store's clock. Neither decides whether an observation is new.
 - **Checkpoint:** a record of the same log (stream `checkpoint`), so it comes after every

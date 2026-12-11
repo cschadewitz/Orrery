@@ -212,6 +212,64 @@ describe("GitHub read client", () => {
     expect((await failure(huge.authenticatedUser())).kind).toBe("invalid-response");
   });
 
+  it("counts a streamed answer as it arrives and cancels it at the bound", async () => {
+    // A chunked answer with no Content-Length that would never end: the bound must stop it.
+    let pulled = 0;
+    let cancelled = false;
+    const chunk = new TextEncoder().encode("[" + "1,".repeat(511));
+    const endless = new ReadableStream<Uint8Array>({
+      pull(controller) {
+        pulled += chunk.byteLength;
+        controller.enqueue(chunk);
+      },
+      cancel() {
+        cancelled = true;
+      },
+    });
+    const streamed = new GitHubReadClient({
+      token: async () => "t",
+      maxResponseBytes: 4096,
+      fetch: async () => new Response(endless, { status: 200, headers: { "content-type": "application/json" } }),
+    });
+    const error = await failure(streamed.openPullRequests(1));
+    expect(error).toMatchObject({ kind: "invalid-response", status: 200 });
+    expect(cancelled).toBe(true);
+    expect(pulled).toBeLessThanOrEqual(4096 + 2 * chunk.byteLength);
+
+    // A Content-Length that understates the body (as a compressed answer's does) is no bound either.
+    const lying = new GitHubReadClient({
+      token: async () => "t",
+      maxResponseBytes: 64,
+      fetch: async () =>
+        new Response(JSON.stringify({ id: 1, login: "x".repeat(200), type: "User" }), {
+          status: 200,
+          headers: { "content-type": "application/json", "content-length": "10" },
+        }),
+    });
+    expect((await failure(lying.authenticatedUser())).kind).toBe("invalid-response");
+    const latin1 = new GitHubReadClient({
+      token: async () => "t",
+      fetch: async () => new Response(new Uint8Array([0xff])),
+    });
+    expect((await failure(latin1.authenticatedUser())).kind).toBe("invalid-response");
+  });
+
+  it("keeps the provider's words out of its errors, with only status and retry guidance", async () => {
+    const c = client();
+    gh.fail({ path: "/user", status: 403, message: "secret-ish provider text echoing ghp_abc" });
+    const forbidden = await failure(c.authenticatedUser());
+    expect(forbidden).toMatchObject({ kind: "forbidden", status: 403 });
+    expect(forbidden.message).toBe("GitHub GET /user: HTTP 403");
+    expect(JSON.stringify(forbidden.details)).not.toContain("provider text");
+    gh.fail({ path: "/user", status: 422, message: "Validation failed: field echoed back" });
+    expect((await failure(c.authenticatedUser())).message).toBe("GitHub GET /user: HTTP 422");
+    gh.fail({ path: "/user", status: 403 });
+    const limited = await failure(c.authenticatedUser());
+    expect(limited).toMatchObject({ kind: "rate-limited", status: 403 });
+    expect(limited.message).not.toContain("secondary");
+    expect(limited.retryAt).toBe(gh.now() + 60_000);
+  });
+
   it("never sends the token off the endpoint: not to a paging link, not through a redirect", async () => {
     const sent: string[] = [];
     const hostile =
@@ -241,6 +299,60 @@ describe("GitHub read client", () => {
     token = "t-rotated";
     await c.authenticatedUser();
     expect(gh.requests.map((r) => r.token)).toEqual(["t-source", "t-rotated"]);
+  });
+
+  it("reads the token for each request it is about to send, paging links included", async () => {
+    const pr = gh.openPullRequest(repo.id, { head: { ref: "feature", sha: SHA_A } });
+    for (let i = 0; i < 4; i++) gh.submitReview(repo.id, pr.number, { userId: reviewer.id, state: "COMMENTED" });
+    const uses: { endpoint: string; url: string; method: string }[] = [];
+    const c = client({
+      perPage: 2,
+      token: async (use) => {
+        uses.push(use);
+        return "t-source";
+      },
+    });
+    await c.reviews(repo.id, pr.number);
+    expect(uses.map((u) => u.endpoint)).toEqual([gh.url, gh.url]);
+    expect(uses.map((u) => new URL(u.url).searchParams.get("page") ?? "1")).toEqual(["1", "2"]);
+    expect(uses.every((u) => u.method === "GET" && u.url.startsWith(`${gh.url}/repositories/${repo.id}/`))).toBe(true);
+  });
+
+  it("keeps a scoped transport's token inside its repository, links and redirects included", async () => {
+    const other = gh.addRepository("octo", "other");
+    const read: string[] = [];
+    const scoped = client({
+      scope: { repositoryId: repo.id },
+      token: async (use) => {
+        read.push(use.url);
+        return "t-source";
+      },
+    });
+    await scoped.authenticatedUser();
+    await scoped.repository(repo.id);
+    expect((await failure(scoped.repository(other.id))).kind).toBe("refused");
+    expect((await failure(scoped.user("reviewer"))).kind).toBe("refused");
+    expect(read.map((u) => new URL(u).pathname)).toEqual(["/user", `/repositories/${repo.id}`]);
+
+    const sent: string[] = [];
+    const hostile = (headers: Record<string, string>, status: number) => async (input: string | URL | Request) => {
+      sent.push(input instanceof Request ? input.url : input.toString());
+      return new Response(status === 200 ? "[]" : "", { status, headers });
+    };
+    const viaLink = new GitHubReadClient({
+      token: async () => "secret-token",
+      scope: { repositoryId: 1 },
+      fetch: hostile({ link: '<https://api.github.com/repositories/2/pulls?page=2>; rel="next"' }, 200),
+    });
+    expect((await failure(viaLink.openPullRequests(1))).kind).toBe("refused");
+    const viaRedirect = new GitHubReadClient({
+      token: async () => "secret-token",
+      scope: { repositoryId: 1 },
+      fetch: hostile({ location: "https://api.github.com/repositories/2" }, 301),
+    });
+    expect((await failure(viaRedirect.repository(1))).kind).toBe("refused");
+    expect(sent.map((u) => new URL(u).pathname)).toEqual(["/repositories/1/pulls", "/repositories/1"]);
+    expect(() => new GitHubTransport({ token: async () => "t", scope: { repositoryId: 0 } })).toThrow(TypeError);
   });
 
   it("accepts only an https endpoint, or http on loopback", () => {

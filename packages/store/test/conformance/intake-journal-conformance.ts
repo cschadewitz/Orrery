@@ -149,6 +149,80 @@ export function runIntakeJournalConformance(backend: ConformanceBackend): void {
       expect((await journal.history(REPO, "review", 1)).map((e) => e.state)).toEqual(["accepted", "tombstoned"]);
     });
 
+    it("tombstones the observation in the log it appends to, even when an edit lands mid-write", async () => {
+      const b = await create();
+      const editor = journalOf(b);
+      await editor.observe(reviewObservation(1, 1));
+      // The tombstoning handle reads the log; before it appends, another writer records an edit.
+      let interleave: (() => Promise<unknown>) | undefined = () => editor.observe(reviewObservation(1, 2));
+      const inbox = b.inbox(INTAKE_JOURNAL_DIR, IntakeRecordSchema);
+      const hooked = new Proxy(inbox, {
+        get(target, prop, receiver) {
+          if (prop !== "read") return Reflect.get(target, prop, receiver) as unknown;
+          return async (id: string) => {
+            const records = await target.read(id);
+            const step = interleave;
+            interleave = undefined;
+            await step?.();
+            return records;
+          };
+        },
+      });
+      const gone = await new InboxIntakeJournal(hooked).tombstone({
+        repositoryId: REPO,
+        kind: "review",
+        nativeId: 1,
+        reason: "event-deleted",
+      });
+      expect(interleave).toBeUndefined();
+      // The tombstone stands for the edit, the last observation before it in the log.
+      expect(gone?.event).toMatchObject({ state: "tombstoned", contentDigest: digest(2), observationSeq: 2 });
+      expect((await editor.history(REPO, "review", 1)).map((e) => [e.state, e.contentDigest])).toEqual([
+        ["accepted", digest(1)],
+        ["accepted", digest(2)],
+        ["tombstoned", digest(2)],
+      ]);
+    });
+
+    it("writes at the caller's own revision or not at all, and never retries it", async () => {
+      const b = await create();
+      const journal = journalOf(b);
+      await journal.observe(reviewObservation(1));
+      const read = (await journal.state(REPO)).nextSeq;
+      // Another writer moves the log after the caller's read.
+      await journalOf(b).observe(reviewObservation(2));
+      const stale = { code: "REVISION_STALE", details: { reason: "moved" } };
+      await expect(journal.observe(reviewObservation(3), { expectedSeq: read })).rejects.toMatchObject(stale);
+      await expect(
+        journal.tombstone(
+          { repositoryId: REPO, kind: "review", nativeId: 1, reason: "event-deleted" },
+          {
+            expectedSeq: read,
+          },
+        ),
+      ).rejects.toMatchObject(stale);
+      const scan = { repositoryId: REPO, bindingId: "b1", completedAt: b.clock.isoNow(), prs: [] };
+      await expect(journal.writeCheckpoint(scan, 0, { expectedSeq: read })).rejects.toMatchObject(stale);
+      expect(await journal.state(REPO)).toMatchObject({ observations: 2, generation: 0, nextSeq: read + 1 });
+      await expect(journal.observe(reviewObservation(3), { expectedSeq: -1 })).rejects.toMatchObject({
+        code: "INBOX_INVALID",
+      });
+      // At the current revision each write goes through.
+      const now = (await journal.state(REPO)).nextSeq;
+      expect((await journal.observe(reviewObservation(3), { expectedSeq: now })).fresh).toBe(true);
+      expect(
+        (
+          await journal.tombstone(
+            { repositoryId: REPO, kind: "review", nativeId: 1, reason: "event-deleted" },
+            {
+              expectedSeq: now + 1,
+            },
+          )
+        )?.fresh,
+      ).toBe(true);
+      expect(await journal.writeCheckpoint(scan, 0, { expectedSeq: now + 2 })).toMatchObject({ generation: 1 });
+    });
+
     it("writes checkpoints after the records they cover, one generation at a time", async () => {
       const b = await create();
       const journal = journalOf(b);
