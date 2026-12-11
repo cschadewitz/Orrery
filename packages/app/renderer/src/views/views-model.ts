@@ -185,6 +185,10 @@ export function refusalWith(
     return `${lead}: ${reasons[details.reason]}.`;
   }
   if (error.code === "UI_RATE_LIMITED") return `${lead}: this daemon is being asked too often. Try again in a moment.`;
+  /* The app's own refusal (`main/ui-binding.ts`): the choice was shown under another daemon or grant. */
+  if (error.code === "CONNECTION_STALE") {
+    return `${lead}: the connection to the daemon changed since this was shown. Nothing was changed.`;
+  }
   if (error.code === "AUTH_FORBIDDEN" || typeof details?.permission === "string") {
     return `${lead}: your access to this daemon does not include ${needs}.`;
   }

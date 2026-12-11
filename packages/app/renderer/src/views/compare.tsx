@@ -24,6 +24,7 @@ import { RenderView } from "../agent-ui/render-view.js";
 import { readSpec } from "../agent-ui/spec.js";
 import { useViewData } from "../agent-ui/use-view-data.js";
 import { oldestRead } from "../agent-ui/view-data.js";
+import { readConnectionScope, useConnectionScope } from "../chrome/use-connection-scope.js";
 import type { Connection } from "../connection.js";
 import { MachineText, StateView, Text, ViewFrame, counted, textClass } from "../ui/index.js";
 import { compareSpecs, marksFor, type DiffMark, type SpecDiff } from "./compare-model.js";
@@ -249,7 +250,17 @@ function CompareSide({ view, result, marks, connection, onOpen }: CompareSidePro
   const author = authorWords(revision.author);
   const bindings = useMemo(() => Object.keys(read(result)?.data ?? {}), [result]);
   const query = connection.methods.includes(UI_DATA_QUERY_METHOD) ? window.orrery.ui?.data.query : undefined;
-  const data = useViewData({ viewId: view.id, revision: revision.number, bindings, query, live });
+  /* Each side's data belongs to the daemon and grant it is shown under, and to its own revision. */
+  const scope = useConnectionScope();
+  const data = useViewData({
+    viewId: view.id,
+    revision: revision.number,
+    bindings,
+    query,
+    live,
+    scope,
+    readScope: readConnectionScope,
+  });
   const oldest = oldestRead(data);
   return (
     <div className="orrery-views__side" role="group" aria-label={`Revision ${revision.number}`}>

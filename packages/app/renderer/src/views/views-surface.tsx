@@ -34,6 +34,12 @@
  *   draws the revision on screen beside another one under a list of what differs
  *   (`compare.tsx`). One at a time: each takes the whole of the open view. Neither changes
  *   which revision the person sees.
+ * - **A choice belongs to the connection it was shown under.** Each control sends the binding of
+ *   the read it was drawn from, and a question (rename, confirm delete) the binding it was
+ *   asked under; the main process refuses one whose daemon or grant has changed since. A
+ *   question still open when the connection moves is withdrawn, not carried over. A comment is
+ *   the same: its draft belongs to the connection it was begun under, is sent under that
+ *   binding with the revision it was written on, and is let go when the connection moves.
  *
  * A view's name is drawn in the list, the header and the frame, and is offered to the palette.
  * It is never put in the title bar, the waiting count, Attention or an OS notification.
@@ -64,7 +70,6 @@ import {
   UI_VIEWS_UNPIN_METHOD,
   type UiViewRevisionInfo,
   type UiViewSummary,
-  type UiViewsGetResult,
 } from "@orrery/protocol";
 import { outlineOf } from "../agent-ui/outline.js";
 import { RenderView } from "../agent-ui/render-view.js";
@@ -72,6 +77,7 @@ import { readSpec } from "../agent-ui/spec.js";
 import { useViewData } from "../agent-ui/use-view-data.js";
 import { oldestRead } from "../agent-ui/view-data.js";
 import { PaneSplitter } from "../chrome/pane-splitter.js";
+import { readConnectionScope, useConnectionScope } from "../chrome/use-connection-scope.js";
 import { writability, type Connection } from "../connection.js";
 import { useTransientLayer } from "../layers-context.js";
 import {
@@ -102,7 +108,7 @@ import {
 import { CompareView } from "./compare.js";
 import { anchorComments, checkComment, openCounts } from "./feedback-model.js";
 import { useViewFeedback } from "./use-view-feedback.js";
-import { useViewRevision, useViews, type ViewReport, type ViewsFeed } from "./use-views.js";
+import { useViewRevision, useViews, type ViewReport, type ViewRevisionResult, type ViewsFeed } from "./use-views.js";
 import {
   authorWords,
   checkTitle,
@@ -164,6 +170,8 @@ export function ViewsSurface({ connection, open, onOpen, onHeader, onPanel }: Vi
   const feed = useViews(live);
   const { state } = feed;
   const bridge = window.orrery.ui;
+  /* The daemon and the grant what is on screen was read under (`use-views.ts`). */
+  const scope = useConnectionScope();
 
   const offered = useMemo<Offered>(() => {
     const has = (method: string): boolean => bridge?.views !== undefined && connection.methods.includes(method);
@@ -204,27 +212,33 @@ export function ViewsSurface({ connection, open, onOpen, onHeader, onPanel }: Vi
   const shown = useViewRevision(selected?.viewId, revision, summary?.seq, live);
   const view = summary ?? (shown.phase === "ready" ? shown.result.view : undefined);
 
-  const [renaming, setRenaming] = useState(false);
-  const [armed, setArmed] = useState<string | undefined>(undefined);
+  /* An open question, with the connection binding of what it was asked about: the answer is
+     sent under that binding and no other, so the main process can refuse one that outlived it. */
+  const [renaming, setRenaming] = useState<{ binding: string } | undefined>(undefined);
+  const [armed, setArmed] = useState<{ viewId: string; binding: string } | undefined>(undefined);
   /* Comment (#1972): on or off for the surface, and where the next comment goes on this view. */
   const [commenting, setCommenting] = useState(false);
   const [anchor, setAnchor] = useState<string | undefined>(undefined);
-  const [draft, setDraft] = useState("");
+  /* What is typed and not yet sent, with the connection it was begun under: the scope it is
+     shown in, and the binding of the revision on screen when the first character was typed. */
+  const [draftOf, setDraftOf] = useState<{ scope: string; binding: string; text: string } | undefined>(undefined);
+  const draft = draftOf !== undefined && draftOf.scope === scope ? draftOf.text : "";
   const [problem, setProblem] = useState<string | undefined>(undefined);
   const [focusRequest, setFocusRequest] = useState(0);
   const focusAnswered = useRef(0);
   /* Compare (#1972): the revision the one on screen is drawn beside. */
   const [against, setAgainst] = useState<number | undefined>(undefined);
   /* A question about a view that is no longer open, or no longer there, is withdrawn, and so
-     is a comment half written about it and a comparison of its revisions. */
+     is a comment half written about it and a comparison of its revisions; and so is any of
+     them asked or written under a daemon or a grant the app is no longer on. */
   useEffect(() => {
-    setRenaming(false);
+    setRenaming(undefined);
     setArmed(undefined);
     setAnchor(undefined);
-    setDraft("");
+    setDraftOf(undefined);
     setProblem(undefined);
     setAgainst(undefined);
-  }, [selected?.viewId]);
+  }, [selected?.viewId, scope]);
 
   const moreId = useId();
   const focusMore = useCallback(() => {
@@ -239,8 +253,8 @@ export function ViewsSurface({ connection, open, onOpen, onHeader, onPanel }: Vi
   );
   const { activate, pin, unpin, rename, remove } = feed;
   const use = useCallback(
-    (viewId: string, number: number) => {
-      void activate(viewId, number).then((taken) => {
+    (viewId: string, number: number, binding: string) => {
+      void activate(viewId, number, binding).then((taken) => {
         // The revision in use is the one the person sees: the preview is over.
         if (taken) setSelection((current) => (current?.viewId === viewId ? { viewId } : current));
       });
@@ -248,9 +262,9 @@ export function ViewsSurface({ connection, open, onOpen, onHeader, onPanel }: Vi
     [activate],
   );
   const confirmDelete = useCallback(
-    (target: UiViewSummary) => {
+    (target: UiViewSummary, binding: string) => {
       setArmed(undefined);
-      void remove(target).then((gone) => {
+      void remove(target, binding).then((gone) => {
         if (gone) setSelection((current) => (current?.viewId === target.id ? undefined : current));
       });
     },
@@ -310,6 +324,20 @@ export function ViewsSurface({ connection, open, onOpen, onHeader, onPanel }: Vi
 
   const { add } = feedback;
   const viewId = view?.id;
+  /* The connection the revision on screen was read under: what a draft begun now is bound to. */
+  const shownBinding = result?.binding;
+  const writeDraft = useCallback(
+    (text: string) => {
+      setDraftOf((before) => {
+        /* A draft keeps the binding it was begun under; an emptied one begins again. */
+        const begun = before !== undefined && before.scope === scope ? before.binding : shownBinding;
+        return text === "" || begun === undefined ? undefined : { scope, binding: begun, text };
+      });
+      setProblem(undefined);
+    },
+    [scope, shownBinding],
+  );
+  const draftBinding = draftOf !== undefined && draftOf.scope === scope ? draftOf.binding : undefined;
   const submitComment = useCallback(() => {
     if (viewId === undefined || shownNumber === undefined) return;
     const checked = checkComment(draft);
@@ -318,16 +346,20 @@ export function ViewsSurface({ connection, open, onOpen, onHeader, onPanel }: Vi
       return;
     }
     setProblem(undefined);
-    void add({
-      viewId,
-      revision: shownNumber,
-      ...(anchorNode === undefined ? {} : { nodeId: anchorNode.id }),
-      text: checked.text,
-    }).then((taken) => {
+    void add(
+      {
+        viewId,
+        revision: shownNumber,
+        ...(anchorNode === undefined ? {} : { nodeId: anchorNode.id }),
+        text: checked.text,
+      },
+      /* Under the connection the draft was begun under, not whichever is current at the press. */
+      draftBinding,
+    ).then((taken) => {
       // A refusal keeps what was typed.
-      if (taken) setDraft("");
+      if (taken) setDraftOf(undefined);
     });
-  }, [viewId, shownNumber, draft, anchorNode, add]);
+  }, [viewId, shownNumber, draft, draftBinding, anchorNode, add]);
 
   const panel = useMemo<ViewsPanel | null>(
     () =>
@@ -346,10 +378,7 @@ export function ViewsSurface({ connection, open, onOpen, onHeader, onPanel }: Vi
                 blocked={blocked}
                 draft={draft}
                 problem={problem}
-                onDraft={(text) => {
-                  setDraft(text);
-                  setProblem(undefined);
-                }}
+                onDraft={writeDraft}
                 onSubmit={submitComment}
                 onLocate={focusTarget}
                 focusRequest={focusRequest}
@@ -368,6 +397,7 @@ export function ViewsSurface({ connection, open, onOpen, onHeader, onPanel }: Vi
       blocked,
       draft,
       problem,
+      writeDraft,
       submitComment,
       focusRequest,
     ],
@@ -415,10 +445,11 @@ export function ViewsSurface({ connection, open, onOpen, onHeader, onPanel }: Vi
           onComment={toggleComment}
           onCompare={compare}
           onPreview={(number) => preview(view.id, number)}
-          onUse={(number) => use(view.id, number)}
-          onPin={() => void (view.pinned ? unpin(view.id) : pin(view.id))}
-          onRename={() => setRenaming(true)}
-          onDelete={() => setArmed(view.id)}
+          /* Each choice carries the binding of the read these controls were drawn from. */
+          onUse={(number) => use(view.id, number, result.binding)}
+          onPin={() => void (view.pinned ? unpin(view.id, result.binding) : pin(view.id, result.binding))}
+          onRename={() => setRenaming({ binding: result.binding })}
+          onDelete={() => setArmed({ viewId: view.id, binding: result.binding })}
         />
       ),
     [
@@ -554,25 +585,28 @@ export function ViewsSurface({ connection, open, onOpen, onHeader, onPanel }: Vi
         asOf={state.phase === "ready" ? state.asOf : undefined}
         live={live}
         selected={selected?.viewId}
-        armed={armed}
-        held={view !== undefined && view.id === armed ? result?.history.length : undefined}
+        armed={armed?.viewId}
+        held={view !== undefined && view.id === armed?.viewId ? result?.history.length : undefined}
         feed={feed}
         onSelect={select}
         onKeep={() => {
           setArmed(undefined);
           focusMore();
         }}
-        onConfirm={confirmDelete}
+        /* Sent under the binding the question was asked under, not whichever is current now. */
+        onConfirm={(target) => {
+          if (armed !== undefined && armed.viewId === target.id) confirmDelete(target, armed.binding);
+        }}
       />
       <PaneSplitter boundary="views-list" label="Resize the views list" />
       <div className="orrery-views__detail">
-        {renaming && view !== undefined && (
+        {renaming !== undefined && view !== undefined && (
           <RenameBar
             view={view}
             blocked={blocked}
-            onSave={(title) => rename(view.id, title)}
+            onSave={(title) => rename(view.id, title, renaming.binding)}
             onClose={() => {
-              setRenaming(false);
+              setRenaming(undefined);
               focusMore();
             }}
           />
@@ -590,7 +624,7 @@ export function ViewsSurface({ connection, open, onOpen, onHeader, onPanel }: Vi
 
 interface OpenViewProps {
   view: UiViewSummary;
-  result: UiViewsGetResult;
+  result: ViewRevisionResult;
   connection: Connection;
   onOpen: (url: string) => void;
   /** Comment is on: every node is drawn in its target (#1972). */
@@ -614,7 +648,17 @@ function OpenView({ view, result, connection, onOpen, targets }: OpenViewProps):
     return reading.ok ? Object.keys(reading.spec.data ?? {}) : [];
   }, [revision]);
   const query = connection.methods.includes(UI_DATA_QUERY_METHOD) ? window.orrery.ui?.data.query : undefined;
-  const data = useViewData({ viewId: view.id, revision: revision.number, bindings, query, live });
+  /* The data belongs to the daemon and grant the view is shown under, and to this revision. */
+  const scope = useConnectionScope();
+  const data = useViewData({
+    viewId: view.id,
+    revision: revision.number,
+    bindings,
+    query,
+    live,
+    scope,
+    readScope: readConnectionScope,
+  });
   const notice = viewNotice(view, revision, (at) => formatAbsolute(at));
 
   return (

@@ -5,7 +5,10 @@
   past the budget and a block that fails while drawing each show a placeholder and cost only
   that block. Each binding says its own state (loading, no access, not found, not available,
   could not load), keeps its last known rows with their age when the daemon cannot be asked,
-  and is asked again at most once a second when the daemon says its data changed. No string
+  and is asked again at most once a second when the daemon says its data changed. What a
+  binding holds belongs to one daemon, one grant of access and one revision: on a switch of
+  daemon or a new grant it is cleared at once and a late answer is dropped, and only a
+  transient loss of the same daemon keeps rows as the last known. No string
   from a spec or from data is markup, a link, a style or a class; a test over the renderer's
   source holds that. The protocol's view fixtures are drawn at `#preview` in both themes.
   Nothing shows a view yet; views are off behind the `agent-ui` flag.

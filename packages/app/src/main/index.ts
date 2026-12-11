@@ -47,6 +47,7 @@ import {
   discoveredOperations,
 } from "@orrery/protocol";
 import { ConnectionTarget, ConnectionRefusal, connectionFailure, callInConnection } from "./connection-target.js";
+import { uiBindingHandlers } from "./ui-binding.js";
 import { RemoteProfiles } from "./remote-profiles.js";
 import { HttpsConnections } from "./https-connections.js";
 import { AgentSignIns } from "./agent-sign-ins.js";
@@ -788,32 +789,44 @@ handle("orrery:coordinator.cancelTurn", (params: Parameters<DaemonClient["coordi
   client().coordinatorCancelTurn(params),
 );
 // Agent-designed views (#1970): a stored revision's bindings, answered by the focused daemon
-// for this client's principal. A read; offered only while `hello.methods` lists it.
-handle("orrery:ui.data.query", (params: Parameters<DaemonClient["uiDataQuery"]>[0]) => client().uiDataQuery(params));
+// for this client's principal. A read; offered only while `hello.methods` lists it. Bound to the
+// connection it ran under (`./ui-binding.ts`): an answer read across a switch to another daemon
+// or a new grant on the same one is refused, never handed to the window that is now elsewhere.
+const uiBound = uiBindingHandlers({
+  connection: () => {
+    const target = workspace.connectionTarget;
+    return {
+      epoch: target.epoch,
+      authority: connection.authority,
+      ...(target.identity ? { identity: target.identity } : {}),
+    };
+  },
+  client: () => client(),
+});
+handle("orrery:ui.data.query", (params: Parameters<typeof uiBound.dataQuery>[0]) => uiBound.dataQuery(params));
 // The person's own views (#1971): two reads, and the five choices that are theirs alone. Each is
 // the focused daemon's to allow (`ui.read`, `ui.write`) and offered only while it lists the method.
-handle("orrery:ui.views.list", (params: Parameters<DaemonClient["uiViewsList"]>[0]) => client().uiViewsList(params));
-handle("orrery:ui.views.get", (params: Parameters<DaemonClient["uiViewsGet"]>[0]) => client().uiViewsGet(params));
-handle("orrery:ui.views.activate", (params: Parameters<DaemonClient["uiViewsActivate"]>[0]) =>
-  client().uiViewsActivate(params),
+// The reads answer with the binding they ran under; each choice carries the binding its row and
+// its confirmation were shown from, and is refused before any client is touched unless that is
+// still the current connection: a choice from a screen read under another daemon or an earlier
+// grant never lands on this one.
+handle("orrery:ui.views.list", (params: Parameters<typeof uiBound.viewsList>[0]) => uiBound.viewsList(params));
+handle("orrery:ui.views.get", (params: Parameters<typeof uiBound.viewsGet>[0]) => uiBound.viewsGet(params));
+handle("orrery:ui.views.activate", (params: Parameters<typeof uiBound.viewsActivate>[0]) =>
+  uiBound.viewsActivate(params),
 );
-handle("orrery:ui.views.pin", (params: Parameters<DaemonClient["uiViewsPin"]>[0]) => client().uiViewsPin(params));
-handle("orrery:ui.views.unpin", (params: Parameters<DaemonClient["uiViewsUnpin"]>[0]) => client().uiViewsUnpin(params));
-handle("orrery:ui.views.rename", (params: Parameters<DaemonClient["uiViewsRename"]>[0]) =>
-  client().uiViewsRename(params),
-);
-handle("orrery:ui.views.delete", (params: Parameters<DaemonClient["uiViewsDelete"]>[0]) =>
-  client().uiViewsDelete(params),
-);
-/* A person's comments on their own views (#1972). The daemon records who wrote one. */
-handle("orrery:ui.feedback.list", (params: Parameters<DaemonClient["uiFeedbackList"]>[0]) =>
-  client().uiFeedbackList(params),
-);
-handle("orrery:ui.feedback.add", (params: Parameters<DaemonClient["uiFeedbackAdd"]>[0]) =>
-  client().uiFeedbackAdd(params),
-);
-handle("orrery:ui.feedback.resolve", (params: Parameters<DaemonClient["uiFeedbackResolve"]>[0]) =>
-  client().uiFeedbackResolve(params),
+handle("orrery:ui.views.pin", (params: Parameters<typeof uiBound.viewsPin>[0]) => uiBound.viewsPin(params));
+handle("orrery:ui.views.unpin", (params: Parameters<typeof uiBound.viewsUnpin>[0]) => uiBound.viewsUnpin(params));
+handle("orrery:ui.views.rename", (params: Parameters<typeof uiBound.viewsRename>[0]) => uiBound.viewsRename(params));
+handle("orrery:ui.views.delete", (params: Parameters<typeof uiBound.viewsDelete>[0]) => uiBound.viewsDelete(params));
+/* A person's comments on their own views (#1972). The daemon records who wrote one. The read
+   answers with the binding it ran under; a comment carries the binding its draft was begun
+   under and a resolve the binding of the read that showed the comment, and each is refused
+   before any client is touched unless that is still the current connection. */
+handle("orrery:ui.feedback.list", (params: Parameters<typeof uiBound.feedbackList>[0]) => uiBound.feedbackList(params));
+handle("orrery:ui.feedback.add", (params: Parameters<typeof uiBound.feedbackAdd>[0]) => uiBound.feedbackAdd(params));
+handle("orrery:ui.feedback.resolve", (params: Parameters<typeof uiBound.feedbackResolve>[0]) =>
+  uiBound.feedbackResolve(params),
 );
 handle("orrery:runs.cancel", (params: Parameters<DaemonClient["runsCancel"]>[0]) => client().runsCancel(params));
 handle("orrery:runs.resume", (params: Parameters<DaemonClient["runsResume"]>[0]) => client().runsResume(params));

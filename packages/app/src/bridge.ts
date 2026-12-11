@@ -177,6 +177,19 @@ export type ProtectedStorageStage = "before-send" | "after-send" | "unconfirmed"
 type Params<T> = Partial<T>;
 
 /**
+ * An agent-designed view's read as the bridge answers it (#1970): with the `binding` it was read
+ * under, the opaque connection (target, grant and daemon identity) of the moment
+ * (`main/ui-binding.ts`). Compared for equality, never parsed.
+ */
+export type UiBound<R> = R & { binding: string };
+/**
+ * A person's act on one of their views with the connection it was shown under (#1971): the
+ * `binding` of the read its row, or its confirmation, was drawn from. The main process refuses
+ * the act (`CONNECTION_STALE`) unless that is still the current connection's.
+ */
+export type UiAct<P> = P & { binding: string };
+
+/**
  * What the main process knows about the daemon connection, as one object. The state
  * machine behind it is `src/main/connection-state.ts`; this is only its wire shape, and it
  * lives here because the preload, the renderer and the machine all have to agree on it.
@@ -527,36 +540,46 @@ export interface OrreryBridge {
    */
   ui?: {
     data: {
+      /**
+       * With `binding`: the opaque connection (target, grant and daemon identity) the answer was
+       * read under. The main process refuses an answer read across a switch of daemon or a new
+       * grant (`CONNECTION_STALE`) rather than hand it to a window now on another.
+       */
       query: (
         params: import("@orrery/protocol").UiDataQueryParams,
-      ) => Promise<BridgeResult<import("@orrery/protocol").UiDataQueryResult>>;
+      ) => Promise<BridgeResult<UiBound<import("@orrery/protocol").UiDataQueryResult>>>;
     };
     /**
      * The person's own views (#1971). The reads, and the five choices that are theirs alone:
      * which revision they see, pinned or not, the name, and deleting. There is no `save` here:
      * the app does not write a spec.
+     *
+     * Each read answers with the `binding` it was read under. Keep it with what is shown: each
+     * choice sends back the binding of the read its control was drawn from, and the main process
+     * refuses the choice (`CONNECTION_STALE`) unless it is still the current connection's, so a
+     * choice made on one daemon or under one grant never lands on another.
      */
     views: {
       list: (
         params?: import("@orrery/protocol").UiViewsListParams,
-      ) => Promise<BridgeResult<import("@orrery/protocol").UiViewsListResult>>;
+      ) => Promise<BridgeResult<UiBound<import("@orrery/protocol").UiViewsListResult>>>;
       get: (
         params: import("@orrery/protocol").UiViewsGetParams,
-      ) => Promise<BridgeResult<import("@orrery/protocol").UiViewsGetResult>>;
+      ) => Promise<BridgeResult<UiBound<import("@orrery/protocol").UiViewsGetResult>>>;
       activate: (
-        params: import("@orrery/protocol").UiViewsActivateParams,
+        params: UiAct<import("@orrery/protocol").UiViewsActivateParams>,
       ) => Promise<BridgeResult<import("@orrery/protocol").UiViewResult>>;
       pin: (
-        params: import("@orrery/protocol").UiViewsPinParams,
+        params: UiAct<import("@orrery/protocol").UiViewsPinParams>,
       ) => Promise<BridgeResult<import("@orrery/protocol").UiViewResult>>;
       unpin: (
-        params: import("@orrery/protocol").UiViewsPinParams,
+        params: UiAct<import("@orrery/protocol").UiViewsPinParams>,
       ) => Promise<BridgeResult<import("@orrery/protocol").UiViewResult>>;
       rename: (
-        params: import("@orrery/protocol").UiViewsRenameParams,
+        params: UiAct<import("@orrery/protocol").UiViewsRenameParams>,
       ) => Promise<BridgeResult<import("@orrery/protocol").UiViewResult>>;
       delete: (
-        params: import("@orrery/protocol").UiViewsDeleteParams,
+        params: UiAct<import("@orrery/protocol").UiViewsDeleteParams>,
       ) => Promise<BridgeResult<import("@orrery/protocol").UiViewsDeleteResult>>;
     };
     /**
@@ -564,16 +587,20 @@ export interface OrreryBridge {
      * them; `add` and `resolve` are the person's own acts and are offered only while
      * `hello.methods` lists each. The author is whoever the daemon authenticated: no params say
      * who wrote a comment, and there is no call that reopens one.
+     *
+     * `list` answers with the `binding` it was read under. `add` sends the binding its draft was
+     * begun under and `resolve` the binding of the read that showed the comment; the main
+     * process refuses either (`CONNECTION_STALE`) unless it is still the current connection's.
      */
     feedback: {
       list: (
         params: import("@orrery/protocol").UiFeedbackListParams,
-      ) => Promise<BridgeResult<import("@orrery/protocol").UiFeedbackListResult>>;
+      ) => Promise<BridgeResult<UiBound<import("@orrery/protocol").UiFeedbackListResult>>>;
       add: (
-        params: import("@orrery/protocol").UiFeedbackAddParams,
+        params: UiAct<import("@orrery/protocol").UiFeedbackAddParams>,
       ) => Promise<BridgeResult<import("@orrery/protocol").UiFeedbackResult>>;
       resolve: (
-        params: import("@orrery/protocol").UiFeedbackResolveParams,
+        params: UiAct<import("@orrery/protocol").UiFeedbackResolveParams>,
       ) => Promise<BridgeResult<import("@orrery/protocol").UiFeedbackResult>>;
     };
   };
