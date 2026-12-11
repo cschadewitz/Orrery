@@ -14,6 +14,7 @@ import { randomUUID } from "node:crypto";
 import type {
   AgentSession,
   CodeReviewTarget,
+  CommandGrant,
   HostFileSystem,
   OpenSessionSubagent,
   SessionUpdateEvent,
@@ -766,7 +767,13 @@ export async function runReviewTurn(
  */
 export async function runCommandStep(
   ctx: StepContext,
-  spec: { agent: AgentSelector; command: StepCommand; completion: CompletionPolicy },
+  spec: {
+    agent: AgentSelector;
+    command: StepCommand;
+    completion: CompletionPolicy;
+    /** Trusted node code only (#1852): the per-run authority for exactly this command. */
+    grant?: CommandGrant;
+  },
 ): Promise<AgentTurnOutcome> {
   const fail = (code: string, message: string, details: Record<string, unknown> = {}): AgentTurnOutcome => ({
     kind: "failed",
@@ -807,6 +814,7 @@ export async function runCommandStep(
       result = await session.runCommand(spec.command.run, {
         signal: ctx.signal,
         ...(timeoutMs ? { timeoutMs } : {}),
+        ...(spec.grant ? { grant: spec.grant } : {}),
         turn: {
           runId: ctx.run.id,
           stepRunId: ctx.step.id,

@@ -4307,6 +4307,46 @@ describe("command steps (#1180)", () => {
     expect([...s.peer.received, ...quiet.peer.received].some((m) => m.method === "command/exec")).toBe(false);
   });
 
+  it("runs a command under a per-run grant only when the grant authorizes exactly it, and never past a deny (#1852)", async () => {
+    const s = scriptedHost(executing({ exitCode: 0, stdout: "ok\n", stderr: "" }));
+    const asked: string[] = [];
+    const decisions: unknown[] = [];
+    const session = await open(s.host, {
+      agent: policy,
+      // A person is never asked about a granted command.
+      askPermission: async (req) => (asked.push(req.toolCall.title ?? ""), "accept"),
+      onPermission: (d) => decisions.push(d),
+    });
+    const seen: string[][] = [];
+    const grant = (argv: string[], answer: boolean) => ({
+      argv,
+      authorize: async (command: readonly string[]) => (seen.push([...command]), answer),
+    });
+    // No allow rule (the policy would ask): the grant authorizes it.
+    await expect(
+      session.runCommand!(["pnpm", "lint"], { grant: grant(["pnpm", "lint"], true) }),
+    ).resolves.toMatchObject({ outcome: "ran", exitCode: 0 });
+    expect(decisions.at(-1)).toMatchObject({ title: "pnpm lint", decision: "allow:run-grant" });
+    // A grant that no longer authorizes, or one for another argv, runs nothing, even with an allow rule.
+    await expect(
+      session.runCommand!(["make", "test"], { grant: grant(["make", "test"], false) }),
+    ).resolves.toMatchObject({ outcome: "denied", decision: "deny:run-grant" });
+    await expect(
+      session.runCommand!(["make", "test"], { grant: grant(["make", "lint"], true) }),
+    ).resolves.toMatchObject({ outcome: "denied", decision: "deny:run-grant" });
+    // A deny rule wins over any grant, which is then not even asked.
+    const before = seen.length;
+    await expect(
+      session.runCommand!(["rm", "-rf", "src"], { grant: grant(["rm", "-rf", "src"], true) }),
+    ).resolves.toMatchObject({ outcome: "denied", decision: "deny" });
+    expect(seen.length).toBe(before);
+    expect(asked).toEqual([]);
+    expect(s.peer.received.filter((m) => m.method === "command/exec").map((m) => m.params!["command"])).toEqual([
+      ["pnpm", "lint"],
+    ]);
+    await session.close();
+  });
+
   it("terminates a command the step stops, and takes no prompt while one runs", async () => {
     const s = scriptedHost(executing(NO_ANSWER));
     const updates: SessionUpdateEvent[] = [];

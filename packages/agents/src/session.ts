@@ -153,6 +153,21 @@ export interface CommandOptions {
   timeoutMs?: number;
   /** The step the command runs for, as a turn would be told (see `PromptOptions.turn`). */
   turn?: TurnContext;
+  /**
+   * A per-run authority for this one command from trusted daemon code (#1852), never from a
+   * workflow, a caller or an agent. With it, Orrery's policy still decides first and a deny still
+   * wins, but no allow rule and no person is what runs the command: it runs only if `argv` is
+   * exactly the command and `authorize` answers true just before it would run. A standing allow
+   * rule alone does not run it.
+   */
+  grant?: CommandGrant;
+}
+
+/** See `CommandOptions.grant`. */
+export interface CommandGrant {
+  readonly argv: readonly string[];
+  /** Checks the run, its binding and the exact argv again, now; anything but true refuses. */
+  authorize(argv: readonly string[]): Promise<boolean>;
 }
 
 /**

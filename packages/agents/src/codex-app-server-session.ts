@@ -896,6 +896,17 @@ export function commandStepAuthority(resolved: {
     : "implicit-allow";
 }
 
+/**
+ * Whether a policy decision leaves a command step to its per-run grant (#1852,
+ * `CommandOptions.grant`): any allow, or an ask with nobody to answer it. A deny, a protected
+ * path, an expired or cancelled ask is never overridden.
+ */
+export function commandGrantable(decision: string): boolean {
+  return decision === "allow" || decision === "ask:no-answerer";
+}
+const sameArgv = (a: readonly string[], b: readonly string[]) =>
+  a.length === b.length && a.every((word, i) => word === b[i]);
+
 /** What is wrong with a `command/exec` answer, or undefined when it is Codex's final result. */
 export function commandExecAnswerProblem(answer: unknown): string | undefined {
   return isObject(answer) &&
@@ -4089,10 +4100,12 @@ export async function openCodexAppServerSession(opts: OpenCodexAppServerSessionO
           invocationId: randomUUID(),
           signal: asks.signal,
         };
+        const grant = options.grant;
         const resolved = await resolvePermission(await policyForAsk(), {
           request,
           signal: asks.signal,
-          ...(opts.askPermission
+          // With a per-run grant nobody is asked: the grant, not a person, answers.
+          ...(opts.askPermission && !grant
             ? {
                 ask: (req: acp.RequestPermissionRequest, said?: JudgedDecision) =>
                   said ? opts.askPermission!(req, invocation, said) : opts.askPermission!(req, invocation),
@@ -4104,7 +4117,17 @@ export async function openCodexAppServerSession(opts: OpenCodexAppServerSessionO
         decision = resolved.decision;
         opts.onPermission?.({ toolCallId, title, decision, ...(resolved.rule ? { rule: resolved.rule } : {}) });
         const verdict = commandStepAuthority(resolved);
-        if (verdict === "implicit-allow") {
+        if (grant) {
+          allowed =
+            commandGrantable(resolved.decision) &&
+            !asks.signal.aborted &&
+            sameArgv(grant.argv, command) &&
+            (await grant.authorize([...command]).catch(() => false)) === true;
+          if (commandGrantable(resolved.decision)) {
+            decision = allowed ? "allow:run-grant" : "deny:run-grant";
+            opts.onPermission?.({ toolCallId, title, decision });
+          }
+        } else if (verdict === "implicit-allow") {
           // Allowed only by the policy's fallthrough, a built-in default rule or a judge: not
           // enough to run a command step. A person decides it, and with nobody to ask it is not run.
           if (!opts.askPermission || asks.signal.aborted) {

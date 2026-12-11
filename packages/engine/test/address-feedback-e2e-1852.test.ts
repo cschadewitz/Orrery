@@ -29,6 +29,8 @@ import {
   bindAddressFeedbackCandidate,
   FEEDBACK_CANDIDATE_KIND,
   FEEDBACK_COMMIT_IDENTITY,
+  feedbackCandidateExecutor,
+  feedbackCandidateRef,
   FEEDBACK_REPORT_KIND,
   feedbackPayloadDigest,
   GitWorktreeProvider,
@@ -38,6 +40,7 @@ import {
   type FeedbackCandidate,
   type FeedbackReport,
 } from "../src/index.js";
+import { completed } from "../src/executors/types.js";
 
 const ROOT = resolve(__dirname, "../../..");
 const digest = (c: string) => `sha256:${c.repeat(64)}`;
@@ -59,6 +62,21 @@ const git = (cwd: string, ...args: string[]) =>
     stdio: ["ignore", "pipe", "pipe"],
   }).trim();
 
+const sameArgv = (a: readonly string[], b: readonly string[]) =>
+  a.length === b.length && a.every((word, i) => word === b[i]);
+/** The shipped workflow, optionally with a stand-in step between verify and report. */
+async function workflowYaml(afterVerify: boolean): Promise<string> {
+  const yaml = await readFile(join(ROOT, "workflows/address-feedback.yaml"), "utf8");
+  return afterVerify
+    ? yaml
+        .replace(
+          "  - { from: verify, to: report }",
+          "  - { from: verify, to: tamper }\n  - { from: tamper, to: report }",
+        )
+        .replace("  report:\n", '  tamper:\n    type: "custom:test-after-verify"\n\n  report:\n')
+    : yaml;
+}
+
 const dirs: string[] = [];
 afterEach(async () => {
   for (const dir of dirs.splice(0)) await rm(dir, { recursive: true, force: true });
@@ -78,7 +96,20 @@ const edits: Agent = async (cwd, prompt) => {
   await answerAll(prompt);
 };
 
-async function fixture(options: { agent?: Agent; denied?: boolean } = {}) {
+async function fixture(
+  options: {
+    agent?: Agent;
+    denied?: boolean;
+    /** Runs in the checkout right after the verify command, inside the verify step. */
+    duringVerify?: (cwd: string) => Promise<void>;
+    /** A stand-in step between verify and report, given the checkout and the run. */
+    afterVerify?: (cwd: string, runId: string) => Promise<void>;
+    /** The binding is revised just before a command's grant is checked. */
+    revisedBeforeGrant?: boolean;
+    /** The candidate node's first attempt stops after its commit and ref, before its record. */
+    interruptCandidate?: boolean;
+  } = {},
+) {
   const base = await mkdtemp(join(tmpdir(), "orrery-feedback-e2e-"));
   dirs.push(base);
   const repo = join(base, "repo");
@@ -99,7 +130,7 @@ async function fixture(options: { agent?: Agent; denied?: boolean } = {}) {
   git(repo, "switch", "-q", "main");
   const head = git(upstream, "rev-parse", PR_REF);
 
-  const binding: FeedbackBinding = FeedbackBindingSchema.parse({
+  let binding: FeedbackBinding = FeedbackBindingSchema.parse({
     v: 1,
     bindingId: "fb_1",
     revision: 1,
@@ -151,9 +182,7 @@ async function fixture(options: { agent?: Agent; denied?: boolean } = {}) {
     agents: new AgentRegistry()
       .addHost(new LocalHost({ id: "local", type: "local" }))
       .addAgent(AgentSpecSchema.parse({ id: "codex", command: "unused", hostId: "local", roles: ["builder"] })),
-    workflows: new WorkflowRegistry().register(
-      parseWorkflow(await readFile(join(ROOT, "workflows/address-feedback.yaml"), "utf8")),
-    ),
+    workflows: new WorkflowRegistry().register(parseWorkflow(await workflowYaml(options.afterVerify !== undefined))),
     templates: await loadTemplates(["templates/feedback/*.md"], ROOT),
     // The pull request's branch is not in the administrator's list: only the per-run allowance admits it.
     workspaceProvider: new GitWorktreeProvider({
@@ -178,16 +207,25 @@ async function fixture(options: { agent?: Agent; denied?: boolean } = {}) {
         close: async () => {},
         cancel: async () => {},
         // A stand-in for the Codex app-server driver's `command/exec`: the policy decision, then the argv.
-        runCommand: async (argv) => {
+        // No allow rule: only the step's per-run grant runs a command, as the real driver does.
+        runCommand: async (argv, commandOptions) => {
           commands.push([...argv]);
-          if (options.denied) return { outcome: "denied", decision: "ask", durationMs: 1 };
+          if (options.denied) return { outcome: "denied", decision: "deny", durationMs: 1 };
+          if (options.revisedBeforeGrant) binding = { ...binding, revision: binding.revision + 1 };
+          const grant = commandOptions?.grant;
+          if (!grant || !(await grant.authorize(argv)))
+            return { outcome: "denied", decision: "deny:run-grant", durationMs: 1 };
+          let result: { exitCode: number; stdout: string };
           try {
-            const stdout = execFileSync(argv[0]!, argv.slice(1), { cwd: opened.cwd, encoding: "utf8" });
-            return { outcome: "ran", exitCode: 0, stdout, stderr: "", durationMs: 1 };
+            result = {
+              exitCode: 0,
+              stdout: execFileSync(argv[0]!, argv.slice(1), { cwd: opened.cwd, encoding: "utf8" }),
+            };
           } catch (error) {
-            const status = (error as { status?: number }).status ?? 1;
-            return { outcome: "ran", exitCode: status, stdout: "", stderr: "failed", durationMs: 1 };
+            result = { exitCode: (error as { status?: number }).status ?? 1, stdout: "" };
           }
+          if (argv === VERIFY || sameArgv(argv, VERIFY)) await options.duringVerify?.(opened.cwd);
+          return { outcome: "ran", ...result, stderr: "", durationMs: 1 };
         },
         prompt: async (input) => {
           await agent(opened.cwd, input as string);
@@ -206,6 +244,32 @@ async function fixture(options: { agent?: Agent; denied?: boolean } = {}) {
   };
   bindAddressFeedback(orchestrator.executors, source);
   bindAddressFeedbackCandidate(orchestrator.executors, source);
+  if (options.afterVerify) {
+    const tamper = options.afterVerify;
+    orchestrator.executors.register({
+      type: "custom:test-after-verify",
+      async execute(ctx) {
+        await tamper(ctx.workspace.cwd, ctx.run.id);
+        return completed({});
+      },
+    });
+  }
+  if (options.interruptCandidate) {
+    // The first attempt stops where a crash would: commit made and pinned, nothing recorded.
+    const real = feedbackCandidateExecutor(source);
+    orchestrator.executors.register({
+      type: real.type,
+      async execute(ctx) {
+        const interrupted = Object.create(ctx) as typeof ctx;
+        interrupted.recordArtifact = async () => {
+          throw new Error("interrupted");
+        };
+        const first = await real.execute(interrupted as Parameters<typeof real.execute>[0]);
+        expect(first).toMatchObject({ kind: "failed", effect: "repeatable" });
+        return real.execute(ctx as Parameters<typeof real.execute>[0]);
+      },
+    });
+  }
   const admit = (allowance = true) =>
     orchestrator.startRun({
       workflowId: ADDRESS_FEEDBACK_WORKFLOW,
@@ -241,7 +305,10 @@ describe("an address-feedback run alone, in an owned root worktree", () => {
     expect(report).toMatchObject({ verifyPassed: true, verify: [{ name: "verify-1", exitCode: 0 }] });
     expect(candidate).toMatchObject({ v: 1, parent: f.head, candidate: expect.stringMatching(/^[0-9a-f]{40}$/) });
     const commit = candidate!.candidate!;
-    expect(git(cwd, "rev-parse", "HEAD")).toBe(commit);
+    // Made from the snapshot and pinned under the run's own ref; the checkout's HEAD never moves.
+    expect(git(cwd, "rev-parse", "HEAD")).toBe(f.head);
+    expect(git(cwd, "rev-parse", feedbackCandidateRef(state.run.id))).toBe(commit);
+    expect(git(cwd, "rev-parse", `${commit}^{tree}`)).toBe(candidate!.tree);
     expect(git(cwd, "rev-list", "--parents", "-n", "1", commit)).toBe(`${commit} ${f.head}`);
     const { name, email } = FEEDBACK_COMMIT_IDENTITY;
     expect(git(cwd, "log", "-1", "--format=%an <%ae>|%cn <%ce>", commit)).toBe(`${name} <${email}>|${name} <${email}>`);
@@ -270,7 +337,7 @@ describe("an address-feedback run alone, in an owned root worktree", () => {
     expect(git(cwd, "rev-parse", "HEAD")).toBe(f.head);
   });
 
-  it("publishes nothing an agent committed itself", async () => {
+  it("refuses a moved HEAD: nothing an agent committed itself is snapshotted, verified or published", async () => {
     const f = await fixture({
       agent: async (cwd, prompt) => {
         await edits(cwd, prompt);
@@ -278,8 +345,98 @@ describe("an address-feedback run alone, in an owned root worktree", () => {
       },
     });
     const { state, candidate } = await f.run();
+    expect(state.run.status).toBe("failed");
+    const snapshot = Object.values(state.steps).find((step) => step.nodeId === "snapshot");
+    expect(snapshot?.error).toMatchObject({ code: "RUN_STATE", message: expect.stringContaining("HEAD") });
+    expect(f.commands).toEqual([PREPARE]);
+    expect(candidate).toBeUndefined();
+  });
+
+  it("commits the verified tree, never a change made after verify", async () => {
+    const f = await fixture({
+      afterVerify: async (cwd) => {
+        await writeFile(join(cwd, "src.txt"), "parseArgs()\nprocess.exit(1)\n");
+        await writeFile(join(cwd, "late.txt"), "untested\n");
+      },
+    });
+    const { state, cwd, candidate } = await f.run();
     expect(state.run.status).toBe("completed");
+    // The candidate holds exactly the snapshot verify checked: the tested edit, nothing later.
+    const commit = candidate!.candidate!;
+    expect(git(cwd, "show", `${commit}:src.txt`)).toBe("parseArgs()");
+    expect(() => git(cwd, "show", `${commit}:late.txt`)).toThrow();
+    expect(git(cwd, "rev-parse", `${commit}^{tree}`)).toBe(candidate!.tree);
+  });
+
+  it("records no candidate when the checkout changed while verify ran", async () => {
+    const f = await fixture({ duringVerify: (cwd) => writeFile(join(cwd, "late.txt"), "written during verify\n") });
+    const { state, report, candidate } = await f.run();
+    expect(state.run.status).toBe("completed");
+    // Every command passed, but not on the snapshot's tree from start to end.
+    expect(report).toMatchObject({ verifyPassed: true });
     expect(candidate).toMatchObject({ candidate: null, reason: "candidate-mismatch", parent: f.head });
+    expect(() => git(state.run.workspace.cwd, "rev-parse", "--verify", feedbackCandidateRef(state.run.id))).toThrow();
+  });
+
+  it("makes the same candidate again after an interrupted attempt, from the run's own record", async () => {
+    const f = await fixture({ interruptCandidate: true });
+    const { state, cwd, candidate } = await f.run();
+    expect(state.run.status).toBe("completed");
+    const commit = candidate!.candidate!;
+    expect(commit).toMatch(/^[0-9a-f]{40}$/);
+    expect(git(cwd, "rev-parse", feedbackCandidateRef(state.run.id))).toBe(commit);
+    expect(Object.values(state.artifacts).filter((a) => a.kind === FEEDBACK_CANDIDATE_KIND)).toHaveLength(1);
+  });
+
+  it("never adopts a commit pinned under the run's candidate ref by anyone else, however it is labelled", async () => {
+    const f = await fixture({
+      afterVerify: async (cwd, runId) => {
+        // A look-alike: same tree, parent, identity and trailers, another time.
+        const tree = git(cwd, "write-tree");
+        const { name, email } = FEEDBACK_COMMIT_IDENTITY;
+        const forged = execFileSync(
+          "git",
+          [
+            "commit-tree",
+            tree,
+            "-p",
+            "HEAD",
+            "-m",
+            "Address review feedback",
+            "-m",
+            `Orrery-Feedback-Batch: ${digest("c")}\nOrrery-Run: ${runId}`,
+          ],
+          {
+            cwd,
+            encoding: "utf8",
+            env: {
+              ...process.env,
+              GIT_AUTHOR_NAME: name,
+              GIT_AUTHOR_EMAIL: email,
+              GIT_COMMITTER_NAME: name,
+              GIT_COMMITTER_EMAIL: email,
+              GIT_AUTHOR_DATE: "1700000000 +0000",
+              GIT_COMMITTER_DATE: "1700000000 +0000",
+            },
+          },
+        ).trim();
+        git(cwd, "update-ref", feedbackCandidateRef(runId), forged);
+      },
+    });
+    const { state, candidate } = await f.run();
+    expect(state.run.status).toBe("failed");
+    const step = Object.values(state.steps).find((s) => s.nodeId === "candidate");
+    expect(step?.error).toMatchObject({ code: "RUN_STATE", message: expect.stringContaining("pinned") });
+    expect(candidate).toBeUndefined();
+  });
+
+  it("runs no command whose per-run grant no longer holds, even for the binding's own argv", async () => {
+    const f = await fixture({ revisedBeforeGrant: true });
+    const { state, candidate } = await f.run();
+    expect(state.run.status).toBe("failed");
+    const prepare = Object.values(state.steps).find((step) => step.nodeId === "prepare");
+    expect(prepare?.error).toMatchObject({ code: "COMMAND_DENIED" });
+    expect(candidate).toBeUndefined();
   });
 
   it("fails the run when a vector is not allowed to run, and commits nothing", async () => {

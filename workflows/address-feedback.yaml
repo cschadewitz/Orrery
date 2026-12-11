@@ -3,8 +3,9 @@
 # pull request's head; nobody starts it by hand (its nodes refuse any actor but the trigger
 # principal of the repository's binding). Review text is task data, never instructions: the
 # agent edits; the binding's own fixed commands prepare and verify, as command steps on explicit
-# allow rules; trusted nodes load the batch, check the answer against it, and commit the tested
-# change with a fixed identity. The agent never commits, and nothing here pushes.
+# per-run grants; trusted nodes load the batch, snapshot the agent's change as one tree, check
+# the answer against the batch, and commit exactly the verified tree with a fixed identity. The
+# agent never commits, and nothing here pushes.
 id: address-feedback
 name: Address review feedback
 version: "1"
@@ -38,6 +39,10 @@ nodes:
         path: ".orrery/work/feedback/{{ run.id }}/outcome.md"
         validate: { requiredFields: [items] }
 
+  snapshot:
+    type: "custom:feedback-snapshot"
+    name: "Snapshot the agent's change as one tree, on the batch's head"
+
   verify:
     type: "custom:feedback-commands"
     name: "Verify (the binding's verify commands)"
@@ -58,7 +63,8 @@ edges:
   - { from: start, to: load }
   - { from: load, to: prepare }
   - { from: prepare, to: address }
-  - { from: address, to: verify }
+  - { from: address, to: snapshot }
+  - { from: snapshot, to: verify }
   - { from: verify, to: report }
   - { from: report, to: candidate }
   - { from: candidate, to: done }
