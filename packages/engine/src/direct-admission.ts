@@ -84,7 +84,17 @@ type Material = z.infer<typeof MaterialSchema>;
  */
 const REFUSED_WORKFLOW = "orca:refused-admission"; // rename-keep: recorded in stored run inputs and compared on read
 const refusalId = (binding: { materialId: string }) => `${binding.materialId}-refused`;
-const RefusalSchema = z.strictObject({ code: z.literal("GIT_REF_MOVED"), message: z.string().min(1) });
+/**
+ * `HOOK_REFUSED` (#1940, incubating flag `hooks`): a `run.admit` gate refused the reserved run.
+ * `startRun` asks the gate before it writes anything of the run, so this record is the only thing
+ * written for it; its message is the refusal's fixed text, naming the gate.
+ */
+const RefusalSchema = z.strictObject({
+  code: z.enum(["GIT_REF_MOVED", "HOOK_REFUSED"]),
+  message: z.string().min(1),
+});
+const isHookRefused = (error: unknown): error is OrreryError =>
+  error instanceof OrreryError && error.code === "HOOK_REFUSED";
 const unavailable = () => new OrreryError("RUN_STATE", "Direct admission is unavailable");
 /** A fence's receipt, bound like any admission: stable for its operation, so a replay answers the same. */
 async function fenced(context: RetryContext): Promise<DirectAdmissionResult> {
@@ -312,8 +322,9 @@ export class DirectAdmissionService {
       await publishAdmissionExecutionPolicy(this.options.orchestrator.stores, this.policyBinding(binding, material));
       return await this.accept(binding, context, material);
     } catch (error) {
-      if (isGitRefMoved(error)) {
-        const refused = await this.refuse(binding, reserved, error.message).catch(() => undefined);
+      if (isGitRefMoved(error) || isHookRefused(error)) {
+        const code = isHookRefused(error) ? "HOOK_REFUSED" : "GIT_REF_MOVED";
+        const refused = await this.refuse(binding, reserved, error.message, code).catch(() => undefined);
         if (refused) return refused;
       }
       return { state: "recoverable-failure", admissionId: binding.admissionId, runId: binding.runId, failure };
@@ -328,12 +339,13 @@ export class DirectAdmissionService {
     binding: z.infer<typeof BindingSchema>,
     reserved: Material,
     message: string,
+    code: z.infer<typeof RefusalSchema>["code"] = "GIT_REF_MOVED",
   ): Promise<DirectAdmissionResult | undefined> {
     if (await this.findRun(binding, reserved)) return undefined;
     const recorded = await this.refused(binding);
     if (recorded) return recorded;
     const { execution } = this.options.orchestrator.stores;
-    const refusal = RefusalSchema.parse({ code: "GIT_REF_MOVED", message: message.slice(0, 500) });
+    const refusal = RefusalSchema.parse({ code, message: message.slice(0, 500) });
     const inputs = await execution.getInputs(binding.runId);
     if (!inputs)
       await execution.putInputs({

@@ -127,6 +127,15 @@ export type OrreryErrorCode =
    * under a new key, to work from where the ref is now.
    */
   | "GIT_REF_MOVED"
+  /**
+   * A `run.admit` gate refused the run (#1940, incubating flag `hooks`; docs/hooks.md): a hook or
+   * a plugin's gate answered `block`, or failed where its failure counts as one. Nothing of the run
+   * was written: no `run.created`, no inputs record, no workspace. `details` names the gate
+   * (`gate`), whether it failed (`failed`, with the fixed `failure` code), and its reason only when
+   * it opted in to keep one, redacted and bounded. Not retryable as it stands. Raised only with the
+   * flag on.
+   */
+  | "HOOK_REFUSED"
   | "INTERNAL";
 
 export class OrreryError extends Error {

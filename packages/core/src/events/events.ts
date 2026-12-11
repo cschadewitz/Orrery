@@ -367,6 +367,22 @@ export const OrreryEventSchema = z.discriminatedUnion("type", [
           bytes: z.number().int().nonnegative().optional(),
         })
         .optional(),
+      /**
+       * Context `prompt.pre` gates appended to this turn's prompt (#1940, protocol 2.131; incubating
+       * flag `hooks`): one entry per labelled block, in the order appended, naming the gate (a
+       * hook's or a plugin gate's id) and the block's size in UTF-8 bytes, label included. Ids and
+       * counts only, never the text; the bytes are part of the prompt this turn sent (its
+       * `promptHash` covers them). Absent when no gate added any.
+       */
+      hookContext: z
+        .array(
+          z.object({
+            gate: z.string().max(64),
+            bytes: z.number().int().nonnegative(),
+          }),
+        )
+        .max(HOOK_RAN_HOOKS_PER_GATE * 2)
+        .optional(),
     }),
   ),
   base("agent.update", z.object({ stepRunId: z.string(), sessionId: z.string(), update: AgentUpdateSummarySchema })),

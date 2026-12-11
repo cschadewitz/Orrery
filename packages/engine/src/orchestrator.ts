@@ -5,6 +5,7 @@
  * Concurrency comes from `parallel` nodes, which spawn child runs. Every state
  * transition is an event; a run can be resumed from its log at any time.
  */
+import { createHash } from "node:crypto";
 import { MEMORY_CONSOLIDATION_VAR, type AdmittedMemory } from "./memory/consolidation-run.js";
 import { attachAgentReports, attachHookTelemetry } from "./hook-telemetry-ingest.js";
 import type { MemoryBriefSource } from "./memory/service.js";
@@ -113,6 +114,7 @@ import {
   DEFAULT_LEASE_TTL_MS,
   executionEvents,
   ProtectedEventStore,
+  redactExecutionValue,
   unavailable,
   describeLease,
   keepLease,
@@ -171,6 +173,7 @@ import { SessionSlots, type ConfiguredSessionLimits, type SessionSlot, type Sess
 import { LiveSessions } from "./live-sessions.js";
 import { poolDrainingMembers } from "./pool-draining.js";
 import { gateEvent } from "./lifecycle/event.js";
+import { appendPromptHookContext, gateRefusal } from "./lifecycle/gate-outcomes.js";
 import { retainedGateReason, type LifecycleGateRunner } from "./lifecycle/gates.js";
 
 /** Opens an agent session; defaults to ACP over stdio (local or ssh). Integrations can substitute other transports. */
@@ -935,6 +938,8 @@ export class Orchestrator {
     const parentInputs = opts.parentRunId ? await this.stores.execution.getInputs(opts.parentRunId) : undefined;
     if (parentFirst?.type === "run.created" && parentFirst.payload.executionInputsStored && !parentInputs)
       throw unavailable();
+    // The `run.admit` gate (#1940): after every read-only check, before anything of the run is written.
+    await this.runAdmitGate(opts, def, vars, runId, parentInputs);
     // Resolve the historical provider before committing any run-specific private input.
     // An unavailable reconstruction is an admission refusal, not an orphaned run record.
     const selectedWorkspaceProvider = opts.workspace
@@ -2565,6 +2570,105 @@ export class Orchestrator {
   }
 
   /**
+   * The `run.admit` gate (#1940, docs/hooks.md): asked once a launch has passed every check and
+   * before anything of the run is written, only when a gate is registered there. A `block`, or a
+   * gate's failure that counts as one, refuses the launch `HOOK_REFUSED`: no `run.created`, no
+   * inputs record, no workspace, no stored definition. The refusal names the gate and the failure's
+   * fixed code, and keeps a reason only for a gate that opted in, redacted by the launch's own
+   * protected values (the run's redaction, before the run exists) and bounded. The daemon log
+   * records it with the gate's id; a durable admission records it as its final refusal.
+   */
+  private async runAdmitGate(
+    opts: StartRunOptions,
+    def: WorkflowDefinition,
+    vars: Record<string, unknown>,
+    runId: string,
+    parentInputs: ExecutionInputs | undefined,
+  ): Promise<void> {
+    const gates = this.lifecycleGates;
+    if (!gates?.has("run.admit")) return;
+    const event = gateEvent(
+      "run.admit",
+      this.clock.isoNow(),
+      { runId },
+      {
+        inputNames: Object.keys(vars).filter((name) => name.length > 0),
+        origin: opts.origin ? "delegated" : "local",
+        ...(opts.actor ? { actorPrincipalId: opts.actor.principalId } : {}),
+        ...(opts.parentRunId ? { parentRunId: opts.parentRunId } : {}),
+      },
+    );
+    const verdict = await gates.decide(event, "continue");
+    if (verdict.decision !== "block") return;
+    const secrets =
+      protectExecutionInputs(
+        runId,
+        def,
+        vars,
+        opts.checkpoint?.inputs ?? parentInputs,
+        opts.sensitiveVars,
+        opts.protectedValues,
+      )?.secrets ?? [];
+    const redact = (text: string) => (secrets.length ? redactExecutionValue(text, secrets, true) : text);
+    const refusal = gateRefusal("run.admit", verdict, redact, {
+      decided: "refused the run",
+      countsAs: "a refusal",
+    });
+    this.logger.warn("run refused at run.admit", {
+      runId,
+      workflowId: def.id,
+      gate: refusal.details.gate,
+      failed: refusal.details.failed,
+      ...(refusal.details.failure === undefined ? {} : { failure: refusal.details.failure }),
+    });
+    throw new OrreryError("HOOK_REFUSED", refusal.message, { ...refusal.details, workflowId: def.id });
+  }
+
+  /**
+   * The `prompt.pre` gate (#1940, docs/hooks.md), as a step's executor asks it before each prompt it
+   * sends, first and follow-ups: `undefined` when no gate is registered there. A `block` (or a
+   * failure that counts as one) answers `blocked` with the step's `HOOK_BLOCKED` error; otherwise
+   * the prompt comes back with any context gates added appended in labelled blocks, redacted by the
+   * run's redaction and bounded (`appendPromptHookContext`), never rewritten.
+   */
+  private promptGate(rc: RunContext, step: StepRun): StepContext["promptGate"] {
+    const gates = this.lifecycleGates;
+    if (!gates?.has("prompt.pre")) return undefined;
+    return async ({ followUp, prompt }) => {
+      const event = gateEvent(
+        "prompt.pre",
+        this.clock.isoNow(),
+        { runId: rc.id, stepRunId: step.id },
+        {
+          followUp,
+          // In process only: the envelope builder recomputes length and digest from the redacted text.
+          prompt: {
+            length: prompt.length,
+            digest: `sha256:${createHash("sha256").update(prompt, "utf8").digest("hex")}`,
+            text: prompt,
+          },
+        },
+      );
+      const verdict = await gates.decide(event, "continue", rc.abort.signal);
+      const redact = (text: string) => rc.redactSecrets(text);
+      if (verdict.decision === "block") {
+        const refusal = gateRefusal("prompt.pre", verdict, redact, {
+          decided: "blocked the prompt",
+          countsAs: "a block",
+        });
+        return {
+          blocked: {
+            code: "HOOK_BLOCKED",
+            message: refusal.message,
+            details: { ...refusal.details, followUp },
+          },
+        };
+      }
+      return appendPromptHookContext(prompt, verdict.answers, redact);
+    };
+  }
+
+  /**
    * The `step.pre` gate (#1932): asked before the step starts, only when a gate is registered
    * there. A `block` fails the step `HOOK_BLOCKED`, naming the gate, before it did anything, so it
    * is not retried and states no effect outside Orrery. The error's message is fixed text; its
@@ -2631,6 +2735,7 @@ export class Orchestrator {
         rc.abort.signal,
       ),
       plan: this.plan,
+      ...(this.lifecycleGates?.has("prompt.pre") ? { promptGate: this.promptGate(rc, step) } : {}),
       admittedMemory: () =>
         this.contextGenerations.has(rc)
           ? { memory: this.contextGenerations.get(rc)!.snapshot.config.memory }
