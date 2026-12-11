@@ -99,6 +99,9 @@ async function setUp(
         verifyLabels: ["test"],
         candidate: { commit: f.candidate, parent: f.head },
         items: [{ kind: "review", nativeId: 5000001, status: "addressed", note: "done" }],
+        // Stands for independently bound verify inputs, which nothing records yet (every real
+        // run's evidence is provisional: see "holds a provisional candidate" below).
+        inputsBound: true,
       };
   // The binding as stored now: a test may disable, replace or remove it mid-publication.
   const current: { binding: FeedbackBinding | undefined; login: string } = { binding: enrolled, login: "cal" };
@@ -187,6 +190,7 @@ describe("feedback publication", () => {
           verifyLabels: ["test"],
           candidate: { commit, parent: f.head },
           items: [{ kind: "review", nativeId: 5000001, status: "addressed" }],
+          inputsBound: true,
         };
       },
     });
@@ -197,12 +201,41 @@ describe("feedback publication", () => {
     expect((await outbox.get("github-42", feedbackEffectIds(end.batch.batchId).push))?.state).toBe("held");
   });
 
+  it("holds a provisional candidate: no push, a held effect, and a comment that claims no verification", async () => {
+    const spy = spyGit();
+    const { f, outbox, publication, comments, end } = await setUp({
+      git: spy.git,
+      evidence: async (f) => ({
+        verify: await passed(f, f.candidate),
+        verifyLabels: ["test"],
+        candidate: { commit: f.candidate, parent: f.head },
+        items: [{ kind: "review", nativeId: 5000001, status: "addressed", note: "done" }],
+        inputsBound: false,
+      }),
+    });
+    expect(await publication.publish(end)).toMatchObject({
+      complete: true,
+      push: { state: "held", outcome: { reason: "verify-provisional" } },
+      comment: { state: "success" },
+      reason: "verify-provisional",
+    });
+    expect(spy.count("push")).toBe(0);
+    expect(await f.remote.head("feature")).toBe(f.head);
+    // The held push is what raises the Attention item, with its reason.
+    const held = await outbox.get("github-42", feedbackEffectIds(end.batch.batchId).push);
+    expect(held).toMatchObject({ state: "held", outcome: { reason: "verify-provisional" } });
+    expect(comments).toHaveLength(1);
+    expect(comments[0]!.body).toContain("No commit was pushed (`verify-provisional`).");
+    expect(comments[0]!.body).not.toMatch(/Verification|passed/);
+  });
+
   it("comments without a push when verification failed", async () => {
     const { outbox, publication, comments, end } = await setUp({
       evidence: async (f) => ({
         verify: await passed(f, f.head, 1),
         verifyLabels: ["test"],
         items: [{ kind: "review", nativeId: 5000001, status: "unaddressed", note: "tests fail" }],
+        inputsBound: true,
       }),
     });
     expect(await publication.publish(end)).toMatchObject({ complete: true, reason: "verify-failed" });
@@ -370,6 +403,7 @@ describe("feedback publication", () => {
           verify: await passed(f, f.head, 1),
           verifyLabels: ["test"],
           items: [{ kind: "review", nativeId: 5000001, status: "unaddressed" }],
+          inputsBound: false,
         }),
       });
       current.binding = { ...enrolled, revision: 2, state: "disabled" };

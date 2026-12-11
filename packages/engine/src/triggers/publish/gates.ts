@@ -10,6 +10,10 @@
  * 1. `verify-failed`: for each verify vector of the binding, in order, one receipt the run's own
  *    command step recorded (never the agent's words, never the report's summary): the exact argv
  *    of that vector, exit code 0. A missing, extra, reordered or changed check is held.
+ *    `verify-provisional`: and the run's receipts and candidate are publication authority
+ *    (`inputsBound`). Nothing records that yet: B10 marks every receipt and candidate
+ *    `provisional` (its verify inputs are a writable checkout, not independently bound), so every
+ *    candidate is held here until verify inputs are bound (#453).
  * 2. `no-candidate`, `candidate-mismatch`: the run recorded a candidate; the intent pushes exactly
  *    it over exactly the batch's head; in git the candidate is a commit with exactly one parent,
  *    that head; and every verify receipt names the candidate's own tree, so what was verified is
@@ -82,6 +86,13 @@ export interface FeedbackPublicationEvidence {
   verify: readonly FeedbackVerifyReceipt[];
   /** The commit the `candidate` node made, and the parent it made it on. Absent when none. */
   candidate?: { commit: string; parent: string };
+  /**
+   * The verify receipts and the candidate were made from independently bound inputs (read-only
+   * snapshot inputs, isolated scratch outputs), so they are publication authority. False holds the
+   * push (`verify-provisional`). `feedbackRunEvidence` always says false today: every receipt and
+   * candidate B10 records is `provisional`, and an unmarked (earlier) one is no better.
+   */
+  inputsBound: boolean;
 }
 
 export interface FeedbackGateInput {
@@ -173,6 +184,8 @@ export async function checkFeedbackPublicationGates(
     evidence.verify.some((v, i) => v.exitCode !== 0 || !sameArgv(v.argv, binding.verify[i]!))
   )
     return held("verify-failed");
+  // 1, continued: a passing receipt that is provisional is not proof of what the check read.
+  if (evidence.inputsBound !== true) return held("verify-provisional");
 
   // 2. The candidate, as recorded and as intended.
   if (!evidence.candidate) return held("no-candidate");

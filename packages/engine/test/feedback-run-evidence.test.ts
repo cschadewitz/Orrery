@@ -42,17 +42,35 @@ const report = (patch: Record<string, unknown> = {}) =>
     verifyPassed: true,
     ...patch,
   });
-/** The verify step's receipt for the first vector (B10's `FeedbackVerifyCheck`). */
+/** The verify step's receipt for the first vector (B10's `FeedbackVerifyCheck`, marked provisional). */
 const receipt = (patch: Record<string, unknown> = {}, meta: Partial<RunArtifact> = {}) =>
   artifact(
     FEEDBACK_VERIFY_KIND,
-    { argv: ["pnpm", "test"], tree, treeAfter: tree, exitCode: 0, stdout: "", stderr: "", ...patch },
+    {
+      argv: ["pnpm", "test"],
+      tree,
+      treeAfter: tree,
+      exitCode: 0,
+      assurance: "provisional",
+      stdout: "",
+      stderr: "",
+      ...patch,
+    },
     { id: "art_v", name: "verify-1", ...meta },
   );
 const candidate = (patch: Record<string, unknown> = {}, meta: Partial<RunArtifact> = {}) =>
   artifact(
     FEEDBACK_CANDIDATE_KIND,
-    { v: 1, batchId: batch.batchId, runId: "run-1", parent: head, candidate: commit, ...patch },
+    {
+      v: 2,
+      batchId: batch.batchId,
+      runId: "run-1",
+      parent: head,
+      tree,
+      candidate: commit,
+      assurance: "provisional",
+      ...patch,
+    },
     meta,
   );
 
@@ -66,7 +84,29 @@ describe("feedbackRunEvidence", () => {
         { kind: "review_comment", nativeId: 12, status: "needs-decision" },
       ],
       candidate: { commit, parent: head },
+      inputsBound: false,
     });
+  });
+
+  it("never says verify inputs are bound: a provisional or unmarked candidate is read and held by the gates", () => {
+    const read = (...artifacts: RunArtifact[]) => feedbackRunEvidence(batch, "run-1", artifacts);
+    // B10's candidate (v2, provisional), and the earlier unmarked shape (v1, no assurance) with an
+    // unmarked receipt: both are read as a candidate that is not publication authority.
+    expect(read(report(), receipt(), candidate())).toMatchObject({ candidate: { commit }, inputsBound: false });
+    const { assurance: _a, ...v1 } = candidate().data;
+    expect(
+      read(report(), receipt({ assurance: undefined }), artifact(FEEDBACK_CANDIDATE_KIND, { ...v1, v: 1 })),
+    ).toMatchObject({ candidate: { commit }, inputsBound: false, verify: [{ argv: ["pnpm", "test"] }] });
+    // A mark this reader does not know, a v2 without one, or a later version: no candidate at all.
+    for (const patch of [{ assurance: "bound" }, { assurance: undefined }, { v: 3 }]) {
+      const evidence = read(report(), receipt(), candidate(patch));
+      expect(evidence).toMatchObject({ candidateReason: "no-candidate", inputsBound: false });
+      expect(evidence?.candidate).toBeUndefined();
+    }
+    // A receipt with a mark this reader does not know proves nothing.
+    expect(read(report(), receipt({ assurance: "bound" }), candidate())?.verify).toEqual([
+      { argv: [], tree: "", exitCode: 0 },
+    ]);
   });
 
   it("has no evidence without this run's report for this batch and head", () => {

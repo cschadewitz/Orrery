@@ -27,7 +27,7 @@ open, is not a draft, and has its head branch in the same repository. The review
 3. lets the agent edit files only, then runs the fixed verify commands as `command` steps;
 4. commits as trusted daemon code if verification passed, pushes to the pull request's own
    branch with an exact expected-head lease, and posts one summary comment that mentions the
-   reviewer.
+   reviewer. In v1 the push is always held (see "Limits").
 
 A person is needed only to enroll a repository, to rotate a token, and when Orrery holds a
 batch by rule.
@@ -55,6 +55,18 @@ may change with the slice that implements each:
 
 V1 dispatches only on reviews and their inline comments. Approvals, pending reviews,
 conversation comments, pushes and check results do not trigger a run.
+
+**V1 publication is held.** Verify runs in a fresh checkout of the agent's snapshot, but that
+checkout is writable while the commands run, ignored files they read (prepare's outputs among
+them) are not bound, and a tree that is the same before and after a command does not show what
+the command read. So every verify receipt and every candidate is recorded as
+`assurance: "provisional"` (candidate artifact `v: 2`), and is not publication authority.
+Publication reads such a candidate, and an unmarked earlier one (`v: 1`) the same way, and holds
+the push with `verify-provisional`: the effect is `held`, the lane holds with an Attention item,
+nothing is pushed, and the summary comment says why and makes no claim about verification. No
+batch is published until verify inputs are independently bound (read-only snapshot inputs and
+isolated scratch outputs). That is follow-up work under #453 (the isolated address-feedback
+workspace), not part of v1.
 
 ## What it is not
 
@@ -88,7 +100,7 @@ conversation comments, pushes and check results do not trigger a run.
 | Router | A pure function with a rule version. It returns accept, suppress or drop, each with a reason code. |
 | Lane and batch | One lane per `(workspaceId, repositoryId, prNumber)`. A lane is written only by compare-and-swap under the dispatcher lease's fence. A sealed batch cannot change, and its id is the digest of its content. Feedback that arrives during a run goes to the next batch. If the head moves before admission, the batch is superseded. |
 | Dispatch | The intent (the exact admission command and an idempotency key from the batch id) is persisted before the call. A replay gets the original admission back. The launch vars must name the intent's own batch, repository and pull request. An unknown outcome keeps the lane occupied with its batch (`uncertain`), and no timeout frees it. |
-| Publisher gates | Before a push, all of these must hold: every verify step exited 0; the candidate's parent is the batch head; no protected path is touched (`.github/**`, Orrery config and permission files, and any paths the binding adds); the diff is within its bound and holds no configured secret value; the binding is current. If any fails, the batch is `held` with an Attention item. |
+| Publisher gates | Before a push, all of these must hold: every verify step exited 0; its receipts and the candidate are not provisional (none is yet, so every push is held with `verify-provisional`); the candidate's parent is the batch head; no protected path is touched (`.github/**`, Orrery config and permission files, and any paths the binding adds); the diff is within its bound and holds no configured secret value; the binding is current. If any fails, the batch is `held` with an Attention item. |
 | Effect outbox | Each push or comment intent is synced before the call. Each gets one outcome: `success`, `failed`, `uncertain` or `held`. A push is decided by object identity after a lost reply. A comment carries a hidden HMAC tag, and the tag is checked before any retry. Orrery recognises its own effects by that tag and by recorded ids, never by account. |
 
 Record shapes are in `packages/core/src/model/feedback-triggers.ts`. Those include the event

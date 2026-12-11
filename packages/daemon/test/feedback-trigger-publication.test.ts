@@ -78,6 +78,8 @@ describe("triggerPublicationRuns", () => {
     expect(await r.evidence("run_1", batch)).toMatchObject({
       verify: [{ argv: ["pnpm", "test"], tree, exitCode: 0 }],
       candidate: { commit, parent: head },
+      // An unmarked (v1) candidate is no more bound than a provisional one: the gates hold it.
+      inputsBound: false,
     });
     await expect(r.evidence("gone", batch)).rejects.toThrow("not found");
   });

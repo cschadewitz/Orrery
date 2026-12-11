@@ -20,13 +20,20 @@
  *   is never assumed to be the configured one, nor to have run on the candidate. This reads what
  *   the run recorded; it does not by itself establish who produced it (the verify step's trusted
  *   command grant does, B3/B10).
+ * - Provisional: B10 marks every receipt and candidate `assurance: "provisional"` (candidate
+ *   `v: 2`): its verify ran in a writable checkout whose ignored inputs are not bound, so a passing
+ *   check is not proof of what it read. A receipt or candidate with no mark (the earlier `v: 1`
+ *   shape) is no better. Either is read, and the evidence says `inputsBound: false`, which the
+ *   gates hold as `verify-provisional` (an explicit refusal, with an Attention item, never a push).
+ *   A mark this reader does not know does not parse: no receipt, or no candidate. Nothing here
+ *   can say `inputsBound: true` until verify inputs are independently bound (#453).
  *
  * A step that ran again records a new version of its artifact; the latest version counts.
  */
 import { z } from "zod";
 import { FeedbackEventKindSchema, type Artifact, type FeedbackBatch } from "@orrery/core";
 import { FEEDBACK_REPORT_KIND, FEEDBACK_VERIFY_KIND, feedbackVerifyReceiptName } from "../address-feedback.js";
-import { FEEDBACK_CANDIDATE_KIND } from "../address-feedback-candidate.js";
+import { FEEDBACK_CANDIDATE_KIND, FEEDBACK_VERIFY_ASSURANCE } from "../address-feedback-candidate.js";
 import type { FeedbackRunEvidence } from "./publication.js";
 
 const ObjectId = z.string().regex(/^[0-9a-f]{40}([0-9a-f]{24})?$/);
@@ -61,16 +68,22 @@ const VerifyCheckSchema = z.object({
   tree: ObjectId,
   treeAfter: ObjectId.nullable(),
   exitCode: z.number().int(),
+  /** Absent on the earlier receipt shape; either way not bound. */
+  assurance: z.literal(FEEDBACK_VERIFY_ASSURANCE).optional(),
 });
 
-const CandidateSchema = z.object({
-  v: z.literal(1),
+const CandidateFields = {
   batchId: z.string(),
   runId: z.string(),
   parent: ObjectId,
   candidate: ObjectId.nullable(),
   reason: z.enum(["no-candidate", "verify-failed", "candidate-mismatch"]).optional(),
-});
+};
+/** `v: 2` (B10): marked provisional. `v: 1`: the earlier shape, unmarked. Neither is bound. */
+const CandidateSchema = z.discriminatedUnion("v", [
+  z.object({ v: z.literal(1), ...CandidateFields }),
+  z.object({ v: z.literal(2), ...CandidateFields, assurance: z.literal(FEEDBACK_VERIFY_ASSURANCE) }),
+]);
 
 type RunArtifact = Pick<Artifact, "id" | "name" | "kind" | "data" | "producedBy" | "version" | "createdAt">;
 
@@ -100,6 +113,8 @@ export function feedbackRunEvidence(
   if (!report.success || report.data.batchId !== batch.batchId || report.data.headSha !== batch.headSha)
     return undefined;
   const evidence: FeedbackRunEvidence = {
+    // No receipt or candidate records independently bound verify inputs yet (see above).
+    inputsBound: false,
     verify: report.data.verify.map((entry, position) => {
       const unproven = { argv: [], tree: "", exitCode: entry.exitCode };
       const artifact = all.find((a) => a.id === entry.artifactId);

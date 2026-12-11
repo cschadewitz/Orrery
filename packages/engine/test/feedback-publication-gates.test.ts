@@ -99,7 +99,13 @@ async function input(candidate = f.candidate, patch: Partial<FeedbackGateInput> 
     binding,
     profileDigest: digest("d"),
     pr,
-    evidence: { verify: await receipts(candidate), candidate: { commit: candidate, parent: f.head } },
+    // `inputsBound: true` stands for verify inputs that are independently bound. Nothing records
+    // that yet (every real receipt is provisional, held below), so these exercise the other gates.
+    evidence: {
+      verify: await receipts(candidate),
+      candidate: { commit: candidate, parent: f.head },
+      inputsBound: true,
+    },
     secrets: [SECRET, ""],
     objectsDir: f.objectsDir,
     ...patch,
@@ -132,6 +138,20 @@ describe("publication gates", () => {
     await held([{ ...lint!, argv: ["true"] }, test!]);
   });
 
+  it("hold a candidate whose verify inputs are not bound, whatever else would pass (verify-provisional)", async () => {
+    const one = await input();
+    const provisional = { ...one, evidence: { ...one.evidence, inputsBound: false } };
+    expect(await gate(provisional)).toEqual({ ok: false, reason: "verify-provisional" });
+    // A failed or unapproved check is still named as such first.
+    const [lint, test] = one.evidence.verify as FeedbackVerifyReceipt[];
+    expect(
+      await gate({ ...provisional, evidence: { ...provisional.evidence, verify: [lint!, { ...test!, exitCode: 1 }] } }),
+    ).toEqual({ ok: false, reason: "verify-failed" });
+    // Not a truthy stand-in: only `true` passes.
+    const loose = { ...one.evidence, inputsBound: "provisional" } as unknown as FeedbackGateInput["evidence"];
+    expect(await gate({ ...one, evidence: loose })).toEqual({ ok: false, reason: "verify-provisional" });
+  });
+
   it("hold a candidate whose content is not what was verified (candidate-mismatch)", async () => {
     const one = await input();
     const other = await candidateWith("untested.txt");
@@ -150,7 +170,7 @@ describe("publication gates", () => {
 
   it("hold without a recorded candidate, or for any other commit or head (no-candidate, candidate-mismatch)", async () => {
     const one = await input();
-    expect(await gate({ ...one, evidence: { verify: one.evidence.verify } })).toEqual({
+    expect(await gate({ ...one, evidence: { verify: one.evidence.verify, inputsBound: true } })).toEqual({
       ok: false,
       reason: "no-candidate",
     });
@@ -165,14 +185,18 @@ describe("publication gates", () => {
     expect(
       await gate({
         ...(await input(onSeed)),
-        evidence: { verify: one.evidence.verify, candidate: { commit: onSeed, parent: f.remote.seed } },
+        evidence: {
+          verify: one.evidence.verify,
+          candidate: { commit: onSeed, parent: f.remote.seed },
+          inputsBound: true,
+        },
       }),
     ).toEqual({ ok: false, reason: "candidate-mismatch" });
     // The record claims the head as parent, but git says otherwise.
     expect(
       await gate({
         ...(await input(onSeed)),
-        evidence: { verify: one.evidence.verify, candidate: { commit: onSeed, parent: f.head } },
+        evidence: { verify: one.evidence.verify, candidate: { commit: onSeed, parent: f.head }, inputsBound: true },
       }),
     ).toEqual({
       ok: false,

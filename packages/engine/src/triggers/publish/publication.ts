@@ -11,6 +11,9 @@
  * - A completed run with a candidate: the gates decide. Passing, the push is published (C2);
  *   refused, the push is held with the gate's reason and nothing is sent.
  * - Without a candidate, or with failed verification, there is no push.
+ * - A provisional candidate (`evidence.inputsBound` false: every one today, see `feedbackRunEvidence`)
+ *   is held by the gates with `verify-provisional`, and the comment makes no verification claim:
+ *   it lists no check as passed or failed.
  * - Then one summary comment, whatever happened to the push, but only once the push is settled:
  *   the comment says what was published, so it waits while the push is pending or uncertain.
  *
@@ -340,10 +343,14 @@ export class FeedbackPublication {
               branch: pushIntent.intent.ref.slice("refs/heads/".length),
             }
           : { pushed: false, reason: reason ?? "no-candidate" },
-      verify: evidence.verify.map((v, i) => ({
-        label: evidence.verifyLabels[i] ?? `verify ${i + 1}`,
-        passed: v.exitCode === 0,
-      })),
+      // Provisional receipts are not proof of what a check read: say nothing about them.
+      verify:
+        evidence.inputsBound === true
+          ? evidence.verify.map((v, i) => ({
+              label: evidence.verifyLabels[i] ?? `verify ${i + 1}`,
+              passed: v.exitCode === 0,
+            }))
+          : [],
       items: evidence.items,
       batchId: batch.batchId,
       runId,

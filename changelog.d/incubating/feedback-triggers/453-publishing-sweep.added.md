@@ -4,4 +4,6 @@
   refused push holds the lane with its reason; a branch that moved frees it to start over. The
   run's evidence is read from its report and candidate artifacts. Each sweep publishes at most
   a page of lanes, rotating within the process (not across restarts); it reads the whole lane
-  listing. Not started by the daemon yet.
+  listing. Every run's verify receipts and candidate are provisional today (#2041), so every
+  push is held with `verify-provisional` and the comment claims no verification: nothing is
+  published until verify inputs are independently bound (#453). Not started by the daemon yet.
