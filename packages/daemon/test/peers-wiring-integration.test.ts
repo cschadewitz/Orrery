@@ -47,7 +47,12 @@ describe("peersToolset with per-session handlers", () => {
       turnId: () => "turn-1",
     });
     const call = () =>
-      toolset.call(claims, { tool: "inbox_read", callId: "c1", arguments: {} }, new AbortController().signal);
+      toolset.call(
+        claims,
+        { tool: "inbox_read", callId: "c1", arguments: {} },
+        new AbortController().signal,
+        () => true,
+      );
     expect(await call()).toEqual({ text: JSON.stringify({ messages: [] }), isError: false });
     expect(asked).toEqual([binding]);
     expect(seen[0]).toMatchObject({ binding, turnId: "turn-1" });

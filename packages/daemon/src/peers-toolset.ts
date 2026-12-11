@@ -9,7 +9,11 @@
  *
  * A call is tied to what it started with: the token's participant and generation, and the turn
  * live when it arrived. The handlers get the token fence's signal (a revoked token aborts a wait),
- * and an answer is withheld when the step's turn changed while the call ran.
+ * and an answer is withheld when the step's turn changed while the call ran. Every durable write
+ * the call causes is held to the same two things at the write itself: the handlers run inside a
+ * peer write fence (`withPeerWriteFence`) that the peer service checks under the journal's lock, so
+ * a write already under way appends nothing once the token is revoked (by id, subject or generation)
+ * or expires, or the captured turn is no longer the live one.
  */
 import {
   PEER_TOOL_REFUSALS,
@@ -18,7 +22,15 @@ import {
   type PeerToolBinding,
   type PeerToolHandlers,
 } from "@orrery/agents";
-import { isPeerToolName, PEER_TOOL_ARGS, type PeerAction, type PeerToolArgs, type PeerToolName } from "@orrery/core";
+import {
+  isPeerToolName,
+  OrreryError,
+  PEER_TOOL_ARGS,
+  type PeerAction,
+  type PeerToolArgs,
+  type PeerToolName,
+} from "@orrery/core";
+import { withPeerWriteFence } from "@orrery/engine";
 import {
   SESSION_DAEMON_URL_ENV,
   SESSION_TOKEN_ENV,
@@ -117,7 +129,7 @@ export function peersToolset(options: PeersToolsetOptions): SessionToolset {
       const can = grantOf(claims);
       return peerToolDefinitions().filter((tool) => can.includes(TOOLS_FOR[tool.name]));
     },
-    async call(claims, params: SessionToolCallParams, signal): Promise<SessionToolCallResult> {
+    async call(claims, params: SessionToolCallParams, signal, live): Promise<SessionToolCallResult> {
       const binding = peerBindingOf(claims);
       if (!binding) return { text: PEER_TOOL_REFUSALS.notParticipant, isError: true };
       if (!isPeerToolName(params.tool) || !grantOf(claims).includes(TOOLS_FOR[params.tool]))
@@ -133,7 +145,16 @@ export function peersToolset(options: PeersToolsetOptions): SessionToolset {
       if (signal.aborted) return { text: PEER_TOOL_REFUSALS.tokenInvalid, isError: true };
       const handlers = typeof options.handlers === "function" ? options.handlers(binding) : options.handlers;
       if (!handlers) return { text: PEER_TOOL_REFUSALS.noTurn, isError: true };
-      const outcome = await callHandler(handlers, params.tool, parsed.data, context);
+      // Checked under the journal's lock before each event the call writes: the captured token,
+      // still live for the same claims, and the captured turn, still the live one.
+      const fence = () => {
+        if (signal.aborted || !live())
+          throw new OrreryError("PEER_TOKEN_INVALID", "the session token is no longer live for this call");
+        if (options.turnId(binding) !== context.turnId)
+          throw new OrreryError("PEER_STALE", "the turn this call belongs to is over");
+      };
+      const tool = params.tool;
+      const outcome = await withPeerWriteFence(fence, () => callHandler(handlers, tool, parsed.data, context));
       // Checked against the turn captured at the start: an answer goes only to the turn that asked.
       // A send that went through stays deduplicated under its idempotency key if it is retried.
       if (options.turnId(binding) !== context.turnId) return { text: PEER_TOOL_REFUSALS.noTurn, isError: true };
@@ -181,7 +202,10 @@ export interface PeerShimLauncherLaunch {
   readonly env: Record<string, string>;
   /** The session opened and its participant took `generation`: the token speaks for that one. */
   bind(generation: number): boolean;
-  /** The shim listed its tools with the token (it was started and reaches the daemon), within `timeoutMs`. */
+  /**
+   * A call authenticated with the token listed the tools within `timeoutMs`: readiness. It shows a
+   * process holding the token reached the daemon, not that the shim was that process.
+   */
   served(timeoutMs: number): Promise<boolean>;
   /** This launch will not be the participant's session: its token is revoked. Idempotent. */
   release(): void;
@@ -192,8 +216,9 @@ export interface PeerShimLauncherLaunch {
  * token in the stdio server's environment only. The token is issued provisional, before the
  * session opens, and works only once `bind` names the generation the open actually reserved for
  * this participant (never one predicted from a snapshot); before that it can only list the
- * tools, which is how `served` learns the shim started. Renewed while it lives once bound;
- * revoked when the participant advances or closes, or by `release` when the open fails.
+ * tools, and such a listing is what `served` waits for (readiness, not proof of which process
+ * listed). Renewed while it lives once bound; revoked when the participant advances or closes,
+ * or by `release` when the open fails.
  */
 export function peerShimLauncher(options: PeerShimLauncherOptions) {
   return async (input: {

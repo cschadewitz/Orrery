@@ -20,6 +20,10 @@
  * again after a backoff that doubles up to `retryMaxMs`; it never spins. Its failures are reported
  * on the 1st, 2nd, 4th, 8th... in a row, so a persistent failure cannot flood the log, and the
  * retry state clears on the first sweep that succeeds. Other scopes sweep on their own times.
+ * While a retry is scheduled, change notifications for that scope read nothing: the retry is its
+ * next read, so a burst of changes can neither read a failing journal again before the deadline
+ * nor move it. Notifications for a scope whose read is already under way are coalesced into one
+ * more read after it.
  */
 import type { PeerCloseReason, PeerScopeState } from "@orrery/core";
 import { nextPeerSweepAt } from "@orrery/core";
@@ -64,6 +68,8 @@ export class PeerSweeper {
   private readonly due = new Map<string, number>();
   /** Scopes whose last sweep failed: failures in a row, and when to try again. */
   private readonly failing = new Map<string, { attempts: number; retryAt: number }>();
+  /** Scopes a change notification is reading now, and whether another change came meanwhile. */
+  private readonly refreshing = new Map<string, { again: boolean }>();
   private unsubscribe: (() => void) | undefined;
   private stopped = true;
   private running: Promise<void> = Promise.resolve();
@@ -137,6 +143,11 @@ export class PeerSweeper {
     return this.failing.get(scopeId)?.attempts ?? 0;
   }
 
+  /** When a failing scope's sweep is tried again (undefined when it is not failing). */
+  retryAt(scopeId: string): number | undefined {
+    return this.failing.get(scopeId)?.retryAt;
+  }
+
   /** A scope's sweep failed: leave it pending, try again after a bounded backoff, report sparingly. */
   private failed(scopeId: string, error: unknown): void {
     const attempts = (this.failing.get(scopeId)?.attempts ?? 0) + 1;
@@ -166,11 +177,31 @@ export class PeerSweeper {
     return closed;
   }
 
+  /**
+   * A change in `scopeId`: read its next due time. Deferred while a retry is scheduled (the timer's
+   * retry is its next read, and its deadline stays put), and coalesced while a read is under way.
+   */
   private async refresh(scopeId: string): Promise<void> {
+    if (this.failing.has(scopeId)) return;
+    const busy = this.refreshing.get(scopeId);
+    if (busy) {
+      busy.again = true;
+      return;
+    }
+    const mine = { again: false };
+    this.refreshing.set(scopeId, mine);
     try {
-      this.note(scopeId, await this.options.journal.state(scopeId));
-    } catch (error) {
-      this.failed(scopeId, error);
+      do {
+        mine.again = false;
+        try {
+          this.note(scopeId, await this.options.journal.state(scopeId));
+        } catch (error) {
+          // A retry the timer scheduled while this read was under way already counts the failure.
+          if (!this.failing.has(scopeId)) this.failed(scopeId, error);
+        }
+      } while (mine.again && !this.stopped && !this.failing.has(scopeId));
+    } finally {
+      this.refreshing.delete(scopeId);
     }
     this.schedule();
   }

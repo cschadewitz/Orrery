@@ -23,6 +23,7 @@ export {
   type LiveOutcome,
   type LiveSource,
 } from "./peers/live-delivery.js";
+export * from "./peers/write-fence.js";
 export * from "./run-context.js";
 export * from "./human-input.js";
 export * from "./plugin.js";

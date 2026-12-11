@@ -201,8 +201,10 @@ export class SessionTokenStore {
   }
 
   /**
-   * The stdio server holding the token answered for it (it listed its tools): it was started, and
-   * reaches the daemon. Resolves whoever waits in `whenServed`.
+   * A bearer-authenticated listing was made with the token: some process holding it reached this
+   * daemon's endpoint and listed the toolset's tools. Evidence of readiness only: it does not say
+   * which process made the call (the shim, or anything else the token was visible to), nor that the
+   * shim is isolated. Resolves whoever waits in `whenServed`.
    */
   markServed(tokenId: string): void {
     if (!this.tokens.has(tokenId) || this.served.has(tokenId)) return;
@@ -212,8 +214,9 @@ export class SessionTokenStore {
   }
 
   /**
-   * Whether the token's stdio server is confirmed served: true at once if it already listed its
-   * tools, otherwise as soon as it does; false after `timeoutMs`, or when the token is revoked.
+   * Whether a bearer-authenticated listing was made with the token (`markServed`): true at once if
+   * one was, otherwise as soon as one is; false after `timeoutMs`, or when the token is revoked.
+   * Readiness, not the identity of the process that listed.
    */
   whenServed(tokenId: string, timeoutMs: number): Promise<boolean> {
     if (this.served.has(tokenId)) return Promise.resolve(true);
