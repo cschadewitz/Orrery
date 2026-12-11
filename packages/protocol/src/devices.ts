@@ -171,6 +171,10 @@ export type DeviceScope = z.infer<typeof DeviceScopeSchema>;
 /** Most workflows one enrollment's launch catalog may list. */
 export const DEVICE_LAUNCH_CATALOG_MAX = 20;
 
+/** What artifact body text an enrollment may be sent. See {@link DevicePolicySchema}. */
+export const DEVICE_ARTIFACT_BODIES = ["none", "allowlisted"] as const;
+export type DeviceArtifactBodies = (typeof DEVICE_ARTIFACT_BODIES)[number];
+
 /**
  * One workflow a device may start (`mobile.commandSubmit` kind `launch`, protocol 2.124), pinned
  * to the revision the owner reviewed. A launch admits that exact revision or nothing, and with no
@@ -197,6 +201,14 @@ export type DeviceLaunchEntry = z.infer<typeof DeviceLaunchEntrySchema>;
 export const DevicePolicySchema = z
   .object({
     mode: z.enum(["read-only", "commands"]),
+    /**
+     * Whether a phone may be sent artifact body text (#472). A media type on the mobile allowlist
+     * is a format, not a disclosure decision: a note or a log can hold user data no secret catalog
+     * knows. `none` (the default, and what an absent value means) keeps every body on the desktop
+     * and the phone sees artifact metadata only. `allowlisted` is the owner's explicit grant to
+     * send the text of allowlisted prose types (plain text, Markdown) to this one enrollment.
+     */
+    artifactBodies: z.enum(DEVICE_ARTIFACT_BODIES).optional(),
     launch: z.array(DeviceLaunchEntrySchema).max(DEVICE_LAUNCH_CATALOG_MAX).optional(),
   })
   .strict()

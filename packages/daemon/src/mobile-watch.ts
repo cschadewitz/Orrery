@@ -12,15 +12,23 @@
  *
  * 1. **Derived from the existing run notifications** (`notificationsFor`, and the live-input
  *    expiry), so the feed can never report something the desktop's stream would not.
- * 2. **Authorized one by one.** Each notification passes the Authorizer's per-notification check
- *    for a device (`allowsMobileInvalidation`: `mobile.read`, and the run within the device's own
- *    scope) before it counts. A run outside the scope produces nothing: no frame, no held state
- *    and no timer.
- * 3. **Authority is rechecked after the await** that check takes, and again before a held
+ * 2. **Bounded before it is authorized.** A source event is turned into its collections and run
+ *    at once, synchronously, and folded into at most one pending entry per collection and run,
+ *    {@link MOBILE_WATCH_MAX_PENDING} entries at most. Nothing else of the event is kept. A burst
+ *    past that bound drops every pending entry and, once the check in flight is done, sends one
+ *    `session` invalidation with no run: the phone rereads everything through the facade, so
+ *    nothing unverified leaves and nothing that moved is missed. Until then further events are
+ *    dropped too, since that reread comes after them. Stopping the feed drops what is pending.
+ * 3. **Authorized one by one, one at a time.** Each pending entry passes the Authorizer's
+ *    per-notification check for a device (`allowsMobileInvalidation`: `mobile.read`, and the run
+ *    within the device's own scope) before it counts, with at most one check in flight per feed.
+ *    A slow check holds back the bounded pending set, never a growing list of events. A run
+ *    outside the scope produces nothing: no frame, no held state and no timer.
+ * 4. **Authority is rechecked after the await** that check takes, and again before a held
  *    invalidation is sent. A device that may no longer read ends the feed, and the socket
  *    closes. A device whose scope or policy moved is told to reread its session, and the
  *    invalidation that was being decided under the old scope is dropped.
- * 4. **Coalesced.** At most one invalidation for one collection and run per
+ * 5. **Coalesced.** At most one invalidation for one collection and run per
  *    `MOBILE_INVALIDATION_INTERVAL_MS`. The first goes at once; what arrives inside the window
  *    is folded into one more, sent when the window closes, carrying the highest position seen.
  *    Past {@link MOBILE_WATCH_MAX_KEYS} runs moving at once, the rest fold into one invalidation
@@ -32,7 +40,7 @@
  * `attention`; an artifact event invalidates `runs`. Agent output invalidates nothing: none of
  * it is in a mobile packet.
  */
-import { publicEvent, type OrreryEvent } from "@orrery/core";
+import { publicEvent } from "@orrery/core";
 import {
   EVENT_APPENDED,
   INPUT_ANSWERED,
@@ -56,6 +64,11 @@ import type { SubscriptionSource } from "./subscriptions.js";
 
 /** Runs (per collection) a feed tracks at once before it invalidates the whole collection. */
 export const MOBILE_WATCH_MAX_KEYS = 256;
+/**
+ * Collection-and-run entries a feed holds while they wait for their authorization check. Past
+ * this the feed drops them all and asks the phone to reread its session instead.
+ */
+export const MOBILE_WATCH_MAX_PENDING = 256;
 
 type Collection = MobileInvalidatedParams["collection"];
 
@@ -104,6 +117,16 @@ export interface MobileWatchOptions {
   intervalMs?: number | undefined;
 }
 
+/** One collection and run waiting for its authorization check, everything for it folded in. */
+interface Pending {
+  collection: Collection;
+  runId: string | undefined;
+  seq: number | undefined;
+  reason: string;
+  /** The check it must pass first. Absent for a whole collection or the session: no run in it. */
+  check: { method: string; runId: string } | undefined;
+}
+
 interface Held {
   collection: Collection;
   runId: string | undefined;
@@ -120,8 +143,12 @@ export class MobileWatch {
   private detach: (() => void) | undefined;
   private detachLiveInputs: (() => void) | undefined;
   private viewer: MobileViewer | undefined;
-  /** Changes are decided one after another: the check awaits, and frames must not race it. */
-  private queue: Promise<void> = Promise.resolve();
+  /** What waits for its check, by collection and run, in arrival order. Bounded. */
+  private readonly pending = new Map<string, Pending>();
+  /** The pending set overflowed: a `session` invalidation is owed, and events are dropped. */
+  private overflowed = false;
+  /** The one drain deciding pending entries, while it runs: one check in flight at a time. */
+  private draining: Promise<void> | undefined;
   private stopped = false;
 
   constructor(private readonly opts: MobileWatchOptions) {
@@ -134,9 +161,9 @@ export class MobileWatch {
    */
   start(viewer: MobileViewer): void {
     this.viewer = viewer;
-    this.detach = this.opts.source.subscribe((event) => this.enqueue(() => this.onEvent(event)));
+    this.detach = this.opts.source.subscribe((event) => this.hear(() => notificationsFor(publicEvent(event), "")));
     this.detachLiveInputs = this.opts.liveInputs?.onInvalidated((target) =>
-      this.enqueue(() => this.decide([liveInputInvalidated(target, "")])),
+      this.hear(() => [liveInputInvalidated(target, "")]),
     );
   }
 
@@ -151,6 +178,9 @@ export class MobileWatch {
     for (const entry of this.held.values()) clearTimeout(entry.timer);
     this.held.clear();
     this.perCollection.clear();
+    // A check in flight finds the feed stopped when it returns, and sends nothing.
+    this.pending.clear();
+    this.overflowed = false;
   }
 
   /**
@@ -162,42 +192,106 @@ export class MobileWatch {
     this.current();
   }
 
-  /** Everything decided so far has been sent or dropped. For tests. */
-  settled(): Promise<void> {
-    return this.queue;
+  /** Everything heard so far has been sent or dropped. For tests. */
+  async settled(): Promise<void> {
+    while (this.draining) await this.draining;
+  }
+
+  /** Entries waiting for their check now. For tests: never above {@link MOBILE_WATCH_MAX_PENDING}. */
+  get backlog(): number {
+    return this.pending.size;
   }
 
   // ---------------------------------------------------------------- inside
 
-  private enqueue(work: () => Promise<void>): void {
+  /**
+   * A source event, synchronously: what it invalidates, folded into the bounded pending set.
+   * Nothing waits on a check here, so however slow the Authorizer is, one event costs at most
+   * one pending entry per collection it touches.
+   */
+  private hear(notifications: () => readonly DaemonNotification[]): void {
     if (this.stopped) return;
-    this.queue = this.queue.then(work).catch(() => this.end("failed"));
+    try {
+      for (const notification of notifications()) {
+        const targets = invalidationsFor(notification);
+        const params = notification.params as Record<string, unknown>;
+        const runId = params.runId;
+        if (targets.length === 0 || typeof runId !== "string") continue;
+        const seq = typeof params.seq === "number" && Number.isSafeInteger(params.seq) ? params.seq : undefined;
+        for (const target of targets)
+          this.hold({
+            collection: target.collection,
+            runId,
+            seq,
+            reason: target.reason,
+            check: { method: notification.method, runId },
+          });
+      }
+    } catch {
+      this.end("failed");
+      return;
+    }
+    this.drain();
   }
 
-  private onEvent(raw: OrreryEvent): Promise<void> {
-    return this.decide(notificationsFor(publicEvent(raw), ""));
+  /** Fold one entry into the pending set, or overflow it: drop them all and owe a resync. */
+  private hold(next: Pending): void {
+    if (this.overflowed) return;
+    const key = `${next.collection}\n${next.runId ?? ""}`;
+    const prior = this.pending.get(key);
+    if (!prior && this.pending.size >= MOBILE_WATCH_MAX_PENDING) {
+      this.pending.clear();
+      this.overflowed = true;
+      return;
+    }
+    this.pending.set(key, prior ? fold(prior, next) : next);
   }
 
-  private async decide(notifications: readonly DaemonNotification[]): Promise<void> {
-    for (const notification of notifications) {
-      const targets = invalidationsFor(notification);
-      if (targets.length === 0) continue;
-      const params = notification.params as Record<string, unknown>;
-      const runId = params.runId;
-      if (typeof runId !== "string") continue;
-      const before = this.current();
-      if (!before) return;
-      const allowed = await this.opts.allows(before.principal, notification.method, params);
+  /** Start the one drain if none runs. Its first entry is taken in this turn. */
+  private drain(): void {
+    if (this.draining || this.stopped) return;
+    let done!: () => void;
+    // Marked before the drain starts, so nothing it calls synchronously can start a second.
+    this.draining = new Promise<void>((resolve) => (done = resolve));
+    void this.decideAll()
+      .catch(() => this.end("failed"))
+      .finally(() => {
+        this.draining = undefined;
+        done();
+      });
+  }
+
+  private async decideAll(): Promise<void> {
+    while (!this.stopped) {
+      if (this.overflowed) {
+        // Before any entry heard after the overflow: the reread this asks for covers them.
+        this.overflowed = false;
+        if (!this.current()) return;
+        this.offer("session", undefined, undefined, "overflow", undefined);
+        continue;
+      }
+      const next = this.pending.entries().next();
+      if (next.done) return;
+      const [key, entry] = next.value;
+      this.pending.delete(key);
+      await this.decide(entry);
+    }
+  }
+
+  /** One pending entry: checked for this device now, then sent or folded into its window. */
+  private async decide(entry: Pending): Promise<void> {
+    const before = this.current();
+    if (!before) return;
+    if (entry.check) {
+      const allowed = await this.opts.allows(before.principal, entry.check.method, { runId: entry.check.runId });
       // After the await: the device may have been revoked, or its scope moved, while it ran.
       const after = this.current();
       if (!after) return;
       // Decided under a scope that no longer holds: the session invalidation `current` just
       // offered makes the phone reread everything, and this one is not sent.
-      if (after !== before || !allowed) continue;
-      const seq = typeof params.seq === "number" && Number.isSafeInteger(params.seq) ? params.seq : undefined;
-      for (const target of targets)
-        this.offer(target.collection, runId, seq, target.reason, { method: notification.method, runId });
+      if (after !== before || !allowed) return;
     }
+    this.offer(entry.collection, entry.runId, entry.seq, entry.reason, entry.check);
   }
 
   /**
@@ -245,9 +339,8 @@ export class MobileWatch {
     if (entry) {
       const pending = entry.pending;
       entry.pending = {
-        seq: pending?.seq === undefined ? seq : seq === undefined ? pending.seq : Math.max(pending.seq, seq),
-        // The first reason held is kept, unless a plain change joins a narrower one.
-        reason: pending && pending.reason !== reason ? "changed" : reason,
+        seq: mergeSeq(pending?.seq, seq),
+        reason: pending ? mergeReason(pending.reason, reason) : reason,
         check,
       };
       return;
@@ -268,17 +361,11 @@ export class MobileWatch {
     if (entry.runId !== undefined)
       this.perCollection.set(entry.collection, Math.max(0, (this.perCollection.get(entry.collection) ?? 1) - 1));
     const pending = entry.pending;
-    if (!pending) return;
-    this.enqueue(async () => {
-      const before = this.current();
-      if (!before) return;
-      if (pending.check) {
-        // Up to a window old: the run may have left the device's scope since it was decided.
-        const allowed = await this.opts.allows(before.principal, pending.check.method, { runId: pending.check.runId });
-        if (this.current() !== before || !allowed) return;
-      }
-      this.offer(entry.collection, entry.runId, pending.seq, pending.reason, pending.check);
-    });
+    if (!pending || this.stopped) return;
+    // Up to a window old: the run may have left the device's scope since it was decided, so it
+    // waits for its check again, in the same bounded set as everything else.
+    this.hold({ collection: entry.collection, runId: entry.runId, ...pending });
+    this.drain();
   }
 
   private emit(collection: Collection, runId: string | undefined, seq: number | undefined, reason: string): void {
@@ -293,6 +380,26 @@ export class MobileWatch {
   }
 }
 
+/** Two pending entries for one collection and run, as one. */
+function fold(prior: Pending, next: Pending): Pending {
+  return {
+    ...next,
+    seq: mergeSeq(prior.seq, next.seq),
+    reason: mergeReason(prior.reason, next.reason),
+    check: next.check ?? prior.check,
+  };
+}
+
+/** The highest position seen. */
+function mergeSeq(a: number | undefined, b: number | undefined): number | undefined {
+  return a === undefined ? b : b === undefined ? a : Math.max(a, b);
+}
+
+/** The first reason held is kept, unless a plain change joins a narrower one. */
+function mergeReason(a: string, b: string): string {
+  return a === b ? a : "changed";
+}
+
 /** Whether two looks at a device show the same authority: who, which credential, what it may see. */
 function sameAuthority(a: MobileViewer, b: MobileViewer): boolean {
   return (
@@ -300,6 +407,7 @@ function sameAuthority(a: MobileViewer, b: MobileViewer): boolean {
     a.principal.credentialId === b.principal.credentialId &&
     a.enrollmentId === b.enrollmentId &&
     a.policyRevision === b.policyRevision &&
+    a.artifactBodies === b.artifactBodies &&
     a.credentialExpiresAt === b.credentialExpiresAt &&
     JSON.stringify(a.principal.scope) === JSON.stringify(b.principal.scope)
   );

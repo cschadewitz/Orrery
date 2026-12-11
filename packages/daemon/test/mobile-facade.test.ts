@@ -52,6 +52,7 @@ import {
   type ResourceScope,
 } from "../src/auth/index.js";
 import { mobileArtifactBody } from "../src/auth/artifact-projection.js";
+import type { DeviceRecord } from "../src/auth/devices.js";
 import { harness, putArtifact, type Harness } from "./security-harness.js";
 
 const linux = process.platform === "linux";
@@ -105,6 +106,7 @@ async function enroll(
   principal = "owner",
   credentials: CredentialStore = h.credentials,
   into: DeviceRegistry = registry,
+  policy: DeviceRecord["policy"] = { mode: "read-only" },
 ): Promise<Device> {
   const enrollmentId = `enrollment-${String(++enrolled).padStart(4, "0")}`;
   const issued = await credentials.issue({
@@ -125,7 +127,7 @@ async function enroll(
       platform: "ios",
       appVersion: "1.0.0",
       scope,
-      policy: { mode: "read-only" },
+      policy,
       policyRevision: "policy-0001",
       createdAt: at.toISOString(),
       lastSeenAt: at.toISOString(),
@@ -134,6 +136,11 @@ async function enroll(
   });
   return { token: issued.token, enrollmentId, credentialId: issued.credential.id };
 }
+
+/** An enrollment whose owner granted it the text of allowlisted artifact types. */
+const GRANTED: DeviceRecord["policy"] = { mode: "read-only", artifactBodies: "allowlisted" };
+const granted = (scope: ResourceScope = ALL, principal = "owner") =>
+  enroll(scope, principal, h.credentials, registry, GRANTED);
 
 const call = async (device: Device, method: string, params: unknown = {}): Promise<Reply> =>
   (await h.rpc(device.token, method, params)).body;
@@ -146,7 +153,11 @@ async function read<T>(device: Device, method: string, params: unknown, kind: Mo
   expect(decoded).toEqual({ ok: true, value: reply.result });
   expect(reply.result).toMatchObject({
     schema: { major: 1, minor: MOBILE_SCHEMA_MINOR },
-    context: { workspaceId: WORKSPACE, enrollmentId: device.enrollmentId, policyRevision: "policy-0001" },
+    context: {
+      workspaceId: WORKSPACE,
+      enrollmentId: device.enrollmentId,
+      policyRevision: registry.read().devices.find((d) => d.enrollmentId === device.enrollmentId)!.policyRevision,
+    },
   });
   return reply.result as T;
 }
@@ -226,8 +237,10 @@ describe("mobile.session", () => {
       mode: "read-only",
       policy: { mode: "read-only" },
       visibility: { runs: "owned", workflows: ["gated"] },
-      capabilities: ["runs", "attention", "artifact", "watch"],
+      // No artifact body grant: artifact metadata comes with `mobile.run`, body reads are not offered.
+      capabilities: ["runs", "attention", "watch"],
     });
+    expect((await session(await granted())).data.capabilities).toEqual(["runs", "attention", "artifact", "watch"]);
     expect(packet.data.protocol).toEqual({ major: MOBILE_PROTOCOL_MAJOR, minor: PROTOCOL_VERSION.minor });
     // Only capabilities the contract names, each with every method it enables registered. `watch`
     // enables a notification, not a method: `mobile.watch` (mobile-watch.test.ts) starts it.
@@ -440,7 +453,7 @@ describe("mobile.attention", () => {
 
 describe("mobile.artifact", () => {
   it("serves allowlisted text as inert text, and a state without text for everything else", async () => {
-    const device = await enroll();
+    const device = await granted();
     const runId = h.runs.alice;
     const hostile = "# Review\n\n<script>x()</script>\n[link](file:///etc/passwd)\n";
     await recordArtifact("art-md", runId, "sr-1", hostile);
@@ -496,11 +509,83 @@ describe("mobile.artifact", () => {
     });
   });
 
+  it("sends no body to a device without the owner's grant, even allowlisted Markdown with nothing redacted", async () => {
+    // Ordinary notes carry user data no secret catalog knows: nothing here is a protected value.
+    const note = "CANARY-NOTE-3d1e";
+    const body = `# Notes\n\nCall the landlord about ${note} on Tuesday.\n`;
+    const runId = h.runs.alice;
+    await recordArtifact("art-note", runId, "sr-note", body);
+    const ordinary = await enroll();
+    // Metadata stays available: the reference in the run, and the artifact read without its text.
+    const detail = (await run(ordinary, runId)).data.items[0]!;
+    expect(detail.artifacts).toContainEqual({
+      artifactId: "art-note",
+      stepRunId: "sr-note",
+      mediaType: "text/markdown",
+      revision: expect.any(String),
+    });
+    expect((await session(ordinary)).data.capabilities).not.toContain("artifact");
+    const withheld = await artifact(ordinary, runId, "art-note");
+    expect(withheld.data).toEqual({
+      runId,
+      stepRunId: "sr-note",
+      artifactId: "art-note",
+      revision: detail.artifacts.find((a) => a.artifactId === "art-note")!.revision,
+      mediaType: "text/markdown",
+      state: "redacted",
+      truncated: false,
+    });
+    // An explicit `none` is the same as no grant.
+    const declined = await enroll(ALL, "owner", h.credentials, registry, { mode: "read-only", artifactBodies: "none" });
+    const replies = [
+      await call(ordinary, "mobile.artifact", { runId, artifactId: "art-note" }),
+      await call(declined, "mobile.artifact", { runId, artifactId: "art-note" }),
+      await call(ordinary, "mobile.run", { runId }),
+      await call(ordinary, "mobile.session"),
+    ];
+    expect(JSON.stringify(replies)).not.toContain(note);
+    expect(JSON.stringify(replies)).not.toContain("landlord");
+    // The desktop reader still has the body: it is the phone that is not sent it.
+    expect((await h.rpc(h.tokens.owner, "artifacts.get", { artifactId: "art-note" })).body).toMatchObject({
+      ok: true,
+      result: { text: body },
+    });
+  });
+
+  it("sends allowlisted text once the owner grants it, and stops when the grant is withdrawn", async () => {
+    const note = "CANARY-NOTE-3d1e";
+    const body = `# Notes\n\n${note}\n`;
+    const runId = h.runs.alice;
+    await recordArtifact("art-note", runId, "sr-note", body);
+    const device = await enroll();
+    expect((await artifact(device, runId, "art-note")).data).toMatchObject({ state: "redacted" });
+    // The owner's grant, as `devices.setPolicy` records it: a new policy revision with it.
+    const setBodies = (artifactBodies: "none" | "allowlisted", policyRevision: string) =>
+      registry.transaction((draft) => {
+        const record = draft.devices.find((d) => d.enrollmentId === device.enrollmentId)!;
+        record.policy = { mode: "read-only", artifactBodies };
+        record.policyRevision = policyRevision;
+      });
+    await setBodies("allowlisted", "policy-0002");
+    expect((await session(device)).data.capabilities).toContain("artifact");
+    const shown = await artifact(device, runId, "art-note");
+    expect(shown.context.policyRevision).toBe("policy-0002");
+    expect(shown.data).toMatchObject({ state: "available", text: body, truncated: false });
+    // A non-allowlisted type stays a state without text, grant or not.
+    await recordArtifact("art-log", runId, "sr-note", note, "application/json");
+    expect((await artifact(device, runId, "art-log")).data).not.toHaveProperty("text");
+    await setBodies("none", "policy-0003");
+    expect((await session(device)).data.capabilities).not.toContain("artifact");
+    const reply = await call(device, "mobile.artifact", { runId, artifactId: "art-note" });
+    expect(reply).toMatchObject({ ok: true, result: { data: { state: "redacted" } } });
+    expect(JSON.stringify(reply)).not.toContain(note);
+  });
+
   it("refuses an artifact of another run, in or out of scope, as one that does not exist", async () => {
     await putArtifact(h.stores, "art-alice", h.runs.alice);
     await putArtifact(h.stores, "art-bob", h.runs.bob);
-    const all = await enroll();
-    const alice = await enroll({ workflows: "*", runs: "owned" }, "alice");
+    const all = await granted();
+    const alice = await granted({ workflows: "*", runs: "owned" }, "alice");
     expect((await artifact(all, h.runs.bob, "art-bob")).data.state).toBe("available");
     expect((await artifact(alice, h.runs.alice, "art-alice")).data.state).toBe("available");
     const absent = await call(alice, "mobile.artifact", { runId: h.runs.alice, artifactId: "art-none" });
@@ -534,7 +619,8 @@ describe("what never leaves", () => {
   };
 
   it("sends none of the secrets planted in a run, its steps, its asks, its artifacts or its errors", async () => {
-    const device = await enroll();
+    // Granted artifact bodies, so the allowlisted text path is exercised too.
+    const device = await granted();
     const started = await h.orchestrator.startAndRun({
       workflowId: "gated",
       vars: { apiKey: CANARY.variable, prompt: CANARY.prompt },
@@ -869,7 +955,7 @@ describe("authority", () => {
   async function midRead(during: (device: Device, credentials: CredentialStore, devices: DeviceRegistry) => unknown) {
     const credentials = new CredentialStore();
     const devices = new DeviceRegistry();
-    const device = await enroll({ workflows: ["gated"], runs: "all" }, "owner", credentials, devices);
+    const device = await enroll({ workflows: ["gated"], runs: "all" }, "owner", credentials, devices, GRANTED);
     const checked = credentials.current(device.credentialId);
     if (!checked.ok) throw new Error("fixture credential");
     const authority = mobileDeviceAuthority({ credentials, registry: devices }).for(checked.principal);
@@ -926,6 +1012,14 @@ describe("authority", () => {
         (device, _credentials, devices) =>
           devices.transaction((draft) => {
             draft.devices[0]!.policyRevision = "policy-0002";
+          }),
+      ],
+      [
+        // The body grant withdrawn mid-read, even without a new revision, refuses the reply.
+        "AUTH_FORBIDDEN",
+        (device, _credentials, devices) =>
+          devices.transaction((draft) => {
+            draft.devices[0]!.policy = { mode: "read-only", artifactBodies: "none" };
           }),
       ],
     ];

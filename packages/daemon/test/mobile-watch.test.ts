@@ -35,6 +35,7 @@ import {
 } from "@orrery/protocol";
 import {
   MOBILE_WATCH_MAX_KEYS,
+  MOBILE_WATCH_MAX_PENDING,
   MobileFacade,
   MobileRateLimiter,
   MobileWatch,
@@ -205,7 +206,8 @@ describe("the mobile.invalidated feed", () => {
     for (let seq = 1; seq <= 5; seq++) f.emit(stepEvent("hidden", seq));
     f.emit({ ...stepEvent("hidden", 6, "run.failed"), payload: { error: { code: "X", message: "m" } } } as never);
     await f.watch.settled();
-    expect(asked).toHaveLength(6);
+    // Folded before the check: the one in flight, the rest of `runs` as one, and `attention`.
+    expect(asked).toEqual(["step.changed:hidden", "run.changed:hidden", "run.changed:hidden"]);
     expect(f.sent).toEqual([]);
     expect(vi.getTimerCount()).toBe(0);
     vi.advanceTimersByTime(5000);
@@ -318,7 +320,11 @@ describe("the mobile.invalidated feed", () => {
 
   it("folds runs past the tracking bound into one invalidation of the collection", async () => {
     const f = feed();
-    for (let i = 0; i < MOBILE_WATCH_MAX_KEYS + 40; i++) f.emit(stepEvent(`run-${i}`, 1));
+    // In bursts the pending set holds, so this is the tracking bound and not the pending one.
+    for (let i = 0; i < MOBILE_WATCH_MAX_KEYS + 40; i++) {
+      f.emit(stepEvent(`run-${i}`, 1));
+      if (i % 100 === 99) await f.watch.settled();
+    }
     await f.watch.settled();
     expect(f.sent.filter((i) => i.runId !== undefined)).toHaveLength(MOBILE_WATCH_MAX_KEYS);
     expect(f.sent.filter((i) => i.runId === undefined)).toEqual([{ collection: "runs", reason: "changed" }]);
@@ -328,6 +334,82 @@ describe("the mobile.invalidated feed", () => {
     expect(f.sent.filter((i) => i.runId === undefined)).toHaveLength(2);
     f.watch.stop();
     expect(vi.getTimerCount()).toBe(0);
+  });
+
+  /** A feed whose Authorizer never answers until told to: every check it was asked, in order. */
+  function stalled() {
+    const checks: { runId: string; resolve: (allowed: boolean) => void }[] = [];
+    const f = feed({
+      allows: (_p, _m, params) =>
+        new Promise<boolean>((resolve) => checks.push({ runId: String(params.runId), resolve })),
+    });
+    return { ...f, checks };
+  }
+
+  it("bounds the work waiting on a stalled check, and resyncs the session past the bound", async () => {
+    const f = stalled();
+    // A synthetic burst: far more events, over far more runs, than the pending set holds.
+    const RUNS = MOBILE_WATCH_MAX_PENDING * 8;
+    for (let round = 0; round < 5; round++)
+      for (let i = 0; i < RUNS; i++) f.emit(stepEvent(`run-${i}`, round * RUNS + i + 1));
+    await Promise.resolve();
+    // One check in flight, whatever arrived behind it, and never more held than the bound.
+    expect(f.checks).toHaveLength(1);
+    expect(f.watch.backlog).toBeLessThanOrEqual(MOBILE_WATCH_MAX_PENDING);
+    expect(f.sent).toEqual([]);
+    // The check in flight finishes. Then one coarse resync, with no run, and nothing unverified.
+    f.checks[0]!.resolve(true);
+    await f.watch.settled();
+    expect(f.sent).toEqual([
+      { collection: "runs", runId: "run-0", seq: 1, reason: "changed" },
+      { collection: "session", reason: "overflow" },
+    ]);
+    expect(f.checks).toHaveLength(1);
+    expect(f.watch.backlog).toBe(0);
+    // The feed goes on: a change after the resync is checked and announced as usual.
+    f.emit(stepEvent("run-late", 1));
+    await Promise.resolve();
+    expect(f.checks.map((c) => c.runId)).toEqual(["run-0", "run-late"]);
+    f.checks[1]!.resolve(true);
+    await f.watch.settled();
+    expect(f.sent[2]).toEqual({ collection: "runs", runId: "run-late", seq: 1, reason: "changed" });
+    // A burst under the bound is folded per run, not resynced: one check per run, highest seq.
+    const g = stalled();
+    for (let seq = 1; seq <= 50; seq++) for (const runId of ["run-a", "run-b", "run-c"]) g.emit(stepEvent(runId, seq));
+    // run-a's first change is in flight; the other 149 events are three entries.
+    expect(g.watch.backlog).toBe(3);
+    g.checks[0]!.resolve(true);
+    for (let i = 1; i < 4; i++) {
+      await vi.waitFor(() => expect(g.checks).toHaveLength(i + 1));
+      g.checks[i]!.resolve(true);
+    }
+    await g.watch.settled();
+    expect(g.checks.map((c) => c.runId)).toEqual(["run-a", "run-b", "run-c", "run-a"]);
+    // run-a's later changes wait for its window, as any fold does.
+    expect(g.sent).toEqual([
+      { collection: "runs", runId: "run-a", seq: 1, reason: "changed" },
+      { collection: "runs", runId: "run-b", seq: 50, reason: "changed" },
+      { collection: "runs", runId: "run-c", seq: 50, reason: "changed" },
+    ]);
+    f.watch.stop();
+    g.watch.stop();
+  });
+
+  it("discards pending work on close, and sends nothing when the stalled check returns", async () => {
+    const f = stalled();
+    for (let i = 0; i < 100; i++) f.emit(stepEvent(`run-${i}`, i + 1));
+    await Promise.resolve();
+    expect(f.checks).toHaveLength(1);
+    expect(f.watch.backlog).toBe(99);
+    f.watch.stop();
+    expect(f.watch.backlog).toBe(0);
+    expect(f.listeners.size).toBe(0);
+    f.checks[0]!.resolve(true);
+    await f.watch.settled();
+    expect(f.sent).toEqual([]);
+    expect(f.checks).toHaveLength(1);
+    expect(vi.getTimerCount()).toBe(0);
+    expect(f.ended).toEqual([]);
   });
 });
 
@@ -895,14 +977,32 @@ describe("over a daemon", () => {
       (await h.rpc(device.token, "mobile.renew", { proof: renewProof(device, "made-up-nonce") })).body,
       "AUTH_FORBIDDEN",
     );
-    // A newer challenge replaces the one before it.
-    const stale = await challengeOf(device);
-    const nonce = await challengeOf(device);
-    expect(nonce).not.toBe(stale);
+    // While a challenge is live, every challenge-only call gets that same one, with its first
+    // expiry, as a pairing's delivery challenge does: an overlapping call ends no nonce.
+    const asked = async () =>
+      (
+        (await h.rpc(device.token, "mobile.renew", {})).body.result as Extract<
+          MobileRenewResult,
+          { state: "challenge" }
+        >
+      ).challenge;
+    const live = await asked();
+    // (Six renewal calls a minute per enrollment: this test spends all six on `device`.)
+    expect(await asked()).toEqual(live);
+    // Past its expiry a new one is made.
+    await registry.transaction((draft) => {
+      draft.devices.find((d) => d.enrollmentId === device.enrollmentId)!.renewal!.expiresAt = new Date(
+        Date.now() - 1000,
+      ).toISOString();
+    });
+    const fresh = await asked();
+    expect(fresh.nonce).not.toBe(live.nonce);
+    // The expired nonce answers nothing, and that attempt spends the live one too.
     expectFixedError(
-      (await h.rpc(device.token, "mobile.renew", { proof: renewProof(device, stale) })).body,
+      (await h.rpc(device.token, "mobile.renew", { proof: renewProof(device, live.nonce) })).body,
       "AUTH_FORBIDDEN",
     );
+    expect((await asked()).nonce).not.toBe(fresh.nonce);
 
     const second = await enroll();
     const used = await challengeOf(second);

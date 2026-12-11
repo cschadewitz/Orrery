@@ -33,6 +33,8 @@ const Id = z.string().regex(/^[A-Za-z0-9][A-Za-z0-9_-]{7,63}$/);
 
 export const DevicePolicyRecordSchema = z.object({
   mode: z.enum(["read-only", "commands"]),
+  /** Absent is `none`: artifact bodies stay on the desktop unless the owner granted more. */
+  artifactBodies: z.enum(["none", "allowlisted"]).optional(),
   /** The workflows the device may start (protocol 2.124), each pinned to a reviewed revision. */
   launch: z
     .array(

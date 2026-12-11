@@ -511,14 +511,18 @@ export type ProtocolVersion = z.infer<typeof ProtocolVersionSchema>;
  * device is still refused every method outside the mobile table. It also adds the error code
  * `MOBILE_UNAVAILABLE`, whose `details` is `{ retryable: true }`. All behind the incubating flag
  * `mobile-companion`: with it off a daemon registers none of the methods, so a 2.120 client
- * sees nothing new. `mobile.invalidated` is not sent until 2.122.
+ * sees nothing new. `mobile.invalidated` is not sent until 2.122. It also adds the optional
+ * `artifactBodies` (`none` | `allowlisted`) to `DevicePolicy`: artifact body text leaves for a
+ * phone only for an enrollment its owner set to `allowlisted` with `devices.setPolicy`. Absent is
+ * `none`, so every other device gets artifact metadata and no `artifact` capability.
  */
 /**
  * 2.122 (#472, held feature/mobile-companion, protocol block 2.120-2.129) adds the device's feed,
  * credential renewal and rate limits. `mobile.watch {}`, over `/socket` only, starts the one
  * `mobile.invalidated` feed a connection has and answers `{ instanceId }`; the notification is
  * now sent, at most once per collection and run per second, and `mobile.session` lists the
- * `watch` capability. `mobile.renew { proof? }` answers a challenge and then, against the
+ * `watch` capability. More changes at once than a feed holds for checking become one `session`
+ * invalidation with reason `overflow`, never a run the check has not passed. `mobile.renew { proof? }` answers a challenge and then, against the
  * enrolled device key's signature over it, a new credential good for 30 more days; the old one
  * is revoked by the same step. Both need a device credential holding `mobile.read`. It also adds
  * the error code `MOBILE_RATE_LIMITED`, whose `details` is `{ retryable: true }`: one enrollment

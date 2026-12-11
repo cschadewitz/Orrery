@@ -439,7 +439,11 @@ export const MobileInvalidatedParamsSchema = z
     collection: z.enum(["runs", "attention", "session"]),
     runId: id.optional(),
     seq: count.optional(),
-    /** A sanitized word for logs and tests (`changed`, `live-expired`, `policy`). Never shown. */
+    /**
+     * A sanitized word for logs and tests (`changed`, `live-expired`, `policy`, and `overflow` for
+     * a `session` reread sent when more changed at once than the daemon holds for checking). Never
+     * shown.
+     */
     reason: name,
   })
   .refine((params) => params.seq === undefined || params.runId !== undefined, {
