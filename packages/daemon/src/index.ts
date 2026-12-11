@@ -41,10 +41,15 @@ export * from "./admission-retry.js";
 export * from "./memory-people.js";
 export * from "./memory-model.js";
 export * from "./coordinator-model.js";
+export * from "./coordinator/index.js";
+export * from "./triggers-model.js";
+export * from "./intake-model.js";
+export * from "./triggers-control.js";
 
 export * from "./revision-input.js";
 
 export * from "./operator-read-model.js";
+export * from "./operator-workspace-collections.js";
 export * from "./continuation-admission.js";
 
 export * from "./host-resources/index.js";

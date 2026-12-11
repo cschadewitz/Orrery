@@ -104,6 +104,12 @@ import type {
   MemoryDigestResult,
   MemoryEntryResult,
   MemoryForgetResult,
+  TriggersGetParams,
+  TriggersGetResult,
+  TriggersListParams,
+  TriggersListResult,
+  TriggersSetEnabledParams,
+  TriggersSetEnabledResult,
 } from "@orrery/protocol";
 import { hostResourceFixture, isAfterRunsListCursor, runsListCursor } from "@orrery/protocol";
 import type {
@@ -189,7 +195,16 @@ export type MethodName =
   | "memory.reject"
   | "memory.undo"
   | "memory.pin"
-  | "memory.declinePin";
+  | "memory.declinePin"
+  | "coordinator.threads.list"
+  | "coordinator.threads.get"
+  | "coordinator.threads.open"
+  | "coordinator.threads.close"
+  | "coordinator.send"
+  | "coordinator.cancelTurn"
+  | "triggers.list"
+  | "triggers.get"
+  | "triggers.setEnabled";
 
 type Answer<T> = BridgeResult<T> | Promise<BridgeResult<T>>;
 
@@ -258,6 +273,27 @@ export interface Handlers {
   "memory.undo": (params: { id: string }) => Answer<MemoryForgetResult>;
   "memory.pin": (params: import("@orrery/protocol").MemoryPinParams) => Answer<MemoryEntryResult>;
   "memory.declinePin": (params: { id: string }) => Answer<import("@orrery/protocol").MemoryDeclinePinResult>;
+  "coordinator.threads.list": (
+    params: Partial<import("@orrery/protocol").CoordinatorThreadsListParams>,
+  ) => Answer<import("@orrery/protocol").CoordinatorThreadsListResult>;
+  "coordinator.threads.get": (
+    params: Omit<import("@orrery/protocol").CoordinatorThreadsGetParams, "limit"> & { limit?: number },
+  ) => Answer<import("@orrery/protocol").CoordinatorThreadResult>;
+  "coordinator.threads.open": (
+    params: import("@orrery/protocol").CoordinatorThreadsOpenParams,
+  ) => Answer<import("@orrery/protocol").CoordinatorThreadResult>;
+  "coordinator.threads.close": (
+    params: import("@orrery/protocol").CoordinatorThreadsCloseParams,
+  ) => Answer<import("@orrery/protocol").CoordinatorThreadResult>;
+  "coordinator.send": (
+    params: import("@orrery/protocol").CoordinatorSendParams,
+  ) => Answer<import("@orrery/protocol").CoordinatorSendResult>;
+  "coordinator.cancelTurn": (
+    params: import("@orrery/protocol").CoordinatorCancelTurnParams,
+  ) => Answer<import("@orrery/protocol").CoordinatorCancelTurnResult>;
+  "triggers.list": (params: TriggersListParams) => Answer<TriggersListResult>;
+  "triggers.get": (params: TriggersGetParams) => Answer<TriggersGetResult>;
+  "triggers.setEnabled": (params: TriggersSetEnabledParams) => Answer<TriggersSetEnabledResult>;
 }
 
 export interface BridgeCall {
@@ -842,9 +878,33 @@ const defaults: Handlers = {
   "memory.undo": ({ id }) => err("MEMORY_INVALID", `no memory entry ${id}`),
   "memory.pin": ({ id }) => err("MEMORY_INVALID", `no memory entry ${id}`),
   "memory.declinePin": ({ id }) => err("MEMORY_INVALID", `no memory entry ${id}`),
+
+  // The coordinator (#1883, incubating): no threads. Not in `HELLO.methods`, so the panel says it
+  // is not available here unless a test lists the methods and scripts the answers.
+  "coordinator.threads.list": () => ok({ threads: [], total: 0, asOf: AS_OF }),
+  "coordinator.threads.get": ({ threadId }) => ({
+    ok: false,
+    error: {
+      code: "COORDINATOR_INVALID",
+      message: `no coordinator thread ${threadId}`,
+      details: { threadId, reason: "not-found" },
+    },
+  }),
+  "coordinator.threads.open": () => err("NOT_SUPPORTED", "no coordinator in the fixture daemon"),
+  "coordinator.threads.close": ({ threadId }) => err("COORDINATOR_INVALID", `no coordinator thread ${threadId}`),
+  "coordinator.send": ({ threadId }) => err("COORDINATOR_INVALID", `no coordinator thread ${threadId}`),
+  "coordinator.cancelTurn": ({ threadId }) => err("COORDINATOR_INVALID", `no coordinator thread ${threadId}`),
+  // Feedback triggers (#1852, incubating): nothing enrolled. Not in `HELLO.methods`, so the
+  // Runs surface shows no Triggers view unless a test lists the methods.
+  "triggers.list": () => ok({ triggers: [], asOf: AS_OF }),
+  "triggers.get": ({ bindingId }) => err("TRIGGER_NOT_FOUND", `no feedback trigger ${bindingId}`),
+  "triggers.setEnabled": ({ bindingId }) => err("TRIGGER_NOT_FOUND", `no feedback trigger ${bindingId}`),
 };
 
 /** A fake `window.orrery`. Nothing is installed until `install()` is called. */
+/** The connection binding the fake's `triggers.list` answers with, as the main process would. */
+export const FAKE_TRIGGERS_BINDING = "fake-connection";
+
 export function fakeBridge(options: FakeBridgeOptions = {}): FakeBridge {
   const handlers: Handlers = { ...defaults };
   const calls: BridgeCall[] = [];
@@ -953,6 +1013,39 @@ export function fakeBridge(options: FakeBridgeOptions = {}): FakeBridge {
       pin: (params) => call("memory.pin", params) as Promise<BridgeResult<MemoryEntryResult>>,
       declinePin: (params) =>
         call("memory.declinePin", params) as Promise<BridgeResult<import("@orrery/protocol").MemoryDeclinePinResult>>,
+    },
+    coordinator: {
+      list: (params = {}) =>
+        call("coordinator.threads.list", params) as Promise<
+          BridgeResult<import("@orrery/protocol").CoordinatorThreadsListResult>
+        >,
+      get: (params) =>
+        call("coordinator.threads.get", params) as Promise<
+          BridgeResult<import("@orrery/protocol").CoordinatorThreadResult>
+        >,
+      open: (params = {}) =>
+        call("coordinator.threads.open", params) as Promise<
+          BridgeResult<import("@orrery/protocol").CoordinatorThreadResult>
+        >,
+      close: (params) =>
+        call("coordinator.threads.close", params) as Promise<
+          BridgeResult<import("@orrery/protocol").CoordinatorThreadResult>
+        >,
+      send: (params) =>
+        call("coordinator.send", params) as Promise<BridgeResult<import("@orrery/protocol").CoordinatorSendResult>>,
+      cancelTurn: (params) =>
+        call("coordinator.cancelTurn", params) as Promise<
+          BridgeResult<import("@orrery/protocol").CoordinatorCancelTurnResult>
+        >,
+    },
+    triggers: {
+      // Answered with the connection binding the main process adds (`main/triggers-binding.ts`).
+      list: (params = {}) =>
+        (call("triggers.list", params) as Promise<BridgeResult<TriggersListResult>>).then((result) =>
+          result.ok ? { ok: true as const, result: { ...result.result, binding: FAKE_TRIGGERS_BINDING } } : result,
+        ),
+      get: (params) => call("triggers.get", params) as Promise<BridgeResult<TriggersGetResult>>,
+      setEnabled: (params) => call("triggers.setEnabled", params) as Promise<BridgeResult<TriggersSetEnabledResult>>,
     },
     claims: {
       list: (params = {}) => call("claims.list", params) as Promise<BridgeResult<ClaimsListResult>>,
