@@ -23,10 +23,14 @@
 #    (writing nothing), or open it in place when it did not.
 #
 # `record` keeps the evidence (`image-acceptance-evidence`: release id, version, commit, index
-# and per-architecture digests, baseline version and digest, what each architecture checked;
-# 90 days), then records `<!-- orrery-image-accepted: RUN sha256:INDEX -->` in the draft's notes
-# through the `release-draft-writes` queue. Its job name is the durable receipt Release (publish
-# final) checks. A failed acceptance holds the final: publish only after a fix and a new
+# and per-architecture digests, baseline version, commit and digest, what each architecture
+# checked; 90 days), then records `<!-- orrery-image-accepted: RUN sha256:INDEX from BASELINE -->`
+# (BASELINE: `vX.Y.Z SHA sha256:D`, or `fresh`) in the draft's notes through the
+# `release-draft-writes` queue, after checking the baseline is still the current one. Its job
+# name is the durable receipt Release (publish final) checks: it carries the hash of the
+# release, version, commit, index and baseline. If a prior final becomes eligible as the
+# baseline after this ran, the gate refuses the stale acceptance and `select` picks the draft
+# again, so the next run accepts it from the new baseline and replaces the record. A failed acceptance holds the final: publish only after a fix and a new
 # acceptance, or dispatch this with `drop_image` and the draft's `release_id`, which records
 # `<!-- orrery-image-dropped -->` (the final publishes without an image while the image is
 # optional) and removes nothing.
@@ -91,6 +95,8 @@ jobs:
       previous: ${{ steps.find.outputs.previous }}
       previous_sha: ${{ steps.find.outputs.previous_sha }}
       previous_digest: ${{ steps.find.outputs.previous_digest }}
+      baseline: ${{ steps.find.outputs.baseline }}
+      receipt: ${{ steps.find.outputs.receipt }}
     env:
       GH_TOKEN: ${{ github.token }}
       REPO: ${{ github.repository }}
@@ -224,7 +230,7 @@ jobs:
   record:
     # The name is the durable receipt Release (publish final) checks
     # (tools/deploy/release-image-accept.sh receipt-name). Keep the two in step.
-    name: "image acceptance receipt: release ${{ needs.select.outputs.id }} v${{ needs.select.outputs.version }} ${{ needs.select.outputs.sha }} ${{ needs.select.outputs.digest }}"
+    name: "image acceptance receipt: release ${{ needs.select.outputs.id }} v${{ needs.select.outputs.version }} ${{ needs.select.outputs.sha }} ${{ needs.select.outputs.receipt }}"
     needs: [select, accept]
     runs-on: ubuntu-24.04
     timeout-minutes: 15
@@ -255,16 +261,20 @@ jobs:
           VERSION: ${{ needs.select.outputs.version }}
           DIGEST: ${{ needs.select.outputs.digest }}
           PREVIOUS: ${{ needs.select.outputs.previous }}
+          PREVIOUS_SHA: ${{ needs.select.outputs.previous_sha }}
           PREVIOUS_DIGEST: ${{ needs.select.outputs.previous_digest }}
+          BASELINE: ${{ needs.select.outputs.baseline }}
         run: |
           set -euo pipefail
           mkdir -p evidence
           jq -n --arg run "$GITHUB_RUN_ID" --arg id "$ID" --arg version "$VERSION" --arg sha "$SHA" \
-            --arg image "$IMAGE" --arg digest "$DIGEST" --arg previous "$PREVIOUS" --arg previous_digest "$PREVIOUS_DIGEST" \
+            --arg image "$IMAGE" --arg digest "$DIGEST" --arg previous "$PREVIOUS" --arg previous_sha "$PREVIOUS_SHA" \
+            --arg previous_digest "$PREVIOUS_DIGEST" --arg baseline "$BASELINE" \
             --slurpfile amd64 accepted/evidence-amd64.json --slurpfile arm64 accepted/evidence-arm64.json \
             '{format: 1, run_id: $run, release_id: $id, version: $version, source_sha: $sha, image: $image, digest: $digest,
               mode: (if $previous == "" then "fresh" else "upgrade" end),
-              previous: (if $previous == "" then null else {version: $previous, digest: $previous_digest} end),
+              baseline: $baseline,
+              previous: (if $previous == "" then null else {version: $previous, source_sha: $previous_sha, digest: $previous_digest} end),
               platforms: {amd64: $amd64[0], arm64: $arm64[0]}}' > evidence/evidence.json
           cat evidence/evidence.json
 
@@ -285,7 +295,8 @@ jobs:
           SHA: ${{ needs.select.outputs.sha }}
           VERSION: ${{ needs.select.outputs.version }}
           DIGEST: ${{ needs.select.outputs.digest }}
-        run: bash tools/deploy/release-image-accept.sh accept "$ID" "$SHA" "$VERSION" "$GITHUB_RUN_ID" "$DIGEST"
+          BASELINE: ${{ needs.select.outputs.baseline }}
+        run: bash tools/deploy/release-image-accept.sh accept "$ID" "$SHA" "$VERSION" "$GITHUB_RUN_ID" "$DIGEST" "$BASELINE"
 
   drop-image:
     name: publish the draft without its image
@@ -311,15 +322,27 @@ jobs:
           ID: ${{ inputs.release_id }}
         run: bash tools/deploy/release-image-accept.sh drop "$ID"
 
+  # Both architectures, natively, as the release acceptance runs: the combined tree's run is the
+  # integrated evidence that the guide's Compose and HTTPS path works on each.
   self-test:
-    name: accept-image.sh against an image of this commit (linux/amd64)
+    name: accept-image.sh against an image of this commit (linux/${{ matrix.arch }})
     if: github.event_name == 'pull_request' || github.event_name == 'push'
-    runs-on: ubuntu-24.04
-    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - runner: ubuntu-24.04
+            arch: amd64
+          - runner: ubuntu-24.04-arm
+            arch: arm64
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 60
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+      - name: This is a linux/${{ matrix.arch }} machine
+        run: '[ "$(dpkg --print-architecture)" = "${{ matrix.arch }}" ]'
       - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
@@ -345,9 +368,12 @@ jobs:
             echo "::notice::this image's orrery serve has no --proxy-socket (#1863 is not in it); accept-image.sh not run" | tee -a "$GITHUB_STEP_SUMMARY"
             exit 0
           fi
+          [ "$(docker image inspect orrery-server:ci --format '{{.Os}}/{{.Architecture}}')" = "linux/${{ matrix.arch }}" ] ||
+            { echo "::error::the image under test is not linux/${{ matrix.arch }}"; exit 1; }
           bash tools/docker/accept-image.sh --image orrery-server:ci --compose docker/server \
             --previous orrery-server:ci --previous-compose docker/server --out "$RUNNER_TEMP/accept.json"
-          jq . "$RUNNER_TEMP/accept.json" | tee -a "$GITHUB_STEP_SUMMARY"
+          { echo "### accept-image.sh on linux/${{ matrix.arch }} at $GITHUB_SHA"; echo '```json'; jq . "$RUNNER_TEMP/accept.json"; echo '```'; } |
+            tee -a "$GITHUB_STEP_SUMMARY"
       - name: Container logs
         if: failure()
         run: docker logs orrery 2>&1 | tail -n 200 || true

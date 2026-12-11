@@ -3,15 +3,20 @@
 # release-accept-image.yml, and the gate in Release (publish final) (release-attach.sh publish).
 #
 #   release-image-accept.sh select [ID]
-#                       print id=, sha=, version=, digest= and previous=, previous_sha=,
-#                       previous_digest= (stdout holds only these) for one final draft (ID, or
-#                       the oldest) whose recorded image (`orrery-image-run`, #1865) has no
-#                       acceptance record and no drop decision; nothing if none. The previous
-#                       fields name the upgrade baseline: the newest published final older than
-#                       it with an image, which must carry a verified acceptance (empty: a fresh
-#                       acceptance, when no older final has an image)
-#   release-image-accept.sh accept ID SHA VERSION RUN_ID DIGEST
-#                       record that RUN_ID accepted draft ID's image DIGEST; re-validates the draft
+#                       print id=, sha=, version=, digest=, previous=, previous_sha=,
+#                       previous_digest=, baseline= and receipt= (stdout holds only these) for
+#                       one final draft (ID, or the oldest) whose recorded image
+#                       (`orrery-image-run`, #1865) has no drop decision and no acceptance from
+#                       its current upgrade baseline; nothing if none. The previous fields name
+#                       that baseline: the newest published final older than it with an image,
+#                       which must carry a verified acceptance (empty: a fresh acceptance, when
+#                       no older final has an image). baseline= is it as one word list
+#                       (`vX.Y.Z SHA sha256:D`, or `fresh`), receipt= the receipt job name's hash
+#   release-image-accept.sh accept ID SHA VERSION RUN_ID DIGEST BASELINE
+#                       record that RUN_ID accepted draft ID's image DIGEST as an upgrade from
+#                       BASELINE (as select printed it); re-validates the draft and refuses
+#                       unless BASELINE is still the current baseline. An acceptance from an
+#                       older baseline is replaced (the stale one stays in its run's history)
 #   release-image-accept.sh drop ID
 #                       record the decision to publish final draft ID without its image while the
 #                       image is optional (#1865); removes nothing
@@ -19,8 +24,12 @@
 #                       the publish gate: print image=none (no image recorded), image=dropped (the
 #                       drop decision) or image=accepted digest=… (the recorded image, accepted by
 #                       a successful run of this workflow whose receipt job names exactly this
-#                       release, version, commit and digest); fail for anything else
-#   release-image-accept.sh receipt-name ID VERSION SHA DIGEST
+#                       release, version, commit, digest and the current upgrade baseline);
+#                       fail for anything else. An acceptance from another baseline than the
+#                       current one (a prior final became eligible after it ran) is stale: it
+#                       fails, and select picks the draft again, so the next scheduled run (or a
+#                       dispatch with its release_id) accepts it from the current baseline
+#   release-image-accept.sh receipt-name ID VERSION SHA DIGEST BASELINE
 #                       the acceptance run's receipt job name (keep release-accept-image.yml's
 #                       record job name in step)
 #
@@ -33,11 +42,21 @@ records() { grep -oE "$1" || true; }
 
 # Release (server image)'s record (#1865) and this workflow's.
 IMAGE_RE='<!-- orrery-image-run: [0-9]+ sha256:[0-9a-f]{64} -->'
-ACCEPTED_RE='<!-- orrery-image-accepted: [0-9]+ sha256:[0-9a-f]{64} -->'
+# The baseline an acceptance ran its upgrade from: `vX.Y.Z SHA sha256:D`, or `fresh`.
+BASELINE_RE='(fresh|v[0-9]+\.[0-9]+\.[0-9]+ [0-9a-f]{40} sha256:[0-9a-f]{64})'
+ACCEPTED_RE="<!-- orrery-image-accepted: [0-9]+ sha256:[0-9a-f]{64} from $BASELINE_RE -->"
 DROPPED='<!-- orrery-image-dropped -->'
 WORKFLOW=.github/workflows/release-accept-image.yml
 
-receipt_name() { echo "image acceptance receipt: release $1 v$2 $3 $4"; }
+# The receipt binds the release, version, commit, image and the baseline it was accepted from;
+# its job name carries their hash (a name of them all would be too long for a job name).
+receipt_hash() { # ID VERSION SHA DIGEST BASELINE
+  printf 'orrery-image-acceptance/1 release=%s version=%s sha=%s index=%s baseline=%s' "$@" |
+    sha256sum | awk '{print "sha256:" $1}'
+}
+receipt_name() { echo "image acceptance receipt: release $1 v$2 $3 $(receipt_hash "$@")"; }
+# baseline_word PREVIOUS PREVIOUS_SHA PREVIOUS_DIGEST: the baseline as records name it.
+baseline_word() { if [[ -n "$1" ]]; then echo "v$1 $2 $3"; else echo fresh; fi; }
 # image_digest BODY: the one image record's digest; "" without one; fails on several or a
 # malformed one (never written over).
 image_digest() {
@@ -48,19 +67,20 @@ image_digest() {
   [[ "$loose" -eq 1 && $(grep -c . <<<"$strict") -eq 1 ]] || fail "more than one, or a malformed, image record; fix it by hand"
   awk '{print $4}' <<<"$strict"
 }
-# accepted_run BODY DIGEST: the run of the one acceptance record for DIGEST; "" without one.
+# accepted BODY DIGEST: "RUN BASELINE" of the one acceptance record for DIGEST; "" without one.
 # An acceptance of other bytes, or several, is a stop.
-accepted_run() {
+accepted() {
   local strict loose
   strict=$(records "$ACCEPTED_RE" <<<"$1")
   loose=$(grep -o 'orrery-image-accepted' <<<"$1" | grep -c . || true)
   [[ "$loose" -ne 0 ]] || return 0
   [[ "$loose" -eq 1 && $(grep -c . <<<"$strict") -eq 1 ]] || fail "more than one, or a malformed, image acceptance record; fix it by hand"
   [[ "$(awk '{print $4}' <<<"$strict")" == "$2" ]] || fail "the image acceptance record is for other bytes than the recorded image $2: $strict"
-  awk '{print $3}' <<<"$strict"
+  sed -E 's/^<!-- orrery-image-accepted: ([0-9]+) sha256:[0-9a-f]{64} from (.*) -->$/\1 \2/' <<<"$strict"
 }
-# run_accepted RUN ID VERSION SHA DIGEST: RUN is a successful run of this workflow on main of
-# this repository whose receipt job names exactly that release, version, commit and digest.
+# run_accepted RUN ID VERSION SHA DIGEST BASELINE: RUN is a successful run of this workflow on
+# main of this repository whose receipt job names exactly that release, version, commit, digest
+# and baseline.
 run_accepted() {
   local run=$1 facts names want
   facts=$(gh api "repos/$REPO/actions/runs/$run" --jq \
@@ -73,7 +93,7 @@ run_accepted() {
   names=$(gh api --paginate "repos/$REPO/actions/runs/$run/jobs?per_page=100" \
     --jq '.jobs[] | select(.status == "completed" and .conclusion == "success") | .name') ||
     { note "Run $run's jobs cannot be read."; return 1; }
-  want=$(receipt_name "$2" "$3" "$4" "$5")
+  want=$(receipt_name "$2" "$3" "$4" "$5" "$6")
   grep -qxF "$want" <<<"$names" || { note "Run $run has no successful receipt \"$want\"."; return 1; }
 }
 # final_draft ID SHA VERSION: refuse unless release ID is still the final draft vVERSION at SHA.
@@ -102,8 +122,8 @@ baseline() {
     digest=$(image_digest "$body")
     [[ -n "$digest" ]] || continue
     sha=$(gh api "repos/$REPO/commits/$tag" --jq .sha) || fail "could not resolve $tag"
-    run=$(accepted_run "$body" "$digest")
-    [[ -n "$run" ]] && run_accepted "$run" "$id" "$older" "$sha" "$digest" ||
+    found=$(accepted "$body" "$digest")
+    [[ -n "$found" ]] && run_accepted "${found%% *}" "$id" "$older" "$sha" "$digest" "${found#* }" ||
       fail "$tag's image $digest has no verified acceptance; it cannot be the upgrade baseline"
     echo "$older $sha $digest"
     return 0
@@ -128,33 +148,51 @@ case "${1:-}" in
       fi
       digest=$(image_digest "$body")
       [[ -n "$digest" ]] || { note "$name (release $id): no image recorded yet; nothing to accept."; continue; }
-      accepted=$(accepted_run "$body" "$digest")
-      if [[ -n "$accepted" ]]; then
-        note "$name (release $id): image acceptance already recorded."
+      found=$(accepted "$body" "$digest")
+      base=$(baseline "$version")
+      previous="" previous_sha="" previous_digest=""
+      read -r previous previous_sha previous_digest <<<"${base:-}"
+      word=$(baseline_word "$previous" "$previous_sha" "$previous_digest")
+      if [[ -n "$found" && "${found#* }" == "$word" ]]; then
+        note "$name (release $id): image acceptance from the current baseline ($word) already recorded."
         continue
       fi
-      base=$(baseline "$version")
-      read -r previous previous_sha previous_digest <<<"${base:-}"
+      [[ -z "$found" ]] ||
+        note "$name (release $id): its image acceptance (run ${found%% *}) is from ${found#* }, but the upgrade baseline is now $word; accepting it again."
       note "Accepting $name's image \`$digest\` (release $id); upgrade from: ${previous:+v$previous \`$previous_digest\`}${previous:-none, no earlier final has an image (fresh)}."
-      printf 'id=%s\nsha=%s\nversion=%s\ndigest=%s\nprevious=%s\nprevious_sha=%s\nprevious_digest=%s\n' \
-        "$id" "$sha" "$version" "$digest" "${previous:-}" "${previous_sha:-}" "${previous_digest:-}"
+      printf 'id=%s\nsha=%s\nversion=%s\ndigest=%s\nprevious=%s\nprevious_sha=%s\nprevious_digest=%s\nbaseline=%s\nreceipt=%s\n' \
+        "$id" "$sha" "$version" "$digest" "$previous" "$previous_sha" "$previous_digest" "$word" \
+        "$(receipt_hash "$id" "$version" "$sha" "$digest" "$word")"
       exit 0
     done <<<"$drafts"
     note "No final draft is waiting for image acceptance."
     ;;
   accept)
-    [[ $# -eq 6 && "$2" =~ ^[0-9]+$ && "$3" =~ ^[0-9a-f]{40}$ && "$4" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ && "$5" =~ ^[0-9]+$ &&
-      "$6" =~ ^sha256:[0-9a-f]{64}$ ]] || fail "usage: release-image-accept.sh accept ID SHA VERSION RUN_ID DIGEST"
-    id=$2 sha=$3 version=$4 run=$5 digest=$6
-    marker="<!-- orrery-image-accepted: $run $digest -->"
+    [[ $# -eq 7 && "$2" =~ ^[0-9]+$ && "$3" =~ ^[0-9a-f]{40}$ && "$4" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ && "$5" =~ ^[0-9]+$ &&
+      "$6" =~ ^sha256:[0-9a-f]{64}$ && "$7" =~ ^$BASELINE_RE$ ]] ||
+      fail "usage: release-image-accept.sh accept ID SHA VERSION RUN_ID DIGEST BASELINE"
+    id=$2 sha=$3 version=$4 run=$5 digest=$6 word=$7
+    marker="<!-- orrery-image-accepted: $run $digest from $word -->"
     body=$(final_draft "$id" "$sha" "$version")
     ! grep -qF "$DROPPED" <<<"$body" || fail "release $id publishes without its image (drop decision); nothing written"
     recorded=$(image_digest "$body")
     [[ "$recorded" == "$digest" ]] || fail "release $id's recorded image is not $digest; nothing written"
-    accepted=$(accepted_run "$body" "$digest")
-    if [[ -n "$accepted" ]]; then
-      note "v$version (release \`$id\`): acceptance of image \`$digest\` was already recorded."
+    # The baseline this run exercised must still be the one the gate will require.
+    base=$(baseline "$version")
+    previous="" previous_sha="" previous_digest=""
+    read -r previous previous_sha previous_digest <<<"${base:-}"
+    current=$(baseline_word "$previous" "$previous_sha" "$previous_digest")
+    [[ "$current" == "$word" ]] ||
+      fail "this run upgraded from $word, but v$version's baseline is now $current; nothing written (the next Release (accept image) run accepts it from $current)"
+    found=$(accepted "$body" "$digest")
+    if [[ -n "$found" && "${found#* }" == "$word" ]]; then
+      note "v$version (release \`$id\`): acceptance of image \`$digest\` from $word was already recorded."
       exit 0
+    fi
+    # A stale acceptance (from an older baseline) is replaced, never kept beside the new one.
+    if [[ -n "$found" ]]; then
+      body=$(grep -vE "^$ACCEPTED_RE\$" <<<"$body" || true)
+      note "v$version (release \`$id\`): replacing the acceptance from ${found#* } (run ${found%% *})."
     fi
     jq -n --arg body "$body"$'\n\n'"$marker" '{body: $body}' |
       gh api -X PATCH "repos/$REPO/releases/$id" --input - >/dev/null
@@ -195,16 +233,26 @@ case "${1:-}" in
       echo image=none
       exit 0
     fi
-    run=$(accepted_run "$body" "$digest")
-    [[ -n "$run" ]] ||
+    found=$(accepted "$body" "$digest")
+    [[ -n "$found" ]] ||
       fail "release $id's image $digest has no acceptance record; wait for Release (accept image), or dispatch it with drop_image to publish without the image"
-    run_accepted "$run" "$id" "$version" "$sha" "$digest" ||
+    run=${found%% *} word=${found#* }
+    # The upgrade the guide documents is from the newest earlier final's image: the acceptance
+    # must have exercised that one, as it is now.
+    base=$(baseline "$version")
+    previous="" previous_sha="" previous_digest=""
+    read -r previous previous_sha previous_digest <<<"${base:-}"
+    current=$(baseline_word "$previous" "$previous_sha" "$previous_digest")
+    [[ "$word" == "$current" ]] ||
+      fail "release $id's image acceptance (run $run) upgraded from $word, but its upgrade baseline is now $current; Release (accept image) accepts it again on its next scheduled run (or dispatch it with release_id $id), then publish"
+    run_accepted "$run" "$id" "$version" "$sha" "$digest" "$word" ||
       fail "release $id's image $digest has no verified acceptance (run $run); dispatch Release (accept image) again, or with drop_image"
+    note "v$version (release \`$id\`): image \`$digest\` accepted by run $run, upgrading from $word (the current baseline)."
     printf 'image=accepted\ndigest=%s\n' "$digest"
     ;;
   receipt-name)
-    [[ $# -eq 5 ]] || fail "usage: release-image-accept.sh receipt-name ID VERSION SHA DIGEST"
-    receipt_name "$2" "$3" "$4" "$5"
+    [[ $# -eq 6 ]] || fail "usage: release-image-accept.sh receipt-name ID VERSION SHA DIGEST BASELINE"
+    receipt_name "$2" "$3" "$4" "$5" "$6"
     ;;
-  *) fail "usage: release-image-accept.sh select [ID] | accept ID SHA VERSION RUN_ID DIGEST | drop ID | check ID VERSION SHA | receipt-name ID VERSION SHA DIGEST" ;;
+  *) fail "usage: release-image-accept.sh select [ID] | accept ID SHA VERSION RUN_ID DIGEST BASELINE | drop ID | check ID VERSION SHA | receipt-name ID VERSION SHA DIGEST BASELINE" ;;
 esac

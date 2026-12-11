@@ -2212,7 +2212,10 @@ describe("the server image (#1865, incubating)", () => {
       `orrery-image-receipt/1 release=7 version=0.8.0 sha=${SHA} index=${INDEX} bundles=${SERVER[1].digest} ${ARM_BUNDLE[1]}`,
     );
   const passed = (names) => names.map((name) => ({ name, status: "completed", conclusion: "success" }));
-  const ACCEPTANCE = `image acceptance receipt: release 7 v0.8.0 ${SHA} ${INDEX}`;
+  // Accepted fresh: no earlier final has an image (the receipt carries the baseline's hash too).
+  const ACCEPTANCE = `image acceptance receipt: release 7 v0.8.0 ${SHA} ${sha256(
+    `orrery-image-acceptance/1 release=7 version=0.8.0 sha=${SHA} index=${INDEX} baseline=fresh`,
+  )}`;
   const withImage = (f, notes = "", acceptance = ACCEPTANCE) =>
     f.edit((st) => {
       st.releases[0].body +=
@@ -2239,7 +2242,7 @@ describe("the server image (#1865, incubating)", () => {
 
   it("publishes a proven image once Release (accept image) accepted it (#1869)", () => {
     const f = ready();
-    withImage(f, `\n\n<!-- orrery-image-accepted: 88 ${INDEX} -->`);
+    withImage(f, `\n\n<!-- orrery-image-accepted: 88 ${INDEX} from fresh -->`);
     const published = publishWith(f);
     expect(published.status, published.stderr).toBe(0);
     expect(published.stderr).toContain(`server image \`${INDEX}\` (accepted`);
@@ -2249,7 +2252,7 @@ describe("the server image (#1865, incubating)", () => {
   it("holds a proven image without its acceptance, or with an acceptance its run does not prove", () => {
     for (const [notes, acceptance] of [
       ["", ACCEPTANCE],
-      [`\n\n<!-- orrery-image-accepted: 88 ${INDEX} -->`, ACCEPTANCE.replace("release 7", "release 8")],
+      [`\n\n<!-- orrery-image-accepted: 88 ${INDEX} from fresh -->`, ACCEPTANCE.replace("release 7", "release 8")],
     ]) {
       const f = ready();
       withImage(f, notes, acceptance);
