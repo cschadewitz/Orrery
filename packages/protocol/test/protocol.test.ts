@@ -113,6 +113,7 @@ describe("hello", () => {
       "operator.reconcileAdmission",
       "operator.cancel",
       "operator.answer",
+      "operator.commandStatus",
       "operator.continueRun",
       "operator.continuation",
       "operator.reconcileContinuation",
