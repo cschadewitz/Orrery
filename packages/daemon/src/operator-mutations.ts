@@ -1,5 +1,5 @@
 /** MCP aliases compose existing authenticated services; they own no durable lifecycle. */
-import { OrreryError, type RunCoordinatorStatement } from "@orrery/core";
+import { OrreryError } from "@orrery/core";
 import { coordinatorToRecord } from "./coordinator/admit-field.js";
 import { OperatorMutationContracts, type OperatorMutationName, type OperatorMutationParams } from "@orrery/protocol";
 import type { MethodContext, MethodTable } from "./methods.js";
@@ -22,16 +22,13 @@ export function createOperatorMutationMethods(ctx: MethodContext): MethodTable {
   const composition = ctx.operatorMutations;
   if (!composition || !ctx.identity || !ctx.operatorReads) return {};
   /**
-   * The command with the coordinator admit field to record (#1893): checked against the actor the
-   * guard bound, and filled in from its `via` for a call this daemon makes for a coordinator action.
+   * The command with the coordinator record (#1893), added after the public input was checked: the
+   * public command never carries one. Only a call this daemon makes for an approved coordinator
+   * action (the guard bound `via`) records one, as `verified`, from `via` alone.
    */
-  const withCoordinator = <C extends { coordinator?: RunCoordinatorStatement | undefined }>(
-    command: C,
-    invocation: MethodContext,
-  ) => {
-    const { coordinator: stated, ...rest } = command;
-    const coordinator = coordinatorToRecord(stated, invocation.mutationActor, ctx.identity?.workspaceId);
-    return { ...rest, ...(coordinator ? { coordinator } : {}) };
+  const withCoordinator = <C extends object>(command: C, invocation: MethodContext) => {
+    const coordinator = coordinatorToRecord(undefined, invocation.mutationActor, ctx.identity?.workspaceId);
+    return { ...command, ...(coordinator ? { coordinator } : {}) };
   };
   const table: MethodTable = {};
   const add = <N extends OperatorMutationName>(

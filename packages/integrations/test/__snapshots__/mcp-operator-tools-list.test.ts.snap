@@ -2,8 +2,8 @@
 
 exports[`publishes the same tools/list for the client preset 1`] = `
 {
-  "bytes": 189912,
-  "sha256": "c5b7ec2b27c75a44db7c0f0e5d7100b0735cbbfc314f86cfbc01e1212bd67e9b",
+  "bytes": 189551,
+  "sha256": "228475502d293b48c2fff4eb9a6318a1076266737d8c124cb5e6e86bf95b90a1",
   "tools": [
     {
       "annotations": {
@@ -169,7 +169,7 @@ exports[`publishes the same tools/list for the client preset 1`] = `
         "readOnlyHint": false,
       },
       "description": "Only on explicit user instruction: directly admit a workflow without creating a Request. Requires preflight guards and an idempotencyKey retained across retries. Returns promptly before execution completes.",
-      "inputSchema": "84d43b96fb60dff468355d6ec7d02c0e0b94a8125fc4803903bde36a10bd1514",
+      "inputSchema": "b97ffd0dbb8bf73358ec663c5837933b714fa685e41aa1432d3f9e8120259869",
       "name": "start_workflow",
       "outputSchema": "859748e4fdbab69f0043336c3c2ab0b1e23821f581a11f4ab9e0249362714902",
     },
@@ -275,8 +275,8 @@ exports[`publishes the same tools/list for the client preset 1`] = `
 
 exports[`publishes the same tools/list for the client preset with the coordinator flag on 1`] = `
 {
-  "bytes": 196383,
-  "sha256": "935cd0f498453f20627b77a680acd5e356dd542379b598514f33fe7d3142243c",
+  "bytes": 196022,
+  "sha256": "832167c2b188a68a2cc6cb88e768220d246db58b0cfbc563dc6044cc38a92f21",
   "tools": [
     {
       "annotations": {
@@ -466,7 +466,7 @@ exports[`publishes the same tools/list for the client preset with the coordinato
         "readOnlyHint": false,
       },
       "description": "Only on explicit user instruction: directly admit a workflow without creating a Request. Requires preflight guards and an idempotencyKey retained across retries. Returns promptly before execution completes.",
-      "inputSchema": "84d43b96fb60dff468355d6ec7d02c0e0b94a8125fc4803903bde36a10bd1514",
+      "inputSchema": "b97ffd0dbb8bf73358ec663c5837933b714fa685e41aa1432d3f9e8120259869",
       "name": "start_workflow",
       "outputSchema": "859748e4fdbab69f0043336c3c2ab0b1e23821f581a11f4ab9e0249362714902",
     },
@@ -572,8 +572,8 @@ exports[`publishes the same tools/list for the client preset with the coordinato
 
 exports[`publishes the same tools/list for the operator preset 1`] = `
 {
-  "bytes": 184768,
-  "sha256": "2bb903e3b167f3fb808c8b240f70def3d5d3a05d6af90c57b2898917a737fa18",
+  "bytes": 184046,
+  "sha256": "7827c6f934568fa193d3b1521136298e726a9284dc4b4a2b20e78f04adbeb009",
   "tools": [
     {
       "annotations": {
@@ -751,7 +751,7 @@ exports[`publishes the same tools/list for the operator preset 1`] = `
         "readOnlyHint": false,
       },
       "description": "Only on explicit user instruction: submit a Request. Retain one idempotencyKey for this intent across timeouts/reconnect. A new key means intentional new work. Returns a durable admission receipt, not completion.",
-      "inputSchema": "222bccf5af509f9d218f3ac05cbd357460cedd6c1640bc217d3b5356b04c99e4",
+      "inputSchema": "c7fd3985bfd11124f7a8ed73ce889cd6a6a65adff6fdb8d2682ce3106a82d7c9",
       "name": "submit_request",
       "outputSchema": "b31ac2e8ed359f4b9b3a21541b8c46de9d29483a0bbbd9cbfd0c30a941d2ff6a",
     },
@@ -763,7 +763,7 @@ exports[`publishes the same tools/list for the operator preset 1`] = `
         "readOnlyHint": false,
       },
       "description": "Only on explicit user instruction: directly admit a workflow without creating a Request. Requires preflight guards and an idempotencyKey retained across retries. Returns promptly before execution completes.",
-      "inputSchema": "84d43b96fb60dff468355d6ec7d02c0e0b94a8125fc4803903bde36a10bd1514",
+      "inputSchema": "b97ffd0dbb8bf73358ec663c5837933b714fa685e41aa1432d3f9e8120259869",
       "name": "start_workflow",
       "outputSchema": "859748e4fdbab69f0043336c3c2ab0b1e23821f581a11f4ab9e0249362714902",
     },
@@ -869,8 +869,8 @@ exports[`publishes the same tools/list for the operator preset 1`] = `
 
 exports[`publishes the same tools/list for the operator preset with the coordinator flag on 1`] = `
 {
-  "bytes": 227522,
-  "sha256": "03ede56a3a47bea1366025a6cf0095393ba039290913037abff8007fddd7c45f",
+  "bytes": 226800,
+  "sha256": "a64bd1c0f44cb3284ff75f4ccddde2970b7645a48cb84ec5ffeaf012f7869edd",
   "tools": [
     {
       "annotations": {
@@ -1108,7 +1108,7 @@ exports[`publishes the same tools/list for the operator preset with the coordina
         "readOnlyHint": false,
       },
       "description": "Only on explicit user instruction: submit a Request. Retain one idempotencyKey for this intent across timeouts/reconnect. A new key means intentional new work. Returns a durable admission receipt, not completion.",
-      "inputSchema": "222bccf5af509f9d218f3ac05cbd357460cedd6c1640bc217d3b5356b04c99e4",
+      "inputSchema": "c7fd3985bfd11124f7a8ed73ce889cd6a6a65adff6fdb8d2682ce3106a82d7c9",
       "name": "submit_request",
       "outputSchema": "b31ac2e8ed359f4b9b3a21541b8c46de9d29483a0bbbd9cbfd0c30a941d2ff6a",
     },
@@ -1120,7 +1120,7 @@ exports[`publishes the same tools/list for the operator preset with the coordina
         "readOnlyHint": false,
       },
       "description": "Only on explicit user instruction: directly admit a workflow without creating a Request. Requires preflight guards and an idempotencyKey retained across retries. Returns promptly before execution completes.",
-      "inputSchema": "84d43b96fb60dff468355d6ec7d02c0e0b94a8125fc4803903bde36a10bd1514",
+      "inputSchema": "b97ffd0dbb8bf73358ec663c5837933b714fa685e41aa1432d3f9e8120259869",
       "name": "start_workflow",
       "outputSchema": "859748e4fdbab69f0043336c3c2ab0b1e23821f581a11f4ab9e0249362714902",
     },
@@ -1226,8 +1226,8 @@ exports[`publishes the same tools/list for the operator preset with the coordina
 
 exports[`publishes the same tools/list for the owner preset 1`] = `
 {
-  "bytes": 233950,
-  "sha256": "7199f38875969de90010cc9588809a4aca4cc264b9a85d0e3bb7b75b15b9ea3d",
+  "bytes": 233228,
+  "sha256": "1f36dbfe9713795404829d63f94b8edb6b5ad7107f7f128c39dc183ead7a46e9",
   "tools": [
     {
       "annotations": {
@@ -1441,7 +1441,7 @@ exports[`publishes the same tools/list for the owner preset 1`] = `
         "readOnlyHint": false,
       },
       "description": "Only on explicit user instruction: submit a Request. Retain one idempotencyKey for this intent across timeouts/reconnect. A new key means intentional new work. Returns a durable admission receipt, not completion.",
-      "inputSchema": "222bccf5af509f9d218f3ac05cbd357460cedd6c1640bc217d3b5356b04c99e4",
+      "inputSchema": "c7fd3985bfd11124f7a8ed73ce889cd6a6a65adff6fdb8d2682ce3106a82d7c9",
       "name": "submit_request",
       "outputSchema": "b31ac2e8ed359f4b9b3a21541b8c46de9d29483a0bbbd9cbfd0c30a941d2ff6a",
     },
@@ -1453,7 +1453,7 @@ exports[`publishes the same tools/list for the owner preset 1`] = `
         "readOnlyHint": false,
       },
       "description": "Only on explicit user instruction: directly admit a workflow without creating a Request. Requires preflight guards and an idempotencyKey retained across retries. Returns promptly before execution completes.",
-      "inputSchema": "84d43b96fb60dff468355d6ec7d02c0e0b94a8125fc4803903bde36a10bd1514",
+      "inputSchema": "b97ffd0dbb8bf73358ec663c5837933b714fa685e41aa1432d3f9e8120259869",
       "name": "start_workflow",
       "outputSchema": "859748e4fdbab69f0043336c3c2ab0b1e23821f581a11f4ab9e0249362714902",
     },
@@ -1559,8 +1559,8 @@ exports[`publishes the same tools/list for the owner preset 1`] = `
 
 exports[`publishes the same tools/list for the owner preset with the coordinator flag on 1`] = `
 {
-  "bytes": 281598,
-  "sha256": "9dc4f3ee799222ffa5e812bf8e0bd67e892540c715023474176a2a86752b81bb",
+  "bytes": 280876,
+  "sha256": "8160cdb6446ff4793463d31ae32bac9d2fee23ee3ca0983131a2ed31e031731a",
   "tools": [
     {
       "annotations": {
@@ -1846,7 +1846,7 @@ exports[`publishes the same tools/list for the owner preset with the coordinator
         "readOnlyHint": false,
       },
       "description": "Only on explicit user instruction: submit a Request. Retain one idempotencyKey for this intent across timeouts/reconnect. A new key means intentional new work. Returns a durable admission receipt, not completion.",
-      "inputSchema": "222bccf5af509f9d218f3ac05cbd357460cedd6c1640bc217d3b5356b04c99e4",
+      "inputSchema": "c7fd3985bfd11124f7a8ed73ce889cd6a6a65adff6fdb8d2682ce3106a82d7c9",
       "name": "submit_request",
       "outputSchema": "b31ac2e8ed359f4b9b3a21541b8c46de9d29483a0bbbd9cbfd0c30a941d2ff6a",
     },
@@ -1858,7 +1858,7 @@ exports[`publishes the same tools/list for the owner preset with the coordinator
         "readOnlyHint": false,
       },
       "description": "Only on explicit user instruction: directly admit a workflow without creating a Request. Requires preflight guards and an idempotencyKey retained across retries. Returns promptly before execution completes.",
-      "inputSchema": "84d43b96fb60dff468355d6ec7d02c0e0b94a8125fc4803903bde36a10bd1514",
+      "inputSchema": "b97ffd0dbb8bf73358ec663c5837933b714fa685e41aa1432d3f9e8120259869",
       "name": "start_workflow",
       "outputSchema": "859748e4fdbab69f0043336c3c2ab0b1e23821f581a11f4ab9e0249362714902",
     },

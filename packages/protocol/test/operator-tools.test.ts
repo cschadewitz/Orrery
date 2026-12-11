@@ -1,5 +1,6 @@
 /** The operator tool registry's own invariants; the published MCP bytes are pinned in integrations. */
 import { describe, expect, it } from "vitest";
+import { z } from "zod";
 import {
   OPERATOR_OPERATIONS,
   OPERATOR_TOOL_APPROVALS,
@@ -173,6 +174,31 @@ describe("operator tool registry", () => {
     const input = byName(OPERATOR_TOOLS, "resume_run").input;
     expect(input.safeParse({ target, runId: "run-1" }).success).toBe(true);
     expect(input.safeParse({ target, runId: "run-1", resume: false }).success).toBe(false);
+  });
+
+  it("keeps the coordinator record off the public start_workflow and submit_request inputs (#1893)", () => {
+    const command = {
+      workflowId: "w",
+      workflowVersion: "1",
+      expectedWorkflowRevision: "rev",
+      expectedConfigGeneration: "gen",
+    };
+    const coordinator = { workspaceId: target.workspaceId, threadId: "thr_1", actionId: "act_1" };
+    for (const [name, cmd] of [
+      ["start_workflow", command],
+      ["submit_request", { ...command, title: "T", body: "B" }],
+    ] as const) {
+      const tool = byName(OPERATOR_TOOLS, name);
+      const published = z.toJSONSchema(tool.input, { io: "input" }) as unknown as {
+        properties: { command: { properties: Record<string, unknown> } };
+      };
+      expect(Object.keys(published.properties.command.properties)).not.toContain("coordinator");
+      const args = { target, command: cmd, retry: { idempotencyKey: "k" } };
+      expect(tool.input.safeParse(args).success).toBe(true);
+      // The strict command refuses the field rather than stripping it, with or without an attribution.
+      for (const stated of [coordinator, { ...coordinator, attribution: "verified" }])
+        expect(tool.input.safeParse({ ...args, command: { ...cmd, coordinator: stated } }).success).toBe(false);
+    }
   });
 
   it("freezes the registry and its entries, which several hosts in one process share", () => {

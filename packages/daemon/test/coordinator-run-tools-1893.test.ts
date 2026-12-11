@@ -276,11 +276,12 @@ describe("the coordinator's run tools (#1893)", () => {
       argsDigest: action!.argsDigest,
     });
     expect(again).toMatchObject({ ok: false, error: { details: { reason: "not-pending" } } });
-    // The action's key is bound to the exact command it admitted: any other intent under it conflicts.
+    // The action's key is bound to the exact command it admitted, its verified record included: the
+    // same public command under that key, from a caller without the coordinator route, conflicts.
     expect(
       await s.call("operator.admitRun", {
         target: s.target,
-        command: { ...s.command, coordinator: { ...record, workspaceId: randomUUID() } },
+        command: s.command,
         retry: { idempotencyKey: `coordinator:${action!.id}` },
       }),
     ).toMatchObject({ ok: false, error: { code: "RETRY_CONFLICT" } });
@@ -321,26 +322,36 @@ describe("the coordinator's run tools (#1893)", () => {
     expect(await s.actions()).toEqual([]);
     expect(s.records[0]!.calls[0]!.result.content[0]!.text).toContain("invalid arguments");
 
-    // Over the wire, without the coordinator path, this daemon's workspace is refused...
-    expect(
-      await s.call("operator.admitRun", {
-        target: s.target,
-        command: { ...s.command, coordinator: forged },
-        retry: { idempotencyKey: "forged" },
-      }),
-    ).toMatchObject({ ok: false, error: { code: "AUTH_FORBIDDEN" } });
-    expect(await s.roots()).toEqual([]);
-    // ...and another daemon's coordinator is recorded as that caller's unverified report, granting nothing.
+    // The public operator commands take no coordinator record from any caller, with or without an
+    // attribution, naming this daemon's workspace or another's: the strict schema refuses it.
     const linked = { workspaceId: randomUUID(), threadId: s.threadId, actionId: "act_linked" };
-    // A caller cannot state the attribution itself, on either door: the daemon records it.
-    for (const attribution of ["verified", "caller-reported"]) {
-      expect(
-        await s.call("operator.admitRun", {
-          target: s.target,
-          command: { ...s.command, coordinator: { ...linked, attribution } },
-          retry: { idempotencyKey: `claims-${attribution}` },
-        }),
-      ).toMatchObject({ ok: false, error: { code: "PROTOCOL_MESSAGE" } });
+    const request = { ...s.command, title: "Coordinator request", body: "Synthetic task" };
+    for (const stated of [forged, linked, { ...linked, attribution: "verified" }]) {
+      for (const [method, command] of [
+        ["operator.admitRun", s.command],
+        ["operator.submitRequest", request],
+      ] as const)
+        expect(
+          await s.call(method, {
+            target: s.target,
+            command: { ...command, coordinator: stated },
+            retry: { idempotencyKey: `stated-${method}-${stated.actionId}` },
+          }),
+        ).toMatchObject({ ok: false, error: { code: "PROTOCOL_MESSAGE" } });
+    }
+    expect(await s.roots()).toEqual([]);
+    // An ordinary operator admission still works, and records no coordinator.
+    const plain = s.value(
+      await s.call("operator.admitRun", { target: s.target, command: s.command, retry: { idempotencyKey: "plain" } }),
+    ) as { result: { runId: string } };
+    expect((await s.created(plain.result.runId)).payload.coordinator).toBeUndefined();
+
+    // The daemon-to-daemon `runs.admit` keeps the caller's statement: this daemon's own workspace is
+    // refused without the coordinator route, a caller cannot state the attribution...
+    expect(
+      await s.call("runs.admit", { ...s.command, coordinator: forged, idempotencyKey: "forged-admit" }),
+    ).toMatchObject({ ok: false, error: { code: "AUTH_FORBIDDEN" } });
+    for (const attribution of ["verified", "caller-reported"])
       expect(
         await s.call("runs.admit", {
           ...s.command,
@@ -348,25 +359,15 @@ describe("the coordinator's run tools (#1893)", () => {
           idempotencyKey: `claims-admit-${attribution}`,
         }),
       ).toMatchObject({ ok: false, error: { code: "PROTOCOL_MESSAGE" } });
-    }
-    expect(await s.roots()).toEqual([]);
-    const admitted = s.value(
-      await s.call("operator.admitRun", {
-        target: s.target,
-        command: { ...s.command, coordinator: linked },
-        retry: { idempotencyKey: "linked" },
-      }),
-    ) as { result: { runId: string } };
-    const event = await s.created(admitted.result.runId);
-    expect(event.payload.coordinator).toEqual({ ...linked, attribution: "caller-reported" });
-    expect(event.payload.actor?.via).toBeUndefined();
-    const view = RunsGetResultSchema.parse(s.value(await s.call("runs.get", { runId: admitted.result.runId }))).run;
-    expect(view.coordinator).toEqual({ ...linked, attribution: "caller-reported" });
-    // The same statement without a claimed attribution is taken over `runs.admit` too, as a report.
+    // ...and another daemon's coordinator is recorded as that caller's unverified report, granting nothing.
     const direct = s.value(
       await s.call("runs.admit", { ...s.command, coordinator: linked, idempotencyKey: "linked-admit" }),
     ) as { runId: string };
-    expect((await s.created(direct.runId)).payload.coordinator).toEqual({ ...linked, attribution: "caller-reported" });
+    const event = await s.created(direct.runId);
+    expect(event.payload.coordinator).toEqual({ ...linked, attribution: "caller-reported" });
+    expect(event.payload.actor?.via).toBeUndefined();
+    const view = RunsGetResultSchema.parse(s.value(await s.call("runs.get", { runId: direct.runId }))).run;
+    expect(view.coordinator).toEqual({ ...linked, attribution: "caller-reported" });
   });
 
   it("resume_run is an action like the others: proposed, never called on the agent's say-so", async () => {
@@ -430,7 +431,7 @@ describe("the admit field's checks (#1893)", () => {
     expect(coordinatorToRecord(undefined, approver, workspaceId)).toBeUndefined();
   });
 
-  it("is sent by the gateway only to a daemon whose hello lists it, with the same key on every retry", async () => {
+  it("is never sent by the gateway: the daemon records it from `via`, the same call on every retry", async () => {
     const target = { workspaceId, instanceId: randomUUID() };
     const made: { method: string; params: unknown }[] = [];
     const reads = new OperatorReadModel({
@@ -448,7 +449,6 @@ describe("the admit field's checks (#1893)", () => {
       collections: {},
       operations: () => ["operator.discover"],
     });
-    let fields: string[] = ["origin"];
     const gateway = new CoordinatorGateway({
       invoke: async (_actor, method) => {
         if (method === "operator.discover") return reads.discover();
@@ -467,7 +467,6 @@ describe("the admit field's checks (#1893)", () => {
           result: { state: "accepted", admissionId: "adm", runId: "run-1" },
         };
       },
-      admitFields: () => fields,
     });
     const command = {
       workflowId: "program",
@@ -479,17 +478,13 @@ describe("the admit field's checks (#1893)", () => {
     const due = () => true;
     const first = await gateway.execute(approver, "start_workflow", { command }, via, due);
     expect(first.made, JSON.stringify(first)).toBe(true);
+    // Exactly the public command the person approved: no coordinator record rides along.
     expect(made[0]!.params).toEqual({ target, command, retry: { idempotencyKey: "coordinator:act_1" } });
-    fields = ["origin", "coordinator"];
     await gateway.execute(approver, "start_workflow", { command }, via, due);
     await gateway.execute(approver, "start_workflow", { command }, via, due);
-    expect(made[1]!.params).toEqual({
-      target,
-      command: { ...command, coordinator: own },
-      retry: { idempotencyKey: "coordinator:act_1" },
-    });
     // A retry of the same action sends exactly the same call, so admission replays it.
-    expect(made[2]!.params).toEqual(made[1]!.params);
+    expect(made[1]!.params).toEqual(made[0]!.params);
+    expect(made[2]!.params).toEqual(made[0]!.params);
     // An approval that lapsed before the dispatch admits nothing (#1885).
     expect(await gateway.execute(approver, "start_workflow", { command }, via, () => false)).toMatchObject({
       outcome: "failed",

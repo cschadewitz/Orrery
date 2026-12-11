@@ -1,7 +1,8 @@
 /**
  * The coordinator admit field (#1893, protocol 2.87; incubating flag `coordinator`): the
- * `coordinator: { workspaceId, threadId, actionId }` that `runs.admit` and the operator admission
- * and Request commands take, recorded on the run.
+ * `coordinator: { workspaceId, threadId, actionId }` that `runs.admit` takes, recorded on the run.
+ * The public operator admission and Request commands take no such field: for them the daemon passes
+ * none here, so only a call made under `via` records one.
  *
  * It is a record, never authority. Nothing reads it to decide anything: admission runs under the
  * caller's (for an action, the approver's) own credential, scope and preflight guards exactly as it

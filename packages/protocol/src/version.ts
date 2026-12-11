@@ -560,15 +560,16 @@ export type ProtocolVersion = z.infer<typeof ProtocolVersionSchema>;
  * coordinator admit field, behind the incubating `coordinator` flag. `start_workflow`,
  * `submit_request`, `cancel_run`, `continue_run`, the reconcile tools and the new coordinator-only
  * `resume_run` (over `runs.resume`, which exists) reach the daemon only as approved actions, made as
- * the approver. An optional `coordinator: { workspaceId, threadId, actionId }` on `runs.admit` and on
- * the `operator.admitRun` and `operator.submitRequest` commands is recorded on `run.created` and on
- * `RunSummaryView.coordinator`. A daemon that takes it lists `coordinator` in `hello.admitFields`
- * (only with the flag on), and a caller sends it only to a daemon that lists it, never by the minor;
- * with the flag off a daemon refuses it. It is a record, never authority: the daemon's own coordinator
- * path must state exactly the thread and action it executes for, and no other caller may name this
- * daemon's workspace in it. The daemon records how it knows it (`attribution`: `verified` for its
- * own coordinator's call, `caller-reported` for any other caller's statement); a caller never sends
- * it. An older client strips the view field. 2.86 (coordinator messaging,
+ * the approver. A run admitted through the coordinator records `coordinator: { workspaceId, threadId,
+ * actionId, attribution }` on `run.created` and on `RunSummaryView.coordinator`. The daemon derives
+ * it (`verified`) from its own coordinator's guard-bound `via`; the public `operator.admitRun` and
+ * `operator.submitRequest` commands, and the MCP tools over them, take no such field. `runs.admit`
+ * takes an optional caller statement `coordinator: { workspaceId, threadId, actionId }`: a daemon that
+ * takes it lists `coordinator` in `hello.admitFields` (only with the flag on), and a caller sends it
+ * only to a daemon that lists it, never by the minor; with the flag off a daemon refuses it. It is a
+ * record, never authority: under `via` it must match the thread and action executed for, no other
+ * caller may name this daemon's workspace in it, and any other caller's statement is recorded
+ * `caller-reported`. A caller never sends the `attribution`. An older client strips the view field. 2.86 (coordinator messaging,
  * #2132) lands in its own pull request, so a daemon at 2.87 does not by that alone have it.
  */
 export const PROTOCOL_VERSION: ProtocolVersion = { major: 2, minor: 87 };

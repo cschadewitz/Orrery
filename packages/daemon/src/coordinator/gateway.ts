@@ -14,9 +14,10 @@
  * the reconcile tools, #1893) are such actions. Their preflight guards (the workflow version and
  * revision and the configuration generation the person saw) are part of the approved arguments and
  * reach admission unchanged, so a workflow or configuration that moved since is refused, never
- * silently re-pinned. An admission command also carries the coordinator admit field, stated here
- * from the action and only to a daemon whose `hello.admitFields` lists it; the receiving side checks
- * it against `via` again. It is a record: nothing about the call's authority depends on it.
+ * silently re-pinned. The gateway sends no coordinator record: the public admission and Request
+ * commands have none, and the daemon records the run's thread and action (`verified`) from the
+ * guard-bound `via` after it has checked the input. It is a record: nothing about the call's
+ * authority depends on it.
  *
  * An approved action is made by `execute`, as the approver: the tool is looked up again and must
  * still be offered to the approver now (the approvals in force, their current credential,
@@ -190,11 +191,6 @@ export interface CoordinatorGatewayOptions {
   mayAct?: CoordinatorActAuthority;
   /** Absent: no approved call can be made. */
   execute?: CoordinatorExecute;
-  /**
-   * The daemon's `hello.admitFields` now (#1893). The coordinator admit field is sent only while it
-   * lists `coordinator`; absent, it is never sent.
-   */
-  admitFields?: () => readonly string[];
 }
 
 /** A call the agent asked for that changes something: an action to journal, never made by `call`. */
@@ -257,9 +253,9 @@ const ARG_REF_KEYS = ["runId", "stepRunId", "workflowId", "requestId", "artifact
 
 /**
  * The tool's arguments as the model gives them: the operator target is the gateway's to fill in, and
- * so is an action's retry key (derived from the action id) and the coordinator admit field of an
- * admission command (#1893, from the action itself). A model that sends any of them is refused by
- * the strict schema, so it can never state a different thread, action or key.
+ * so is an action's retry key (derived from the action id). A model that sends either is refused by
+ * the strict schema, and so is one that sends a coordinator record (#1893), which no public command
+ * takes, so it can never state a different thread, action or key.
  */
 function modelInput(tool: OperatorToolDefinition): z.ZodType<object> {
   const input = tool.input;
@@ -267,16 +263,7 @@ function modelInput(tool: OperatorToolDefinition): z.ZodType<object> {
   const omit: Record<string, true> = {};
   if ("target" in input.shape) omit.target = true;
   if (tool.effect !== "read" && "retry" in input.shape) omit.retry = true;
-  const narrowed = Object.keys(omit).length ? input.omit(omit) : input;
-  const command = commandWithCoordinator(tool);
-  return command ? (narrowed as z.ZodObject).extend({ command: command.omit({ coordinator: true }) }) : narrowed;
-}
-
-/** An admission command that takes the coordinator admit field (#1893): `start_workflow`, `submit_request`. */
-function commandWithCoordinator(tool: OperatorToolDefinition): z.ZodObject | undefined {
-  if (tool.effect === "read" || !(tool.input instanceof z.ZodObject)) return undefined;
-  const command: unknown = tool.input.shape.command;
-  return command instanceof z.ZodObject && "coordinator" in command.shape ? command : undefined;
+  return Object.keys(omit).length ? input.omit(omit) : input;
 }
 
 function takesRetry(tool: OperatorToolDefinition): boolean {
@@ -662,16 +649,10 @@ export class CoordinatorGateway {
         const changed = sameInput(record[COORDINATOR_PENDING_KEY], checked.snapshot, coordinatorDigest);
         if (changed) return refusedFor(changed);
       }
-      // The admit field records the thread and action this admission comes through (#1893), stated by
-      // the gateway from `via`, never by the model, and only to a daemon whose hello lists it.
-      const admit =
-        commandWithCoordinator(tool) && this.options.admitFields?.().includes("coordinator")
-          ? { workspaceId: discovery.target.workspaceId, threadId: via.coordinator, actionId: via.action }
-          : undefined;
-      const data = parsed.data as Record<string, unknown>;
+      // No coordinator record is sent (#1893): the public command has none, and the daemon records
+      // the thread and action from the `via` this call is made under, after checking the input.
       const input = {
-        ...data,
-        ...(admit ? { command: { ...(data.command as object), coordinator: admit } } : {}),
+        ...parsed.data,
         ...(takesTarget(tool) ? { target: discovery.target } : {}),
         ...(takesRetry(tool) ? { retry: { idempotencyKey: key } } : {}),
       };

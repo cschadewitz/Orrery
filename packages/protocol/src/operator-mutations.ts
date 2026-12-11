@@ -1,6 +1,6 @@
 /** Schema-only preparation. These contracts register no RPC, grant or capability. */
 import { z } from "zod";
-import { RunCoordinatorStatementSchema, SubmissionCommandSchema } from "@orrery/core/schemas";
+import { SubmissionCommandSchema } from "@orrery/core/schemas";
 import { RunsStartParamsSchema } from "./control.js";
 import { AdmissionsGetParamsSchema, RetryKeySchema } from "./admission-retry.js";
 import {
@@ -23,18 +23,15 @@ const guards = {
   expectedConfigGeneration: SubmissionCommandSchema.shape.expectedConfigGeneration.unwrap(),
 };
 /**
- * The operator admission and Request commands. Their optional `coordinator` (protocol 2.87, #1893)
- * is the field `runs.admit` takes under the same name: listed in `hello.admitFields`, recorded on the
- * run, never authority. The coordinator's gateway fills it in; a model never types it. A caller states
- * only workspace, thread and action: the daemon records whether it verified them (`attribution`).
+ * The operator admission and Request commands: the public contract `start_workflow` and
+ * `submit_request` publish over MCP. Neither takes the coordinator admit field (#1893): a caller never
+ * attaches provenance here, and the strict schemas refuse a `coordinator` key. A call this daemon's
+ * coordinator makes for an approved action is recorded `verified` by the daemon itself, from the
+ * guard-bound `via`, after these schemas have checked the input; caller-reported attribution is only
+ * on the daemon-to-daemon `runs.admit`.
  */
-export const OperatorDirectCommandSchema = RunsStartParamsSchema.omit({ idempotencyKey: true })
-  .extend({ ...guards, coordinator: RunCoordinatorStatementSchema.optional() })
-  .strict();
-export const OperatorRequestCommandSchema = SubmissionCommandSchema.extend({
-  ...guards,
-  coordinator: RunCoordinatorStatementSchema.optional(),
-});
+export const OperatorDirectCommandSchema = RunsStartParamsSchema.omit({ idempotencyKey: true }).extend(guards).strict();
+export const OperatorRequestCommandSchema = SubmissionCommandSchema.omit({ coordinator: true }).extend(guards);
 const failure = z.object({ code: z.string(), recovery: z.literal("reconcile") });
 const direct = z.discriminatedUnion("state", [
   z.strictObject({ state: z.literal("prepared"), admissionId: id }),
