@@ -70,8 +70,11 @@ export function linkedDaemonsOf(
  * another workspace stays refused, without being dialled, until it is enrolled again.
  *
  * Fail closed: a row is `reachable` only when it answered every check on one connection in the probe
- * `checkedAt` names (a probe is reused for a few seconds, so a burst of lists dials once); a lost connection, a timeout or a refusal makes it unreachable with no tools, and the row
- * keeps only when it was last heard (`lastHeardAt`). `tools` are the coordinator's read tools that
+ * `checkedAt` names (a probe is reused for a few seconds, so a burst of lists dials once, but only
+ * while the route, enrollment, credential and workspace it was made under are still the ones in force
+ * and the credential has not expired; one made under any other is never shown); a lost connection,
+ * a timeout or a refusal makes it unreachable with no tools, and the row keeps only when it was last
+ * heard (`lastHeardAt`). `tools` are the coordinator's read tools that
  * daemon offers, from its own `hello.methods` and discovery, so a daemon one release behind offers
  * fewer. What it answered is data: only ids, the protocol, a version-shaped `orreryVersion` and
  * this daemon's own tool names reach the row, and `problem.message` is always this daemon's words.
@@ -127,7 +130,10 @@ export const CoordinatorDaemonViewSchema = z.object({
   link: z.enum(LINKED_DAEMON_LINKS),
   /** It answered every check on one connection in the probe `checkedAt` names. */
   reachable: z.boolean(),
-  /** When it last answered every check; absent when it never has since this daemon started. */
+  /**
+   * When it last answered every check under the route, enrollment and credential in force now; absent
+   * when it never has since this daemon started, or since any of them changed.
+   */
   lastHeardAt: z.iso.datetime().optional(),
   /** When this daemon last tried it. */
   checkedAt: z.iso.datetime().optional(),

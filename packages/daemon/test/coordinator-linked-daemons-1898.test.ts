@@ -187,11 +187,12 @@ async function local() {
 function enroll(
   l: Awaited<ReturnType<typeof local>>,
   r: Awaited<ReturnType<typeof linked>>,
-  extra: { rotate?: boolean; expiresAt?: Date; warn?: (m: string) => void } = {},
+  extra: { rotate?: boolean; expiresAt?: Date; warn?: (m: string) => void; spec?: RemoteDaemonSpec } = {},
 ) {
+  const spec = extra.spec ?? l.spec;
   return enrollRemote({
-    remote: l.spec,
-    profile: remoteProfile(l.spec),
+    remote: spec,
+    profile: remoteProfile(spec),
     knownHostsFile: l.knownHostsFile,
     file: l.file,
     purpose: "coordinator",
@@ -459,6 +460,289 @@ describe("linked daemons (#1898)", () => {
       collections: ["runs"],
     } as never);
     expect(tools).toEqual(["discover_orrery"]);
+  });
+});
+
+/**
+ * A hold on each tunnel's `open`, after the local checks and before anything is sent: a probe
+ * waits there until released, so a test can change what is configured while it is running.
+ */
+function gate() {
+  const held: (() => void)[] = [];
+  const waiters: { n: number; resolve: () => void }[] = [];
+  let arrived = 0;
+  const state = {
+    hold: true,
+    async pass() {
+      if (!state.hold) return;
+      await new Promise<void>((resolve) => {
+        held.push(resolve);
+        arrived++;
+        for (const w of waiters.filter((x) => arrived >= x.n)) w.resolve();
+      });
+    },
+    /** Resolves once `n` probes in all have reached the hold. */
+    arrivals: (n: number) =>
+      arrived >= n ? Promise.resolve() : new Promise<void>((resolve) => waiters.push({ n, resolve })),
+    /** Lets every probe held now go on; later ones are held again unless `hold` is false. */
+    release: () => held.splice(0).forEach((go) => go()),
+  };
+  return state;
+}
+
+/**
+ * Linked daemons with caching on (`freshMs` a minute), over a configuration, workspace and clock a
+ * test changes as it goes. `box` routed to remotePort 6723 reaches `r2`, when given.
+ */
+function cached(
+  l: Awaited<ReturnType<typeof local>>,
+  r: Awaited<ReturnType<typeof linked>>,
+  options: { r2?: Awaited<ReturnType<typeof linked>>; gate?: ReturnType<typeof gate> } = {},
+) {
+  const state = { remotes: [l.spec], workspaceId: LOCAL_WORKSPACE, offset: 0 };
+  const links_ = new LinkedDaemons({
+    configDir: l.configDir,
+    config: () => ({ linked: ["box"], remotes: state.remotes }),
+    workspaceId: async () => state.workspaceId,
+    freshMs: 60_000,
+    timeoutMs: 2000,
+    tunnel: (remote) => {
+      const tunnel = (remote.remotePort === 6723 && options.r2 ? options.r2 : r).tunnel();
+      const open = tunnel.open.bind(tunnel);
+      return Object.assign(tunnel, {
+        open: async () => {
+          await options.gate?.pass();
+          return open();
+        },
+      });
+    },
+    now: () => Date.now() + state.offset,
+  });
+  return { links: links_, state };
+}
+
+describe("linked daemons: a reused probe answers only for the binding it was made under (#1898)", () => {
+  const moved = (l: Awaited<ReturnType<typeof local>>) => RemoteDaemonSpecSchema.parse({ ...l.spec, remotePort: 6723 });
+
+  describe("with a fresh probe cached", () => {
+    it("reuses it while nothing changed: one connection for a burst of lists", async () => {
+      const r = await linked();
+      const l = await local();
+      await enroll(l, r);
+      r.state.opened = 0;
+      const { links: links_ } = cached(l, r);
+      const first = await one(links_);
+      expect(first.reachable).toBe(true);
+      expect(await one(links_)).toEqual(first);
+      expect(r.state.opened).toBe(1);
+    });
+
+    it("refuses a changed config route at once, without the cached target or tools", async () => {
+      const r = await linked();
+      const l = await local();
+      await enroll(l, r);
+      r.state.opened = 0;
+      const { links: links_, state } = cached(l, r);
+      expect((await one(links_)).reachable).toBe(true);
+      state.remotes = [moved(l)];
+      const row = await one(links_);
+      expect(row).toMatchObject({ reachable: false, tools: [], problem: { reason: "route-changed" } });
+      expect(row.target).toBeUndefined();
+      expect(row.lastHeardAt).toBeUndefined();
+      expect(r.state.opened).toBe(1);
+    });
+
+    it("probes again when the route and enrollment changed to another daemon, and shows that one", async () => {
+      const r = await linked();
+      const r2 = await linked();
+      const l = await local();
+      await enroll(l, r);
+      const { links: links_, state } = cached(l, r, { r2 });
+      expect((await one(links_)).target?.workspaceId).toBe(r.workspaceId);
+      // Moved, and enrolled again over the new route, to another daemon.
+      const spec = moved(l);
+      await enroll(l, r2, { spec });
+      state.remotes = [spec];
+      r2.state.opened = 0;
+      const row = await one(links_);
+      expect(row).toMatchObject({ reachable: true, target: { workspaceId: r2.workspaceId } });
+      expect(r2.state.opened).toBe(1);
+    });
+
+    it("probes again with a rotated credential", async () => {
+      const r = await linked();
+      const l = await local();
+      await enroll(l, r);
+      const { links: links_ } = cached(l, r);
+      const first = await one(links_);
+      const rotated = await enroll(l, r, { rotate: true });
+      r.state.opened = 0;
+      const row = await one(links_);
+      expect(row.reachable).toBe(true);
+      expect(row.credentialExpiresAt).toBe(rotated.expiresAt);
+      expect(Date.parse(row.checkedAt!)).toBeGreaterThanOrEqual(Date.parse(first.checkedAt!));
+      expect(r.state.opened).toBe(1);
+    });
+
+    it("refuses at once when the credential on file is no longer the enrolled one", async () => {
+      const r = await linked();
+      const l = await local();
+      const record = await enroll(l, r);
+      r.state.opened = 0;
+      const { links: links_ } = cached(l, r);
+      expect((await one(links_)).reachable).toBe(true);
+      writeFileSync(join(l.dir, record.tokenFile!), "orca1.AAAAAAAAAAAA.synthetic\n");
+      const row = await one(links_);
+      expect(row).toMatchObject({ reachable: false, tools: [], problem: { reason: "credential-missing" } });
+      expect(r.state.opened).toBe(1);
+    });
+
+    it("refuses at once when this workspace changed", async () => {
+      const r = await linked();
+      const l = await local();
+      await enroll(l, r);
+      r.state.opened = 0;
+      const { links: links_, state } = cached(l, r);
+      expect((await one(links_)).reachable).toBe(true);
+      state.workspaceId = randomUUID();
+      const row = await one(links_);
+      expect(row).toMatchObject({ reachable: false, tools: [], problem: { reason: "workspace-changed" } });
+      expect(row.target).toBeUndefined();
+      expect(r.state.opened).toBe(1);
+    });
+
+    it("is never reused past the credential's expiry", async () => {
+      const r = await linked();
+      const l = await local();
+      const record = await enroll(l, r);
+      r.state.opened = 0;
+      const { links: links_, state } = cached(l, r);
+      // Probed a second before the credential expires, so the probe is still fresh after it.
+      state.offset = Date.parse(record.expiresAt!) - Date.now() - 1000;
+      expect((await one(links_)).reachable).toBe(true);
+      state.offset += 2000;
+      const row = await one(links_);
+      expect(row).toMatchObject({ reachable: false, tools: [], problem: { reason: "credential-expired" } });
+      expect(r.state.opened).toBe(1);
+    });
+  });
+
+  describe("with a probe running", () => {
+    /** Starts a list, waits until its probe is held at the tunnel, and returns it. */
+    async function running(links_: LinkedDaemons, g: ReturnType<typeof gate>, n = 1) {
+      const pending = links_.list();
+      await g.arrivals(n);
+      return pending;
+    }
+
+    it("discards it when the config route changed, and does not share it with a later list", async () => {
+      const r = await linked();
+      const l = await local();
+      await enroll(l, r);
+      r.state.opened = 0;
+      const g = gate();
+      const { links: links_, state } = cached(l, r, { gate: g });
+      const pending = running(links_, g);
+      await g.arrivals(1);
+      state.remotes = [moved(l)];
+      const later = links_.list();
+      g.release();
+      for (const rows of [await pending, await later]) {
+        expect(rows[0]).toMatchObject({ reachable: false, tools: [], problem: { reason: "route-changed" } });
+        expect(rows[0]!.target).toBeUndefined();
+      }
+      expect(r.state.opened).toBe(1);
+    });
+
+    it("discards it when the route and enrollment moved to another daemon, and shows that one", async () => {
+      const r = await linked();
+      const r2 = await linked();
+      const l = await local();
+      await enroll(l, r);
+      const g = gate();
+      const { links: links_, state } = cached(l, r, { r2, gate: g });
+      const pending = running(links_, g);
+      await g.arrivals(1);
+      const spec = moved(l);
+      await enroll(l, r2, { spec });
+      state.remotes = [spec];
+      g.hold = false;
+      g.release();
+      const row = (await pending)[0]!;
+      expect(row).toMatchObject({ reachable: true, target: { workspaceId: r2.workspaceId } });
+    });
+
+    it("discards it when the credential was rotated, and reads with the new one", async () => {
+      const r = await linked();
+      const l = await local();
+      await enroll(l, r);
+      const g = gate();
+      const { links: links_ } = cached(l, r, { gate: g });
+      const pending = running(links_, g);
+      await g.arrivals(1);
+      // Rotation revokes the credential the running probe holds.
+      const rotated = await enroll(l, r, { rotate: true });
+      r.state.opened = 0;
+      g.hold = false;
+      g.release();
+      const row = (await pending)[0]!;
+      expect(row).toMatchObject({ reachable: true, credentialExpiresAt: rotated.expiresAt });
+      expect(row.problem).toBeUndefined();
+      // The held probe went on (and was refused there), then one more under the new credential.
+      expect(r.state.opened).toBe(2);
+    });
+
+    it("discards it when this workspace changed", async () => {
+      const r = await linked();
+      const l = await local();
+      await enroll(l, r);
+      const g = gate();
+      const { links: links_, state } = cached(l, r, { gate: g });
+      const pending = running(links_, g);
+      await g.arrivals(1);
+      state.workspaceId = randomUUID();
+      g.release();
+      const row = (await pending)[0]!;
+      expect(row).toMatchObject({ reachable: false, tools: [], problem: { reason: "workspace-changed" } });
+      expect(row.target).toBeUndefined();
+    });
+
+    it("discards it when the credential expired while it ran", async () => {
+      const r = await linked();
+      const l = await local();
+      const record = await enroll(l, r);
+      const g = gate();
+      const { links: links_, state } = cached(l, r, { gate: g });
+      state.offset = Date.parse(record.expiresAt!) - Date.now() - 1000;
+      const pending = running(links_, g);
+      await g.arrivals(1);
+      state.offset += 2000;
+      g.release();
+      const row = (await pending)[0]!;
+      expect(row).toMatchObject({ reachable: false, tools: [], problem: { reason: "credential-expired" } });
+      // Nor is what it found reused afterwards.
+      expect((await one(links_)).problem?.reason).toBe("credential-expired");
+    });
+
+    it("says so, showing nothing it found, when the binding changes again under the second probe", async () => {
+      const r = await linked();
+      const l = await local();
+      await enroll(l, r);
+      const g = gate();
+      const { links: links_ } = cached(l, r, { gate: g });
+      const pending = running(links_, g);
+      await g.arrivals(1);
+      await enroll(l, r, { rotate: true });
+      g.release();
+      await g.arrivals(2);
+      await enroll(l, r, { rotate: true });
+      g.hold = false;
+      g.release();
+      const row = (await pending)[0]!;
+      expect(row).toMatchObject({ reachable: false, tools: [], problem: { reason: "unreachable" } });
+      expect(row.problem!.message).toMatch(/changed while it was being read/);
+      expect(row.target).toBeUndefined();
+    });
   });
 });
 

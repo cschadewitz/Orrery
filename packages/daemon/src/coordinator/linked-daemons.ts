@@ -26,6 +26,12 @@
  *    them (`checkCoordinatorAuthority`, as enrollment proves it). A daemon that names another
  *    workspace is remembered as such and not dialled again until it is enrolled again.
  *
+ * Reuse is bound. A probe is reused (while younger than `freshMs`, or while it is still running) only
+ * by a list whose local checks, run first every time, find the same binding in force: the same
+ * `remotes[]` entry, enrollment record, workspace and credential, and a credential not yet expired.
+ * When a probe ends the local checks run again, and a probe whose binding is no longer the one in
+ * force is discarded, never shown. `lastHeardAt` is likewise kept per binding.
+ *
  * Fail closed. A row is `reachable` only after a probe in which every check passed; a lost
  * connection, a timeout, a refusal or an answer that does not parse makes it unreachable with no
  * tools, keeping only when it was last heard. Nothing is guessed from an earlier answer.
@@ -35,6 +41,7 @@
  * names, chosen by the methods and collections it advertises; a refusal is reported by this daemon's
  * own words and, at most, the remote's error code. No text a remote wrote reaches the model.
  */
+import { createHash } from "node:crypto";
 import type { Duplex } from "node:stream";
 import { OrreryError, type RemoteDaemonSpec } from "@orrery/core";
 import {
@@ -140,11 +147,37 @@ export function linkedDaemonTools(
   ).map((tool) => tool.name);
 }
 
+/**
+ * Everything a probe was made under, as checked locally just before it: the `remotes[]` entry (so
+ * its route), the coordinator enrollment record (route, host keys, workspace, principal, credential
+ * id, enrollment time, credential file and expiry), this workspace's id and a fingerprint of the
+ * credential on file. A probe answers only for the binding it was made under.
+ */
+function bindingOf(remote: RemoteDaemonSpec, record: Enrollment, workspaceId: string, token: string): string {
+  return JSON.stringify({
+    remote,
+    record,
+    workspaceId,
+    credential: createHash("sha256").update(token).digest("hex"),
+  });
+}
+
+/** The local checks passed: what a probe is made with, and the binding it answers for. */
+interface Checked {
+  remote: RemoteDaemonSpec;
+  record: Enrollment;
+  token: string;
+  profile: ReturnType<typeof remoteProfile>;
+  binding: string;
+}
+
 export class LinkedDaemons {
-  private readonly probes = new Map<string, Probe>();
-  /** When each daemon last answered every check. */
-  private readonly heard = new Map<string, number>();
-  private readonly inFlight = new Map<string, Promise<Probe>>();
+  /** Each daemon's last probe, with the binding it was made under: reused only under that binding. */
+  private readonly probes = new Map<string, { binding: string; probe: Probe }>();
+  /** When each daemon last answered every check, under which binding: shown only under that one. */
+  private readonly heard = new Map<string, { binding: string; at: number }>();
+  /** The probe running for each daemon, and its binding: shared only by a list under that binding. */
+  private readonly inFlight = new Map<string, { binding: string; probe: Promise<Probe> }>();
   /**
    * Enrollments whose daemon answered as another workspace: `<id>` to the enrollment's credential
    * id and time. Not dialled again while the record is that one.
@@ -159,25 +192,29 @@ export class LinkedDaemons {
 
   /** Every configured linked daemon, probed now (or within `freshMs`), in configuration order. */
   async list(): Promise<CoordinatorDaemonView[]> {
-    const { linked, remotes } = this.options.config();
-    const ids = [...new Set(linked)];
-    return Promise.all(
-      ids.map(async (id) => {
-        const remote = remotes.find((r) => r.id === id);
-        const probe = await this.probe(id, remote);
-        return this.view(id, remote, probe);
-      }),
-    );
+    const ids = [...new Set(this.options.config().linked)];
+    return Promise.all(ids.map((id) => this.row(id)));
   }
 
-  private view(id: string, remote: RemoteDaemonSpec | undefined, probe: Probe): CoordinatorDaemonView {
+  /** The id's `remotes[]` entry as configured now. */
+  private remoteOf(id: string): RemoteDaemonSpec | undefined {
+    return this.options.config().remotes.find((r) => r.id === id);
+  }
+
+  private view(
+    id: string,
+    remote: RemoteDaemonSpec | undefined,
+    probe: Probe,
+    binding?: string,
+  ): CoordinatorDaemonView {
     const heard = this.heard.get(id);
+    const heardAt = heard && binding !== undefined && heard.binding === binding ? heard.at : undefined;
     return {
       id,
       name: (remote?.name ?? id).slice(0, 200),
       link: "dial",
       reachable: probe.reachable,
-      ...(heard !== undefined ? { lastHeardAt: new Date(heard).toISOString() } : {}),
+      ...(heardAt !== undefined ? { lastHeardAt: new Date(heardAt).toISOString() } : {}),
       checkedAt: new Date(probe.at).toISOString(),
       ...(probe.target ? { target: probe.target } : {}),
       ...(probe.protocol ? { protocol: probe.protocol } : {}),
@@ -188,29 +225,96 @@ export class LinkedDaemons {
     };
   }
 
-  /** One probe of `id`, shared with any already running, or the last one while it is fresh. */
-  private probe(id: string, remote: RemoteDaemonSpec | undefined): Promise<Probe> {
-    const last = this.probes.get(id);
-    if (last && this.now() - last.at < (this.options.freshMs ?? 10_000)) return Promise.resolve(last);
-    const running = this.inFlight.get(id);
-    if (running) return running;
-    const next = this.run(id, remote)
-      .then((probe) => {
-        this.probes.set(id, probe);
-        if (probe.reachable) this.heard.set(id, probe.at);
-        return probe;
-      })
-      .finally(() => this.inFlight.delete(id));
-    this.inFlight.set(id, next);
-    return next;
+  /** A probe that went no further than the local checks. */
+  private refusal(error: Refused, expiry?: string): Probe {
+    return {
+      at: this.now(),
+      reachable: false,
+      tools: [],
+      ...(expiry ? { credentialExpiresAt: expiry } : {}),
+      problem: { reason: error.reason, message: error.message.slice(0, 500) },
+    };
   }
 
-  private async run(id: string, remote: RemoteDaemonSpec | undefined): Promise<Probe> {
-    let expiry: string | undefined;
+  /** The local checks, now: the binding in force, or the refusal to show instead. */
+  private async current(id: string): Promise<Checked | Probe> {
+    const remote = this.remoteOf(id);
     try {
-      const { record, token, profile } = await this.checkLocally(id, remote);
-      expiry = record.expiresAt;
-      const found = await this.ask(remote!, record, token, profile);
+      return await this.checkLocally(id, remote);
+    } catch (error) {
+      return this.refusal(
+        error instanceof Refused ? error : new Refused("unreachable", `Linked daemon ${id} could not be read.`),
+      );
+    }
+  }
+
+  /**
+   * One row. The local checks run first, every time, so a probe is only ever reused (fresh, or
+   * already running) under the binding they find in force now, and never once its credential has
+   * expired. When a probe ends, the checks run again: a probe whose binding is no longer the one in
+   * force is discarded, never shown, and one probe is made under the new binding; should that one
+   * be overtaken too, the row is unreachable and says so.
+   */
+  private async row(id: string): Promise<CoordinatorDaemonView> {
+    for (let attempt = 0; ; attempt++) {
+      const checked = await this.current(id);
+      if (!("binding" in checked)) return this.view(id, this.remoteOf(id), checked);
+      const { binding } = checked;
+      const last = this.probes.get(id);
+      if (last && last.binding === binding && this.fresh(last.probe, checked.record))
+        return this.view(id, checked.remote, last.probe, binding);
+      const probe = await this.probe(id, checked);
+      const after = await this.current(id);
+      if (!("binding" in after)) return this.view(id, this.remoteOf(id), after);
+      if (after.binding === binding) return this.view(id, after.remote, probe, binding);
+      if (attempt >= 1)
+        return this.view(
+          id,
+          after.remote,
+          this.refusal(
+            new Refused(
+              "unreachable",
+              `The configuration, enrollment or credential of ${id} changed while it was being read; nothing it said is used.`,
+            ),
+            after.record.expiresAt,
+          ),
+          after.binding,
+        );
+    }
+  }
+
+  /** A probe is reused while it is younger than `freshMs` and its credential has not expired. */
+  private fresh(probe: Probe, record: Enrollment): boolean {
+    const now = this.now();
+    if (now - probe.at >= (this.options.freshMs ?? 10_000)) return false;
+    return record.expiresAt === undefined || Date.parse(record.expiresAt) > now;
+  }
+
+  /** The probe running under this binding, or a new one; a probe under another binding is not shared. */
+  private probe(id: string, checked: Checked): Promise<Probe> {
+    const running = this.inFlight.get(id);
+    if (running && running.binding === checked.binding) return running.probe;
+    const entry = {
+      binding: checked.binding,
+      probe: this.run(id, checked).then((probe) => {
+        this.probes.set(id, { binding: checked.binding, probe });
+        if (probe.reachable) this.heard.set(id, { binding: checked.binding, at: probe.at });
+        return probe;
+      }),
+    };
+    void entry.probe
+      .finally(() => {
+        if (this.inFlight.get(id) === entry) this.inFlight.delete(id);
+      })
+      .catch(() => undefined);
+    this.inFlight.set(id, entry);
+    return entry.probe;
+  }
+
+  private async run(id: string, checked: Checked): Promise<Probe> {
+    const expiry = checked.record.expiresAt;
+    try {
+      const found = await this.ask(checked.remote, checked.record, checked.token, checked.profile);
       return { at: this.now(), reachable: true, ...found, ...(expiry ? { credentialExpiresAt: expiry } : {}) };
     } catch (error) {
       const problem =
@@ -228,7 +332,7 @@ export class LinkedDaemons {
   }
 
   /** Every check that needs nothing from the network: refused here, nothing is sent anywhere. */
-  private async checkLocally(id: string, remote: RemoteDaemonSpec | undefined) {
+  private async checkLocally(id: string, remote: RemoteDaemonSpec | undefined): Promise<Checked> {
     const enroll = `Run \`orrery remote enroll ${id} --coordinator\`, or enroll it for the coordinator in Settings.`;
     if (!remote)
       throw new Refused("not-configured", `coordinator.linkedDaemons names ${id}, which remotes[] no longer has.`);
@@ -291,7 +395,7 @@ export class LinkedDaemons {
         "credential-missing",
         `The coordinator credential enrolled for ${id} is not on file as enrolled. Nothing was sent. ${enroll}`,
       );
-    return { record, token, profile };
+    return { remote, record, token, profile, binding: bindingOf(remote, record, workspaceId, token) };
   }
 
   /** On one pinned connection: `hello`, then discovery, each checked before anything more is asked. */
