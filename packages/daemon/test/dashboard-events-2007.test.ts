@@ -112,7 +112,7 @@ function send(
 
 /** An open event stream, read as it arrives. */
 class Stream {
-  /** Each chunk as the daemon's writes reached this end, in order. */
+  /** Each socket read, in order. A read may hold several frames or part of one. */
   readonly chunks: string[] = [];
   readonly ended: Promise<void>;
   private waiters: (() => void)[] = [];
@@ -147,10 +147,17 @@ class Stream {
     return this.chunks.join("");
   }
 
-  /** The invalidations received so far, as a page decodes them. */
+  /** The text of the frames received whole so far: a frame still arriving is left out. */
+  get frames(): string {
+    const text = this.text;
+    const end = text.lastIndexOf("\n\n");
+    return end < 0 ? "" : text.slice(0, end + 2);
+  }
+
+  /** The invalidations received whole so far, as a page decodes them across reads. */
   events(): DashboardInvalidatedParams[] {
     const out: DashboardInvalidatedParams[] = [];
-    for (const block of this.text.split("\n\n")) {
+    for (const block of this.frames.split("\n\n")) {
       if (!block.trim() || block.startsWith(":")) continue;
       const lines = block.split("\n");
       expect(lines).toHaveLength(2);
@@ -176,7 +183,7 @@ class Stream {
   }
 
   async opened(): Promise<this> {
-    while (!this.text.startsWith(": open\n\n") && !this.over) await new Promise<void>((r) => this.waiters.push(r));
+    while (!this.frames.startsWith(": open\n\n") && !this.over) await new Promise<void>((r) => this.waiters.push(r));
     return this;
   }
 
@@ -292,8 +299,8 @@ describe("the event stream on each listener", () => {
       expect(opened.headers["content-security-policy"]).toContain("default-src 'none'");
       expect(opened.headers["x-content-type-options"]).toBe("nosniff");
       expect(opened.headers["set-cookie"]).toBeUndefined();
-      // The opening comment arrived by itself, before anything changed.
-      expect(opened.chunks[0]).toBe(": open\n\n");
+      // The opening comment arrived before anything changed, and nothing else with it.
+      expect(opened.text).toBe(": open\n\n");
       expect(opened.events()).toEqual([]);
 
       const seq = await h.append(paused(h.runs.alice));
@@ -309,9 +316,14 @@ describe("the event stream on each listener", () => {
         ]),
       );
       for (const params of opened.events()) expect(DASHBOARD_SESSION_COLLECTIONS).toContain(params.collection);
-      // Every event reached this end whole. Events written back to back may arrive in one read
-      // (the socket can join them), but no read ends partway through an event.
-      for (const chunk of opened.chunks.slice(1)) expect(chunk).toMatch(/^(event: [^\n]+\ndata: [^\n]+\n\n)+$/);
+      // Unbuffered: the change's events reached the page while the response was still open and
+      // before any later change was made. Frames are parsed across reads, so this does not depend
+      // on how the socket split them.
+      expect(opened.frames).toMatch(/^: open\n\n(event: dashboard\.invalidated\ndata: [^\n]+\n\n)+$/);
+      const first = opened.events().length;
+      const later = await h.append(paused(h.runs.alice));
+      await opened.waitFor((params) => params.collection === "runs" && params.seq === later);
+      expect(opened.events().length).toBeGreaterThan(first);
       opened.destroy();
       // The next listener's run change must not be held back by this one's interval.
       await new Promise((resolve) => setTimeout(resolve, 1100));
