@@ -31,7 +31,11 @@ export const DEVICE_PUSH_FILE = "device-push.json";
 
 const Id = z.string().regex(/^[A-Za-z0-9][A-Za-z0-9_-]{7,63}$/);
 
-export const DevicePolicyRecordSchema = z.object({ mode: z.enum(["read-only", "commands"]) });
+export const DevicePolicyRecordSchema = z.object({
+  mode: z.enum(["read-only", "commands"]),
+  /** Absent is `none`: artifact bodies stay on the desktop unless the owner granted more. */
+  artifactBodies: z.enum(["none", "allowlisted"]).optional(),
+});
 
 export const DeviceRecordSchema = z.object({
   enrollmentId: Id,
