@@ -12,12 +12,18 @@
  * - **Bound to identity.** The observation must be the requested `eventId` under the requested
  *   binding and that binding's repository, and the text must be the one the source verified against
  *   the observation's `contentDigest`. Any other answer from the source is refused, never shown.
- * - **Rechecked after every await.** Reading the binding, the observation and protected storage
- *   takes time, during which a credential can be revoked, a binding unenrolled or an observation
- *   compacted. After the text is read, the binding and the observation are read again and must be
- *   unchanged, and then, with nothing left to await, `mayReadPayload` is asked again. A change
- *   refuses the call and no text is sent. Envelope-only reads (`intake.list`, and `intake.get`
- *   without `payload`) never open protected storage and are not held to the text's rule.
+ *   The binding is held to its `generation` as well as its id, so a binding removed and enrolled
+ *   again under the same id is a different binding.
+ * - **One snapshot at the disclosure boundary.** Reading the binding, the observation and
+ *   protected storage takes time, during which a credential can be revoked, a binding unenrolled
+ *   or rebound, or an observation compacted. After the text is read, the binding and the
+ *   observation are read again in one `current` call, which the source answers from a single
+ *   consistent state taken no earlier than the call: the binding must be at the same generation
+ *   and the observation unchanged, both in that one state. That is the last await; then, with
+ *   nothing awaited after it, `mayReadPayload` is asked again. A change refuses the call and no
+ *   text is sent. A change the source commits after that state is taken is ordered after this
+ *   read, as for any read. Envelope-only reads (`intake.list`, and `intake.get` without
+ *   `payload`) never open protected storage and are not held to the text's rule.
  */
 import { OrreryError, type FeedbackEvent } from "@orrery/core";
 import {
@@ -45,14 +51,37 @@ export interface IntakePayload {
   line?: number | undefined;
 }
 
+/** A binding as the intake reads hold it: its repository, and the generation it was read at. */
+export interface IntakeBinding {
+  /** The repository the binding watches, by provider id. */
+  repositoryId: number;
+  /**
+   * Changes on every change to the binding, and never repeats for a binding id: a binding removed
+   * and enrolled again under the same id has a different generation, though its revision restarts.
+   */
+  generation: string;
+}
+
+/** The binding and one of its observations, read together from one consistent state. */
+export interface IntakeSnapshot {
+  /** Absent when no such binding is in this workspace. */
+  binding: IntakeBinding | undefined;
+  /** Absent when the binding has no such observation. */
+  event: FeedbackEvent | undefined;
+}
+
 /** What the reads need from the intake journal and protected storage, and nothing that writes. */
 export interface IntakeReadSource {
-  /** The repository the binding watches, by provider id; absent when no such binding is in this workspace. */
-  bindingRepository(bindingId: string): Promise<number | undefined>;
+  /** The binding, by id; absent when no such binding is in this workspace. */
+  binding(bindingId: string): Promise<IntakeBinding | undefined>;
   /** The binding's observations with `observationSeq` above `after`, in order, at most `limit`. */
   events(bindingId: string, page: { after?: number | undefined; limit: number }): Promise<readonly FeedbackEvent[]>;
-  /** One observation, by Orrery's id. */
-  event(bindingId: string, eventId: string): Promise<FeedbackEvent | undefined>;
+  /**
+   * The binding and one observation (by Orrery's id) as they both stand at one moment, no earlier
+   * than this call: one read of one consistent state, never two reads that something could change
+   * between. The disclosure check of `intake.get` is decided on this answer alone.
+   */
+  current(bindingId: string, eventId: string): Promise<IntakeSnapshot>;
   /** The observation's text; absent when compaction removed it. */
   payload(event: FeedbackEvent): Promise<IntakePayload | undefined>;
 }
@@ -135,11 +164,12 @@ function payloadView(payload: IntakePayload | undefined): IntakePayloadView {
 export function intakeModel(options: IntakeModelOptions): IntakeModel {
   const { source } = options;
   const now = options.now ?? (() => new Date());
-  const known = async (bindingId: string): Promise<number> => {
-    const repositoryId = await source.bindingRepository(bindingId);
-    if (repositoryId === undefined)
-      throw new OrreryError("TRIGGER_NOT_FOUND", `no feedback trigger '${bindingId}' in this workspace`, { bindingId });
-    return repositoryId;
+  const unknownBinding = (bindingId: string) =>
+    new OrreryError("TRIGGER_NOT_FOUND", `no feedback trigger '${bindingId}' in this workspace`, { bindingId });
+  const known = async (bindingId: string): Promise<IntakeBinding> => {
+    const binding = await source.binding(bindingId);
+    if (binding === undefined) throw unknownBinding(bindingId);
+    return binding;
   };
   return {
     async list(params) {
@@ -161,8 +191,8 @@ export function intakeModel(options: IntakeModelOptions): IntakeModel {
       const asOf = now().toISOString();
       // Refused before anything is read, so a caller without the grant learns nothing from timing.
       if (params.payload && !options.mayReadPayload(invocation)) throw authForbidden();
-      const repositoryId = await known(params.bindingId);
-      const event = await source.event(params.bindingId, params.eventId);
+      const { binding, event } = await source.current(params.bindingId, params.eventId);
+      if (!binding) throw unknownBinding(params.bindingId);
       if (!event)
         throw new OrreryError("TRIGGER_NOT_FOUND", `no intake event '${params.eventId}' for this trigger`, {
           bindingId: params.bindingId,
@@ -171,7 +201,7 @@ export function intakeModel(options: IntakeModelOptions): IntakeModel {
       if (
         event.eventId !== params.eventId ||
         event.source.bindingId !== params.bindingId ||
-        event.source.repositoryId !== repositoryId
+        event.source.repositoryId !== binding.repositoryId
       )
         throw mismatch(params, "an observation");
       if (!params.payload) return { event: intakeEventView(event), asOf };
@@ -180,13 +210,13 @@ export function intakeModel(options: IntakeModelOptions): IntakeModel {
       const stored = await source.payload(event);
       if (stored && stored.contentDigest !== event.contentDigest) throw mismatch(params, "feedback text");
       const payload = payloadView(stored);
-      // Everything above awaited. Read the binding and the observation again: the text goes only
-      // with the observation it was read for, under the binding it was asked through.
-      if ((await source.bindingRepository(params.bindingId)) !== repositoryId)
-        throw new OrreryError("TRIGGER_NOT_FOUND", `no feedback trigger '${params.bindingId}' in this workspace`, {
-          bindingId: params.bindingId,
-        });
-      if (!sameObservation(event, await source.event(params.bindingId, params.eventId)))
+      // Everything above awaited. Read the binding and the observation again, together, in one
+      // snapshot: the text goes only with the observation it was read for, under the binding it
+      // was asked through, at the generation it was read at. This is the last await.
+      const latest = await source.current(params.bindingId, params.eventId);
+      if (!latest.binding || latest.binding.repositoryId !== binding.repositoryId)
+        throw unknownBinding(params.bindingId);
+      if (latest.binding.generation !== binding.generation || !sameObservation(event, latest.event))
         throw changedDuringRead(params);
       // The last check, with nothing awaited after it: the credential as it stands now.
       if (!options.mayReadPayload(invocation)) throw authForbidden();

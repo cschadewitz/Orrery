@@ -23,7 +23,7 @@ import {
 } from "@orrery/core";
 import type { TriggerEventCountsView } from "@orrery/protocol";
 import type { TriggerChange, TriggerSourceHealth, TriggersReadSource } from "../src/triggers-model.js";
-import type { IntakePayload, IntakeReadSource } from "../src/intake-model.js";
+import type { IntakeBinding, IntakePayload, IntakeReadSource } from "../src/intake-model.js";
 
 export const sha = (c: string) => c.repeat(40);
 export const digest = (c: string) => `sha256:${c.repeat(64)}`;
@@ -300,9 +300,11 @@ export function observation(seq: number, overrides: Partial<FeedbackEvent> = {})
 }
 
 /**
- * An intake source over frozen observations and payloads, with its calls counted. `hold()` makes
- * the next payload read wait until released, so a test can revoke a credential, unenroll the
- * binding or change the observation while the text is being read.
+ * An intake source over frozen observations and payloads, with its calls counted. `hold(method)`
+ * makes the next `payload` or `current` read wait until released, so a test can revoke a
+ * credential, unenroll or rebind the binding or change the observation while the text is being
+ * read, or while the final disclosure snapshot is in flight. `current` answers from the state as
+ * it stands when it is answered, which is no earlier than the call, as the contract requires.
  */
 export function fakeIntakeSource(input: {
   /** Binding id to the repository it watches. */
@@ -311,14 +313,26 @@ export function fakeIntakeSource(input: {
   payloads: Record<string, Omit<IntakePayload, "contentDigest"> & { contentDigest?: string }>;
 }) {
   const records = frozen(structuredClone(input));
-  const bindings = new Map(Object.entries(records.bindings));
+  let generations = 0;
+  const enrolled = (repositoryId: number): IntakeBinding => ({ repositoryId, generation: `g${++generations}` });
+  const bindings = new Map(Object.entries(records.bindings).map(([id, repo]) => [id, enrolled(repo)]));
   let events = [...records.events];
   const calls: string[] = [];
-  let held: { entered: () => void; release: Promise<void> } | undefined;
+  type Method = "payload" | "current";
+  const held = new Map<Method, { entered: () => void; release: Promise<void> }>();
+  const gate = async (method: Method) => {
+    const next = held.get(method);
+    held.delete(method);
+    if (next) {
+      next.entered();
+      await next.release;
+    }
+  };
   const source: IntakeReadSource = {
-    async bindingRepository(bindingId) {
-      calls.push("bindingRepository");
-      return bindings.get(bindingId);
+    async binding(bindingId) {
+      calls.push("binding");
+      const binding = bindings.get(bindingId);
+      return binding && { ...binding };
     },
     async events(bindingId, page) {
       calls.push("events");
@@ -327,18 +341,19 @@ export function fakeIntakeSource(input: {
         .sort((a, b) => a.observationSeq - b.observationSeq)
         .slice(0, page.limit);
     },
-    async event(bindingId, eventId) {
-      calls.push("event");
-      return events.find((e) => e.source.bindingId === bindingId && e.eventId === eventId);
+    async current(bindingId, eventId) {
+      calls.push("current");
+      await gate("current");
+      // Both from the one state as it stands now, with nothing awaited between them.
+      const binding = bindings.get(bindingId);
+      return {
+        binding: binding && { ...binding },
+        event: events.find((e) => e.source.bindingId === bindingId && e.eventId === eventId),
+      };
     },
     async payload(event) {
       calls.push("payload");
-      const gate = held;
-      held = undefined;
-      if (gate) {
-        gate.entered();
-        await gate.release;
-      }
+      await gate("payload");
       const stored = event.payloadRef === undefined ? undefined : records.payloads[event.payloadRef];
       return stored ? { contentDigest: event.contentDigest, ...stored } : undefined;
     },
@@ -346,16 +361,22 @@ export function fakeIntakeSource(input: {
   return {
     source,
     calls,
-    /** The next payload read waits: `entered` resolves when it starts, `release()` lets it finish. */
-    hold() {
+    /** The next `method` read waits: `entered` resolves when it starts, `release()` lets it finish. */
+    hold(method: Method = "payload") {
       let release!: () => void;
       let entered!: () => void;
       const started = new Promise<void>((resolve) => (entered = resolve));
-      held = { entered, release: new Promise<void>((resolve) => (release = resolve)) };
+      held.set(method, { entered, release: new Promise<void>((resolve) => (release = resolve)) });
       return { entered: started, release: () => release() };
     },
     unbind: (bindingId: string) => bindings.delete(bindingId),
-    rebind: (bindingId: string, repositoryId: number) => bindings.set(bindingId, repositoryId),
+    /** Bind the id to a repository: a new enrollment, so a new generation even for the same repository. */
+    rebind: (bindingId: string, repositoryId: number) => bindings.set(bindingId, enrolled(repositoryId)),
+    /** Any other change to the binding (a pause, a new reviewer): same repository, next generation. */
+    change: (bindingId: string) => {
+      const binding = bindings.get(bindingId);
+      if (binding) bindings.set(bindingId, enrolled(binding.repositoryId));
+    },
     /** Replace an observation by id, as compaction or a later scan would. */
     replace: (event: FeedbackEvent) => {
       events = events.map((e) => (e.eventId === event.eventId ? frozen(structuredClone(event)) : e));
