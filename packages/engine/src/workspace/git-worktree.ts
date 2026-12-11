@@ -4,7 +4,7 @@
  * AgentHost.exec.
  */
 import { type AgentHost, shellQuote } from "@orrery/agents";
-import { OrreryError, type Workspace } from "@orrery/core";
+import { OrreryError, type GitRefAllowance, type Workspace } from "@orrery/core";
 import {
   gitRefRefusal,
   type ForkWorkspaceInput,
@@ -39,7 +39,7 @@ export class GitWorktreeProvider implements WorkspaceProvider {
   constructor(private readonly o: GitWorktreeProviderOptions) {}
 
   /** Only an owned root (`isolateRoots`) takes a named ref: each such run gets its own checkout. */
-  async checkRef(ref: string, allowedGitRef?: string): Promise<string> {
+  async checkRef(ref: string, allowedGitRef?: GitRefAllowance): Promise<string> {
     if (!this.o.isolateRoots)
       throw gitRefRefusal(ref, "the remote's workspace gives runs their own checkout only with isolateRoots");
     return new OwnedRootWorktree(this.o).checkRef(ref, allowedGitRef);
