@@ -113,7 +113,7 @@ export interface OpenSessionSubagent {
   background?: boolean | undefined;
 }
 
-/** How long a stdio stand-in has, once the agent took the session, to be confirmed served (#1855). */
+/** How long a stdio stand-in has, once the agent took the session, to be listed as ready (#1855). */
 export const STDIO_FALLBACK_CONFIRM_MS = 5_000;
 
 export interface OpenSessionOptions {
@@ -239,7 +239,7 @@ export interface OpenSessionOptions {
      * is reviewed.
      */
     readonly stdioFallback?: boolean;
-    /** How long a stand-in has, after `session/new`, to be confirmed served (`STDIO_FALLBACK_CONFIRM_MS`). */
+    /** How long a stand-in has, after `session/new`, to be listed as ready (`STDIO_FALLBACK_CONFIRM_MS`). */
     readonly stdioFallbackConfirmMs?: number;
   };
   /** How long a relayed MCP server has to finish starting (`MCP_RELAY_START_TIMEOUT_MS`). */
@@ -1343,7 +1343,7 @@ async function openPlanned(
   const mcpServers = fillMcpSecrets(secretPlan, secretValues);
   /** Orrery's own local servers the agent was actually given (#376), once `session/new` says. */
   let servedLocal: string[] = [];
-  /** The stdio stand-ins asked for (#1855), until each is confirmed served or released. */
+  /** The stdio stand-ins asked for (#1855), until each is ready and served, or released. */
   const fallbacks: { name: string; fallback: LocalMcpStdioFallback }[] = [];
   // Only Orrery's own named servers over the relay, the configured ones in `session/new` (#376).
   const localOnly = !opts.relayMcpServers && opts.relayLocalOnly !== undefined;
@@ -1675,7 +1675,7 @@ async function openPlanned(
     // daemon on loopback), and only where the caller opted in (`relayLocalOnly.stdioFallback`).
     // Their environment can hold a session token, so every value is redacted from what Orrery
     // records; the agent itself sees it (see `relayLocalOnly.stdioFallback`). A stand-in is said to
-    // be served only once confirmed, after `session/new`; one that is not is released.
+    // be served only once ready, after `session/new`; one that is not is released.
     const stdioLocal: acp.McpServer[] = [];
     if (
       localOnly &&
@@ -1764,8 +1764,10 @@ async function openPlanned(
       acpSessionId = created.sessionId;
       configOptions = normalizeSessionConfig(created);
     }
-    // The agent took the session: a stand-in it started has listed its tools by now, or does
-    // within the wait. Only a confirmed one is served; the others' credentials are revoked.
+    // The agent took the session: a listing made with a stand-in's credential has come by now,
+    // or comes within the wait. That is readiness (something holding the credential reached
+    // Orrery), not proof the stand-in made it, nor isolation. Only a ready one is served; the
+    // others' credentials are revoked.
     const confirmMs = opts.relayLocalOnly?.stdioFallbackConfirmMs ?? STDIO_FALLBACK_CONFIRM_MS;
     for (const { name, fallback } of fallbacks.splice(0)) {
       if ((await fallback.served?.(confirmMs)) === true) servedLocal.push(name);

@@ -2,8 +2,9 @@
  * The stdio stand-in for Orrery's own servers (#1855): an agent without MCP over ACP is given a
  * local server's `stdioFallback` in `session/new` (`orrery mcp --toolset peers`), with its
  * environment redacted, only where the caller opted in; an agent that takes the relay, or one the
- * session does not accept, is never asked for it. It is said to be served only once confirmed, and
- * released (its token revoked) when it is not, or when the open fails. Synthetic values only.
+ * session does not accept, is never asked for it. It is said to be served only once a listing made
+ * with its credential shows readiness, and released (its token revoked) when none comes, or when
+ * the open fails. Synthetic values only.
  */
 import { mkdtemp, readFile, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
@@ -114,7 +115,7 @@ describe("stdio stand-ins for Orrery's own servers (#1855)", () => {
     expect(servers).toEqual([]);
   });
 
-  it("does not say a stand-in is served until it is confirmed, and releases one that is not", async () => {
+  it("does not say a stand-in is served until it is ready, and releases one that is not", async () => {
     const { session, asked, servers } = await open({ mcpOverAcp: false, served: false });
     expect(asked.count).toBe(1);
     expect(servers).toEqual([expect.objectContaining({ name: "orrery-peers" })]);
