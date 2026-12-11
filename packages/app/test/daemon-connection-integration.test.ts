@@ -1198,13 +1198,55 @@ it("main forwards only current-client and current-subscription diagnostic facts"
   expect(shell.keyWrap).not.toHaveBeenCalled();
 });
 
+it("main broadcasts only the current client's notifications to windows (#1883)", async () => {
+  directory = await mkdtemp(join(tmpdir(), "orrery-notification-client-ipc-"));
+  shell.userData = directory;
+  vi.stubEnv("ORRERY_DAEMON_URL", "http://localhost:9999");
+  const { DaemonClient } = await import("../src/client/daemon-client.js");
+  const notifications: NonNullable<Parameters<DaemonClient["subscribe"]>[0]>["onNotification"][] = [];
+  vi.spyOn(DaemonClient.prototype, "subscribe").mockImplementation((options) => {
+    notifications.push(options.onNotification);
+    return { close: vi.fn() } as unknown as DaemonSubscription;
+  });
+  await import("../src/main/index.js");
+  const workspace = shell.workspace!;
+  await workspace.connect();
+  const update = (text: string) => ({
+    kind: "notification" as const,
+    method: "coordinator.update" as const,
+    params: {
+      subscriptionId: "sub",
+      threadId: "thr_01M4MA2C7QZ8Y5D3N0K6WXR4TB",
+      turnId: "turn_1",
+      updates: [{ kind: "text" as const, text }],
+      at: "2026-12-10T09:00:00Z",
+    },
+  });
+  const broadcast = () => shell.sent.mock.calls.filter(([channel]) => channel === "orrery:notification");
+  notifications[0]!(update("first daemon"));
+  expect(broadcast()).toHaveLength(1);
+  await workspace.open("/archive/.orrery");
+  shell.sent.mockClear();
+  // A frame the replaced daemon's stream delivers late would be tagged with the new target's epoch.
+  notifications[0]!(update("late, from the first daemon"));
+  expect(broadcast()).toEqual([]);
+  notifications[1]!(update("second daemon"));
+  expect(broadcast()).toHaveLength(1);
+});
+
 it.each(["quit", "updater pause"] as const)(
   "main removes power observation on %s and suppresses later facts",
   async (stop) => {
     directory = await mkdtemp(join(tmpdir(), "orrery-power-facts-ipc-"));
     shell.userData = directory;
     shell.startReady = true;
-    vi.stubGlobal("process", { ...process, platform: stop === "quit" ? "win32" : "darwin" });
+    // A packaged app always has resourcesPath; the updater supervisor joins it at import. Point it
+    // at a synthetic absolute path beside the temp directory, which nothing here creates.
+    vi.stubGlobal("process", {
+      ...process,
+      platform: stop === "quit" ? "win32" : "darwin",
+      resourcesPath: `${directory}-resources`,
+    });
     shell.packaged = true;
     if (stop === "updater pause")
       shell.replacementBootstrap = {

@@ -296,6 +296,35 @@ it("reviews executable availability and requires explicit saved-config binding w
   expect(bindConfiguration).toHaveBeenCalledExactlyOnceWith(id);
   expect(f.firstRun.connect).not.toHaveBeenCalled();
 });
+it("shows an unexpected Bind failure's code with only Bind's own recovery instruction (#1839)", async () => {
+  const id = "22222222-2222-4222-8222-222222222222";
+  const reviewConfiguration = vi.fn(async () => ({
+    ok: true as const,
+    result: {
+      state: "configuration-review" as const,
+      review: { id, revision: "synthetic revision", agentCount: 1, checks: [toolCheck("missing")] },
+    },
+  }));
+  const bindConfiguration = vi.fn(async () => ({
+    ok: false as const,
+    error: {
+      code: "AGENT_TRANSPORT",
+      message:
+        "Binding the reviewed saved configuration did not complete (FIRST_RUN_WINDOWS_UNAVAILABLE). Existing files were preserved.",
+    },
+  }));
+  setup({ reviewConfiguration, bindConfiguration });
+  await act(async () =>
+    fireEvent.click(await screen.findByRole("button", { name: "Review saved configuration for reopening" })),
+  );
+  await act(async () => fireEvent.click(screen.getByRole("button", { name: "Bind reviewed saved configuration" })));
+  // The refusal shown for this Bind: the main process's reason, then Bind's one recovery instruction.
+  const text = document.querySelector(".orrery-first-run__refusal")?.textContent ?? "";
+  expect(text).toContain("(FIRST_RUN_WINDOWS_UNAVAILABLE)");
+  expect(text).toContain("Keep the existing workspace and ownership evidence.");
+  expect(text.split("Read setup again").length - 1).toBe(1);
+  expect(text).not.toContain("fresh empty workspace");
+});
 it("shows fixed recovery instructions while withholding arbitrary native error text", async () => {
   const f = setup();
   await screen.findByText("Explicit owned directories required.");

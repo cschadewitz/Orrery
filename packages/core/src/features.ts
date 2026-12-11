@@ -57,11 +57,25 @@ export const FEATURES: readonly FeatureFlag[] = [
       "Run Codex through its app-server: agents with driver: codex-app-server open sessions instead of being refused.",
   },
   {
+    name: "coordinator",
+    stage: "incubating",
+    issue: 1875,
+    summary:
+      "A chat coordinator in the daemon that reads runs freely and acts only on a person's approval or a bounded mandate.",
+  },
+  {
     name: "docker-images",
     stage: "incubating",
     issue: 1857,
     summary:
       "Run the daemon in a container: the proxy socket a TLS sidecar fronts, saved HTTPS connections and Add a machine's Docker path in the app, and the agent namespace preflight.",
+  },
+  {
+    name: "feedback-triggers",
+    stage: "incubating",
+    issue: 1852,
+    summary:
+      "Address review feedback on enrolled GitHub pull requests unattended: poll, batch per pull request, run address-feedback, and publish the tested commit and one summary comment.",
   },
   {
     name: "project-memory",
