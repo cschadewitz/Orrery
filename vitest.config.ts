@@ -50,6 +50,7 @@ export default defineConfig({
     include: [
       "packages/*/test/**/*.test.ts",
       "packages/app/renderer/test/**/*.test.{ts,tsx}",
+      "packages/dashboard/test/**/*.test.tsx",
       "tools/test/**/*.test.js",
     ],
     // One directory per run that test child processes are prebuilt into, instead of each

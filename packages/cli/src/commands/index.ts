@@ -3,6 +3,7 @@
  * flags and an output sink; `main.ts` handles argument parsing and errors.
  */
 import { tailnetIngressRequest } from "./tailnet-ingress.js";
+import { serveDashboardOption } from "../dashboard.js";
 import { assertNoUnownedFirstRunMutation } from "@orrery/protocol/first-run-fence";
 import { firstRunRequiresExplicitContinuationRecovery } from "../first-run-recovery-fence.js";
 import { continuationRecoveryLog } from "../continuation-recovery-log.js";
@@ -1151,6 +1152,9 @@ async function serveDaemon(ctx: CommandContext, installedPluginRelease?: Install
   validateDeployment(auth, (ctx.flags.host as string | undefined) ?? "127.0.0.1");
   // The tailnet ingress (#1645): refused here, before anything starts, unless it may be enabled.
   const tailnetIngress = await tailnetIngressRequest(ctx.flags);
+  // The daemon dashboard (#2008): with the incubating flag on, the embedded web bundle and the
+  // listeners ORRERY_DASHBOARD_LISTENERS names (none by default). Read before anything starts.
+  const dashboard = await serveDashboardOption();
   // Secret references are delivered only under the run owner's current grant (#336).
   app.orchestrator.secretUse = authDir
     ? credentialSecretUse({
@@ -1443,6 +1447,7 @@ async function serveDaemon(ctx: CommandContext, installedPluginRelease?: Install
     ...(tailnetIngress
       ? { tailnetIngress: { socketPath: tailnetIngress.socketPath, appCapability: tailnetIngress.appCapability } }
       : {}),
+    ...(dashboard ? { dashboard } : {}),
     port,
     orreryVersion: ORRERY_VERSION,
     storeDir,

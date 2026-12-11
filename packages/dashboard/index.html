@@ -1,0 +1,17 @@
+<!doctype html>
+<!-- The daemon dashboard's shell (#2008). The daemon serves it with a Content-Security-Policy of
+     `default-src 'none'; script-src 'self'; style-src 'self'; ...` (packages/daemon/src/dashboard/
+     headers.ts), so this document holds no inline script, no inline style and no style attribute:
+     the module below is the only script, and it imports the stylesheets. -->
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="referrer" content="no-referrer" />
+    <title>Orrery dashboard</title>
+  </head>
+  <body class="orrery">
+    <div id="root"></div>
+    <script type="module" src="/src/main.tsx"></script>
+  </body>
+</html>

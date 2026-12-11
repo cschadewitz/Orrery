@@ -92,6 +92,7 @@ import { prepareIngressSocket } from "./tailnet-ingress.js";
 import { DASHBOARD_FLAG, dashboardMount, type DashboardListener, type DashboardOptions } from "./dashboard/options.js";
 import { DASHBOARD_FACADE_READS } from "./dashboard/facade.js";
 import { isDashboardPath, routeDashboard } from "./dashboard/routes.js";
+import { setDashboardHeaders } from "./dashboard/headers.js";
 
 export interface DaemonOptions extends MethodContext {
   runtimeIdle?: ReturnType<typeof daemonExecutionRuntime> | undefined;
@@ -1178,6 +1179,8 @@ export async function startDaemon(opts: DaemonOptions): Promise<DaemonHandle> {
       // The gate decides no caller here; each route checks its own cookie and Origin. A path no
       // route answers gets the same 404 as any other unknown path.
       if (dashboard?.listeners.has(name) && isDashboardPath(path)) {
+        // The policy headers go on every answer under /dashboard/, the gate's refusals included.
+        setDashboardHeaders(res);
         const ingress = gate.admitTransport(req, "http");
         if (!ingress.ok) {
           const refusal = refusalOf(ingress);

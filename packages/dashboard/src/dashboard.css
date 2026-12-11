@@ -1,0 +1,38 @@
+/* The dashboard shell's layout (#2008). Token-bound like every app stylesheet: `pnpm run
+   lint:css` rejects a literal colour, size or duration here (docs/design/RULES.md rule 1).
+   The page is a stack of content, so it scrolls at its root. */
+html,
+body {
+  margin: 0;
+  min-height: 100%;
+}
+.orrery-dashboard {
+  display: flex;
+  flex-direction: column;
+  min-height: 100vh;
+  background: var(--surface-base);
+}
+.orrery-dashboard__header {
+  display: flex;
+  align-items: baseline;
+  gap: var(--space-3);
+  padding: var(--space-3) var(--space-4);
+  border-bottom: var(--stroke-hairline) solid var(--border-hairline);
+}
+/* type: title */
+.orrery-dashboard__title {
+  margin: 0;
+}
+/* type: caption */
+.orrery-dashboard__meta {
+  color: var(--ink-secondary);
+}
+.orrery-dashboard__main {
+  flex: 1;
+  display: flex;
+  padding: var(--space-4);
+  overflow-y: auto;
+}
+.orrery-dashboard__main > .orrery-state {
+  flex: 1;
+}

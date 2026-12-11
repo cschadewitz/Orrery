@@ -3,9 +3,11 @@
  * listener that carries the dashboard. `handlerFor` in `server.ts` asks it before its own 404,
  * and only after the listener's `TransportGate` admitted the request.
  *
- * The table is empty: this is the seam only. Sessions and the read facade's routes arrive with
- * #2006, static files with #2008. Until then every path under `/dashboard/` that the gate admits
- * falls through to the daemon's ordinary 404, whether or not a dashboard is mounted.
+ * The table holds the static files (#2008, `static.ts`): the web bundle's shell and assets, for
+ * every path under `/dashboard/` except `/dashboard/api/`. Sessions and the read facade's routes
+ * arrive with #2006; until then a path under `/dashboard/api/` that the gate admits falls through
+ * to the daemon's ordinary 404. Every response under `/dashboard/` carries `DASHBOARD_HEADERS`
+ * (`headers.ts`), which `handlerFor` sets before the gate runs.
  *
  * What every route slice owes, and what this file holds it to:
  *
@@ -26,6 +28,7 @@
 import type { IncomingMessage, ServerResponse } from "node:http";
 import type { TransportAdmission } from "../auth/transport.js";
 import type { DashboardListener, DashboardMount } from "./options.js";
+import { STATIC_ROUTE } from "./static.js";
 
 /** One request for a path under `/dashboard/`, on a listener that carries the dashboard. */
 export interface DashboardRequest {
@@ -58,7 +61,7 @@ export interface DashboardRoute {
 }
 
 /** Tried in order; the first that `matches` takes the request. */
-const ROUTES: readonly DashboardRoute[] = [];
+const ROUTES: readonly DashboardRoute[] = [STATIC_ROUTE];
 
 /** Whether `path` (no query string) belongs to the dashboard. */
 export function isDashboardPath(path: string): boolean {
