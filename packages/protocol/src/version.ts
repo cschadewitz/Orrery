@@ -505,7 +505,28 @@ export type ProtocolVersion = z.infer<typeof ProtocolVersionSchema>;
  * `hooks.revoke` and the hook error codes, 2.133 `hooks.test`, 2.134 deliveries, 2.135 a `hook`
  * `via`, 2.136 the internal relay, 2.137-2.139 spare.
  */
-export const PROTOCOL_VERSION: ProtocolVersion = { major: 2, minor: 131 };
+/**
+ * 2.132 (#1944, the hooks branch's block; incubating flag `hooks`) adds `hooks.trust` and
+ * `hooks.revoke` under the owner-only `hooks.trust` permission: trust in two steps (without
+ * `reviewed` the answer is the review and nothing is trusted; with it, exactly that or
+ * `REVISION_STALE`), audited by reference and digests. It adds the error codes `HOOK_UNTRUSTED`,
+ * `HOOK_REFUSED` and `HOOK_BLOCKED`, sent only by these methods and by hooks, which a 2.131 client
+ * already reads as codes it does not know. `hooks.changed` is now also sent when trust changes
+ * through the daemon. New method names and codes: additions.
+ */
+/**
+ * 2.133 (#1944) adds `hooks.test` (`hooks.trust`): one run of a trusted hook against a fixture or
+ * a recorded event through the delivery's own launch checks, runner and containment, its decision
+ * reported from a verified end only and never applied; nothing is recorded. A new method: an
+ * addition.
+ */
+/**
+ * 2.134 (#1944) adds `hooks.deliveries.list` (`config.read`, a run's deliveries only to a caller
+ * that may read the run) and `hooks.deliveries.retry` (`hooks.trust`): a `failed` delivery with an
+ * attempt left goes back to `pending` under the same `deliveryId`. The acts of 2.132-2.134 are
+ * absent from a `--read-only` daemon. New methods: additions.
+ */
+export const PROTOCOL_VERSION: ProtocolVersion = { major: 2, minor: 134 };
 
 /**
  * The previous major this build still speaks, as its last minor, or `undefined` when there is

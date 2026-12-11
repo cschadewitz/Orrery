@@ -792,8 +792,27 @@ export async function startDaemon(opts: DaemonOptions): Promise<DaemonHandle> {
   if (opts.remotesSource) ctx.remotes = remotesModel(opts.remotesSource);
   if (opts.memorySource) ctx.memory = memoryModel(opts.memorySource);
   if (opts.hooksSource && featureEnabled("hooks")) {
-    ctx.hooks = hooksModel(opts.hooksSource);
+    // The owner's acts (#1944) only beside `control`: a --read-only daemon reads hooks, never acts.
+    const { acts, ...reads } = opts.hooksSource;
+    ctx.hooks = hooksModel(ctx.control && acts ? { ...reads, acts } : reads);
     opts.hooksSource.onModel?.(ctx.hooks);
+    if (ctx.hooks.acting)
+      ctx.hookActor = (invocation) => {
+        const bound = principalOf(invocation);
+        if (!bound) throw authRequired();
+        let principal = bound.principal;
+        if (auth.mode === "token") {
+          // The caller as it is now: a revoked or narrowed credential stops acting.
+          const credentialId = principal.credentialId;
+          if (!credentialId) throw authRequired();
+          const latest = auth.credentials.current(credentialId);
+          if (!latest.ok) throw authInvalid();
+          if (latest.principal.id !== principal.id) throw authForbidden();
+          principal = latest.principal;
+        }
+        if (!holds(principal, "hooks.trust")) throw authForbidden();
+        return { principal, audit: auth.audit ?? { record: () => undefined }, transport: bound.meta.transport };
+      };
   }
   if (opts.hostResourceSource && identity && auth.mode === "token") {
     const resources = new HostResourceReadModel(identity, opts.hostResourceSource);

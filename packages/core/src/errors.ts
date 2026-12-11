@@ -127,6 +127,22 @@ export type OrreryErrorCode =
    * under a new key, to work from where the ref is now.
    */
   | "GIT_REF_MOVED"
+  /**
+   * Hooks (#1944, protocol 2.132; incubating flag `hooks`): the hook is not trusted now, so it may
+   * not run. `details` has `hookRef` and `reason` (`HookUntrustedReason`: never trusted or
+   * revoked, its definition or program changed or moved, its program unreadable, its pinned copy
+   * damaged). Trust it again (`hooks.trust`) after reviewing it.
+   */
+  | "HOOK_UNTRUSTED"
+  /**
+   * Hooks (#1944, 2.132): a hook was refused, by fixed code in `details.reason`: a `run.admit` hook
+   * blocked the run, or `hooks.test` will not run this hook here (disabled, no handler of its kind,
+   * a program inside a directory agents can write, no containment on this host, the event or its
+   * context unavailable). Nothing ran.
+   */
+  | "HOOK_REFUSED"
+  /** Hooks (2.132): a `step.pre` gate blocked the step before it did anything. Not retried. */
+  | "HOOK_BLOCKED"
   | "INTERNAL";
 
 export class OrreryError extends Error {

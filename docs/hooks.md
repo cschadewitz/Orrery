@@ -155,6 +155,7 @@ case checks the refusal. They cover the cases they name, within the limits
 | `packages/daemon/src/hook-trust.ts` | The `hooks.trust` acts and their audit lines (`trustHookAs`, `revokeHookAs`). |
 | `packages/daemon/src/hook-trust-attention.ts` | Untrusted hooks as attention items (`HookTrustAttention`). |
 | `packages/cli/src/commands/hooks.ts` | `orrery hooks pending`, `orrery hooks trust <ref>`, `orrery hooks revoke <ref>`. |
+| `packages/daemon/src/hooks-model.ts` | `hooks.trust`, `hooks.revoke`, `hooks.test`, `hooks.deliveries.*` over the daemon (#1944). |
 | `packages/cli/src/hook-trust-serve.ts` | What `orrery serve` wires with the flag on. |
 
 The envelope builder is `buildHookEnvelope(event, context)` in `packages/engine/src/hooks/`
@@ -241,7 +242,50 @@ payload. Nothing appends it yet: the dispatcher is not wired into `orrery serve`
 `agent.permission` rule's `hooks` and a permission ask's `context.hook` (`HookAskNoteSchema`) are
 written by the tool gates (#1939, below); the lifecycle bus carries the rule's `hooks` into
 `permission.decided`. Trust changes made by `orrery hooks trust` in another process do not send
-`hooks.changed` until trust moves into the daemon (#1944).
+`hooks.changed`; those made through the daemon (2.132) do.
+
+**The owner's acts (#1944, 2.132-2.134)** are in `hooksModel` beside the reads, given
+(`HooksModelOptions.acts`) only to a daemon with `control`, never `--read-only`, and only with the
+flag on (with it off each answers `PROTOCOL_METHOD`). `hooks.trust`, `hooks.revoke`, `hooks.test`
+and `hooks.deliveries.retry` need `hooks.trust`, the owner's; `hooks.deliveries.list` is a read
+under `config.read`.
+
+- `hooks.trust` is the CLI's two steps over the wire: without `reviewed` it answers the review
+  (`HookTrustStore.inspect`) and trusts nothing; with it, `trustHookAs` trusts exactly that or
+  refuses `REVISION_STALE`. `hooks.revoke` is `revokeHookAs`. Both are audited by the acts
+  themselves (reference and digests only) and say `hooks.changed`; a trust or revoke also
+  re-reviews the untrusted-hook attention items. A reference the active generation does not
+  declare is `HOOK_REFUSED` (`not-declared`) for trust; a revoke ends its record regardless.
+- `hooks.test` is `testHook` (`packages/engine/src/hooks/test-run.ts`): the delivery's own
+  launch checks (`hookLaunch`: trust afresh, the pinned copy, writable roots), this host's
+  containment, the runner and the envelope builder, with a fresh delivery id of its own. **A test
+  runs the real program and may have external effects** (whatever the program does: files outside
+  its scratch directory, the network, other services). That nothing is recorded in a journal and
+  no gate is changed does not make it an effect-free preview. Writable roots come only from the
+  daemon's authoritative resolver (`HooksTestSource.roots`: the configuration's roots and every
+  live session's); there is no fallback to the configuration's roots. Without that resolver, or
+  when it throws, the test is `HOOK_REFUSED` (`writable-roots-unavailable`) before the trust check
+  and before anything starts, and a daemon without one leaves `hooks.test` out of its method table
+  (`PROTOCOL_METHOD`). `orrery serve` cannot answer live sessions' roots yet, so it does not offer
+  `hooks.test` at all; the model and its tests are in place for when it can. Untrusted
+  is `HOOK_UNTRUSTED` with the trust store's reason; disabled, no command, an event the hook does
+  not name, a program in a writable root, no containment, a missing run context or an envelope over
+  its bound is `HOOK_REFUSED` with a fixed `reason`, before anything starts. The decision is
+  reported only from a verified end, as a delivery would take it; on a cgroup-only host the answer
+  is `failed: completion-unverified`. Nothing is recorded or applied, and the answer carries fixed
+  codes, ids, completion, exit code and duration only, never what the hook wrote. A fixture's run
+  and step context are the caller's own; a recorded event needs the run to be readable by the
+  caller and a source of run context, which `orrery serve` does not have yet, so there it is
+  `HOOK_REFUSED` (`event-unavailable`). The secrets a hook's `env` names are not delivered to a
+  test run by `orrery serve` (no secret source is wired), so such a hook fails `secret`.
+- `hooks.deliveries.list` lists the journal's deliveries (ids, states, attempts, fixed codes,
+  completion, exit code, duration), filtered exactly as a last outcome is: a run's only for a
+  caller that may read the run, a plan's or memory journal's only for one that reads every run,
+  the daemon's own for any `config.read` holder. Never a daemon event's payload or a log's key.
+- `hooks.deliveries.retry` reopens a `failed` delivery with an attempt left in the journal
+  (`HookJournal.reopen`, `hook.delivery.reopened`): `pending` again under the same `deliveryId`,
+  from the attempt it failed on, its next attempt a redelivery. The dispatcher delivers it at its
+  next `recover()`; with the dispatcher not wired into `orrery serve`, nothing runs it there yet.
 
 **The tool gates (#1939).** `tool.pre` and `permission.request` hooks are asked where Orrery decides a
 tool call in its own process, through `ToolHooks` (`packages/agents/src/tool-hooks.ts`, exported
@@ -877,8 +921,8 @@ to every run.
   reads the original again: changing it after the check cannot change what runs.
 - **Untrusted hooks on load:** every generation the daemon loads or applies is checked the same
   way; each enabled hook in a counted source that is not trusted is an attention item, logged
-  once with its reference and reason (`HookTrustAttention`), until the surfaces in #1944 and
-  #1946 show them.
+  once with its reference and reason (`HookTrustAttention`); `hooks.list` shows each hook's trust
+  state, `hooks.trust` (2.132) trusts it over the wire, and #1946 shows them in the app.
 - **Refused locations:** a program or interpreter whose real path lies inside a workspace root, a
   git worktree root, an agent's `writePaths` or `additionalDirectories` is refused, so an agent
   cannot edit a hook it is subject to. Real paths resolve links and junctions through the
@@ -978,13 +1022,14 @@ payload.
 
 ## Permissions and protocol
 
-A new permission, `hooks.trust`, covers trust, revoke and test. It is in the owner preset only,
-held only while the flag is on, and stored apart from the other permissions (as the memory
-permissions are) so an older release still reads the credentials file. Reads use `config.read`
+A new permission, `hooks.trust`, covers trust, revoke, test and retrying a delivery. It is in the
+owner preset only, held only while the flag is on, and stored apart from the other permissions (as
+the memory permissions are) so an older release still reads the credentials file. Reads use `config.read`
 ([Daemon security](daemon-security.md)).
 
-The workstream holds protocol minors **2.130-2.139**. 2.130 and 2.131 are used (#1938); the
-branch renumbers them above `main` when it lands, and the renumbering is noted in #1950.
+The workstream holds protocol minors **2.130-2.139**. 2.130 and 2.131 are used (#1938), and
+2.132-2.134 (#1944); the branch renumbers them above `main` when it lands, and the renumbering is
+noted in #1950.
 
 | Minor | Adds | Issue |
 | --- | --- | --- |

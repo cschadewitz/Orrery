@@ -25,7 +25,11 @@
 import { z } from "zod";
 // The node-free subpath, not the package root: the renderer bundles this package. See runs.ts.
 import {
+  HOOK_DECISION_VALUES,
+  HookEnvelopeRunSchema,
+  HookEnvelopeStepSchema,
   HookEventNameSchema,
+  LifecycleEventSchema,
   HookRefSchema,
   HookRanIdSchema,
   HookReasonCodeSchema,
@@ -159,3 +163,232 @@ export const HookAskNoteSchema = z
   })
   .strict();
 export type HookAskNote = z.infer<typeof HookAskNoteSchema>;
+
+/**
+ * Hooks over the daemon, the owner's acts (#1944, protocol 2.132-2.134; incubating flag `hooks`,
+ * docs/hooks.md "Permissions and protocol"). All behind the flag, as the reads are: with it off
+ * they are `PROTOCOL_METHOD` and not in `hello.methods`.
+ *
+ * - 2.132 `hooks.trust`, `hooks.revoke` (`hooks.trust`, owner preset only): trust is two steps, as
+ *   `orrery hooks trust` is. Without `reviewed`, `hooks.trust` trusts nothing and answers the
+ *   review (definition digest, program path and digest, interpreter path); with it, the store
+ *   trusts exactly that or refuses `REVISION_STALE` if the definition or program changed since.
+ *   Applying a configuration never trusts anything. Each act is audited by reference and digests
+ *   only. The error codes `HOOK_UNTRUSTED`, `HOOK_REFUSED` and `HOOK_BLOCKED` are this minor's.
+ * - 2.133 `hooks.test` (`hooks.trust`): one run of a trusted hook against a fixture event or a
+ *   recorded one, through the delivery's own launch checks, runner and containment. Its decision
+ *   is reported, never applied; nothing is recorded. Fixed codes and ids only. It runs the real
+ *   program, which may have external effects: no journal or gate change is not "no effects". Only
+ *   after the daemon's authoritative writable-roots check: a daemon without one does not offer it,
+ *   and a missing or failing check is `HOOK_REFUSED` (`writable-roots-unavailable`).
+ * - 2.134 `hooks.deliveries.list` (`config.read`; a delivery in a run only to a caller that may
+ *   read that run, as `hooks.list`'s last outcome) and `hooks.deliveries.retry` (`hooks.trust`):
+ *   a `failed` delivery with an attempt left goes back to `pending` under the same `deliveryId`.
+ *
+ * The acts (`hooks.trust`, `hooks.revoke`, `hooks.test`, `hooks.deliveries.retry`) are absent from
+ * a `--read-only` daemon; `hooks.deliveries.list` is a read and is not.
+ */
+export const HOOKS_TRUST_METHOD = "hooks.trust";
+export const HOOKS_REVOKE_METHOD = "hooks.revoke";
+export const HOOKS_TEST_METHOD = "hooks.test";
+export const HOOKS_DELIVERIES_LIST_METHOD = "hooks.deliveries.list";
+export const HOOKS_DELIVERIES_RETRY_METHOD = "hooks.deliveries.retry";
+/** The acts: owner-only (`hooks.trust`), and absent from a `--read-only` daemon. */
+export const HOOK_ACT_METHODS = [
+  HOOKS_TRUST_METHOD,
+  HOOKS_REVOKE_METHOD,
+  HOOKS_TEST_METHOD,
+  HOOKS_DELIVERIES_RETRY_METHOD,
+] as const;
+
+/** The hook error codes (2.132). `details.hookRef` names the hook; `details.reason` is a fixed code. */
+export const HOOK_ERROR_CODES = ["HOOK_UNTRUSTED", "HOOK_REFUSED", "HOOK_BLOCKED"] as const;
+
+/** Why `hooks.test` (or `hooks.trust`, `hooks.deliveries.retry`) refused, `HOOK_REFUSED`'s `details.reason`. */
+export const HOOK_REFUSAL_REASONS = [
+  "not-declared",
+  "disabled",
+  "handler-unavailable",
+  "event-not-handled",
+  "event-invalid",
+  "event-unavailable",
+  "context-unavailable",
+  "envelope-too-large",
+  "program-in-writable-root",
+  "trust-check-failed",
+  "writable-roots-unavailable",
+  "no-containment",
+  "delivery-unknown",
+] as const;
+
+const Digest = z.string().regex(/^sha256:[0-9a-f]{64}$/, "a sha256:<hex> digest");
+
+/** What trusting a hook would record (`HookTrustStore.inspect`): what the owner reviews. */
+export const HookTrustReviewViewSchema = z
+  .object({
+    hookRef: HookRefSchema,
+    definitionDigest: Digest,
+    /** The program's real path on the daemon's host. */
+    programPath: z.string().min(1).optional(),
+    programDigest: Digest.optional(),
+    /** The interpreter's or shell's absolute path. */
+    interpreterPath: z.string().min(1).optional(),
+  })
+  .strict();
+export type HookTrustReviewView = z.infer<typeof HookTrustReviewViewSchema>;
+
+export const HooksTrustParamsSchema = z
+  .object({
+    hookRef: HookRefSchema,
+    /**
+     * Exactly what was reviewed, from a `hooks.trust` answer without it. Absent: nothing is
+     * trusted, and the answer is the review.
+     */
+    reviewed: z
+      .object({
+        definitionDigest: Digest,
+        programDigest: Digest.optional(),
+        interpreterPath: z.string().min(1).optional(),
+      })
+      .strict()
+      .optional(),
+  })
+  .strict();
+export type HooksTrustParams = z.infer<typeof HooksTrustParamsSchema>;
+
+export const HooksTrustResultSchema = z.discriminatedUnion("trusted", [
+  z.object({ trusted: z.literal(false), review: HookTrustReviewViewSchema, asOf: z.string() }).strict(),
+  z
+    .object({
+      trusted: z.literal(true),
+      hookRef: HookRefSchema,
+      trustHash: Digest,
+      programDigest: Digest.optional(),
+      trustedAt: z.string(),
+      asOf: z.string(),
+    })
+    .strict(),
+]);
+export type HooksTrustResult = z.infer<typeof HooksTrustResultSchema>;
+
+export const HooksRevokeParamsSchema = z.object({ hookRef: HookRefSchema }).strict();
+export type HooksRevokeParams = z.infer<typeof HooksRevokeParamsSchema>;
+/** `revoked: false` when the hook was not trusted. Applies at every run's next hook call. */
+export const HooksRevokeResultSchema = z
+  .object({ hookRef: HookRefSchema, revoked: z.boolean(), asOf: z.string() })
+  .strict();
+export type HooksRevokeResult = z.infer<typeof HooksRevokeResultSchema>;
+
+/**
+ * The event `hooks.test` runs a hook against: a fixture (a version 1 lifecycle event, with the run
+ * and step context its envelope needs when it names them), or a recorded event of a run the caller
+ * may read, by its log's `seq` (and `index` among the lifecycle events that record maps to).
+ */
+export const HookTestFixtureSchema = z
+  .object({
+    event: LifecycleEventSchema,
+    run: HookEnvelopeRunSchema.optional(),
+    step: HookEnvelopeStepSchema.optional(),
+  })
+  .strict();
+export const HookTestRecordedSchema = z
+  .object({
+    runId: z.string().min(1),
+    seq: z.number().int().nonnegative(),
+    index: z.number().int().nonnegative().optional(),
+  })
+  .strict();
+
+export const HooksTestParamsSchema = z
+  .object({
+    hookRef: HookRefSchema,
+    fixture: HookTestFixtureSchema.optional(),
+    recorded: HookTestRecordedSchema.optional(),
+  })
+  .strict()
+  .refine((params) => (params.fixture === undefined) !== (params.recorded === undefined), {
+    message: "name exactly one of fixture and recorded",
+  });
+export type HooksTestParams = z.infer<typeof HooksTestParamsSchema>;
+
+/**
+ * One test run. `decision` only from a verified end (the pid-namespace route); elsewhere `outcome`
+ * is `failed` with `completion-unverified`, as a delivery would not take the answer either. Never
+ * stdout, stderr, a reason, context or note the hook wrote.
+ */
+export const HooksTestResultSchema = z
+  .object({
+    hookRef: HookRefSchema,
+    /** The test's own delivery id; never a recorded delivery's. */
+    deliveryId: z.string(),
+    event: HookEventNameSchema,
+    /** Whether its matcher and scope take the event; it runs either way. */
+    matched: z.boolean(),
+    outcome: z.enum(["ok", "failed"]),
+    decision: z.enum(HOOK_DECISION_VALUES).optional(),
+    reasonCode: HookReasonCodeSchema.optional(),
+    completion: z.enum(["verified", "observed", "unknown", "not-started"]),
+    containment: z.enum(["pid-namespace", "cgroup"]).optional(),
+    exitCode: z.number().int().nullable(),
+    durationMs: z.number().int().nonnegative(),
+    asOf: z.string(),
+  })
+  .strict();
+export type HooksTestResult = z.infer<typeof HooksTestResultSchema>;
+
+/** One delivery from the hook journal: ids, states, attempt numbers and fixed codes only. */
+export const HookDeliveryViewSchema = z
+  .object({
+    deliveryId: z.string(),
+    hookRef: HookRefSchema,
+    hookId: HookRanIdSchema,
+    event: HookEventNameSchema,
+    /** Which log its event is in. */
+    source: z.enum(["run", "plan", "memory", "daemon"]),
+    state: z.enum(["pending", "running", "succeeded", "failed", "skipped"]),
+    reasonCode: HookReasonCodeSchema.optional(),
+    attempts: z.number().int().nonnegative(),
+    /** How many times it was retried after failing (`hooks.deliveries.retry`); absent when never. */
+    reopened: z.number().int().positive().optional(),
+    runId: z.string().optional(),
+    stepRunId: z.string().optional(),
+    openedAt: z.string(),
+    updatedAt: z.string(),
+    /** A pending delivery waiting out its backoff: not before this time. */
+    notBefore: z.string().optional(),
+    completion: z.enum(["verified", "observed", "unknown", "not-started"]).optional(),
+    exitCode: z.number().int().nullable().optional(),
+    durationMs: z.number().int().nonnegative().optional(),
+  })
+  .strict();
+export type HookDeliveryView = z.infer<typeof HookDeliveryViewSchema>;
+
+export const HOOK_DELIVERIES_LIMIT = 500;
+
+export const HooksDeliveriesListParamsSchema = z
+  .object({
+    hookRef: HookRefSchema.optional(),
+    runId: z.string().min(1).optional(),
+    state: z.enum(["pending", "running", "succeeded", "failed", "skipped"]).optional(),
+    /** At most this many, most recently changed first; 100 by default. */
+    limit: z.number().int().min(1).max(HOOK_DELIVERIES_LIMIT).optional(),
+  })
+  .strict();
+export type HooksDeliveriesListParams = z.infer<typeof HooksDeliveriesListParamsSchema>;
+
+export const HooksDeliveriesListResultSchema = z.object({
+  /** Most recently changed first. */
+  deliveries: z.array(HookDeliveryViewSchema),
+  /** More matched than `limit`. */
+  truncated: z.boolean(),
+  asOf: z.string(),
+});
+export type HooksDeliveriesListResult = z.infer<typeof HooksDeliveriesListResultSchema>;
+
+export const HooksDeliveriesRetryParamsSchema = z.object({ deliveryId: z.string().min(1) }).strict();
+export type HooksDeliveriesRetryParams = z.infer<typeof HooksDeliveriesRetryParamsSchema>;
+/** The delivery, `pending` again under the same id. */
+export const HooksDeliveriesRetryResultSchema = z
+  .object({ delivery: HookDeliveryViewSchema, asOf: z.string() })
+  .strict();
+export type HooksDeliveriesRetryResult = z.infer<typeof HooksDeliveriesRetryResultSchema>;

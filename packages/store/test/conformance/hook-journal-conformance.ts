@@ -260,5 +260,62 @@ export function runHookJournalConformance(backend: HookJournalBackend): void {
           expect(after).toMatchObject([{ deliveryId: deliveryIdOf(17), state: "running", attempts: 1 }]);
         });
       });
+
+    it("reopens a failed delivery under its own id (#1944): a new round from the attempt it failed on", async () => {
+      await withJournal(async ({ journal, reopen }) => {
+        const id = deliveryIdOf(9);
+        await journal.open(JOURNAL, opening(9));
+        await journal.start(JOURNAL, id, 1);
+        await journal.settle(JOURNAL, id, 1, { state: "failed", reason: "completion-unverified" });
+        // Only from failed, in the next round, with the attempts it has.
+        await expect(journal.reopen(JOURNAL, id, { round: 2, attempts: 1 })).rejects.toThrow(code("REVISION_STALE"));
+        await expect(journal.reopen(JOURNAL, id, { round: 1, attempts: 0 })).rejects.toThrow(code("REVISION_STALE"));
+        const reopened = await journal.reopen(JOURNAL, id, { round: 1, attempts: 1 });
+        expect(reopened).toMatchObject({
+          fresh: true,
+          delivery: { deliveryId: id, state: "pending", attempts: 1, reopened: 1 },
+        });
+        expect(reopened.delivery.reason).toBeUndefined();
+        // The same reopen again is a replay; the earlier round's end replays as itself.
+        expect(await reopen().reopen(JOURNAL, id, { round: 1, attempts: 1 })).toMatchObject({ fresh: false });
+        expect(
+          await reopen().settle(JOURNAL, id, 1, { state: "failed", reason: "completion-unverified" }),
+        ).toMatchObject({ fresh: false });
+        expect((await reopen().deliveries(JOURNAL))[0]).toMatchObject({ state: "pending" });
+        const two = await journal.start(JOURNAL, id, 2);
+        expect(two.delivery).toMatchObject({ state: "running", attempts: 2 });
+        const done = await journal.settle(JOURNAL, id, 2, { state: "succeeded" });
+        expect(done.delivery).toMatchObject({ state: "succeeded", reopened: 1 });
+        const records = await reopen().read(JOURNAL);
+        expect(records.map((r) => r.type)).toEqual([
+          "hook.delivery.opened",
+          "hook.delivery.started",
+          "hook.delivery.settled",
+          "hook.delivery.reopened",
+          "hook.delivery.started",
+          "hook.delivery.settled",
+        ]);
+        expect(records.find((r) => r.type === "hook.delivery.started" && r.attempt === 2)).toMatchObject({
+          redelivery: true,
+        });
+        // A succeeded delivery is not reopened.
+        await expect(journal.reopen(JOURNAL, id, { round: 2, attempts: 2 })).rejects.toThrow(code("REVISION_STALE"));
+      });
+    });
+
+    it("does not reopen a delivery with no attempt left", async () => {
+      await withJournal(async ({ journal }) => {
+        const id = deliveryIdOf(10);
+        await journal.open(JOURNAL, opening(10));
+        for (let attempt = 1; attempt <= 5; attempt++) {
+          await journal.start(JOURNAL, id, attempt);
+          if (attempt < 5) await journal.retry(JOURNAL, id, attempt, { reason: "spawn" });
+        }
+        await journal.settle(JOURNAL, id, 5, { state: "failed", reason: "spawn" });
+        // Five attempts is the most a delivery has: the change itself is refused before any I/O.
+        await expect(journal.reopen(JOURNAL, id, { round: 1, attempts: 5 })).rejects.toThrow();
+        expect(await journal.read(JOURNAL)).toHaveLength(11);
+      });
+    });
   });
 }

@@ -70,3 +70,4 @@ export * from "./hooks/launch.js";
 export * from "./hooks/dispatcher.js";
 export * from "./hooks/ran.js";
 export * from "./hooks/tool-gate.js";
+export * from "./hooks/test-run.js";

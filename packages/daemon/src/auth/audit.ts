@@ -72,6 +72,9 @@ const TARGET_KEYS = [
   "agentId",
   "subscriptionId",
   "action",
+  // Hooks (#1944): which hook, which delivery. Ids only.
+  "hookRef",
+  "deliveryId",
 ] as const;
 
 export function targetOf(
