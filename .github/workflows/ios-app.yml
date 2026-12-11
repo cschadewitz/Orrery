@@ -131,8 +131,8 @@ jobs:
             CODE_SIGNING_ALLOWED=NO
 
       # Proof of what ran, from the result bundle: every test case with its result and counts,
-      # each screen at both text sizes, and each screen's accessibility audit (the `audit.*`
-      # screenshot is kept only after the audit returned). Written to the job summary and
+      # each screen at both text sizes, and each screen's accessibility audit (the `audit-*`
+      # screenshot is kept only after the audit passed; the issues of one that failed are listed). Written to the job summary and
       # uploaded as ios-app-evidence. Fails if any expected test or audit is missing.
       - name: Export screenshots
         if: ${{ always() }}
