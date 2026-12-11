@@ -120,12 +120,14 @@ describe("docker-image.yml", () => {
     expect(rebuild["continue-on-error"]).toBeUndefined();
   });
 
-  it("weekly: reads the release list on its own, fails when it cannot check, and pins one digest for both scans", () => {
+  it("weekly: reads every release page in the lookup, fails when it cannot check, and pins one digest for both scans", () => {
     const steps = workflow.jobs.published.steps;
     const newest = steps.find((s) => s.name === "The newest published image");
-    // Not inside a command substitution or a for-list, where a failed lookup reads as no releases.
-    expect(newest.run).toMatch(/^\s*gh api "repos\/\$REPO\/releases\?per_page=30" > "\$releases"$/m);
-    expect(newest.run).not.toMatch(/\$\(gh api/);
+    // The lookup pages through the whole release list itself (docker-published-image.test.js);
+    // no one-page `gh api ...releases?per_page=N` window decides absence here.
+    expect(newest.run).toContain('node tools/docker/published-image.mjs --image "$PUBLISHED_IMAGE" --repo "$REPO"');
+    expect(newest.env.GH_TOKEN).toBe("${{ github.token }}");
+    expect(newest.run).not.toMatch(/gh api|releases\?per_page/);
     expect(newest.run).toContain("set -euo pipefail");
     expect(newest.run).toMatch(
       /if ! node tools\/docker\/published-image\.mjs[^\n]*\n[^\n]*::error::could not check[\s\S]*?exit 1/,

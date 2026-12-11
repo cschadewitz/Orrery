@@ -81,8 +81,10 @@ Usually the fix is the next base-digest bump (Dependabot) with its `debian-packa
 Monday the same workflow scans the newest published image for both architectures, both pinned to
 the index digest it resolved, and fails on a new fixable Critical. It skips the scan only when
 `tools/docker/published-image.mjs` verifies that nothing is published (each release tag answers
-404, or there is no public repository and no published release records an image); when the
-registry or the release list cannot be read, the run fails instead of passing unscanned.
+404, or there is no public repository and no published release records an image). It reads every
+page of the release list until it finds an image, so an image on an older release is never missed;
+when the registry or any page of the release list cannot be read, the run fails instead of passing
+unscanned.
 
 ## Reproducibility
 
