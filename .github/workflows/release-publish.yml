@@ -437,6 +437,21 @@ jobs:
           # checking collisions; metadata uses unique channel/architecture names.
           python3 tools/deploy/release-assets.py artifacts "$version"
           node tools/release.js notes "$version" > /tmp/notes.md
+          # GitHub refuses a release body over 125000 characters (HTTP 422), and it appends
+          # its generated list of merged pull requests to ours. A minor's notes plus that list
+          # can pass the limit (0.9.0 did), so the list is asked for first and kept only when
+          # both fit with room for the signed-installer records added later; otherwise the
+          # body ends with the list's own compare link instead.
+          generated=$(jq -n --arg tag "v$version" --arg sha "$SHA" '{tag_name: $tag, target_commitish: $sha}' \
+            | gh api -X POST "repos/$GITHUB_REPOSITORY/releases/generate-notes" --input - --jq .body)
+          total=$(( $(jq -Rs length < /tmp/notes.md) + $(jq -Rn --arg g "$generated" '$g | length') + 2 ))
+          generate=true
+          if [ "$total" -gt 120000 ]; then
+            generate=false
+            compare=$(grep -o '\*\*Full Changelog\*\*: https://[^ ]*' <<<"$generated" | tail -n 1 || true)
+            printf '\n%s\n' "${compare:-**Full Changelog**: https://github.com/$GITHUB_REPOSITORY/commits/v$version}" >> /tmp/notes.md
+            echo "::notice::release notes plus the generated pull request list are $total characters; kept the notes and a compare link only"
+          fi
 
           # A final (no prerelease suffix) becomes "latest", so it must not offer anything
           # unsigned or unvalidated as the download. This build's Windows installers are
@@ -468,8 +483,9 @@ jobs:
             # everything after works by that id, never by tag name. GitHub prepends the body
             # to its generated list of merged pull requests, as the prerelease path below does.
             id=$(jq -n --rawfile body /tmp/notes.md --arg tag "v$version" --arg sha "$SHA" \
+              --argjson generate "$generate" \
               '{tag_name: $tag, target_commitish: $sha, name: $tag, body: $body, draft: true,
-                prerelease: false, make_latest: "false", generate_release_notes: true}' \
+                prerelease: false, make_latest: "false", generate_release_notes: $generate}' \
               | gh api -X POST "repos/$GITHUB_REPOSITORY/releases" --input - --jq .id)
             if ! [[ "$id" =~ ^[0-9]+$ ]]; then
               echo "::error::creating the v$version draft returned no release id; check the releases list for a partial draft"
@@ -513,7 +529,7 @@ jobs:
             --target "$SHA" \
             --title "v$version" \
             --notes-file /tmp/notes.md \
-            --generate-notes \
+            $([ "$generate" = true ] && echo --generate-notes) \
             --prerelease \
             "${assets[@]}"
 
