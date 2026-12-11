@@ -150,8 +150,8 @@ tag). Each point also has its expected end state:
 | Crash point | End state after restart |
 | --- | --- |
 | After the payload, the journal record, the checkpoint, the batch, the dispatch intent, or the admission's answer | Published once (push path) |
-| Inside admission, claim bound and material stored, no run yet | Published once: the dispatcher finds the claim unfinished and leaves the lane `uncertain`, and the recovery sweep reconciles it, which creates the reserved run |
-| Inside admission, after the run was created and before its execution policy was published | **Not recovered.** Reconciling fails closed (the policy is not written after the fact), so the lane stays `uncertain` (`admission-uncertain`), the run is never driven, and nothing is published. A person has to look. See "Known gaps" below |
+| Inside admission, claim bound and material stored, or the run's execution policy reserved, no run yet | Published once: the dispatcher finds the claim unfinished and leaves the lane `uncertain`, and the recovery sweep reconciles it, which creates the reserved run |
+| Inside admission, after the run was created and before its execution policy was published | Published once: admission reserved the policy before it created the run, so reconciling publishes exactly that reservation for the same run, then accepts it |
 | After the candidate commit, mid-run | The run is interrupted: the lane is held `run-interrupted` without its batch, nothing is published |
 | After the push intent, before or after the push, after its outcome | Pushed once, one comment |
 | After the comment intent, before the comment | Pushed once, no comment: an open comment with nothing found is never posted again on its own, so it stays `uncertain` and the lane stays `publishing` |
@@ -179,12 +179,12 @@ poller's journal fence, because no shipped code hands the batcher that fence yet
 
 ### Known gaps
 
-- **A daemon killed inside admission after the run was created** leaves a run that is never
-  driven and a lane that stays `uncertain` (`admission-uncertain`). Direct admission publishes the
-  run's execution policy only after the run exists, and reconciling does not write a missing one.
-  Checkpoint attempts reserve the policy before the run (`reserveAdmissionExecutionPolicy`), so
-  reconciling can finish them; direct admission does not yet. No event is lost and nothing runs
-  twice, but the lane is occupied until a person acts.
+- **A run created without a policy reservation** is still never driven, and its lane stays
+  `uncertain` (`admission-uncertain`) until a person acts. Direct admission reserves the run's
+  execution policy (`reserveAdmissionExecutionPolicy`) before it creates the run, and
+  reconciling publishes only a policy reserved that way, never one written after the fact. A run
+  that an Orrery from before the reservation (#2151) created and left without its policy, or one
+  whose reservation names a different binding, has neither, so it fails closed.
 - **An open effect after a crash keeps the lane occupied**: a comment intent with no comment
   found, and on the hold path a push intent, are never retried on their own. That is the design
   (no second publication), and it needs a person.

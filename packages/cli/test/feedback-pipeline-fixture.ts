@@ -558,12 +558,14 @@ export async function openFeedbackDaemon(world: FeedbackWorldFacts, options: Fee
     },
   });
   app.orchestrator.sessionFactory = scriptedSession(options.agent ?? "edit", at);
-  // Inside admission: its claim is bound and its material stored, and no run exists yet.
+  // Inside admission, before any run exists: its claim bound and its material stored, then its
+  // run's execution policy reserved.
   const { execution } = app.orchestrator.stores;
   const putGeneration = execution.putGeneration.bind(execution);
   execution.putGeneration = async (id, value) => {
     await putGeneration(id, value);
     if (id.startsWith("direct-material-")) at("after-admission-material");
+    if (id.startsWith("admission-execution-intent:")) at("after-policy-reserved");
   };
   const stepAt = app.orchestrator.stores.events.append.bind(app.orchestrator.stores.events);
   app.orchestrator.stores.events.append = async (event) => {
