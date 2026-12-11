@@ -5,7 +5,7 @@ both ends validate at the boundary and the TypeScript types fall out of them. It
 `@orrery/core` for the domain types and on nothing else — a client that depends only on this
 package cannot reach the engine, the stores or the transports (ADR 0008).
 
-Everything below is exported from the package root. Current main speaks protocol **2.87**
+Everything below is exported from the package root. Current main speaks protocol **2.89**
 (`PROTOCOL_VERSION` in [`version.ts`](src/version.ts), which also holds the history of every
 minor), store epoch `operator-journals-v4`.
 Protocol 2.0 requires coordinated client/daemon upgrade: old closed capability/event
@@ -51,6 +51,7 @@ current handshake version. See [release history](../../CHANGELOG.md).
 | 2.85 | the coordinator's action gate, behind the `coordinator` flag: `coordinator.actions.list` and `coordinator.actions.decide` under `coordinator.use` (deciding also needs the action's own method permission), a coordinator tool that changes anything answering `waiting` with an `actionId`, and the optional `via: { coordinator, action }` on a verified actor and on `RunSummaryView.startedBy` and `cancelledBy` (#1885) |
 | 2.86 | the coordinator's messaging, behind the `coordinator` flag: `operator.liveSession` and `operator.controlSession` over the live session methods, `delivery` on the `runs.controlSession` result, `route` on `agent.session.controlled`, and the `get_agent_session`, `message_agent` and `set_session_control` tools (#1887) |
 | 2.87 | the coordinator's run tools and admit field, behind the `coordinator` flag: `start_workflow`, `submit_request`, `cancel_run`, `continue_run`, the reconcile tools and the coordinator-only `resume_run` (over `runs.resume`) as approved actions; an optional `coordinator: { workspaceId, threadId, actionId }` on `runs.admit`, listed as `coordinator` in `hello.admitFields`; recorded on `run.created` and `RunSummaryView.coordinator` with the daemon's `attribution` (`verified` for its own coordinator's approved action, from `via`, or `caller-reported` for a `runs.admit` caller's statement). The public `operator.admitRun` and `operator.submitRequest` commands (and the MCP tools over them) do not take it (#1893) |
+| 2.89 | linked daemons, behind the `coordinator` flag: `coordinator.daemons.list` under `coordinator.use` (this daemon and each `coordinator.linkedDaemons` remote enrolled for the coordinator, with link, reachability, last heard, protocol, credential expiry and the tools each offers, reached over the pinned route with the remote's own coordinator credential), `purpose: "coordinator"` on `remotes.enroll`, and an optional `coordinator` enrollment view (with `expiresAt`) on `remotes.list` rows. The outside MCP `list_daemons` is unchanged (#1898). 2.88 is the coordinator's mandates (#1894), in its own pull request |
 
 **A minor is not always an order.** 2.83 was numbered while 2.78–2.82 were held for another
 workstream, so a daemon at 2.83 does not by that alone have what those minors add (2.78–2.81 landed after it; ask `hello.admitFields` or `hello.methods`). The 2.30–2.41 block was numbered on a branch held apart
@@ -466,7 +467,7 @@ compatibility window is open. `PREVIOUS_PROTOCOL` is `undefined` for 2.x, so tod
 current major is served; 3.0 is the first major meant to ship with a window
 ([Updating](../../docs/UPDATING.md#protocol-compatibility-window)). Otherwise the daemon
 refuses with `NOT_SUPPORTED`, a message such as `client speaks protocol 1.10, daemon speaks
-2.87`, and `details: { client, fallback?, daemon, previous? }`, each `{ major, minor }`. It
+2.89`, and `details: { client, fallback?, daemon, previous? }`, each `{ major, minor }`. It
 never answers `PROTOCOL_VERSION`, which is a client-side code (see [Transport](#transport)).
 
 **`methods` is the check that matters, not `capabilities`.** `orrery serve --read-only` leaves
@@ -1194,6 +1195,27 @@ workspace is refused. A caller never sends `attribution`: the statement has only
 `threadId` and `actionId`, and one that carries more is refused. A client shows a `caller-reported`
 record as that caller's unverified report, never as a run started through the coordinator. With the
 flag off a daemon does not list it and refuses it. `requests.submit` never takes it.
+
+**Linked daemons (2.89, #1898).** `coordinator.daemons.list` (`coordinator.use`) answers the
+daemons this daemon's coordinator can reach, and is what the coordinator's own `list_daemons` tool
+returns: `here` from the caller's narrowed discovery, then each id in `coordinator.linkedDaemons`, a
+`remotes[]` entry enrolled with `purpose: "coordinator"` (`orrery remote enroll <id> --coordinator`,
+or `remotes.enroll` from Settings). Each row has `id`, `name` (this daemon's name for it), `link`
+(`here`, `dial`; `relay` is reserved for the app relay), `reachable`, `lastHeardAt`, `checkedAt`,
+`target`, `protocol`, `orreryVersion`, `credentialExpiresAt` (set at issue), `tools` (the
+coordinator's read tools that daemon offers now, from its own `hello.methods` and discovery, so a
+daemon one release behind offers fewer) and, when it is not reachable, `problem: { reason, message }`.
+A linked daemon is read with the coordinator credential it issued, under its own credential checks.
+Before the credential is sent, a daemon that is not enrolled, whose record is unreadable, whose route
+or this workspace changed, or whose credential is missing, another or expired is refused; the bearer
+goes only over a tunnel presenting the enrolled host keys. On that one connection its `hello` must
+name the enrolled workspace and a protocol this daemon speaks, and its discovery the enrolled
+principal and nothing broader than the `coordinator` preset. Any failure, a lost connection included,
+makes the row unreachable with no tools; it keeps only `lastHeardAt`. A daemon that names another
+workspace stays refused, undialled, until it is enrolled again. What a linked daemon answers is data:
+only ids, the protocol, a version-shaped `orreryVersion` and this daemon's own tool names reach the row.
+`remotes.list` rows carry `coordinator`, the coordinator enrollment's own view (with `expiresAt`),
+only with the flag on. The outside MCP `list_daemons` tool still lists this daemon alone.
 
 ### `triggers.changed` — a feedback trigger moved
 

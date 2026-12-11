@@ -469,6 +469,15 @@ export class CoordinatorService implements CoordinatorModel {
     return { tools: await this.options.gateway.list(who), asOf: this.clock.isoNow() };
   }
 
+  /**
+   * The daemons the caller's coordinator can reach (#1898): this one as the caller, narrowed, sees it,
+   * and each linked daemon as this daemon's coordinator credential there reads it.
+   */
+  async daemonsList(...[, actor]: Parameters<NonNullable<CoordinatorModel["daemonsList"]>>) {
+    await this.ready;
+    return this.options.gateway.daemons(required(actor));
+  }
+
   async toolsCall(...[params, actor]: Parameters<CoordinatorModel["toolsCall"]>): Promise<CoordinatorToolsCallResult> {
     await this.ready;
     await this.owned(params.threadId, required(actor));

@@ -336,6 +336,7 @@ export const CONFIG_PRESENTATION: Readonly<Record<string, ConfigFieldPresentatio
   "coordinator.approvals.message": hidden("Messaging tools"),
   "coordinator.approvals.mutate": hidden("Changing tools"),
   "coordinator.approvals.run": hidden("Run tools"),
+  "coordinator.linkedDaemons": hidden("Linked daemons"),
   "remotes[].jump.identityFile": advanced("remotes", "Jump identity file"),
   "remotes[].remotePort": advanced("remotes", "Daemon port"),
   "remotes[].serverCommand": advanced("remotes", "Daemon command"),

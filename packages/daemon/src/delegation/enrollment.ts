@@ -175,6 +175,12 @@ export const EnrollmentSchema = z
      * written before it, so a delegation record reads as it always did.
      */
     purpose: z.literal("coordinator").optional(),
+    /**
+     * When the credential expires, as asked at issue and confirmed by the remote (#1898). Only a
+     * coordinator enrollment has one; a coordinator record from before it has none, and its
+     * credential is replaced at the next enrollment.
+     */
+    expiresAt: z.iso.datetime().optional(),
   })
   .strict()
   .refine(
@@ -186,7 +192,8 @@ export const EnrollmentSchema = z
     "tokenFile names another credential",
   )
   .refine((r) => r.label === undefined || r.label.startsWith(`orrery-${purposeOf(r)}-`), "label names another purpose")
-  .refine((r) => r.purpose !== "coordinator" || r.issued === true, "a coordinator enrollment is always issued");
+  .refine((r) => r.purpose !== "coordinator" || r.issued === true, "a coordinator enrollment is always issued")
+  .refine((r) => r.expiresAt === undefined || r.purpose === "coordinator", "only a coordinator enrollment expires");
 export type Enrollment = z.infer<typeof EnrollmentSchema>;
 
 function purposeOf(record: { purpose?: "coordinator" | undefined }): EnrollmentPurpose {
@@ -320,6 +327,24 @@ export interface IssueRequest {
   principal: string;
   /** Issue a new credential even when the one an earlier enrollment issued still serves. */
   rotate?: boolean;
+  /**
+   * A coordinator credential's expiry (#1898), set at issue; `COORDINATOR_CREDENTIAL_DAYS` from now
+   * when absent. Delegation's credentials take none.
+   */
+  expiresAt?: Date;
+}
+
+/** How long a coordinator credential lives from its issue (#1898): the remote refuses it after. */
+export const COORDINATOR_CREDENTIAL_DAYS = 90;
+/**
+ * A coordinator credential issued earlier is reused at re-enrollment only while it has at least this
+ * long left; nearer its expiry (or with none) a new one is issued and the old one revoked.
+ */
+const COORDINATOR_REUSE_MARGIN_MS = 7 * 24 * 60 * 60 * 1000;
+
+/** The expiry a coordinator issue asks for: the request's, or `COORDINATOR_CREDENTIAL_DAYS` from `now`. */
+export function coordinatorExpiry(request: IssueRequest | undefined, now: Date = new Date()): Date {
+  return request?.expiresAt ?? new Date(now.getTime() + COORDINATOR_CREDENTIAL_DAYS * 24 * 60 * 60 * 1000);
 }
 
 export interface EnrollOptions {
@@ -675,7 +700,7 @@ function coordinatorPresetCovers(method: string): boolean {
  * the credential as broader (an older or different release, a preset that differs there) is
  * refused before the credential is saved, and the journal revokes it.
  */
-function checkCoordinatorAuthority(
+export function checkCoordinatorAuthority(
   hello: z.infer<typeof HelloResultSchema>,
   discovery: z.infer<typeof OperatorDiscoverySchema>,
   principal: string,
@@ -709,6 +734,10 @@ async function enrollLocked(
   const coordinator = purpose === "coordinator";
   /** What the credential must serve, for messages. */
   const serves = coordinator ? "the coordinator needs" : "delegation needs";
+  // A coordinator credential's expiry is set at issue (#1898): checked before anything is sent.
+  const expiresAt = coordinator ? coordinatorExpiry(options.issue) : undefined;
+  if (expiresAt && !(expiresAt.getTime() > Date.now()))
+    throw refuse(`The expiry asked for the coordinator credential of remote ${id} is not in the future.`);
   const route = routeOf(options.profile);
   const dir = dirname(options.file);
   // Delegation receipts bind only delegation credentials: a coordinator enrollment neither waits
@@ -880,12 +909,23 @@ async function enrollLocked(
     let tokenFile: string | undefined;
     let label: string | undefined;
     let proven: z.infer<typeof OperatorDiscoverySchema> | undefined;
+    /** The enrolled credential's expiry: a coordinator one's, as issued (#1898). */
+    let expiry: string | undefined;
     // A credential this enrollment issued earlier is reused, provenance and all, while it is
     // still bound to this very route and these keys and still grants exactly what the config
     // delegates; `--issue` (`rotate`), or any of those changing, issues a new one instead.
+    // A coordinator credential is reused only while it has a recorded expiry well ahead (#1898).
+    const reusable =
+      !coordinator ||
+      (previous?.expiresAt !== undefined && Date.parse(previous.expiresAt) - Date.now() > COORDINATOR_REUSE_MARGIN_MS);
+    if (options.issue && !options.issue.rotate && !reusable && previous?.issued)
+      options.warn?.(
+        `The coordinator credential issued for remote ${id} earlier ${previous.expiresAt === undefined ? "has no recorded expiry" : `expires at ${previous.expiresAt}`}; issuing a new one with an expiry.`,
+      );
     if (
       options.issue &&
       !options.issue.rotate &&
+      reusable &&
       previous?.issued &&
       previousToken &&
       sameRoute(previous.route, route) &&
@@ -897,6 +937,7 @@ async function enrollLocked(
         tokenFile = previous.tokenFile;
         label = previous.label;
         proven = reused.discovery;
+        expiry = previous.expiresAt;
       } else
         options.warn?.(
           `The credential issued for remote ${id} earlier no longer fits (${reused.problem ?? "the daemon names another workspace"}); issuing a new one.`,
@@ -919,9 +960,12 @@ async function enrollLocked(
         tunnel,
         options.remote,
         options.issue.principal,
-        coordinator ? { preset: "coordinator" } : { preset: "client", workflows: options.workflows },
+        coordinator
+          ? { preset: "coordinator", expiresAt: expiresAt! }
+          : { preset: "client", workflows: options.workflows },
         label,
       );
+      expiry = got.expiresAt;
       tokenFile = tokenFileName(id, got.credentialId, purpose);
       issuing.credentialId = got.credentialId;
       issuing.tokenFile = tokenFile;
@@ -984,6 +1028,7 @@ async function enrollLocked(
       enrolledAt: new Date().toISOString(),
       ...(tokenFile && label ? { issued: true as const, tokenFile, label } : tokenFile ? { tokenFile } : {}),
       ...(coordinator ? { purpose: "coordinator" as const } : {}),
+      ...(coordinator && expiry !== undefined ? { expiresAt: expiry } : {}),
     };
     // The generation being replaced is journaled before the record stops naming it, so a crash
     // right after the commit still finds it; until then the filter above ignores it.
@@ -1299,6 +1344,7 @@ const IssuedSchema = z.object({
     id: z.string().regex(/^[A-Za-z0-9_-]{12}$/),
     principal: z.string(),
     label: z.string().optional(),
+    expiresAt: z.string().optional(),
   }),
 });
 
@@ -1334,9 +1380,9 @@ async function issueOver(
   tunnel: SshTunnel,
   remote: RemoteDaemonSpec,
   principal: string,
-  grant: { preset: "client"; workflows: readonly string[] } | { preset: "coordinator" },
+  grant: { preset: "client"; workflows: readonly string[] } | { preset: "coordinator"; expiresAt: Date },
   label: string,
-): Promise<{ token: string; credentialId: string }> {
+): Promise<{ token: string; credentialId: string; expiresAt?: string }> {
   const fail = (why: string) =>
     new OrreryError("DELEGATION_REFUSED", `Remote ${remote.id} did not issue a credential: ${why}.`, {
       reason: "credential-missing",
@@ -1351,7 +1397,11 @@ async function issueOver(
     grant.preset,
     ...(grant.preset === "client"
       ? grant.workflows.flatMap((w) => ["--workflow-scope", w])
-      : PRESETS.coordinator.permissions.flatMap((p) => ["--permission", p])),
+      : [
+          ...PRESETS.coordinator.permissions.flatMap((p) => ["--permission", p]),
+          "--expires-at",
+          grant.expiresAt.toISOString(),
+        ]),
     "--label",
     label,
     "--json",
@@ -1380,6 +1430,14 @@ async function issueOver(
     credentialIdOf(parsed.token) !== parsed.credential.id
   )
     throw fail("it answered with a credential other than the one asked for");
+  if (grant.preset === "coordinator") {
+    // The expiry is part of what was asked for (#1898): one the remote did not set, or set otherwise,
+    // is not the credential asked for. Its label still finds it for the journal to revoke.
+    const asked = grant.expiresAt.getTime();
+    const set = parsed.credential.expiresAt === undefined ? Number.NaN : Date.parse(parsed.credential.expiresAt);
+    if (set !== asked) throw fail("it did not set the expiry asked for on the credential");
+    return { token: parsed.token, credentialId: parsed.credential.id, expiresAt: new Date(set).toISOString() };
+  }
   return { token: parsed.token, credentialId: parsed.credential.id };
 }
 

@@ -371,6 +371,9 @@ export const OPERATIONS: Readonly<Record<string, OperationSpec>> = {
   // approver, with every guard, scope and ownership check, and is audited with its `via`.
   "coordinator.actions.list": { permission: "coordinator.use", resource: "none" },
   "coordinator.actions.decide": { permission: "coordinator.use", resource: "none", audit: "decision" },
+  // Linked daemons (#1898, 2.89): this daemon and the remotes its coordinator reaches, each read
+  // there with the coordinator credential the remote issued, under the remote's own checks.
+  "coordinator.daemons.list": { permission: "coordinator.use", resource: "none" },
   // Feedback triggers (#1852, incubating flag `feedback-triggers`): answered only with the flag on
   // and the trigger stores wired. Read from the stores alone; no reviewer text, token or secret id.
   // Workspace-wide grants, so only an unrestricted scope holds them.

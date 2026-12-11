@@ -225,7 +225,7 @@ describe("the coordinator's run tools (#1893)", () => {
     const hello = HelloResultSchema.parse(
       s.value(await s.call("hello", { client: "test", protocol: PROTOCOL_VERSION })),
     );
-    expect(hello.protocol).toEqual({ major: 2, minor: 87 });
+    expect(hello.protocol).toEqual({ major: 2, minor: 89 });
     expect(hello.admitFields).toContain("coordinator");
     const tools = s.value(await s.call("coordinator.tools.list", { threadId: s.threadId })).tools as {
       name: string;

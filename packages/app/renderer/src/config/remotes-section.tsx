@@ -16,6 +16,10 @@
  * of the request and refuses when there are none, and the daemon refuses a server that presents
  * any other key. With the same flag, the draft's pools are listed under it, where a member is
  * drained and then removed from its pool (`PoolMembersDraft`, #1237).
+ *
+ * With the incubating `coordinator` flag on the daemon (#1898), a row also shows the coordinator's
+ * own enrollment of the remote and **Enroll for the coordinator** (`CoordinatorEnrollForm`), which
+ * makes it a linked daemon the coordinator can reach once `coordinator.linkedDaemons` lists it.
  */
 import { useCallback, useEffect, useRef, useState, type JSX } from "react";
 import {
@@ -33,6 +37,7 @@ import { currentEditorTarget, sameEditorTarget } from "./configuration-adapter.j
 import { useConfigurationStudio } from "./configuration-studio-context.js";
 import { AddRemoteFromTailnet } from "./remote-add-from-tailnet.js";
 import { PoolMembersDraft } from "./pool-members-draft.js";
+import { CoordinatorEnrollForm, coordinatorLine, coordinatorWord } from "./remote-coordinator-enroll.js";
 import { onSurfaceRequest, takeRemoteFromTailnetRequest, type RemoteFromTailnetRequest } from "../surface-requests.js";
 
 const sameTarget = (a: ReturnType<typeof currentEditorTarget>, b: ReturnType<typeof currentEditorTarget>) =>
@@ -326,6 +331,8 @@ export function RemotesSection(): JSX.Element | null {
   const binds = useMethodPresent(REMOTES_BINDING_METHOD);
   const [shown, setShown] = useState<{ list?: RemotesListResult; failed: boolean }>({ failed: false });
   const [open, setOpen] = useState<string | undefined>();
+  /** The remote whose coordinator enrollment form is open (#1898). */
+  const [coordinatorOpen, setCoordinatorOpen] = useState<string | undefined>();
   const [warnings, setWarnings] = useState<{ id: string; lines: readonly string[] } | undefined>();
   const [reload, setReload] = useState(0);
   const studio = useConfigurationStudio();
@@ -380,6 +387,7 @@ export function RemotesSection(): JSX.Element | null {
       observed = target;
       setShown({ failed: false });
       setOpen(undefined);
+      setCoordinatorOpen(undefined);
       setWarnings(undefined);
       setAdding(false);
       load();
@@ -482,6 +490,45 @@ export function RemotesSection(): JSX.Element | null {
                     });
                   }}
                 />
+              )}
+              {remote.coordinator !== undefined && (
+                <div className="orrery-config__remote-coordinator" data-remote-coordinator={remote.coordinator.state}>
+                  <div className="orrery-config__layer-head">
+                    <Text style="label">Coordinator</Text>
+                    <Chip>{coordinatorWord(remote.coordinator)}</Chip>
+                  </div>
+                  <Text style="caption">{coordinatorLine(remote.coordinator)}</Text>
+                  {enrolls && !list.canIssue && (
+                    <Text style="caption">
+                      On this computer the remote cannot issue the coordinator&apos;s credential during enrollment, and
+                      a coordinator credential is never pasted.
+                    </Text>
+                  )}
+                  {enrolls && list.canIssue && coordinatorOpen !== remote.id && (
+                    <div className="orrery-config__remote-actions">
+                      <Button tone="ghost" size="sm" onClick={() => setCoordinatorOpen(remote.id)}>
+                        {remote.coordinator.state === "none"
+                          ? `Enroll ${remote.id} for the coordinator`
+                          : `Enroll ${remote.id} for the coordinator again`}
+                      </Button>
+                    </div>
+                  )}
+                  {enrolls && list.canIssue && coordinatorOpen === remote.id && (
+                    <CoordinatorEnrollForm
+                      remote={remote}
+                      binds={binds}
+                      onCancel={() => setCoordinatorOpen(undefined)}
+                      onEnrolled={({ remote: updated, warnings: lines }) => {
+                        setCoordinatorOpen(undefined);
+                        setWarnings(lines.length ? { id: updated.id, lines } : undefined);
+                        setShown({
+                          failed: false,
+                          list: { ...list, remotes: list.remotes.map((r) => (r.id === updated.id ? updated : r)) },
+                        });
+                      }}
+                    />
+                  )}
+                </div>
               )}
             </li>
           ))}

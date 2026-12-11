@@ -76,6 +76,11 @@ export const RemoteEnrollmentViewSchema = z.discriminatedUnion("state", [
        * enrolled over. A changed route is refused at delegation until it is enrolled again.
        */
       routeCurrent: z.boolean(),
+      /**
+       * When the credential expires, as set at issue (#1898, 2.89). Only a coordinator enrollment
+       * has one: delegation's never does, so its view is what it always was.
+       */
+      expiresAt: z.string().optional(),
     })
     .strict(),
 ]);
@@ -98,6 +103,13 @@ export const RemoteViewSchema = z
     /** Whether a credential file is saved at the configured path (never its contents). */
     credentialSaved: z.boolean(),
     enrollment: RemoteEnrollmentViewSchema,
+    /**
+     * The coordinator's own enrollment of the remote (#1897, #1898, protocol 2.89): its record,
+     * apart from delegation's. Sent only with the incubating `coordinator` flag on, and only then may
+     * `remotes.enroll` take `purpose: "coordinator"`; a client offers coordinator enrollment only for
+     * a row that carries it.
+     */
+    coordinator: RemoteEnrollmentViewSchema.optional(),
   })
   .strict();
 export type RemoteView = z.infer<typeof RemoteViewSchema>;
@@ -138,11 +150,23 @@ export const RemotesEnrollParamsSchema = z
      * a daemon that lists `remotes.binding`.
      */
     expect: Binding.optional(),
+    /**
+     * Enroll the remote for this workspace's coordinator (#1898, protocol 2.89; incubating flag
+     * `coordinator`) instead of for delegation: the remote always issues a `coordinator` preset
+     * credential over the pinned ssh, kept in its own record beside delegation's, which is not
+     * touched. Sent only for a row whose `remotes.list` view carries `coordinator`; a daemon with
+     * the flag off refuses it, and one from before 2.89 refuses the key (the params are strict).
+     */
+    purpose: z.literal("coordinator").optional(),
   })
   .strict()
   .refine((p) => !(p.credential !== undefined && p.rotate), {
     message: "rotate asks the remote to issue a credential; it cannot be combined with a saved one",
     path: ["rotate"],
+  })
+  .refine((p) => !(p.purpose === "coordinator" && p.credential !== undefined), {
+    message: "a coordinator credential is always issued by the remote over the pinned ssh, never pasted",
+    path: ["credential"],
   });
 export type RemotesEnrollParams = z.input<typeof RemotesEnrollParamsSchema>;
 

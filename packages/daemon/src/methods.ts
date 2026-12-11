@@ -157,6 +157,8 @@ import {
   COORDINATOR_TOOLS_CALL_METHOD,
   COORDINATOR_ACTIONS_DECIDE_METHOD,
   COORDINATOR_ACTIONS_LIST_METHOD,
+  COORDINATOR_DAEMONS_LIST_METHOD,
+  CoordinatorDaemonsListParamsSchema,
   COORDINATOR_TOOLS_LIST_METHOD,
   CoordinatorActionsDecideParamsSchema,
   CoordinatorActionsListParamsSchema,
@@ -1318,6 +1320,14 @@ export function methodsFor(ctx: MethodContext): MethodTable {
       handle: (p: z.infer<typeof CoordinatorActionsListParamsSchema>, call) =>
         coordinator.actionsList(p, call.mutationActor),
     };
+    // Linked daemons (#1898, 2.89): a read, answered only by the service.
+    if (coordinator.daemonsList) {
+      const daemonsList = coordinator.daemonsList.bind(coordinator);
+      table[COORDINATOR_DAEMONS_LIST_METHOD] = {
+        params: CoordinatorDaemonsListParamsSchema,
+        handle: (p: z.infer<typeof CoordinatorDaemonsListParamsSchema>, call) => daemonsList(p, call.mutationActor),
+      };
+    }
     if (ctx.control) {
       table[COORDINATOR_THREADS_OPEN_METHOD] = {
         params: CoordinatorThreadsOpenParamsSchema,

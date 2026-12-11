@@ -12,7 +12,13 @@
  */
 import { createHash } from "node:crypto";
 import { existsSync, readFileSync } from "node:fs";
-import { OrreryError, workflowsDelegatedTo, type OrreryConfig, type RemoteDaemonSpec } from "@orrery/core";
+import {
+  featureEnabled,
+  OrreryError,
+  workflowsDelegatedTo,
+  type OrreryConfig,
+  type RemoteDaemonSpec,
+} from "@orrery/core";
 import type {
   RemoteEnrollmentView,
   RemotesBindingParams,
@@ -27,7 +33,9 @@ import type { SshTunnel } from "@orrery/protocol/remote-access";
 import {
   credentialIdOf,
   durableEnrollment,
+  enrollmentFile,
   enrollRemote,
+  type EnrollmentPurpose,
   pinFingerprints,
   readEnrollment,
   readIssuedToken,
@@ -44,6 +52,11 @@ export interface RemotesSource {
   receiptsDir: string;
   /** The principal a remote issues this workspace's credential to (`delegate-<workspace id>`). */
   principal: () => Promise<string>;
+  /**
+   * The principal a remote issues this workspace's coordinator credential to
+   * (`coordinator-<workspace id>`, #1898). Absent: `remotes.enroll` refuses `purpose: "coordinator"`.
+   */
+  coordinatorPrincipal?: () => Promise<string>;
   /**
    * Whether this daemon may write the workspace now. For a workspace the desktop app set up in
    * first-run, whether this process still holds its writer fence; otherwise always true.
@@ -146,10 +159,14 @@ function pastedToken(file: string): string | undefined {
   return readIssuedToken(file, record);
 }
 
-function enrollmentView(remote: RemoteDaemonSpec, file: string): RemoteEnrollmentView {
+function enrollmentView(
+  remote: RemoteDaemonSpec,
+  file: string,
+  purpose: EnrollmentPurpose = "delegation",
+): RemoteEnrollmentView {
   let record;
   try {
-    record = readEnrollment(file);
+    record = readEnrollment(file, purpose);
   } catch {
     return { state: "unreadable" };
   }
@@ -169,7 +186,14 @@ function enrollmentView(remote: RemoteDaemonSpec, file: string): RemoteEnrollmen
     enrolledAt: record.enrolledAt,
     issued: record.issued === true,
     routeCurrent,
+    ...(record.expiresAt !== undefined ? { expiresAt: record.expiresAt } : {}),
   };
+}
+
+/** The coordinator enrollment's view (#1898): only with the `coordinator` flag on. */
+function coordinatorView(configDir: string, remote: RemoteDaemonSpec): { coordinator?: RemoteEnrollmentView } {
+  if (!featureEnabled("coordinator")) return {};
+  return { coordinator: enrollmentView(remote, enrollmentFile(configDir, remote.id, "coordinator"), "coordinator") };
 }
 
 export function remotesModel(source: RemotesSource): RemotesModel {
@@ -189,6 +213,7 @@ export function remotesModel(source: RemotesSource): RemotesModel {
       jumpPinned: remote.jump ? pinFingerprints(`${files.knownHostsFile}.jump`) : [],
       credentialSaved: existsSync(files.credentialFile) || pastedToken(files.enrollmentFile) !== undefined,
       enrollment: enrollmentView(remote, files.enrollmentFile),
+      ...coordinatorView(source.configDir, remote),
     };
   };
   /**
@@ -206,6 +231,9 @@ export function remotesModel(source: RemotesSource): RemotesModel {
       remote,
       credential,
       enrollment: enrollmentView(remote, files.enrollmentFile),
+      // The coordinator's own enrollment, with the flag on (#1898): what a coordinator enrollment
+      // reviewed. Absent with it off, so every binding reads as it always did.
+      ...coordinatorView(source.configDir, remote),
       pinned: pinFingerprints(files.knownHostsFile),
       jumpPinned: remote.jump ? pinFingerprints(`${files.knownHostsFile}.jump`) : [],
     });
@@ -284,6 +312,47 @@ export function remotesModel(source: RemotesSource): RemotesModel {
       if (params.credential !== undefined && params.rotate)
         throw new OrreryError("CONFIG_INVALID", "A saved credential cannot be combined with issuing a new one.");
       const profile = remoteProfile(remote);
+      if (params.purpose === "coordinator") {
+        // The coordinator's own enrollment (#1897, #1898): always issued by the remote over the
+        // pinned ssh, in its own record beside delegation's, which it never touches.
+        if (!featureEnabled("coordinator") || !source.coordinatorPrincipal)
+          throw new OrreryError(
+            "DELEGATION_REFUSED",
+            `Enrolling remote ${remote.id} for the coordinator needs the incubating coordinator feature on this daemon.`,
+            { reason: "not-enrolled", id: remote.id, purpose: "coordinator" },
+          );
+        if (params.credential !== undefined)
+          throw new OrreryError(
+            "CONFIG_INVALID",
+            "A coordinator credential is always issued by the remote over the verified ssh; it is never pasted.",
+          );
+        const warnings: string[] = [];
+        if (!source.admitted()) throw fenced();
+        stillResolved();
+        await enrollRemote({
+          remote,
+          profile,
+          knownHostsFile: files.knownHostsFile,
+          file: enrollmentFile(source.configDir, remote.id, "coordinator"),
+          purpose: "coordinator",
+          workflows: [],
+          receiptsDir: source.receiptsDir,
+          issue: { principal: await source.coordinatorPrincipal(), rotate: params.rotate === true },
+          hostKeys: params.hostKeys ?? [],
+          jumpHostKeys: params.jumpHostKeys ?? [],
+          warn: (message) => warnings.push(message),
+          locked: () => {
+            source.onCredentialCheck?.("locked");
+            // The reviewed remote, coordinator enrollment and pins still hold under the lock.
+            if (reviewed && bindingOf(remote) !== params.expect) throw changed();
+          },
+          beforeCommit: () => {
+            if (!source.admitted()) throw fenced();
+          },
+          ...(source.tunnel ? { tunnel: source.tunnel } : {}),
+        });
+        return { remote: view(remote, config), warnings };
+      }
       const workflows = delegatedWorkflows(config, remote.id);
       // A pasted credential stays in memory: enrollment proves it under its lock and saves it in
       // a generation file of its own only on the way to its commit, so a refusal leaves the

@@ -102,6 +102,8 @@ export const DISCOVERY_ADDED_AFTER_2_36: readonly string[] = [
   // The operator's live session methods (2.86, #1887; incubating flag `coordinator`).
   "operator.liveSession",
   "operator.controlSession",
+  // The coordinator's linked daemons (2.89, #1898; incubating flag `coordinator`).
+  "coordinator.daemons.list",
 ];
 /** The legacy `operations` field: the permitted methods an earlier client knows. */
 export function legacyOperations(all: readonly string[]): string[] {

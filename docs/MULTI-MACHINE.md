@@ -178,6 +178,19 @@ cannot start, control or answer anything there yet), kept in `auth/remotes/<id>.
 credential can be rotated or revoked without touching the other: `orrery remote unenroll build-box
 --coordinator` here, or `orrery auth revoke <id>` on the worker.
 
+The coordinator reaches the remote once its configuration lists it as a linked daemon (#1898):
+
+```yaml
+coordinator:
+  linkedDaemons: [build-box]
+```
+
+`list_daemons` (and `orrery coordinator daemons`) then shows it with whether it answered just now,
+when it was last heard, its protocol, when its credential expires (90 days after issue; enroll again
+to replace it) and the read tools it offers. A linked daemon that is not enrolled, whose route or
+workspace changed, or whose credential is missing or expired is refused before any credential is
+sent. Settings > Remote daemons can enroll it for the coordinator too.
+
 What to expect:
 
 - **Capacity.** The parent never holds more delegated sessions open to a worker than the

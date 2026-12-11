@@ -424,6 +424,16 @@ export const OrreryConfigSchema = z
           })
           .strict()
           .default({ read: "allow", message: "ask", mutate: "ask", run: "ask" }),
+        /**
+         * The daemons this coordinator reaches as linked daemons (#1898): ids from `remotes[]`, each
+         * enrolled for the coordinator (`orrery remote enroll <id> --coordinator`), listed by
+         * `list_daemons` in this order after this daemon. Not a `peers:` key: peers belong to peer
+         * collaboration. A tailnet-bound remote also needs the `tailnet-hosts` feature.
+         */
+        linkedDaemons: z
+          .array(z.string().regex(/^[a-z0-9][a-z0-9-]{0,62}$/, "a remotes[] id"))
+          .max(16)
+          .default([]),
       })
       .strict()
       .optional(),
@@ -435,6 +445,21 @@ export const OrreryConfigSchema = z
         path: ["coordinator", "agent"],
         message: `no agents[] entry has id ${config.coordinator.agent}`,
       });
+    // Linked daemons (#1898) are configured remotes, each named once.
+    for (const [index, id] of (config.coordinator?.linkedDaemons ?? []).entries()) {
+      if (!config.remotes.some((r) => r.id === id))
+        ctx.addIssue({
+          code: "custom",
+          path: ["coordinator", "linkedDaemons", index],
+          message: `no remotes[] entry has id ${id}`,
+        });
+      else if (config.coordinator!.linkedDaemons.indexOf(id) !== index)
+        ctx.addIssue({
+          code: "custom",
+          path: ["coordinator", "linkedDaemons", index],
+          message: `${id} is listed twice`,
+        });
+    }
     // Catalog references in the config scopes are checked here, so a typo fails the config
     // rather than the first run that reaches the agent (#335).
     for (const issue of [...validateCapabilitiesConfig(config).errors, ...validateSecretReferences(config)])

@@ -97,6 +97,8 @@ import {
   type CoordinatorMemoryOptions,
   type CoordinatorServiceConfig,
   type CoordinatorToolTransport,
+  LinkedDaemons,
+  type LinkedDaemonsOptions,
 } from "./coordinator/index.js";
 import type { CoordinatorJournal } from "@orrery/store";
 import type { JudgeKeyState } from "@orrery/protocol";
@@ -235,6 +237,11 @@ export interface CoordinatorServiceSource {
    * flag constructed the memory service. The daemon adds the credential check.
    */
   memory?: Omit<CoordinatorMemoryOptions, "holds"> | undefined;
+  /**
+   * The linked daemons the coordinator reaches (#1898): `coordinator.linkedDaemons`, each a remote
+   * enrolled for the coordinator. Absent: this daemon alone.
+   */
+  linkedDaemons?: LinkedDaemonsOptions | undefined;
 }
 
 export interface DaemonHandle {
@@ -884,6 +891,7 @@ export async function startDaemon(opts: DaemonOptions): Promise<DaemonHandle> {
               holds: (actor, permission) => coordinatorMemoryHolds(actor, permission),
             })
           : undefined;
+      const linked = svc.linkedDaemons ? new LinkedDaemons(svc.linkedDaemons) : undefined;
       coordinatorService = new CoordinatorService({
         journal: svc.journal,
         config: svc.config,
@@ -895,6 +903,7 @@ export async function startDaemon(opts: DaemonOptions): Promise<DaemonHandle> {
           mayAct: (actor, method) => coordinatorMayAct(actor, method),
           execute: (approver, method, params, via, due, draftInstance) =>
             coordinatorExecute(approver, method, params, via, due, draftInstance),
+          ...(linked ? { linkedDaemons: () => linked.list() } : {}),
         }),
         memory,
         ...(hostOptions

@@ -310,6 +310,14 @@
   padding-top: var(--space-2);
 }
 
+/* The coordinator's own enrollment of the remote (#1898), under delegation's. */
+.orrery-config__remote-coordinator {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+  padding-top: var(--space-2);
+}
+
 .orrery-config__remote-actions {
   display: flex;
   flex-wrap: wrap;

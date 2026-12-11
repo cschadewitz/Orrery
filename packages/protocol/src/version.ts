@@ -583,7 +583,20 @@ export type ProtocolVersion = z.infer<typeof ProtocolVersionSchema>;
  * `caller-reported`. A caller never sends the `attribution`. An older client strips the view
  * field. 2.86 is the operator's live session methods (#1887).
  */
-export const PROTOCOL_VERSION: ProtocolVersion = { major: 2, minor: 87 };
+/**
+ * 2.89 (#1898, the coordinator workstream #1875) adds linked daemons, behind the incubating
+ * `coordinator` flag: `coordinator.daemons.list` (a read under `coordinator.use`), the daemons this
+ * daemon's coordinator can reach (`here`, then each `coordinator.linkedDaemons` id, a `remotes[]`
+ * entry enrolled for the coordinator) with link, reachability, when last heard, protocol, credential
+ * expiry and the coordinator tools each offers; `purpose: "coordinator"` on `remotes.enroll`; and an
+ * optional `coordinator` enrollment view on `remotes.list` rows (with an optional `expiresAt` on an
+ * enrolled view, which only a coordinator enrollment has). The method is in `hello.methods` only with
+ * the flag on; the row field is sent only with the flag on; `remotes.enroll` params are strict, so a
+ * client sends `purpose` only for a row that carries `coordinator`, and an older daemon refuses it.
+ * The outside MCP `list_daemons` tool is unchanged. 2.88 is the coordinator's mandates (#1894),
+ * which land in their own pull request.
+ */
+export const PROTOCOL_VERSION: ProtocolVersion = { major: 2, minor: 89 };
 
 /**
  * The previous major this build still speaks, as its last minor, or `undefined` when there is
