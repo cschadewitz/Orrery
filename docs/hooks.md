@@ -117,6 +117,25 @@ them.
 \* Exported from `@orrery/core` only: they read the file system or hash, so they are not in the
 node-free `@orrery/core/schemas`.
 
+The command runner (#1935) is in `packages/agents/src/hook-runner/`, exported from
+`@orrery/agents`. Nothing calls it yet but its tests; the dispatcher (#1937) will.
+`runHookCommand(request, options)` runs one delivery of one command hook and returns what it counts
+as at its event. It takes resolved inputs: the trust store's pinned copy and its trusted
+`sha256:` digest (#1934, checked before every run), the interpreter's absolute path, the literal
+arguments, the definition's `env`, the envelope's bytes (#1936), the timeout in seconds, and a
+daemon-wide `hookProcessSlots(maxConcurrent)`. Before anything starts, it runs the envelope's
+bytes through the delivery-ready check again ([Delivery-ready](#delivery-ready)) and refuses
+bytes that fail it or that name another hook, event or delivery. Secret references are read only
+after one call to the caller's use check, which decides and audits them as `secret.use`. It runs
+command hooks only on Linux, where it can at least scan `/proc` for what a hook left running
+([below](#the-command-handlers-contract)); on Windows, macOS and elsewhere it refuses them before
+anything starts. That scan is an observation, not containment, so no result is `verified` yet
+and `requireVerifiedCompletion` refuses every one: the dispatcher must not act on a command hook's
+result until #2073 adds containment. The suites run on Linux and Windows in
+`.github/workflows/hooks-acceptance.yml`: every case starts its program on Linux, and on Windows
+the same cases check the refusal. They cover the cases they name; they do not prove that nothing a
+hook starts can outlive it.
+
 **Trust (#1934).** No hook runs until its definition and program are trusted (see
 [Trust](#trust)). Nothing runs hooks yet: the runner (#1935) must start a process only for a
 `trusted` answer from `HookTrustStore.check`, and only the pinned copy it names.
@@ -438,9 +457,49 @@ A refusal lists each problem by field path, never by value.
 | Working directory | `ORRERY_HOOK_SCRATCH`, a fresh owner-only directory removed afterwards. Never the workspace. |
 | Interpolation | Only `${ORRERY_HOOKS_DIR}` and `${ORRERY_CONFIG_DIR}` in the command's words, resolved when the hook is trusted. Payload values are never interpolated into arguments or environment names. |
 
-At a timeout the whole process tree is killed: on POSIX the process group gets SIGTERM, then
-SIGKILL after 2 seconds; on Windows `taskkill /T /F`. An exit that is never observed is reported
-as unknown, never as success.
+Every result carries a `completion`, what Orrery knows of the end of everything the hook started:
+
+| `completion` | Meaning | Can a dispatcher act on it? |
+| --- | --- | --- |
+| `verified` | The hook ran in a containment whose end the kernel guarantees takes every process with it (pid namespace or cgroup on Linux, Job Object on Windows). No route gives it yet (#2073). | Yes |
+| `observed` | Provisional. The program exited, both output pipes closed and a `/proc` scan found nothing of the hook's. Not proof that nothing it started is running (see the gap below). | No |
+| `unknown` | Orrery stopped the hook and did not see that end. | No |
+| `not-started` | Nothing was started. | No |
+
+`requireVerifiedCompletion(result)` passes only `verified` and throws `HookCompletionUnverified`
+otherwise; its return type, `VerifiedHookCommandResult`, is the only one the dispatcher may take a
+hook's answer from. Anything it refuses counts as the event's failure decision. Today that is every
+command hook result.
+
+The hook's own decision is read only once its program exited and both of its output pipes closed,
+and a scan then found nothing of the hook's still running. The pipes closing shows nothing on its
+own: a descendant can close them and keep running, with the hook's environment and in its scratch
+directory.
+
+On Linux the program leads a session and process group of its own, and Orrery reads the kernel's
+process table (`/proc`) when the program exits and again after its pipes close. A process counts
+as the hook's when it started no earlier than the program and is in its session or process group,
+or carries this run's `ORRERY_HOOK_SCRATCH` in its environment, or has its working directory in
+the scratch directory; so one that closed its pipes, called `setsid` or changed process group is
+found. Anything found makes the run a failure (`left-running`, the event's failure decision),
+whatever the exit code and stdout said, and is stopped before the result is given. At a timeout, a
+cancellation or stdout over 64 KiB, the same stop: SIGTERM to the program's group and to every
+process found, then SIGKILL after 2 seconds. A stop whose end Orrery does not see within that is
+`completion: unknown`, a failure, and the scratch directory is then kept rather than removed from
+under a process that may still use it; otherwise it is removed (with `observed`, a process the scan
+missed may still hold files from it). What the scan cannot see is a descendant that leaves the
+session and process group and also drops the scratch path from both its environment and its
+working directory (`setsid`, then `exec` with a cleared environment elsewhere). The suite starts
+one and checks that it is missed and the result stays `observed`. That is why `observed` is
+provisional; a pid namespace or cgroup would close the gap (#2073).
+
+On Windows, macOS and other systems Orrery has not even that scan (`taskkill /T` follows only
+descendants whose parent is still running, and a process group alone cannot be read back for one
+that left it), so the runner refuses command hooks there before anything starts. The command line and environment rules for Windows below are kept for when it has one (a
+Job Object). The Windows runtime copies a few system variables (`SYSTEMDRIVE`, `WINDIR`,
+`USERNAME` and the like) into every child's environment when they are absent. Under `shell: cmd`,
+Orrery quotes the command line itself and refuses a program path or argument holding `"`, `%` or
+a line break.
 
 ## Configuration
 
@@ -673,7 +732,7 @@ admitted work to the process that loaded it, as any executable plugin callback d
 | Standing daemon | the daemon's host | the daemon's service account |
 | Agent on an SSH host | the daemon's host, not the SSH host | the daemon's account |
 | Step delegated to a remote daemon | the remote daemon runs its own hooks for the delegated run; the parent's hooks see the parent's own events for that step | each daemon's own account |
-| Windows | the same contract; `shell` must be named for `.cmd`, `.bat` and `.ps1`; payload paths use `/` | |
+| Windows | the same contract; `shell` must be named for `.cmd`, `.bat` and `.ps1`; payload paths use `/`. Refused until the runner has a containment there (#1935) | |
 
 Hook definitions are never sent to another daemon, never sent to the app and never put in a
 payload.

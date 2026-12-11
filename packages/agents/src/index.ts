@@ -27,6 +27,7 @@ export type * from "./scoped-permission-capture.js";
 export * from "./claude-pre-tool-hook.js";
 export * from "./claude-acp-title.js";
 export * from "./hook-telemetry.js";
+export * from "./hook-runner/index.js";
 export * from "./native-tool-hook-session.js";
 export * from "./codex-image.js";
 export * from "./claude-mode.js";
