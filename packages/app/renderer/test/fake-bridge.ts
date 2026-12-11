@@ -197,6 +197,9 @@ export type MethodName =
   | "ui.views.unpin"
   | "ui.views.rename"
   | "ui.views.delete"
+  | "ui.feedback.list"
+  | "ui.feedback.add"
+  | "ui.feedback.resolve"
   | "ui.data.query";
 
 type Answer<T> = BridgeResult<T> | Promise<BridgeResult<T>>;
@@ -287,6 +290,15 @@ export interface Handlers {
   "ui.views.delete": (
     params: import("@orrery/protocol").UiViewsDeleteParams,
   ) => Answer<import("@orrery/protocol").UiViewsDeleteResult>;
+  "ui.feedback.list": (
+    params: import("@orrery/protocol").UiFeedbackListParams,
+  ) => Answer<import("@orrery/protocol").UiFeedbackListResult>;
+  "ui.feedback.add": (
+    params: import("@orrery/protocol").UiFeedbackAddParams,
+  ) => Answer<import("@orrery/protocol").UiFeedbackResult>;
+  "ui.feedback.resolve": (
+    params: import("@orrery/protocol").UiFeedbackResolveParams,
+  ) => Answer<import("@orrery/protocol").UiFeedbackResult>;
   "ui.data.query": (
     params: import("@orrery/protocol").UiDataQueryParams,
   ) => Answer<import("@orrery/protocol").UiDataQueryResult>;
@@ -885,6 +897,9 @@ const defaults: Handlers = {
   "ui.views.unpin": ({ viewId }) => noView(viewId),
   "ui.views.rename": ({ viewId }) => noView(viewId),
   "ui.views.delete": ({ viewId }) => noView(viewId),
+  "ui.feedback.list": ({ viewId }) => noView(viewId),
+  "ui.feedback.add": ({ viewId }) => noView(viewId),
+  "ui.feedback.resolve": ({ viewId }) => noView(viewId),
   "ui.data.query": ({ viewId }) => noView(viewId),
 };
 
@@ -1025,6 +1040,14 @@ export function fakeBridge(options: FakeBridgeOptions = {}): FakeBridge {
           call("ui.views.rename", params) as Promise<BridgeResult<import("@orrery/protocol").UiViewResult>>,
         delete: (params) =>
           call("ui.views.delete", params) as Promise<BridgeResult<import("@orrery/protocol").UiViewsDeleteResult>>,
+      },
+      feedback: {
+        list: (params) =>
+          call("ui.feedback.list", params) as Promise<BridgeResult<import("@orrery/protocol").UiFeedbackListResult>>,
+        add: (params) =>
+          call("ui.feedback.add", params) as Promise<BridgeResult<import("@orrery/protocol").UiFeedbackResult>>,
+        resolve: (params) =>
+          call("ui.feedback.resolve", params) as Promise<BridgeResult<import("@orrery/protocol").UiFeedbackResult>>,
       },
     },
     claims: {

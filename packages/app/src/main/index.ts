@@ -784,6 +784,16 @@ handle("orrery:ui.views.rename", (params: Parameters<DaemonClient["uiViewsRename
 handle("orrery:ui.views.delete", (params: Parameters<DaemonClient["uiViewsDelete"]>[0]) =>
   client().uiViewsDelete(params),
 );
+/* A person's comments on their own views (#1972). The daemon records who wrote one. */
+handle("orrery:ui.feedback.list", (params: Parameters<DaemonClient["uiFeedbackList"]>[0]) =>
+  client().uiFeedbackList(params),
+);
+handle("orrery:ui.feedback.add", (params: Parameters<DaemonClient["uiFeedbackAdd"]>[0]) =>
+  client().uiFeedbackAdd(params),
+);
+handle("orrery:ui.feedback.resolve", (params: Parameters<DaemonClient["uiFeedbackResolve"]>[0]) =>
+  client().uiFeedbackResolve(params),
+);
 handle("orrery:runs.cancel", (params: Parameters<DaemonClient["runsCancel"]>[0]) => client().runsCancel(params));
 handle("orrery:runs.resume", (params: Parameters<DaemonClient["runsResume"]>[0]) => client().runsResume(params));
 handle("orrery:runs.start", (params: Parameters<DaemonClient["runsStart"]>[0]) => client().runsStart(params));

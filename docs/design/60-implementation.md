@@ -708,6 +708,20 @@ row as a declared two-line variant: **Keep** first and focused, **✕ Confirm de
 it, what it removes on the second line, `Esc` through the layer stack. When a row leaves,
 focus goes to the next row, or to the list when none is left.
 
+**Comment and Compare (#1972).** Both point at a view's nodes from outside it, through one
+seam: `RenderView` takes a `frame` component and draws each node inside it, telling it the
+node's id, the word for its kind and its label (`agent-ui/outline.ts`) and nothing else of the
+spec. `views/comment-mode.tsx` is Comment's frame, a bar above each node that is a button in
+the flow of the view, so nested nodes nest and no target covers another; the comments are
+handed up to the docked panel as Plan hands up its inspector, and only a person asking to see
+them opens the dock. `use-view-feedback.ts` reads `ui.feedback.list` when Comment is on and
+again when the view's `seq` moves, and sends `ui.feedback.add` and `ui.feedback.resolve`; the
+text is normalized to NFC, trimmed and checked with the protocol's own schema before it is
+sent. `views/compare.tsx` reads a second revision and draws the two side by side, each with
+its own `useViewData`; `compare-model.ts` is the difference, over two specs `readSpec` has
+read: nodes by id, added, removed, changed (the props named) or moved, and bindings by id. A
+difference is marked by a word and a stroke style, with no colour of its own.
+
 ## Writing, and the alerts that come of it
 
 **A control asks whether it may write; it does not find out by failing.** `useWritability()`

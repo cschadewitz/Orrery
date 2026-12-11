@@ -46,7 +46,7 @@ import { PalettePrompts, PaletteNewPrompt } from "./template-authoring/palette-p
 import { PromptsSurface } from "./template-authoring/prompts-surface.js";
 import { WorkflowsHome } from "./workflow/workflows-home.js";
 import { PaletteViews } from "./views/palette-views.js";
-import { ViewsSurface } from "./views/views-surface.js";
+import { ViewsSurface, type ViewsPanel } from "./views/views-surface.js";
 import {
   describeRoute,
   configUrl,
@@ -152,6 +152,13 @@ export function App(): JSX.Element {
       setHeader({ surface: "views", crumbs: reported.crumbs, actions: reported.actions }),
     [],
   );
+  /* What Views has put in the dock: the comments on the open view, while Comment is on
+     (#1972). As with Plan's inspector below, only a person asking to see it opens the dock. */
+  const [viewsPanel, setViewsPanel] = useState<ViewsPanel | null>(null);
+  const showViewsPanel = useCallback((content: ViewsPanel | null, options: { open: boolean }) => {
+    setViewsPanel(content);
+    if (content !== null && options.open) setPanelOpen(true);
+  }, []);
   /* What Plan has put in the dock. Held here because the docked panel is above every
      surface, exactly as the artifact it otherwise shows is. */
   const [planInspector, setPlanInspector] = useState<PlanPanel | null>(null);
@@ -515,7 +522,13 @@ export function App(): JSX.Element {
           ) : activeSurface.id === "views" ? (
             /* A person's own agent-designed views (#1971). Here only while the daemon offers
                them; `orrery://view/<id>` lands with that view open, on the revision named. */
-            <ViewsSurface connection={connection} open={openViewRoute} onOpen={navigate} onHeader={onViewsHeader} />
+            <ViewsSurface
+              connection={connection}
+              open={openViewRoute}
+              onOpen={navigate}
+              onHeader={onViewsHeader}
+              onPanel={showViewsPanel}
+            />
           ) : (
             <StateView kind="empty" title={activeSurface.label} body="This surface has not been built yet." />
           )}
@@ -527,7 +540,13 @@ export function App(): JSX.Element {
         {panelOpen ? (
           <DockedPanel
             onClose={togglePanel}
-            content={active === "plan" && planInspector !== null ? planInspector : undefined}
+            content={
+              active === "plan" && planInspector !== null
+                ? planInspector
+                : active === "views" && viewsPanel !== null
+                  ? viewsPanel
+                  : undefined
+            }
           />
         ) : null}
       </div>

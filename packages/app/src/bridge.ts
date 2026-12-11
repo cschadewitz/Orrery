@@ -533,6 +533,23 @@ export interface OrreryBridge {
         params: import("@orrery/protocol").UiViewsDeleteParams,
       ) => Promise<BridgeResult<import("@orrery/protocol").UiViewsDeleteResult>>;
     };
+    /**
+     * The person's own comments on one of their views (#1972, protocol 2.143). `list` reads
+     * them; `add` and `resolve` are the person's own acts and are offered only while
+     * `hello.methods` lists each. The author is whoever the daemon authenticated: no params say
+     * who wrote a comment, and there is no call that reopens one.
+     */
+    feedback: {
+      list: (
+        params: import("@orrery/protocol").UiFeedbackListParams,
+      ) => Promise<BridgeResult<import("@orrery/protocol").UiFeedbackListResult>>;
+      add: (
+        params: import("@orrery/protocol").UiFeedbackAddParams,
+      ) => Promise<BridgeResult<import("@orrery/protocol").UiFeedbackResult>>;
+      resolve: (
+        params: import("@orrery/protocol").UiFeedbackResolveParams,
+      ) => Promise<BridgeResult<import("@orrery/protocol").UiFeedbackResult>>;
+    };
   };
   inputs: {
     revise?: (

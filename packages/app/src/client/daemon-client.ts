@@ -29,6 +29,16 @@ import {
 import { RevisionResultSchema, PendingRevisionViewSchema } from "@orrery/protocol";
 import { UI_DATA_QUERY_METHOD, UiDataQueryResultSchema, type UiDataQueryParams } from "@orrery/protocol";
 import {
+  UI_FEEDBACK_ADD_METHOD,
+  UI_FEEDBACK_LIST_METHOD,
+  UI_FEEDBACK_RESOLVE_METHOD,
+  UiFeedbackListResultSchema,
+  UiFeedbackResultSchema,
+  type UiFeedbackAddParams,
+  type UiFeedbackListParams,
+  type UiFeedbackResolveParams,
+} from "@orrery/protocol";
+import {
   UI_VIEWS_ACTIVATE_METHOD,
   UI_VIEWS_DELETE_METHOD,
   UI_VIEWS_GET_METHOD,
@@ -543,6 +553,21 @@ export class DaemonClient {
   }
   uiViewsDelete(params: UiViewsDeleteParams) {
     return this.call(UI_VIEWS_DELETE_METHOD, params, UiViewsDeleteResultSchema);
+  }
+
+  /**
+   * The person's comments on one of their own views (#1972): only while `hello.methods` lists
+   * each. The daemon records the author from this client's credential; the text is sent as the
+   * person typed it, normalized and trimmed, and nothing here reopens a resolved comment.
+   */
+  uiFeedbackList(params: UiFeedbackListParams) {
+    return this.call(UI_FEEDBACK_LIST_METHOD, params, UiFeedbackListResultSchema);
+  }
+  uiFeedbackAdd(params: UiFeedbackAddParams) {
+    return this.call(UI_FEEDBACK_ADD_METHOD, params, UiFeedbackResultSchema);
+  }
+  uiFeedbackResolve(params: UiFeedbackResolveParams) {
+    return this.call(UI_FEEDBACK_RESOLVE_METHOD, params, UiFeedbackResultSchema);
   }
 
   inputsRevise(params: import("@orrery/protocol").InputsReviseParams) {

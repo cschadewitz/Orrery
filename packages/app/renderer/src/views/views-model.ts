@@ -162,18 +162,31 @@ const REASONS: Readonly<Record<string, string>> = {
  * daemon's own message, which is a sentence about the call and never text from a spec.
  */
 export function refusalSentence(act: ViewAct, error: ProtocolError): string {
-  const lead = `Could not ${ACT_WORDS[act]}`;
+  return refusalWith(`Could not ${ACT_WORDS[act]}`, REASONS, "changing views", error);
+}
+
+/**
+ * The one shape every refused view call is said in: the lead, then the daemon's reason in this
+ * app's words (`reasons`, by `details.reason`), or what the person's access lacks, or the
+ * daemon's own message. Comments say theirs through it too (`feedback-model.ts`).
+ */
+export function refusalWith(
+  lead: string,
+  reasons: Readonly<Record<string, string>>,
+  needs: string,
+  error: ProtocolError,
+): string {
   const details = error.details as { reason?: unknown; permission?: unknown; retryAfterMs?: unknown } | undefined;
   if (
     error.code === "UI_VIEW_INVALID" &&
     typeof details?.reason === "string" &&
-    REASONS[details.reason] !== undefined
+    Object.hasOwn(reasons, details.reason)
   ) {
-    return `${lead}: ${REASONS[details.reason]}.`;
+    return `${lead}: ${reasons[details.reason]}.`;
   }
   if (error.code === "UI_RATE_LIMITED") return `${lead}: this daemon is being asked too often. Try again in a moment.`;
   if (error.code === "AUTH_FORBIDDEN" || typeof details?.permission === "string") {
-    return `${lead}: your access to this daemon does not include changing views.`;
+    return `${lead}: your access to this daemon does not include ${needs}.`;
   }
   return `${lead}: ${error.message}`;
 }

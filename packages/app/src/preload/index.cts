@@ -484,6 +484,11 @@ const bridge: OrreryBridge = {
       rename: (params) => call("orrery:ui.views.rename", params),
       delete: (params) => call("orrery:ui.views.delete", params),
     },
+    feedback: {
+      list: (params) => call("orrery:ui.feedback.list", params),
+      add: (params) => call("orrery:ui.feedback.add", params),
+      resolve: (params) => call("orrery:ui.feedback.resolve", params),
+    },
   },
   claims: {
     list: (params = {}) => call("orrery:claims.list", params),

@@ -1,0 +1,10 @@
+- **app:** With the `agent-ui` flag on, the Views surface has Comment and Compare (#1972).
+  Comment, offered where the daemon lists `ui.feedback.list`, makes every block of the open
+  view a target reachable by keyboard and named by its component and label, lists the comments
+  in the docked panel and marks each block with how many open comments sit on it. A comment is
+  written on the revision on screen and on the block chosen, or on the whole view; one whose
+  block another revision does not have is shown on the whole view. A comment a revision says
+  it addresses says which revision and stays open until the person resolves it; nothing
+  reopens one. Compare draws two revisions of a view side by side under a list of the blocks
+  added, removed and changed, by id, with the changed props named. Neither changes which
+  revision a person sees.

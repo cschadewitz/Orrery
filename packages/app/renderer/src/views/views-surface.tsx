@@ -29,6 +29,11 @@
  *   (`focusAfterLeaving`), or to the list when none is left.
  * - **A write control is absent where the daemon does not offer the method** (a `--read-only`
  *   daemon lists the reads only) and disabled with the reason while the daemon is away.
+ * - **Comment and Compare are two ways of looking** (#1972). Comment puts a target on every
+ *   node of the open view and the comments in the docked panel (`comment-mode.tsx`); Compare
+ *   draws the revision on screen beside another one under a list of what differs
+ *   (`compare.tsx`). One at a time: each takes the whole of the open view. Neither changes
+ *   which revision the person sees.
  *
  * A view's name is drawn in the list, the header and the frame, and is offered to the palette.
  * It is never put in the title bar, the waiting count, Attention or an OS notification.
@@ -49,6 +54,9 @@ import {
 import { CHROME_GLYPHS } from "@orrery/design";
 import {
   UI_DATA_QUERY_METHOD,
+  UI_FEEDBACK_ADD_METHOD,
+  UI_FEEDBACK_LIST_METHOD,
+  UI_FEEDBACK_RESOLVE_METHOD,
   UI_VIEWS_ACTIVATE_METHOD,
   UI_VIEWS_DELETE_METHOD,
   UI_VIEWS_PIN_METHOD,
@@ -58,6 +66,7 @@ import {
   type UiViewSummary,
   type UiViewsGetResult,
 } from "@orrery/protocol";
+import { outlineOf } from "../agent-ui/outline.js";
 import { RenderView } from "../agent-ui/render-view.js";
 import { readSpec } from "../agent-ui/spec.js";
 import { useViewData } from "../agent-ui/use-view-data.js";
@@ -82,6 +91,17 @@ import {
   type Crumb,
   type MenuItem,
 } from "../ui/index.js";
+import {
+  CommentPanel,
+  CommentTarget,
+  CommentTargetsProvider,
+  ViewTarget,
+  focusTarget,
+  type CommentTargets,
+} from "./comment-mode.js";
+import { CompareView } from "./compare.js";
+import { anchorComments, checkComment, openCounts } from "./feedback-model.js";
+import { useViewFeedback } from "./use-view-feedback.js";
 import { useViewRevision, useViews, type ViewReport, type ViewsFeed } from "./use-views.js";
 import {
   authorWords,
@@ -108,6 +128,19 @@ export interface ViewsSurfaceProps {
   onOpen: (url: string) => void;
   /** The chrome's object header: the open view's crumb and its controls. */
   onHeader?: (header: { crumbs: readonly Crumb[]; actions: ReactNode }) => void;
+  /**
+   * The comments, handed up for the docked panel to draw (the dock is the chrome's), or `null`
+   * when Comment is off. `open` says whether this report is the person asking to see it
+   * (Comment turned on, a target chosen) rather than the same panel with newer content: only
+   * the first may open the dock.
+   */
+  onPanel?: (panel: ViewsPanel | null, options: { open: boolean }) => void;
+}
+
+/** What the docked panel shows for Views: its body, and the word its head says. */
+export interface ViewsPanel {
+  label: string;
+  body: ReactNode;
 }
 
 /** Which of the person's choices this daemon takes. An absent one has no control. */
@@ -117,11 +150,16 @@ interface Offered {
   unpin: boolean;
   rename: boolean;
   remove: boolean;
+  /** Reading the comments on a view: Comment exists at all. */
+  comments: boolean;
+  /** Writing one, and resolving one: each its own method. */
+  comment: boolean;
+  resolve: boolean;
 }
 
 const NO_CRUMBS: readonly Crumb[] = [];
 
-export function ViewsSurface({ connection, open, onOpen, onHeader }: ViewsSurfaceProps): JSX.Element {
+export function ViewsSurface({ connection, open, onOpen, onHeader, onPanel }: ViewsSurfaceProps): JSX.Element {
   const live = connection.state === "live";
   const feed = useViews(live);
   const { state } = feed;
@@ -129,7 +167,11 @@ export function ViewsSurface({ connection, open, onOpen, onHeader }: ViewsSurfac
 
   const offered = useMemo<Offered>(() => {
     const has = (method: string): boolean => bridge?.views !== undefined && connection.methods.includes(method);
+    const says = (method: string): boolean => bridge?.feedback !== undefined && connection.methods.includes(method);
     return {
+      comments: says(UI_FEEDBACK_LIST_METHOD),
+      comment: says(UI_FEEDBACK_LIST_METHOD) && says(UI_FEEDBACK_ADD_METHOD),
+      resolve: says(UI_FEEDBACK_LIST_METHOD) && says(UI_FEEDBACK_RESOLVE_METHOD),
       activate: has(UI_VIEWS_ACTIVATE_METHOD),
       pin: has(UI_VIEWS_PIN_METHOD),
       unpin: has(UI_VIEWS_UNPIN_METHOD),
@@ -164,10 +206,24 @@ export function ViewsSurface({ connection, open, onOpen, onHeader }: ViewsSurfac
 
   const [renaming, setRenaming] = useState(false);
   const [armed, setArmed] = useState<string | undefined>(undefined);
-  /* A question about a view that is no longer open, or no longer there, is withdrawn. */
+  /* Comment (#1972): on or off for the surface, and where the next comment goes on this view. */
+  const [commenting, setCommenting] = useState(false);
+  const [anchor, setAnchor] = useState<string | undefined>(undefined);
+  const [draft, setDraft] = useState("");
+  const [problem, setProblem] = useState<string | undefined>(undefined);
+  const [focusRequest, setFocusRequest] = useState(0);
+  const focusAnswered = useRef(0);
+  /* Compare (#1972): the revision the one on screen is drawn beside. */
+  const [against, setAgainst] = useState<number | undefined>(undefined);
+  /* A question about a view that is no longer open, or no longer there, is withdrawn, and so
+     is a comment half written about it and a comparison of its revisions. */
   useEffect(() => {
     setRenaming(false);
     setArmed(undefined);
+    setAnchor(undefined);
+    setDraft("");
+    setProblem(undefined);
+    setAgainst(undefined);
   }, [selected?.viewId]);
 
   const moreId = useId();
@@ -209,6 +265,136 @@ export function ViewsSurface({ connection, open, onOpen, onHeader }: ViewsSurfac
      view stands in until the next one lands. */
   const result = shown.phase === "ready" ? shown.result : shown.phase === "loading" ? shown.previous : undefined;
   const busy = view !== undefined && feed.busy.has(view.id);
+
+  /* ---------- comment and compare (#1972) ---------- */
+
+  const shownNumber = result?.revision.number;
+  /* The revision on screen beside itself is not a comparison. */
+  const comparing = against !== undefined && against !== shownNumber ? against : undefined;
+  /* And choosing that revision to look at ends the comparison, rather than suspending it. */
+  useEffect(() => {
+    if (against !== undefined && against === shownNumber) setAgainst(undefined);
+  }, [against, shownNumber]);
+  const other = useViewRevision(comparing === undefined ? undefined : selected?.viewId, comparing, summary?.seq, live);
+
+  const commentable = commenting && offered.comments && comparing === undefined;
+  const feedback = useViewFeedback(view?.id, view?.seq, live, commentable);
+  /* The nodes of the revision on screen: what a comment may sit on, and be written on. */
+  const outline = useMemo(() => {
+    if (result === undefined || result.revision.issues !== undefined) return [];
+    const reading = readSpec(result.revision.spec);
+    return reading.ok ? outlineOf(reading.spec.root) : [];
+  }, [result]);
+  const comments = useMemo(
+    () => (feedback.state.phase === "ready" ? anchorComments(feedback.state.feedback, outline) : undefined),
+    [feedback.state, outline],
+  );
+  /* A target chosen on one revision that the next does not have is the whole view again. */
+  const anchorNode = useMemo(() => outline.find((node) => node.id === anchor), [outline, anchor]);
+
+  /* Whether the next report of the panel is the person asking to see it. */
+  const openDock = useRef(false);
+  const pick = useCallback((nodeId: string | undefined) => {
+    setAnchor(nodeId);
+    setProblem(undefined);
+    openDock.current = true;
+    setFocusRequest((count) => count + 1);
+  }, []);
+  const targets = useMemo<CommentTargets | undefined>(
+    () =>
+      commentable
+        ? { canWrite: offered.comment, anchor: anchorNode?.id, counts: openCounts(comments ?? []), onPick: pick }
+        : undefined,
+    [commentable, offered.comment, anchorNode, comments, pick],
+  );
+
+  const { add } = feedback;
+  const viewId = view?.id;
+  const submitComment = useCallback(() => {
+    if (viewId === undefined || shownNumber === undefined) return;
+    const checked = checkComment(draft);
+    if (!checked.ok) {
+      setProblem(checked.reason);
+      return;
+    }
+    setProblem(undefined);
+    void add({
+      viewId,
+      revision: shownNumber,
+      ...(anchorNode === undefined ? {} : { nodeId: anchorNode.id }),
+      text: checked.text,
+    }).then((taken) => {
+      // A refusal keeps what was typed.
+      if (taken) setDraft("");
+    });
+  }, [viewId, shownNumber, draft, anchorNode, add]);
+
+  const panel = useMemo<ViewsPanel | null>(
+    () =>
+      !commentable || shownNumber === undefined
+        ? null
+        : {
+            label: "Comments",
+            body: (
+              <CommentPanel
+                revision={shownNumber}
+                feed={feedback}
+                comments={comments}
+                anchor={anchorNode}
+                canWrite={offered.comment}
+                canResolve={offered.resolve}
+                blocked={blocked}
+                draft={draft}
+                problem={problem}
+                onDraft={(text) => {
+                  setDraft(text);
+                  setProblem(undefined);
+                }}
+                onSubmit={submitComment}
+                onLocate={focusTarget}
+                focusRequest={focusRequest}
+                focusAnswered={focusAnswered}
+              />
+            ),
+          },
+    [
+      commentable,
+      shownNumber,
+      feedback,
+      comments,
+      anchorNode,
+      offered.comment,
+      offered.resolve,
+      blocked,
+      draft,
+      problem,
+      submitComment,
+      focusRequest,
+    ],
+  );
+  const reportPanel = useRef(onPanel);
+  reportPanel.current = onPanel;
+  useEffect(() => {
+    reportPanel.current?.(panel, { open: openDock.current });
+    openDock.current = false;
+  }, [panel]);
+  /* Leaving the surface takes its panel out of the dock. */
+  useEffect(() => () => reportPanel.current?.(null, { open: false }), []);
+
+  const toggleComment = useCallback(() => {
+    setCommenting((on) => {
+      if (!on) {
+        openDock.current = true;
+        setAgainst(undefined);
+      }
+      return !on;
+    });
+  }, []);
+  const compare = useCallback((number: number | undefined) => {
+    setAgainst(number);
+    if (number !== undefined) setCommenting(false);
+  }, []);
+
   const crumbs = useMemo<readonly Crumb[]>(
     () => (view === undefined ? NO_CRUMBS : [{ type: "view", id: view.id, label: view.title, current: true }]),
     [view],
@@ -224,6 +410,10 @@ export function ViewsSurface({ connection, open, onOpen, onHeader }: ViewsSurfac
           busy={busy}
           blocked={blocked}
           moreId={moreId}
+          commenting={commentable}
+          comparing={comparing}
+          onComment={toggleComment}
+          onCompare={compare}
           onPreview={(number) => preview(view.id, number)}
           onUse={(number) => use(view.id, number)}
           onPin={() => void (view.pinned ? unpin(view.id) : pin(view.id))}
@@ -231,7 +421,22 @@ export function ViewsSurface({ connection, open, onOpen, onHeader }: ViewsSurfac
           onDelete={() => setArmed(view.id)}
         />
       ),
-    [view, result, offered, busy, blocked, moreId, preview, use, pin, unpin],
+    [
+      view,
+      result,
+      offered,
+      busy,
+      blocked,
+      moreId,
+      commentable,
+      comparing,
+      toggleComment,
+      compare,
+      preview,
+      use,
+      pin,
+      unpin,
+    ],
   );
   const report = useRef(onHeader);
   report.current = onHeader;
@@ -291,6 +496,43 @@ export function ViewsSurface({ connection, open, onOpen, onHeader }: ViewsSurfac
         body="This view was not read before the daemon went away."
       />
     );
+  } else if (comparing !== undefined) {
+    if (other.phase === "ready") {
+      const [before, after] =
+        other.result.revision.number < shown.result.revision.number
+          ? [other.result, shown.result]
+          : [shown.result, other.result];
+      detail = (
+        <CompareView
+          key={`${view.id}@${before.revision.number}-${after.revision.number}`}
+          view={view}
+          before={before}
+          after={after}
+          connection={connection}
+          onOpen={onOpen}
+        />
+      );
+    } else if (other.phase === "missing") {
+      detail = (
+        <StateView
+          kind="not-found"
+          title={`This daemon no longer holds revision ${comparing}`}
+          body="A view keeps a bounded number of revisions. Choose another one under Compare."
+        />
+      );
+    } else if (other.phase === "error") {
+      detail = <StateView kind="error" title={`Could not read revision ${comparing}`} body={other.error.message} />;
+    } else {
+      detail = live ? (
+        <StateView kind="loading" title={`Loading revision ${comparing}`} />
+      ) : (
+        <StateView
+          kind="disconnected"
+          title="No daemon is answering"
+          body={`Revision ${comparing} was not read before the daemon went away.`}
+        />
+      );
+    }
   } else {
     detail = (
       <OpenView
@@ -300,6 +542,7 @@ export function ViewsSurface({ connection, open, onOpen, onHeader }: ViewsSurfac
         result={shown.result}
         connection={connection}
         onOpen={onOpen}
+        targets={targets}
       />
     );
   }
@@ -350,6 +593,8 @@ interface OpenViewProps {
   result: UiViewsGetResult;
   connection: Connection;
   onOpen: (url: string) => void;
+  /** Comment is on: every node is drawn in its target (#1972). */
+  targets?: CommentTargets | undefined;
 }
 
 /**
@@ -357,7 +602,7 @@ interface OpenViewProps {
  * app's clock of what it read: the author the daemon recorded, the revision number, and the
  * oldest read among the bindings on screen. With nothing read, it says so.
  */
-function OpenView({ view, result, connection, onOpen }: OpenViewProps): JSX.Element {
+function OpenView({ view, result, connection, onOpen, targets }: OpenViewProps): JSX.Element {
   const live = connection.state === "live";
   const { revision } = result;
   const author = authorWords(revision.author);
@@ -395,13 +640,17 @@ function OpenView({ view, result, connection, onOpen }: OpenViewProps): JSX.Elem
           body="It was saved by a version of Orrery with a different catalog. Nothing from it is shown."
         />
       ) : (
-        <RenderView
-          spec={revision.spec}
-          data={data}
-          author={author}
-          onOpen={onOpen}
-          timeShow={live ? "both" : "absolute"}
-        />
+        <CommentTargetsProvider value={targets}>
+          <ViewTarget />
+          <RenderView
+            spec={revision.spec}
+            data={data}
+            author={author}
+            onOpen={onOpen}
+            timeShow={live ? "both" : "absolute"}
+            frame={targets === undefined ? undefined : CommentTarget}
+          />
+        </CommentTargetsProvider>
       )}
     </ViewFrame>
   );
@@ -420,6 +669,12 @@ interface ViewActionsProps {
   blocked: string | undefined;
   /** The id the More trigger carries, so focus can be handed back to it. */
   moreId: string;
+  /** Comment is on (#1972). */
+  commenting: boolean;
+  /** The revision the one on screen is compared with, while comparing. */
+  comparing: number | undefined;
+  onComment: () => void;
+  onCompare: (revision: number | undefined) => void;
   onPreview: (revision: number | undefined) => void;
   onUse: (revision: number) => void;
   onPin: () => void;
@@ -429,6 +684,7 @@ interface ViewActionsProps {
 
 const RENAME = "rename";
 const DELETE = "delete";
+const STOP = "stop";
 
 export function ViewActions({
   view,
@@ -438,6 +694,10 @@ export function ViewActions({
   busy,
   blocked,
   moreId,
+  commenting,
+  comparing,
+  onComment,
+  onCompare,
   onPreview,
   onUse,
   onPin,
@@ -454,6 +714,24 @@ export function ViewActions({
     label: `Revision ${entry.number} from ${authorWords(entry.author)}, ${formatAbsolute(new Date(entry.at))}`,
     ...(entry.number === view.currentRevision ? { hint: "current" } : entry.number === shown ? { hint: "shown" } : {}),
   }));
+
+  /* Compare: every other revision the view holds, newest first. With one revision there is
+     nothing to compare and no control. Stop comparing is first while a comparison is open. */
+  const others: MenuItem[] = [...history]
+    .reverse()
+    .filter((entry) => entry.number !== shown)
+    .map((entry) => ({
+      id: String(entry.number),
+      label: `With revision ${entry.number} from ${authorWords(entry.author)}, ${formatAbsolute(new Date(entry.at))}`,
+      ...(entry.number === comparing
+        ? { hint: "compared" }
+        : entry.number === view.currentRevision
+          ? { hint: "current" }
+          : {}),
+    }));
+  const comparable = others.length > 0;
+  const compareItems: MenuItem[] =
+    comparing === undefined ? others : [{ id: STOP, label: "Stop comparing" }, ...others];
 
   const pinnable = view.pinned ? offered.unpin : offered.pin;
   /* The one control that comes and goes: Use this revision while a preview is open, Keep
@@ -475,9 +753,11 @@ export function ViewActions({
       "revisions",
       ...(primary ? [primary] : []),
       ...(pinnable ? ["pin"] : []),
+      ...(offered.comments ? ["comment"] : []),
+      ...(comparable ? ["compare"] : []),
       ...(more.length > 0 ? ["more"] : []),
     ],
-    [primary, pinnable, more.length],
+    [primary, pinnable, offered.comments, comparable, more.length],
   );
   const root = useRef<HTMLDivElement>(null);
   const drawn = useRef(keys);
@@ -531,6 +811,27 @@ export function ViewActions({
         <Button data-view-action="pin" disabled={disabled} disabledReason={reason} onClick={onPin}>
           {view.pinned ? "Unpin" : "Pin"}
         </Button>
+      )}
+      {offered.comments && (
+        /* A mode, so a pressed button: on, every block of the view is a target and the
+           comments are in the docked panel. Reading needs no daemon answer, so it is never
+           disabled; what cannot be sent says so on its own control. */
+        <Button data-view-action="comment" aria-pressed={commenting} onClick={onComment}>
+          Comment
+        </Button>
+      )}
+      {comparable && (
+        <span data-view-action="compare" className="orrery-views__action">
+          <Menu
+            label={comparing === undefined ? "Compare" : `Comparing with revision ${comparing}`}
+            items={compareItems}
+            onChoose={(item) => onCompare(item.id === STOP ? undefined : Number(item.id))}
+            triggerClassName={`orrery-btn ${textClass("label")}`}
+            note="Comparing draws two revisions side by side and lists what differs. It changes nothing."
+          >
+            {comparing === undefined ? "Compare" : `Comparing with revision ${comparing}`}
+          </Menu>
+        </span>
       )}
       {more.length > 0 && (
         <span data-view-action="more" className="orrery-views__action">
