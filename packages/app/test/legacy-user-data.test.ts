@@ -123,15 +123,58 @@ test("hands the first-run receipt to writeReceipt instead of copying the folder"
   expect(read(userData, "remote-daemons", "profiles.json")).toBe('{"version":1,"profiles":[]}\n');
 });
 
-test("writes the receipt first: a failing receipt write copies nothing and leaves no carry marker", () => {
-  expect(() =>
-    carryLegacyUserData(userData, {
-      from: [legacy],
-      writeReceipt: () => {
-        throw new Error("not private");
-      },
-    }),
-  ).toThrow("not private");
-  expect(existsSync(join(userData, CARRY_MARKER))).toBe(false);
+test("an interrupted receipt write is retried on the next launch, after the folder was made", () => {
+  let fail = true;
+  const writeReceipt = (target: string, text: string) => {
+    // As the Windows writer: the private folder first, then the file.
+    if (!existsSync(join(userData, "first-run"))) mkdirSync(join(userData, "first-run"), { recursive: true });
+    if (fail) throw new Error("interrupted");
+    writeFileSync(target, text, { flag: "wx" });
+  };
+  expect(() => carryLegacyUserData(userData, { from: [legacy], writeReceipt })).toThrow("interrupted");
+  // The receipt went first, so nothing else came across, and the record says the carry started.
   expect(existsSync(join(userData, "preferences.json"))).toBe(false);
+  expect(JSON.parse(read(userData, CARRY_MARKER)).state).toBe("started");
+  fail = false;
+  expect(carryLegacyUserData(userData, { from: [legacy], writeReceipt })).toBe("copied");
+  expect(read(userData, "first-run", "selection.json")).toBe('{"version":1}\n');
+  expect(read(userData, "preferences.json")).toBe('{"theme":"dark"}\n');
+  expect(JSON.parse(read(userData, CARRY_MARKER)).state).toBe("done");
+  expect(carryLegacyUserData(userData, { from: [legacy], writeReceipt })).toBe("already-set-up");
+});
+
+test("resuming never replaces a receipt, profile or preference written since the interrupted attempt", () => {
+  mkdirSync(userData);
+  writeFileSync(join(userData, CARRY_MARKER), JSON.stringify({ state: "started", from: legacy, items: [] }));
+  // The app started with defaults after the failure and the person set things up again.
+  writeFileSync(join(userData, "preferences.json"), '{"theme":"light"}\n');
+  mkdirSync(join(userData, "first-run"));
+  writeFileSync(join(userData, "first-run", "selection.json"), '{"version":1,"new":true}\n');
+  mkdirSync(join(userData, "remote-daemons"));
+  writeFileSync(join(userData, "remote-daemons", "profiles.json"), '{"version":1,"profiles":["new"]}\n');
+  expect(carryLegacyUserData(userData, { from: [legacy] })).toBe("copied");
+  expect(read(userData, "preferences.json")).toBe('{"theme":"light"}\n');
+  expect(read(userData, "first-run", "selection.json")).toBe('{"version":1,"new":true}\n');
+  expect(read(userData, "remote-daemons", "profiles.json")).toBe('{"version":1,"profiles":["new"]}\n');
+  // What was still missing comes across.
+  expect(read(userData, "remote-daemons", "credentials", "p1.credential")).toBe("sealed");
+});
+
+test("an empty first-run folder is not a setting of the new folder's own", () => {
+  mkdirSync(join(userData, "first-run"), { recursive: true });
+  expect(carryLegacyUserData(userData, { from: [legacy] })).toBe("copied");
+  expect(read(userData, "first-run", "selection.json")).toBe('{"version":1}\n');
+});
+
+test("an rc build that already started keeps its own settings until they are moved out", () => {
+  // Before this fix the carry found nothing and wrote no record; the rc then saved its defaults.
+  mkdirSync(join(userData, "first-run"), { recursive: true });
+  writeFileSync(join(userData, "preferences.json"), "{}\n");
+  expect(carryLegacyUserData(userData, { from: [legacy] })).toBe("already-set-up");
+  expect(read(userData, "preferences.json")).toBe("{}\n");
+  // The documented way to carry from 0.8 then: quit, and move those items out of the new folder.
+  rmSync(join(userData, "preferences.json"));
+  rmSync(join(userData, "first-run"), { recursive: true });
+  expect(carryLegacyUserData(userData, { from: [legacy] })).toBe("copied");
+  expect(read(userData, "preferences.json")).toBe('{"theme":"dark"}\n');
 });

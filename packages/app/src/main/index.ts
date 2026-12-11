@@ -73,7 +73,7 @@ import { basename, dirname, join } from "node:path";
 import { existsSync, readFileSync, statSync } from "node:fs";
 import { windowIcon } from "./window-icon.js";
 import { carryLegacyUserData } from "./legacy-user-data.js";
-import { windowsPrivateChild, windowsWrite } from "@orrery/protocol/first-run-fence";
+import { windowsDirectory, windowsPrivateChild, windowsWrite } from "@orrery/protocol/first-run-fence";
 import { removeLegacyUpdaterCache } from "./legacy-updater-cache.js";
 import { revealWarning, revealWhenReady } from "./window-reveal.js";
 import { fileURLToPath } from "node:url";
@@ -147,7 +147,10 @@ if (app.isPackaged) {
         ? {
             // First-run setup trusts the receipt on Windows only when it is private to this user.
             writeReceipt: (target, text) => {
-              windowsPrivateChild(dirname(target));
+              // As setup writes its own receipt: a private folder, made here or checked if an
+              // interrupted attempt already made it, then an exclusive private write.
+              if (existsSync(dirname(target))) windowsDirectory(dirname(target));
+              else windowsPrivateChild(dirname(target));
               windowsWrite(target, text);
             },
           }
