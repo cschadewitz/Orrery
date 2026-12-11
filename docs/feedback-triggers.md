@@ -132,13 +132,21 @@ them only while the flag is on. They are stored apart from the other permissions
 methods are still being built, so `orrery serve` does not offer them yet.
 
 In the app, **Runs** has a **Triggers** view beside **Board** when the daemon lists
-`triggers.list` and `triggers.get`. It shows each binding with its state, source health, intake
-counts and how many lanes are in each state. **Pause** and **Resume** call `triggers.setEnabled`
-without `cancel`, with the revision shown, and only on a daemon that lists it; a suspended binding
-offers neither. Each binding keeps its own call in flight and its own outcome. A call whose reply
-never arrives is said as an outcome that could not be confirmed, and the view reads again rather
-than trying the call again. The view reads when it is opened and again on `triggers.changed`; it
-never polls. It follows the daemon's pages of bindings and says when there are more than it read.
+`triggers.list` and `triggers.get`. It shows each binding with its source, intake counts and
+lanes. Opening a binding shows its lanes, recent batches with their dispatch receipt and each
+effect's outcome. A batch's run opens in the run tree. **Pause** and **Resume** call
+`triggers.setEnabled` without `cancel`, with the revision shown, and only on a daemon that lists
+it; a suspended binding offers neither. Each binding keeps its own call in flight and its own
+outcome. A call whose reply never arrives is said as an outcome that could not be confirmed, and
+the view reads again rather than trying the call again. A read the app gets no answer to is said as
+that binding's or that section's failure, and the next notification reads again. The view reads
+when it is opened and again on `triggers.changed`; it never polls. It follows the daemon's pages of
+bindings and says when there are more than it read.
+
+**Attention** has a **Feedback triggers** section when the daemon lists the reads. It lists each
+suspended binding with what clears it, and each held or uncertain pull request with its reason
+and, when the dispatch receipt names one, its run. It is not counted in the waiting badge,
+because a trigger blocks no run.
 
 ## Promotion
 
