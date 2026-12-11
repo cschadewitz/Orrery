@@ -9,13 +9,18 @@
  * Pin, Rename and Delete are each the person's own call and nothing else writes; Delete asks on
  * the view's own row; focus is handed to a neighbour when the control holding it leaves; and a
  * link to a view lands on it, or on a sentence saying why it cannot.
+ *
+ * And what the surface is bound to (#1971 review): everything on it was read under one daemon
+ * and one grant, and each choice carries the binding it was shown under. A synthetic switch
+ * (another daemon, a new grant on the same one) hides what was read at once, withdraws an open
+ * question, has a choice from before refused without a write, and drops a late reply.
  */
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { act, cleanup, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import { SURFACE_PRESENTATION } from "@orrery/design";
 import { UI_READ_METHODS } from "@orrery/protocol";
 import { viewUrl } from "../src/route-table.js";
-import type { FakeBridge } from "./fake-bridge.js";
+import { FAKE_UI_BINDING, type FakeBridge } from "./fake-bridge.js";
 import {
   ACTIVE_ID,
   DRAFT_ID,
@@ -278,7 +283,7 @@ describe("revisions", () => {
     use.focus();
     fireEvent.click(use);
     await waitFor(() => expect(queryAction("Use this revision")).toBeNull());
-    expect(calls("ui.views.activate")).toEqual([{ viewId: ACTIVE_ID, revision: 2 }]);
+    expect(calls("ui.views.activate")).toEqual([{ viewId: ACTIVE_ID, revision: 2, binding: FAKE_UI_BINDING }]);
     expect(store.find(ACTIVE_ID)!.summary.currentRevision).toBe(2);
     await waitFor(() => expect(notice()).toBeNull());
     expect(meta()).toContain("revision 2");
@@ -351,7 +356,7 @@ describe("keep, pin and rename", () => {
     keep.focus();
     fireEvent.click(keep);
     await waitFor(() => expect(queryAction("Keep")).toBeNull());
-    expect(calls("ui.views.activate")).toEqual([{ viewId: DRAFT_ID, revision: 1 }]);
+    expect(calls("ui.views.activate")).toEqual([{ viewId: DRAFT_ID, revision: 1, binding: FAKE_UI_BINDING }]);
     expect(rowsUnder("Views")).toEqual(["A note", "Plan board"]);
     expect(within(list()).queryByRole("heading", { name: "Drafts" })).toBeNull();
     expect(notice()).toBeNull();
@@ -364,14 +369,14 @@ describe("keep, pin and rename", () => {
     await frame("Active work");
     fireEvent.click(action("Unpin"));
     await waitFor(() => expect(queryAction("Pin")).not.toBeNull());
-    expect(calls("ui.views.unpin")).toEqual([{ viewId: ACTIVE_ID }]);
+    expect(calls("ui.views.unpin")).toEqual([{ viewId: ACTIVE_ID, binding: FAKE_UI_BINDING }]);
     expect(within(list()).queryByRole("heading", { name: "Pinned" })).toBeNull();
 
     fireEvent.click(row("A note"));
     await frame("A note");
     fireEvent.click(action("Pin"));
     await waitFor(() => expect(rowsUnder("Pinned")).toEqual(["A note"]));
-    expect(calls("ui.views.pin")).toEqual([{ viewId: DRAFT_ID }]);
+    expect(calls("ui.views.pin")).toEqual([{ viewId: DRAFT_ID, binding: FAKE_UI_BINDING }]);
     await waitFor(() => expect(queryAction("Keep")).toBeNull());
     expect(store.find(DRAFT_ID)!.summary.status).toBe("kept");
   });
@@ -398,7 +403,9 @@ describe("keep, pin and rename", () => {
     expect(within(form).queryByRole("alert")).toBeNull();
     fireEvent.submit(form);
     await frame("What is running");
-    expect(calls("ui.views.rename")).toEqual([{ viewId: ACTIVE_ID, title: "What is running" }]);
+    expect(calls("ui.views.rename")).toEqual([
+      { viewId: ACTIVE_ID, title: "What is running", binding: FAKE_UI_BINDING },
+    ]);
     expect(rowsUnder("Pinned")).toEqual(["What is running"]);
     expect(screen.queryByRole("form", { name: "Rename this view" })).toBeNull();
     await waitFor(() => expect(document.activeElement).toBe(action("More actions for this view")));
@@ -517,7 +524,7 @@ describe("delete", () => {
     fireEvent.click(confirm);
 
     await waitFor(() => expect(within(list()).queryByText("Active work")).toBeNull());
-    expect(calls("ui.views.delete")).toEqual([{ viewId: ACTIVE_ID }]);
+    expect(calls("ui.views.delete")).toEqual([{ viewId: ACTIVE_ID, binding: FAKE_UI_BINDING }]);
     expect(
       within(list()).getByText(
         "Deleted Active work. Copies may remain in backups and exported copies, which this daemon cannot reach.",

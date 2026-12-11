@@ -20,12 +20,25 @@
  *   again until it lands, so two answers for one binding cannot arrive out of order.
  * - **Off live, nothing is asked.** The rows held are marked last known; on the way back to
  *   live every binding is asked once (a recovery read, not a poll).
+ * - **What is held belongs to one daemon, one grant and one revision.** The caller names the
+ *   connection it shows the view under (`scope`: the daemon and the app's grant on it), and
+ *   the data is kept beside that scope, the view, the revision and the binding ids. When any
+ *   of them moves, what the last one read is hidden in that same render, before the next read
+ *   is even asked: another revision that reuses a binding's name never draws the old
+ *   revision's rows, and another daemon or grant never draws the last one's. An answer that
+ *   lands after the move is dropped, judged against where the bridge is *now*
+ *   (`readScope`), not where React last saw it. Only a transient loss of the same daemon
+ *   under the same grant keeps rows as the last known.
+ * - **A refusal of access holds nothing.** When the daemon refuses the call itself for want
+ *   of access (an authentication refusal, or the method gone), the rows read before it are
+ *   let go, not kept as the last known: the block says there is no access. An answer that
+ *   names another view or revision than the one asked is not this view's, and draws nothing.
  *
  * It never touches the document: a refresh is a state update, so it cannot move focus, and
  * nothing here announces anything.
  */
-import { useEffect, useRef, useState } from "react";
-import type { UiDataQueryParams, UiDataQueryResult } from "@orrery/protocol";
+import { useEffect, useMemo, useRef, useState } from "react";
+import { AUTH_ERROR_CODES, type ProtocolError, type UiDataQueryParams, type UiDataQueryResult } from "@orrery/protocol";
 import type { BridgeResult } from "../../../src/bridge.js";
 import { useNotifications } from "../notifications-context.js";
 import { readAnswer, type BindingState, type ViewData } from "./view-data.js";
@@ -36,6 +49,16 @@ export type ViewDataQuery = (params: UiDataQueryParams) => Promise<BridgeResult<
 /** The least time between two asks for one binding. */
 export const REFRESH_INTERVAL_MS = 1000;
 
+/**
+ * What a call the daemon refused for want of access leaves a binding in: an authentication
+ * refusal is no access, a method the daemon no longer has is not available. Any other failure
+ * is a hiccup, and answers `undefined`: the rows held stay, as the last known.
+ */
+function accessLost(error: ProtocolError): "forbidden" | "unavailable" | undefined {
+  if ((AUTH_ERROR_CODES as readonly string[]).includes(error.code)) return "forbidden";
+  return error.code === "PROTOCOL_METHOD" ? "unavailable" : undefined;
+}
+
 export interface ViewDataFeedOptions {
   readonly viewId: string;
   readonly revision: number;
@@ -44,6 +67,12 @@ export interface ViewDataFeedOptions {
   readonly query: ViewDataQuery;
   /** Called with the whole of the view's data each time any of it changes. */
   readonly onChange: (data: ViewData) => void;
+  /**
+   * Whether the connection this feed was started under (the daemon, and the app's grant on
+   * it) is still the one the bridge is on. Asked before each call and when its answer lands:
+   * once it says no, the feed asks nothing more and reports nothing more. Absent, it holds.
+   */
+  readonly current?: () => boolean;
   readonly now?: () => number;
 }
 
@@ -126,8 +155,16 @@ export class ViewDataFeed {
     }, wait);
   }
 
+  /** The connection moved on: nothing this feed could still ask or hear is its view's to show. */
+  private moved(): boolean {
+    if (this.closed) return true;
+    if (this.options.current === undefined || this.options.current()) return false;
+    this.close();
+    return true;
+  }
+
   private flush(): void {
-    if (this.closed || !this.live) return;
+    if (this.closed || !this.live || this.moved()) return;
     const now = this.now();
     const due = [...this.dirty].filter(
       (id) => !this.asking.has(id) && (this.asked.get(id) ?? -REFRESH_INTERVAL_MS) + REFRESH_INTERVAL_MS <= now,
@@ -151,14 +188,25 @@ export class ViewDataFeed {
       answer = undefined;
     }
     for (const id of ids) this.asking.delete(id);
-    if (this.closed) return;
+    /* Answered across a move of daemon or grant: not this connection's to show. */
+    if (this.moved()) return;
 
     if (answer?.ok !== true) {
-      this.lapse(ids);
+      const lost = answer === undefined ? undefined : accessLost(answer.error);
+      if (lost === undefined) this.lapse(ids);
+      else {
+        /* Refused, not unreachable: what was read before the refusal is let go. */
+        for (const id of ids) {
+          this.data[id] = { state: lost };
+          this.refreshOn.delete(id);
+        }
+      }
     } else {
+      /* An answer about another view or revision is not this one's, whatever it holds. */
+      const mine = answer.result.viewId === viewId && answer.result.revision === revision;
       const answered = answer.result.bindings;
       for (const id of ids) {
-        const read = readAnswer(Object.hasOwn(answered, id) ? answered[id] : undefined);
+        const read = readAnswer(mine && Object.hasOwn(answered, id) ? answered[id] : undefined);
         this.data[id] = read.state;
         this.refreshOn.set(id, read.refreshOn);
       }
@@ -177,22 +225,60 @@ export interface UseViewDataOptions {
   query: ViewDataQuery | undefined;
   /** The connection is live. */
   live: boolean;
+  /**
+   * The connection the view is shown under, as an opaque key: the daemon, and the app's grant
+   * on it (`useConnectionScope()`). Data is held beside it and never shown under another.
+   */
+  scope: string;
+  /**
+   * The scope the bridge is on right now, read synchronously (`readConnectionScope`). An
+   * answer that lands after it has moved from `scope` is dropped, even before React has
+   * rendered the move. Absent, `scope` is all there is to go by.
+   */
+  readScope?: (() => string) | undefined;
 }
 
-export function useViewData({ viewId, revision, bindings, query, live }: UseViewDataOptions): ViewData {
+/** What a view's bindings hold before any answer: nothing, said per binding. */
+function blank(ids: readonly string[], state: "loading" | "unavailable"): ViewData {
+  return Object.fromEntries(ids.map((id) => [id, { state } as const]));
+}
+
+export function useViewData({
+  viewId,
+  revision,
+  bindings,
+  query,
+  live,
+  scope,
+  readScope,
+}: UseViewDataOptions): ViewData {
   const stream = useNotifications();
-  const [data, setData] = useState<ViewData>({});
-  const feed = useRef<ViewDataFeed | undefined>(undefined);
   /* The ids themselves, not the array: a re-render with the same bindings starts nothing. */
   const key = [...bindings].sort().join("\n");
+  /* Everything the data belongs to. What is held under another is never returned, not even
+     for the one render before the effect below lets go of it. */
+  const offered = query !== undefined;
+  const owner = JSON.stringify([scope, viewId, revision, key, offered]);
+  const [held, setHeld] = useState<{ owner: string; data: ViewData } | undefined>(undefined);
+  const feed = useRef<ViewDataFeed | undefined>(undefined);
+  const reading = useRef(readScope);
+  reading.current = readScope;
+  const unread = useMemo(
+    () => blank(key === "" ? [] : key.split("\n"), offered ? "loading" : "unavailable"),
+    [key, offered],
+  );
 
   useEffect(() => {
+    if (query === undefined) return undefined;
     const ids = key === "" ? [] : key.split("\n");
-    if (query === undefined) {
-      setData(Object.fromEntries(ids.map((id) => [id, { state: "unavailable" } as const])));
-      return undefined;
-    }
-    const started = new ViewDataFeed({ viewId, revision, bindings: ids, query, onChange: setData });
+    const started = new ViewDataFeed({
+      viewId,
+      revision,
+      bindings: ids,
+      query,
+      onChange: (data) => setHeld({ owner, data }),
+      current: () => reading.current === undefined || reading.current() === scope,
+    });
     feed.current = started;
     started.start();
     const stop = stream.onAny((notification) => started.notify(notification.method));
@@ -200,12 +286,14 @@ export function useViewData({ viewId, revision, bindings, query, live }: UseView
       stop();
       started.close();
       feed.current = undefined;
+      /* Let go of what this owner read, not only hide it. */
+      setHeld((before) => (before?.owner === owner ? undefined : before));
     };
-  }, [viewId, revision, key, query, stream]);
+  }, [viewId, revision, key, query, stream, scope, owner]);
 
   useEffect(() => {
     feed.current?.setLive(live);
-  }, [live, viewId, revision, key, query, stream]);
+  }, [live, viewId, revision, key, query, stream, scope]);
 
-  return data;
+  return held !== undefined && held.owner === owner ? held.data : unread;
 }

@@ -9,9 +9,15 @@
  * Read once, filtered locally after that, and dropped when the daemon says a view changed
  * (`ui.changed`), as the recent runs are. Mounted by the chrome only while the focused daemon
  * offers views, so against any other daemon the palette is exactly as it was.
+ *
+ * What was read belongs to the daemon and the grant it was read under
+ * (`chrome/use-connection-scope.ts`): on another daemon or under another grant it is read again,
+ * and an answer that lands after the move offers nothing, so one daemon's views are never rows
+ * in the palette of the next.
  */
 import { useCallback, useEffect, useRef, type JSX } from "react";
 import type { UiViewSummary } from "@orrery/protocol";
+import { readConnectionScope } from "../chrome/use-connection-scope.js";
 import { useNotifications } from "../notifications-context.js";
 import { usePaletteSource } from "../palette/sources.js";
 import { viewUrl } from "../route-table.js";
@@ -24,7 +30,7 @@ export interface PaletteViewsProps {
 /** Nothing to render: this component is one registration and its cache. */
 export function PaletteViews({ onOpen }: PaletteViewsProps): JSX.Element | null {
   const stream = useNotifications();
-  const pinned = useRef<Promise<readonly UiViewSummary[]> | undefined>(undefined);
+  const pinned = useRef<{ scope: string; views: Promise<readonly UiViewSummary[]> } | undefined>(undefined);
 
   useEffect(
     () =>
@@ -41,12 +47,23 @@ export function PaletteViews({ onOpen }: PaletteViewsProps): JSX.Element | null 
       async (query: string) => {
         const list = window.orrery.ui?.views.list;
         if (list === undefined) return [];
-        pinned.current ??= list({ pinned: true }).then((result) => {
-          // A failed read is not remembered: the next time the palette asks, it asks again.
-          if (!result.ok) pinned.current = undefined;
-          return result.ok ? result.result.views : [];
-        });
-        const views = await pinned.current;
+        /* Where the bridge is right now: the palette may be asked before React has heard of a move. */
+        const scope = readConnectionScope();
+        if (pinned.current?.scope !== scope) {
+          const read = {
+            scope,
+            views: list({ pinned: true }).then((result) => {
+              // A failed read is not remembered: the next time the palette asks, it asks again.
+              if (!result.ok && pinned.current === read) pinned.current = undefined;
+              return result.ok ? result.result.views : [];
+            }),
+          };
+          pinned.current = read;
+        }
+        const asked = pinned.current;
+        const views = await asked.views;
+        /* Answered after the daemon or the grant moved: these are not rows of where the app is now. */
+        if (readConnectionScope() !== scope) return [];
         const needle = query.trim().toLowerCase();
         return views
           .filter((view) => needle === "" || `${view.title}\n${view.id}`.toLowerCase().includes(needle))
