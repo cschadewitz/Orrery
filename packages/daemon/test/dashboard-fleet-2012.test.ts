@@ -10,11 +10,12 @@
  * says exactly when members are read. Nothing here dials anything but 127.0.0.1.
  */
 import { randomBytes } from "node:crypto";
-import { chmodSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { chmodSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { connect, createServer, type Server, type Socket } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import WebSocket from "ws";
 import { AgentRegistry, LocalHost } from "@orrery/agents";
 import {
   AgentSpecSchema,
@@ -30,8 +31,20 @@ import {
 } from "@orrery/core";
 import { LocalWorkspaceProvider, Orchestrator, PausingHumanInput } from "@orrery/engine";
 import {
+  DASHBOARD_AGENTS_METHOD,
+  DASHBOARD_ATTENTION_METHOD,
   DASHBOARD_FLEET_METHOD,
+  DASHBOARD_INVALIDATED,
   DASHBOARD_MEMBER_STATES,
+  DASHBOARD_RUN_METHOD,
+  DASHBOARD_RUNS_METHOD,
+  DASHBOARD_WATCH_METHOD,
+  DashboardAgentsParamsSchema,
+  DashboardRunsParamsSchema,
+  parseDashboardInvalidated,
+  type DashboardAgentsFullPacket,
+  type DashboardInvalidatedParams,
+  type DashboardRunsFullPacket,
   HELLO_METHOD,
   hostResourceFixture,
   parseDashboardPacket,
@@ -40,6 +53,7 @@ import {
   type DashboardFleetMember,
   type DashboardFleetPacket,
   type DashboardOverviewData,
+  type DashboardPacketKind,
 } from "@orrery/protocol";
 import { TunnelRefusal } from "@orrery/protocol/remote-access";
 import { memoryStores } from "@orrery/store";
@@ -62,6 +76,8 @@ import {
   type Permission,
   type Principal,
 } from "../src/auth/index.js";
+import { fleetWatchSource, type DashboardFacadeSource } from "../src/dashboard/facade.js";
+import { DashboardInvalidations } from "../src/dashboard/invalidations.js";
 import {
   classifyMemberFailure,
   DashboardHub,
@@ -351,8 +367,8 @@ async function fleet(
   const token = await viewer(hub.credentials, READS);
   /**
    * Move the hub's clock on and wait for the fleet to show what `test` asks. Reading the fleet
-   * counts as watching it, so members are due every `HUB_WATCHED_POLL_MS`: a test moves on by
-   * that much, so no read's deadline passes before the read has had its turn.
+   * does not count as watching it (2.158), so with no watch open members are due every
+   * `HUB_IDLE_POLL_MS`: a test moves on by that much.
    */
   const tick = async (ms = 0, test: (members: Map<string, DashboardFleetMember>) => boolean = () => true) => {
     clock.advance(ms);
@@ -388,7 +404,7 @@ describe("dashboard.fleet on a hub with real members", () => {
     const f = await fleet([{ id: "build-box", runs: 2 }]);
     const heard = (await f.tick(0, (m) => m.get("build-box")!.state === "current")).get("build-box")!;
     await f.started.get("build-box")!.daemon.close();
-    const stale = (await f.tick(HUB_WATCHED_POLL_MS, (m) => m.get("build-box")!.state === "stale")).get("build-box")!;
+    const stale = (await f.tick(HUB_IDLE_POLL_MS, (m) => m.get("build-box")!.state === "stale")).get("build-box")!;
     expect(stale.reason).toBe("unreachable");
     expect(stale.lastHeardAt).toBe(heard.lastHeardAt);
     expect(stale.overview).toEqual(heard.overview);
@@ -397,7 +413,7 @@ describe("dashboard.fleet on a hub with real members", () => {
   it("re-reads with since and keeps the held packet when the member says unchanged", async () => {
     const f = await fleet([{ id: "build-box", runs: 1 }]);
     const first = (await f.tick(0, (m) => m.get("build-box")!.state === "current")).get("build-box")!;
-    const again = (await f.tick(HUB_WATCHED_POLL_MS, (m) => m.get("build-box")!.lastHeardAt !== first.lastHeardAt)).get(
+    const again = (await f.tick(HUB_IDLE_POLL_MS, (m) => m.get("build-box")!.lastHeardAt !== first.lastHeardAt)).get(
       "build-box",
     )!;
     expect(again.state).toBe("current");
@@ -410,9 +426,7 @@ describe("dashboard.fleet on a hub with real members", () => {
     const member = f.started.get("build-box")!;
     const issued = member.credentials.list().find((credential) => credential.principal === PRINCIPAL)!;
     await member.credentials.revoke(issued.id);
-    const refused = (await f.tick(HUB_WATCHED_POLL_MS, (m) => m.get("build-box")!.state === "refused")).get(
-      "build-box",
-    )!;
+    const refused = (await f.tick(HUB_IDLE_POLL_MS, (m) => m.get("build-box")!.state === "refused")).get("build-box")!;
     expect(refused).toEqual({
       id: "build-box",
       name: "Member build-box",
@@ -438,7 +452,7 @@ describe("dashboard.fleet on a hub with real members", () => {
     ]);
     await f.tick(0, (m) => m.get("build-box")!.state === "current");
     pointAt = "other";
-    const changed = (await f.tick(HUB_WATCHED_POLL_MS, (m) => m.get("build-box")!.state === "identity-changed")).get(
+    const changed = (await f.tick(HUB_IDLE_POLL_MS, (m) => m.get("build-box")!.state === "identity-changed")).get(
       "build-box",
     )!;
     expect(changed).toMatchObject({ state: "identity-changed", reason: "workspace-changed" });
@@ -583,27 +597,41 @@ describe("the hub's schedule, on a manual clock", () => {
     expect(hub.reads).toBe(7);
   });
 
-  it("reads at the watched interval while someone reads the fleet, and goes back to idle after", async () => {
+  it("reads at the watched interval while a watch is open, and goes back to idle when the last one ends", async () => {
     const { hub, clock, settle } = await single();
     hub.start();
     clock.advance(0);
     await settle();
-    hub.watched();
+    const first = hub.watch();
+    const second = hub.watch();
+    expect(hub.watching).toBe(2);
     clock.advance(HUB_WATCHED_POLL_MS);
     await settle();
     expect(hub.reads).toBe(2);
     clock.advance(HUB_WATCHED_POLL_MS);
     await settle();
     expect(hub.reads).toBe(3);
-    // Past the watch window, the next wait is the idle one.
-    for (let i = 0; i < 6; i++) {
+    // One watch ends: another is still open, so the pace holds, however long it stays open.
+    first();
+    first();
+    expect(hub.watching).toBe(1);
+    for (let i = 0; i < 12; i++) {
       clock.advance(HUB_WATCHED_POLL_MS);
       await settle();
     }
-    const reads = hub.reads;
+    expect(hub.reads).toBe(15);
+    // The last one ends: the read already due runs, and then the wait is the idle one.
+    second();
+    expect(hub.watching).toBe(0);
+    clock.advance(HUB_WATCHED_POLL_MS);
+    await settle();
+    expect(hub.reads).toBe(16);
     clock.advance(HUB_IDLE_POLL_MS - 1);
     await settle();
-    expect(hub.reads).toBeLessThanOrEqual(reads + 1);
+    expect(hub.reads).toBe(16);
+    clock.advance(1);
+    await settle();
+    expect(hub.reads).toBe(17);
   });
 
   it("backs off from 2 seconds after a failure", async () => {
@@ -825,7 +853,14 @@ describe("a member's revision as each caller sees it", () => {
     const table = dashboardMethods({
       identity: { workspaceId: HUB_WORKSPACE, instanceId: "66666666-6666-4666-8666-666666666666" },
       role: "hub",
-      fleet: { fleet: members },
+      fleet: {
+        fleet: members,
+        has: () => false,
+        relay: async () => {
+          throw new Error("this fleet relays nothing");
+        },
+        relays: () => false,
+      },
       startedAt: new Date("2026-12-11T11:00:00.000Z"),
       readOnly: false,
       draining: () => false,
@@ -919,5 +954,521 @@ describe("a member's revision as each caller sees it", () => {
     const moved = await f.read(runsOnly);
     expect(memberOf(moved).overview!.revision).not.toBe(memberOf(restrictedAfter).overview!.revision);
     expect(moved.revision).not.toBe(restrictedAfter.revision);
+  });
+});
+
+// ------------------------------------------------------------------------------------------------
+// The rest of #2012 (protocol 2.158): reads relayed to one member, fleet invalidations, and the
+// watchers the hub counts.
+
+/** One of the hub's reads, answered as the packet of `kind`, or the refusal's code. */
+async function relayedRead<K extends "runs" | "run" | "attention" | "agents">(
+  daemon: DaemonHandle,
+  token: string,
+  kind: K,
+  params: Record<string, unknown>,
+) {
+  const answer = await rpc(daemon, token, `dashboard.${kind}`, params);
+  if (!answer.ok) return { ok: false as const, code: answer.error!.code };
+  const packet = parseDashboardPacket(answer.result, kind as DashboardPacketKind);
+  if (!packet.ok) throw new Error(`dashboard.${kind} does not fit its contract: ${JSON.stringify(packet)}`);
+  return { ok: true as const, packet: packet.value as Record<string, any>, text: JSON.stringify(answer.result) };
+}
+
+describe("a read relayed to one member (daemon, 2.158)", () => {
+  it("answers dashboard.runs for the member named, as the hub's own packet with the member beside it", async () => {
+    const f = await fleet([
+      { id: "build-box", runs: 2 },
+      { id: "gpu-box", runs: 1 },
+    ]);
+    const build = await relayedRead(f.hub.daemon, f.token, "runs", { daemon: "build-box" });
+    if (!build.ok) throw new Error(build.code);
+    // The hub's context for this caller, never the member's workspace or the hub's principal there.
+    expect(build.packet.context.workspaceId).toBe(HUB_WORKSPACE);
+    expect(build.packet.member).toEqual({ id: "build-box", state: "current", asOf: expect.any(String) });
+    expect(build.packet.data.runs.state).toBe("ok");
+    const rows = build.packet.data.runs.value.items as { runId: string }[];
+    // The member's own runs, as the hub's credential reads them there.
+    const direct = await rpc(f.started.get("build-box")!.daemon, f.tokens.get("build-box")!, DASHBOARD_RUNS_METHOD);
+    const directRows = (direct.result as { data: { runs: { value: { items: { runId: string }[] } } } }).data.runs.value
+      .items;
+    expect(rows.map((row) => row.runId).sort()).toEqual(directRows.map((row) => row.runId).sort());
+    expect(rows).toHaveLength(2);
+    const gpu = await relayedRead(f.hub.daemon, f.token, "runs", { daemon: "gpu-box" });
+    expect(gpu.ok && gpu.packet.data.runs.value.items).toHaveLength(1);
+    // Nothing of the link: no token, credential, member workspace, principal or address.
+    const token = f.tokens.get("build-box")!;
+    for (const secret of [token, token.split(".")[1]!, A_WORKSPACE, PRINCIPAL, "example.invalid"])
+      expect(build.text).not.toContain(secret);
+    // The member's own revision is not passed on.
+    expect(build.packet.revision).not.toBe((direct.result as { revision: string }).revision);
+  });
+
+  it("pages a member's runs under the hub's own cursor, sealed to this caller, member and filter", async () => {
+    const f = await fleet([
+      { id: "build-box", runs: 2 },
+      { id: "gpu-box", runs: 2 },
+    ]);
+    const first = await relayedRead(f.hub.daemon, f.token, "runs", { daemon: "build-box", limit: 1 });
+    if (!first.ok) throw new Error(first.code);
+    const page = first.packet.data.runs.value;
+    expect(page.items).toHaveLength(1);
+    expect(page.truncated).toBe(true);
+    const cursor = page.nextCursor as string;
+    // Not the member's cursor: the member's own one does not open on the hub.
+    const direct = await rpc(f.started.get("build-box")!.daemon, f.tokens.get("build-box")!, DASHBOARD_RUNS_METHOD, {
+      limit: 1,
+    });
+    const memberCursor = (direct.result as { data: { runs: { value: { nextCursor: string } } } }).data.runs.value
+      .nextCursor;
+    expect(cursor).not.toBe(memberCursor);
+    const second = await relayedRead(f.hub.daemon, f.token, "runs", { daemon: "build-box", limit: 1, cursor });
+    if (!second.ok) throw new Error(second.code);
+    expect(second.packet.data.runs.value.items[0].runId).not.toBe(page.items[0].runId);
+    expect(second.packet.data.runs.value.restartRequired).toBe(false);
+    const restart = { items: [], nextCursor: null, truncated: false, restartRequired: true };
+    // The member's cursor, the cursor on another member, and the cursor from another caller.
+    for (const [token, daemon, given] of [
+      [f.token, "build-box", memberCursor],
+      [f.token, "gpu-box", cursor],
+      [await viewer(f.hub.credentials, READS), "build-box", cursor],
+    ] as const) {
+      const again = await relayedRead(f.hub.daemon, token, "runs", { daemon, limit: 1, cursor: given });
+      expect(again.ok && again.packet.data.runs.value).toEqual(restart);
+    }
+  });
+
+  it("answers run, attention and agents for a member, and a run it does not have as not found", async () => {
+    const f = await fleet([{ id: "build-box", runs: 2 }]);
+    const runs = await relayedRead(f.hub.daemon, f.token, "runs", { daemon: "build-box" });
+    const runId = (runs.ok && runs.packet.data.runs.value.items[0].runId) as string;
+    const run = await relayedRead(f.hub.daemon, f.token, "run", { daemon: "build-box", runId });
+    if (!run.ok) throw new Error(run.code);
+    expect(run.packet.data.run).toMatchObject({ state: "ok", value: { runId } });
+    expect(run.packet.member.state).toBe("current");
+    const attention = await relayedRead(f.hub.daemon, f.token, "attention", { daemon: "build-box" });
+    expect(attention.ok && attention.packet.data.attention).toMatchObject({ state: "ok", value: { waiting: 2 } });
+    const agents = await relayedRead(f.hub.daemon, f.token, "agents", { daemon: "build-box" });
+    expect(agents.ok && agents.packet.data.agents.state).toBe("ok");
+    expect(agents.ok && agents.packet.data.agents.value.items.map((a: { agentId: string }) => a.agentId)).toEqual([
+      "builder",
+    ]);
+    // A run on another daemon, or none: the same not-found a run the hub does not have gets.
+    expect(await relayedRead(f.hub.daemon, f.token, "run", { daemon: "build-box", runId: "no-such-run" })).toEqual({
+      ok: false,
+      code: "RUN_NOT_FOUND",
+    });
+  });
+
+  it("gives a scope-restricted caller forbidden for any member and asks the member nothing", async () => {
+    const f = await fleet([{ id: "build-box", runs: 2 }]);
+    const scoped = await viewer(f.hub.credentials, ["runs.read"], ["gated"]);
+    const opened = f.link.opened["build-box"] ?? 0;
+    for (const daemon of ["build-box", "no-such-member"]) {
+      const answer = await relayedRead(f.hub.daemon, scoped, "runs", { daemon });
+      if (!answer.ok) throw new Error(answer.code);
+      expect(answer.packet.member).toEqual({ id: daemon, state: "forbidden", reason: "scope-restricted" });
+      expect(answer.packet.data).toEqual({ runs: { state: "forbidden" } });
+      const agents = await relayedRead(f.hub.daemon, scoped, "agents", { daemon });
+      expect(agents.ok && agents.packet.data).toEqual({
+        agents: { state: "forbidden" },
+        sessions: { state: "forbidden" },
+        liveSessions: { state: "forbidden" },
+      });
+    }
+    expect(f.link.opened["build-box"] ?? 0).toBe(opened);
+  });
+
+  it("shows each part of a member's answer only under its grant on the hub", async () => {
+    const f = await fleet([{ id: "build-box", runs: 1 }]);
+    const agentsOnly = await viewer(f.hub.credentials, ["agents.read"]);
+    const agents = await relayedRead(f.hub.daemon, agentsOnly, "agents", { daemon: "build-box" });
+    if (!agents.ok) throw new Error(agents.code);
+    expect(agents.packet.data.agents.state).toBe("ok");
+    expect(agents.packet.data.sessions.state).toBe("ok");
+    expect(agents.packet.data.liveSessions).toEqual({ state: "forbidden" });
+    const runs = await relayedRead(f.hub.daemon, agentsOnly, "runs", { daemon: "build-box" });
+    expect(runs.ok && runs.packet.data.runs).toEqual({ state: "forbidden" });
+  });
+
+  it("says a member it could not read is unavailable, with the fleet's fixed word", async () => {
+    const f = await fleet([{ id: "build-box", runs: 1 }]);
+    const member = f.started.get("build-box")!;
+    const issued = member.credentials.list().find((credential) => credential.principal === PRINCIPAL)!;
+    await member.credentials.revoke(issued.id);
+    const refused = await relayedRead(f.hub.daemon, f.token, "runs", { daemon: "build-box" });
+    if (!refused.ok) throw new Error(refused.code);
+    expect(refused.packet.member).toEqual({ id: "build-box", state: "unavailable", reason: "credential-refused" });
+    expect(refused.packet.data).toEqual({ runs: { state: "unavailable", reason: "failed" } });
+    await member.daemon.close();
+    const down = await relayedRead(f.hub.daemon, f.token, "agents", { daemon: "build-box" });
+    expect(down.ok && down.packet.member).toEqual({ id: "build-box", state: "unavailable", reason: "unreachable" });
+    expect(down.ok && Object.values(down.packet.data)).toEqual([
+      { state: "unavailable", reason: "failed" },
+      { state: "unavailable", reason: "failed" },
+      { state: "unavailable", reason: "failed" },
+    ]);
+  });
+
+  it("refuses daemon on a member it does not read, on a standalone daemon, and with any param the read does not take", async () => {
+    const f = await fleet([{ id: "build-box", runs: 1 }]);
+    expect(await relayedRead(f.hub.daemon, f.token, "runs", { daemon: "no-such-member" })).toEqual({
+      ok: false,
+      code: "NOT_SUPPORTED",
+    });
+    const opened = f.link.opened["build-box"] ?? 0;
+    // Strict params: a method name, or anything else, is refused before the member is reached.
+    for (const extra of [{ method: "runs.cancel" }, { relay: "runs.cancel" }, { params: {} }])
+      expect((await rpc(f.hub.daemon, f.token, DASHBOARD_RUNS_METHOD, { daemon: "build-box", ...extra })).ok).toBe(
+        false,
+      );
+    expect(f.link.opened["build-box"] ?? 0).toBe(opened);
+    expect(DashboardRunsParamsSchema.safeParse({ daemon: "build-box", method: "runs.cancel" }).success).toBe(false);
+    const alone = await daemonFor(B_WORKSPACE, { runs: 1 });
+    const aloneToken = await viewer(alone.credentials, READS);
+    for (const method of [DASHBOARD_RUNS_METHOD, DASHBOARD_ATTENTION_METHOD, DASHBOARD_AGENTS_METHOD])
+      expect(await rpc(alone.daemon, aloneToken, method, { daemon: "build-box" })).toMatchObject({
+        ok: false,
+        error: { code: "NOT_SUPPORTED" },
+      });
+    expect(await rpc(alone.daemon, aloneToken, DASHBOARD_RUN_METHOD, { daemon: "x", runId: "r" })).toMatchObject({
+      ok: false,
+      error: { code: "NOT_SUPPORTED" },
+    });
+  });
+});
+
+describe("what the hub relays, and nothing else", () => {
+  it("asks a member only for the four row reads, each by its fixed name", async () => {
+    flag(true);
+    const configDir = tempDir();
+    const member = await daemonFor(A_WORKSPACE, { runs: 1 });
+    await enroll(configDir, remote("build-box"), member, A_WORKSPACE);
+    const link = loopback({ "build-box": () => member.daemon.port });
+    const hub = new DashboardHub({
+      configDir,
+      remotes: () => [remote("build-box")],
+      members: ["build-box"],
+      dial: link.dial,
+      clock: new ManualClock(),
+    });
+    closers.push(() => hub.close());
+    for (const kind of ["overview", "fleet", "runs.cancel", "dashboard.runs", "__proto__", "toString"])
+      await expect(hub.relay("build-box", kind as never, {})).rejects.toMatchObject({ code: "INTERNAL" });
+    await expect(hub.relay("gpu-box", "runs", {})).rejects.toMatchObject({ code: "INTERNAL" });
+    expect(link.opened["build-box"]).toBeUndefined();
+    const answered = await hub.relay("build-box", "runs", {});
+    expect(answered.kind).toBe("answered");
+    expect(answered.kind === "answered" && answered.packet.kind).toBe("runs");
+    // A relayed read holds nothing and moves no member's state.
+    expect(hub.fleet()[0]).toMatchObject({ state: "never", reason: "not-read-yet" });
+  });
+});
+
+describe("a relayed packet as each caller sees it", () => {
+  const fixtures = JSON.parse(
+    readFileSync(new URL("../../protocol/fixtures/dashboard-v1/packets.json", import.meta.url), "utf8"),
+  ) as Record<string, unknown>;
+  function who(id: string, permissions: Iterable<Permission>, scope = PRESETS.owner.scope): Principal {
+    return { id, kind: "credential", credentialId: `cred-${id}`, permissions: new Set(permissions), scope };
+  }
+  function synthetic() {
+    const state = {
+      runs: structuredClone(fixtures.runs) as DashboardRunsFullPacket,
+      agents: structuredClone(fixtures.agents) as DashboardAgentsFullPacket,
+      fail: undefined as undefined | "busy" | "unreachable",
+      relays: true,
+      asked: [] as [string, string, Record<string, unknown>][],
+    };
+    let principal: Principal = who("full", PRESETS.owner.permissions);
+    const source: DashboardFacadeSource = {
+      identity: { workspaceId: HUB_WORKSPACE, instanceId: "66666666-6666-4666-8666-666666666666" },
+      role: "hub",
+      fleet: {
+        fleet: () => [],
+        has: (id) => id === "build-box",
+        relay: async (id, kind, params) => {
+          state.asked.push([id, kind, params]);
+          if (state.fail) return { kind: "failed", reason: state.fail };
+          return { kind: "answered", packet: structuredClone(state[kind as "runs" | "agents"]) as never };
+        },
+        relays: () => state.relays,
+      },
+      startedAt: new Date("2026-12-11T11:00:00.000Z"),
+      readOnly: false,
+      draining: () => false,
+      current: () => principal,
+      answers: () => false,
+      read: async () => {
+        throw new Error("a relayed read reads nothing of the hub");
+      },
+      now: () => new Date("2026-12-11T12:00:00.000Z"),
+    };
+    const table = dashboardMethods(source);
+    const invocation = { orreryVersion: "0.0.0-test", capabilities: [] } as MethodContext;
+    const read = async (as: Principal, method: string, params: Record<string, unknown>) => {
+      principal = as;
+      const schema = method === DASHBOARD_RUNS_METHOD ? DashboardRunsParamsSchema : DashboardAgentsParamsSchema;
+      const packet = (await table[method]!.handle(schema.parse(params), invocation)) as Record<string, any>;
+      const kind = method === DASHBOARD_RUNS_METHOD ? "runs" : "agents";
+      expect(parseDashboardPacket(structuredClone(packet), kind)).toEqual({ ok: true, value: packet });
+      return packet;
+    };
+    return { state, read };
+  }
+
+  it("names a run's or a live session's host only to a caller with agents.read on the hub", async () => {
+    const f = synthetic();
+    const full = await f.read(who("full", PRESETS.owner.permissions), DASHBOARD_RUNS_METHOD, { daemon: "build-box" });
+    expect(JSON.stringify(full.data)).toContain("hostId");
+    const runsOnly = await f.read(who("runs-only", ["runs.read"]), DASHBOARD_RUNS_METHOD, { daemon: "build-box" });
+    expect(JSON.stringify(runsOnly.data)).not.toContain("hostId");
+    expect(runsOnly.data.runs.value.items).toHaveLength(full.data.runs.value.items.length);
+    const live = await f.read(who("runs-only", ["runs.read"]), DASHBOARD_AGENTS_METHOD, { daemon: "build-box" });
+    expect(live.data.agents).toEqual({ state: "forbidden" });
+    expect(JSON.stringify(live.data.liveSessions)).not.toContain("hostId");
+    // The member is asked with what the read named, and never with `daemon` or `since`.
+    expect(f.state.asked[0]).toEqual(["build-box", "runs", { limit: 50 }]);
+  });
+
+  it("leaves a caller's revision as it was when only a part it cannot read changed on the member", async () => {
+    const f = synthetic();
+    const full = who("full", PRESETS.owner.permissions);
+    const runsOnly = who("runs-only", ["runs.read"]);
+    const before = { full: await f.read(full, DASHBOARD_AGENTS_METHOD, { daemon: "build-box" }) };
+    const restricted = await f.read(runsOnly, DASHBOARD_AGENTS_METHOD, { daemon: "build-box" });
+    // An agent's health changes on the member, and the member's own revision and time move.
+    f.state.agents.data.agents = {
+      state: "ok",
+      value: { ...(f.state.agents.data.agents as { value: any }).value, items: [] },
+    } as never;
+    f.state.agents.revision = "member-rev-2";
+    f.state.agents.asOf = "2026-12-11T12:05:00Z";
+    const after = await f.read(runsOnly, DASHBOARD_AGENTS_METHOD, { daemon: "build-box" });
+    expect(after.revision).toBe(restricted.revision);
+    expect({ ...after, member: undefined }).toEqual({ ...restricted, member: undefined });
+    expect((await f.read(full, DASHBOARD_AGENTS_METHOD, { daemon: "build-box" })).revision).not.toBe(
+      before.full.revision,
+    );
+    // `since` at the caller's revision: unchanged, with the member beside it.
+    const same = await f.read(runsOnly, DASHBOARD_AGENTS_METHOD, { daemon: "build-box", since: after.revision });
+    expect(same.data).toEqual({ unchanged: true });
+    expect(same.member).toMatchObject({ id: "build-box", state: "current" });
+  });
+
+  it("refuses a caller whose transport may not name members, and says why a member did not answer", async () => {
+    const f = synthetic();
+    const full = who("full", PRESETS.owner.permissions);
+    f.state.relays = false;
+    await expect(f.read(full, DASHBOARD_RUNS_METHOD, { daemon: "build-box" })).rejects.toMatchObject({
+      code: "NOT_SUPPORTED",
+    });
+    expect(f.state.asked).toEqual([]);
+    f.state.relays = true;
+    f.state.fail = "busy";
+    const busy = await f.read(full, DASHBOARD_RUNS_METHOD, { daemon: "build-box" });
+    expect(busy.member).toEqual({ id: "build-box", state: "unavailable", reason: "busy" });
+    expect(busy.data).toEqual({ runs: { state: "unavailable", reason: "busy" } });
+  });
+});
+
+describe("fleet invalidations, by what each watcher sees of a member", () => {
+  function who(id: string, permissions: Iterable<Permission>, scope = PRESETS.owner.scope): Principal {
+    return { id, kind: "credential", credentialId: `cred-${id}`, permissions: new Set(permissions), scope };
+  }
+  const settle = async () => {
+    for (let i = 0; i < 20; i++) await new Promise<void>((resolve) => setImmediate(resolve));
+  };
+  function synthetic() {
+    const clock = new ManualClock();
+    const listeners = new Set<(id: string) => void>();
+    const state = {
+      watching: 0,
+      member: { state: "current" as DashboardFleetMember["state"], runs: 3, agentsDown: 0, revision: "rev-1" },
+    };
+    const overview = (): DashboardOverviewData => ({
+      daemon: {
+        release: "0.0.0-member",
+        protocol: { major: 2, minor: 0 },
+        startedAt: "2026-12-11T11:00:00.000Z",
+        readOnly: false,
+        draining: false,
+      },
+      runs: {
+        state: "ok",
+        value: {
+          counts: {
+            running: state.member.runs,
+            waiting: 0,
+            succeeded: 0,
+            failed: 0,
+            cancelled: 0,
+            blocked: 0,
+            held: 0,
+            stale: 0,
+          },
+          total: state.member.runs,
+        },
+      },
+      attention: { state: "ok", value: { waiting: 0 } },
+      sessions: { state: "ok", value: { inUse: 0, queued: 0 } },
+      agents: {
+        state: "ok",
+        value: { health: { unknown: 0, ok: 2, degraded: 0, down: state.member.agentsDown }, total: 2 },
+      },
+      host: { state: "unavailable", reason: "no-source" },
+    });
+    const hub = {
+      ids: ["build-box"],
+      fleet: (): DashboardFleetMember[] => [
+        state.member.state === "current" || state.member.state === "stale"
+          ? {
+              id: "build-box",
+              link: "ssh",
+              state: state.member.state,
+              ...(state.member.state === "stale" ? { reason: "unreachable" as const } : {}),
+              lastHeardAt: new Date(clock.now()).toISOString(),
+              overview: {
+                asOf: new Date(clock.now()).toISOString(),
+                revision: state.member.revision,
+                data: overview(),
+              },
+            }
+          : { id: "build-box", link: "ssh", state: "refused", reason: "credential-refused" },
+      ],
+      onChange: (listener: (id: string) => void) => {
+        listeners.add(listener);
+        return () => void listeners.delete(listener);
+      },
+      watch: () => {
+        state.watching++;
+        let released = false;
+        return () => {
+          if (!released) state.watching--;
+          released = true;
+        };
+      },
+    };
+    const watches = new DashboardInvalidations({
+      fleet: fleetWatchSource(hub),
+      authorizer: { allowsNotification: async () => true },
+      clock,
+    });
+    const watcher = (principal: Principal, collections?: DashboardInvalidatedParams["collection"][]) => {
+      const frames: DashboardInvalidatedParams[] = [];
+      const opened = watches.watch(
+        {
+          credentialId: principal.credentialId!,
+          current: () => principal,
+          send: (params) => frames.push(params),
+          ...(collections ? { collections } : {}),
+        },
+        principal,
+      );
+      if (!opened.ok) throw new Error(opened.limit);
+      return { frames, watch: opened.watch };
+    };
+    /** The member is read again: its own revision and time move, then `change`. */
+    const changed = async (change: (member: typeof state.member) => void) => {
+      clock.advance(1_000);
+      state.member.revision = `rev-${clock.monotonic()}`;
+      change(state.member);
+      for (const listener of [...listeners]) listener("build-box");
+      await settle();
+      clock.advance(1_000);
+      await settle();
+    };
+    return { state, watches, watcher, changed, listeners };
+  }
+
+  it("tells each watcher only when what it sees of the member moved, and never a restricted or browser one", async () => {
+    const f = synthetic();
+    const full = f.watcher(who("full", PRESETS.owner.permissions));
+    const runsOnly = f.watcher(who("runs-only", ["runs.read"]));
+    const restricted = f.watcher(who("scoped", ["runs.read", "agents.read"], { workflows: ["gated"], runs: "owned" }));
+    const browser = f.watcher(who("page", PRESETS.owner.permissions), [
+      "session",
+      "overview",
+      "runs",
+      "attention",
+      "agents",
+    ]);
+    // Only the watchers that can hear the fleet are counted as watching it.
+    expect(f.state.watching).toBe(2);
+    const fleetFrame = { collection: "fleet", daemon: "build-box", reason: "changed" };
+
+    // Nothing a caller sees moved: the member's own revision and its times only.
+    await f.changed(() => undefined);
+    for (const w of [full, runsOnly, restricted, browser]) expect(w.frames).toEqual([]);
+
+    // Only the agents part moved: the caller that holds agents.read is told, the other is not.
+    await f.changed((m) => (m.agentsDown = 1));
+    expect(full.frames).toEqual([fleetFrame]);
+    expect(runsOnly.frames).toEqual([]);
+
+    // The runs part moved: both callers that see members are told.
+    await f.changed((m) => (m.runs = 4));
+    expect(full.frames).toEqual([fleetFrame, fleetFrame]);
+    expect(runsOnly.frames).toEqual([fleetFrame]);
+
+    // The state moved (credential refused): both again; never the restricted or the browser watcher.
+    await f.changed((m) => (m.state = "refused"));
+    expect(runsOnly.frames).toEqual([fleetFrame, fleetFrame]);
+    expect(restricted.frames).toEqual([]);
+    expect(browser.frames).toEqual([]);
+    for (const frame of full.frames) expect(parseDashboardInvalidated(frame)).toEqual({ ok: true, value: frame });
+
+    // Watches that end are no longer counted.
+    full.watch.close();
+    expect(f.state.watching).toBe(1);
+    full.watch.close();
+    runsOnly.watch.close();
+    restricted.watch.close();
+    browser.watch.close();
+    expect(f.state.watching).toBe(0);
+    expect(f.listeners.size).toBe(0);
+  });
+
+  it("names fleet among the announced collections only on a hub", () => {
+    const f = synthetic();
+    expect(f.watches.describe().collections).toEqual(["overview", "runs", "attention", "agents", "fleet", "session"]);
+    const alone = new DashboardInvalidations({ authorizer: { allowsNotification: async () => true } });
+    expect(alone.describe().collections).not.toContain("fleet");
+  });
+
+  it("is sent over the socket on a real hub when a member is read, and the open watch speeds the reads up", async () => {
+    const f = await fleet([{ id: "build-box", runs: 1 }]);
+    const ws = new WebSocket(f.hub.daemon.socketUrl!, ["orrery.v1"], {
+      headers: { authorization: `Bearer ${f.token}` },
+    });
+    closers.push(() => ws.close());
+    const frames: { kind: string; id?: number; method?: string; params?: unknown; result?: unknown }[] = [];
+    ws.on("message", (data: Buffer) => frames.push(JSON.parse(data.toString("utf8"))));
+    await new Promise<void>((resolve, reject) => {
+      ws.on("open", () => resolve());
+      ws.on("error", reject);
+    });
+    ws.send(JSON.stringify({ kind: "request", id: 1, method: DASHBOARD_WATCH_METHOD, params: {} }));
+    await vi.waitFor(() => expect(frames.some((frame) => frame.id === 1)).toBe(true));
+    expect(frames.find((frame) => frame.id === 1)!.result).toMatchObject({
+      collections: ["overview", "runs", "attention", "agents", "fleet", "session"],
+    });
+    // The member is read for the first time: the watcher is told to reread the fleet for it.
+    f.clock.advance(0);
+    await vi.waitFor(
+      () =>
+        expect(
+          frames.some(
+            (frame) =>
+              frame.method === DASHBOARD_INVALIDATED &&
+              JSON.stringify(frame.params) ===
+                JSON.stringify({ collection: "fleet", reason: "changed", daemon: "build-box" }),
+          ),
+        ).toBe(true),
+      { timeout: 5_000 },
+    );
+    const heard = (await f.tick(0, (m) => m.get("build-box")!.state === "current")).get("build-box")!.lastHeardAt;
+    // With the watch open, the member is read again at the watched interval, not the idle one.
+    await f.tick(HUB_WATCHED_POLL_MS, (m) => m.get("build-box")!.lastHeardAt !== heard);
   });
 });

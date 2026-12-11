@@ -101,7 +101,7 @@ import {
 } from "./auth/transport.js";
 import { prepareIngressSocket } from "./tailnet-ingress.js";
 import { DASHBOARD_FLAG, dashboardMount, type DashboardListener, type DashboardOptions } from "./dashboard/options.js";
-import { DASHBOARD_FACADE_READS } from "./dashboard/facade.js";
+import { DASHBOARD_FACADE_READS, fleetWatchSource } from "./dashboard/facade.js";
 import { lanHosts, lanUrl } from "./dashboard/lan.js";
 import { isDashboardPath, routeDashboard, type DashboardRuntime } from "./dashboard/routes.js";
 import { setDashboardHeaders } from "./dashboard/headers.js";
@@ -1134,7 +1134,20 @@ export async function startDaemon(opts: DaemonOptions): Promise<DaemonHandle> {
     ctx.dashboardReads = {
       identity,
       role: hub ? "hub" : "standalone",
-      ...(hub ? { fleet: { fleet: () => hub.fleet(), watched: () => hub.watched() } } : {}),
+      ...(hub
+        ? {
+            fleet: {
+              fleet: () => hub.fleet(),
+              has: (id) => hub.has(id),
+              relay: (id, kind, params) => hub.relay(id, kind, params),
+              // Not from a browser session: reaching members from a page is for its own change.
+              relays: (invocation) => {
+                const transport = principalOf(invocation)?.meta.transport;
+                return transport === "http" || transport === "socket";
+              },
+            },
+          }
+        : {}),
       startedAt: new Date(),
       readOnly: !ctx.control,
       draining: () => maintenance.admissionClosed(),
@@ -1193,7 +1206,15 @@ export async function startDaemon(opts: DaemonOptions): Promise<DaemonHandle> {
   );
   // The dashboard's watchers (#2007): only where the facade is mounted, so only with the flag on.
   const dashboardWatches = ctx.dashboardReads
-    ? new DashboardInvalidations({ source: ctx.source, agents: ctx.agents, liveInputs: ctx.liveInputs, authorizer })
+    ? new DashboardInvalidations({
+        source: ctx.source,
+        agents: ctx.agents,
+        liveInputs: ctx.liveInputs,
+        authorizer,
+        // A hub's members (#2012): what each watcher sees of one, the facade's view, and the
+        // watchers the hub counts to read its members at the watched interval.
+        ...(dashboardHub ? { fleet: fleetWatchSource(dashboardHub) } : {}),
+      })
     : undefined;
   // The dashboard's sessions live as long as this daemon: in memory only, so a restart ends them
   // all (#2006). A browser session is made from a credential, so it needs token authentication.
