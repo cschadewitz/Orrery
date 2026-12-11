@@ -74,8 +74,9 @@ export interface OperationSpec {
  * The audience fence's table (#472): every method a device credential may call, and the mobile
  * grant each needs. A device principal is refused every method that is not here, before its
  * params are read, whatever its record says; a principal that is not a device is refused every
- * method that is. It holds the pairing side, the read facade's five `mobile.*` reads, and the
- * feed and renewal methods that came with protocol 2.122.
+ * method that is. It holds the pairing side, the read facade's five `mobile.*` reads, the feed
+ * and renewal methods that came with protocol 2.122, the two push address methods (2.123) and
+ * the four command methods (2.124).
  */
 export const MOBILE_OPERATIONS: Readonly<Record<string, MobilePermission>> = {
   "devices.pairClaim": "mobile.pair",
@@ -87,6 +88,10 @@ export const MOBILE_OPERATIONS: Readonly<Record<string, MobilePermission>> = {
   "mobile.artifact": "mobile.read",
   "mobile.watch": "mobile.read",
   "mobile.renew": "mobile.read",
+  // A push address (#475): besides `mobile.renew`, the only writes a read-only device holds, and
+  // they write nothing but that device's own entry in the push address file.
+  "mobile.pushRegister": "mobile.read",
+  "mobile.pushUnregister": "mobile.read",
   // The command surface (#476, protocol 2.124). The fence admits a reading device; the facade
   // then requires the enrollment's `commands` policy, which only the owner sets, and each submit
   // a signature by the enrolled confirmation key. `mobile.command` stays unissued: the policy in
@@ -405,6 +410,10 @@ export const OPERATIONS: Readonly<Record<string, OperationSpec>> = {
   // against a signature by the enrolled device key, so it is audited as a mutation.
   "mobile.watch": { permission: null, resource: "none", mobile: "mobile.read" },
   "mobile.renew": { permission: null, resource: "none", audit: "mutation", mobile: "mobile.read" },
+  // Push addresses (#475, protocol 2.123): the caller's own enrollment only, never one a
+  // parameter names. Audited; the target names no token.
+  "mobile.pushRegister": { permission: null, resource: "none", audit: "mutation", mobile: "mobile.read" },
+  "mobile.pushUnregister": { permission: null, resource: "none", audit: "mutation", mobile: "mobile.read" },
   // Mobile commands (#476, protocol 2.124). Catalog, preparation and lookup change no run; a
   // submission is audited as a mutation here and again by the facade with its attribution.
   "mobile.catalog": { permission: null, resource: "none", mobile: "mobile.read" },

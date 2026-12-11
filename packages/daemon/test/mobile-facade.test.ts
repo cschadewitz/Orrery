@@ -24,6 +24,7 @@ import {
   MOBILE_METHODS,
   MOBILE_SCHEMA_MINOR,
   MOBILE_PROTOCOL_MAJOR,
+  MOBILE_PUSH_METHODS,
   MOBILE_READ_METHODS,
   MOBILE_TEXT_BYTES,
   PROTOCOL_VERSION,
@@ -1067,7 +1068,11 @@ describe("authority", () => {
 });
 
 describe("a device holding mobile.read over every operation", () => {
-  const inventory = Object.keys(OPERATIONS).sort();
+  // The two push address methods write the device's own address and are walked in
+  // mobile-push.test.ts; everything else is walked here.
+  const inventory = Object.keys(OPERATIONS)
+    .filter((method) => !(MOBILE_PUSH_METHODS as readonly string[]).includes(method))
+    .sort();
   const reads = new Set<string>(MOBILE_READ_METHODS);
   const forbidden = { ok: false, error: { code: "AUTH_FORBIDDEN", message: "not permitted" } };
 

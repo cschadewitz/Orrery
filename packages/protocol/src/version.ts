@@ -535,6 +535,18 @@ export type ProtocolVersion = z.infer<typeof ProtocolVersionSchema>;
  * which its contract reads as a retryable failure only once it knows the code.
  */
 /**
+ * 2.123 (#475, held feature/mobile-companion, protocol block 2.120-2.129) adds mobile attention
+ * alerts:
+ * `mobile.pushRegister { token, environment, topic }` and `mobile.pushUnregister {}`, which a
+ * device credential holding `mobile.read` calls to store or remove its push address and which
+ * write nothing but that address; and `push` on each `devices.list` device: whether an address
+ * is registered, when the push provider last accepted an alert, and the class of its last error.
+ * Every alert is one of the two fixed `MobilePushPayloadSchema` templates (`mobile-push.ts`):
+ * `ATTENTION_WAITING` with a count of one or more, or the count-free `ATTENTION_FAILED`. All
+ * behind the incubating flag `mobile-companion`: with it off a daemon registers none of the
+ * methods, so a 2.122 client sees nothing new, and a 2.122 desktop ignores `push`.
+ */
+/**
  * 2.124 (#476, held feature/mobile-companion, protocol block 2.120-2.129) adds the mobile command
  * surface: `mobile.catalog`, `mobile.commandPrepare`, `mobile.commandSubmit` and
  * `mobile.commandGet`, for a device credential holding `mobile.read` whose enrollment the owner

@@ -48,6 +48,7 @@ import {
   mobileRenewProofMessage,
   pairingDeliveryProofMessage,
   pairingProofMessage,
+  type DevicePushHealth,
   type DeviceView,
   type DevicesListResult,
   type DevicesPairBeginParams,
@@ -124,6 +125,11 @@ export interface DevicesModelOptions {
    * `commands` policy is refused, so it is never stored by a daemon that would not honour it.
    */
   commands?: boolean | undefined;
+  /**
+   * Push health per enrollment (#475): whether an address is registered, the last send the
+   * provider accepted and the class of its last error. Read for `devices.list` only.
+   */
+  pushHealth?: (() => ReadonlyMap<string, DevicePushHealth>) | undefined;
 }
 
 /** A refusal decided inside a transaction: thrown only after what it changed is written. */
@@ -154,9 +160,11 @@ export class DevicesModel {
   private readonly audit: AuditSink | undefined;
   private readonly now: () => Date;
   private readonly commands: boolean;
+  private readonly pushHealth: (() => ReadonlyMap<string, DevicePushHealth>) | undefined;
 
   constructor(opts: DevicesModelOptions) {
     this.commands = opts.commands === true;
+    this.pushHealth = opts.pushHealth;
     this.registry = opts.registry;
     this.credentials = opts.credentials;
     this.workspace = opts.workspaceId;
@@ -250,10 +258,11 @@ export class DevicesModel {
     return this.registry.transaction(async (draft) => {
       actor.recheck();
       await this.sweep(draft);
+      const push = this.readPushHealth();
       return {
         devices: [...draft.devices]
           .sort((a, b) => b.createdAt.localeCompare(a.createdAt) || a.enrollmentId.localeCompare(b.enrollmentId))
-          .map((device) => this.deviceView(device)),
+          .map((device) => this.deviceView(device, push)),
         pairings: draft.pairings.map((pairing) => pairingView(pairing)),
         asOf: this.now().toISOString(),
       };
@@ -640,7 +649,17 @@ export class DevicesModel {
         await this.credentials.revoke(credential.id);
   }
 
-  private deviceView(device: DeviceRecord): DeviceView {
+  /** Push health, or none when it cannot be read: the inventory never fails over it. */
+  private readPushHealth(): ReadonlyMap<string, DevicePushHealth> | undefined {
+    if (!this.pushHealth) return undefined;
+    try {
+      return this.pushHealth();
+    } catch {
+      return undefined;
+    }
+  }
+
+  private deviceView(device: DeviceRecord, push?: ReadonlyMap<string, DevicePushHealth>): DeviceView {
     const state = device.revokedAt
       ? "revoked"
       : Date.parse(device.expiresAt) <= this.now().getTime()
@@ -667,6 +686,7 @@ export class DevicesModel {
       ...(device.lastSeenAt ? { lastSeenAt: device.lastSeenAt } : {}),
       expiresAt: device.expiresAt,
       ...(device.revokedAt ? { revokedAt: device.revokedAt } : {}),
+      ...(push ? { push: push.get(device.enrollmentId) ?? { registered: false } } : {}),
     };
   }
 
