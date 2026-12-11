@@ -207,7 +207,9 @@ describe("a new grant on the same daemon", () => {
     expect(store.views).toHaveLength(3);
     expect(rows()).toContain("Active work");
 
-    /* The same for the header's controls, drawn from a read under the old grant. */
+    /* The same for the header's controls, drawn from a read under the old grant (once the
+       header has the control back from the delete that was on its way). */
+    await waitFor(() => expect(action("Unpin").getAttribute("aria-disabled")).toBeNull());
     fireEvent.click(action("Unpin"));
     await waitFor(() => expect(calls("ui.views.unpin")).toHaveLength(1));
     expect(calls("ui.views.unpin")).toEqual([{ viewId: ACTIVE_ID, binding: FAKE_UI_BINDING }]);
