@@ -1128,10 +1128,12 @@ export async function startDaemon(opts: DaemonOptions): Promise<DaemonHandle> {
               fleet: () => hub.fleet(),
               has: (id) => hub.has(id),
               relay: (id, kind, params) => hub.relay(id, kind, params),
-              // Not from a browser session: reaching members from a page is for its own change.
+              // A bearer caller on `/rpc` or `/socket`, or a browser session through the
+              // dashboard's rpc route (#2013): each as its own principal, under the facade's
+              // clamps. A call bound to no known transport names no member.
               relays: (invocation) => {
                 const transport = principalOf(invocation)?.meta.transport;
-                return transport === "http" || transport === "socket";
+                return transport === "http" || transport === "socket" || transport === "dashboard";
               },
             },
           }

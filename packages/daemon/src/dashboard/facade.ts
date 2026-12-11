@@ -229,8 +229,8 @@ export interface DashboardFleetSource {
   /** One read of member `id` now, by the fixed method `kind` names (`DashboardHub.relay`). */
   relay<K extends HubRelayedKind>(id: string, kind: K, params: Record<string, unknown>): Promise<HubRelayOutcome<K>>;
   /**
-   * Whether this call may name a member at all. A browser session may not: reaching members
-   * from a page is for its own change, so its reads with `daemon` are refused like any other.
+   * Whether this call may name a member at all: a caller on a known transport, a browser
+   * session's rpc route included (#2013). Each is then held to the same clamps in `relayed`.
    */
   relays(invocation: MethodContext): boolean;
 }
@@ -804,7 +804,7 @@ export function dashboardMethods(source: DashboardFacadeSource): MethodTable {
     same: z.ZodType<U>,
   ): Promise<F | U> => {
     const reader = source.fleet;
-    // A browser session, or a daemon that reads no members, names none: one refusal for both.
+    // A call on no known transport, or a daemon that reads no members, names none: one refusal.
     if (!reader || !reader.relays(invocation)) throw notRelayed();
     let member: DashboardRelayedMember;
     let data: Parts;
