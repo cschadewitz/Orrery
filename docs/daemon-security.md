@@ -325,13 +325,16 @@ the enrollment id, the workspace id and the nonce. The daemon builds that text f
 record of the pairing, never from what the caller sends, and verifies it against the key the
 owner confirmed. So:
 
-- A call with no proof is a poll. It gets a new challenge, which ends the previous one, and
-  never a credential. Polling is not counted as a failure.
+- A call with no proof is a poll. It gets the live challenge and never a credential. While a
+  challenge is live (not expired, not spent) every poll returns that same nonce with its
+  original expiry, so overlapping polls do not invalidate a proof the device is preparing. A
+  poll makes a new nonce only when none is live. Polling is not counted as a failure.
 - A proof by another key, a claim's signature, or a proof over another pairing, enrollment,
   workspace or nonce does not verify.
-- A nonce is answered once. The first proof that arrives spends it, whether or not it holds.
-  A replayed proof, a proof for a superseded or expired nonce, and a proof sent before the
-  owner confirmed all find nothing to answer.
+- A nonce is answered once. The first proof that arrives spends it, whether or not it holds,
+  so a failed proof rotates the nonce: the next poll makes a new one. A replayed proof, a
+  proof for a spent or expired nonce, and a proof sent before the owner confirmed all find
+  nothing to answer. Repeating a poll never extends a nonce's sixty seconds.
 - Each of these failures is counted and audited. The third voids the pairing: its credential
   is revoked and the owner begins a new one. The count is separate from the claim's and the
   confirmation's.
