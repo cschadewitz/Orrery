@@ -33,6 +33,7 @@ import {
   INPUT_OPENED,
   PLAN_CHANGED,
   MEMORY_CHANGED,
+  HOOKS_CHANGED,
   RUN_CHANGED,
   STEP_CHANGED,
   WORKFLOWS_CHANGED,
@@ -943,6 +944,9 @@ export class Authorizer {
       // whose entries they touched (`MemoryModel.changesFor`, #1397).
       case MEMORY_CHANGED:
         return holds(principal, "memory.read");
+      // Names no hook: the daemon's hooks may have changed (#1938). Read as `hooks.list` is.
+      case HOOKS_CHANGED:
+        return holds(principal, "config.read");
       default:
         return false;
     }

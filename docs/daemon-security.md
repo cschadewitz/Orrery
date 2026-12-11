@@ -148,7 +148,7 @@ entries naming the catalog MCP servers and skills its principal's runs may be gi
 | `plan.write`         | Waive dependencies, decide and reopen decisions, update risks. Per plan for a plan-scoped principal. |
 | `agents.read`        | Agent health; `agent.changed`; `agents.detect`, which looks for a preset's or a configured agent's command on the daemon's machine without running one or returning its path (#1370). |
 | `agents.ping`        | Spawn an agent to perform a handshake.                                     |
-| `config.read`        | `config.get`, which returns the configuration **unredacted**; `config.changed`; `judge.status`; `remotes.list`; `remotes.binding`; `remotes.tailnetBinding`. |
+| `config.read`        | `config.get`, which returns the configuration **unredacted**; `config.changed`; `judge.status`; `remotes.list`; `remotes.binding`; `remotes.tailnetBinding`; with the `hooks` flag on, `hooks.list`, `hooks.get` and `hooks.changed` (#1938). |
 | `config.write`       | `config.set` (also requires `config.read`), `config.apply`, `remotes.enroll` (#1206).                               |
 | `daemon.maintenance` | The update coordinator's admission control.                                |
 | `secrets.use`        | The principal's runs may receive values for the references its `secrets` grant names (#336). |
@@ -366,6 +366,8 @@ that the two match. A method that is missing from the table is refused with
 | `memory.reject` | `memory.write` | as `memory.accept`, over a proposal; forgotten and purged as `memory.forget` (#1403) | mutation |
 | `memory.undo` | `memory.write` | flag on; absent on `--read-only`; the daemon owner only, over their own note the admission policy made active and nobody has changed since; forgotten and purged as `memory.forget` (#1403) | mutation |
 | `memory.declinePin` | `memory.write` | flag on; absent on `--read-only`; the daemon owner only, over an active unpinned note that is theirs or shared; kept beside the journal with the read counters, so no entry changes; the policy neither suggests nor pins the note again until later work confirms it (#1404) | mutation |
+| `hooks.list` | `config.read` | flag `hooks` on; workspace-wide, like `config.get`; ids, scope, events, matcher, handler kind, trust state and the last delivery by fixed code, never a command, address, key or hook output (#1938) | — |
+| `hooks.get` | `config.read` | as `hooks.list`, for one hook by reference; `hook: null` for none (#1938) | — |
 | `subscribe` | any authenticated principal | a run-scoped stream needs `runs.read` and the run; each notification is checked separately | — |
 | `unsubscribe` | any authenticated principal | only the caller's own connection's subscriptions | — |
 | `maintenance` | `daemon.maintenance` | workspace-wide | mutation |
@@ -414,6 +416,7 @@ that moment, before it is written to the socket:
 | `plan.changed`                                                                                 | `plan.read`, and the plan in the plan scope            |
 | `workflows.changed`                                                                            | `workflows.read`, and the workflow in scope            |
 | `memory.changed`                                                                               | `memory.read`, and the change touched a shared entry or the caller's own (only with the `project-memory` flag on) |
+| `hooks.changed`                                                                                | `config.read` (only with the `hooks` flag on) |
 | anything else                                                                                  | withheld                                               |
 
 ## Resource isolation

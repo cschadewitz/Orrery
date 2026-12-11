@@ -234,6 +234,8 @@ export function attachSocket(server: Server, opts: SocketOptions): () => Promise
                   }),
                 }
               : {}),
+            // The daemon's hooks (#1938), present only with the flag on; gated on `config.read`.
+            ...(opts.ctx.hooks ? { hooks: opts.ctx.hooks.changes } : {}),
             ...(opts.ctx.liveInputs ? { liveInputs: opts.ctx.liveInputs } : {}),
             ...(opts.batchMs === undefined ? {} : { batchMs: opts.batchMs }),
           });

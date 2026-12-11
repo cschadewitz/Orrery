@@ -139,6 +139,8 @@ import {
 } from "@orrery/protocol";
 import type { RemotesModel } from "./delegation/remotes-model.js";
 import type { MemoryModel } from "./memory-model.js";
+import type { HooksModel } from "./hooks-model.js";
+import { HOOKS_GET_METHOD, HOOKS_LIST_METHOD, HooksGetParamsSchema, HooksListParamsSchema } from "@orrery/protocol";
 import {
   SECRETS_CHECK_METHOD,
   JUDGE_STATUS_METHOD,
@@ -363,6 +365,11 @@ export interface MethodContext {
    * the guard bound to it, never one from the params.
    */
   memory?: MemoryModel | undefined;
+  /**
+   * The hook reads (#1938, protocol 2.130), present only while the `hooks` flag is on. Both are
+   * reads under `config.read`, so a `--read-only` daemon answers them too.
+   */
+  hooks?: HooksModel | undefined;
   operatorMutations?: OperatorMutationComposition | undefined;
   /** Internal exact decision guard; never parsed from legacy RPC params. */
   operatorDecisionTarget?:
@@ -1164,6 +1171,18 @@ export function methodsFor(ctx: MethodContext): MethodTable {
     table[REMOTES_ENROLL_METHOD] = {
       params: RemotesEnrollParamsSchema,
       handle: (p: z.infer<typeof RemotesEnrollParamsSchema>) => remotes.enroll(p),
+    };
+  }
+  if (ctx.hooks) {
+    const hooks = ctx.hooks;
+    table[HOOKS_LIST_METHOD] = {
+      params: HooksListParamsSchema,
+      // Definitions are configuration; a last outcome only from a run the caller may read.
+      handle: (p: z.infer<typeof HooksListParamsSchema>, call) => hooks.list(p, call.planRunVisible),
+    };
+    table[HOOKS_GET_METHOD] = {
+      params: HooksGetParamsSchema,
+      handle: (p: z.infer<typeof HooksGetParamsSchema>, call) => hooks.get(p, call.planRunVisible),
     };
   }
   if (ctx.memory) {

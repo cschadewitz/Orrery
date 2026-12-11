@@ -483,7 +483,29 @@ export type ProtocolVersion = z.infer<typeof ProtocolVersionSchema>;
  * nothing new is admitted. A different command under the key is still `RETRY_CONFLICT`. Only a
  * store an operator compacted ever sends it, so a 2.76 peer sees it only from such a store.
  */
-export const PROTOCOL_VERSION: ProtocolVersion = { major: 2, minor: 77 };
+/**
+ * 2.130 (#1938, held branch `feature/hooks`, which numbers its changes from the reserved block
+ * 2.130-2.139 so they never collide with main's; they move above main's when the branch lands;
+ * incubating flag `hooks`) adds the hook reads `hooks.list` and `hooks.get`, answered under
+ * `config.read` and listed in `hello.methods` only while the flag is on (with it off they are
+ * `PROTOCOL_METHOD`), with `HookView` behind them (hooks.ts): ids, scope, source, events, matcher,
+ * handler kind, trust state and the last delivery's outcome by fixed code, never a command, an
+ * address or anything a hook wrote. Both are reads, so a `--read-only` daemon lists them too. It
+ * also adds `hooks.changed`, a store-wide scoped invalidation like `memory.changed`, sent only to a
+ * subscriber holding `config.read`; a 2.129 client drops it as a method it does not know. New
+ * method names and one notification: additions.
+ */
+/**
+ * 2.131 (#1938, the hooks branch's block) adds the run log's side: the `hook.ran` event (fixed
+ * codes and ids only), withheld from a client reading events in 2.130 or earlier
+ * (`EVENT_TYPES_SINCE`), keeping cursors; an optional `hooks` on `agent.permission`'s `rule` (the
+ * hooks that made the decision stricter, by reference, id and `ask` or `deny`), which an older
+ * client strips; and an optional `context.hook` on a permission ask (`HookAskNoteSchema`), in the
+ * free `context` record an older client ignores. The rest of the block: 2.132 `hooks.trust`,
+ * `hooks.revoke` and the hook error codes, 2.133 `hooks.test`, 2.134 deliveries, 2.135 a `hook`
+ * `via`, 2.136 the internal relay, 2.137-2.139 spare.
+ */
+export const PROTOCOL_VERSION: ProtocolVersion = { major: 2, minor: 131 };
 
 /**
  * The previous major this build still speaks, as its last minor, or `undefined` when there is

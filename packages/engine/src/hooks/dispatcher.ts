@@ -155,8 +155,21 @@ export interface HookDispatcherOptions {
   readonly backoffMs?: ((attempt: number) => number) | undefined;
   readonly attention?: ((item: HookBacklogAttention) => void) | undefined;
   readonly problem?: ((problem: HookDispatchProblem) => void) | undefined;
+  /**
+   * Told once each delivery this dispatcher ends reaches its final state, by a write it made (a
+   * replayed one is not told again): the seam a daemon appends `hook.ran` to the run log through
+   * (#1938; `hookRanPayload`). Ids and fixed codes only, as the journal holds them. Its failure is
+   * its own: the delivery is final in the journal regardless.
+   */
+  readonly ran?: ((ran: HookRan) => void) | undefined;
   readonly rules?: HookPathRules | undefined;
   readonly realPathOf?: RealPathOf | undefined;
+}
+
+/** A delivery that reached its final state, and its hook's handler kind when the dispatcher knew it. */
+export interface HookRan {
+  readonly delivery: HookDelivery;
+  readonly handler?: HookHandlerKind | undefined;
 }
 
 /** The default backoff: 1, 4, 16 and 60 seconds. */
@@ -175,6 +188,8 @@ interface Entry {
   readonly event: RawLifecycleEvent;
   readonly lane: string;
   delivery: HookDelivery;
+  /** Its hook's handler kind, once the dispatcher has seen the hook. */
+  handler?: HookHandlerKind | undefined;
 }
 
 interface Lane {
@@ -330,8 +345,10 @@ export class HookDispatcher {
         this.report({ code: "journal-write-failed", journalId, deliveryId, hookRef: hook.ref });
         return;
       }
+      const handler = handlerOf(hook);
       if (written.delivery.state === "pending")
-        this.enqueue({ journalId, event, lane: laneOf(hook.ref, cursor), delivery: written.delivery });
+        this.enqueue({ journalId, event, lane: laneOf(hook.ref, cursor), delivery: written.delivery, handler });
+      else if (written.fresh) this.told(written.delivery, handler);
     }
   }
 
@@ -437,6 +454,7 @@ export class HookDispatcher {
     const written = await this.record(entry, () =>
       journal.settle(entry.journalId, entry.delivery.deliveryId, attempt, settle),
     );
+    if (written?.fresh) this.told(written.delivery, entry.handler);
     return written ? { next: "done" } : { next: "broken" };
   }
 
@@ -474,6 +492,7 @@ export class HookDispatcher {
     if (!scope) return this.finish(entry, last, { state: "failed", reason: "context-unavailable" });
     const hook = scope.hooks.find((candidate) => candidate.ref === delivery.hook.ref);
     if (!hook) return this.finish(entry, last, { state: "skipped", reason: "hook-removed" });
+    entry.handler = handlerOf(hook);
     if (hook.definition.enabled === false) return this.finish(entry, last, { state: "skipped", reason: "disabled" });
     const command = hook.definition.command;
     if (!command) return this.finish(entry, last, { state: "skipped", reason: "handler-unavailable" });
@@ -614,10 +633,11 @@ export class HookDispatcher {
             .delivery;
         const event = await eventOf(delivery);
         if (!event) {
-          await journal.settle(journalId, delivery.deliveryId, delivery.attempts, {
+          const settled = await journal.settle(journalId, delivery.deliveryId, delivery.attempts, {
             state: "failed",
             reason: "event-unavailable",
           });
+          if (settled.fresh) this.told(settled.delivery, undefined);
           continue;
         }
         this.enqueue({ journalId, event, lane: laneOf(delivery.hook.ref, cursor), delivery });
@@ -634,6 +654,14 @@ export class HookDispatcher {
     for (const log of logs) {
       if (followed.has(logKey(log))) continue;
       for (const delivery of (await readBack(log)) ?? []) await this.acceptNow(delivery);
+    }
+  }
+
+  private told(delivery: HookDelivery, handler: HookHandlerKind | undefined): void {
+    try {
+      this.options.ran?.({ delivery, ...(handler ? { handler } : {}) });
+    } catch {
+      // The listener's failure is its own; the delivery is final in the journal regardless.
     }
   }
 
@@ -662,6 +690,12 @@ const SKIPS: ReadonlySet<string> = new Set<HookSkipReason>([
   "hook-removed",
   "handler-unavailable",
 ]);
+
+export type HookHandlerKind = "command" | "http";
+
+function handlerOf(hook: DeclaredHook): HookHandlerKind {
+  return hook.definition.command ? "command" : "http";
+}
 
 /** The run and step an event names, when it names them. */
 function eventIds(event: RawLifecycleEvent): { runId?: string | undefined; stepRunId?: string | undefined } {

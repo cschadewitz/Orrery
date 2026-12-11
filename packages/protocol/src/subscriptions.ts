@@ -1,8 +1,9 @@
 /**
- * `subscribe` / `unsubscribe` and the eleven notifications a subscription produces: six derived from
+ * `subscribe` / `unsubscribe` and the thirteen notifications a subscription produces: six derived from
  * a run log; ephemeral `input.invalidated`, about an owner-local callback; `agent.changed`, `workflows.changed` and `config.changed`, which are pushes about
  * the process and about the workspace's files rather than about a run; and `plan.changed`,
- * which is about the plan that outlives every run in it.
+ * which is about the plan that outlives every run in it. `memory.changed` and `hooks.changed` (a
+ * scoped invalidation of the daemon's hooks, hooks.ts) are behind incubating flags.
  *
  * Everything else in this package is request/response. This is the other direction: the
  * daemon pushes, so a client renders a transition when it happens instead of asking five
@@ -49,6 +50,7 @@ import { LiveDecisionTargetSchema } from "./live-input.js";
 import { DisplayStatusSchema } from "./status.js";
 import { withoutTrailingSlashes } from "./url-text.js";
 import { ViewErrorSchema } from "./views.js";
+import { HOOKS_CHANGED, HooksChangedParamsSchema, type HooksChangedParams } from "./hooks.js";
 
 export const SUBSCRIBE_METHOD = "subscribe";
 export const UNSUBSCRIBE_METHOD = "unsubscribe";
@@ -78,6 +80,7 @@ export const NOTIFICATION_METHODS = [
   "config.changed",
   "plan.changed",
   "memory.changed",
+  "hooks.changed",
 ] as const;
 export const NotificationMethodSchema = z.enum(NOTIFICATION_METHODS);
 export type NotificationMethod = z.infer<typeof NotificationMethodSchema>;
@@ -94,6 +97,7 @@ export const WORKFLOWS_CHANGED = "workflows.changed";
 export const CONFIG_CHANGED = "config.changed";
 export const PLAN_CHANGED = "plan.changed";
 export const MEMORY_CHANGED = "memory.changed";
+// `HOOKS_CHANGED` (#1938, protocol 2.130) is declared in hooks.ts with the rest of the hooks wire.
 
 /**
  * What every *run* notification carries: which subscription asked for it, which run it is
@@ -422,6 +426,7 @@ export const NOTIFICATION_PARAMS = {
   [CONFIG_CHANGED]: ConfigChangedParamsSchema,
   [PLAN_CHANGED]: PlanChangedParamsSchema,
   [MEMORY_CHANGED]: MemoryChangedParamsSchema,
+  [HOOKS_CHANGED]: HooksChangedParamsSchema,
 } as const satisfies Record<NotificationMethod, z.ZodType>;
 
 /** Method name to params type, for a client that switches on the method. */
@@ -438,6 +443,7 @@ export interface NotificationParamsByMethod {
   "config.changed": ConfigChangedParams;
   "plan.changed": PlanChangedParams;
   "memory.changed": MemoryChangedParams;
+  "hooks.changed": HooksChangedParams;
 }
 
 /** A parsed notification: a discriminated union, so `switch (n.method)` narrows `n.params`. */

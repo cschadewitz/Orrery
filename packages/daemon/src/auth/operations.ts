@@ -344,6 +344,11 @@ export const OPERATIONS: Readonly<Record<string, OperationSpec>> = {
   "memory.undo": { permission: "memory.write", resource: "none", audit: "mutation" },
   "memory.declinePin": { permission: "memory.write", resource: "none", audit: "mutation" },
 
+  // The hook reads (#1938, incubating flag `hooks`): answered only with the flag on. Workspace
+  // configuration, like `config.get`; a view never carries a command, an address or hook output.
+  "hooks.list": { permission: "config.read", resource: "none" },
+  "hooks.get": { permission: "config.read", resource: "none" },
+
   // Store-wide subscriptions are open to any principal: each notification is gated on its own
   // (guard.ts `notificationGate`). A run-scoped one needs `runs.read` and the run.
   subscribe: { permission: null, resource: "subscription" },

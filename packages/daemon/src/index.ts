@@ -56,3 +56,5 @@ export * from "./judge-status.js";
 // Hooks (#1934, incubating flag `hooks`): trust and revoke acts, and untrusted-hook attention.
 export * from "./hook-trust.js";
 export * from "./hook-trust-attention.js";
+// Hooks (#1938, protocol 2.130): `hooks.list`, `hooks.get` and `hooks.changed`.
+export * from "./hooks-model.js";

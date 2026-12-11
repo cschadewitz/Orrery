@@ -357,6 +357,11 @@ export function summarise(event: OrreryEvent, subject: string): string {
       return `${subject} asked to ${event.payload.title}, ${event.payload.decision}`;
     case "agent.memory.marked":
       return `${subject} left a mark: ${event.payload.label}`;
+    case "hook.ran":
+      // Fixed codes and ids only (#1938): what the hook wrote never reaches the run log.
+      return `${subject} hook ${event.payload.hookRef} ${event.payload.outcome} on ${event.payload.event}${
+        event.payload.reasonCode === undefined ? "" : `, ${event.payload.reasonCode}`
+      }`;
     case "agent.fs.authorized":
       return `${subject} was authorized to ${event.payload.access} ${event.payload.display}, ${event.payload.decision}`;
     case "agent.fs.completed":
