@@ -517,6 +517,14 @@ method, so nothing of hooks appears. The app runs no hook and holds no definitio
 - **Revoke** confirms on the row (Keep first and focused, then ✕ Confirm revoke, with the
   consequence). If a re-read drops the row, focus moves to the neighbouring row's action.
 - **Retry delivery** (2.134) is offered for a failed last delivery with an attempt left.
+- **Each act is bound to the connection it was shown under.** The main process answers
+  `hooks.list` with an opaque `binding` (connection target epoch, the app's grant and the
+  daemon's identity, the same before and after the read); a row's Trust, Revoke and Retry and a
+  review's Trust exactly this send that binding back, and `src/main/hooks-binding.ts` refuses the
+  act `CONNECTION_STALE` before any daemon client is called unless it is still the current one.
+  A switch to another daemon or a new grant on the same one makes an act from the older screen
+  fail ("the connection changed … Reload") rather than land on the current daemon. The renderer
+  also still drops replies that land after its grant or subscription moved.
 - An act is drawn only when `hello.methods` lists it, which the daemon does only for a caller
   holding `hooks.trust` and never on `--read-only`; otherwise a sentence says who can. `hooks.test`
   is never run from the app; the page says whether the daemon offers it (`orrery serve` does not

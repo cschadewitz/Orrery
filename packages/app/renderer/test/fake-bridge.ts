@@ -138,6 +138,9 @@ import {
 /** Params as a caller passes them: the schema defaults (`limit`, `offset`) are the daemon's job. */
 type Params<T> = Partial<T>;
 
+/** The connection binding the fake answers `hooks.list` with when a script gives none (#1946). */
+export const FAKE_HOOKS_BINDING = "fake-binding";
+
 export type FakeOrreryBridge = OrreryBridge;
 
 export type MethodName =
@@ -262,17 +265,18 @@ export interface Handlers {
   "memory.undo": (params: { id: string }) => Answer<MemoryForgetResult>;
   "memory.pin": (params: import("@orrery/protocol").MemoryPinParams) => Answer<MemoryEntryResult>;
   "memory.declinePin": (params: { id: string }) => Answer<import("@orrery/protocol").MemoryDeclinePinResult>;
+  /** A scripted answer may leave `binding` out: the fake adds `FAKE_HOOKS_BINDING`. */
   "hooks.list": (
     params: import("@orrery/protocol").HooksListParams,
-  ) => Answer<import("@orrery/protocol").HooksListResult>;
+  ) => Answer<import("@orrery/protocol").HooksListResult & { binding?: string }>;
   "hooks.trust": (
-    params: import("@orrery/protocol").HooksTrustParams,
+    params: import("../../src/bridge.js").HooksBound<import("@orrery/protocol").HooksTrustParams>,
   ) => Answer<import("@orrery/protocol").HooksTrustResult>;
   "hooks.revoke": (
-    params: import("@orrery/protocol").HooksRevokeParams,
+    params: import("../../src/bridge.js").HooksBound<import("@orrery/protocol").HooksRevokeParams>,
   ) => Answer<import("@orrery/protocol").HooksRevokeResult>;
   "hooks.deliveries.retry": (
-    params: import("@orrery/protocol").HooksDeliveriesRetryParams,
+    params: import("../../src/bridge.js").HooksBound<import("@orrery/protocol").HooksDeliveriesRetryParams>,
   ) => Answer<import("@orrery/protocol").HooksDeliveriesRetryResult>;
 }
 
@@ -968,8 +972,12 @@ export function fakeBridge(options: FakeBridgeOptions = {}): FakeBridge {
       answer: (params) => call("inputs.answer", params) as Promise<BridgeResult<InputsAnswerResult>>,
     },
     hooks: {
-      list: (params = {}) =>
-        call("hooks.list", params) as Promise<BridgeResult<import("@orrery/protocol").HooksListResult>>,
+      list: async (params = {}) => {
+        const answer = (await call("hooks.list", params)) as BridgeResult<
+          import("@orrery/protocol").HooksListResult & { binding?: string }
+        >;
+        return answer.ok ? { ok: true, result: { binding: FAKE_HOOKS_BINDING, ...answer.result } } : answer;
+      },
       trust: (params) =>
         call("hooks.trust", params) as Promise<BridgeResult<import("@orrery/protocol").HooksTrustResult>>,
       revoke: (params) =>

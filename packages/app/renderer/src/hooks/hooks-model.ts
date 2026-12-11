@@ -245,6 +245,8 @@ export function refusalText(error: Pick<ProtocolError, "code" | "details">): str
       const known = (HOOK_REFUSAL_REASONS as readonly unknown[]).includes(reason);
       return `Refused by the daemon${known ? ` (${reason as string})` : ""}.`;
     }
+    case "CONNECTION_STALE":
+      return "Not done: the connection changed since this was shown. Reload and try again.";
     case "HOOK_UNTRUSTED":
       return "Refused: the hook is not trusted.";
     case "AUTH_FORBIDDEN":

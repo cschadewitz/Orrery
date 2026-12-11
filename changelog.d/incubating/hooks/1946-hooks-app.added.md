@@ -4,7 +4,9 @@
   trust** shows the definition digest, the program's path and digest and the interpreter, and
   **Trust exactly this** sends those digests back; a hook that changed in between is refused
   `REVISION_STALE` and the row asks for a new review. **Revoke** confirms on the row, and a failed
-  last delivery with an attempt left can be retried. Each act is shown only when the daemon lists
+  last delivery with an attempt left can be retried. Trust, Revoke and Retry carry the connection
+  their row or review was read under, and the app refuses one sent after a switch to another daemon
+  or a new grant instead of acting on the current daemon. Each act is shown only when the daemon lists
   its method and speaks the protocol minor that added it, so a caller without the owner's
   `hooks.trust` permission, a `--read-only` daemon and an older daemon see the hooks without the
   controls, with a sentence saying why; `hooks.test` is not run from the app, and the page says

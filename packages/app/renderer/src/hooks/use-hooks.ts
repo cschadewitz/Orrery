@@ -10,7 +10,11 @@
  * is asked to review again.
  *
  * Bound to the grant and subscription it read under, like `use-memory-review.ts`: what another
- * grant read is never shown, and an answer that lands after either moved is dropped.
+ * grant read is never shown, and an answer that lands after either moved is dropped. Each act
+ * also carries the `binding` the main process answered the list with (the connection target,
+ * grant and daemon the rows were read from), and a review keeps the binding it was asked under;
+ * the main process refuses an act whose binding is no longer the current connection's, so a
+ * stale Trust, Revoke or Retry never reaches another daemon or a later grant.
  */
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { HookTrustReviewView, HookView, ProtocolError } from "@orrery/protocol";
@@ -22,7 +26,7 @@ export type HooksState =
   | { phase: "off" }
   | { phase: "loading" }
   | { phase: "error"; message: string }
-  | { phase: "ready"; hooks: HookView[]; asOf: string };
+  | { phase: "ready"; hooks: HookView[]; asOf: string; binding: string };
 
 export interface HookReport {
   hookRef: string;
@@ -74,7 +78,7 @@ export function useHooks(announce: (sentence: string) => void): HooksFeed {
   const [read, setRead] = useState<{ scope: string; state: HooksState }>();
   const [attempt, setAttempt] = useState(0);
   const [pendingOf, setPendingOf] = useState<{ scope: string; refs: ReadonlySet<string> }>();
-  const [reviewOf, setReviewOf] = useState<{ scope: string; review: HookTrustReviewView }>();
+  const [reviewOf, setReviewOf] = useState<{ scope: string; review: HookTrustReviewView; binding: string }>();
   const [reportOf, setReportOf] = useState<{ scope: string; report: HookReport }>();
   const inFlight = useRef({ scope, refs: new Set<string>() });
 
@@ -88,7 +92,7 @@ export function useHooks(announce: (sentence: string) => void): HooksFeed {
       setRead({
         scope,
         state: result.ok
-          ? { phase: "ready", hooks: result.result.hooks, asOf: result.result.asOf }
+          ? { phase: "ready", hooks: result.result.hooks, asOf: result.result.asOf, binding: result.result.binding }
           : { phase: "error", message: refusalText(result.error) },
       });
     });
@@ -127,7 +131,8 @@ export function useHooks(announce: (sentence: string) => void): HooksFeed {
         } else {
           const message = refusalText(result.error);
           // A stale review is no longer what the person would be trusting.
-          if (result.error.code === "REVISION_STALE") setReviewOf(undefined);
+          if (result.error.code === "REVISION_STALE" || result.error.code === "CONNECTION_STALE")
+            setReviewOf(undefined);
           setReportOf({ scope: started, report: { hookRef, message, failed: true } });
           announce(`${hookRef}: ${message}`);
         }
@@ -139,7 +144,10 @@ export function useHooks(announce: (sentence: string) => void): HooksFeed {
 
   const state = !readable ? OFF : read?.scope === scope ? read.state : LOADING;
   const pending = pendingOf?.scope === scope ? pendingOf.refs : NONE;
-  const review = reviewOf?.scope === scope ? reviewOf.review : undefined;
+  const reviewed = reviewOf?.scope === scope ? reviewOf : undefined;
+  const review = reviewed?.review;
+  /** The connection the rows on screen were read under; acts on them carry it. */
+  const binding = state.phase === "ready" ? state.binding : undefined;
   const report = reportOf?.scope === scope ? reportOf.report : undefined;
 
   return useMemo<HooksFeed>(
@@ -151,37 +159,39 @@ export function useHooks(announce: (sentence: string) => void): HooksFeed {
       report,
       reload,
       startReview: (hookRef) => {
-        if (!bridge || !support.trust) return;
+        if (!bridge || !support.trust || binding === undefined) return;
         setReportOf(undefined);
         act(
           hookRef,
-          () => bridge.trust({ hookRef }),
+          () => bridge.trust({ hookRef, binding }),
           (result) => (result.trusted ? "Trusted." : undefined),
           (result) => {
-            if (!result.trusted) setReviewOf({ scope: current.current, review: result.review });
+            if (!result.trusted) setReviewOf({ scope: current.current, review: result.review, binding });
           },
         );
       },
       confirmTrust: () => {
-        if (!bridge || !support.trust || !review) return;
-        const params = reviewedParams(review);
+        if (!bridge || !support.trust || !reviewed) return;
+        // The review's own binding: trust is confirmed under the connection that answered it.
+        const { review: shown, binding: under } = reviewed;
+        const params = { ...reviewedParams(shown), binding: under };
         setReviewOf(undefined);
         act(
-          review.hookRef,
+          shown.hookRef,
           () => bridge.trust(params),
           (result) => (result.trusted ? "Trusted exactly what you reviewed. It runs from its pinned copy." : undefined),
           (result) => {
             // A daemon that answers a review again trusted nothing: show what it asks about now.
-            if (!result.trusted) setReviewOf({ scope: current.current, review: result.review });
+            if (!result.trusted) setReviewOf({ scope: current.current, review: result.review, binding: under });
           },
         );
       },
       cancelReview: () => setReviewOf(undefined),
       revoke: (hookRef) => {
-        if (!bridge || !support.revoke) return;
+        if (!bridge || !support.revoke || binding === undefined) return;
         act(
           hookRef,
-          () => bridge.revoke({ hookRef }),
+          () => bridge.revoke({ hookRef, binding }),
           (result) =>
             result.revoked
               ? "Revoked. It does not run from its next call on."
@@ -189,14 +199,14 @@ export function useHooks(announce: (sentence: string) => void): HooksFeed {
         );
       },
       retry: (hookRef, deliveryId) => {
-        if (!bridge || !support.retry) return;
+        if (!bridge || !support.retry || binding === undefined) return;
         act(
           hookRef,
-          () => bridge.retryDelivery({ deliveryId }),
+          () => bridge.retryDelivery({ deliveryId, binding }),
           () => "Delivery queued again under the same id.",
         );
       },
     }),
-    [state, support, pending, review, report, reload, bridge, act],
+    [state, support, pending, review, reviewed, binding, report, reload, bridge, act],
   );
 }

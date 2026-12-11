@@ -15,7 +15,7 @@ import { NotificationProvider } from "../src/notifications-context.js";
 import { createNotificationStream } from "../src/notifications.js";
 import { HELLO } from "./fixtures.js";
 import { installBridge } from "./harness.js";
-import type { FakeBridge } from "./fake-bridge.js";
+import { FAKE_HOOKS_BINDING, type FakeBridge } from "./fake-bridge.js";
 
 const AT = "2026-12-10T09:00:00.000Z";
 const CANARY = "CANARY-7f3e";
@@ -194,7 +194,7 @@ describe("Settings › Hooks", () => {
     const row = await rowOf("workflow/ci/guard");
     fireEvent.click(within(row).getByRole("button", { name: "Review trust for guard" }));
     const review = await within(row).findByRole("group", { name: "Review trust for guard" });
-    expect(trust).toHaveBeenLastCalledWith({ hookRef: "workflow/ci/guard" });
+    expect(trust).toHaveBeenLastCalledWith({ hookRef: "workflow/ci/guard", binding: FAKE_HOOKS_BINDING });
     // The review shows what will be pinned: digests, program path and interpreter.
     for (const text of [DIGEST("a"), "/opt/hooks/guard.sh", DIGEST("b"), "/bin/sh"])
       expect(review.textContent).toContain(text);
@@ -205,6 +205,7 @@ describe("Settings › Hooks", () => {
     expect(trust).toHaveBeenLastCalledWith({
       hookRef: "workflow/ci/guard",
       reviewed: { definitionDigest: DIGEST("a"), programDigest: DIGEST("b"), interpreterPath: "/bin/sh" },
+      binding: FAKE_HOOKS_BINDING,
     });
   });
 
@@ -283,8 +284,32 @@ describe("Settings › Hooks", () => {
     fireEvent.click(within(row).getByRole("button", { name: "Revoke audit-log" }));
     const again = await within(row).findByRole("group", { name: "Revoke audit-log?" });
     fireEvent.click(within(again).getByRole("button", { name: "Confirm revoke of audit-log" }));
-    await waitFor(() => expect(revoke).toHaveBeenCalledWith({ hookRef: "daemon/audit-log" }));
+    await waitFor(() =>
+      expect(revoke).toHaveBeenCalledWith({ hookRef: "daemon/audit-log", binding: FAKE_HOOKS_BINDING }),
+    );
     await within(row).findByText("Revoked. It does not run from its next call on.");
+  });
+
+  it("sends the binding the row was read under, and says so when the main process refuses it as stale", async () => {
+    mount();
+    const revoke = vi.fn(() => ({
+      ok: false as const,
+      error: { code: "CONNECTION_STALE", message: CANARY },
+    }));
+    fake.script({
+      "hooks.list": () => ({ ok: true, result: { hooks: [trusted, untrusted], asOf: AT, binding: "under-a" } }),
+      "hooks.revoke": revoke,
+    });
+    const before = listReads();
+    fireEvent.click(within(await section()).getByRole("button", { name: "Refresh" }));
+    await waitFor(() => expect(listReads()).toBeGreaterThan(before));
+    const row = await rowOf("daemon/audit-log", "run.finished");
+    fireEvent.click(within(row).getByRole("button", { name: "Revoke audit-log" }));
+    const ask = await within(row).findByRole("group", { name: "Revoke audit-log?" });
+    fireEvent.click(within(ask).getByRole("button", { name: "Confirm revoke of audit-log" }));
+    await waitFor(() => expect(revoke).toHaveBeenCalledWith({ hookRef: "daemon/audit-log", binding: "under-a" }));
+    await within(row).findByText("Not done: the connection changed since this was shown. Reload and try again.");
+    expect(document.body.innerHTML).not.toContain(CANARY);
   });
 
   it("moves focus to the neighbour row when a revoked hook leaves the list", async () => {
@@ -345,7 +370,9 @@ describe("Settings › Hooks", () => {
     fake.script({ "hooks.deliveries.retry": retry });
     const row = await rowOf("daemon/audit-log", "run.finished");
     fireEvent.click(within(row).getByRole("button", { name: "Retry the last delivery of audit-log" }));
-    await waitFor(() => expect(retry).toHaveBeenCalledWith({ deliveryId: "hd_01JZ0000000000000000000000" }));
+    await waitFor(() =>
+      expect(retry).toHaveBeenCalledWith({ deliveryId: "hd_01JZ0000000000000000000000", binding: FAKE_HOOKS_BINDING }),
+    );
     await within(row).findByText("Not done: it changed since you looked. Review it again.");
     expect(document.body.innerHTML).not.toContain(CANARY);
   });
