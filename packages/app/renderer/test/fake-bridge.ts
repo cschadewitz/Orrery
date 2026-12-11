@@ -374,6 +374,12 @@ export interface FakeBridge {
   /** Push a connection snapshot, the way the main process's state machine does. */
   connect: (snapshot: ConnectionSnapshot) => void;
   /**
+   * Move the connection binding the agent-ui methods are held to, the way the main process's
+   * does on a switch of daemon or a new grant (`main/ui-binding.ts`); `undefined` is no grant.
+   * A read out when it moves is refused, and so is an act that carries an earlier one.
+   */
+  rebind: (binding: string | undefined) => void;
+  /**
    * Every `alerts.update` the renderer has sent, oldest first: what the main process would
    * have posted notifications and set the badge from (#162).
    */
@@ -972,6 +978,37 @@ export function fakeBridge(options: FakeBridgeOptions = {}): FakeBridge {
     return (handlers[method] as (p: unknown) => Answer<unknown>)(params);
   }
 
+  /* The main process's half of the agent-ui fence (`main/ui-binding.ts`), as far as a screen can
+     tell: a read answers with the connection binding it ran under and is refused when that moved
+     meanwhile; an act is refused, before any handler runs, unless it carries the current one. */
+  let uiBinding: string | undefined = FAKE_UI_BINDING;
+  const uiStale = (): BridgeResult<never> =>
+    err("CONNECTION_STALE", "The connection changed since this was shown. Nothing was changed.");
+  async function uiRead<K extends MethodName, R extends object>(
+    method: K,
+    params: Parameters<Handlers[K]>[0],
+  ): Promise<BridgeResult<R & { binding: string }>> {
+    const at = uiBinding;
+    if (at === undefined) {
+      calls.push({ method, params });
+      return uiStale();
+    }
+    const result = (await call(method, params)) as BridgeResult<R>;
+    if (!result.ok) return result;
+    return uiBinding === at ? ok({ ...result.result, binding: at }) : uiStale();
+  }
+  /** `calls` records the act as the screen sent it, binding and all; the handler never sees the binding. */
+  async function uiAct<K extends MethodName, R>(
+    method: K,
+    params: Parameters<Handlers[K]>[0] & { binding: string },
+  ): Promise<BridgeResult<R>> {
+    calls.push({ method, params });
+    if (uiBinding === undefined || params.binding !== uiBinding) return uiStale();
+    await held.get(method);
+    const { binding: _binding, ...rest } = params;
+    return (handlers[method] as (p: unknown) => Answer<R>)(rest);
+  }
+
   const bridge: FakeOrreryBridge = {
     platform: options.platform ?? "darwin",
     updates: {
@@ -1076,27 +1113,16 @@ export function fakeBridge(options: FakeBridgeOptions = {}): FakeBridge {
     },
     ui: {
       data: {
-        // Answered with the connection binding the main process adds (`main/ui-binding.ts`).
-        query: (params) =>
-          (call("ui.data.query", params) as Promise<BridgeResult<import("@orrery/protocol").UiDataQueryResult>>).then(
-            (result) =>
-              result.ok ? { ok: true as const, result: { ...result.result, binding: FAKE_UI_BINDING } } : result,
-          ),
+        query: (params) => uiRead("ui.data.query", params),
       },
       views: {
-        list: (params = {}) =>
-          call("ui.views.list", params) as Promise<BridgeResult<import("@orrery/protocol").UiViewsListResult>>,
-        get: (params) =>
-          call("ui.views.get", params) as Promise<BridgeResult<import("@orrery/protocol").UiViewsGetResult>>,
-        activate: (params) =>
-          call("ui.views.activate", params) as Promise<BridgeResult<import("@orrery/protocol").UiViewResult>>,
-        pin: (params) => call("ui.views.pin", params) as Promise<BridgeResult<import("@orrery/protocol").UiViewResult>>,
-        unpin: (params) =>
-          call("ui.views.unpin", params) as Promise<BridgeResult<import("@orrery/protocol").UiViewResult>>,
-        rename: (params) =>
-          call("ui.views.rename", params) as Promise<BridgeResult<import("@orrery/protocol").UiViewResult>>,
-        delete: (params) =>
-          call("ui.views.delete", params) as Promise<BridgeResult<import("@orrery/protocol").UiViewsDeleteResult>>,
+        list: (params = {}) => uiRead("ui.views.list", params),
+        get: (params) => uiRead("ui.views.get", params),
+        activate: (params) => uiAct("ui.views.activate", params),
+        pin: (params) => uiAct("ui.views.pin", params),
+        unpin: (params) => uiAct("ui.views.unpin", params),
+        rename: (params) => uiAct("ui.views.rename", params),
+        delete: (params) => uiAct("ui.views.delete", params),
       },
     },
     claims: {
@@ -1200,6 +1226,9 @@ export function fakeBridge(options: FakeBridgeOptions = {}): FakeBridge {
     },
     notify(notification) {
       for (const listener of [...listeners]) listener(notification);
+    },
+    rebind(binding) {
+      uiBinding = binding;
     },
     connect(snapshot) {
       connection = snapshot;

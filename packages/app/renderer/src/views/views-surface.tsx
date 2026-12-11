@@ -29,6 +29,10 @@
  *   (`focusAfterLeaving`), or to the list when none is left.
  * - **A write control is absent where the daemon does not offer the method** (a `--read-only`
  *   daemon lists the reads only) and disabled with the reason while the daemon is away.
+ * - **A choice belongs to the connection it was shown under.** Each control sends the binding of
+ *   the read it was drawn from, and a question (rename, confirm delete) the binding it was
+ *   asked under; the main process refuses one whose daemon or grant has changed since. A
+ *   question still open when the connection moves is withdrawn, not carried over.
  *
  * A view's name is drawn in the list, the header and the frame, and is offered to the palette.
  * It is never put in the title bar, the waiting count, Attention or an OS notification.
@@ -56,7 +60,6 @@ import {
   UI_VIEWS_UNPIN_METHOD,
   type UiViewRevisionInfo,
   type UiViewSummary,
-  type UiViewsGetResult,
 } from "@orrery/protocol";
 import { RenderView } from "../agent-ui/render-view.js";
 import { readSpec } from "../agent-ui/spec.js";
@@ -83,7 +86,7 @@ import {
   type Crumb,
   type MenuItem,
 } from "../ui/index.js";
-import { useViewRevision, useViews, type ViewReport, type ViewsFeed } from "./use-views.js";
+import { useViewRevision, useViews, type ViewReport, type ViewRevisionResult, type ViewsFeed } from "./use-views.js";
 import {
   authorWords,
   checkTitle,
@@ -127,6 +130,8 @@ export function ViewsSurface({ connection, open, onOpen, onHeader }: ViewsSurfac
   const feed = useViews(live);
   const { state } = feed;
   const bridge = window.orrery.ui;
+  /* The daemon and the grant what is on screen was read under (`use-views.ts`). */
+  const scope = useConnectionScope();
 
   const offered = useMemo<Offered>(() => {
     const has = (method: string): boolean => bridge?.views !== undefined && connection.methods.includes(method);
@@ -163,13 +168,16 @@ export function ViewsSurface({ connection, open, onOpen, onHeader }: ViewsSurfac
   const shown = useViewRevision(selected?.viewId, revision, summary?.seq, live);
   const view = summary ?? (shown.phase === "ready" ? shown.result.view : undefined);
 
-  const [renaming, setRenaming] = useState(false);
-  const [armed, setArmed] = useState<string | undefined>(undefined);
-  /* A question about a view that is no longer open, or no longer there, is withdrawn. */
+  /* An open question, with the connection binding of what it was asked about: the answer is
+     sent under that binding and no other, so the main process can refuse one that outlived it. */
+  const [renaming, setRenaming] = useState<{ binding: string } | undefined>(undefined);
+  const [armed, setArmed] = useState<{ viewId: string; binding: string } | undefined>(undefined);
+  /* A question about a view that is no longer open, or no longer there, is withdrawn; and so is
+     one asked under a daemon or a grant the app is no longer on. */
   useEffect(() => {
-    setRenaming(false);
+    setRenaming(undefined);
     setArmed(undefined);
-  }, [selected?.viewId]);
+  }, [selected?.viewId, scope]);
 
   const moreId = useId();
   const focusMore = useCallback(() => {
@@ -184,8 +192,8 @@ export function ViewsSurface({ connection, open, onOpen, onHeader }: ViewsSurfac
   );
   const { activate, pin, unpin, rename, remove } = feed;
   const use = useCallback(
-    (viewId: string, number: number) => {
-      void activate(viewId, number).then((taken) => {
+    (viewId: string, number: number, binding: string) => {
+      void activate(viewId, number, binding).then((taken) => {
         // The revision in use is the one the person sees: the preview is over.
         if (taken) setSelection((current) => (current?.viewId === viewId ? { viewId } : current));
       });
@@ -193,9 +201,9 @@ export function ViewsSurface({ connection, open, onOpen, onHeader }: ViewsSurfac
     [activate],
   );
   const confirmDelete = useCallback(
-    (target: UiViewSummary) => {
+    (target: UiViewSummary, binding: string) => {
       setArmed(undefined);
-      void remove(target).then((gone) => {
+      void remove(target, binding).then((gone) => {
         if (gone) setSelection((current) => (current?.viewId === target.id ? undefined : current));
       });
     },
@@ -226,10 +234,11 @@ export function ViewsSurface({ connection, open, onOpen, onHeader }: ViewsSurfac
           blocked={blocked}
           moreId={moreId}
           onPreview={(number) => preview(view.id, number)}
-          onUse={(number) => use(view.id, number)}
-          onPin={() => void (view.pinned ? unpin(view.id) : pin(view.id))}
-          onRename={() => setRenaming(true)}
-          onDelete={() => setArmed(view.id)}
+          /* Each choice carries the binding of the read these controls were drawn from. */
+          onUse={(number) => use(view.id, number, result.binding)}
+          onPin={() => void (view.pinned ? unpin(view.id, result.binding) : pin(view.id, result.binding))}
+          onRename={() => setRenaming({ binding: result.binding })}
+          onDelete={() => setArmed({ viewId: view.id, binding: result.binding })}
         />
       ),
     [view, result, offered, busy, blocked, moreId, preview, use, pin, unpin],
@@ -312,25 +321,28 @@ export function ViewsSurface({ connection, open, onOpen, onHeader }: ViewsSurfac
         asOf={state.phase === "ready" ? state.asOf : undefined}
         live={live}
         selected={selected?.viewId}
-        armed={armed}
-        held={view !== undefined && view.id === armed ? result?.history.length : undefined}
+        armed={armed?.viewId}
+        held={view !== undefined && view.id === armed?.viewId ? result?.history.length : undefined}
         feed={feed}
         onSelect={select}
         onKeep={() => {
           setArmed(undefined);
           focusMore();
         }}
-        onConfirm={confirmDelete}
+        /* Sent under the binding the question was asked under, not whichever is current now. */
+        onConfirm={(target) => {
+          if (armed !== undefined && armed.viewId === target.id) confirmDelete(target, armed.binding);
+        }}
       />
       <PaneSplitter boundary="views-list" label="Resize the views list" />
       <div className="orrery-views__detail">
-        {renaming && view !== undefined && (
+        {renaming !== undefined && view !== undefined && (
           <RenameBar
             view={view}
             blocked={blocked}
-            onSave={(title) => rename(view.id, title)}
+            onSave={(title) => rename(view.id, title, renaming.binding)}
             onClose={() => {
-              setRenaming(false);
+              setRenaming(undefined);
               focusMore();
             }}
           />
@@ -348,7 +360,7 @@ export function ViewsSurface({ connection, open, onOpen, onHeader }: ViewsSurfac
 
 interface OpenViewProps {
   view: UiViewSummary;
-  result: UiViewsGetResult;
+  result: ViewRevisionResult;
   connection: Connection;
   onOpen: (url: string) => void;
 }
