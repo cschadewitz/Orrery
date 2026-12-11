@@ -1,0 +1,102 @@
+# XcodeGen definition of the iPhone app (#473). The .xcodeproj is generated from this file and
+# never checked in (apps/ios/.gitignore), so the project can be read and edited without Xcode and
+# a project file never conflicts. Generate it with `xcodegen generate` in this directory.
+#
+# Signing is off here: the simulator needs none, and ios-app.yml builds with
+# CODE_SIGNING_ALLOWED=NO as well. The TestFlight workflow (plan item 12) supplies the team and
+# turns cloud-managed signing on for its archive only.
+name: OrreryCompanion
+
+options:
+  bundleIdPrefix: com.schadewitz.orrery
+  deploymentTarget:
+    iOS: "18.0"
+  developmentLanguage: en
+  createIntermediateGroups: true
+  generateEmptyDirectories: false
+
+settings:
+  base:
+    SWIFT_VERSION: "6.0"
+    MARKETING_VERSION: "0.1.0"
+    CURRENT_PROJECT_VERSION: "1"
+    CODE_SIGN_STYLE: Manual
+    CODE_SIGN_IDENTITY: ""
+    CODE_SIGNING_REQUIRED: "NO"
+    CODE_SIGNING_ALLOWED: "NO"
+    DEVELOPMENT_TEAM: ""
+
+packages:
+  OrreryKit:
+    path: OrreryKit
+
+targets:
+  Orrery Companion:
+    type: application
+    platform: iOS
+    sources:
+      - path: App
+        excludes:
+          - Info.plist
+      # The shared fixtures, read by relative path and copied as resources, never duplicated.
+      # They are the app's only data source until the transport lands (plan item 8).
+      - path: ../../packages/protocol/fixtures/mobile-v1/packets.json
+        buildPhase: resources
+        group: Fixtures
+      - path: ../../packages/protocol/fixtures/mobile-v1/local.json
+        buildPhase: resources
+        group: Fixtures
+    dependencies:
+      - package: OrreryKit
+        product: OrreryUI
+    settings:
+      base:
+        PRODUCT_NAME: Orrery Companion
+        PRODUCT_MODULE_NAME: OrreryCompanion
+        PRODUCT_BUNDLE_IDENTIFIER: com.schadewitz.orrery.companion
+        INFOPLIST_FILE: App/Info.plist
+        TARGETED_DEVICE_FAMILY: "1"
+        SUPPORTS_MACCATALYST: "NO"
+        SUPPORTS_MAC_DESIGNED_FOR_IPHONE_IPAD: "NO"
+        ENABLE_PREVIEWS: "YES"
+
+  OrreryCompanionTests:
+    type: bundle.unit-test
+    platform: iOS
+    sources:
+      - path: AppTests
+    dependencies:
+      # OrreryUI comes in through the host app; linking it here too would load it twice.
+      - target: Orrery Companion
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.schadewitz.orrery.companion.tests
+        GENERATE_INFOPLIST_FILE: "YES"
+
+  OrreryCompanionUITests:
+    type: bundle.ui-testing
+    platform: iOS
+    sources:
+      - path: AppUITests
+    dependencies:
+      - target: Orrery Companion
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.schadewitz.orrery.companion.uitests
+        GENERATE_INFOPLIST_FILE: "YES"
+
+schemes:
+  Orrery Companion:
+    build:
+      targets:
+        Orrery Companion: all
+        OrreryCompanionTests: [test]
+        OrreryCompanionUITests: [test]
+    run:
+      config: Debug
+    test:
+      config: Debug
+      gatherCoverageData: false
+      targets:
+        - name: OrreryCompanionTests
+        - name: OrreryCompanionUITests
