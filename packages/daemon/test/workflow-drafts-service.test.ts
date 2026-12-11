@@ -609,3 +609,86 @@ describe("the method table", () => {
     );
   });
 });
+
+describe("a covered coordinator call's draft check (#1891)", () => {
+  const RENAME: DraftOperation = { op: "setWorkflow", name: "Renamed" };
+  /** Casey, with a check that records the draft it was asked about and refuses everything. */
+  const refusing = () => {
+    const seen: (string | undefined)[] = [];
+    const who: DraftCaller = {
+      ...casey,
+      instance: (draft) => {
+        seen.push(draft?.createdAt);
+        throw new Error("not the covered draft");
+      },
+    };
+    return { who, seen };
+  };
+
+  it("is asked with the draft at each effect, and a refusal writes nothing", async () => {
+    const { service } = await fixture();
+    const opened = await service.open("tiny", casey);
+    const { who, seen } = refusing();
+    const at = { workflowId: "tiny", expectedRevision: 0 };
+    await expect(service.apply({ ...at, ops: [RENAME] }, who)).rejects.toThrow("not the covered draft");
+    await expect(service.review(at, who)).rejects.toThrow("not the covered draft");
+    await expect(service.dryRunSource(at, who)).rejects.toThrow("not the covered draft");
+    await expect(service.discard(at, who)).rejects.toThrow("not the covered draft");
+    await expect(service.open("tiny", who)).rejects.toThrow("not the covered draft");
+    expect(seen).toEqual(Array(5).fill(opened.createdAt));
+    const draft = (await service.get("tiny", casey)).draft;
+    expect(draft).toMatchObject({ revision: 0, createdAt: opened.createdAt, text: TINY });
+  });
+
+  it("never makes a draft: an open or create with none is refused before anything is written", async () => {
+    const { service, dir } = await fixture();
+    const none: DraftCaller = {
+      ...casey,
+      instance: (draft) => {
+        if (!draft) throw new Error("no covered draft");
+      },
+    };
+    await expect(service.open("tiny", none)).rejects.toThrow("no covered draft");
+    await expect(service.create({ workflowId: "fresh", name: "Fresh" }, none)).rejects.toThrow("no covered draft");
+    expect((await service.get("tiny", casey)).draft).toBeNull();
+    expect((await service.listNew(casey)).drafts).toEqual([]);
+    const files = await readdir(join(dir, "workflows", ".drafts")).catch(() => [] as string[]);
+    expect(files.filter((name) => name.endsWith(".json"))).toEqual([]);
+  });
+
+  it("sees the draft as it is at the write: one replaced while the call waited is refused, not edited", async () => {
+    const { service } = await fixture();
+    const opened = await service.open("tiny", casey);
+    // The covered call is held at its first authority check, before the draft's lock.
+    let release!: () => void;
+    const held = new Promise<void>((resolve) => (release = resolve));
+    let reached!: () => void;
+    const waiting = new Promise<void>((resolve) => (reached = resolve));
+    let writes = 0;
+    const seen: (string | undefined)[] = [];
+    const covered: DraftCaller = {
+      ...casey,
+      write: async () => {
+        if (writes++ === 0) {
+          reached();
+          await held;
+        }
+      },
+      instance: (draft) => {
+        seen.push(draft?.createdAt);
+        if (draft?.createdAt !== opened.createdAt) throw new Error("replaced");
+      },
+    };
+    const call = service.apply({ workflowId: "tiny", expectedRevision: 0, ops: [RENAME] }, covered);
+    await waiting;
+    // Meanwhile the person discards the draft and opens a new one, at the same revision.
+    await service.discard({ workflowId: "tiny", expectedRevision: 0 }, casey);
+    await new Promise((r) => setTimeout(r, 5));
+    const again = await service.open("tiny", casey);
+    expect(again.createdAt).not.toBe(opened.createdAt);
+    release();
+    await expect(call).rejects.toThrow("replaced");
+    expect(seen).toEqual([again.createdAt]);
+    expect((await service.get("tiny", casey)).draft).toMatchObject({ revision: 0, text: TINY });
+  });
+});

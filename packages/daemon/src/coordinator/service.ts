@@ -74,10 +74,14 @@
  * `open_workflow_draft` whose receipt names the approver's own draft (`draftReceipt`) covers that
  * draft in this thread: the service reads it from the journal at each call (`draftGrant`, the
  * latest such action for the workflow, decided by the thread's owner, with no later executed
- * discard of it) and hands it to the gateway, which checks it against the draft as it is now and
- * makes the call as the person. Such a call is journaled like a read, with `coveredBy` on its
- * `tool.result`, and its delivery is checked against the person's authority to act
- * (`CoordinatorGateway.holds` with `act`).
+ * discard of it) and hands it to the gateway, which makes the call as the person with a check the
+ * draft service asks at the effect boundary, inside the draft's lock: the turn is still running
+ * (`withheld`), no draft action of the workflow has started since the approval was read (counted
+ * in `draftEpochs` before each such action's `action.started`), the person may still act, and the
+ * draft is still the approved one. Such a call is journaled like a read, with `coveredBy` on its
+ * `tool.result`; once it passed its check, it is journaled as it came out even if the turn ended
+ * meanwhile (the turn's end waits for it), and its delivery is checked against the person's
+ * authority to act (`CoordinatorGateway.holds` with `act`).
  *
  * The wire `coordinator.tools.call` is the stdio tool host's door (#1855), and that host's session
  * token does not exist yet, so the method refuses every caller (`session-credential-required`):
@@ -252,6 +256,11 @@ export class CoordinatorService implements CoordinatorModel {
   private readonly live = new Map<string, Live>();
   /** Serializes every action write of a thread: decisions, calls, expiry, close. */
   private readonly actionLocks = new Map<string, Promise<unknown>>();
+  /**
+   * How many draft actions (create, open, discard) have been started per thread and workflow
+   * (#1891): a covered call whose count changed since it read its approval is refused at its effect.
+   */
+  private readonly draftEpochs = new Map<string, number>();
   private sweeper: ReturnType<typeof setInterval> | undefined;
   private closed = false;
 
@@ -774,14 +783,49 @@ export class CoordinatorService implements CoordinatorModel {
     });
     this.queue(live, turn, { kind: "tool", callId, tool });
     turn.outstanding.set(callId, {});
-    // The draft approvals in force in this thread, as the journal has them when the call is made.
-    const thread = (await this.options.journal.state(live.threadId)).thread;
-    const answered: GatewayAnswer | GatedCall = await this.options.gateway.call(turn.actor, tool, args, {
-      threadId: live.threadId,
-      draftGrant: (workflowId) => (thread ? draftGrant(thread, workflowId) : undefined),
-    });
+    // Why the call must not be made, or answered, now: its turn or session ended, or the turn's end
+    // took it. Synchronous; asked before the call is made and, for a covered draft call, again at its
+    // effect boundary.
+    const stopped = (): string | undefined =>
+      this.withheld(live, turn, binding) ?? (turn.outstanding.has(callId) ? undefined : "turn-ended");
+    // A covered draft call (#1891) once its last check passed: its result, whatever it is, is
+    // journaled as it came out, and the turn's end waits for that rather than calling it unanswered.
+    let effect: ((landed: boolean) => void) | undefined;
+    const begin = () => {
+      const entry = turn.outstanding.get(callId);
+      if (effect || !entry) return;
+      entry.journaled = new Promise<boolean>((resolve) => (effect = resolve));
+    };
+    // Checked before the call is made, not only once it answers.
+    const before = stopped();
+    let answered: GatewayAnswer | GatedCall;
+    if (before !== undefined) answered = { outcome: "denied", code: "RUN_STATE", message: before, refs: [] };
+    else {
+      // The draft approvals in force in this thread, as the journal has them now. Which draft actions
+      // had started is taken first: one started after it (a discard, or another create or open of the
+      // workflow) ends what this call read, and the call's effect-boundary check refuses then.
+      const epochs = new Map(this.draftEpochs);
+      const thread = (await this.options.journal.state(live.threadId)).thread;
+      const key = (workflowId: string) => draftEpochKey(live.threadId, workflowId);
+      answered = await this.options.gateway.call(turn.actor, tool, args, {
+        threadId: live.threadId,
+        draftGrant: (workflowId) => (thread && thread.status !== "closed" ? draftGrant(thread, workflowId) : undefined),
+        inForce: (grant) =>
+          (this.draftEpochs.get(key(grant.workflowId)) ?? 0) === (epochs.get(key(grant.workflowId)) ?? 0),
+        ended: stopped,
+        begin,
+      });
+    }
     if (answered.outcome === "gated") return this.propose(live, turn, binding, callId, answered, args);
     const answer: GatewayAnswer = answered;
+    const payload = {
+      callId,
+      outcome: answer.outcome,
+      ...(answer.resultDigest ? { resultDigest: answer.resultDigest } : {}),
+      refs: answer.refs,
+      ...(answer.code ? { code: clip(answer.code, 64) } : {}),
+      ...(answer.coveredBy ? { coveredBy: answer.coveredBy } : {}),
+    };
     const late = (why: "turn-ended" | "session-ended" | "AUTH_INVALID"): CoordinatorToolsCallResult =>
       why === "AUTH_INVALID"
         ? {
@@ -805,42 +849,45 @@ export class CoordinatorService implements CoordinatorModel {
     const entry = turn.outstanding.get(callId);
     // Rechecked now that the read is done: a turn or session that ended under it gets no result.
     const gone = this.withheld(live, turn, binding);
-    if (!entry || gone) {
-      turn.outstanding.delete(callId);
-      if (entry)
-        await this.append(live, {
-          type: "tool.result",
-          origin: { kind: "daemon" },
-          payload: { callId, outcome: "error", code: gone!, refs: [] },
-        });
-      return late(gone ?? "turn-ended");
+    const journal = (): Promise<boolean> =>
+      this.append(live, { type: "tool.result", origin: { kind: "daemon" }, payload }).then(
+        () => true,
+        (error: unknown) => {
+          this.options.logger?.warn("coordinator tool result could not be journaled", {
+            threadId: live.threadId,
+            error: String(error),
+          });
+          return false;
+        },
+      );
+    let journaled: Promise<boolean>;
+    if (effect) {
+      // The covered call passed its last check, so it may have changed something: what it came to is
+      // journaled whatever happened to the turn meanwhile (the turn's end waits for it), and only its
+      // delivery can be withheld.
+      const settle = effect;
+      const written = await journal();
+      settle(written);
+      journaled = Promise.resolve(written);
+    } else {
+      if (!entry || gone) {
+        turn.outstanding.delete(callId);
+        if (entry)
+          await this.append(live, {
+            type: "tool.result",
+            origin: { kind: "daemon" },
+            payload: { callId, outcome: "error", code: gone!, refs: [] },
+          });
+        return late(gone ?? "turn-ended");
+      }
+      // What was produced is journaled before delivery; the call stays outstanding until delivery settles.
+      journaled = journal();
+      entry.journaled = journaled;
     }
-    // What was produced is journaled before delivery; the call stays outstanding until delivery settles.
-    const journaled = this.append(live, {
-      type: "tool.result",
-      origin: { kind: "daemon" },
-      payload: {
-        callId,
-        outcome: answer.outcome,
-        ...(answer.resultDigest ? { resultDigest: answer.resultDigest } : {}),
-        refs: answer.refs,
-        ...(answer.code ? { code: clip(answer.code, 64) } : {}),
-        ...(answer.coveredBy ? { coveredBy: answer.coveredBy } : {}),
-      },
-    }).then(
-      () => true,
-      (error: unknown) => {
-        this.options.logger?.warn("coordinator tool result could not be journaled", {
-          threadId: live.threadId,
-          error: String(error),
-        });
-        return false;
-      },
-    );
-    entry.journaled = journaled;
     const landed = await journaled;
     // The turn's end took the call while its result was written: it recorded it withheld.
-    if (turn.outstanding.get(callId) !== entry) return late(this.withheld(live, turn, binding) ?? "turn-ended");
+    if (!entry || turn.outstanding.get(callId) !== entry)
+      return late(this.withheld(live, turn, binding) ?? "turn-ended");
     turn.outstanding.delete(callId);
     // Final delivery: the captured turn and session, and the owner's authority, checked once more now
     // that the journal has the result. Nothing is awaited between this check and the return.
@@ -1128,6 +1175,13 @@ export class CoordinatorService implements CoordinatorModel {
         coordinatorDigest(action.args) !== action.argsDigest
       )
         return;
+      // A draft action about to be made ends, for any covered call still in flight, the approval it
+      // read (#1891): told before the call can have any effect, synchronously.
+      const workflowId = (action.args as { workflowId?: unknown }).workflowId;
+      if (DRAFT_TOOLS.has(action.tool) && typeof workflowId === "string") {
+        const key = draftEpochKey(threadId, workflowId);
+        this.draftEpochs.set(key, (this.draftEpochs.get(key) ?? 0) + 1);
+      }
       const started = await this.durable(threadId, thread.owner, {
         type: "action.started",
         origin: { kind: "daemon" },
@@ -1323,6 +1377,14 @@ const DRAFT_GRANTING_TOOLS: ReadonlySet<string> = new Set(
   OPERATOR_TOOLS.filter((t) => t.draftApproval === "grants").map((t) => t.name),
 );
 const DRAFT_DISCARD_TOOL = "discard_workflow_draft";
+/** Every workflow draft tool: a create, open or discard of one, made as an action, ends a read approval. */
+const DRAFT_TOOLS: ReadonlySet<string> = new Set(
+  OPERATOR_TOOLS.filter((t) => t.draftApproval !== undefined || t.name === DRAFT_DISCARD_TOOL).map((t) => t.name),
+);
+
+function draftEpochKey(threadId: string, workflowId: string): string {
+  return `${threadId}\u0000${workflowId}`;
+}
 
 /**
  * The approval that covers `workflowId`'s draft in `thread` (#1891): the latest executed, ok create

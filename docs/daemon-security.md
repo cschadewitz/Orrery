@@ -581,12 +581,22 @@ like any other. When one is approved and its call, made as the approver, answers
 approver's own draft, its receipt names that draft (`workflow-draft:<id>@<createdAt>`), and the
 approval covers it in that thread: a later open, edit (`workflowDrafts.apply`), review or dry run
 of the same draft is made at once, as the person, through the same execute path with `via` naming
-the covering action. Before each such call the gateway checks again that the tool is still offered
-to the person's current credential (the approvals in force, `coordinator.use`, the method's
-permission), and reads the draft as the person: it must still be theirs and the same draft
-(`createdAt`), so a draft discarded and opened again in the editor, or another person's, is not
-covered. Edit, review and dry run are refused without a covering approval; discard always asks,
-and an executed discard ends the approval. The call's `tool.result` names the covering action
+the covering action. The approval is bound at the effect boundary, not on an earlier read: the
+call carries a check that the draft service asks synchronously inside the draft's own lock, after
+its last await before the write (for review, with the very record the review is made from; for a
+dry run, again just before its run is made). It refuses, and nothing is written, unless the turn
+the call was made in is still running and the session still bound, no draft action of that
+workflow (a discard, or another create or open) has started in the thread since the approval was
+read, the approvals in force still offer the call and the person's current credential still holds
+`coordinator.use` and the method's permission, and the draft is still the person's and the very
+draft the approval made or opened (`createdAt`). So a draft discarded and opened again in the
+editor, even while the call waited, or another person's, is not covered, and a covered create or
+open never makes a draft. The turn is also checked before the call is made. The execute path
+refuses the check on any method but the draft methods, and a draft method that answers without
+asking it is answered `INTERNAL`, its result withheld. Edit, review and dry run are refused
+without a covering approval; discard always asks, and an executed discard ends the approval. A
+covered call that passed its check is journaled with what it came to even if its turn ends
+meanwhile (the turn's end waits for it); only its delivery is withheld. The call's `tool.result` names the covering action
 (`coveredBy`), and its delivery is checked against the person's authority to act. A stale
 revision is answered `CONFIG_STALE`, as in the editor.
 

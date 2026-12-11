@@ -82,6 +82,7 @@ import {
   CoordinatorGateway,
   CoordinatorHost,
   CoordinatorService,
+  COORDINATOR_DRAFT_BOUND_METHODS,
   COORDINATOR_READ_PERMISSIONS,
   inProcessToolTransport,
   type CoordinatorApprovals,
@@ -869,7 +870,8 @@ export async function startDaemon(opts: DaemonOptions): Promise<DaemonHandle> {
           current: (actor, method) => coordinatorCurrent(actor, method),
           approvals: () => svc.config()?.approvals,
           mayAct: (actor, method) => coordinatorMayAct(actor, method),
-          execute: (approver, method, params, via) => coordinatorExecute(approver, method, params, via),
+          execute: (approver, method, params, via, draftInstance) =>
+            coordinatorExecute(approver, method, params, via, draftInstance),
         }),
         ...(hostOptions
           ? {
@@ -1257,7 +1259,7 @@ export async function startDaemon(opts: DaemonOptions): Promise<DaemonHandle> {
     // as the approver's current credential (not narrowed: the approval is the approver's own call),
     // through the guarded table, so every operation, scope, resource and ownership check applies and
     // a run it starts is the approver's. `via` rides on the bound actor and on every audit record.
-    coordinatorExecute = async (approver, name, params, via) => {
+    coordinatorExecute = async (approver, name, params, via, draftInstance) => {
       const meta: RequestMeta = { transport: "coordinator", via };
       if (auth.mode !== "token" || !approver.credentialId)
         throw new OrreryError("NOT_SUPPORTED", "the coordinator's actions need token authentication");
@@ -1274,10 +1276,17 @@ export async function startDaemon(opts: DaemonOptions): Promise<DaemonHandle> {
         authorizer.deny(latest.principal, meta, name, params, "AUTH_FORBIDDEN", "missing-permission:coordinator.use");
         throw authForbidden();
       }
+      // A covered draft call's effect-boundary check is honoured by the draft methods alone (#1891):
+      // any other method with one is refused, never made without it.
+      if (draftInstance && !COORDINATOR_DRAFT_BOUND_METHODS.includes(name)) {
+        authorizer.deny(latest.principal, meta, name, params, "AUTH_FORBIDDEN", "coordinator-draft-check-unbound");
+        throw authForbidden();
+      }
       const method = Object.hasOwn(methods, name) ? methods[name] : undefined;
       authorizer.checkOperation(latest.principal, name, method !== undefined, meta);
       if (!method) throw new OrreryError("NOT_SUPPORTED", `this daemon does not answer ${name}`);
-      return method.handle(method.params.parse(params), bindPrincipal(ctx, latest.principal, meta));
+      const bound = draftInstance ? { ...ctx, coordinatorDraftInstance: draftInstance } : ctx;
+      return method.handle(method.params.parse(params), bindPrincipal(bound, latest.principal, meta));
     };
     coordinatorService.start();
   }

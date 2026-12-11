@@ -31,6 +31,7 @@ function service(ctx: MethodContext): {
       principalId: ctx.mutationActor?.principalId ?? LOCAL_OWNER,
       read: () => authority(false),
       write: () => authority(true),
+      ...(ctx.coordinatorDraftInstance ? { instance: ctx.coordinatorDraftInstance } : {}),
     },
   };
 }
@@ -109,9 +110,25 @@ export function workflowDraftMethods(writable: boolean): MethodTable {
         handle: async (params, ctx) => {
           if (!ctx.control) throw new OrreryError("NOT_SUPPORTED", "this daemon is read-only: it does not drive runs");
           const s = service(ctx);
-          const { definition, revision } = await s.model.dryRunSource(params, s.caller);
+          const { definition, revision, instance } = await s.model.dryRunSource(params, s.caller);
+          const covered = s.caller.instance;
+          const authorize = ctx.dryRunAuthority
+            ? () => ctx.dryRunAuthority!(params.workflowId)
+            : covered
+              ? async () => {}
+              : undefined;
           return ctx.control.dryRun(definition, revision, params, ctx.mutationActor, {
-            ...(ctx.dryRunAuthority ? { authorize: () => ctx.dryRunAuthority!(params.workflowId) } : {}),
+            // A covered dry run is asked again just before its run is made, after every other await.
+            ...(authorize
+              ? {
+                  authorize: covered
+                    ? async () => {
+                        await authorize();
+                        covered(instance);
+                      }
+                    : authorize,
+                }
+              : {}),
             ...(ctx.attributeStartedRun ? { attributeStartedRun: ctx.attributeStartedRun } : {}),
           });
         },

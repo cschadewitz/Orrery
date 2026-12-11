@@ -32,7 +32,12 @@ import { scriptedCoordinatorFactory, type ScriptedCoordinatorStep } from "@orrer
 import { ConfigModel, ControlModel, ReadModel, startDaemon } from "@orrery/daemon";
 import { CredentialStore, MemoryAuditSink, OwnershipStore, orchestratorResolver } from "../src/auth/index.js";
 import { WorkflowDraftService } from "../src/workflow-drafts.js";
-import { CoordinatorGateway, draftGrant } from "../src/coordinator/index.js";
+import {
+  COORDINATOR_DRAFT_BOUND_METHODS,
+  CoordinatorGateway,
+  draftGrant,
+  type CoordinatorCallScope,
+} from "../src/coordinator/index.js";
 
 type Answer = {
   ok: boolean;
@@ -95,6 +100,32 @@ async function setup(turns: ScriptedCoordinatorStep[][]) {
     },
   });
   const publish = vi.spyOn(drafts, "publish");
+  /**
+   * Holds the next call of `method` on the draft service, before it reads the draft, until released:
+   * for an edit, the window between the gateway reading the draft's approval and the edit's effect.
+   */
+  const hold = (method: "apply" | "discard") => {
+    const real = (drafts[method] as (...a: unknown[]) => Promise<unknown>).bind(drafts);
+    let release!: () => void;
+    const held = new Promise<void>((resolve) => (release = resolve));
+    let reached!: () => void;
+    const waiting = new Promise<void>((resolve) => (reached = resolve));
+    const spy = vi.spyOn(drafts, method).mockImplementationOnce((async (...a: unknown[]) => {
+      reached();
+      await held;
+      return real(...a);
+    }) as never);
+    closers.push(() => spy.mockRestore());
+    return { waiting, release };
+  };
+  const holdEdit = () => hold("apply");
+  // Changed mid-call by a test: the approvals in force are read again at the effect boundary.
+  const approvals: { read: "allow"; message: "ask"; mutate: "ask" | "deny"; run: "ask" } = {
+    read: "allow",
+    message: "ask",
+    mutate: "ask",
+    run: "ask",
+  };
 
   const clock = new FakeClock();
   const stores = memoryStores(clock);
@@ -148,7 +179,7 @@ async function setup(turns: ScriptedCoordinatorStep[][]) {
           agent: AGENT.id,
           maxLiveSessions: 1,
           idleCloseMinutes: 10,
-          approvals: { read: "allow", message: "ask", mutate: "ask", run: "ask" },
+          approvals,
         }),
         host: { sessionFactory: factory, agents: () => registry, slots: new SessionSlots(), scratchRoot },
         updateIntervalMs: 5,
@@ -175,10 +206,17 @@ async function setup(turns: ScriptedCoordinatorStep[][]) {
   const thread = async (threadId: string) =>
     CoordinatorThreadResultSchema.parse((await call(owner, "coordinator.threads.get", { threadId })).result).thread;
   const threadId = ((await call(owner, "coordinator.threads.open", {})).result as { thread: { id: string } }).thread.id;
-  const turn = async (text: string, token = owner) => {
+  const settled = () =>
+    vi.waitFor(async () => expect((await thread(threadId)).runningTurn).toBeUndefined(), { timeout: 5000 });
+  /** Starts a turn and answers its id, without waiting for it to end. */
+  const send = async (text: string, token = owner) => {
     const sent = await call(token, "coordinator.send", { threadId, text });
     expect(sent.ok, JSON.stringify(sent.error)).toBe(true);
-    await vi.waitFor(async () => expect((await thread(threadId)).runningTurn).toBeUndefined(), { timeout: 5000 });
+    return sent.result!.turnId as string;
+  };
+  const turn = async (text: string, token = owner) => {
+    await send(text, token);
+    await settled();
   };
   const actions = async () =>
     CoordinatorActionsListResultSchema.parse((await call(owner, "coordinator.actions.list", { threadId })).result)
@@ -200,6 +238,11 @@ async function setup(turns: ScriptedCoordinatorStep[][]) {
     dir,
     call,
     threadId,
+    send,
+    settled,
+    hold,
+    holdEdit,
+    approvals,
     turn,
     actions,
     approve,
@@ -396,6 +439,245 @@ describe("workflow drafts through the coordinator (#1891)", () => {
     expect((await s.draftOf(s.tokens.owner))?.revision).toBe(0);
     const thread = (await s.journal.state(s.threadId)).thread!;
     expect(Object.values(thread.toolCalls).some((c) => c.result?.coveredBy !== undefined)).toBe(false);
+  });
+});
+
+describe("a covered draft call is bound at its effect (#1891)", () => {
+  const twoTurns = (second: ScriptedCoordinatorStep[]) =>
+    setup([[{ call: "open_workflow_draft", arguments: { workflowId: "gated" } }], second]);
+  const EDIT: ScriptedCoordinatorStep = {
+    call: "edit_workflow_draft",
+    arguments: { workflowId: "gated", expectedRevision: 0, ops: [RENAME] },
+  };
+  async function opened(s: Awaited<ReturnType<typeof setup>>) {
+    await s.turn("open gated");
+    const approved = await s.approve(s.answer(0).actionId as string);
+    expect(approved.ok, JSON.stringify(approved.error)).toBe(true);
+    return (await s.draftOf(s.tokens.owner))!;
+  }
+  /** The journaled result of the thread's only edit call. */
+  async function editResult(s: Awaited<ReturnType<typeof setup>>) {
+    const thread = (await s.journal.state(s.threadId)).thread!;
+    return Object.values(thread.toolCalls).find((c) => c.tool === "edit_workflow_draft")?.result;
+  }
+
+  it("a draft discarded and opened again while the call waited is not edited", async () => {
+    const s = await twoTurns([EDIT]);
+    const approved = await opened(s);
+    const hold = s.holdEdit();
+    await s.send("edit it");
+    await hold.waiting;
+    // The approval was read and the call dispatched; now the person replaces the draft by hand, at
+    // the same revision, before the edit reaches it.
+    expect(
+      (await s.call(s.tokens.owner, "workflowDrafts.discard", { workflowId: "gated", expectedRevision: 0 })).ok,
+    ).toBe(true);
+    await new Promise((r) => setTimeout(r, 5));
+    expect((await s.call(s.tokens.owner, "workflowDrafts.open", { workflowId: "gated" })).ok).toBe(true);
+    hold.release();
+    await s.settled();
+    expect(s.answer(1)).toMatchObject({ error: { code: "AUTH_FORBIDDEN" } });
+    const now = await s.draftOf(s.tokens.owner);
+    expect(now?.createdAt).not.toBe(approved.createdAt);
+    expect(now).toMatchObject({ revision: 0, text: GATED });
+    // Not covered: the approval made nothing happen to the new draft.
+    expect(await editResult(s)).toMatchObject({ outcome: "denied", code: "AUTH_FORBIDDEN" });
+    expect((await editResult(s))?.coveredBy).toBeUndefined();
+  });
+
+  it("an approval the approvals in force no longer offer, mid-call, writes nothing", async () => {
+    const s = await twoTurns([EDIT]);
+    await opened(s);
+    const hold = s.holdEdit();
+    await s.send("edit it");
+    await hold.waiting;
+    s.approvals.mutate = "deny";
+    hold.release();
+    await s.settled();
+    expect(s.answer(1)).toMatchObject({ error: { code: "AUTH_FORBIDDEN" } });
+    expect(await s.draftOf(s.tokens.owner)).toMatchObject({ revision: 0, text: GATED });
+    expect(await editResult(s)).toMatchObject({ outcome: "denied" });
+  });
+
+  it("a turn that ended while the call waited makes no edit", async () => {
+    const s = await twoTurns([EDIT]);
+    await opened(s);
+    const hold = s.holdEdit();
+    const turnId = await s.send("edit it");
+    await hold.waiting;
+    // The person cancels the turn; it ends once the agent stops, which waits for its call.
+    const cancelling = s.call(s.tokens.owner, "coordinator.cancelTurn", { threadId: s.threadId, turnId });
+    await new Promise((r) => setTimeout(r, 100));
+    // The held edit reaches the draft only now, after its turn was cancelled: it is refused there.
+    hold.release();
+    const cancelled = await cancelling;
+    expect(cancelled.ok, JSON.stringify(cancelled.error)).toBe(true);
+    await s.settled();
+    expect(await s.draftOf(s.tokens.owner)).toMatchObject({ revision: 0, text: GATED });
+    expect(await editResult(s)).toMatchObject({ outcome: "error", code: "turn-ended" });
+    expect((await editResult(s))?.coveredBy).toBeUndefined();
+  });
+
+  it("a discard that starts while a covered edit waits ends the approval under it: the edit is not made", async () => {
+    const s = await twoTurns([
+      { call: "discard_workflow_draft", arguments: { workflowId: "gated", expectedRevision: 0 } },
+      EDIT,
+    ]);
+    await opened(s);
+    const edit = s.holdEdit();
+    await s.send("tidy up");
+    await edit.waiting;
+    const discard = (await s.actions()).find((a) => a.tool === "discard_workflow_draft")!;
+    expect(discard.status).toBe("proposed");
+    // The person approves the discard; it starts, and is held before it touches the draft.
+    const unlink = s.hold("discard");
+    const decision = s.approve(discard.id);
+    await unlink.waiting;
+    // The edit reaches the draft first, which is still there and still the approved one: but the
+    // approval it read has ended, so it is refused, not written.
+    edit.release();
+    await vi.waitFor(async () => expect(await editResult(s)).toBeDefined());
+    expect(await editResult(s)).toMatchObject({ outcome: "denied", code: "AUTH_FORBIDDEN" });
+    expect((await s.draftOf(s.tokens.owner))?.revision).toBe(0);
+    unlink.release();
+    const answer = await decision;
+    await s.settled();
+    expect(answer.result!.action).toMatchObject({ status: "executed", outcome: "ok" });
+    expect(await s.draftOf(s.tokens.owner)).toBeNull();
+  });
+});
+
+describe("a covered draft call's check (#1891)", () => {
+  const target = { workspaceId: randomUUID(), instanceId: randomUUID() };
+  const discovery = {
+    target,
+    protocol: { major: 2, minor: 85 },
+    orreryVersion: "test",
+    principalId: "laptop",
+    authentication: "credential",
+    scope: { runs: "all", workflows: "*", permissions: ["config.read", "config.write", "coordinator.use"] },
+    operations: ["workflowDrafts.apply", "workflowDrafts.open", "workflowDrafts.get"],
+    collections: [],
+    asOf: "2026-12-11T00:00:00.000Z",
+  };
+  const actor = { principalId: "laptop", credentialId: "c" };
+  const grant = { actionId: "act_1", workflowId: "gated", createdAt: "2026-12-11T00:00:01.000Z" };
+  const mine = { workflowId: "gated", owner: "laptop", createdAt: grant.createdAt };
+  const edit = { workflowId: "gated", expectedRevision: 0, ops: [RENAME] };
+  const view = (createdAt: string) => ({
+    workflowId: "gated",
+    revision: 1,
+    createdAt,
+    owner: { principalId: "laptop", you: true },
+  });
+  function gateway(
+    execute: (method: string, check: ((d: typeof mine | undefined) => void) | undefined) => Promise<unknown>,
+    mayAct: () => boolean = () => true,
+  ) {
+    return new CoordinatorGateway({
+      invoke: async (_actor, method) => {
+        if (method === "operator.discover") return discovery;
+        throw new Error(`unexpected ${method}`);
+      },
+      approvals: () => ({ read: "allow", mutate: "ask" }),
+      mayAct,
+      execute: async (_actor, method, _params, _via, check) => execute(method, check),
+    });
+  }
+  const scope = (extra: Partial<CoordinatorCallScope> = {}): CoordinatorCallScope => ({
+    threadId: "cth_1",
+    draftGrant: (workflowId) => (workflowId === "gated" ? grant : undefined),
+    ...extra,
+  });
+
+  it("is made as one call carrying the check, with no separate read first", async () => {
+    const methods: string[] = [];
+    const begun: number[] = [];
+    const answer = await gateway(async (method, check) => {
+      methods.push(method);
+      check?.(mine);
+      return view(grant.createdAt);
+    }).call(actor, "edit_workflow_draft", edit, scope({ begin: () => begun.push(1) }));
+    expect(methods).toEqual(["workflowDrafts.apply"]);
+    expect(begun).toEqual([1]);
+    // Made and covered (this stand-in's view is not the full contract, so it answers as invalid).
+    expect(answer).toMatchObject({ coveredBy: "act_1" });
+    expect(answer.outcome).not.toBe("denied");
+  });
+
+  it("refuses at the effect when the draft, the authority or the turn changed after the call was made", async () => {
+    let effects = 0;
+    const effect =
+      (draft: typeof mine | undefined, change?: () => void) =>
+      async (_method: string, check: ((d: typeof mine | undefined) => void) | undefined) => {
+        // A delayed call: the world changes, then the service asks the check and makes the effect.
+        await new Promise((r) => setTimeout(r, 1));
+        change?.();
+        check!(draft);
+        effects++;
+        return view(draft?.createdAt ?? "");
+      };
+    // Replaced: another createdAt. Another's: another owner. Gone: none.
+    for (const draft of [{ ...mine, createdAt: "2026-12-11T00:00:09.000Z" }, { ...mine, owner: "desk" }, undefined]) {
+      expect(await gateway(effect(draft)).call(actor, "edit_workflow_draft", edit, scope())).toMatchObject({
+        outcome: "denied",
+        code: "AUTH_FORBIDDEN",
+      });
+      // A covered open of a draft that is not the approved one is asked for instead, never made.
+      expect(
+        await gateway(effect(draft)).call(actor, "open_workflow_draft", { workflowId: "gated" }, scope()),
+      ).toMatchObject({
+        outcome: "gated",
+      });
+    }
+    // The person's authority ends mid-call.
+    let may = true;
+    expect(
+      await gateway(
+        effect(mine, () => (may = false)),
+        () => may,
+      ).call(actor, "edit_workflow_draft", edit, scope()),
+    ).toMatchObject({ outcome: "denied", code: "AUTH_FORBIDDEN" });
+    // A draft action of the workflow starts mid-call: the approval read is no longer in force.
+    let inForce = true;
+    expect(
+      await gateway(effect(mine, () => (inForce = false))).call(
+        actor,
+        "edit_workflow_draft",
+        edit,
+        scope({ inForce: () => inForce }),
+      ),
+    ).toMatchObject({ outcome: "denied", code: "AUTH_FORBIDDEN" });
+    // The turn ends mid-call.
+    let ended: string | undefined;
+    expect(
+      await gateway(effect(mine, () => (ended = "turn-ended"))).call(
+        actor,
+        "edit_workflow_draft",
+        edit,
+        scope({ ended: () => ended }),
+      ),
+    ).toMatchObject({ outcome: "denied", code: "RUN_STATE" });
+    expect(effects).toBe(0);
+  });
+
+  it("is honoured by the draft methods alone, and never by publishing, deleting or renaming", () => {
+    expect([...COORDINATOR_DRAFT_BOUND_METHODS].sort()).toEqual(
+      [
+        "workflowDrafts.apply",
+        "workflowDrafts.create",
+        "workflowDrafts.discard",
+        "workflowDrafts.dryRun",
+        "workflowDrafts.open",
+        "workflowDrafts.review",
+      ].sort(),
+    );
+  });
+
+  it("fails closed when the method answered without asking the check", async () => {
+    const answer = await gateway(async () => view(grant.createdAt)).call(actor, "edit_workflow_draft", edit, scope());
+    expect(answer).toMatchObject({ outcome: "error", code: "INTERNAL" });
+    expect(answer).not.toHaveProperty("result");
   });
 });
 

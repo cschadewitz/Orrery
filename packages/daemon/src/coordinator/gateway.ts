@@ -38,10 +38,16 @@
  * person's own draft, its approval covers that draft (`CoordinatorDraftGrant`, which the service
  * reads from the thread's journal): open, edit, review and dry run of it in the same thread are made
  * at once, as the person's current credential through the same execute path with `via` naming the
- * covering action. Before each such call the gateway asks again that the tool is still offered to the
- * person now and reads the draft as the person: it must still be theirs and the very draft the
- * approval made or opened (its `createdAt`), so a draft discarded and opened again by hand is not
- * covered. Edit, review and dry run are refused without a covering approval; discard always asks.
+ * covering action. The call carries a check (`CoordinatorDraftCheck`) that the draft service asks at
+ * the effect boundary, inside the draft's own lock and after its last await before the write (for
+ * a dry run, again just before its run is made): the turn has not ended, no draft action of the
+ * workflow (a discard, another create or open) has started since the approval was read, the
+ * person's current credential may still make the call and the approvals still offer it, and the
+ * draft is still the person's and the very draft the approval made or opened (its `createdAt`).
+ * So a draft discarded
+ * and opened again by hand, another's, or one replaced while the call waited is not covered, and
+ * nothing is written. Edit, review and dry run are refused without a covering approval; discard
+ * always asks.
  * The draft methods are the only ones a coordinator action may reach with the configuration grants,
  * and publishing, deleting and renaming are not among them.
  *
@@ -58,7 +64,6 @@ import {
   OPERATOR_MAX_RESULT_BYTES,
   OPERATOR_TOOLS,
   untargetedOperation,
-  WorkflowDraftGetResultSchema,
   type CoordinatorToolView,
   type OperatorDiscovery,
   type OperatorToolDefinition,
@@ -109,6 +114,19 @@ export const COORDINATOR_DRAFT_METHODS: readonly string[] = [
 const COORDINATOR_DRAFT_PERMISSIONS: readonly Permission[] = ["config.read", "config.write"];
 
 /**
+ * The draft methods that honour a covered call's effect-boundary check (`CoordinatorDraftCheck`):
+ * the execute path refuses the check on any other method, so a covered call is never made unbound.
+ */
+export const COORDINATOR_DRAFT_BOUND_METHODS: readonly string[] = [
+  "workflowDrafts.create",
+  "workflowDrafts.open",
+  "workflowDrafts.apply",
+  "workflowDrafts.review",
+  "workflowDrafts.dryRun",
+  "workflowDrafts.discard",
+];
+
+/**
  * The approval that covers a workflow draft in one thread (#1891): the executed `create` or `open`
  * action that made or opened it, and the draft's `createdAt` its call answered with. Read from the
  * journal by the service at each call; the gateway checks it against the draft as it is now.
@@ -122,7 +140,21 @@ export interface CoordinatorDraftGrant {
 /** What a call needs to know of the thread it is made in: its id, and the draft approvals in it. */
 export interface CoordinatorCallScope {
   threadId: string;
+  /** The approval in force for `workflowId`'s draft, as the journal has it while no action can run. */
   draftGrant: (workflowId: string) => CoordinatorDraftGrant | undefined;
+  /**
+   * Whether the approval `draftGrant` answered is still in force: no draft action of the workflow
+   * (a discard, another create or open) has started since it was read. Synchronous: asked at the
+   * effect boundary. Absent: nothing has started.
+   */
+  inForce?: (grant: CoordinatorDraftGrant) => boolean;
+  /**
+   * Why a covered call must not be made now (its turn or session ended, or the turn's end took the
+   * call), or undefined. Synchronous: asked again at the effect boundary. Absent: nothing has ended.
+   */
+  ended?: () => string | undefined;
+  /** Told, synchronously, once a covered call passed its last check and its effect may be made. */
+  begin?: () => void;
 }
 
 const DRAFT_RECEIPT = /^workflow-draft:([a-z0-9][a-z0-9-]{0,127})@(\S{1,64})$/;
@@ -152,7 +184,22 @@ export type CoordinatorExecute = (
   method: string,
   params: unknown,
   via: CoordinatorVia,
+  /** For a covered draft call (#1891) alone: asked at the effect boundary; any other method refuses it. */
+  draftInstance?: CoordinatorDraftCheck,
 ) => Promise<unknown>;
+
+/** A workflow draft as the draft service has it at the effect boundary: which draft it is. */
+export interface CoordinatorDraftInstance {
+  workflowId: string;
+  owner: string;
+  createdAt: string;
+}
+
+/**
+ * The check a covered draft call carries (#1891): asked synchronously by the draft service at the
+ * effect boundary with the caller's draft as it is then (undefined: none). Throws to refuse.
+ */
+export type CoordinatorDraftCheck = (draft: CoordinatorDraftInstance | undefined) => void;
 
 /**
  * Whether `actor`'s credential is still the one in force and holds `coordinator.use` and the
@@ -503,6 +550,22 @@ export class CoordinatorGateway {
   }
 
   /**
+   * Whether a covered draft `tool` may still be made as `actor` now, synchronously: its class is
+   * still offered as an action by the approvals in force, and `actor`'s current credential holds
+   * `coordinator.use` and the method's permission. Asked at the effect boundary.
+   */
+  private mayCover(actor: MutationActor, tool: OperatorToolDefinition): boolean {
+    return (
+      tool.effect !== "read" &&
+      this.asks(tool.effect) &&
+      CoordinatorGateway.withinActions(tool) &&
+      this.options.mayAct !== undefined &&
+      this.options.execute !== undefined &&
+      this.options.mayAct(actor, tool.method)
+    );
+  }
+
+  /**
    * Whether `actor`'s credential is still in force and, narrowed, may still call `method`: asked
    * again when a result is about to be handed to the agent. True when no check is configured.
    */
@@ -608,9 +671,12 @@ export class CoordinatorGateway {
   /**
    * A workflow draft call covered by the draft's one approval (#1891), made now as `actor`'s current
    * credential with `via` naming the covering action, or undefined when nothing covers it: no approval
-   * for this workflow in the thread, or the draft is no longer the one it made or opened (gone,
-   * another's, or made again). The caller has checked the tool is offered to `actor` now and parsed
-   * the arguments. Never throws: a refusal is an answer, its message the daemon's own.
+   * for this workflow in the thread, or (for create and open, which then ask) the draft is not the one
+   * it made or opened. The call carries a check the draft service asks at the effect boundary, inside
+   * the draft's lock: the turn has not ended, the person may still make the call, and the draft is
+   * still the approved one (theirs, same `createdAt`). A refused check writes nothing. The caller has
+   * checked the tool is offered to `actor` now and parsed the arguments. Never throws: a refusal is an
+   * answer, its message the daemon's own.
    */
   private async coveredDraftCall(
     actor: MutationActor,
@@ -624,51 +690,74 @@ export class CoordinatorGateway {
     const grant = scope.draftGrant(workflowId);
     if (!grant || grant.workflowId !== workflowId) return undefined;
     const via: CoordinatorVia = { coordinator: scope.threadId, action: grant.actionId };
-    try {
-      // The draft as it is now, read as the person: still theirs, and still the approved one.
-      const now = WorkflowDraftGetResultSchema.safeParse(
-        await execute(actor, "workflowDrafts.get", { workflowId }, via),
-      );
-      const draft = now.success ? now.data.draft : null;
+    // Why the effect-boundary check refused, if it did: then nothing was written.
+    let refused:
+      { kind: "ended"; why: string } | { kind: "revoked" } | { kind: "authority" } | { kind: "instance" } | undefined;
+    let checked = false;
+    const check: CoordinatorDraftCheck = (draft) => {
+      checked = true;
+      const why = scope.ended?.();
+      if (why !== undefined) {
+        refused = { kind: "ended", why };
+        throw new Error("the turn ended before the call was made");
+      }
+      if (scope.inForce && !scope.inForce(grant)) {
+        refused = { kind: "revoked" };
+        throw new Error("the approval covering the draft ended");
+      }
+      if (!this.mayCover(actor, tool)) {
+        refused = { kind: "authority" };
+        throw new Error("the person may no longer make this call");
+      }
       if (
         !draft ||
         draft.workflowId !== workflowId ||
-        !draft.owner.you ||
-        draft.owner.principalId !== actor.principalId ||
+        draft.owner !== actor.principalId ||
         draft.createdAt !== grant.createdAt
-      )
-        return undefined;
-    } catch {
-      // A draft that cannot be read as the person now is not covered: the call is asked for, or refused.
-      return undefined;
-    }
+      ) {
+        refused = { kind: "instance" };
+        throw new Error("the draft is not the one the approval covers");
+      }
+      scope.begin?.();
+    };
+    let raw: unknown;
     try {
-      const raw = await execute(actor, tool.method, args, via);
-      const safe = tool.output.safeParse(raw);
-      if (!safe.success)
-        return {
-          outcome: "error",
-          code: "PROTOCOL_MESSAGE",
-          message: "the daemon returned an invalid result",
-          refs: [],
-        };
-      if (Buffer.byteLength(JSON.stringify(safe.data)) > OPERATOR_MAX_RESULT_BYTES)
-        return {
-          outcome: "error",
-          code: "PROTOCOL_MESSAGE",
-          message: "the result exceeds the bounded result contract",
-          refs: [],
-        };
-      return {
-        outcome: "ok",
-        result: safe.data,
-        resultDigest: coordinatorDigest(safe.data),
-        refs: [...new Set([workflowId, ...resultRefs(safe.data)])].slice(0, COORDINATOR_REFS_MAX),
-        method: tool.method,
-        authority: "act",
-        coveredBy: grant.actionId,
-      };
+      raw = await execute(actor, tool.method, args, via, check);
     } catch (error) {
+      // The check refused: nothing was written. Create and open ask instead; the rest are refused.
+      const why = refused;
+      if (why?.kind === "instance") {
+        if (tool.draftApproval === "grants") return undefined;
+        return {
+          outcome: "denied",
+          code: "AUTH_FORBIDDEN",
+          message:
+            "no approved draft of this workflow in this thread, or the draft was discarded or replaced since: open_workflow_draft (or create_workflow_draft) asks the person first",
+          refs: [workflowId],
+        };
+      }
+      if (why?.kind === "ended")
+        return {
+          outcome: "denied",
+          code: "RUN_STATE",
+          message: `${why.why}: the call was not made`,
+          refs: [workflowId],
+        };
+      if (why?.kind === "revoked")
+        return {
+          outcome: "denied",
+          code: "AUTH_FORBIDDEN",
+          message:
+            "the approval covering this draft ended while the call waited (the draft was discarded, or opened or created again): the call was not made",
+          refs: [workflowId],
+        };
+      if (why?.kind === "authority")
+        return {
+          outcome: "denied",
+          code: "AUTH_FORBIDDEN",
+          message: "the person may no longer make this call; it was not made",
+          refs: [workflowId],
+        };
       const code = errorCode(error);
       const message = DENIALS.has(code)
         ? "Orrery refused the call for the person"
@@ -683,6 +772,41 @@ export class CoordinatorGateway {
         coveredBy: grant.actionId,
       };
     }
+    // Fail closed: a method that answered without asking the check was not bound to the draft.
+    if (!checked)
+      return {
+        outcome: "error",
+        code: "INTERNAL",
+        message: "the call was not bound to the approved draft; its result is withheld",
+        refs: [workflowId],
+        coveredBy: grant.actionId,
+      };
+    const safe = tool.output.safeParse(raw);
+    if (!safe.success)
+      return {
+        outcome: "error",
+        code: "PROTOCOL_MESSAGE",
+        message: "the daemon returned an invalid result",
+        refs: [workflowId],
+        coveredBy: grant.actionId,
+      };
+    if (Buffer.byteLength(JSON.stringify(safe.data)) > OPERATOR_MAX_RESULT_BYTES)
+      return {
+        outcome: "error",
+        code: "PROTOCOL_MESSAGE",
+        message: "the result exceeds the bounded result contract",
+        refs: [workflowId],
+        coveredBy: grant.actionId,
+      };
+    return {
+      outcome: "ok",
+      result: safe.data,
+      resultDigest: coordinatorDigest(safe.data),
+      refs: [...new Set([workflowId, ...resultRefs(safe.data)])].slice(0, COORDINATOR_REFS_MAX),
+      method: tool.method,
+      authority: "act",
+      coveredBy: grant.actionId,
+    };
   }
 
   /**
