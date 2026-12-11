@@ -22,8 +22,10 @@ struct StrictJSONReader {
 
     /// `maxDepth` is the contract's own outside tests: the shared fixture files hold the depth
     /// cases one level inside a list, so the test support reads them with a deeper limit.
-    static func read(_ bytes: [UInt8], maxDepth: Int = MobileContract.maxDepth) -> Result<JSONValue, MobileRefusal> {
-        if bytes.count > MobileContract.packetBytes { return .failure(MobileRefusal(.tooLarge)) }
+    static func read(
+        _ bytes: [UInt8], maxDepth: Int = MobileContract.maxDepth, maxBytes: Int = MobileContract.packetBytes
+    ) -> Result<JSONValue, MobileRefusal> {
+        if bytes.count > maxBytes { return .failure(MobileRefusal(.tooLarge)) }
         if !isWellFormedUTF8(bytes) { return .failure(MobileRefusal(.invalidUTF8)) }
         var reader = StrictJSONReader(bytes, maxDepth: maxDepth)
         do {

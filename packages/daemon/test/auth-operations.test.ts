@@ -14,6 +14,8 @@ import {
   OperatorMutationContracts,
   AGENT_METHODS,
   DEVICE_METHODS,
+  MOBILE_METHODS,
+  MOBILE_PUSH_METHODS,
   SECRET_METHODS,
   CONTROL_METHODS,
   HELLO_METHOD,
@@ -75,6 +77,7 @@ function everyAnsweredMethod(): string[] {
     remotes: present,
     memory: present,
     devices: present,
+    mobile: present,
   };
   // Every experimental method too (`remotes.tailnetBinding` is listed only with `tailnet-hosts`).
   const saved = process.env.ORRERY_EXPERIMENTAL;
@@ -110,6 +113,8 @@ describe("the operation inventory", () => {
       ...AGENT_METHODS,
       ...SECRET_METHODS,
       ...DEVICE_METHODS,
+      ...MOBILE_METHODS,
+      ...MOBILE_PUSH_METHODS,
       ...SUBSCRIPTION_METHODS,
       ...Object.keys(TEMPLATE_METHOD_CONTRACTS),
       ...Object.keys(WORKFLOW_DRAFT_METHOD_CONTRACTS),

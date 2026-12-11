@@ -15,6 +15,19 @@ public enum MobileWire {
         decodeJSON([UInt8](data))
     }
 
+    /// Bytes an RPC envelope (`kind`, `id`, `ok`, an error) may add around the largest packet.
+    public static let envelopeAllowance = 4096
+
+    /// Decode one response or notification envelope: the same strict rules as
+    /// ``decodeJSON(_:)``, one level deeper and ``envelopeAllowance`` bytes larger, because the
+    /// packet sits one level inside it. Its `result` or `params` still goes through
+    /// ``parsePacket(_:expecting:)`` or ``parseInvalidated(_:)``, which hold it to the contract's
+    /// own depth from its root.
+    public static func decodeEnvelope(_ bytes: [UInt8]) -> Result<JSONValue, MobileRefusal> {
+        StrictJSONReader.read(
+            bytes, maxDepth: MobileContract.maxDepth + 1, maxBytes: MobileContract.packetBytes + envelopeAllowance)
+    }
+
     /// ``decodeJSON(_:)``, then ``parsePacket(_:expecting:)``: one reply body to one packet.
     public static func decodePacket(
         _ bytes: [UInt8], expecting expected: MobilePacketKind? = nil
@@ -150,16 +163,23 @@ private enum Schemas {
         guard let value = c.object(value, path) else { return nil }
         let proto = version(&c, value[member: "protocol"], path + ["protocol"], major: MobileContract.protocolMajor)
         let mode = c.word(value[member: "mode"], path + ["mode"], MobileSessionMode.self)
+        let policy = c.optional(value[member: "policy"]) { c, policy in sessionPolicy(&c, policy, path + ["policy"]) }
         let visibility = visibility(&c, value[member: "visibility"], path + ["visibility"])
         let capabilities = c.array(value[member: "capabilities"], path + ["capabilities"], max: MobileContract.maxCapabilities) {
             c, item, at in c.name(item, at)
         }
         let expires = c.instant(value[member: "credentialExpiresAt"], path + ["credentialExpiresAt"])
         let limits = limits(&c, value[member: "limits"], path + ["limits"])
-        guard let proto, let mode, let visibility, let capabilities, let expires, let limits else { return nil }
+        guard let proto, let mode, let policy, let visibility, let capabilities, let expires, let limits else { return nil }
         return MobileSessionData(
-            protocol: proto, mode: mode, visibility: visibility, capabilities: capabilities,
+            protocol: proto, mode: mode, policy: policy, visibility: visibility, capabilities: capabilities,
             credentialExpiresAt: expires, limits: limits)
+    }
+
+    static func sessionPolicy(_ c: inout SchemaChecker, _ value: JSONValue?, _ path: [String]) -> MobileSessionPolicy? {
+        guard let value = c.object(value, path) else { return nil }
+        guard let mode = c.name(value[member: "mode"], path + ["mode"]) else { return nil }
+        return MobileSessionPolicy(mode: mode)
     }
 
     static func visibility(_ c: inout SchemaChecker, _ value: JSONValue?, _ path: [String]) -> MobileVisibility? {

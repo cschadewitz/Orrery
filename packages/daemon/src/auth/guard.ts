@@ -970,6 +970,23 @@ export class Authorizer {
     }
   }
 
+  /**
+   * Whether a run notification may become a `mobile.invalidated` for this device (#472). The
+   * same per-notification rule as above, for the one audience it refuses outright: the device
+   * must hold `mobile.read`, the notification must be about a run, and that run must be one the
+   * device's own scope reads. Nothing of the notification is sent; the feed derives a collection,
+   * a run id and a position from it (mobile-watch.ts).
+   */
+  async allowsMobileInvalidation(
+    principal: Principal,
+    method: string,
+    params: Record<string, unknown>,
+  ): Promise<boolean> {
+    if (!principal.device || !holdsMobile(principal, "mobile.read")) return false;
+    if (!RUN_NOTIFICATIONS.has(method) || typeof params.runId !== "string") return false;
+    return this.runs.allows(principal, params.runId, "read");
+  }
+
   /** Authorize and project for this recipient, without changing a shared frame or stored event. */
   async projectNotification(
     principal: Principal,
@@ -1105,6 +1122,7 @@ function operationTarget(
       "operator.reconcileAdmission",
       "operator.cancel",
       "operator.answer",
+      "operator.commandStatus",
       "operator.continueRun",
       "operator.continuation",
       "operator.reconcileContinuation",

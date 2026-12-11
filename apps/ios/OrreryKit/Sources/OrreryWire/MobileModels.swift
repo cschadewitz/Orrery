@@ -22,6 +22,11 @@ public enum MobilePacketKind: String, Sendable, Codable, CaseIterable {
 public struct MobileVersion: Sendable, Hashable, Codable {
     public var major: Int
     public var minor: Int
+
+    public init(major: Int, minor: Int) {
+        self.major = major
+        self.minor = minor
+    }
 }
 
 /// Who a packet was produced for. The phone compares it with its enrollment before rendering.
@@ -32,11 +37,20 @@ public struct MobileContext: Sendable, Hashable, Codable {
     public var principalId: String
     public var enrollmentId: String
     public var policyRevision: String
+
+    public init(workspaceId: String, instanceId: String, principalId: String, enrollmentId: String, policyRevision: String) {
+        self.workspaceId = workspaceId
+        self.instanceId = instanceId
+        self.principalId = principalId
+        self.enrollmentId = enrollmentId
+        self.policyRevision = policyRevision
+    }
 }
 
 // MARK: - session
 
-/// The only mode of schema major 1. The command phase brings its own value and capability.
+/// The only mode of schema major 1. Commands never change it: they are said by the session's
+/// `policy` and the `commands` capability (schema minor 1).
 public enum MobileSessionMode: String, Sendable, Codable, CaseIterable {
     case readOnly = "read-only"
 }
@@ -73,6 +87,17 @@ public struct MobileVisibility: Sendable, Hashable, Codable {
     public var workflows: MobileWorkflowScope
 }
 
+/// The enrollment's policy as its owner set it (schema minor 1, protocol 2.124).
+public struct MobileSessionPolicy: Sendable, Hashable, Codable {
+    /// An open name: `read-only` or `commands` today. One this build does not know enables
+    /// nothing, and commands are offered only when the session also lists `commands`.
+    public var mode: String
+
+    public init(mode: String) {
+        self.mode = mode
+    }
+}
+
 public struct MobileSessionLimits: Sendable, Hashable, Codable {
     public var pageSize: Int
     public var maxPageSize: Int
@@ -84,6 +109,8 @@ public struct MobileSessionData: Sendable, Hashable, Codable {
     public var `protocol`: MobileVersion
     /// Always `read-only` in schema major 1.
     public var mode: MobileSessionMode
+    /// Absent from a schema minor 0 session; encoded only when present.
+    public var policy: MobileSessionPolicy?
     public var visibility: MobileVisibility
     /// Open names. One this build does not know enables nothing.
     public var capabilities: [String]
@@ -320,6 +347,17 @@ public struct MobilePacket<Payload: Sendable & Hashable & Codable>: Sendable, Ha
     /// Opaque: compare for equality, never order.
     public var revision: String
     public var data: Payload
+
+    /// A packet the phone already holds, rebuilt for display (for example from its summary
+    /// cache). Never a substitute for ``MobileWire/parsePacket(_:expecting:)`` on a reply.
+    public init(schema: MobileVersion, kind: MobilePacketKind, context: MobileContext, asOf: String, revision: String, data: Payload) {
+        self.schema = schema
+        self.kind = kind
+        self.context = context
+        self.asOf = asOf
+        self.revision = revision
+        self.data = data
+    }
 }
 
 /// A decoded packet of any kind.

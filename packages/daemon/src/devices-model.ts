@@ -26,6 +26,12 @@
  * signature over the nonce, the pairing, the enrollment and the workspace as this registry
  * records them. The pairing token and pairing id alone yield nothing.
  *
+ * A device credential is renewed the same way (`mobile.renew`, protocol 2.122): a challenge
+ * stored with the enrollment, good for one answer and a minute and returned again to every
+ * challenge-only call while it is live, and a new credential only for
+ * the enrolled key's signature over it. The old credential is rotated away inside the
+ * transaction, so the bearer token alone, copied off the phone, can never renew itself.
+ *
  * A caller's authority is rechecked inside the transaction, after the lock is held, the way the
  * configuration methods recheck theirs: a credential revoked while the call waited changes
  * nothing. The owner's methods take the verified principal from the guard, never from params.
@@ -34,12 +40,15 @@ import { randomBytes } from "node:crypto";
 import { OrreryError } from "@orrery/core";
 import {
   DEVICE_CREDENTIAL_TTL_DAYS,
+  MOBILE_RENEW_NONCE_TTL_SECONDS,
   PAIRING_MAX_FAILED_ATTEMPTS,
   PAIRING_MAX_OPEN,
   PAIRING_DELIVERY_NONCE_TTL_SECONDS,
   PAIRING_MAX_TTL_SECONDS,
+  mobileRenewProofMessage,
   pairingDeliveryProofMessage,
   pairingProofMessage,
+  type DevicePushHealth,
   type DeviceView,
   type DevicesListResult,
   type DevicesPairBeginParams,
@@ -56,10 +65,13 @@ import {
   type DevicesRevokeResult,
   type DevicesSetPolicyParams,
   type DevicesSetPolicyResult,
+  type MobileRenewParams,
+  type MobileRenewResult,
   type PairingView,
 } from "@orrery/protocol";
 import type { AuditSink } from "./auth/audit.js";
 import type { CredentialStore } from "./auth/credentials.js";
+import { authForbidden } from "./auth/errors.js";
 import {
   deviceKeyFingerprint,
   pairingCode,
@@ -88,6 +100,14 @@ export interface DevicePairingAuthority {
   recheck(): void;
 }
 
+/** The verified device credential behind a renewal, and the enrollment it is bound to. */
+export interface DeviceRenewAuthority {
+  credentialId: string;
+  enrollmentId: string;
+  /** Throws unless that credential is still live, still this enrollment's and holds `mobile.read`. */
+  recheck(): void;
+}
+
 export interface DevicesModelOptions {
   registry: DeviceRegistry;
   credentials: CredentialStore;
@@ -100,11 +120,21 @@ export interface DevicesModelOptions {
   pushFile?: string | undefined;
   audit?: AuditSink | undefined;
   now?: (() => Date) | undefined;
+  /**
+   * Whether this daemon serves the mobile command surface (protocol 2.124). Without it the
+   * `commands` policy is refused, so it is never stored by a daemon that would not honour it.
+   */
+  commands?: boolean | undefined;
+  /**
+   * Push health per enrollment (#475): whether an address is registered, the last send the
+   * provider accepted and the class of its last error. Read for `devices.list` only.
+   */
+  pushHealth?: (() => ReadonlyMap<string, DevicePushHealth>) | undefined;
 }
 
 /** A refusal decided inside a transaction: thrown only after what it changed is written. */
 interface Refusal {
-  refused: OrreryError;
+  refused: Error;
 }
 
 const pairingError = (reason: string, message: string): OrreryError =>
@@ -129,8 +159,12 @@ export class DevicesModel {
   private readonly pushFile: string | undefined;
   private readonly audit: AuditSink | undefined;
   private readonly now: () => Date;
+  private readonly commands: boolean;
+  private readonly pushHealth: (() => ReadonlyMap<string, DevicePushHealth>) | undefined;
 
   constructor(opts: DevicesModelOptions) {
+    this.commands = opts.commands === true;
+    this.pushHealth = opts.pushHealth;
     this.registry = opts.registry;
     this.credentials = opts.credentials;
     this.workspace = opts.workspaceId;
@@ -224,10 +258,11 @@ export class DevicesModel {
     return this.registry.transaction(async (draft) => {
       actor.recheck();
       await this.sweep(draft);
+      const push = this.readPushHealth();
       return {
         devices: [...draft.devices]
           .sort((a, b) => b.createdAt.localeCompare(a.createdAt) || a.enrollmentId.localeCompare(b.enrollmentId))
-          .map((device) => this.deviceView(device)),
+          .map((device) => this.deviceView(device, push)),
         pairings: draft.pairings.map((pairing) => pairingView(pairing)),
         asOf: this.now().toISOString(),
       };
@@ -246,19 +281,44 @@ export class DevicesModel {
   }
 
   async setPolicy(params: DevicesSetPolicyParams, actor: DeviceAdminAuthority): Promise<DevicesSetPolicyResult> {
-    // Refused rather than stored: a recorded `commands` would start to mean something the day
-    // the command surface ships, without the owner being asked again.
-    if (params.policy.mode !== "read-only")
+    // Refused rather than stored by a daemon that does not serve commands: a recorded
+    // `commands` would start to mean something the day it does, without the owner being asked.
+    if (params.policy.mode !== "read-only" && !this.commands)
       throw new OrreryError("NOT_SUPPORTED", "this daemon serves no mobile commands; the policy stays read-only");
-    return this.registry.transaction(async (draft) => {
+    // No daemon serves `launch` yet (#476): a pinned list is refused, not stored for later.
+    if (params.policy.launch?.length)
+      throw new OrreryError("NOT_SUPPORTED", "a phone cannot start runs; list no workflows to launch", {
+        reason: "launch-not-available",
+      });
+    let credentialId: string | undefined;
+    const result = await this.registry.transaction(async (draft) => {
       actor.recheck();
       await this.sweep(draft);
       const device = draft.devices.find((d) => d.enrollmentId === params.enrollmentId);
       if (!device || device.revokedAt) throw deviceNotFound(params.enrollmentId);
-      device.policy = { mode: params.policy.mode };
+      // Commands are confirmed with the user-presence key, so a device without one keeps reading.
+      if (params.policy.mode === "commands" && !device.confirmKey)
+        throw new OrreryError(
+          "NOT_SUPPORTED",
+          "this device registered no confirmation key; pair it again to enable commands",
+          { reason: "no-confirm-key", enrollmentId: device.enrollmentId },
+        );
+      device.policy = {
+        mode: params.policy.mode,
+        // The whole policy is replaced: a call that does not name `artifactBodies` withdraws it.
+        artifactBodies: params.policy.artifactBodies ?? "none",
+      };
+      // Every change is a new revision: presentations, cursors and packets made under the old
+      // policy no longer match, so nothing prepared before it can be submitted after it.
       device.policyRevision = newId();
+      credentialId = device.credentialId;
       return { device: this.deviceView(device) };
     });
+    // The device credential's own command grant follows the policy, written after it: a device
+    // acts only while both say `commands`, so a failure between the two writes refuses commands
+    // (the owner sets the policy again), and `read-only` refuses from its own write on.
+    await this.credentials.setDeviceCommandGrant(credentialId!, params.policy.mode === "commands");
+    return result;
   }
 
   /**
@@ -311,12 +371,20 @@ export class DevicesModel {
       // A second claim, whoever makes it, means two parties hold the token: neither is trusted.
       if (pairing.state !== "open") return refuseAndVoid("claim-reused");
       const key = parseDeviceKey(params.deviceKey);
+      // A confirmation key must be a P-256 key of its own: one key cannot be both the bearer's
+      // proof of possession and the person's confirmation.
+      const confirm = params.confirmKey === undefined ? undefined : parseDeviceKey(params.confirmKey);
       const message = pairingProofMessage({
         pairingId: pairing.pairingId,
         workspaceId,
         endpoint: pairing.endpoint,
+        ...(params.confirmKey !== undefined ? { confirmKey: params.confirmKey } : {}),
       });
-      if (!key || !verifyDeviceSignature(key, message, params.proof)) {
+      if (
+        !key ||
+        (params.confirmKey !== undefined && (!confirm || params.confirmKey === params.deviceKey)) ||
+        !verifyDeviceSignature(key, message, params.proof)
+      ) {
         pairing.failedClaims += 1;
         if (pairing.failedClaims >= PAIRING_MAX_FAILED_ATTEMPTS) return refuseAndVoid("claim-attempts");
         this.record("devices.pairClaim", pairing, "failed", "claim-proof");
@@ -328,6 +396,7 @@ export class DevicesModel {
         name: params.deviceName,
         platform: params.platform,
         appVersion: params.appVersion,
+        ...(params.confirmKey !== undefined ? { confirmKey: params.confirmKey } : {}),
       };
       return { pairingId: pairing.pairingId, state: "claimed" as const, expiresAt: pairing.expiresAt };
     });
@@ -424,11 +493,13 @@ export class DevicesModel {
         principal: pairing.principal,
         credentialId: issued.credential.id,
         deviceKey: pairing.device.key,
+        ...(pairing.device.confirmKey ? { confirmKey: pairing.device.confirmKey } : {}),
         label: pairing.label,
         platform: pairing.device.platform,
         appVersion: pairing.device.appVersion,
         scope: pairing.scope,
-        policy: { mode: "read-only" },
+        // Bodies stay on the desktop until the owner grants them with `devices.setPolicy`.
+        policy: { mode: "read-only", artifactBodies: "none" },
         policyRevision: newId(),
         createdAt: createdAt.toISOString(),
         lastSeenAt: createdAt.toISOString(),
@@ -441,6 +512,90 @@ export class DevicesModel {
       return {
         pairingId: pairing.pairingId,
         state: "paired" as const,
+        credential: {
+          token: issued.token,
+          credentialId: issued.credential.id,
+          enrollmentId: device.enrollmentId,
+          workspaceId,
+          principalId: device.principal,
+          policyRevision: device.policyRevision,
+          expiresAt: device.expiresAt,
+        },
+      };
+    });
+    if ("refused" in outcome) throw outcome.refused;
+    return outcome;
+  }
+
+  /**
+   * Renew a device credential (`mobile.renew`). Without a proof the answer is a challenge. With
+   * one, the challenge is spent, and only the enrolled key's signature over it rotates the
+   * credential: a new secret, 30 days from now, for the same principal, scope and grants. The
+   * old credential is revoked by the same step, so every socket it opened closes.
+   *
+   * A refusal says `AUTH_FORBIDDEN` and nothing more; the reason is the audit log's. It does not
+   * revoke the enrollment: whoever holds a copied token must not be able to end the phone's
+   * access by failing on purpose. How often a device may try is the facade's rate limit.
+   */
+  async renew(params: MobileRenewParams, phone: DeviceRenewAuthority): Promise<MobileRenewResult> {
+    const workspaceId = this.workspaceId;
+    const outcome = await this.registry.transaction(async (draft): Promise<MobileRenewResult | Refusal> => {
+      phone.recheck();
+      await this.sweep(draft);
+      // The enrollment is the one the caller's credential is bound to and speaks for now.
+      const device = draft.devices.find((d) => d.enrollmentId === phone.enrollmentId);
+      if (!device || device.revokedAt || device.credentialId !== phone.credentialId) throw authForbidden();
+      const at = this.now();
+      if (Date.parse(device.expiresAt) <= at.getTime()) throw authForbidden();
+      const refuse = (reason: string): Refusal => {
+        this.recordDevice("mobile.renew", device, "failed", reason);
+        return { refused: authForbidden() };
+      };
+      if (params.proof === undefined) {
+        // The bearer token earns a challenge and nothing else. As with a pairing's delivery
+        // challenge, while one is live every challenge-only call gets that same one, with its first
+        // expiry, so an overlapping call does not end a nonce the device is signing. A new one is
+        // made only when none is live: none yet, the last one expired, or a proof spent it.
+        const live = device.renewal && Date.parse(device.renewal.expiresAt) > at.getTime() ? device.renewal : undefined;
+        const challenge = live ?? {
+          nonce: randomBytes(32).toString("base64url"),
+          expiresAt: new Date(
+            Math.min(at.getTime() + MOBILE_RENEW_NONCE_TTL_SECONDS * 1000, Date.parse(device.expiresAt)),
+          ).toISOString(),
+        };
+        device.renewal = challenge;
+        return {
+          state: "challenge" as const,
+          enrollmentId: device.enrollmentId,
+          credentialId: device.credentialId,
+          challenge,
+        };
+      }
+      // A proof spends the challenge whether or not it holds: a nonce is answered once.
+      const challenge = device.renewal;
+      delete device.renewal;
+      if (!challenge) return refuse("renew-no-challenge");
+      if (Date.parse(challenge.expiresAt) <= at.getTime()) return refuse("renew-challenge-expired");
+      // Built from the registry's own record, never from what the caller names.
+      const key = parseDeviceKey(device.deviceKey);
+      const message = mobileRenewProofMessage({
+        enrollmentId: device.enrollmentId,
+        workspaceId,
+        credentialId: device.credentialId,
+        nonce: challenge.nonce,
+      });
+      if (!key || !verifyDeviceSignature(key, message, params.proof)) return refuse("renew-proof");
+
+      // Proven: the caller holds the enrolled key. Rotate, and name the new credential here in
+      // the same transaction. A crash between the two leaves what the sweep fails closed on.
+      const expiresAt = new Date(at.getTime() + DEVICE_CREDENTIAL_TTL_DAYS * 24 * 60 * 60 * 1000);
+      const issued = await this.credentials.rotate(device.credentialId, { expiresAt });
+      device.credentialId = issued.credential.id;
+      device.expiresAt = expiresAt.toISOString();
+      device.lastSeenAt = at.toISOString();
+      this.recordDevice("mobile.renew", device, "succeeded", "credential-renewed");
+      return {
+        state: "renewed" as const,
         credential: {
           token: issued.token,
           credentialId: issued.credential.id,
@@ -494,7 +649,17 @@ export class DevicesModel {
         await this.credentials.revoke(credential.id);
   }
 
-  private deviceView(device: DeviceRecord): DeviceView {
+  /** Push health, or none when it cannot be read: the inventory never fails over it. */
+  private readPushHealth(): ReadonlyMap<string, DevicePushHealth> | undefined {
+    if (!this.pushHealth) return undefined;
+    try {
+      return this.pushHealth();
+    } catch {
+      return undefined;
+    }
+  }
+
+  private deviceView(device: DeviceRecord, push?: ReadonlyMap<string, DevicePushHealth>): DeviceView {
     const state = device.revokedAt
       ? "revoked"
       : Date.parse(device.expiresAt) <= this.now().getTime()
@@ -508,14 +673,20 @@ export class DevicesModel {
       platform: device.platform,
       appVersion: device.appVersion,
       deviceKeyFingerprint: deviceKeyFingerprint(device.deviceKey),
+      ...(device.confirmKey ? { confirmKeyFingerprint: deviceKeyFingerprint(device.confirmKey) } : {}),
       scope: { workflows: device.scope.workflows, runs: device.scope.runs },
-      policy: device.policy,
+      policy: {
+        mode: device.policy.mode,
+        artifactBodies: device.policy.artifactBodies ?? "none",
+        ...(device.policy.launch ? { launch: device.policy.launch.map((entry) => ({ ...entry })) } : {}),
+      },
       policyRevision: device.policyRevision,
       state,
       createdAt: device.createdAt,
       ...(device.lastSeenAt ? { lastSeenAt: device.lastSeenAt } : {}),
       expiresAt: device.expiresAt,
       ...(device.revokedAt ? { revokedAt: device.revokedAt } : {}),
+      ...(push ? { push: push.get(device.enrollmentId) ?? { registered: false } } : {}),
     };
   }
 
@@ -538,6 +709,20 @@ export class DevicesModel {
       },
       operation,
       target: { pairingId: pairing.pairingId, enrollmentId: pairing.enrollmentId },
+      outcome,
+      reason,
+    });
+  }
+
+  /** A renewal's outcome and its reason, which the phone is never told. */
+  private recordDevice(operation: string, device: DeviceRecord, outcome: "succeeded" | "failed", reason: string): void {
+    this.audit?.record({
+      at: this.now().toISOString(),
+      event: "operation",
+      transport: "engine",
+      actor: { principal: device.principal, kind: "credential", credential: device.credentialId },
+      operation,
+      target: { enrollmentId: device.enrollmentId },
       outcome,
       reason,
     });

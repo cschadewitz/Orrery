@@ -18,8 +18,10 @@ import {
   AdmissionRetryModel,
   ContinuationAdmissionModel,
   DAEMON_OWNER_PERSON,
+  OperatorCommandModel,
   memoryPeople,
   neverAttached,
+  type PushProvider,
 } from "@orrery/daemon";
 import { admissionRetryOptions } from "./admission-retry.js";
 
@@ -55,6 +57,7 @@ import {
   DeviceRegistry,
   DEVICES_FILE,
   DEVICE_PUSH_FILE,
+  configuredPushProvider,
   orchestratorResolver,
   credentialCapabilityUse,
   credentialSecretUse,
@@ -1346,6 +1349,18 @@ async function serveDaemon(ctx: CommandContext, installedPluginRelease?: Install
           executionRuntime: liveRuntime,
         })
       : undefined;
+  // Keyed answers and cancels (#474) share the retry journal; their effects are the guarded
+  // legacy methods, so a read-only daemon, which has neither, gets none.
+  const operatorCommands =
+    !readOnly && app.retryClaims
+      ? new OperatorCommandModel({
+          claims: app.retryClaims,
+          runs: {
+            getState: (runId) => app.orchestrator.getState(runId),
+            events: (runId) => app.orchestrator.stores.events.read(runId),
+          },
+        })
+      : undefined;
   const revisionServices =
     revisionRuntime && app.retryClaims && liveRuntime
       ? createRevisionInputServices({
@@ -1357,6 +1372,18 @@ async function serveDaemon(ctx: CommandContext, installedPluginRelease?: Install
         })
       : undefined;
   if (revisionServices && app.retryClaims) revisionServices.register(app.retryClaims);
+  // The push provider attention alerts go through (#475), from `mobile.push`. One that cannot
+  // be built is reported and left out: phones still register, and nothing is sent.
+  let pushProvider: PushProvider | undefined;
+  if (authDir && featureEnabled("mobile-companion")) {
+    try {
+      pushProvider = configuredPushProvider(app.generations.effectiveConfig().mobile?.push, app.configDir);
+    } catch (err) {
+      app.logger.warn("mobile alerts are off: the push provider could not be set up", {
+        error: err instanceof Error ? err.message : String(err),
+      });
+    }
+  }
   const daemon = await startDaemon({
     runtimeIdle: liveRuntime,
     // Secret reference metadata from the current configuration generation (#336).
@@ -1388,6 +1415,7 @@ async function serveDaemon(ctx: CommandContext, installedPluginRelease?: Install
           devicesSource: {
             registry: new DeviceRegistry({ file: resolvePath(authDir.dir, DEVICES_FILE) }),
             pushFile: resolvePath(authDir.dir, DEVICE_PUSH_FILE),
+            ...(pushProvider ? { push: { provider: pushProvider } } : {}),
           },
         }
       : {}),
@@ -1449,6 +1477,7 @@ async function serveDaemon(ctx: CommandContext, installedPluginRelease?: Install
 
     admissionRetries,
     continuationAdmissions,
+    operatorCommands,
     requestSubmissions,
     submissionWorkspaceId: workspaceId,
     identity,

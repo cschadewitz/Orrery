@@ -28,11 +28,20 @@
  * reconnect has to authenticate again from scratch. Subscriptions live in the connection's own
  * map, so a subscription id is meaningless on any other connection, and every notification is
  * checked against the principal's current grants before it is written (`Authorizer`).
+ *
+ * **A device gets its own feed, and one socket (#472, protocol 2.122).** `subscribe` stays
+ * refused to a device credential. `mobile.watch` starts the one `mobile.invalidated` feed a
+ * connection has (mobile-watch.ts), attached before the call is answered. An enrollment holds
+ * one socket at a time: a newer one replaces the older, which is closed with `4409`, so a phone
+ * that reconnects after a network change is never locked out by the connection it lost. A feed
+ * that ends itself because the device may no longer read closes the socket with `4403`.
  */
 import { STATUS_CODES, type IncomingMessage, type Server } from "node:http";
 import type { Duplex } from "node:stream";
 import { describeError } from "@orrery/core";
 import {
+  MOBILE_CLOSE_CODES,
+  MOBILE_WATCH_METHOD,
   SOCKET_PATH,
   SUBSCRIBE_METHOD,
   UNSUBSCRIBE_METHOD,
@@ -50,6 +59,7 @@ import type { MethodContext, MethodTable } from "./methods.js";
 import { dispatch, refusalOf } from "./server.js";
 import { resourceResponseForPublication } from "./operator-host-resources.js";
 import { Subscription, type SubscriptionSource } from "./subscriptions.js";
+import { MobileWatch } from "./mobile-watch.js";
 import { bindPrincipal, type Authorizer } from "./auth/guard.js";
 import type { Principal } from "./auth/principal.js";
 import { LEGACY_SOCKET_PROTOCOL, SOCKET_PROTOCOL, type Admission, type TransportGate } from "./auth/transport.js";
@@ -68,6 +78,8 @@ export interface SocketOptions {
   authorizer: Authorizer;
   /** Overridable so a test can close the agent-output batch window by hand. */
   batchMs?: number | undefined;
+  /** Overridable so a test need not wait a second for a coalescing window to close. */
+  mobileIntervalMs?: number | undefined;
 }
 
 /** Subscription ids are opaque to a client; a counter is enough and reads well in a log. */
@@ -91,6 +103,9 @@ export function attachSocket(server: Server, opts: SocketOptions): () => Promise
           ? LEGACY_SOCKET_PROTOCOL
           : false,
   });
+
+  /** The one socket each enrollment holds, as the way to end it when a newer one arrives. */
+  const deviceSockets = new Map<string, () => void>();
 
   const onUpgrade = (req: IncomingMessage, socket: Duplex, head: Buffer): void => {
     // One path only: an upgrade anywhere else is a client's mistake, and answering it would
@@ -119,6 +134,7 @@ export function attachSocket(server: Server, opts: SocketOptions): () => Promise
     const meta = admission.meta;
     let principal: Principal | undefined = admission.principal;
     const subscriptions = new Map<string, Subscription>();
+    let mobileWatch: MobileWatch | undefined;
     const send = (message: ResponseMessage | NotificationMessage): void => {
       if (ws.readyState === ws.OPEN) ws.send(JSON.stringify(resourceResponseForPublication(message)));
     };
@@ -127,6 +143,15 @@ export function attachSocket(server: Server, opts: SocketOptions): () => Promise
     const stopAll = (): void => {
       for (const subscription of subscriptions.values()) subscription.stop();
       subscriptions.clear();
+      mobileWatch?.stop();
+      mobileWatch = undefined;
+    };
+    /** End this connection for a reason that is not a dead credential. Nothing is sent after it. */
+    const end = (code: number, reason: string): void => {
+      principal = undefined;
+      stopAll();
+      clearInterval(timer);
+      ws.close(code, reason);
     };
 
     /**
@@ -145,8 +170,20 @@ export function attachSocket(server: Server, opts: SocketOptions): () => Promise
       ws.close(CLOSE_AUTH_INVALID, "AUTH_INVALID");
       return undefined;
     };
-    const timer = setInterval(() => void current(), opts.gate.revalidateMs);
+    const timer = setInterval(() => {
+      // An idle feed still learns that its enrollment was revoked or its policy changed.
+      if (current()) mobileWatch?.check();
+    }, opts.gate.revalidateMs);
     timer.unref?.();
+
+    // One socket per enrollment: the newer connection wins, and the older one is closed.
+    const enrollmentId = admission.principal.device?.enrollmentId;
+    const supersede = (): void => end(MOBILE_CLOSE_CODES.superseded, "MOBILE_SUPERSEDED");
+    if (enrollmentId !== undefined) {
+      const older = deviceSockets.get(enrollmentId);
+      deviceSockets.set(enrollmentId, supersede);
+      older?.();
+    }
 
     ws.on("message", (data: unknown) => {
       void (async () => {
@@ -253,6 +290,44 @@ export function attachSocket(server: Server, opts: SocketOptions): () => Promise
           }
         }
 
+        const feed = opts.ctx.mobile?.feed;
+        if (msg.method === MOBILE_WATCH_METHOD && opts.ctx.mobile && feed) {
+          try {
+            const authority = feed.authority(who);
+            // Who is asking, the rate limit and the parameters, all before anything is attached.
+            const admitted = opts.ctx.mobile.facade.watch(msg.params, authority);
+            if (ws.readyState !== ws.OPEN || !current()) return;
+            // One feed per connection: a second call answers the same and starts nothing.
+            if (!mobileWatch) {
+              const watch = new MobileWatch({
+                source: opts.source,
+                authority,
+                allows: (principal, method, params) => feed.allows(principal, method, params),
+                send,
+                onEnded: (reason) => {
+                  // A dead credential is `current`'s to close, with 4401 like any other socket.
+                  if (!current()) return;
+                  if (reason === "forbidden") end(MOBILE_CLOSE_CODES.forbidden, "AUTH_FORBIDDEN");
+                  else end(1011, "MOBILE_UNAVAILABLE");
+                },
+                ...(opts.ctx.liveInputs ? { liveInputs: opts.ctx.liveInputs } : {}),
+                ...(opts.mobileIntervalMs === undefined ? {} : { intervalMs: opts.mobileIntervalMs }),
+              });
+              // Attached in this turn, before the answer: a change after the answer is heard.
+              watch.start(admitted.viewer);
+              mobileWatch = watch;
+            }
+            return send({ kind: "response", id: msg.id, ok: true, result: admitted.result });
+          } catch (e) {
+            return send({
+              kind: "response",
+              id: msg.id,
+              ok: false,
+              error: isProtocolFault(e) ? e.toJSON() : describeError(e),
+            });
+          }
+        }
+
         if (msg.method === UNSUBSCRIBE_METHOD) {
           const params = UnsubscribeParamsSchema.safeParse(msg.params ?? {});
           if (!params.success) return fail(msg.id, "PROTOCOL_MESSAGE", `invalid params for '${UNSUBSCRIBE_METHOD}'`);
@@ -273,6 +348,8 @@ export function attachSocket(server: Server, opts: SocketOptions): () => Promise
     ws.on("close", () => {
       clearInterval(timer);
       stopAll();
+      if (enrollmentId !== undefined && deviceSockets.get(enrollmentId) === supersede)
+        deviceSockets.delete(enrollmentId);
     });
   });
 

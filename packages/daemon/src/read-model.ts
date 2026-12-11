@@ -24,6 +24,7 @@
  * and trees stay current the same way.
  */
 import { createHash } from "node:crypto";
+import { presentationRevision } from "./operator-commands.js";
 import { isDeepStrictEqual } from "node:util";
 
 const sha256Hex = (bytes: Buffer): string => createHash("sha256").update(bytes).digest("hex");
@@ -1298,6 +1299,8 @@ export class ReadModel {
     return {
       id: request.id,
       ...(live ? { live } : {}),
+      // A durable gate's revision as shown (#474); a live ask binds its own exact identity.
+      ...(live ? {} : { presentationRevision: presentationRevision(request) }),
       kind: request.kind,
       question: request.question,
       // The whole `GateOption` travels as of protocol 1.4 (#161): the id is what

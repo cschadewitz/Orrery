@@ -112,6 +112,10 @@ public enum OrreryColorToken: String, Sendable, CaseIterable {
     case riskHigh = "risk-high"
     /// Risk matrix cell ground for the core level critical: from the plan's thresholds.critical up (16–25 on the default 5×5). Carries ink-primary and a hatched overlay so the band survives greyscale.
     case riskSevere = "risk-severe"
+    /// The light ground and quiet zone of a code a camera reads: the device pairing QR code in Settings. The same in both themes on purpose, because phone scanners expect dark modules on a light ground and an inverted code fails on some of them. Carries scan-module only, and stands as its own block on surface-canvas, surface-base, surface-raised or surface-sunken.
+    case scanGround = "scan-ground"
+    /// The dark modules of a code a camera reads, on scan-ground only. The same in both themes, for the reason scan-ground gives.
+    case scanModule = "scan-module"
 
     public func rgba(_ theme: OrreryTheme) -> OrreryRGBA {
         switch theme {
@@ -166,6 +170,8 @@ public enum OrreryColorToken: String, Sendable, CaseIterable {
         case .riskModerate: OrreryRGBA(0xf6, 0xef, 0xd8, 0xff)
         case .riskHigh: OrreryRGBA(0xf8, 0xe4, 0xd4, 0xff)
         case .riskSevere: OrreryRGBA(0xf8, 0xda, 0xd6, 0xff)
+        case .scanGround: OrreryRGBA(0xff, 0xff, 0xff, 0xff)
+        case .scanModule: OrreryRGBA(0x1e, 0x1b, 0x16, 0xff)
         }
     }
 
@@ -215,6 +221,8 @@ public enum OrreryColorToken: String, Sendable, CaseIterable {
         case .riskModerate: OrreryRGBA(0x30, 0x2a, 0x13, 0xff)
         case .riskHigh: OrreryRGBA(0x38, 0x25, 0x1a, 0xff)
         case .riskSevere: OrreryRGBA(0x3d, 0x1f, 0x1c, 0xff)
+        case .scanGround: OrreryRGBA(0xff, 0xff, 0xff, 0xff)
+        case .scanModule: OrreryRGBA(0x1e, 0x1b, 0x16, 0xff)
         }
     }
 }

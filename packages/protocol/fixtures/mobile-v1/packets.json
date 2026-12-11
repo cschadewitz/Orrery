@@ -2,7 +2,7 @@
   "session": {
     "schema": {
       "major": 1,
-      "minor": 0
+      "minor": 1
     },
     "kind": "session",
     "context": {
@@ -20,6 +20,9 @@
         "minor": 0
       },
       "mode": "read-only",
+      "policy": {
+        "mode": "read-only"
+      },
       "visibility": {
         "runs": "owned",
         "workflows": ["synthetic-workflow"]

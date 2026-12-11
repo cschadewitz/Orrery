@@ -70,7 +70,14 @@ import { judgeKeyStatus, judgeStatus } from "./judge-status.js";
 import { remotesModel, type RemotesSource } from "./delegation/remotes-model.js";
 import { memoryModel, type MemoryModelOptions } from "./memory-model.js";
 import { DevicesModel } from "./devices-model.js";
+import { MobileFacade, mobileDeviceAuthority, operatorMobileSource } from "./mobile-facade.js";
+import { MobileCommands, operatorMobileCommandHandlers } from "./mobile-commands.js";
 import type { DeviceRegistry } from "./auth/devices.js";
+import { MOBILE_OUTBOX_FILE, MobileOutbox, readPushHealth, type OutboxBoundary } from "./mobile-outbox.js";
+import { PushAddressBook } from "./push/addresses.js";
+import type { PushProvider } from "./push/provider.js";
+import { MobilePushRegistration } from "./push/registration.js";
+import { dirname, join } from "node:path";
 import type { JudgeKeyState } from "@orrery/protocol";
 import {
   HostResourceReadModel,
@@ -127,6 +134,21 @@ export interface DaemonOptions extends MethodContext {
     registry: DeviceRegistry;
     /** The push address file an enrollment's entry is deleted from when it is revoked. */
     pushFile?: string | undefined;
+    /** The attention outbox's journal (#475). Default: `mobile-outbox.json` beside `pushFile`. */
+    outboxFile?: string | undefined;
+    /**
+     * The push provider the attention outbox sends through (#475). Absent: phones can register
+     * an address, and nothing is sent.
+     */
+    push?:
+      | {
+          provider: PushProvider;
+          tickMs?: number | undefined;
+          now?: (() => Date) | undefined;
+          /** Test seam: where a pass may be stopped as a crash would stop it. */
+          boundary?: ((point: OutboxBoundary) => void | Promise<void>) | undefined;
+        }
+      | undefined;
   };
   /** Installed protected evidence reader; never a callback that attaches execution. */
   admissionExecutionSource?: ((runId: string) => Promise<AdmissionExecutionView | undefined>) | undefined;
@@ -175,6 +197,8 @@ export interface DaemonOptions extends MethodContext {
   methods?: MethodTable | undefined;
   /** Overridable so a test can close the agent-output batch window by hand. */
   batchMs?: number | undefined;
+  /** The `mobile.invalidated` coalescing window, for a test. Default one second. */
+  mobileIntervalMs?: number | undefined;
 }
 
 export interface DaemonHandle {
@@ -189,6 +213,8 @@ export interface DaemonHandle {
   close: () => Promise<void>;
   /** Bounded startup sweep; resolves only the original sealed credential, never a process owner. */
   recoverContinuations?: (() => Promise<void>) | undefined;
+  /** The attention outbox (#475), when a push provider was given. Stopped by `close`. */
+  mobileOutbox?: MobileOutbox | undefined;
 }
 
 const MAX_BODY_BYTES = 1_000_000;
@@ -344,6 +370,7 @@ export async function startDaemon(opts: DaemonOptions): Promise<DaemonHandle> {
     requestSubmissions: auth.mode === "token" ? opts.requestSubmissions : undefined,
     admissionRetries: auth.mode === "token" ? opts.admissionRetries : undefined,
     continuationAdmissions: auth.mode === "token" ? opts.continuationAdmissions : undefined,
+    operatorCommands: auth.mode === "token" ? opts.operatorCommands : undefined,
     submissionWorkspaceId: opts.submissionWorkspaceId,
     source: opts.source,
     liveInputs: opts.liveInputs,
@@ -713,6 +740,31 @@ export async function startDaemon(opts: DaemonOptions): Promise<DaemonHandle> {
       };
     };
   }
+  if (ctx.operatorCommands && ctx.submissionWorkspaceId && auth.mode === "token") {
+    const workspaceId = ctx.submissionWorkspaceId;
+    ctx.operatorCommandAuthority = async (invocation, permission) => {
+      const bound = principalOf(invocation);
+      const credentialId = bound?.principal.credentialId;
+      if (!bound || !credentialId) throw authRequired();
+      const principalId = bound.principal.id;
+      return {
+        principalId,
+        workspaceId,
+        authorize: async (command) => {
+          const current = auth.credentials.current(credentialId);
+          if (!current.ok) throw authInvalid();
+          const runId = (command as { runId?: unknown } | undefined)?.runId;
+          if (
+            current.principal.id !== principalId ||
+            !holds(current.principal, permission) ||
+            typeof runId !== "string" ||
+            !(await authorizer.runs.allows(current.principal, runId))
+          )
+            throw authForbidden();
+        },
+      };
+    };
+  }
   if (ctx.continuationAdmissions && ctx.submissionWorkspaceId && auth.mode === "token") {
     const workspaceId = ctx.submissionWorkspaceId;
     ctx.continuationAccess = async (invocation) => {
@@ -797,6 +849,20 @@ export async function startDaemon(opts: DaemonOptions): Promise<DaemonHandle> {
   }
   if (opts.remotesSource) ctx.remotes = remotesModel(opts.remotesSource);
   if (opts.memorySource) ctx.memory = memoryModel(opts.memorySource);
+  // The mobile command surface (#476, protocol 2.124) is served only beside the read facade, with
+  // the control model and #474's keyed operator commands it routes answer and cancel through.
+  const mobileServed = Boolean(
+    opts.devicesSource && opts.operatorSources?.leases && ctx.reads && identity && auth.mode === "token",
+  );
+  const mobileCommandsServed =
+    mobileServed &&
+    ctx.control !== undefined &&
+    ctx.submissionWorkspaceId !== undefined &&
+    ctx.operatorCommands !== undefined;
+  const pushFile = opts.devicesSource?.pushFile;
+  const outboxFile =
+    opts.devicesSource?.outboxFile ?? (pushFile ? join(dirname(pushFile), MOBILE_OUTBOX_FILE) : undefined);
+  let mobileOutbox: MobileOutbox | undefined;
   if (opts.devicesSource && identity && auth.mode === "token") {
     const credentials = auth.credentials;
     // The caller as it is now, re-read at each check: a credential revoked or narrowed while a
@@ -817,6 +883,8 @@ export async function startDaemon(opts: DaemonOptions): Promise<DaemonHandle> {
         workspaceId: identity.workspaceId,
         pushFile: opts.devicesSource.pushFile,
         audit: auth.audit,
+        commands: mobileCommandsServed,
+        ...(pushFile && outboxFile ? { pushHealth: () => readPushHealth(pushFile, outboxFile) } : {}),
       }),
       admin: (invocation) => {
         const recheck = (): Principal => {
@@ -837,6 +905,99 @@ export async function startDaemon(opts: DaemonOptions): Promise<DaemonHandle> {
         return { credentialId: principal.credentialId!, recheck: () => void recheck() };
       },
     };
+  }
+  // The mobile read facade (#472): with the devices source (so only with the flag on), and only
+  // when this daemon has what the facade reads: the operator read sources with a lease store,
+  // and the read model behind `inputs.list`.
+  const mobileReads = ctx.reads;
+  const mobileLeases = opts.operatorSources?.leases;
+  if (opts.devicesSource && opts.operatorSources && mobileLeases && mobileReads && identity && auth.mode === "token") {
+    const sources = opts.operatorSources;
+    // To read, never to act: a run that borrows its readers is visible, and nothing more.
+    const allowsRun = (principal: Principal, runId: string) => authorizer.runs.allows(principal, runId, "read");
+    const authority = mobileDeviceAuthority({ credentials: auth.credentials, registry: opts.devicesSource.registry });
+    const source = operatorMobileSource({
+      target: identity,
+      events: sources.events,
+      leases: mobileLeases,
+      allowsRun,
+      inputs: (scope) => mobileReads.inputsList({}, scope),
+      artifactRun: sources.artifactRun,
+      artifact: sources.artifact,
+    });
+    const addresses = pushFile ? new PushAddressBook(pushFile) : undefined;
+    const pushNow = opts.devicesSource.push?.now;
+    const devices = ctx.devices?.model;
+    // The feed needs somewhere to push to: the socket, which exists only with an event feed.
+    const watch = ctx.source !== undefined;
+    const facade = new MobileFacade({
+      identity,
+      protocol: PROTOCOL_VERSION,
+      allowsRun,
+      watch,
+      commands: mobileCommandsServed,
+      ...(devices ? { renew: (params, device) => devices.renew(params, device) } : {}),
+      source,
+    });
+    const workspaceId = ctx.submissionWorkspaceId;
+    const control = ctx.control;
+    const operatorCommands = ctx.operatorCommands;
+    const commands =
+      mobileCommandsServed && workspaceId && control && operatorCommands
+        ? new MobileCommands({
+            facade,
+            registry: opts.devicesSource.registry,
+            workspaceId,
+            audit: auth.audit,
+            // Each command acts as the device's own credential, with exactly the permission its
+            // kind needs within that credential's scope (`deviceCommandPrincipal`, the default):
+            // never another credential of the person.
+            handlers: operatorMobileCommandHandlers({
+              workspaceId,
+              // To act, not to read: a run that borrows its readers grants a restricted device nothing.
+              allowsRun: (principal, runId) => authorizer.runs.allows(principal, runId),
+              inputs: (principal, runId) => {
+                const visible = (id: string) => authorizer.runs.allows(principal, id, "read");
+                return mobileReads.inputsList({ runId }, { visible, artifactsVisible: visible });
+              },
+              getState: (runId) => control.executionOrchestrator.getState(runId),
+              control,
+              commands: operatorCommands,
+            }),
+          })
+        : undefined;
+    ctx.mobile = {
+      facade,
+      ...(commands ? { commands } : {}),
+      authority: (invocation) => authority.for(principalOf(invocation)?.principal),
+      ...(watch
+        ? {
+            feed: {
+              authority: (principal) => authority.for(principal),
+              allows: (principal, method, params) => authorizer.allowsMobileInvalidation(principal, method, params),
+            },
+          }
+        : {}),
+      ...(addresses ? { push: new MobilePushRegistration({ addresses, now: pushNow }) } : {}),
+    };
+    // The attention outbox (#475): only with a provider to send through. It reads what waits
+    // from the same projections `mobile.attention` answers from.
+    const push = opts.devicesSource.push;
+    if (push && addresses && outboxFile) {
+      mobileOutbox = new MobileOutbox({
+        file: outboxFile,
+        registry: opts.devicesSource.registry,
+        credentials: auth.credentials,
+        addresses,
+        provider: push.provider,
+        attention: source.attention,
+        allowsRun,
+        changes: opts.source,
+        now: push.now,
+        tickMs: push.tickMs,
+        boundary: push.boundary,
+      });
+    }
   }
   if (opts.hostResourceSource && identity && auth.mode === "token") {
     const resources = new HostResourceReadModel(identity, opts.hostResourceSource);
@@ -906,7 +1067,7 @@ export async function startDaemon(opts: DaemonOptions): Promise<DaemonHandle> {
         authorizer.checkOperation(latest.principal, method, true, binding.meta);
         return bindPrincipal({ ...invocation }, latest.principal, binding.meta);
       },
-      async invokeLegacy(name, params, invocation, expected) {
+      async invokeLegacy(name, params, invocation, expected, cancelGuard) {
         const binding = principalOf(invocation);
         const credentialId = binding?.principal.credentialId;
         if (!credentialId) throw authRequired();
@@ -919,7 +1080,11 @@ export async function startDaemon(opts: DaemonOptions): Promise<DaemonHandle> {
         return method.handle(
           method.params.parse(params),
           bindPrincipal(
-            { ...invocation, ...(expected ? { operatorDecisionTarget: expected } : {}) },
+            {
+              ...invocation,
+              ...(expected ? { operatorDecisionTarget: expected } : {}),
+              ...(cancelGuard ? { operatorCancelGuard: cancelGuard } : {}),
+            },
             latest.principal,
             binding.meta,
           ),
@@ -1179,6 +1344,7 @@ export async function startDaemon(opts: DaemonOptions): Promise<DaemonHandle> {
           gate: listenerGate,
           authorizer,
           ...(opts.batchMs === undefined ? {} : { batchMs: opts.batchMs }),
+          ...(opts.mobileIntervalMs === undefined ? {} : { mobileIntervalMs: opts.mobileIntervalMs }),
         })
       : undefined;
   const server: Server = createServer(handlerFor(gate));
@@ -1250,6 +1416,8 @@ export async function startDaemon(opts: DaemonOptions): Promise<DaemonHandle> {
           });
         }
       : undefined;
+  // Only once the daemon is up: a failed start leaves no timer behind.
+  mobileOutbox?.start();
   return {
     host,
     port,
@@ -1257,11 +1425,13 @@ export async function startDaemon(opts: DaemonOptions): Promise<DaemonHandle> {
     ...(recoverContinuations ? { recoverContinuations } : {}),
     ...(detachSocket ? { socketUrl: socketUrlFor(url) } : {}),
     ...(ingress ? { ingressSocket: ingress.path } : {}),
+    ...(mobileOutbox ? { mobileOutbox } : {}),
     close: () => {
       closing ??= Promise.resolve().then(async () => {
         // Automatic admission attachment verifies durable receipts outside the
         // RPC handler. Fence it now and retain its reads through settlement.
         const admissionsStopped = opts.admissionRetries?.close();
+        const outboxStopped = mobileOutbox?.close();
         // Stop accepting HTTP immediately; upgraded connections need separate closure.
         const stopped = new Promise<void>((resolve, reject) => {
           server.close((e) => (e ? reject(e) : resolve()));
@@ -1277,6 +1447,7 @@ export async function startDaemon(opts: DaemonOptions): Promise<DaemonHandle> {
         // Handler rejection still settles its work. Dispatch retains the original error.
         await Promise.allSettled(pending);
         await admissionsStopped;
+        await outboxStopped;
       });
       return closing;
     },

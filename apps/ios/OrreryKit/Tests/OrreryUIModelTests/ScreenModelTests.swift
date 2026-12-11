@@ -4,6 +4,7 @@
 import Foundation
 import OrreryDesign
 import OrreryFixtures
+import OrreryPush
 import OrrerySession
 import OrreryUI
 import OrreryWire
@@ -14,6 +15,24 @@ final class ScreenModelTests: XCTestCase {
 
     func source() throws -> FixtureDataSource {
         try FixtureDataSource(directory: Fixtures.directory)
+    }
+
+    /// The app badge is the daemon's waiting count, never a tally and never a push's number.
+    func testTheBadgeIsTheServersCount() throws {
+        let source = try source()
+        let snapshot = source.snapshot(.connected)
+        XCTAssertEqual(AlertsModel.badge(snapshot), source.attention.data.waiting)
+        XCTAssertNil(AlertsModel.badge(CompanionSnapshot()))
+    }
+
+    func testTheAlertWordsArePlain() {
+        let words = AlertsModel.explanation + [AlertsModel.explanationTitle, AlertsModel.allow, AlertsModel.notNow]
+            + [AlertAuthorization.undecided, .allowed, .quiet, .refused].map(AlertsModel.status)
+        for line in words {
+            XCTAssertFalse(line.contains("!"), line)
+            XCTAssertEqual(line.first.map { String($0) }, line.first.map { String($0).uppercased() }, line)
+        }
+        XCTAssertTrue(AlertsModel.explanation.joined().contains("only how many things wait"))
     }
 
     func testTheFixturesLoadThroughTheStrictDecoder() throws {

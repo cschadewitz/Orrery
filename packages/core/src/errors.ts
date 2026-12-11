@@ -104,6 +104,22 @@ export type OrreryErrorCode =
   | "DEVICE_PAIRING"
   /** No enrolled device and no open pairing has that enrollment id (#472). */
   | "DEVICE_NOT_FOUND"
+  /**
+   * A `mobile.*` read could not be answered just now (#472, protocol 2.121). It says nothing
+   * about why: the cause never leaves the daemon. `details` is `{ retryable: true }`.
+   */
+  | "MOBILE_UNAVAILABLE"
+  /**
+   * One enrollment called `mobile.*` more often than its allowance (#472, protocol 2.122).
+   * `details` is `{ retryable: true }`: wait, then ask again.
+   */
+  | "MOBILE_RATE_LIMITED"
+  /**
+   * A mobile command was refused before it had any effect (#476, protocol 2.124). `details` is
+   * `{ retryable: false, reason }`, `reason` one of `MOBILE_COMMAND_REFUSALS` in
+   * `@orrery/protocol`; the message is fixed and never says more.
+   */
+  | "MOBILE_COMMAND_REFUSED"
   | "DEPENDENCY_CYCLE"
   | "STORE_LOCK_TIMEOUT"
   /** A lock holder found, just before committing, that its lock had been recovered by another process. */

@@ -279,3 +279,39 @@ extension JSONValue {
         }
     }
 }
+
+/// Tests/Vectors/pairing-vectors.json: bytes computed by the daemon's own TypeScript
+/// (generate-pairing-vectors.ts), read with the strict reader.
+public enum PairingVectors {
+    public static let value: JSONValue = {
+        var url = URL(fileURLWithPath: #filePath)
+        url.deleteLastPathComponent()
+        url.deleteLastPathComponent()
+        let data = try! Data(contentsOf: url.appendingPathComponent("Vectors/pairing-vectors.json"))
+        guard case .success(let value) = StrictJSONReader.read([UInt8](data), maxDepth: 64, maxBytes: 1 << 22) else {
+            fatalError("pairing-vectors.json does not read")
+        }
+        return value
+    }()
+
+    public static func string(_ value: JSONValue?) -> String {
+        guard case .string(let text)? = value else { fatalError("not a string") }
+        return text
+    }
+
+    public static func list(_ name: String) -> [JSONValue] {
+        guard case .array(let items)? = value[member: name] else { fatalError("no \(name)") }
+        return items
+    }
+
+    public static func hex(_ text: String) -> [UInt8] {
+        var out: [UInt8] = []
+        var index = text.startIndex
+        while index < text.endIndex {
+            let next = text.index(index, offsetBy: 2)
+            out.append(UInt8(text[index..<next], radix: 16)!)
+            index = next
+        }
+        return out
+    }
+}
