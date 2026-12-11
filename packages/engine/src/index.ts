@@ -65,6 +65,7 @@ export * from "./lifecycle/index.js";
 // (#1937), which nothing constructs yet but its tests.
 export * from "./hooks/envelope.js";
 export * from "./hooks/match.js";
+export * from "./hooks/gate-hooks-completion.js";
 export * from "./hooks/delivery-id.js";
 export * from "./hooks/launch.js";
 export * from "./hooks/dispatcher.js";

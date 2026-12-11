@@ -13,6 +13,7 @@ export * from "./daemon-records.js";
 export * from "./deliveries.js";
 export * from "./replay.js";
 export * from "./subscription.js";
+export * from "./completion-gates.js";
 export * from "./bus.js";
 export * from "./gates.js";
 export * from "./plugin-lifecycle.js";
