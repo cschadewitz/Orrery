@@ -7,6 +7,7 @@ import {
   TriggerSummaryViewSchema,
   TriggerEffectViewSchema,
   TriggersGetParamsSchema,
+  TriggersSetEnabledParamsSchema,
   TriggersListParamsSchema,
   TRIGGER_LANES_MAX,
   TRIGGERS_LIST_LIMIT_MAX,
@@ -103,5 +104,17 @@ describe("triggers.changed", () => {
     const params = { subscriptionId: "s1", bindingId: "fb_1", kind: "lane", prNumber: 42, at: "2026-12-10T12:00:00Z" };
     expect(parseNotification({ method: TRIGGERS_CHANGED, params })).toEqual({ method: TRIGGERS_CHANGED, params });
     expect(parseNotification({ method: TRIGGERS_CHANGED, params: { ...params, kind: "other" } })).toBeUndefined();
+  });
+});
+
+describe("triggers.setEnabled", () => {
+  it("cancels only with a pause", () => {
+    const at = { bindingId: "fb_1", revision: 3 };
+    expect(TriggersSetEnabledParamsSchema.safeParse({ ...at, enabled: false, cancel: true }).success).toBe(true);
+    expect(TriggersSetEnabledParamsSchema.safeParse({ ...at, enabled: true, cancel: true }).success).toBe(false);
+    expect(TriggersSetEnabledParamsSchema.safeParse({ bindingId: "fb_1" }).success).toBe(false);
+    // The revision the caller read is required: a change never applies to a binding it did not see.
+    expect(TriggersSetEnabledParamsSchema.safeParse({ bindingId: "fb_1", enabled: false }).success).toBe(false);
+    expect(TriggersSetEnabledParamsSchema.safeParse({ ...at, revision: 0, enabled: false }).success).toBe(false);
   });
 });

@@ -13,6 +13,7 @@ export * from "./memory-usage.js";
 export * from "./durable-inbox.js";
 export * from "./effect-outbox.js";
 export * from "./feedback-binding-store.js";
+export * from "./intake-journal.js";
 export * from "./user-memory-home.js";
 export * from "./coordinator-store.js";
 export * from "./workflow-store.js";
