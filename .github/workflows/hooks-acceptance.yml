@@ -1,10 +1,12 @@
 # Hooks acceptance (#1948, H17; docs/hooks.md): the hooks suites against real processes on
 # GitHub-hosted Linux and Windows. It starts with the command runner (#1935). On Linux every case
 # starts its program: every exit path, the payload on stdin only, the allow-listed environment, the
-# process-tree stop, and descendants left running after the program exits (in its group, after
-# setsid, with an empty environment), which must never count as a success. On Windows, where the
-# runner has no containment it can read back and refuses command hooks, the same cases run and
-# check that refusal. Later phases add their suites here.
+# process-tree stop, descendants left running after the program exits (in its group, after
+# setsid, with an empty environment), which must never count as the hook's answer, and one that
+# escapes the /proc scan, whose result must stay `observed` and be refused by
+# requireVerifiedCompletion. Passing covers these cases; it does not prove containment. On Windows,
+# where the runner has not even that scan and refuses command hooks, the same cases run and check
+# that refusal. Later phases add their suites here.
 name: Hooks acceptance
 
 on:

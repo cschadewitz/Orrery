@@ -15,19 +15,23 @@
  * 4. Read the hook's secret references (`resolveHookSecretEnv`), after one use check.
  * 5. Make a fresh owner-only scratch directory; build the allow-listed environment.
  * 6. Start the program leading a session of its own, write the envelope to stdin and close it.
- * 7. Wait until it has exited and both output pipes have closed, then read `/proc` for anything
- *    of the hook's still running (`hookProcessTree`). Something left is a failure
- *    (`left-running`), found as soon as the program exits, and is stopped. At the timeout, at the
- *    caller's signal, or as soon as stdout passes 64 KiB, the same stop: SIGTERM, then SIGKILL
+ * 7. Wait until it has exited and both output pipes have closed, then scan `/proc` for anything
+ *    of the hook's still running (`hookProcessTree`). Something found is a failure
+ *    (`left-running`), looked for as soon as the program exits, and is stopped. At the timeout, at
+ *    the caller's signal, or as soon as stdout passes 64 KiB, the same stop: SIGTERM, then SIGKILL
  *    after two seconds, to the program's group and to every process found
- *    (`stopHookProcessTree`). A stop whose end is not seen is reported as `unknown`. Success needs
- *    the exit, both pipes closed and nothing left, all seen.
- * 8. Remove the scratch directory once that end is seen (it is kept when it is `unknown`, since
+ *    (`stopHookProcessTree`). A stop whose end is not seen is `completion: unknown`. The hook's
+ *    own decision is read only after the exit, both pipes closed and a scan that found nothing;
+ *    that is `completion: observed`, a provisional observation and not containment
+ *    (`completion.ts`): the scan cannot see every way a descendant can leave.
+ * 8. Remove the scratch directory unless the completion is `unknown` (it is then kept, since
  *    something may still be using it); give the slot back.
  *
- * The result's `decision` is what this run counts as at its event: the hook's own decision when it
- * succeeded, else `hookFailureDecision(event, onFailure)`. Nothing calls this yet but tests: the
- * dispatcher (#1937) will, with the pinned program (#1934) and the envelope's bytes (#1936).
+ * The result's `decision` is what this run would count as at its event: the hook's own decision
+ * when it gave one, else `hookFailureDecision(event, onFailure)`. No result of this route is
+ * `verified`, so `requireVerifiedCompletion` refuses every one, and a dispatcher must not act on
+ * one without it. Nothing calls this yet but tests: the dispatcher (#1937) will, with the pinned
+ * program (#1934) and the envelope's bytes (#1936), once #2073 gives a `verified` route.
  */
 import { performance } from "node:perf_hooks";
 import { tmpdir } from "node:os";
@@ -51,6 +55,7 @@ import {
 import type { ProcessExit } from "../host.js";
 import { captureHead, captureStdout, STDERR_HEAD_BYTES, stderrReason } from "./capture.js";
 import { hookCommandLine, HookCommandRefused, type HookCommandLine } from "./command-line.js";
+import type { HookCompletion } from "./completion.js";
 import { hookEnvironment } from "./environment.js";
 import { hookExitOutcome, type HookCommandFailure, type HookExitOutcome } from "./outcome.js";
 import { pinnedProgramMatches, type PinnedHookProgram } from "./pinned-program.js";
@@ -113,9 +118,13 @@ export interface HookRunnerOptions {
 }
 
 export interface HookCommandResult<E extends HookEventName = HookEventName> {
-  /** `blocked` is a success whose decision is stricter than `continue`. */
+  /**
+   * What the hook answered: `ok` (`continue`) and `blocked` (a decision stricter than `continue`)
+   * are its own answer; `failed` and `timeout` count as the failure decision. Says nothing about
+   * whether what it started has ended: that is `completion`.
+   */
   readonly outcome: "ok" | "blocked" | "failed" | "timeout";
-  /** What this run counts as at its event. */
+  /** What this run would count as at its event, once `requireVerifiedCompletion` passes it. */
   readonly decision: HookEventDecision<E>;
   /** The hook's reason (or its exit-2 stderr), redacted. Absent on a failure. */
   readonly reason?: string;
@@ -130,11 +139,12 @@ export interface HookCommandResult<E extends HookEventName = HookEventName> {
   readonly exitCode: number | null;
   readonly signal: NodeJS.Signals | null;
   /**
-   * `observed`: the program exited, both output pipes closed and nothing of the hook's was left
-   * running, all seen. `unknown`: it was stopped and that end was not seen; the scratch directory
-   * is then kept. `not-started`: no process was started.
+   * What is known of the end of everything the hook started (`completion.ts`). This route gives
+   * `observed` (provisional: the program exited, both pipes closed and a `/proc` scan found
+   * nothing), `unknown` (stopped, that end not seen; the scratch directory is then kept) or
+   * `not-started`; never `verified`.
    */
-  readonly ended: "observed" | "unknown" | "not-started";
+  readonly completion: HookCompletion;
   /** The first 2,000 characters of stderr, redacted. */
   readonly stderr: string;
   readonly scratchRemoved: boolean;
@@ -164,13 +174,13 @@ export async function runHookCommand<E extends HookEventName>(
   let stderr = "";
   let scratchRemoved = true;
   let exit: ProcessExit = { code: null, signal: null };
-  let ended: HookCommandResult["ended"] = "not-started";
+  let completion: HookCompletion = "not-started";
 
   const finish = (outcome: HookExitOutcome<E> | { ok: false; failure: HookCommandFailure; message: string }) => {
     const common = {
       exitCode: exit.code,
       signal: exit.signal,
-      ended,
+      completion,
       stderr,
       scratchRemoved,
       durationMs: Math.round(performance.now() - started),
@@ -187,7 +197,7 @@ export async function runHookCommand<E extends HookEventName>(
     }
     const answer: HookDecisionObject = redactSecretValues(outcome.decision as HookDecisionObject, needles);
     const decision = (answer.decision ?? "continue") as HookEventDecision<E>;
-    const success: HookCommandResult<E> = {
+    const answered: HookCommandResult<E> = {
       ...common,
       outcome: decision === "continue" ? "ok" : "blocked",
       decision,
@@ -195,7 +205,7 @@ export async function runHookCommand<E extends HookEventName>(
       ...(answer.context !== undefined ? { context: answer.context } : {}),
       ...(answer.note !== undefined ? { note: answer.note } : {}),
     };
-    return success;
+    return answered;
   };
   const failed = (failure: HookCommandFailure, message: string) => finish({ ok: false, failure, message });
 
@@ -295,8 +305,8 @@ export async function runHookCommand<E extends HookEventName>(
         // 6 and 7.
         return await runProcess(line, scratch, env);
       } finally {
-        // 8. Not while something of the hook's may still be using it. (`runProcess` sets `ended`.)
-        const end = ended as HookCommandResult["ended"];
+        // 8. Not while something of the hook's may still be using it. (`runProcess` sets `completion`.)
+        const end = completion as HookCompletion;
         scratchRemoved = end === "unknown" ? false : await removeHookScratch(scratch);
       }
     } finally {
@@ -348,9 +358,9 @@ export async function runHookCommand<E extends HookEventName>(
     child.stdin!.on("error", () => undefined);
     child.stdin!.end(request.envelope);
     const stopTree = async (): Promise<void> => {
-      if (await stopHookProcessTree(child, tree!, closed)) ended = "observed";
+      if (await stopHookProcessTree(child, tree!, closed)) completion = "observed";
       else {
-        ended = "unknown";
+        completion = "unknown";
         child.stdout?.destroy();
         child.stderr?.destroy();
       }
@@ -370,6 +380,7 @@ export async function runHookCommand<E extends HookEventName>(
       if (first.kind === "closed") {
         exit = first.value;
         // The pipes closing says only that nothing holds them; what closed them may still run.
+        // An empty scan is an observation, not proof: see `completion.ts`.
         let left: boolean;
         try {
           left = (await tree.members()).length > 0;
@@ -380,7 +391,7 @@ export async function runHookCommand<E extends HookEventName>(
           await stopTree();
           return stopFailure("left-running", "found after its output closed");
         }
-        ended = "observed";
+        completion = "observed";
         stderr = stderrReason(err.bytes(), needles);
         if (out.over) return failed("stdout-over-bound", "stdout is over 64 KiB");
         return finish(hookExitOutcome(request.event, first.value, out.bytes(), stderr));

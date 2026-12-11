@@ -1,12 +1,13 @@
 /**
  * Hooks (#1935, incubating flag `hooks`; docs/hooks.md "The `command` handler's contract"): a
- * command hook's process and everything it starts, and the evidence that all of it has ended.
+ * command hook's process and everything it starts, and what Orrery can observe of their end.
  *
- * A hook has finished only when Orrery has seen that nothing it started is still running. That
- * needs a containment Orrery can read back, so command hooks run only where there is one:
+ * This is an observation, not containment. An empty scan is reported as `completion: observed`,
+ * which is provisional and never authorizes a dispatch (`completion.ts`); containment whose end
+ * the kernel guarantees is #2073. Command hooks run only where there is at least this scan:
  *
  * - Linux: the program leads a new session and process group (`detached`), and the kernel's
- *   process table (`/proc`) is read to find what is left of it. A process belongs to the hook
+ *   process table (`/proc`) is scanned to find what is left of it. A process belongs to the hook
  *   when it started no earlier than the program and is in the program's session or process
  *   group, or carries this run's `ORRERY_HOOK_SCRATCH` in its environment, or has its working
  *   directory inside the scratch directory. So a descendant that closes its output, calls
@@ -18,13 +19,14 @@
  *
  * What it cannot see: a descendant that leaves the session and the process group, and also
  * drops the scratch path from its environment and its working directory (for example `setsid`
- * then `exec` with a cleared environment from another directory). That takes a deliberate
- * escape by trusted, pinned code; a pid namespace or cgroup would close it and is not used here.
+ * then `exec` with a cleared environment from another directory). The test suite starts one and
+ * checks that it is missed and that the result is still only `observed`. A pid namespace or
+ * cgroup would close this (#2073) and is not used here.
  *
  * A stop (`stopHookProcessTree`) signals the program's group while the program is not yet
  * reaped, and every member found by pid after checking its start time again, SIGTERM then
  * SIGKILL two seconds later, and reports whether the program's exit, both output pipes closing
- * and an empty member list were all seen within the grace.
+ * and an empty scan were all seen within the grace.
  */
 import { spawn, type ChildProcess } from "node:child_process";
 import { existsSync, readFileSync, realpathSync } from "node:fs";
@@ -38,11 +40,11 @@ export function hookContainmentRefusal(
   procReadable: () => boolean = () => existsSync("/proc/self/stat"),
 ): string | undefined {
   if (platform === "win32")
-    return "command hooks do not run on Windows yet: Orrery has no containment there that shows every process a hook starts has ended";
+    return "command hooks do not run on Windows yet: Orrery cannot find there every process a hook starts, nor contain them";
   if (platform !== "linux")
-    return `command hooks run only on Linux for now: on ${platform} Orrery cannot show that every process a hook starts has ended`;
+    return `command hooks run only on Linux for now: on ${platform} Orrery cannot find every process a hook starts, nor contain them`;
   if (!procReadable())
-    return "command hooks need /proc on Linux: without it Orrery cannot show that every process a hook starts has ended";
+    return "command hooks need /proc on Linux: without it Orrery cannot look for the processes a hook starts";
   return undefined;
 }
 

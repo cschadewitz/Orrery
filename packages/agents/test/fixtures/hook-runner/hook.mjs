@@ -18,11 +18,13 @@
  * - `orphan <file>`: the same, but then write an empty decision and exit 0, leaving the child
  *   holding the pipes.
  * - `sleep <ms>`: exit 0 after `<ms>` milliseconds (at most 30 s). Harmless and bounded.
- * - `detach <file> <ms> [setsid] [scrub]`: start a child of its own (`sleep <ms>`) with no stdin,
+ * - `detach <file> <ms> [setsid] [scrub] [away]`: start a child of its own (`sleep <ms>`) with no stdin,
  *   stdout or stderr of the hook's, write `{ pid }` of that child to `<file>`, then write an empty
  *   decision and exit 0, leaving the child running with every pipe closed. `setsid`: the child
  *   leads a new session (out of the hook's session and process group). `scrub`: it also starts
  *   with an empty environment, so only its working directory, the scratch, ties it to the hook.
+ *   `away`: it also starts in the file system's root, so nothing Orrery scans for ties it to the
+ *   hook (the gap docs/hooks.md names).
  */
 import { spawn } from "node:child_process";
 import { statSync, writeFileSync } from "node:fs";
@@ -81,6 +83,7 @@ switch (mode) {
     const child = spawn(process.execPath, [fileURLToPath(import.meta.url), "sleep", rest[1]], {
       stdio: "ignore",
       detached: rest.includes("setsid"),
+      ...(rest.includes("away") ? { cwd: "/" } : {}),
       ...(rest.includes("scrub") ? { env: {} } : {}),
     });
     writeFileSync(rest[0], JSON.stringify({ pid: child.pid }));
