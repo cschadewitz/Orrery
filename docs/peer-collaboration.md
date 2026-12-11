@@ -72,7 +72,29 @@ delegated to another daemon through the bridge.
 
 ## Inspect and cancel
 
-_Filled in by pull requests C1 to C4 (#377)._ `orrery peers` and the Messages tab on Runs.
+_Cancel and the app's Messages tab are filled in by pull requests C3 and C4 (#377)._
+
+An operator reads peer collaboration through the daemon (protocol 2.100). Each read needs
+`runs.read` on the run, and names any run of the tree: the daemon answers for its root run's
+scope. A run, participant or message the caller may not see answers exactly as one that does not
+exist. Reads never wake an agent or change a delivery.
+
+```sh
+orrery peers list <runId>                         # participants: presence, delivery mode, generation, queue
+orrery peers messages <runId> [--participant <id>] [--state pending|claimed|received|...]
+orrery peers show <messageId> --run <runId>       # one message with its body
+```
+
+- **Participants** show presence (`listening`, `busy`, `idle`, `disconnected`, `terminal`,
+  `unknown`), the delivery mode the open session supports (`tools`, `checkpoint`, `none`), whether
+  the node accepts steer messages, the generation, and the queue: live deliveries and the oldest
+  one's age. A queue this daemon cannot see (a run another process drives) is `unknown`, never 0.
+- **Messages** list metadata and each recipient's delivery state, attempts and reason. Bodies
+  appear only in `orrery peers show`, and artifact references only to a caller with
+  `artifacts.read` that may read the referenced run. `received` is receipt and `acknowledged` is
+  the agent's `inbox_ack`; neither means the agent agreed.
+- **`peers.changed`** tells a subscribed client that a run tree's peers changed. It names no
+  participant or message; the client reads again.
 
 ## Recovery
 
@@ -86,6 +108,8 @@ _Filled in by pull request C6 (#377), with the evidence from #1856._
 | Address and digest derivation (`node:crypto`) | `packages/core/src/peers/address.ts` |
 | `PeerToolHandlers`, tool descriptions, fixed refusal texts, the delivered-message notice | `packages/agents/src/peer-tools.ts` |
 | Wire views, method params and results, `peers.changed` (reads registered at 2.100) | `packages/protocol/src/peers.ts` |
+| The operator read model over `PeerService` | `packages/daemon/src/peers-model.ts` |
+| `orrery peers` | `packages/cli/src/commands/peers.ts` |
 | An in-memory `PeerService` for tests | `FakePeerService` in `packages/testing/src/peers/` |
 
 Protocol minors for this work are reserved on the branch as 2.100 to 2.105 and renumbered above
