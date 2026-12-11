@@ -175,6 +175,7 @@ import {
   type PermissionRuleRecord,
   type ProtectedPaths,
 } from "./permissions.js";
+import type { ToolHooks } from "./tool-hooks.js";
 import type { JudgePermission } from "./review-judge/plain-rule.js";
 import {
   codexAccountContinuity,
@@ -264,6 +265,11 @@ export interface OpenCodexAppServerSessionOptions {
   policyProtectedPaths?: ProtectedPaths;
   /** The judge for plain-language rules: command advice, as on the ACP route (#701). */
   judgePermission?: JudgePermission;
+  /**
+   * The owner's `tool.pre` and `permission.request` hooks (#1939, incubating flag `hooks`): asked
+   * on each ask Codex sends, after the policy and the judge, only ever to make it stricter.
+   */
+  toolHooks?: ToolHooks | undefined;
   /**
    * The experimental classes this route reads, each used only alongside `judgePermission`:
    * - `command`: advice on a command ask; a person answers.
@@ -2101,6 +2107,7 @@ export async function openCodexAppServerSession(opts: OpenCodexAppServerSessionO
             : {}),
           scope: evalScope,
           ...(judged ? { judged } : {}),
+          ...(opts.toolHooks ? { toolHooks: opts.toolHooks } : {}),
         });
         opts.onPermission?.({
           toolCallId: effect.request.toolCall.toolCallId,
@@ -2125,6 +2132,8 @@ export async function openCodexAppServerSession(opts: OpenCodexAppServerSessionO
             call: effect.call,
             signal: invocation.signal,
             scope: evalScope,
+            // Each effect is shown to the owner's hooks (#1939): a deny refuses them all, an ask needs the person.
+            ...(opts.toolHooks ? { toolHooks: opts.toolHooks } : {}),
           });
           opts.onPermission?.({
             toolCallId: effect.request.toolCall.toolCallId,
@@ -4100,6 +4109,7 @@ export async function openCodexAppServerSession(opts: OpenCodexAppServerSessionO
             : {}),
           scope: evalScope,
           ...(judged ? { judged } : {}),
+          ...(opts.toolHooks ? { toolHooks: opts.toolHooks } : {}),
         });
         decision = resolved.decision;
         opts.onPermission?.({ toolCallId, title, decision, ...(resolved.rule ? { rule: resolved.rule } : {}) });

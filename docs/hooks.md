@@ -238,12 +238,57 @@ anything a hook wrote. The `hook.ran` event (`packages/core/src/events/hook-ran.
 and is withheld from readers before 2.131; the dispatcher tells its `ran` listener each delivery it
 ends, and `hookRanEvent` (`packages/engine/src/hooks/ran.ts`) turns a run's into the event's
 payload. Nothing appends it yet: the dispatcher is not wired into `orrery serve`. An
-`agent.permission` rule's `hooks` and a permission ask's `context.hook` (`HookAskNoteSchema`) have
-their schemas for the gates (#1939) to write; the lifecycle bus carries the rule's `hooks` into
+`agent.permission` rule's `hooks` and a permission ask's `context.hook` (`HookAskNoteSchema`) are
+written by the tool gates (#1939, below); the lifecycle bus carries the rule's `hooks` into
 `permission.decided`. Trust changes made by `orrery hooks trust` in another process do not send
 `hooks.changed` until trust moves into the daemon (#1944).
 
-`packages/engine/test/hooks-dispatcher-1937.test.ts` covers this with deterministic injection points
+**The tool gates (#1939).** `tool.pre` and `permission.request` hooks are asked where Orrery decides a
+tool call in its own process, through `ToolHooks` (`packages/agents/src/tool-hooks.ts`, exported
+from `@orrery/agents`), which a session takes as `toolHooks`. The engine's `HookToolGate`
+(`packages/engine/src/hooks/tool-gate.ts`) is one: the run's hooks, matched per call, each run
+through `hookLaunch` (trusted afresh, its pinned copy only, outside every directory agents can
+write), `buildHookEnvelope` and the command runner, folded with `runGates`. The orchestrator takes a
+factory for it (`OrchestratorOptions.toolHooks`, given the run, the agent and the session's current
+step); **nothing in `orrery serve` sets it yet**, so no daemon runs a gate hook: wiring it needs
+the same per-run hooks, envelope context and writable roots the dispatcher waits on, and turning
+dispatch on is a separate decision. What holds wherever it is set:
+
+- **Order.** `resolvePermission` asks `tool.pre` after the protected paths, the rules, the sidecar,
+  the defaults and the judge, and only when they did not deny: a policy deny runs no hook and
+  discloses nothing to one. The routes: the Claude Agent SDK's `PreToolUse` callback (its answer
+  stands when Claude then asks through `canUseTool`, so the hooks are not asked twice about one
+  call), the ACP route's permission asks, Orrery's file gate and MCP relay (after a rule's or a
+  judge's allow too), and the Codex app-server's asks. Orrery's own tools (memory tools, the Claude
+  route's Orrery tools, state-only tools, `AskUserQuestion`) are not shown to them.
+- **Only stricter.** The hooks' answer is combined with Orrery's by strictness (`gateToolPre`):
+  `allow` can become `ask` or `deny`, `ask` only `deny`; an answer outside `continue`, `ask`,
+  `deny` is a failure. `permission.request` runs just before an ask is put to a person (never with
+  nobody to ask): a `deny` refuses the call, anything else leaves the ask as it was; a hook never
+  answers it, and an allow stays a one-time option. Nothing a hook says writes the sidecar.
+- **Fixed fail-closed.** An untrusted, revoked or edited hook, one in a writable directory, an
+  `http` hook (no handler until #1942), a refusal to run (no containment), a runner error, a
+  timeout, invalid output, an end that is not `completion: verified` (`requireVerifiedCompletion`),
+  a `hook.ran` that cannot be recorded, and the whole gate outlasting `deadlineMs` (each hook's
+  timeout plus 3 s) count as `deny` at `tool.pre` and as `continue` (the ask unchanged) at
+  `permission.request`.
+- **What is recorded.** `hook.ran` for each hook run, awaited before its answer is applied; the
+  `agent.permission` event's `rule.hooks` (reference, id, `ask` or `deny`) for the hooks that made
+  the decision stricter, with the decision `deny:hook` (or `deny:hook-failed`); and on an ask a
+  `tool.pre` hook raised from an allow, `context.hook` naming it. The agent is told a hook denied by
+  the hook's id (on the Claude route; ACP asks carry no reason). Never a hook's reason, note,
+  stdout or stderr: a `permission.request` `note` has no field before 2.132 and is dropped.
+- **Coverage.** A hook with `coverage: required` refuses a session on every route but the Claude
+  Agent SDK, naming the hook (`toolHooksSeeEveryCall`; [Agent hook coverage](agent-hook-coverage.md)
+  has the per-route column).
+
+`packages/agents/test/tool-hooks-1939.test.ts` (every policy decision against every hook answer,
+failures and hangs included), `packages/agents/test/claude-sdk-tool-hooks-1939.test.ts`,
+`packages/engine/test/hooks-tool-gate-1939.test.ts` (each fail-closed path with a stub runner and
+trust store) and `packages/engine/test/hooks-tool-gate-1939.e2e.test.ts` (a real ACP session)
+cover it.
+
+`packages/engine/test/hooks-dispatcher-1937.test.ts` covers the dispatcher with deterministic injection points
 (a held runner, a manual scheduler, a journal whose writes are cut as a power cut would): crashes
 before, during and after a hook run, a run that finishes while its hook still runs, backlog, skips,
 redaction with a canary, and, on Linux, the real runner on a pinned copy.
@@ -845,7 +890,7 @@ tool call -> protected paths -> config rules -> sidecar -> defaults -> judge (if
           -> answer (allow is still only ever a one-time option)
 ```
 
-- `agent.permission` will name the hooks that made a decision stricter, so the log says why.
+- `agent.permission` names the hooks that made a decision stricter, so the log says why (#1939).
 - **Coverage depends on the route.** `tool.pre` hooks will see every call on the Claude Agent SDK
   route, every call that reaches Orrery as an ask on ACP routes, every Codex app-server ask, and
   every call through Orrery's file gate and MCP relay. On the Claude ACP adapter and Codex ACP

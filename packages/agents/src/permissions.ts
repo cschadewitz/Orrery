@@ -43,6 +43,14 @@ import { readFile, rename, rm, writeFile } from "node:fs/promises";
 import { basename, dirname, isAbsolute, join, sep } from "node:path";
 import { revisionOf, withPolicyLock } from "./permission-file.js";
 import type { JudgedLane } from "./judged-lane.js";
+import {
+  gatePermissionRequest,
+  gateToolPre,
+  stricterDecision,
+  type ToolHookEntry,
+  type ToolHooks,
+  type ToolPreGated,
+} from "./tool-hooks.js";
 import { asPolicyCall, commandSource, type PolicyCall, type PolicyCallInput } from "./policy-call.js";
 import type * as acp from "@agentclientprotocol/sdk";
 import {
@@ -116,6 +124,18 @@ export interface PermissionContext {
    * consulted and the typed rules decide alone.
    */
   judged?: JudgedLane | undefined;
+  /**
+   * The owner's `tool.pre` and `permission.request` hooks (#1939, incubating flag `hooks`), asked
+   * after the policy and the judge, only when they did not deny, and only ever to make the decision
+   * stricter. Absent (the flag off, or no hooks), nothing changes.
+   */
+  toolHooks?: ToolHooks | undefined;
+  /**
+   * The route already asked `tool.pre` about this very call (the Claude Agent SDK's `PreToolUse`,
+   * the file gate, the MCP relay): its answer stands, the hooks are not asked again, and the
+   * decision is never weaker than it.
+   */
+  toolPre?: ToolPreGated | undefined;
 }
 
 /**
@@ -246,6 +266,8 @@ function judgedRecord(j: NonNullable<PermissionExplanation["judged"]>): NonNulla
 
 export interface PermissionRuleRecord {
   basis: PermissionExplanation["basis"];
+  /** The hooks that made this decision stricter (#1939): ids and `ask` or `deny` only. */
+  hooks?: ToolHookEntry[];
   layer?: PermissionRuleOrigin["layer"];
   index?: number;
   file?: number;
@@ -495,14 +517,61 @@ export async function resolvePermission(
       decision: "ask:expired",
       rule: permissionRuleRecord(explained),
     };
+  // The owner's `tool.pre` hooks (#1939): after the policy and the judge, never on a deny, only stricter.
+  const gated = ctx.toolPre
+    ? raisedBy(explained, ctx.toolPre)
+    : await gateToolPre(
+        ctx.toolHooks,
+        explained,
+        { call: decided, toolCallId: ctx.request.toolCall.toolCallId },
+        ctx.signal,
+      );
+  if (ctx.signal?.aborted)
+    return {
+      response: { outcome: { outcome: "cancelled" } },
+      decision: "ask:expired",
+      rule: withHooks(permissionRuleRecord(gated.explained), gated.hooks),
+    };
   // What decided it travels with the answer (#702), so the event says which rule it was.
-  return { ...(await answerPermission(explained, ctx)), rule: permissionRuleRecord(explained) };
+  const answered = await answerPermission(gated, ctx);
+  return {
+    response: answered.response,
+    decision: answered.decision,
+    rule: withHooks(permissionRuleRecord(gated.explained), [...(gated.hooks ?? []), ...(answered.hooks ?? [])]),
+  };
+}
+
+/** `explained` made at least as strict as a `tool.pre` answer the route already had (#1939). */
+function raisedBy(explained: PermissionExplanation, earlier: ToolPreGated): ToolPreGated {
+  const decision = stricterDecision(explained.decision, earlier.explained.decision);
+  if (decision === explained.decision) return { explained, before: explained.decision };
+  return {
+    explained: { ...explained, decision },
+    before: explained.decision,
+    ...(earlier.hooks ? { hooks: earlier.hooks } : {}),
+    ...(earlier.failed ? { failed: true as const } : {}),
+  };
+}
+
+/** `rule` with the hooks that made it stricter (#1939), when there are any. */
+export function withHooks(
+  rule: PermissionRuleRecord,
+  hooks: readonly ToolHookEntry[] | undefined,
+): PermissionRuleRecord {
+  if (!hooks || hooks.length === 0) return rule;
+  return { ...rule, hooks: hooks.slice(0, 8).map(({ hookRef, hookId, decision }) => ({ hookRef, hookId, decision })) };
+}
+
+/** Whether `gated` was raised to its decision by the hooks rather than by Orrery's policy. */
+function raisedByHooks(gated: ToolPreGated): boolean {
+  return gated.explained.decision !== gated.before;
 }
 
 async function answerPermission(
-  explained: PermissionExplanation,
+  gated: ToolPreGated,
   ctx: PermissionContext,
-): Promise<{ response: acp.RequestPermissionResponse; decision: string }> {
+): Promise<{ response: acp.RequestPermissionResponse; decision: string; hooks?: readonly ToolHookEntry[] }> {
+  const explained = gated.explained;
   // `decidePermission`'s own check, kept apart here so the decision can say why it denied.
   const guarded = explained.basis === "protected";
   const decision = explained.decision;
@@ -523,13 +592,40 @@ async function answerPermission(
         ? select(once, "allow")
         : { response: { outcome: { outcome: "cancelled" } }, decision: "allow:no-one-time-option" };
     }
-    case "deny":
-      return select(pick(options, ["reject_once", "reject_always"]), guarded ? "deny:protected" : "deny");
+    case "deny": {
+      // A hook's deny (#1939) is said apart from the policy's, and a failed hook apart from both.
+      const label = raisedByHooks(gated)
+        ? gated.failed
+          ? "deny:hook-failed"
+          : "deny:hook"
+        : guarded
+          ? "deny:protected"
+          : "deny";
+      return select(pick(options, ["reject_once", "reject_always"]), label);
+    }
     case "ask": {
       // Nothing to ask through: the run has no human-input channel at all. Say so in the
       // decision rather than logging a bare "cancelled", because "the policy wanted a person
       // and there was none" is the one a person reading the log has to act on (#140).
       if (!ctx.ask) return { response: { outcome: { outcome: "cancelled" } }, decision: "ask:no-answerer" };
+      // The owner's `permission.request` hooks (#1939), before the ask reaches a person: a deny
+      // refuses the call; anything else, a failure included, leaves the ask as it was.
+      const request = await gatePermissionRequest(
+        ctx.toolHooks,
+        {
+          call: ctx.call ?? ctx.request,
+          toolCallId: ctx.request.toolCall.toolCallId,
+          basis: explained.basis,
+          options,
+        },
+        ctx.signal,
+      );
+      if (ctx.signal?.aborted) return { response: { outcome: { outcome: "cancelled" } }, decision: "ask:expired" };
+      if (request.decision === "deny")
+        return {
+          ...select(pick(options, ["reject_once", "reject_always"]), "deny:hook"),
+          ...(request.hooks ? { hooks: request.hooks } : {}),
+        };
       const chosen = await permissionWhileLive(() => ctx.ask!(ctx.request, explained.judged), ctx.signal);
       if (ctx.signal?.aborted) return { response: { outcome: { outcome: "cancelled" } }, decision: "ask:expired" };
       const o = chosen ? options.find((x) => x.optionId === chosen) : undefined;

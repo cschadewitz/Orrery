@@ -66,10 +66,12 @@ import {
   loadEffectivePermissionPolicy,
   permissionRuleRecord,
   resolvePermission,
+  withHooks,
   type PermissionEvalContext,
   type PermissionRuleRecord,
   type ProtectedPaths,
 } from "../permissions.js";
+import { gateToolPre, type ToolHookEntry, type ToolHooks, type ToolPreGated } from "../tool-hooks.js";
 import type { PolicyCall } from "../policy-call.js";
 import type { TurnDeliverable } from "../session.js";
 import { explainFsCall, fsToolCall, stricterExplanation } from "../owned-fs-gate.js";
@@ -193,6 +195,8 @@ export const CLAUDE_SDK_DENIALS = {
   askedSince:
     "Orrery's permission policy now asks a person about this tool call, and nobody has answered it; it was denied.",
   failed: "Orrery could not decide this tool call; it was denied.",
+  /** An owner's `tool.pre` or `permission.request` hook (#1939) denied it, or failed, which counts as a deny. */
+  hook: "An owner's hook denies this tool call.",
   /** Claude's question (#1135): nobody in this run answers questions. */
   noQuestion: "Nobody can answer questions in this run; the question was not asked.",
   /** Claude's question is beyond the form Orrery shows. */
@@ -327,6 +331,12 @@ export interface ClaudeSdkPermissionBridgeOptions {
    * it, as on the ACP route. Omitted, no judge is asked anything.
    */
   judgePermission?: JudgePermission | undefined;
+  /**
+   * The owner's `tool.pre` and `permission.request` hooks (#1939, incubating flag `hooks`): asked in
+   * the `PreToolUse` callback after Orrery's policy, only when it did not deny, and only ever to make
+   * the decision stricter; their answer stands when Claude then asks through `canUseTool`.
+   */
+  toolHooks?: ToolHooks | undefined;
   /**
    * The experimental classes (#701 per-kind switches) on this route (#1146, #1147), each its own
    * judge with its own disclosure grant, each off unless the owner turned it on:
@@ -475,6 +485,12 @@ export function claudeSdkPermissionBridge(o: ClaudeSdkPermissionBridgeOptions): 
    * turn, another tool, other input, a second ask) is decided by a person only.
    */
   const workspaceScope = new Map<string, { turnId: string; tool: string; input: string; inside: boolean }>();
+  /**
+   * What the owner's `tool.pre` hooks said about each call in `PreToolUse` (#1939), by tool use id:
+   * Claude's ask through `canUseTool` is then never decided more loosely, and the hooks are not
+   * asked twice about one call. Only the current turn's, bounded like `workspaceScope`.
+   */
+  const hookedByToolUse = new Map<string, { turnId: string; gated: ToolPreGated }>();
   const scope: PermissionEvalContext = {
     workspaceCwd: o.cwd,
     ...(o.protectedPaths ? { protectedPaths: o.protectedPaths } : {}),
@@ -1078,6 +1094,40 @@ export function claudeSdkPermissionBridge(o: ClaudeSdkPermissionBridgeOptions): 
         isProtected ? "protected" : seen.unreadable ? "sidecar-unreadable" : "policy",
       );
     }
+    // The owner's `tool.pre` hooks (#1939): after the policy, on what it allowed or asks about
+    // (a call outside the workspace is an ask), and only ever stricter.
+    if (o.toolHooks) {
+      const before = explained.decision === "ask" || !inside ? "ask" : "allow";
+      const hooked = await gateToolPre(
+        o.toolHooks,
+        { ...explained, decision: before },
+        { call, toolCallId: toolUseId },
+        turn.signal,
+      );
+      if (o.liveTurn()?.id !== turn.id) {
+        record(call, toolUseId, "gate:turn-ended");
+        return gated(deny(CLAUDE_SDK_DENIALS.noTurn), "deny", "no-turn");
+      }
+      if (toolUseId) {
+        for (const [id, entry] of hookedByToolUse) if (entry.turnId !== turn.id) hookedByToolUse.delete(id);
+        while (hookedByToolUse.size >= WORKSPACE_SCOPE_LIMIT)
+          hookedByToolUse.delete(hookedByToolUse.keys().next().value!);
+        hookedByToolUse.set(toolUseId, { turnId: turn.id, gated: hooked });
+      }
+      if (hooked.explained.decision === "deny") {
+        record(
+          call,
+          toolUseId,
+          hooked.failed ? "gate:deny:hook-failed" : "gate:deny:hook",
+          withHooks(ruleOf(explained), hooked.hooks),
+        );
+        return gated(deny(hookDenial(hooked.hooks)), "deny", "hook");
+      }
+      if (hooked.explained.decision === "ask" && before === "allow") {
+        record(call, toolUseId, "gate:ask:hook", withHooks(ruleOf(explained), hooked.hooks));
+        return gated(askClaude("An owner's hook asks a person about this tool call."), "ask", "hook");
+      }
+    }
     // To Claude's ask, so `canUseTool` decides it: a call Claude would let through by itself
     // still reaches Orrery's answerer.
     if (explained.decision === "ask") {
@@ -1114,6 +1164,9 @@ export function claudeSdkPermissionBridge(o: ClaudeSdkPermissionBridgeOptions): 
     // Taken before anything is awaited, so no other ask for this use can draw on it.
     const where = workspaceScope.get(toolUseId);
     workspaceScope.delete(toolUseId);
+    // What the owner's hooks said about this very call in `PreToolUse` (#1939), taken once like `where`.
+    const hookedEntry = hookedByToolUse.get(toolUseId);
+    hookedByToolUse.delete(toolUseId);
     const parent = o.parentOf(toolUseId);
     // The roles this call is held to (#1141): as the hook found this very call, and from the id
     // Claude Code gives here. Two answers that differ place the caller nowhere: every role.
@@ -1211,6 +1264,9 @@ export function claudeSdkPermissionBridge(o: ClaudeSdkPermissionBridgeOptions): 
         call,
         signal: invocation.signal,
         scope,
+        // The hooks' answer from `PreToolUse` for this turn's call stands; without one they are asked here (#1939).
+        ...(o.toolHooks ? { toolHooks: o.toolHooks } : {}),
+        ...(hookedEntry && hookedEntry.turnId === turn.id ? { toolPre: hookedEntry.gated } : {}),
         ...(o.askPermission
           ? {
               ask: async (request: acp.RequestPermissionRequest, judged?: JudgedDecision) => {
@@ -1262,8 +1318,9 @@ export function claudeSdkPermissionBridge(o: ClaudeSdkPermissionBridgeOptions): 
       // This call only. No `updatedPermissions`: Claude remembers nothing, and asks again.
       return { behavior: "allow", updatedInput: asInput(toolInput), toolUseID: toolUseId };
     }
-    const message =
-      decision === "deny:protected"
+    const message = decision.startsWith("deny:hook")
+      ? hookDenial(rule?.hooks)
+      : decision === "deny:protected"
         ? CLAUDE_SDK_DENIALS.protected
         : decision === "deny"
           ? CLAUDE_SDK_DENIALS.policy
@@ -1980,4 +2037,10 @@ function withoutAllows(policy: PermissionPolicy): PermissionPolicy {
     default: policy.default === "allow" ? "ask" : policy.default,
     rules: policy.rules.filter((rule) => rule.decision !== "allow"),
   };
+}
+
+/** What Claude is told when an owner's hook denies a call (#1939): the hooks by id, never their own text. */
+function hookDenial(hooks: readonly ToolHookEntry[] | undefined): string {
+  const named = (hooks ?? []).filter((h) => h.decision === "deny").map((h) => h.hookId);
+  return named.length ? `${CLAUDE_SDK_DENIALS.hook} (hook ${named.join(", ")})` : CLAUDE_SDK_DENIALS.hook;
 }

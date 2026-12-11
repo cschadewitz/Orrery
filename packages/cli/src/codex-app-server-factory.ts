@@ -103,6 +103,8 @@ export function codexAppServerSessionOptions(
         }
       : {}),
     ...(options.onPermission ? { onPermission: options.onPermission } : {}),
+    // The owner's `tool.pre` and `permission.request` hooks (#1939), when the engine was given any.
+    ...(options.toolHooks ? { toolHooks: options.toolHooks } : {}),
     // Orrery's own step tools (#1173) in an ordinary session: the step's plan and its
     // deliverables. Not Orrery's read, which is admitted explicitly only (#1638 review). A code
     // review's session gets none (#1176).
