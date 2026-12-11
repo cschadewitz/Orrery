@@ -1419,6 +1419,18 @@ async function serveDaemon(ctx: CommandContext, installedPluginRelease?: Install
                 slots: app.orchestrator.sessionSlots,
                 scratchRoot: join(storeDir, "private-execution", "coordinator-scratch"),
               },
+              // Project memory for the coordinator (#1905): this daemon's own memory service, only
+              // when the `project-memory` flag constructed it.
+              ...(app.memory
+                ? {
+                    memory: {
+                      service: app.memory,
+                      workspace: workspaceId,
+                      settings: () => app.generations.effectiveConfig().memory,
+                      secrets: () => configuredGenerationSecrets(app.generations.current),
+                    },
+                  }
+                : {}),
             },
           },
         }
