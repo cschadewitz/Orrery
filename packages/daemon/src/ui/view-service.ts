@@ -10,15 +10,27 @@
  *   answers exactly as one that does not exist, on every method, with the same error.
  * - **A spec is validated before it is written and again when it is read.** `validateUiSpec` is
  *   the only thing that decides what a spec is; core carries it as opaque sealed JSON.
- * - **A save never changes what the person sees.** It appends a revision, recorded as the
- *   person's or as agent-authored (a tool surface); only the person's own `activate` moves the
- *   current revision, and only their own call keeps, pins, renames or deletes.
+ * - **A save never changes what the person sees.** It appends a revision; only the person's own
+ *   `activate` moves the current revision, and only their own call keeps, pins, renames or
+ *   deletes.
+ * - **Who wrote what comes from the verified call** (`UiCaller`, caller.ts; ADR 0016,
+ *   "Authority"). A save is recorded as the person's only when the call carries owner authority
+ *   (the credential holds `ui.manage`, on the person's own client) and as an agent's otherwise,
+ *   with the credential it came through. No params say either. The guard refuses a proposer
+ *   every method but the reads and `save`; this service refuses again, so a lifecycle change is
+ *   never written for a caller without owner authority.
+ * - **A view's thread comes from the verified call too** (#1973, protocol 2.144). An agent's
+ *   revision carries the route the daemon verified, and the coordinator thread only when the
+ *   daemon's own gateway made the call for that thread's session. `threadId` on a summary and
+ *   the `ui.views.list` filter read that and nothing a request said.
  * - **Bounded.** 100 views and 20 drafts an owner, 50 revisions a view (the journal drops the
  *   oldest that is neither current nor latest), and a draft nobody kept is removed 14 days after
  *   it last changed.
  * - **A comment is the person's own** (#1972, protocol 2.143). It is anchored to a revision the
- *   view holds and optionally to a node of that revision's spec, and only its owner resolves it.
- *   A revision may say which open comments it addresses; that marks them and resolves nothing.
+ *   view holds and optionally to a node of that revision's spec, and only its owner resolves it:
+ *   writing and resolving one need owner authority, as a lifecycle change does. A proposer reads
+ *   the comments, and a revision it saves may say which open ones it addresses; that marks them
+ *   and resolves nothing.
  *
  * Constructed only while the flag is on, and constructing it touches nothing on disk: the
  * journal's directory appears with the first save.
@@ -68,7 +80,9 @@ import {
   type UiViewsSaveResult,
 } from "@orrery/protocol";
 import { UI_VIEW_PURGE_REMAINS, type UiViewJournal, type UiViewPurgeResult } from "@orrery/store";
+import { authForbidden } from "../auth/errors.js";
 import type { UiChangeSource } from "../subscriptions.js";
+import type { UiCaller } from "./caller.js";
 import { uiFeedbackItem, uiSpecNodeIds } from "./feedback.js";
 
 const DAY_MS = 24 * 60 * 60 * 1000;
@@ -122,6 +136,36 @@ const missing = (viewId: string): OrreryError => invalid("missing", `no view ${v
 function required(actor: MutationActor | undefined): MutationActor {
   if (!actor) throw new OrreryError("NOT_SUPPORTED", "views need an authenticated caller");
   return actor;
+}
+
+/** The same for a write, which needs to know what the caller may do as well as who it is. */
+function requiredCaller(caller: UiCaller | undefined): UiCaller {
+  required(caller?.actor);
+  return caller!;
+}
+
+const credentialOf = ({ actor }: UiCaller) => (actor.credentialId ? { credentialId: actor.credentialId } : {});
+
+/**
+ * The author of a save, from the verified caller: the person with owner authority, an agent
+ * without it. The credential the call came through is recorded either way, and for an agent the
+ * route the daemon verified (#1973), with the thread only when its own gateway bound one.
+ */
+function authorOf(caller: UiCaller): Extract<UiViewAuthor, { kind: "person" | "agent" }> {
+  const principal = caller.actor.principalId;
+  return caller.authority === "owner"
+    ? { kind: "person", principal, ...credentialOf(caller) }
+    : { kind: "agent", principal, ...credentialOf(caller), ...(caller.via ? { via: { ...caller.via } } : {}) };
+}
+
+/**
+ * The person behind one of their own decisions (activate, pin, unpin, rename, delete). The guard
+ * has required `ui.manage`; this refuses again, so no such event is written for a proposer.
+ */
+function personOf(caller: UiCaller | undefined): Extract<UiViewAuthor, { kind: "person" }> {
+  const who = requiredCaller(caller);
+  if (who.authority !== "owner") throw authForbidden();
+  return { kind: "person", principal: who.actor.principalId, ...credentialOf(who) };
 }
 
 type Live = UiViewState & { view: UiView };
@@ -268,19 +312,16 @@ export class UiViewService {
 
   // Writes. Each is the caller's own, over a view the caller owns.
 
-  async save(params: UiViewsSaveParams, actor: MutationActor | undefined): Promise<UiViewsSaveResult> {
-    const owner = required(actor).principalId;
+  async save(params: UiViewsSaveParams, caller: UiCaller | undefined): Promise<UiViewsSaveResult> {
+    const who = requiredCaller(caller);
+    const owner = who.actor.principalId;
     // Before anything is read or queued: a spec that does not validate changes nothing.
     const check = validateUiSpec(params.spec);
     if (!check.ok) throw refusedSpec(check.issues);
     const { spec, digest } = sealUiSpec(check.spec);
-    // A tool surface's save is the agent's, whatever else it says; `via` (#1973) is the surface's
-    // own account of the route, kept with the record. Neither is authority: the view is the
-    // caller's own either way, and nothing an agent saves becomes current by itself.
-    const author: UiViewAuthor =
-      params.surface === "tool"
-        ? { kind: "agent", principal: owner, ...(params.via ? { via: { ...params.via } } : {}) }
-        : { kind: "person", principal: owner };
+    // From the call the guard verified and nothing the request said: the person's own save only
+    // with owner authority, an agent's for every other caller. Neither moves the current revision.
+    const author = authorOf(who);
     const note = params.note === undefined ? {} : { note: params.note };
     // The open comments this revision says it addresses (#1972). The journal checks each is one.
     const addresses = params.addresses === undefined ? {} : { addresses: [...params.addresses] };
@@ -327,29 +368,32 @@ export class UiViewService {
     });
   }
 
-  activate(params: UiViewsActivateParams, actor: MutationActor | undefined): Promise<UiViewResult> {
-    return this.change(actor, params.viewId, { type: "view.activated", payload: { revision: params.revision } });
+  activate(params: UiViewsActivateParams, caller: UiCaller | undefined): Promise<UiViewResult> {
+    return this.change(caller, params.viewId, { type: "view.activated", payload: { revision: params.revision } });
   }
 
-  pin(params: UiViewsPinParams, actor: MutationActor | undefined): Promise<UiViewResult> {
-    return this.change(actor, params.viewId, { type: "view.pinned", payload: {} });
+  pin(params: UiViewsPinParams, caller: UiCaller | undefined): Promise<UiViewResult> {
+    return this.change(caller, params.viewId, { type: "view.pinned", payload: {} });
   }
 
-  unpin(params: UiViewsPinParams, actor: MutationActor | undefined): Promise<UiViewResult> {
-    return this.change(actor, params.viewId, { type: "view.unpinned", payload: {} });
+  unpin(params: UiViewsPinParams, caller: UiCaller | undefined): Promise<UiViewResult> {
+    return this.change(caller, params.viewId, { type: "view.unpinned", payload: {} });
   }
 
-  rename(params: UiViewsRenameParams, actor: MutationActor | undefined): Promise<UiViewResult> {
-    return this.change(actor, params.viewId, { type: "view.renamed", payload: { title: params.title } });
+  rename(params: UiViewsRenameParams, caller: UiCaller | undefined): Promise<UiViewResult> {
+    return this.change(caller, params.viewId, { type: "view.renamed", payload: { title: params.title } });
   }
 
   /**
-   * The person's comment on a revision the view holds, or on one node of it (#1972). Recorded
-   * as the person's: no params say who wrote it, and nothing marks a comment as an agent's. The
-   * comment's id is the id of the journal event that recorded it.
+   * The person's comment on a revision the view holds, or on one node of it (#1972). Written
+   * only for a caller with owner authority, and refused before the view is looked for: a
+   * proposer reads the comments and writes none, so a comment is the person's because of the
+   * call it came through, not because the record says so. The comment's id is the id of the
+   * journal event that recorded it.
    */
-  async feedbackAdd(params: UiFeedbackAddParams, actor: MutationActor | undefined): Promise<UiFeedbackResult> {
-    const owner = required(actor).principalId;
+  async feedbackAdd(params: UiFeedbackAddParams, caller: UiCaller | undefined): Promise<UiFeedbackResult> {
+    const person = personOf(caller);
+    const owner = person.principal;
     const { viewId, nodeId } = params;
     return this.write(async () => {
       const { view } = this.owned(owner, viewId);
@@ -375,32 +419,38 @@ export class UiViewService {
         );
       const { state, event } = await this.appendEvent(viewId, {
         type: "view.feedback.added",
-        author: { kind: "person", principal: owner },
+        author: person,
         payload: { revision: revision.number, ...(nodeId === undefined ? {} : { nodeId }), text: params.text },
       });
       return this.feedbackResult(state, event.id);
     });
   }
 
-  /** The person says a comment is dealt with (#1972). Only they do: no revision resolves one. */
-  async feedbackResolve(params: UiFeedbackResolveParams, actor: MutationActor | undefined): Promise<UiFeedbackResult> {
-    const owner = required(actor).principalId;
+  /**
+   * The person says a comment is dealt with (#1972). Only they do: no revision resolves one, and
+   * a caller without owner authority is refused before the view is looked for.
+   */
+  async feedbackResolve(params: UiFeedbackResolveParams, caller: UiCaller | undefined): Promise<UiFeedbackResult> {
+    const person = personOf(caller);
+    const owner = person.principal;
     return this.write(async () => {
       this.owned(owner, params.viewId);
       const { state } = await this.appendEvent(params.viewId, {
         type: "view.feedback.resolved",
-        author: { kind: "person", principal: owner },
+        author: person,
         payload: { feedbackId: params.feedbackId },
       });
       return this.feedbackResult(state, params.feedbackId);
     });
   }
 
-  async delete(params: UiViewsDeleteParams, actor: MutationActor | undefined): Promise<UiViewsDeleteResult> {
-    const owner = required(actor).principalId;
+  async delete(params: UiViewsDeleteParams, caller: UiCaller | undefined): Promise<UiViewsDeleteResult> {
+    // Before the view is looked for: a proposer learns nothing about a view by asking to delete it.
+    const person = personOf(caller);
+    const owner = person.principal;
     return this.write(async () => {
       this.owned(owner, params.viewId);
-      const purged = await this.remove(params.viewId, { kind: "person", principal: owner }, undefined);
+      const purged = await this.remove(params.viewId, person, undefined);
       return {
         viewId: params.viewId,
         purged: purged.rewritten,
@@ -456,7 +506,7 @@ export class UiViewService {
   // Internals.
 
   private change(
-    actor: MutationActor | undefined,
+    caller: UiCaller | undefined,
     viewId: string,
     event: Omit<
       Extract<UiViewEventInput, { type: `view.${"activated" | "pinned" | "unpinned" | "renamed"}` }>,
@@ -464,9 +514,10 @@ export class UiViewService {
     >,
   ): Promise<UiViewResult> {
     return this.write(async () => {
-      const owner = required(actor).principalId;
-      this.owned(owner, viewId);
-      const input = { ...event, author: { kind: "person", principal: owner } } as UiViewEventInput;
+      // Before the view is looked for: a proposer learns nothing about a view by asking to change it.
+      const person = personOf(caller);
+      this.owned(person.principal, viewId);
+      const input = { ...event, author: person } as UiViewEventInput;
       const state = await this.append(viewId, input);
       return { view: this.summary(state), asOf: this.now().toISOString() };
     });
@@ -650,12 +701,18 @@ export class UiViewService {
 
 /**
  * The coordinator thread a view belongs to (#1973): the thread of the newest revision it holds
- * that a tool surface saved with one. A view no thread proposed has none.
+ * that the daemon's own gateway saved for a thread's session. Read only from what this service
+ * recorded of a verified call (`authorOf`): a revision by any other route binds no thread, and
+ * no request names one. A view no thread proposed has none.
+ *
+ * It says where a proposal came from and selects in a list. It is not a record that anyone
+ * approved anything, and nothing here reads it as one.
  */
 function threadOf(view: UiView): string | undefined {
   for (let index = view.revisions.length - 1; index >= 0; index--) {
     const { author } = view.revisions[index]!;
-    if (author.kind === "agent" && author.via?.threadId !== undefined) return author.via.threadId;
+    if (author.kind === "agent" && author.via?.route === "coordinator" && author.via.threadId !== undefined)
+      return author.via.threadId;
   }
   return undefined;
 }

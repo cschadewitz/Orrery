@@ -53,10 +53,24 @@ export const COORDINATOR_READ_PERMISSIONS: readonly Permission[] = [
 ];
 
 /**
+ * Where a gateway call came from, as the coordinator's service knows it and no caller says: the
+ * thread whose hosted session made it. Carried to the method as verified request metadata
+ * (`RequestMeta.coordinator`), never as a param.
+ */
+export interface CoordinatorCallOrigin {
+  threadId: string;
+}
+
+/**
  * Calls one daemon method as `actor`'s current credential, narrowed to
  * `COORDINATOR_READ_PERMISSIONS`, through the guarded method table. Throws the method's refusal.
  */
-export type CoordinatorInvoke = (actor: MutationActor, method: string, params: unknown) => Promise<unknown>;
+export type CoordinatorInvoke = (
+  actor: MutationActor,
+  method: string,
+  params: unknown,
+  origin?: CoordinatorCallOrigin,
+) => Promise<unknown>;
 
 export interface CoordinatorApprovals {
   read: "allow" | "deny";
@@ -235,8 +249,16 @@ export class CoordinatorGateway {
     }));
   }
 
-  /** One call of `tool`, as `actor`, narrowed. Never throws: every failure is an answer. */
-  async call(actor: MutationActor, name: string, args: unknown): Promise<GatewayAnswer> {
+  /**
+   * One call of `tool`, as `actor`, narrowed. Never throws: every failure is an answer. `origin`
+   * is the thread whose session made the call, from the service's own binding.
+   */
+  async call(
+    actor: MutationActor,
+    name: string,
+    args: unknown,
+    origin?: CoordinatorCallOrigin,
+  ): Promise<GatewayAnswer> {
     const refuse = (outcome: "error" | "denied", code: string, message: string): GatewayAnswer => ({
       outcome,
       code,
@@ -262,7 +284,8 @@ export class CoordinatorGateway {
         ...(tool.collection ? { collection: tool.collection } : {}),
         ...(takesTarget(tool) ? { target: discovery.target } : {}),
       };
-      const raw = tool.operation === "discover" ? discovery : await this.options.invoke(actor, tool.method, input);
+      const raw =
+        tool.operation === "discover" ? discovery : await this.options.invoke(actor, tool.method, input, origin);
       // The credential may have been revoked or replaced while the read ran: its result is not used.
       if (this.options.current && !this.options.current(actor, tool.method))
         return refuse(

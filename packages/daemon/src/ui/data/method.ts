@@ -8,7 +8,10 @@
  * meaningful.
  *
  * In order:
- * 1. The guard has checked `ui.read` (the method's row in `OPERATIONS`).
+ * 1. The guard has checked `ui.data.read` (the method's row in `OPERATIONS`): the viewer's own
+ *    grant, which a caller that may only read specs and propose does not hold. A call through
+ *    the coordinator's gateway is refused here again whatever its principal holds: a view's data
+ *    goes to the person looking and never to an agent's session.
  * 2. The rate limit, per principal, before anything is read. Over it the answer is
  *    `UI_RATE_LIMITED` with `retryAfterMs`.
  * 3. The revision, from the view service (#1967), as the caller: another principal's view, an
@@ -28,6 +31,7 @@ import {
   type UiDataQueryResult,
   type UiViewSpec,
 } from "@orrery/protocol";
+import { authForbidden, principalOf } from "../../auth/index.js";
 import type { MethodTable } from "../../methods.js";
 import type { UiDataAccess } from "./access.js";
 import { resolveUiBindings } from "./query.js";
@@ -67,6 +71,8 @@ export function uiDataMethods(options: UiDataMethodsOptions): MethodTable {
     [UI_DATA_QUERY_METHOD]: {
       params: UiDataQueryParamsSchema,
       handle: async (params: z.infer<typeof UiDataQueryParamsSchema>, invocation): Promise<UiDataQueryResult> => {
+        // The first boundary a second time, below the guard: never for the coordinator's gateway.
+        if (principalOf(invocation)?.meta.transport === "coordinator") throw authForbidden();
         const viewer = options.access.viewer(invocation);
         const refused = options.limiter.take(viewer.principalId);
         if (refused)

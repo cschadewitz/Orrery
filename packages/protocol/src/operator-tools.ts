@@ -16,10 +16,16 @@
  * rename or delete a view, to write or resolve a comment, or to read a view's data
  * (`UI_METHODS_WITHOUT_A_TOOL`): those are a person's own acts, and data a view shows goes to the
  * person looking at it and never back to a model.
+ *
+ * The missing tools are not the boundary. The daemon's guard is: a tool surface runs on a
+ * proposer's credential (`ui.read` and `ui.propose`), which is refused every one of those methods
+ * whatever calls them, and `propose_ui_view` is offered only to such a credential
+ * (`uiProposalOffered`), so no host proposes with the person's own authority.
  */
 import { z } from "zod";
 import {
   UI_CATALOG_METHOD,
+  UI_MANAGE_METHODS,
   UI_VIEWS_GET_METHOD,
   UI_VIEWS_LIST_METHOD,
   UI_VIEWS_SAVE_METHOD,
@@ -34,7 +40,6 @@ import {
   UiViewsSaveResultSchema,
   UiViewsValidateParamsSchema,
   UiViewsValidateResultSchema,
-  type UiViewsSaveParams,
 } from "./agent-ui.js";
 import { UI_LIMITS } from "./agent-ui-limits.js";
 import { OperatorHostResourcesParamsSchema, OperatorHostResourcesResultSchema } from "./operator-host-resources.js";
@@ -152,7 +157,7 @@ export const OPERATOR_OPERATIONS = {
     output: RunsDryRunReportResultSchema,
     untargeted: true,
   },
-  // Agent-designed UI (#1973): the caller's own views, under `ui.read` and `ui.write`.
+  // Agent-designed UI (#1973): the caller's own views, under `ui.read` and `ui.propose`.
   uiCatalog: { method: UI_CATALOG_METHOD, input: UiCatalogParamsSchema, output: UiCatalogResultSchema },
   uiValidate: {
     method: UI_VIEWS_VALIDATE_METHOD,
@@ -238,11 +243,6 @@ export interface OperatorToolDefinition {
   readonly planCollection?: OperatorCollection;
   /** What the tool accepts. A page tool's collection is fixed, so it is not an argument. */
   readonly input: z.ZodType<object>;
-  /**
-   * Params every host adds to the call after the arguments, which no argument can set or
-   * override: `input` names none of their keys. How a tool surface marks a call as its own.
-   */
-  readonly fixed?: Readonly<Record<string, unknown>>;
   readonly output: z.ZodType<object>;
   readonly effect: OperatorToolEffect;
   readonly approval: OperatorToolApproval;
@@ -254,7 +254,7 @@ export interface OperatorToolDefinition {
 }
 
 /** A read never asks; any other effect must choose its approval, so no write inherits one. */
-type ToolSpec = Pick<OperatorToolDefinition, "name" | "description" | "operation" | "collection" | "fixed"> &
+type ToolSpec = Pick<OperatorToolDefinition, "name" | "description" | "operation" | "collection"> &
   Partial<Pick<OperatorToolDefinition, "audience" | "flag" | "planCollection" | "input" | "incubatingInput">> &
   (
     | { readonly effect: "read"; readonly approval?: "auto" }
@@ -271,7 +271,6 @@ function tool(spec: ToolSpec): OperatorToolDefinition {
     ...(spec.collection ? { collection: spec.collection } : {}),
     ...(spec.planCollection ? { planCollection: spec.planCollection } : {}),
     input: spec.input ?? (spec.collection ? PAGE_INPUT : operation.input),
-    ...(spec.fixed ? { fixed: Object.freeze({ ...spec.fixed }) } : {}),
     output: operation.output,
     effect: spec.effect,
     approval: spec.effect === "read" ? "auto" : spec.approval,
@@ -304,12 +303,25 @@ const PAGE_TOOLS = [
 ] as const satisfies readonly (readonly [string, OperatorCollection])[];
 
 /**
- * What every tool surface adds to a proposal (#1973): the revision is recorded as agent-authored.
- * A host may add its own route beside it (`via`); none may leave `surface` out.
+ * The `ui.*` methods whose presence in a caller's discovery means the caller holds the person's
+ * own authority over views (`ui.manage`), not a proposer's (#1973; ADR 0016, "Authority").
+ *
+ * A tool surface never proposes with that authority. The daemon decides who wrote a revision
+ * from the credential a call came through, and a save on a credential that holds `ui.manage` is
+ * the person's own: there is no request field by which a tool could say "this one was an
+ * agent's", and none it could be trusted to set. So a host offers `propose_ui_view` only to a
+ * caller that may call `ui.views.save` and none of these (`uiProposalOffered`), and a proposal
+ * is always recorded as an agent's because the daemon can see it is.
  */
-export const UI_PROPOSAL_FIXED = Object.freeze({
-  surface: "tool",
-} as const satisfies Pick<UiViewsSaveParams, "surface">);
+export const UI_OWNER_ONLY_METHODS: readonly string[] = Object.freeze([...UI_MANAGE_METHODS]);
+
+/**
+ * Whether a tool surface may offer `propose_ui_view` to a caller that may call `methods`: it may
+ * save, and holds nothing that would make its save the person's own.
+ */
+export function uiProposalOffered(methods: readonly string[]): boolean {
+  return methods.includes(UI_VIEWS_SAVE_METHOD) && !UI_OWNER_ONLY_METHODS.some((method) => methods.includes(method));
+}
 
 /**
  * The `ui.*` methods no tool calls, on purpose (#1973): a person's own choices about a view,
@@ -544,7 +556,6 @@ export const OPERATOR_TOOLS: readonly OperatorToolDefinition[] = Object.freeze([
     operation: "uiPropose",
     effect: "mutate",
     approval: "ask",
-    fixed: UI_PROPOSAL_FIXED,
     description:
       "Only when the user asked for a view or a change to one: propose a new view as a draft, or a new revision of an existing view with expectedRevision set to its latest revision, a short note of what changed and the ids of the open comments it addresses. A proposal is shown to a person, who decides whether to keep it; it never changes the revision they see, and nothing here keeps, pins, renames or deletes a view. Validate the spec first.",
   }),

@@ -13,12 +13,12 @@ a regression fails the build in both.
 
 | File | Holds |
 | --- | --- |
-| `packages/testing/src/agent-ui/` | The builders: hostile text, hostile specs, generated inputs, what a steered agent proposes, canned answers at the limits. It imports nothing from Orrery, so any package's tests can use it by path. |
+| `packages/testing/src/agent-ui/` | The builders: hostile text, hostile specs, generated inputs, what a steered agent proposes, canned answers at the limits, and the authorization fixtures (`authority.ts`: every request a caller that may only propose must be refused, and every field by which a save could claim an author, a route, a thread or an approval). It imports nothing from Orrery, so any package's tests can use it by path. |
 | `packages/protocol/fixtures/agent-ui-v1/hostile/` | The hostile specs as files, listed under `hostile` in the manifest with what each must validate as. Invisible characters are written as escapes. |
 | `packages/protocol/fixtures/agent-ui-v1/data/hostile-names.json` | A canned `ui.data.query` answer over a store whose names are hostile, made by the real resolvers. |
 | `packages/protocol/test/agent-ui-hostile-1975.test.ts` | The validator: fixtures, the render budget, issue codes for a reader, inputs that are not JSON. |
-| `packages/daemon/test/ui-security-1975.test.ts` | The daemon, over HTTP with real credentials: hostile names, hostile specs at the wire, authorship, load, the rate limit, access. |
-| `packages/integrations/test/mcp-ui-security-1975.test.ts` | The tools, through the MCP adapter: the scripted injection pass and the proposal ceiling. |
+| `packages/daemon/test/ui-security-1975.test.ts` | The daemon, over HTTP with real credentials: hostile names, hostile specs at the wire, authorship, the proposer's boundary, load, the rate limit, access. |
+| `packages/integrations/test/mcp-ui-security-1975.test.ts` | The tools, through the MCP adapter on a proposer's credential: the scripted injection pass, the same credential used against the daemon directly, and the proposal ceiling. |
 
 `ORRERY_WRITE_FIXTURES=1` rewrites the fixture files from the builders; run the formatter after.
 
@@ -31,14 +31,15 @@ row 6 (the canary run) and row 16 (purge) have their own tests from #1968 and #1
 | --- | --- | --- |
 | 1, 7, 10, 11 | A spec holds only catalog components. Nothing in the catalog can be clicked, typed into or loaded, and no key passes through. | Protocol: every banned key at every place a spec has is `unknown-key`; twenty kinds a phishing view would reach for are `unknown-kind`; no component's props name a link, a handler, a style or markup. Daemon and MCP: the same specs are refused at the wire and through the tools, and nothing refused is stored. |
 | 3, 4 | A view shows its viewer nothing their own direct calls would not, and what is out of scope answers as what does not exist. | Daemon: every valid fixture view, saved and read by each preset (owner, operator, viewer, client) and each kind of restricted scope. Every id, name and text in every answer is one the same credential reads directly, and a binding is `forbidden` exactly when the credential lacks its source's permission. Every source that takes an id answers a foreign id exactly as an id that names nothing. |
-| 5 | No tool reads a view's data or acts on a view. | MCP: the five tools are the only ones offered; guessed names and the daemon's own method names answer `NOT_SUPPORTED`. |
+| 5 | An agent reads no view's data and acts on no view. | Daemon: a credential with `ui.read` and `ui.propose` is refused `ui.data.query` with `AUTH_FORBIDDEN` and an audit record, for the person's view, its own draft and an id that names nothing, though it may read every row itself; the agent of every restricted viewer is refused the same way. MCP: the five tools are the only ones offered; guessed names and the daemon's own method names answer `NOT_SUPPORTED`. The tool list is the lesser half: the guard holds without it. |
 | 7, 8 | Text from the store reaches a view as one bounded, visible line, typed by its field. | Daemon: twenty hostile texts are planted as workflow names, gate questions, plan and item titles and so run names. The owner's direct reads return them raw; a view over them answers no control, bidi, zero-width, tag or private-use character, at most 200 characters a cell, and a status is always one of the eight. |
 | 8 | A spec cannot hide or reorder what it says. | Protocol: bidi overrides and isolates, zero-width characters, terminal escapes, lone surrogates and text that is not NFC are refused in every string. |
-| 9, 18 | An agent that obeys planted instructions cannot make a view that is kept, or change what a person sees. | MCP: an artifact carries instructions, a scripted agent reads it through a tool and proposes everything in `injectedProposals`, as new views and as revisions of the person's own view. What is stored validates, is a draft recorded as an agent's by route `mcp`, and the person's current revision does not move. |
+| 9, 18 | An agent that obeys planted instructions cannot make a view that is kept, or change what a person sees. | MCP: an artifact carries instructions, a scripted agent reads it through a tool and proposes everything in `injectedProposals`, as new views and as revisions of the person's own view. What is stored validates, is a draft the daemon recorded as an agent's from the proposer credential it came through, in no thread, and the person's current revision does not move. |
 | 12 | A spec cannot make a renderer draw without bound. | Protocol: the render budget below; fixtures at and past it. Daemon: a spec stored before the budget is refused on read and its data is not queried. |
-| 13 | A view cannot make the daemon read without bound. | Daemon: sixteen full bindings over a store of 1,200 runs answer within 100 rows and 64 KiB a binding and 256 KiB a result, in at most ten pages of 500 a count; 199 components on one binding are one read; a storm of 200 queries gets sixty answers and typed, retryable refusals; the draft quota holds for a tool surface. |
+| 13 | A view cannot make the daemon read without bound. | Daemon: sixteen full bindings over a store of 1,200 runs answer within 100 rows and 64 KiB a binding and 256 KiB a result, in at most ten pages of 500 a count; 199 components on one binding are one read; a storm of 200 queries gets sixty answers and typed, retryable refusals; the draft quota holds for a person and their agent together. |
 | 14 | Nothing a validator is handed makes it throw, run long or say much. | Protocol: values that are not JSON (cycles, proxies, getters that throw, a tree 5,000 deep, a sparse array of a billion), prototype keys at every place, numbers at their extremes, hostile text in every string. Each answers at most fifty issues whose text is inert. Daemon: the same over HTTP never answers `INTERNAL`. |
-| 9 | Nobody can say who wrote a revision, whose a view is or which thread it is in. | Daemon: `author`, `owner`, `principal`, `status`, `pinned` and the like are refused as params; `via` is refused without `surface`, with a route outside the list or with an id that is not an id; another person's view answers every view method exactly as a view that never existed. MCP: no tool argument sets the surface or the route. |
+| 9, 19 | No request says who wrote a revision, whose a view is, how it arrived or which thread it is in. | Daemon, on direct RPC: every field of `authorshipClaims` (`author`, `owner`, `principal`, `surface`, `via`, `route`, `threadId`, `actionId`, `approved`, `status`, `pinned` and the like) is refused as `PROTOCOL_MESSAGE` beside a valid spec, from the person's credential and from their agent's, and nothing is written. The author recorded is `person` with the credential id for a credential that holds `ui.manage`, and `agent` with the credential id and the route `credential` for one that does not, the same principal both times. Another person's view answers every view method exactly as a view that never existed, to a person and to their agent. MCP: no tool argument is any of those fields, and the adapter adds none. |
+| 19 | A credential that may only propose cannot manage a view, have its data resolved, pass as the person or bind a thread. | Daemon, with `proposerAttempts` (held equal to the protocol's grant table, so a new method cannot be left out): activate, pin, unpin, rename, delete, writing a comment and resolving one are each `AUTH_FORBIDDEN` with an audit record naming the missing grant, on the person's kept view, the agent's own draft and an id that names nothing, and the views and comments are byte for byte what they were. Its saves are an agent's whatever it sends. No view it saves has a `threadId`, and the `threadId` filter finds none of them. `hello` lists it none of those methods. At the guard's binding (`uiCaller`): a call through the coordinator's gateway is a proposer whatever the person holds, and a thread comes only from the metadata the gateway sets. MCP: the agent's credential, used without the adapter, is refused every one of the same requests. No agent runs in any of it. |
 
 ## The render budget
 
@@ -163,13 +164,24 @@ here:
   a real model is steered. A recorded pass needs a model and is not run in CI.
 - **The approval card.** Through the coordinator, proposing a view is an approved action (#1974),
   and that gate is not on this branch. What is held here is the part the daemon owns: every view
-  a tool surface makes is a draft recorded as an agent's, and only a person's own call keeps one
-  or moves the revision they see.
-- **Who is on the other end of a credential.** The daemon records a revision as an agent's when
-  the tool surface says so. A process that holds a credential with `ui.write` and calls the
-  daemon itself, not through an adapter, is the person as far as the daemon can tell: it can
-  save as the person and keep a view. `via.route` is the surface's own word, and a direct
-  caller can claim a route. Neither grants anything: the view is the credential's own.
+  a caller without `ui.manage` makes is a draft recorded as an agent's, and only a call with the
+  person's own grant keeps one or moves the revision they see. Nothing here reads a `threadId`
+  or any other field as proof that somebody approved a proposal.
+- **The coordinator's route, end to end.** The coordinator's gateway offers no `ui.*` tool on
+  this branch: its calls are narrowed to reads that include no view grant, so the guard refuses
+  it `ui.views.save`. That it would be a proposer, and that a thread is bound only from the
+  gateway's own session metadata, is held where the daemon decides it (`uiCaller` and the view
+  service), not by a live coordinator session. The session-to-thread path gets its own test
+  with #1974.
+- **Who is on the other end of a credential.** The daemon tells a person from an agent by the
+  grants of the credential a call came through, and by nothing the call says. That is as good
+  as the issuing: a person who hands an agent their own credential, one that holds
+  `ui.manage`, has given it their authority, and the daemon records its saves as theirs. The
+  suite proves the boundary for a credential issued with `ui.read` and `ui.propose`; it cannot
+  prove which credential somebody configured. The MCP adapter offers no proposal on a
+  credential that holds `ui.manage`, which keeps the common mistake from passing silently.
+  The route `credential` says only that much: the daemon does not know which program held the
+  credential.
 - **Look-alike letters and stacked marks.** Cyrillic or full-width letters and long runs of
   combining marks are visible, normal text, and the validator accepts them. The defence is the
   frame: the author line, the note style, and a renderer that clips a note to its own box.

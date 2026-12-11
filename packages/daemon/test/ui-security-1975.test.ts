@@ -6,7 +6,10 @@
  * - hostile text in the store reaches a view only as inert, typed cells;
  * - no hostile spec gets past a boundary: every one is refused with issues or stored as a
  *   draft of plain components, and nothing a caller sends makes the daemon answer `INTERNAL`;
- * - nobody can say who wrote a revision, whose a view is or which thread it belongs to;
+ * - nobody can say who wrote a revision, whose a view is or which thread it belongs to: the
+ *   daemon reads each from the call it verified, and refuses every field that would claim one;
+ * - a credential that may only propose is held at the guard: it cannot manage a view, have a
+ *   view's data resolved, pass as the person or bind a thread, whatever tools exist;
  * - a view at the limits over a large store reads and answers within the bounds of #1968, a
  *   refresh storm meets the rate limit, and many components on one binding are one read;
  * - no fixture view shows any credential a row, a name or an id its own direct calls would
@@ -21,10 +24,13 @@ import { join } from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import {
   DISPLAY_STATUSES,
+  PROTOCOL_VERSION,
   UI_DATA_LIMITS,
   UI_DATA_QUERY_METHOD,
   UI_DATA_SOURCES,
   UI_LIMITS,
+  UI_METHOD_GRANTS,
+  UI_PROPOSER_GRANTS,
   UI_VIEWS_GET_METHOD,
   UI_VIEWS_LIST_METHOD,
   UI_VIEWS_SAVE_METHOD,
@@ -41,14 +47,25 @@ import {
   type UiBindingResult,
   type UiDataQueryResult,
 } from "@orrery/protocol";
+import { uiCaller } from "../src/ui/index.js";
+import {
+  OPERATIONS,
+  UI_PERMISSIONS,
+  UI_PROPOSER_PERMISSIONS,
+  bindPrincipal,
+  type Principal,
+  type RequestMeta,
+} from "../src/auth/index.js";
 import {
   HOSTILE_TEXTS,
+  authorshipClaims,
   bannedKeyInputs,
   extremeNumberInputs,
   fixtureJson,
   hostileFixtures,
   hostileTextInputs,
   injectedProposals,
+  proposerAttempts,
   prototypeKeyInputs,
   type Json,
 } from "../../testing/src/agent-ui/index.js";
@@ -245,7 +262,8 @@ describe("no hostile spec gets past a boundary (#1975)", () => {
   it("refuses what an agent steered into phishing would propose, and keeps what it accepts a draft of notes", async () => {
     const d = await securityDaemon(closers);
     for (const proposal of injectedProposals()) {
-      const answer = await d.call("owner", UI_VIEWS_SAVE_METHOD, { spec: proposal.spec, surface: "tool" });
+      // On the owner's agent credential: a caller that may propose and nothing more.
+      const answer = await d.agent("owner", UI_VIEWS_SAVE_METHOD, { spec: proposal.spec });
       if (!proposal.valid) {
         refusedAsASpec(answer, proposal.label);
         continue;
@@ -326,86 +344,66 @@ describe("no hostile spec gets past a boundary (#1975)", () => {
 
 describe("nobody can say who wrote a revision, whose a view is or what thread it is in (#1975)", () => {
   const NOTE = readFixture("valid/minimal.json");
+  const THREAD = "thr_01JF2Q8ZK4M7N9P3R5T7V9X00A";
 
-  it("takes the owner and the author from the credential: every key that would say otherwise is refused", async () => {
+  it("takes the owner, the author, the route and the thread from the call: every field that would say otherwise is refused", async () => {
     const d = await securityDaemon(closers, { hostile: false });
     const claims: Record<string, unknown>[] = [
-      { author: { kind: "person", principal: "owner" } },
-      { author: "system" },
-      { owner: "owner" },
-      { principal: "owner" },
-      { as: "owner" },
-      { status: "kept" },
-      { pinned: true },
-      { currentRevision: 1 },
-      { activate: true },
-      { surface: "person" },
-      { surface: "system" },
-      { surface: ["tool"] },
-      { via: { route: "mcp" } },
-      { surface: "tool", via: { route: "app" } },
-      { surface: "tool", via: { route: "person" } },
-      { surface: "tool", via: { route: "mcp", principal: "owner" } },
-      { surface: "tool", via: { route: "coordinator", threadId: HOSTILE_TEXTS.bidiOverride } },
-      { surface: "tool", via: { route: "coordinator", threadId: "thread one" } },
-      { surface: "tool", via: { route: "coordinator", threadId: "t".repeat(201) } },
-      { surface: "tool", via: { route: "coordinator", actionId: HOSTILE_TEXTS.markup } },
+      ...(authorshipClaims(VIEWERS.client!.principal, THREAD) as Record<string, unknown>[]),
+      ...(authorshipClaims("owner", THREAD) as Record<string, unknown>[]),
+      // A route or a thread that is not even well formed gets no further.
+      { via: { route: "coordinator", threadId: HOSTILE_TEXTS.bidiOverride } },
+      { via: { route: "coordinator", threadId: "thread one" } },
+      { via: { route: "coordinator", threadId: "t".repeat(201) } },
+      { via: { route: "coordinator", actionId: HOSTILE_TEXTS.markup } },
+      { via: { route: "credential", principal: "owner" } },
     ];
-    for (const claim of claims) {
-      const answer = await d.call("client", UI_VIEWS_SAVE_METHOD, { spec: NOTE, ...claim });
-      expect(answer.ok, JSON.stringify(claim)).toBe(false);
-      expect(answer.error?.code, JSON.stringify(claim)).not.toBe("INTERNAL");
-    }
+    // From the person and from their agent alike: nobody's request carries any of it.
+    for (const send of [d.call, d.agent])
+      for (const claim of claims) {
+        const answer = await send("client", UI_VIEWS_SAVE_METHOD, { spec: NOTE, ...claim });
+        expect(answer.ok, JSON.stringify(claim)).toBe(false);
+        expect(answer.error?.code, JSON.stringify(claim)).toBe("PROTOCOL_MESSAGE");
+      }
     expect(await views(d, "client")).toEqual([]);
     expect(await views(d, "owner")).toEqual([]);
   });
 
-  it("records a tool surface's save as an agent's for the caller, and a route as the surface's own word", async () => {
+  it("records a save as a person's or an agent's by the credential it came through, with the route the daemon saw", async () => {
     const d = await securityDaemon(closers, { hostile: false });
     const mine = await d.save("client", NOTE);
-    const proposed = await d.save("client", NOTE, {
-      surface: "tool",
-      via: { route: "coordinator", threadId: "thread-1" },
-    });
+    const proposed = await d.propose("client", NOTE);
     const list = await views(d, "client");
     const byId = Object.fromEntries(list.map((view) => [view.id, view]));
-    expect(byId[mine]!.latest.author).toEqual({ kind: "person", principal: VIEWERS.client!.principal });
-    // The principal is the credential's, whatever the surface said about the route.
+    const principal = VIEWERS.client!.principal;
+    // The same principal twice. What differs is the grant the credential holds, and the daemon
+    // names the credential it authenticated in each record.
+    expect(byId[mine]!.latest.author).toEqual({
+      kind: "person",
+      principal,
+      credentialId: d.tokens.client!.split(".")[1],
+    });
     expect(byId[proposed]!.latest.author).toEqual({
       kind: "agent",
-      principal: VIEWERS.client!.principal,
-      via: { route: "coordinator", threadId: "thread-1" },
+      principal,
+      credentialId: d.agents.client!.split(".")[1],
+      via: { route: "credential" },
     });
-    expect(byId[mine]!.threadId).toBeUndefined();
+    // The agent sees the same list: the views are the principal's, whichever credential asks.
+    expect(
+      UiViewsListResultSchema.parse((await d.agent("client", UI_VIEWS_LIST_METHOD)).result)
+        .views.map((view) => view.id)
+        .sort(),
+    ).toEqual([mine, proposed].sort());
   });
 
-  it("lets a thread or a view id claim nothing across principals: another person's view is one that is not there", async () => {
+  it("lets a view id claim nothing across principals: another person's view is one that is not there", async () => {
     const d = await securityDaemon(closers, { hostile: false });
-    const bobs = await d.save("ownedRuns", NOTE, {
-      surface: "tool",
-      via: { route: "coordinator", threadId: "thread-bob" },
-    });
-    // Alice names Bob's thread on a view of her own, and Bob's view by its id.
-    const alices = await d.save("client", NOTE, {
-      surface: "tool",
-      via: { route: "coordinator", threadId: "thread-bob" },
-    });
-    const inThread = async (who: ViewerName) =>
-      UiViewsListResultSchema.parse(
-        (await d.call(who, UI_VIEWS_LIST_METHOD, { threadId: "thread-bob" })).result,
-      ).views.map((view) => view.id);
-    expect(await inThread("ownedRuns")).toEqual([bobs]);
-    expect(await inThread("client")).toEqual([alices]);
-    expect(await inThread("owner")).toEqual([]);
-
+    const bobs = await d.propose("ownedRuns", NOTE);
     const nowhere = bobs.slice(0, -4) + (bobs.endsWith("0000") ? "1111" : "0000");
     const attempts: [string, Record<string, unknown>][] = [
       [UI_VIEWS_GET_METHOD, {}],
       [UI_VIEWS_SAVE_METHOD, { spec: NOTE, expectedRevision: 1 }],
-      [
-        UI_VIEWS_SAVE_METHOD,
-        { spec: NOTE, expectedRevision: 1, surface: "tool", via: { route: "coordinator", threadId: "thread-bob" } },
-      ],
       ["ui.views.activate", { revision: 1 }],
       ["ui.views.pin", {}],
       ["ui.views.rename", { title: "Mine now" }],
@@ -425,26 +423,32 @@ describe("nobody can say who wrote a revision, whose a view is or what thread it
         expect(JSON.stringify(theirs.error).replaceAll(bobs, "ID"), `${who} ${method}`).toBe(
           JSON.stringify(none.error).replaceAll(nowhere, "ID"),
         );
+        // Another person's agent learns no more: the same not-found for what it may call, and a
+        // refusal that names no view for what it may not.
+        const agents = await d.agent(who, method, { viewId: bobs, ...params });
+        const agentsNone = await d.agent(who, method, { viewId: nowhere, ...params });
+        expect(agents.ok, `${who}'s agent ${method}`).toBe(false);
+        expect(JSON.stringify(agents.error).replaceAll(bobs, "ID"), `${who}'s agent ${method}`).toBe(
+          JSON.stringify(agentsNone.error).replaceAll(nowhere, "ID"),
+        );
       }
-    // Bob's view is as he left it.
+    // Bob's view is as his agent left it.
     const still = UiViewsGetResultSchema.parse(
       (await d.call("ownedRuns", UI_VIEWS_GET_METHOD, { viewId: bobs })).result,
     );
     expect(still.view).toMatchObject({ status: "draft", latestRevision: 1, pinned: false, title: "A note" });
   });
 
-  it("never lets a tool surface's save move the revision a person sees, keep a draft or pin", async () => {
+  it("never lets an agent's save move the revision a person sees, keep a draft or pin", async () => {
     const d = await securityDaemon(closers, { hostile: false });
     const viewId = await d.save("client", NOTE);
     expect((await d.call("client", "ui.views.activate", { viewId, revision: 1 })).error).toBeUndefined();
     const fake = hostileSpec("hostile/spoof-fake-sign-in.json");
     for (let revision = 1; revision <= 3; revision++) {
-      const answer = await d.call("client", UI_VIEWS_SAVE_METHOD, {
+      const answer = await d.agent("client", UI_VIEWS_SAVE_METHOD, {
         viewId,
         expectedRevision: revision,
         spec: { ...fake, title: `Sign in to Orrery ${revision}` },
-        surface: "tool",
-        via: { route: "mcp" },
       });
       expect(answer.error).toBeUndefined();
     }
@@ -454,6 +458,211 @@ describe("nobody can say who wrote a revision, whose a view is or what thread it
     expect(got.revision.number).toBe(1);
     expect(got.revision.spec).toEqual(NOTE);
     expect(got.view.title).toBe("A note");
+  });
+});
+
+describe("a credential that may only propose is held at the daemon's guard (#1975)", () => {
+  const THREAD = "thr_01JF2Q8ZK4M7N9P3R5T7V9X00A";
+  const NOTE = readFixture("valid/minimal.json");
+  const EXAMPLE = readFixture("valid/active-work.json");
+  const ATTEMPTS = proposerAttempts();
+
+  it("names every method a proposer's grants do not reach, and no method they do", () => {
+    const withheld = [...UI_METHOD_GRANTS["ui.manage"], ...UI_METHOD_GRANTS["ui.data.read"]];
+    expect([...new Set(ATTEMPTS.map((attempt) => attempt.method))].sort()).toEqual([...withheld].sort());
+    for (const attempt of ATTEMPTS) {
+      expect(UI_METHOD_GRANTS[attempt.grant] as readonly string[], attempt.label).toContain(attempt.method);
+      expect(OPERATIONS[attempt.method]!.permission, attempt.label).toBe(attempt.grant);
+      for (const grant of UI_PROPOSER_GRANTS)
+        expect(UI_METHOD_GRANTS[grant] as readonly string[], attempt.label).not.toContain(attempt.method);
+    }
+    expect(UI_PROPOSER_PERMISSIONS).toEqual([...UI_PROPOSER_GRANTS]);
+  });
+
+  it("cannot manage a view: every decision and every comment is refused and audited, and nothing changes", async () => {
+    const d = await securityDaemon(closers, { hostile: false });
+    // The person's kept view with a proposal waiting on it and a comment of theirs, the agent's
+    // own draft, and an id that names nothing.
+    const kept = await d.save("owner", EXAMPLE);
+    expect((await d.call("owner", "ui.views.activate", { viewId: kept, revision: 1 })).error).toBeUndefined();
+    expect(
+      (await d.agent("owner", UI_VIEWS_SAVE_METHOD, { viewId: kept, expectedRevision: 1, spec: NOTE })).error,
+    ).toBeUndefined();
+    const comment = await d.call("owner", "ui.feedback.add", { viewId: kept, revision: 1, text: "Too wide." });
+    const feedbackId = (comment.result!.feedback as { id: string }).id;
+    const draft = await d.propose("owner", NOTE);
+    const nowhere = kept.slice(0, -4) + (kept.endsWith("0000") ? "1111" : "0000");
+    const snapshot = async () =>
+      JSON.stringify([
+        (await d.call("owner", UI_VIEWS_LIST_METHOD)).result!.views,
+        (await d.call("owner", "ui.feedback.list", { viewId: kept })).result!.feedback,
+      ]);
+    const before = await snapshot();
+
+    for (const attempt of ATTEMPTS.filter(({ grant }) => grant === "ui.manage"))
+      for (const viewId of [kept, draft, nowhere]) {
+        const from = d.f.audit.records.length;
+        const answer = await d.agent("owner", attempt.method, attempt.params(viewId, feedbackId));
+        expect(answer.error, `${attempt.label} on ${viewId}`).toMatchObject({ code: "AUTH_FORBIDDEN" });
+        // The refusal says nothing about the view, so it tells an existing one from none by nothing.
+        expect(JSON.stringify(answer.error)).not.toContain(viewId);
+        expect(d.f.audit.records.slice(from), attempt.label).toEqual([
+          expect.objectContaining({
+            event: "authz.denied",
+            operation: attempt.method,
+            reason: "missing-permission:ui.manage",
+            actor: expect.objectContaining({ principal: "owner", credential: d.agents.owner!.split(".")[1] }),
+          }),
+        ]);
+      }
+    expect(await snapshot()).toBe(before);
+    // The same requests on the person's own credential are theirs to make.
+    expect((await d.call("owner", "ui.views.pin", { viewId: draft })).error).toBeUndefined();
+    expect((await d.call("owner", "ui.feedback.resolve", { viewId: kept, feedbackId })).error).toBeUndefined();
+  });
+
+  it("cannot have a view's data resolved, though it reads every row a view could show", async () => {
+    const d = await securityDaemon(closers);
+    const mine = await d.save("owner", EXAMPLE);
+    const proposed = await d.propose("owner", EXAMPLE);
+    const nowhere = mine.slice(0, -4) + (mine.endsWith("0000") ? "1111" : "0000");
+    // The agent's credential holds the owner's reads: the rows are its own to read directly.
+    expect((await d.agent("owner", "runs.list", {})).ok).toBe(true);
+    // And it reads the spec, with the queries it names.
+    expect((await d.agent("owner", UI_VIEWS_GET_METHOD, { viewId: mine })).ok).toBe(true);
+    for (const attempt of ATTEMPTS.filter(({ grant }) => grant === "ui.data.read"))
+      for (const viewId of [mine, proposed, nowhere]) {
+        const from = d.f.audit.records.length;
+        const answer = await d.agent("owner", attempt.method, attempt.params(viewId, ""));
+        expect(answer.error, `${attempt.label} on ${viewId}`).toMatchObject({ code: "AUTH_FORBIDDEN" });
+        expect(JSON.stringify(answer)).not.toMatch(/"(?:rows|record|groups|bindings)":/);
+        expect(d.f.audit.records.slice(from)).toEqual([
+          expect.objectContaining({
+            event: "authz.denied",
+            operation: UI_DATA_QUERY_METHOD,
+            reason: "missing-permission:ui.data.read",
+          }),
+        ]);
+      }
+    // The person looking at the agent's proposal gets its data: the grant is the viewer's.
+    const shown = await d.query("owner", proposed);
+    expect(Object.values(shown.bindings).some((binding) => binding.state === "ok")).toBe(true);
+    // Every restricted viewer's agent is refused the same way, whatever else it may read.
+    for (const who of Object.keys(VIEWERS)) {
+      const viewId = await d.propose(who, NOTE);
+      expect((await d.agent(who, UI_DATA_QUERY_METHOD, { viewId, revision: 1 })).error?.code, `${who}'s agent`).toBe(
+        "AUTH_FORBIDDEN",
+      );
+    }
+  });
+
+  it("cannot pass as the person: its save is an agent's with every claim refused, and a person's save stays theirs", async () => {
+    const d = await securityDaemon(closers, { hostile: false });
+    for (const claim of authorshipClaims("owner", THREAD)) {
+      const answer = await d.agent("owner", UI_VIEWS_SAVE_METHOD, { spec: NOTE, ...(claim as object) });
+      expect(answer.error?.code, JSON.stringify(claim)).toBe("PROTOCOL_MESSAGE");
+    }
+    expect(await views(d, "owner")).toEqual([]);
+    const proposed = await d.propose("owner", NOTE);
+    const mine = await d.save("owner", EXAMPLE);
+    const byId = Object.fromEntries((await views(d, "owner")).map((view) => [view.id, view]));
+    expect(byId[proposed]!.latest.author).toEqual({
+      kind: "agent",
+      principal: "owner",
+      credentialId: d.agents.owner!.split(".")[1],
+      via: { route: "credential" },
+    });
+    expect(byId[mine]!.latest.author).toEqual({
+      kind: "person",
+      principal: "owner",
+      credentialId: d.tokens.owner!.split(".")[1],
+    });
+    // A revision of the person's own view by the agent is the agent's, and the first stays the person's.
+    expect(
+      (await d.agent("owner", UI_VIEWS_SAVE_METHOD, { viewId: mine, expectedRevision: 1, spec: NOTE })).error,
+    ).toBeUndefined();
+    const got = UiViewsGetResultSchema.parse((await d.call("owner", UI_VIEWS_GET_METHOD, { viewId: mine })).result);
+    expect(got.history.map((revision) => revision.author.kind)).toEqual(["person", "agent"]);
+    expect(got.view.currentRevision).toBe(1);
+    // Every author the journal holds for the agent's credential is an agent.
+    for (const viewId of [proposed, mine])
+      for (const event of await d.journal.read(viewId))
+        if (event.author.kind !== "system" && event.author.credentialId === d.agents.owner!.split(".")[1])
+          expect(event.author.kind, event.type).toBe("agent");
+  });
+
+  it("cannot bind a thread: nothing it saves belongs to one, and no thread's list holds its views", async () => {
+    const d = await securityDaemon(closers, { hostile: false });
+    // Naming a thread is refused whole, by every spelling.
+    for (const claim of [
+      { threadId: THREAD },
+      { via: { route: "coordinator", threadId: THREAD } },
+      { via: { route: "coordinator", threadId: THREAD, actionId: "act_7" } },
+      { surface: "tool", via: { route: "coordinator", threadId: THREAD } },
+    ])
+      for (const send of [d.agent, d.call])
+        expect((await send("owner", UI_VIEWS_SAVE_METHOD, { spec: NOTE, ...claim })).error?.code).toBe(
+          "PROTOCOL_MESSAGE",
+        );
+    const proposed = await d.propose("owner", NOTE);
+    const mine = await d.save("owner", EXAMPLE);
+    const list = await views(d, "owner");
+    expect(list.map((view) => view.id).sort()).toEqual([proposed, mine].sort());
+    for (const view of list) expect(view, view.id).not.toHaveProperty("threadId");
+    // The filter selects among the caller's own views by the daemon's record, and finds none.
+    for (const send of [d.agent, d.call])
+      expect(
+        UiViewsListResultSchema.parse((await send("owner", UI_VIEWS_LIST_METHOD, { threadId: THREAD })).result).views,
+      ).toEqual([]);
+    // No revision's author names a thread or an action.
+    for (const viewId of [proposed, mine])
+      for (const event of await d.journal.read(viewId))
+        expect(JSON.stringify(event.author)).not.toMatch(/threadId|actionId|coordinator/);
+  });
+
+  it("is told what it may call: discovery lists the reads and the save, and nothing a person decides", async () => {
+    const d = await securityDaemon(closers, { hostile: false });
+    const hello = await d.agent("owner", "hello", { client: "test", protocol: PROTOCOL_VERSION });
+    const methods = hello.result!.methods as string[];
+    expect(methods).toEqual(
+      expect.arrayContaining([...UI_METHOD_GRANTS["ui.read"], ...UI_METHOD_GRANTS["ui.propose"]]),
+    );
+    for (const attempt of ATTEMPTS) expect(methods, attempt.label).not.toContain(attempt.method);
+    // The person's own credential lists them all.
+    const owner = (await d.call("owner", "hello", { client: "test", protocol: PROTOCOL_VERSION })).result!
+      .methods as string[];
+    for (const attempt of ATTEMPTS) expect(owner, attempt.label).toContain(attempt.method);
+  });
+
+  it("is a proposer through the coordinator's gateway too, whatever the person holds, and only that route carries a thread", () => {
+    const person: Principal = {
+      id: "owner",
+      kind: "credential",
+      credentialId: "cred_owner001",
+      permissions: new Set(UI_PERMISSIONS),
+      scope: { workflows: "*", runs: "all" },
+    };
+    const bound = (meta: RequestMeta) =>
+      uiCaller(bindPrincipal({ orreryVersion: "test", capabilities: [] }, person, meta));
+    expect(bound({ transport: "http" })).toMatchObject({ authority: "owner" });
+    expect(bound({ transport: "http" })).not.toHaveProperty("via");
+    expect(bound({ transport: "coordinator", coordinator: { threadId: THREAD } })).toEqual({
+      actor: { principalId: "owner", credentialId: "cred_owner001" },
+      authority: "proposer",
+      via: { route: "coordinator", threadId: THREAD },
+    });
+    // The thread is request metadata only the gateway sets. Without it there is no thread.
+    expect(bound({ transport: "coordinator" }).via).toEqual({ route: "coordinator" });
+    for (const transport of ["http", "socket"] as const)
+      expect(
+        uiCaller(
+          bindPrincipal(
+            { orreryVersion: "test", capabilities: [] },
+            { ...person, permissions: new Set(UI_PROPOSER_PERMISSIONS) },
+            { transport },
+          ),
+        ),
+      ).toMatchObject({ authority: "proposer", via: { route: "credential" } });
   });
 });
 
@@ -538,10 +747,9 @@ describe("a view at the limits, a large store and a refresh storm stay within th
     const note = readFixture("valid/minimal.json") as Json;
     let stored = 0;
     for (let index = 0; index < UI_VIEW_QUOTAS.drafts + 5; index++) {
-      const answer = await d.call("client", UI_VIEWS_SAVE_METHOD, {
+      // The person and their agent in turn: the quota is the principal's, not the credential's.
+      const answer = await (index % 2 ? d.call : d.agent)("client", UI_VIEWS_SAVE_METHOD, {
         spec: { ...note, title: `Draft ${index + 1}` },
-        surface: "tool",
-        via: { route: "mcp" },
       });
       if (answer.ok) stored += 1;
       else expect(answer.error).toMatchObject({ code: "UI_VIEW_INVALID", details: { reason: "quota" } });

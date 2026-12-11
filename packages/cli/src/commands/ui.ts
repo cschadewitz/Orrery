@@ -10,9 +10,11 @@
  *   ui delete <id> [--yes]                    delete the view and purge its specs and comments
  *
  * Every command goes through the running daemon (`orrery serve`) over the same `ui.*` methods a
- * client or a tool calls, as the credential this CLI presents. A save from here is the person's
- * own, not a tool surface's: it is recorded as theirs. It still never changes which revision of
- * an existing view they see; `activate` in the app does that.
+ * client or a tool calls, as the credential this CLI presents. Whose a save is follows that
+ * credential, as the daemon verifies it: with the person's own (one that holds `ui.manage`) it is
+ * recorded as theirs, and with a proposer's (`ui.read` and `ui.propose` only) as an agent's. No
+ * flag says which. Either way it never changes which revision of an existing view they see;
+ * `activate` in the app does that. `delete` is the person's own and needs `ui.manage`.
  *
  * Everything printed that somebody else may have written (a title, a note, a spec) is printed
  * inert: one line where a line is expected, and no control, bidirectional or invisible character
@@ -92,7 +94,7 @@ async function connect(ctx: CommandContext, url: string): Promise<Call> {
     if (!methods.has(method))
       throw new OrreryError(
         "NOT_SUPPORTED",
-        `the daemon at ${url} does not offer '${method}' to this credential (is it --read-only, or without ui.write?)`,
+        `the daemon at ${url} does not offer '${method}' to this credential (is it --read-only, or without the grant: ui.propose to save, ui.manage to delete?)`,
         { url },
       );
     const result = await daemonCall(ctx, url, method, params);
@@ -141,8 +143,11 @@ const issueLine = (issue: UiSpecIssueRead): string =>
 const who = (author: UiViewRevisionInfo["author"]): string => {
   if (author.kind === "system") return "orrery";
   if (author.kind === "person") return "you";
-  const via = author.via?.route ? ` via ${inertLine(author.via.route, 40)}` : "";
-  return `an agent${via}`;
+  // The route is the daemon's own record of the call. An outside agent's credential needs no
+  // more said; a route this build does not know is printed as written, inert.
+  const route = author.via?.route;
+  if (route === "coordinator") return "the coordinator";
+  return route === undefined || route === "credential" ? "an agent" : `an agent via ${inertLine(route, 40)}`;
 };
 
 /** One view on one line: id, state, the revision shown and the latest, open comments, title. */
