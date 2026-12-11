@@ -48,6 +48,13 @@ public struct CacheKey: Sendable, Hashable, Codable {
     public var principalId: String
     public var enrollmentId: String
     public var policyRevision: String
+
+    public init(workspaceId: String, principalId: String, enrollmentId: String, policyRevision: String) {
+        self.workspaceId = workspaceId
+        self.principalId = principalId
+        self.enrollmentId = enrollmentId
+        self.policyRevision = policyRevision
+    }
 }
 
 /// The summaries the phone may write to protected storage. No artifact text, ever.
@@ -61,6 +68,20 @@ public struct CachedSummaries: Sendable, Hashable, Codable {
     public var attentionAsOf: String?
     public var attentionTruncated: Bool
     public var waiting: Int?
+
+    public init(
+        key: CacheKey, runs: [MobileRun], runsAsOf: String?, runsTruncated: Bool, attention: [MobileAttentionRow],
+        attentionAsOf: String?, attentionTruncated: Bool, waiting: Int?
+    ) {
+        self.key = key
+        self.runs = runs
+        self.runsAsOf = runsAsOf
+        self.runsTruncated = runsTruncated
+        self.attention = attention
+        self.attentionAsOf = attentionAsOf
+        self.attentionTruncated = attentionTruncated
+        self.waiting = waiting
+    }
 }
 
 extension SessionState {
