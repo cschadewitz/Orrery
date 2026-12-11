@@ -63,6 +63,7 @@ import {
   openAuthDirectory,
   orchestratorResolver,
   triggerPublicationRuns,
+  type TriggerChange,
 } from "@orrery/daemon";
 import {
   EffectOutbox,
@@ -79,6 +80,7 @@ import { startFakeGitHub, type FakeGitHub } from "@orrery/testing/fake-github";
 import { spawnGit } from "../../engine/src/triggers/publish/git-publisher.js";
 import { bootstrap } from "../src/bootstrap.js";
 import { createFeedbackIntake } from "../src/feedback-intake.js";
+import { feedbackReads } from "../src/feedback-reads.js";
 import {
   createFeedbackPipeline,
   feedbackLaneStore,
@@ -424,6 +426,12 @@ export async function openFeedbackDaemon(world: FeedbackWorldFacts, options: Fee
     secrets,
   })!;
 
+  // The trigger reads `serve` answers, over the same stores, with the poller's health.
+  const reads = feedbackReads({ storeDir, workspaceId: WORKSPACE_ID, bindings, journal });
+  reads.attachHealth(() => intake.health());
+  const changes: TriggerChange[] = [];
+  reads.source.onChange!((change) => changes.push(change));
+
   // The stages after intake, as `serve` composes them (`createFeedbackPipeline`).
   const runs = triggerPublicationRuns(app.orchestrator);
   const pipeline = createFeedbackPipeline({
@@ -446,6 +454,7 @@ export async function openFeedbackDaemon(world: FeedbackWorldFacts, options: Fee
     holder,
     logger: silentLogger,
     enabled: () => true,
+    changed: reads.changed,
     baseUrl: world.githubUrl,
     pushRemote: async () => world.remoteUrl,
     readSecret: async (id) => {
@@ -571,6 +580,9 @@ export async function openFeedbackDaemon(world: FeedbackWorldFacts, options: Fee
     batches,
     key,
     events,
+    /** The trigger reads over this daemon's stores, and the changes its pipeline announced. */
+    reads,
+    changes,
     /** How many catalog values the secret-value gate has read. */
     catalogReads: () => catalogReads,
     /** Move the batcher's clock on, as time passing would. */

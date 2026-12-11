@@ -113,6 +113,7 @@ import {
   type CredentialStore,
   type FeedbackSecretPurpose,
   type FeedbackSecrets,
+  type TriggerChange,
 } from "@orrery/daemon";
 import {
   FEEDBACK_INTAKE_LEASE,
@@ -123,6 +124,7 @@ import {
   type FeedbackIntakePoller,
 } from "@orrery/integrations/github";
 import { createFeedbackIntake, type FeedbackIntakeWiring } from "./feedback-intake.js";
+import type { FeedbackReads } from "./feedback-reads.js";
 
 /** The lease the daemon that writes the lanes holds. */
 export const FEEDBACK_DISPATCH_LEASE = "feedback-dispatch";
@@ -184,6 +186,8 @@ export interface FeedbackPipelineWiring {
   logger: Logger;
   /** Defaults to the `feedback-triggers` flag. */
   enabled?: () => boolean;
+  /** Told, after a cycle, of each lane a stage moved (`triggers.changed`); ids only. */
+  changed?: (change: TriggerChange) => void;
   /** The provider's API. Defaults to GitHub's. */
   baseUrl?: string;
   /** The push remote of a binding's repository: GitHub's for its name by default. */
@@ -617,6 +621,24 @@ export function createFeedbackPipeline(wiring: FeedbackPipelineWiring): Feedback
     }
   };
 
+  // What a cycle changed, for `triggers.changed`: a lane a stage wrote, by binding and pull request.
+  const announce = (
+    changed: (change: TriggerChange) => void,
+    listed: readonly FeedbackBinding[],
+    moved: ReadonlySet<string>,
+    recovered: readonly FeedbackRecoveryOutcome[],
+    published: readonly FeedbackPublishingOutcome[],
+  ) => {
+    const at = clock.isoNow();
+    for (const bindingId of moved) changed({ bindingId, kind: "lane", at });
+    const unmoved = new Set(["unchanged", "skipped", "pending", "error"]);
+    for (const outcome of [...recovered, ...published]) {
+      if (unmoved.has(outcome.kind) && !("marked" in outcome && outcome.marked)) continue;
+      const binding = listed.find((b) => b.repositoryId === outcome.key.repositoryId);
+      if (binding) changed({ bindingId: binding.bindingId, kind: "lane", prNumber: outcome.key.prNumber, at });
+    }
+  };
+
   const cycle = async (): Promise<FeedbackPipelineCycle> => {
     if (closed) return { status: "closed" };
     const listed = (await bindings.list()).filter((b) => b.workspaceId === workspaceId && b.provider === "github");
@@ -628,18 +650,24 @@ export function createFeedbackPipeline(wiring: FeedbackPipelineWiring): Feedback
     const { batcher, dispatcher, recovery, publishing } = tenure!.stages;
     const sealed: FeedbackSealOutcome[] = [];
     const dispatched: FeedbackDispatchOutcome[] = [];
+    // The bindings whose seal or dispatch pass moved a lane.
+    const moved = new Set<string>();
     for (const binding of listed) {
       if (binding.state !== "enabled") continue;
       await settle("intake", binding, async () => [await batcher.intake(binding)]);
       const now = await bindings.get(binding.bindingId);
       if (now?.state !== "enabled") continue;
-      sealed.push(...(await settle("sealing", now, () => batcher.pass(now))));
+      const seals = await settle("sealing", now, () => batcher.pass(now));
       const then = await bindings.get(binding.bindingId);
-      if (then?.state !== "enabled") continue;
-      dispatched.push(...(await settle("dispatch", then, () => dispatcher.pass(then))));
+      const dispatches = then?.state === "enabled" ? await settle("dispatch", then, () => dispatcher.pass(then)) : [];
+      sealed.push(...seals);
+      dispatched.push(...dispatches);
+      if ([...seals, ...dispatches].some((o) => o.kind !== "waiting" && o.kind !== "pending"))
+        moved.add(binding.bindingId);
     }
     const recovered = await settle("recovery", undefined, () => recovery.sweep());
     const published = await settle("publishing", undefined, () => publishing.sweep());
+    if (wiring.changed) announce(wiring.changed, listed, moved, recovered, published);
     return { status: "ran", sealed, dispatched, recovered, published };
   };
 
@@ -692,6 +720,8 @@ export interface FeedbackTriggersWiring extends Omit<
   admissions: AdmissionRetryModel | undefined;
   authorizer: Authorizer;
   profileDigest(binding: FeedbackBinding): Promise<string | undefined>;
+  /** The trigger reads `serve` answers (`feedbackReads`): given the poller's health and the pipeline's changes. */
+  reads?: FeedbackReads;
 }
 
 /**
@@ -734,8 +764,10 @@ export function startFeedbackTriggers(wiring: FeedbackTriggersWiring): { close()
         leases: wiring.leases,
         holder: wiring.holder,
         logger: wiring.logger,
+        ...(wiring.reads ? { changed: wiring.reads.changed } : {}),
       })
     : undefined;
+  wiring.reads?.attachHealth(() => intake.health());
   intake.start();
   pipeline?.start();
   return {

@@ -83,11 +83,62 @@ describe("feedback triggers in Attention", () => {
       within(triggers).getByText("Re-verify it on the daemon's machine with orrery triggers enroll --update."),
     ).toBeTruthy();
     // Only the binding whose counts name a held or uncertain lane is read in detail.
-    expect(reads("triggers.get")).toEqual([{ bindingId: "fbd_widgets", laneStates: ["held", "uncertain"] }]);
+    expect(reads("triggers.get")).toEqual([
+      { bindingId: "fbd_widgets", laneStates: ["held", "uncertain", "publishing"] },
+    ]);
     fireEvent.click(within(triggers).getByRole("button", { name: /Open run/ }));
     expect(opened).toEqual(["run-gate"]);
     // A trigger blocks no run: nothing is counted.
     expect(screen.queryByRole("button", { name: /waiting/ })).toBeNull();
+  });
+
+  it("names a pull request still publishing with an effect left open, and not one that is only publishing (#2152)", async () => {
+    mount();
+    const lane = detail.laneViews[0]!;
+    fake.script({
+      "triggers.list": () => ({
+        ok: true,
+        result: {
+          triggers: [
+            { ...summary, lanes: { publishing: 2 } },
+            { ...tools, lanes: { publishing: 1 } },
+          ],
+          asOf: AT,
+        },
+      }),
+      "triggers.get": ({ bindingId }: { bindingId: string }) =>
+        bindingId === "fbd_widgets"
+          ? {
+              ok: true,
+              result: {
+                trigger: {
+                  ...detail,
+                  laneViews: [
+                    { ...lane, prNumber: 52, state: "publishing", reason: "effect-uncertain" },
+                    { ...lane, prNumber: 51, state: "publishing", reason: undefined },
+                  ],
+                },
+                asOf: AT,
+              },
+            }
+          : {
+              ok: true,
+              result: {
+                trigger: {
+                  ...detail,
+                  ...tools,
+                  laneViews: [{ ...lane, prNumber: 9, state: "publishing", reason: undefined }],
+                },
+                asOf: AT,
+              },
+            },
+    });
+    const triggers = await section();
+    expect(await within(triggers).findByText(/Pull request #52: Publishing: /)).toBeTruthy();
+    expect(within(triggers).queryByText(/Pull request #51/)).toBeNull();
+    expect(within(triggers).queryByText(/not shown/)).toBeNull();
+    // A binding whose publishing lanes have no open effect asks for nobody.
+    expect(within(triggers).queryByText("acme/tools")).toBeNull();
   });
 
   it("says how many it could not name when the detail read fails", async () => {

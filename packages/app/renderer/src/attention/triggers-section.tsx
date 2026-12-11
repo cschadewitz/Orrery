@@ -1,7 +1,8 @@
 /**
  * Feedback triggers in Attention (#1852, incubating flag `feedback-triggers`): each binding that is
- * suspended, and each pull request whose lane is held or uncertain, with the daemon's reason code
- * (shown in words). Both lane states wait for a person; the reason says why.
+ * suspended, and each pull request whose lane is held or uncertain, or still publishing with an
+ * effect left open (#2152), with the daemon's reason code (shown in words). Each waits for a
+ * person; the reason says why.
  *
  * Nothing here is counted or badged: a trigger blocks no run (rule 6 keeps the loud channel for
  * waits). Pause and resume are in Runs, Triggers; a lane's run opens in the run tree.
@@ -60,6 +61,8 @@ function BindingCard({
   const { summary, detail } = item;
   const expected = (summary.lanes.held ?? 0) + (summary.lanes.uncertain ?? 0);
   const lanes = detail?.ok ? attentionLanes(detail.view) : [];
+  // Held and uncertain lanes are counted; a publishing one with an open effect is known only from its detail.
+  const listed = lanes.filter((lane) => lane.state !== "publishing").length;
   return (
     <Card eyebrow={bindingStateText(summary)}>
       <div className="orrery-attn__card-body">
@@ -69,14 +72,16 @@ function BindingCard({
         {summary.state === "suspended" && <Text style="caption">{suspendedHint(summary)}</Text>}
         {detail && !detail.ok && (
           <Text style="caption">
-            {counted(expected, "pull request")} held or uncertain; could not read which: {detail.message}
+            {expected > 0
+              ? `${counted(expected, "pull request")} held or uncertain; could not read which: ${detail.message}`
+              : `Could not read whether a publishing pull request needs a person: ${detail.message}`}
           </Text>
         )}
         {lanes.map((lane) => (
           <LaneRow key={lane.prNumber} lane={lane} onOpenRun={onOpenRun} />
         ))}
-        {detail?.ok && lanes.length < expected && (
-          <Text style="caption">{counted(expected - lanes.length, "more pull request")} not shown.</Text>
+        {detail?.ok && listed < expected && (
+          <Text style="caption">{counted(expected - listed, "more pull request")} not shown.</Text>
         )}
       </div>
     </Card>

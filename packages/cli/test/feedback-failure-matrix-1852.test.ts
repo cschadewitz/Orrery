@@ -21,7 +21,7 @@ import { promisify } from "node:util";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { childBundle } from "@orrery/testing/child-bundle";
 import { syncHead } from "@orrery/testing/bare-remote";
-import { issueTriggerPrincipal } from "@orrery/daemon";
+import { issueTriggerPrincipal, triggersModel } from "@orrery/daemon";
 import {
   BINDING_ID,
   BRANCH,
@@ -171,10 +171,15 @@ describe("crash at each named boundary, then restart", () => {
     ["after-push", published],
     ["after-push-outcome", published],
     // A comment intent with no comment found is never posted again on its own: it stays
-    // uncertain, and the lane stays occupied, for an operator.
+    // uncertain, and the lane stays occupied, named for an operator (Attention).
     [
       "after-comment-intent",
-      { lane: { state: "publishing" }, pushes: 1, comments: 0, effects: { push: "success", comment: "uncertain" } },
+      {
+        lane: { state: "publishing", reason: "effect-uncertain" },
+        pushes: 1,
+        comments: 0,
+        effects: { push: "success", comment: "uncertain" },
+      },
     ],
     ["after-comment", published],
     ["after-comment-outcome", published],
@@ -195,8 +200,16 @@ describe("crash at each named boundary, then restart", () => {
   const holdPath: [string, Settled][] = [
     // A push intent opened before the hold was recorded stays open: it is never sent on
     // provisional evidence (blocked, `verify-provisional`), so no comment follows and the lane
-    // stays occupied.
-    ["after-push-intent", { lane: { state: "publishing" }, pushes: 0, comments: 0, effects: { push: "pending" } }],
+    // stays occupied, named for an operator (Attention).
+    [
+      "after-push-intent",
+      {
+        lane: { state: "publishing", reason: "verify-provisional" },
+        pushes: 0,
+        comments: 0,
+        effects: { push: "pending" },
+      },
+    ],
     ["after-push-outcome", held],
     ["after-comment", held],
     ["after-comment-outcome", held],
@@ -225,6 +238,19 @@ async function settled(w: FeedbackWorld, d: FeedbackDaemon, expected: Settled) {
       (await d.outbox.list(d.outboxId)).map((entry) => [entry.intent.kind, entry.state]),
     );
     expect(effects).toEqual(expected.effects);
+  }
+  if (expected.lane["state"] === "publishing") {
+    // What `serve` answers: the lane, with why its effect is open, and a change that says so.
+    const { trigger } = await triggersModel({ source: d.reads.source }).get({
+      bindingId: BINDING_ID,
+      laneStates: ["publishing"],
+    });
+    expect(trigger.laneViews).toEqual([
+      expect.objectContaining({ prNumber: w.prNumber, state: "publishing", reason: expected.lane["reason"] }),
+    ]);
+    expect(d.changes).toContainEqual(
+      expect.objectContaining({ bindingId: BINDING_ID, kind: "lane", prNumber: w.prNumber }),
+    );
   }
   expect(d.failedExecutions).toEqual([]);
 }

@@ -95,6 +95,12 @@ describe("the trigger model", () => {
   it("picks the lanes that ask for a person, and a lane's run only from its active batch's receipt", () => {
     const lanes = attentionLanes(detail);
     expect(lanes.map((lane) => lane.prNumber)).toEqual([41]);
+    // A publishing lane asks for a person only when the daemon says why an effect is open (#2152).
+    const publishing = { ...detail.laneViews[0]!, state: "publishing" as const, reason: undefined };
+    const open = { ...publishing, prNumber: 50, reason: "effect-uncertain" };
+    expect(
+      attentionLanes({ ...detail, laneViews: [open, { ...publishing, prNumber: 49 }] }).map((l) => l.prNumber),
+    ).toEqual([50]);
     expect(activeRunId(lanes[0]!)).toBe("run-gate");
     expect(activeRunId({ ...lanes[0]!, activeBatchId: undefined })).toBeUndefined();
     const unreceipted = lanes[0]!.batches.map((batch) => ({ ...batch, dispatch: { createdAt: AT } }));

@@ -276,7 +276,9 @@ export type FeedbackBatch = z.infer<typeof FeedbackBatchSchema>;
  * - `sealed`: a batch is sealed and not yet dispatched.
  * - `dispatched`: the dispatch intent is durable; the admission is in flight or being reconciled.
  * - `running`: the batch's run was admitted.
- * - `publishing`: the run is terminal and its effects are not all decided.
+ * - `publishing`: the run is terminal and its effects are not all decided. With a reason, an effect
+ *   was left open that will not settle on its own (`effect-uncertain`, or why its push is blocked):
+ *   a person is asked to look. The lane stays occupied and is still published each sweep.
  * - `held`: a quota or a gate stopped it (the reason says which). Events are kept.
  * - `uncertain`: an admission or effect outcome is unknown; the lane stays occupied until it is
  *   reconciled. No timeout frees it.
@@ -344,8 +346,9 @@ export const FeedbackLaneSchema = z
     if ((lane.state === "idle" || lane.state === "accumulating") && lane.activeBatchId !== undefined)
       issue(`${a(lane.state)} lane has no active batch`, "activeBatchId");
     const needsReason = lane.state === "held" || lane.state === "uncertain";
+    const mayHaveReason = needsReason || lane.state === "publishing";
     if (needsReason && lane.reason === undefined) issue(`${a(lane.state)} lane says why`, "reason");
-    if (!needsReason && lane.reason !== undefined) issue(`${a(lane.state)} lane carries no reason`, "reason");
+    if (!mayHaveReason && lane.reason !== undefined) issue(`${a(lane.state)} lane carries no reason`, "reason");
     if (lane.state === "accumulating" && lane.pending.length === 0) issue("nothing is pending", "pending");
     if (lane.state === "idle" && lane.pending.length > 0) issue("an idle lane has nothing pending", "pending");
     // All or none: with events pending both times are set, with none neither is.

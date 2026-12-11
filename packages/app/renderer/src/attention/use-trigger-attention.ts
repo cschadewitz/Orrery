@@ -1,10 +1,12 @@
 /**
  * The feedback triggers that ask for a person, for Attention (#1852, incubating flag
- * `feedback-triggers`): bindings that are suspended, and the lanes that are held or uncertain.
+ * `feedback-triggers`): bindings that are suspended, the lanes that are held or uncertain, and the
+ * lanes still publishing with an effect left open (#2152; the lane carries a reason then).
  *
- * `triggers.list` says which bindings have any (every page of it); `triggers.get` is read only for
- * a binding whose counts name a held or uncertain lane, and only for those lanes, to say which pull
- * requests they are. Read when the surface opens, on `triggers.changed`, and when the grant or
+ * `triggers.list` says which bindings may have any (every page of it); `triggers.get` is read only
+ * for a binding whose counts name a held, uncertain or publishing lane, and only for those lanes,
+ * to say which pull requests they are. The counts do not say whether a publishing lane has an open
+ * effect, so a binding whose only such lanes turn out not to have one is not listed. Read when the surface opens, on `triggers.changed`, and when the grant or
  * subscription moves. Bound to the grant it was read under (#882), as `use-memory-review.ts` is: a
  * late answer under an old one is dropped, whether it is an answer, a refusal or a rejection.
  *
@@ -18,7 +20,7 @@ import { triggerAttention, type TriggerDetailView, type TriggerSummaryView } fro
 import type { OrreryBridge } from "../../../src/bridge.js";
 import { useAuthority, useConnection, useSubscriptionGeneration } from "../chrome/use-connection.js";
 import { useNotifications } from "../notifications-context.js";
-import { triggersSupport } from "../runs/triggers/trigger-model.js";
+import { attentionLanes, triggersSupport } from "../runs/triggers/trigger-model.js";
 import { readList, unreachable } from "../runs/triggers/use-triggers.js";
 
 export interface TriggerAttentionItem {
@@ -44,7 +46,7 @@ async function attentionDetail(
 ): Promise<NonNullable<TriggerAttentionItem["detail"]>> {
   try {
     // With the list's binding: the main process refuses a detail from another daemon or grant.
-    const got = await bridge.get({ bindingId, laneStates: ["held", "uncertain"], binding });
+    const got = await bridge.get({ bindingId, laneStates: ["held", "uncertain", "publishing"], binding });
     return got.ok
       ? { ok: true, view: got.result.trigger }
       : { ok: false, message: `${got.error.code}: ${got.error.message}` };
@@ -53,10 +55,18 @@ async function attentionDetail(
   }
 }
 
-const asksForPerson = (summary: TriggerSummaryView): boolean => {
-  const { suspended, held, uncertain } = triggerAttention(summary);
-  return suspended || held + uncertain > 0;
+/** Lanes whose detail is read: held and uncertain ones, and publishing ones that may have an open effect. */
+const lanesToRead = (summary: TriggerSummaryView): number => {
+  const { held, uncertain } = triggerAttention(summary);
+  return held + uncertain + (summary.lanes.publishing ?? 0);
 };
+
+const mayAskForPerson = (summary: TriggerSummaryView): boolean =>
+  triggerAttention(summary).suspended || lanesToRead(summary) > 0;
+
+/** Whether an item still asks for a person once its detail is read. */
+const asksForPerson = (item: TriggerAttentionItem): boolean =>
+  item.summary.state === "suspended" || !item.detail?.ok || attentionLanes(item.detail.view).length > 0;
 
 export function useTriggerAttention(): { state: TriggerAttentionState; reload: () => void } {
   const connection = useConnection();
@@ -91,13 +101,12 @@ export function useTriggerAttention(): { state: TriggerAttentionState; reload: (
       // Each detail settles on its own (`attentionDetail` never rejects), so one binding's failure
       // is that binding's alone.
       const items = await Promise.all(
-        triggers.filter(asksForPerson).map(async (summary): Promise<TriggerAttentionItem> => {
-          const { held, uncertain } = triggerAttention(summary);
-          if (held + uncertain === 0) return { summary };
+        triggers.filter(mayAskForPerson).map(async (summary): Promise<TriggerAttentionItem> => {
+          if (lanesToRead(summary) === 0) return { summary };
           return { summary, detail: await attentionDetail(bridge, summary.bindingId, binding) };
         }),
       );
-      settle({ phase: "ready", items, asOf });
+      settle({ phase: "ready", items: items.filter(asksForPerson), asOf });
     })();
     return () => {
       live = false;
