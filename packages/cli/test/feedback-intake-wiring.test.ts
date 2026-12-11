@@ -10,8 +10,13 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { silentLogger, FeedbackBindingSchema, type FeedbackBinding, type OrreryConfig } from "@orrery/core";
 import { InMemoryFeedbackBindingStore, InMemoryLeaseStore } from "@orrery/store";
 import { startFakeGitHub, type FakeGitHub } from "@orrery/testing/fake-github";
-import type { FeedbackIntakePoller } from "@orrery/integrations/github";
-import { bindingSources, startFeedbackIntake, type FeedbackIntakeWiring } from "../src/feedback-intake.js";
+import type { FeedbackIntakePoller, IntakeRouteInput, IntakeSource } from "@orrery/integrations/github";
+import {
+  bindingRouter,
+  bindingSources,
+  startFeedbackIntake,
+  type FeedbackIntakeWiring,
+} from "../src/feedback-intake.js";
 
 const SHA = "a".repeat(40);
 
@@ -142,5 +147,74 @@ describe("bindingSources", () => {
     await expect(sources.suspend(source!, "repository-mismatch")).rejects.toMatchObject({ code: "REVISION_STALE" });
     await sources.suspend({ ...source!, revision: 2 }, "repository-mismatch");
     expect(await store.get(source!.bindingId)).toMatchObject({ state: "suspended", reason: "repository-mismatch" });
+  });
+});
+
+describe("bindingRouter", () => {
+  const source = (b: FeedbackBinding): IntakeSource => ({
+    bindingId: b.bindingId,
+    revision: b.revision,
+    repositoryId: b.repositoryId,
+    repositoryName: b.repositoryName,
+    reviewerIds: b.reviewers.map((r) => r.id),
+    state: "enabled",
+  });
+  const input = (patch: { kind?: "review" | "issue_comment"; nativeId?: number; actorId?: number } = {}) =>
+    ({
+      observation: {
+        v: 1,
+        eventId: "pending",
+        source: { provider: "github", bindingId: "fb-0000000000000001", repositoryId },
+        subject: { prNumber: 7, prNodeId: "PR_7" },
+        kind: patch.kind ?? "review",
+        nativeId: patch.nativeId ?? 900,
+        ...((patch.kind ?? "review") === "review" ? { reviewState: "CHANGES_REQUESTED" } : {}),
+        actor: { id: patch.actorId ?? reviewerId, login: "cal" },
+        observedAt: new Date(0).toISOString(),
+        observationSeq: 0,
+        headSha: SHA,
+      },
+      repository: { id: repositoryId, defaultBranch: "main" },
+      pr: {
+        number: 7,
+        nodeId: "PR_7",
+        state: "open",
+        draft: false,
+        base: { repositoryId },
+        head: { repositoryId, ref: "feature", sha: SHA },
+        labels: [],
+      },
+      body: "please fix",
+    }) as unknown as IntakeRouteInput;
+
+  it("accepts an enrolled reviewer's review on the binding as the store has it now", async () => {
+    const b = binding({ state: "enabled", baseline: { maxPrNumber: 0, completedAt: new Date(0).toISOString() } });
+    await store.create(b);
+    expect(await bindingRouter(store, source(b))(input())).toEqual({ decision: "accept" });
+    expect(await bindingRouter(store, source(b))(input({ actorId: reviewerId + 1000 }))).toEqual({
+      decision: "drop",
+      reason: "actor-not-enrolled",
+    });
+  });
+
+  it("fails closed when the binding is gone or at another revision than the scan read", async () => {
+    const b = binding({ state: "enabled", baseline: { maxPrNumber: 0, completedAt: new Date(0).toISOString() } });
+    const route = bindingRouter(store, source(b));
+    expect(await route(input())).toEqual({ decision: "suppress", reason: "binding-disabled" });
+    await store.create(b);
+    const stale = bindingRouter(store, { ...source(b), revision: b.revision + 1 });
+    expect(await stale(input())).toEqual({ decision: "suppress", reason: "binding-disabled" });
+  });
+
+  it("suppresses Orrery's own comments when the effect outbox is wired", async () => {
+    const b = binding({ state: "enabled", baseline: { maxPrNumber: 0, completedAt: new Date(0).toISOString() } });
+    await store.create(b);
+    const own = vi.fn(async () => ({ commentIds: new Set([901]) }));
+    const route = bindingRouter(store, source(b), own);
+    expect(await route(input({ kind: "issue_comment", nativeId: 901 }))).toEqual({
+      decision: "suppress",
+      reason: "own-effect",
+    });
+    expect(own).toHaveBeenCalledWith(repositoryId);
   });
 });

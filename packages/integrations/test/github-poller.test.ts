@@ -86,8 +86,9 @@ const poller = (holder = "daemon-a", extra: Partial<FeedbackIntakePollerOptions>
     payloads,
     leases,
     holder,
-    token: async () => "t-source",
+    token: async () => async () => "t-source",
     reader: (_source, token, etags) => new GitHubReadClient({ baseUrl: gh.url, token, etags, now: () => gh.now() }),
+    route: () => () => ({ decision: "accept" }),
     now: () => gh.now(),
     random: () => 0.5,
     ...extra,
@@ -145,6 +146,85 @@ describe("FeedbackIntakePoller", () => {
     expect(await b.tick()).toEqual({ status: "ran", scanned: ["b1"] });
     expect(await states(repo)).toEqual(["accepted"]);
     expect((await leases.get(FEEDBACK_INTAKE_LEASE))?.holder).toBe("daemon-b");
+  });
+
+  it("keeps a worker whose tenure ended during a delayed token lookup from fencing or committing", async () => {
+    const [repo] = repos as [FakeRepository];
+    const pr = gh.openPullRequest(repo.id, { head: { ref: "feature", sha: SHA_A } });
+    review(repo, pr.number, "before");
+    sources.add("b1", repo, [reviewer.id], "enrolling");
+    // a's token lookup waits; meanwhile its lease is broken and b takes over.
+    let release!: () => void;
+    const lookup = new Promise<void>((resolve) => (release = resolve));
+    let reached!: () => void;
+    const waiting = new Promise<void>((resolve) => (reached = resolve));
+    const aRequests: string[] = [];
+    const a = poller("daemon-a", {
+      token: async () => {
+        reached();
+        await lookup;
+        return async () => "t-source";
+      },
+      reader: (_source, token, etags) =>
+        new GitHubReadClient({
+          baseUrl: gh.url,
+          etags,
+          now: () => gh.now(),
+          token: async (use) => {
+            aRequests.push(use.url);
+            return token(use);
+          },
+        }),
+    });
+    const b = poller("daemon-b");
+    const aTick = a.tick();
+    await waiting;
+    await leases.forceRelease(FEEDBACK_INTAKE_LEASE);
+    expect(await b.tick()).toEqual({ status: "ran", scanned: ["b1"] });
+    expect(sources.bindings.get("b1")).toMatchObject({ state: "enabled", revision: 2 });
+    const bFence = (await journal.state(repo.id)).fence;
+    expect(bFence?.holder).toBe("daemon-b");
+    const before = await journal.state(repo.id);
+
+    // a resumes with a stale tenure: it takes no fence, sends nothing, writes nothing, commits nothing.
+    release();
+    expect(await aTick).toEqual({ status: "standby" });
+    expect(aRequests).toEqual([]);
+    expect(await journal.state(repo.id)).toEqual(before);
+    expect(sources.bindings.get("b1")).toMatchObject({ state: "enabled", revision: 2 });
+    expect((await leases.get(FEEDBACK_INTAKE_LEASE))?.holder).toBe("daemon-b");
+    // b goes on with its fence.
+    review(repo, pr.number, "after");
+    gh.advanceClock(MINUTE);
+    expect(await b.tick()).toEqual({ status: "ran", scanned: ["b1"] });
+    expect(await states(repo)).toEqual(["baseline", "accepted"]);
+  });
+
+  it("aborts a scan's requests and refuses its commit when the tenure ends mid-scan", async () => {
+    const [repo] = repos as [FakeRepository];
+    gh.openPullRequest(repo.id, { head: { ref: "feature", sha: SHA_A } });
+    sources.add("b1", repo, [reviewer.id], "enrolling");
+    let broke = false;
+    const a = poller("daemon-a", {
+      reader: (_source, token, etags) => {
+        const inner = new GitHubReadClient({ baseUrl: gh.url, token, etags, now: () => gh.now() });
+        return Object.assign(Object.create(inner) as GitHubReadClient, {
+          reviews: async (...args: Parameters<GitHubReadClient["reviews"]>) => {
+            // The lease is broken while the scan is between requests.
+            if (!broke) {
+              broke = true;
+              await leases.forceRelease(FEEDBACK_INTAKE_LEASE);
+              await leases.acquire({ resource: FEEDBACK_INTAKE_LEASE, holder: "daemon-b", ttlMs: 180_000 });
+            }
+            return inner.reviews(...args);
+          },
+        });
+      },
+    });
+    expect(await a.tick()).toEqual({ status: "standby" });
+    expect(sources.bindings.get("b1")).toMatchObject({ state: "enrolling", revision: 1 });
+    expect(await journal.baseline(repo.id, "b1")).toBeUndefined();
+    expect(await states(repo)).toEqual([]);
   });
 
   it("scans at most its budget of due sources per cycle, round-robin", async () => {
@@ -207,6 +287,14 @@ describe("FeedbackIntakePoller", () => {
     expect(gh.requests).toEqual([]);
     expect(healthOf(p, "b1")).toMatchObject({ state: "blocked", reason: "source-secret-unavailable", failures: 1 });
     expect(sources.bindings.get("b1")?.state).toBe("enrolling");
+
+    // Refused by the reader the transport calls: nothing is sent either.
+    const q = poller("daemon-a", { token: async () => () => Promise.reject(new Error("wrong destination")) });
+    gh.advanceClock(10 * MINUTE);
+    await p.close();
+    expect(await q.tick()).toEqual({ status: "ran", scanned: ["b1"] });
+    expect(gh.requests).toEqual([]);
+    expect(healthOf(q, "b1")).toMatchObject({ state: "blocked", reason: "source-secret-unavailable" });
   });
 
   it("shows a scan over its bound as saturated, and a baseline over it as incomplete", async () => {

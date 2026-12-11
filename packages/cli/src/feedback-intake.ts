@@ -8,13 +8,21 @@
  *   once its baseline is complete and suspends one with a reason. Both writes name the revision it
  *   read, so a change a person made in between wins (`REVISION_STALE`).
  * - **The token** is the binding's source secret, read for the binding's own trigger principal with
- *   purpose `feedback-source` and destination the GitHub API URL (`feedbackSecrets`). A binding
+ *   purpose `feedback-source` (`feedbackSecretToken`): per request, with the transport's canonical
+ *   endpoint as the destination, and the transport scoped to the binding's repository. A binding
  *   without a principal, or a principal without the grant, is blocked with
- *   `source-secret-unavailable`.
+ *   `source-secret-unavailable` before any request.
+ * - **Routing** before anything is journaled `accepted`: the engine's `routeFeedbackEvent` on the
+ *   binding as it is now, the pull request's facts from the same scan, and Orrery's own effects.
+ *   Until the effect outbox is wired here (`ownEffects`), no comment id is known to be Orrery's;
+ *   that is safe in v1 only because conversation comments, the one kind Orrery posts, are not read
+ *   (`issueComments` off) and the router never accepts them. A binding the store no longer has,
+ *   or at another revision, suppresses (`binding-disabled`).
  * - **Storage:** the intake journal under `<store>/intake` and payloads under
  *   `<store>/intake-payloads`, the same on every store backend.
  */
 import { featureEnabled, type FeedbackBinding, type Logger, type OrreryConfig } from "@orrery/core";
+import { routeFeedbackEvent, type FeedbackOwnEffects } from "@orrery/engine";
 import {
   FileFeedbackBindingStore,
   jsonlIntakeJournal,
@@ -22,14 +30,22 @@ import {
   type FeedbackBindingStore,
   type LeaseStore,
 } from "@orrery/store";
-import { feedbackSecrets, type AuditSink, type CredentialStore, type FeedbackSecrets } from "@orrery/daemon";
+import {
+  feedbackSecrets,
+  feedbackSecretToken,
+  type AuditSink,
+  type CredentialStore,
+  type FeedbackSecrets,
+} from "@orrery/daemon";
 import {
   FeedbackIntakePoller,
   GITHUB_API_URL,
   GitHubReadClient,
+  type IntakeRouter,
   type IntakeSource,
   type IntakeSources,
 } from "@orrery/integrations/github";
+import { intakeEventId } from "@orrery/store";
 
 export interface FeedbackIntakeWiring {
   configDir: string;
@@ -48,6 +64,8 @@ export interface FeedbackIntakeWiring {
   store?: FeedbackBindingStore;
   secrets?: FeedbackSecrets;
   baseUrl?: string;
+  /** Orrery's own effects on a repository (the effect outbox). None known when absent; see above. */
+  ownEffects?: (repositoryId: number) => Promise<FeedbackOwnEffects>;
 }
 
 /** Start the intake poller, or return undefined when the flag is off. */
@@ -72,20 +90,65 @@ export function startFeedbackIntake(wiring: FeedbackIntakeWiring): FeedbackIntak
       const binding = await store.get(source.bindingId);
       if (!binding?.principal || binding.revision !== source.revision)
         throw new Error("no trigger principal for this binding revision");
-      return secrets.read({
+      return feedbackSecretToken(secrets, {
         principalId: binding.principal.id,
         secret: binding.sourceSecret,
         purpose: "feedback-source",
-        destination: baseUrl,
       });
     },
-    reader: (_source, token, etags) => new GitHubReadClient({ baseUrl, token, etags }),
+    reader: (source, token, etags) =>
+      new GitHubReadClient({ baseUrl, token, etags, scope: { repositoryId: source.repositoryId } }),
+    route: (source) => bindingRouter(store, source, wiring.ownEffects),
     leases: wiring.leases,
     holder: wiring.holder,
     logger: wiring.logger.child({ component: "feedback-intake" }),
   });
   poller.start();
   return poller;
+}
+
+/**
+ * The engine's router for one source, on the binding as the store has it now and the pull
+ * request's facts from the scan. Fails closed: a binding gone or at another revision suppresses.
+ */
+export function bindingRouter(
+  store: FeedbackBindingStore,
+  source: IntakeSource,
+  ownEffects?: (repositoryId: number) => Promise<FeedbackOwnEffects>,
+): IntakeRouter {
+  return async ({ observation, repository, pr, parentReviewState }) => {
+    const binding = await store.get(source.bindingId);
+    if (!binding || binding.revision !== source.revision) return { decision: "suppress", reason: "binding-disabled" };
+    const effects = ownEffects ? await ownEffects(source.repositoryId) : { commentIds: new Set<number>() };
+    const contentDigest = `sha256:${"0".repeat(64)}` as const; // not a decision input
+    const route = routeFeedbackEvent({
+      event: {
+        ...observation,
+        // What the record will say until routed: it is about to be accepted, or not written.
+        state: "accepted",
+        payloadRef: "pending",
+        contentDigest,
+        eventId: intakeEventId({ ...observation, ...observation.source, contentDigest }),
+        observationSeq: 0,
+        observedAt: new Date(0).toISOString(),
+      },
+      binding,
+      pr: {
+        repositoryId: pr.base.repositoryId,
+        prNumber: pr.number,
+        prNodeId: pr.nodeId,
+        state: pr.state,
+        draft: pr.draft,
+        headRepositoryId: pr.head.repositoryId,
+        headBranch: pr.head.ref,
+        defaultBranch: repository.defaultBranch,
+        labelIds: pr.labels.map((label) => label.id),
+      },
+      ...(parentReviewState === undefined ? {} : { reviewState: parentReviewState }),
+      ownEffects: effects,
+    });
+    return route.decision === "accept" ? { decision: "accept" } : { decision: route.decision, reason: route.reason };
+  };
 }
 
 /** The workspace's GitHub bindings as intake sources. */

@@ -5,16 +5,29 @@
  *
  * - **One poller per store.** A cycle runs only while this process holds the `feedback-intake`
  *   lease (`lease-store.ts`, kept alive by `keepLease`). A second daemon on the same store stands
- *   by. On taking the lease the poller takes each source's journal fence before it writes, so a
- *   poller that lost the lease is refused at the journal (`REVISION_STALE`) and stands by too.
+ *   by. Each holding of the lease is a **tenure**, captured when a scan starts and checked again
+ *   wherever the scan acts: a journal fence is acquired, and every journal record written, only
+ *   under a guard that proves (`LeaseStore.withOwnership`, under the journal's lock) that the
+ *   tenure is still the store's current one, and a binding is enabled or suspended only inside
+ *   `withOwnership` of that tenure. So a worker whose tenure ended while it awaited something (a
+ *   token lookup, a request) can neither replace the current worker's fence nor commit a write or
+ *   a binding change; the fence the new tenure takes refuses its stale one at the journal too. A
+ *   lost tenure aborts its requests in flight. Each cycle proves its tenure again before it scans;
+ *   one the store no longer shows as current (its heartbeat missed the TTL) is dropped and a new
+ *   one taken, with fresh fences.
  * - **Idle** while no binding is enabled or enrolling: it lists the bindings and holds no lease.
  * - **A cycle** (every `intervalMs`, 60 s by default, with jitter) takes the enabled and enrolling
  *   sources that are due, round-robin from where the last cycle stopped, at most
  *   `sourcesPerCycle` of them. An enrolling source gets its baseline (`baselineRepository`) and is
  *   enabled once that is complete; an enabled one is reconciled (`reconcileRepository`). Disabled
  *   and suspended sources are not read.
- * - **The token** is read once per scan through `token(source)`, so every scan checks the grant
- *   again. A refused read blocks the source (`source-secret-unavailable`); nothing is requested.
+ * - **The token.** `token(source)` resolves, once per scan, the reader the transport calls for
+ *   every request (`feedbackSecretToken` in the daemon's wiring), so the grant and the destination
+ *   are checked again per request. A refusal, at either step, blocks the source
+ *   (`source-secret-unavailable`): the transport reads the token before it sends, so nothing is
+ *   requested with it.
+ * - **Routing.** `route(source)` is the router the reconciler applies before it journals anything
+ *   as `accepted`.
  * - **Backoff.** A rate limit waits for the provider's `retryAt` (at least one interval). Other
  *   failures back off exponentially from the interval, up to `maxBackoffMs`. A scan over a bound
  *   is `saturated` and comes back at the next interval. A renamed repository suspends the binding
@@ -37,10 +50,12 @@ import {
   type LeaseStore,
 } from "@orrery/store";
 import { MemoryEtagCache, type GitHubEtagCache } from "./read-client.js";
+import type { GitHubToken } from "./transport.js";
 import {
   baselineRepository,
   reconcileRepository,
   type FeedbackSourceReader,
+  type IntakeRouter,
   type MismatchedScan,
   type PartialScan,
   type ReconcileBinding,
@@ -115,10 +130,15 @@ export interface FeedbackIntakePollerOptions {
   sources: IntakeSources;
   journal: IntakeJournal;
   payloads: IntakePayloadStore;
-  /** The source's token, read once per scan. A rejection blocks the source. */
-  token(source: IntakeSource): Promise<string>;
-  /** A reader for one scan, with the scan's token and the source's own conditional-request cache. */
-  reader(source: IntakeSource, token: () => Promise<string>, etags: GitHubEtagCache): FeedbackSourceReader;
+  /**
+   * The source's token reader for one scan, resolved once per scan; the transport calls it per
+   * request. A rejection here or from the reader blocks the source.
+   */
+  token(source: IntakeSource): Promise<GitHubToken>;
+  /** A reader for one scan, with the scan's token reader and the source's own conditional-request cache. */
+  reader(source: IntakeSource, token: GitHubToken, etags: GitHubEtagCache): FeedbackSourceReader;
+  /** The router for one source's observations (see `reconcileRepository`). Must fail closed. */
+  route(source: IntakeSource): IntakeRouter;
   leases: LeaseStore;
   /** This process, to the lease store and the journal fences. */
   holder: string;
@@ -144,12 +164,27 @@ interface SourceRecord extends Omit<IntakeHealth, "nextScanAt"> {
 
 type Settled = "scanned" | "lost";
 
+/** One holding of the lease: what a scan captures and proves again before it acts. */
+interface Tenure {
+  held: HeldLease;
+  /** Aborted when this tenure ends: its requests in flight stop. */
+  abort: AbortController;
+  /** The journal fences taken in this tenure, by repository. */
+  fences: Map<number, InboxFence>;
+}
+
+/** Thrown by a tenure guard: the tenure is no longer the store's current one. */
+class TenureLost extends Error {
+  constructor() {
+    super("the feedback intake lease tenure ended");
+    this.name = "TenureLost";
+  }
+}
 export class FeedbackIntakePoller {
   private readonly opts: FeedbackIntakePollerOptions & IntakePollTimings;
   private readonly now: () => number;
   private readonly random: () => number;
-  private held: HeldLease | undefined;
-  private readonly fences = new Map<number, InboxFence>();
+  private tenure: Tenure | undefined;
   private readonly etags = new Map<string, GitHubEtagCache>();
   private readonly records = new Map<string, SourceRecord>();
   /** The last source a cycle took, for round-robin. */
@@ -209,9 +244,10 @@ export class FeedbackIntakePoller {
     const ordered = after <= 0 ? due : [...due.slice(after), ...due.slice(0, after)];
     const scanned: string[] = [];
     for (const source of ordered.slice(0, this.opts.sourcesPerCycle)) {
-      if (this.closed || !this.held?.held) break;
+      const tenure = this.tenure;
+      if (this.closed || !tenure?.held.held) break;
       this.cursor = source.bindingId;
-      if ((await this.scan(source)) === "lost") {
+      if ((await this.scan(source, tenure)) === "lost") {
         await this.drop();
         return { status: "standby" };
       }
@@ -236,10 +272,14 @@ export class FeedbackIntakePoller {
     return Math.max(1, Math.round(ms * (1 + this.opts.jitter * (2 * this.random() - 1))));
   }
 
-  /** Hold the lease: keep it, or take it when it is free. A new tenure takes fences afresh. */
+  /**
+   * Hold the lease: keep it, or take it when it is free. A tenure is kept only while the store
+   * still proves it current (its heartbeat may have missed the TTL, and another poller may have
+   * taken over since); otherwise it is dropped and a new one taken, which takes fences afresh.
+   */
   private async hold(): Promise<boolean> {
-    if (this.held?.held) return true;
-    if (this.held) await this.drop();
+    if (this.tenure && (await this.current(this.tenure))) return true;
+    if (this.tenure) await this.drop();
     const lease = await this.opts.leases.acquire({
       resource: FEEDBACK_INTAKE_LEASE,
       holder: this.opts.holder,
@@ -247,27 +287,60 @@ export class FeedbackIntakePoller {
       note: "feedback intake poller",
     });
     if (!ownsLease(lease, this.opts.holder)) return false;
-    this.fences.clear();
-    this.held = keepLease(this.opts.leases, lease, { onLost: () => this.fences.clear() });
+    const abort = new AbortController();
+    const fences = new Map<number, InboxFence>();
+    const held = keepLease(this.opts.leases, lease, {
+      onLost: () => {
+        fences.clear();
+        abort.abort();
+      },
+    });
+    this.tenure = { held, abort, fences };
     return true;
   }
 
   private async drop(): Promise<void> {
-    const held = this.held;
-    this.held = undefined;
-    this.fences.clear();
-    await held?.release().catch(() => undefined);
+    const tenure = this.tenure;
+    this.tenure = undefined;
+    if (!tenure) return;
+    tenure.fences.clear();
+    tenure.abort.abort();
+    await tenure.held.release().catch(() => undefined);
   }
 
-  private async fence(repositoryId: number): Promise<InboxFence> {
-    const known = this.fences.get(repositoryId);
+  /** Proves `tenure` is still the store's current holding of the lease, or throws `TenureLost`. */
+  private async proveTenure(tenure: Tenure): Promise<void> {
+    if (!tenure.held.held || tenure.abort.signal.aborted || this.tenure !== tenure) throw new TenureLost();
+    try {
+      await this.opts.leases.withOwnership(tenure.held.lease, async () => undefined);
+    } catch {
+      throw new TenureLost();
+    }
+  }
+
+  /** Run `commit` only while `tenure` is the current holding, under the lease store's exclusion. */
+  private async underTenure<T>(tenure: Tenure, commit: () => Promise<T>): Promise<T> {
+    if (!tenure.held.held || tenure.abort.signal.aborted || this.tenure !== tenure) throw new TenureLost();
+    try {
+      return await this.opts.leases.withOwnership(tenure.held.lease, commit);
+    } catch (error) {
+      if (error instanceof OrreryError && error.code === "RUN_LEASED") throw new TenureLost();
+      throw error;
+    }
+  }
+
+  /** The journal fence for `repositoryId` in this tenure, taken only while the tenure is current. */
+  private async fence(tenure: Tenure, repositoryId: number): Promise<InboxFence> {
+    const known = tenure.fences.get(repositoryId);
     if (known) return known;
-    const fence = await this.opts.journal.acquireFence(repositoryId, this.opts.holder);
-    this.fences.set(repositoryId, fence);
+    const fence = await this.opts.journal.acquireFence(repositoryId, this.opts.holder, {
+      guard: () => this.proveTenure(tenure),
+    });
+    tenure.fences.set(repositoryId, fence);
     return fence;
   }
 
-  private async scan(source: IntakeSource): Promise<Settled> {
+  private async scan(source: IntakeSource, tenure: Tenure): Promise<Settled> {
     const record: SourceRecord = this.records.get(source.bindingId) ?? {
       bindingId: source.bindingId,
       repositoryId: source.repositoryId,
@@ -278,19 +351,31 @@ export class FeedbackIntakePoller {
     this.records.set(source.bindingId, record);
     const at = this.now();
     record.lastScanAt = new Date(at).toISOString();
-    let token: string;
+    let resolved: GitHubToken;
     try {
-      token = await this.opts.token(source);
+      resolved = await this.opts.token(source);
     } catch {
+      if (!(await this.current(tenure))) return "lost";
       this.fail(record, at, { state: "blocked", reason: "source-secret-unavailable" });
       return "scanned";
     }
+    // A refusal at any request: remembered, so the scan's failure is read as a blocked source.
+    let refused = false;
+    const token: GitHubToken = async (use) => {
+      try {
+        return await resolved(use);
+      } catch (error) {
+        refused = true;
+        throw error;
+      }
+    };
     try {
-      const fence = await this.fence(source.repositoryId);
+      const fence = await this.fence(tenure, source.repositoryId);
       const deps = {
-        reader: this.opts.reader(source, () => Promise.resolve(token), this.etagsOf(source)),
+        reader: this.opts.reader(source, token, this.etagsOf(source)),
         journal: this.opts.journal,
         payloads: this.opts.payloads,
+        route: this.opts.route(source),
       };
       const binding: ReconcileBinding = {
         bindingId: source.bindingId,
@@ -300,7 +385,8 @@ export class FeedbackIntakePoller {
       };
       const options: ReconcileOptions = {
         fence,
-        signal: this.abort.signal,
+        guard: () => this.proveTenure(tenure),
+        signal: AbortSignal.any([this.abort.signal, tenure.abort.signal]),
         now: () => new Date(this.now()),
         ...(this.opts.limits ? { limits: this.opts.limits } : {}),
         ...(this.opts.issueComments ? { issueComments: true } : {}),
@@ -308,26 +394,32 @@ export class FeedbackIntakePoller {
       if (source.state === "enrolling") {
         const outcome = await baselineRepository(deps, binding, options);
         if (outcome.status === "complete") {
-          await this.opts.sources.enable(source, outcome.baseline);
+          await this.underTenure(tenure, () => this.opts.sources.enable(source, outcome.baseline));
           this.succeed(record, at, outcome.counts);
-        } else await this.unfinished(source, record, at, outcome, "enrolling");
+        } else await this.unfinished(tenure, source, record, at, outcome, "enrolling");
       } else {
         const outcome = await reconcileRepository(deps, binding, options);
         if (outcome.status === "complete") this.succeed(record, at, outcome.counts);
         else if (outcome.status === "enrolling") {
           // Enabled, but the journal holds no baseline: everything would look new. Fail closed.
-          await this.opts.sources.suspend(source, "baseline-incomplete");
+          await this.underTenure(tenure, () => this.opts.sources.suspend(source, "baseline-incomplete"));
           this.fail(record, at, { state: "blocked", reason: "baseline-incomplete" });
-        } else await this.unfinished(source, record, at, outcome, "saturated");
+        } else await this.unfinished(tenure, source, record, at, outcome, "saturated");
       }
       return "scanned";
     } catch (error) {
       if (
-        error instanceof OrreryError &&
-        error.code === "REVISION_STALE" &&
-        /^fence-/.test(String(error.details?.reason))
+        error instanceof TenureLost ||
+        (error instanceof OrreryError &&
+          error.code === "REVISION_STALE" &&
+          /^fence-/.test(String(error.details?.reason))) ||
+        !(await this.current(tenure))
       )
         return "lost";
+      if (refused) {
+        this.fail(record, at, { state: "blocked", reason: "source-secret-unavailable" });
+        return "scanned";
+      }
       this.opts.logger?.warn("feedback intake scan failed", {
         bindingId: source.bindingId,
         repositoryId: source.repositoryId,
@@ -338,7 +430,18 @@ export class FeedbackIntakePoller {
     }
   }
 
+  /** Whether `tenure` is still the current holding (a refusal of the proof is read as no). */
+  private async current(tenure: Tenure): Promise<boolean> {
+    try {
+      await this.proveTenure(tenure);
+      return true;
+    } catch {
+      return false;
+    }
+  }
+
   private async unfinished(
+    tenure: Tenure,
     source: IntakeSource,
     record: SourceRecord,
     at: number,
@@ -347,7 +450,7 @@ export class FeedbackIntakePoller {
   ): Promise<void> {
     record.counts = outcome.counts;
     if (outcome.status === "mismatch") {
-      await this.opts.sources.suspend(source, "repository-mismatch");
+      await this.underTenure(tenure, () => this.opts.sources.suspend(source, "repository-mismatch"));
       this.fail(record, at, { state: "blocked", reason: "repository-mismatch" });
       return;
     }
