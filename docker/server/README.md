@@ -147,6 +147,10 @@ docker exec orrery orrery-agents config codex            # the `agents:` entry f
   against the lock's sha512 before anything is unpacked, then hands them to the managed host's
   installer, which checks them again and unpacks member by member. No install script runs, and
   npm never runs. A tampered tarball is refused and nothing is installed.
+- Every request stays on `https://registry.npmjs.org`: a lock entry elsewhere is refused, and so
+  is a redirect to any other origin (another host, port or scheme), before it is followed.
+- The installer and its lock are the image's own, at `/usr/local/lib/orrery-image`. No
+  environment variable selects another program or lock.
 - Codex and Copilot sign in with their own device code (`docker exec -it`), with no browser in
   the container. Codex uses the file credential store (`cli_auth_credentials_store="file"`).
   Each credential is written in the agent's profile on `orrery-home`.

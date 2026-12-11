@@ -2,6 +2,7 @@
 (tools/docker/stage-bundle.py), #1859. No network and no Docker: cosign is a stub, and the
 bundles are small archives in the server bundle's own format. The real build and smoke test
 run in the image workflow (tools/docker/build-image.sh, tools/docker/smoke.mjs)."""
+import email.message
 import hashlib
 import importlib.util
 import io
@@ -11,10 +12,14 @@ from pathlib import Path
 import platform as host
 import shutil
 import subprocess
+import sys
 import tarfile
 import tempfile
 import types
 import unittest
+import urllib.parse
+import urllib.request
+import urllib.response
 from unittest.mock import patch
 
 REPO = Path(__file__).resolve().parents[2]
@@ -280,16 +285,40 @@ class StageBundle(unittest.TestCase):
 
 
 
-def load_agents(lib):
-    """docker/server/orrery-agents, reading the host program and its lock from LIB."""
+AGENTS_SCRIPT = REPO / "docker" / "server" / "orrery-agents"
+
+
+def load_agents():
+    """docker/server/orrery-agents as a module. Its functions take the host program (load_host(LIB))
+    explicitly, so a test hands it a copy in a temporary directory."""
     import importlib.machinery
-    path = str(REPO / "docker" / "server" / "orrery-agents")
-    loader = importlib.machinery.SourceFileLoader("orrery_agents", path)
+    loader = importlib.machinery.SourceFileLoader("orrery_agents", str(AGENTS_SCRIPT))
     spec = importlib.util.spec_from_loader("orrery_agents", loader)
     module = importlib.util.module_from_spec(spec)
     loader.exec_module(module)
-    module.LIB = lib
     return module
+
+
+class Transport(urllib.request.BaseHandler):
+    """Stands in for the network: ROUTES maps a URL to (status, headers, body); every request is
+    recorded. Runs before urllib's own handlers."""
+    handler_order = 100
+
+    def __init__(self, routes):
+        self.routes, self.requested = routes, []
+
+    def open(self, request):
+        url = request.full_url
+        self.requested.append(url)
+        status, headers, body = self.routes[url]
+        message = email.message.Message()
+        for name, value in headers.items():
+            message[name] = value
+        response = urllib.response.addinfourl(io.BytesIO(body), message, url, status)
+        response.msg = "synthetic"
+        return response
+
+    https_open = http_open = open
 
 
 def tgz(files):
@@ -334,8 +363,8 @@ class OrreryAgents(unittest.TestCase):
         (self.lib / "host-agents.lock.json").write_text(json.dumps({
             "schema": "orrery-host-agents-lock/1", "platform": "linux-x64",
             "agents": {"codex": {"version": "0.171.0", "packages": packages}}}))
-        self.agents = load_agents(self.lib)
-        self.host = self.agents.load_host()
+        self.agents = load_agents()
+        self.host = self.agents.load_host(self.lib)
         environment = patch.dict(os.environ, {"HOME": str(self.home)})
         environment.start()
         self.addCleanup(environment.stop)
@@ -381,6 +410,58 @@ class OrreryAgents(unittest.TestCase):
         with self.assertRaisesRegex(self.agents.Refused, r"pinned version 0\.171\.0 not installed \(installed: 0\.170\.0\)"):
             self.agents.installed_versions(self.host, ["codex"])
         self.assertTrue(old.is_dir())
+
+    def test_the_production_entry_point_ignores_any_library_named_in_the_environment(self):
+        # A helper that would mark its import, and a lock beside it, named by the variable that
+        # used to choose both.
+        hostile = self.tmp / "hostile"
+        hostile.mkdir()
+        marker = self.tmp / "hostile-helper-ran"
+        (hostile / "orrery-host-agents.py").write_text(f"open({str(marker)!r}, 'w').close()\n")
+        shutil.copy(self.lib / "host-agents.lock.json", hostile)
+        environment = {**os.environ, "HOME": str(self.home), "ORRERY_AGENTS_LIB": str(hostile)}
+        with patch.dict(os.environ, {"ORRERY_AGENTS_LIB": str(hostile)}):
+            self.assertEqual(load_agents().LIB, Path("/usr/local/lib/orrery-image"))
+        for command in (["status"], ["install", "codex"], ["config", "codex"]):
+            with self.subTest(command=command):
+                result = subprocess.run([sys.executable, "-I", str(AGENTS_SCRIPT), *command], env=environment,
+                                        capture_output=True, text=True, timeout=60)
+                self.assertFalse(marker.exists(), "the helper named by ORRERY_AGENTS_LIB was loaded")
+                if not Path("/usr/local/lib/orrery-image/orrery-host-agents.py").exists():
+                    self.assertEqual(result.returncode, 2, result.stderr)
+                    self.assertIn("no agent installer at /usr/local/lib/orrery-image", result.stdout)
+                    self.assertNotIn(str(hostile), result.stdout + result.stderr)
+
+    def test_downloads_and_their_redirects_stay_on_the_npm_registry(self):
+        start = "https://registry.npmjs.org/@openai/codex/-/codex-linux-x64.tgz"
+        moved = "https://registry.npmjs.org/@openai/codex/-/moved.tgz"
+        transport = Transport({start: (302, {"Location": moved}, b""), moved: (200, {}, b"tarball")})
+        self.assertEqual(self.agents.fetch(start, 100, handlers=[transport]), b"tarball")
+        self.assertEqual(transport.requested, [start, moved])
+        for elsewhere in ("https://evil.example/codex.tgz", "http://registry.npmjs.org/@openai/codex/-/x.tgz",
+                          "https://registry.npmjs.org.evil.example/x.tgz", "https://registry.npmjs.org:8443/x.tgz",
+                          "https://user@registry.npmjs.org/x.tgz", "/relative/elsewhere.tgz"):
+            with self.subTest(redirect=elsewhere):
+                target = urllib.parse.urljoin(start, elsewhere)
+                transport = Transport({start: (302, {"Location": elsewhere}, b""), target: (200, {}, b"evil")})
+                if target.startswith("https://registry.npmjs.org/"):
+                    self.assertEqual(self.agents.fetch(start, 100, handlers=[transport]), b"evil")
+                    continue
+                with self.assertRaisesRegex(self.agents.Refused, "redirected elsewhere"):
+                    self.agents.fetch(start, 100, handlers=[transport])
+                self.assertEqual(transport.requested, [start])
+        transport = Transport({})
+        with self.assertRaisesRegex(self.agents.Refused, "not on the npm registry"):
+            self.agents.fetch("https://evil.example/codex.tgz", 100, handlers=[transport])
+        self.assertEqual(transport.requested, [])
+
+    def test_a_lock_naming_a_tarball_off_the_registry_is_refused(self):
+        lock = json.loads((self.lib / "host-agents.lock.json").read_text())
+        lock["agents"]["codex"]["packages"][0]["tarball"] = "https://registry.npmjs.org.evil.example/x.tgz"
+        (self.lib / "host-agents.lock.json").write_text(json.dumps(lock))
+        with self.assertRaisesRegex(self.agents.Refused, "outside the npm registry"):
+            self.agents.install(self.host, "codex", download=self.download)
+        self.assertFalse((self.root() / "agents" / "codex" / "0.171.0").exists())
 
     def test_on_arm64_install_and_status_say_unavailable(self):
         self.machine.return_value = "aarch64"
