@@ -507,9 +507,11 @@ still holds none:
 - It lives ten minutes unless renewed. Its subject's next generation revokes it, and so does
   the subject's end (the participant closing). A token handed to a shim before its session
   opens is provisional: until the open binds it to the generation that open reserved, it can
-  list its toolset's tools (which is how the session confirms the shim started) and nothing
-  else, it is not renewed, and it is revoked if the open fails or the shim is not confirmed. The daemon keeps only its digest, in memory: a
-  restart ends every token.
+  list its toolset's tools and nothing else, it is not renewed, and it is revoked if the open
+  fails or no listing comes. The session takes a listing made with the token as readiness: it
+  shows that a process holding the bearer reached this endpoint, not which process that was, so
+  it is not evidence of the shim's identity or isolation. The daemon keeps only its digest, in
+  memory: a restart ends every token.
 - It is handed over in `ORRERY_SESSION_TOKEN` or an inherited descriptor
   (`ORRERY_SESSION_TOKEN_FD`), never written to the workspace. The stdio server reads it once
   and removes it from its environment.

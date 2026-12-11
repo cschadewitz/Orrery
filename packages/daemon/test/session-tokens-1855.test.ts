@@ -281,7 +281,7 @@ describe("peerShimLauncher", () => {
     expect(() => tokens.verify(secret, "peers")).toThrow(expect.objectContaining({ code: "AUTH_INVALID" }));
   });
 
-  it("lets a provisional token list its tools and nothing else, which confirms the shim is served", async () => {
+  it("lets a provisional token list its tools and nothing else, which the session takes as readiness", async () => {
     vi.useFakeTimers();
     try {
       const tokens = new SessionTokenStore();
@@ -309,7 +309,8 @@ describe("peerShimLauncher", () => {
       const early = await request(PEERS_TOOL_CALL_METHOD, { tool: "inbox_read", callId: "c", arguments: {} });
       expect(early.status).toBe(401);
       expect(seen).toHaveLength(0);
-      // The shim starting up lists its tools: allowed, and that is the confirmation.
+      // A listing made with the token: allowed, and the readiness the session waits for (it shows
+      // the bearer reached this endpoint, not which process held it).
       const list = await request(SESSION_TOOLS_LIST_METHOD, {});
       expect(list.body).toMatchObject({ ok: true, result: { tools: [{ name: "inbox_read" }, {}, {}] } });
       expect(await served).toBe(true);

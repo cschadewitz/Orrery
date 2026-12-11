@@ -195,7 +195,8 @@ export async function sessionRpc(
     return invalid(request.id);
   }
   outcome?.();
-  // Its stdio server started and reached us: the session that launched it may say it is served.
+  // A process holding the token listed the tools here: readiness the launching session may act on.
+  // It says nothing of which process that was.
   if (listed) options.tokens.markServed(claims.tokenId);
   return answer;
 }

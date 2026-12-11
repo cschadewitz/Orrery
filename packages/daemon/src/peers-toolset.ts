@@ -195,7 +195,10 @@ export interface PeerShimLauncherLaunch {
   readonly env: Record<string, string>;
   /** The session opened and its participant took `generation`: the token speaks for that one. */
   bind(generation: number): boolean;
-  /** The shim listed its tools with the token (it was started and reaches the daemon), within `timeoutMs`. */
+  /**
+   * A call authenticated with the token listed the tools within `timeoutMs`: readiness. It shows a
+   * process holding the token reached the daemon, not that the shim was that process.
+   */
   served(timeoutMs: number): Promise<boolean>;
   /** This launch will not be the participant's session: its token is revoked. Idempotent. */
   release(): void;
@@ -206,8 +209,9 @@ export interface PeerShimLauncherLaunch {
  * token in the stdio server's environment only. The token is issued provisional, before the
  * session opens, and works only once `bind` names the generation the open actually reserved for
  * this participant (never one predicted from a snapshot); before that it can only list the
- * tools, which is how `served` learns the shim started. Renewed while it lives once bound;
- * revoked when the participant advances or closes, or by `release` when the open fails.
+ * tools, and such a listing is what `served` waits for (readiness, not proof of which process
+ * listed). Renewed while it lives once bound; revoked when the participant advances or closes,
+ * or by `release` when the open fails.
  */
 export function peerShimLauncher(options: PeerShimLauncherOptions) {
   return async (input: {
