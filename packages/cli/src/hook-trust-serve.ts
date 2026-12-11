@@ -11,6 +11,16 @@
  *
  * The hook reads (#1938) are built over the same store: `hooksSource` gives `orrery serve` what the
  * daemon's `hooks.list` and `hooks.get` read, read-only like everything else here.
+ *
+ * The owner's acts (#1944, protocol 2.132-2.134) are offered beside them: `hooks.trust` and
+ * `hooks.revoke` on this same store and `hooks.deliveries.retry` on the store's hook journal. The
+ * daemon keeps them only when it has `control`, never `--read-only`. Nothing here starts the
+ * dispatcher: live hook dispatch stays off in `orrery serve`.
+ *
+ * `hooks.test` is not offered by `orrery serve`: a test runs the real program, and it may run only
+ * after the authoritative writable-roots check (every directory agents can write now, live
+ * sessions' included), which `orrery serve` cannot answer yet. The configuration's roots alone are
+ * not that check, so no test source is given and the method is not in serve's table.
  */
 import { featureEnabled, type OrreryConfig, type WorkflowDefinition, type Logger } from "@orrery/core";
 import { HookTrustAttention, type HooksModel, type HooksModelOptions } from "@orrery/daemon";
@@ -63,6 +73,7 @@ export function daemonHookTrust(app: ServedApp, storeDir: string): DaemonHookTru
       app.generations.onChange(review);
     },
     hooksSource() {
+      const journal = openHookJournal(storeDir);
       return {
         generation: () => {
           const { snapshot, workflows } = app.generations.current;
@@ -70,9 +81,13 @@ export function daemonHookTrust(app: ServedApp, storeDir: string): DaemonHookTru
         },
         configDir: app.configDir,
         trust: store,
-        journal: openHookJournal(storeDir),
+        journal,
+        // No `test`: without the authoritative writable-roots resolver `hooks.test` is not offered.
+        acts: { store, journal },
         onModel: (model) => {
           app.generations.onChange(() => model.changed());
+          // A trust or revoke through the daemon (#1944) settles or raises attention items now.
+          model.changes.onChange(review);
         },
       };
     },

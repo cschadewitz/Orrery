@@ -128,14 +128,26 @@ export type OrreryErrorCode =
    */
   | "GIT_REF_MOVED"
   /**
-   * A `run.admit` gate refused the run (#1940, incubating flag `hooks`; docs/hooks.md): a hook or
-   * a plugin's gate answered `block`, or failed where its failure counts as one. Nothing of the run
-   * was written: no `run.created`, no inputs record, no workspace. `details` names the gate
-   * (`gate`), whether it failed (`failed`, with the fixed `failure` code), and its reason only when
-   * it opted in to keep one, redacted and bounded. Not retryable as it stands. Raised only with the
-   * flag on.
+   * Hooks (#1944, protocol 2.132; incubating flag `hooks`): the hook is not trusted now, so it may
+   * not run. `details` has `hookRef` and `reason` (`HookUntrustedReason`: never trusted or
+   * revoked, its definition or program changed or moved, its program unreadable, its pinned copy
+   * damaged). Trust it again (`hooks.trust`) after reviewing it.
+   */
+  | "HOOK_UNTRUSTED"
+  /**
+   * Hooks (#1940, #1944, 2.132): a hook or gate refused, and nothing ran. Either a `run.admit` gate
+   * refused the run (#1940): a hook or a plugin's gate answered `block`, or failed where its failure
+   * counts as one; nothing of the run was written (no `run.created`, no inputs record, no
+   * workspace); `details` names the gate (`gate`), whether it failed (`failed`, with the fixed
+   * `failure` code), and its reason only when it opted in to keep one, redacted and bounded. Or
+   * `hooks.test` will not run this hook here, by fixed code in `details.reason` (disabled, no
+   * handler of its kind, a program inside a directory agents can write, no containment on this
+   * host, the event or its context unavailable, no authoritative writable roots). Not retryable as
+   * it stands. Raised only with the flag on.
    */
   | "HOOK_REFUSED"
+  /** Hooks (2.132): a `step.pre` or `prompt.pre` gate blocked the step before it did anything. Not retried. */
+  | "HOOK_BLOCKED"
   | "INTERNAL";
 
 export class OrreryError extends Error {

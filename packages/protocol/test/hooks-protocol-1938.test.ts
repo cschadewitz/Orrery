@@ -52,8 +52,8 @@ const ran = {
 } as const;
 
 describe("hooks protocol (#1938)", () => {
-  it("is 2.131, and hook.ran is withheld from 2.77 and 2.130 readers", () => {
-    expect(PROTOCOL_VERSION).toEqual({ major: 2, minor: 131 });
+  it("is at least 2.131, and hook.ran is withheld from 2.77 and 2.130 readers", () => {
+    expect(PROTOCOL_VERSION.minor).toBeGreaterThanOrEqual(131);
     expect(EVENT_TYPES_SINCE["hook.ran"]).toEqual({ major: 2, minor: 131 });
     expect(eventTypeReadable("hook.ran")).toBe(false);
     expect(eventTypeReadable("hook.ran", { major: 2, minor: 77 })).toBe(false);

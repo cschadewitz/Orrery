@@ -4,11 +4,14 @@
  * event. It moves `pending` -> `running` -> `succeeded` | `failed` | `skipped`, or from `running`
  * back to `pending` for another attempt, at most `HOOK_DELIVERY_ATTEMPTS` of them. Each change is
  * one record; the journal folds them and refuses a change its fold does not allow, so a delivery
- * has exactly one final state and the journal always replays.
+ * has exactly one final state and the journal always replays. A `failed` delivery with attempts left
+ * may be reopened (`reopen`, #1944: `hooks.deliveries.retry`), back to `pending` under the same
+ * delivery id; that starts a new round, whose own final state is its one final state.
  *
  * **Same shape as `DurableInbox`** (feedback triggers, #1874, not on this branch): a log per journal
  * id, records unique by a key derived from the change (`opened:<id>`, `started:<id>:<n>`,
- * `retried:<id>:<n>`, `settled:<id>`), a caller's `guard` awaited under the lock before any byte
+ * `retried:<id>:<n>`, `settled:<id>`, and after a reopen `reopened:<id>:<r>` and `settled:<id>:<r>`
+ * for round `r`), a caller's `guard` awaited under the lock before any byte
  * changes, and "committed" meaning newline-terminated for readers and writers alike. Proposing a
  * key the journal already holds returns that record (`fresh: false`), synced again, rather than a
  * second one; the same key with different content is `RETRY_CONFLICT`. An open replays whatever
@@ -209,6 +212,24 @@ const SettledSchema = z.strictObject({
   state: z.enum(["succeeded", "failed", "skipped"]),
   reason: z.union([HookFailureReasonSchema, HookSkipReasonSchema]).optional(),
   outcome: HookAttemptOutcomeSchema.optional(),
+  /** The round it ends after a reopen (#1944); absent for the first. Filled in by the journal. */
+  round: z.number().int().positive().optional(),
+});
+/**
+ * `failed` -> `pending` again, by an explicit retry (#1944): round `round` of the same delivery,
+ * which goes on from the attempt it failed on. Only a delivery with an attempt left.
+ */
+const ReopenedSchema = z.strictObject({
+  type: z.literal("hook.delivery.reopened"),
+  ...record,
+  deliveryId,
+  round: z.number().int().positive(),
+  /** The attempts it had when it was reopened: its next attempt is the one after. */
+  attempt: z
+    .number()
+    .int()
+    .min(0)
+    .max(HOOK_DELIVERY_ATTEMPTS - 1),
 });
 
 export const HookJournalRecordSchema = z.discriminatedUnion("type", [
@@ -216,6 +237,7 @@ export const HookJournalRecordSchema = z.discriminatedUnion("type", [
   StartedSchema,
   RetriedSchema,
   SettledSchema,
+  ReopenedSchema,
 ]);
 export type HookJournalRecord = z.infer<typeof HookJournalRecordSchema>;
 type Body<T> = T extends unknown ? Omit<T, "v" | "seq" | "at"> : never;
@@ -262,6 +284,8 @@ export interface HookDelivery {
   readonly updatedAt: string;
   /** How many times it was started from `pending` again after a crash (`interrupted`). */
   readonly redeliveries: number;
+  /** How many times it was reopened after failing (`reopen`, #1944); absent when never. */
+  readonly reopened?: number | undefined;
 }
 
 export interface HookJournalWriteOptions {
@@ -308,6 +332,17 @@ export interface HookJournal {
     settle: HookDeliverySettle,
     options?: HookJournalWriteOptions,
   ): Promise<HookJournalWrite>;
+  /**
+   * `failed` -> `pending` again (#1944, `hooks.deliveries.retry`): round `expected.round`, from the
+   * `expected.attempts` it failed with, under the same delivery id. Refused (`REVISION_STALE`)
+   * unless the delivery is `failed`, is in the round before, has those attempts and has one left.
+   */
+  reopen(
+    journalId: string,
+    deliveryId: string,
+    expected: { readonly round: number; readonly attempts: number },
+    options?: HookJournalWriteOptions,
+  ): Promise<HookJournalWrite>;
   /** Every committed record, oldest first; `[]` for a journal never written. */
   read(journalId: string): Promise<HookJournalRecord[]>;
   /** Every delivery of `journalId`, in the order they were opened. */
@@ -333,7 +368,7 @@ function damaged(journalId: string, message: string): OrreryError {
 }
 
 /** The key that makes a change unique. */
-function keyOf(body: { type: string; deliveryId: string; attempt?: number }): string {
+function keyOf(body: { type: string; deliveryId: string; attempt?: number; round?: number | undefined }): string {
   switch (body.type) {
     case "hook.delivery.opened":
       return `opened:${body.deliveryId}`;
@@ -341,8 +376,10 @@ function keyOf(body: { type: string; deliveryId: string; attempt?: number }): st
       return `started:${body.deliveryId}:${body.attempt}`;
     case "hook.delivery.retried":
       return `retried:${body.deliveryId}:${body.attempt}`;
+    case "hook.delivery.reopened":
+      return `reopened:${body.deliveryId}:${body.round}`;
     default:
-      return `settled:${body.deliveryId}`;
+      return body.round === undefined ? `settled:${body.deliveryId}` : `settled:${body.deliveryId}:${body.round}`;
   }
 }
 
@@ -441,6 +478,7 @@ function transition(fold: Fold, journalId: string, record: HookJournalRecord): s
         return "a skip's reason is a skip reason";
       if (record.state === "failed" && !HookFailureReasonSchema.safeParse(record.reason).success)
         return "a failure's reason is a failure reason";
+      if ((record.round ?? 0) !== (current.reopened ?? 0)) return `it is in round ${current.reopened ?? 0}`;
       set({
         ...withoutPending(current),
         state: record.state,
@@ -448,6 +486,15 @@ function transition(fold: Fold, journalId: string, record: HookJournalRecord): s
         ...(record.outcome !== undefined ? { outcome: record.outcome } : {}),
         updatedAt: record.at,
       });
+      return undefined;
+    }
+    case "hook.delivery.reopened": {
+      if (!current) return "it was never opened";
+      if (current.state !== "failed") return `it is ${current.state}`;
+      if (record.round !== (current.reopened ?? 0) + 1) return `its next round is ${(current.reopened ?? 0) + 1}`;
+      if (record.attempt !== current.attempts) return `it failed after attempt ${current.attempts}`;
+      if (current.attempts >= HOOK_DELIVERY_ATTEMPTS) return "it has no attempt left";
+      set({ ...withoutPending(current), state: "pending", reopened: record.round, updatedAt: record.at });
       return undefined;
     }
   }
@@ -476,7 +523,16 @@ function foldRecords(journalId: string, records: readonly HookJournalRecord[]): 
 type Decision = { readonly existing: HookJournalRecord } | { readonly append: HookJournalBody };
 
 /** Decide `body` against the committed fold. Throws to refuse; nothing has been written. */
-function decide(journalId: string, fold: Fold, body: HookJournalBody): Decision {
+function decide(journalId: string, fold: Fold, proposed: HookJournalBody): Decision {
+  // A settle names no round: it ends the round its delivery is in. The same settle of an earlier
+  // round, sent again (a replay), is that round's record, never a new end of this one.
+  const earlier = fold.keys.get(keyOf(proposed));
+  if (earlier && identity(earlier) === identity(proposed)) return { existing: earlier };
+  const reopened = fold.deliveries.get(proposed.deliveryId)?.reopened;
+  const body: HookJournalBody =
+    proposed.type === "hook.delivery.settled" && proposed.round === undefined && reopened !== undefined
+      ? { ...proposed, round: reopened }
+      : proposed;
   const existing = fold.keys.get(keyOf(body));
   if (existing) {
     if (identity(existing) !== identity(body))
@@ -588,6 +644,20 @@ export abstract class BaseHookJournal implements HookJournal {
         ...(retry.notBefore !== undefined ? { notBefore: retry.notBefore } : {}),
         ...(retry.outcome !== undefined ? { outcome: retry.outcome } : {}),
       },
+      options,
+    );
+  }
+
+  reopen(
+    journalId: string,
+    deliveryId: string,
+    expected: { readonly round: number; readonly attempts: number },
+    options: HookJournalWriteOptions = {},
+  ): Promise<HookJournalWrite> {
+    return this.write(
+      journalId,
+      deliveryId,
+      { type: "hook.delivery.reopened", deliveryId, round: expected.round, attempt: expected.attempts },
       options,
     );
   }
