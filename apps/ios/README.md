@@ -5,8 +5,9 @@ The mobile companion's native code (#473, incubating flag `mobile-companion`): t
 mobile read contract in [`packages/protocol/src/mobile.ts`](../../packages/protocol/src/mobile.ts)
 and acts on nothing: every screen says "View only. Use Orrery on your desktop to act."
 
-Until the transport lands, the app's only data source is the shared fixtures, labelled
-"Synthetic preview" on every screen.
+The app pairs with a daemon over the tailnet and reads it live (`LiveCompanionView`). The shared
+fixtures, labelled "Synthetic preview" on every screen, are played instead when a launch argument
+names a fixture screen or connection, which is how the simulator tests reach each screen.
 
 `apps/` is outside the pnpm workspace globs, so nothing here affects `pnpm install`, the
 TypeScript build or the Node CI.
@@ -23,6 +24,9 @@ apps/ios/
     Package.swift              swift-tools-version 6.0; iOS 18, macOS 15; builds on Linux
     Sources/OrreryWire/        Codable models mirroring mobile.ts, and the strict decoder
     Sources/OrrerySession/     pure reducer: generations, tickets, watermarks, cache policy
+    Sources/OrreryVault/       Keychain, Secure Enclave key, protected summary cache, proof bytes
+    Sources/OrreryTransport/   JSON-RPC over URLSession, /socket and mobile.watch, SessionDriver
+    Sources/OrreryPairing/     scanned payload, claim, code, delivery proof, renewal, lifecycle
     Sources/OrreryDesign/      Tokens.swift (GENERATED) and its SwiftUI face
     Sources/OrreryUI/Model/    what each screen may show, and its words; Foundation only
     Sources/OrreryUI/Views/    the SwiftUI screens, behind #if canImport(SwiftUI)
@@ -30,7 +34,11 @@ apps/ios/
     Tests/OrreryWireTests/     every packet, every case in cases.json, the byte-level rules
     Tests/OrrerySessionTests/  every scenario in scenarios.json, the cache policy
     Tests/OrreryDesignTests/   the generated tokens: eight statuses, glyph and word, both themes
-    Tests/OrreryUIModelTests/  the screen models over every connection fixture
+    Tests/OrreryUIModelTests/  the screen models over every connection fixture, live snapshots
+    Tests/OrreryVaultTests/    SHA-256, pairing code and proof bytes against the daemon's vectors
+    Tests/OrreryTransportTests/ stubbed RPC and socket: errors, origin, watch, cache, revocation
+    Tests/OrreryPairingTests/  payload, claim, code, delivery and renewal against a stub daemon
+    Tests/Vectors/             pairing-vectors.json and the TypeScript that generates it
 ```
 
 - **OrreryWire** depends on Foundation only. `MobileWire.decodePacket` takes the reply's bytes
@@ -61,6 +69,40 @@ apps/ios/
   decoration in the word's type style and hidden from VoiceOver. Rows have a compact and a large
   variant: at accessibility sizes the status moves under the text instead of clipping it.
   Artifact text is `Text(verbatim:)`: no Markdown, no link detection, nothing fetched.
+- **OrreryVault** keeps the device credential in the Keychain
+  (`kSecAttrAccessibleWhenPasscodeSetThisDeviceOnly`, never synchronised) and the device key in
+  the Secure Enclave (`SecureEnclave.P256`; a software P-256 key on the simulator only). The bytes
+  the key signs (`ProofMessage`) and the six-digit code (`PairingCode`, SHA-256 over the key's
+  SPKI DER, `|` and the pairing id) are plain Swift, held on Linux to vectors that the daemon's
+  own TypeScript wrote (`Tests/Vectors/generate-pairing-vectors.ts`). The summary cache is one
+  file: at most 100 runs, 100 attention rows and 1 MiB, 15 minutes old at most, excluded from
+  backup and written with complete file protection.
+- **OrreryTransport** talks to one origin, pinned from the pairing payload (`PinnedOrigin`, the
+  daemon's `PairingEndpointSchema` minus `http` and IPv6 literals): `POST /rpc` with the bearer in
+  the `Authorization` header, an ephemeral URLSession that never follows a redirect, every answer
+  read by the strict reader, and errors mapped to the local states of `local.json`
+  (`AUTH_INVALID` and `AUTH_REQUIRED` are `REVOKED`, `AUTH_FORBIDDEN`, `RUN_NOT_FOUND` and
+  `ARTIFACT_MISSING` are `DENIED`, `MOBILE_UNAVAILABLE` and `MOBILE_RATE_LIMITED` are
+  `UNAVAILABLE`). `SessionDriver` opens `/socket`, calls `mobile.watch`, then reads the session
+  and the collections its capabilities allow, feeds every reply to the reducer under its ticket,
+  rereads on `mobile.invalidated`, and handles the close codes: 4401 rereads (a revoked
+  credential then answers `AUTH_INVALID`), 4403 rereads and parks the socket, 4409 parks it until
+  the next foreground. It writes the cache after each applied packet and quarantines it on a new
+  policy revision (`pendingPolicyRevision`), a denial, an identity mismatch or a revocation:
+  first a durable marker (a small file beside the cache and, on the phone, a Keychain item), then
+  the purge. While a marker exists, or a purge is unconfirmed, nothing is restored or saved; a
+  later launch purges again and lifts the marker only after a live `mobile.session` read verifies
+  the enrollment and policy. A marker that cannot be read counts as present. Even with no marker,
+  a launch never shows the cache before a live `mobile.session` read verifies the enrollment and
+  policy: if the marker and the purge both failed, the summaries on disk look like any other
+  cache, so offline the phone shows nothing it cached.
+- **OrreryPairing** parses the scanned or pasted payload (v1, https, unexpired, strict members),
+  claims with a signature over `orrery-pairing-v1`, shows the code, polls `devices.pairStatus`,
+  answers the confirmed challenge with a signature over `orrery-pairing-delivery-v1` and stores
+  the credential. A claim whose answer was lost is followed by a poll, never a blind second claim.
+  `CredentialRenewer` renews past half life with a signature over `orrery-mobile-renew-v1`.
+  `CompanionLifecycle` decides Pairing or reading, and forgets the credential, the key and the
+  cache when a session ends revoked or expired.
 - **FixtureDataSource** (in OrreryUI) decodes `packets.json` through `MobileWire.parsePacket`,
   refuses a packet for another enrollment, and plays each entry of `local.json` (connected,
   offline, reconnecting, offline-empty, revoked, unavailable) as the snapshot a phone would hold.
@@ -102,7 +144,13 @@ docker run --rm -v "$PWD":/w -w /w/apps/ios/OrreryKit swift:6.0 swift test
 
 Run it from the repository root: the tests read fixtures outside the package directory, so
 mount the whole checkout. This builds every target but compiles none of the SwiftUI code, which
-is behind `#if canImport(SwiftUI)`; the screen models are tested here all the same. CI does the
+is behind `#if canImport(SwiftUI)`; the screen models are tested here all the same. Nor does it
+compile the Keychain, Secure Enclave and URLSessionWebSocketTask code (`canImport(Security)`,
+`canImport(CryptoKit)`, `!canImport(FoundationNetworking)`): the logic around them runs against
+in-memory doubles and stubs, and the signatures are checked against the daemon's vectors.
+
+To regenerate the pairing vectors, with the pairing and renewal sources of the daemon in the
+checkout: `pnpm exec tsx apps/ios/OrreryKit/Tests/Vectors/generate-pairing-vectors.ts`. CI does the
 same in `.github/workflows/ios-kit.yml`, on every pull request and push that touches `apps/ios/`
 or the fixtures, with warnings as errors.
 
@@ -129,6 +177,5 @@ and run the "Orrery Companion" scheme's tests.
 
 ## What comes next
 
-1. `OrreryTransport` (URLSession RPC and WebSocket) and `OrreryVault` (Keychain, Secure
-   Enclave), then pairing; the transport replaces the fixture data source in `App/`.
+1. A device run against a paired daemon, and Pairing in the simulator tests' screen audit.
 2. Push registration and hint routing; then the signed TestFlight workflow.
