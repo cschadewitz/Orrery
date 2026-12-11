@@ -1,6 +1,6 @@
 /**
  * Agent-designed UI: the shape of a binding's answer (#1965; the method that carries it,
- * `ui.data.query`, arrives with #1968 in protocol 2.142). ADR 0014.
+ * `ui.data.query`, arrives with #1968 in protocol 2.142). ADR 0016.
  *
  * It is defined with the contract, ahead of the method, because two hosts are written against
  * it at once: the daemon's resolvers produce it and the app's renderer draws it from canned
