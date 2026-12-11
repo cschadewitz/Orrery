@@ -368,12 +368,80 @@ describe("ghcr-retention.yml", () => {
   const { parse } = createRequire(new URL("../../packages/cli/package.json", import.meta.url))("yaml");
   const wf = parse(readFileSync(new URL("../../.github/workflows/ghcr-retention.yml", import.meta.url), "utf8"));
 
-  it("runs weekly and on dispatch with a dry run, from main only", () => {
+  it("plans weekly and on dispatch, from main only; deleting needs a dispatch with delete", () => {
     expect(wf.on.schedule).toHaveLength(1);
-    expect(wf.on.workflow_dispatch.inputs.dry_run).toMatchObject({ type: "boolean", default: false });
+    expect(Object.keys(wf.on.workflow_dispatch.inputs)).toEqual(["delete"]);
+    expect(wf.on.workflow_dispatch.inputs.delete).toMatchObject({ type: "boolean", default: false });
     expect(wf.jobs.plan.if).toBe("github.ref == 'refs/heads/main'");
-    expect(wf.jobs.delete.if).toContain("github.ref == 'refs/heads/main'");
-    expect(wf.jobs.delete.if).toContain("!inputs.dry_run");
+  });
+
+  /**
+   * The delete job's `if` under CONTEXT, evaluated as GitHub does for this expression's shape: a
+   * conjunction of `==` / `!=` comparisons (the test below refuses any other shape, so this small
+   * evaluator cannot drift from the real one).
+   */
+  const reaches = (context) => {
+    const expression = /^\$\{\{\s*(.*?)\s*\}\}$/s.exec(wf.jobs.delete.if)[1];
+    const lookup = (path) =>
+      path.split(".").reduce((value, key) => (value == null ? null : (value[key] ?? null)), context);
+    const literal = (token) => {
+      if (/^'.*'$/.test(token)) return token.slice(1, -1);
+      if (token === "true" || token === "false") return token === "true";
+      if (/^[0-9]+$/.test(token)) return Number(token);
+      return lookup(token);
+    };
+    return expression.split(/\s*&&\s*/).every((term) => {
+      const m = /^(\S+)\s*(==|!=)\s*(\S+)$/.exec(term);
+      if (!m) throw new Error(`unexpected term in the delete job's if: ${term}`);
+      const equal = literal(m[1]) === literal(m[3]);
+      return m[2] === "==" ? equal : !equal;
+    });
+  };
+  const context = (event_name, inputs, count = "3", ref = "refs/heads/main") => ({
+    github: { event_name, ref },
+    inputs,
+    needs: { plan: { outputs: { count } } },
+  });
+
+  it("a schedule can never reach the delete job; only a dispatch from main with delete can", () => {
+    // Only a conjunction of comparisons: no ||, no !, no functions or ternaries that could open
+    // another path into the job.
+    const expression = /^\$\{\{\s*(.*?)\s*\}\}$/s.exec(wf.jobs.delete.if)[1];
+    expect(expression).not.toMatch(/\|\||!(?!=)|\(|\?/);
+    expect(expression.split(/\s*&&\s*/)).toEqual(
+      expect.arrayContaining(["github.event_name == 'workflow_dispatch'", "inputs.delete == true"]),
+    );
+    // A scheduled run has no inputs; even with any inputs it is not a dispatch.
+    expect(reaches(context("schedule", {}))).toBe(false);
+    expect(reaches(context("schedule", { delete: true }))).toBe(false);
+    expect(reaches(context("schedule", { delete: "true" }))).toBe(false);
+    // A dispatch deletes only with delete set, from main, with something planned.
+    expect(reaches(context("workflow_dispatch", { delete: false }))).toBe(false);
+    expect(reaches(context("workflow_dispatch", {}))).toBe(false);
+    expect(reaches(context("workflow_dispatch", { delete: true }, "0"))).toBe(false);
+    expect(reaches(context("workflow_dispatch", { delete: true }, "3", "refs/heads/feature"))).toBe(false);
+    expect(reaches(context("push", { delete: true }))).toBe(false);
+    expect(reaches(context("workflow_dispatch", { delete: true }))).toBe(true);
+  });
+
+  it("the delete step refuses on its own outside a dispatch with delete, and the plan job never deletes", () => {
+    const step = wf.jobs.delete.steps.at(-1);
+    expect(step.env.DELETE_INPUT).toBe("${{ inputs.delete }}");
+    const guard = step.run.indexOf(
+      'if [ "$GITHUB_EVENT_NAME" != workflow_dispatch ] || [ "$DELETE_INPUT" != true ]; then',
+    );
+    expect(guard).toBeGreaterThan(-1);
+    expect(step.run.slice(guard)).toMatch(/^[^\n]*\n[^\n]*::error::[^\n]*\n\s*exit 1\n\s*fi\n/);
+    expect(guard).toBeLessThan(step.run.indexOf("ghcr-retention.mjs delete"));
+    expect(step.run).toContain("set -euo pipefail");
+    // Nothing outside the delete job can delete: only it has packages: write or runs `delete`.
+    for (const [name, job] of Object.entries(wf.jobs)) {
+      if (name === "delete") continue;
+      expect(job.permissions?.packages, name).not.toBe("write");
+      for (const s of job.steps) expect(s.run ?? "", `${name}: ${s.name}`).not.toMatch(/ghcr-retention\.mjs delete/);
+    }
+    // The scheduled run says it only reported.
+    expect(wf.jobs.plan.steps.find((s) => s.id === "plan").run).toContain("Report only: nothing is deleted.");
   });
 
   it("gives packages: write to the delete job only, which deletes only the plan's versions", () => {

@@ -446,10 +446,12 @@ the new run records its own index. A rerun of a recorded release changes nothing
 answers `tag` or nothing. Dry runs (`dry_run: true`) build and test but push, sign and record
 nothing.
 
-**Retention (#1867).** GHCR retention (`ghcr-retention.yml`) runs weekly from `main`, and on
-dispatch with an optional `dry_run`. Its `plan` job reads every package version, each version's
-manifest and every release's image record, drafts included. `tools/docker/ghcr-retention.mjs`
-then chooses:
+**Retention (#1867).** GHCR retention (`ghcr-retention.yml`) plans weekly from `main` and
+reports; it never deletes on a schedule. Deleting is an explicitly approved maintenance action: a
+maintainer reads the latest plan in the run summary (or its `ghcr-retention-plan` artifact) and
+dispatches GHCR retention from `main` with `delete` set. A dispatch without `delete` only plans,
+like the scheduled run. Its `plan` job reads every package version, each version's manifest and
+every release's image record, drafts included. `tools/docker/ghcr-retention.mjs` then chooses:
 
 - untagged images older than 14 days that no record names (stopped runs, reruns);
 - an rc's image once release `vX.Y.Z` has been published for 30 days, except the line's last rc.
@@ -458,17 +460,29 @@ It never chooses a final, a floating tag's target, any other tag, or anything a 
 (other than those rcs). An image is deleted with its per-architecture manifests, signatures and
 attestations: referrers first, never one alone, and never anything a kept image uses. The listing
 and the plan are kept as an artifact, and the summary lists the plan. The `delete` job (the only
-one with `packages: write`) waits in the `release-draft-writes` queue, which every image record
-writer (Release (server image) `record`) and image tag writer (its `tag`, Release (image tags)
-`move`) is in, so none of them runs during the delete window. Inside it, before deleting
-anything, it reads the package, every manifest and every release again and plans afresh: if any
-planned version would no longer be deleted (a new draft's record, a new kept index or signature
-holding it, a new tag), it deletes nothing and fails; the next run plans from the new state. It
-then re-reads each version immediately before its delete, stops at the first change or failure,
-and lists what it deleted. The record job checks, in the same queue, that the index it records is
+one with `packages: write`) runs only on that dispatch (its `if` and a guard in its step both
+require `workflow_dispatch` with `delete`), and waits in the `release-draft-writes` queue.
+
+What the queue covers: it is a GitHub Actions concurrency group, so it serializes only the jobs
+in this repository that name it. Those are the image record writer (Release (server image)
+`record`), the image tag writers (its `tag`, Release (image tags) `move`) and the other jobs
+that rewrite a release's notes (`tools/test/release-upgrade-check.test.js` lists every member);
+none of them runs during the delete window. What it does not cover: Release (server image)
+`push`, `sign` and `attest`, which push images, signatures and attestations by digest outside
+the queue; any other workflow or repository; a person or token writing to the package or to a
+release's notes through the web UI or the API; and GitHub itself. That is why deleting stays a
+dispatched maintenance action until every such writer is inside one enforced boundary.
+
+Inside the queue, before deleting anything, the job reads the package, every manifest and every
+release again and plans afresh once: if any planned version would no longer be deleted (a new
+draft's record, a new kept index or signature holding it, a new tag), it deletes nothing and
+fails; the next run plans from the new state. It then re-reads each version immediately before
+its delete, stops at the first change or failure, and lists what it deleted. That per-version
+re-read sees the version's own tags only, not a new reference elsewhere in the graph after the
+whole-plan recheck (a writer outside the queue, above). The record job checks, in the same queue, that the index it records is
 still in the registry, so a rerun whose bytes retention deleted fails before recording and the
-reconcile builds it again. A dry run chooses exactly what the real run would for the same
-listing.
+reconcile builds it again. A report-only run chooses exactly what a deleting run would for the
+same listing.
 
 **Verifying an image.** The signer identity is pinned in `tools/deploy/orrery-release.py`
 (`IMAGE_SIGNER`, beside `BUNDLE_SIGNER`) and here:
@@ -1002,8 +1016,9 @@ merge the result, and `gh release create vX.Y.Z --notes-file <(node tools/releas
   that the verify jobs, the weekly scan and users can pull it anonymously. Under **Manage
   Actions access**, give this repository the *Admin* role. A package first pushed by this
   repository's workflow is linked to it with *Write*, which is enough to push, sign and tag.
-  GHCR retention (#1867) deletes versions, and `GITHUB_TOKEN` may do that only with *Admin*;
-  until then its delete job fails with an error naming this step and deletes nothing. Until the
+  GHCR retention (#1867) deletes versions when dispatched with `delete`, and `GITHUB_TOKEN` may
+  do that only with *Admin*; until then its delete job fails with an error naming this step and
+  deletes nothing. Its scheduled runs only report and need no Admin. Until the
   package is public, the verify jobs stop with an error naming this step, and nothing is
   recorded. After the change, the next reconcile completes the release with no further action.
   Nothing in a run needs a person.

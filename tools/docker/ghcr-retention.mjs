@@ -35,8 +35,10 @@
  * index or referrer that holds it, a new tag) it refuses the whole plan and deletes nothing.
  * Then it deletes in the plan's order, re-reading each version immediately before its delete,
  * and stops at the first change or failure. It runs inside the release-draft-writes queue with
- * every image record and tag writer (ghcr-retention.yml), so nothing names a version between the
- * recheck and its delete. Every run writes what it chose or deleted to the job summary.
+ * the image record and tag writers, so none of those names a version between the recheck and
+ * its delete; ghcr-retention.yml says exactly what that queue does not cover (other package and
+ * release writers), which is why deleting is an explicitly dispatched maintenance action there,
+ * never a scheduled one. Every run writes what it chose or deleted to the job summary.
  *
  * `present` exits 0 when an image index and every manifest it lists are in the registry (the
  * record job's check that retention has not deleted the image it is about to record).
