@@ -428,15 +428,25 @@ that moment, before it is written to the socket:
 collection to reread and nothing of what it holds: the params are a collection name, at most a
 run id and that run's event position, and a fixed word. The daemon derives each from a run,
 step, ask or agent notification and makes that notification's own check above, for the
-watching principal, immediately before the frame is written; an `overview` or `agents`
-invalidation a run caused needs that run visible too. The credential is read again before
-every frame. A revoked or expired one closes the connection as above; one whose permissions or
-scope changed, narrower or wider, gets a single `session` invalidation and the watch ends, so
-nothing held under the old grant is sent under the new one. Invalidations are coalesced to one
-per collection and run a second, a watcher holds changes for at most 256 runs (past that the
-watch ends with `overflow`, because a dropped change cannot be told from a hidden one; a
-connection holding more than 1 MiB unread ends its watch the same way), and nothing is sent
-because time passed.
+watching principal, twice: before the watch holds anything of the change, and again
+immediately before the frame is written. An `overview` or `agents` invalidation a run caused
+needs that run visible too. The credential is read again before every frame. A revoked or
+expired one closes the connection as above; one whose permissions or scope changed, narrower
+or wider, gets a single `session` invalidation and the watch ends, so nothing held under the
+old grant is sent under the new one. Invalidations are coalesced to one per collection and run
+a second, and nothing is sent because time passed.
+
+A change the watching principal may not see changes nothing about its watch. It is refused by
+the first check, under the grants the watch was opened with, and leaves nothing behind for
+that watcher: no entry held, no count toward a limit, no timer, no read of its credential and
+no frame. A watcher holds changes for at most 256 runs, and only changes that passed its own
+check are counted; past that the watch ends with `overflow`, and a connection holding more
+than 1 MiB of unread frames ends its watch the same way. So a watch overflows only on work its
+own reads show. Changes no watcher has been asked about yet wait in one intake for the whole
+daemon, at most 4096 runs. That intake belongs to no watch: a run that finds it full is put to
+no watcher, no frame is sent for it and no watch ends, so a watch cannot show how busy the
+rest of the daemon is. The cost is the change itself: it is announced to nobody, whoever
+could have seen it.
 
 ## Resource isolation
 

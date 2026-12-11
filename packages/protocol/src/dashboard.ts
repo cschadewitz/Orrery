@@ -690,7 +690,8 @@ export const DASHBOARD_RUN_COLLECTIONS = ["runs", "attention"] as const satisfie
  * Why, as a fixed word for logs and tests. It is never shown, and it never says what changed:
  * - `changed`: something the collection reads changed.
  * - `grant-changed`: the caller's own permissions or scope changed. Always on `session`.
- * - `overflow`: more changed than the daemon holds for one watcher. Always on `session`.
+ * - `overflow`: more of what the caller may see changed than the daemon holds for one watcher,
+ *   or its connection stopped reading. Always on `session`.
  */
 export const DASHBOARD_INVALIDATION_REASONS = ["changed", "grant-changed", "overflow"] as const;
 export type DashboardInvalidationReason = (typeof DASHBOARD_INVALIDATION_REASONS)[number];
