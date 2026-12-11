@@ -2,4 +2,6 @@
   through the outbox and leave `publishing` only when every effect of their batch is settled; a
   pending or uncertain effect keeps the lane occupied and the next sweep reconciles it. A held or
   refused push holds the lane with its reason; a branch that moved frees it to start over. The
-  run's evidence is read from its report and candidate artifacts. Not started by the daemon yet.
+  run's evidence is read from its report and candidate artifacts. Each sweep publishes at most
+  a page of lanes, rotating within the process (not across restarts); it reads the whole lane
+  listing. Not started by the daemon yet.

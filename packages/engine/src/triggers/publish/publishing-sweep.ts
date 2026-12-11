@@ -4,13 +4,14 @@
  * each batch's effects through `FeedbackPublication`, and frees the lane only when every effect
  * the batch needs has a settled outcome.
  *
- * - **Bounded and fair.** At most `limit` lanes per sweep, in a stable order (the lane id) that
- *   starts after the last lane the previous sweep handled and wraps around: a cursor kept by the
- *   sweep, across ticks. A lane that stays pending or uncertain is not written to make room (it
- *   keeps its state and `updatedAt`); it simply waits for its turn again, so a page full of such
- *   lanes cannot keep a later lane from being published. The cursor is not durable: after a
- *   restart the rotation begins at the first lane again. Discovery still reads the lane store's
- *   listing, which has no paged read.
+ * - **At most `limit` lanes published per sweep, rotating within one process.** In a stable order
+ *   (the lane id) that starts after the last lane the previous sweep handled and wraps around: a
+ *   cursor kept in memory by this sweep object. A lane that stays pending or uncertain is not
+ *   written to make room (it keeps its state and `updatedAt`); it waits for its turn again, so
+ *   while the process runs a page full of such lanes cannot keep a later lane from its turn. This
+ *   is not durable fairness: the cursor is lost on restart and the rotation begins at the first
+ *   lane again. Nor is discovery bounded: every sweep reads the lane store's whole listing, which
+ *   has no paged read.
  * - **Occupied until settled.** A pending or uncertain effect leaves the lane in `publishing`, as
  *   it is; the next sweep publishes again, which reconciles by reading, never by sending twice.
  *   No timeout frees it. The effect's own state (and its reason) is in the outbox.
@@ -70,7 +71,7 @@ export class FeedbackPublishingSweep {
 
   constructor(private readonly deps: FeedbackPublishingDeps) {}
 
-  /** One bounded sweep, from where the last one stopped. */
+  /** One sweep of at most `limit` lanes, from where the last one in this process stopped. */
   async sweep(): Promise<FeedbackPublishingOutcome[]> {
     const limit = this.deps.limit ?? FEEDBACK_RECOVERY_LIMIT;
     const publishing = (await this.deps.lanes.list())
