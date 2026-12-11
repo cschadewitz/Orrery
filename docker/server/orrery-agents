@@ -17,6 +17,8 @@ layout: ~/.local/share/orrery-server/agents/<agent>/<version> and the profile ..
 (CODEX_HOME, COPILOT_HOME, CLAUDE_CONFIG_DIR, 0700), so installs and sign-ins survive container
 and image replacement. A new image whose lock pins another version reports the pinned version as
 not installed until `install` runs; the older install stays until `remove`. npm never runs here.
+The installer and its lock are the image's own (/usr/local/lib/orrery-image), and every download,
+redirects included, stays on https://registry.npmjs.org.
 
 The lock pins linux-x64 packages only: on any other architecture every agent is reported as
 unavailable for the platform, and nothing is installed (arm64 pins are a follow-up, #1802).
@@ -35,11 +37,15 @@ import sys
 import urllib.parse
 import urllib.request
 
-LIB = Path(os.environ.get("ORRERY_AGENTS_LIB", "/usr/local/lib/orrery-image"))
+# The image's own copy of the managed host's program and its lock (docker/server/Dockerfile). Fixed:
+# no environment variable chooses the program that installs or the lock it trusts. Tests load
+# another copy with load_host(LIB).
+LIB = Path("/usr/local/lib/orrery-image")
 PROGRAM = "orrery-host-agents.py"
 LOCK = "host-agents.lock.json"
 NODE = "/opt/orrery/runtime/bin/node"
 REGISTRY = "https://registry.npmjs.org/"
+REGISTRY_HOST = "registry.npmjs.org"
 LOCK_PLATFORM = "linux-x64"
 MACHINES = {"x86_64": "linux-x64", "aarch64": "linux-arm64"}
 NAMES = {"codex": "Codex", "copilot": "GitHub Copilot CLI", "claude": "Claude Code"}
@@ -52,10 +58,16 @@ class Refused(Exception):
     pass
 
 
-def load_host():
-    spec = importlib.util.spec_from_file_location("orrery_host_agents", LIB / PROGRAM)
+def load_host(lib=LIB):
+    """The managed host's program from LIB (the image's own unless a test names another), with
+    its lock beside it: both what installs and what is trusted come from that one directory."""
+    path = Path(lib) / PROGRAM
+    if not path.is_file() or not (Path(lib) / LOCK).is_file():
+        raise Refused(f"This image has no agent installer at {lib} ({PROGRAM} and {LOCK}).")
+    spec = importlib.util.spec_from_file_location("orrery_host_agents", path)
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)
+    module.IMAGE_LIB = Path(lib)
     for agent in ("codex",):
         spec_ = module.AGENTS[agent]
         spec_["login"] = [*CODEX_FILE_STORE, *spec_["login"]]
@@ -88,28 +100,51 @@ def root_dir(create):
     return path
 
 
-def locked_packages(agent):
-    """The lock's packages for AGENT, with their registry URLs, as the image shipped it."""
-    lock = json.loads((LIB / LOCK).read_text())
+def on_registry(url):
+    """Whether URL is on the npm registry's own origin: https://registry.npmjs.org, default port,
+    no credentials in it."""
+    try:
+        parts = urllib.parse.urlsplit(url)
+        port = parts.port
+    except ValueError:
+        return False
+    return (parts.scheme == "https" and parts.hostname == REGISTRY_HOST and port in (None, 443)
+            and parts.username is None and parts.password is None and url.startswith(REGISTRY))
+
+
+def locked_packages(host, agent):
+    """The lock's packages for AGENT, with their registry URLs, from the lock beside HOST's program."""
+    lock = json.loads((host.IMAGE_LIB / LOCK).read_text())
     entry = (lock.get("agents") or {}).get(agent)
     if not entry:
         raise Refused(f"No agent called {agent!r} is pinned: choose {', '.join(sorted(NAMES))}.")
     for package in entry["packages"]:
         url = package.get("tarball", "")
-        if not url.startswith(REGISTRY) or urllib.parse.urlsplit(url).scheme != "https":
+        if not on_registry(url):
             raise Refused(f"The lock names a tarball outside the npm registry: {url}")
     return entry["version"], entry["packages"]
 
 
-def fetch(url, limit):
-    """HTTPS only, every redirect included, bounded."""
-    class HttpsOnly(urllib.request.HTTPRedirectHandler):
-        def redirect_request(self, request, response, code, message, headers, new_url):
-            if urllib.parse.urlsplit(new_url).scheme != "https":
-                raise Refused("A download was redirected away from HTTPS.")
-            return super().redirect_request(request, response, code, message, headers, new_url)
-    opener = urllib.request.build_opener(HttpsOnly())
+class RegistryOnly(urllib.request.HTTPRedirectHandler):
+    """Follows a redirect only to the npm registry's own origin. The integrity check protects the
+    bytes; this keeps every request the download makes on the registry too."""
+
+    def redirect_request(self, request, response, code, message, headers, new_url):
+        if not on_registry(new_url):
+            raise Refused(f"A download from the npm registry was redirected elsewhere ({new_url}); "
+                          "nothing was installed.")
+        return super().redirect_request(request, response, code, message, headers, new_url)
+
+
+def fetch(url, limit, handlers=()):
+    """A GET on the npm registry only, every redirect included, bounded. HANDLERS: a test's own
+    transport in place of the network."""
+    if not on_registry(url):
+        raise Refused(f"{url} is not on the npm registry; nothing was downloaded.")
+    opener = urllib.request.build_opener(RegistryOnly(), *handlers)
     with opener.open(urllib.request.Request(url, headers={"user-agent": "orrery-agents"}), timeout=120) as response:
+        if not on_registry(response.geturl()):
+            raise Refused(f"A download from the npm registry ended elsewhere ({response.geturl()}).")
         data = response.read(limit + 1)
     if len(data) > limit:
         raise Refused(f"{url} is larger than {limit} bytes.")
@@ -122,7 +157,7 @@ def install(host, agent, download=fetch):
     if this_platform() != LOCK_PLATFORM:
         emit({"step": "install", "agent": agent, "result": "unavailable", "detail": unavailable(agent)})
         return False
-    version, packages = locked_packages(agent)
+    version, packages = locked_packages(host, agent)
     root = root_dir(create=True)
     courier_base = Path(os.path.expanduser("~")) / ".cache" / "orrery-courier"
     courier_base.mkdir(mode=0o700, parents=True, exist_ok=True)
@@ -264,7 +299,11 @@ def main(argv):
         print(__doc__)
         return 0 if argv else 2
     command, args = argv[0], argv[1:]
-    host = load_host()
+    try:
+        host = load_host()
+    except Refused as refused:
+        emit({"step": command, "result": "refused", "detail": str(refused)})
+        return 2
     try:
         if command == "install" and args:
             results = [install(host, agent) for agent in args]
