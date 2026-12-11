@@ -367,8 +367,8 @@ that the two match. A method that is missing from the table is refused with
 | `memory.reject` | `memory.write` | as `memory.accept`, over a proposal; forgotten and purged as `memory.forget` (#1403) | mutation |
 | `memory.undo` | `memory.write` | flag on; absent on `--read-only`; the daemon owner only, over their own note the admission policy made active and nobody has changed since; forgotten and purged as `memory.forget` (#1403) | mutation |
 | `memory.declinePin` | `memory.write` | flag on; absent on `--read-only`; the daemon owner only, over an active unpinned note that is theirs or shared; kept beside the journal with the read counters, so no entry changes; the policy neither suggests nor pins the note again until later work confirms it (#1404) | mutation |
-| `triggers.list` | `triggers.read` | workspace-wide; only with the `feedback-triggers` flag on and a triggers source; every binding with its state, source health, intake counts and lane counts; read from the stores alone, never writes (#1852) | — |
-| `triggers.get` | `triggers.read` | as `triggers.list`; one binding with its lanes, recent batches, dispatch receipts and effects; never reviewer text, secret ids or command lines (#1852) | — |
+| `triggers.list` | `triggers.read` | workspace-wide; only with the `feedback-triggers` flag on and a triggers source; a page of bindings with their state, source health, intake counts and lane counts; at most 256 KiB an answer; read from the stores alone, never writes (#1852) | — |
+| `triggers.get` | `triggers.read` | as `triggers.list`; one binding with a page of its lanes, recent batches, dispatch receipts and effects, every list capped and its omissions counted; never reviewer text, secret ids or command lines (#1852) | — |
 | `subscribe` | any authenticated principal | a run-scoped stream needs `runs.read` and the run; each notification is checked separately | — |
 | `unsubscribe` | any authenticated principal | only the caller's own connection's subscriptions | — |
 | `maintenance` | `daemon.maintenance` | workspace-wide | mutation |

@@ -98,6 +98,14 @@ Reads over the daemon (protocol 2.79, incubating):
 | `triggers.get` | `triggers.read` | One binding with its lanes. Each lane shows its most recent batches, the events in each by id, the dispatch receipt (operation, admission, run) and each effect with its outcome. |
 | `triggers.changed` | `triggers.read` | A notification that a binding, its source, a lane or an effect changed. It carries ids only. |
 
+Both answers are bounded on the wire: each encodes to at most 256 KiB of JSON, whatever the
+stores hold. `triggers.list` pages bindings by id (`cursor`, `limit`, `nextCursor`), and
+`triggers.get` pages lanes by pull request number, highest first (`laneCursor`, `laneLimit`,
+`nextLaneCursor`, `lanesTotal`), optionally only lanes in some states (`laneStates`). Every list
+inside a view is capped by count and bytes, and what it leaves out is counted beside it:
+`omittedReviewers`, `omittedProtectedBranches`, `olderBatches`, `omittedEvents` and
+`omittedEffects`. Nothing is dropped without saying so.
+
 The reads are answered from the stores and never write. They carry ids, logins for display,
 object ids, digests, counts and reason codes. They never carry reviewer text, tokens, secret
 ids or command lines. `triggers.read` and `triggers.manage` are workspace-wide grants. The

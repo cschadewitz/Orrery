@@ -2,12 +2,20 @@
  * Feedback triggers over the daemon (#1852, protocol 2.79; incubating flag `feedback-triggers`).
  * Design: docs/feedback-triggers.md.
  *
- * - `triggers.list` (`triggers.read`): every enrolled repository in the workspace, each with its
- *   state, its source's health, its intake counts and how many of its lanes are in each state.
- * - `triggers.get` (`triggers.read`): one binding with its lanes, and on each lane the batches
- *   it sealed most recently with their dispatch receipt and their effects.
+ * - `triggers.list` (`triggers.read`): the enrolled repositories in the workspace, a page at a
+ *   time, each with its state, its source's health, its intake counts and how many of its lanes
+ *   are in each state.
+ * - `triggers.get` (`triggers.read`): one binding with a page of its lanes, and on each lane the
+ *   batches it sealed most recently with their dispatch receipt and their effects.
  * - `triggers.changed` (subscriptions.ts): a binding, its source, a lane or an effect changed; a
  *   client re-reads `triggers.get`.
+ *
+ * Both answers are bounded on the wire (`TRIGGERS_RESULT_MAX_BYTES` as encoded JSON), whatever the
+ * stores hold: `triggers.list` pages bindings by id (`cursor`, `nextCursor`), `triggers.get` pages
+ * lanes by pull request number (`laneCursor`, `nextLaneCursor`), and every list inside a view is
+ * capped by count and by bytes with what was left out counted beside it (`omittedReviewers`,
+ * `omittedProtectedBranches`, `olderBatches`, `omittedEvents`, `omittedEffects`). Nothing is
+ * dropped without saying so.
  *
  * Both reads are answered from the stores alone and never write: not a projection, not a
  * cursor, not a health record. Neither carries reviewer prose, token material, a secret's id or
@@ -38,10 +46,28 @@ export const TRIGGERS_LIST_METHOD = "triggers.list";
 export const TRIGGERS_GET_METHOD = "triggers.get";
 export const TRIGGERS_READ_METHODS = [TRIGGERS_LIST_METHOD, TRIGGERS_GET_METHOD] as const;
 
-/** How many batches `triggers.get` shows per lane, newest first. */
-export const TRIGGER_LANE_BATCHES_MAX = 5;
-/** How many lanes `triggers.get` shows: every lane that is not idle first, then the most recent. */
+/**
+ * The most a `triggers.list` or `triggers.get` result encodes to, as UTF-8 JSON. The daemon fills a
+ * page up to this and no further, and the caps below keep one binding or one lane well inside it,
+ * so every page makes progress.
+ */
+export const TRIGGERS_RESULT_MAX_BYTES = 256 * 1024;
+/** Bindings per `triggers.list` page: the default and the largest a caller may ask for. */
+export const TRIGGERS_LIST_LIMIT_DEFAULT = 50;
+export const TRIGGERS_LIST_LIMIT_MAX = 100;
+/** Lanes per `triggers.get` page: the default and the largest a caller may ask for. */
+export const TRIGGER_LANES_LIMIT_DEFAULT = 50;
 export const TRIGGER_LANES_MAX = 200;
+/** How many batches `triggers.get` shows per lane, newest first; `olderBatches` says there are more. */
+export const TRIGGER_LANE_BATCHES_MAX = 5;
+/** Reviewers on a summary, and protected branches on a detail: at most this many, and this many bytes. */
+export const TRIGGER_REVIEWERS_MAX = 50;
+export const TRIGGER_PROTECTED_BRANCHES_MAX = 50;
+/** A batch's events and effects: at most this many each, and this many bytes each. */
+export const TRIGGER_BATCH_EVENTS_MAX = 50;
+export const TRIGGER_BATCH_EFFECTS_MAX = 20;
+/** The byte cap on each list above, as encoded JSON. */
+export const TRIGGER_LIST_FIELD_MAX_BYTES = 16 * 1024;
 
 const Id = z.string().min(1).max(200);
 const ProviderId = z.number().int().positive();
@@ -96,8 +122,10 @@ export const TriggerSummaryViewSchema = z
     reason: Reason.optional(),
     workflowId: Id,
     agentId: Id,
-    /** By numeric id; logins are for display only. */
+    /** By numeric id; logins are for display only. At most `TRIGGER_REVIEWERS_MAX`, in enrollment order. */
     reviewers: z.array(z.object({ id: ProviderId, login: z.string().min(1) }).strict()),
+    /** Reviewers enrolled beyond what `reviewers` shows. */
+    omittedReviewers: Count,
     source: TriggerSourceHealthViewSchema,
     events: TriggerEventCountsViewSchema,
     /** How many lanes are in each state. A state with none is absent. */
@@ -146,7 +174,9 @@ export const TriggerBatchViewSchema = z
     profileDigest: Digest,
     ruleVersion: z.number().int().positive(),
     sealedAt: z.string(),
+    /** In batch order, at most `TRIGGER_BATCH_EVENTS_MAX`; `omittedEvents` counts the rest. */
     events: z.array(z.object({ eventId: Id, kind: FeedbackEventKindSchema, nativeId: ProviderId }).strict()),
+    omittedEvents: Count,
     /** The admission, once its intent is durable; ids filled in as the answer is known. */
     dispatch: z
       .object({
@@ -157,7 +187,9 @@ export const TriggerBatchViewSchema = z
       })
       .strict()
       .optional(),
+    /** In the order their intents were written, at most `TRIGGER_BATCH_EFFECTS_MAX`; `omittedEffects` counts the rest. */
     effects: z.array(TriggerEffectViewSchema),
+    omittedEffects: Count,
   })
   .strict();
 export type TriggerBatchView = z.infer<typeof TriggerBatchViewSchema>;
@@ -181,6 +213,8 @@ export const TriggerLaneViewSchema = z
     updatedAt: z.string(),
     /** The most recent batches, newest first, at most `TRIGGER_LANE_BATCHES_MAX`. */
     batches: z.array(TriggerBatchViewSchema),
+    /** Whether the lane sealed batches older than those shown. */
+    olderBatches: z.boolean(),
   })
   .strict();
 export type TriggerLaneView = z.infer<typeof TriggerLaneViewSchema>;
@@ -188,23 +222,52 @@ export type TriggerLaneView = z.infer<typeof TriggerLaneViewSchema>;
 /** One enrolled repository with its lanes, as `triggers.get` shows it. */
 export const TriggerDetailViewSchema = TriggerSummaryViewSchema.extend({
   profileDigest: Digest,
+  /** At most `TRIGGER_PROTECTED_BRANCHES_MAX`; `omittedProtectedBranches` counts the rest. */
   protectedBranches: z.array(z.string()),
+  omittedProtectedBranches: Count,
   limits: z.object({ runsPerPr: Count, runsPerRepository: Count, batchesPerPrPerDay: Count, rounds: Count }).strict(),
   /** Absent while the binding is enrolling. */
   baseline: z.object({ maxPrNumber: Count, completedAt: z.string() }).strict().optional(),
-  /** At most `TRIGGER_LANES_MAX`; `omittedLanes` says how many more there are. */
+  /**
+   * One page of the lanes `laneStates` asks for (all of them without it), by pull request number,
+   * highest first: a lane's place never moves, so paging never skips or repeats one.
+   */
   laneViews: z.array(TriggerLaneViewSchema),
-  omittedLanes: Count,
+  /** How many lanes match `laneStates`, on every page. */
+  lanesTotal: Count,
+  /** Pass as `laneCursor` for the next page; absent on the last. */
+  nextLaneCursor: ProviderId.optional(),
 }).strict();
 export type TriggerDetailView = z.infer<typeof TriggerDetailViewSchema>;
 
-export const TriggersListParamsSchema = z.object({}).strict();
+export const TriggersListParamsSchema = z
+  .object({
+    /** Bindings after this id: the `nextCursor` of the page before. Absent: from the first. */
+    cursor: Id.optional(),
+    limit: z.number().int().min(1).max(TRIGGERS_LIST_LIMIT_MAX).optional(),
+  })
+  .strict();
 export type TriggersListParams = z.infer<typeof TriggersListParamsSchema>;
 
-export const TriggersListResultSchema = z.object({ triggers: z.array(TriggerSummaryViewSchema), asOf: z.string() });
+export const TriggersListResultSchema = z.object({
+  /** By binding id, so a page's place never moves; a client sorts by name to show them. */
+  triggers: z.array(TriggerSummaryViewSchema),
+  /** Pass as `cursor` for the next page; absent on the last. */
+  nextCursor: Id.optional(),
+  asOf: z.string(),
+});
 export type TriggersListResult = z.infer<typeof TriggersListResultSchema>;
 
-export const TriggersGetParamsSchema = z.object({ bindingId: Id }).strict();
+export const TriggersGetParamsSchema = z
+  .object({
+    bindingId: Id,
+    /** Only lanes in these states (for example `held` and `uncertain`). Absent: every lane. */
+    laneStates: z.array(FeedbackLaneStateSchema).min(1).max(20).optional(),
+    /** Lanes below this pull request number: the `nextLaneCursor` of the page before. */
+    laneCursor: ProviderId.optional(),
+    laneLimit: z.number().int().min(1).max(TRIGGER_LANES_MAX).optional(),
+  })
+  .strict();
 export type TriggersGetParams = z.infer<typeof TriggersGetParamsSchema>;
 
 export const TriggersGetResultSchema = z.object({ trigger: TriggerDetailViewSchema, asOf: z.string() });
