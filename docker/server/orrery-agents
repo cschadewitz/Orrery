@@ -34,6 +34,7 @@ import re
 import secrets
 import shutil
 import sys
+import urllib.error
 import urllib.parse
 import urllib.request
 
@@ -121,7 +122,8 @@ def locked_packages(host, agent):
     for package in entry["packages"]:
         url = package.get("tarball", "")
         if not on_registry(url):
-            raise Refused(f"The lock names a tarball outside the npm registry: {url}")
+            raise Refused(f"The lock names a tarball outside the npm registry for {package.get('path')} "
+                          f"{package.get('version')}; nothing was downloaded.")
     return entry["version"], entry["packages"]
 
 
@@ -131,8 +133,7 @@ class RegistryOnly(urllib.request.HTTPRedirectHandler):
 
     def redirect_request(self, request, response, code, message, headers, new_url):
         if not on_registry(new_url):
-            raise Refused(f"A download from the npm registry was redirected elsewhere ({new_url}); "
-                          "nothing was installed.")
+            raise Refused("A download from the npm registry was redirected elsewhere; nothing was installed.")
         return super().redirect_request(request, response, code, message, headers, new_url)
 
 
@@ -140,14 +141,20 @@ def fetch(url, limit, handlers=()):
     """A GET on the npm registry only, every redirect included, bounded. HANDLERS: a test's own
     transport in place of the network."""
     if not on_registry(url):
-        raise Refused(f"{url} is not on the npm registry; nothing was downloaded.")
+        raise Refused("The tarball is not on the npm registry; nothing was downloaded.")
     opener = urllib.request.build_opener(RegistryOnly(), *handlers)
-    with opener.open(urllib.request.Request(url, headers={"user-agent": "orrery-agents"}), timeout=120) as response:
-        if not on_registry(response.geturl()):
-            raise Refused(f"A download from the npm registry ended elsewhere ({response.geturl()}).")
-        data = response.read(limit + 1)
+    try:
+        with opener.open(urllib.request.Request(url, headers={"user-agent": "orrery-agents"}), timeout=120) as response:
+            if not on_registry(response.geturl()):
+                raise Refused("A download from the npm registry ended elsewhere; nothing was installed.")
+            data = response.read(limit + 1)
+    except urllib.error.HTTPError as error:
+        raise Refused(f"The download failed: HTTP {error.code}. Nothing was installed.") from None
+    except urllib.error.URLError:
+        raise Refused("The download failed: the npm registry could not be reached. "
+                      "Nothing was installed.") from None
     if len(data) > limit:
-        raise Refused(f"{url} is larger than {limit} bytes.")
+        raise Refused(f"The tarball is larger than {limit} bytes. Nothing was installed.")
     return data
 
 
@@ -166,7 +173,10 @@ def install(host, agent, download=fetch):
     try:
         listed = []
         for index, package in enumerate(packages):
-            data = download(package["tarball"], host.TARBALL_LIMIT)
+            try:
+                data = download(package["tarball"], host.TARBALL_LIMIT)
+            except Refused as refused:
+                raise Refused(f"{package['path']} {package['version']}: {refused}") from None
             got = "sha512-" + base64.b64encode(hashlib.sha512(data).digest()).decode()
             if got != package["integrity"]:
                 raise Refused(f"{package['path']} {package['version']} does not match its pinned integrity. "
