@@ -566,7 +566,24 @@ export type ProtocolVersion = z.infer<typeof ProtocolVersionSchema>;
  * an older client never calls the methods, strips `delivery` and `route`, and finds the methods in
  * `hello.methods`, never by the minor. 2.85 is the action gate (#1885).
  */
-export const PROTOCOL_VERSION: ProtocolVersion = { major: 2, minor: 86 };
+/**
+ * 2.87 (#1893, the coordinator workstream #1875) adds the coordinator's run tools and the
+ * coordinator admit field, behind the incubating `coordinator` flag. `start_workflow`,
+ * `submit_request`, `cancel_run`, `continue_run`, the reconcile tools and the new coordinator-only
+ * `resume_run` (over `runs.resume`, which exists) reach the daemon only as approved actions, made as
+ * the approver. A run admitted through the coordinator records `coordinator: { workspaceId, threadId,
+ * actionId, attribution }` on `run.created` and on `RunSummaryView.coordinator`. The daemon derives
+ * it (`verified`) from its own coordinator's guard-bound `via`; the public `operator.admitRun` and
+ * `operator.submitRequest` commands, and the MCP tools over them, take no such field. `runs.admit`
+ * takes an optional caller statement `coordinator: { workspaceId, threadId, actionId }`: a daemon that
+ * takes it lists `coordinator` in `hello.admitFields` (only with the flag on), and a caller sends it
+ * only to a daemon that lists it, never by the minor; with the flag off a daemon refuses it. It is a
+ * record, never authority: under `via` it must match the thread and action executed for, no other
+ * caller may name this daemon's workspace in it, and any other caller's statement is recorded
+ * `caller-reported`. A caller never sends the `attribution`. An older client strips the view
+ * field. 2.86 is the operator's live session methods (#1887).
+ */
+export const PROTOCOL_VERSION: ProtocolVersion = { major: 2, minor: 87 };
 
 /**
  * The previous major this build still speaks, as its last minor, or `undefined` when there is

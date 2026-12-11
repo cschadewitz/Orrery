@@ -183,7 +183,16 @@ export type TranscriptEntry =
       /** The running turn's text, still arriving. */
       streaming?: boolean;
     }
-  | { kind: "tool"; key: string; tool: string; refs: ToolRef[]; state: ToolRowState; at?: string };
+  | {
+      kind: "tool";
+      key: string;
+      /** The call's id: where the actions it proposed are drawn (#1886). */
+      callId: string;
+      tool: string;
+      refs: ToolRef[];
+      state: ToolRowState;
+      at?: string;
+    };
 
 /**
  * The thread as one list: messages and tool calls in the order they happened, then whatever the
@@ -203,6 +212,7 @@ export function transcript(thread: CoordinatorThreadView, live?: LiveTurn): Tran
     entry: {
       kind: "tool",
       key: `t${call.id}`,
+      callId: call.id,
       tool: call.tool,
       refs: toolRefs([...call.refs, ...(call.result?.refs ?? [])]),
       state: call.result?.outcome ?? "running",
@@ -217,7 +227,14 @@ export function transcript(thread: CoordinatorThreadView, live?: LiveTurn): Tran
   const recorded = new Set(thread.toolCalls.map((call) => call.id));
   for (const call of live.tools)
     if (!recorded.has(call.callId))
-      entries.push({ kind: "tool", key: `t${call.callId}`, tool: call.tool, refs: [], state: "running" });
+      entries.push({
+        kind: "tool",
+        key: `t${call.callId}`,
+        callId: call.callId,
+        tool: call.tool,
+        refs: [],
+        state: "running",
+      });
   if (live.text !== "")
     entries.push({
       kind: "message",

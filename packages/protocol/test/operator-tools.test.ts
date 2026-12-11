@@ -1,5 +1,6 @@
 /** The operator tool registry's own invariants; the published MCP bytes are pinned in integrations. */
 import { describe, expect, it } from "vitest";
+import { z } from "zod";
 import {
   OPERATOR_OPERATIONS,
   OPERATOR_TOOL_APPROVALS,
@@ -80,6 +81,7 @@ describe("operator tool registry", () => {
       "open_workflow_draft",
       "reconcile_admission",
       "reconcile_continuation",
+      "resume_run",
       "review_workflow_draft",
       "set_session_control",
       "start_workflow",
@@ -157,6 +159,7 @@ describe("operator tool registry", () => {
       "dryRunWorkflowDraft",
       "editWorkflowDraft",
       "openWorkflowDraft",
+      "resume",
       "reviewWorkflowDraft",
       "workflowDraft",
     ]);
@@ -185,12 +188,12 @@ describe("operator tool registry", () => {
     });
   });
 
-  it("offers every tool to every audience but the coordinator's draft tools; peer tools are reserved", () => {
+  it("offers every tool to every audience but the coordinator's draft tools and resume_run; peer tools are reserved", () => {
     expect(
       OPERATOR_TOOLS.filter((t) => t.audience !== "all")
         .map((t) => [t.name, t.audience])
         .sort(),
-    ).toEqual(DRAFT_TOOLS.map((name) => [name, "coordinator"]).sort());
+    ).toEqual([...DRAFT_TOOLS, "resume_run"].map((name) => [name, "coordinator"]).sort());
   });
 
   it("authors workflow drafts through the coordinator under its flag, with one approval per draft (#1891)", () => {
@@ -241,6 +244,46 @@ describe("operator tool registry", () => {
     };
     expect(Object.keys(dryRun.shape)).toEqual(expect.arrayContaining(["runId", "run", "report"]));
     expect(Object.keys(dryRun.shape)).not.toContain("simulatedPrompts");
+  });
+
+  it("offers resume_run to the coordinator alone, under its flag (#1893)", () => {
+    expect(byName(OPERATOR_TOOLS, "resume_run")).toMatchObject({
+      method: "runs.resume",
+      effect: "run",
+      approval: "ask",
+      audience: "coordinator",
+      flag: "coordinator",
+    });
+    // Never offered with the flag off; its model input names one run and nothing else.
+    expect(operatorToolsWith(() => false).map((t) => t.name)).not.toContain("resume_run");
+    const input = byName(OPERATOR_TOOLS, "resume_run").input;
+    expect(input.safeParse({ target, runId: "run-1" }).success).toBe(true);
+    expect(input.safeParse({ target, runId: "run-1", resume: false }).success).toBe(false);
+  });
+
+  it("keeps the coordinator record off the public start_workflow and submit_request inputs (#1893)", () => {
+    const command = {
+      workflowId: "w",
+      workflowVersion: "1",
+      expectedWorkflowRevision: "rev",
+      expectedConfigGeneration: "gen",
+    };
+    const coordinator = { workspaceId: target.workspaceId, threadId: "thr_1", actionId: "act_1" };
+    for (const [name, cmd] of [
+      ["start_workflow", command],
+      ["submit_request", { ...command, title: "T", body: "B" }],
+    ] as const) {
+      const tool = byName(OPERATOR_TOOLS, name);
+      const published = z.toJSONSchema(tool.input, { io: "input" }) as unknown as {
+        properties: { command: { properties: Record<string, unknown> } };
+      };
+      expect(Object.keys(published.properties.command.properties)).not.toContain("coordinator");
+      const args = { target, command: cmd, retry: { idempotencyKey: "k" } };
+      expect(tool.input.safeParse(args).success).toBe(true);
+      // The strict command refuses the field rather than stripping it, with or without an attribution.
+      for (const stated of [coordinator, { ...coordinator, attribution: "verified" }])
+        expect(tool.input.safeParse({ ...args, command: { ...cmd, coordinator: stated } }).success).toBe(false);
+    }
   });
 
   it("freezes the registry and its entries, which several hosts in one process share", () => {
@@ -308,6 +351,8 @@ describe("operator tool registry", () => {
   });
 
   it("treats exactly the audited mutation aliases and their writes as the non-reads every audience sees", () => {
+    // Every write any surface may publish goes through an audited operator alias. resume_run and the
+    // workflow draft tools are the coordinator's alone: only an approved action calls them (#1891, #1893).
     // `operator.controlSession` (#1887) is audited as a mutation in the daemon's inventory too.
     const audited = new Set([...Object.keys(OperatorMutationContracts), "operator.controlSession"]);
     const shared = OPERATOR_TOOLS.filter((t) => t.audience === "all");
@@ -333,5 +378,10 @@ describe("operator tool registry", () => {
         "submit_request",
       ].sort(),
     );
+    expect(
+      OPERATOR_TOOLS.filter((t) => t.audience !== "all" && t.effect !== "read")
+        .map((t) => t.name)
+        .sort(),
+    ).toEqual([...DRAFT_TOOLS, "resume_run"].sort());
   });
 });

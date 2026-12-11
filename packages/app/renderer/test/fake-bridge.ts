@@ -123,6 +123,13 @@ import type {
   WorkspaceSnapshot,
 } from "../../src/bridge.js";
 import { DEFAULT_PREFERENCES, mergePreferences, type Preferences } from "../../src/preferences/schema.js";
+import {
+  BindingRefusal,
+  decideBound,
+  listBound,
+  type ActionsClient,
+  type BindingSource,
+} from "../../src/main/coordinator-actions-binding.js";
 import { AS_OF, CLAIMS, EVENTS, HELLO, INPUTS, RUNS, RUN_DETAILS } from "./fixtures.js";
 import { AGENTS, AGENTS_LIST } from "./fixtures-agents.js";
 import { WORKFLOWS, WORKFLOW_VIEWS } from "./fixtures-workflows.js";
@@ -202,6 +209,8 @@ export type MethodName =
   | "coordinator.threads.close"
   | "coordinator.send"
   | "coordinator.cancelTurn"
+  | "coordinator.actions.list"
+  | "coordinator.actions.decide"
   | "triggers.list"
   | "triggers.get"
   | "triggers.setEnabled";
@@ -291,6 +300,12 @@ export interface Handlers {
   "coordinator.cancelTurn": (
     params: import("@orrery/protocol").CoordinatorCancelTurnParams,
   ) => Answer<import("@orrery/protocol").CoordinatorCancelTurnResult>;
+  "coordinator.actions.list": (
+    params: Partial<import("@orrery/protocol").CoordinatorActionsListParams>,
+  ) => Answer<import("@orrery/protocol").CoordinatorActionsListResult>;
+  "coordinator.actions.decide": (
+    params: import("@orrery/protocol").CoordinatorActionsDecideParams,
+  ) => Answer<import("@orrery/protocol").CoordinatorActionsDecideResult>;
   "triggers.list": (params: TriggersListParams) => Answer<TriggersListResult>;
   "triggers.get": (params: TriggersGetParams) => Answer<TriggersGetResult>;
   "triggers.setEnabled": (params: TriggersSetEnabledParams) => Answer<TriggersSetEnabledResult>;
@@ -370,6 +385,24 @@ export interface FakeBridge {
   link: (url: string) => void;
   /** What `workspace.read()` would answer right now. */
   readonly workspace: WorkspaceSnapshot;
+  /**
+   * Move the main process's own connection for the action gate (#1886) without telling the
+   * renderer: what main reads while a pushed connection update is still on its way. `undefined`
+   * puts main back on what the renderer is told.
+   */
+  mainActionsConnection: (
+    moved:
+      { epoch: number; grant: number | undefined; identity?: { workspaceId: string; instanceId: string } } | undefined,
+  ) => void;
+}
+
+/** A daemon's refusal, thrown through the binding module the way `DaemonClientError` is. */
+class DaemonRefusal extends Error {
+  readonly error: ProtocolError;
+  constructor(error: ProtocolError) {
+    super(error.message);
+    this.error = error;
+  }
 }
 
 const ok = <T>(result: T): BridgeResult<T> => ({ ok: true, result });
@@ -894,6 +927,9 @@ const defaults: Handlers = {
   "coordinator.threads.close": ({ threadId }) => err("COORDINATOR_INVALID", `no coordinator thread ${threadId}`),
   "coordinator.send": ({ threadId }) => err("COORDINATOR_INVALID", `no coordinator thread ${threadId}`),
   "coordinator.cancelTurn": ({ threadId }) => err("COORDINATOR_INVALID", `no coordinator thread ${threadId}`),
+  // The action gate (#1886): nothing proposed. Not in `HELLO.methods` either.
+  "coordinator.actions.list": () => ok({ actions: [], total: 0, asOf: AS_OF }),
+  "coordinator.actions.decide": ({ threadId }) => err("COORDINATOR_INVALID", `no coordinator thread ${threadId}`),
   // Feedback triggers (#1852, incubating): nothing enrolled. Not in `HELLO.methods`, so the
   // Runs surface shows no Triggers view unless a test lists the methods.
   "triggers.list": () => ok({ triggers: [], asOf: AS_OF }),
@@ -935,6 +971,40 @@ export function fakeBridge(options: FakeBridgeOptions = {}): FakeBridge {
     await held.get(method);
     return (handlers[method] as (p: unknown) => Answer<unknown>)(params);
   }
+
+  /**
+   * The connection of the moment, as the main process reads it for the action gate (#1886): the
+   * target's epoch and identity, and the grant: an absent `authority` is no grant, as it is there.
+   * Read from what the renderer is told, unless a test has moved main ahead of it.
+   */
+  let mainMoved:
+    { epoch: number; grant: number | undefined; identity?: { workspaceId: string; instanceId: string } } | undefined;
+  const actionsBinding: BindingSource = {
+    epoch: () => (mainMoved ? mainMoved.epoch : (bridge.daemonConnection?.read().epoch ?? 0)),
+    grant: () => (mainMoved ? mainMoved.grant : connection.authority),
+    identity: () => (mainMoved ? mainMoved.identity : (bridge.daemonConnection?.read().identity ?? undefined)),
+  };
+  /** The daemon behind the binding: the handlers, a refusal thrown the way `DaemonClient` throws one. */
+  const daemonActions = (): ActionsClient => {
+    const through = async <T>(answer: Promise<unknown>): Promise<T> => {
+      const result = (await answer) as BridgeResult<T>;
+      if (!result.ok) throw new DaemonRefusal(result.error);
+      return result.result;
+    };
+    return {
+      coordinatorActionsList: (params) => through(call("coordinator.actions.list", params)),
+      coordinatorActionsDecide: (params) => through(call("coordinator.actions.decide", params)),
+    };
+  };
+  /** `handle`'s answer: a refusal, the daemon's or the binding's, is an answer, never a rejection. */
+  const bound = async <T>(run: () => Promise<T>): Promise<BridgeResult<T>> => {
+    try {
+      return ok(await run());
+    } catch (e) {
+      if (e instanceof DaemonRefusal || e instanceof BindingRefusal) return { ok: false, error: e.error };
+      throw e;
+    }
+  };
 
   const bridge: FakeOrreryBridge = {
     platform: options.platform ?? "darwin",
@@ -1037,6 +1107,10 @@ export function fakeBridge(options: FakeBridgeOptions = {}): FakeBridge {
         call("coordinator.cancelTurn", params) as Promise<
           BridgeResult<import("@orrery/protocol").CoordinatorCancelTurnResult>
         >,
+      // The main process's half (#1886): the real binding module, so a list carries the binding it
+      // was read under and a decision on a moved target or grant never reaches a handler.
+      actionsList: (params = {}) => bound(() => listBound(actionsBinding, daemonActions, params)),
+      actionsDecide: (params) => bound(() => decideBound(actionsBinding, daemonActions, params)),
     },
     triggers: {
       // Answered with the connection binding the main process adds (`main/triggers-binding.ts`).
@@ -1160,6 +1234,9 @@ export function fakeBridge(options: FakeBridgeOptions = {}): FakeBridge {
     connect(snapshot) {
       connection = snapshot;
       for (const listener of [...connections]) listener(snapshot);
+    },
+    mainActionsConnection(moved) {
+      mainMoved = moved;
     },
     get alerts() {
       return alerts;

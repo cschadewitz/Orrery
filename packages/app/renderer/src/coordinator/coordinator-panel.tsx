@@ -12,8 +12,13 @@
  * - **Agent text is inert.** A message is a text node, `white-space: pre-wrap`, never markup:
  *   what the agent wrote is data, not instructions or HTML (protocol `CoordinatorMessageView`).
  * - **Streaming text is not a live region** (RULES.md rule 11). The conversation is a plain list;
- *   nothing in this panel has `aria-live`, and the host line repeats the connection's word without
- *   being a second indicator that would announce.
+ *   the host line repeats the connection's word without being a second indicator that would
+ *   announce. The one thing in the panel that announces is an approval card (#1886), assertively,
+ *   as a gate does, and only while Attention is not already announcing the same action.
+ * - **Approval cards are inline where the coordinator proposed them** (#1886): after the tool row
+ *   of the call that proposed the action, drawn from `coordinator.actions.list`'s arguments
+ *   (`action-card.tsx`), with what the agent said in that turn beside it, labelled. A decided
+ *   action is a line that says what it came to.
  * - **Ids go through `ObjectId`.** A thread is `⇄` and its tail; a run, a gate or a work item a
  *   tool call named is a link that opens through the route table.
  * - **It says where it scrolls.** The panel's content is a split layout bounded to the dock: the
@@ -23,6 +28,7 @@ import { useCallback, useEffect, useLayoutEffect, useRef, useState, type FormEve
 import { CONNECTION_PRESENTATION } from "@orrery/design";
 import {
   CoordinatorSendParamsSchema,
+  type CoordinatorActionView,
   type CoordinatorThreadSummaryView,
   type CoordinatorThreadView,
 } from "@orrery/protocol";
@@ -41,6 +47,11 @@ import {
   type TranscriptEntry,
 } from "./coordinator-model.js";
 import { useCoordinator, type Coordinator } from "./use-coordinator.js";
+import { gateUrl } from "../route-table.js";
+import { ActionCard } from "./action-card.js";
+import { actionOutcome, explanationOf, sameAction } from "./actions-model.js";
+import { useCardFocus, type CardFocus } from "./use-card-focus.js";
+import type { CoordinatorActions } from "./use-coordinator-actions.js";
 import "./coordinator.css";
 
 export interface CoordinatorPanelProps {
@@ -49,9 +60,19 @@ export interface CoordinatorPanelProps {
   onSelect: (threadId: string | undefined) => void;
   /** Open an `orrery://` URL through the route table. */
   onOpen: (url: string) => void;
+  /** The pending actions, read once for the chrome (#1886). Absent: no cards are drawn. */
+  actions?: CoordinatorActions | undefined;
+  /** Whether a card here announces: false while Attention, which announces it too, is on screen. */
+  announceCards?: boolean;
 }
 
-export function CoordinatorPanel({ threadId, onSelect, onOpen }: CoordinatorPanelProps): JSX.Element {
+export function CoordinatorPanel({
+  threadId,
+  onSelect,
+  onOpen,
+  actions,
+  announceCards = true,
+}: CoordinatorPanelProps): JSX.Element {
   const coordinator = useCoordinator(threadId, onSelect);
   const connection = useConnection();
   const root = useRef<HTMLDivElement>(null);
@@ -92,7 +113,13 @@ export function CoordinatorPanel({ threadId, onSelect, onOpen }: CoordinatorPane
       ) : threadId === undefined ? (
         <ThreadList coordinator={coordinator} onSelect={onSelect} onNew={open} />
       ) : (
-        <ThreadView coordinator={coordinator} onBack={back} onOpen={onOpen} />
+        <ThreadView
+          coordinator={coordinator}
+          onBack={back}
+          onOpen={onOpen}
+          actions={actions}
+          announceCards={announceCards}
+        />
       )}
     </div>
   );
@@ -226,10 +253,14 @@ function ThreadView({
   coordinator,
   onBack,
   onOpen,
+  actions,
+  announceCards,
 }: {
   coordinator: Coordinator;
   onBack: () => void;
   onOpen: (url: string) => void;
+  actions: CoordinatorActions | undefined;
+  announceCards: boolean;
 }): JSX.Element {
   const { thread } = coordinator;
   return (
@@ -250,7 +281,13 @@ function ThreadView({
         )}
       </div>
       {thread.phase === "ready" ? (
-        <Conversation coordinator={coordinator} thread={thread.thread} onOpen={onOpen} />
+        <Conversation
+          coordinator={coordinator}
+          thread={thread.thread}
+          onOpen={onOpen}
+          actions={actions}
+          announceCards={announceCards}
+        />
       ) : (
         <div className="orrery-coord__scroll">
           {thread.phase === "missing" ? (
@@ -274,13 +311,25 @@ function Conversation({
   coordinator,
   thread,
   onOpen,
+  actions,
+  announceCards,
 }: {
   coordinator: Coordinator;
   thread: CoordinatorThreadView;
   onOpen: (url: string) => void;
+  actions: CoordinatorActions | undefined;
+  announceCards: boolean;
 }): JSX.Element {
   const entries = transcript(thread, coordinator.live);
   const scroller = useRef<HTMLElement>(null);
+  /* The cards this thread draws, in conversation order: a decided one's focus goes to its
+     neighbour, or to the conversation when none is left. */
+  const byCall = new Map<string, CoordinatorActionView[]>();
+  for (const action of thread.actions) byCall.set(action.callId, [...(byCall.get(action.callId) ?? []), action]);
+  const cardIds = thread.actions
+    .filter((a) => a.status === "proposed" && actions?.pending.some((p) => p.id === a.id))
+    .map((a) => a.id);
+  const focus = useCardFocus(cardIds, scroller);
   /* Follow the end while the person is at it; leave them where they are once they scroll up to
      read. Measured before each render that changes what is shown, applied after it. */
   const atEnd = useRef(true);
@@ -311,14 +360,86 @@ function Conversation({
           </Text>
         ) : (
           <ol className="orrery-coord__entries">
-            {entries.map((entry) => (
-              <Entry key={entry.key} entry={entry} onOpen={onOpen} />
-            ))}
+            {entries.flatMap((entry) => {
+              const drawn = <Entry key={entry.key} entry={entry} onOpen={onOpen} />;
+              const proposed = entry.kind === "tool" ? byCall.get(entry.callId) : undefined;
+              if (!proposed || !actions) return [drawn];
+              return [
+                drawn,
+                ...proposed.map((view) => (
+                  <InlineAction
+                    key={`a${view.id}`}
+                    view={view}
+                    thread={thread}
+                    actions={actions}
+                    announce={announceCards}
+                    focus={focus}
+                    onOpen={onOpen}
+                  />
+                )),
+              ];
+            })}
           </ol>
         )}
       </section>
       <Composer coordinator={coordinator} thread={thread} />
     </>
+  );
+}
+
+/**
+ * One action where the coordinator proposed it: a card while it waits and the daemon has listed
+ * its arguments, else a line that says where it stands.
+ */
+function InlineAction({
+  view,
+  thread,
+  actions,
+  announce,
+  focus,
+  onOpen,
+}: {
+  view: CoordinatorActionView;
+  thread: CoordinatorThreadView;
+  actions: CoordinatorActions;
+  announce: boolean;
+  focus: CardFocus;
+  onOpen: (url: string) => void;
+}): JSX.Element {
+  const detail = view.status === "proposed" ? actions.pending.find((p) => p.id === view.id) : undefined;
+  if (detail !== undefined) {
+    const report = actions.report?.actionId === view.id && actions.report.failed ? actions.report.message : undefined;
+    return (
+      <li className="orrery-coord__action">
+        <ActionCard
+          action={detail}
+          announce={announce}
+          explanation={explanationOf(thread, view.callId)}
+          mismatch={!sameAction(view, detail)}
+          cannotDecide={actions.cannotDecide}
+          pending={actions.inFlight.has(view.id)}
+          outcome={report}
+          onDecide={actions.decide}
+          onOpenInput={(inputId) => onOpen(gateUrl(inputId))}
+          focus={focus}
+        />
+      </li>
+    );
+  }
+  const settled = actions.decided.get(view.id) ?? view;
+  const words =
+    settled.status !== "proposed"
+      ? actionOutcome(settled)
+      : actions.state.phase === "loading"
+        ? "Waiting for a decision. Reading what it would do."
+        : actions.state.phase === "error"
+          ? `Waiting for a decision. Could not read what it would do: ${actions.state.message}`
+          : "Waiting for a decision.";
+  return (
+    <li className={`orrery-coord__action orrery-coord__action--line ${textClass("caption")}`}>
+      <span className="orrery-faint">Coordinator action · </span>
+      <span>{words}</span>
+    </li>
   );
 }
 

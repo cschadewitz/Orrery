@@ -2,7 +2,7 @@
 import { AsyncLocalStorage } from "node:async_hooks";
 import { randomUUID } from "node:crypto";
 import { z } from "zod";
-import { OrreryError, OrreryEventSchema, RunOriginSchema } from "@orrery/core";
+import { OrreryError, OrreryEventSchema, RunCoordinatorSchema, RunOriginSchema } from "@orrery/core";
 import type { MutationActor } from "@orrery/core";
 import type {
   DirectAdmissionAuthority,
@@ -35,6 +35,8 @@ export const DirectAdmissionCommandSchema = z
     requestId: z.string().min(1).optional(),
     workItemId: z.string().min(1).optional(),
     origin: RunOriginSchema.optional(),
+    /** The coordinator thread and action the run is admitted through (#1893): a record, never authority. */
+    coordinator: RunCoordinatorSchema.optional(),
     /** A named git ref the run works from (#883): checked before admission, fetched at creation. */
     gitRef: z.string().min(1).max(200).optional(),
     /**
@@ -271,6 +273,7 @@ export class DirectAdmissionService {
       ...(command.requestId ? { requestId: command.requestId } : {}),
       ...(command.workItemId ? { workItemId: command.workItemId } : {}),
       ...(command.origin ? { origin: command.origin } : {}),
+      ...(command.coordinator ? { coordinator: command.coordinator } : {}),
       ...(command.gitRef !== undefined ? { gitRef: command.gitRef } : {}),
       ...(gitRefObject !== undefined ? { gitRefObject } : {}),
       ...(allowedGitRef !== undefined ? { allowedGitRef } : {}),
@@ -329,6 +332,7 @@ export class DirectAdmissionService {
       root.requestId !== material.command.requestId ||
       root.workItemId !== material.command.workItemId ||
       canonicalJson(root.origin ?? null) !== canonicalJson(material.command.origin ?? null) ||
+      canonicalJson(root.coordinator ?? null) !== canonicalJson(material.command.coordinator ?? null) ||
       root.workspace.rootProvisioning?.ref !== material.command.gitRef ||
       root.workspace.rootProvisioning?.refObject !== material.gitRefObject
     )
@@ -476,6 +480,7 @@ export class DirectAdmissionService {
       ...(material.command.requestId ? { requestId: material.command.requestId } : {}),
       ...(material.command.workItemId ? { workItemId: material.command.workItemId } : {}),
       ...(material.command.origin ? { origin: material.command.origin } : {}),
+      ...(material.command.coordinator ? { coordinator: material.command.coordinator } : {}),
       ...(material.command.gitRef !== undefined ? { gitRef: material.command.gitRef } : {}),
       ...(material.gitRefObject !== undefined ? { gitRefObject: material.gitRefObject } : {}),
     };

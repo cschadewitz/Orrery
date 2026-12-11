@@ -10,6 +10,15 @@
  * call is never made by the gateway on the agent's say-so: `call` answers `gated` with the exact
  * arguments, which the service journals as an action and answers `waiting` (the action gate, #1885).
  *
+ * The run tools (`start_workflow`, `submit_request`, `cancel_run`, `continue_run`, `resume_run` and
+ * the reconcile tools, #1893) are such actions. Their preflight guards (the workflow version and
+ * revision and the configuration generation the person saw) are part of the approved arguments and
+ * reach admission unchanged, so a workflow or configuration that moved since is refused, never
+ * silently re-pinned. The gateway sends no coordinator record: the public admission and Request
+ * commands have none, and the daemon records the run's thread and action (`verified`) from the
+ * guard-bound `via` after it has checked the input. It is a record: nothing about the call's
+ * authority depends on it.
+ *
  * An approved action is made by `execute`, as the approver: the tool is looked up again and must
  * still be offered to the approver now (the approvals in force, their current credential,
  * `coordinator.use` and the method's permission); the arguments the person approved are parsed again
@@ -358,7 +367,9 @@ const ARG_REF_KEYS = ["runId", "stepRunId", "workflowId", "requestId", "artifact
 
 /**
  * The tool's arguments as the model gives them: the operator target is the gateway's to fill in, and
- * so is an action's retry key (derived from the action id).
+ * so is an action's retry key (derived from the action id). A model that sends either is refused by
+ * the strict schema, and so is one that sends a coordinator record (#1893), which no public command
+ * takes, so it can never state a different thread, action or key.
  */
 function modelInput(tool: OperatorToolDefinition): z.ZodType<object> {
   const input = tool.input;
@@ -970,6 +981,8 @@ export class CoordinatorGateway {
         const changed = sameInput(record[COORDINATOR_PENDING_KEY], checked.snapshot, coordinatorDigest);
         if (changed) return refusedFor(changed);
       }
+      // No coordinator record is sent (#1893): the public command has none, and the daemon records
+      // the thread and action from the `via` this call is made under, after checking the input.
       const input = {
         ...parsed.data,
         ...(takesTarget(tool) ? { target: discovery.target } : {}),

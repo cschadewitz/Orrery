@@ -5,7 +5,7 @@ both ends validate at the boundary and the TypeScript types fall out of them. It
 `@orrery/core` for the domain types and on nothing else — a client that depends only on this
 package cannot reach the engine, the stores or the transports (ADR 0008).
 
-Everything below is exported from the package root. Current main speaks protocol **2.86**
+Everything below is exported from the package root. Current main speaks protocol **2.87**
 (`PROTOCOL_VERSION` in [`version.ts`](src/version.ts), which also holds the history of every
 minor), store epoch `operator-journals-v4`.
 Protocol 2.0 requires coordinated client/daemon upgrade: old closed capability/event
@@ -50,6 +50,7 @@ current handshake version. See [release history](../../CHANGELOG.md).
 | 2.84 | the coordinator's operator reads, behind the `coordinator` flag: a `status` filter on the `operator.page` runs collection, inputs across every visible run, the `agents`, `plans`, `planItems` and `schedule` collections with their `planId` and `itemId` filters and `OperatorRow` fields, and the `list_daemons`, `get_workflow_draft` and `get_dry_run_report` tools over existing methods (#1882) |
 | 2.85 | the coordinator's action gate, behind the `coordinator` flag: `coordinator.actions.list` and `coordinator.actions.decide` under `coordinator.use` (deciding also needs the action's own method permission), a coordinator tool that changes anything answering `waiting` with an `actionId`, and the optional `via: { coordinator, action }` on a verified actor and on `RunSummaryView.startedBy` and `cancelledBy` (#1885) |
 | 2.86 | the coordinator's messaging, behind the `coordinator` flag: `operator.liveSession` and `operator.controlSession` over the live session methods, `delivery` on the `runs.controlSession` result, `route` on `agent.session.controlled`, and the `get_agent_session`, `message_agent` and `set_session_control` tools (#1887) |
+| 2.87 | the coordinator's run tools and admit field, behind the `coordinator` flag: `start_workflow`, `submit_request`, `cancel_run`, `continue_run`, the reconcile tools and the coordinator-only `resume_run` (over `runs.resume`) as approved actions; an optional `coordinator: { workspaceId, threadId, actionId }` on `runs.admit`, listed as `coordinator` in `hello.admitFields`; recorded on `run.created` and `RunSummaryView.coordinator` with the daemon's `attribution` (`verified` for its own coordinator's approved action, from `via`, or `caller-reported` for a `runs.admit` caller's statement). The public `operator.admitRun` and `operator.submitRequest` commands (and the MCP tools over them) do not take it (#1893) |
 
 **A minor is not always an order.** 2.83 was numbered while 2.78–2.82 were held for another
 workstream, so a daemon at 2.83 does not by that alone have what those minors add (2.78–2.81 landed after it; ask `hello.admitFields` or `hello.methods`). The 2.30–2.41 block was numbered on a branch held apart
@@ -465,7 +466,7 @@ compatibility window is open. `PREVIOUS_PROTOCOL` is `undefined` for 2.x, so tod
 current major is served; 3.0 is the first major meant to ship with a window
 ([Updating](../../docs/UPDATING.md#protocol-compatibility-window)). Otherwise the daemon
 refuses with `NOT_SUPPORTED`, a message such as `client speaks protocol 1.10, daemon speaks
-2.86`, and `details: { client, fallback?, daemon, previous? }`, each `{ major, minor }`. It
+2.87`, and `details: { client, fallback?, daemon, previous? }`, each `{ major, minor }`. It
 never answers `PROTOCOL_VERSION`, which is a client-side code (see [Transport](#transport)).
 
 **`methods` is the check that matters, not `capabilities`.** `orrery serve --read-only` leaves
@@ -1172,6 +1173,27 @@ into `expired`, never a yes; a call a restart left without an answer, or whose a
 the tool's contract (`receipt-malformed`), is recorded `unknown`, never made again. An approval
 whose `executeBy` passes before the call reaches its handler is refused there: `failed`
 (`lapsed`) with `attempted: false` on the action view, nothing attempted. Permission asks are never answered through it.
+
+**Run tools and the admit field (2.87, #1893).** The tools that start or change runs
+(`start_workflow`, `submit_request`, `cancel_run`, `continue_run`, `resume_run`,
+`reconcile_admission`, `reconcile_continuation`) are actions like any other change. An admission's
+preflight guards (workflow version, revision and configuration generation) are part of the approved
+arguments and reach admission unchanged: a workflow or configuration that moved since is refused,
+never re-pinned. The daemon fills in the target and the retry key (`coordinator:<actionId>`, so a
+retried action replays its admission); the model can state neither. The run records the thread and
+action it came through as `coordinator: { workspaceId, threadId, actionId, attribution: "verified" }`,
+which the daemon derives from the call's `via` after it has checked the input: the public
+`operator.admitRun` and `operator.submitRequest` commands, and the `start_workflow` and
+`submit_request` tools over them, take no `coordinator` field, and one that carries it is refused.
+The record is never authority: admission runs under the approver's credential and guards exactly as
+without it. The daemon-to-daemon `runs.admit` takes an optional caller statement `coordinator:
+{ workspaceId, threadId, actionId }`, listed as `coordinator` in `hello.admitFields`: from a call
+made under `via` it must match it (and is filled in from it when absent) and is recorded `verified`;
+from any other caller it is recorded `attribution: "caller-reported"`, and naming this daemon's own
+workspace is refused. A caller never sends `attribution`: the statement has only `workspaceId`,
+`threadId` and `actionId`, and one that carries more is refused. A client shows a `caller-reported`
+record as that caller's unverified report, never as a run started through the coordinator. With the
+flag off a daemon does not list it and refuses it. `requests.submit` never takes it.
 
 ### `triggers.changed` — a feedback trigger moved
 
