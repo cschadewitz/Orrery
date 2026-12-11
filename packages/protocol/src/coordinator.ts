@@ -25,8 +25,20 @@
  *   the door of the agent's stdio tool server, answered only for a coordinator session's own tool
  *   credential and only for that session's thread (#1881, with the shared session tokens of #1855);
  *   a person's credential never makes a call on the agent's behalf, and that session credential
- *   reaches nothing but the gateway. The stub offers no tool and refuses every call; once tools
- *   that change anything are offered, they wait on the action gate (#1885).
+ *   reaches nothing but the gateway. The stub offers no tool and refuses every call. A tool that
+ *   changes anything waits on the action gate (#1885): the call answers `waiting` with an `actionId`.
+ * - `coordinator.actions.list` and `coordinator.actions.decide` (2.85, #1885): the action gate. A
+ *   change the agent asks for is an action, proposed and waiting on the thread's owner, who reads it
+ *   with its exact arguments and approves or denies it. Deciding needs `coordinator.use` and the
+ *   permission the underlying method needs, both held by the deciding credential at the time of the
+ *   decision and again when the daemon makes the call; an approval names the argument digest it
+ *   approves, so a changed call can never ride it. The daemon makes an approved call as the approver
+ *   (the run it starts is the approver's; its events, views and audit record carry
+ *   `via: { coordinator, action }`), under an idempotency key derived from the action id, and only
+ *   after the approval and the call's start are durably journaled. A denial or an expiry (24 hours
+ *   by default, `coordinator.actionExpiryMinutes`) is returned to the agent as the call's result,
+ *   with the person's note; an expiry is never a yes. A call whose answer a restart lost is recorded
+ *   `unknown` under its key, never made again. The coordinator never answers a permission ask.
  *
  * The methods are in `hello.methods` only while the flag is on: with it off they answer as an
  * unknown method does, so an older client (2.77 or earlier) and a newer daemon with the flag off see nothing new, and a
@@ -71,12 +83,15 @@ export const COORDINATOR_CANCEL_TURN_METHOD = "coordinator.cancelTurn";
 export const COORDINATOR_STOP_METHOD = "coordinator.stop";
 export const COORDINATOR_TOOLS_LIST_METHOD = "coordinator.tools.list";
 export const COORDINATOR_TOOLS_CALL_METHOD = "coordinator.tools.call";
+export const COORDINATOR_ACTIONS_LIST_METHOD = "coordinator.actions.list";
+export const COORDINATOR_ACTIONS_DECIDE_METHOD = "coordinator.actions.decide";
 
 /** What a read-only daemon still answers. */
 export const COORDINATOR_READ_METHODS = [
   COORDINATOR_THREADS_LIST_METHOD,
   COORDINATOR_THREADS_GET_METHOD,
   COORDINATOR_TOOLS_LIST_METHOD,
+  COORDINATOR_ACTIONS_LIST_METHOD,
 ] as const;
 /** What writes a journal or acts: never on a `--read-only` daemon. */
 export const COORDINATOR_WRITE_METHODS = [
@@ -86,6 +101,7 @@ export const COORDINATOR_WRITE_METHODS = [
   COORDINATOR_CANCEL_TURN_METHOD,
   COORDINATOR_STOP_METHOD,
   COORDINATOR_TOOLS_CALL_METHOD,
+  COORDINATOR_ACTIONS_DECIDE_METHOD,
 ] as const;
 export const COORDINATOR_METHODS = [...COORDINATOR_READ_METHODS, ...COORDINATOR_WRITE_METHODS] as const;
 
@@ -191,8 +207,10 @@ export const CoordinatorActionViewSchema = z.object({
   executeBy: z.string().optional(),
   /** When an approval nobody acted on lapsed at `executeBy`. */
   lapsedAt: z.string().optional(),
-  /** When the approved call was made. */
+  /** When the approved call was started (journaled before it was made). */
   startedAt: z.string().optional(),
+  /** The idempotency key the call was made under, derived from the action id (2.85). */
+  idempotencyKey: z.string().optional(),
   decidedBy: z.string().optional(),
   mandateId: z.string().optional(),
   note: z.string().optional(),
@@ -200,6 +218,8 @@ export const CoordinatorActionViewSchema = z.object({
   outcome: CoordinatorActionOutcomeSchema.optional(),
   receipt: z.string().optional(),
   code: z.string().optional(),
+  /** `false`: the approved call was refused before dispatch, so no effect was attempted. */
+  attempted: z.boolean().optional(),
 });
 export type CoordinatorActionView = z.infer<typeof CoordinatorActionViewSchema>;
 
@@ -400,6 +420,83 @@ export const CoordinatorToolsCallResultSchema = z.object({
   asOf: z.string(),
 });
 export type CoordinatorToolsCallResult = z.infer<typeof CoordinatorToolsCallResultSchema>;
+
+// ------------------------------------------------------------------------------- the action gate
+
+/** The most actions one `coordinator.actions.list` answers. */
+export const COORDINATOR_ACTIONS_LIST_MAX = 200;
+
+/**
+ * An action as the person deciding it reads it (2.85, #1885): the thread view's action, the thread
+ * it belongs to, and the exact arguments the agent asked for, which an approval binds by
+ * `argsDigest`. Arguments are data written by the agent: a client shows them inert.
+ */
+export const CoordinatorActionDetailViewSchema = CoordinatorActionViewSchema.extend({
+  threadId: ThreadId,
+  /** The arguments `argsDigest` hashes. Absent for an action proposed without them, which cannot run. */
+  args: z.record(z.string(), z.unknown()).optional(),
+});
+export type CoordinatorActionDetailView = z.infer<typeof CoordinatorActionDetailViewSchema>;
+
+export const CoordinatorActionsListParamsSchema = z
+  .object({
+    /** One of the caller's threads. Absent: every thread the caller owns. */
+    threadId: ThreadId.optional(),
+    /** Only actions in these states. Absent: every state. */
+    status: z.array(CoordinatorActionStatusSchema).min(1).optional(),
+    limit: z.number().int().min(1).max(COORDINATOR_ACTIONS_LIST_MAX).default(50),
+  })
+  .strict();
+export type CoordinatorActionsListParams = z.infer<typeof CoordinatorActionsListParamsSchema>;
+export const CoordinatorActionsListResultSchema = z.object({
+  /** Most recently proposed first. */
+  actions: z.array(CoordinatorActionDetailViewSchema),
+  /** How many matched, past `limit` too. */
+  total: z.number().int().nonnegative(),
+  asOf: z.string(),
+});
+export type CoordinatorActionsListResult = z.infer<typeof CoordinatorActionsListResultSchema>;
+
+const Digest = z.string().regex(/^sha256:[0-9a-f]{64}$/, "not a sha256 digest");
+
+export const CoordinatorActionsDecideParamsSchema = z.discriminatedUnion("decision", [
+  z
+    .object({
+      threadId: ThreadId,
+      actionId: RefId,
+      decision: z.literal("approve"),
+      /** The `argsDigest` the caller read and approves: refused unless it is the action's. */
+      argsDigest: Digest,
+      note: z.string().max(4_096).optional(),
+    })
+    .strict(),
+  z
+    .object({
+      threadId: ThreadId,
+      actionId: RefId,
+      decision: z.literal("deny"),
+      /** Returned to the agent with the denial. */
+      note: z.string().max(4_096).optional(),
+    })
+    .strict(),
+]);
+export type CoordinatorActionsDecideParams = z.infer<typeof CoordinatorActionsDecideParamsSchema>;
+
+/**
+ * `details.reason` of a refused decision: the action is no longer `proposed` (`not-pending`), its
+ * decision deadline passed (`expired`, now recorded so), the approval named another digest
+ * (`args-changed`), or the action cannot run (`not-executable`: proposed without its arguments, or
+ * an answer to a permission ask). A caller without the underlying method's permission is refused
+ * `AUTH_FORBIDDEN` and nothing is recorded.
+ */
+export const CoordinatorDecideRefusalSchema = z.enum(["not-pending", "expired", "args-changed", "not-executable"]);
+
+export const CoordinatorActionsDecideResultSchema = z.object({
+  /** The action after the decision, and after its call when it was approved and made. */
+  action: CoordinatorActionDetailViewSchema,
+  asOf: z.string(),
+});
+export type CoordinatorActionsDecideResult = z.infer<typeof CoordinatorActionsDecideResultSchema>;
 
 // --------------------------------------------------------------------------------- notifications
 

@@ -48,7 +48,7 @@ current handshake version. See [release history](../../CHANGELOG.md).
 | 2.82 | reserved for the feedback-triggers workstream, which may land after 2.83 |
 | 2.83 | the coordinator, behind the `coordinator` flag: the `coordinator.threads.*`, `coordinator.send`, `coordinator.cancelTurn`, `coordinator.stop` and `coordinator.tools.*` methods under `coordinator.use`, and the `coordinator.changed` and `coordinator.update` notifications (#1880) |
 | 2.84 | the coordinator's operator reads, behind the `coordinator` flag: a `status` filter on the `operator.page` runs collection, inputs across every visible run, the `agents`, `plans`, `planItems` and `schedule` collections with their `planId` and `itemId` filters and `OperatorRow` fields, and the `list_daemons`, `get_workflow_draft` and `get_dry_run_report` tools over existing methods (#1882) |
-| 2.85 | reserved for the coordinator's action gate (#1885), which lands separately |
+| 2.85 | the coordinator's action gate, behind the `coordinator` flag: `coordinator.actions.list` and `coordinator.actions.decide` under `coordinator.use` (deciding also needs the action's own method permission), a coordinator tool that changes anything answering `waiting` with an `actionId`, and the optional `via: { coordinator, action }` on a verified actor and on `RunSummaryView.startedBy` and `cancelledBy` (#1885) |
 | 2.86 | the coordinator's messaging, behind the `coordinator` flag: `operator.liveSession` and `operator.controlSession` over the live session methods, `delivery` on the `runs.controlSession` result, `route` on `agent.session.controlled`, and the `get_agent_session`, `message_agent` and `set_session_control` tools (#1887) |
 
 **A minor is not always an order.** 2.83 was numbered while 2.78–2.82 were held for another
@@ -358,8 +358,9 @@ The conditions use these words:
 | `remotes.enroll` | `config.write` and `config.read` | a remotes source, which `orrery serve` supplies only when writable |
 | `memory.list`, `memory.get`, `memory.digest` | `memory.read` | a memory source, which `orrery serve` builds only with flag `project-memory` |
 | `memory.add`, `memory.supersede`, `memory.pin`, `memory.unpin`, `memory.forget`, `memory.accept`, `memory.reject`, `memory.undo`, `memory.declinePin` | `memory.write` | writable, a memory source (flag `project-memory`) |
-| `coordinator.threads.list`, `coordinator.threads.get`, `coordinator.tools.list` | `coordinator.use` | a coordinator source, which `orrery serve` builds only with flag `coordinator` |
+| `coordinator.threads.list`, `coordinator.threads.get`, `coordinator.tools.list`, `coordinator.actions.list` | `coordinator.use` | a coordinator source, which `orrery serve` builds only with flag `coordinator` |
 | `coordinator.threads.open`, `coordinator.threads.close`, `coordinator.send`, `coordinator.cancelTurn`, `coordinator.stop`, `coordinator.tools.call` | `coordinator.use` | writable, a coordinator source (flag `coordinator`) |
+| `coordinator.actions.decide` | `coordinator.use`, and the permission of the method the action calls, held at the decision and again at the call | writable, the coordinator service (flag `coordinator`) |
 | `triggers.list`, `triggers.get` | `triggers.read` | a triggers source (flag `feedback-triggers`); nothing in `orrery serve` supplies one yet |
 | `intake.list`, `intake.get` | `triggers.read` (`intake.get` with `payload` also `artifacts.read`) | an intake source (flag `feedback-triggers`); nothing in `orrery serve` supplies one yet |
 | `triggers.setEnabled` | `triggers.manage` | writable, a triggers control source (flag `feedback-triggers`); nothing in `orrery serve` supplies one yet |
@@ -1158,6 +1159,19 @@ session's own tool credential; the stub refuses every call. `coordinator.update`
 turn's output, coalesced like `agent.update`, and is never replayed: once said, it is in the
 journal. Agent text is data: render it inert. An older client drops both as methods it does not
 know.
+
+**The action gate (2.85, #1885).** A coordinator tool that changes anything answers `waiting`
+with an `actionId`; nothing has happened. `coordinator.actions.list` reads the caller's actions
+with their exact `args`, and `coordinator.actions.decide` approves (naming the `argsDigest` it
+read) or denies (with an optional note the agent hears). The daemon makes an approved call as the
+approver, rechecking the approver's current credential, `coordinator.use` and the method's own
+permission at the call, under an idempotency key derived from the action id, and only after the
+approval and the call's start are durably journaled. Runs it starts are the approver's; their
+events carry `actor.via: { coordinator, action }`. A pending action expires (24 hours by default)
+into `expired`, never a yes; a call a restart left without an answer, or whose answer did not fit
+the tool's contract (`receipt-malformed`), is recorded `unknown`, never made again. An approval
+whose `executeBy` passes before the call reaches its handler is refused there: `failed`
+(`lapsed`) with `attempted: false` on the action view, nothing attempted. Permission asks are never answered through it.
 
 ### `triggers.changed` — a feedback trigger moved
 

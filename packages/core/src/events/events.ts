@@ -9,6 +9,7 @@ import { RunProvenanceSchema } from "../model/run-provenance.js";
 import { z } from "zod";
 import { AgentOwnMemoryRecordSchema } from "../model/agent-own-memory.js";
 import { ArtifactSchema } from "../model/artifact.js";
+import { CoordinatorViaSchema } from "../model/coordinator.js";
 import {
   BranchSkipReasonSchema,
   DryRunSchema,
@@ -53,7 +54,12 @@ const base = <T extends string, P extends z.ZodTypeAny>(type: T, payload: P) =>
   });
 
 /** Verified server-side actor; never accepted from workflow vars or caller-supplied RPC fields. */
-export const MutationActorSchema = z.object({ principalId: z.string(), credentialId: z.string().optional() });
+export const MutationActorSchema = z.object({
+  principalId: z.string(),
+  credentialId: z.string().optional(),
+  /** Set only by the daemon's coordinator execution path (#1885): the thread and action it ran for. */
+  via: CoordinatorViaSchema.optional(),
+});
 export type MutationActor = z.infer<typeof MutationActorSchema>;
 
 /**
@@ -62,7 +68,7 @@ export type MutationActor = z.infer<typeof MutationActorSchema>;
  * checks need it; a reader of the public log learns who, never which credential.
  */
 export function publicActor(actor: MutationActor): RunActor {
-  return { principalId: actor.principalId };
+  return { principalId: actor.principalId, ...(actor.via ? { via: { ...actor.via } } : {}) };
 }
 
 /**

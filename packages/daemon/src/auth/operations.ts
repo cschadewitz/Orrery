@@ -365,6 +365,12 @@ export const OPERATIONS: Readonly<Record<string, OperationSpec>> = {
   // The tool gateway the agent's tool server reaches. Every write it makes waits on the action gate.
   "coordinator.tools.list": { permission: "coordinator.use", resource: "none" },
   "coordinator.tools.call": { permission: "coordinator.use", resource: "none", audit: "mutation" },
+  // The action gate (#1885, 2.85). Deciding also needs the permission of the method the action
+  // calls, which the service checks against the deciding credential (and again at the call) because
+  // it depends on the action, not the params; the call itself then goes through this table as the
+  // approver, with every guard, scope and ownership check, and is audited with its `via`.
+  "coordinator.actions.list": { permission: "coordinator.use", resource: "none" },
+  "coordinator.actions.decide": { permission: "coordinator.use", resource: "none", audit: "decision" },
   // Feedback triggers (#1852, incubating flag `feedback-triggers`): answered only with the flag on
   // and the trigger stores wired. Read from the stores alone; no reviewer text, token or secret id.
   // Workspace-wide grants, so only an unrestricted scope holds them.

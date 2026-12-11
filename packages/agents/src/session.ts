@@ -153,6 +153,30 @@ export interface CommandOptions {
   timeoutMs?: number;
   /** The step the command runs for, as a turn would be told (see `PromptOptions.turn`). */
   turn?: TurnContext;
+  /**
+   * A grant for exactly this command in exactly this run, from trusted engine code that took the
+   * command from its own record rather than from a workflow or an agent (a feedback trigger's
+   * `prepare` and `verify` steps, #1852). It stands in for a config allow rule, for this call
+   * only: nothing is written to the agent's policy and no person is asked. Absent, the policy
+   * alone decides, as for any command step.
+   */
+  trustedStep?: TrustedCommandGrant;
+}
+
+/** See `CommandOptions.trustedStep`. */
+export interface TrustedCommandGrant {
+  /** The run the command may run in: the turn's `runId` must be this. */
+  readonly runId: string;
+  /** The exact argv it may run, element for element. */
+  readonly argv: readonly string[];
+  /** Who granted it, for the permission record (`feedback-trigger:<bindingId>@<revision>`). */
+  readonly source: string;
+  /**
+   * Re-checks, immediately before the command runs, that the grant still holds (for a trigger:
+   * the binding still exists at the revision the run was admitted under and still names this
+   * argv). Anything but `true`, or a throw, refuses the command.
+   */
+  confirm(): Promise<boolean>;
 }
 
 /**

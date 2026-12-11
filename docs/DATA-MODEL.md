@@ -84,20 +84,31 @@ A thread (`thr_…`) is one conversation between a person and the daemon's coord
 owned by the principal who opened it. Its journal (`cev_…`, gap-free `seq` from 0) is the source
 of truth: `thread.opened/renamed/closed`, `message.user/agent`, `turn.started/finished/interrupted`,
 `tool.called/result` (arguments and results as `sha256:` digests and the ids they named, never
-bodies) and the reserved `action.proposed/decided/executed`. `reduceCoordinatorThread`
+bodies) and the action gate's `action.proposed/decided/started/executed` (#1885). `reduceCoordinatorThread`
 (`coordinator/reduce.ts`) folds it into the thread and refuses an event that does not follow.
-An action names the exact call it gates: the same tool and `argsDigest` as the recorded
-`tool.called`. Both deadlines are checked against event time: an approval at or after the
-proposal's `expiresAt` is refused, the approval sets an execution deadline `executeBy`, and an
-`action.executed` whose `startedAt` is at or after it is refused; the daemon may expire a proposed
-action from `expiresAt` and lapse an unexecuted approval from `executeBy`, never earlier. Every
-time is an ISO 8601 instant with an offset. A gated call's final `tool.result` follows its action
+An action (`act_…`) names the exact call it gates: the same tool and `argsDigest` as the recorded
+`tool.called`, and it keeps the arguments themselves (`args`, at most 64 KiB) because they are what
+the person approves; a thread page leaves them out and `coordinator.actions.list` returns them. Only
+the thread's owner decides an action as a person, and an approval names the `argsDigest` it
+approves. Both deadlines are checked against event time: an approval at or after the proposal's
+`expiresAt` is refused, the approval sets an execution deadline `executeBy`, and an `action.started`
+at or after it is refused; the daemon may expire a proposed action from `expiresAt` and lapse an
+approval whose call never started from `executeBy`, never earlier, and never a started one.
+`action.started` carries the call's idempotency key (`coordinator:<actionId>`); `action.executed`
+follows it, repeating its time, with an outcome `ok`, `failed` or `unknown` (a restart found the
+start and no outcome, or the call's answer did not fit the tool's contract, `receipt-malformed`)
+and the receipt. `attempted: false` marks a call the daemon refused before dispatch (`failed`
+only; for example `lapsed`, when `executeBy` passed while the call was being prepared), so no
+effect was attempted. Every time is an ISO 8601 instant with an offset, compared
+as an instant (`coordinatorInstant`, `coordinatorDeadlinePassed`). A gated call's final `tool.result` follows its action
 (`denied` after a denial, expiry or withdrawal; `ok` or `error` after its execution), and a thread
-does not close while an approved action has neither run nor lapsed. The journal's appends are
-plain, not durable or keyed, so the `action.*` events are reserved only: durable, idempotent
-journaling of an action (a flushed append keyed by the action id before the call, an idempotency
-key derived from it, reconciliation after a restart) is a prerequisite for any live effect, and
-the action gate executes nothing until it has it. `turn.started` names the agent
+does not close while an approved action has neither run nor lapsed. The journal's ordinary appends
+are plain; the `action.*` events go through `appendDurable`, keyed by the action id and the record's
+kind and fsynced with the directory before it returns, and a key already present is answered as it
+is (`fresh: false`) rather than written twice. The daemon makes an approved call only after the
+approval and `action.started` are durable, and only the writer that lands `action.started` fresh
+makes it. The verified actor on run events (`MutationActor`, and `RunActor` in views) may carry
+`via: { coordinator, action }` when the call was made for a coordinator action. `turn.started` names the agent
 session it was started for, and only that session writes the turn's messages and calls. Stored as
 `coordinator/<threadId>.jsonl` through `JsonlLogDir` (`packages/store/src/coordinator-store.ts`);
 reads see only newline-terminated events, refuse a journal that opens another thread, and never

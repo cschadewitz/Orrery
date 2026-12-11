@@ -142,7 +142,7 @@ describe("operator tool registry", () => {
   it("lists this daemon alone as the linked daemons, from its discovery", () => {
     const result = linkedDaemonsOf({
       target,
-      protocol: { major: 2, minor: 84 },
+      protocol: { major: 2, minor: 85 },
       orreryVersion: "0.10.0",
       asOf: "2026-12-10T00:00:00.000Z",
     });
@@ -154,7 +154,7 @@ describe("operator tool registry", () => {
           target,
           reachable: true,
           lastHeardAt: "2026-12-10T00:00:00.000Z",
-          protocol: { major: 2, minor: 84 },
+          protocol: { major: 2, minor: 85 },
           orreryVersion: "0.10.0",
         },
       ],

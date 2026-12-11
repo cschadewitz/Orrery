@@ -64,6 +64,7 @@ import {
   type WorkflowDraftDryRunResult,
 } from "@orrery/protocol";
 import { agentSessionsByStep, type ReadModel } from "./read-model.js";
+import { authForbidden } from "./auth/errors.js";
 
 export interface AnswerAndResumeOptions {
   actor?: MutationActor | undefined;
@@ -314,6 +315,9 @@ export class ControlModel {
           : candidate.request.kind !== expected.kind))
     )
       throw new OrreryError("RUN_STATE", "The exact decision is no longer available");
+    // The coordinator never answers a permission ask (ADR 0014): refused here, at the receiving
+    // side, from this daemon's own input record, whatever the action gate checked before (#1885).
+    if (actor?.via && candidate.request.kind === "permission") throw authForbidden();
     // A permission ask and an agent's question (#1133) are both answered into the live turn.
     if (candidate.request.kind === "permission" || elicitationOf(candidate.request.context)) {
       return this.answerLive(params, candidate.request, candidate.state, authority);

@@ -156,7 +156,7 @@ entries naming the catalog MCP servers and skills its principal's runs may be gi
 | `secrets.read`       | Secret reference metadata (`secrets.list`, `secrets.check`), never a value. Workspace-wide. |
 | `memory.read`        | Project memory reads: `memory.list`, `memory.get`, `memory.digest`, `memory.changed` (#1395, #1397, #1403; incubating flag `project-memory`). Workspace-wide; given with the owner preset only while the flag is on, and stored in the record's separate `memoryPermissions` so a release from before it reads the file and grants no memory access. |
 | `memory.write`       | Project memory writes: `memory.add`, `memory.supersede`, `memory.pin`, `memory.unpin`, `memory.forget`, `memory.accept`, `memory.reject`, `memory.undo`, `memory.declinePin` (#1395, #1397, #1403, #1404; incubating). Workspace-wide; given with the owner preset only while the flag is on, and stored in the record's separate `memoryPermissions` so a release from before it reads the file and grants no memory access. |
-| `coordinator.use`    | The coordinator: `coordinator.threads.list`, `coordinator.threads.get`, `coordinator.threads.open`, `coordinator.threads.close`, `coordinator.send`, `coordinator.cancelTurn`, `coordinator.stop`, `coordinator.tools.list`, `coordinator.tools.call`, `coordinator.changed`, `coordinator.update` (#1880; incubating flag `coordinator`). Only the caller's own threads, sessions, turns and mandates. Workspace-wide; given with the owner preset only while the flag is on, and stored in the record's separate `coordinatorPermissions` so a release from before it reads the file and grants no coordinator access. |
+| `coordinator.use`    | The coordinator: `coordinator.threads.list`, `coordinator.threads.get`, `coordinator.threads.open`, `coordinator.threads.close`, `coordinator.send`, `coordinator.cancelTurn`, `coordinator.stop`, `coordinator.tools.list`, `coordinator.tools.call`, `coordinator.actions.list`, `coordinator.actions.decide`, `coordinator.changed`, `coordinator.update` (#1880, #1885; incubating flag `coordinator`). Only the caller's own threads, sessions, turns and mandates. Workspace-wide; given with the owner preset only while the flag is on, and stored in the record's separate `coordinatorPermissions` so a release from before it reads the file and grants no coordinator access. |
 | `triggers.read`      | Feedback trigger reads: `triggers.list`, `triggers.get`, `triggers.changed`, and the intake journal's `intake.list` and `intake.get` (#1852; incubating flag `feedback-triggers`). Ids, logins for display, object ids, digests, counts and reason codes; never reviewer text (except `intake.get` with `payload`, which also needs `artifacts.read`), a token, a secret id or a command line. Workspace-wide; given with the owner preset only while the flag is on, and stored in the record's separate `triggerPermissions` so a release from before it reads the file and grants no trigger access. |
 | `triggers.manage`    | Feedback trigger mutations: `triggers.setEnabled` (#1852; incubating). Stored like `triggers.read`. |
 
@@ -194,6 +194,20 @@ A scope that is anything other than `{ workflows: "*", runs: "all" }` with every
 Each of them would reveal or change something the scope hides: the plan links runs across
 owners, agent health names claimed work, and the configuration lists everything. `issue`
 rejects such a credential, and the permission check rejects it again at call time.
+
+**Feedback trigger principals (#1852; incubating flag `feedback-triggers`, not a certified
+guard).** Enrolling a repository (`orrery triggers enroll`) issues one restricted principal,
+`feedback-trigger.<bindingId>`, holding exactly `runs.start`, `runs.read`, `artifacts.read` and
+`runs.control`, scoped to the `address-feedback` workflow and its own runs. No token is kept for
+it: only the daemon acts as it, in process, to admit and look up that binding's runs. Every
+authorization step re-reads the binding (enabled, at the revision the batch was sealed under) and
+the credential (exactly that grant); revoking the credential fails admission closed, and the
+binding is suspended with `principal-revoked`. The source and publisher GitHub tokens are not
+grants of this principal or of any agent: they are `secrets:` entries with a purpose pin
+(`feedback-source`, `feedback-publisher`) and a destination, read by the poller and the publisher
+at the moment of use ([feedback-triggers.md](feedback-triggers.md)). The publisher may push only to
+an enrolled pull request's own head branch with an exact expected-head lease, never force, never a
+protected branch; in v1 it holds every push (`verify-provisional`).
 
 The one exception is a scope that names its plans. It may hold `plan.read` and `plan.write`,
 and they apply to the plan methods below for those plans only:
@@ -379,6 +393,8 @@ that the two match. A method that is missing from the table is refused with
 | `coordinator.stop` | `coordinator.use` | flag on; absent on `--read-only`; stops only the caller's own work: closes the live sessions of the caller's threads and cancels their running turns, and will end the mandates the caller granted (mandates arrive with #1894); another principal's are untouched and uncounted; threads stay readable (#1880, #1881) | mutation |
 | `coordinator.tools.list` | `coordinator.use` | flag on; the caller's own thread; the tools the gateway offers that thread (#1880) | — |
 | `coordinator.tools.call` | `coordinator.use` | flag on; absent on `--read-only`; the caller's own thread. Answered only for a coordinator session's own tool credential, never a person's: refused to every credential (`NOT_SUPPORTED`, `details.reason: "session-credential-required"`) until the stdio tool host's per-session token exists (#1855); the host session reaches the gateway in process (#1881). Writes wait on the action gate (#1885) | mutation |
+| `coordinator.actions.list` | `coordinator.use` | flag on; the caller's own threads only; each action with its exact arguments, which an approval binds by digest (#1885) | — |
+| `coordinator.actions.decide` | `coordinator.use` | flag on; absent on `--read-only`; the caller's own thread. Approving also needs the permission of the method the action calls (`runs.start`, `runs.control`, `inputs.answer`, `plan.write`), held by the deciding credential at the decision and again when the call is made; a caller without it is refused and nothing is recorded. The approval names the argument digest it approves. The call is made as the approver through the guarded table with `via` (#1885) | decision |
 | `triggers.list` | `triggers.read` | workspace-wide; only with the `feedback-triggers` flag on and a triggers source; a page of bindings with their state, source health, intake counts and lane counts; at most 256 KiB an answer; read from the stores alone, never writes (#1852) | — |
 | `triggers.get` | `triggers.read` | as `triggers.list`; one binding with a page of its lanes, recent batches, dispatch receipts and effects, every list capped and its omissions counted; never reviewer text, secret ids or command lines (#1852) | — |
 | `intake.list` | `triggers.read` | workspace-wide; only with the `feedback-triggers` flag on and an intake source; one binding's observations in journal order, paged by `observationSeq`; envelopes only, never the text or where it is kept; moves no consumer cursor (#1852) | — |
@@ -542,12 +558,44 @@ ends. The gateway calls the guarded method table itself, as the thread's owner: 
 person's current credential, checked again on every call, with its permissions intersected with
 the coordinator's reads (`runs.read`, `artifacts.read`, `workflows.read`, `plan.read`,
 `agents.read`). It offers only `read` tools of the operator registry whose method and collection
-need nothing outside that set; a tool that changes anything waits on the action gate (#1885) and
-is not offered yet. That includes `message_agent` and `set_session_control` (#1887, approval
-`ask`): until the gate decides them they are not offered, a call naming them is refused
-(`NOT_SUPPORTED`), and the coordinator's narrowed permissions hold no `runs.control` to make one
-anyway. `get_agent_session` is a read and is offered. Each such call is checked and audited like
-any other, with `transport: "coordinator"`.
+need nothing outside that set. Each such call is checked and audited like any other, with
+`transport: "coordinator"`.
+
+A tool that changes anything is an action (#1885). It is offered only when its side-effect class
+is `ask` in `coordinator.approvals`, its method needs nothing beyond the reads and `runs.start`,
+`runs.control`, `inputs.answer` and `plan.write`, and the owner's current credential holds
+`coordinator.use` and that method's permission. A call of it is never made on the agent's say-so:
+the service journals `action.proposed` with the exact arguments and answers the agent `waiting`.
+The owner approves or denies it with `coordinator.actions.decide`. Authority is checked three
+times, each against the credential as it stands then, never a copy taken earlier: at the decision
+(`coordinator.use` and the method's permission; nothing is recorded for a refused decider); when
+the call is made (the approver's credential still in force and still the approver's, still holding
+`coordinator.use`, the tool still offered to them under the approvals in force, the approved
+arguments still hashing to the digest the call, the proposal and the approval named); and at the
+receiving side, because the call goes through the guarded method table as the approver, with every
+operation, scope, resource and run-ownership check. A run it starts is the approver's in
+`ownership.json`. The coordinator never answers a permission ask: the gateway refuses to propose
+or make such an answer, reading the input's kind from this daemon's own record, and
+`inputs.answer` refuses any call that carries a coordinator `via` for a `permission` input.
+`message_agent` and `set_session_control` (#1887, side-effect class `message`) are such actions:
+their method, `operator.controlSession`, needs `runs.control` and `runs.read`, and each waits for
+the owner's decision like any other. `get_agent_session` is a read and is offered as one.
+
+Every action record is appended durably (flushed with its directory) under a key derived from the
+action id before anything depends on it: the approval before the call starts, `action.started`
+(with the call's idempotency key, `coordinator:<actionId>`, which replaces any retry key the agent
+gave) before the call is made, and `action.executed` once it answered. Only the writer that lands
+`action.started` fresh makes the call. After a restart a started call with no `action.executed` is
+recorded `unknown` under its key and never made again; an approval whose call never started is not
+made by itself (the approver's credential is not in the journal) and lapses at its `executeBy`. A
+pending action expires after `coordinator.actionExpiryMinutes` (24 hours by default) into
+`expired`, never a yes; deadlines are compared as instants with one shared comparator. The
+approval's `executeBy` is carried to the dispatch itself: it is asked again after the gateway's
+discovery and checks and, synchronously, inside the guarded table immediately before the handler,
+so a slow append or discovery never starts an effect late; such a call is recorded `failed`
+(`lapsed`) with `attempted: false`. An answer that does not fit the tool's contract is never
+reported `ok`: it is recorded `unknown` (`receipt-malformed`) under the call's key and never made
+again.
 
 A read is checked again when it completes, before its result is used. If the person's credential
 was revoked, rotated or expired meanwhile, or no longer allows the method, the result is withheld
@@ -680,7 +728,12 @@ line has this shape:
 | `connection.closed` | A socket closed because its credential lapsed.                            |
 
 `transport` is `http` or `socket` for a call, `engine` for a decision the daemon makes for a run,
-and `coordinator` for a read the coordinator's gateway made on behalf of a thread's owner (#1881).
+and `coordinator` for a read the coordinator's gateway made on behalf of a thread's owner (#1881)
+or a call the daemon made as the approver of a coordinator action (#1885). Such a call's records
+(the operation and any denial) carry `via: { coordinator: <threadId>, action: <actionId> }`; the
+actor is the approver. The same `via` rides on the verified `actor` of the run events the call
+writes and on `RunSummaryView.startedBy` and `cancelledBy`. A decision on an action is audited as a
+`coordinator.actions.decide` decision, with the thread and action ids as its target.
 
 Targets are identifiers only: run, workflow, request, work item, artifact, plan, document,
 subscription, and which `always` decision was chosen. The `origin` a `runs.admit` states

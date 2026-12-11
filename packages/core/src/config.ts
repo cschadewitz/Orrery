@@ -385,9 +385,19 @@ export const OrreryConfigSchema = z
           .max(24 * 60)
           .default(10),
         /**
+         * How long a proposed action waits for a person before it expires (into `expired`, never a
+         * yes): 24 hours by default, at most 7 days (#1885).
+         */
+        actionExpiryMinutes: z
+          .number()
+          .int()
+          .positive()
+          .max(7 * 24 * 60)
+          .default(24 * 60),
+        /**
          * What the gateway does with each side-effect class of tool. `read` runs as the thread's
-         * owner (`allow`) or is not offered (`deny`). The other classes wait for a person (`ask`)
-         * or are not offered (`deny`); none is offered before the action gate lands (#1885).
+         * owner (`allow`) or is not offered (`deny`). The other classes become actions that wait for
+         * a person (`ask`, the action gate, #1885) or are not offered (`deny`).
          */
         approvals: z
           .object({

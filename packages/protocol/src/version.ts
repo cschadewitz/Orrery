@@ -545,6 +545,17 @@ export type ProtocolVersion = z.infer<typeof ProtocolVersionSchema>;
  * methods that exist. A 2.83 client strips the row fields and never sends the filters.
  */
 /**
+ * 2.85 (#1885, the coordinator workstream #1875) adds the action gate, behind the incubating
+ * `coordinator` flag: `coordinator.actions.list` (a read) and `coordinator.actions.decide` (absent on
+ * `--read-only`), both under `coordinator.use`, deciding also needing the permission of the method
+ * the action calls. A coordinator tool that changes anything now answers `waiting` with an
+ * `actionId`. The optional `via: { coordinator, action }` on the verified actor of run events and on
+ * `RunSummaryView.startedBy` and `cancelledBy` names the thread and action a call was made for; an
+ * older client strips it. The optional `idempotencyKey` on an action view, likewise. With the flag
+ * off a daemon lists neither method and answers them as unknown methods; a client finds them in
+ * `hello.methods`, never by the minor.
+ */
+/**
  * 2.86 (#1887, the coordinator workstream #1875) adds the operator's live session methods, behind
  * the incubating `coordinator` flag and absent on `--read-only`: `operator.liveSession` (a read,
  * with `absent` saying why a step has no session here) and `operator.controlSession` (a message as
@@ -553,8 +564,7 @@ export type ProtocolVersion = z.infer<typeof ProtocolVersionSchema>;
  * `runs.controlSession` result for a steer (`steered`, `next-prompt`, `not-deliverable` or
  * `unknown`); and an optional `route` on `agent.session.controlled`. Additions by this file's rule:
  * an older client never calls the methods, strips `delivery` and `route`, and finds the methods in
- * `hello.methods`, never by the minor. 2.85 is the action gate (#1885), landing separately, so a
- * daemon at 2.86 does not by that alone have it.
+ * `hello.methods`, never by the minor. 2.85 is the action gate (#1885).
  */
 export const PROTOCOL_VERSION: ProtocolVersion = { major: 2, minor: 86 };
 

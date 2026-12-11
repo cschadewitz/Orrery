@@ -200,8 +200,9 @@ async function abandonEnrollment(deps: FeedbackEnrollmentDeps, bindingId: string
 const PROFILE_REASONS: ReadonlySet<FeedbackReasonCode> = new Set(["profile-changed", "profile-unsupported"]);
 
 /**
- * Turn a binding off or back on, as a person. Disabling stops intake and new admissions and
- * leaves running work alone. Enabling needs a complete baseline, and a binding suspended over
+ * Turn a binding off or back on, as a person. Disabling stops intake and new admissions; a run
+ * already admitted is not stopped, but its trusted commands are refused from then on, since the
+ * binding is no longer at the revision it was admitted under (`feedbackTrustedCommand`). Enabling needs a complete baseline, and a binding suspended over
  * its profile needs the profile re-verified instead.
  *
  * A suspension is Orrery's, not the operator's preference, and its reason is the remediation, so
@@ -257,4 +258,31 @@ export async function unenrollFeedbackBinding(
   await principals.revokeForBinding(current);
   await store.remove(bindingId, current.revision);
   return current;
+}
+
+/**
+ * `orrery triggers enroll --update`: re-verify a binding's execution profile and accept its
+ * digest as it is now. A binding suspended over its profile is enabled again; any other state
+ * is kept. Nothing else about the binding changes; names are not resolved again.
+ */
+export async function updateFeedbackProfile(
+  store: FeedbackBindingStore,
+  checkProfile: FeedbackProfileCheck,
+  bindingId: string,
+): Promise<FeedbackBinding> {
+  const current = await store.get(bindingId);
+  if (!current) throw refuse(`no feedback binding ${bindingId}`);
+  const { profileDigest } = await checkProfile({
+    workflowId: current.workflowId,
+    agentId: current.agentId,
+    ...(current.prepare ? { prepare: current.prepare } : {}),
+    verify: current.verify,
+  });
+  return store.update(bindingId, current.revision, (binding) => {
+    if (binding.state === "suspended" && binding.reason && PROFILE_REASONS.has(binding.reason)) {
+      const { reason: _reason, ...rest } = binding;
+      return { ...rest, state: "enabled", profileDigest };
+    }
+    return { ...binding, profileDigest };
+  });
 }

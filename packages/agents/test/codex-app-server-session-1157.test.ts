@@ -24,6 +24,7 @@ import {
   codexLiveMcpServers,
   codexPlanUpdate,
   codexStopReason,
+  commandGrantable,
   commandStepAuthority,
   LocalHost,
   openCodexAppServerSession,
@@ -35,7 +36,7 @@ import {
   type PermissionInvocation,
   type SessionUpdateEvent,
 } from "../src/index.js";
-import type { TurnContext } from "../src/session.js";
+import type { TrustedCommandGrant, TurnContext } from "../src/session.js";
 import type { PermissionRuleRecord } from "../src/permissions.js";
 import {
   CONFIG_ANSWERS,
@@ -4307,6 +4308,68 @@ describe("command steps (#1180)", () => {
     expect([...s.peer.received, ...quiet.peer.received].some((m) => m.method === "command/exec")).toBe(false);
   });
 
+  describe("a trusted step's grant (#1852)", () => {
+    const turn: TurnContext = {
+      runId: "run_1",
+      stepRunId: "step_1",
+      delegationId: "step_1",
+      nodeId: "verify",
+      attempt: 1,
+      followUp: 0,
+      task: "command: pnpm test",
+      deliverables: [],
+    };
+    const grant = (over: Partial<TrustedCommandGrant> = {}): TrustedCommandGrant => ({
+      runId: "run_1",
+      argv: ["pnpm", "test"],
+      source: "feedback-trigger:fb_1@4",
+      confirm: async () => true,
+      ...over,
+    });
+
+    it("runs exactly the granted argv in the granted run, with no allow rule and nobody asked", async () => {
+      const s = scriptedHost(executing({ exitCode: 0, stdout: "", stderr: "" }));
+      const decisions: { decision: string }[] = [];
+      const asked: string[] = [];
+      const session = await open(s.host, {
+        agent: policy,
+        onPermission: (d) => decisions.push(d),
+        askPermission: async (req) => (asked.push(req.toolCall.title ?? ""), "accept"),
+      });
+      await expect(session.runCommand!(["pnpm", "test"], { turn, trustedStep: grant() })).resolves.toMatchObject({
+        outcome: "ran",
+        exitCode: 0,
+      });
+      expect(asked).toEqual([]);
+      expect(decisions.at(-1)).toMatchObject({ decision: "allow:trusted-step:feedback-trigger:fb_1@4" });
+      await session.close();
+    });
+
+    it("refuses another run, another argv, a grant that no longer holds, and anything a rule denies", async () => {
+      const s = scriptedHost(executing({ exitCode: 0, stdout: "", stderr: "" }));
+      const session = await open(s.host, { agent: policy, askPermission: async () => "accept" });
+      const refused = { outcome: "denied", decision: "trusted-step:refused" };
+      const run = (argv: string[], over: Partial<TrustedCommandGrant>, ctx = turn) =>
+        session.runCommand!(argv, { turn: ctx, trustedStep: grant(over) });
+      await expect(run(["pnpm", "test"], {}, { ...turn, runId: "run_2" })).resolves.toMatchObject(refused);
+      // No turn: no run to match.
+      await expect(session.runCommand!(["pnpm", "test"], { trustedStep: grant() })).resolves.toMatchObject(refused);
+      await expect(run(["pnpm", "test", "--", "-u"], {})).resolves.toMatchObject(refused);
+      await expect(run(["pnpm"], {})).resolves.toMatchObject(refused);
+      await expect(run(["pnpm", "test"], { confirm: async () => false })).resolves.toMatchObject(refused);
+      await expect(
+        run(["pnpm", "test"], { confirm: () => Promise.reject(new Error("binding unreadable")) }),
+      ).resolves.toMatchObject(refused);
+      // A deny still wins over a grant.
+      await expect(run(["rm", "-rf", "src"], { argv: ["rm", "-rf", "src"] })).resolves.toMatchObject({
+        outcome: "denied",
+        decision: "deny",
+      });
+      expect(s.peer.received.some((m) => m.method === "command/exec")).toBe(false);
+      await session.close();
+    });
+  });
+
   it("terminates a command the step stops, and takes no prompt while one runs", async () => {
     const s = scriptedHost(executing(NO_ANSWER));
     const updates: SessionUpdateEvent[] = [];
@@ -4450,6 +4513,23 @@ describe("command steps (#1180)", () => {
       "cancelled",
     ])
       expect(commandStepAuthority({ decision })).toBe("refused");
+  });
+
+  it("leaves a command to a trusted step's grant only after an allow or an ask nobody answers (#1852)", () => {
+    expect(commandGrantable("allow")).toBe(true);
+    expect(commandGrantable("ask:no-answerer")).toBe(true);
+    // A deny, a protected path, an expired or cancelled ask, or anything unknown is never overridden.
+    for (const decision of [
+      "deny",
+      "deny:protected",
+      "ask:expired",
+      "ask:cancelled",
+      "ask:reject_once",
+      "cancelled",
+      "allow:no-one-time-option",
+      "something-new",
+    ])
+      expect(commandGrantable(decision)).toBe(false);
   });
 
   it("stops the session when the answer after a terminate is not Codex's final result (#1180 review)", async () => {
