@@ -14,8 +14,8 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import {
   DEVICE_METHODS,
   DEVICE_PAIRING_METHODS,
+  MOBILE_METHODS,
   MOBILE_PUSH_METHODS,
-  MOBILE_READ_METHODS,
   type DevicesListResult,
   type DevicesPairStatusResult,
   type PairingPayload,
@@ -169,10 +169,10 @@ const forbidden = { ok: false, error: { code: "AUTH_FORBIDDEN", message: "not pe
 describe("the mobile operations table", () => {
   it("names only inventoried device-audience methods, and the inventory agrees with it", () => {
     expect(Object.keys(MOBILE_OPERATIONS).sort()).toEqual(
-      [...DEVICE_PAIRING_METHODS, ...MOBILE_READ_METHODS, ...MOBILE_PUSH_METHODS].sort(),
+      [...DEVICE_PAIRING_METHODS, ...MOBILE_METHODS, ...MOBILE_PUSH_METHODS].sort(),
     );
     for (const method of DEVICE_PAIRING_METHODS) expect(MOBILE_OPERATIONS[method]).toBe("mobile.pair");
-    for (const method of [...MOBILE_READ_METHODS, ...MOBILE_PUSH_METHODS])
+    for (const method of [...MOBILE_METHODS, ...MOBILE_PUSH_METHODS])
       expect(MOBILE_OPERATIONS[method]).toBe("mobile.read");
     for (const [method, grant] of Object.entries(MOBILE_OPERATIONS)) {
       expect(MOBILE_PERMISSIONS).toContain(grant);
@@ -253,7 +253,7 @@ describe("a device credential over every operation", () => {
 
   it("refuses the mobile methods to a credential that is not a device's, whatever it holds", async () => {
     for (const token of [admin, plainOwner, h.tokens.viewer, h.tokens.alice])
-      for (const method of [...DEVICE_PAIRING_METHODS, ...MOBILE_READ_METHODS, ...MOBILE_PUSH_METHODS]) {
+      for (const method of [...DEVICE_PAIRING_METHODS, ...MOBILE_METHODS, ...MOBILE_PUSH_METHODS]) {
         expect(await overRpc(token, method, {})).toMatchObject(forbidden);
         expect(await overRpc(token, method, UNPARSEABLE)).toMatchObject(forbidden);
       }

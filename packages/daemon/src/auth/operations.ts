@@ -74,8 +74,8 @@ export interface OperationSpec {
  * The audience fence's table (#472): every method a device credential may call, and the mobile
  * grant each needs. A device principal is refused every method that is not here, before its
  * params are read, whatever its record says; a principal that is not a device is refused every
- * method that is. It holds the pairing side, the read facade's five `mobile.*` methods and the
- * two push address methods.
+ * method that is. It holds the pairing side, the read facade's five `mobile.*` reads, the feed
+ * and renewal methods that came with protocol 2.122, and the two push address methods (2.123).
  */
 export const MOBILE_OPERATIONS: Readonly<Record<string, MobilePermission>> = {
   "devices.pairClaim": "mobile.pair",
@@ -85,8 +85,10 @@ export const MOBILE_OPERATIONS: Readonly<Record<string, MobilePermission>> = {
   "mobile.run": "mobile.read",
   "mobile.attention": "mobile.read",
   "mobile.artifact": "mobile.read",
-  // A push address (#475): the only writes a read-only device holds, and they write nothing but
-  // that device's own entry in the push address file.
+  "mobile.watch": "mobile.read",
+  "mobile.renew": "mobile.read",
+  // A push address (#475): besides `mobile.renew`, the only writes a read-only device holds, and
+  // they write nothing but that device's own entry in the push address file.
   "mobile.pushRegister": "mobile.read",
   "mobile.pushUnregister": "mobile.read",
 };
@@ -393,6 +395,12 @@ export const OPERATIONS: Readonly<Record<string, OperationSpec>> = {
   "mobile.run": { permission: null, resource: "none", mobile: "mobile.read" },
   "mobile.attention": { permission: null, resource: "none", mobile: "mobile.read" },
   "mobile.artifact": { permission: null, resource: "none", mobile: "mobile.read" },
+  // The device's own feed and credential renewal (#472, protocol 2.122). `mobile.watch` starts
+  // the `mobile.invalidated` feed on a socket; each invalidation is authorized as it is sent
+  // (`Authorizer.allowsMobileInvalidation`). `mobile.renew` replaces the device credential
+  // against a signature by the enrolled device key, so it is audited as a mutation.
+  "mobile.watch": { permission: null, resource: "none", mobile: "mobile.read" },
+  "mobile.renew": { permission: null, resource: "none", audit: "mutation", mobile: "mobile.read" },
   // Push addresses (#475, protocol 2.123): the caller's own enrollment only, never one a
   // parameter names. Audited; the target names no token.
   "mobile.pushRegister": { permission: null, resource: "none", audit: "mutation", mobile: "mobile.read" },

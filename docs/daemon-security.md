@@ -367,10 +367,14 @@ device credential with `orrery auth rotate` also ends in it: the phone pairs aga
 ## Mobile read facade
 
 Incubating, behind the `mobile-companion` flag (#472, protocol 2.121). An enrolled phone reads
-the daemon through five methods and nothing else: `mobile.session`, `mobile.runs`, `mobile.run`,
+the daemon through five methods: `mobile.session`, `mobile.runs`, `mobile.run`,
 `mobile.attention` and `mobile.artifact`. Each answers one packet of the mobile read contract
 (`packages/protocol/src/mobile.ts`). They are registered only when `orrery serve` runs with the
-flag on, on a token daemon that has the operator read sources.
+flag on, on a token daemon that has the operator read sources. Beside them a phone has
+`mobile.watch` and `mobile.renew` (protocol 2.122), described under
+[Mobile feed, renewal and rate limits](#mobile-feed-renewal-and-rate-limits), and
+`mobile.pushRegister` and `mobile.pushUnregister` (protocol 2.123), described under
+[Mobile attention alerts](#mobile-attention-alerts), and nothing else.
 
 **Who may call.** Only a device credential holding `mobile.read`. The facade then re-reads the
 credential and the device registry: the credential must be live, and its enrollment must be on
@@ -419,6 +423,7 @@ exactly `{ retryable }`. Nothing thrown inside the daemon is forwarded.
 | `RUN_NOT_FOUND` | no | no such run, or one outside the scope | not found |
 | `ARTIFACT_MISSING` | no | no such artifact under that run, or outside the scope | not found |
 | `MOBILE_UNAVAILABLE` | yes | the read could not be answered now | `UNAVAILABLE` |
+| `MOBILE_RATE_LIMITED` | yes | this enrollment asked too often; wait, then ask again | `UNAVAILABLE` |
 
 The three `AUTH_*` errors carry no `details`, so they are the same bytes the transport and the
 guard send. Two refusals come from around the facade and keep their own words: a frame that is
@@ -427,19 +432,142 @@ not a protocol message, and `RUN_STATE` while the daemon shuts down.
 **Last seen.** A successful read moves the enrollment's `lastSeenAt`, at most once a minute. A
 revoked enrollment is never written. Reads are not audited one by one; every denial is.
 
-**Not served yet.** `mobile.invalidated`, rate limits, credential renewal and commands. A
-session reports `mode: "read-only"` and lists `runs`, `attention` and `artifact` only.
+**Not served yet.** Commands. A session reports `mode: "read-only"` and lists `runs`,
+`attention`, `artifact` and `watch`.
 
 `mobile-facade.test.ts` holds this: packets against the shared fixtures, planted secrets that
 must not appear in any reply, artifact substitution, revocation during a read, and a device
 holding `mobile.read` walked over every operation on `/rpc`, `/socket` and the ingress listener.
 
+## Mobile feed, renewal and rate limits
+
+Incubating, behind the same flag (#472, protocol 2.122). All three are for a device credential
+holding `mobile.read` and nobody else.
+
+### `mobile.watch` and `mobile.invalidated`
+
+`subscribe` stays refused to a device. A device has its own feed instead:
+
+- `mobile.watch {}` is answered only on `/socket`. Over `/rpc` it is refused with
+  `PROTOCOL_MESSAGE`, because there is nowhere to push to. It answers `{ instanceId }`, this
+  boot of the daemon, the same value every packet's `context` names.
+- **Watch, then snapshot.** The feed is attached before the call is answered, and it replays
+  nothing. A change made after the answer is followed by an invalidation, so a phone that
+  watches first and reads second misses nothing.
+- **One feed per connection.** A second `mobile.watch` on the same socket answers the same and
+  starts nothing.
+- **What is sent.** Only `mobile.invalidated { collection, runId?, seq?, reason }`: a
+  collection to reread (`runs`, `attention` or `session`), the run, and that run's event
+  position. No status, step, question, answer, error or event is ever in it. `reason` is one
+  of `changed`, `live-expired` and `policy`.
+- **Where it comes from.** Each invalidation is derived from one of the existing run
+  notifications. A run's or a step's status invalidates `runs`. A run's status also invalidates
+  `attention`. An input opened, answered or expired invalidates `attention`. An artifact event
+  invalidates `runs`. Agent output invalidates nothing, because none of it is in a mobile
+  packet, so a run's `observedSeq` can trail its log while an agent is only talking.
+- **A bounded intake the device never sees.** A change waits for its check in an intake of at
+  most 1024 collection-and-run entries, folded per run. Nothing in it has passed the device's
+  check, so an entry past the bound is dropped with no frame, no `session` resync and no end of
+  the feed. A flood of runs a run-scoped device may not read therefore changes nothing it can
+  observe; what a full intake costs is the change itself. Only admitted work counts toward a
+  bound the device can see (the whole-collection fold below).
+- **Authorized one by one.** Each notification passes the Authorizer's per-notification check
+  for a device (`allowsMobileInvalidation`): the device holds `mobile.read` and the run is
+  within its own scope. A run outside the scope produces no frame, no held state, no timer and
+  no read of the device's authority, so it cannot move when a `policy` resync or a close
+  happens either.
+- **Rechecked once admitted.** The device's authority is read again once a change passes that
+  check, and again before a held invalidation is sent; a held follow-up waits for its recheck
+  in its own lane, so a full intake never drops it. If the run left the scope in between, the
+  invalidation is dropped. If the device's scope, policy or credential expiry moved, the one
+  being decided is dropped and the device is sent `{ collection: "session", reason: "policy" }`.
+- **Coalesced.** At most one invalidation per collection and run per second. The first is sent
+  at once. What arrives within the second is folded into one more, sent when the second is up,
+  with the highest position seen. Past 256 admitted runs moving at once in one collection, the
+  rest fold into one invalidation of the whole collection, with no `runId`.
+
+The socket closes, and the feed with it, in these cases:
+
+| Close code | Reason | When |
+| --- | --- | --- |
+| 4401 | `AUTH_INVALID` | the credential was revoked, rotated by a renewal, or expired, as for every socket |
+| 4403 | `AUTH_FORBIDDEN` | the credential is live but the device may no longer read: its enrollment was revoked or re-keyed, or it lost `mobile.read` |
+| 4409 | `MOBILE_SUPERSEDED` | a newer socket of the same enrollment connected |
+| 1011 | `MOBILE_UNAVAILABLE` | a change could not be authorized, so the feed can no longer promise to announce everything |
+
+The feed is checked on every change and on the socket's revalidation timer (`revalidateMs`),
+so an idle feed closes too. After any close the phone reconnects, watches and rereads.
+
+**One socket per enrollment.** An enrollment holds one `/socket` connection at a time, whether
+or not it watches. The decision is that the newer connection wins and the older one is closed
+with 4409. Refusing the newer one instead would lock a phone out behind a connection it had
+already lost to a network change, until that connection timed out. `/rpc` calls are not
+connections and are held only to the rate limits.
+
+### `mobile.renew`
+
+A device credential lasts 30 days and slides: each renewal gives 30 days from that moment. A
+phone renews when it is foregrounded past half that. An expired credential cannot renew, and
+the phone pairs again.
+
+Renewal follows the pairing delivery proof:
+
+1. `mobile.renew {}` answers `{ state: "challenge", enrollmentId, credentialId, challenge:
+   { nonce, expiresAt } }`. The nonce is stored with the enrollment, is good for sixty seconds
+   and one answer, and replaces any nonce before it. The bearer token alone gets no further.
+2. The phone signs `mobileRenewProofMessage` (`packages/protocol/src/mobile.ts`) with its
+   enrolled device key: a fixed first line, then the enrollment, the workspace, the credential
+   being replaced and the nonce.
+3. `mobile.renew { proof }` spends the nonce, whether or not the proof holds. If the signature
+   verifies against the key in the registry, the credential is rotated with `CredentialStore`'s
+   `rotate` inside the registry transaction: a new secret for the same principal, scope and
+   grants, and the old credential revoked. The answer is `{ state: "renewed", credential }`
+   with the new token, delivered once.
+
+What follows from that:
+
+- A copied bearer token without the device key cannot renew itself. It can ask for challenges
+  and can answer none.
+- A proof is good for one nonce, one credential and one enrollment. Replaying it after a
+  renewal fails twice over: the nonce is spent and the credential id it signed is gone.
+- Neither pairing signature is a renewal proof: the first line differs.
+- Every socket the old credential opened closes with 4401. The phone reconnects with the new
+  token.
+- A failed proof answers `AUTH_FORBIDDEN` and nothing more. The reason (`renew-no-challenge`,
+  `renew-challenge-expired`, `renew-proof`) is in the audit log. Failures do not revoke the
+  enrollment, so a copied token cannot be used to end the phone's access.
+- If the daemon stops between rotating the credential and recording it, the reconciliation
+  under [Device credentials](#device-credentials) revokes both, and the phone pairs again.
+
+### Rate limits
+
+The daemon has no general request limiter. The mobile facade has one, in memory, keyed by
+enrollment. Each limit is a token bucket of that size that refills evenly over a minute.
+
+| Bucket | Size | Spent by |
+| --- | --- | --- |
+| reads | 120 a minute | every `mobile.*` read, and `mobile.watch` |
+| artifact reads | 20 a minute | `mobile.artifact`, which also spends a read |
+| renewals | 6 a minute | `mobile.renew`, with or without a proof |
+
+A call past a limit answers `MOBILE_RATE_LIMITED` with `{ retryable: true }`. That is decided
+after the daemon knows who is asking and before the parameters are read or anything is looked
+up, so a refused call costs one map lookup. It spends nothing: an artifact read refused by the
+artifact bucket does not use up a read. The buckets are keyed by enrollment and not by
+credential, so a renewal refills nothing. A restart forgets them. A rate-limited call is not a
+denial and is not audited.
+
+`mobile-watch.test.ts` holds this section: the watch-then-snapshot order, coalescing, a device
+revoked while a change is being authorized, runs outside the scope, a run-scoped device that
+sees the same frames and lifecycle with and without a flood of runs it may not read, the close
+codes, the three buckets, and renewal with the key, without it and with a replayed nonce.
+
 ## Mobile attention alerts
 
 Incubating, behind the `mobile-companion` flag (#475, protocol 2.123). An enrolled phone can be
-told that something waits, with an alert that says how many things wait and nothing else. This
-release has the outbox, the provider interface and a `fake` provider used by tests. No provider
-that reaches a phone ships yet, so a daemon sends nothing; phones can already register.
+told that something waits, with an alert that says how many things wait and nothing else. A
+daemon sends alerts only once its config names a push provider (below); with none, phones can
+register and nothing is sent.
 
 **Registering.** `mobile.pushRegister { token, environment, topic }` stores the calling
 device's push address, replacing any earlier one, and `mobile.pushUnregister {}` removes it.
@@ -516,6 +644,45 @@ alert queued and holds that device back, from five seconds doubling to ten minut
 than the provider's `Retry-After`. `unregistered` ends the alert and deletes the address, but
 only if it is still the address that was sent to.
 
+**Providers.** `mobile.push` in the config picks one when `orrery serve` starts (restart it
+after a change). Secrets are named by file, never written in the config; a relative path is
+resolved from the config file's directory, and the files belong outside the workspace.
+
+```yaml
+mobile:
+  push:
+    provider: relay            # or apns, or none (the default)
+    url: https://<relay address>
+    credentialFile: /etc/orrery/push-relay.token
+```
+
+- `relay` (the default path) posts to the push-only relay Worker
+  ([`tools/deploy/push-relay`](../tools/deploy/push-relay/README.md)), which holds the APNs key.
+  The daemon holds only its relay credential, a bearer token; the Worker keeps only its SHA-256.
+  The request names the fixed template and carries its numbers (`token`, `environment`,
+  `template`, `count`, `badge`, `collapseKey`, `expiresAt`, `hint`) and never text, and the
+  Worker refuses any other shape, so even a stolen relay credential cannot put words on a phone.
+  The URL must be `https:`; redirects are refused. The credential file must hold one relay token
+  and nothing else, so a config that points it at another file cannot send that file anywhere.
+  The Worker reads at most 2048 body bytes as a stream, cancelling and answering 413 past that
+  (with or without a `Content-Length`) before it parses, rate limits, signs or calls APNs, and
+  limits each device token to twenty alerts a minute. Its deploy workflow does nothing until the
+  owner sets the repository variable `PUSH_RELAY_DEPLOY_ENABLED` to `true`, once, with the
+  `push-relay` environment's secrets; that is the maintainer gate for the first deployment.
+- `apns` (`keyFile`, `keyId`, `teamId`, `topic`) signs and calls APNs from the daemon, for a host
+  that holds its own `.p8` key. The key is read once at start, never sent, and used only to sign
+  an ES256 provider token, which is reused for fifty minutes and signed again at once if APNs
+  refuses it. The alert goes to the sandbox or production host the device registered with, with
+  `apns-push-type: alert`, the alert's expiry as `apns-expiration` and the one collapse key as
+  `apns-collapse-id`.
+
+A provider that cannot be built (a missing file, a credential that is not a relay token, a key
+that is not a P-256 key) is reported in the daemon's log at start and left out: nothing is sent.
+Both map their upstream's answers the same way: accepted, `unregistered` for APNs 410 or 400
+`BadDeviceToken`, `DeviceTokenNotForTopic` or `Unregistered`, `rate-limited` for 429, `network`
+when the upstream cannot be reached, and `server` for anything else (a 5xx, a refused provider
+token, a bad topic), which is retried until the alert expires.
+
 **Health.** `devices.list` gives each device `push`: whether an address is registered, its
 environment, `lastAcceptedAt` (the provider accepted an alert, which is not delivery to the
 phone), and `lastErrorClass` (`rate-limited`, `server`, `network` or `unregistered`) with
@@ -527,6 +694,10 @@ in any payload, items resolved, hidden or expired between the durable enqueue an
 handoff (including during another device's send), authority and address changes at handoff
 (including a revocation, expiry or new address while the projection read or run authorization
 is in flight), and the two templates. `mobile-push.test.ts` holds the methods over a real daemon.
+`push-adapters.test.ts` holds both providers, `apns` against a local HTTP/2 server with a
+certificate made in the test and `relay` against a local relay, and the `mobile.push` config;
+`tools/test/push-relay.test.js` holds the Worker: template refusal, auth, the body limit,
+rate limit and the provider token's shape and signature.
 
 ## Permission matrix
 
@@ -668,6 +839,8 @@ that the two match. A method that is missing from the table is refused with
 | `mobile.run` | `mobile.read` | an enrolled device only; one run within the scope with its steps and artifact references; a run outside the scope is `RUN_NOT_FOUND` (#472) | — |
 | `mobile.attention` | `mobile.read` | an enrolled device only; what waits within the scope and the `inputs.list` count of it, never a question, an option or an answer (#472) | — |
 | `mobile.artifact` | `mobile.read` | an enrolled device only; the artifact must belong to the run named and the run must be in scope, else `ARTIFACT_MISSING`; text only for allowlisted types (#472) | — |
+| `mobile.watch` | `mobile.read` | an enrolled device only, over `/socket` only; starts the connection's one `mobile.invalidated` feed; each invalidation is checked against the device's scope as it is sent; counted as a read (#472) | — |
+| `mobile.renew` | `mobile.read` | an enrolled device only; without `proof` a single-use, sixty-second nonce and never a credential; with `proof` the challenge is spent, and only the enrolled device key's signature over it rotates the credential; six a minute (#472) | mutation |
 | `mobile.pushRegister` | `mobile.read` | an enrolled device only; flag on; stores that device's own push address in `device-push.json` and writes nothing else; the audit target names no token (#475) | mutation |
 | `mobile.pushUnregister` | `mobile.read` | an enrolled device only; flag on; removes that device's own push address (#475) | mutation |
 | `subscribe` | any authenticated principal | a run-scoped stream needs `runs.read` and the run; each notification is checked separately | — |
@@ -720,7 +893,9 @@ that moment, before it is written to the socket:
 | `memory.changed`                                                                               | `memory.read`, and the change touched a shared entry or the caller's own (only with the `project-memory` flag on) |
 | anything else                                                                                  | withheld                                               |
 
-A device credential (below) is sent none of these, whatever the table says.
+A device credential is sent none of these, whatever the table says. With the
+`mobile-companion` flag on, a device that called `mobile.watch` is sent `mobile.invalidated`
+instead: see [Mobile feed, renewal and rate limits](#mobile-feed-renewal-and-rate-limits).
 
 ## Resource isolation
 

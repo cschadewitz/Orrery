@@ -6,8 +6,10 @@
  * the method names, the packet schemas, the limits, the errors a read may answer with, and the
  * strict decoder a consumer puts in front of them. The daemon's facade
  * (`packages/daemon/src/mobile-facade.ts`) answers the five read methods as of protocol 2.121,
- * only with the flag on and only to a device credential holding `mobile.read`. The
- * `mobile.invalidated` feed is not served yet.
+ * only with the flag on and only to a device credential holding `mobile.read`. As of 2.122 it
+ * also serves the `mobile.invalidated` feed (`mobile.watch`, over `/socket`), renews a device
+ * credential against the device key (`mobile.renew`) and limits how often one enrollment may ask
+ * (`MOBILE_RATE_LIMITED`).
  *
  * | Method | Answers |
  * | --- | --- |
@@ -16,6 +18,8 @@
  * | `mobile.run { runId }` | `runs`, one item, with its steps and artifact references |
  * | `mobile.attention { cursor?, limit? }` | `attention` |
  * | `mobile.artifact { runId, artifactId }` | `artifact` |
+ * | `mobile.watch {}` | `{ instanceId }`, then `mobile.invalidated` notifications (not a packet) |
+ * | `mobile.renew { proof? }` | a challenge, then the renewed credential (not a packet) |
  *
  * The rules that are easy to get wrong, all enforced here:
  *
@@ -96,6 +100,39 @@ export const MOBILE_READ_METHODS = [
 export type MobileReadMethod = (typeof MOBILE_READ_METHODS)[number];
 
 /**
+ * Start this connection's `mobile.invalidated` feed (protocol 2.122). Only over `/socket`: the
+ * feed's lifetime is the connection's.
+ */
+export const MOBILE_WATCH_METHOD = "mobile.watch";
+/** Renew the device credential against a signature by the enrolled device key (protocol 2.122). */
+export const MOBILE_RENEW_METHOD = "mobile.renew";
+/** Every `mobile.*` method a device holding `mobile.read` may call. */
+export const MOBILE_METHODS = [...MOBILE_READ_METHODS, MOBILE_WATCH_METHOD, MOBILE_RENEW_METHOD] as const;
+export type MobileMethod = (typeof MOBILE_METHODS)[number];
+
+/**
+ * What one enrollment may ask of the daemon (protocol 2.122). Each is a token bucket of that
+ * size that refills evenly over a minute, kept in memory, so a restart forgets them. Past one,
+ * a call answers `MOBILE_RATE_LIMITED`. An artifact read is also a read and spends one of each.
+ * `mobile.watch` is a read; `mobile.renew` has its own, smaller allowance.
+ */
+export const MOBILE_READS_PER_MINUTE = 120;
+export const MOBILE_ARTIFACT_READS_PER_MINUTE = 20;
+export const MOBILE_RENEWALS_PER_MINUTE = 6;
+/** At most one `mobile.invalidated` for one collection and run in this many milliseconds. */
+export const MOBILE_INVALIDATION_INTERVAL_MS = 1000;
+/** How long a renewal challenge can be answered. One answer each. */
+export const MOBILE_RENEW_NONCE_TTL_SECONDS = 60;
+
+/**
+ * Why the daemon closed a device's socket, as the WebSocket close code. `4401` is the one every
+ * credential gets when it is revoked or expires (pair again, or use the renewed credential);
+ * `4403` says this device may no longer read; `4409` says a newer socket of the same enrollment
+ * replaced this one, which holds one socket at a time.
+ */
+export const MOBILE_CLOSE_CODES = { authInvalid: 4401, forbidden: 4403, superseded: 4409 } as const;
+
+/**
  * The capabilities this build knows, and the methods (or, for `watch`, the
  * notification) each one enables. A session that does not list a capability gets none of its
  * methods called. `mobile.session` needs none. A capability not named here enables nothing.
@@ -118,7 +155,8 @@ export type MobileCapability = keyof typeof MOBILE_CAPABILITIES;
  * A client holds these as its own local states (`fixtures/mobile-v1/local.json`):
  * `AUTH_REQUIRED` and `AUTH_INVALID` are `REVOKED` (the credential is gone or expired: discard
  * protected content and pair again), `AUTH_FORBIDDEN` is `DENIED` (this credential may not read
- * that: discard it, and do not say whether it exists), and `MOBILE_UNAVAILABLE` is `UNAVAILABLE`.
+ * that: discard it, and do not say whether it exists), and `MOBILE_UNAVAILABLE` and
+ * `MOBILE_RATE_LIMITED` are `UNAVAILABLE` (the second after a pause).
  * `RUN_NOT_FOUND` and `ARTIFACT_MISSING` say the same thing for a run or an artifact that does
  * not exist and for one outside the device's scope.
  */
@@ -130,6 +168,8 @@ export const MOBILE_ERROR_RETRYABLE = {
   RUN_NOT_FOUND: false,
   ARTIFACT_MISSING: false,
   MOBILE_UNAVAILABLE: true,
+  /** This enrollment asked too often (protocol 2.122). Wait, then ask again. */
+  MOBILE_RATE_LIMITED: true,
 } as const;
 export type MobileErrorCode = keyof typeof MOBILE_ERROR_RETRYABLE;
 /** The one message each code carries. Fixed words: safe to log, and never shown as content. */
@@ -141,6 +181,7 @@ export const MOBILE_ERROR_MESSAGES: Readonly<Record<MobileErrorCode, string>> = 
   RUN_NOT_FOUND: "run not found",
   ARTIFACT_MISSING: "artifact not found",
   MOBILE_UNAVAILABLE: "the mobile read is unavailable; try again",
+  MOBILE_RATE_LIMITED: "too many requests; try again later",
 };
 
 const id = z.string().min(1).max(MOBILE_ID_LENGTH);
@@ -366,7 +407,11 @@ export const MobileInvalidatedParamsSchema = z
     collection: z.enum(["runs", "attention", "session"]),
     runId: id.optional(),
     seq: count.optional(),
-    /** A sanitized word for logs and tests (`changed`, `live-expired`, `policy`). Never shown. */
+    /**
+     * A sanitized word for logs and tests (`changed`, `live-expired`, `policy`). Never shown. A
+     * 2.122 daemon sends no `overflow`: what overflows its intake was never checked for the
+     * device, so it is dropped without a frame.
+     */
     reason: name,
   })
   .refine((params) => params.seq === undefined || params.runId !== undefined, {
@@ -378,6 +423,76 @@ export const MobileInvalidatedParamsSchema = z
     message: "only runs and attention narrow to one run",
   });
 export type MobileInvalidatedParams = z.infer<typeof MobileInvalidatedParamsSchema>;
+
+export const MobileWatchParamsSchema = z.strictObject({});
+/**
+ * `mobile.watch` answers once the feed is attached: a change made after this answer is followed
+ * by a `mobile.invalidated`, so a client watches first and reads its snapshot second. `instanceId`
+ * is this boot of the daemon, the same one every packet's `context` names. A second call on the
+ * same connection answers the same and starts nothing.
+ */
+export const MobileWatchResultSchema = z.object({ instanceId: id });
+export type MobileWatchResult = z.infer<typeof MobileWatchResultSchema>;
+
+/** Base64 of a DER ECDSA signature, as `devices.pairStatus` takes its delivery proof. */
+const signature = z
+  .string()
+  .min(1)
+  .max(512)
+  .regex(/^[A-Za-z0-9+/]+={0,2}$/);
+/** Without `proof`: ask for a challenge. With it: answer the challenge last given. */
+export const MobileRenewParamsSchema = z.strictObject({ proof: signature.optional() });
+export type MobileRenewParams = z.infer<typeof MobileRenewParamsSchema>;
+
+/**
+ * The exact text a device signs to renew its credential, with the key it enrolled. The first
+ * line differs from both pairing messages, so neither of their signatures renews anything. The
+ * nonce is the daemon's, fresh for each challenge and good for one answer; the credential id is
+ * the one being replaced, so a proof made for one credential does not renew its successor.
+ */
+export function mobileRenewProofMessage(renewal: {
+  enrollmentId: string;
+  workspaceId: string;
+  credentialId: string;
+  nonce: string;
+}): string {
+  return [
+    "orrery-mobile-renew-v1",
+    renewal.enrollmentId,
+    renewal.workspaceId,
+    renewal.credentialId,
+    renewal.nonce,
+  ].join("\n");
+}
+
+/**
+ * `mobile.renew`. First a challenge, then, against the device key's signature over
+ * {@link mobileRenewProofMessage}, a new credential good for another
+ * `DEVICE_CREDENTIAL_TTL_DAYS` days. The credential that asked is revoked by the same step, and
+ * its sockets close: the device reconnects with the new token. The bearer token alone, without
+ * the key, renews nothing.
+ */
+export const MobileRenewResultSchema = z.discriminatedUnion("state", [
+  z.object({
+    state: z.literal("challenge"),
+    enrollmentId: id,
+    credentialId: id,
+    challenge: z.object({ nonce: z.string().min(1).max(MOBILE_ID_LENGTH), expiresAt: instant }),
+  }),
+  z.object({
+    state: z.literal("renewed"),
+    credential: z.object({
+      token: z.string().min(1),
+      credentialId: id,
+      enrollmentId: id,
+      workspaceId: id,
+      principalId: id,
+      policyRevision: id,
+      expiresAt: instant,
+    }),
+  }),
+]);
+export type MobileRenewResult = z.infer<typeof MobileRenewResultSchema>;
 
 /** Why a body, a packet or a notification was refused. Fixed words: safe to log and to show. */
 export const MOBILE_REJECT_REASONS = [
