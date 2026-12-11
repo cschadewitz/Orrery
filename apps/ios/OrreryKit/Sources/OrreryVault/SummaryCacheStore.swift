@@ -3,6 +3,8 @@
 // backup, and written with complete file protection on the phone. What goes in is
 // `SessionState.cacheSnapshot()`, already bounded and keyed by enrollment and policy revision;
 // `SessionState.restore(_:ageSeconds:)` refuses anything under another key or past its age.
+// `SessionDriver` restores it only after a live session read verified the enrollment and policy:
+// a quarantine whose marker and purge both failed leaves nothing here to tell it apart.
 // Never an artifact body, never a credential.
 
 import Foundation

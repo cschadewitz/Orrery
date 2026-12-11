@@ -219,6 +219,70 @@ final class SessionDriverTests: XCTestCase {
         }
     }
 
+    /// Cal's case: a revocation or policy change whose marker and purge both fail leaves
+    /// summaries on disk that nothing marks. A relaunch, offline or online, shows none of them:
+    /// the cache is held back until a live session verifies the enrollment and policy, and the
+    /// live session refuses it (still revoked, or under the new policy).
+    func testNeitherMarkerNorPurgeRestoresNothingAcrossRelaunch() async throws {
+        let offline = StubHTTP { _ in throw URLError(.notConnectedToInternet) }
+        for failure in ["policy", "revoked"] {
+            let disk = InMemorySummaryCache()
+            let http = StubHTTP(Packets.serve)
+            let first = try makeDriver(http: http, cache: disk)
+            await first.start()
+            disk.fail(.purge)
+            disk.fail(.writeQuarantine)
+            let daemon: StubHTTP.Handler
+            if failure == "policy" {
+                http.answer { call in
+                    call.method == "mobile.session"
+                        ? StubHTTP.error(call, "MOBILE_UNAVAILABLE", retryable: true)
+                        : StubHTTP.ok(
+                            call, Packets.packet(for: call.method).setting("context", "policyRevision", to: .string("policy-2")))
+                }
+                await first.notificationHint(route: "attention")
+                // The daemon after the change: the session names the new policy; the collections
+                // are not answered, so only a restore could put runs on screen.
+                daemon = { call in
+                    call.method == "mobile.session"
+                        ? StubHTTP.ok(
+                            call, Packets.packet(for: call.method).setting("context", "policyRevision", to: .string("policy-2")))
+                        : StubHTTP.error(call, "MOBILE_UNAVAILABLE", retryable: true)
+                }
+            } else {
+                http.answer { StubHTTP.error($0, "AUTH_INVALID", status: 401, id: .number(0)) }
+                await first.retry()
+                daemon = { StubHTTP.error($0, "AUTH_INVALID", status: 401, id: .number(0)) }
+            }
+            XCTAssertTrue(disk.log.contains("quarantine failed"), "\(failure): no marker was written")
+            XCTAssertTrue(disk.log.contains("purge failed"), "\(failure): no purge succeeded")
+            XCTAssertNil(disk.quarantineMarker(), "\(failure): no marker")
+            let left = try XCTUnwrap(disk.load(), "\(failure): the summaries are still on disk")
+            XCTAssertEqual(left.summaries.key.policyRevision, "synthetic-policy-1")
+
+            // Relaunched offline a minute later, well inside the cache's fifteen minutes.
+            let away = try makeDriver(http: offline, cache: disk, clock: TestClock(wall: Packets.wallStart + 60))
+            await away.start()
+            var view = await away.view()
+            XCTAssertNil(view.runs, "\(failure): nothing restored offline")
+            XCTAssertNil(view.attention, "\(failure): nothing restored offline")
+
+            // Relaunched online: the live session refuses the cache.
+            let terminals = Terminals()
+            let back = try makeDriver(
+                http: StubHTTP(daemon), cache: disk, clock: TestClock(wall: Packets.wallStart + 120), terminals: terminals)
+            await back.start()
+            view = await back.view()
+            XCTAssertNil(view.runs, "\(failure): nothing restored after the live session")
+            XCTAssertNil(view.attention, "\(failure): nothing restored after the live session")
+            if failure == "revoked" {
+                XCTAssertEqual(terminals.all, [.revoked])
+            } else {
+                XCTAssertEqual(view.state.policyRevision, "policy-2")
+            }
+        }
+    }
+
     /// Even with the marker unwritable, a failed purge keeps this driver from saving again.
     func testNoMarkerAndNoPurgeStillSavesNothing() async throws {
         let disk = InMemorySummaryCache()
@@ -264,7 +328,7 @@ final class SessionDriverTests: XCTestCase {
         await seeded.start()
         let stored = try XCTUnwrap(first.load())
 
-        // Offline, one minute later: the cached summaries are shown, marked stale.
+        // Offline, one minute later: the cached summaries are held back, not shown, and kept.
         let clock = TestClock(wall: Packets.wallStart + 60)
         let cache = InMemorySummaryCache()
         try cache.save(stored.summaries, savedAt: stored.savedAt, maxBytes: 1 << 20)
@@ -272,11 +336,27 @@ final class SessionDriverTests: XCTestCase {
         let driver = try makeDriver(http: offline, cache: cache, clock: clock)
         await driver.start()
         let view = await driver.view()
-        XCTAssertNotNil(view.runs)
+        XCTAssertNil(view.runs, "nothing cached is shown before a live session verifies it")
+        XCTAssertNil(view.attention)
         XCTAssertEqual(view.connection.state, .disconnected)
-        XCTAssertEqual(view.connection.freshness, .stale)
-        XCTAssertEqual(view.runs?.context.enrollmentId, "synthetic-phone-a")
+        XCTAssertNotNil(cache.load())
         await eventually("one retry after the first backoff step") { clock.sleeps == [1] }
+
+        // Online, the session verified live but the collections not yet read: the held cache is
+        // shown, marked stale, and not saved again (it keeps the age it was cached at).
+        let sessionOnly = StubHTTP { call in
+            call.method == "mobile.session"
+                ? StubHTTP.ok(call, Packets.packet(for: call.method)) : StubHTTP.error(call, "MOBILE_UNAVAILABLE", retryable: true)
+        }
+        let verified = try makeDriver(http: sessionOnly, cache: cache, clock: TestClock(wall: Packets.wallStart + 60))
+        await verified.start()
+        let verifiedView = await verified.view()
+        XCTAssertNotNil(verifiedView.session)
+        XCTAssertNotNil(verifiedView.runs)
+        XCTAssertNotNil(verifiedView.attention)
+        XCTAssertEqual(verifiedView.connection.freshness, .stale)
+        XCTAssertEqual(verifiedView.runs?.context.enrollmentId, "synthetic-phone-a")
+        XCTAssertEqual(cache.load()?.savedAt, stored.savedAt)
 
         // Under another enrollment's key the cache is never shown, and is removed.
         let other = InMemorySummaryCache()

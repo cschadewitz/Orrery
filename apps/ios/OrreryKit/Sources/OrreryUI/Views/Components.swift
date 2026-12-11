@@ -263,13 +263,15 @@ struct SectionCaption: View {
 /// accessibility audit found text in list cells that did not follow a Dynamic Type change. The
 /// notice scrolls with the screen rather than standing over it: pinned over the content, it hid
 /// rows the audit then measured behind it, and at the largest sizes it took half the screen.
+/// A plain stack, not a lazy one: a lazy stack unloads the rows that scroll out of view, and the
+/// audit then could not find text it had listed a moment before ("element not resolvable").
 struct ScreenColumn<Content: View>: View {
     @ViewBuilder let content: () -> Content
     @Environment(\.viewOnlyNotice) private var viewOnlyNotice
 
     var body: some View {
         ScrollView {
-            LazyVStack(alignment: .leading, spacing: OrrerySpacing.space6) {
+            VStack(alignment: .leading, spacing: OrrerySpacing.space6) {
                 if let viewOnlyNotice {
                     ViewOnlyNotice(synthetic: viewOnlyNotice.synthetic)
                 }

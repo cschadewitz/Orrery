@@ -22,6 +22,20 @@ final class ScreenAuditTests: XCTestCase {
             case .largest: ["-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityXXXL"]
             }
         }
+
+        /// What the audit checks at this size. Every check runs at the largest size. At the
+        /// default size every check but Dynamic Type runs: that check enlarges the text in place,
+        /// and any text the larger layout pushes under the tab bar or off the screen cannot be
+        /// measured, so it was reported as "partially unsupported" for every text in the lower part
+        /// of a full screen and for none above it. Whether text follows Dynamic Type is what the
+        /// largest launch shows: the same screens laid out at the largest accessibility size,
+        /// audited for Dynamic Type, clipping and contrast, with the screenshot kept.
+        var auditTypes: XCUIAccessibilityAuditType {
+            switch self {
+            case .standard: XCUIAccessibilityAuditType.all.subtracting(.dynamicType)
+            case .largest: .all
+            }
+        }
     }
 
     // One test per screen and text size, so the result bundle names each pair that ran.
@@ -47,7 +61,7 @@ final class ScreenAuditTests: XCTestCase {
                 .matching(NSPredicate(format: "identifier IN %@", ["screen.attention", "blocked-state"]))
                 .firstMatch
             XCTAssertTrue(shown.waitForExistence(timeout: 15), "attention with \(connection) did not appear")
-            try audit(app, named: "attention-\(connection)-standard")
+            try audit(app, named: "attention-\(connection)-standard", at: .standard)
             app.terminate()
         }
     }
@@ -70,21 +84,21 @@ final class ScreenAuditTests: XCTestCase {
         XCTAssertTrue(
             app.descendants(matching: .any)["screen.\(screen)"].waitForExistence(timeout: 15),
             "\(screen) did not appear at \(size.rawValue) size")
-        try audit(app, named: "\(screen)-\(size.rawValue)")
+        try audit(app, named: "\(screen)-\(size.rawValue)", at: size)
         app.terminate()
     }
 
-    /// Runs Xcode's accessibility audit, then keeps the screenshot as `audit-<name>` when it found
+    /// Runs Xcode's accessibility audit (the checks `size.auditTypes` names), then keeps the screenshot as `audit-<name>` when it found
     /// no issue, so the attachment exists only for an audit that ran and passed;
     /// ios-app.yml counts these attachments as the evidence that each audit ran.
-    private func audit(_ app: XCUIApplication, named name: String) throws {
+    private func audit(_ app: XCUIApplication, named name: String, at size: TextSize) throws {
         // Every issue is recorded, not only the first: a recorded failure would otherwise stop
         // the test at once. The test still fails on any of them.
         continueAfterFailure = true
         defer { continueAfterFailure = false }
         var issues = 0
         try XCTContext.runActivity(named: "Accessibility audit: \(name)") { _ in
-            try app.performAccessibilityAudit { issue in
+            try app.performAccessibilityAudit(for: size.auditTypes) { issue in
                 issues += 1
                 // Name every issue in the log before it fails the test, so one run shows all of
                 // a screen's findings. Nothing is ignored: false keeps it.

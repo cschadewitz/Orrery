@@ -91,14 +91,19 @@ public struct CompanionRootView: View {
     }
 
 
-    /// The tab bar in the tokens: the screen's ground, ink for the tabs not chosen, the accent
-    /// for the chosen one, and the waiting count on status-waiting (rule 6). The system's grey
-    /// unselected tabs and red badge fall short of contrast on this ground.
+    /// The tab bar in the tokens: the raised ground of the cards, ink for the tabs not chosen,
+    /// the accent for the chosen one, and the waiting count on status-waiting (rule 6). The
+    /// system's grey unselected tabs and red badge fall short of contrast on this ground.
+    ///
+    /// Raised, not the page's surface-base: a card row the bar cuts off at the bottom of the
+    /// screen keeps one ground across the cut. On surface-base the audit measured such a row's
+    /// text against the two grounds together (white card above the cut, the bar's base below)
+    /// and failed its contrast.
     private static func styleSystemBars() {
         #if canImport(UIKit)
         let bar = UITabBarAppearance()
         bar.configureWithOpaqueBackground()
-        bar.backgroundColor = OrreryColorToken.surfaceBase.uiColor
+        bar.backgroundColor = OrreryColorToken.surfaceRaised.uiColor
         bar.shadowColor = OrreryColorToken.borderHairline.uiColor
         for item in [bar.stackedLayoutAppearance, bar.inlineLayoutAppearance, bar.compactInlineLayoutAppearance] {
             item.normal.iconColor = OrreryColorToken.inkSecondary.uiColor
