@@ -1,1 +1,0 @@
-- **agents:** on the Claude Agent SDK driver with `claudeCode.read: orrery`, the plain-language judge can allow one of Orrery's reads once, as it does for an ACP agent's reads: only the very file Orrery bound, checked again after the verdict and before the read, with a replaced file going to the person (#1148).

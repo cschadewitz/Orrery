@@ -1,1 +1,0 @@
-- **agents:** a running Claude Agent SDK session offers live controls (switch model, `default` or `plan` permission mode, stop a background task, reconnect or turn off one of Orrery's MCP servers) and diagnostics (models, commands, context usage, MCP server status, background tasks) to the daemon; the app's controls follow (#1144).

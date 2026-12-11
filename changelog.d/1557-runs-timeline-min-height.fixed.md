@@ -1,1 +1,0 @@
-- **app:** Runs keeps a usable height for the run tree and the Event timeline at high display scaling or in a short window, and scrolls the surface as a whole instead of collapsing the timeline to no rows.

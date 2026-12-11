@@ -1,1 +1,0 @@
-- **desktop:** on Windows, first-run setup interrupted by a restart is now recognized after the restart, so the app offers to end the previous session. The fence named the boot by Windows' boot environment GUID, which stays the same across a restart; it now names it by Windows' boot counter and machine id, read natively. Found by the new Windows 11 restart check (#1768).

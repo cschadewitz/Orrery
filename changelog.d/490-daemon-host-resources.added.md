@@ -1,1 +1,0 @@
-- **daemon:** `orrery serve` answers `operator.hostResources` with an advisory snapshot of its own machine (CPU, memory, swap, disk and temp headroom), sampled only when asked and only for a credential that holds `host.telemetry.read`, which no preset grants yet (#490).

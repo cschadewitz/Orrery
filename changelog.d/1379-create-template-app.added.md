@@ -1,1 +1,0 @@
-- **app:** New prompt template on the Prompts tab, in the empty catalog and in the command palette: a name, an id and a blank skeleton or a copy to start from. The sheet says where the file goes and adds the templates path to the configuration when none covers it; the new template opens as a draft that the reviewed Save creates.

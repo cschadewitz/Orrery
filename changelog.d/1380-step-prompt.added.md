@@ -1,1 +1,0 @@
-- **app:** Selecting an agent step in the workflow editor shows **Prompt this step sends**: the exact prompt from a dry run of the draft, including the instructions and deliverables the engine adds. No agent is called.
