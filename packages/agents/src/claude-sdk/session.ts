@@ -49,6 +49,9 @@
  *   makes is held to its role's rules as well as the session agent's (`permission-bridge.ts`),
  *   and asked about under the role's name. `subagentTasks` lists those started; `stopSubagent`
  *   stops one (Claude Code's `stopTask`) and leaves the turn that started it running.
+ * - **Tool-only (#1904).** `toolOnly` opens Claude Code with no built-in tools and only the given
+ *   in-process servers, checks every turn's `system/init` and denies any other tool per call; such
+ *   a session reports `ownTools: "none"` (`tool-only.ts`).
  * - **Tools (#1122).** Every tool call is decided by Orrery's permission policy, its people and
  *   the run's answerer, in a `PreToolUse` hook and in `canUseTool` (`permission-bridge.ts`).
  *   An allow is for one call only: Claude is never told to remember it.
@@ -140,6 +143,15 @@ import {
   confirmClaudeSdkStopped,
 } from "./host-grants.js";
 import { claudeSdkAuditHooks } from "./audit-hooks.js";
+import {
+  claudeSdkLocalServer,
+  claudeSdkToolOnlyBreach,
+  claudeSdkToolOnlyNames,
+  claudeSdkToolOnlyOptions,
+  claudeSdkToolOnlyProblem,
+  claudeSdkToolOnlyText,
+  type ClaudeSdkToolOnly,
+} from "./tool-only.js";
 import { fileEditObserver } from "./file-checkpoints.js";
 import {
   CLAUDE_REFUSAL_SETTINGS,
@@ -287,6 +299,12 @@ export interface ClaudeSdkSessionOptions {
   mcpServers?: readonly RelayedMcpServer[] | undefined;
   /** Where Orrery runs the MCP servers: the session's own host (Orrery's machine). */
   host?: AgentHost | undefined;
+  /**
+   * A session with no tools of its own (#1904, `tool-only.ts`): Claude Code starts with no built-in
+   * tools, no settings files, plugins or subagents, and these servers as its only tools. Anything
+   * that would add a tool is refused before anything starts; the session reports `ownTools: "none"`.
+   */
+  toolOnly?: ClaudeSdkToolOnly | undefined;
   /**
    * Orrery reads Claude's files itself (#1142, the agent's `claudeCode.read: orrery`): Claude Code's
    * `Read` is taken away and its name points at Orrery's `read_file` (`orrery-tools.ts`), which
@@ -691,6 +709,20 @@ async function openClaudeSdkProcess(
     );
   checkClaudeSdkMcpServers(options.agent.id, options.mcpServers ?? []);
   const orreryRead = options.orreryRead === true;
+  // A session with no tools of its own (#1904): anything that would give Claude one is refused here.
+  const toolOnly = options.toolOnly;
+  if (toolOnly) {
+    const problem = claudeSdkToolOnlyProblem(options.agent.id, toolOnly, {
+      orreryRead,
+      mcpServers: options.mcpServers?.length ?? 0,
+      subagents: options.subagents?.length ?? 0,
+      outputSchema: outputSchema !== undefined,
+      fileCheckpoints: options.fileCheckpoints === true,
+      fork: fork !== undefined,
+      remote: remote !== undefined,
+    });
+    if (problem) throw problem;
+  }
   // Orrery's read (#1142) decides by the session agent's rules alone when it runs, so it cannot
   // yet hold a role subagent's read to its role's: the two are not offered together (#1141).
   if (orreryRead && (options.subagents?.length ?? 0) > 0)
@@ -709,6 +741,7 @@ async function openClaudeSdkProcess(
   }
   const subagents = options.subagents ?? [];
   checkClaudeSdkSubagents(options.agent.id, subagents);
+  const toolOnlyNames = toolOnly ? claudeSdkToolOnlyNames(toolOnly.servers) : undefined;
   if (options.signal?.aborted)
     throw new OrreryError("CANCELLED", `opening agent ${options.agent.id} was cancelled before it started`);
 
@@ -728,11 +761,15 @@ async function openClaudeSdkProcess(
     executable,
     claudeCodeVersion: options.preflight.version,
     env: { ...env },
-    settingOptions: claudeSdkSettingOptions(options.agent.claudeCode, options.protectedPaths, {
-      remote: remote !== undefined,
-      // With judged sandbox host grants (#1150) Claude Code must ask about hosts.
-      hostAsks: hostGrantsOn,
-    }),
+    settingOptions: {
+      ...claudeSdkSettingOptions(options.agent.claudeCode, options.protectedPaths, {
+        remote: remote !== undefined,
+        // With judged sandbox host grants (#1150) Claude Code must ask about hosts.
+        hostAsks: hostGrantsOn,
+      }),
+      // A tool-only session (#1904) reads no settings file: none of their hooks, skills or servers.
+      ...(toolOnly ? { settingSources: [] } : {}),
+    },
     // A refused turn stays refused (#1135): no switch to another model, and, with no dialog
     // kinds declared, no offer of one either. Claude Code's own memory follows `ownMemory`
     // (`own-memory.ts`).
@@ -746,7 +783,8 @@ async function openClaudeSdkProcess(
     // The audit hooks are always registered: their timeline notices are always kept (#1145).
     audit: true,
   };
-  const spares = options.spares && options.spares.count > 0 ? options.spares : undefined;
+  // A tool-only session (#1904) never takes a spare: a spare starts before the session's tools exist.
+  const spares = !toolOnly && options.spares && options.spares.count > 0 ? options.spares : undefined;
   const spareIneligible = spares
     ? claudeSdkSpareIneligible({
         // A fork starts from a transcript too: never a spare.
@@ -882,7 +920,8 @@ async function openClaudeSdkProcess(
    * are checked. Registered when Claude Code starts, so not for an agent that keeps prewarmed
    * spares (#1143): a spare is started before any session's tools exist.
    */
-  const stepHost = options.spares && options.spares.count > 0 ? undefined : options.host;
+  // A tool-only session (#1904) has only the tools it was given, so not these either.
+  const stepHost = toolOnly || (options.spares && options.spares.count > 0) ? undefined : options.host;
   const bridge = claudeSdkPermissionBridge({
     // A typed result's answer tool (#1137) is Claude handing in its answer, not a tool call.
     ...(outputSchema ? { typedResult: true } : {}),
@@ -963,6 +1002,9 @@ async function openClaudeSdkProcess(
           ]),
         }
       : {}),
+    // A tool-only session's tools (#1904) are its only ones: they answer for themselves in a live
+    // turn, and every other tool is denied before anything else decides it.
+    ...(toolOnlyNames ? { orreryTools: toolOnlyNames, toolOnly: toolOnlyNames } : {}),
     logger,
   });
   const { preToolUse, canUseTool, authorizeMcp, elicitMcp, userDialog, promptSubmitted, hostGrants } = bridge;
@@ -1038,6 +1080,19 @@ async function openClaudeSdkProcess(
             : undefined,
         })
       : undefined;
+  /**
+   * A tool-only session's inventory (#1904): set once this Claude Code process's `system/init`
+   * showed only the session's own tools and servers, and cleared on any report that does not. It
+   * belongs to this process: a replaced or restarted Claude Code starts unverified.
+   */
+  let toolOnlyVerified = false;
+  // A tool-only session's servers (#1904), answered in this process, in a live turn of a verified
+  // Claude Code only.
+  const toolOnlyServers = toolOnly
+    ? Object.fromEntries(
+        toolOnly.servers.map((s) => [s.name, claudeSdkLocalServer(s, orreryLive, () => toolOnlyVerified)]),
+      )
+    : undefined;
   // The judge's advice on a prompt from elsewhere (#1152) observes beside the audit hooks, and
   // answers nothing; a prewarmed process forwards it as it does theirs.
   const auditHooks = promptSubmitted
@@ -1115,6 +1170,9 @@ async function openClaudeSdkProcess(
           ...(orreryRead
             ? { disallowedTools: [CLAUDE_NATIVE_READ], toolAliases: { [CLAUDE_NATIVE_READ]: CLAUDE_ORRERY_READ } }
             : {}),
+          // A tool-only session (#1904): no built-in tool, settings file, plugin or other server.
+          // Last, so nothing set above can add a tool back.
+          ...(toolOnlyServers ? claudeSdkToolOnlyOptions(toolOnlyServers) : {}),
         },
       });
 
@@ -1503,7 +1561,48 @@ async function openClaudeSdkProcess(
     void terminate({ tree: true });
   };
 
+  /**
+   * A tool-only session's Claude Code (#1904) reported more than its given tools, reported them
+   * malformed, or ran a turn before reporting them at all: fail closed.
+   */
+  const toolOnlyBreached = (found: string[]) => {
+    toolOnlyVerified = false;
+    if (ended) return;
+    const error = new OrreryError(
+      "NOT_SUPPORTED",
+      `agent ${options.agent.id}: Claude Code did not show a tool-only turn with only its given tools (${found.join(", ")}); the session was stopped`,
+      { agentId: options.agent.id, reason: "tool-only-breached" },
+    );
+    logger.warn("Claude Code did not show only a tool-only session's own tools; stopping the session", {
+      agentId: options.agent.id,
+      found,
+    });
+    ended ??= error;
+    if (activeTurn) settle(activeTurn, error);
+    // A breach is a failed session (#1951): its whole process group goes, as for any other.
+    void terminate({ tree: true });
+  };
+
   const handle = (m: SDKMessage) => {
+    if (toolOnly) {
+      if (m.type === "system" && m.subtype === "init") {
+        const found = claudeSdkToolOnlyBreach(
+          m,
+          toolOnlyNames!,
+          toolOnly.servers.map((s) => s.name),
+        );
+        if (found.length > 0) return toolOnlyBreached(found);
+        toolOnlyVerified = true;
+      } else if (
+        !toolOnlyVerified &&
+        (m.type === "assistant" ||
+          m.type === "result" ||
+          m.type === "stream_event" ||
+          (m.type === "user" && !("isReplay" in m && m.isReplay === true)))
+      )
+        // A turn ran with no inventory reported first: nothing shows it is tool-only.
+        return toolOnlyBreached(["no system/init reported its tools before the turn ran"]);
+    }
     liveTasks.handle(m);
     if (m.type === "system" && (m.subtype === "init" || m.subtype === "status") && typeof m.permissionMode === "string")
       permissionMode = m.permissionMode;
@@ -2058,6 +2157,8 @@ async function openClaudeSdkProcess(
     terminated,
     promptCapabilities: { embeddedContext: false },
     ...(outputSchema ? { structuredOutput: true } : {}),
+    // Taken away at launch, checked each turn and refused per call (#1904, `tool-only.ts`).
+    ...(toolOnly ? { ownTools: "none" as const } : {}),
     ...(telemetry ? { hookTelemetry: telemetry } : {}),
     ...(telemetry
       ? {
@@ -2144,6 +2245,9 @@ async function openClaudeSdkProcess(
           { agentId: options.agent.id },
         );
       const content = claudeContent(promptInput);
+      // A tool-only session's message is never one of Claude Code's slash commands (#1904).
+      if (toolOnly && content[0]?.type === "text")
+        content[0] = { ...content[0], text: claudeSdkToolOnlyText(content[0].text) };
       let turn!: ActiveTurn;
       const done = new Promise<TurnResult>((resolve, reject) => {
         turn = {

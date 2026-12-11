@@ -1,0 +1,335 @@
+/**
+ * `orrery coordinator ...` - talk to the daemon's coordinator from a terminal (#1884, C1.7), for a
+ * server reached over SSH and for tests. Incubating: behind the `coordinator` flag (ADR 0014).
+ *
+ *   coordinator threads [--status open|closed] [--limit n] [--json]   your threads, newest first
+ *   coordinator chat [<threadId>] [--title text] [--message text]     open or resume a thread and talk
+ *   coordinator stop                                                  stop your sessions, turns and mandates
+ *
+ * Every command goes over the same daemon methods the app uses (protocol 2.83), with the
+ * credential this CLI presents: the workspace's local token, `ORRERY_DAEMON_TOKEN`, or the file
+ * `ORRERY_DAEMON_TOKEN_FILE` names, which is how a remote daemon is reached
+ * (`ORRERY_DAEMON_URL=https://...`). Nothing here reads or writes the store itself.
+ *
+ * A chat reads the thread in the daemon's bounded pages, moving its cursor only past what a page
+ * returned and printing every message it has not printed, from any client, except the exact
+ * messages this CLI sent (already on screen as typed). Ctrl-C cancels only the turn this CLI's
+ * message started, by its id; a cancel the daemon refuses or cannot do is said, and the chat stops
+ * following that turn rather than waiting on it.
+ *
+ * What the coordinator says is printed inert, the way the CLI prints an agent's question: under
+ * Orrery's own label, each line indented, every control character shown as `?`, so agent text can
+ * only be read and never act on the terminal.
+ */
+import readline from "node:readline";
+import { featureEnabled, OrreryError } from "@orrery/core";
+import {
+  COORDINATOR_CANCEL_TURN_METHOD,
+  COORDINATOR_SEND_METHOD,
+  COORDINATOR_STOP_METHOD,
+  COORDINATOR_THREADS_CLOSE_METHOD,
+  COORDINATOR_THREADS_GET_METHOD,
+  COORDINATOR_THREADS_LIST_METHOD,
+  COORDINATOR_THREADS_OPEN_METHOD,
+  CoordinatorCancelTurnResultSchema,
+  CoordinatorSendResultSchema,
+  CoordinatorStopResultSchema,
+  CoordinatorThreadResultSchema,
+  CoordinatorThreadsListResultSchema,
+  HELLO_METHOD,
+  helloOffer,
+  type CoordinatorMessageView,
+  type CoordinatorThreadResult,
+  type CoordinatorThreadSummaryView,
+  type CoordinatorTurnView,
+} from "@orrery/protocol";
+import { daemonCall } from "../daemon-client.js";
+import { inline, quoted } from "../human-input-cli.js";
+import { ORRERY_VERSION, type CommandContext } from "./index.js";
+
+export const COORDINATOR_HELP =
+  "coordinator <chat|threads|stop> ...  The daemon's coordinator agent (incubating, flag coordinator), from a terminal. Through the running daemon.";
+
+export const COORDINATOR_USAGE = `Incubating: needs ORRERY_INCUBATING=coordinator here and on the daemon.
+
+  coordinator threads [--status open|closed] [--limit n] [--json]
+  coordinator chat [<threadId>] [--title text] [--message text]
+  coordinator stop
+
+threads lists your coordinator threads on the daemon, most recently updated first.
+chat opens a new thread, or resumes the one named, prints what it holds and reads your messages
+line by line. With --message it sends that one message, prints the answer and exits. In a chat,
+/close closes the thread and /quit (or end of input) leaves it open. Ctrl-C while the coordinator
+answers cancels the turn your message started (never another client's); a second Ctrl-C stops
+following it.
+stop closes your live coordinator sessions, cancels your running turns and ends the mandates you
+granted; another person's are untouched. Threads stay readable.
+What the coordinator says is printed inert: control characters show as ?.
+--endpoint <url>, --host/--port or ORRERY_DAEMON_URL choose the daemon (default 127.0.0.1:6722).
+A remote daemon needs https and a credential holding coordinator.use: ORRERY_DAEMON_TOKEN, or
+ORRERY_DAEMON_TOKEN_FILE naming a file that holds it.`;
+
+type Call = (method: string, params: unknown) => Promise<unknown>;
+
+/** Test seams: how often a running turn is read again, where chat lines come from, and Ctrl-C. */
+export interface CoordinatorCommandOptions {
+  pollMs?: number;
+  input?: NodeJS.ReadableStream;
+  /** Listen for an interrupt while a turn is followed; returns the unlisten. Default: SIGINT. */
+  onInterrupt?: (handler: () => void) => () => void;
+}
+
+const onSigint = (handler: () => void) => {
+  process.on("SIGINT", handler);
+  return () => {
+    process.off("SIGINT", handler);
+  };
+};
+
+/** The daemon at `url`, checked once to offer the coordinator. */
+async function connect(ctx: CommandContext, url: string): Promise<Call> {
+  const hello = (await daemonCall(ctx, url, HELLO_METHOD, {
+    client: `orrery/${ORRERY_VERSION}`,
+    ...helloOffer(),
+  })) as { methods?: string[] } | undefined;
+  if (!hello)
+    throw new OrreryError("NOT_SUPPORTED", `no daemon answers at ${url}: start one with 'orrery serve'`, { url });
+  // `hello.methods` lists only what this credential may call, so the two causes look alike here.
+  if (!hello.methods?.includes(COORDINATOR_THREADS_LIST_METHOD))
+    throw new OrreryError(
+      "NOT_SUPPORTED",
+      `the daemon at ${url} does not offer the coordinator to this credential: the daemon needs ORRERY_INCUBATING=coordinator (a release with protocol 2.83 or later), and the credential needs coordinator.use`,
+      { url },
+    );
+  const methods = new Set(hello.methods);
+  return async (method, params) => {
+    if (!methods.has(method))
+      throw new OrreryError("NOT_SUPPORTED", `the daemon at ${url} does not offer '${method}' (is it --read-only?)`, {
+        url,
+      });
+    const result = await daemonCall(ctx, url, method, params);
+    if (result === undefined) throw new OrreryError("NOT_SUPPORTED", `the daemon at ${url} stopped answering`, { url });
+    return result;
+  };
+}
+
+const str = (ctx: CommandContext, flag: string): string | undefined =>
+  typeof ctx.flags[flag] === "string" ? ctx.flags[flag] : undefined;
+
+/** One thread on one line: id, status, counts and when, then its title. */
+export function threadLine(thread: CoordinatorThreadSummaryView): string {
+  const parts = [
+    thread.id,
+    thread.status,
+    `${thread.messageCount} ${thread.messageCount === 1 ? "message" : "messages"}`,
+    ...(thread.runningTurn ? ["answering"] : []),
+    ...(thread.pendingActions ? [`${thread.pendingActions} waiting on you`] : []),
+    `updated ${thread.updatedAt}`,
+  ];
+  return `${parts.join("  ")}${thread.title ? `  ${inline(thread.title)}` : ""}`;
+}
+
+/** One message: Orrery's label, then the words, quoted and inert. Yours too: they come back from the daemon. */
+export function messageLines(message: CoordinatorMessageView): string[] {
+  const who = message.role === "agent" ? "coordinator" : "you";
+  return [`[orrery] ${who} at ${message.at}:`, quoted(message.text)];
+}
+
+const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
+
+export async function coordinatorCommand(
+  ctx: CommandContext,
+  url: string,
+  options: CoordinatorCommandOptions = {},
+): Promise<number> {
+  if (!featureEnabled("coordinator"))
+    throw new OrreryError(
+      "NOT_SUPPORTED",
+      "the coordinator is off: it is incubating; set ORRERY_INCUBATING=coordinator to try it",
+    );
+  const [sub, ...args] = ctx.positionals;
+  switch (sub) {
+    case undefined:
+    case "threads":
+      return threads(ctx, await connect(ctx, url));
+    case "chat":
+      return chat(ctx, await connect(ctx, url), args[0], options);
+    case "stop": {
+      const call = await connect(ctx, url);
+      const result = CoordinatorStopResultSchema.parse(await call(COORDINATOR_STOP_METHOD, {}));
+      ctx.out(
+        `stopped your coordinator work: ${result.sessionsClosed} live ${result.sessionsClosed === 1 ? "session" : "sessions"} closed, ${result.turnsCancelled} ${result.turnsCancelled === 1 ? "turn" : "turns"} cancelled, ${result.mandatesEnded} ${result.mandatesEnded === 1 ? "mandate" : "mandates"} ended. Threads stay readable.`,
+      );
+      return 0;
+    }
+    default:
+      throw new OrreryError(
+        "CONFIG_INVALID",
+        `unknown coordinator command '${inline(sub)}': use chat, threads or stop`,
+      );
+  }
+}
+
+async function threads(ctx: CommandContext, call: Call): Promise<number> {
+  const status = str(ctx, "status");
+  if (status !== undefined && status !== "open" && status !== "closed")
+    throw new OrreryError("CONFIG_INVALID", "--status is open or closed");
+  const limit = str(ctx, "limit");
+  const result = CoordinatorThreadsListResultSchema.parse(
+    await call(COORDINATOR_THREADS_LIST_METHOD, {
+      ...(status ? { status } : {}),
+      ...(limit !== undefined ? { limit: Number(limit) } : {}),
+    }),
+  );
+  if (ctx.flags.json === true) {
+    ctx.out(JSON.stringify(result, null, 2));
+    return 0;
+  }
+  if (!result.threads.length) {
+    ctx.out("no coordinator threads yet: start one with 'orrery coordinator chat'");
+    return 0;
+  }
+  for (const thread of result.threads) ctx.out(threadLine(thread));
+  if (result.total > result.threads.length) ctx.out(`(${result.threads.length} of ${result.total}; --limit for more)`);
+  return 0;
+}
+
+async function chat(
+  ctx: CommandContext,
+  call: Call,
+  threadId: string | undefined,
+  options: CoordinatorCommandOptions,
+): Promise<number> {
+  const pollMs = options.pollMs ?? 500;
+  const onInterrupt = options.onInterrupt ?? onSigint;
+  const title = str(ctx, "title");
+  const first = CoordinatorThreadResultSchema.parse(
+    threadId
+      ? await call(COORDINATOR_THREADS_GET_METHOD, { threadId })
+      : await call(COORDINATOR_THREADS_OPEN_METHOD, title ? { title } : {}),
+  );
+  const opened = first.thread;
+  ctx.out(
+    `${threadId ? "thread" : "opened"} ${opened.id}${opened.title ? `  ${inline(opened.title)}` : ""}${opened.status === "closed" ? "  (closed)" : ""}`,
+  );
+
+  // The read position: moved only past a page this CLI consumed, never to a `lastSeq` it was told.
+  let cursor = first.nextCursor;
+  /** The seqs of the messages this CLI sent: the only ones not printed, as they are on screen. */
+  const echo = new Set<number>();
+  const turns = new Map<string, CoordinatorTurnView>();
+  let summary: CoordinatorThreadSummaryView = opened;
+  const consume = (page: CoordinatorThreadResult) => {
+    for (const message of page.thread.messages) {
+      if (echo.delete(message.seq)) continue;
+      for (const line of messageLines(message)) ctx.out(line);
+    }
+    for (const turn of page.thread.turns) turns.set(turn.id, turn);
+    summary = page.thread;
+    cursor = page.nextCursor;
+  };
+  /** Read every page after the cursor, through to the journal's end as the daemon has it now. */
+  const readOn = async () => {
+    for (;;) {
+      const page = CoordinatorThreadResultSchema.parse(
+        await call(COORDINATOR_THREADS_GET_METHOD, { threadId: opened.id, cursor }),
+      );
+      consume(page);
+      if (page.complete) return;
+    }
+  };
+  consume(first);
+  if (!first.complete) await readOn();
+  if (opened.status === "closed") return 0;
+
+  /** Send one message; follow the turn it started until it ends, printing what is said. False: it went wrong. */
+  const send = async (text: string): Promise<boolean> => {
+    const sent = CoordinatorSendResultSchema.parse(await call(COORDINATOR_SEND_METHOD, { threadId: opened.id, text }));
+    // Our own message is already on screen as typed; anything another client wrote before it is not.
+    echo.add(sent.seq);
+    const turnId = sent.turnId;
+    if (!turnId) {
+      await readOn();
+      ctx.out("[orrery] recorded. No coordinator agent answers on this daemon yet.");
+      return true;
+    }
+    let interrupts = 0;
+    /** Set when following must stop: what to say, and whether that is a failure. */
+    let stop: { say: string; failed: boolean } | undefined;
+    const cancel = () => {
+      interrupts++;
+      if (interrupts > 1) {
+        stop ??= { say: `[orrery] stopped following turn ${turnId}; it may still be running`, failed: true };
+        return;
+      }
+      ctx.err("[orrery] cancelling the coordinator's turn...");
+      // Bound to this turn at the daemon: a turn another client started since is never touched.
+      void call(COORDINATOR_CANCEL_TURN_METHOD, { threadId: opened.id, turnId })
+        .then((r) => {
+          const answer = CoordinatorCancelTurnResultSchema.parse(r);
+          if (answer.cancelled) return;
+          if (answer.reason === "ended") ctx.err("[orrery] the turn had already ended; nothing was cancelled");
+          else stop ??= { say: `[orrery] the daemon has no turn ${turnId}; nothing was cancelled`, failed: true };
+        })
+        .catch((error: unknown) => {
+          const why = error instanceof Error ? error.message : String(error);
+          stop ??= { say: `[orrery] could not cancel turn ${turnId}: ${inline(why)}`, failed: true };
+        });
+    };
+    const unlisten = onInterrupt(cancel);
+    try {
+      for (;;) {
+        await readOn();
+        const turn = turns.get(turnId);
+        if (turn && turn.status !== "running") {
+          if (turn.status !== "completed")
+            ctx.out(
+              `[orrery] the coordinator's turn ended: ${turn.status}${turn.code ? ` (${inline(turn.code)})` : ""}`,
+            );
+          return true;
+        }
+        if (stop) {
+          ctx.err(stop.say);
+          return !stop.failed;
+        }
+        if (summary.status === "closed") return true;
+        await sleep(pollMs);
+      }
+    } finally {
+      unlisten();
+    }
+  };
+
+  const message = str(ctx, "message");
+  if (message !== undefined) return (await send(message)) ? 0 : 1;
+
+  const input = options.input ?? process.stdin;
+  const interactive = (input as { isTTY?: boolean }).isTTY === true;
+  const rl = readline.createInterface({
+    input,
+    ...(interactive ? { output: process.stdout } : {}),
+    terminal: interactive,
+  });
+  if (interactive) ctx.out("Type a message. /close closes the thread; /quit leaves it open.");
+  try {
+    if (interactive) rl.setPrompt("> ");
+    if (interactive) rl.prompt();
+    for await (const raw of rl) {
+      const line = raw.trim();
+      if (line === "/quit") break;
+      if (line === "/close") {
+        const closed = CoordinatorThreadResultSchema.parse(
+          await call(COORDINATOR_THREADS_CLOSE_METHOD, { threadId: opened.id }),
+        ).thread;
+        ctx.out(`closed ${closed.id}`);
+        return 0;
+      }
+      if (line) await send(line);
+      if (interactive) rl.prompt();
+    }
+  } finally {
+    rl.close();
+  }
+  ctx.out(`left ${opened.id} open: resume it with 'orrery coordinator chat ${opened.id}'`);
+  return 0;
+}
