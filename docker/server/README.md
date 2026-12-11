@@ -51,15 +51,17 @@ Dockerfile is architecture-specific.
 
 ## CI and the vulnerability gate (#1864)
 
-`.github/workflows/docker-image.yml` builds the image for `linux/amd64` on `ubuntu-24.04` and
-`linux/arm64` on `ubuntu-24.04-arm`, natively, whenever a pull request or a push to `main`
-changes `docker/`, `tools/docker/`, the bundle tooling or the packages the daemon is built from.
+`.github/workflows/docker-image.yml` builds the image natively, `linux/amd64` on `ubuntu-24.04`,
+whenever a pull request or a push to `main` changes `docker/`, `tools/docker/`, the bundle
+tooling or the packages the daemon is built from. A `linux/arm64` job on `ubuntu-24.04-arm` is
+planned only when the commit's `tools/deploy/server-bundle.py` can assemble `linux-arm64`
+(#1858); otherwise the run builds amd64 alone and says so, and arm64 is not tested by that run.
 Each job assembles an unsigned bundle from the commit, builds with `--unsigned-dev`, runs
 `tools/docker/smoke.mjs` and `tools/docker/hardening-check.mjs`, writes an SPDX SBOM with Syft,
-scans with Grype and rebuilds to compare. Container logs, the SBOM and the scan report are kept
-as run artifacts. Another job runs hadolint (`docker/server/hadolint.yaml`) and
-`docker compose config` on every compose file. The arm64 job runs once
-`tools/deploy/server-bundle.py` can assemble `linux-arm64` (#1858).
+scans with Grype, and rebuilds with `--no-cache`: the job fails unless the two builds have the
+same image id. Container logs, the SBOM and the scan report are kept as run artifacts. Another
+job runs hadolint (`docker/server/hadolint.yaml`) and `docker compose config` on every compose
+file.
 
 The gate (`tools/docker/scan-gate.mjs`) fails on a Critical or High finding in an OS package
 that has a fix. Other findings are reported in the job summary. A finding can be allowed only by
@@ -76,8 +78,11 @@ The second form covers only findings in exactly that installed version whose fix
 the weeks between Debian's fix and the next base-digest bump, when new advisories against the same
 version keep arriving. After an entry expires, its findings fail again until someone reviews them.
 Usually the fix is the next base-digest bump (Dependabot) with its `debian-packages.lock`. Every
-Monday the same workflow scans the newest published image for both architectures and fails on a
-new fixable Critical.
+Monday the same workflow scans the newest published image for both architectures, both pinned to
+the index digest it resolved, and fails on a new fixable Critical. It skips the scan only when
+`tools/docker/published-image.mjs` verifies that nothing is published (each release tag answers
+404, or there is no public repository and no published release records an image); when the
+registry or the release list cannot be read, the run fails instead of passing unscanned.
 
 ## Reproducibility
 
@@ -90,8 +95,9 @@ HTTP) from installing older packages. When Dependabot moves the Debian digest, t
 and prints the new lines; check them and commit them to `debian-packages.lock`. The bundle's
 files carry its commit time, and `build-image.sh` exports with `rewrite-timestamp=true` at
 `SOURCE_DATE_EPOCH`. Two builds from the same inputs give the same image id (the configuration
-digest the CI compares; a pushed manifest's digest also depends on layer compression, and is
-compared once images are pushed, #1864/#1865).
+digest). CI enforces this: it rebuilds with `--no-cache` and fails when the id differs. A pushed
+manifest's digest also depends on layer compression, and is compared once images are pushed
+(#1864/#1865).
 
 ## Run
 
