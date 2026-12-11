@@ -123,6 +123,11 @@ import {
   DevicesRenameParamsSchema,
   DevicesRevokeParamsSchema,
   DevicesSetPolicyParamsSchema,
+  MOBILE_ARTIFACT_METHOD,
+  MOBILE_ATTENTION_METHOD,
+  MOBILE_RUN_METHOD,
+  MOBILE_RUNS_METHOD,
+  MOBILE_SESSION_METHOD,
   MEMORY_ACCEPT_METHOD,
   MEMORY_ADD_METHOD,
   MEMORY_DIGEST_METHOD,
@@ -156,6 +161,7 @@ import {
 import type { RemotesModel } from "./delegation/remotes-model.js";
 import type { MemoryModel } from "./memory-model.js";
 import type { DeviceAdminAuthority, DevicePairingAuthority, DevicesModel } from "./devices-model.js";
+import type { MobileFacade, MobileReadAuthority } from "./mobile-facade.js";
 import {
   SECRETS_CHECK_METHOD,
   JUDGE_STATUS_METHOD,
@@ -315,7 +321,10 @@ import {
 import type { WorkflowInputsModel } from "./workflow-inputs.js";
 import type { AgentModel } from "./agent-model.js";
 import type { ConfigModel } from "./config-model.js";
-import type { ControlModel } from "./control.js";
+import type { ControlModel, OperatorDecisionTarget } from "./control.js";
+import type { OperatorCommandModel } from "./operator-commands.js";
+import type { CancelGuard } from "@orrery/engine";
+import type { RetryAuthority } from "../../core/src/model/admission-retry.js";
 import type { PlanControlModel } from "./plan-control.js";
 import type { PlanModel } from "./plan-model.js";
 import type { ReadModel, RunListScope } from "./read-model.js";
@@ -392,10 +401,33 @@ export interface MethodContext {
         pairing(invocation: MethodContext): DevicePairingAuthority;
       }
     | undefined;
+  /**
+   * The mobile read facade (#472), present only while the `mobile-companion` flag is on and the
+   * daemon has the sources it reads. `authority` resolves the device the transport verified, as
+   * it is each time it is asked.
+   */
+  mobile?: { facade: MobileFacade; authority(invocation: MethodContext): MobileReadAuthority } | undefined;
   operatorMutations?: OperatorMutationComposition | undefined;
   /** Internal exact decision guard; never parsed from legacy RPC params. */
-  operatorDecisionTarget?:
-    { runId: string; requestId: string; stepRunId: string; kind: "decision" | "live" } | undefined;
+  operatorDecisionTarget?: OperatorDecisionTarget | undefined;
+  /** Internal keyed cancel guard and correlation (#474); never parsed from legacy RPC params. */
+  operatorCancelGuard?: CancelGuard | undefined;
+  /**
+   * Keyed `operator.answer` and `operator.cancel` and `operator.commandStatus` (#474): their
+   * claims in the shared retry journal. Absent without one; the unkeyed aliases need none.
+   */
+  operatorCommands?: OperatorCommandModel | undefined;
+  /**
+   * The keyed commands' retry authority for an invocation: its principal and persistent
+   * workspace, and a check, repeated at every step and under the run's lease, of the credential
+   * as it is now, the grant and access to the command's run.
+   */
+  operatorCommandAuthority?:
+    | ((
+        invocation: MethodContext,
+        permission: "inputs.answer" | "runs.control",
+      ) => Promise<RetryAuthority<{ runId: string }>>)
+    | undefined;
   admissionExecution?:
     ((invocation: MethodContext, runId: string) => Promise<RunsGetResult["admissionExecution"]>) | undefined;
   continuationAdmissions?: ContinuationAdmissionModel | undefined;
@@ -857,7 +889,7 @@ export const runsResume: Method<RunsResumeParams, RunsResumeResult> = {
 /** `runs.cancel`: close a run and the children it is waiting on. */
 export const runsCancel: Method<RunsCancelParams, RunsCancelResult> = {
   params: RunsCancelParamsSchema,
-  handle: (params, ctx) => control(ctx).cancelRun(params, ctx.mutationActor),
+  handle: (params, ctx) => control(ctx).cancelRun(params, ctx.mutationActor, ctx.operatorCancelGuard),
 };
 
 /** `runs.liveSession` (#1144): a running step's live session and its diagnostics. */
@@ -1282,6 +1314,19 @@ export function methodsFor(ctx: MethodContext): MethodTable {
       params: DevicesSetPolicyParamsSchema,
       handle: (p: z.infer<typeof DevicesSetPolicyParamsSchema>, call) => model.setPolicy(p, admin(call)),
     };
+  }
+  if (ctx.mobile) {
+    const mobile = ctx.mobile;
+    const facade = mobile.facade;
+    const authority = (call: MethodContext) => mobile.authority(call);
+    // Parameters are read by the facade, after it has established who is asking, and a refusal
+    // of them is its fixed error: nothing of a caller's input is echoed back.
+    const params = z.unknown();
+    table[MOBILE_SESSION_METHOD] = { params, handle: (p, call) => facade.session(p, authority(call)) };
+    table[MOBILE_RUNS_METHOD] = { params, handle: (p, call) => facade.runs(p, authority(call)) };
+    table[MOBILE_RUN_METHOD] = { params, handle: (p, call) => facade.oneRun(p, authority(call)) };
+    table[MOBILE_ATTENTION_METHOD] = { params, handle: (p, call) => facade.attention(p, authority(call)) };
+    table[MOBILE_ARTIFACT_METHOD] = { params, handle: (p, call) => facade.artifact(p, authority(call)) };
   }
   if (ctx.hostResourceRead) {
     table["operator.hostResources"] = {

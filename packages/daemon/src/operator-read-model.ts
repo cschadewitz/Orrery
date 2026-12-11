@@ -1,4 +1,5 @@
 /** Authorized bounded projections; never accepts a caller-selected principal or raw config RPC. */
+import { presentationRevision } from "./operator-commands.js";
 import { createHmac, randomBytes, timingSafeEqual } from "node:crypto";
 import { isDeepStrictEqual } from "node:util";
 import {
@@ -11,6 +12,7 @@ import {
   validateWorkflowInputs,
   redactWorkflowInputSchema,
   type OrreryEvent,
+  type StepStatus,
   type WorkflowDefinition,
   type WorkflowInputDeclaration,
   type WorkflowInputSchema,
@@ -29,9 +31,11 @@ import {
   OPERATOR_ROW_BYTES,
   ProtocolFault,
   displayStatusForRun,
+  displayStatusForStep,
   legacyOperations,
   legacyVersionField,
   type ArtifactsGetResult,
+  type DisplayStatus,
 } from "@orrery/protocol";
 import {
   OperatorArtifactParamsSchema,
@@ -770,6 +774,17 @@ export function operatorEventCollections(options: {
                 options: p.options,
                 at: event.at,
                 ...(live ? { live: { target: live, state: options.liveState?.(live) ?? "owner-unavailable" } } : {}),
+                ...(live
+                  ? {}
+                  : {
+                      presentationRevision: presentationRevision({
+                        runId,
+                        stepRunId: p.stepRunId,
+                        id: p.requestId,
+                        kind: p.kind,
+                        requestedAt: event.at,
+                      }),
+                    }),
                 // An agent's question is answered with content that fits its form, so the form
                 // is shown (as recorded, redactions included); the rest of the context is not.
                 ...(form ? { form } : {}),
@@ -862,6 +877,156 @@ export function operatorEventCollections(options: {
 async function eventRevision(events: EventStore, runId: string): Promise<string> {
   const [last] = await events.readRange(runId, { before: Number.MAX_SAFE_INTEGER, limit: 1 });
   return last ? `${last.id}:${last.seq}` : "empty";
+}
+
+/** One step of a run, as identity, status and time: nothing a step read, said or failed with. */
+export interface RunStepIndexRow {
+  stepRunId: string;
+  nodeId: string;
+  status: DisplayStatus;
+  updatedAt: string;
+}
+/** One artifact a run recorded, as a reference: never its name, its path or its body. */
+export interface RunArtifactIndexRow {
+  artifactId: string;
+  stepRunId: string;
+  mediaType: string;
+  version: number;
+  contentHash?: string;
+}
+export interface RunDetailIndex {
+  /** The run's last event when the index was read: its position and its time. */
+  observedSeq: number;
+  updatedAt: string;
+  /** In the order the steps were scheduled. The most recently changed, when there are too many. */
+  steps: RunStepIndexRow[];
+  stepsTruncated: boolean;
+  /** In the order they were recorded. The latest, when there are too many. */
+  artifacts: RunArtifactIndexRow[];
+  artifactsTruncated: boolean;
+}
+
+/** A run's last event, as its position and time. `undefined` for a run with no log. */
+export async function runHead(
+  events: EventStore,
+  runId: string,
+): Promise<{ observedSeq: number; updatedAt: string } | undefined> {
+  const [last] = await events.readRange(runId, { before: Number.MAX_SAFE_INTEGER, limit: 1 });
+  return last ? { observedSeq: last.seq, updatedAt: last.at } : undefined;
+}
+
+const STEP_INDEX_TYPES = [
+  "step.scheduled",
+  "step.started",
+  "step.waiting",
+  "step.completed",
+  "step.failed",
+  "step.cancelled",
+  "step.skipped",
+  "artifact.recorded",
+] as const;
+
+/**
+ * The step and artifact index of one run for the mobile read facade (#472): at most `limit` of
+ * each, folded from bounded store pages of the step lifecycle and `artifact.recorded` events up
+ * to the run's last event at the time of the call. It copies identifiers, a media type and
+ * times, and folds each step's status with the protocol's one mapping. A step's inputs, result,
+ * error, waiting detail and skip reason, and an artifact's name, kind, path and data, are never
+ * read into it.
+ */
+export async function runDetailIndex(
+  events: EventStore,
+  runId: string,
+  limit: number,
+): Promise<RunDetailIndex | undefined> {
+  const head = await runHead(events, runId);
+  if (!head) return undefined;
+  const steps = new Map<string, { nodeId: string; status: StepStatus; waitingOn?: string; updatedAt: string }>();
+  const artifacts: RunArtifactIndexRow[] = [];
+  let artifactsTruncated = false;
+  let after = -1;
+  for (;;) {
+    const page = await events.readRange(runId, {
+      after,
+      limit: 100,
+      types: [...STEP_INDEX_TYPES],
+      match: (e) => e.seq <= head.observedSeq,
+    });
+    if (!page.length) break;
+    for (const event of page) {
+      after = event.seq;
+      if (event.type === "artifact.recorded") {
+        const a = event.payload.artifact;
+        artifacts.push({
+          artifactId: a.id,
+          stepRunId: event.payload.stepRunId,
+          mediaType: a.mediaType,
+          version: a.version,
+          ...(a.contentHash !== undefined ? { contentHash: a.contentHash } : {}),
+        });
+        if (artifacts.length > limit) {
+          artifacts.shift();
+          artifactsTruncated = true;
+        }
+        continue;
+      }
+      if (event.type === "step.scheduled") {
+        steps.set(event.payload.stepRunId, {
+          nodeId: event.payload.nodeId,
+          status: "scheduled",
+          updatedAt: event.at,
+        });
+        continue;
+      }
+      const step = "stepRunId" in event.payload ? steps.get(event.payload.stepRunId) : undefined;
+      if (!step) continue;
+      delete step.waitingOn;
+      step.updatedAt = event.at;
+      switch (event.type) {
+        case "step.started":
+          step.status = "running";
+          break;
+        case "step.waiting":
+          step.status = "waiting";
+          step.waitingOn = event.payload.on;
+          break;
+        case "step.completed":
+          step.status = "completed";
+          break;
+        case "step.failed":
+          step.status = "failed";
+          break;
+        case "step.cancelled":
+          step.status = "cancelled";
+          break;
+        case "step.skipped":
+          step.status = "skipped";
+          break;
+        default:
+          break;
+      }
+    }
+  }
+  const all = [...steps].map(([stepRunId, step], order) => ({ stepRunId, order, ...step }));
+  const kept =
+    all.length > limit
+      ? [...all]
+          .sort((a, b) => b.updatedAt.localeCompare(a.updatedAt) || b.order - a.order)
+          .slice(0, limit)
+          .sort((a, b) => a.order - b.order)
+      : all;
+  return {
+    ...head,
+    steps: kept.map((step) => ({
+      stepRunId: step.stepRunId,
+      nodeId: step.nodeId,
+      status: displayStatusForStep(step),
+      updatedAt: step.updatedAt,
+    })),
+    stepsTruncated: all.length > limit,
+    artifacts,
+    artifactsTruncated,
+  };
 }
 
 /** All choices in a page come from the same immutable generation; no executable config escapes. */

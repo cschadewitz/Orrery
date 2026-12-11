@@ -1,6 +1,6 @@
 // The app's root: three tabs, each a navigation stack, with the view-only notice leading every
-// screen. It draws whatever snapshot it is given; where the snapshot comes from (fixtures today,
-// the transport later) is the app shell's business.
+// screen. It draws whatever snapshot it is given; where the snapshot comes from (the fixtures, or
+// a live session through LiveCompanionView) is the app shell's business.
 
 #if canImport(SwiftUI)
 import OrreryDesign
@@ -13,8 +13,16 @@ import UIKit
 #endif
 
 public struct CompanionRootView: View {
-    private let load: @MainActor () -> CompanionSnapshot
-    @State private var snapshot: CompanionSnapshot
+    private let load: (@MainActor () -> CompanionSnapshot)?
+    private let onRetry: (@MainActor () -> Void)?
+    private let onOpenArtifact: (@MainActor (String, String) -> Void)?
+    /// A live session's snapshot, owned by the caller and redrawn whenever it changes.
+    private let external: CompanionSnapshot?
+    /// Bumped by each tapped attention alert: Attention opens at its root.
+    private let attentionRequests: Int
+    /// The Connection screen's line about alerts, when the app has alerts.
+    private let alertsStatus: String?
+    @State private var local: CompanionSnapshot
     @State private var tab: CompanionTab
     @State private var attentionPath: [CompanionRoute]
     @State private var runsPath: [CompanionRoute]
@@ -25,15 +33,45 @@ public struct CompanionRootView: View {
     public init(
         snapshot: CompanionSnapshot,
         initial: (tab: CompanionTab, path: [CompanionRoute]) = (.attention, []),
-        load: @escaping @MainActor () -> CompanionSnapshot
+        load: @escaping @MainActor () -> CompanionSnapshot,
+        attentionRequests: Int = 0
     ) {
         self.load = load
+        self.onRetry = nil
+        self.onOpenArtifact = nil
+        self.external = nil
+        self.attentionRequests = attentionRequests
+        self.alertsStatus = nil
         Self.styleSystemBars()
-        _snapshot = State(initialValue: snapshot)
+        _local = State(initialValue: snapshot)
         _tab = State(initialValue: initial.tab)
         _attentionPath = State(initialValue: initial.tab == .attention ? initial.path : [])
         _runsPath = State(initialValue: initial.tab == .runs ? initial.path : [])
     }
+
+    /// A live session's root: `snapshot` is redrawn as it changes; Retry and opening an artifact
+    /// are handed to the session, and both are only ever reads.
+    public init(
+        live snapshot: CompanionSnapshot,
+        onRetry: @escaping @MainActor () -> Void,
+        onOpenArtifact: @escaping @MainActor (String, String) -> Void,
+        attentionRequests: Int = 0,
+        alertsStatus: String? = nil
+    ) {
+        self.load = nil
+        self.onRetry = onRetry
+        self.onOpenArtifact = onOpenArtifact
+        self.external = snapshot
+        self.attentionRequests = attentionRequests
+        self.alertsStatus = alertsStatus
+        Self.styleSystemBars()
+        _local = State(initialValue: snapshot)
+        _tab = State(initialValue: .attention)
+        _attentionPath = State(initialValue: [])
+        _runsPath = State(initialValue: [])
+    }
+
+    private var snapshot: CompanionSnapshot { external ?? local }
 
     public var body: some View {
         TabView(selection: $tab) {
@@ -53,16 +91,19 @@ public struct CompanionRootView: View {
             .tag(CompanionTab.runs)
 
             NavigationStack {
-                ConnectionScreen(snapshot: snapshot, onRetry: { retry() })
+                ConnectionScreen(snapshot: snapshot, alertsStatus: alertsStatus, onRetry: { retry() })
             }
             .tabItem { Label(CompanionTab.connection.title, systemImage: "antenna.radiowaves.left.and.right") }
             .tag(CompanionTab.connection)
         }
         .tint(Color.orrery(.accent))
+        .onChange(of: attentionRequests) {
+            tab = .attention
+            attentionPath = []
+        }
         // Every screen leads with the view-only notice (ScreenColumn draws it).
         .environment(\.viewOnlyNotice, ViewOnlyNoticeContext(synthetic: snapshot.isSynthetic))
     }
-
 
     /// The tab bar in the tokens: the raised ground of the cards, ink for the tabs not chosen,
     /// the accent for the chosen one, and the waiting count on status-waiting (rule 6). The
@@ -94,7 +135,11 @@ public struct CompanionRootView: View {
     }
 
     private func retry() {
-        snapshot = load()
+        if let load {
+            local = load()
+        } else {
+            onRetry?()
+        }
     }
 
     @ViewBuilder
@@ -106,6 +151,7 @@ public struct CompanionRootView: View {
             RunDetailScreen(snapshot: snapshot, runId: runId)
         case .artifact(let runId, let artifactId):
             ArtifactScreen(snapshot: snapshot, runId: runId, artifactId: artifactId)
+                .onAppear { onOpenArtifact?(runId, artifactId) }
         }
     }
 }

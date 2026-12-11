@@ -2,16 +2,18 @@
  * The mobile companion's read contract, v1 (#472; incubating flag `mobile-companion`).
  *
  * A paired phone reads the daemon through `mobile.*` methods that answer one packet each, and
- * hears `mobile.invalidated` when something it read went stale. This module is that contract and
- * nothing else: the packet schemas, the limits, and the strict decoder a consumer puts in front
- * of them. It registers no method. The daemon's facade and the method table come later in the
- * workstream, so nothing here is reachable over the wire yet.
+ * hears `mobile.invalidated` when something it read went stale. This module is that contract:
+ * the method names, the packet schemas, the limits, the errors a read may answer with, and the
+ * strict decoder a consumer puts in front of them. The daemon's facade
+ * (`packages/daemon/src/mobile-facade.ts`) answers the five read methods as of protocol 2.121,
+ * only with the flag on and only to a device credential holding `mobile.read`. The
+ * `mobile.invalidated` feed is not served yet.
  *
- * | Method (reserved, not registered) | Answers |
+ * | Method | Answers |
  * | --- | --- |
  * | `mobile.session {}` | `session` |
- * | `mobile.runs { status?, cursor?, limit? }` | `runs` |
- * | `mobile.run { runId }` | `runs`, one item |
+ * | `mobile.runs { status?, cursor?, limit? }` | `runs`, newest first, each run's detail `omitted` |
+ * | `mobile.run { runId }` | `runs`, one item, with its steps and artifact references |
  * | `mobile.attention { cursor?, limit? }` | `attention` |
  * | `mobile.artifact { runId, artifactId }` | `artifact` |
  *
@@ -25,9 +27,9 @@
  *   integer field takes only the integer lexical form: `1.0`, `1e2` and `1e-400` are refused
  *   there, whatever double they would round to. `-0` is read as `0`.
  * - **Additive fields decode and are dropped.** A schema here is an allowlist: a field it does
- *   not name never reaches a screen, a cache or a log. The daemon facade, when it exists, must
- *   send the parsed output of these schemas, not the value it validated, so that a field not
- *   named here cannot leave the daemon either.
+ *   not name never reaches a screen, a cache or a log. The daemon facade sends the parsed output
+ *   of these schemas, not the value it validated, so that a field not named here cannot leave
+ *   the daemon either.
  * - **Unknown enum values fail the packet**, with one exception: an attention item whose `source`
  *   this build does not know becomes a {@link MobileGenericAttentionItem}, a row that can only
  *   say "open on desktop". The other items and the count are untouched. That is the seam later
@@ -35,6 +37,8 @@
  * - **`revision` is opaque**: compare for equality, never order. `asOf` is for presentation.
  * - **A refusal is a fixed reason** ({@link MobileRejectReason}) and at most a path. It never
  *   carries the text that was refused.
+ * - **A failed read is a fixed code** ({@link MOBILE_ERROR_RETRYABLE}) and whether to try again.
+ *   Its message is one fixed sentence per code and is never shown.
  *
  * The same fixtures hold every consumer to this: `packages/protocol/fixtures/mobile-v1/`, read by
  * this package's tests today and meant to be read, by relative path, by the native clients. Its
@@ -76,18 +80,68 @@ export const MOBILE_MAX_CAPABILITIES = 32;
 /** The notification a watching phone receives. It names what to reread and carries no content. */
 export const MOBILE_INVALIDATED = "mobile.invalidated";
 
+export const MOBILE_SESSION_METHOD = "mobile.session";
+export const MOBILE_RUNS_METHOD = "mobile.runs";
+export const MOBILE_RUN_METHOD = "mobile.run";
+export const MOBILE_ATTENTION_METHOD = "mobile.attention";
+export const MOBILE_ARTIFACT_METHOD = "mobile.artifact";
+/** The read methods (protocol 2.121). Each needs a device credential holding `mobile.read`. */
+export const MOBILE_READ_METHODS = [
+  MOBILE_SESSION_METHOD,
+  MOBILE_RUNS_METHOD,
+  MOBILE_RUN_METHOD,
+  MOBILE_ATTENTION_METHOD,
+  MOBILE_ARTIFACT_METHOD,
+] as const;
+export type MobileReadMethod = (typeof MOBILE_READ_METHODS)[number];
+
 /**
- * The capabilities this build knows, and the reserved methods (or, for `watch`, the
+ * The capabilities this build knows, and the methods (or, for `watch`, the
  * notification) each one enables. A session that does not list a capability gets none of its
  * methods called. `mobile.session` needs none. A capability not named here enables nothing.
  */
 export const MOBILE_CAPABILITIES = {
-  runs: ["mobile.runs", "mobile.run"],
-  attention: ["mobile.attention"],
-  artifact: ["mobile.artifact"],
+  runs: [MOBILE_RUNS_METHOD, MOBILE_RUN_METHOD],
+  attention: [MOBILE_ATTENTION_METHOD],
+  artifact: [MOBILE_ARTIFACT_METHOD],
   watch: [MOBILE_INVALIDATED],
 } as const satisfies Record<string, readonly string[]>;
 export type MobileCapability = keyof typeof MOBILE_CAPABILITIES;
+
+/**
+ * Every error code a `mobile.*` read answers with, and whether trying the same read again can
+ * help. A read never answers with another code, and never with text taken from a run, a step,
+ * an agent or the host: the message is one fixed sentence per code, and `details` is exactly
+ * `{ retryable }` (absent on the three `AUTH_*` codes, which the transport and the guard also
+ * send, and which are never retryable).
+ *
+ * A client holds these as its own local states (`fixtures/mobile-v1/local.json`):
+ * `AUTH_REQUIRED` and `AUTH_INVALID` are `REVOKED` (the credential is gone or expired: discard
+ * protected content and pair again), `AUTH_FORBIDDEN` is `DENIED` (this credential may not read
+ * that: discard it, and do not say whether it exists), and `MOBILE_UNAVAILABLE` is `UNAVAILABLE`.
+ * `RUN_NOT_FOUND` and `ARTIFACT_MISSING` say the same thing for a run or an artifact that does
+ * not exist and for one outside the device's scope.
+ */
+export const MOBILE_ERROR_RETRYABLE = {
+  AUTH_REQUIRED: false,
+  AUTH_INVALID: false,
+  AUTH_FORBIDDEN: false,
+  PROTOCOL_MESSAGE: false,
+  RUN_NOT_FOUND: false,
+  ARTIFACT_MISSING: false,
+  MOBILE_UNAVAILABLE: true,
+} as const;
+export type MobileErrorCode = keyof typeof MOBILE_ERROR_RETRYABLE;
+/** The one message each code carries. Fixed words: safe to log, and never shown as content. */
+export const MOBILE_ERROR_MESSAGES: Readonly<Record<MobileErrorCode, string>> = {
+  AUTH_REQUIRED: "authentication required",
+  AUTH_INVALID: "invalid credentials",
+  AUTH_FORBIDDEN: "not permitted",
+  PROTOCOL_MESSAGE: "invalid request",
+  RUN_NOT_FOUND: "run not found",
+  ARTIFACT_MISSING: "artifact not found",
+  MOBILE_UNAVAILABLE: "the mobile read is unavailable; try again",
+};
 
 const id = z.string().min(1).max(MOBILE_ID_LENGTH);
 const name = z.string().min(1).max(MOBILE_NAME_LENGTH);
@@ -287,7 +341,7 @@ export const MOBILE_PACKET_KINDS = Object.keys(PACKET_SCHEMAS) as MobilePacketKi
 export type MobilePacketOf<K extends MobilePacketKind> = z.infer<(typeof PACKET_SCHEMAS)[K]>;
 export type MobilePacket = MobilePacketOf<MobilePacketKind>;
 
-/** The parameters of the reserved read methods, for the facade that will register them. */
+/** The parameters of the read methods. Strict: a member the method does not name is refused. */
 export const MobileSessionParamsSchema = z.strictObject({});
 export const MobileRunsParamsSchema = z.strictObject({
   status: DisplayStatusSchema.optional(),

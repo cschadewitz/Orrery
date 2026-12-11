@@ -87,8 +87,13 @@ export interface Harness {
 export async function harness(
   extra: Partial<TokenAuthOptions> = {},
   backingStores?: Stores,
-  /** More `startDaemon` options: a workspace identity, a devices source, an ingress listener. */
-  daemonExtra: Partial<DaemonOptions> = {},
+  /**
+   * More `startDaemon` options: a workspace identity, a devices source, an ingress listener. A
+   * function is given what the harness built, for options that read its stores or its read model.
+   */
+  daemonExtra:
+    | Partial<DaemonOptions>
+    | ((parts: { stores: Stores; reads: ReadModel; orchestrator: Orchestrator }) => Partial<DaemonOptions>) = {},
 ): Promise<Harness> {
   const clock = new FakeClock();
   const stores = backingStores ?? memoryStores(clock);
@@ -152,7 +157,7 @@ export async function harness(
       audit,
       ...extra,
     },
-    ...daemonExtra,
+    ...(typeof daemonExtra === "function" ? daemonExtra({ stores, reads, orchestrator }) : daemonExtra),
   });
 
   const rpc: Harness["rpc"] = async (token, method, params = {}, headers = {}) => {

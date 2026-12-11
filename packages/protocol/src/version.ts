@@ -502,7 +502,35 @@ export type ProtocolVersion = z.infer<typeof ProtocolVersionSchema>;
  * `hello.methods` lists them. A device credential is refused every other method, `hello`
  * included, with `AUTH_FORBIDDEN`.
  */
-export const PROTOCOL_VERSION: ProtocolVersion = { major: 2, minor: 120 };
+/**
+ * 2.121 (#472, held feature/mobile-companion, protocol block 2.120-2.129) adds the mobile read
+ * facade: `mobile.session`, `mobile.runs`, `mobile.run`, `mobile.attention` and
+ * `mobile.artifact`, each answering one packet of the v1 mobile read contract (`mobile.ts`).
+ * Only a device credential holding the mobile grant `mobile.read` may call them, within that
+ * device's resource scope; every other credential is refused them with `AUTH_FORBIDDEN`, and a
+ * device is still refused every method outside the mobile table. It also adds the error code
+ * `MOBILE_UNAVAILABLE`, whose `details` is `{ retryable: true }`. All behind the incubating flag
+ * `mobile-companion`: with it off a daemon registers none of the methods, so a 2.120 client
+ * sees nothing new. `mobile.invalidated` is still not sent. It also adds the optional
+ * `artifactBodies` (`none` | `allowlisted`) to `DevicePolicy`: artifact body text leaves for a
+ * phone only for an enrollment its owner set to `allowlisted` with `devices.setPolicy`. Absent is
+ * `none`, so every other device gets artifact metadata and no `artifact` capability.
+ */
+/**
+ * 2.125 (#474, from the 2.120-2.129 block) hardens the shared answer and cancel commands. It is
+ * not mobile-specific: the desktop and any coordinator use it. `operator.answer` and
+ * `operator.cancel` take an optional `retry` (the admission retry key): a resubmit with the same
+ * key and body answers the original receipt, a different body under it is `RETRY_CONFLICT`, and
+ * the receipt gains optional `operationId`, `replayed`, `outcome` and `status`. A durable decision
+ * may carry `presentationRevision`, which `inputs.list` (`OpenInputView`) and `operator.page`
+ * input rows now send, and is refused with the new control code `INPUT_STALE` when the request
+ * changed. `operator.commandStatus` (a read) looks a keyed command up by its key without
+ * claiming or recovering it. Additions only: a client that sends no key is answered exactly as
+ * before, an older client strips the new fields, and a 2.77 daemon refuses the unknown `retry`
+ * and `presentationRevision` (strict params), so a client offers them only to a daemon that
+ * lists `operator.commandStatus`.
+ */
+export const PROTOCOL_VERSION: ProtocolVersion = { major: 2, minor: 125 };
 
 /**
  * The previous major this build still speaks, as its last minor, or `undefined` when there is

@@ -41,11 +41,13 @@ export * from "./admission-retry.js";
 export * from "./memory-people.js";
 export * from "./memory-model.js";
 export * from "./devices-model.js";
+export * from "./mobile-facade.js";
 
 export * from "./revision-input.js";
 
 export * from "./operator-read-model.js";
 export * from "./continuation-admission.js";
+export * from "./operator-commands.js";
 
 export * from "./host-resources/index.js";
 export * from "./host-workstreams.js";

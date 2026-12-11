@@ -70,6 +70,7 @@ import { judgeKeyStatus, judgeStatus } from "./judge-status.js";
 import { remotesModel, type RemotesSource } from "./delegation/remotes-model.js";
 import { memoryModel, type MemoryModelOptions } from "./memory-model.js";
 import { DevicesModel } from "./devices-model.js";
+import { MobileFacade, mobileDeviceAuthority, operatorMobileSource } from "./mobile-facade.js";
 import type { DeviceRegistry } from "./auth/devices.js";
 import type { JudgeKeyState } from "@orrery/protocol";
 import {
@@ -344,6 +345,7 @@ export async function startDaemon(opts: DaemonOptions): Promise<DaemonHandle> {
     requestSubmissions: auth.mode === "token" ? opts.requestSubmissions : undefined,
     admissionRetries: auth.mode === "token" ? opts.admissionRetries : undefined,
     continuationAdmissions: auth.mode === "token" ? opts.continuationAdmissions : undefined,
+    operatorCommands: auth.mode === "token" ? opts.operatorCommands : undefined,
     submissionWorkspaceId: opts.submissionWorkspaceId,
     source: opts.source,
     liveInputs: opts.liveInputs,
@@ -713,6 +715,31 @@ export async function startDaemon(opts: DaemonOptions): Promise<DaemonHandle> {
       };
     };
   }
+  if (ctx.operatorCommands && ctx.submissionWorkspaceId && auth.mode === "token") {
+    const workspaceId = ctx.submissionWorkspaceId;
+    ctx.operatorCommandAuthority = async (invocation, permission) => {
+      const bound = principalOf(invocation);
+      const credentialId = bound?.principal.credentialId;
+      if (!bound || !credentialId) throw authRequired();
+      const principalId = bound.principal.id;
+      return {
+        principalId,
+        workspaceId,
+        authorize: async (command) => {
+          const current = auth.credentials.current(credentialId);
+          if (!current.ok) throw authInvalid();
+          const runId = (command as { runId?: unknown } | undefined)?.runId;
+          if (
+            current.principal.id !== principalId ||
+            !holds(current.principal, permission) ||
+            typeof runId !== "string" ||
+            !(await authorizer.runs.allows(current.principal, runId))
+          )
+            throw authForbidden();
+        },
+      };
+    };
+  }
   if (ctx.continuationAdmissions && ctx.submissionWorkspaceId && auth.mode === "token") {
     const workspaceId = ctx.submissionWorkspaceId;
     ctx.continuationAccess = async (invocation) => {
@@ -838,6 +865,34 @@ export async function startDaemon(opts: DaemonOptions): Promise<DaemonHandle> {
       },
     };
   }
+  // The mobile read facade (#472): with the devices source (so only with the flag on), and only
+  // when this daemon has what the facade reads: the operator read sources with a lease store,
+  // and the read model behind `inputs.list`.
+  const mobileReads = ctx.reads;
+  const mobileLeases = opts.operatorSources?.leases;
+  if (opts.devicesSource && opts.operatorSources && mobileLeases && mobileReads && identity && auth.mode === "token") {
+    const sources = opts.operatorSources;
+    // To read, never to act: a run that borrows its readers is visible, and nothing more.
+    const allowsRun = (principal: Principal, runId: string) => authorizer.runs.allows(principal, runId, "read");
+    const authority = mobileDeviceAuthority({ credentials: auth.credentials, registry: opts.devicesSource.registry });
+    ctx.mobile = {
+      facade: new MobileFacade({
+        identity,
+        protocol: PROTOCOL_VERSION,
+        allowsRun,
+        source: operatorMobileSource({
+          target: identity,
+          events: sources.events,
+          leases: mobileLeases,
+          allowsRun,
+          inputs: (scope) => mobileReads.inputsList({}, scope),
+          artifactRun: sources.artifactRun,
+          artifact: sources.artifact,
+        }),
+      }),
+      authority: (invocation) => authority.for(principalOf(invocation)?.principal),
+    };
+  }
   if (opts.hostResourceSource && identity && auth.mode === "token") {
     const resources = new HostResourceReadModel(identity, opts.hostResourceSource);
     ctx.hostResourceRead = (params, invocation) => {
@@ -906,7 +961,7 @@ export async function startDaemon(opts: DaemonOptions): Promise<DaemonHandle> {
         authorizer.checkOperation(latest.principal, method, true, binding.meta);
         return bindPrincipal({ ...invocation }, latest.principal, binding.meta);
       },
-      async invokeLegacy(name, params, invocation, expected) {
+      async invokeLegacy(name, params, invocation, expected, cancelGuard) {
         const binding = principalOf(invocation);
         const credentialId = binding?.principal.credentialId;
         if (!credentialId) throw authRequired();
@@ -919,7 +974,11 @@ export async function startDaemon(opts: DaemonOptions): Promise<DaemonHandle> {
         return method.handle(
           method.params.parse(params),
           bindPrincipal(
-            { ...invocation, ...(expected ? { operatorDecisionTarget: expected } : {}) },
+            {
+              ...invocation,
+              ...(expected ? { operatorDecisionTarget: expected } : {}),
+              ...(cancelGuard ? { operatorCancelGuard: cancelGuard } : {}),
+            },
             latest.principal,
             binding.meta,
           ),
