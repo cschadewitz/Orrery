@@ -69,6 +69,15 @@ import {
   type CoordinatorThreadsGetParams,
   type CoordinatorThreadsListParams,
   type CoordinatorThreadsOpenParams,
+  TRIGGERS_GET_METHOD,
+  TRIGGERS_LIST_METHOD,
+  TRIGGERS_SET_ENABLED_METHOD,
+  TriggersGetResultSchema,
+  TriggersListResultSchema,
+  TriggersSetEnabledResultSchema,
+  type TriggersGetParams,
+  type TriggersListParams,
+  type TriggersSetEnabledParams,
 } from "@orrery/protocol";
 import {
   OPERATOR_HOST_RESOURCES_METHOD,
@@ -542,6 +551,17 @@ export class DaemonClient {
   }
   memoryDeclinePin(params: MemoryDeclinePinParams) {
     return this.call(MEMORY_DECLINE_PIN_METHOD, params, MemoryDeclinePinResultSchema);
+  }
+
+  /** Feedback triggers (#1852): only while `hello.methods` lists them. */
+  triggersList(params: TriggersListParams = {}) {
+    return this.call(TRIGGERS_LIST_METHOD, params, TriggersListResultSchema);
+  }
+  triggersGet(params: TriggersGetParams) {
+    return this.call(TRIGGERS_GET_METHOD, params, TriggersGetResultSchema);
+  }
+  triggersSetEnabled(params: TriggersSetEnabledParams) {
+    return this.call(TRIGGERS_SET_ENABLED_METHOD, params, TriggersSetEnabledResultSchema);
   }
 
   inputsRevise(params: import("@orrery/protocol").InputsReviseParams) {

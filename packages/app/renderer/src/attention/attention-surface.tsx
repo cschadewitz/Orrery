@@ -69,6 +69,8 @@ import { MemorySection } from "./memory-section.js";
 import { CoordinatorSection } from "./coordinator-section.js";
 import type { CoordinatorActions } from "../coordinator/use-coordinator-actions.js";
 import { useMemoryReview } from "./use-memory-review.js";
+import { TriggersSection } from "./triggers-section.js";
+import { useTriggerAttention } from "./use-trigger-attention.js";
 import "./attention.css";
 
 export interface AttentionSurfaceProps {
@@ -110,6 +112,7 @@ export function AttentionSurface({
   const controls = useControls({ onAnswered: answered, withAnswer: feed.revisions?.withAnswer });
   const writability = useWritability();
   const memory = useMemoryReview();
+  const triggers = useTriggerAttention();
   const live = connection === "live";
 
   const waits = state.phase === "ready" ? state.waits : EMPTY_WAITS;
@@ -309,6 +312,7 @@ export function AttentionSurface({
       )}
 
       <MemorySection review={memory} />
+      <TriggersSection state={triggers.state} reload={triggers.reload} onOpenRun={onOpenRun} />
 
       {failures.length > 0 && (
         <section className="orrery-attn__section orrery-attn__failures" aria-label="Failed runs">

@@ -195,6 +195,20 @@ Each of them would reveal or change something the scope hides: the plan links ru
 owners, agent health names claimed work, and the configuration lists everything. `issue`
 rejects such a credential, and the permission check rejects it again at call time.
 
+**Feedback trigger principals (#1852; incubating flag `feedback-triggers`, not a certified
+guard).** Enrolling a repository (`orrery triggers enroll`) issues one restricted principal,
+`feedback-trigger.<bindingId>`, holding exactly `runs.start`, `runs.read`, `artifacts.read` and
+`runs.control`, scoped to the `address-feedback` workflow and its own runs. No token is kept for
+it: only the daemon acts as it, in process, to admit and look up that binding's runs. Every
+authorization step re-reads the binding (enabled, at the revision the batch was sealed under) and
+the credential (exactly that grant); revoking the credential fails admission closed, and the
+binding is suspended with `principal-revoked`. The source and publisher GitHub tokens are not
+grants of this principal or of any agent: they are `secrets:` entries with a purpose pin
+(`feedback-source`, `feedback-publisher`) and a destination, read by the poller and the publisher
+at the moment of use ([feedback-triggers.md](feedback-triggers.md)). The publisher may push only to
+an enrolled pull request's own head branch with an exact expected-head lease, never force, never a
+protected branch; in v1 it holds every push (`verify-provisional`).
+
 The one exception is a scope that names its plans. It may hold `plan.read` and `plan.write`,
 and they apply to the plan methods below for those plans only:
 

@@ -104,6 +104,12 @@ import type {
   MemoryDigestResult,
   MemoryEntryResult,
   MemoryForgetResult,
+  TriggersGetParams,
+  TriggersGetResult,
+  TriggersListParams,
+  TriggersListResult,
+  TriggersSetEnabledParams,
+  TriggersSetEnabledResult,
 } from "@orrery/protocol";
 import { hostResourceFixture, isAfterRunsListCursor, runsListCursor } from "@orrery/protocol";
 import type {
@@ -204,7 +210,10 @@ export type MethodName =
   | "coordinator.send"
   | "coordinator.cancelTurn"
   | "coordinator.actions.list"
-  | "coordinator.actions.decide";
+  | "coordinator.actions.decide"
+  | "triggers.list"
+  | "triggers.get"
+  | "triggers.setEnabled";
 
 type Answer<T> = BridgeResult<T> | Promise<BridgeResult<T>>;
 
@@ -297,6 +306,9 @@ export interface Handlers {
   "coordinator.actions.decide": (
     params: import("@orrery/protocol").CoordinatorActionsDecideParams,
   ) => Answer<import("@orrery/protocol").CoordinatorActionsDecideResult>;
+  "triggers.list": (params: TriggersListParams) => Answer<TriggersListResult>;
+  "triggers.get": (params: TriggersGetParams) => Answer<TriggersGetResult>;
+  "triggers.setEnabled": (params: TriggersSetEnabledParams) => Answer<TriggersSetEnabledResult>;
 }
 
 export interface BridgeCall {
@@ -918,9 +930,17 @@ const defaults: Handlers = {
   // The action gate (#1886): nothing proposed. Not in `HELLO.methods` either.
   "coordinator.actions.list": () => ok({ actions: [], total: 0, asOf: AS_OF }),
   "coordinator.actions.decide": ({ threadId }) => err("COORDINATOR_INVALID", `no coordinator thread ${threadId}`),
+  // Feedback triggers (#1852, incubating): nothing enrolled. Not in `HELLO.methods`, so the
+  // Runs surface shows no Triggers view unless a test lists the methods.
+  "triggers.list": () => ok({ triggers: [], asOf: AS_OF }),
+  "triggers.get": ({ bindingId }) => err("TRIGGER_NOT_FOUND", `no feedback trigger ${bindingId}`),
+  "triggers.setEnabled": ({ bindingId }) => err("TRIGGER_NOT_FOUND", `no feedback trigger ${bindingId}`),
 };
 
 /** A fake `window.orrery`. Nothing is installed until `install()` is called. */
+/** The connection binding the fake's `triggers.list` answers with, as the main process would. */
+export const FAKE_TRIGGERS_BINDING = "fake-connection";
+
 export function fakeBridge(options: FakeBridgeOptions = {}): FakeBridge {
   const handlers: Handlers = { ...defaults };
   const calls: BridgeCall[] = [];
@@ -1091,6 +1111,23 @@ export function fakeBridge(options: FakeBridgeOptions = {}): FakeBridge {
       // was read under and a decision on a moved target or grant never reaches a handler.
       actionsList: (params = {}) => bound(() => listBound(actionsBinding, daemonActions, params)),
       actionsDecide: (params) => bound(() => decideBound(actionsBinding, daemonActions, params)),
+    },
+    triggers: {
+      // Answered with the connection binding the main process adds (`main/triggers-binding.ts`).
+      list: (params = {}) =>
+        (call("triggers.list", params) as Promise<BridgeResult<TriggersListResult>>).then((result) =>
+          result.ok ? { ok: true as const, result: { ...result.result, binding: FAKE_TRIGGERS_BINDING } } : result,
+        ),
+      // As the main process does (`main/triggers-binding.ts`): a detail read needs the list's binding,
+      // which the daemon never sees.
+      get: ({ binding, ...params }) =>
+        binding === FAKE_TRIGGERS_BINDING
+          ? (call("triggers.get", params) as Promise<BridgeResult<TriggersGetResult>>)
+          : Promise.resolve({
+              ok: false as const,
+              error: { code: "CONNECTION_STALE", message: "The connection changed since this was shown." },
+            }),
+      setEnabled: (params) => call("triggers.setEnabled", params) as Promise<BridgeResult<TriggersSetEnabledResult>>,
     },
     claims: {
       list: (params = {}) => call("claims.list", params) as Promise<BridgeResult<ClaimsListResult>>,

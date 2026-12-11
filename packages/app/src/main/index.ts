@@ -73,6 +73,7 @@ import { basename, dirname, join } from "node:path";
 import { existsSync, readFileSync, statSync } from "node:fs";
 import { windowIcon } from "./window-icon.js";
 import { carryLegacyUserData } from "./legacy-user-data.js";
+import { windowsDirectory, windowsPrivateChild, windowsWrite } from "@orrery/protocol/first-run-fence";
 import { removeLegacyUpdaterCache } from "./legacy-updater-cache.js";
 import { revealWarning, revealWhenReady } from "./window-reveal.js";
 import { fileURLToPath } from "node:url";
@@ -138,17 +139,37 @@ import { StoreSwitchRestart, takeStoreSwitchRequest, writeStoreSwitchRequest } f
 import { storeRoot, Workspace } from "./workspace.js";
 import { Fleet, alertScope, labelAlerts, type FleetTarget, type FocusedMachine } from "./fleet.js";
 import { shownBindings, TailnetPresenceWatch } from "./tailnet-presence.js";
+import { triggersBindingHandlers } from "./triggers-binding.js";
 import { serverTemplateDigests } from "@orrery/protocol/server-workflows";
 import { HostWorkflows } from "./host-workflows.js";
 import { enrollFromTailnet } from "./remote-tailnet-enroll.js";
 import { MAX_WATCHED_PROFILES } from "../preferences/schema.js";
 
+// One running app per settings folder. Taken first, so only the instance that holds it carries
+// settings across below; a second launch never writes there and quits (see `!primary`).
+const primary = app.requestSingleInstanceLock();
+
 // Before anything reads or writes the settings folder: a packaged app's first launch under
 // the new name brings the saved preferences and remote profiles over from the old folder.
 // A failure leaves the new folder as it is and the app starts with defaults.
-if (app.isPackaged) {
+if (app.isPackaged && primary) {
   try {
-    carryLegacyUserData(app.getPath("userData"));
+    carryLegacyUserData(
+      app.getPath("userData"),
+      process.platform === "win32"
+        ? {
+            // First-run setup trusts the receipt on Windows only when it is private to this user.
+            writeReceipt: (target, text) => {
+              // As setup writes its own receipt: a private folder, made here or checked if an
+              // interrupted attempt already made it, then a private write placed by replacement,
+              // so the receipt is either absent or whole. The carry calls this only when absent.
+              if (existsSync(dirname(target))) windowsDirectory(dirname(target));
+              else windowsPrivateChild(dirname(target));
+              windowsWrite(target, text, true);
+            },
+          }
+        : {},
+    );
   } catch (error) {
     console.error(`settings from the previous app name were not copied: ${(error as Error).message}`);
   }
@@ -470,7 +491,6 @@ diagnosticHandle("acknowledgeUnknown", z.object({ operationHandle: opaqueDiagnos
  * the second process exits and hands its command line to this one as `second-instance`
  * (#165); macOS never starts a second process and sends `open-url` instead.
  */
-const primary = app.requestSingleInstanceLock();
 
 const deepLinks = new DeepLinkQueue();
 
@@ -811,6 +831,26 @@ handle("orrery:coordinator.actions.list", (params: Partial<BoundCoordinatorActio
 );
 handle("orrery:coordinator.actions.decide", (params: BoundCoordinatorActionsDecideParams) =>
   decideBound(actionsBinding, client, params),
+);
+// Feedback triggers (#1852): offered by the renderer only while `hello.methods` lists each. The
+// list answers with the binding it was read under, and pause, resume and pause-and-cancel are
+// refused before any client is touched unless they carry that binding and it is still current: an
+// act from a screen read under another daemon or an earlier grant never lands on this one.
+const triggersBound = triggersBindingHandlers({
+  connection: () => {
+    const target = workspace.connectionTarget;
+    return {
+      epoch: target.epoch,
+      authority: connection.authority,
+      ...(target.identity ? { identity: target.identity } : {}),
+    };
+  },
+  client: () => client(),
+});
+handle("orrery:triggers.list", (params: Parameters<typeof triggersBound.list>[0]) => triggersBound.list(params));
+handle("orrery:triggers.get", (params: Parameters<typeof triggersBound.get>[0]) => triggersBound.get(params));
+handle("orrery:triggers.setEnabled", (params: Parameters<typeof triggersBound.setEnabled>[0]) =>
+  triggersBound.setEnabled(params),
 );
 handle("orrery:runs.cancel", (params: Parameters<DaemonClient["runsCancel"]>[0]) => client().runsCancel(params));
 handle("orrery:runs.resume", (params: Parameters<DaemonClient["runsResume"]>[0]) => client().runsResume(params));
