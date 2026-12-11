@@ -9,7 +9,7 @@
  * cannot be reached by anyone until somebody decides who may call it. Reads are not exempt
  * and neither is anything that "only" reports a capability.
  */
-import type { Permission } from "./principal.js";
+import type { MobilePermission, Permission } from "./principal.js";
 
 /**
  * What a call is aimed at, which decides how the guard checks it (guard.ts):
@@ -62,7 +62,24 @@ export interface OperationSpec {
   audit?: "mutation" | "decision";
   /** The method is reserved for a story that has not shipped; nothing registers it yet. */
   reserved?: true;
+  /**
+   * A device-audience operation (#472): only a device principal holding this mobile grant may
+   * call it, and `permission` is `null`. It is `MOBILE_OPERATIONS[method]`, repeated here so the
+   * one inventory says who may call every method.
+   */
+  mobile?: MobilePermission;
 }
+
+/**
+ * The audience fence's table (#472): every method a device credential may call, and the mobile
+ * grant each needs. A device principal is refused every method that is not here, before its
+ * params are read, whatever its record says; a principal that is not a device is refused every
+ * method that is. For now it holds the pairing side only. The read facade adds `mobile.*`.
+ */
+export const MOBILE_OPERATIONS: Readonly<Record<string, MobilePermission>> = {
+  "devices.pairClaim": "mobile.pair",
+  "devices.pairStatus": "mobile.pair",
+};
 
 /** The method string reserved by #330 for preflight validation of launch inputs. */
 export const WORKFLOWS_VALIDATE_INPUTS_OPERATION = "workflows.validateInputs";
@@ -345,6 +362,19 @@ export const OPERATIONS: Readonly<Record<string, OperationSpec>> = {
   "memory.reject": { permission: "memory.write", resource: "none", audit: "mutation" },
   "memory.undo": { permission: "memory.write", resource: "none", audit: "mutation" },
   "memory.declinePin": { permission: "memory.write", resource: "none", audit: "mutation" },
+
+  // Mobile devices (#472, incubating flag `mobile-companion`): answered only with the flag on.
+  // Pairing, the inventory and revocation are the owner's; the claim and the status poll are
+  // the phone's, under the pairing credential's one mobile grant (`MOBILE_OPERATIONS`).
+  "devices.pairBegin": { permission: "devices.manage", resource: "none", audit: "mutation" },
+  "devices.pairConfirm": { permission: "devices.manage", resource: "none", audit: "decision" },
+  "devices.list": { permission: "devices.manage", resource: "none" },
+  "devices.rename": { permission: "devices.manage", resource: "none", audit: "mutation" },
+  "devices.revoke": { permission: "devices.manage", resource: "none", audit: "mutation" },
+  "devices.setPolicy": { permission: "devices.manage", resource: "none", audit: "mutation" },
+  "devices.pairClaim": { permission: null, resource: "none", audit: "mutation", mobile: "mobile.pair" },
+  // Not audited per call: a phone polls it. Delivery of the credential is recorded by the model.
+  "devices.pairStatus": { permission: null, resource: "none", mobile: "mobile.pair" },
 
   // Store-wide subscriptions are open to any principal: each notification is gated on its own
   // (guard.ts `notificationGate`). A run-scoped one needs `runs.read` and the run.

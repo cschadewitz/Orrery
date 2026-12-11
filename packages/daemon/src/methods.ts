@@ -107,6 +107,22 @@ import type { Maintenance } from "./maintenance.js";
 import { featureEnabled, OrreryError, type MutationActor } from "@orrery/core";
 import {
   REMOTES_ENROLL_METHOD,
+  DEVICES_LIST_METHOD,
+  DEVICES_PAIR_BEGIN_METHOD,
+  DEVICES_PAIR_CLAIM_METHOD,
+  DEVICES_PAIR_CONFIRM_METHOD,
+  DEVICES_PAIR_STATUS_METHOD,
+  DEVICES_RENAME_METHOD,
+  DEVICES_REVOKE_METHOD,
+  DEVICES_SET_POLICY_METHOD,
+  DevicesListParamsSchema,
+  DevicesPairBeginParamsSchema,
+  DevicesPairClaimParamsSchema,
+  DevicesPairConfirmParamsSchema,
+  DevicesPairStatusParamsSchema,
+  DevicesRenameParamsSchema,
+  DevicesRevokeParamsSchema,
+  DevicesSetPolicyParamsSchema,
   MEMORY_ACCEPT_METHOD,
   MEMORY_ADD_METHOD,
   MEMORY_DIGEST_METHOD,
@@ -139,6 +155,7 @@ import {
 } from "@orrery/protocol";
 import type { RemotesModel } from "./delegation/remotes-model.js";
 import type { MemoryModel } from "./memory-model.js";
+import type { DeviceAdminAuthority, DevicePairingAuthority, DevicesModel } from "./devices-model.js";
 import {
   SECRETS_CHECK_METHOD,
   JUDGE_STATUS_METHOD,
@@ -366,6 +383,18 @@ export interface MethodContext {
    * the guard bound to it, never one from the params.
    */
   memory?: MemoryModel | undefined;
+  /**
+   * Device pairing, inventory and revocation (#472), present only while the `mobile-companion`
+   * flag is on. `admin` and `pairing` resolve the caller the transport verified, as it is now:
+   * the owner holding `devices.manage`, or the phone's pairing credential.
+   */
+  devices?:
+    | {
+        model: DevicesModel;
+        admin(invocation: MethodContext): DeviceAdminAuthority;
+        pairing(invocation: MethodContext): DevicePairingAuthority;
+      }
+    | undefined;
   operatorMutations?: OperatorMutationComposition | undefined;
   /** Internal exact decision guard; never parsed from legacy RPC params. */
   operatorDecisionTarget?: OperatorDecisionTarget | undefined;
@@ -1238,6 +1267,41 @@ export function methodsFor(ctx: MethodContext): MethodTable {
         handle: (p: z.infer<typeof MemoryDeclinePinParamsSchema>, call) => memory.declinePin(p, call.mutationActor),
       };
     }
+  }
+  if (ctx.devices) {
+    const devices = ctx.devices;
+    const model = devices.model;
+    const admin = (call: MethodContext) => devices.admin(call);
+    const pairing = (call: MethodContext) => devices.pairing(call);
+    table[DEVICES_PAIR_BEGIN_METHOD] = {
+      params: DevicesPairBeginParamsSchema,
+      handle: (p: z.infer<typeof DevicesPairBeginParamsSchema>, call) => model.pairBegin(p, admin(call)),
+    };
+    table[DEVICES_PAIR_CLAIM_METHOD] = {
+      params: DevicesPairClaimParamsSchema,
+      handle: (p: z.infer<typeof DevicesPairClaimParamsSchema>, call) => model.pairClaim(p, pairing(call)),
+    };
+    table[DEVICES_PAIR_CONFIRM_METHOD] = {
+      params: DevicesPairConfirmParamsSchema,
+      handle: (p: z.infer<typeof DevicesPairConfirmParamsSchema>, call) => model.pairConfirm(p, admin(call)),
+    };
+    table[DEVICES_PAIR_STATUS_METHOD] = {
+      params: DevicesPairStatusParamsSchema,
+      handle: (p: z.infer<typeof DevicesPairStatusParamsSchema>, call) => model.pairStatus(p, pairing(call)),
+    };
+    table[DEVICES_LIST_METHOD] = { params: DevicesListParamsSchema, handle: (_p, call) => model.list(admin(call)) };
+    table[DEVICES_RENAME_METHOD] = {
+      params: DevicesRenameParamsSchema,
+      handle: (p: z.infer<typeof DevicesRenameParamsSchema>, call) => model.rename(p, admin(call)),
+    };
+    table[DEVICES_REVOKE_METHOD] = {
+      params: DevicesRevokeParamsSchema,
+      handle: (p: z.infer<typeof DevicesRevokeParamsSchema>, call) => model.revoke(p, admin(call)),
+    };
+    table[DEVICES_SET_POLICY_METHOD] = {
+      params: DevicesSetPolicyParamsSchema,
+      handle: (p: z.infer<typeof DevicesSetPolicyParamsSchema>, call) => model.setPolicy(p, admin(call)),
+    };
   }
   if (ctx.hostResourceRead) {
     table["operator.hostResources"] = {

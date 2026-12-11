@@ -108,6 +108,15 @@ Each `deliver` step names a fixture or case id. `generation` and `ticket` model 
 request ordering; the server issues neither. The `expected` lines are what a client's reducer
 and screens must do. This package checks only that every reference resolves.
 
+Two optional step fields:
+
+- `resource` on a `begin-read` step names what that ticket reads: `session`, `runs` or
+  `attention`. A reply on the ticket for any other resource is dropped. Without it, the ticket
+  reads the resource of the first reply the scenario delivers on it.
+- `changes` on a `deliver` step is applied to the delivered fixture before it is sent, in the
+  shape `cases.json` uses (`path`, then `value` or `remove`). It varies one reply, such as its
+  `context.policyRevision`, without a case of its own.
+
 ## History
 
 These files began as the preparation for the read-only pilot

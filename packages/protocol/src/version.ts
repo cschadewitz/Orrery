@@ -484,10 +484,23 @@ export type ProtocolVersion = z.infer<typeof ProtocolVersionSchema>;
  * store an operator compacted ever sends it, so a 2.76 peer sees it only from such a store.
  */
 /**
- * Numbering for the mobile companion workstream (milestone 24, #472-#478): its additions take
- * the block 2.120-2.129, reserved for `feature/mobile-companion`, so they never collide with
- * main's or another held branch's; they move above main's when the work lands. A minor in the
- * block says the workstream's own earlier minors are present, not main's between 2.77 and it.
+ * Numbering on the held mobile companion branch (`feature/mobile-companion`, #472 to #478): its
+ * additions take 2.120 to 2.129, a block reserved so they never collide with main's or another
+ * held branch's, and they are renumbered above main's when the branch merges. Until then only
+ * that branch's builds carry 2.120 and up, and nothing between 2.78 and 2.119 is implied by them.
+ */
+/**
+ * 2.120 (#472, held feature/mobile-companion, protocol block 2.120-2.129) adds device pairing,
+ * inventory and revocation: `devices.pairBegin`, `devices.pairConfirm`, `devices.list`,
+ * `devices.rename`, `devices.revoke` and `devices.setPolicy` under the new workspace permission
+ * `devices.manage`, and `devices.pairClaim` and `devices.pairStatus` for a phone's single-use
+ * pairing credential. `devices.pairStatus` delivers the device credential only against a `proof`:
+ * the confirmed device key's signature over a nonce from its `confirmed` answer, the pairing,
+ * the enrollment and the workspace. It also adds the error codes `DEVICE_PAIRING` and `DEVICE_NOT_FOUND`. All
+ * behind the incubating flag `mobile-companion`: with it off a daemon registers none of the
+ * methods, so a 2.77 client sees nothing new, and a client offers pairing only to a daemon whose
+ * `hello.methods` lists them. A device credential is refused every other method, `hello`
+ * included, with `AUTH_FORBIDDEN`.
  */
 /**
  * 2.125 (#474, from the 2.120-2.129 block) hardens the shared answer and cancel commands. It is
