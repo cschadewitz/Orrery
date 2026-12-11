@@ -15,6 +15,7 @@ import com.schadewitz.orrery.companion.wire.InvalidatedCollection
 import com.schadewitz.orrery.companion.wire.Invalidation
 import com.schadewitz.orrery.companion.wire.Packet
 import com.schadewitz.orrery.companion.wire.PacketKind
+import com.schadewitz.orrery.companion.wire.ReadResource
 import com.schadewitz.orrery.companion.wire.RunSummary
 import com.schadewitz.orrery.companion.wire.RunsPage
 import com.schadewitz.orrery.companion.wire.SessionData
@@ -39,6 +40,9 @@ import com.schadewitz.orrery.companion.wire.checkIdentity
  *    session verifies, so a late answer from the old policy cannot show its data again.
  * 4. Only then is the reply's content applied, and never over newer state of the same run from
  *    the same daemon boot.
+ *
+ * This applies a reply without matching it to a read; a read client delivers replies through the
+ * ticketed overload, which first checks that the reply answers a read still outstanding.
  */
 fun CompanionState.deliver(delivery: Delivery, generation: Long): CompanionState {
     if (generation < this.generation) return this
@@ -81,8 +85,48 @@ private fun CompanionState.reply(decoded: Decoded<Packet>): CompanionState {
     }
 }
 
-/** The client starts a read in [generation]; anything older is now late. */
-fun CompanionState.beginRead(generation: Long): CompanionState = copy(generation = maxOf(this.generation, generation))
+/**
+ * Applies a delivery that arrived on [ticket]. A reply, or a read's sanitized failure, needs an
+ * outstanding read on that ticket for the resource it answers: a duplicate on an answered ticket,
+ * a reply on a ticket never issued or cancelled, and a reply for another resource are dropped
+ * before any state changes, and in the last case the ticket stays open for its own reply. A
+ * refused reply or a failure names no resource, so it answers whichever read the ticket began.
+ * Notifications and connection events answer no read and need no ticket.
+ */
+fun CompanionState.deliver(delivery: Delivery, generation: Long, ticket: String): CompanionState {
+    if (generation < this.generation || trusted == null) return this
+    if (!answersARead(delivery)) return deliver(delivery, generation)
+    val open = outstanding[ticket] ?: return this
+    val answers = resourceOf(delivery)
+    if (answers != null && answers != open) return this
+    return copy(outstanding = outstanding - ticket).deliver(delivery, generation)
+}
+
+/** Whether [delivery] is the answer to a read, which a ticket must match. */
+fun answersARead(delivery: Delivery): Boolean =
+    when (delivery) {
+        is Delivery.Reply -> true
+        is Delivery.Notification -> false
+        is Delivery.Local -> delivery.event is ErrorData
+    }
+
+/** The resource a reply answers, or null when it names none (a refused reply, a failure, or not a reply). */
+fun resourceOf(delivery: Delivery): ReadResource? =
+    ((delivery as? Delivery.Reply)?.decoded as? Decoded.Accepted<Packet>)?.value?.kind?.let(ReadResource::of)
+
+/** The client starts a read in [generation]; anything older is now late, and its reads are cancelled. */
+fun CompanionState.beginRead(generation: Long): CompanionState =
+    if (generation > this.generation) copy(generation = generation, outstanding = emptyMap()) else this
+
+/**
+ * The client starts a read of [resource] on [ticket] in [generation]. A read from a generation
+ * that has already closed starts nothing: its reply would be late.
+ */
+fun CompanionState.beginRead(ticket: String, resource: ReadResource, generation: Long): CompanionState {
+    if (generation < this.generation) return this
+    val next = beginRead(generation)
+    return next.copy(outstanding = next.outstanding + (ticket to resource))
+}
 
 /**
  * The app left the foreground. Artifact bodies are memory-only and go now; what remains is no
@@ -115,7 +159,7 @@ fun CompanionState.advance(seconds: Long): CompanionState {
 fun CompanionState.hints(count: Long): CompanionState =
     when {
         count <= 0 -> this
-        count > HINT_BUFFER -> invalidatedAll().copy(generation = generation + 1)
+        count > HINT_BUFFER -> invalidatedAll().copy(generation = generation + 1, outstanding = emptyMap())
         else -> invalidatedAll()
     }
 
@@ -157,6 +201,7 @@ private fun CompanionState.policyChanged(): CompanionState =
         artifacts = emptyMap(),
         hintedSeq = emptyMap(),
         rediscovering = true,
+        outstanding = emptyMap(),
     )
 
 private fun CompanionState.runs(packet: Packet, page: RunsPage): CompanionState {
@@ -277,6 +322,7 @@ private fun CompanionState.purged(access: Access): CompanionState =
         hintedSeq = emptyMap(),
         failure = null,
         rediscovering = false,
+        outstanding = emptyMap(),
     )
 
 private fun CompanionState.invalidatedAll(): CompanionState =

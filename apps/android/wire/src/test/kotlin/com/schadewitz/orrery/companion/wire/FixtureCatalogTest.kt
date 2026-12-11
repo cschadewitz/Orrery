@@ -59,6 +59,28 @@ class FixtureCatalogTest {
     }
 
     @Test
+    fun `a scenario step's resource and changes are read, and the changes apply to the delivered fixture`() {
+        val policy = catalog.scenarios.single { it.id == "policy-change-before-rediscovery" }
+        assertEquals(ScenarioStep.BeginRead("runs-2", 1, ReadResource.RUNS), policy.steps[3])
+        val changed = policy.steps[4] as ScenarioStep.Deliver
+        assertEquals(listOf(FixtureChange("/context/policyRevision", "\"synthetic-policy-2\"")), changed.changes)
+        val reply = assertIs<Decoded.Accepted<Packet>>(assertIs<Delivery.Reply>(catalog.decode(changed)).decoded)
+        assertEquals("synthetic-policy-2", reply.value.context.policyRevision)
+        assertEquals(PacketKind.RUNS, reply.value.kind)
+        // Without changes the fixture is untouched.
+        val plain = assertIs<Decoded.Accepted<Packet>>(assertIs<Delivery.Reply>(catalog.decode("runs")).decoded)
+        assertEquals("synthetic-policy-1", plain.value.context.policyRevision)
+        // Removing a required member makes the reply refused, the same as a case would.
+        assertIs<Decoded.Rejected>(assertIs<Delivery.Reply>(catalog.decode("runs", listOf(FixtureChange("/context", null)))).decoded)
+        assertFailsWith<IllegalArgumentException> {
+            FixtureCatalog.load(
+                "{}".toByteArray(),
+                scenarios = """[{"id":"x","steps":[{"event":"begin-read","ticket":"t","generation":1,"resource":"writes"}],"expected":[]}]""".toByteArray(),
+            )
+        }
+    }
+
+    @Test
     fun `an unknown id resolves to nothing, and files in the wrong shape are refused`() {
         assertNull(catalog.decode("no-such-fixture"))
         assertFailsWith<IllegalArgumentException> { FixtureCatalog.load("[]".toByteArray()) }

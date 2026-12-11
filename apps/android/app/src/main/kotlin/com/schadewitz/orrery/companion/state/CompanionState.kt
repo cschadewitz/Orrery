@@ -6,6 +6,7 @@ import com.schadewitz.orrery.companion.wire.AttentionRow
 import com.schadewitz.orrery.companion.wire.Capability
 import com.schadewitz.orrery.companion.wire.ConnectionData
 import com.schadewitz.orrery.companion.wire.PacketContext
+import com.schadewitz.orrery.companion.wire.ReadResource
 import com.schadewitz.orrery.companion.wire.RunSummary
 import com.schadewitz.orrery.companion.wire.RunVisibility
 import com.schadewitz.orrery.companion.wire.TrustedEnrollment
@@ -53,9 +54,15 @@ data class CompanionState(
      * verifies, nothing but a session (or an error that purges) is applied.
      */
     val rediscovering: Boolean = false,
+    /**
+     * The reads begun in this generation and not yet answered, by ticket, with what each reads.
+     * A reply is applied only on an open ticket for the resource it answers, and closes it; a
+     * duplicate, or a reply for another resource, changes nothing. A new generation cancels them.
+     */
+    val outstanding: Map<String, ReadResource> = emptyMap(),
 ) {
     override fun toString(): String =
-        "CompanionState(generation=$generation, access=$access, rediscovering=$rediscovering, failure=$failure)"
+        "CompanionState(generation=$generation, access=$access, rediscovering=$rediscovering, failure=$failure, outstanding=${outstanding.size})"
 }
 
 /** What the verified session says this phone may read. */

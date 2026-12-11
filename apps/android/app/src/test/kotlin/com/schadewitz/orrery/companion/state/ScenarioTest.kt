@@ -8,7 +8,9 @@ import com.schadewitz.orrery.companion.wire.AttentionState
 import com.schadewitz.orrery.companion.wire.Capability
 import com.schadewitz.orrery.companion.wire.Completeness
 import com.schadewitz.orrery.companion.wire.FixtureCatalog
+import com.schadewitz.orrery.companion.wire.ReadResource
 import com.schadewitz.orrery.companion.wire.RunStatus
+import com.schadewitz.orrery.companion.wire.ScenarioStep
 import java.io.File
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -28,7 +30,7 @@ class ScenarioTest {
 
     @Test
     fun `every scenario plays and stays synthetic`() {
-        assertTrue(catalog.scenarios.size >= 18)
+        assertTrue(catalog.scenarios.size >= 20)
         assertEquals(TESTED, catalog.scenarios.map { it.id }.toSet(), "a scenario in scenarios.json has no test here")
         for (scenario in catalog.scenarios) {
             val state = play(scenario.id)
@@ -205,6 +207,72 @@ class ScenarioTest {
     }
 
     @Test
+    fun `duplicate-and-wrong-resource-reply drops the duplicate and the misdirected reply before any state changes`() {
+        val states = FixturePlayback.states(catalog, "duplicate-and-wrong-resource-reply")
+        // The runs read was answered, and closed its ticket.
+        val answered = states[2]
+        assertTrue(answered.outstanding.isEmpty())
+        assertEquals(RunStatus.WAITING, answered.runs!!.items.single { it.runId == "synthetic-run-waiting" }.status)
+        // A duplicate on the answered ticket, even one that looks newer, changes nothing.
+        assertEquals(answered, states[3])
+        // A runs reply on the attention ticket changes nothing and leaves that read open for its own reply.
+        val asked = states[4]
+        assertEquals(mapOf("attention-1" to ReadResource.ATTENTION), asked.outstanding)
+        assertEquals(asked, states[5])
+        assertEquals(null, states[5].attention)
+        // Its own reply is then applied and closes the ticket.
+        val state = states.last()
+        assertTrue(state.outstanding.isEmpty())
+        assertEquals(3, assertIs<Listing.Shown<*>>(state.attentionListing()).items.size)
+        assertEquals(answered.runs, state.runs)
+        assertEquals(answered.generation, state.generation)
+    }
+
+    @Test
+    fun `policy-change-before-rediscovery purges on the first reply under the new revision, then reads page one under it`() {
+        val states = FixturePlayback.states(catalog, "policy-change-before-rediscovery")
+        val before = states[3]
+        assertNotNull(before.runs)
+        assertNotNull(before.attention)
+        assertEquals(mapOf("runs-2" to ReadResource.RUNS), before.outstanding)
+        // The first verified reply under the new revision purges protected data and cancels old reads.
+        val changed = states[4]
+        assertEquals(null, changed.runs)
+        assertEquals(null, changed.attention)
+        assertTrue(changed.artifacts.isEmpty())
+        assertTrue(changed.hintedSeq.isEmpty())
+        assertTrue(changed.outstanding.isEmpty())
+        assertEquals(before.generation + 1, changed.generation)
+        assertTrue(changed.rediscovering)
+        // Nothing protected is held until rediscovery confirms the revision; the session still names the old one.
+        assertEquals("synthetic-policy-1", changed.session!!.context.policyRevision)
+        assertEquals(Listing.Loading, changed.runsListing())
+        // Rediscovery confirms the revision without purging or closing the generation again.
+        val rediscovered = states[5]
+        assertEquals("synthetic-policy-2", rediscovered.session!!.context.policyRevision)
+        assertTrue(!rediscovered.rediscovering)
+        assertEquals(changed.generation, rediscovered.generation)
+        assertEquals(null, rediscovered.runs)
+        // Then page one is read under it.
+        val state = states.last()
+        val runs = assertIs<Listing.Shown<*>>(state.runsListing())
+        assertEquals(8, runs.items.size)
+        assertEquals(DataAge.CURRENT, runs.age)
+    }
+
+    @Test
+    fun `every scenario's begin-read resource names what its ticket reads`() {
+        for (scenario in catalog.scenarios) {
+            val states = FixturePlayback.states(catalog, scenario.id)
+            scenario.steps.forEachIndexed { index, step ->
+                val begin = step as? ScenarioStep.BeginRead ?: return@forEachIndexed
+                val resource = begin.resource ?: return@forEachIndexed
+                assertEquals(resource, states[index].outstanding[begin.ticket], "${scenario.id}: ${begin.ticket}")
+            }
+        }
+    }
+
+    @Test
     fun `artifact omission classes survive into the detail screen`() {
         val base = play("happy-read")
         val ref = base.runs!!.items.single { it.runId == "synthetic-run-waiting" }.artifacts.single()
@@ -260,6 +328,8 @@ class ScenarioTest {
                 "buffer-overflow",
                 "quiet-data-is-stale",
                 "incomplete-nested-detail",
+                "duplicate-and-wrong-resource-reply",
+                "policy-change-before-rediscovery",
             )
     }
 }

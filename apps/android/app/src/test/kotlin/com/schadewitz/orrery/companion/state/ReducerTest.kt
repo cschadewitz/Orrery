@@ -10,6 +10,7 @@ import com.schadewitz.orrery.companion.wire.Invalidation
 import com.schadewitz.orrery.companion.wire.InvalidationDecoder
 import com.schadewitz.orrery.companion.wire.Packet
 import com.schadewitz.orrery.companion.wire.PacketDecoder
+import com.schadewitz.orrery.companion.wire.ReadResource
 import com.schadewitz.orrery.companion.wire.RunStatus
 import com.schadewitz.orrery.companion.wire.RunSummary
 import com.schadewitz.orrery.companion.wire.RunsPage
@@ -43,6 +44,40 @@ class ReducerTest {
         assertEquals(Listing.NotPaired, state.attentionListing())
         assertEquals(false, state.connectionView().paired)
         assertEquals(Listing.NotPaired, UnpairedRepository().state.value.runsListing())
+    }
+
+    @Test
+    fun `a reply needs an open ticket for the resource it answers`() {
+        val shown = start.then("session")
+        // Never issued: dropped, and nothing changes.
+        assertSame(shown, shown.deliver(packet("runs"), shown.generation, "never-issued"))
+        // A failure needs a ticket too: an unmatched revocation neither purges nor blocks.
+        assertSame(shown, shown.deliver(packet("revoked"), shown.generation, "never-issued"))
+        val asked = shown.beginRead("runs-1", ReadResource.RUNS, shown.generation)
+        // Another resource's reply leaves the read open.
+        assertSame(asked, asked.deliver(packet("attention"), asked.generation, "runs-1"))
+        val answered = asked.deliver(packet("runs"), asked.generation, "runs-1")
+        assertTrue(answered.outstanding.isEmpty())
+        assertIs<Listing.Shown<*>>(answered.runsListing())
+        // A duplicate on the answered ticket changes nothing.
+        assertSame(answered, answered.deliver(packet("newer-run"), answered.generation, "runs-1"))
+        // A refused reply names no resource, so it answers the read its ticket began.
+        val refused = answered.beginRead("runs-2", ReadResource.RUNS, answered.generation).deliver(packet("unknown-status"), answered.generation, "runs-2")
+        assertTrue(refused.outstanding.isEmpty())
+        // Notifications answer no read and need no ticket.
+        assertTrue(answered.deliver(packet("gap"), answered.generation, "no-ticket").runs!!.invalidated)
+    }
+
+    @Test
+    fun `a new generation cancels the reads still outstanding`() {
+        val asked = start.then("session").beginRead("runs-1", ReadResource.RUNS, 1)
+        val next = asked.beginRead(2)
+        assertTrue(next.outstanding.isEmpty())
+        assertSame(next, next.deliver(packet("runs"), 2, "runs-1"))
+        // A read begun in a closed generation starts nothing.
+        assertSame(next, next.beginRead("late", ReadResource.RUNS, 1))
+        assertTrue(asked.then("revoked").outstanding.isEmpty())
+        assertTrue(asked.hints(HINT_BUFFER + 1).outstanding.isEmpty())
     }
 
     @Test

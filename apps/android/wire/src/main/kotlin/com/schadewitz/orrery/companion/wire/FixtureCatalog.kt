@@ -48,23 +48,36 @@ public class FixtureCatalog private constructor(
         }
 
     /** The fixture or case with this id, decoded; null when the catalog has no such id. */
-    public fun decode(id: String): Delivery? =
-        when (kindOf(id)) {
-            FixtureKind.PACKET -> bytes(id)?.let { Delivery.Reply(PacketDecoder.decode(it)) }
-            FixtureKind.NOTIFICATION -> bytes(id)?.let { Delivery.Notification(InvalidationDecoder.decode(it)) }
-            FixtureKind.LOCAL -> value(id)?.let(LocalEvents::parse)?.let(Delivery::Local)
+    public fun decode(id: String): Delivery? = decode(id, emptyList())
+
+    /** What a scenario's `deliver` step sends: its fixture or case, with the step's own changes applied. */
+    public fun decode(step: ScenarioStep.Deliver): Delivery? = decode(step.fixture, step.changes)
+
+    /**
+     * The fixture or case with this id, with [changes] applied after the case's own, then decoded
+     * like any other delivery; null when the catalog has no such id.
+     */
+    public fun decode(id: String, changes: List<FixtureChange>): Delivery? {
+        val extra = changes.map(::change)
+        return when (kindOf(id)) {
+            FixtureKind.PACKET -> bytes(id, extra)?.let { Delivery.Reply(PacketDecoder.decode(it)) }
+            FixtureKind.NOTIFICATION -> bytes(id, extra)?.let { Delivery.Notification(InvalidationDecoder.decode(it)) }
+            FixtureKind.LOCAL -> value(id, extra)?.let(LocalEvents::parse)?.let(Delivery::Local)
             null -> null
         }
+    }
 
     /**
      * The bytes a consumer decodes for a packet or notification fixture or case: the base with
      * the changes applied, serialized, each `raw` text in place, and `bytePrefix` in front.
      * Null for an unknown id or a local event, which has no bytes.
      */
-    public fun bytes(id: String): ByteArray? {
+    public fun bytes(id: String): ByteArray? = bytes(id, emptyList())
+
+    private fun bytes(id: String, extra: List<Change>): ByteArray? {
         if (kindOf(id) == FixtureKind.LOCAL) return null
         val case = cases[id]
-        val value = value(id) ?: return null
+        val value = value(id, extra) ?: return null
         var text = JsonWriter.write(value)
         case?.changes?.forEachIndexed { index, change ->
             if (change.raw != null) text = text.replace(JsonWriter.write(JsonValue.Str(rawMarker(index))), change.raw)
@@ -72,9 +85,16 @@ public class FixtureCatalog private constructor(
         return (case?.prefix ?: ByteArray(0)) + text.toByteArray(Charsets.UTF_8)
     }
 
-    /** The base with the changes applied; a `raw` change leaves a marker string for [bytes]. */
-    private fun value(id: String): JsonValue? {
-        (packets[id] ?: notifications[id] ?: local[id])?.let { return it }
+    /**
+     * The base with the case's changes applied, then [extra] (a scenario step's, which has no
+     * `raw`); a `raw` change leaves a marker string for [bytes].
+     */
+    private fun value(id: String, extra: List<Change>): JsonValue? {
+        val resolved = (packets[id] ?: notifications[id] ?: local[id]) ?: caseValue(id) ?: return null
+        return extra.fold(resolved) { value, change -> FixturePatch.apply(value, change.pointer, if (change.remove) null else change.value) }
+    }
+
+    private fun caseValue(id: String): JsonValue? {
         val case = cases[id] ?: return null
         val base = packets[case.base] ?: notifications[case.base] ?: local[case.base] ?: return null
         return case.changes.foldIndexed(base) { index, value, change ->
@@ -91,6 +111,14 @@ public class FixtureCatalog private constructor(
     private class Case(val base: String, val changes: List<Change>, val prefix: ByteArray)
 
     private class Change(val pointer: List<String>, val value: JsonValue?, val raw: String?, val remove: Boolean)
+
+    private fun change(step: FixtureChange): Change =
+        Change(
+            pointer = pointer(step.path),
+            value = step.json?.let { parse(it.toByteArray(Charsets.UTF_8)) },
+            raw = null,
+            remove = step.json == null,
+        )
 
     public companion object {
         /** Fixture files hold packets inside cases, so they nest deeper than one packet may. */
@@ -128,6 +156,8 @@ public class FixtureCatalog private constructor(
 
         private fun parse(bytes: ByteArray): JsonValue = StrictJson.parse(bytes, maxDepth = FIXTURE_FILE_DEPTH)
 
+        private fun pointer(path: String): List<String> = path.split('/').drop(1).map { it.replace("~1", "/").replace("~0", "~") }
+
         private fun parseCases(root: JsonValue): Map<String, Case> =
             arr(root).items.associate { item ->
                 val members = obj(item).members
@@ -141,7 +171,7 @@ public class FixtureCatalog private constructor(
                                 val raw = c["raw"]?.let { str(it) }
                                 require(remove || raw != null || c["value"] != null) { "case change without a value" }
                                 Change(
-                                    pointer = str(c["path"]).split('/').drop(1).map { it.replace("~1", "/").replace("~0", "~") },
+                                    pointer = pointer(str(c["path"])),
                                     value = c["value"],
                                     raw = raw,
                                     remove = remove,
@@ -168,14 +198,36 @@ public class FixtureCatalog private constructor(
 
         private fun step(members: Map<String, JsonValue>): ScenarioStep =
             when (val event = str(members["event"])) {
-                "deliver" -> ScenarioStep.Deliver(str(members["fixture"]), str(members["ticket"]), long(members["generation"]))
-                "begin-read" -> ScenarioStep.BeginRead(str(members["ticket"]), long(members["generation"]))
+                "deliver" ->
+                    ScenarioStep.Deliver(
+                        str(members["fixture"]),
+                        str(members["ticket"]),
+                        long(members["generation"]),
+                        changes = members["changes"]?.let { stepChanges(it) }.orEmpty(),
+                    )
+                "begin-read" ->
+                    ScenarioStep.BeginRead(
+                        str(members["ticket"]),
+                        long(members["generation"]),
+                        resource = members["resource"]?.let { ReadResource.parse(str(it)) },
+                    )
                 "background" -> ScenarioStep.Background
                 "foreground" -> ScenarioStep.Foreground(long(members["generation"]))
                 "advance-monotonic-seconds" -> ScenarioStep.AdvanceSeconds(long(members["seconds"]))
                 "notification-hint" -> ScenarioStep.NotificationHint(str(members["route"]))
                 "invalidation-burst" -> ScenarioStep.InvalidationBurst(long(members["count"]))
                 else -> throw IllegalArgumentException("unknown scenario event $event")
+            }
+
+        /** A step's `changes`, in the shape `cases.json` uses: `path`, then `value` or `remove`. */
+        private fun stepChanges(value: JsonValue): List<FixtureChange> =
+            arr(value).items.map { change ->
+                val c = obj(change).members
+                val remove = (c["remove"] as? JsonValue.Bool)?.value == true
+                require(c["raw"] == null) { "a scenario step's change has no raw form" }
+                val json = c["value"]?.let(JsonWriter::write)
+                require(remove != (json != null)) { "a scenario step's change needs a value or remove" }
+                FixtureChange(str(c["path"]), json)
             }
 
         private fun obj(value: JsonValue?): JsonValue.Obj = value as? JsonValue.Obj ?: throw IllegalArgumentException("expected an object")
@@ -203,11 +255,22 @@ public data class Scenario(val id: String, val steps: List<ScenarioStep>, val ex
  * server authority: a delivery from an older generation than the client's current one is late.
  */
 public sealed interface ScenarioStep {
-    /** A fixture or case arrives as the answer to the read [ticket] began. */
-    public data class Deliver(val fixture: String, val ticket: String, val generation: Long) : ScenarioStep
+    /**
+     * A fixture or case arrives as the answer to the read [ticket] began, with [changes] applied
+     * to it first (the step's `changes`, which vary one reply without a case of its own).
+     */
+    public data class Deliver(
+        val fixture: String,
+        val ticket: String,
+        val generation: Long,
+        val changes: List<FixtureChange> = emptyList(),
+    ) : ScenarioStep
 
-    /** The client starts a read. */
-    public data class BeginRead(val ticket: String, val generation: Long) : ScenarioStep
+    /**
+     * The client starts a read. [resource] is what the ticket reads; null means the resource of
+     * the first reply the scenario delivers on it.
+     */
+    public data class BeginRead(val ticket: String, val generation: Long, val resource: ReadResource? = null) : ScenarioStep
 
     /** The app leaves the foreground. */
     public data object Background : ScenarioStep
@@ -223,6 +286,39 @@ public sealed interface ScenarioStep {
 
     /** [count] invalidation hints arrive while reads are pending. */
     public data class InvalidationBurst(val count: Long) : ScenarioStep
+}
+
+/**
+ * One change a scenario step makes to the fixture it delivers: set the value at [path] (a JSON
+ * Pointer) to [json], the value's JSON text, or remove it when [json] is null.
+ */
+public data class FixtureChange(val path: String, val json: String?)
+
+/**
+ * What a read asks for, and so which replies may answer it. A reply on a ticket for another
+ * resource is dropped, and the ticket stays open for its own reply.
+ */
+public enum class ReadResource(public val wire: String) {
+    SESSION("session"),
+    RUNS("runs"),
+    ATTENTION("attention"),
+    ARTIFACT("artifact"),
+    ;
+
+    public companion object {
+        /** The resource a packet of this kind answers. */
+        public fun of(kind: PacketKind): ReadResource =
+            when (kind) {
+                PacketKind.SESSION -> SESSION
+                PacketKind.RUNS -> RUNS
+                PacketKind.ATTENTION -> ATTENTION
+                PacketKind.ARTIFACT -> ARTIFACT
+            }
+
+        /** A scenario step's `resource`: `session`, `runs` or `attention`. */
+        internal fun parse(text: String): ReadResource =
+            entries.firstOrNull { it.wire == text && it != ARTIFACT } ?: throw IllegalArgumentException("unknown read resource $text")
+    }
 }
 
 /** The fixture README's small patch dialect: set, or remove, the value at a JSON Pointer. */
