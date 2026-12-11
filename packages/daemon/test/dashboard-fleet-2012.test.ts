@@ -36,8 +36,10 @@ import {
   hostResourceFixture,
   parseDashboardPacket,
   PROTOCOL_VERSION,
+  DashboardFleetParamsSchema,
   type DashboardFleetMember,
   type DashboardFleetPacket,
+  type DashboardOverviewData,
 } from "@orrery/protocol";
 import { TunnelRefusal } from "@orrery/protocol/remote-access";
 import { memoryStores } from "@orrery/store";
@@ -46,15 +48,19 @@ import {
   ConfigModel,
   ReadModel,
   createDaemonIdentity,
+  dashboardMethods,
   startDaemon,
   type DaemonHandle,
+  type MethodContext,
 } from "@orrery/daemon";
 import {
   CredentialStore,
   MemoryAuditSink,
   OwnershipStore,
   orchestratorResolver,
+  PRESETS,
   type Permission,
+  type Principal,
 } from "../src/auth/index.js";
 import {
   classifyMemberFailure,
@@ -735,5 +741,183 @@ describe("dashboard.members in the configuration", () => {
     const many = Array.from({ length: 17 }, (_, i) => ({ id: `m${i}`, destination: `ops@m${i}.example.invalid` }));
     expect(() => parseOrreryConfig({ remotes: many, dashboard: { members: many.map((m) => m.id) } })).toThrow();
     expect(() => parseOrreryConfig({ remotes, dashboard: { members: [], extra: true } })).toThrow();
+  });
+});
+
+describe("a member's revision as each caller sees it", () => {
+  /**
+   * A hub's facade over a synthetic fleet: one member whose held overview the test replaces, as
+   * the hub does when it reads the member again. Two callers, both unrestricted in scope: one
+   * holds every read, the other only `runs.read`, so the member's agents and host parts are
+   * forbidden to it.
+   */
+  function synthetic() {
+    const at = (s: number) => new Date(Date.parse("2026-12-11T12:00:00.000Z") + s * 1000).toISOString();
+    const state = {
+      clock: 0,
+      member: {
+        heard: 0,
+        revision: "member-rev-1",
+        agents: { ok: 2, down: 0, unknown: 0 } as Record<string, number>,
+        host: "ok" as "ok" | "unavailable",
+        sequence: 1,
+        runs: 3,
+      },
+    };
+    const overview = (): DashboardOverviewData => {
+      const m = state.member;
+      const health = { unknown: 0, ok: 0, degraded: 0, down: 0, ...m.agents } as Record<string, number>;
+      return {
+        daemon: {
+          release: "0.0.0-member",
+          protocol: { major: 2, minor: 0 },
+          startedAt: at(-3600),
+          readOnly: false,
+          draining: false,
+        },
+        runs: {
+          state: "ok",
+          value: {
+            counts: {
+              running: m.runs,
+              waiting: 0,
+              succeeded: 0,
+              failed: 0,
+              cancelled: 0,
+              blocked: 0,
+              held: 0,
+              stale: 0,
+            },
+            total: m.runs,
+          },
+        },
+        attention: { state: "ok", value: { waiting: 0 } },
+        sessions: { state: "ok", value: { inUse: 0, queued: 0 } },
+        agents: {
+          state: "ok",
+          value: { health, total: Object.values(health).reduce((a, b) => a + b, 0) },
+        } as DashboardOverviewData["agents"],
+        host:
+          m.host === "ok"
+            ? {
+                state: "ok",
+                value: {
+                  ...hostResourceFixture(),
+                  daemonInstanceId: "55555555-5555-4555-8555-555555555555",
+                  sequence: m.sequence,
+                  workstreams: { status: "unavailable", source: "runtime-ownership", reason: "scope-unverified" },
+                },
+              }
+            : { state: "unavailable", reason: "failed" },
+      };
+    };
+    const members = (): DashboardFleetMember[] => [
+      {
+        id: "build-box",
+        link: "ssh",
+        state: "current",
+        lastHeardAt: at(state.member.heard),
+        release: "0.0.0-member",
+        overview: { asOf: at(state.member.heard), revision: state.member.revision, data: overview() },
+      },
+    ];
+    let principal: Principal = who("full", PRESETS.owner.permissions);
+    const table = dashboardMethods({
+      identity: { workspaceId: HUB_WORKSPACE, instanceId: "66666666-6666-4666-8666-666666666666" },
+      role: "hub",
+      fleet: { fleet: members },
+      startedAt: new Date("2026-12-11T11:00:00.000Z"),
+      readOnly: false,
+      draining: () => false,
+      current: () => principal,
+      answers: () => false,
+      read: async () => {
+        throw new Error("the fleet reads nothing of the hub");
+      },
+      now: () => new Date(Date.parse("2026-12-11T12:00:00.000Z") + state.clock),
+      monotonicMs: () => state.clock,
+    });
+    const invocation = { orreryVersion: "0.0.0-test", capabilities: [] } as MethodContext;
+    const read = async (as: Principal) => {
+      principal = as;
+      const packet = (await table[DASHBOARD_FLEET_METHOD]!.handle(
+        DashboardFleetParamsSchema.parse({}),
+        invocation,
+      )) as DashboardFleetPacket;
+      expect(parseDashboardPacket(structuredClone(packet), "fleet")).toEqual({ ok: true, value: packet });
+      return packet;
+    };
+    /** The member is read again: new asOf, lastHeardAt and member revision, then `change`. */
+    const refresh = (change: (m: typeof state.member) => void) => {
+      state.clock += 60_000;
+      state.member.heard += 60;
+      state.member.revision = `member-rev-${state.member.heard}`;
+      change(state.member);
+    };
+    return { read, refresh };
+  }
+  function who(id: string, permissions: Iterable<Permission>): Principal {
+    return {
+      id,
+      kind: "credential",
+      credentialId: `cred-${id}`,
+      permissions: new Set(permissions),
+      scope: PRESETS.owner.scope,
+    };
+  }
+  /** A packet with its times left out: what a reader sees change. */
+  const timeless = (packet: DashboardFleetPacket) => ({
+    ...packet,
+    asOf: undefined,
+    data: {
+      members: packet.data.members.map((member) => ({
+        ...member,
+        lastHeardAt: undefined,
+        overview: member.overview && { ...member.overview, asOf: undefined },
+      })),
+    },
+  });
+
+  it("leaves a restricted caller's packet and both revisions as they were when only a part it cannot read changes", async () => {
+    const f = synthetic();
+    const full = who("full", PRESETS.owner.permissions);
+    const runsOnly = who("runs-only", ["runs.read"]);
+    const restrictedBefore = await f.read(runsOnly);
+    const fullBefore = await f.read(full);
+    const memberOf = (packet: DashboardFleetPacket) => packet.data.members[0]!;
+    expect(memberOf(restrictedBefore).overview!.data.agents).toEqual({ state: "forbidden" });
+    expect(memberOf(restrictedBefore).overview!.data.host).toEqual({ state: "forbidden" });
+    // The member's own revision is never what a caller is given.
+    expect(memberOf(restrictedBefore).overview!.revision).not.toBe("member-rev-1");
+
+    // On the member, only agents and host change: an agent goes down, and the host part's
+    // state turns from ok to unavailable. The hub reads it again.
+    f.refresh((m) => {
+      m.agents = { ok: 1, down: 1, unknown: 0 };
+      m.host = "unavailable";
+    });
+    const restrictedAfter = await f.read(runsOnly);
+    const fullAfter = await f.read(full);
+
+    // The times moved; nothing else the restricted caller is given did, revisions included.
+    expect(memberOf(restrictedAfter).lastHeardAt).not.toBe(memberOf(restrictedBefore).lastHeardAt);
+    expect(restrictedAfter.asOf).not.toBe(restrictedBefore.asOf);
+    expect(timeless(restrictedAfter)).toEqual(timeless(restrictedBefore));
+    expect(memberOf(restrictedAfter).overview!.revision).toBe(memberOf(restrictedBefore).overview!.revision);
+    expect(restrictedAfter.revision).toBe(restrictedBefore.revision);
+
+    // A caller that can read those parts sees both revisions move.
+    expect(memberOf(fullAfter).overview!.revision).not.toBe(memberOf(fullBefore).overview!.revision);
+    expect(fullAfter.revision).not.toBe(fullBefore.revision);
+
+    // A refresh with nothing changed but the member's own revision and the times moves neither
+    // caller's revisions; a change in a part the restricted caller reads moves both of its.
+    f.refresh(() => undefined);
+    expect((await f.read(full)).revision).toBe(fullAfter.revision);
+    expect((await f.read(runsOnly)).revision).toBe(restrictedAfter.revision);
+    f.refresh((m) => (m.runs = 4));
+    const moved = await f.read(runsOnly);
+    expect(memberOf(moved).overview!.revision).not.toBe(memberOf(restrictedAfter).overview!.revision);
+    expect(moved.revision).not.toBe(restrictedAfter.revision);
   });
 });

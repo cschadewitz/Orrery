@@ -656,11 +656,13 @@ export const DashboardMemberLinkSchema = z.enum(DASHBOARD_MEMBER_LINKS);
 export type DashboardMemberLink = z.infer<typeof DashboardMemberLinkSchema>;
 
 /**
- * A member's last overview, as the hub holds it: the member's own `asOf` and `revision`, and its
- * data. The member's `context` is left out, since it names the member's workspace and the hub's
- * principal there, which are the link's business and not the caller's. A part the caller lacks
- * the grant for on the hub is `forbidden` here, whatever the member answered for it, so
- * `revision` is the member's and covers what the member sent, not what the caller sees.
+ * A member's last overview, as the hub holds it and as the caller may see it: the member's own
+ * `asOf`, and its data. The member's `context` is left out, since it names the member's workspace
+ * and the hub's principal there, which are the link's business and not the caller's. A part the
+ * caller lacks the grant for on the hub is `forbidden` here, whatever the member answered for it.
+ * `revision` is the hub's, per caller, over exactly what this caller sees of the member (each
+ * part and its state, as an overview's revision counts them): never the member's own, which
+ * covers parts the caller may not read, so a change confined to such a part does not move it.
  */
 export const DashboardMemberOverviewSchema = z.object({
   asOf: ProjectionInstantSchema,

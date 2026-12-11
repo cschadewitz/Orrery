@@ -970,23 +970,33 @@ export function dashboardMethods(source: DashboardFacadeSource): MethodTable {
    * which sees everything there, so only a caller whose scope here is unrestricted sees any of
    * it, and then each part of a member's overview only under the grant that part needs here.
    */
-  const memberFor = (principal: Principal, member: DashboardFleetMember): DashboardFleetMember => {
+  const memberFor = (
+    principal: Principal,
+    context: DashboardContext,
+    member: DashboardFleetMember,
+  ): DashboardFleetMember => {
     if (!isUnrestricted(principal.scope))
       return { id: member.id, link: member.link, state: "forbidden", reason: "scope-restricted" };
     if (!member.overview) return member;
     const data = { ...member.overview.data };
     for (const name of DASHBOARD_SECTIONS) if (!granted(principal, name)) data[name] = section("forbidden");
-    return { ...member, overview: { ...member.overview, data } };
+    // The member's own revision covers parts this caller may not read, so it is not passed on:
+    // this one is over what the caller sees, counted as `dashboard.overview` counts its own (each
+    // part and its state, a host snapshot by its standing, no ages or clocks).
+    const counted = { ...data, host: data.host.state === "ok" ? hostStanding(data.host.value) : data.host };
+    const revision = revisionOf("fleet-member", context, [member.id, counted]);
+    return { ...member, overview: { ...member.overview, revision, data } };
   };
 
   const fleet = async (invocation: MethodContext): Promise<DashboardFleetPacket> => {
     const principal = admitted(invocation);
     const reader = source.fleet!;
     reader.watched?.();
-    const data = { members: reader.fleet().map((member) => memberFor(principal, member)) };
     const context = contextOf(principal);
-    // Each member's state, why, its release, its overview's revision and the state of each part:
-    // the discrete things a reader would see change. Times are not in it.
+    const data = { members: reader.fleet().map((member) => memberFor(principal, context, member)) };
+    // Each member's state, why, its release, its overview's revision as this caller sees it (never
+    // the member's own) and the state of each part: the discrete things this reader would see
+    // change. Times are not in it.
     const counted = data.members.map((member) => [
       member.id,
       member.state,
