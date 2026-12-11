@@ -63,6 +63,7 @@ import {
   nativeToolHookSession,
   sweepHookTelemetrySpools,
   openAcpSession,
+  toolOnlyRefusal,
   claudeSdkRequested,
   claudeSdkNotEnabled,
   CLAUDE_SDK_FLAG,
@@ -452,6 +453,18 @@ export function makeSessionFactory(
       () => undefined,
     ));
   return async (options: Parameters<SessionFactory>[0]) => {
+    // A tool-only session (#1881, `tool-only.ts`): only the Claude Agent SDK route can take an
+    // agent's own tools away (#1904), and only with the coordinator flag and that route's own
+    // experimental setting on, on this machine. Any other is refused here, before anything starts.
+    const toolOnly = options.ownTools === "none";
+    if (toolOnly) {
+      const refused = toolOnlyRefusal(options.agent, {
+        coordinator: featureEnabled("coordinator"),
+        claudeSdk: featureEnabled(CLAUDE_SDK_FLAG, { optIns: layout.experimental?.() ?? {} }),
+        local: options.host.spec.type === "local",
+      });
+      if (refused) throw refused;
+    }
     // The Codex app-server route is experimental and off by default (#1168): refused before
     // anything about the agent is looked up or started unless the owner turned it on.
     if (
@@ -617,7 +630,8 @@ export function makeSessionFactory(
           : {}),
         // The agent's own memory (#1399) is switched in the same settings layer as on the ACP
         // route, and the session records it (#1585).
-        ...(memory ? { ownMemory: options.agent.ownMemory ?? "off" } : {}),
+        // Not in a tool-only session (#1904): Claude Code would keep its memory with tools it does not have.
+        ...(memory && !toolOnly ? { ownMemory: options.agent.ownMemory ?? "off" } : {}),
         // Claude Code's offers to retry a flagged turn on another model (#1135): off unless the
         // agent's setting, or a person's answer the first time one comes, turns them on.
         modelFallbackOffer: claudeSdkFallbackOfferSetting({
@@ -625,8 +639,9 @@ export function makeSessionFactory(
           configured: options.agent.claudeCode?.modelFallbackOffer,
           storeDir: resolve(layout.configDir, layout.storeDir),
         }),
-        // Copies of the files Claude's edit tools change, for an operator's restore (#1139).
-        fileCheckpoints: options.agent.claudeCode?.fileCheckpoints === "on",
+        // Copies of the files Claude's edit tools change, for an operator's restore (#1139). A
+        // tool-only session has no edit tools to copy for.
+        fileCheckpoints: !toolOnly && options.agent.claudeCode?.fileCheckpoints === "on",
         // A typed step result (#1137): Claude Code takes the schema only when it starts.
         ...(options.outputSchema ? { outputSchema: options.outputSchema } : {}),
         resumeSessionId: options.resumeSessionId,
@@ -643,7 +658,7 @@ export function makeSessionFactory(
         // Orrery runs the agent's MCP servers itself and serves them to Claude in process (#1125).
         host: options.host,
         // Orrery reads Claude's files itself when the agent says so (#1142), recorded as on the ACP route.
-        ...(options.agent.claudeCode?.read === "orrery" ? { orreryRead: true } : {}),
+        ...(!toolOnly && options.agent.claudeCode?.read === "orrery" ? { orreryRead: true } : {}),
         ...(options.recordFsOperation ? { recordFsOperation: options.recordFsOperation } : {}),
         mcpServers: secrets.mcpServers,
         withheldEnv: secrets.withheld,
@@ -654,8 +669,12 @@ export function makeSessionFactory(
         runtimeAttestation: { required: options.agent.nativeToolHook === "experimental" },
         // On an SSH host, `claude` is started there over the host's SSH configuration (#1130).
         ...(sshHost ? { remote: claudeSdkSshLaunch(sshHost, options.agent.id, secrets.withheld) } : {}),
-        // Spare Claude Code processes (#1143), opt-in per agent; never on an SSH host.
-        ...(!sshHost && (options.agent.claudeCode?.prewarm ?? 0) > 0
+        // A tool-only session (#1904): Claude Code with no built-in tools, and the caller's
+        // in-process servers as its only ones. No credential is in its environment: the servers
+        // are answered in this process.
+        ...(toolOnly ? { toolOnly: { servers: options.localMcpServers ?? [] } } : {}),
+        // Spare Claude Code processes (#1143), opt-in per agent; never on an SSH host or tool-only.
+        ...(!sshHost && !toolOnly && (options.agent.claudeCode?.prewarm ?? 0) > 0
           ? { spares: { pool: claudeSpares, count: options.agent.claudeCode!.prewarm! } }
           : {}),
       });
