@@ -125,6 +125,10 @@ import {
   DevicesSetPolicyParamsSchema,
   MOBILE_ARTIFACT_METHOD,
   MOBILE_RENEW_METHOD,
+  MOBILE_CATALOG_METHOD,
+  MOBILE_COMMAND_PREPARE_METHOD,
+  MOBILE_COMMAND_SUBMIT_METHOD,
+  MOBILE_COMMAND_GET_METHOD,
   MOBILE_WATCH_METHOD,
   MOBILE_ATTENTION_METHOD,
   MOBILE_RUN_METHOD,
@@ -166,6 +170,7 @@ import type { RemotesModel } from "./delegation/remotes-model.js";
 import type { MemoryModel } from "./memory-model.js";
 import type { DeviceAdminAuthority, DevicePairingAuthority, DevicesModel } from "./devices-model.js";
 import { mobileError, type MobileFacade, type MobileReadAuthority } from "./mobile-facade.js";
+import type { MobileCommands } from "./mobile-commands.js";
 import type { Principal } from "./auth/principal.js";
 import type { MobilePushRegistration } from "./push/registration.js";
 import {
@@ -416,6 +421,8 @@ export interface MethodContext {
     | {
         facade: MobileFacade;
         authority(invocation: MethodContext): MobileReadAuthority;
+        /** The command surface (#476, protocol 2.124), when this daemon serves it. */
+        commands?: MobileCommands | undefined;
         /**
          * The `mobile.invalidated` feed (protocol 2.122), for the socket: the authority of the
          * device a connection verified, and the Authorizer's check on each notification.
@@ -1351,6 +1358,15 @@ export function methodsFor(ctx: MethodContext): MethodTable {
     table[MOBILE_ATTENTION_METHOD] = { params, handle: (p, call) => facade.attention(p, authority(call)) };
     table[MOBILE_ARTIFACT_METHOD] = { params, handle: (p, call) => facade.artifact(p, authority(call)) };
     table[MOBILE_RENEW_METHOD] = { params, handle: (p, call) => facade.renew(p, authority(call)) };
+    // The command surface (protocol 2.124): registered only where it is served, so with the flag
+    // off, or on a daemon without the shared keyed services, the methods do not exist.
+    const commands = mobile.commands;
+    if (commands) {
+      table[MOBILE_CATALOG_METHOD] = { params, handle: (p, call) => commands.catalog(p, authority(call)) };
+      table[MOBILE_COMMAND_PREPARE_METHOD] = { params, handle: (p, call) => commands.prepare(p, authority(call)) };
+      table[MOBILE_COMMAND_SUBMIT_METHOD] = { params, handle: (p, call) => commands.submit(p, authority(call)) };
+      table[MOBILE_COMMAND_GET_METHOD] = { params, handle: (p, call) => commands.get(p, authority(call)) };
+    }
     // The feed's lifetime is a connection's, so the socket answers `mobile.watch` (socket.ts).
     // Anywhere else there is nowhere to push to, and the call is refused with a fixed error.
     table[MOBILE_WATCH_METHOD] = {

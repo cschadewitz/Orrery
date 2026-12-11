@@ -114,6 +114,12 @@ export type OrreryErrorCode =
    * `details` is `{ retryable: true }`: wait, then ask again.
    */
   | "MOBILE_RATE_LIMITED"
+  /**
+   * A mobile command was refused before it had any effect (#476, protocol 2.124). `details` is
+   * `{ retryable: false, reason }`, `reason` one of `MOBILE_COMMAND_REFUSALS` in
+   * `@orrery/protocol`; the message is fixed and never says more.
+   */
+  | "MOBILE_COMMAND_REFUSED"
   | "DEPENDENCY_CYCLE"
   | "STORE_LOCK_TIMEOUT"
   /** A lock holder found, just before committing, that its lock had been recovered by another process. */

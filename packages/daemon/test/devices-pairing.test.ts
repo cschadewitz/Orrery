@@ -772,3 +772,58 @@ describe("the inventory and revocation", () => {
     expect(() => new DeviceRegistry({ file: join(dir, "devices.json") })).toThrow(/not valid/);
   });
 });
+
+describe("a confirmation key at pairing (protocol 2.124)", () => {
+  it("is registered only as the device key's proof covers it, and must be a key of its own", async () => {
+    const { generateKeyPairSync, sign } = await import("node:crypto");
+    const { pairingProofMessage } = await import("@orrery/protocol");
+    const f = fixture();
+    const phone = testPhone();
+    const confirm = generateKeyPairSync("ec", { namedCurve: "prime256v1" })
+      .publicKey.export({ format: "der", type: "spki" })
+      .toString("base64");
+    const proofWith = (payload: PairingPayload, confirmKey?: string) =>
+      sign(
+        "sha256",
+        Buffer.from(pairingProofMessage({ ...payload, ...(confirmKey ? { confirmKey } : {}) }), "utf8"),
+        phone.privateKey,
+      ).toString("base64");
+
+    // A confirmation key the proof does not cover is refused: nobody can add one in transit.
+    let payload = await f.begin();
+    await expect(
+      f.model.pairClaim(phone.claim(payload, { confirmKey: confirm }), f.phone(payload.pairingToken)),
+    ).rejects.toMatchObject(refused);
+    // The device key itself is not a confirmation key.
+    payload = await f.begin();
+    await expect(
+      f.model.pairClaim(
+        phone.claim(payload, { confirmKey: phone.deviceKey, proof: proofWith(payload, phone.deviceKey) }),
+        f.phone(payload.pairingToken),
+      ),
+    ).rejects.toMatchObject(refused);
+
+    // Covered by the proof: claimed, confirmed and delivered with the key on the enrollment.
+    payload = await f.begin();
+    await f.model.pairClaim(
+      phone.claim(payload, { confirmKey: confirm, proof: proofWith(payload, confirm) }),
+      f.phone(payload.pairingToken),
+    );
+    const code = (await f.model.list(f.owner)).pairings.find((p) => p.pairingId === payload.pairingId)!.device!.code;
+    await f.model.pairConfirm({ pairingId: payload.pairingId, code }, f.owner);
+    const challenged = await f.model.pairStatus({ pairingId: payload.pairingId }, f.phone(payload.pairingToken));
+    const paired = await f.model.pairStatus(
+      { pairingId: payload.pairingId, proof: phone.answer(challenged, WORKSPACE) },
+      f.phone(payload.pairingToken),
+    );
+    expect(paired).toMatchObject({ state: "paired" });
+    const enrollmentId = (paired as { credential: { enrollmentId: string } }).credential.enrollmentId;
+    expect(f.registry.read().devices.find((d) => d.enrollmentId === enrollmentId)!.confirmKey).toBe(confirm);
+    const view = (await f.model.list(f.owner)).devices.find((d) => d.enrollmentId === enrollmentId)!;
+    expect(view.confirmKeyFingerprint).toMatch(/^sha256:[0-9a-f]{64}$/);
+    // This daemon serves no commands: the owner cannot store the mode, key or not.
+    await expect(f.model.setPolicy({ enrollmentId, policy: { mode: "commands" } }, f.owner)).rejects.toMatchObject({
+      code: "NOT_SUPPORTED",
+    });
+  });
+});

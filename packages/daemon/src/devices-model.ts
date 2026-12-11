@@ -121,6 +121,11 @@ export interface DevicesModelOptions {
   audit?: AuditSink | undefined;
   now?: (() => Date) | undefined;
   /**
+   * Whether this daemon serves the mobile command surface (protocol 2.124). Without it the
+   * `commands` policy is refused, so it is never stored by a daemon that would not honour it.
+   */
+  commands?: boolean | undefined;
+  /**
    * Push health per enrollment (#475): whether an address is registered, the last send the
    * provider accepted and the class of its last error. Read for `devices.list` only.
    */
@@ -154,9 +159,11 @@ export class DevicesModel {
   private readonly pushFile: string | undefined;
   private readonly audit: AuditSink | undefined;
   private readonly now: () => Date;
+  private readonly commands: boolean;
   private readonly pushHealth: (() => ReadonlyMap<string, DevicePushHealth>) | undefined;
 
   constructor(opts: DevicesModelOptions) {
+    this.commands = opts.commands === true;
     this.pushHealth = opts.pushHealth;
     this.registry = opts.registry;
     this.credentials = opts.credentials;
@@ -274,20 +281,44 @@ export class DevicesModel {
   }
 
   async setPolicy(params: DevicesSetPolicyParams, actor: DeviceAdminAuthority): Promise<DevicesSetPolicyResult> {
-    // Refused rather than stored: a recorded `commands` would start to mean something the day
-    // the command surface ships, without the owner being asked again.
-    if (params.policy.mode !== "read-only")
+    // Refused rather than stored by a daemon that does not serve commands: a recorded
+    // `commands` would start to mean something the day it does, without the owner being asked.
+    if (params.policy.mode !== "read-only" && !this.commands)
       throw new OrreryError("NOT_SUPPORTED", "this daemon serves no mobile commands; the policy stays read-only");
-    return this.registry.transaction(async (draft) => {
+    // No daemon serves `launch` yet (#476): a pinned list is refused, not stored for later.
+    if (params.policy.launch?.length)
+      throw new OrreryError("NOT_SUPPORTED", "a phone cannot start runs; list no workflows to launch", {
+        reason: "launch-not-available",
+      });
+    let credentialId: string | undefined;
+    const result = await this.registry.transaction(async (draft) => {
       actor.recheck();
       await this.sweep(draft);
       const device = draft.devices.find((d) => d.enrollmentId === params.enrollmentId);
       if (!device || device.revokedAt) throw deviceNotFound(params.enrollmentId);
-      // The whole policy is replaced: a call that does not name `artifactBodies` withdraws it.
-      device.policy = { mode: params.policy.mode, artifactBodies: params.policy.artifactBodies ?? "none" };
+      // Commands are confirmed with the user-presence key, so a device without one keeps reading.
+      if (params.policy.mode === "commands" && !device.confirmKey)
+        throw new OrreryError(
+          "NOT_SUPPORTED",
+          "this device registered no confirmation key; pair it again to enable commands",
+          { reason: "no-confirm-key", enrollmentId: device.enrollmentId },
+        );
+      device.policy = {
+        mode: params.policy.mode,
+        // The whole policy is replaced: a call that does not name `artifactBodies` withdraws it.
+        artifactBodies: params.policy.artifactBodies ?? "none",
+      };
+      // Every change is a new revision: presentations, cursors and packets made under the old
+      // policy no longer match, so nothing prepared before it can be submitted after it.
       device.policyRevision = newId();
+      credentialId = device.credentialId;
       return { device: this.deviceView(device) };
     });
+    // The device credential's own command grant follows the policy, written after it: a device
+    // acts only while both say `commands`, so a failure between the two writes refuses commands
+    // (the owner sets the policy again), and `read-only` refuses from its own write on.
+    await this.credentials.setDeviceCommandGrant(credentialId!, params.policy.mode === "commands");
+    return result;
   }
 
   /**
@@ -340,12 +371,20 @@ export class DevicesModel {
       // A second claim, whoever makes it, means two parties hold the token: neither is trusted.
       if (pairing.state !== "open") return refuseAndVoid("claim-reused");
       const key = parseDeviceKey(params.deviceKey);
+      // A confirmation key must be a P-256 key of its own: one key cannot be both the bearer's
+      // proof of possession and the person's confirmation.
+      const confirm = params.confirmKey === undefined ? undefined : parseDeviceKey(params.confirmKey);
       const message = pairingProofMessage({
         pairingId: pairing.pairingId,
         workspaceId,
         endpoint: pairing.endpoint,
+        ...(params.confirmKey !== undefined ? { confirmKey: params.confirmKey } : {}),
       });
-      if (!key || !verifyDeviceSignature(key, message, params.proof)) {
+      if (
+        !key ||
+        (params.confirmKey !== undefined && (!confirm || params.confirmKey === params.deviceKey)) ||
+        !verifyDeviceSignature(key, message, params.proof)
+      ) {
         pairing.failedClaims += 1;
         if (pairing.failedClaims >= PAIRING_MAX_FAILED_ATTEMPTS) return refuseAndVoid("claim-attempts");
         this.record("devices.pairClaim", pairing, "failed", "claim-proof");
@@ -357,6 +396,7 @@ export class DevicesModel {
         name: params.deviceName,
         platform: params.platform,
         appVersion: params.appVersion,
+        ...(params.confirmKey !== undefined ? { confirmKey: params.confirmKey } : {}),
       };
       return { pairingId: pairing.pairingId, state: "claimed" as const, expiresAt: pairing.expiresAt };
     });
@@ -453,6 +493,7 @@ export class DevicesModel {
         principal: pairing.principal,
         credentialId: issued.credential.id,
         deviceKey: pairing.device.key,
+        ...(pairing.device.confirmKey ? { confirmKey: pairing.device.confirmKey } : {}),
         label: pairing.label,
         platform: pairing.device.platform,
         appVersion: pairing.device.appVersion,
@@ -632,8 +673,13 @@ export class DevicesModel {
       platform: device.platform,
       appVersion: device.appVersion,
       deviceKeyFingerprint: deviceKeyFingerprint(device.deviceKey),
+      ...(device.confirmKey ? { confirmKeyFingerprint: deviceKeyFingerprint(device.confirmKey) } : {}),
       scope: { workflows: device.scope.workflows, runs: device.scope.runs },
-      policy: { mode: device.policy.mode, artifactBodies: device.policy.artifactBodies ?? "none" },
+      policy: {
+        mode: device.policy.mode,
+        artifactBodies: device.policy.artifactBodies ?? "none",
+        ...(device.policy.launch ? { launch: device.policy.launch.map((entry) => ({ ...entry })) } : {}),
+      },
       policyRevision: device.policyRevision,
       state,
       createdAt: device.createdAt,

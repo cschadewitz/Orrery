@@ -43,6 +43,7 @@ export * from "./memory-model.js";
 export * from "./devices-model.js";
 export * from "./mobile-facade.js";
 export * from "./mobile-watch.js";
+export * from "./mobile-commands.js";
 export * from "./mobile-outbox.js";
 export * from "./push/index.js";
 

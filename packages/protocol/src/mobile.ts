@@ -20,6 +20,10 @@
  * | `mobile.artifact { runId, artifactId }` | `artifact` |
  * | `mobile.watch {}` | `{ instanceId }`, then `mobile.invalidated` notifications (not a packet) |
  * | `mobile.renew { proof? }` | a challenge, then the renewed credential (not a packet) |
+ * | `mobile.catalog {}` | the kinds and pinned launches this enrollment may send (2.124) |
+ * | `mobile.commandPrepare { kind, target, payload }` | a presentation and a nonce (2.124) |
+ * | `mobile.commandSubmit { commandId, kind, target, presentationRevision, payload, signature }` | a receipt (2.124) |
+ * | `mobile.commandGet { commandId }` | the receipt, or `absent` (2.124) |
  *
  * The rules that are easy to get wrong, all enforced here:
  *
@@ -57,6 +61,12 @@ export const MOBILE_COMPANION_FLAG = "mobile-companion";
 
 /** The packet schema major this build reads and writes. A change of mandatory meaning bumps it. */
 export const MOBILE_SCHEMA_MAJOR = 1;
+/**
+ * The packet schema minor this build writes. Minor 1 (protocol 2.124) adds the session's optional
+ * `policy` and the `commands` capability; a minor 0 reader drops the one and ignores the other,
+ * so it stays a correct read-only client of a daemon that serves commands.
+ */
+export const MOBILE_SCHEMA_MINOR = 1;
 /** The daemon protocol major a session must report. */
 export const MOBILE_PROTOCOL_MAJOR = 2;
 
@@ -106,8 +116,20 @@ export type MobileReadMethod = (typeof MOBILE_READ_METHODS)[number];
 export const MOBILE_WATCH_METHOD = "mobile.watch";
 /** Renew the device credential against a signature by the enrolled device key (protocol 2.122). */
 export const MOBILE_RENEW_METHOD = "mobile.renew";
-/** Every `mobile.*` method a device holding `mobile.read` may call. */
-export const MOBILE_METHODS = [...MOBILE_READ_METHODS, MOBILE_WATCH_METHOD, MOBILE_RENEW_METHOD] as const;
+/**
+ * Every `mobile.*` method a device holding `mobile.read` may call: the reads, the feed, renewal
+ * and, as of protocol 2.124, the command methods ({@link MOBILE_COMMAND_METHODS}), which further
+ * need the enrollment's `commands` policy.
+ */
+export const MOBILE_METHODS = [
+  ...MOBILE_READ_METHODS,
+  MOBILE_WATCH_METHOD,
+  MOBILE_RENEW_METHOD,
+  "mobile.catalog",
+  "mobile.commandPrepare",
+  "mobile.commandSubmit",
+  "mobile.commandGet",
+] as const;
 export type MobileMethod = (typeof MOBILE_METHODS)[number];
 
 /**
@@ -217,8 +239,18 @@ export type MobileCompleteness = z.infer<typeof MobileCompletenessSchema>;
 
 export const MobileSessionDataSchema = z.object({
   protocol: z.object({ major: z.literal(MOBILE_PROTOCOL_MAJOR), minor: count }),
-  /** The only mode of schema major 1. The command phase adds its own value with its own capability. */
+  /**
+   * The only value of schema major 1, and what every v1 reader may rely on: this packet contract
+   * reads. It stays `read-only` when the enrollment may send commands; that is said by `policy`
+   * and the `commands` capability (schema minor 1), which a minor 0 reader never sees.
+   */
   mode: z.literal("read-only"),
+  /**
+   * The enrollment's policy as the owner set it (schema minor 1, protocol 2.124). `mode` is an
+   * open name: `read-only` or `commands` today, and one this build does not know enables nothing.
+   * Commands are callable only when the session also lists the `commands` capability.
+   */
+  policy: z.object({ mode: name }).optional(),
   visibility: z.object({
     runs: z.enum(["owned", "all"]),
     workflows: z.union([z.literal("*"), z.array(id).max(MOBILE_MAX_PAGE_SIZE)]),
@@ -493,6 +525,304 @@ export const MobileRenewResultSchema = z.discriminatedUnion("state", [
   }),
 ]);
 export type MobileRenewResult = z.infer<typeof MobileRenewResultSchema>;
+
+// ------------------------------------------------------------------ commands (protocol 2.124)
+
+/**
+ * The capability a session lists when its enrollment may send commands (schema minor 1, protocol
+ * 2.124): the owner set the `commands` policy and this daemon serves the command methods. It is
+ * kept apart from {@link MOBILE_CAPABILITIES}, the read capabilities, because a read-only session
+ * never lists it.
+ */
+export const MOBILE_COMMANDS_CAPABILITY = "commands";
+export const MOBILE_CATALOG_METHOD = "mobile.catalog";
+export const MOBILE_COMMAND_PREPARE_METHOD = "mobile.commandPrepare";
+export const MOBILE_COMMAND_SUBMIT_METHOD = "mobile.commandSubmit";
+export const MOBILE_COMMAND_GET_METHOD = "mobile.commandGet";
+/** What the `commands` capability enables. Each needs a device whose policy is `commands`. */
+export const MOBILE_COMMAND_METHODS = [
+  MOBILE_CATALOG_METHOD,
+  MOBILE_COMMAND_PREPARE_METHOD,
+  MOBILE_COMMAND_SUBMIT_METHOD,
+  MOBILE_COMMAND_GET_METHOD,
+] as const;
+export type MobileCommandMethod = (typeof MOBILE_COMMAND_METHODS)[number];
+
+/**
+ * The command kinds this build knows. `answer` answers a durable workflow gate (never a live ask,
+ * which an agent's turn holds open); `cancel` cancels a run. `launch` (start a workflow the
+ * owner pinned) keeps its name and shape, but no daemon serves it: it is never in a catalog, and
+ * a preparation or submission of it is refused `not-available`, until a launch has an explicit
+ * least-privilege runtime authority bound to its enrollment and workflow. A device credential
+ * holds none, and a run must not execute under a credential borrowed from its person. A catalog
+ * names kinds as open names, and a client ignores one it does not know.
+ */
+export const MOBILE_COMMAND_KINDS = ["answer", "cancel", "launch"] as const;
+export type MobileCommandKind = (typeof MOBILE_COMMAND_KINDS)[number];
+/**
+ * Kinds named for later and refused now. `coordinator.ask` is free text from a phone to a
+ * coordinator agent: a new input channel that needs its own review before anything serves it.
+ */
+export const MOBILE_RESERVED_COMMAND_KINDS = ["coordinator.ask"] as const;
+
+/** One enrollment's allowance per minute: preparations, and submissions (protocol 2.124). */
+export const MOBILE_COMMAND_PREPARES_PER_MINUTE = 30;
+export const MOBILE_COMMANDS_PER_MINUTE = 10;
+/** How long a prepared presentation's nonce can be signed and submitted. One submission each. */
+export const MOBILE_COMMAND_NONCE_TTL_SECONDS = 120;
+
+/**
+ * Why a command was refused, as `details.reason` of `MOBILE_COMMAND_REFUSED` (whose `details` is
+ * exactly `{ retryable: false, reason }`), or as a presentation's `blocked`. Fixed words: safe to
+ * log and to show, and never the text that was refused.
+ *
+ * - `kind-unknown`: not a kind this daemon serves. `kind-reserved`: a kind named for later.
+ * - `not-in-catalog`: the enrollment's catalog does not list it (reserved for a pinned launch).
+ * - `not-available`: the target cannot take this command now (answered, ended, a live ask, an
+ *   option the gate does not offer, a decision that needs the desktop), or the kind is known and
+ *   not served by this daemon (`launch`).
+ * - `evidence-incomplete`: what the decision rests on is omitted or truncated, so it cannot be
+ *   confirmed from the phone.
+ * - `stale`: the target changed since it was presented. Prepare again and confirm again.
+ * - `nonce`: no live presentation for this revision: never prepared, expired or already used.
+ * - `signature`: the confirmation key did not sign these exact command bytes.
+ * - `conflict`: this `commandId` was used for a different command.
+ */
+export const MOBILE_COMMAND_REFUSALS = [
+  "kind-unknown",
+  "kind-reserved",
+  "not-in-catalog",
+  "not-available",
+  "evidence-incomplete",
+  "stale",
+  "nonce",
+  "signature",
+  "conflict",
+] as const;
+export type MobileCommandRefusal = (typeof MOBILE_COMMAND_REFUSALS)[number];
+/** The one message `MOBILE_COMMAND_REFUSED` carries. */
+export const MOBILE_COMMAND_REFUSED_MESSAGE = "the command was refused";
+
+/**
+ * The fixed consequence sentences a presentation shows (protocol 2.124). Only `{runId}`,
+ * `{workflowId}` and `{optionId}` are filled in, each an id the command names anyway: never a
+ * question, an option's label, a title or anything a run wrote. A client may render the text
+ * itself from the key and the target, and must show nothing else as the consequence.
+ */
+export const MOBILE_CONSEQUENCES = {
+  ANSWER_RECORD_ONLY:
+    "Record option {optionId} as the answer to the decision waiting in run {runId}. This records the answer only: the run continues when it is resumed on desktop.",
+  CANCEL_RUN:
+    "Cancel run {runId} and the runs it is waiting on. Work in progress stops. The result shows as requested until the run confirms it.",
+  LAUNCH_WORKFLOW:
+    "Start a new run of workflow {workflowId} at the revision your catalog pins, with no launch inputs. It runs as you on this host.",
+} as const;
+export type MobileConsequenceKey = keyof typeof MOBILE_CONSEQUENCES;
+
+/** A consequence template with its placeholders filled from `values`. A missing value stays as written. */
+export function mobileConsequenceText(key: MobileConsequenceKey, values: Readonly<Record<string, string>>): string {
+  return MOBILE_CONSEQUENCES[key].replace(/\{([A-Za-z]+)\}/g, (whole, field: string) =>
+    Object.hasOwn(values, field) ? values[field]! : whole,
+  );
+}
+
+/** A member name in a command's `target` or `payload`: ASCII, so its order is the same everywhere. */
+const commandField = z.string().regex(/^[A-Za-z][A-Za-z0-9]{0,63}$/);
+/** A value in a command's `target` or `payload`: an id, with no control character (no newline). */
+const commandValue = z
+  .string()
+  .min(1)
+  .max(MOBILE_ID_LENGTH)
+  // A control character is refused by a predicate, not a regular expression of control characters.
+  .refine((value) => ![...value].some((char) => char.charCodeAt(0) < 0x20 || char.charCodeAt(0) === 0x7f), {
+    message: "no control character",
+  });
+const commandFields = z
+  .record(commandField, commandValue)
+  .refine((fields) => Object.keys(fields).length <= 8, "at most eight members");
+/** A client's id for one command: made once per intent, kept with it, and never reused for another. */
+export const MobileCommandIdSchema = z.string().regex(/^[A-Za-z0-9_-]{16,43}$/);
+/** Base64 of a DER ECDSA signature, as `mobile.renew` takes its proof. */
+const commandSignature = z
+  .string()
+  .min(1)
+  .max(512)
+  .regex(/^[A-Za-z0-9+/]+={0,2}$/);
+
+/** Each known kind's `target` and `payload`, exactly. A member not named here is refused. */
+export const MOBILE_COMMAND_SHAPES = {
+  answer: {
+    target: z.strictObject({ runId: commandValue, stepRunId: commandValue, requestId: commandValue }),
+    payload: z.strictObject({ optionId: commandValue }),
+  },
+  cancel: { target: z.strictObject({ runId: commandValue }), payload: z.strictObject({}) },
+  launch: { target: z.strictObject({ workflowId: commandValue }), payload: z.strictObject({}) },
+} as const satisfies Record<MobileCommandKind, { target: z.ZodType; payload: z.ZodType }>;
+
+export const MobileCatalogParamsSchema = z.strictObject({});
+/**
+ * `mobile.catalog`: what this enrollment may send now. `commands` lists the kinds (open names);
+ * `answer` covers durable gates only. `launch` is reserved for the owner's pinned workflow list
+ * and is empty while no daemon serves the `launch` kind. Changes with `policyRevision`.
+ */
+export const MobileCatalogResultSchema = z.object({
+  policyRevision: id,
+  commands: z.array(z.object({ kind: name })).max(16),
+  launch: z
+    .array(z.object({ workflowId: id, workflowRevision: id, workflowVersion: id.optional() }))
+    .max(MOBILE_MAX_PAGE_SIZE),
+  asOf: instant,
+});
+export type MobileCatalogResult = z.infer<typeof MobileCatalogResultSchema>;
+
+export const MobileCommandPrepareParamsSchema = z.strictObject({
+  kind: name,
+  target: commandFields,
+  payload: commandFields,
+});
+export type MobileCommandPrepareParams = z.infer<typeof MobileCommandPrepareParamsSchema>;
+
+/**
+ * `mobile.commandPrepare`: what this command would do, as the daemon sees it now. Read-only: it
+ * changes no run. `presentationRevision` names exactly this presentation; `nonce` is what the
+ * confirmation key signs with it, once, before `expiresAt`. Both are present exactly when the
+ * command is `actionable`; otherwise `blocked` says why and nothing can be submitted.
+ */
+export const MobileCommandPresentationSchema = z
+  .object({
+    kind: name,
+    target: commandFields,
+    payload: commandFields,
+    consequence: z.object({ key: name, text: z.string().min(1).max(MOBILE_SUMMARY_LENGTH) }),
+    evidence: z.object({ completeness: MobileCompletenessSchema, artifactIds: z.array(id).max(MOBILE_MAX_PAGE_SIZE) }),
+    /** The option ids an `answer`'s gate offers. Ids only: an option's label stays on the desktop. */
+    options: z.array(id).max(MOBILE_MAX_PAGE_SIZE).optional(),
+    actionable: z.boolean(),
+    blocked: z.enum(MOBILE_COMMAND_REFUSALS).optional(),
+    presentationRevision: id,
+    nonce: z.string().min(32).max(64).optional(),
+    expiresAt: instant.optional(),
+    policyRevision: id,
+    asOf: instant,
+  })
+  .refine((p) => p.actionable === (p.nonce !== undefined) && p.actionable === (p.expiresAt !== undefined), {
+    path: ["nonce"],
+    message: "a nonce and its expiry come exactly with an actionable presentation",
+  })
+  .refine((p) => p.actionable === (p.blocked === undefined), {
+    path: ["blocked"],
+    message: "blocked says why a presentation is not actionable, and only then",
+  })
+  .refine((p) => omittedIsEmpty(p.evidence.completeness, p.evidence.artifactIds), {
+    path: ["evidence", "artifactIds"],
+    message: "omitted evidence must list no artifacts",
+  });
+export type MobileCommandPresentation = z.infer<typeof MobileCommandPresentationSchema>;
+
+export const MobileCommandSubmitParamsSchema = z.strictObject({
+  commandId: MobileCommandIdSchema,
+  kind: name,
+  target: commandFields,
+  presentationRevision: id,
+  payload: commandFields,
+  /** The confirmation key's ECDSA P-256 SHA-256 signature (DER, base64) over {@link mobileCommandSigningMessage}. */
+  signature: commandSignature,
+});
+export type MobileCommandSubmitParams = z.infer<typeof MobileCommandSubmitParamsSchema>;
+
+export const MobileCommandGetParamsSchema = z.strictObject({ commandId: MobileCommandIdSchema });
+export type MobileCommandGetParams = z.infer<typeof MobileCommandGetParamsSchema>;
+
+/** Who a command was recorded for: the human principal, through which enrollment, from a phone. */
+export const MobileCommandAttributionSchema = z.object({
+  principalId: id,
+  enrollmentId: id,
+  via: z.literal("mobile"),
+});
+export type MobileCommandAttribution = z.infer<typeof MobileCommandAttributionSchema>;
+
+/**
+ * What a command came to. `recorded` (an answer), `cancelled` (the run's `run.cancelled` is this
+ * command's), `requested` (a cancel the run has not confirmed yet), `ended` (it had ended by
+ * itself) and `unknown` (a retried cancel whose interrupted first attempt the run's log cannot
+ * account for: the run ended without this command's marker, and nothing was cancelled again) are
+ * #474's. `admitted` and `not-admitted` are reserved for `launch`.
+ */
+export const MOBILE_COMMAND_OUTCOMES = [
+  "recorded",
+  "cancelled",
+  "requested",
+  "ended",
+  "unknown",
+  "admitted",
+  "not-admitted",
+] as const;
+
+/**
+ * A command's receipt: the answer to `mobile.commandSubmit` (never `absent`) and to
+ * `mobile.commandGet`. `in-progress` is "outcome unknown": ask `mobile.commandGet` again, and
+ * never send the intent again under another `commandId`. `absent` is a fact about now only: the
+ * daemon has no command with that id from this enrollment.
+ */
+export const MobileCommandReceiptSchema = z.discriminatedUnion("state", [
+  z.object({ state: z.literal("absent"), commandId: MobileCommandIdSchema, asOf: instant }),
+  z.object({
+    state: z.literal("in-progress"),
+    commandId: MobileCommandIdSchema,
+    kind: name,
+    attribution: MobileCommandAttributionSchema,
+    asOf: instant,
+  }),
+  z.object({
+    state: z.literal("resolved"),
+    commandId: MobileCommandIdSchema,
+    kind: name,
+    /** True when this answer repeats a receipt an earlier submission of the same command earned. */
+    replayed: z.boolean(),
+    outcome: z.enum(MOBILE_COMMAND_OUTCOMES),
+    runId: id.optional(),
+    status: name.optional(),
+    attribution: MobileCommandAttributionSchema,
+    asOf: instant,
+  }),
+]);
+export type MobileCommandReceipt = z.infer<typeof MobileCommandReceiptSchema>;
+
+/**
+ * The exact bytes (UTF-8) the confirmation key signs for one command: fixed lines joined by `\n`,
+ * no trailing newline. The first line is unlike every other message a device key signs, so no
+ * pairing or renewal signature is ever a command's. Then the workspace, the enrollment, the
+ * command id, the kind, the presentation revision and the daemon's nonce, then one line per
+ * member of `target` and of `payload`, each `target.<name> <value>` or `payload.<name> <value>`,
+ * ordered by name (names are ASCII, so every language sorts them alike). No value holds a control
+ * character, so no line can be read as two.
+ */
+export function mobileCommandSigningMessage(command: {
+  workspaceId: string;
+  enrollmentId: string;
+  commandId: string;
+  kind: string;
+  presentationRevision: string;
+  nonce: string;
+  target: Readonly<Record<string, string>>;
+  payload: Readonly<Record<string, string>>;
+}): string {
+  const members = (prefix: string, fields: Readonly<Record<string, string>>) =>
+    Object.keys(fields)
+      .sort()
+      .map((key) => `${prefix}.${key} ${fields[key]!}`);
+  return [
+    "orrery-mobile-command-v1",
+    `workspace ${command.workspaceId}`,
+    `enrollment ${command.enrollmentId}`,
+    `command ${command.commandId}`,
+    `kind ${command.kind}`,
+    `revision ${command.presentationRevision}`,
+    `nonce ${command.nonce}`,
+    ...members("target", command.target),
+    ...members("payload", command.payload),
+  ].join("\n");
+}
 
 /** Why a body, a packet or a notification was refused. Fixed words: safe to log and to show. */
 export const MOBILE_REJECT_REASONS = [

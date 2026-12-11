@@ -35,7 +35,39 @@ export const DevicePolicyRecordSchema = z.object({
   mode: z.enum(["read-only", "commands"]),
   /** Absent is `none`: artifact bodies stay on the desktop unless the owner granted more. */
   artifactBodies: z.enum(["none", "allowlisted"]).optional(),
+  /** The workflows the device may start (protocol 2.124), each pinned to a reviewed revision. */
+  launch: z
+    .array(
+      z.object({
+        workflowId: z.string().min(1),
+        workflowRevision: z.string().min(1),
+        workflowVersion: z.string().min(1).optional(),
+      }),
+    )
+    .optional(),
 });
+export type DevicePolicyRecord = z.infer<typeof DevicePolicyRecordSchema>;
+
+/**
+ * One command a device submitted (protocol 2.124), kept so that a resubmission of the same
+ * `commandId` is checked against what was first signed, and so that `mobile.commandGet` answers
+ * only for this enrollment. `digest` covers the kind, target, payload and presentation revision;
+ * `nonce` is the one the first submission spent, which a resubmission must have signed too.
+ */
+export const DeviceCommandRecordSchema = z.object({
+  commandId: z.string().min(1),
+  kind: z.string().min(1),
+  digest: z.string().min(1),
+  nonce: z.string().min(1),
+  presentationRevision: z.string().min(1),
+  /** What the presentation rested on (an answer's #474 revision), handed back on a resubmission. */
+  basis: z.string().optional(),
+  target: z.record(z.string(), z.string()),
+  at: z.string(),
+});
+export type DeviceCommandRecord = z.infer<typeof DeviceCommandRecordSchema>;
+/** Commands kept per enrollment; the oldest is forgotten first. */
+export const DEVICE_COMMANDS_KEPT = 200;
 
 export const DeviceRecordSchema = z.object({
   enrollmentId: Id,
@@ -45,7 +77,10 @@ export const DeviceRecordSchema = z.object({
   credentialId: z.string().min(1),
   /** The device's P-256 public key: SubjectPublicKeyInfo, DER, base64. */
   deviceKey: z.string().min(1),
-  /** Reserved for the command surface's user-presence key. Nothing sets it yet. */
+  /**
+   * The user-presence key that signs commands (protocol 2.124): P-256 SPKI, DER, base64, set
+   * only from the claim the owner confirmed. Absent: the owner cannot enable commands.
+   */
   confirmKey: z.string().min(1).optional(),
   label: z.string(),
   platform: z.string(),
@@ -63,6 +98,8 @@ export const DeviceRecordSchema = z.object({
    * rule as a pairing's delivery challenge. A daemon from before renewal drops the key.
    */
   renewal: z.object({ nonce: z.string().min(1), expiresAt: z.string() }).optional(),
+  /** The commands this enrollment submitted, newest last (protocol 2.124). */
+  commands: z.array(DeviceCommandRecordSchema).optional(),
 });
 export type DeviceRecord = z.infer<typeof DeviceRecordSchema>;
 
@@ -94,7 +131,14 @@ export const PairingRecordSchema = z.object({
   expiresAt: z.string(),
   /** What the claiming phone said about itself, once it has claimed. */
   device: z
-    .object({ key: z.string().min(1), name: z.string(), platform: z.string(), appVersion: z.string() })
+    .object({
+      key: z.string().min(1),
+      name: z.string(),
+      platform: z.string(),
+      appVersion: z.string(),
+      /** The confirmation key the claim registered, if any (protocol 2.124). */
+      confirmKey: z.string().min(1).optional(),
+    })
     .optional(),
 });
 export type PairingRecord = z.infer<typeof PairingRecordSchema>;

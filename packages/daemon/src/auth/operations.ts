@@ -75,7 +75,8 @@ export interface OperationSpec {
  * grant each needs. A device principal is refused every method that is not here, before its
  * params are read, whatever its record says; a principal that is not a device is refused every
  * method that is. It holds the pairing side, the read facade's five `mobile.*` reads, the feed
- * and renewal methods that came with protocol 2.122, and the two push address methods (2.123).
+ * and renewal methods that came with protocol 2.122, the two push address methods (2.123) and
+ * the four command methods (2.124).
  */
 export const MOBILE_OPERATIONS: Readonly<Record<string, MobilePermission>> = {
   "devices.pairClaim": "mobile.pair",
@@ -91,6 +92,14 @@ export const MOBILE_OPERATIONS: Readonly<Record<string, MobilePermission>> = {
   // they write nothing but that device's own entry in the push address file.
   "mobile.pushRegister": "mobile.read",
   "mobile.pushUnregister": "mobile.read",
+  // The command surface (#476, protocol 2.124). The fence admits a reading device; the facade
+  // then requires the enrollment's `commands` policy, which only the owner sets, and each submit
+  // a signature by the enrolled confirmation key. `mobile.command` stays unissued: the policy in
+  // the registry is the one switch, so a credential copied before it changed gains nothing.
+  "mobile.catalog": "mobile.read",
+  "mobile.commandPrepare": "mobile.read",
+  "mobile.commandSubmit": "mobile.read",
+  "mobile.commandGet": "mobile.read",
 };
 
 /** The method string reserved by #330 for preflight validation of launch inputs. */
@@ -405,6 +414,12 @@ export const OPERATIONS: Readonly<Record<string, OperationSpec>> = {
   // parameter names. Audited; the target names no token.
   "mobile.pushRegister": { permission: null, resource: "none", audit: "mutation", mobile: "mobile.read" },
   "mobile.pushUnregister": { permission: null, resource: "none", audit: "mutation", mobile: "mobile.read" },
+  // Mobile commands (#476, protocol 2.124). Catalog, preparation and lookup change no run; a
+  // submission is audited as a mutation here and again by the facade with its attribution.
+  "mobile.catalog": { permission: null, resource: "none", mobile: "mobile.read" },
+  "mobile.commandPrepare": { permission: null, resource: "none", mobile: "mobile.read" },
+  "mobile.commandSubmit": { permission: null, resource: "none", audit: "mutation", mobile: "mobile.read" },
+  "mobile.commandGet": { permission: null, resource: "none", mobile: "mobile.read" },
 
   // Store-wide subscriptions are open to any principal: each notification is gated on its own
   // (guard.ts `notificationGate`). A run-scoped one needs `runs.read` and the run.

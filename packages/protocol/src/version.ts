@@ -547,6 +547,27 @@ export type ProtocolVersion = z.infer<typeof ProtocolVersionSchema>;
  * methods, so a 2.122 client sees nothing new, and a 2.122 desktop ignores `push`.
  */
 /**
+ * 2.124 (#476, held feature/mobile-companion, protocol block 2.120-2.129) adds the mobile command
+ * surface: `mobile.catalog`, `mobile.commandPrepare`, `mobile.commandSubmit` and
+ * `mobile.commandGet`, for a device credential holding `mobile.read` whose enrollment the owner
+ * set to the new `commands` policy (`devices.setPolicy`, which may now store `commands`; a device
+ * can never call it). Kinds `answer` (durable gates) and `cancel`, authorized by the device's own
+ * credential and its scope alone; `launch` keeps its name and shape (and the policy its reserved
+ * `launch` list, refused if non-empty) but is not served and is refused `not-available`;
+ * `coordinator.ask` is reserved and refused. A submission is signed by the new optional
+ * `confirmKey`, registered in `devices.pairClaim` and covered by its proof, over
+ * `mobileCommandSigningMessage` and a server nonce, and routes through 2.125's keyed answer and
+ * cancel, so a resubmission returns the original receipt.
+ * It adds the error code `MOBILE_COMMAND_REFUSED` (`details` `{ retryable: false, reason }`),
+ * `devices.list`'s `confirmKeyFingerprint`, and mobile packet schema minor 1: the session's
+ * optional `policy` and the `commands` capability, while `mode` stays `read-only` so a minor 0
+ * reader is unchanged. All behind the incubating flag `mobile-companion`, and registered only
+ * where the shared keyed services run: otherwise none of the methods exist. Its number sits below
+ * 2.125 because the two were built in parallel; this build is 2.125 and has both, and a 2.124
+ * daemon (the command branch alone) never existed as a release, so a client offers commands only
+ * to a daemon whose session lists the `commands` capability, never by minor alone.
+ */
+/**
  * 2.125 (#474, from the 2.120-2.129 block) hardens the shared answer and cancel commands. It is
  * not mobile-specific: the desktop and any coordinator use it. `operator.answer` and
  * `operator.cancel` take an optional `retry` (the admission retry key): a resubmit with the same

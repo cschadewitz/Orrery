@@ -592,7 +592,12 @@ describe("mobile read contract v1: scenarios.json", () => {
 describe("mobile read contract v1: the feed, renewal and limits (protocol 2.122)", () => {
   it("names the two methods beside the reads, and the limits one enrollment is held to", async () => {
     const mobile = await import("../src/mobile.js");
-    expect(mobile.MOBILE_METHODS).toEqual([...mobile.MOBILE_READ_METHODS, "mobile.watch", "mobile.renew"]);
+    expect(mobile.MOBILE_METHODS).toEqual([
+      ...mobile.MOBILE_READ_METHODS,
+      "mobile.watch",
+      "mobile.renew",
+      ...mobile.MOBILE_COMMAND_METHODS,
+    ]);
     expect(mobile.MOBILE_CAPABILITIES.watch).toEqual(["mobile.invalidated"]);
     expect([
       mobile.MOBILE_READS_PER_MINUTE,

@@ -20,7 +20,9 @@ import {
   MOBILE_ERROR_MESSAGES,
   MOBILE_ERROR_RETRYABLE,
   MOBILE_INVALIDATED,
+  MOBILE_COMMAND_METHODS,
   MOBILE_METHODS,
+  MOBILE_SCHEMA_MINOR,
   MOBILE_PROTOCOL_MAJOR,
   MOBILE_PUSH_METHODS,
   MOBILE_READ_METHODS,
@@ -151,7 +153,7 @@ async function read<T>(device: Device, method: string, params: unknown, kind: Mo
   const decoded = decodeMobilePacket(new TextEncoder().encode(JSON.stringify(reply.result)), kind);
   expect(decoded).toEqual({ ok: true, value: reply.result });
   expect(reply.result).toMatchObject({
-    schema: { major: 1, minor: 0 },
+    schema: { major: 1, minor: MOBILE_SCHEMA_MINOR },
     context: {
       workspaceId: WORKSPACE,
       enrollmentId: device.enrollmentId,
@@ -234,6 +236,7 @@ describe("mobile.session", () => {
     expect(packet.data).toMatchObject({
       protocol: PROTOCOL_VERSION,
       mode: "read-only",
+      policy: { mode: "read-only" },
       visibility: { runs: "owned", workflows: ["gated"] },
       // No artifact body grant: artifact metadata comes with `mobile.run`, body reads are not offered.
       capabilities: ["runs", "attention", "watch"],
@@ -1158,6 +1161,15 @@ describe("a device holding mobile.read over every operation", () => {
         // The feed and renewal are the device's too, and are walked in mobile-watch.test.ts:
         // a renewal moves the registry, which is exactly what this sweep holds still.
         if (method === "mobile.watch" || method === "mobile.renew") continue;
+        // The command methods need the shared keyed services this harness does not run, so they
+        // are not registered here at all; mobile-commands.test.ts walks them where they are.
+        if ((MOBILE_COMMAND_METHODS as readonly string[]).includes(method)) {
+          expect(await send(device.token, method, {}), method).toMatchObject({
+            ok: false,
+            error: { code: "PROTOCOL_METHOD" },
+          });
+          continue;
+        }
         const bad = await send(device.token, method, UNPARSEABLE);
         const plain = await send(device.token, method, {});
         if (!reads.has(method)) {
@@ -1178,7 +1190,7 @@ describe("a device holding mobile.read over every operation", () => {
       expect(await journals()).toBe(before);
       // A read is not a mutation: the audit log holds this device's denials and nothing else.
       const mine = h.audit.records.filter((r) => r.actor?.credential === device.credentialId);
-      expect(mine.length).toBeGreaterThan(inventory.length - 2);
+      expect(mine.length).toBeGreaterThan(inventory.length - 2 - MOBILE_COMMAND_METHODS.length);
       expect(mine.filter((r) => r.event !== "authz.denied")).toEqual([]);
     });
 });

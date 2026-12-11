@@ -71,6 +71,7 @@ import { remotesModel, type RemotesSource } from "./delegation/remotes-model.js"
 import { memoryModel, type MemoryModelOptions } from "./memory-model.js";
 import { DevicesModel } from "./devices-model.js";
 import { MobileFacade, mobileDeviceAuthority, operatorMobileSource } from "./mobile-facade.js";
+import { MobileCommands, operatorMobileCommandHandlers } from "./mobile-commands.js";
 import type { DeviceRegistry } from "./auth/devices.js";
 import { MOBILE_OUTBOX_FILE, MobileOutbox, readPushHealth, type OutboxBoundary } from "./mobile-outbox.js";
 import { PushAddressBook } from "./push/addresses.js";
@@ -848,6 +849,16 @@ export async function startDaemon(opts: DaemonOptions): Promise<DaemonHandle> {
   }
   if (opts.remotesSource) ctx.remotes = remotesModel(opts.remotesSource);
   if (opts.memorySource) ctx.memory = memoryModel(opts.memorySource);
+  // The mobile command surface (#476, protocol 2.124) is served only beside the read facade, with
+  // the control model and #474's keyed operator commands it routes answer and cancel through.
+  const mobileServed = Boolean(
+    opts.devicesSource && opts.operatorSources?.leases && ctx.reads && identity && auth.mode === "token",
+  );
+  const mobileCommandsServed =
+    mobileServed &&
+    ctx.control !== undefined &&
+    ctx.submissionWorkspaceId !== undefined &&
+    ctx.operatorCommands !== undefined;
   const pushFile = opts.devicesSource?.pushFile;
   const outboxFile =
     opts.devicesSource?.outboxFile ?? (pushFile ? join(dirname(pushFile), MOBILE_OUTBOX_FILE) : undefined);
@@ -872,6 +883,7 @@ export async function startDaemon(opts: DaemonOptions): Promise<DaemonHandle> {
         workspaceId: identity.workspaceId,
         pushFile: opts.devicesSource.pushFile,
         audit: auth.audit,
+        commands: mobileCommandsServed,
         ...(pushFile && outboxFile ? { pushHealth: () => readPushHealth(pushFile, outboxFile) } : {}),
       }),
       admin: (invocation) => {
@@ -918,15 +930,45 @@ export async function startDaemon(opts: DaemonOptions): Promise<DaemonHandle> {
     const devices = ctx.devices?.model;
     // The feed needs somewhere to push to: the socket, which exists only with an event feed.
     const watch = ctx.source !== undefined;
+    const facade = new MobileFacade({
+      identity,
+      protocol: PROTOCOL_VERSION,
+      allowsRun,
+      watch,
+      commands: mobileCommandsServed,
+      ...(devices ? { renew: (params, device) => devices.renew(params, device) } : {}),
+      source,
+    });
+    const workspaceId = ctx.submissionWorkspaceId;
+    const control = ctx.control;
+    const operatorCommands = ctx.operatorCommands;
+    const commands =
+      mobileCommandsServed && workspaceId && control && operatorCommands
+        ? new MobileCommands({
+            facade,
+            registry: opts.devicesSource.registry,
+            workspaceId,
+            audit: auth.audit,
+            // Each command acts as the device's own credential, with exactly the permission its
+            // kind needs within that credential's scope (`deviceCommandPrincipal`, the default):
+            // never another credential of the person.
+            handlers: operatorMobileCommandHandlers({
+              workspaceId,
+              // To act, not to read: a run that borrows its readers grants a restricted device nothing.
+              allowsRun: (principal, runId) => authorizer.runs.allows(principal, runId),
+              inputs: (principal, runId) => {
+                const visible = (id: string) => authorizer.runs.allows(principal, id, "read");
+                return mobileReads.inputsList({ runId }, { visible, artifactsVisible: visible });
+              },
+              getState: (runId) => control.executionOrchestrator.getState(runId),
+              control,
+              commands: operatorCommands,
+            }),
+          })
+        : undefined;
     ctx.mobile = {
-      facade: new MobileFacade({
-        identity,
-        protocol: PROTOCOL_VERSION,
-        allowsRun,
-        watch,
-        ...(devices ? { renew: (params, device) => devices.renew(params, device) } : {}),
-        source,
-      }),
+      facade,
+      ...(commands ? { commands } : {}),
       authority: (invocation) => authority.for(principalOf(invocation)?.principal),
       ...(watch
         ? {

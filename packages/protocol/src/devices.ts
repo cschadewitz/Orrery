@@ -90,8 +90,24 @@ export const PAIRING_CODE_DERIVATION = "sha256(spki | '|' | pairingId)[0..4] as 
  * The exact text a device signs in `devices.pairClaim`. The lines are fixed and none of the three
  * values can contain a newline, so one signature cannot be read as another pairing's.
  */
-export function pairingProofMessage(pairing: { pairingId: string; workspaceId: string; endpoint: string }): string {
-  return ["orrery-pairing-v1", pairing.pairingId, pairing.workspaceId, pairing.endpoint].join("\n");
+export function pairingProofMessage(pairing: {
+  pairingId: string;
+  workspaceId: string;
+  endpoint: string;
+  /**
+   * The confirmation key the claim registers (protocol 2.124), when it registers one. It is then
+   * a fifth line, so the device key's signature vouches for it and nobody can add, drop or swap
+   * it on the way. Without one the message is the four lines it always was.
+   */
+  confirmKey?: string | undefined;
+}): string {
+  return [
+    "orrery-pairing-v1",
+    pairing.pairingId,
+    pairing.workspaceId,
+    pairing.endpoint,
+    ...(pairing.confirmKey !== undefined ? [`confirm-key ${pairing.confirmKey}`] : []),
+  ].join("\n");
 }
 
 /**
@@ -153,14 +169,37 @@ export const DeviceScopeSchema = z
   .strict();
 export type DeviceScope = z.infer<typeof DeviceScopeSchema>;
 
+/** Most workflows one enrollment's launch catalog may list. */
+export const DEVICE_LAUNCH_CATALOG_MAX = 20;
+
 /** What artifact body text an enrollment may be sent. See {@link DevicePolicySchema}. */
 export const DEVICE_ARTIFACT_BODIES = ["none", "allowlisted"] as const;
 export type DeviceArtifactBodies = (typeof DEVICE_ARTIFACT_BODIES)[number];
 
 /**
- * What an enrollment may do beyond reading. `commands` is reserved for the command surface: a
- * daemon that does not serve it refuses the value, so a stored policy never names something the
- * daemon would later start honouring by itself.
+ * Reserved: one workflow a device would start (`mobile.commandSubmit` kind `launch`), pinned to
+ * the revision the owner reviewed. No daemon serves `launch` yet, so `devices.setPolicy` refuses
+ * a non-empty list (`NOT_SUPPORTED`, `reason: "launch-not-available"`) rather than store a grant
+ * that would start to mean something later without the owner being asked again.
+ */
+export const DeviceLaunchEntrySchema = z
+  .object({
+    workflowId: z.string().min(1).max(200),
+    workflowRevision: z.string().min(1).max(200),
+    workflowVersion: z.string().min(1).max(100).optional(),
+  })
+  .strict();
+export type DeviceLaunchEntry = z.infer<typeof DeviceLaunchEntrySchema>;
+
+/**
+ * What an enrollment may do beyond reading. `commands` (protocol 2.124) lets the device answer
+ * durable gates and cancel runs in its own scope, each confirmed with its confirmation key: the
+ * daemon gives the device's own credential exactly the grant those two kinds need, and takes it
+ * away again with `read-only`. Only the owner sets it (`devices.setPolicy`, `devices.manage`); a
+ * device can never call that method, so it can never upgrade itself. A daemon that does not
+ * serve commands refuses `commands`, so a stored policy never names something a daemon would
+ * later start honouring by itself. `launch` is reserved (see {@link DeviceLaunchEntrySchema}),
+ * and allowed only with `commands`.
  */
 export const DevicePolicySchema = z
   .object({
@@ -173,8 +212,19 @@ export const DevicePolicySchema = z
      * send the text of allowlisted prose types (plain text, Markdown) to this one enrollment.
      */
     artifactBodies: z.enum(DEVICE_ARTIFACT_BODIES).optional(),
+    launch: z.array(DeviceLaunchEntrySchema).max(DEVICE_LAUNCH_CATALOG_MAX).optional(),
   })
-  .strict();
+  .strict()
+  .refine((policy) => policy.mode === "commands" || policy.launch === undefined, {
+    path: ["launch"],
+    message: "a launch catalog needs the commands mode",
+  })
+  .refine(
+    (policy) =>
+      policy.launch === undefined ||
+      new Set(policy.launch.map((entry) => entry.workflowId)).size === policy.launch.length,
+    { path: ["launch"], message: "a workflow is listed once" },
+  );
 export type DevicePolicy = z.infer<typeof DevicePolicySchema>;
 
 // ------------------------------------------------------------------ pairBegin
@@ -228,6 +278,13 @@ export const DevicesPairClaimParamsSchema = z
     appVersion: z.string().regex(/^[A-Za-z0-9][A-Za-z0-9.+_-]{0,63}$/),
     /** ECDSA P-256 SHA-256 over `pairingProofMessage`, DER, base64. */
     proof: Base64(200),
+    /**
+     * A second P-256 public key (SubjectPublicKeyInfo, DER, base64), made with user-presence
+     * access control, that signs mobile commands (protocol 2.124). Optional: a device paired
+     * without one reads, and its owner cannot enable commands for it until it pairs again. It
+     * must differ from `deviceKey`, and `proof` covers it (`pairingProofMessage`).
+     */
+    confirmKey: Base64(200).optional(),
   })
   .strict();
 export type DevicesPairClaimParams = z.infer<typeof DevicesPairClaimParamsSchema>;
@@ -326,6 +383,14 @@ export const DeviceViewSchema = z.object({
   appVersion: z.string(),
   /** `sha256:` and the hex digest of the device key's SPKI DER bytes. */
   deviceKeyFingerprint: z.string().regex(/^sha256:[0-9a-f]{64}$/),
+  /**
+   * The confirmation key's fingerprint, when the device registered one at pairing (protocol
+   * 2.124). Without one, `devices.setPolicy` refuses the `commands` mode.
+   */
+  confirmKeyFingerprint: z
+    .string()
+    .regex(/^sha256:[0-9a-f]{64}$/)
+    .optional(),
   scope: DeviceScopeSchema,
   policy: DevicePolicySchema,
   /** Opaque; compared for equality only. Changes whenever the policy is set. */
