@@ -100,8 +100,10 @@ envelope and its bytes: canonical JSON (sorted keys, no whitespace) in UTF-8, wi
 set from the hook's `payload` setting, checked against the event's envelope schema and, last, by
 the delivery-ready check ([Delivery-ready](#delivery-ready)) on the exact bytes; an envelope that
 fails it throws and returns no bytes. If the envelope cannot fit its bound, it returns
-`too-large` and no bytes. `packages/engine/test/hooks-envelope-1936.test.ts` builds every golden envelope from its
-lifecycle event.
+`too-large` and no bytes. `packages/engine/test/hooks-envelope-1936.test.ts` builds every golden
+envelope from its lifecycle event, and drives records through the bus's own mappers
+(`mapRunEvent`, `checkLifecycleEvent`) into the builder, checking that a canary the run's
+redaction knows, a tool output's digest and an artifact's store digest never reach the bytes.
 
 ## Principles
 
@@ -346,10 +348,6 @@ Version 1, the one document a hook receives:
   required content (`prompt.pre`'s `prompt`, `memory.admitting`'s `text`) is refused as
   Orrery's own fault. A producer with content in hand hands over its text; the builder redacts
   it, digests it, and keeps the text only under `payload: full`.
-- `artifact.recorded`'s `digest` is not content metadata the builder makes: it is the artifact's
-  `contentHash`, the artifact store's address for the stored body, which Orrery hashes after
-  replacing the session's secret values (#336) and which operator reads already show. The builder
-  redacts it as a string like any other and does not vouch for it further.
 - `limits.redacted` is `true` only because the builder wrote it, after every value it emits has
   been through its walk. The delivery-ready check below takes the marker as given: it refuses an
   envelope without it, but the marker is the producer's statement, not proof, and the builder is
@@ -361,7 +359,10 @@ Version 1, the one document a hook receives:
   (`HOOK_PAYLOAD_SCHEMAS`), but that is a digest of the content as stored, taken before and apart
   from the redaction the envelope passes, so it could confirm a guess at unredacted content.
   An envelope carries a digest only once a verified final-redaction path produces one; none
-  exists in version 1.
+  exists in version 1. Adding one needs a typed trusted construction (a digest only that path
+  can make, as the builder makes content digests from the text it redacted), never a string a
+  producer hands over. Until then the builder drops the store digest before it walks the payload;
+  it is not listed in `limits.truncated`, since it was never part of an envelope.
 - No credential, credential id, token, sidecar digest, configuration text or launch input value
   is ever in an envelope. Every object in the schema is strict, so a field it does not list is
   refused rather than passed on.

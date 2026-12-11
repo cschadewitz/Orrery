@@ -11,6 +11,9 @@
  *   left out (or, where the contract requires it, refused), because nothing here could show what
  *   it was taken from. `limits.redacted` is the builder's own statement, written only once every
  *   value it emits has come through that walk; no producer's word is taken for it.
+ * - **Store values stay inside**: `artifact.recorded`'s store digest, which a lifecycle event
+ *   carries, is never sent (`LIFECYCLE_ONLY`): it was taken from the content as stored, apart from
+ *   this builder's redaction, so nothing here can say it describes what a hook may see.
  * - **Bounded**: text fields are cut to the run log's bound with their length; the whole document
  *   is at most `HOOK_LIMITS.envelopeBytes` (`envelopeFullBytes` under `payload: full`), reached by
  *   leaving values out whole, never by cutting one (`envelope-bounds.ts`). Everything cut or left
@@ -34,12 +37,13 @@ import {
   HookEnvelopeDaemonSchema,
   HookEnvelopeRunSchema,
   HookEnvelopeStepSchema,
-  HOOK_PAYLOAD_SCHEMAS,
+  HOOK_FULL_PAYLOAD_SCHEMAS,
   OrreryError,
   checkDeliverableHookEnvelope,
   hookEnvelopeByteLimit,
   serializeHookEnvelope,
   type HookDeliveryEnvelope,
+  type HookEventName,
   type HookPayloadMode,
   type LifecycleEvent,
 } from "@orrery/core";
@@ -91,6 +95,26 @@ export type HookEnvelopeResult =
       bound: number;
     };
 
+/**
+ * Payload members a lifecycle event carries and no envelope does. `artifact.recorded`'s `digest`
+ * is the artifact store's digest of the content as stored: taken inside Orrery, before and apart
+ * from the redaction this builder applies, so nothing here can show that it describes what a hook
+ * may see, and a digest of content a hook may not see could confirm a guess at it. The contract
+ * leaves the field optional on an envelope; there is no verified final-redaction path to fill it
+ * yet. Adding one needs a typed trusted construction (a digest only that path can make, as
+ * `contentField` makes content digests from the text it redacted), never a string a producer
+ * hands over. Until then it is dropped before the walk, and not listed in `limits.truncated`:
+ * it was never part of an envelope to cut.
+ */
+const LIFECYCLE_ONLY: { readonly [E in HookEventName]?: readonly string[] } = { "artifact.recorded": ["digest"] };
+
+/** `payload` without the members of `event` that never leave Orrery (`LIFECYCLE_ONLY`). */
+function envelopePayload(event: HookEventName, payload: object): object {
+  const inside = LIFECYCLE_ONLY[event];
+  if (!inside) return payload;
+  return Object.fromEntries(Object.entries(payload).filter(([key]) => !inside.includes(key)));
+}
+
 /** The envelope's bound in UTF-8 bytes for a hook with this `payload` setting (`hookEnvelopeByteLimit`). */
 export function hookEnvelopeBound(payload: HookPayloadMode | undefined): number {
   return hookEnvelopeByteLimit(payload ?? "summary");
@@ -121,9 +145,11 @@ export function buildHookEnvelope(event: LifecycleEvent, context: HookEnvelopeCo
     prepareField(value, schema as SchemaNode, path, options);
 
   // Everything from the run goes through the walk first: redacted, cut, and content digested here.
+  // The walk follows the envelope's full payload schema, whose content nodes it knows; a summary
+  // payload is the same walk with content text left off (`FieldOptions.full`).
   const run = scope ? field(scope.run, HookEnvelopeRunSchema, "run") : undefined;
   const step = scope?.step ? field(scope.step, HookEnvelopeStepSchema, "step") : undefined;
-  const payload = field(event.payload, HOOK_PAYLOAD_SCHEMAS[event.name], "payload");
+  const payload = field(envelopePayload(event.name, event.payload), HOOK_FULL_PAYLOAD_SCHEMAS[event.name], "payload");
   const envelope: Record<string, unknown> = {
     version: HOOK_ENVELOPE_VERSION,
     event: event.name,
