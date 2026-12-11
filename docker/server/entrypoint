@@ -1,9 +1,9 @@
 #!/bin/sh
-# The Orrery server image's entrypoint (#1859), run under tini as PID 1.
+# The Orrery server image's entrypoint (#1859, #1860), run under tini as PID 1.
 #
-#   (no arguments) or `serve [flags]`   the daemon: `orrery serve` on 127.0.0.1, port
-#                                       ORRERY_DOCKER_PORT (6722), config in the working
-#                                       directory /var/lib/orrery
+#   (no arguments) or `serve [flags]`   the daemon, after the start checks below: `orrery serve`
+#                                       on 127.0.0.1, port ORRERY_DOCKER_PORT (6722), with the
+#                                       config directory /var/lib/orrery
 #   `--version`, `-…` or an orrery command   `orrery …` (`docker run --rm IMAGE --version`)
 #   any program on PATH                 that program (`docker run --rm -it IMAGE bash`)
 #
@@ -13,16 +13,184 @@
 # The daemon's port is ORRERY_DOCKER_PORT, which the healthcheck also reads; set it there rather
 # than passing `serve --port`.
 #
+# Before the daemon starts, in this order, and writing nothing until all have passed:
+#
+#   account     the process runs as a named, non-root account: Orrery's local authority
+#               identifies the OS user by uid and name. Another uid with no account here is
+#               refused; run as the image's own `orrery` (10001:10001).
+#   directories /var/lib/orrery (volume orrery-state: config, auth/, store) is a real directory
+#               owned by this uid and not writable by group or others; /workspaces (volume
+#               orrery-workspaces, the workspace root) and /home/orrery (volume orrery-home, agent
+#               profiles) are writable by it. Nothing is ever chown'd here.
+#   one writer  an exclusive flock on the state directory /var/lib/orrery itself, held by the
+#               daemon for its whole life: a second container on the same state volume is
+#               refused. No entry inside the volume is opened or created for it.
+#   first start with no /var/lib/orrery/orrery.config.yaml, one is written once from the
+#               ORRERY_DOCKER_* variables below, into a new temporary file of its own, and
+#               published with link(2), which never replaces an entry. An existing (or mounted)
+#               one is never rewritten; one that appears while the new one is written is kept,
+#               and checked like any existing config (or refused).
+#
+# First-start variables, read only when the config is created:
+#
+#   ORRERY_DOCKER_WORKFLOWS   `none` (default): no workflows yet, since the shipped ones need
+#                             agents for their roles; `release`: the shipped workflows
+#                             (${ORRERY_RELEASE}/workflows/**/*.yaml).
+#
 # The daemon is exec'd, so tini forwards `docker stop`'s SIGTERM to it directly and reaps every
 # agent child it leaves behind.
 set -eu
 
+STATE=/var/lib/orrery
+WORKSPACES=/workspaces
+CONFIG="$STATE/orrery.config.yaml"
+IMAGE_UID=10001
+
+refuse() {
+  echo "orrery-entrypoint: refused: $*" >&2
+  exit 78
+}
+
+check_account() {
+  uid=$(id -u)
+  gid=$(id -g)
+  if [ "$uid" = 0 ]; then
+    refuse "the daemon does not run as root. Leave --user out, or run as the image's account: --user $IMAGE_UID:$IMAGE_UID (compose: user: \"$IMAGE_UID:$IMAGE_UID\")"
+  fi
+  if ! name=$(id -un 2>/dev/null); then
+    refuse "uid $uid has no account in this image, and Orrery identifies the OS user by uid and name. Run as the image's account: --user $IMAGE_UID:$IMAGE_UID (compose: user: \"$IMAGE_UID:$IMAGE_UID\"), and make the volumes owned by it"
+  fi
+}
+
+# The fix for a directory, for a bind mount and for a named volume.
+ownership_fix() {
+  echo "make $1 owned by $uid:$gid and not writable by group or others. A host directory: chown $uid:$gid DIR && chmod 0700 DIR. A named volume: docker run --rm --user 0 --entrypoint sh -v VOLUME:$1 IMAGE -c 'chown $uid:$gid $1 && chmod 0700 $1'"
+}
+
+check_state() {
+  if [ -L "$STATE" ] || [ ! -d "$STATE" ]; then
+    refuse "$STATE is not a directory; mount the state volume there (-v orrery-state:$STATE)"
+  fi
+  owner=$(stat -c %u "$STATE")
+  if [ "$owner" != "$uid" ]; then
+    refuse "$STATE is owned by uid $owner, not $uid ($name): $(ownership_fix "$STATE")"
+  fi
+  if [ -n "$(find "$STATE" -maxdepth 0 -perm /022)" ]; then
+    refuse "$STATE is writable by group or others (mode $(stat -c %a "$STATE")): $(ownership_fix "$STATE")"
+  fi
+  # The directory these checks passed; lock_state compares its descriptor against this.
+  state_id=$(stat -c %d:%i "$STATE")
+  check_config
+}
+
+# An existing config, generated or mounted, is used as it is, but only if it is a regular file.
+check_config() {
+  if [ -L "$CONFIG" ] || { [ -e "$CONFIG" ] && [ ! -f "$CONFIG" ]; }; then
+    refuse "$CONFIG is not a regular file"
+  fi
+}
+
+check_writable() {
+  if [ -L "$1" ] || [ ! -d "$1" ] || [ ! -w "$1" ] || [ ! -x "$1" ]; then
+    refuse "$1 ($2) is not a directory $name (uid $uid) can write: $(ownership_fix "$1")"
+  fi
+}
+
+first_start_config() {
+  workflows=${ORRERY_DOCKER_WORKFLOWS:-none}
+  case "$workflows" in
+    none) workflows_line="workflows: []" ;;
+    release) workflows_line="workflows: ['\${ORRERY_RELEASE}/workflows/**/*.yaml']" ;;
+    *) refuse "ORRERY_DOCKER_WORKFLOWS is '$workflows'; use none or release" ;;
+  esac
+  # A new file of this start's own: mktemp creates it exclusively (O_EXCL), mode 0600.
+  partial=$(mktemp "$STATE/.orrery.config.yaml.XXXXXX") || refuse "could not create a temporary file in $STATE"
+  (
+    umask 077
+    cat > "$partial" <<EOF
+# Written once by the Orrery image's first start (docker/server/entrypoint) and never rewritten:
+# edit it here (docker exec), or mount your own orrery.config.yaml at $CONFIG.
+# This directory, $STATE, holds the store and auth/; it is kept out of the workspace root.
+# The release's own workflows need agents for the roles planner, designer, builder, tester,
+# reviewer, deployer and decomposer; once those agents are declared (\`orrery validate\` checks),
+# list them with:  workflows: ['\${ORRERY_RELEASE}/workflows/**/*.yaml']
+version: 1
+storeDir: .orrery
+workspace:
+  provider: local
+  root: $WORKSPACES
+$workflows_line
+templates: ['\${ORRERY_RELEASE}/templates/**/*.md']
+EOF
+  ) || { rm -f -- "$partial"; refuse "could not write the first-start config in $STATE"; }
+  if publish_config "$partial"; then
+    echo "orrery-entrypoint: first start: wrote $CONFIG (workflows: $workflows)" >&2
+  fi
+}
+
+# Publish the finished first-start config PARTIAL as orrery.config.yaml without ever replacing
+# anything: link(2) fails if any entry of that name exists by now, whatever it is (an operator
+# may restore or mount a config at any moment; the one-writer lock only orders entrypoints), and
+# -T keeps ln from putting the link inside a directory of that name. Our temporary name is then
+# removed. If an entry appeared meanwhile, it is kept as it is: a regular file is used like any
+# existing config; anything else is refused. Returns 1 when the entry was kept.
+publish_config() {
+  if ln -T -- "$1" "$CONFIG" 2>/dev/null; then
+    rm -f -- "$1"
+    return 0
+  fi
+  rm -f -- "$1"
+  if [ ! -e "$CONFIG" ] && [ ! -L "$CONFIG" ]; then
+    refuse "could not publish the first-start config as $CONFIG: the state volume's filesystem must support hard links"
+  fi
+  check_config
+  echo "orrery-entrypoint: first start: $CONFIG appeared while one was being written; kept it as it is and wrote nothing" >&2
+  return 1
+}
+
+# One writer per state volume: an exclusive flock on the state directory itself, taken on a
+# descriptor that is verified before it is locked. "$STATE/." resolves only to a directory, so
+# the open never blocks (a FIFO or device there fails with ENOTDIR) and creates nothing. Then the
+# descriptor, not the path, is checked: a directory, owned by this uid, not writable by group or
+# others, and the very directory check_state passed (device and inode), so a path changed in
+# between (say, to a symlink to another directory) is refused. /var/lib/orrery is the image's
+# mount point in root-owned /var/lib, which this uid cannot rename or replace in any case. The
+# descriptor stays open across exec, so the daemon holds the lock until it exits.
+lock_state() {
+  # `command` keeps a failed redirection from ending the shell before it can say why.
+  if ! command exec 9< "$STATE/."; then
+    refuse "$STATE could not be opened as a directory; start again"
+  fi
+  held=$(stat -L -c '%F %u %a %d:%i' /dev/fd/9)
+  # shellcheck disable=SC2086
+  set -- $held
+  if [ "$1 $2 $4" != "directory $uid $state_id" ] || [ $((0$3 & 022)) -ne 0 ]; then
+    refuse "$STATE changed while it was being opened (now: $held); start again"
+  fi
+  if ! flock -n 9; then
+    refuse "another container or process is already serving $STATE. A state volume has exactly one writer: stop the other one, or give this container its own volume"
+  fi
+}
+
+serve() {
+  check_account
+  check_state
+  check_writable "$WORKSPACES" "the workspace root"
+  check_writable "$HOME" "agent profiles"
+  lock_state
+  if [ ! -e "$CONFIG" ] && [ ! -L "$CONFIG" ]; then
+    first_start_config
+  fi
+  exec /usr/local/bin/orrery serve --port "${ORRERY_DOCKER_PORT:-6722}" "$@"
+}
+
+# main (tools/deploy/test_docker_image.py loads the functions above without running this)
 [ "$#" -gt 0 ] || set -- serve
 
 case "$1" in
   serve)
     shift
-    exec /usr/local/bin/orrery serve --port "${ORRERY_DOCKER_PORT:-6722}" "$@"
+    serve "$@"
     ;;
   -*)
     exec /usr/local/bin/orrery "$@"

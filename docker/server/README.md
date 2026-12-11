@@ -65,7 +65,9 @@ compared once images are pushed, #1864/#1865).
 ## Run
 
 ```sh
-docker run -d --name orrery orrery-server:0.9.0
+docker run -d --name orrery \
+  -v orrery-state:/var/lib/orrery -v orrery-workspaces:/workspaces -v orrery-home:/home/orrery \
+  orrery-server:0.9.0
 docker exec orrery orrery runs
 docker stop -t 30 orrery
 ```
@@ -76,3 +78,78 @@ The image runs as `orrery` (uid and gid 10001), with tini as PID 1, and the daem
 `orrery …` (`docker exec orrery orrery runs`, `docker run --rm IMAGE orrery --version`): a bare
 word runs a program of that name on `PATH` first. It stops on `SIGTERM`; give it a 30-second grace period
 (`docker stop -t 30`, `stop_grace_period: 30s`).
+
+### Volumes (#1860)
+
+| Volume | Path | Holds |
+| --- | --- | --- |
+| `orrery-state` | `/var/lib/orrery` | The config directory: `orrery.config.yaml`, `auth/`, the store (`.orrery`), `format-backups/`. |
+| `orrery-workspaces` | `/workspaces` | `workspace.root`. It never contains `/var/lib/orrery`, so agents' roots stay outside `auth/`. |
+| `orrery-home` | `/home/orrery` | Agent profiles and caches, kept across image upgrades. |
+
+A new named volume takes the image directory's owner (10001) and mode (0700).
+
+### Start checks
+
+`docker/server/entrypoint` checks everything below before it writes anything. Each refusal exits
+78 and names the fix.
+
+- **Account.** The process must run as a named, non-root account: Orrery identifies the OS
+  user by uid and name. `--user` with a uid that has no account in the image is refused, and so
+  is root. Leave `--user` out, or use `--user 10001:10001` (compose: `user: "10001:10001"`).
+- **Ownership.** `/var/lib/orrery` must be owned by the running uid and not writable by group or
+  others. `/workspaces` and `/home/orrery` must be writable by it. The entrypoint never chowns
+  anything. A bind-mounted host directory needs `chown 10001:10001 DIR && chmod 0700 DIR`.
+- **One writer.** The daemon holds an exclusive lock (`flock`) on the state directory
+  `/var/lib/orrery` itself for as long as it runs, so a second container on the same state volume
+  is refused. Never share `orrery-state` between containers, or with an Orrery on the host. The
+  lock opens only that directory, and checks the open descriptor (a directory, owned by the
+  running uid, the one the start checks passed) before locking it. No entry inside the volume is
+  opened or created for the lock, so nothing a restored volume holds can redirect or block it.
+- **First start.** With no `orrery.config.yaml`, one is written once: `workspace.root:
+  /workspaces`, the shipped templates from `${ORRERY_RELEASE}`, and the workflows
+  `ORRERY_DOCKER_WORKFLOWS` names: `none` (the default) or `release`. The shipped workflows need
+  agents for their roles. A config that already exists is never rewritten, whether it was
+  generated or mounted (`-v ./orrery.config.yaml:/var/lib/orrery/orrery.config.yaml:ro`). The
+  new config is written to a temporary file of its own and published with a hard link, which
+  never replaces anything: a config restored or created there meanwhile is kept as it is, and
+  used if it is a regular file (anything else is refused). The state volume's filesystem must
+  support hard links.
+  `ORRERY_DOCKER_*` variables are read only when the config is created.
+
+### Credentials and secrets
+
+- The daemon's owner credential and its local token stay in `auth/` (mode 0700, files 0600). Run
+  CLI commands in the container as the daemon's owner with `docker exec orrery orrery …`.
+- Issue a client credential with
+  `docker exec orrery orrery auth issue NAME --preset client --expires-at 2027-01-01T00:00:00Z`.
+  The token is printed once. Give it to the client as a file
+  (`ORRERY_DAEMON_TOKEN_FILE`, or **Import credential…** in the app). Never pass a token as a
+  `docker run -e` value: it is visible in `docker inspect`.
+- Secrets for agents: use a compose or Docker secret, which is mounted at `/run/secrets/NAME`, with
+  the `file` provider:
+  ```yaml
+  secrets:
+    github-token: { host: local, provider: file, path: /run/secrets/github-token }
+  ```
+  Grant it with `orrery auth issue … --secret github-token@local`. The `env` provider and env
+  files also work, but they are weaker: their values are visible in `docker inspect`.
+
+### Backup and restore
+
+Stop the container first, so the store is not being written, then copy the state volume:
+
+```sh
+docker stop -t 30 orrery
+docker run --rm --entrypoint tar -v orrery-state:/var/lib/orrery -v "$PWD":/backup \
+  orrery-server:0.9.0 -C /var/lib/orrery -cf /backup/orrery-state.tar .
+docker start orrery
+```
+
+Restore into a new, empty volume (`… -v orrery-state-restored:/var/lib/orrery … -xpf
+/backup/orrery-state.tar`), then start a container on it. Include `.workspace-identified` and
+`workspace-identity/` (the tar above takes everything). A restored copy keeps the workspace
+identity. Never serve it while the original is still running (`docs/daemon-connection.md`,
+"Backup, independent clone and repair"). While the daemon runs,
+`docker exec orrery orrery store sqlite backup FILE` takes a consistent copy of the SQLite
+metadata alone. Carrying a store across image versions is #1866.
