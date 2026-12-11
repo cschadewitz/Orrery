@@ -46,6 +46,7 @@ the [archive](archive/README.md).
 | [Protocol reference](../packages/protocol/README.md) | read the wire contract and its version history |
 | [Daemon security](daemon-security.md) | understand tokens, grants and the permission matrix |
 | [Daemon connections](daemon-connection.md) | understand how the app picks a daemon and keeps targets apart |
+| [Docker security](docker-security.md) | run the daemon in Docker: what the container protects, the hardened defaults and the residual risks |
 | [Configuration generations](configuration-generations.md) | save, activate and restore configuration |
 | [Request submission](request-submission.md) | understand Request and direct launch, and what each step promises |
 | [Admission retry](admission-retry.md), [retention](admission-retry-retention.md) | retry a launch safely after a lost response, and reclaim or compact old retry records |
