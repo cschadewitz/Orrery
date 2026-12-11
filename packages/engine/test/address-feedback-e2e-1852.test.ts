@@ -45,6 +45,7 @@ import {
 import { completed } from "../src/executors/types.js";
 import {
   checkFeedbackPublicationGates,
+  FEEDBACK_PUBLISHABLE_VERIFY_ASSURANCE,
   feedbackEffectIds,
   FeedbackPublication,
   feedbackRunEvidence,
@@ -666,7 +667,8 @@ describe("publication of the run's own provisional candidate (C6b)", () => {
     expect(comments).toHaveLength(1);
     expect(comments[0]).toContain("No commit was pushed (`verify-provisional`).");
     expect(comments[0]).not.toMatch(/Verification|passed/);
-    // Provisional is the one refusal: every other gate passes this real candidate.
+    // Provisional is the only refusal: once the inputs are bound (and the receipts carry the
+    // input-bound assurance that binding would give them), every other gate passes this real candidate.
     expect(
       await checkFeedbackPublicationGates(
         {
@@ -675,7 +677,11 @@ describe("publication of the run's own provisional candidate (C6b)", () => {
           binding: f.binding(),
           profileDigest: digest("d"),
           pr,
-          evidence: { ...evidence!, inputsBound: true },
+          evidence: {
+            ...evidence!,
+            inputsBound: true,
+            verify: evidence!.verify.map((v) => ({ ...v, assurance: FEEDBACK_PUBLISHABLE_VERIFY_ASSURANCE })),
+          },
           secrets: [],
           objectsDir,
         },

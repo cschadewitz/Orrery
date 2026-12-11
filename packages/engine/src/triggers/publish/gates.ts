@@ -14,6 +14,12 @@
  *    (`inputsBound`). Nothing records that yet: B10 marks every receipt and candidate
  *    `provisional` (its verify inputs are a writable checkout, not independently bound), so every
  *    candidate is held here until verify inputs are bound (#453).
+ *    `verify-failed` again: every receipt also states the explicit assurance `input-bound`
+ *    (`FEEDBACK_PUBLISHABLE_VERIFY_ASSURANCE`). A receipt whose assurance is missing, unknown or
+ *    `provisional` is held, whatever an upstream reader made of it (including `inputsBound`). No
+ *    producer records `input-bound` yet (a separate checkout and an unchanged tree do not prove
+ *    which bytes the command read), so today this gate holds every candidate and nothing is
+ *    published.
  * 2. `no-candidate`, `candidate-mismatch`: the run recorded a candidate; the intent pushes exactly
  *    it over exactly the batch's head; in git the candidate is a commit with exactly one parent,
  *    that head; and every verify receipt names the candidate's own tree, so what was verified is
@@ -71,6 +77,12 @@ export const FEEDBACK_PROTECTED_PATHS: readonly string[] = [
 
 export const FEEDBACK_GATE_DEFAULTS = { maxFiles: 300, maxBytes: 4 * 1024 * 1024 } as const;
 
+/**
+ * The only verify assurance the gates accept: evidence bound to the exact inputs the command
+ * consumed. Nothing records it yet, so no candidate passes gate 1 today.
+ */
+export const FEEDBACK_PUBLISHABLE_VERIFY_ASSURANCE = "input-bound";
+
 /** One verify command's result, as the run's command step recorded it. */
 export interface FeedbackVerifyReceipt {
   /** The exact argv that ran. */
@@ -78,6 +90,11 @@ export interface FeedbackVerifyReceipt {
   /** The tree object of the checkout the command ran against. */
   tree: string;
   exitCode: number;
+  /**
+   * What the receipt proves, as its producer recorded it. Only
+   * `FEEDBACK_PUBLISHABLE_VERIFY_ASSURANCE` passes; missing, unknown or `provisional` is held.
+   */
+  assurance?: string;
 }
 
 /** What the run recorded, read from its artifacts by the caller. */
@@ -176,7 +193,7 @@ export async function checkFeedbackPublicationGates(
   const maxFiles = options.maxFiles ?? FEEDBACK_GATE_DEFAULTS.maxFiles;
   const maxBytes = options.maxBytes ?? FEEDBACK_GATE_DEFAULTS.maxBytes;
 
-  // 1. Verify: one passing receipt per approved check, by its exact argv, in order.
+  // 1. Verify: one passing, input-bound receipt per approved check, by its exact argv, in order.
   const sameArgv = (a: readonly string[], b: readonly string[]) =>
     a.length === b.length && a.every((arg, i) => arg === b[i]);
   if (
@@ -186,6 +203,8 @@ export async function checkFeedbackPublicationGates(
     return held("verify-failed");
   // 1, continued: a passing receipt that is provisional is not proof of what the check read.
   if (evidence.inputsBound !== true) return held("verify-provisional");
+  // And each receipt must itself say it is input-bound, independently of the reader's `inputsBound`.
+  if (evidence.verify.some((v) => v.assurance !== FEEDBACK_PUBLISHABLE_VERIFY_ASSURANCE)) return held("verify-failed");
 
   // 2. The candidate, as recorded and as intended.
   if (!evidence.candidate) return held("no-candidate");

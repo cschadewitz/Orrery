@@ -54,7 +54,53 @@ const binding = {
    * Only `provider: env` may be pinned for now.
    */
   destination: z.string().min(1).optional(),
+  /**
+   * What a pinned value is for. Absent on a pinned secret means `review-judge`, as before this
+   * field. `feedback-source` and `feedback-publisher` (#1852, incubating) are the read and the
+   * publish token of a feedback trigger, used only by Orrery's own GitHub client for the
+   * principal a grant names. A grant for one purpose never covers another, and no secret has two.
+   * Only with `destination`. A release from before this field refuses a config that sets it.
+   */
+  purpose: z.enum(["review-judge", "feedback-source", "feedback-publisher"]).optional(),
 };
+
+/** The uses a pinned secret (one with a `destination`) can be for. */
+export const SECRET_PURPOSES = ["review-judge", "feedback-source", "feedback-publisher"] as const;
+export type SecretPurpose = (typeof SECRET_PURPOSES)[number];
+
+/** What a pinned secret is for (`review-judge` when it names none); undefined for an unpinned one. */
+export function secretPurpose(def: { destination?: string | undefined; purpose?: SecretPurpose | undefined }) {
+  return def.destination === undefined ? undefined : (def.purpose ?? "review-judge");
+}
+
+const LOOPBACK_HOSTS = new Set(["127.0.0.1", "localhost", "[::1]"]);
+
+/**
+ * A feedback-trigger pin's destination as one canonical identity: an API endpoint URL, `https`
+ * (plain `http` only on a loopback host), with no credentials, query or fragment, the host
+ * lower-cased, a default port dropped and no trailing slash (`https://api.github.com`,
+ * `https://ghe.example/api/v3`). Undefined when `value` is not such a URL. The GitHub transport
+ * names its endpoint in this same form, so a pin is compared by identity, not by spelling.
+ */
+export function canonicalApiDestination(value: string): string | undefined {
+  let url: URL;
+  try {
+    url = new URL(withoutTrailingSlashes(value));
+  } catch {
+    return undefined;
+  }
+  if (url.username || url.password || url.search || url.hash) return undefined;
+  if (url.protocol !== "https:" && !(url.protocol === "http:" && LOOPBACK_HOSTS.has(url.hostname))) return undefined;
+  if (url.pathname.includes("//") || /(^|\/)\.\.?(\/|$)/.test(url.pathname)) return undefined;
+  return url.href.replace(/\/$/, "");
+}
+
+/** `value` without its trailing slashes; a linear scan, so a long run of slashes costs nothing. */
+function withoutTrailingSlashes(value: string): string {
+  let end = value.length;
+  while (end > 0 && value.charCodeAt(end - 1) === 0x2f) end--;
+  return value.slice(0, end);
+}
 
 /** Where a secret's value is read, on its host. Only metadata: never the value. */
 export const SecretSourceSchema = z.discriminatedUnion("provider", [
@@ -117,8 +163,8 @@ export function secretSourceKey(def: SecretDefinition, realm: SecretRealm = ONE_
 
 /**
  * True when secret `id` is read from the same source, in the same realm, as a secret pinned to
- * a destination (#701) other than its own pin, or when it is unpinned and any secret from its
- * source is pinned. A pin then cannot be side-stepped by declaring the same variable twice,
+ * a destination (#701) or a purpose other than its own pin, or when it is unpinned and any secret
+ * from its source is pinned. A pin then cannot be side-stepped by declaring the same variable twice,
  * under another id or another local host id.
  */
 export function sharesPinnedSource(
@@ -135,7 +181,7 @@ export function sharesPinnedSource(
       other !== id &&
       secretSourceKey(d, realm) === key &&
       (d.destination !== undefined || def.destination !== undefined) &&
-      d.destination !== def.destination,
+      (d.destination !== def.destination || secretPurpose(d) !== secretPurpose(def)),
   );
 }
 
@@ -180,6 +226,22 @@ export function validateSecretReferences(config: {
       issues.push({
         path: `secrets.${id}.host`,
         message: `secret '${id}' is pinned to a destination, so it must be bound to a local host: Orrery's own connection reads it on the daemon's machine`,
+      });
+  for (const [id, def] of Object.entries(secrets))
+    if (def.purpose !== undefined && def.destination === undefined)
+      issues.push({
+        path: `secrets.${id}.purpose`,
+        message: `secret '${id}' names a purpose but no destination: only a value pinned to a destination has one`,
+      });
+  for (const [id, def] of Object.entries(secrets))
+    if (
+      (def.purpose === "feedback-source" || def.purpose === "feedback-publisher") &&
+      def.destination !== undefined &&
+      canonicalApiDestination(def.destination) !== def.destination
+    )
+      issues.push({
+        path: `secrets.${id}.destination`,
+        message: `secret '${id}' is a feedback trigger token, so its destination must be an API endpoint written in canonical form, such as 'https://api.github.com' (https, no trailing slash, query or credentials)`,
       });
   for (const [id, def] of Object.entries(secrets))
     if (def.destination !== undefined && def.provider !== "env")

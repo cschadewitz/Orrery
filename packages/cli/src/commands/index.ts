@@ -28,6 +28,7 @@ import { admissionsCommand } from "./admissions.js";
 import { revisionsCommand } from "./revisions.js";
 import { FileContinuationLocatorStore, JsonlCoordinatorJournal, workspaceIdentity } from "@orrery/store";
 import { daemonMemoryHome } from "../memory-home.js";
+import { startFeedbackIntake } from "../feedback-intake.js";
 import {
   localSubmissionAuthority,
   localDirectAdmissionAuthority,
@@ -171,7 +172,7 @@ export function attachEventPrinter(app: OrreryApp, ctx: CommandContext, quiet: b
 }
 
 /** Where `orrery serve` is expected to be listening: the same defaults `serve` binds to. */
-function daemonAddress(ctx: CommandContext): string {
+export function daemonAddress(ctx: CommandContext): string {
   if (process.env.ORRERY_DAEMON_URL && ctx.flags.host === undefined && ctx.flags.port === undefined)
     return process.env.ORRERY_DAEMON_URL;
   const host = (ctx.flags.host as string | undefined) ?? "127.0.0.1";
@@ -1594,6 +1595,21 @@ async function serveDaemon(ctx: CommandContext, installedPluginRelease?: Install
       }),
     );
   }
+  // Feedback triggers' intake (#1852, incubating flag `feedback-triggers`): off unless the flag is on.
+  const feedbackIntake =
+    !readOnly && authDir
+      ? startFeedbackIntake({
+          configDir: app.configDir,
+          storeDir,
+          workspaceId,
+          config: () => app.generations.effectiveConfig(),
+          credentials: authDir.credentials,
+          audit: authDir.audit,
+          leases: app.orchestrator.stores.leases,
+          holder: `orrery-serve@${hostname()}:${process.pid}`,
+          logger: app.logger,
+        })
+      : undefined;
   ctx.out(
     `orrery daemon ${ORRERY_VERSION} listening on ${daemon.url} (protocol ${formatProtocolVersion(PROTOCOL_VERSION)})`,
   );
@@ -1634,6 +1650,7 @@ async function serveDaemon(ctx: CommandContext, installedPluginRelease?: Install
     process.once("SIGTERM", stop);
   });
   if (continuationTimer) clearInterval(continuationTimer);
+  await feedbackIntake?.close();
   consolidator?.close();
   await recoveringContinuations;
   liveRuntime?.close();

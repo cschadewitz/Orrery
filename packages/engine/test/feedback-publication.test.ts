@@ -13,6 +13,7 @@ import { afterEach, describe, expect, it } from "vitest";
 import { FeedbackBindingSchema, type FeedbackBatch, type FeedbackBinding } from "@orrery/core";
 import { EffectOutbox, FeedbackEffectRecordSchema, InMemoryDurableInbox } from "@orrery/store";
 import {
+  FEEDBACK_PUBLISHABLE_VERIFY_ASSURANCE,
   FeedbackPublication,
   feedbackEffectIds,
   verifiedEffect,
@@ -27,12 +28,22 @@ import { commitIn, publishFixture, spyGit, type PublishFixture } from "./feedbac
 const KEY = Buffer.alloc(32, 5);
 const PUBLISHER = 6002;
 const exec = promisify(execFile);
-/** A passing receipt for the binding's one verify vector, run against `commit`'s tree. */
-const passed = async (f: PublishFixture, commit: string, exitCode = 0) => [
+/**
+ * A passing receipt for the binding's one verify vector, run against `commit`'s tree. Synthetic: it
+ * claims the `input-bound` assurance that no producer records yet (C3's gate holds anything else),
+ * so these tests can exercise a push; `assurance` overrides it.
+ */
+const passed = async (
+  f: PublishFixture,
+  commit: string,
+  exitCode = 0,
+  assurance: string = FEEDBACK_PUBLISHABLE_VERIFY_ASSURANCE,
+) => [
   {
     argv: ["pnpm", "test"],
     tree: (await exec("git", ["rev-parse", `${commit}^{tree}`], { cwd: f.clone, env: f.remote.env })).stdout.trim(),
     exitCode,
+    assurance,
   },
 ];
 const digest = (c: string) => `sha256:${c.repeat(64)}`;
@@ -198,6 +209,24 @@ describe("feedback publication", () => {
     expect(result).toMatchObject({ complete: true, push: { state: "held" }, reason: "protected-path" });
     expect(await f.remote.head("feature")).toBe(f.head);
     expect(comments[0]!.body).toContain("No commit was pushed (`protected-path`).");
+    expect((await outbox.get("github-42", feedbackEffectIds(end.batch.batchId).push))?.state).toBe("held");
+  });
+
+  it("holds a candidate whose verify receipts are only provisional, even with inputsBound claimed, and pushes nothing", async () => {
+    const { f, outbox, publication, comments, end } = await setUp({
+      evidence: async (f) => ({
+        verify: await passed(f, f.candidate, 0, "provisional"),
+        verifyLabels: ["test"],
+        candidate: { commit: f.candidate, parent: f.head },
+        items: [{ kind: "review", nativeId: 5000001, status: "addressed" }],
+        // Even a reader that claimed bound inputs: the receipts themselves say provisional.
+        inputsBound: true,
+      }),
+    });
+    const result = await publication.publish(end);
+    expect(result).toMatchObject({ complete: true, push: { state: "held" }, reason: "verify-failed" });
+    expect(await f.remote.head("feature")).toBe(f.head);
+    expect(comments[0]!.body).toContain("No commit was pushed (`verify-failed`).");
     expect((await outbox.get("github-42", feedbackEffectIds(end.batch.batchId).push))?.state).toBe("held");
   });
 

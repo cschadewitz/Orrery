@@ -493,6 +493,35 @@ export type ProtocolVersion = z.infer<typeof ProtocolVersionSchema>;
  * asks `admitFields`, never the minor, before sending it. Nothing sent before is sent differently.
  */
 /**
+ * 2.79 (#1852, the second of the 2.78-2.82 block reserved for feedback triggers, landing after
+ * 2.83 was numbered) adds the feedback-trigger reads, behind the incubating flag
+ * `feedback-triggers`: `triggers.list` and `triggers.get` under the new permission
+ * `triggers.read`, and the `triggers.changed` notification. A second new permission,
+ * `triggers.manage`, is minted for the trigger mutations that follow; nothing answers under it
+ * yet. Both are stored in a credential's separate `triggerPermissions`, as `memoryPermissions`
+ * are, so a release from before them reads the file and grants neither. The methods are listed
+ * in `hello.methods` only with the flag on and the trigger stores wired, so an older client (2.78,
+ * or a 2.83 from before this landed) sees nothing new and drops `triggers.changed` as a method it
+ * does not know, and a client finds them by `hello.methods`, never by the minor.
+ */
+/**
+ * 2.80 (#1852, the third of the 2.78-2.82 block reserved for feedback triggers, landing after 2.83
+ * was numbered) adds the intake journal's reads, behind `feedback-triggers` like 2.79's:
+ * `intake.list` (one binding's observations, paged by `observationSeq`, envelopes only) and
+ * `intake.get` (one observation; its feedback text only with `payload: true` and `artifacts.read`
+ * as well), both under `triggers.read`. Listed in `hello.methods` only with the flag on and the
+ * journal wired; a client finds them there, never by the minor.
+ */
+/**
+ * 2.81 (#1852, the fourth of the 2.78-2.82 block reserved for feedback triggers, landing after
+ * 2.83 was numbered) adds `triggers.setEnabled` under `triggers.manage`, behind
+ * `feedback-triggers`: pause a binding (optionally cancelling the runs its lanes held when it was
+ * paused) or resume it, at the binding revision the caller read; absent on `--read-only`; a client
+ * finds it in `hello.methods`, never by the minor.
+ * And the optional `trigger` on `RunSummaryView` (binding, repository, pull request and batch ids)
+ * for a run a trigger admitted, sent only with the flag on: an older client strips it.
+ */
+/**
  * 2.83 (#1880, the coordinator agent's first minor; tracking #1875) adds the coordinator's thread
  * methods: `coordinator.threads.list`, `coordinator.threads.get` and `coordinator.tools.list`
  * (reads), and `coordinator.threads.open`, `coordinator.threads.close`, `coordinator.send`,
@@ -502,7 +531,7 @@ export type ProtocolVersion = z.infer<typeof ProtocolVersionSchema>;
  * them as unknown methods, so an older client sees nothing new, and a client offers the coordinator
  * only to a daemon whose `hello.methods` lists them. An older client drops the two notifications as
  * methods it does not know. 2.78-2.82 were reserved for another workstream (feedback triggers)
- * and land after it (2.78 above; 2.79-2.82 still in flight), so a daemon at 2.83 does not by that
+ * and land after it (2.78-2.81 above; 2.82 still reserved), so a daemon at 2.83 does not by that
  * alone have them.
  */
 /**

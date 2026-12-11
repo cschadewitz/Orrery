@@ -13,6 +13,7 @@ import { FeedbackBindingSchema, type FeedbackBinding } from "@orrery/core";
 import { EffectOutbox, FeedbackEffectRecordSchema, InMemoryDurableInbox } from "@orrery/store";
 import {
   checkFeedbackPublicationGates,
+  FEEDBACK_PUBLISHABLE_VERIFY_ASSURANCE,
   FEEDBACK_PROTECTED_PATHS,
   GitPublisher,
   protectedPathMatches,
@@ -79,10 +80,13 @@ const treeOf = async (commit: string) =>
       env: f.remote.env,
     }).catch(() => ({ stdout: "f".repeat(40) }))
   ).stdout.trim();
-/** Passing receipts for the binding's verify vectors, run against `commit`'s tree. */
+/**
+ * Passing receipts for the binding's verify vectors, run against `commit`'s tree. Synthetic: they
+ * claim the `input-bound` assurance that no producer records yet, to exercise the other gates.
+ */
 const receipts = async (commit: string) => {
   const tree = await treeOf(commit);
-  return binding.verify.map((argv) => ({ argv, tree, exitCode: 0 }));
+  return binding.verify.map((argv) => ({ argv, tree, exitCode: 0, assurance: FEEDBACK_PUBLISHABLE_VERIFY_ASSURANCE }));
 };
 
 async function input(candidate = f.candidate, patch: Partial<FeedbackGateInput> = {}): Promise<FeedbackGateInput> {
@@ -136,6 +140,26 @@ describe("publication gates", () => {
     await held([test!, lint!]);
     await held([lint!, { ...test!, argv: ["pnpm", "test", "--", "--bail"] }]);
     await held([{ ...lint!, argv: ["true"] }, test!]);
+  });
+
+  it("hold receipts whose assurance is missing, unknown or provisional, even when every check passed (verify-failed)", async () => {
+    const one = await input();
+    const [lint, test] = one.evidence.verify as FeedbackVerifyReceipt[];
+    const held = async (verify: FeedbackVerifyReceipt[]) =>
+      expect(await gate({ ...one, evidence: { ...one.evidence, verify } })).toEqual({
+        ok: false,
+        reason: "verify-failed",
+      });
+    const { assurance: _dropped, ...unmarked } = test!;
+    // What the verify step records today: provisional, which never authorizes publication.
+    await held([
+      { ...lint!, assurance: "provisional" },
+      { ...test!, assurance: "provisional" },
+    ]);
+    await held([lint!, { ...test!, assurance: "provisional" }]);
+    await held([lint!, unmarked]);
+    await held([lint!, { ...test!, assurance: "Input-Bound" }]);
+    await held([lint!, { ...test!, assurance: "" }]);
   });
 
   it("hold a candidate whose verify inputs are not bound, whatever else would pass (verify-provisional)", async () => {

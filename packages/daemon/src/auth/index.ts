@@ -14,3 +14,4 @@ export * from "./secret-use.js";
 export * from "./judge-disclosure.js";
 export * from "./transport.js";
 export * from "./bootstrap.js";
+export * from "./feedback-secret.js";
