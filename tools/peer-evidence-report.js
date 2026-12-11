@@ -20,6 +20,8 @@ const STATES = ["pending", "claimed", "received", "acknowledged", "expired", "ca
 const LEVELS = {
   synthetic:
     "Fixture evidence: a driver calls a PeerService directly, with no agent processes, daemon transport or tunnel. It checks the mailbox's contract under the faults. It is not a native five-agent qualification of an installed Orrery.",
+  durable:
+    "Durable evidence: the same driver against the journal-backed PeerService over a JSONL mailbox journal, rebuilt from that file for the restart case, with the delegate served across the delegation bridge from a second service whose tunnel is dropped and restored. No agent processes or daemon transport: it is not a native five-agent qualification of an installed Orrery either.",
 };
 
 /** Every case the proof requires (`FIVE_AGENT_FAULTS`); a run without one of them is incomplete. */

@@ -99,6 +99,28 @@ describe("the delegation bridge (#376)", () => {
     });
   });
 
+  it("settles a message whose sender closed before it was ever mirrored, instead of stalling the mailbox", async () => {
+    const t = await twoDaemons();
+    await t.bridge.pump();
+    const workerHere = (await t.home.mirrorOf(t.worker.participantId))!;
+    const late = await t.home.join("late");
+    const orphan = await t.home.send(late, workerHere.participantId, "sent, then gone");
+    await t.home.service.close({
+      scopeId: t.home.scope.scopeId,
+      participantId: late.participantId,
+      reason: "step-failed",
+    });
+    const after = await t.home.send(t.lead, workerHere.participantId, "still flows");
+    const pass = await t.bridge.pump();
+    expect(pass.interrupted).toBeUndefined();
+    expect(pass).toMatchObject({ forwarded: 1, refused: 1 });
+    expect((await t.remote.inbox(t.worker)).map((m) => m.body)).toEqual(["still flows"]);
+    const state = async (id: string) =>
+      (await t.home.service.message(t.home.scope.scopeId, id))?.deliveries[workerHere.participantId]?.state;
+    expect(await state(orphan.messageId)).not.toBe("pending");
+    expect(await state(after.messageId)).toBe("received");
+  });
+
   it("carries a question across and its answer back, as a reply to the original", async () => {
     const t = await twoDaemons();
     await t.bridge.pump();

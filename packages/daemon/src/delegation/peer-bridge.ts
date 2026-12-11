@@ -263,7 +263,14 @@ export function createPeerBridge(options: PeerBridgeOptions): PeerBridge {
             const as = senderMirror ? callerOf(senderMirror) : undefined;
             if (!as) {
               // Its sender is itself a mirror (never mirrored back) or not mirrored yet.
-              if (!real.has(m.sender.participantId)) continue;
+              const sender = real.get(m.sender.participantId);
+              if (!sender) continue;
+              // It closed before it was ever mirrored: never will be, so, as for a closed mirror,
+              // there is nobody on the far side to send it as. Settled, not retried forever.
+              if (sender.state === "closed") {
+                tally.refused++;
+                continue;
+              }
               throw new BridgeRetry(`participant ${m.sender.participantId} is not mirrored yet`);
             }
             const inReplyTo = m.inReplyTo ? counterpart.get(m.inReplyTo) : undefined;
