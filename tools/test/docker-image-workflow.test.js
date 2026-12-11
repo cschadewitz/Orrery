@@ -112,6 +112,30 @@ describe("docker-image.yml", () => {
     expect(text).not.toMatch(/--push|type=registry|push=true/);
   });
 
+  it("fails when the --no-cache rebuild gives another image id: reproducibility is required, not advisory", () => {
+    const rebuild = workflow.jobs.image.steps.find((s) => s.name === "Rebuild and compare (reproducibility)");
+    expect(rebuild.run).toContain("--no-cache");
+    expect(rebuild.run).toMatch(/::error::two builds from the same commit differ[^\n]*\n\s*exit 1/);
+    expect(rebuild.run).not.toMatch(/::warning::/);
+    expect(rebuild["continue-on-error"]).toBeUndefined();
+  });
+
+  it("weekly: reads the release list on its own, fails when it cannot check, and pins one digest for both scans", () => {
+    const steps = workflow.jobs.published.steps;
+    const newest = steps.find((s) => s.name === "The newest published image");
+    // Not inside a command substitution or a for-list, where a failed lookup reads as no releases.
+    expect(newest.run).toMatch(/^\s*gh api "repos\/\$REPO\/releases\?per_page=30" > "\$releases"$/m);
+    expect(newest.run).not.toMatch(/\$\(gh api/);
+    expect(newest.run).toContain("set -euo pipefail");
+    expect(newest.run).toMatch(
+      /if ! node tools\/docker\/published-image\.mjs[^\n]*\n[^\n]*::error::could not check[\s\S]*?exit 1/,
+    );
+    const scan = steps.find((s) => s.name === "Scan both architectures");
+    expect(scan.if).toBe("steps.newest.outputs.digest != ''");
+    expect(scan.env.IMAGE).toBe("${{ steps.newest.outputs.image }}@${{ steps.newest.outputs.digest }}");
+    expect(scan.run).toContain('grype "registry:$IMAGE" --platform "linux/$arch"');
+  });
+
   it("requires the Caddy route where docker-hardening.yml's end-to-end job does, and skips it when stacked", () => {
     const hardened = workflow.jobs.image.steps.find((s) => s.name === "The hardened compose file");
     expect(hardened.run).toContain('--caddy "$CADDY"');
