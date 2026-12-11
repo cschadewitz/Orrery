@@ -344,6 +344,13 @@ export const OPERATIONS: Readonly<Record<string, OperationSpec>> = {
   "memory.undo": { permission: "memory.write", resource: "none", audit: "mutation" },
   "memory.declinePin": { permission: "memory.write", resource: "none", audit: "mutation" },
 
+  // Peer collaboration's operator reads (#377, incubating flag `peer-collaboration`): answered
+  // only with the flag on. `runId` names any run of the scope; access is its root run's, so a
+  // hidden run answers RUN_NOT_FOUND and a message outside the scope PEER_NOT_FOUND, as missing ones.
+  "peers.participants.list": { permission: "runs.read", resource: "run" },
+  "peers.messages.list": { permission: "runs.read", resource: "run" },
+  "peers.messages.get": { permission: "runs.read", resource: "run" },
+
   // Store-wide subscriptions are open to any principal: each notification is gated on its own
   // (guard.ts `notificationGate`). A run-scoped one needs `runs.read` and the run.
   subscribe: { permission: null, resource: "subscription" },
