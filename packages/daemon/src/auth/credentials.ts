@@ -25,6 +25,7 @@ import { withFileLock } from "@orrery/store";
 import {
   PRESETS,
   MEMORY_PERMISSIONS,
+  HOOK_PERMISSIONS,
   ownerPresetPermissions,
   PermissionSchema,
   ResourceScopeSchema,
@@ -70,6 +71,12 @@ export const CredentialRecordSchema = z.object({
    * unrestricted scope, as every workspace-wide grant is.
    */
   memoryPermissions: z.array(z.enum(["memory.read", "memory.write"])).optional(),
+  /**
+   * The hooks grant (#1934, incubating flag `hooks`), kept apart from `permissions` like
+   * `memoryPermissions` so a release from before it still reads the file and sees no grant.
+   * Honoured only on an unrestricted scope.
+   */
+  hookPermissions: z.array(z.enum(["hooks.trust"])).optional(),
   /** The secret references this credential's principal may use (#336). Absent: none. */
   secrets: SecretGrantSchema.optional(),
   /** The catalog capabilities this credential's principal's runs may be given (#337). Absent: none. */
@@ -149,12 +156,13 @@ export function parseToken(token: string): { id: string; secret: string } | unde
 
 /** Every permission a record grants: its `permissions`, and its plan grants beside a plan list. */
 export function grantedPermissions(
-  record: Pick<CredentialRecord, "permissions" | "planPermissions" | "memoryPermissions" | "scope">,
+  record: Pick<CredentialRecord, "permissions" | "planPermissions" | "memoryPermissions" | "hookPermissions" | "scope">,
 ): Permission[] {
   return [
-    ...record.permissions.filter((p) => !MEMORY_PERMISSIONS.includes(p)),
+    ...record.permissions.filter((p) => !MEMORY_PERMISSIONS.includes(p) && !HOOK_PERMISSIONS.includes(p)),
     ...(plansRestricted(record.scope) ? (record.planPermissions ?? []) : []),
     ...(isUnrestricted(record.scope) ? (record.memoryPermissions ?? []) : []),
+    ...(isUnrestricted(record.scope) ? (record.hookPermissions ?? []) : []),
   ];
 }
 
@@ -221,7 +229,11 @@ export class CredentialStore {
     const planGrants = plansRestricted(parsedScope) ? permissions.filter((p) => PLAN_PERMISSIONS.includes(p)) : [];
     // Memory grants likewise, so a release from before them still reads the file (#1395).
     const memoryGrants = permissions.filter((p) => MEMORY_PERMISSIONS.includes(p));
-    const stored = permissions.filter((p) => !planGrants.includes(p) && !memoryGrants.includes(p));
+    // And the hooks grant (#1934).
+    const hookGrants = permissions.filter((p) => HOOK_PERMISSIONS.includes(p));
+    const stored = permissions.filter(
+      (p) => !planGrants.includes(p) && !memoryGrants.includes(p) && !hookGrants.includes(p),
+    );
     const id = newCredentialId();
     const secret = randomBytes(32).toString("base64url");
     const record: CredentialRecord = {
@@ -233,6 +245,7 @@ export class CredentialStore {
       scope: parsedScope,
       ...(planGrants.length ? { planPermissions: planGrants as ("plan.read" | "plan.write")[] } : {}),
       ...(memoryGrants.length ? { memoryPermissions: memoryGrants as ("memory.read" | "memory.write")[] } : {}),
+      ...(hookGrants.length ? { hookPermissions: hookGrants as "hooks.trust"[] } : {}),
       ...(secrets !== undefined ? { secrets: SecretGrantSchema.parse(secrets) } : {}),
       ...(capabilities !== undefined ? { capabilities: CapabilityGrantSchema.parse(capabilities) } : {}),
       ...(disclosures !== undefined ? { disclosures: DisclosureGrantSchema.parse(disclosures) } : {}),

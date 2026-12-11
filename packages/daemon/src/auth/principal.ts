@@ -65,6 +65,11 @@ export const PERMISSIONS = [
   "memory.read",
   /** Project memory writes (#1395): add, supersede, pin, unpin, forget; never in the bounded client preset. */
   "memory.write",
+  /**
+   * Trusting and revoking hooks (#1934, incubating flag `hooks`): what lets a hook's program run on
+   * the daemon's host. Owner preset only, and only with the flag on; never in the bounded client preset.
+   */
+  "hooks.trust",
 ] as const;
 export type Permission = (typeof PERMISSIONS)[number];
 export const PermissionSchema = z.enum(PERMISSIONS);
@@ -77,9 +82,23 @@ export const PermissionSchema = z.enum(PERMISSIONS);
  */
 export const MEMORY_PERMISSIONS: readonly Permission[] = ["memory.read", "memory.write"];
 
-/** The owner preset's permissions as issued now: the memory grants only with `project-memory` on. */
+/**
+ * The hooks grant (#1934), like the memory grants: in the owner preset only while the `hooks` flag
+ * is on, and stored apart from `permissions` (`hookPermissions`) so a release from before it
+ * still reads the credentials file.
+ */
+export const HOOK_PERMISSIONS: readonly Permission[] = ["hooks.trust"];
+
+/**
+ * The owner preset's permissions as issued now: the memory grants only with `project-memory` on,
+ * the hooks grant only with `hooks` on.
+ */
 export function ownerPresetPermissions(): Permission[] {
-  return [...PRESETS.owner.permissions, ...(featureEnabled("project-memory") ? MEMORY_PERMISSIONS : [])];
+  return [
+    ...PRESETS.owner.permissions,
+    ...(featureEnabled("project-memory") ? MEMORY_PERMISSIONS : []),
+    ...(featureEnabled("hooks") ? HOOK_PERMISSIONS : []),
+  ];
 }
 
 /**
@@ -102,6 +121,7 @@ export const WORKSPACE_PERMISSIONS: readonly Permission[] = [
   "secrets.read",
   "memory.read",
   "memory.write",
+  "hooks.trust",
 ];
 
 /**
@@ -431,7 +451,7 @@ export const PRESETS = {
    * daemon machine's load is what it needs before launching more. Local bootstrap credential.
    */
   owner: {
-    permissions: PERMISSIONS.filter((p) => !MEMORY_PERMISSIONS.includes(p)),
+    permissions: PERMISSIONS.filter((p) => !MEMORY_PERMISSIONS.includes(p) && !HOOK_PERMISSIONS.includes(p)),
     scope: UNRESTRICTED,
     secrets: "*",
     capabilities: EVERY_CAPABILITY,

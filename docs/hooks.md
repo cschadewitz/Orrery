@@ -136,6 +136,20 @@ result until #2073 adds containment. The suites run on Linux and Windows in
 the same cases check the refusal. They cover the cases they name; they do not prove that nothing a
 hook starts can outlive it.
 
+**Trust (#1934).** No hook runs until its definition and program are trusted (see
+[Trust](#trust)). Nothing runs hooks yet: the runner (#1935) must start a process only for a
+`trusted` answer from `HookTrustStore.check`, and only the pinned copy it names.
+
+| File | Holds |
+| --- | --- |
+| `packages/store/src/hook-trust-store.ts` | Trust records, the write-ahead journal and checkpoint, `inspect`, `trust`, `revoke`, `check`, `review`. |
+| `packages/store/src/hook-pinned-program.ts` | Reading a program bound to its real path, writing and checking pinned copies, private directories. |
+| `packages/store/src/hook-interpreter.ts` | An interpreter's or shell's absolute path (`resolveHookInterpreter`). |
+| `packages/daemon/src/hook-trust.ts` | The `hooks.trust` acts and their audit lines (`trustHookAs`, `revokeHookAs`). |
+| `packages/daemon/src/hook-trust-attention.ts` | Untrusted hooks as attention items (`HookTrustAttention`). |
+| `packages/cli/src/commands/hooks.ts` | `orrery hooks pending`, `orrery hooks trust <ref>`, `orrery hooks revoke <ref>`. |
+| `packages/cli/src/hook-trust-serve.ts` | What `orrery serve` wires with the flag on. |
+
 The envelope builder is `buildHookEnvelope(event, context)` in `packages/engine/src/hooks/`
 (#1936), exported from `@orrery/engine`. Nothing calls it yet. It takes one `LifecycleEvent` and
 what the event does not carry: the hook's id and `payload` setting, the delivery's id and
@@ -616,14 +630,48 @@ to every run.
   hash of the definition; Orrery adds the program's digest, because a definition's hash does not
   cover the script it runs.
 - **Where:** `<store>/hooks/trust.json`, written durably. The store is one of Orrery's own files:
-  no agent can write it, whatever its rules say.
-- **Granting:** saving through the app's Settings review or a reviewed `config.apply` records
-  trust in the same act for a principal holding `hooks.trust`; `orrery hooks trust <id>` or
-  `--pending` does it for a file edited by hand or a workflow from a repository. Nothing is
-  trusted because of where it was found.
+  no agent can write it, whatever its rules say. `<store>/hooks` is a directory only the owner
+  can open (0700 on POSIX; on Windows created through the packaged first-run boundary with an
+  owner-only protected DACL, and refused without it). A change is committed by a flushed line in
+  `trust.journal` (the write-ahead record; the directory is flushed when the journal is new),
+  then folded into a new `trust.json` (new file, flushed, renamed, directory flushed) before the
+  journal is emptied the same way. Readers never write or lock: they read the journal, then the
+  checkpoint, and apply the journal's complete lines; a torn last line was never committed. A gap
+  in the sequence or a malformed line is a damaged store, in which nothing is trusted
+  (`packages/store/src/hook-trust-store.ts`, #1934).
+- **Granting:** only an explicit act, separate from saving or applying the configuration, and
+  only for exactly what the owner reviewed. Applying a configuration never trusts anything,
+  whoever applies it and whatever permissions they hold: a hook it adds or changes, or whose
+  program changed, stays pending (an attention item) until it is trusted. Trust is two steps.
+  `orrery hooks trust <ref>` alone, or `orrery hooks pending` for every hook not trusted now,
+  trusts nothing: it shows the review (`HookTrustStore.inspect`), which is the hook's definition
+  digest (SHA-256 of its scope, source and whole definition), its program's real path and
+  digest, and its interpreter's path, and the command that trusts exactly that:
+  `orrery hooks trust <ref> --definition <digest> --program <digest> --interpreter <path>`. The
+  store reads the program again, and refuses (`REVISION_STALE`, audited) unless the reference,
+  definition digest, digest of the bytes it read and interpreter are the reviewed ones; the bytes
+  it compared are the bytes it pins. Nothing trusts several hooks at once. `orrery hooks revoke
+  <ref>` ends trust. The CLI acts on the store directly as the OS user who owns the configuration
+  and the store. Nothing is trusted because of where it was found or who saved it.
+- **Permission:** `hooks.trust`, workspace-wide, in the owner preset only while the flag is on,
+  stored in a credential's separate `hookPermissions` so a release from before it still reads the
+  credentials file. Trust and revoke are audited as `operation` records naming the hook's
+  reference and digests only.
 - **Pinned copy:** at trust, the program's bytes are copied to `<store>/hooks/pinned/<digest>`
-  (owner-only) and that copy is what runs. A later change to the original makes the hook
-  untrusted but cannot change what runs.
+  (0700 on POSIX so it can be executed; owner-only ACL on Windows) and that copy is what runs.
+  The original is read through one descriptor bound to the real path that was checked; a file
+  that changes while it is read is refused. The interpreter or shell is recorded by its absolute
+  path (a bare name is looked up on `PATH`, absolute entries only), and the hook runs that path.
+- **Checking before every run** (`HookTrustStore.check`, the gate the runner passes): the store
+  is read afresh, so a revocation reaches every running run at its next hook call; the trust hash
+  is recomputed from the definition the run holds; the original is re-read and re-digested where
+  the definition points now (an edit or a move makes the hook untrusted); the pinned copy is
+  checked private and digested. Only then is the pinned copy's path handed out, and nothing
+  reads the original again: changing it after the check cannot change what runs.
+- **Untrusted hooks on load:** every generation the daemon loads or applies is checked the same
+  way; each enabled hook in a counted source that is not trusted is an attention item, logged
+  once with its reference and reason (`HookTrustAttention`), until the surfaces in #1944 and
+  #1946 show them.
 - **Refused locations:** a program or interpreter whose real path lies inside a workspace root, a
   git worktree root, an agent's `writePaths` or `additionalDirectories` is refused, so an agent
   cannot edit a hook it is subject to. Real paths resolve links and junctions through the

@@ -53,3 +53,6 @@ export * from "./delegation/index.js";
 export * from "./judge-budget.js";
 export * from "./plain-rule-judge.js";
 export * from "./judge-status.js";
+// Hooks (#1934, incubating flag `hooks`): trust and revoke acts, and untrusted-hook attention.
+export * from "./hook-trust.js";
+export * from "./hook-trust-attention.js";
