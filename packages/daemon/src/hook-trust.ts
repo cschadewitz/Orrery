@@ -7,15 +7,14 @@
  * reference and the trust by its digests (trust hash, program digest), and holds nothing else:
  * no path, argument, environment value or header from the definition.
  *
- * Trust is granted explicitly (`orrery hooks trust`), or in the same act as a reviewed save:
- * `config.apply` by a principal holding `hooks.trust` trusts the configuration's own hooks that
- * the apply added or changed (`trustAppliedHooks`). Nothing else is trusted on apply: an
- * unchanged hook that became untrusted (its program edited) and workflow or node hooks need the
- * explicit act. Nothing is trusted because of where it was found.
+ * Trust is granted only by the explicit act (`orrery hooks trust`), and only for exactly what the
+ * owner reviewed: the request names the hook's reference, definition digest, program digest and
+ * interpreter (`HookTrustRequest.reviewed`, from `HookTrustStore.inspect`), and the store refuses
+ * when the bytes it reads differ. Saving or applying a configuration never trusts anything: a
+ * hook it adds or changes stays pending, an attention item, until that act. Nothing is trusted
+ * because of where it was found or who saved it.
  */
 import {
-  canonicalHookJson,
-  daemonHooks,
   featureEnabled,
   hookCommandVariables,
   hookPathRules,
@@ -26,7 +25,7 @@ import {
   type HookRefusedRoot,
   type OrreryConfig,
 } from "@orrery/core";
-import type { HookTrustRecord, HookTrustStore } from "@orrery/store";
+import type { HookTrustRecord, HookTrustReview, HookTrustStore } from "@orrery/store";
 import { actorOf, type AuditRecord, type AuditSink } from "./auth/audit.js";
 import { authForbidden } from "./auth/errors.js";
 import { holds, type Principal } from "./auth/principal.js";
@@ -38,11 +37,15 @@ export interface HookTrustActs {
   readonly now?: () => Date;
 }
 
-/** The hook to trust, with what its configuration says about where it may live. */
+/**
+ * The hook to trust, with what its configuration says about where it may live, and exactly what
+ * the owner reviewed (`HookTrustStore.inspect`): trust is refused unless it still matches.
+ */
 export interface HookTrustRequest {
   readonly hook: DeclaredHook;
   readonly variables: HookCommandVariables;
   readonly roots: readonly HookRefusedRoot[];
+  readonly reviewed: HookTrustReview;
 }
 
 function hooksOff(): OrreryError {
@@ -135,61 +138,15 @@ export async function revokeHookAs(principal: Principal, ref: string, acts: Hook
   }
 }
 
-/** The configuration's own hooks that `next` adds or changes relative to `previous`. */
-export function changedDaemonHooks(previous: OrreryConfig | undefined, next: OrreryConfig): DeclaredHook[] {
-  const before = new Map(daemonHooks(previous ?? {}).map((hook) => [hook.ref, canonicalHookJson(hook.definition)]));
-  return daemonHooks(next).filter((hook) => before.get(hook.ref) !== canonicalHookJson(hook.definition));
-}
-
 /** Where the hooks of the configuration in `configDir` may live, and the variables they use. */
 export function hookTrustContext(
   config: OrreryConfig,
   configDir: string,
   platform: NodeJS.Platform = process.platform,
-): Omit<HookTrustRequest, "hook"> {
+): Omit<HookTrustRequest, "hook" | "reviewed"> {
   const rules = hookPathRules(platform);
   return {
     variables: hookCommandVariables(configDir, rules.flavour),
     roots: hookRefusedRoots(config, { configDir, rules }),
   };
-}
-
-export interface AppliedHookTrust {
-  readonly ref: string;
-  readonly outcome: "trusted" | "already-trusted" | "refused";
-}
-
-/**
- * The reviewed save's trust (`config.apply`): for a principal holding `hooks.trust`, trust each
- * hook of `next` that `previous` did not hold as written and that is not trusted already. A
- * principal without the grant trusts nothing and nothing is audited: the hooks stay untrusted.
- * A hook that cannot be trusted (its program refused or unreadable) stays untrusted; the apply
- * that preceded this is not undone. Every attempt is audited by `trustHookAs`.
- */
-export async function trustAppliedHooks(
-  principal: Principal,
-  previous: OrreryConfig | undefined,
-  next: OrreryConfig,
-  configDir: string,
-  acts: HookTrustActs,
-): Promise<AppliedHookTrust[]> {
-  if (!featureEnabled("hooks") || !holds(principal, "hooks.trust")) return [];
-  const changed = changedDaemonHooks(previous, next);
-  if (!changed.length) return [];
-  const context = hookTrustContext(next, configDir);
-  const outcomes: AppliedHookTrust[] = [];
-  for (const hook of changed) {
-    if ((await acts.store.check(hook, context.variables)).trusted) {
-      outcomes.push({ ref: hook.ref, outcome: "already-trusted" });
-      continue;
-    }
-    try {
-      await trustHookAs(principal, { hook, ...context }, acts);
-      outcomes.push({ ref: hook.ref, outcome: "trusted" });
-    } catch (error) {
-      if (!(error instanceof OrreryError)) throw error;
-      outcomes.push({ ref: hook.ref, outcome: "refused" });
-    }
-  }
-  return outcomes;
 }

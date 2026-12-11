@@ -7,7 +7,10 @@
   what runs, and a revocation reaches every run at its next hook call. Untrusted hooks are logged
   as attention items each time a configuration is loaded. The new `hooks.trust` permission is in
   the owner preset only with the flag on and is stored apart (`hookPermissions`) so older releases
-  still read the credentials file; `config.apply` by a holder trusts the hooks it added or changed,
-  and `orrery hooks trust <ref>|--pending` and `orrery hooks revoke <ref>` act on the store as the
-  workspace owner. Each act is audited with ids and digests only. Windows needs the packaged
+  still read the credentials file. Trust is only ever an explicit, reviewed act, never a side
+  effect of saving or applying a configuration: `orrery hooks pending` and `orrery hooks trust
+  <ref>` show each hook's definition digest, program path and digest and interpreter, and
+  `orrery hooks trust <ref> --definition <digest> --program <digest> --interpreter <path>` trusts
+  exactly that, refused if the definition or program bytes changed since; `orrery hooks revoke
+  <ref>` ends trust. Both act on the store as the workspace owner. Each act is audited with ids and digests only. Windows needs the packaged
   native boundary for the store's privacy and is refused without it. Nothing runs a hook yet.

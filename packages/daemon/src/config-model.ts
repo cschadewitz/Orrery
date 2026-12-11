@@ -58,7 +58,6 @@ import {
   systemClock,
   WritablePermissionPolicyFileSchema,
   type Clock,
-  type OrreryConfig,
   type ValidationContext,
   type PermissionPolicyFile,
   type RecordedPermissionRule,
@@ -88,7 +87,6 @@ import { lowerConfigEdits } from "./config-collection-edits.js";
 import { configReferenceErrors } from "./config-references.js";
 import { TemplateAuthoringService } from "./template-authoring.js";
 import { WorkflowDraftService } from "./workflow-drafts.js";
-import type { Principal } from "./auth/principal.js";
 
 /** The default name a `config.set` creates when the workspace has no config file yet. */
 export const DEFAULT_CONFIG_FILENAME = "orrery.config.yaml";
@@ -131,19 +129,6 @@ export interface ConfigModelOptions {
   permissionsFile?: string | undefined;
   /** Injectable so a test can pin `asOf` and the notification's `at`. */
   clock?: Clock | undefined;
-  /**
-   * Hooks (#1934, incubating flag `hooks`): trust granted in the same act as a reviewed save
-   * (`trustAppliedHooks`). Called under the configuration's lock after `config.apply` activated
-   * a generation, with the configurations before and after and the caller's current principal.
-   * It cannot undo the activation: whatever it could not trust stays untrusted.
-   */
-  hookTrust?: ((previous: OrreryConfig, next: OrreryConfig, actor: HookTrustActor) => Promise<unknown>) | undefined;
-}
-
-/** Who applied a configuration, and over what, for the hook trust granted with it (#1934). */
-export interface HookTrustActor {
-  readonly principal: Principal;
-  readonly transport: "http" | "socket";
 }
 
 /** What a `config.changed` frame carries, before a subscription stamps its own id on it. */
@@ -172,7 +157,6 @@ export class ConfigModel {
   private readonly configFile: string;
   private readonly permissionsFile: string;
   private readonly clock: Clock;
-  private readonly hookTrust: ConfigModelOptions["hookTrust"];
   private readonly listeners = new Set<(change: ConfigChange) => void>();
 
   constructor(opts: ConfigModelOptions) {
@@ -182,7 +166,6 @@ export class ConfigModel {
       legacyFallbackPath(opts.configDir, PERMISSION_POLICY_FILENAME, LEGACY_PERMISSION_POLICY_FILENAME);
     this.clock = opts.clock ?? systemClock;
     this.generations = opts.generations;
-    this.hookTrust = opts.hookTrust;
     this.templates = new TemplateAuthoringService({
       baseDir: opts.configDir,
       readConfig: () => this.get(),
@@ -412,28 +395,10 @@ export class ConfigModel {
   }
 
   /** Explicit manual refresh: reads current file bytes and all candidate assets under the writer lock. */
-  async apply(
-    params: ConfigApplyParams,
-    authorize?: () => Promise<void>,
-    actor?: () => HookTrustActor | undefined,
-  ): Promise<ConfigApplyResult> {
+  async apply(params: ConfigApplyParams, authorize?: () => Promise<void>): Promise<ConfigApplyResult> {
     await authorize?.();
     await mkdir(dirname(this.configFile), { recursive: true });
-    return withFileLock(
-      `${this.configFile}.lock`,
-      async () => {
-        const previous = this.generations?.effectiveConfig() as OrreryConfig | undefined;
-        const result = await this.applyLocked(params, authorize);
-        const by = result.outcome === "applied" && this.hookTrust && previous ? actor?.() : undefined;
-        if (by && this.generations)
-          // Observers cannot undo activation; each attempt is audited by the hook trust acts.
-          await this.hookTrust!(previous!, this.generations.effectiveConfig() as OrreryConfig, by).catch(
-            () => undefined,
-          );
-        return result;
-      },
-      CONFIG_FILE_LOCK,
-    );
+    return withFileLock(`${this.configFile}.lock`, () => this.applyLocked(params, authorize), CONFIG_FILE_LOCK);
   }
 
   /** Template publication holds the same lock across catalog verification and generation activation. */

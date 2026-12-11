@@ -2,6 +2,13 @@
  * Hooks (#1934, incubating flag `hooks`; docs/hooks.md): the trust store. No hook runs until the
  * owner has trusted its exact definition and program; an edit by anyone else ends trust.
  *
+ * **Trusting is an explicit, reviewed act.** `inspect` shows what trusting a hook would record
+ * (its definition digest, its program's real path and digest, its interpreter's path) and writes
+ * nothing. `trust` takes those values back as `reviewed` and refuses (`REVISION_STALE`) unless
+ * the definition, the program bytes it reads and pins, and the interpreter are exactly the ones
+ * named: what was reviewed is what is trusted, or nothing is. Nothing else trusts a hook; saving
+ * or applying a configuration never does.
+ *
  * **Layout**, under `<store>/hooks` (a directory only this user can open):
  *
  * - `trust.json`: the checkpoint, `{ version: 1, seq, records }`, one record per trusted hook
@@ -39,12 +46,15 @@ import { mkdir, open, readFile } from "node:fs/promises";
 import { join } from "node:path";
 import { z } from "zod";
 import {
+  canonicalHookJson,
   expandHookWord,
   HOOK_DIGEST,
+  hookDigest,
   HookPathError,
   hookPathContains,
   hookPathRules,
   hookRealPath,
+  hookSourceId,
   hookTrustHash,
   OrreryError,
   type DeclaredHook,
@@ -148,14 +158,56 @@ export type HookTrustCheck =
     }
   | { readonly trusted: false; readonly ref: string; readonly reason: HookUntrustedReason };
 
-export interface HookTrustInput {
+/** A hook as the caller holds it, with what its configuration says about where it may live. */
+export interface HookTrustSubjectInput {
   readonly hook: DeclaredHook;
   /** `hookCommandVariables` for the configuration the hook was loaded from. */
   readonly variables: HookCommandVariables;
   /** `hookRefusedRoots` of that configuration: neither program nor interpreter may lie inside one. */
   readonly roots: readonly HookRefusedRoot[];
+}
+
+/**
+ * What trusting a hook would record (`inspect`), and what a trust request names as reviewed
+ * (`HookTrustInput.reviewed`). Absent fields are absent on both sides: an `http` hook has no
+ * program, and a hook that runs its program directly has no interpreter.
+ */
+export interface HookTrustReview {
+  readonly ref: string;
+  /** `hookDefinitionDigest`: the hook's scope, source and whole definition as written. */
+  readonly definitionDigest: string;
+  /** The program's real path. */
+  readonly programPath?: string | undefined;
+  /** The SHA-256 of the program's bytes. */
+  readonly programDigest?: string | undefined;
+  /** The interpreter's or shell's absolute path. */
+  readonly interpreterPath?: string | undefined;
+}
+
+export interface HookTrustInput extends HookTrustSubjectInput {
+  /**
+   * Exactly what the owner reviewed (`inspect`): the hook's reference, definition digest,
+   * program digest and interpreter path. Trust is refused unless each still matches; the
+   * program's path is not compared, since the bytes pinned are what run.
+   */
+  readonly reviewed: HookTrustReview;
   /** The principal granting trust, recorded with it. */
   readonly by: string;
+}
+
+/**
+ * The SHA-256 of the canonical JSON of a hook's scope, source and whole definition as written:
+ * what a reviewer names to say which definition they looked at.
+ */
+export function hookDefinitionDigest(hook: DeclaredHook): string {
+  return hookDigest(
+    canonicalHookJson({
+      version: 1,
+      scope: hook.origin.scope,
+      sourceId: hookSourceId(hook.origin),
+      definition: hook.definition,
+    }),
+  );
 }
 
 export interface HookTrustStoreOptions {
@@ -288,11 +340,63 @@ export class HookTrustStore {
   }
 
   /**
-   * Trust `input.hook` as it is now: check where its program and interpreter really are, pin
-   * the program's bytes, and record the trust hash. Refuses (`CONFIG_INVALID`) a program or
-   * interpreter that cannot be found or lies inside one of `input.roots`.
+   * What trusting `input.hook` would record, for the owner to review: its definition digest,
+   * and its program's real path and digest and its interpreter's path. Refused as `trust`
+   * refuses. Never writes.
+   */
+  async inspect(input: HookTrustSubjectInput): Promise<HookTrustReview> {
+    const { review } = await this.locate(input);
+    return review;
+  }
+
+  /**
+   * Trust `input.hook` exactly as `input.reviewed` names it: check where its program and
+   * interpreter really are, read the program's bytes, and refuse (`REVISION_STALE`) unless the
+   * reference, definition digest, the digest of the bytes read, and the interpreter path are the
+   * reviewed ones; then pin those same bytes and record the trust hash. Refuses (`CONFIG_INVALID`) a
+   * program or interpreter that cannot be found or lies inside one of `input.roots`.
    */
   async trust(input: HookTrustInput): Promise<HookTrustRecord> {
+    const { hook } = input;
+    const { review, program } = await this.locate(input);
+    const reviewed = input.reviewed;
+    if (!reviewed) throw refused(`trusting ${hook.ref} needs the definition and program digests that were reviewed`);
+    // The program's path is shown, not compared: its bytes (pinned below) are what run.
+    const keys = ["ref", "definitionDigest", "programDigest", "interpreterPath"] as const;
+    const stale = keys.filter((key) => review[key] !== reviewed[key]);
+    if (stale.length)
+      throw new OrreryError(
+        "REVISION_STALE",
+        `${hook.ref} is not what was reviewed (${stale.join(", ")} differ); review it again before trusting it`,
+        { ref: hook.ref, stale },
+      );
+    const { programPath, interpreterPath } = review;
+    const record: HookTrustRecord = {
+      ref: hook.ref,
+      trustHash: hookTrustHash({
+        origin: hook.origin,
+        definition: hook.definition,
+        programDigest: program?.digest,
+        interpreterPath,
+      }),
+      ...(program ? { programDigest: program.digest, programPath } : {}),
+      ...(interpreterPath !== undefined ? { interpreterPath } : {}),
+      trustedAt: this.clock().toISOString(),
+      by: input.by,
+    };
+    HookTrustRecordSchema.parse(record);
+    await this.mutate(async (seq) => {
+      // The copy is durable before the record that names it; it is the bytes compared above.
+      if (program) await pinHookProgram(this.dir, program, this.privacy);
+      return { seq, op: "trust", record };
+    });
+    return record;
+  }
+
+  /** Where `input.hook`'s program and interpreter really are, and the program's bytes. */
+  private async locate(
+    input: HookTrustSubjectInput,
+  ): Promise<{ review: HookTrustReview; program?: Awaited<ReturnType<typeof readHookProgram>> | undefined }> {
     const { hook } = input;
     const command = hook.definition.command;
     let program: Awaited<ReturnType<typeof readHookProgram>> | undefined;
@@ -317,26 +421,15 @@ export class HookTrustStore {
       ]);
       program = await readHookProgram(programPath, this.privacy.platform);
     }
-    const record: HookTrustRecord = {
-      ref: hook.ref,
-      trustHash: hookTrustHash({
-        origin: hook.origin,
-        definition: hook.definition,
-        programDigest: program?.digest,
-        interpreterPath,
-      }),
-      ...(program ? { programDigest: program.digest, programPath } : {}),
-      ...(interpreterPath !== undefined ? { interpreterPath } : {}),
-      trustedAt: this.clock().toISOString(),
-      by: input.by,
+    return {
+      review: {
+        ref: hook.ref,
+        definitionDigest: hookDefinitionDigest(hook),
+        ...(program ? { programPath, programDigest: program.digest } : {}),
+        ...(interpreterPath !== undefined ? { interpreterPath } : {}),
+      },
+      program,
     };
-    HookTrustRecordSchema.parse(record);
-    await this.mutate(async (seq) => {
-      // The copy is durable before the record that names it.
-      if (program) await pinHookProgram(this.dir, program, this.privacy);
-      return { seq, op: "trust", record };
-    });
-    return record;
   }
 
   /** End trust in `ref`. False when it was not trusted. The pinned copy is kept. */

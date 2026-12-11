@@ -38,6 +38,7 @@ import {
   HookTrustStore,
   openHookTrustStore,
   type HookTrustCheck,
+  type HookTrustRecord,
 } from "../src/index.js";
 
 const run = promisify(execFile);
@@ -92,6 +93,12 @@ async function runIfTrusted(check: HookTrustCheck): Promise<string | undefined> 
   return stdout;
 }
 
+/** The owner's two steps: review `hook`, then trust exactly what the review showed. */
+async function trustReviewed(store: HookTrustStore, hook: DeclaredHook): Promise<HookTrustRecord> {
+  const subject = { hook, variables: variables(), roots: roots() };
+  return store.trust({ ...subject, reviewed: await store.inspect(subject), by: "owner" });
+}
+
 async function sentinelText(): Promise<string | undefined> {
   return readFile(sentinel, "utf8").catch(() => undefined);
 }
@@ -106,7 +113,7 @@ describe("hook trust store (#1934)", () => {
     expect(await runIfTrusted(before)).toBeUndefined();
     expect(await sentinelText()).toBeUndefined();
 
-    const record = await store.trust({ hook, variables: variables(), roots: roots(), by: "owner" });
+    const record = await trustReviewed(store, hook);
     expect(record.programDigest).toBe(hookDigest(await readFile(join(configDir, "hooks", "notify.sh"))));
     expect(record.interpreterPath).toBe(await realpath("/bin/sh"));
     const after = await store.check(hook, variables());
@@ -120,7 +127,7 @@ describe("hook trust store (#1934)", () => {
   posixOnly("keeps the store and its pinned copies private: 0700 directories, 0700 copies, 0600 files", async () => {
     await script("notify.sh", "original");
     const store = openHookTrustStore(storeDir);
-    const record = await store.trust({ hook: commandHook(), variables: variables(), roots: roots(), by: "owner" });
+    const record = await trustReviewed(store, commandHook());
     const dir = join(storeDir, HOOK_TRUST_DIR);
     expect((await stat(dir)).mode & 0o777).toBe(0o700);
     expect((await stat(join(dir, "pinned"))).mode & 0o777).toBe(0o700);
@@ -140,7 +147,7 @@ describe("hook trust store (#1934)", () => {
       const original = await script("notify.sh", "original");
       const store = openHookTrustStore(storeDir);
       const hook = commandHook();
-      const record = await store.trust({ hook, variables: variables(), roots: roots(), by: "owner" });
+      const record = await trustReviewed(store, hook);
       await writeFile(original, `#!/bin/sh\nprintf '%s' edited > "$SENTINEL"\n`);
       const check = await store.check(hook, variables());
       expect(check).toEqual({ trusted: false, ref: "daemon/notify", reason: "program-changed" });
@@ -150,18 +157,55 @@ describe("hook trust store (#1934)", () => {
       const { stdout } = await run("/bin/sh", [pinned], { env: { ...process.env, SENTINEL: sentinel } });
       expect(stdout).toBe("original");
       // Trusting again pins the new bytes; the old copy stays for whoever trusted it.
-      const again = await store.trust({ hook, variables: variables(), roots: roots(), by: "owner" });
+      const again = await trustReviewed(store, hook);
       expect(again.programDigest).not.toBe(record.programDigest);
       expect(await runIfTrusted(await store.check(hook, variables()))).toBe("");
       expect(await sentinelText()).toBe("edited");
     },
   );
 
+  posixOnly("trusts only what was reviewed: a stale definition, program or interpreter is refused", async () => {
+    const original = await script("notify.sh", "original");
+    const store = openHookTrustStore(storeDir);
+    const hook = commandHook();
+    const subject = { hook, variables: variables(), roots: roots() };
+    const reviewed = await store.inspect(subject);
+    expect(reviewed).toEqual({
+      ref: "daemon/notify",
+      definitionDigest: expect.stringMatching(/^sha256:[0-9a-f]{64}$/),
+      programPath: original,
+      programDigest: hookDigest(await readFile(original)),
+      interpreterPath: await realpath("/bin/sh"),
+    });
+    // Reviewing writes nothing.
+    await expect(readdir(join(storeDir, HOOK_TRUST_DIR))).rejects.toMatchObject({ code: "ENOENT" });
+    // The program changes after the review: the bytes that would be pinned are not the ones reviewed.
+    await writeFile(original, `#!/bin/sh\nprintf '%s' changed > "$SENTINEL"\n`);
+    const stale = [
+      { ...subject, reviewed },
+      { ...subject, hook: commandHook(undefined, { args: ["--more"] }), reviewed },
+      { ...subject, reviewed: { ...reviewed, programDigest: hookDigest("#!/bin/sh\n"), interpreterPath: "/bin/bash" } },
+      { ...subject, reviewed: { ...reviewed, ref: "daemon/other" } },
+    ];
+    for (const request of stale) {
+      const refusal = await store.trust({ ...request, by: "owner" }).catch((error: unknown) => error);
+      expect(isOrreryError(refusal, "REVISION_STALE")).toBe(true);
+    }
+    expect(await store.records()).toEqual([]);
+    await expect(readdir(join(storeDir, HOOK_TRUST_DIR, "pinned"))).rejects.toMatchObject({ code: "ENOENT" });
+    expect(await runIfTrusted(await store.check(hook, variables()))).toBeUndefined();
+    expect(await sentinelText()).toBeUndefined();
+    // Reviewing again and naming what is there now trusts exactly that.
+    const record = await store.trust({ ...subject, reviewed: await store.inspect(subject), by: "owner" });
+    expect(record.programDigest).toBe(hookDigest(await readFile(original)));
+    expect((await store.check(hook, variables())).trusted).toBe(true);
+  });
+
   posixOnly("swapping the original between check and execution cannot change what runs", async () => {
     const original = await script("notify.sh", "original");
     const store = openHookTrustStore(storeDir);
     const hook = commandHook();
-    await store.trust({ hook, variables: variables(), roots: roots(), by: "owner" });
+    await trustReviewed(store, hook);
     const check = await store.check(hook, variables());
     expect(check.trusted).toBe(true);
     // Between the check and the start: the original is replaced, by rename and by link.
@@ -183,7 +227,7 @@ describe("hook trust store (#1934)", () => {
   posixOnly("the trust hash covers the definition: key order keeps trust, any change ends it", async () => {
     await script("notify.sh", "original");
     const store = openHookTrustStore(storeDir);
-    await store.trust({ hook: commandHook(), variables: variables(), roots: roots(), by: "owner" });
+    await trustReviewed(store, commandHook());
     const reordered = declared({
       command: { interpreter: "/bin/sh", program: "${ORRERY_HOOKS_DIR}/notify.sh" },
       event: "run.finished",
@@ -221,7 +265,7 @@ describe("hook trust store (#1934)", () => {
     await script("notify.sh", "original");
     const hook = commandHook();
     const daemon = openHookTrustStore(storeDir);
-    await daemon.trust({ hook, variables: variables(), roots: roots(), by: "owner" });
+    await trustReviewed(daemon, hook);
     // Two runs, each with its own view of the store, and a CLI revoking through a third.
     const runA = openHookTrustStore(storeDir);
     const runB = openHookTrustStore(storeDir);
@@ -243,9 +287,7 @@ describe("hook trust store (#1934)", () => {
     await writeFile(inside, "#!/bin/sh\n");
     await symlink(inside, join(configDir, "hooks", "linked.sh"));
     for (const program of [inside, "${ORRERY_HOOKS_DIR}/linked.sh"]) {
-      const refusal = await store
-        .trust({ hook: commandHook(program), variables: variables(), roots: roots(), by: "owner" })
-        .catch((error: unknown) => error);
+      const refusal = await trustReviewed(store, commandHook(program)).catch((error: unknown) => error);
       expect(isOrreryError(refusal, "CONFIG_INVALID")).toBe(true);
       expect((refusal as Error).message).toContain("inside workspace.root");
     }
@@ -257,9 +299,9 @@ describe("hook trust store (#1934)", () => {
     await chmod(join(bin, "node"), 0o755);
     const interpreted = commandHook(undefined, { interpreter: "node" });
     const env = { PATH: `relative/bin::${bin}` };
-    const refusal = await new HookTrustStore(storeDir, { env })
-      .trust({ hook: interpreted, variables: variables(), roots: roots(), by: "owner" })
-      .catch((error: unknown) => error);
+    const refusal = await trustReviewed(new HookTrustStore(storeDir, { env }), interpreted).catch(
+      (error: unknown) => error,
+    );
     expect((refusal as Error).message).toContain("interpreter is inside workspace.root");
     expect(await openHookTrustStore(storeDir).records()).toEqual([]);
   });
@@ -268,7 +310,7 @@ describe("hook trust store (#1934)", () => {
     await script("notify.sh", "original");
     const store = openHookTrustStore(storeDir);
     const hook = commandHook();
-    const record = await store.trust({ hook, variables: variables(), roots: roots(), by: "owner" });
+    const record = await trustReviewed(store, hook);
     const pinned = join(storeDir, HOOK_TRUST_DIR, "pinned", record.programDigest!.slice(7));
     await chmod(pinned, 0o755);
     expect(await store.check(hook, variables())).toMatchObject({ trusted: false, reason: "pinned-copy-damaged" });
@@ -282,7 +324,7 @@ describe("hook trust store (#1934)", () => {
   posixOnly("trusts an http hook by its definition alone", async () => {
     const store = openHookTrustStore(storeDir);
     const hook = declared({ id: "post", event: "run.finished", http: { url: "https://hooks.example.com/x" } });
-    const record = await store.trust({ hook, variables: variables(), roots: roots(), by: "owner" });
+    const record = await trustReviewed(store, hook);
     expect(record).not.toHaveProperty("programDigest");
     expect(await store.check(hook, variables())).toEqual({
       trusted: true,
@@ -304,7 +346,7 @@ describe("hook trust store durability (#1934)", () => {
     await script("notify.sh", "original");
     const store = openHookTrustStore(storeDir);
     const hook = commandHook();
-    const record = await store.trust({ hook, variables: variables(), roots: roots(), by: "owner" });
+    const record = await trustReviewed(store, hook);
     const dir = join(storeDir, HOOK_TRUST_DIR);
     // A crash after the journal line for a revoke was flushed, before the checkpoint.
     await writeFile(
@@ -325,7 +367,7 @@ describe("hook trust store durability (#1934)", () => {
     await script("notify.sh", "original");
     const store = openHookTrustStore(storeDir);
     const hook = commandHook();
-    await store.trust({ hook, variables: variables(), roots: roots(), by: "owner" });
+    await trustReviewed(store, hook);
     const journal = join(storeDir, HOOK_TRUST_DIR, HOOK_TRUST_JOURNAL);
     await writeFile(
       journal,

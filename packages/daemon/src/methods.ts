@@ -297,7 +297,7 @@ import {
 } from "@orrery/protocol";
 import type { WorkflowInputsModel } from "./workflow-inputs.js";
 import type { AgentModel } from "./agent-model.js";
-import type { ConfigModel, HookTrustActor } from "./config-model.js";
+import type { ConfigModel } from "./config-model.js";
 import type { ControlModel } from "./control.js";
 import type { PlanControlModel } from "./plan-control.js";
 import type { PlanModel } from "./plan-model.js";
@@ -340,12 +340,6 @@ export interface MethodContext {
   protocolWindow?: ProtocolWindow;
   /** Guard-owned current workspace authority, rechecked after reads and under the config writer lock. */
   configurationAuthority?: (write: boolean, read?: boolean, grant?: boolean) => Promise<void>;
-  /**
-   * Hooks (#1934): the caller's current principal and transport, installed by the guard, so
-   * `config.apply` can grant hook trust in the same act for a principal holding `hooks.trust`.
-   * Absent, or answering `undefined`: nothing is trusted.
-   */
-  hookTrustActor?: () => HookTrustActor | undefined;
   /** Internal authenticated mount; never a collector constructed by the method table. */
   hostResourceRead?: (params: unknown, invocation: MethodContext) => Promise<unknown>;
   /**
@@ -908,11 +902,7 @@ export const runsStart: Method<RunsStartParams, RunsStartResult> = {
 export const configApply: Method<ConfigApplyParams, ConfigApplyResult> = {
   params: ConfigApplyParamsSchema,
   handle: (params, ctx) =>
-    config(ctx).apply(
-      params,
-      ctx.configurationAuthority && (() => ctx.configurationAuthority!(true, false)),
-      ctx.hookTrustActor,
-    ),
+    config(ctx).apply(params, ctx.configurationAuthority && (() => ctx.configurationAuthority!(true, false))),
 };
 
 export const configSet: Method<ConfigSetParams, ConfigSetResult> = {

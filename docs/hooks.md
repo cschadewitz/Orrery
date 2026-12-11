@@ -72,12 +72,12 @@ node-free `@orrery/core/schemas`.
 
 | File | Holds |
 | --- | --- |
-| `packages/store/src/hook-trust-store.ts` | Trust records, the write-ahead journal and checkpoint, `trust`, `revoke`, `check`, `review`. |
+| `packages/store/src/hook-trust-store.ts` | Trust records, the write-ahead journal and checkpoint, `inspect`, `trust`, `revoke`, `check`, `review`. |
 | `packages/store/src/hook-pinned-program.ts` | Reading a program bound to its real path, writing and checking pinned copies, private directories. |
 | `packages/store/src/hook-interpreter.ts` | An interpreter's or shell's absolute path (`resolveHookInterpreter`). |
-| `packages/daemon/src/hook-trust.ts` | The `hooks.trust` acts and their audit lines (`trustHookAs`, `revokeHookAs`, `trustAppliedHooks`). |
+| `packages/daemon/src/hook-trust.ts` | The `hooks.trust` acts and their audit lines (`trustHookAs`, `revokeHookAs`). |
 | `packages/daemon/src/hook-trust-attention.ts` | Untrusted hooks as attention items (`HookTrustAttention`). |
-| `packages/cli/src/commands/hooks.ts` | `orrery hooks trust <ref>\|--pending`, `orrery hooks revoke <ref>`. |
+| `packages/cli/src/commands/hooks.ts` | `orrery hooks pending`, `orrery hooks trust <ref>`, `orrery hooks revoke <ref>`. |
 | `packages/cli/src/hook-trust-serve.ts` | What `orrery serve` wires with the flag on. |
 
 ## Principles
@@ -465,14 +465,20 @@ to every run.
   checkpoint, and apply the journal's complete lines; a torn last line was never committed. A gap
   in the sequence or a malformed line is a damaged store, in which nothing is trusted
   (`packages/store/src/hook-trust-store.ts`, #1934).
-- **Granting:** saving through the app's Settings review or a reviewed `config.apply` records
-  trust in the same act for a principal holding `hooks.trust`: the configuration's own hooks that
-  the apply added or changed, after it activated (a hook that cannot be trusted stays untrusted;
-  the apply is not undone). An unchanged hook that became untrusted, and workflow or node hooks,
-  need `orrery hooks trust <ref>` or `--pending`, the explicit act for a file edited by hand or a
-  workflow from a repository; `orrery hooks revoke <ref>` ends trust. The CLI acts on the store
-  directly as the OS user who owns the configuration and the store. Nothing is trusted because of
-  where it was found.
+- **Granting:** only an explicit act, separate from saving or applying the configuration, and
+  only for exactly what the owner reviewed. Applying a configuration never trusts anything,
+  whoever applies it and whatever permissions they hold: a hook it adds or changes, or whose
+  program changed, stays pending (an attention item) until it is trusted. Trust is two steps.
+  `orrery hooks trust <ref>` alone, or `orrery hooks pending` for every hook not trusted now,
+  trusts nothing: it shows the review (`HookTrustStore.inspect`), which is the hook's definition
+  digest (SHA-256 of its scope, source and whole definition), its program's real path and
+  digest, and its interpreter's path, and the command that trusts exactly that:
+  `orrery hooks trust <ref> --definition <digest> --program <digest> --interpreter <path>`. The
+  store reads the program again, and refuses (`REVISION_STALE`, audited) unless the reference,
+  definition digest, digest of the bytes it read and interpreter are the reviewed ones; the bytes
+  it compared are the bytes it pins. Nothing trusts several hooks at once. `orrery hooks revoke
+  <ref>` ends trust. The CLI acts on the store directly as the OS user who owns the configuration
+  and the store. Nothing is trusted because of where it was found or who saved it.
 - **Permission:** `hooks.trust`, workspace-wide, in the owner preset only while the flag is on,
   stored in a credential's separate `hookPermissions` so a release from before it still reads the
   credentials file. Trust and revoke are audited as `operation` records naming the hook's

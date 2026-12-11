@@ -1129,14 +1129,13 @@ async function serveDaemon(ctx: CommandContext, installedPluginRelease?: Install
   });
   // The two configuration documents, `--read-only` or not: `config.get` is a read, and
   // `config.set` is kept out by being in the control half of the table (#174, #266).
-  // Hooks (#1934, incubating flag `hooks`): trust with a reviewed save, and untrusted-hook attention.
+  // Hooks (#1934, incubating flag `hooks`): untrusted-hook attention. Applying never trusts.
   const hookTrust = daemonHookTrust(app, storeDir);
   const config = new ConfigModel({
     generations: app.generations,
     configDir: app.configDir,
     ...(app.configFile ? { configFile: app.configFile } : {}),
     permissionsFile: permissionPolicyPath(app.configDir),
-    ...(hookTrust ? { hookTrust: hookTrust.configHookTrust } : {}),
   });
   const control = readOnly
     ? undefined
@@ -1178,7 +1177,7 @@ async function serveDaemon(ctx: CommandContext, installedPluginRelease?: Install
         mode: "loopback-unauthenticated" as const,
         allowedOrigins: ctx.flags["allow-origin"] as string[] | undefined,
       };
-  hookTrust?.start(authDir?.audit);
+  hookTrust?.start();
   // Refuse an unsafe bind before rotating the credential local clients already use.
   validateDeployment(auth, (ctx.flags.host as string | undefined) ?? "127.0.0.1");
   // The tailnet ingress (#1645): refused here, before anything starts, unless it may be enabled.
