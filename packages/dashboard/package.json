@@ -2,7 +2,7 @@
   "name": "@orrery/dashboard",
   "version": "0.1.0",
   "private": true,
-  "description": "The daemon dashboard's web bundle (#2008): a React page on @orrery/design, built with Vite and embedded in the daemon's single-file bundle, served under /dashboard/.",
+  "description": "The daemon dashboard's web bundle (#2008): a Preact page (React JSX and hooks through preact/compat) on @orrery/design, built with Vite and embedded in the daemon's single-file bundle, served under /dashboard/.",
   "type": "module",
   "exports": {
     "./embedded": {
@@ -23,14 +23,12 @@
   "dependencies": {
     "@orrery/design": "workspace:*",
     "@orrery/protocol": "workspace:*",
-    "react": "^19.3.1",
-    "react-dom": "^19.3.1"
+    "preact": "^11.3.0"
   },
   "devDependencies": {
-    "@testing-library/react": "^16.3.3",
+    "@testing-library/preact": "^3.2.6",
     "@types/react": "^19.3.3",
     "@types/react-dom": "^19.2.0",
-    "@vitejs/plugin-react": "^6.3.1",
     "vite": "^8.4.1"
   }
 }

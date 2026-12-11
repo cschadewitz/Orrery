@@ -6,10 +6,32 @@
  *
  * Any non-empty credential signs in; nothing is checked or kept. `?case=<id>` (repeatable) plays a
  * named case from `cases.json` over its base packet, so every section state can be looked at:
- * `/dashboard/?case=runs-forbidden&case=session-scoped`.
+ * `/dashboard/?case=runs-forbidden&case=session-scoped`, or on the row screens
+ * `/dashboard/runs?case=runs-page-truncated`, `/dashboard/agents?case=agents-list-forbidden`.
+ *
+ * `dashboard.runs` keeps the rows of the canonical page whose status the `status` filter names,
+ * as the daemon applies it; every other parameter (a cursor, a run id) is not looked at, so a run
+ * page always shows the canonical run. There is no event stream: the page reads on its timer.
  */
 import type { Answer, DashboardClient, WhoAmI } from "./client.js";
-import { OVERVIEW_METHOD, SESSION_METHOD } from "./contract.js";
+import {
+  AGENTS_METHOD,
+  ATTENTION_METHOD,
+  OVERVIEW_METHOD,
+  RUN_METHOD,
+  RUNS_METHOD,
+  SESSION_METHOD,
+} from "./contract.js";
+
+/** The packet each method answers with. */
+const KINDS: Readonly<Record<string, string>> = {
+  [SESSION_METHOD]: "session",
+  [OVERVIEW_METHOD]: "overview",
+  [RUNS_METHOD]: "runs",
+  [RUN_METHOD]: "run",
+  [ATTENTION_METHOD]: "attention",
+  [AGENTS_METHOD]: "agents",
+};
 
 export interface FixtureCase {
   readonly id: string;
@@ -62,11 +84,16 @@ export function fixtureClient(
     signOut: async () => {
       signedIn = false;
     },
-    call: async (method) => {
+    call: async (method, params) => {
       if (!signedIn) return { ok: false, kind: "signed-out" };
-      if (method === SESSION_METHOD) return { ok: true, value: packet("session") };
-      if (method === OVERVIEW_METHOD) return { ok: true, value: packet("overview") };
-      return { ok: false, kind: "refused", code: "METHOD_NOT_FOUND" };
+      const kind = KINDS[method];
+      if (!kind) return { ok: false, kind: "refused", code: "METHOD_NOT_FOUND" };
+      const value = packet(kind) as { data?: { runs?: { state?: string; value?: { items?: { status: string }[] } } } };
+      const status = params.status as readonly string[] | undefined;
+      const page = kind === "runs" ? value.data?.runs : undefined;
+      if (status && page?.state === "ok" && page.value?.items)
+        page.value.items = page.value.items.filter((row) => status.includes(row.status));
+      return { ok: true, value };
     },
   };
 }

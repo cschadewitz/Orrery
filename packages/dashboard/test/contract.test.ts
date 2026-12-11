@@ -21,6 +21,24 @@ describe("the restated contract", () => {
     expect(contract.SECTION_GRANTS).toEqual(protocol.DASHBOARD_SECTION_GRANTS);
     expect(contract.LIMITS).toEqual(protocol.PROJECTION_LIMITS);
     expect(contract.ID_LENGTH).toBe(protocol.PROJECTION_ID_LENGTH);
+    expect(contract.SUMMARY_LENGTH).toBe(protocol.PROJECTION_SUMMARY_LENGTH);
+    expect(contract.CURSOR_LENGTH).toBe(protocol.PROJECTION_CURSOR_LENGTH);
+    expect(contract.NAME_LENGTH).toBe(protocol.PROJECTION_NAME_LENGTH);
+    expect(contract.RUNS_METHOD).toBe(protocol.DASHBOARD_RUNS_METHOD);
+    expect(contract.RUN_METHOD).toBe(protocol.DASHBOARD_RUN_METHOD);
+    expect(contract.ATTENTION_METHOD).toBe(protocol.DASHBOARD_ATTENTION_METHOD);
+    expect(contract.AGENTS_METHOD).toBe(protocol.DASHBOARD_AGENTS_METHOD);
+    expect(contract.PART_GRANTS).toEqual(protocol.DASHBOARD_PART_GRANTS);
+    expect(contract.ATTENTION_SOURCES).toEqual(protocol.PROJECTION_ATTENTION_SOURCES);
+    expect(contract.EVENTS_PATH).toBe(protocol.DASHBOARD_EVENTS_PATH);
+    expect(contract.EVENTS_HEARTBEAT_MS).toBe(protocol.DASHBOARD_EVENTS_HEARTBEAT_MS);
+    expect(contract.EVENT_LENGTH).toBe(protocol.DASHBOARD_EVENT_LENGTH);
+    expect(contract.INVALIDATED).toBe(protocol.DASHBOARD_INVALIDATED);
+    expect(contract.COLLECTIONS).toEqual(protocol.DASHBOARD_COLLECTIONS);
+    expect(contract.RUN_COLLECTIONS).toEqual(protocol.DASHBOARD_RUN_COLLECTIONS);
+    expect(contract.INVALIDATION_REASONS).toEqual(protocol.DASHBOARD_INVALIDATION_REASONS);
+    // The page reads every method a browser session may call, and no other.
+    expect(contract.READ_KINDS).toEqual(protocol.DASHBOARD_PACKET_KINDS);
   });
 
   it("counts the contract's statuses and health states", () => {

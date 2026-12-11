@@ -33,3 +33,14 @@ export function elapsed(fromIso: string, toIso: string): string {
 export function clock(iso: string | number): string {
   return new Date(iso).toLocaleString("en-GB", { dateStyle: "medium", timeStyle: "medium" });
 }
+
+const WAITS: Readonly<Record<string, string>> = {
+  "human-input": "a person",
+  dependencies: "earlier steps",
+  plan: "a plan",
+  "agent-slot": "a free agent session",
+  "child-run": "a child run",
+  "agent-turn": "an agent's turn",
+};
+/** What a parked run or step waits on, from the engine's word. A word this build does not know is shown as sent. */
+export const waitWord = (on: string): string => WAITS[on] ?? on;

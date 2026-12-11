@@ -17,16 +17,16 @@
  * ends the follower with `signed-out`; `403` and `404` end it with `unavailable` (a daemon that
  * does not offer the stream), and the page goes on reading on its own schedule. Nothing the
  * stream sends is ever shown: no text from it reaches the page.
+ *
+ * The stream's text is read by `event-reader.ts`, the contract decoder's rules without zod, so
+ * following it adds nothing of `@orrery/protocol` to the page but types.
  */
-import {
-  DASHBOARD_EVENTS_HEARTBEAT_MS,
-  DASHBOARD_EVENTS_PATH,
-  dashboardEventDecoder,
-  type DashboardInvalidatedParams,
-} from "@orrery/protocol";
+import type { DashboardInvalidatedParams } from "@orrery/protocol";
+import { EVENTS_HEARTBEAT_MS, EVENTS_PATH } from "./contract.js";
+import { eventReader } from "./event-reader.js";
 
 /** The connection is taken as dropped after this long with nothing read, a heartbeat included. */
-export const EVENTS_SILENCE_MS = DASHBOARD_EVENTS_HEARTBEAT_MS * 2.5;
+export const EVENTS_SILENCE_MS = EVENTS_HEARTBEAT_MS * 2.5;
 /** The wait before the stream is opened again: the first, and the most it doubles to. */
 export const EVENTS_RETRY_MS = { first: 1000, most: 30_000 } as const;
 
@@ -39,6 +39,8 @@ export interface EventsFollowerOptions {
   onInvalidated(params: DashboardInvalidatedParams): void;
   /** The follower stopped for good and will not open the stream again. */
   onEnd?(reason: EventsEnd): void;
+  /** The stream is not open: it dropped, or an attempt to open it failed. It is tried again. */
+  onDrop?(): void;
   /** For tests. */
   fetcher?: (input: string, init: RequestInit) => Promise<Response>;
   /** For tests. */
@@ -79,6 +81,7 @@ export function followDashboardEvents(options: EventsFollowerOptions): { stop():
   const again = () => {
     quiet();
     if (stopped) return;
+    options.onDrop?.();
     retry = clock.setTimeout(() => {
       retry = undefined;
       void open();
@@ -94,7 +97,7 @@ export function followDashboardEvents(options: EventsFollowerOptions): { stop():
     heard(connection);
     let response: Response;
     try {
-      response = await fetcher(DASHBOARD_EVENTS_PATH, {
+      response = await fetcher(EVENTS_PATH, {
         method: "GET",
         credentials: "same-origin",
         cache: "no-store",
@@ -119,7 +122,7 @@ export function followDashboardEvents(options: EventsFollowerOptions): { stop():
     heard(connection);
     // Nothing is replayed: whatever changed while no stream was open is found by reading.
     options.onReread();
-    const decoder = dashboardEventDecoder();
+    const decoder = eventReader();
     const text = new TextDecoder();
     const reader = response.body.getReader();
     const dropped = () => void reader.cancel().catch(() => undefined);
