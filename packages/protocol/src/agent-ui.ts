@@ -1,6 +1,6 @@
 /**
- * Agent-designed UI over the daemon (protocol 2.140 to 2.142, #1965, #1967 and #1968; incubating
- * flag `agent-ui`, ADR 0014).
+ * Agent-designed UI over the daemon (protocol 2.140 to 2.143, #1965, #1967, #1968 and #1972;
+ * incubating flag `agent-ui`, ADR 0014).
  *
  * What a view may be made of (2.140, `ui.read`):
  * - `ui.catalog`: both catalogs as JSON Schema (the component kinds with their props, the data
@@ -25,6 +25,15 @@
  * A view's data (2.142, #1968):
  * - `ui.data.query` (`ui.read`): the bindings of one stored revision of the caller's own view,
  *   each read as the caller. Declared in agent-ui-data.ts beside the shapes it answers.
+ *
+ * A person's comments on a view (2.143, #1972):
+ * - `ui.feedback.list` (`ui.read`): the comments on one of the caller's own views, each anchored
+ *   to the revision it was written on and optionally to one of that revision's components.
+ * - `ui.feedback.add` and `ui.feedback.resolve` (`ui.write`): the person's own acts. A comment is
+ *   always recorded as the person's; no tool surface writes or resolves one.
+ * - `ui.views.save` may name the open comments a revision addresses (`addresses`). That marks
+ *   each "addressed in revision n" and resolves nothing: the person resolves a comment, or leaves
+ *   it open.
  *
  * The methods are in `hello.methods` only while the flag is on: with it off they answer as an
  * unknown method does, so an older client and a newer daemon with the flag off see nothing new.
@@ -53,7 +62,15 @@ import {
 } from "./agent-ui-catalog.js";
 import { UI_DATA_QUERY_METHOD } from "./agent-ui-data.js";
 import { UI_EXAMPLE_SPEC } from "./agent-ui-example.js";
-import { UI_COUNT_FIELD, UI_DATA_LIMITS, UI_LIMITS, UI_SPEC_VERSION, UI_WINDOWS, uiText } from "./agent-ui-limits.js";
+import {
+  UI_COUNT_FIELD,
+  UI_DATA_LIMITS,
+  UI_LIMITS,
+  UI_SPEC_VERSION,
+  UI_WINDOWS,
+  UiIdSchema,
+  uiText,
+} from "./agent-ui-limits.js";
 import { UiSpecIssueSchema } from "./agent-ui-spec.js";
 import { ProtocolVersionSchema } from "./version.js";
 
@@ -68,6 +85,10 @@ export const UI_VIEWS_PIN_METHOD = "ui.views.pin";
 export const UI_VIEWS_UNPIN_METHOD = "ui.views.unpin";
 export const UI_VIEWS_RENAME_METHOD = "ui.views.rename";
 export const UI_VIEWS_DELETE_METHOD = "ui.views.delete";
+
+export const UI_FEEDBACK_LIST_METHOD = "ui.feedback.list";
+export const UI_FEEDBACK_ADD_METHOD = "ui.feedback.add";
+export const UI_FEEDBACK_RESOLVE_METHOD = "ui.feedback.resolve";
 
 /** The methods that read nothing a person stored: listed whenever the flag is on. */
 export const UI_CATALOG_METHODS = [UI_CATALOG_METHOD, UI_VIEWS_VALIDATE_METHOD] as const;
@@ -90,9 +111,18 @@ export const UI_DATA_METHODS = [UI_DATA_QUERY_METHOD] as const;
  */
 export const UI_DATA_QUERY_REFUSALS = ["missing", "revision-missing", "spec", "binding-missing"] as const;
 export type UiDataQueryRefusalReason = (typeof UI_DATA_QUERY_REFUSALS)[number];
+/** Reading the comments on a view (2.143, #1972): listed by a daemon that keeps views. */
+export const UI_FEEDBACK_READ_METHODS = [UI_FEEDBACK_LIST_METHOD] as const;
+/** Writing and resolving a comment (2.143, #1972): the person's own acts. */
+export const UI_FEEDBACK_WRITE_METHODS = [UI_FEEDBACK_ADD_METHOD, UI_FEEDBACK_RESOLVE_METHOD] as const;
 /** Every `ui.*` method that needs `ui.read`. */
-export const UI_READ_METHODS = [...UI_CATALOG_METHODS, ...UI_VIEW_READ_METHODS, ...UI_DATA_METHODS] as const;
-/** Every `ui.*` method that needs `ui.write` (2.141). A `--read-only` daemon lists none. */
+export const UI_READ_METHODS = [
+  ...UI_CATALOG_METHODS,
+  ...UI_VIEW_READ_METHODS,
+  ...UI_DATA_METHODS,
+  ...UI_FEEDBACK_READ_METHODS,
+] as const;
+/** Every `ui.*` method that needs `ui.write` (2.141, 2.143). A `--read-only` daemon lists none. */
 export const UI_WRITE_METHODS = [
   UI_VIEWS_SAVE_METHOD,
   UI_VIEWS_ACTIVATE_METHOD,
@@ -100,6 +130,7 @@ export const UI_WRITE_METHODS = [
   UI_VIEWS_UNPIN_METHOD,
   UI_VIEWS_RENAME_METHOD,
   UI_VIEWS_DELETE_METHOD,
+  ...UI_FEEDBACK_WRITE_METHODS,
 ] as const;
 /** Every `ui.*` method this protocol version declares. */
 export const UI_METHODS = [...UI_READ_METHODS, ...UI_WRITE_METHODS] as const;
@@ -290,6 +321,15 @@ export const UI_VIEW_QUOTAS = Object.freeze({
   draftDays: 14,
   /** A revision's change note, in characters. */
   noteChars: UI_VIEW_LIMITS.noteChars,
+  /** One comment's text, in characters (2.143). */
+  feedbackChars: UI_VIEW_LIMITS.feedbackChars,
+  /**
+   * The comments one view holds, open and resolved together (2.143). Past it the oldest resolved
+   * one is dropped; when every one is still open, a new comment is refused.
+   */
+  feedback: UI_VIEW_LIMITS.feedback,
+  /** The comments one revision may say it addresses (2.143). */
+  addresses: UI_VIEW_LIMITS.addresses,
 });
 
 /**
@@ -303,9 +343,11 @@ export const UI_VIEW_QUOTAS = Object.freeze({
  *   `details.currentRevision` say where the view is; read it again and save over that.
  * - `revision-missing`: the view holds no such revision (never written, or dropped by the quota).
  * - `quota`: over a bound in `UI_VIEW_QUOTAS`. `details.limit` names the bound, and `details.quota`
- *   which one (`views` or `drafts`), when it is a per-owner one.
+ *   which one (`views`, `drafts` or, from 2.143, `feedback`), when the service holds it.
  * - `unchanged`: the call would change nothing (already pinned, already current and kept, the
- *   same title, the same spec as the latest revision).
+ *   same title, the same spec as the latest revision, a comment already resolved).
+ * - `feedback-missing` (2.143): the view holds no such comment, or a save's `addresses` names one
+ *   that is not open. `details.feedbackId` names it, and nothing was written.
  */
 export const UI_VIEW_REFUSALS = [
   "missing",
@@ -314,8 +356,25 @@ export const UI_VIEW_REFUSALS = [
   "revision-missing",
   "quota",
   "unchanged",
+  "feedback-missing",
 ] as const;
 export type UiViewRefusalReason = (typeof UI_VIEW_REFUSALS)[number];
+
+/**
+ * Why a feedback method refused (2.143): `details.reason` of a `UI_VIEW_INVALID` error. All but
+ * one are the view methods' own (`UI_VIEW_REFUSALS`). `node-missing` is `ui.feedback.add` naming
+ * a `nodeId` the revision's spec does not hold (`details.viewId`, `details.revision`,
+ * `details.nodeId`); nothing was written.
+ */
+export const UI_FEEDBACK_REFUSALS = [
+  "missing",
+  "revision-missing",
+  "node-missing",
+  "feedback-missing",
+  "quota",
+  "unchanged",
+] as const;
+export type UiFeedbackRefusalReason = (typeof UI_FEEDBACK_REFUSALS)[number];
 
 /** A view's title as a person may set it: one line under the spec's text rules. */
 export const UiViewTitleParamSchema = uiText(UI_LIMITS.titleChars);
@@ -323,6 +382,12 @@ export const UiViewTitleParamSchema = uiText(UI_LIMITS.titleChars);
 export const UiViewNoteParamSchema = uiText(UI_VIEW_QUOTAS.noteChars, { multiline: true });
 
 const RevisionNumber = z.number().int().positive();
+
+/**
+ * A comment's id (2.143): the id of the journal event that recorded it, `vev_` and a ULID. Minted
+ * by the daemon; a client only ever echoes one it was given.
+ */
+export const UiFeedbackIdSchema = z.string().regex(/^vev_[0-9A-HJKMNP-TV-Z]{26}$/, "not a feedback id");
 
 /** One revision without its spec: what a history lists. */
 export const UiViewRevisionInfoSchema = z.object({
@@ -336,6 +401,11 @@ export const UiViewRevisionInfoSchema = z.object({
   author: UiViewAuthorSchema,
   at: z.string(),
   note: z.string().optional(),
+  /**
+   * The comments this revision said it addresses (2.143), by feedback id; absent when it named
+   * none. A comment named here may since have been resolved or dropped.
+   */
+  addresses: z.array(z.string()).max(UI_VIEW_QUOTAS.addresses).optional(),
 });
 export type UiViewRevisionInfo = z.infer<typeof UiViewRevisionInfoSchema>;
 
@@ -358,6 +428,11 @@ export const UiViewSummarySchema = z.object({
   updatedAt: z.string(),
   /** A draft only: when the daemon removes it unless it is kept or changed first. */
   expiresAt: z.string().optional(),
+  /**
+   * How many comments on the view nobody resolved yet (2.143), addressed ones included. Absent
+   * from a daemon before 2.143; a daemon from 2.143 on always sends it.
+   */
+  openFeedback: z.number().int().nonnegative().optional(),
 });
 export type UiViewSummary = z.infer<typeof UiViewSummarySchema>;
 
@@ -411,6 +486,10 @@ export type UiViewsGetResult = z.infer<typeof UiViewsGetResultSchema>;
  *
  * The spec is validated with `validateUiSpec` first. A save never moves the current revision,
  * whoever makes it: the person does that with `ui.views.activate`.
+ *
+ * From 2.143 a new revision may name the open comments it addresses (`addresses`). Each is then
+ * marked `addressedIn` this revision and stays open: only the person resolves a comment. One
+ * that is not an open comment of this view refuses the whole save (`feedback-missing`).
  */
 export const UiViewsSaveParamsSchema = z
   .strictObject({
@@ -419,6 +498,13 @@ export const UiViewsSaveParamsSchema = z
     /** Any JSON; the validator decides. */
     spec: z.unknown(),
     note: UiViewNoteParamSchema.optional(),
+    /** Feedback ids of open comments on this view that the revision addresses (2.143). */
+    addresses: z
+      .array(UiFeedbackIdSchema)
+      .min(1)
+      .max(UI_VIEW_QUOTAS.addresses)
+      .refine((ids) => new Set(ids).size === ids.length, { message: "a revision addresses a comment once" })
+      .optional(),
     /**
      * Set to `tool` by a tool surface (an agent's tool call made for the person): the revision
      * is recorded as agent-authored. A tool surface's own adapter sets it, never the model. It
@@ -428,6 +514,9 @@ export const UiViewsSaveParamsSchema = z
   })
   .refine((params) => (params.viewId === undefined) === (params.expectedRevision === undefined), {
     message: "give viewId and expectedRevision together to add a revision, or neither to create a view",
+  })
+  .refine((params) => params.addresses === undefined || params.viewId !== undefined, {
+    message: "only a new revision of a view addresses comments; a new view has none",
   });
 export type UiViewsSaveParams = z.infer<typeof UiViewsSaveParamsSchema>;
 
@@ -463,10 +552,95 @@ export type UiViewsDeleteParams = z.infer<typeof UiViewsDeleteParamsSchema>;
 
 export const UiViewsDeleteResultSchema = z.object({
   viewId: UiViewIdSchema,
-  /** Journal events whose copy of the view's title, specs and notes this call emptied. */
+  /** Journal events whose copy of the view's title, specs, notes and comments this call emptied. */
   purged: z.number().int().nonnegative(),
   /** Where copies may remain, which the daemon cannot reach. */
   remains: z.array(z.enum(["backups", "exported-copies"])),
   asOf: z.string(),
 });
 export type UiViewsDeleteResult = z.infer<typeof UiViewsDeleteResultSchema>;
+
+/**
+ * A person's comments on a view (2.143, #1972).
+ *
+ * A comment is anchored to the revision it was written on and, optionally, to one component of
+ * that revision by its node id. Node ids are the spec's own (`UiIdSchema`), so a comment on
+ * revision 2's `active-table` still points at `active-table` in revision 3 when that revision
+ * keeps the id. A client drawing another revision anchors a comment to the node of the same id
+ * when the revision has one, and to the view as a whole when it does not; the daemon stores the
+ * anchor as written and never moves it.
+ *
+ * A comment is **open** until its owner resolves it (`resolvedAt`). A later revision may say it
+ * addresses the comment (`ui.views.save`, `addresses`): the comment then carries `addressedIn`
+ * and is still open. Nothing reopens a resolved comment; a person who disagrees with how one was
+ * addressed leaves it open or writes another.
+ *
+ * The text is the person's own words, under the spec's text rules (`uiText`): NFC, trimmed, at
+ * most `UI_VIEW_QUOTAS.feedbackChars` characters and `UI_LIMITS.noteLines` lines broken with
+ * `\n`, and no control, bidirectional, zero-width or other invisible character, so what an agent
+ * later reads is what the person saw. A client normalizes and trims before it sends.
+ */
+export const UiFeedbackTextParamSchema = uiText(UI_VIEW_QUOTAS.feedbackChars, { multiline: true });
+
+/** One comment, as the daemon answers it. */
+export const UiViewFeedbackItemSchema = z.object({
+  /** The feedback id: what `ui.feedback.resolve` and a save's `addresses` name. */
+  id: z.string(),
+  /** The revision it was written on. The view may no longer hold that revision. */
+  revision: RevisionNumber,
+  /** The component it points at, by node id in that revision's spec; the whole view when absent. */
+  nodeId: z.string().optional(),
+  text: z.string(),
+  /** Who wrote it, as the daemon recorded it from the authenticated call: always a `person`. */
+  author: UiViewAuthorSchema,
+  at: z.string(),
+  /** The latest revision that said it addresses this comment. It is still open. */
+  addressedIn: RevisionNumber.optional(),
+  /** When its owner resolved it; absent while it is open. */
+  resolvedAt: z.string().optional(),
+});
+export type UiViewFeedbackItem = z.infer<typeof UiViewFeedbackItemSchema>;
+
+/** `ui.feedback.list`: the comments on one of the caller's own views. */
+export const UiFeedbackListParamsSchema = z.strictObject({
+  viewId: UiViewIdSchema,
+  /** `true`: only the open ones. `false`: only the resolved ones. Absent: both. */
+  open: z.boolean().optional(),
+});
+export type UiFeedbackListParams = z.infer<typeof UiFeedbackListParamsSchema>;
+
+export const UiFeedbackListResultSchema = z.object({
+  /** The view the comments are on, with its current and latest revision and its open count. */
+  view: UiViewSummarySchema,
+  /** Oldest first. */
+  feedback: z.array(UiViewFeedbackItemSchema).max(UI_VIEW_QUOTAS.feedback),
+  asOf: z.string(),
+});
+export type UiFeedbackListResult = z.infer<typeof UiFeedbackListResultSchema>;
+
+/**
+ * `ui.feedback.add`: comment on a revision the view holds, or on one of its components.
+ * `nodeId` must be a node of that revision's spec.
+ */
+export const UiFeedbackAddParamsSchema = z.strictObject({
+  viewId: UiViewIdSchema,
+  revision: RevisionNumber,
+  nodeId: UiIdSchema.optional(),
+  text: UiFeedbackTextParamSchema,
+});
+export type UiFeedbackAddParams = z.infer<typeof UiFeedbackAddParamsSchema>;
+
+/** `ui.feedback.resolve`: the person says a comment is dealt with. */
+export const UiFeedbackResolveParamsSchema = z.strictObject({
+  viewId: UiViewIdSchema,
+  feedbackId: UiFeedbackIdSchema,
+});
+export type UiFeedbackResolveParams = z.infer<typeof UiFeedbackResolveParamsSchema>;
+
+/** What add and resolve answer: the comment after the change, and its view. */
+export const UiFeedbackResultSchema = z.object({
+  feedback: UiViewFeedbackItemSchema,
+  view: UiViewSummarySchema,
+  asOf: z.string(),
+});
+export type UiFeedbackResult = z.infer<typeof UiFeedbackResultSchema>;

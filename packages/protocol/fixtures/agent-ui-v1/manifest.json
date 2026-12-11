@@ -362,5 +362,13 @@
       "spec": "valid/active-work.json",
       "conforms": false
     }
+  ],
+  "feedback": [
+    {
+      "file": "feedback/active-work.json",
+      "spec": "valid/active-work.json",
+      "open": 3,
+      "unanchored": ["vev_01JZ0000000000000000000002"]
+    }
   ]
 }

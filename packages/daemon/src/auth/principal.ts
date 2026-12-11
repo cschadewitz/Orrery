@@ -66,14 +66,16 @@ export const PERMISSIONS = [
   /** Project memory writes (#1395): add, supersede, pin, unpin, forget; never in the bounded client preset. */
   "memory.write",
   /**
-   * Agent-designed UI reads (#1965, #1967; incubating flag `agent-ui`): the catalog, the
-   * validator, and the caller's own views with `ui.changed`. A view's data is never read under this grant: each binding is resolved as its caller, under
-   * the grant its own source names. Never in the bounded client preset.
+   * Agent-designed UI reads (#1965, #1967, #1972; incubating flag `agent-ui`): the catalog, the
+   * validator, and the caller's own views with `ui.changed` and the comments on them. A view's
+   * data is never read under this grant: each binding is resolved as its caller, under the grant
+   * its own source names. Never in the bounded client preset.
    */
   "ui.read",
   /**
-   * Agent-designed UI writes (#1967): save a view or a revision, activate, pin, unpin, rename,
-   * delete. Over the caller's own views only. Never in the bounded client preset.
+   * Agent-designed UI writes (#1967, #1972): save a view or a revision, activate, pin, unpin,
+   * rename, delete, comment and resolve a comment. Over the caller's own views only. Never in
+   * the bounded client preset.
    */
   "ui.write",
 ] as const;

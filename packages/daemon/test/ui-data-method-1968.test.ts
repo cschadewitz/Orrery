@@ -139,7 +139,9 @@ describe("the method", () => {
     expect(UI_METHODS).toContain(UI_DATA_QUERY_METHOD);
     expect(OPERATIONS[UI_DATA_QUERY_METHOD]).toEqual({ permission: "ui.read", resource: "none" });
     expect(DISCOVERY_ADDED_AFTER_2_36).toContain(UI_DATA_QUERY_METHOD);
-    expect(PROTOCOL_VERSION).toEqual({ major: 2, minor: 142 });
+    // Arrived in 2.142; the spine PRs after it move the minor on.
+    expect(PROTOCOL_VERSION.major).toBe(2);
+    expect(PROTOCOL_VERSION.minor).toBeGreaterThanOrEqual(142);
     // Every reason a whole call is refused for is one a client can branch on.
     expect(UI_DATA_QUERY_REFUSALS).toEqual(["missing", "revision-missing", "spec", "binding-missing"]);
     for (const reason of UI_DATA_QUERY_REFUSALS.slice(0, 3)) expect(UI_VIEW_REFUSALS).toContain(reason);
