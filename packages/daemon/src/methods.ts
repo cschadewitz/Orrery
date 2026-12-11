@@ -106,6 +106,7 @@ import type { RequestSubmissionModel } from "./request-submission.js";
 import type { LiveAnswerAuthority, ExecutionResumeAuthority } from "@orrery/engine";
 import type { Maintenance } from "./maintenance.js";
 import { featureEnabled, OrreryError, type MutationActor } from "@orrery/core";
+import { coordinatorToRecord, takesCoordinatorField } from "./coordinator/admit-field.js";
 import {
   REMOTES_ENROLL_METHOD,
   MEMORY_ACCEPT_METHOD,
@@ -643,13 +644,22 @@ export const hello: Method<HelloParams, HelloResult> = {
         ...(ctx.workflowInputs ? ["workflows.validateInputs" as const] : []),
       ],
       methods: Object.keys(methodsFor(ctx)),
-      ...(ctx.control && ctx.admissionRetries && ctx.admissionAuthorities ? { admitFields: [...ADMIT_FIELDS] } : {}),
+      ...(ctx.control && ctx.admissionRetries && ctx.admissionAuthorities ? { admitFields: admitFields() } : {}),
     };
   },
 };
 
 /** The optional `runs.admit` fields this daemon takes (`hello.admitFields`). */
 export const ADMIT_FIELDS = ["origin", "gitRef", "sensitiveVars", "protectedValues", "expectedGitRefObject"] as const;
+
+/**
+ * What `hello.admitFields` lists: `ADMIT_FIELDS`, and `coordinator` (2.87, #1893) while the
+ * incubating `coordinator` flag is on. The coordinator's gateway asks the same list before it sends
+ * the field, so a daemon never receives a field it does not take.
+ */
+export function admitFields(): string[] {
+  return [...ADMIT_FIELDS, ...(takesCoordinatorField() ? ["coordinator"] : [])];
+}
 
 /** `runs.list`: the run list, newest first. */
 export const runsList: Method<Parameters<ReadModel["runsList"]>[0], RunsListResult> = {
@@ -1439,7 +1449,10 @@ export function methodsFor(ctx: MethodContext): MethodTable {
     table["runs.admit"] = {
       params: RunsAdmitParamsSchema,
       handle: async (params, invocation) => {
-        const { idempotencyKey, expectedScope, ...command } = params;
+        const { idempotencyKey, expectedScope, coordinator: stated, ...rest } = params;
+        // A record of the coordinator the admission came through (#1893), never authority.
+        const coordinator = coordinatorToRecord(stated, invocation.mutationActor, ctx.identity?.workspaceId);
+        const command = { ...rest, ...(coordinator ? { coordinator } : {}) };
         const authority = await authorities(invocation);
         await checkAdmissionScope(expectedScope, authority);
         return model.admit(command, idempotencyKey === undefined ? {} : { idempotencyKey }, await authority.direct());

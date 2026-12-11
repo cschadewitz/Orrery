@@ -80,6 +80,7 @@ import {
   type RunOverrides,
   type RunCheckpoint,
   type RunOrigin,
+  type RunCoordinator,
   type ArtifactSpec,
   type Clock,
   type Edge,
@@ -379,6 +380,8 @@ export interface StartRunOptions {
   parentStepRunId?: string;
   /** A delegated run's parent workspace, run and step (#883); recorded on `run.created`. */
   origin?: RunOrigin;
+  /** The coordinator thread and action the run was admitted through (#1893); recorded on `run.created`. */
+  coordinator?: RunCoordinator;
   /**
    * A named git ref (a fully qualified branch or tag) a root run works from (#883). The workspace
    * provider checks it before admission and fetches it into the run's own checkout; the run's
@@ -1030,6 +1033,7 @@ export class Orchestrator {
         ...(workflowStored ? { workflowStored: true as const } : {}),
         ...(opts.checkpoint ? { checkpoint: opts.checkpoint.seed } : {}),
         ...(opts.origin ? { origin: { ...opts.origin } } : {}),
+        ...(opts.coordinator ? { coordinator: { ...opts.coordinator } } : {}),
         ...(this.dryRun ? { dryRun: { ...this.dryRun } } : {}),
       },
     };
