@@ -56,8 +56,13 @@
  *    decider, sweep or recovery never makes it again;
  * 3. the gateway makes the call (`CoordinatorGateway.execute`), checking the approver's current
  *    credential, `coordinator.use`, the method's permission and the tool's offer again, and the
- *    guarded table checks scope, ownership and resources at the receiving side;
- * 4. `action.executed` (durable) records how it came out, and the call's `tool.result` follows.
+ *    guarded table checks scope, ownership and resources at the receiving side; the approval's
+ *    `executeBy` goes with it and is asked again after the gateway's awaits and immediately before
+ *    the handler, so a slow start, discovery or read refuses the call there instead of starting it
+ *    late, recorded `failed` (`lapsed`) with `attempted: false`: no effect was attempted;
+ * 4. `action.executed` (durable) records how it came out, and the call's `tool.result` follows. An
+ *    answer that does not fit the tool's contract is `unknown` (`receipt-malformed`), never `ok`:
+ *    the call may have taken effect, and like any settled action it is never made again.
  *
  * A denial answers the call `denied` with the person's note, and an action nobody decided expires at
  * `expiresAt` (24 hours by default, `coordinator.actionExpiryMinutes`) into `expired`, never a yes;
@@ -1134,26 +1139,37 @@ export class CoordinatorService implements CoordinatorModel {
       });
       // Another writer started it first: it is theirs to finish, never made twice.
       if (!started.fresh) return;
-      const answer = await this.options.gateway.execute(approver, action.tool, action.args, {
-        coordinator: threadId,
-        action: actionId,
-      });
+      // The deadline travels with the call to its dispatch: the durable start above, and the
+      // gateway's discovery and checks, can take long enough for `executeBy` to pass, and then the
+      // handler is not invoked (`attempted: false` below).
+      const executeBy = action.executeBy!;
+      const due = () => !coordinatorDeadlinePassed(executeBy, this.clock.isoNow());
+      const answer = await this.options.gateway.execute(
+        approver,
+        action.tool,
+        action.args,
+        { coordinator: threadId, action: actionId },
+        due,
+      );
+      // An answer is `ok` only when it was made; one refused before dispatch is never `unknown`.
+      const outcome = answer.made ? answer.outcome : "failed";
       await this.durable(threadId, thread.owner, {
         type: "action.executed",
         origin: { kind: "daemon" },
         payload: {
           actionId,
           startedAt: started.event.at,
-          outcome: answer.outcome,
+          outcome,
           receipt: clip(answer.receipt, 256),
           ...(answer.code ? { code: clip(answer.code, 64) } : {}),
+          attempted: answer.made,
         },
       });
       await this.answerCall(threadId, thread.owner, action.callId, {
-        outcome: answer.outcome === "ok" ? "ok" : "error",
-        ...(answer.resultDigest ? { resultDigest: answer.resultDigest } : {}),
-        refs: answer.refs,
-        ...(answer.code ? { code: answer.code } : {}),
+        outcome: outcome === "ok" ? "ok" : "error",
+        ...(outcome === "ok" && answer.resultDigest ? { resultDigest: answer.resultDigest } : {}),
+        refs: outcome === "ok" ? answer.refs : [],
+        ...(outcome === "unknown" ? { code: "outcome-unknown" } : answer.code ? { code: answer.code } : {}),
       });
     } catch (error) {
       this.options.logger?.warn("coordinator action could not be completed", {
@@ -1236,10 +1252,16 @@ export class CoordinatorService implements CoordinatorModel {
             action.outcome === "ok"
               ? `${head} approved and made as the person: ok (receipt ${action.receipt ?? "none"}).${note}`
               : action.outcome === "unknown"
-                ? `${head} approved and started, but the daemon stopped before its answer: the outcome is unknown. It was not repeated; reconcile it by key ${action.idempotencyKey ?? coordinatorIdempotencyKey(action.id)}.`
+                ? action.code === "receipt-malformed"
+                  ? `${head} approved and made, but its answer did not fit the tool's contract: the outcome is unconfirmed and it may have taken effect. It was not repeated; reconcile it by key ${action.idempotencyKey ?? coordinatorIdempotencyKey(action.id)}.`
+                  : `${head} approved and started, but the daemon stopped before its answer: the outcome is unknown. It was not repeated; reconcile it by key ${action.idempotencyKey ?? coordinatorIdempotencyKey(action.id)}.`
                 : action.code !== undefined && NOT_APPLIED[action.code] !== undefined
                   ? `${head} approved, but not applied: ${NOT_APPLIED[action.code]}; nothing was answered.${note}`
-                  : `${head} approved, and the call was refused: ${action.code ?? "failed"}.${note}`,
+                  : action.attempted === false && action.code === "lapsed"
+                    ? `${head} approved, but the approval lapsed before the call was dispatched; nothing was done.${note}`
+                    : action.attempted === false
+                      ? `${head} approved, but the call was refused before it was made: ${action.code ?? "failed"}; nothing was done.${note}`
+                      : `${head} approved, and the call was refused: ${action.code ?? "failed"}.${note}`,
           );
           break;
         default:

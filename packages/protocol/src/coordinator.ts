@@ -218,6 +218,8 @@ export const CoordinatorActionViewSchema = z.object({
   outcome: CoordinatorActionOutcomeSchema.optional(),
   receipt: z.string().optional(),
   code: z.string().optional(),
+  /** `false`: the approved call was refused before dispatch, so no effect was attempted. */
+  attempted: z.boolean().optional(),
 });
 export type CoordinatorActionView = z.infer<typeof CoordinatorActionViewSchema>;
 

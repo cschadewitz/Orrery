@@ -143,7 +143,10 @@ export const CoordinatorActionStatusSchema = z.enum([
   "executed",
 ]);
 export type CoordinatorActionStatus = z.infer<typeof CoordinatorActionStatusSchema>;
-/** `unknown`: the call was made and its answer lost; recovery reconciles it by its receipt, never repeats it. */
+/**
+ * `unknown`: the call was made and its outcome is unconfirmed (its answer was lost to a restart, or
+ * did not fit the tool's contract); it is reconciled by its receipt, never repeated.
+ */
 export const CoordinatorActionOutcomeSchema = z.enum(["ok", "failed", "unknown"]);
 
 const base = <T extends string, P extends z.ZodTypeAny>(type: T, payload: P) =>
@@ -282,6 +285,13 @@ export const CoordinatorEventSchema = z.discriminatedUnion("type", [
       /** The receipt or idempotency key the call was made under, to reconcile an `unknown`. */
       receipt: RefId.optional(),
       code: Code.optional(),
+      /**
+       * Whether the call reached the method. `false`: the daemon refused it before dispatch (the
+       * approval lapsed at `executeBy`, the approver's authority no longer held, the arguments no
+       * longer fit), so no effect was attempted; only with `failed`. Absent when nothing can tell,
+       * as after a restart.
+       */
+      attempted: z.boolean().optional(),
     }),
   ),
   /**
@@ -419,6 +429,8 @@ export interface CoordinatorAction {
   readonly outcome?: z.infer<typeof CoordinatorActionOutcomeSchema>;
   readonly receipt?: string;
   readonly code?: string;
+  /** `false`: the call was refused before dispatch and no effect was attempted (`action.executed`). */
+  readonly attempted?: boolean;
 }
 
 /** A thread as its journal folds: the conversation, its turns, tool calls and actions. */
