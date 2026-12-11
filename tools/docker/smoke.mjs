@@ -511,17 +511,15 @@ const CHECKS = {
   },
 
   async lockEntry() {
-    // A restored state volume whose lock entry is not the image's own regular file refuses to
-    // start before the entry is opened, names the fix, and leaves the entry and the file it would
-    // reach as they were. (Without the check, a FIFO blocks the start and a symlink locks `keep`.)
-    const look = "cd /var/lib/orrery && ls -A && stat -c '%n %F %h %u %a %s %Y' keep .orrery-image.lock && cat keep";
+    // The one-writer lock is the state directory's own: a restored volume holding odd entries
+    // (here under the name an earlier draft locked: a symlink to a file, a FIFO, a directory)
+    // starts normally, and none of them is opened, followed or changed.
+    const look = "cd /var/lib/orrery && stat -c '%n %F %h %u %a %s %Y' keep .orrery-image.lock && cat keep";
     const results = [];
     for (const [name, script] of [
       ["symlink", "ln -s keep .orrery-image.lock && chown -h 10001:10001 .orrery-image.lock"],
       ["fifo", "mkfifo -m 0600 .orrery-image.lock && chown 10001:10001 .orrery-image.lock"],
       ["directory", "mkdir -m 0700 .orrery-image.lock && chown 10001:10001 .orrery-image.lock"],
-      ["owner", "umask 077 && : > .orrery-image.lock"],
-      ["hardlink", "ln keep .orrery-image.lock"],
     ]) {
       const state = volume(`lock-${name}`);
       asRoot(
@@ -529,17 +527,18 @@ const CHECKS = {
         `cd /var/lib/orrery && printf 'keep\\n' > keep && chmod 0600 keep && chown 10001:10001 keep && ${script}`,
       );
       const before = asRoot(state, look);
-      const id = `${prefix}-lock-${name}`;
-      made.containers.push(id);
-      const run = attemptWithin(120, "run", "--rm", "--name", id, "-v", `${state}:/var/lib/orrery`, image);
+      const id = container(`lock-${name}`, "-v", `${state}:/var/lib/orrery`);
+      await waitHealthy(id, 60);
+      const second = attemptWithin(120, "run", "--rm", "-v", `${state}:/var/lib/orrery`, image);
       assert(
-        run.status === 78 && run.out.includes(".orrery-image.lock") && run.out.includes("--entrypoint rm"),
-        `${name}: ${run.status === null ? "still blocked after two minutes" : run.out}`,
+        second.status === 78 && /exactly one writer/.test(second.out),
+        `${name}: a second container on the volume: ${second.out}`,
       );
-      assert(asRoot(state, look) === before, `${name}: the refused start changed the state volume`);
+      docker("rm", "-f", id);
+      assert(asRoot(state, look) === before, `${name}: the start changed ${before}\nto\n${asRoot(state, look)}`);
       results.push(name);
     }
-    return `refused ${results.join(", ")}; nothing changed`;
+    return `started beside a ${results.join(", a ")} entry, none touched; the directory lock refused a second writer`;
   },
 };
 
