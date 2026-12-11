@@ -1204,7 +1204,13 @@ it.each(["quit", "updater pause"] as const)(
     directory = await mkdtemp(join(tmpdir(), "orrery-power-facts-ipc-"));
     shell.userData = directory;
     shell.startReady = true;
-    vi.stubGlobal("process", { ...process, platform: stop === "quit" ? "win32" : "darwin" });
+    // A packaged app always has resourcesPath; the updater supervisor joins it at import. Point it
+    // at a synthetic absolute path beside the temp directory, which nothing here creates.
+    vi.stubGlobal("process", {
+      ...process,
+      platform: stop === "quit" ? "win32" : "darwin",
+      resourcesPath: `${directory}-resources`,
+    });
     shell.packaged = true;
     if (stop === "updater pause")
       shell.replacementBootstrap = {

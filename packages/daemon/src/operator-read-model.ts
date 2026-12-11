@@ -98,7 +98,8 @@ export interface OperatorReadOptions {
    */
   coordinatorReads?: boolean;
 }
-const permissions: Record<OperatorCollection, Permission> = {
+/** The permission each operator collection needs (the coordinator's gateway reads it too, #1881). */
+export const OPERATOR_COLLECTION_PERMISSIONS: Readonly<Record<OperatorCollection, Permission>> = {
   runs: "runs.read",
   steps: "runs.read",
   children: "runs.read",
@@ -116,6 +117,7 @@ const permissions: Record<OperatorCollection, Permission> = {
   planItems: "plan.read",
   schedule: "plan.read",
 };
+const permissions = OPERATOR_COLLECTION_PERMISSIONS;
 const scoped = new Set<OperatorCollection>(["steps", "children", "events", "inputs", "artifacts", "provenance"]);
 /**
  * The 2.84 plan collections, which a scope that names its plans (#366) also reads, for its own

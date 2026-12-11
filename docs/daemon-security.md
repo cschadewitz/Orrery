@@ -374,9 +374,9 @@ that the two match. A method that is missing from the table is refused with
 | `coordinator.threads.close` | `coordinator.use` | flag on; absent on `--read-only`; the caller's own thread; idempotent (#1880) | mutation |
 | `coordinator.send` | `coordinator.use` | flag on; absent on `--read-only`; the caller's own open thread; the message is journaled as the person's (#1880) | mutation |
 | `coordinator.cancelTurn` | `coordinator.use` | flag on; absent on `--read-only`; the caller's own thread (#1880) | mutation |
-| `coordinator.stop` | `coordinator.use` | flag on; absent on `--read-only`; stops only the caller's own work: closes the live sessions of the caller's threads, cancels their running turns and will end the mandates the caller granted (mandates arrive with #1894); another principal's are untouched and uncounted; threads stay readable; the stub has nothing to stop (#1880) | mutation |
-| `coordinator.tools.list` | `coordinator.use` | flag on; the caller's own thread; the tools the gateway offers that thread; the stub offers none (#1880) | — |
-| `coordinator.tools.call` | `coordinator.use` | flag on; absent on `--read-only`; the caller's own thread, inside its running turn; the stub refuses every call. #1881 answers it only for the coordinator session's own tool credential (never a person's), and #1885 puts writes behind the action gate (#1880) | mutation |
+| `coordinator.stop` | `coordinator.use` | flag on; absent on `--read-only`; stops only the caller's own work: closes the live sessions of the caller's threads and cancels their running turns, and will end the mandates the caller granted (mandates arrive with #1894); another principal's are untouched and uncounted; threads stay readable (#1880, #1881) | mutation |
+| `coordinator.tools.list` | `coordinator.use` | flag on; the caller's own thread; the tools the gateway offers that thread (#1880) | — |
+| `coordinator.tools.call` | `coordinator.use` | flag on; absent on `--read-only`; the caller's own thread. Answered only for a coordinator session's own tool credential, never a person's: refused to every credential (`NOT_SUPPORTED`, `details.reason: "session-credential-required"`) until the stdio tool host's per-session token exists (#1855); the host session reaches the gateway in process (#1881). Writes wait on the action gate (#1885) | mutation |
 | `triggers.list` | `triggers.read` | workspace-wide; only with the `feedback-triggers` flag on and a triggers source; a page of bindings with their state, source health, intake counts and lane counts; at most 256 KiB an answer; read from the stores alone, never writes (#1852) | — |
 | `triggers.get` | `triggers.read` | as `triggers.list`; one binding with a page of its lanes, recent batches, dispatch receipts and effects, every list capped and its omissions counted; never reviewer text, secret ids or command lines (#1852) | — |
 | `intake.list` | `triggers.read` | workspace-wide; only with the `feedback-triggers` flag on and an intake source; one binding's observations in journal order, paged by `observationSeq`; envelopes only, never the text or where it is kept; moves no consumer cursor (#1852) | — |
@@ -530,6 +530,27 @@ requires authenticating from scratch, and a resumed subscription (`since`) is au
 against the principal's grants at the time of reconnection. Holding an old connection, a
 subscription id or a run id grants nothing.
 
+### The coordinator's gateway
+
+The coordinator's host session (#1881, incubating flag `coordinator`) calls no transport. Its
+tool calls reach the gateway through a binding to its own thread and session, which can list and
+call the gateway's tools and nothing else, carries no credential, and is refused once the session
+ends. The gateway calls the guarded method table itself, as the thread's owner: under that
+person's current credential, checked again on every call, with its permissions intersected with
+the coordinator's reads (`runs.read`, `artifacts.read`, `workflows.read`, `plan.read`,
+`agents.read`). It offers only `read` tools of the operator registry whose method and collection
+need nothing outside that set; a tool that changes anything waits on the action gate (#1885) and
+is not offered yet. Each such call is checked and audited like any other, with `transport:
+"coordinator"`.
+
+A read is checked again when it completes, before its result is used. If the person's credential
+was revoked, rotated or expired meanwhile, or no longer allows the method, the result is withheld
+and the call answers `denied` (`AUTH_INVALID`). If the turn the call was made in has ended
+(cancelled, stopped, closed) or the session it came through was closed, the result is withheld too:
+the agent is answered `RUN_STATE`, and the journal records the call as an error (`turn-ended` or
+`session-ended`) with no result digest or refs. A turn that ends with calls outstanding records
+them that way before `turn.finished`, and their late answers are dropped.
+
 ## Deployment
 
 ### Loopback (the default)
@@ -651,6 +672,9 @@ line has this shape:
 | `authz.denied`      | An operation or resource refusal, with an internal `reason`.              |
 | `authn.denied`      | A transport refusal: missing, malformed, unknown, mismatch, expired, revoked, origin, host, proxy. |
 | `connection.closed` | A socket closed because its credential lapsed.                            |
+
+`transport` is `http` or `socket` for a call, `engine` for a decision the daemon makes for a run,
+and `coordinator` for a read the coordinator's gateway made on behalf of a thread's owner (#1881).
 
 Targets are identifiers only: run, workflow, request, work item, artifact, plan, document,
 subscription, and which `always` decision was chosen. The `origin` a `runs.admit` states
