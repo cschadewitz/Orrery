@@ -15,7 +15,11 @@ import {
   PROTOCOL_VERSION,
   UI_CHANGED,
   UI_EXAMPLE_SPEC,
+  UI_MANAGE_METHODS,
+  UI_METHOD_GRANTS,
   UI_METHODS,
+  UI_PROPOSE_METHODS,
+  UI_PROPOSER_GRANTS,
   UI_READ_METHODS,
   UI_VIEW_QUOTAS,
   UI_VIEW_READ_METHODS,
@@ -30,15 +34,20 @@ import {
   type UiViewSummary,
 } from "@orrery/protocol";
 import { InMemoryUiViewJournal, JsonlUiViewJournal, UI_VIEW_JOURNAL_DIR } from "@orrery/store";
-import { ControlModel, ReadModel, startDaemon, UiViewService } from "@orrery/daemon";
+import { ControlModel, ReadModel, startDaemon, uiCaller, UiViewService, type UiCaller } from "@orrery/daemon";
 import {
   CredentialStore,
   MemoryAuditSink,
   OPERATIONS,
   OwnershipStore,
   PRESETS,
+  UI_OWNER_PERMISSIONS,
+  UI_PERMISSIONS,
+  UI_PROPOSER_PERMISSIONS,
+  bindPrincipal,
   orchestratorResolver,
   ownerPresetPermissions,
+  type Principal,
 } from "../src/auth/index.js";
 import { emptyFixture } from "./fixture.js";
 
@@ -57,6 +66,12 @@ const NOTE = {
   data: {},
   root: { id: "root", kind: "note", text: "Hi." },
 };
+
+/** A verified caller as the method handlers build one: the person, or someone who may only propose. */
+const asPerson = (principalId: string): UiCaller => ({ actor: { principalId }, authority: "owner" });
+const asProposer = (principalId: string): UiCaller => ({ actor: { principalId }, authority: "proposer" });
+/** The public id of the credential a token names: what the daemon records an author with. */
+const credentialOf = (token: string) => token.split(".")[1]!;
 
 const closers: (() => Promise<void> | void)[] = [];
 afterEach(async () => {
@@ -86,12 +101,14 @@ async function setup(options: SetupOptions = {}) {
   const reads = new ReadModel({ orchestrator: orc });
   const credentials = options.credentials ?? new CredentialStore();
   const audit = new MemoryAuditSink();
-  const issue = async (principal: string, permissions: ("ui.read" | "ui.write" | "runs.read")[]) =>
+  const issue = async (principal: string, permissions: ("ui.read" | "ui.propose" | "ui.manage" | "runs.read")[]) =>
     (await credentials.issue({ principal, permissions, scope: { workflows: "*", runs: "all" } })).token;
   const tokens = {
     owner: (await credentials.issue({ principal: "casey", preset: "owner" })).token,
-    // A second person with both grants: everything the first may do, over their own views.
-    other: await issue("robin", ["ui.read", "ui.write"]),
+    // The same person's agent: a second credential of theirs that may read views and propose.
+    proposer: await issue("casey", ["ui.read", "ui.propose"]),
+    // A second person with every view grant: everything the first may do, over their own views.
+    other: await issue("robin", ["ui.read", "ui.propose", "ui.manage"]),
     // Reads views and may not change one.
     reader: await issue("reader", ["ui.read"]),
     viewer: (await credentials.issue({ principal: "viewer", preset: "viewer" })).token,
@@ -203,16 +220,13 @@ describe("with the agent-ui flag off", () => {
     expect(readdirSync(storeDir)).toEqual([]);
   });
 
-  it("issues an owner credential with neither grant", () => {
+  it("issues an owner credential with none of the grants", () => {
     vi.stubEnv("ORRERY_INCUBATING", "");
-    expect(ownerPresetPermissions()).not.toContain("ui.read");
-    expect(ownerPresetPermissions()).not.toContain("ui.write");
+    for (const grant of UI_PERMISSIONS) expect(ownerPresetPermissions()).not.toContain(grant);
     vi.stubEnv("ORRERY_INCUBATING", "agent-ui");
-    expect(ownerPresetPermissions()).toEqual(expect.arrayContaining(["ui.read", "ui.write"]));
-    for (const name of ["owner", "operator", "viewer", "client"] as const) {
-      expect(PRESETS[name].permissions).not.toContain("ui.read");
-      expect(PRESETS[name].permissions).not.toContain("ui.write");
-    }
+    expect(ownerPresetPermissions()).toEqual(expect.arrayContaining([...UI_PERMISSIONS]));
+    for (const name of ["owner", "operator", "viewer", "client"] as const)
+      for (const grant of UI_PERMISSIONS) expect(PRESETS[name].permissions).not.toContain(grant);
   });
 });
 
@@ -383,39 +397,155 @@ describe("an owner's views", () => {
     expect(readFileSync(join(storeDir, UI_VIEW_JOURNAL_DIR, `${viewId}.jsonl`), "utf8")).toBe(before);
   });
 
-  it("records a tool surface's revision as agent-authored and leaves the current revision alone", async () => {
-    const { save, get, list, good, tokens } = await setup();
-    // A person's own view, then a proposal through a tool surface.
+  it("records a save as the person's only with owner authority, and nothing in the request says otherwise", async () => {
+    const { call, save, get, list, good, tokens } = await setup();
+    // The person's own view, kept, then a proposal from their agent's credential.
     const viewId = (await save(tokens.owner, { spec: EXAMPLE })).view.id;
     await good(tokens.owner, "ui.views.activate", { viewId, revision: 1 });
-    const proposed = await save(tokens.owner, {
+    const proposed = await save(tokens.proposer, {
       viewId,
       expectedRevision: 1,
       spec: titled("Proposed"),
       note: "Adds a column.",
-      surface: "tool",
     });
     expect(proposed.view).toMatchObject({ status: "kept", currentRevision: 1, latestRevision: 2 });
-    expect(proposed.view.latest.author).toEqual({ kind: "agent", principal: "casey" });
+    // The author is what the daemon verified: the grants and the credential the call came through.
+    expect(proposed.view.latest.author).toEqual({
+      kind: "agent",
+      principal: "casey",
+      credentialId: credentialOf(tokens.proposer),
+    });
     const current = await get(tokens.owner, viewId);
-    expect(current.revision).toMatchObject({ number: 1, author: { kind: "person", principal: "casey" } });
+    expect(current.revision).toMatchObject({
+      number: 1,
+      author: { kind: "person", principal: "casey", credentialId: credentialOf(tokens.owner) },
+    });
     expect(current.history[1]).toMatchObject({ number: 2, author: { kind: "agent" }, note: "Adds a column." });
 
-    // A view a tool surface created is a draft of the person's, and stays one until they keep it.
-    const draft = await save(tokens.owner, { spec: NOTE, surface: "tool" });
+    // A view a proposer created is a draft of the person's, and stays one until they keep it.
+    const draft = await save(tokens.proposer, { spec: NOTE });
     expect(draft.view).toMatchObject({ status: "draft", currentRevision: 1 });
-    expect(draft.view.latest.author).toEqual({ kind: "agent", principal: "casey" });
+    expect(draft.view.latest.author).toMatchObject({ kind: "agent", principal: "casey" });
     expect((await list(tokens.owner, { status: "draft" })).map((view) => view.id)).toEqual([draft.view.id]);
-    // The surface names itself or nothing: no other value, and no author in the params.
-    for (const extra of [{ surface: "person" }, { author: { kind: "person" } }, { owner: "robin" }])
+
+    // No field names an author, a surface, a route or an authority: the params refuse each, for
+    // the proposer and for the owner alike, and nothing is written.
+    const claims = [
+      { surface: "tool" },
+      { surface: "person" },
+      { author: { kind: "person", principal: "casey" } },
+      { authority: "owner" },
+      { via: { route: "coordinator", threadId: "thr_1" } },
+      { credentialId: credentialOf(tokens.owner) },
+      { owner: "robin" },
+    ];
+    for (const extra of claims) {
       expect(UiViewsSaveParamsSchema.safeParse({ spec: NOTE, ...extra }).success).toBe(false);
+      for (const token of [tokens.proposer, tokens.owner]) {
+        const answer = await call(token, "ui.views.save", { spec: titled("Claimed"), ...extra });
+        expect(answer.error!.code, JSON.stringify(extra)).toBe("PROTOCOL_MESSAGE");
+      }
+    }
+    expect((await list(tokens.owner)).map((view) => view.title)).not.toContain("Claimed");
+    // The owner's own save after an agent's is the person's again.
+    const mine = await save(tokens.owner, { viewId, expectedRevision: 2, spec: titled("Mine") });
+    expect(mine.view.latest.author).toMatchObject({ kind: "person", credentialId: credentialOf(tokens.owner) });
+  });
+
+  it("refuses a proposer every decision at the guard: it can save and can keep nothing", async () => {
+    const { call, save, get, good, methodsOf, tokens, audit } = await setup();
+    // What a proposer is told it may call: the reads and the save, and not one decision.
+    const methods = await methodsOf(tokens.proposer);
+    expect(methods).toEqual(expect.arrayContaining([...UI_READ_METHODS, ...UI_PROPOSE_METHODS]));
+    for (const method of UI_MANAGE_METHODS) expect(methods).not.toContain(method);
+
+    const viewId = (await save(tokens.owner, { spec: EXAMPLE })).view.id;
+    await good(tokens.owner, "ui.views.activate", { viewId, revision: 1 });
+    await save(tokens.proposer, { viewId, expectedRevision: 1, spec: titled("Proposed") });
+    const own = (await save(tokens.proposer, { spec: NOTE })).view.id;
+    const before = await get(tokens.owner, viewId);
+
+    // Its own proposal, the person's view, its own draft, a view that never existed: one answer.
+    const never = "view_01HZZZZZZZZZZZZZZZZZZZZZZZ";
+    const decisions: [string, (id: string) => Record<string, unknown>][] = [
+      ["ui.views.activate", (id) => ({ viewId: id, revision: 2 })],
+      ["ui.views.pin", (id) => ({ viewId: id })],
+      ["ui.views.unpin", (id) => ({ viewId: id })],
+      ["ui.views.rename", (id) => ({ viewId: id, title: "Mine now" })],
+      ["ui.views.delete", (id) => ({ viewId: id })],
+    ];
+    expect(decisions.map(([method]) => method)).toEqual([...UI_MANAGE_METHODS]);
+    for (const [method, params] of decisions)
+      for (const id of [viewId, own, never]) {
+        const from = audit.records.length;
+        const answer = await call(tokens.proposer, method, params(id));
+        expect(answer.error, `${method} ${id}`).toMatchObject({ code: "AUTH_FORBIDDEN" });
+        expect(JSON.stringify(answer.error)).not.toContain(id);
+        expect(audit.records.slice(from).find((record) => record.event === "authz.denied")).toMatchObject({
+          operation: method,
+          outcome: "denied",
+          reason: "missing-permission:ui.manage",
+          actor: { principal: "casey", credential: credentialOf(tokens.proposer) },
+        });
+      }
+    // Nothing moved: the person still sees revision 1, unpinned, under its own title.
+    const after = await get(tokens.owner, viewId);
+    expect(after.view).toEqual(before.view);
+    expect(after.view).toMatchObject({ currentRevision: 1, latestRevision: 2, pinned: false, title: EXAMPLE.title });
+    expect((await get(tokens.owner, own)).view).toMatchObject({ status: "draft", pinned: false });
+
+    // The grants are the table the guard reads, and a proposer's are the two the protocol names.
+    expect(UI_PROPOSER_PERMISSIONS).toEqual([...UI_PROPOSER_GRANTS]);
+    expect(UI_OWNER_PERMISSIONS).toEqual(["ui.manage"]);
+    for (const [grant, granted] of Object.entries(UI_METHOD_GRANTS))
+      for (const method of granted) expect(OPERATIONS[method]!.permission, method).toBe(grant);
+  });
+
+  it("refuses again in the service: no decision is written without owner authority, whatever the grants", async () => {
+    const journal = new InMemoryUiViewJournal();
+    const views = new UiViewService({ journal });
+    const viewId = (await views.save({ spec: EXAMPLE }, asPerson("casey"))).view.id;
+    await views.save({ viewId, expectedRevision: 1, spec: titled("Proposed") }, asProposer("casey"));
+    const seq = (await views.get({ viewId }, { principalId: "casey" })).view.seq;
+    const proposer = asProposer("casey");
+    for (const attempt of [
+      () => views.activate({ viewId, revision: 2 }, proposer),
+      () => views.pin({ viewId }, proposer),
+      () => views.unpin({ viewId }, proposer),
+      () => views.rename({ viewId, title: "Mine now" }, proposer),
+      () => views.delete({ viewId }, proposer),
+    ])
+      await expect(attempt()).rejects.toMatchObject({ code: "AUTH_FORBIDDEN" });
+    expect((await views.get({ viewId }, { principalId: "casey" })).view).toMatchObject({ seq, currentRevision: 1 });
+    expect((await journal.read(viewId)).map((event) => event.author.kind)).toEqual(["person", "agent"]);
+
+    // The caller is read from the guard's binding. The coordinator's gateway is never the person,
+    // even for a principal that holds every grant; a person's own transport with `ui.manage` is.
+    const all: Principal = {
+      id: "casey",
+      kind: "credential",
+      credentialId: "cred_owner001",
+      permissions: new Set(UI_PERMISSIONS),
+      scope: { workflows: "*", runs: "all" },
+    };
+    const bound = (principal: Principal, transport: "http" | "socket" | "coordinator") =>
+      uiCaller(bindPrincipal({ orreryVersion: "test", capabilities: [] }, principal, { transport }));
+    expect(bound(all, "http")).toEqual({
+      actor: { principalId: "casey", credentialId: "cred_owner001" },
+      authority: "owner",
+    });
+    expect(bound(all, "socket").authority).toBe("owner");
+    expect(bound(all, "coordinator").authority).toBe("proposer");
+    expect(bound({ ...all, permissions: new Set(UI_PROPOSER_PERMISSIONS) }, "http").authority).toBe("proposer");
+    // An invocation the guard never bound is nobody.
+    expect(() => uiCaller({} as never)).toThrow(expect.objectContaining({ code: "AUTH_REQUIRED" }));
   });
 
   it("answers a stored spec this daemon no longer accepts with its issues", async () => {
     const journal = new InMemoryUiViewJournal();
     const views = new UiViewService({ journal });
     const actor = { principalId: "casey" };
-    const viewId = (await views.save({ spec: EXAMPLE }, actor)).view.id;
+    const viewId = (await views.save({ spec: EXAMPLE }, asPerson("casey"))).view.id;
     // A revision as a build with a newer catalog would have written it: sealed, not valid here.
     const newer = { ...EXAMPLE, root: { id: "root", kind: "timeline", data: "runs" } };
     await journal.append(viewId, {
@@ -486,7 +616,11 @@ describe("ownership", () => {
 
     // Their own view is theirs alone, and the first person cannot see it either.
     const theirs = await save(tokens.other, { spec: NOTE });
-    expect(theirs.view.latest.author).toEqual({ kind: "person", principal: "robin" });
+    expect(theirs.view.latest.author).toEqual({
+      kind: "person",
+      principal: "robin",
+      credentialId: credentialOf(tokens.other),
+    });
     expect((await list(tokens.other)).map((view) => view.id)).toEqual([theirs.view.id]);
     expect((await list(tokens.owner)).map((view) => view.id)).toEqual([viewId]);
     refused(await call(tokens.owner, "ui.views.get", { viewId: theirs.view.id }), "missing");
@@ -502,7 +636,7 @@ describe("ownership", () => {
     }
   });
 
-  it("refuses every write without ui.write, audits each denial, and lets ui.read read", async () => {
+  it("refuses every write without its grant, audits each denial, and lets ui.read read", async () => {
     const { call, save, list, methodsOf, tokens, audit } = await setup();
     const viewId = (await save(tokens.owner, { spec: EXAMPLE })).view.id;
     const methods = await methodsOf(tokens.reader);
@@ -518,7 +652,7 @@ describe("ownership", () => {
       expect(denial, method).toMatchObject({
         operation: method,
         outcome: "denied",
-        reason: "missing-permission:ui.write",
+        reason: `missing-permission:${method === "ui.views.save" ? "ui.propose" : "ui.manage"}`,
         actor: { principal: "reader" },
       });
     }
@@ -550,8 +684,10 @@ describe("ownership", () => {
     for (const record of operations.slice(1)) expect(record.target).toMatchObject({ viewId });
     const log = JSON.stringify(audit.records);
     for (const text of ["A private note.", "Renamed", "Second", "runs.list"]) expect(log).not.toContain(text);
-    for (const method of UI_WRITE_METHODS)
-      expect(OPERATIONS[method], method).toEqual({ permission: "ui.write", resource: "none", audit: "mutation" });
+    for (const method of UI_PROPOSE_METHODS)
+      expect(OPERATIONS[method], method).toEqual({ permission: "ui.propose", resource: "none", audit: "mutation" });
+    for (const method of UI_MANAGE_METHODS)
+      expect(OPERATIONS[method], method).toEqual({ permission: "ui.manage", resource: "none", audit: "mutation" });
     for (const method of UI_VIEW_READ_METHODS)
       expect(OPERATIONS[method], method).toEqual({ permission: "ui.read", resource: "none" });
     for (const method of UI_METHODS) expect(DISCOVERY_ADDED_AFTER_2_36, method).toContain(method);
@@ -568,7 +704,7 @@ describe("a restart", () => {
     await first.save(first.tokens.owner, { viewId: pinned, expectedRevision: 2, spec: titled("Third") });
     await first.good(first.tokens.owner, "ui.views.activate", { viewId: pinned, revision: 2 });
     await first.good(first.tokens.owner, "ui.views.pin", { viewId: pinned });
-    const draft = (await first.save(first.tokens.owner, { spec: NOTE, surface: "tool" })).view.id;
+    const draft = (await first.save(first.tokens.proposer, { spec: NOTE })).view.id;
     const gone = (await first.save(first.tokens.owner, { spec: titled("Gone") })).view.id;
     await first.good(first.tokens.owner, "ui.views.delete", { viewId: gone });
     const theirs = (await first.save(first.tokens.other, { spec: NOTE })).view.id;
@@ -622,7 +758,7 @@ describe("ui.changed", () => {
     const created = await save(tokens.owner, { spec: EXAMPLE, note: "A private note." });
     const viewId = created.view.id;
     await eventually(() => owner.changed.length === 1, "the save's ui.changed");
-    await save(tokens.owner, { viewId, expectedRevision: 1, spec: titled("Second"), surface: "tool" });
+    await save(tokens.proposer, { viewId, expectedRevision: 1, spec: titled("Second") });
     await good(tokens.owner, "ui.views.activate", { viewId, revision: 2 });
     await good(tokens.owner, "ui.views.pin", { viewId });
     await good(tokens.owner, "ui.views.rename", { viewId, title: "Renamed" });
@@ -669,36 +805,38 @@ describe("ui.changed", () => {
 describe("quotas and drafts", () => {
   const actor = { principalId: "casey" };
   const other = { principalId: "robin" };
+  const person = asPerson("casey");
+  const otherPerson = asPerson("robin");
   const numbered = (n: number) => titled(`View ${n} of many`);
 
   it("holds an owner to the views and drafts a person keeps, each owner apart", async () => {
     const views = new UiViewService({ journal: new InMemoryUiViewJournal(), quotas: { views: 4, drafts: 2 } });
-    const first = (await views.save({ spec: numbered(1) }, actor)).view.id;
-    const second = (await views.save({ spec: numbered(2) }, actor)).view.id;
-    await expect(views.save({ spec: numbered(3) }, actor)).rejects.toMatchObject({
+    const first = (await views.save({ spec: numbered(1) }, person)).view.id;
+    const second = (await views.save({ spec: numbered(2) }, person)).view.id;
+    await expect(views.save({ spec: numbered(3) }, person)).rejects.toMatchObject({
       code: "UI_VIEW_INVALID",
       details: { reason: "quota", quota: "drafts", limit: 2 },
     });
     // Another owner's drafts are not counted against this one, nor this one's against them.
-    await views.save({ spec: numbered(1) }, other);
-    await views.save({ spec: numbered(2) }, other);
+    await views.save({ spec: numbered(1) }, otherPerson);
+    await views.save({ spec: numbered(2) }, otherPerson);
     // Keeping a draft makes room for another.
-    await views.pin({ viewId: first }, actor);
-    await views.activate({ viewId: second, revision: 1 }, actor);
-    await views.save({ spec: numbered(3) }, actor);
-    await views.save({ spec: numbered(4) }, actor);
-    await expect(views.save({ spec: numbered(5) }, actor)).rejects.toMatchObject({
+    await views.pin({ viewId: first }, person);
+    await views.activate({ viewId: second, revision: 1 }, person);
+    await views.save({ spec: numbered(3) }, person);
+    await views.save({ spec: numbered(4) }, person);
+    await expect(views.save({ spec: numbered(5) }, person)).rejects.toMatchObject({
       details: { reason: "quota", quota: "views", limit: 4 },
     });
     // A revision of a view the owner already has is not a new view.
-    await views.save({ viewId: first, expectedRevision: 1, spec: numbered(9) }, actor);
-    await views.delete({ viewId: first }, actor);
+    await views.save({ viewId: first, expectedRevision: 1, spec: numbered(9) }, person);
+    await views.delete({ viewId: first }, person);
     // Room for one more view, and still two drafts: the drafts bound answers first.
-    await expect(views.save({ spec: numbered(5) }, actor)).rejects.toMatchObject({
+    await expect(views.save({ spec: numbered(5) }, person)).rejects.toMatchObject({
       details: { reason: "quota", quota: "drafts" },
     });
-    await views.pin({ viewId: (await views.list({ status: "draft" }, actor)).views[0]!.id }, actor);
-    await views.save({ spec: numbered(5) }, actor);
+    await views.pin({ viewId: (await views.list({ status: "draft" }, actor)).views[0]!.id }, person);
+    await views.save({ spec: numbered(5) }, person);
     expect((await views.list({}, actor)).views).toHaveLength(4);
     expect((await views.list({}, other)).views).toHaveLength(2);
     expect(UI_VIEW_QUOTAS).toMatchObject({ views: 100, drafts: 20, revisions: 50, draftDays: 14 });
@@ -707,10 +845,10 @@ describe("quotas and drafts", () => {
   it("keeps the newest revisions of a view, with the current one, and empties the rest", async () => {
     const journal = new InMemoryUiViewJournal();
     const views = new UiViewService({ journal });
-    const viewId = (await views.save({ spec: numbered(1) }, actor)).view.id;
+    const viewId = (await views.save({ spec: numbered(1) }, person)).view.id;
     const total = UI_VIEW_LIMITS.revisions + 3;
     for (let n = 2; n <= total; n++)
-      await views.save({ viewId, expectedRevision: n - 1, spec: numbered(n), surface: "tool" }, actor);
+      await views.save({ viewId, expectedRevision: n - 1, spec: numbered(n) }, asProposer("casey"));
     const got = await views.get({ viewId }, actor);
     expect(got.view).toMatchObject({ currentRevision: 1, latestRevision: total });
     expect(got.history).toHaveLength(UI_VIEW_LIMITS.revisions);
@@ -734,14 +872,14 @@ describe("quotas and drafts", () => {
     views.onChange((change) => changes.push(`${change.owner}:${change.viewId}:${change.seq}`));
     const day = 24 * 60 * 60 * 1000;
 
-    const stale = (await views.save({ spec: numbered(1), note: "Forgotten." }, actor)).view;
-    const kept = (await views.save({ spec: numbered(2) }, actor)).view.id;
-    await views.pin({ viewId: kept }, actor);
+    const stale = (await views.save({ spec: numbered(1), note: "Forgotten." }, person)).view;
+    const kept = (await views.save({ spec: numbered(2) }, person)).view.id;
+    await views.pin({ viewId: kept }, person);
     expect(stale.expiresAt).toBe("2026-01-15T00:00:00.000Z");
     now += 10 * day;
     // Touched on day 10: its fortnight starts again.
-    const touched = (await views.save({ spec: numbered(3) }, actor)).view.id;
-    await views.save({ viewId: touched, expectedRevision: 1, spec: numbered(4) }, actor);
+    const touched = (await views.save({ spec: numbered(3) }, person)).view.id;
+    await views.save({ viewId: touched, expectedRevision: 1, spec: numbered(4) }, person);
     now += 4 * day - 1;
     expect(await views.sweep()).toBe(0);
     now += 1;
@@ -763,21 +901,21 @@ describe("quotas and drafts", () => {
     expect((await views.list({}, actor)).views.map((view) => view.id)).toEqual([kept]);
 
     // A service that may not write removes nothing, and refuses a write it is handed.
-    const draft = (await views.save({ spec: numbered(5) }, actor)).view.id;
+    const draft = (await views.save({ spec: numbered(5) }, person)).view.id;
     now += 400 * day;
     const readOnly = new UiViewService({ journal, now: () => new Date(now), readOnly: true });
     expect(await readOnly.sweep()).toBe(0);
     expect((await readOnly.list({}, actor)).views.map((view) => view.id).sort()).toEqual([draft, kept].sort());
-    await expect(readOnly.save({ spec: numbered(6) }, actor)).rejects.toMatchObject({ code: "NOT_SUPPORTED" });
-    await expect(readOnly.delete({ viewId: draft }, actor)).rejects.toMatchObject({ code: "NOT_SUPPORTED" });
+    await expect(readOnly.save({ spec: numbered(6) }, person)).rejects.toMatchObject({ code: "NOT_SUPPORTED" });
+    await expect(readOnly.delete({ viewId: draft }, person)).rejects.toMatchObject({ code: "NOT_SUPPORTED" });
   });
 
   it("finishes a delete that stopped before its purge, and skips a journal that does not replay", async () => {
     const storeDir = tempStore();
     const journal = new JsonlUiViewJournal(storeDir);
     const views = new UiViewService({ journal });
-    const viewId = (await views.save({ spec: numbered(1) }, actor)).view.id;
-    const fine = (await views.save({ spec: numbered(2) }, actor)).view.id;
+    const viewId = (await views.save({ spec: numbered(1) }, person)).view.id;
+    const fine = (await views.save({ spec: numbered(2) }, person)).view.id;
     // Deleted, and the process stopped before the purge.
     await journal.append(viewId, { type: "view.deleted", author: { kind: "person", principal: "casey" }, payload: {} });
     expect(readFileSync(join(storeDir, UI_VIEW_JOURNAL_DIR, `${viewId}.jsonl`), "utf8")).toContain("View 1 of many");

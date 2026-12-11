@@ -13,10 +13,17 @@
  * A person's own views (2.141):
  * - `ui.views.list` and `ui.views.get` (`ui.read`): the caller's views, and one revision's spec
  *   with the view's history.
- * - `ui.views.save` (`ui.write`): a new view, or a new revision of one. A save never changes
+ * - `ui.views.save` (`ui.propose`): a new view, or a new revision of one. A save never changes
  *   which revision the person sees.
  * - `ui.views.activate`, `ui.views.pin`, `ui.views.unpin`, `ui.views.rename`, `ui.views.delete`
- *   (`ui.write`): the person's own choices.
+ *   (`ui.manage`): the person's own choices.
+ *
+ * Proposing and keeping are different grants (`UI_METHOD_GRANTS`, ADR 0016 "Authority"). A
+ * caller that holds `ui.read` and `ui.propose` and not `ui.manage` can add a draft or a revision
+ * and can do nothing else to a view: the daemon's guard refuses the rest. The daemon records a
+ * revision as a `person`'s only when the call it verified holds `ui.manage` and came from the
+ * person's own client, and as an `agent`'s otherwise. No params say who wrote a revision or how
+ * it arrived, and the strict params refuse a key that tries.
  *
  * A view belongs to the principal whose credential saved it. No params name an owner, and a view
  * that is another principal's answers exactly as one that does not exist: `UI_VIEW_INVALID`
@@ -68,19 +75,45 @@ export const UI_VIEWS_DELETE_METHOD = "ui.views.delete";
 export const UI_CATALOG_METHODS = [UI_CATALOG_METHOD, UI_VIEWS_VALIDATE_METHOD] as const;
 /** The reads of a person's own views (2.141): listed by a daemon that keeps views. */
 export const UI_VIEW_READ_METHODS = [UI_VIEWS_LIST_METHOD, UI_VIEWS_GET_METHOD] as const;
-/** Every `ui.*` method that needs `ui.read`. */
+/** Every `ui.*` method that writes nothing: what a `--read-only` daemon lists. */
 export const UI_READ_METHODS = [...UI_CATALOG_METHODS, ...UI_VIEW_READ_METHODS] as const;
-/** Every `ui.*` method that needs `ui.write` (2.141). A `--read-only` daemon lists none. */
-export const UI_WRITE_METHODS = [
-  UI_VIEWS_SAVE_METHOD,
+/** The one way a draft or a revision is added (2.141): what a proposer may call. */
+export const UI_PROPOSE_METHODS = [UI_VIEWS_SAVE_METHOD] as const;
+/** The person's own decisions about a view (2.141): never a proposer's to call. */
+export const UI_MANAGE_METHODS = [
   UI_VIEWS_ACTIVATE_METHOD,
   UI_VIEWS_PIN_METHOD,
   UI_VIEWS_UNPIN_METHOD,
   UI_VIEWS_RENAME_METHOD,
   UI_VIEWS_DELETE_METHOD,
 ] as const;
+/** Every `ui.*` method that writes (2.141). A `--read-only` daemon lists none. */
+export const UI_WRITE_METHODS = [...UI_PROPOSE_METHODS, ...UI_MANAGE_METHODS] as const;
 /** Every `ui.*` method this protocol version declares. */
 export const UI_METHODS = [...UI_READ_METHODS, ...UI_WRITE_METHODS] as const;
+
+/**
+ * The grant each `ui.*` method needs, which the daemon's guard checks on every call (ADR 0016,
+ * "Authority"). The line between proposing and keeping is this table, not a tool list:
+ * - `ui.read`: the registries, the validator and the caller's own views as specs and history.
+ * - `ui.propose`: add a draft or a revision.
+ * - `ui.manage`: which revision the person sees, what is kept, renamed and deleted.
+ *
+ * The daemon's operation inventory is held equal to this by a test.
+ */
+export const UI_METHOD_GRANTS = {
+  "ui.read": UI_READ_METHODS,
+  "ui.propose": UI_PROPOSE_METHODS,
+  "ui.manage": UI_MANAGE_METHODS,
+} as const satisfies Record<string, readonly string[]>;
+export type UiGrant = keyof typeof UI_METHOD_GRANTS;
+/** Every grant of agent-designed UI. The owner preset holds them all while the flag is on. */
+export const UI_GRANTS = Object.keys(UI_METHOD_GRANTS) as UiGrant[];
+/**
+ * What a proposer holds, and all it holds of these grants: an outside agent's credential, or
+ * the coordinator's gateway. It reaches no `ui.manage` method through any route.
+ */
+export const UI_PROPOSER_GRANTS = ["ui.read", "ui.propose"] as const satisfies readonly UiGrant[];
 
 /** A view spec as it travels: a JSON object the receiver validates before use. */
 export const UiSpecJsonSchema = z.record(z.string(), z.unknown());
@@ -308,8 +341,10 @@ export const UiViewRevisionInfoSchema = z.object({
   /** `sha256:` and the hex digest of the spec's canonical JSON. Two revisions with one digest are one spec. */
   digest: UiSpecDigestSchema,
   /**
-   * Who saved it, as the daemon recorded it from the authenticated call: `person` for a person's
-   * own client, `agent` for a tool surface acting for them.
+   * Who saved it, as the daemon recorded it from the call it verified, never from the request:
+   * `person` when the credential holds `ui.manage` and the call came from the person's own
+   * client, `agent` for every other save (a proposer's credential, the coordinator's gateway).
+   * `credentialId` names the credential the save came through.
    */
   author: UiViewAuthorSchema,
   at: z.string(),
@@ -389,6 +424,10 @@ export type UiViewsGetResult = z.infer<typeof UiViewsGetResultSchema>;
  *
  * The spec is validated with `validateUiSpec` first. A save never moves the current revision,
  * whoever makes it: the person does that with `ui.views.activate`.
+ *
+ * Nothing here says who is saving or by what route. The daemon reads that from the call it
+ * verified (the credential, its grants, the transport), and these strict params refuse any key
+ * that would claim it.
  */
 export const UiViewsSaveParamsSchema = z
   .strictObject({
@@ -397,12 +436,6 @@ export const UiViewsSaveParamsSchema = z
     /** Any JSON; the validator decides. */
     spec: z.unknown(),
     note: UiViewNoteParamSchema.optional(),
-    /**
-     * Set to `tool` by a tool surface (an agent's tool call made for the person): the revision
-     * is recorded as agent-authored. A tool surface's own adapter sets it, never the model. It
-     * can only lower what the record claims: absent, the revision is recorded as the person's.
-     */
-    surface: z.literal("tool").optional(),
   })
   .refine((params) => (params.viewId === undefined) === (params.expectedRevision === undefined), {
     message: "give viewId and expectedRevision together to add a revision, or neither to create a view",

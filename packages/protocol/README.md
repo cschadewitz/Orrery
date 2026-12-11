@@ -45,7 +45,7 @@ current handshake version. See [release history](../../CHANGELOG.md).
 | 2.79–2.82 | reserved for the feedback-triggers workstream, which may land after 2.83 |
 | 2.83 | the coordinator, behind the `coordinator` flag: the `coordinator.threads.*`, `coordinator.send`, `coordinator.cancelTurn`, `coordinator.stop` and `coordinator.tools.*` methods under `coordinator.use`, and the `coordinator.changed` and `coordinator.update` notifications (#1880) |
 | 2.84 | the coordinator's operator reads, behind the `coordinator` flag: a `status` filter on the `operator.page` runs collection, inputs across every visible run, the `agents`, `plans`, `planItems` and `schedule` collections with their `planId` and `itemId` filters and `OperatorRow` fields, and the `list_daemons`, `get_workflow_draft` and `get_dry_run_report` tools over existing methods (#1882) |
-| 2.140 | agent-designed UI, behind the `agent-ui` flag, numbered in its own block (2.140–2.149, #1963): view spec v1 with its component and data-source catalogs, `ui.catalog`, `ui.views.validate` and the permission `ui.read` (2.140, #1965); a person's own views, `ui.views.list`, `get`, `save`, `activate`, `pin`, `unpin`, `rename` and `delete`, the notification `ui.changed` and the permission `ui.write` (2.141, #1967) |
+| 2.140 | agent-designed UI, behind the `agent-ui` flag, numbered in its own block (2.140–2.149, #1963): view spec v1 with its component and data-source catalogs, `ui.catalog`, `ui.views.validate` and the permission `ui.read` (2.140, #1965); a person's own views, `ui.views.list`, `get`, `save`, `activate`, `pin`, `unpin`, `rename` and `delete`, the notification `ui.changed` and the permissions `ui.propose` and `ui.manage` (2.141, #1967) |
 
 **A minor is not always an order.** 2.83 was numbered while 2.78–2.82 were held for another
 workstream, so a daemon at 2.83 does not by that alone have what those minors add (2.78 landed after it; ask `hello.admitFields` or `hello.methods`). The 2.30–2.41 block was numbered on a branch held apart
@@ -358,7 +358,8 @@ The conditions use these words:
 | `coordinator.threads.open`, `coordinator.threads.close`, `coordinator.send`, `coordinator.cancelTurn`, `coordinator.stop`, `coordinator.tools.call` | `coordinator.use` | writable, a coordinator source (flag `coordinator`) |
 | `ui.catalog`, `ui.views.validate` | `ui.read` | store, flag `agent-ui` |
 | `ui.views.list`, `ui.views.get` | `ui.read` | store, token, flag `agent-ui` |
-| `ui.views.save`, `ui.views.activate`, `ui.views.pin`, `ui.views.unpin`, `ui.views.rename`, `ui.views.delete` | `ui.write` | writable, store, token, flag `agent-ui` |
+| `ui.views.save` | `ui.propose` | writable, store, token, flag `agent-ui` |
+| `ui.views.activate`, `ui.views.pin`, `ui.views.unpin`, `ui.views.rename`, `ui.views.delete` | `ui.manage` | writable, store, token, flag `agent-ui` |
 | `operator.discover` | any authenticated principal | operator, or a host-resource source alone |
 | `operator.page` | any authenticated principal; each collection checks its own grant | operator |
 | `operator.config` | `config.read` | operator, a configuration status source |
@@ -1953,9 +1954,10 @@ method. Present only on a token daemon, where a caller is a principal.
 // ui.read
 "ui.views.list"     params: { status?; pinned? }           result: { views: UiViewSummary[]; quotas; asOf }
 "ui.views.get"      params: { viewId; revision? }          result: { view; revision: { number; digest; author; at; note?; spec; issues? }; history; asOf }
-// ui.write; absent on --read-only
-"ui.views.save"     params: { viewId?; expectedRevision?; spec; note?; surface? }
+// ui.propose; absent on --read-only
+"ui.views.save"     params: { viewId?; expectedRevision?; spec; note? }
                     result: { view; revision; created; warnings; asOf }
+// ui.manage; absent on --read-only
 "ui.views.activate" params: { viewId; revision }           result: { view; asOf }
 "ui.views.pin"      params: { viewId }                     result: { view; asOf }
 "ui.views.unpin"    params: { viewId }                     result: { view; asOf }
@@ -1973,9 +1975,17 @@ UiViewSummary: { id; title; status: "draft" | "kept"; pinned; currentRevision; l
   `expectedRevision` (the view's latest, as the writer read it) it appends a revision, which
   waits as `latestRevision` until the person calls `activate`. The spec is validated by
   `validateUiSpec` first.
-- **The author is recorded by the daemon**: the principal, and `agent` in place of `person`
-  when the call says it came through a tool surface (`surface: "tool"`, set by the tool
-  surface's own adapter). Either way the revision does not become current by itself.
+- **Proposing and keeping are different grants** (`UI_METHOD_GRANTS`; ADR 0016, "Authority").
+  `ui.propose` reaches `save` and nothing else that writes. The five decisions need
+  `ui.manage`. A credential issued with `ui.read` and `ui.propose` (an outside agent's, for the
+  person's own principal) can add drafts and revisions to that person's views, and the guard
+  answers `AUTH_FORBIDDEN` for every decision it tries, on any view id.
+- **The author is recorded by the daemon from the call it verified**:
+  `{ kind: "person", principal, credentialId }` when the credential holds `ui.manage` and the
+  call came over HTTP or a socket, and `{ kind: "agent", principal, credentialId }` for every
+  other save. `credentialId` is the public id of the credential the call was authenticated
+  with. No params name an author, a surface or a route, and the strict params refuse a key
+  that tries. Either way the revision does not become current by itself.
 - **`get` answers the current revision's spec**, or the one `revision` names, with every
   revision the view still holds in `history` (no specs). The spec is validated again on the
   way out: `issues` is present when this daemon's validator no longer accepts it.

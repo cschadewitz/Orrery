@@ -528,11 +528,13 @@ export type ProtocolVersion = z.infer<typeof ProtocolVersionSchema>;
  */
 /**
  * 2.141 (#1967) adds a person's own views, behind the same flag: `ui.views.list` and
- * `ui.views.get` under `ui.read`, and `ui.views.save`, `ui.views.activate`, `ui.views.pin`,
- * `ui.views.unpin`, `ui.views.rename` and `ui.views.delete` under the new permission `ui.write`,
- * with the notification `ui.changed`. A view belongs to the principal whose credential saved it;
- * no params name an owner. A 2.140 client calls none of the methods and drops the notification
- * as a method it does not know.
+ * `ui.views.get` under `ui.read`; `ui.views.save` under the new permission `ui.propose`; and
+ * `ui.views.activate`, `ui.views.pin`, `ui.views.unpin`, `ui.views.rename` and `ui.views.delete`
+ * under the new permission `ui.manage`, with the notification `ui.changed`. A view belongs to
+ * the principal whose credential saved it; no params name an owner, an author or a route, and a
+ * caller that holds `ui.propose` without `ui.manage` can add a draft or a revision and nothing
+ * else. A 2.140 client calls none of the methods and drops the notification as a method it does
+ * not know.
  */
 export const PROTOCOL_VERSION: ProtocolVersion = { major: 2, minor: 141 };
 
