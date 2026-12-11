@@ -28,6 +28,8 @@ import {
   resolveMcpServerCommand,
   secretHostBinding,
   startupTermination,
+  toolHookCoverage,
+  uncoveredToolCallClasses,
   type AgentHost,
   type LocalMcpServer,
   type CapabilityUse,
@@ -149,6 +151,7 @@ import {
 import { PlanService } from "./plan/service.js";
 import { recoverReleasedWorkItem } from "./program/work-items.js";
 import { RunContext } from "./run-context.js";
+import type { HookToolGate } from "./hooks/tool-gate.js";
 import type { LiveHumanInput, LiveInputBinding, ExecutionResumeAuthority, ExecutionActivity } from "./live-input.js";
 import { protectExecutionInputs } from "./execution-inputs.js";
 import { checkpointSeed, resumeBlocked } from "./checkpoint-attempt.js";
@@ -229,6 +232,15 @@ export function sessionCancelledBeforeOpen(message: string): OrreryError {
   return error;
 }
 
+/** What one session's tool hooks are built from (#1939, incubating flag `hooks`). */
+export interface ToolHookSessionScope {
+  readonly rc: RunContext;
+  readonly agent: AgentSpec;
+  readonly hostId: string;
+  /** The step the session works on now: a pooled session moves from step to step. */
+  readonly step: () => StepRun;
+}
+
 export interface OrchestratorOptions {
   /** Trusted current authority for bounded first attachment of admitted roots. */
   admissionExecution?: AdmissionExecutionRuntime;
@@ -282,6 +294,13 @@ export interface OrchestratorOptions {
    * refused, and so is any session that would deliver one.
    */
   secretUse?: (request: { runId: string; uses: SecretUse[] }) => Promise<void>;
+  /**
+   * The owner's `tool.pre` and `permission.request` hooks for one session (#1939, incubating flag
+   * `hooks`): asked at every session open, with the run, the agent and the step the session's call
+   * is in now. `undefined`, or a gate with no hook (`active` false), changes nothing. Nothing in
+   * `orrery serve` sets it yet: dispatching hooks is turned on separately.
+   */
+  toolHooks?: ((scope: ToolHookSessionScope) => HookToolGate | undefined) | undefined;
   /**
    * The server-verified use check for catalog MCP servers (#337): resolves when the run may be
    * given every one of `uses` now, throws when not. Asked at every session open that would
@@ -663,6 +682,8 @@ export class Orchestrator {
    * would use a reference is refused while it is unset.
    */
   secretUse: OrchestratorOptions["secretUse"];
+  /** The owner's tool hooks per session (#1939); settable like `secretUse`. */
+  toolHooks: OrchestratorOptions["toolHooks"];
   /** The use check for catalog MCP servers (#337); settable for the same reason. */
   capabilityUse: OrchestratorOptions["capabilityUse"];
   /**
@@ -778,6 +799,7 @@ export class Orchestrator {
     this.delegatedMember = o.delegatedMember;
     this.remotePools = o.remotePools;
     this.secretUse = o.secretUse;
+    this.toolHooks = o.toolHooks;
     this.capabilityUse = o.capabilityUse;
     this.maxAgentSessions = o.maxAgentSessions;
     this.agentSlotWaitMs = o.agentSlotWaitMs;
@@ -3589,6 +3611,14 @@ export class Orchestrator {
    * shareable notes (`shownNotes`), never what a brief or `memory_search` could add. Its launch
    * vars or its working vars name the request; either withholds, and so does an ancestor's.
    */
+  /** Whether Orrery's project memory tools would be offered to a session of `rc` now (#1398). */
+  private memoryToolsOffered(rc: RunContext): boolean {
+    const source = this.memoryTools;
+    if (!source || this.memoryWithheld(rc)) return false;
+    const offered = source.offered(this.memorySearchRun(rc));
+    return offered.search || offered.marks;
+  }
+
   private memoryWithheld(rc: RunContext): boolean {
     const seen = new Set<string>();
     for (let at: RunContext | undefined = rc; at && !seen.has(at.id);) {
@@ -4044,6 +4074,31 @@ export class Orchestrator {
           .catch(() => undefined);
       }
     }
+    const current = { step };
+    // The owner's `tool.pre` and `permission.request` hooks (#1939), only when any is declared.
+    const hookGate = this.toolHooks?.({ rc, agent, hostId: host.spec.id, step: () => current.step });
+    const toolHooks = hookGate?.active ? hookGate : undefined;
+    // A hook with `coverage: required` is admitted only where every class of call is shown to it or
+    // proven absent, as this session's configuration says, never by the route's name alone.
+    if (toolHooks && toolHooks.requiredCoverage.length > 0) {
+      const coverage = toolHookCoverage({
+        driver: agent.driver,
+        delegated: agent.type === "orrery-daemon",
+        memoryTools: agent.type !== "orrery-daemon" && this.memoryToolsOffered(rc),
+        readOnly,
+      });
+      const uncovered = uncoveredToolCallClasses(coverage);
+      if (uncovered.length > 0) {
+        const named = toolHooks.requiredCoverage.map((h) => h.hookRef);
+        throw new OrreryError(
+          "NOT_SUPPORTED",
+          `hook ${named.join(", ")} has coverage: required (every class of tool call), but on agent ${agent.id}'s route ` +
+            `(driver: ${agent.driver ?? "acp"}) these classes of call run without being shown to it: ${uncovered.join(", ")}; ` +
+            `Orrery refuses the session rather than leave a gap (docs/agent-hook-coverage.md). Remove coverage: required to run with the gap.`,
+          { agentId: agent.id, hooks: named, uncovered },
+        );
+      }
+    }
     const slot = await this.takeSessionSlot(rc, step, agent, host, pooling, tried);
     // The slot wait can be long: ask again now that the session is about to open.
     if (authorize)
@@ -4055,7 +4110,6 @@ export class Orchestrator {
       }
     // A denial at `session/new`, or a step the agent cannot take, is not the agent's health.
     let deniedAtDelivery = false;
-    const current = { step };
     let pendingAsks = 0;
     const humanInput = abortableHumanInput(this.humanInput, rc.abort.signal);
     // Opening a session *is* the ACP handshake, so it is also where agent health comes from:
@@ -4157,6 +4211,7 @@ export class Orchestrator {
         onSessionContinuity: (state) => {
           continuity = state;
         },
+        ...(toolHooks ? { toolHooks } : {}),
         // Each `ask` permission is its own human-input request: an agent may block on
         // several tool calls at once, and every one must be listed, answerable and
         // logged independently (one id per session made concurrent asks collide).
@@ -4200,7 +4255,15 @@ export class Orchestrator {
             // What a plain-language rule's judge said before the person was asked (#701), so the
             // card can show it where they answer: `askJudgeNote` keeps only what still holds, and
             // never the rule's revision (a content digest) or which judge configuration decided.
-            context: { toolCall: req.toolCall, ...(judged ? { judge: askJudgeNote(judged) } : {}) },
+            // The hooks that turned a call Orrery would have allowed into this ask (#1939): ids only.
+            context: (() => {
+              const hook = toolHooks?.askNote(req.toolCall.toolCallId);
+              return {
+                toolCall: req.toolCall,
+                ...(judged ? { judge: askJudgeNote(judged) } : {}),
+                ...(hook ? { hook } : {}),
+              };
+            })(),
             // A session that carries a person's note to the agent (#1122) is told it with the answer.
             ...(invocation?.onAnswerNote ? { onAnswerNote: invocation.onAnswerNote } : {}),
             ...(invocation?.onNote ? { onNote: invocation.onNote } : {}),
@@ -4278,6 +4341,16 @@ export class Orchestrator {
                         ...(info.rule.index !== undefined ? { index: info.rule.index } : {}),
                         ...(info.rule.file !== undefined ? { file: info.rule.file } : {}),
                         ...(info.rule.capped ? { capped: true } : {}),
+                        // The hooks that made it stricter (#1939): reference, id and decision only.
+                        ...(info.rule.hooks?.length
+                          ? {
+                              hooks: info.rule.hooks.map(({ hookRef, hookId, decision }) => ({
+                                hookRef,
+                                hookId,
+                                decision,
+                              })),
+                            }
+                          : {}),
                         ...(info.rule.judge
                           ? {
                               judge: {

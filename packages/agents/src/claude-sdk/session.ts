@@ -240,6 +240,8 @@ export interface ClaudeSdkSessionOptions {
    */
   judgePermission?: ClaudeSdkPermissionBridgeOptions["judgePermission"];
   judgeKinds?: ClaudeSdkPermissionBridgeOptions["judgeKinds"];
+  /** The owner's `tool.pre` and `permission.request` hooks (#1939): see the bridge's options. */
+  toolHooks?: ClaudeSdkPermissionBridgeOptions["toolHooks"];
   /** Where the session's prompts come from, when not from this daemon (#1152): see the bridge's. */
   incomingPrompts?: ClaudeSdkPermissionBridgeOptions["incomingPrompts"];
   /** Each permission decision, for the run log. */
@@ -915,6 +917,7 @@ async function openClaudeSdkProcess(
     sessionSignal: sessionLive.signal,
     additionalDirectories: options.additionalDirectories,
     remoteWorkspace: remote !== undefined,
+    ...(options.toolHooks ? { toolHooks: options.toolHooks } : {}),
     // The judge (#701, #1146): nothing it is sent may hold one of the session's secrets.
     ...(options.judgePermission
       ? {

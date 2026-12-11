@@ -618,6 +618,8 @@ export function makeSessionFactory(
         // Claude's questions go to a person, as an agent's form does on the ACP route (#1135).
         ...(options.askElicitation ? { askElicitation: options.askElicitation } : {}),
         ...(options.onPermission ? { onPermission: options.onPermission } : {}),
+        // The owner's `tool.pre` and `permission.request` hooks (#1939), when the engine was given any.
+        ...(options.toolHooks ? { toolHooks: options.toolHooks } : {}),
         // The plain-language rule judge the daemon prepared for this session (#701, #1146); it also
         // judges the reads Orrery performs itself (#1148).
         ...(options.judgePermission
