@@ -147,6 +147,27 @@ export function runDurableInboxConformance(backend: ConformanceBackend): void {
           code: "REVISION_STALE",
           details: { reason: "fence-stale", token: 1, current: 2 },
         });
+      // settleTail is authorized like a write, whether or not there is anything to settle.
+      await expect(inbox.settleTail("in", { fence: a })).rejects.toMatchObject({
+        code: "REVISION_STALE",
+        details: { reason: "fence-stale", token: 1, current: 2 },
+      });
+      // Neither the current fence nor a takeover guard on a fenced inbox: refused (#1874 review).
+      for (const options of [undefined, {}])
+        await expect(inbox.settleTail("in", options)).rejects.toMatchObject({
+          code: "REVISION_STALE",
+          details: { reason: "fence-required", current: 2 },
+        });
+      // A takeover guard stands in for the fence only by passing.
+      await expect(
+        inbox.settleTail("in", {
+          guard: () => {
+            throw new Error("lease lost");
+          },
+        }),
+      ).rejects.toThrow("lease lost");
+      expect(await inbox.settleTail("in", { guard: () => {} })).toEqual({ settled: undefined });
+      expect(await inbox.settleTail("in", { fence: fenceB })).toEqual({ settled: undefined });
       await inboxOf(b).advance("in", "router", 0, { fence: fenceB });
       expect(await inbox.state("in")).toMatchObject({ fence: fenceB, cursors: { router: 0 } });
       // Racing acquisitions each get their own token.
@@ -171,6 +192,7 @@ export function runDurableInboxConformance(backend: ConformanceBackend): void {
       );
       await expect(inbox.acquireFence("in", "a", { guard: refuseLater })).rejects.toThrow("lease lost later");
       await expect(inbox.advance("in", "r", 0, { guard: refuseLater })).rejects.toThrow("lease lost later");
+      await expect(inbox.settleTail("in", { guard: refuseLater })).rejects.toThrow("lease lost later");
       expect(await inbox.read("in")).toEqual([]);
       expect(await inbox.list()).toEqual([]);
       await inbox.append("in", { key: "k", body: body("k") });
@@ -323,19 +345,9 @@ export function runDurableInboxConformance(backend: ConformanceBackend): void {
         expect((await readFile(fileOf(b, "in"), "utf8")).endsWith("}\n")).toBe(true);
       });
 
-      it("returns, synced, an item a lost acknowledgement left on disk, finishing a missing newline", async () => {
-        const b = await create();
-        await mkdir(join(b.dir!, "inbox"), { recursive: true });
-        await writeFile(fileOf(b, "in"), line(item(0, "a")) + JSON.stringify(item(1, "b")));
-        expect(await inboxOf(b).items("in")).toHaveLength(1); // the unterminated record is not committed yet
-        const replay = await inboxOf(b).append("in", { key: "b", body: body("b") });
-        expect(replay).toMatchObject({ fresh: false, item: { seq: 1, key: "b" } });
-        expect((await inboxOf(b).items("in")).map((i) => i.key)).toEqual(["a", "b"]);
-        expect((await inboxOf(b).append("in", { key: "c", body: body("c") })).item.seq).toBe(2);
-      });
-
       // Another writer wrote a whole record and lost its newline (and acknowledgement) before it
-      // could finish: what a refused writer may do to it, and how a healthy one settles it.
+      // could finish. Committed means newline-terminated for readers and writers alike: no write
+      // publishes such a record; only `settleTail`, authorized on its own, does.
       const fence = (seq: number, holder: string, token: number): InboxRecord<Body> => ({
         type: "inbox.fence",
         v: 1,
@@ -355,113 +367,195 @@ export function runDurableInboxConformance(backend: ConformanceBackend): void {
         await writeFile(fileOf(b, "in"), content);
         return content;
       };
+      const unsettled = (seq: number) => ({ code: "REVISION_STALE", details: { reason: "tail-unsettled", seq } });
 
-      it("changes no byte of another writer's unterminated record for a write its guard refuses", async () => {
+      it("publishes another writer's unterminated record only through settleTail, never from a refused write", async () => {
         const b = await create();
         const content = await seed(b, line(item(0, "a")) + JSON.stringify(other(1, "k")));
-        for (const guard of [
-          () => {
-            throw new Error("lease lost");
-          },
-          async () => {
-            throw new Error("lease lost");
-          },
+        const visible = async () => ({
+          keys: (await inboxOf(b).items("in")).map((i) => i.key),
+          state: await inboxOf(b).state("in"),
+          bytes: await readFile(fileOf(b, "in"), "utf8"),
+        });
+        const before = await visible();
+        expect(before).toEqual({ keys: ["a"], state: { nextSeq: 1, cursors: {} }, bytes: content });
+        // Every write that would append is refused, the conflicting one under the tail's own key
+        // included, and readers see exactly what they saw before.
+        for (const write of [
+          () => inboxOf(b).append("in", { key: "k", body: body("k") }),
+          () => inboxOf(b).append("in", { key: "k", body: body("other"), digest: "other" }),
+          () => inboxOf(b).append("in", { key: "z", body: body("z") }, { expectedSeq: 1 }),
+          () => inboxOf(b).advance("in", "r", 0),
+          () => inboxOf(b).acquireFence("in", "h"),
         ]) {
-          for (const write of [
-            () => inboxOf(b).append("in", { key: "k", body: body("k") }, { expectedSeq: 1, guard }),
-            () => inboxOf(b).append("in", { key: "k", body: body("other"), digest: "other" }, { guard }),
-            () => inboxOf(b).append("in", { key: "z", body: body("z") }, { guard }),
-            () => inboxOf(b).advance("in", "r", 0, { guard }),
-            () => inboxOf(b).acquireFence("in", "h", { guard }),
-          ])
-            await expect(write()).rejects.toThrow("lease lost");
+          await expect(write()).rejects.toMatchObject(unsettled(1));
+          expect(await visible()).toEqual(before);
         }
-        expect(await readFile(fileOf(b, "in"), "utf8")).toBe(content);
-        expect(await inboxOf(b).items("in")).toHaveLength(1);
-      });
+        // A replay of a committed record appends nothing, so it is answered.
+        expect(await inboxOf(b).append("in", { key: "a", body: body("a") })).toMatchObject({ fresh: false });
+        expect(await visible()).toEqual(before);
 
-      it("changes no byte of another writer's unterminated record for a write with a stale fence", async () => {
-        const b = await create();
-        const stale = { holder: "a", token: 1 };
-        // The tail is an item, then a newer fence: either way the old holder writes nothing.
-        for (const tail of [JSON.stringify(other(2, "k", 0)), JSON.stringify(fence(2, "b", 3))]) {
-          const content = await seed(b, line(fence(0, "a", 1)) + line(fence(1, "b", 2)) + tail);
-          for (const write of [
-            () => inboxOf(b).append("in", { key: "k", body: body("k") }, { fence: stale }),
-            () => inboxOf(b).append("in", { key: "k", body: body("other"), digest: "other" }, { fence: stale }),
-            () => inboxOf(b).advance("in", "r", 0, { fence: stale }),
-            () => inboxOf(b).append("in", { key: "z", body: body("z") }),
-          ])
-            await expect(write()).rejects.toMatchObject({ code: "REVISION_STALE" });
-          expect(await readFile(fileOf(b, "in"), "utf8")).toBe(content);
-        }
-        // And a fence tail is authority already: its own holder's old token is stale against it.
-        const content = await seed(b, line(fence(0, "a", 1)) + JSON.stringify(fence(1, "b", 2)));
-        await expect(
-          inboxOf(b).append("in", { key: "z", body: body("z") }, { fence: { holder: "a", token: 1 } }),
-        ).rejects.toMatchObject({ code: "REVISION_STALE", details: { reason: "fence-stale", current: 2 } });
-        expect(await readFile(fileOf(b, "in"), "utf8")).toBe(content);
-      });
-
-      it("lets an authorized writer settle another writer's unterminated record before deciding its own", async () => {
-        const b = await create();
-        await seed(b, line(item(0, "a")) + JSON.stringify(other(1, "k")));
-        // Different content under that key: settled, then refused, as if it had been committed.
+        // Settling is the operation that publishes it, and says so.
+        expect(await inboxOf(b).settleTail("in")).toEqual({ settled: other(1, "k") });
+        const after = await visible();
+        expect(after.keys).toEqual(["a", "k"]);
+        expect(after.state.nextSeq).toBe(2);
+        expect(after.bytes).toBe(content + "\n");
+        // From then on it is committed like any record: other content conflicts, the same replays.
         await expect(inboxOf(b).append("in", { key: "k", body: body("k") })).rejects.toMatchObject({
           code: "RETRY_CONFLICT",
           details: { reason: "key-conflict", seq: 1 },
         });
-        expect((await readFile(fileOf(b, "in"), "utf8")).endsWith("}\n")).toBe(true);
-        expect((await inboxOf(b).items("in")).map((i) => i.key)).toEqual(["a", "k"]);
-        // The same content replays it.
+        expect(await visible()).toEqual(after);
         expect(await inboxOf(b).append("in", { key: "k", body: body("other"), digest: "other" })).toMatchObject({
           fresh: false,
           item: { seq: 1, digest: "other" },
         });
-
-        // A positional key (`seq:<n>`, a mailbox journal's) is never wedged behind the tail: the
-        // writer that proposed the tail's position moves on to the next one.
-        await seed(b, line(item(0, "seq:0")) + JSON.stringify(other(1, "seq:1")));
-        const appendNext = async () => {
-          const at = (await inboxOf(b).items("in")).length;
-          return inboxOf(b).append("in", { key: `seq:${at}`, body: body("mine") }, { expectedSeq: at });
-        };
-        await expect(appendNext()).rejects.toMatchObject({ code: "RETRY_CONFLICT" });
-        expect(await appendNext()).toMatchObject({ fresh: true, item: { seq: 2, key: "seq:2" } });
-
-        // expectedSeq from before the tail: settled, then `moved`.
-        await seed(b, line(item(0, "a")) + JSON.stringify(other(1, "k")));
-        await expect(inboxOf(b).append("in", { key: "z", body: body("z") }, { expectedSeq: 1 })).rejects.toMatchObject({
-          code: "REVISION_STALE",
-          details: { reason: "moved", nextSeq: 2 },
-        });
-        expect(await inboxOf(b).append("in", { key: "z", body: body("z") }, { expectedSeq: 2 })).toMatchObject({
-          fresh: true,
-          item: { seq: 2 },
-        });
+        // Nothing left to settle: nothing changes.
+        expect(await inboxOf(b).settleTail("in")).toEqual({ settled: undefined });
+        expect(await visible()).toEqual(after);
       });
 
-      it("settles an unterminated fence or cursor for the next authorized writer, never wedging the inbox", async () => {
+      it("returns an item a lost acknowledgement left on disk once its writer settles it", async () => {
         const b = await create();
-        // A fence whose acquirer crashed before its newline: the next acquisition follows it.
-        await seed(b, line(item(0, "a")) + JSON.stringify(fence(1, "b", 1)));
-        await expect(inboxOf(b).append("in", { key: "z", body: body("z") })).rejects.toMatchObject({
-          details: { reason: "fence-required" },
-        });
-        expect(await inboxOf(b).acquireFence("in", "c")).toEqual({ holder: "c", token: 2 });
-        expect((await inboxOf(b).read("in")).map((r) => r.type)).toEqual(["inbox.item", "inbox.fence", "inbox.fence"]);
+        await seed(b, line(item(0, "a")) + JSON.stringify(item(1, "b")));
+        await expect(inboxOf(b).append("in", { key: "b", body: body("b") })).rejects.toMatchObject(unsettled(1));
+        expect((await inboxOf(b).settleTail("in")).settled).toMatchObject({ seq: 1, key: "b" });
+        const replay = await inboxOf(b).append("in", { key: "b", body: body("b") });
+        expect(replay).toMatchObject({ fresh: false, item: { seq: 1, key: "b" } });
+        expect((await inboxOf(b).append("in", { key: "c", body: body("c") })).item.seq).toBe(2);
+      });
 
-        // A cursor move: other consumers and appends go on, and the move is kept.
+      it("never wedges a positional key behind another writer's tail: settle, then retry", async () => {
+        const b = await create();
+        await seed(b, line(item(0, "seq:0")) + JSON.stringify(other(1, "seq:1")));
+        // A mailbox journal's writer: the next position, at the seq its own read saw.
+        const appendNext = async () => {
+          const at = (await inboxOf(b).state("in")).nextSeq;
+          return inboxOf(b).append("in", { key: `seq:${at}`, body: body("mine") }, { expectedSeq: at });
+        };
+        await expect(appendNext()).rejects.toMatchObject(unsettled(1));
+        expect((await inboxOf(b).settleTail("in")).settled).toMatchObject({ seq: 1, key: "seq:1" });
+        expect(await appendNext()).toMatchObject({ fresh: true, item: { seq: 2, key: "seq:2" } });
+        expect((await inboxOf(b).items("in")).map((i) => i.key)).toEqual(["seq:0", "seq:1", "seq:2"]);
+      });
+
+      it("authorizes settleTail like a write: a refused settle changes no byte and nothing a reader sees", async () => {
+        const b = await create();
+        const content = await seed(
+          b,
+          line(fence(0, "a", 1)) + line(fence(1, "b", 2)) + JSON.stringify({ ...other(2, "k"), streamSeq: 0 }),
+        );
+        const refuse = () => {
+          throw new Error("lease lost");
+        };
+        for (const [options, expected] of [
+          // Neither the current fence nor a takeover guard: a default settle on a fenced inbox.
+          [{}, { code: "REVISION_STALE", details: { reason: "fence-required", current: 2 } }],
+          [{ fence: { holder: "a", token: 1 } }, { code: "REVISION_STALE", details: { reason: "fence-stale" } }],
+          [{ fence: { holder: "a", token: 2 } }, { code: "REVISION_STALE", details: { reason: "fence-stale" } }],
+          [{ fence: { holder: "b", token: 2 }, guard: refuse }, { message: "lease lost" }],
+          [{ guard: async () => refuse() }, { message: "lease lost" }],
+        ] as const) {
+          await expect(inboxOf(b).settleTail("in", options)).rejects.toMatchObject(expected);
+          expect(await readFile(fileOf(b, "in"), "utf8")).toBe(content);
+          expect(await inboxOf(b).items("in")).toEqual([]);
+        }
+        // The current holder settles it, its guard awaited under the lock.
+        let guarded = 0;
+        const guard = async () => void guarded++;
+        expect(await inboxOf(b).settleTail("in", { fence: { holder: "b", token: 2 }, guard })).toMatchObject({
+          settled: { seq: 2, key: "k" },
+        });
+        expect(guarded).toBe(1);
+      });
+
+      it("refuses a default-options settle on a fenced inbox, changing nothing; a takeover guard then settles it", async () => {
+        const b = await create();
+        // A fenced inbox whose current holder (b, token 2) crashed after writing a whole item and
+        // before its newline: only its fence, or a takeover that passes its guard, may publish it.
+        const content = await seed(
+          b,
+          line(fence(0, "a", 1)) + line(fence(1, "b", 2)) + JSON.stringify({ ...other(2, "k"), streamSeq: 0 }),
+        );
+        const visible = async () => ({
+          bytes: await readFile(fileOf(b, "in"), "utf8"),
+          records: await inboxOf(b).read("in"),
+          items: await inboxOf(b).items("in"),
+          get: await inboxOf(b).get("in", "k"),
+          pending: await inboxOf(b).pending("in", "router"),
+          state: await inboxOf(b).state("in"),
+        });
+        const before = await visible();
+        expect(before).toEqual({
+          bytes: content,
+          records: [fence(0, "a", 1), fence(1, "b", 2)],
+          items: [],
+          get: undefined,
+          pending: [],
+          state: { nextSeq: 2, cursors: {}, fence: { holder: "b", token: 2 } },
+        });
+        for (const settle of [() => inboxOf(b).settleTail("in"), () => inboxOf(b).settleTail("in", {})]) {
+          await expect(settle()).rejects.toMatchObject({
+            code: "REVISION_STALE",
+            details: { reason: "fence-required", current: 2 },
+          });
+          expect(await visible()).toEqual(before);
+        }
+        // The refused settle published nothing a later write could build on either.
+        await expect(
+          inboxOf(b).append("in", { key: "z", body: body("z") }, { fence: { holder: "b", token: 2 } }),
+        ).rejects.toMatchObject(unsettled(2));
+        expect(await visible()).toEqual(before);
+
+        // The approved takeover: no fence, a guard that passes (awaited once, under the lock).
+        let guarded = 0;
+        const guard = async () => void guarded++;
+        expect(await inboxOf(b).settleTail("in", { guard })).toEqual({ settled: { ...other(2, "k"), streamSeq: 0 } });
+        expect(guarded).toBe(1);
+        expect(await readFile(fileOf(b, "in"), "utf8")).toBe(content + "\n");
+        expect((await inboxOf(b).items("in")).map((i) => i.key)).toEqual(["k"]);
+        expect(await inboxOf(b).acquireFence("in", "c", { guard })).toEqual({ holder: "c", token: 3 });
+
+        // Unfenced recovery is unchanged: a default settle publishes the tail.
+        await seed(b, line(item(0, "a")) + JSON.stringify(other(1, "k")));
+        expect(await inboxOf(b).settleTail("in")).toEqual({ settled: other(1, "k") });
+      });
+
+      it("lets a caller taking a fenced inbox over settle with its guard alone, then acquire", async () => {
+        const b = await create();
+        await seed(b, line(fence(0, "a", 1)) + JSON.stringify({ ...other(1, "k"), streamSeq: 0 }));
+        const guard = () => {};
+        await expect(inboxOf(b).acquireFence("in", "c", { guard })).rejects.toMatchObject(unsettled(1));
+        expect((await inboxOf(b).settleTail("in", { guard })).settled).toMatchObject({ seq: 1 });
+        expect(await inboxOf(b).acquireFence("in", "c", { guard })).toEqual({ holder: "c", token: 2 });
+
+        // A fence whose acquirer crashed before its newline: settled, it is the current fence.
+        await seed(b, line(fence(0, "a", 1)) + JSON.stringify(fence(1, "b", 2)));
+        // Its old holder is still current for the committed log, so it is told to settle, not stale.
+        await expect(
+          inboxOf(b).append("in", { key: "z", body: body("z") }, { fence: { holder: "a", token: 1 } }),
+        ).rejects.toMatchObject(unsettled(1));
+        expect((await inboxOf(b).settleTail("in", { fence: { holder: "a", token: 1 } })).settled).toEqual(
+          fence(1, "b", 2),
+        );
+        await expect(
+          inboxOf(b).append("in", { key: "z", body: body("z") }, { fence: { holder: "a", token: 1 } }),
+        ).rejects.toMatchObject({ code: "REVISION_STALE", details: { reason: "fence-stale", current: 2 } });
+        expect((await inboxOf(b).state("in")).fence).toEqual({ holder: "b", token: 2 });
+
+        // A cursor move: settled, then other consumers and appends go on, and the move is kept.
         await seed(
           b,
           line(item(0, "a")) + JSON.stringify({ type: "inbox.cursor", v: 1, seq: 1, at: "t", consumer: "r", after: 0 }),
         );
+        await inboxOf(b).settleTail("in");
         expect((await inboxOf(b).append("in", { key: "z", body: body("z") })).item.seq).toBe(2);
         expect(await inboxOf(b).advance("in", "q", 2)).toEqual({ after: 2, fresh: true });
         expect((await inboxOf(b).state("in")).cursors).toEqual({ r: 0, q: 2 });
       });
 
-      it("refuses, changing nothing, an unterminated record that could not follow the log", async () => {
+      it("refuses, changing nothing, to settle an unterminated record that could not follow the log", async () => {
         const b = await create();
         for (const tail of [
           JSON.stringify(item(5, "k")),
@@ -470,14 +564,23 @@ export function runDurableInboxConformance(backend: ConformanceBackend): void {
           JSON.stringify({ hello: "world" }),
         ]) {
           const content = await seed(b, line(item(0, "a")) + tail);
+          await expect(inboxOf(b).settleTail("in"), tail).rejects.toMatchObject({ code: "INBOX_INVALID" });
           for (const write of [
             () => inboxOf(b).append("in", { key: "z", body: body("z") }),
             () => inboxOf(b).acquireFence("in", "c"),
           ])
-            await expect(write(), tail).rejects.toMatchObject({ code: "INBOX_INVALID" });
+            await expect(write(), tail).rejects.toMatchObject(unsettled(1));
           expect(await readFile(fileOf(b, "in"), "utf8"), tail).toBe(content);
           expect(await inboxOf(b).items("in"), tail).toHaveLength(1);
         }
+      });
+
+      it("leaves a torn tail to the next append: settleTail does not touch it", async () => {
+        const b = await create();
+        const content = await seed(b, line(item(0, "a")) + '{"type":"inbox.item","se');
+        expect(await inboxOf(b).settleTail("in")).toEqual({ settled: undefined });
+        expect(await readFile(fileOf(b, "in"), "utf8")).toBe(content);
+        expect((await inboxOf(b).append("in", { key: "b", body: body("b") })).item.seq).toBe(1);
       });
 
       it("bounds the log: a write that would take it past INBOX_MAX_LOG_BYTES is refused", async () => {
