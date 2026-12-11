@@ -55,11 +55,20 @@ public struct ConnectionLabel: View {
     }
 }
 
-/// The permanent explanation that the phone acts on nothing. Shown under every screen.
+/// Whether the screens below show the view-only notice, and whether it says the data is synthetic.
+/// CompanionRootView sets it for every tab; ScreenColumn reads it.
+struct ViewOnlyNoticeContext: Equatable {
+    var synthetic: Bool
+}
+
+extension EnvironmentValues {
+    @Entry var viewOnlyNotice: ViewOnlyNoticeContext? = nil
+}
+
+/// The permanent explanation that the phone acts on nothing. The first thing on every screen.
 public struct ViewOnlyNotice: View {
     let synthetic: Bool
     @State private var expanded = false
-    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
 
     public init(synthetic: Bool) {
         self.synthetic = synthetic
@@ -75,12 +84,7 @@ public struct ViewOnlyNotice: View {
                     .foregroundStyle(Color.orrery(.inkPrimary))
                     .wrapsFully()
                 if synthetic {
-                    // At accessibility sizes the notice keeps to its essentials so the screen above
-                    // it keeps room; the full sentence is one tap away.
-                    Text(
-                        dynamicTypeSize.isAccessibilitySize && !expanded
-                            ? Words.syntheticPreview + "."
-                            : Words.syntheticPreview + ". Nothing here came from a daemon.")
+                    Text(Words.syntheticPreview + ". Nothing here came from a daemon.")
                         .orreryText(.caption)
                         .foregroundStyle(Color.orrery(.inkSecondary))
                         .wrapsFully()
@@ -94,12 +98,8 @@ public struct ViewOnlyNotice: View {
             }
             .frame(maxWidth: .infinity, alignment: .leading)
             .padding(.horizontal, OrrerySpacing.space4)
-            .padding(.vertical, OrrerySpacing.space2)
-            // The screen's own ground under a hairline, so the notice reads as part of the page.
-            .background(Color.orrery(.surfaceBase))
-            .overlay(alignment: .top) {
-                Rectangle().fill(Color.orrery(.borderHairline)).frame(height: 1)
-            }
+            .padding(.vertical, OrrerySpacing.space3)
+            .background(Color.orrery(.surfaceSunken), in: RoundedRectangle(cornerRadius: OrreryRadius.radiusLg))
         }
         .buttonStyle(.plain)
         .accessibilityIdentifier("view-only-notice")
@@ -134,7 +134,7 @@ struct BlockedStateView: View {
     let onRetry: @MainActor () -> Void
 
     var body: some View {
-        ScrollView {
+        ScreenColumn {
             VStack(alignment: .leading, spacing: OrrerySpacing.space3) {
                 HStack(spacing: OrrerySpacing.space2) {
                     if let glyph = notice.stateView.glyph {
@@ -155,9 +155,7 @@ struct BlockedStateView: View {
                 }
             }
             .frame(maxWidth: .infinity, alignment: .leading)
-            .padding(OrrerySpacing.space4)
         }
-        .background(Color.orrery(.surfaceBase))
         .accessibilityIdentifier("blocked-state")
     }
 }
@@ -165,9 +163,11 @@ struct BlockedStateView: View {
 /// The named loading state. Never "no runs" before a read has answered.
 struct LoadingStateView: View {
     var body: some View {
-        ProgressView("Loading")
-            .orreryText(.body)
-            .frame(maxWidth: .infinity, maxHeight: .infinity)
+        ScreenColumn {
+            ProgressView("Loading")
+                .orreryText(.body)
+                .frame(maxWidth: .infinity)
+        }
     }
 }
 
@@ -259,15 +259,20 @@ struct SectionCaption: View {
     }
 }
 
-/// A screen's scrolling column of sections. Not a `List`: the accessibility audit found text in
-/// list cells that did not follow a Dynamic Type change. The stack is lazy, so rows far below
-/// the screen are not built until scrolled to.
+/// A screen's scrolling column of sections, led by the view-only notice. Not a `List`: the
+/// accessibility audit found text in list cells that did not follow a Dynamic Type change. The
+/// notice scrolls with the screen rather than standing over it: pinned over the content, it hid
+/// rows the audit then measured behind it, and at the largest sizes it took half the screen.
 struct ScreenColumn<Content: View>: View {
     @ViewBuilder let content: () -> Content
+    @Environment(\.viewOnlyNotice) private var viewOnlyNotice
 
     var body: some View {
         ScrollView {
             LazyVStack(alignment: .leading, spacing: OrrerySpacing.space6) {
+                if let viewOnlyNotice {
+                    ViewOnlyNotice(synthetic: viewOnlyNotice.synthetic)
+                }
                 content()
             }
             .padding(OrrerySpacing.space4)

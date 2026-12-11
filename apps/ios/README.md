@@ -51,11 +51,14 @@ apps/ios/
   colour or a type style.
 - **OrreryUI** holds the screens from
   [screens.md](../../docs/archive/preparation/swiftui-readonly-pilot/screens.md): Attention,
-  Approval summary, Runs, Run detail, Safe artifact and Connection, with the view-only notice
-  under each. `Model/` decides what may be shown (`CompanionSnapshot.availability`: loading,
+  Approval summary, Runs, Run detail, Safe artifact and Connection, each led by the view-only
+  notice. Screens are scrolling columns of cards (`ScreenColumn`, `CardSection`), not `List`,
+  and the notice scrolls with them: the simulator's accessibility audit measured list text and
+  text pinned under an overlaid notice as not following Dynamic Type. `Model/` decides what may be shown (`CompanionSnapshot.availability`: loading,
   blocked with the reason, or content with a freshness notice) and prints the words and counts;
   `Views/` only draws it. A status is always `StatusLabel`: the glyph and the word from the
-  semantics, coloured by its token, never colour alone. Rows have a compact and a large
+  semantics, coloured by its token, never colour alone. The glyph is `OrreryGlyph`, drawn as
+  decoration in the word's type style and hidden from VoiceOver. Rows have a compact and a large
   variant: at accessibility sizes the status moves under the text instead of clipping it.
   Artifact text is `Text(verbatim:)`: no Markdown, no link detection, nothing fetched.
 - **FixtureDataSource** (in OrreryUI) decodes `packets.json` through `MobileWire.parsePacket`,

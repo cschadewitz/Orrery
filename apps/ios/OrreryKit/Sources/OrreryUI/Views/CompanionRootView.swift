@@ -1,4 +1,4 @@
-// The app's root: three tabs, each a navigation stack, with the view-only notice under every
+// The app's root: three tabs, each a navigation stack, with the view-only notice leading every
 // screen. It draws whatever snapshot it is given; where the snapshot comes from (fixtures today,
 // the transport later) is the app shell's business.
 
@@ -37,45 +37,32 @@ public struct CompanionRootView: View {
 
     public var body: some View {
         TabView(selection: $tab) {
-            withNotice {
-                NavigationStack(path: $attentionPath) {
-                    AttentionScreen(snapshot: snapshot, onRetry: { retry() })
-                        .navigationDestination(for: CompanionRoute.self) { destination($0) }
-                }
+            NavigationStack(path: $attentionPath) {
+                AttentionScreen(snapshot: snapshot, onRetry: { retry() })
+                    .navigationDestination(for: CompanionRoute.self) { destination($0) }
             }
             .tabItem { Label(CompanionTab.attention.title, systemImage: "diamond") }
             .badge(AttentionModel.waiting(snapshot) ?? 0)
             .tag(CompanionTab.attention)
 
-            withNotice {
-                NavigationStack(path: $runsPath) {
-                    RunsScreen(snapshot: snapshot, onRetry: { retry() })
-                        .navigationDestination(for: CompanionRoute.self) { destination($0) }
-                }
+            NavigationStack(path: $runsPath) {
+                RunsScreen(snapshot: snapshot, onRetry: { retry() })
+                    .navigationDestination(for: CompanionRoute.self) { destination($0) }
             }
             .tabItem { Label(CompanionTab.runs.title, systemImage: "list.bullet") }
             .tag(CompanionTab.runs)
 
-            withNotice {
-                NavigationStack {
-                    ConnectionScreen(snapshot: snapshot, onRetry: { retry() })
-                }
+            NavigationStack {
+                ConnectionScreen(snapshot: snapshot, onRetry: { retry() })
             }
             .tabItem { Label(CompanionTab.connection.title, systemImage: "antenna.radiowaves.left.and.right") }
             .tag(CompanionTab.connection)
         }
         .tint(Color.orrery(.accent))
+        // Every screen leads with the view-only notice (ScreenColumn draws it).
+        .environment(\.viewOnlyNotice, ViewOnlyNoticeContext(synthetic: snapshot.isSynthetic))
     }
 
-    /// A tab's navigation stack with the view-only notice inset at its foot. The screen scrolls
-    /// on under the notice rather than being cut off above it: the notice is opaque, on the
-    /// screen's own ground, and a row that runs under it keeps its whole frame. (Stacked above
-    /// the notice, the scroll view clipped the row at its edge, and the accessibility audit
-    /// measured the cut-off half.)
-    private func withNotice<Content: View>(@ViewBuilder _ content: () -> Content) -> some View {
-        content()
-            .safeAreaInset(edge: .bottom, spacing: 0) { ViewOnlyNotice(synthetic: snapshot.isSynthetic) }
-    }
 
     /// The tab bar in the tokens: the screen's ground, ink for the tabs not chosen, the accent
     /// for the chosen one, and the waiting count on status-waiting (rule 6). The system's grey
