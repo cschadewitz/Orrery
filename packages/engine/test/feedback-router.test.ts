@@ -7,6 +7,7 @@ import {
   feedbackPullRequestIneligibility,
   protectedBranchMatches,
   routeFeedbackEvent,
+  type FeedbackParentReview,
   type FeedbackPullRequestFacts,
   type FeedbackRouteInput,
 } from "../src/triggers/router.js";
@@ -76,6 +77,14 @@ const pr: FeedbackPullRequestFacts = {
   labelIds: [],
 };
 
+const parentReview: FeedbackParentReview = {
+  repositoryId: 7001,
+  prNumber: 42,
+  prNodeId: "PR_kwDOAbc",
+  reviewId: 900001,
+  state: "COMMENTED",
+};
+
 const base: FeedbackRouteInput = { event: review, binding, pr, ownEffects: { commentIds: new Set() } };
 const route = (patch: Partial<FeedbackRouteInput> = {}) => routeFeedbackEvent({ ...base, ...patch });
 const withEvent = (patch: Partial<FeedbackEvent>) => route({ event: { ...review, ...patch } });
@@ -88,13 +97,33 @@ describe("routeFeedbackEvent", () => {
     expect(withEvent({ reviewState: "COMMENTED" }).decision).toBe("accept");
   });
 
-  it("accepts an inline comment only when its review's state can trigger", () => {
-    expect(route({ event: inline, reviewState: "COMMENTED" }).decision).toBe("accept");
-    for (const reviewState of ["APPROVED", "DISMISSED", "PENDING", undefined] as const)
-      expect(route({ event: inline, ...(reviewState ? { reviewState } : {}) })).toMatchObject({
+  it("accepts an inline comment only when its own review was observed in a state that can trigger", () => {
+    expect(route({ event: inline, parentReview }).decision).toBe("accept");
+    expect(route({ event: inline, parentReview: { ...parentReview, state: "CHANGES_REQUESTED" } }).decision).toBe(
+      "accept",
+    );
+    for (const state of ["APPROVED", "DISMISSED", "PENDING"] as const)
+      expect(route({ event: inline, parentReview: { ...parentReview, state } })).toMatchObject({
         decision: "suppress",
         reason: "review-state-unsupported",
       });
+    // Its review not observed: refused, never assumed.
+    expect(route({ event: inline })).toMatchObject({ decision: "suppress", reason: "review-state-unsupported" });
+  });
+
+  it("refuses an eligible review's state when it belongs to another review or pull request (parent mismatch)", () => {
+    const mismatch = { decision: "drop", reason: "repository-mismatch" };
+    // An eligible COMMENTED review, but not the one the comment names.
+    expect(route({ event: inline, parentReview: { ...parentReview, reviewId: 900009 } })).toMatchObject(mismatch);
+    // The right review id, reported for another pull request, by number or by node id.
+    expect(route({ event: inline, parentReview: { ...parentReview, prNumber: 43 } })).toMatchObject(mismatch);
+    expect(route({ event: inline, parentReview: { ...parentReview, prNodeId: "PR_other" } })).toMatchObject(mismatch);
+    // In another repository.
+    expect(route({ event: inline, parentReview: { ...parentReview, repositoryId: 7002 } })).toMatchObject(mismatch);
+    // A parent review is only ever given for an inline comment.
+    expect(route({ event: review, parentReview: { ...parentReview, reviewId: review.nativeId } })).toMatchObject(
+      mismatch,
+    );
   });
 
   it("refuses review states that do not trigger", () => {
@@ -163,8 +192,8 @@ describe("routeFeedbackEvent", () => {
       expect(withPr({ draft: true })).toMatchObject({ decision: "suppress", reason: "pr-draft" });
     });
 
-    it("refuses records that do not describe one repository and one pull request", () => {
-      const mismatch = { decision: "suppress", reason: "repository-mismatch" };
+    it("drops records that do not describe one repository and one pull request", () => {
+      const mismatch = { decision: "drop", reason: "repository-mismatch" };
       expect(withEvent({ source: { ...review.source, repositoryId: 7002 } })).toMatchObject(mismatch);
       expect(withEvent({ source: { ...review.source, bindingId: "fb_2" } })).toMatchObject(mismatch);
       expect(withEvent({ subject: { prNumber: 43, prNodeId: "PR_kwDOAbc" } })).toMatchObject(mismatch);
@@ -172,6 +201,25 @@ describe("routeFeedbackEvent", () => {
       expect(withPr({ repositoryId: 7002 })).toMatchObject(mismatch);
       expect(withBinding({ repositoryId: 7002 })).toMatchObject(mismatch);
     });
+  });
+
+  it("only counts an account that is not enrolled, whatever the binding or pull request (never kept)", () => {
+    const stranger = { ...review, actor: { id: 8888, login: "x", type: "user" as const } };
+    const dropped = { decision: "drop", reason: "actor-not-enrolled" };
+    for (const state of ["disabled", "enrolling"] as const)
+      expect(route({ event: stranger, binding: { ...binding, state } })).toMatchObject(dropped);
+    const suspended = { ...binding, state: "suspended" as const, reason: "profile-changed" as const };
+    expect(route({ event: stranger, binding: suspended })).toMatchObject(dropped);
+    for (const patch of [
+      { state: "closed" as const },
+      { draft: true },
+      { headRepositoryId: 7002 },
+      { labelIds: [3001] },
+    ])
+      expect(route({ event: stranger, pr: { ...pr, ...patch } })).toMatchObject(dropped);
+    const strangerInline = { ...inline, actor: stranger.actor };
+    expect(route({ event: strangerInline })).toMatchObject(dropped);
+    expect(route({ event: { ...stranger, state: "baseline", reason: undefined } })).toMatchObject(dropped);
   });
 
   it("refuses while the binding is not enabled", () => {
@@ -196,6 +244,25 @@ describe("routeFeedbackEvent", () => {
     expect(route({ event: stranger, ownEffects })).toMatchObject({ reason: "own-effect" });
     // A review id that happens to equal a comment id is not an effect: reviews never are.
     expect(route({ event: { ...review, nativeId: 555 }, ownEffects }).decision).toBe("accept");
+  });
+
+  it("checks own-effect ids against conversation comments only: an inline comment with the same id routes", () => {
+    // The provider numbers conversation comments and inline review comments separately, so one
+    // numeric id can name an Orrery comment and, independently, a reviewer's inline comment.
+    const ownEffects = { commentIds: new Set([inline.nativeId]) };
+    const conversation = FeedbackEventSchema.parse({
+      ...inline,
+      eventId: "fev_3",
+      kind: "issue_comment",
+      reviewId: undefined,
+    });
+    expect(route({ event: conversation, ownEffects })).toMatchObject({ decision: "suppress", reason: "own-effect" });
+    expect(route({ event: inline, parentReview, ownEffects })).toEqual({
+      decision: "accept",
+      ruleVersion: FEEDBACK_ROUTER_RULE_VERSION,
+    });
+    // And the same id on a review.
+    expect(route({ event: { ...review, nativeId: inline.nativeId }, ownEffects }).decision).toBe("accept");
   });
 
   it("is pure: frozen inputs, the same answer every time", () => {
