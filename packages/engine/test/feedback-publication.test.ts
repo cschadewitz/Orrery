@@ -4,9 +4,11 @@
  * a lane completes only when every effect is settled; calling again (the sweep) publishes nothing
  * twice.
  */
+import { execFile } from "node:child_process";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { promisify } from "node:util";
 import { afterEach, describe, expect, it } from "vitest";
 import { FeedbackBindingSchema, type FeedbackBatch, type FeedbackBinding } from "@orrery/core";
 import { EffectOutbox, FeedbackEffectRecordSchema, InMemoryDurableInbox } from "@orrery/store";
@@ -23,13 +25,23 @@ import type { FeedbackPullRequestFacts } from "../src/triggers/router.js";
 import { commitIn, publishFixture, spyGit, type PublishFixture } from "./feedback-git-publisher-fixture.js";
 
 const KEY = Buffer.alloc(32, 5);
+const PUBLISHER = 6002;
+const exec = promisify(execFile);
+/** A passing receipt for the binding's one verify vector, run against `commit`'s tree. */
+const passed = async (f: PublishFixture, commit: string, exitCode = 0) => [
+  {
+    argv: ["pnpm", "test"],
+    tree: (await exec("git", ["rev-parse", `${commit}^{tree}`], { cwd: f.clone, env: f.remote.env })).stdout.trim(),
+    exitCode,
+  },
+];
 const digest = (c: string) => `sha256:${c.repeat(64)}`;
 const cleanup: (() => Promise<unknown>)[] = [];
 afterEach(async () => {
   for (const done of cleanup.splice(0).reverse()) await done();
 });
 
-const binding: FeedbackBinding = FeedbackBindingSchema.parse({
+const enrolled: FeedbackBinding = FeedbackBindingSchema.parse({
   v: 1,
   bindingId: "fb_1",
   revision: 1,
@@ -83,26 +95,29 @@ async function setUp(
   const evidence: FeedbackRunEvidence = options.evidence
     ? await options.evidence(f)
     : {
-        verify: [{ exitCode: 0 }],
+        verify: await passed(f, f.candidate),
         verifyLabels: ["test"],
         candidate: { commit: f.candidate, parent: f.head },
         items: [{ kind: "review", nativeId: 5000001, status: "addressed", note: "done" }],
       };
+  // The binding as stored now: a test may disable, replace or remove it mid-publication.
+  const current: { binding: FeedbackBinding | undefined } = { binding: enrolled };
   const source: FeedbackPublicationSource = {
-    binding: async () => binding,
+    binding: async () => current.binding,
     profileDigest: async () => digest("d"),
     evidence: async () => evidence,
     pullRequest: async () => pr,
     reviewers: async () => [{ id: 5001, login: "cal" }],
     secretValues: async () => ["a-secret-value-nobody-wrote"],
     publisherToken: async () => undefined,
+    publisherAccountId: async () => PUBLISHER,
     pushTarget: async () => ({ remoteUrl: f.remote.url, objectsDir: f.objectsDir }),
   };
-  const comments: { id: number; body: string }[] = [];
+  const comments: { id: number; body: string; authorId: number }[] = [];
   let loseNextComment = false;
   const port: FeedbackCommentPort = {
     async create(_target, body) {
-      comments.push({ id: comments.length + 1, body });
+      comments.push({ id: comments.length + 1, body, authorId: PUBLISHER });
       if (loseNextComment) {
         loseNextComment = false;
         return { status: "unknown" };
@@ -124,7 +139,7 @@ async function setUp(
     ...(options.git ? { git: options.git } : {}),
   });
   const end = { batch, runId: "run-1", status: "completed" as const };
-  return { f, outbox, publication, comments, end, loseComment: () => (loseNextComment = true) };
+  return { f, outbox, publication, comments, end, current, loseComment: () => (loseNextComment = true) };
 }
 
 describe("feedback publication", () => {
@@ -137,7 +152,9 @@ describe("feedback publication", () => {
     expect(comments).toHaveLength(1);
     expect(comments[0]!.body).toContain(`Pushed \`${f.candidate}\` to \`feature\`.`);
     expect(comments[0]!.body.startsWith("@cal ")).toBe(true);
-    expect(verifiedEffect(KEY, comments[0]!.body)).toBe(feedbackEffectIds(end.batch.batchId).comment);
+    expect(verifiedEffect(KEY, { repositoryId: 42, prNumber: 7 }, comments[0]!.body)).toBe(
+      feedbackEffectIds(end.batch.batchId).comment,
+    );
 
     const pushes = spy.count("push");
     expect(await publication.publish(end)).toMatchObject({ complete: true });
@@ -155,7 +172,7 @@ describe("feedback publication", () => {
       evidence: async (f) => {
         const commit = await commitIn(f.remote, f.clone, f.head, ".github/workflows/ci.yml");
         return {
-          verify: [{ exitCode: 0 }],
+          verify: await passed(f, commit),
           verifyLabels: ["test"],
           candidate: { commit, parent: f.head },
           items: [{ kind: "review", nativeId: 5000001, status: "addressed" }],
@@ -171,8 +188,8 @@ describe("feedback publication", () => {
 
   it("comments without a push when verification failed", async () => {
     const { outbox, publication, comments, end } = await setUp({
-      evidence: async () => ({
-        verify: [{ exitCode: 1 }],
+      evidence: async (f) => ({
+        verify: await passed(f, f.head, 1),
         verifyLabels: ["test"],
         items: [{ kind: "review", nativeId: 5000001, status: "unaddressed", note: "tests fail" }],
       }),
@@ -226,11 +243,99 @@ describe("feedback publication", () => {
     expect(ctx.comments[0]!.body).toContain("No commit was pushed (`head-moved`).");
   });
 
-  it("settles a comment whose answer was lost by its tag, never posting twice", async () => {
+  it("settles a comment whose answer was lost by its own tagged comment, never posting twice", async () => {
     const { publication, comments, end, loseComment } = await setUp();
     loseComment();
     expect(await publication.publish(end)).toMatchObject({ complete: false, comment: { state: "uncertain" } });
     expect(await publication.publish(end)).toMatchObject({ complete: true, comment: { state: "success" } });
     expect(comments).toHaveLength(1);
+  });
+
+  describe("authority after the intent", () => {
+    it("reconciles an uncertain push read-only once the binding was disabled: no new push", async () => {
+      let down = true;
+      let pushes = 0;
+      const spy = spyGit({ after: (sub) => (down && sub === "ls-remote" ? 128 : undefined) });
+      // Every push is lost before it reaches the remote, and the remote cannot be read at first.
+      const git: GitRunner = async (call) => {
+        if (call.args[0] !== "push") return spy.git(call);
+        pushes++;
+        return { code: 128, stdout: "", raw: Buffer.alloc(0), truncated: false, stderr: "", timedOut: false };
+      };
+      const { f, publication, comments, end, current } = await setUp({ git });
+      expect(await publication.publish(end)).toMatchObject({ complete: false, push: { state: "uncertain" } });
+      expect(pushes).toBe(1);
+      current.binding = { ...enrolled, revision: 2, state: "disabled" };
+      down = false;
+      // The remote still names the head: not applied, and not retried without authority.
+      expect(await publication.publish(end)).toMatchObject({
+        complete: false,
+        push: { state: "uncertain", blocked: "binding-not-current" },
+      });
+      expect(spy.count("ls-remote")).toBe(2);
+      expect(pushes).toBe(1);
+      expect(await f.remote.head("feature")).toBe(f.head);
+      expect(comments).toEqual([]);
+      // Enabled again at the batch's revision: the authority allows exactly this push now.
+      current.binding = enrolled;
+      expect(await publication.publish(end)).toMatchObject({ push: { state: "uncertain" } });
+      expect(pushes).toBe(2);
+    });
+
+    it("never pushes or reads for an open push once the binding is gone", async () => {
+      const spy = spyGit({ after: (sub) => (sub === "push" || sub === "ls-remote" ? 128 : undefined) });
+      const { publication, end, current } = await setUp({ git: spy.git });
+      expect(await publication.publish(end)).toMatchObject({ push: { state: "uncertain" } });
+      const calls = spy.calls.length;
+      current.binding = undefined;
+      expect(await publication.publish(end)).toMatchObject({
+        complete: false,
+        push: { state: "uncertain", blocked: "binding-not-current" },
+      });
+      expect(spy.calls.length).toBe(calls);
+    });
+
+    it("holds the push when the binding is replaced between the gates and the push", async () => {
+      const spy = spyGit({
+        before: (sub) => {
+          // After the gates and the first authority read, before the push, the binding is re-enrolled.
+          if (sub === "update-ref" && spy.count("update-ref") === 3) ctx.current.binding = { ...enrolled, revision: 2 };
+        },
+      });
+      const ctx = await setUp({ git: spy.git });
+      const result = await ctx.publication.publish(ctx.end);
+      expect(result).toMatchObject({ push: { state: "held", outcome: { reason: "binding-not-current" } } });
+      expect(spy.count("push")).toBe(0);
+      expect(await ctx.f.remote.head("feature")).toBe(ctx.f.head);
+      // The comment is held too: the binding that authorized the batch is not the current one.
+      expect(result).toMatchObject({ complete: true, comment: { state: "held" } });
+      expect(ctx.comments).toEqual([]);
+    });
+
+    it("holds the comment on the no-candidate path when the binding is disabled", async () => {
+      const { outbox, publication, comments, end, current } = await setUp({
+        evidence: async (f) => ({
+          verify: await passed(f, f.head, 1),
+          verifyLabels: ["test"],
+          items: [{ kind: "review", nativeId: 5000001, status: "unaddressed" }],
+        }),
+      });
+      current.binding = { ...enrolled, revision: 2, state: "disabled" };
+      expect(await publication.publish(end)).toMatchObject({
+        complete: true,
+        comment: { state: "held", outcome: { reason: "binding-not-current" } },
+      });
+      expect(comments).toEqual([]);
+      expect((await outbox.list("github-42")).map((v) => [v.intent.kind, v.state])).toEqual([["comment", "held"]]);
+    });
+
+    it("leaves an uncertain comment uncertain when its post is not listed, posting nothing again", async () => {
+      const { publication, comments, end, loseComment } = await setUp();
+      loseComment();
+      expect(await publication.publish(end)).toMatchObject({ comment: { state: "uncertain" } });
+      comments.splice(0); // The lost post did not land after all; the provider cannot say so.
+      expect(await publication.publish(end)).toMatchObject({ complete: false, comment: { state: "uncertain" } });
+      expect(comments).toEqual([]);
+    });
   });
 });
