@@ -9,19 +9,24 @@
  *
  * One log per inbox id holds every record: items (`inbox.item`), cursor moves (`inbox.cursor`)
  * and fence acquisitions (`inbox.fence`), so one lock and one gap-free `seq` order them all.
- * A write takes the lock, folds the whole log and then, before any byte changes:
+ * **Committed** means newline-terminated, for readers and writers alike. A write takes the lock,
+ * folds the committed records and then, before any byte changes:
  *
  * 1. **Authorizes** it: the fence check (`REVISION_STALE`), then the caller's `guard`, awaited.
- *    A write refused here changes nothing, on every path: a new record, a replay, or a tail left
- *    by another writer.
- * 2. **Settles** a complete record that another writer left without its newline (it wrote the
- *    bytes and lost the acknowledgement): the record is folded like any other, so a record that
- *    could not follow the log is `INBOX_INVALID`, and an authorized writer finishes its newline.
- *    Every writer adopts it the same way, so no writer is wedged behind it; a torn (incomplete)
- *    tail is not a record and is cut off by the next append.
- * 3. **Decides** the write against the whole log (`decide`): the record it replays, the record to
- *    append, or a refusal (`RETRY_CONFLICT`, `REVISION_STALE`, `INBOX_INVALID`) that appends
- *    nothing of its own. Only step 2 can have changed the file by then.
+ * 2. **Decides** it against the committed log (`decide`): the record it replays, the record to
+ *    append, or a refusal (`RETRY_CONFLICT`, `REVISION_STALE`, `INBOX_INVALID`).
+ * 3. **Appends** a new record only when the log ends at a committed record. A complete record
+ *    that another writer left without its newline (it wrote the bytes and lost its
+ *    acknowledgement) is not committed and no write publishes it: a write that would append is
+ *    `REVISION_STALE` (`tail-unsettled`). A torn (incomplete) tail is not a record; the next
+ *    append cuts it off.
+ *
+ * A refused write changes no byte and nothing a reader sees, on every path. Only `settleTail`
+ * makes an unterminated record committed: an operation of its own, authorized like a write (the
+ * fence and the guard; on a fenced inbox, the current fence or a takeover guard that passes),
+ * whose outcome names the record it published. A writer refused with
+ * `tail-unsettled` settles and retries; a positional key (`seq:<n>`) then moves on to the next
+ * position, so no writer is wedged behind another's tail.
  *
  * - **Append-unique.** The same key with the same content digest and the same stream returns the
  *   item already stored (`fresh: false`), re-synced to disk, never a second copy. The same key
@@ -102,6 +107,17 @@ export type InboxItem<T> = Omit<z.infer<typeof ItemRecordSchema>, "body"> & { bo
 export type InboxCursorRecord = z.infer<typeof CursorRecordSchema>;
 export type InboxFenceRecord = z.infer<typeof FenceRecordSchema>;
 export type InboxRecord<T> = InboxItem<T> | InboxCursorRecord | InboxFenceRecord;
+
+/** What `settleTail` may present: the fence and guard of a write (see `settleTail`). */
+export type InboxSettleOptions = Pick<InboxWriteOptions, "fence" | "guard">;
+
+/**
+ * What `settleTail` did: the record it made committed, or `undefined` when the log ended at a
+ * committed record (or a torn one) and it changed nothing.
+ */
+export interface InboxSettlement<T> {
+  settled: InboxRecord<T> | undefined;
+}
 
 /** A fence as `acquireFence` hands it out: both fields must match the inbox's current fence. */
 export interface InboxFence {
@@ -189,6 +205,19 @@ export interface DurableInbox<T> {
     holder: string,
     options?: Pick<InboxWriteOptions, "guard" | "expectedSeq">,
   ): Promise<InboxFence>;
+  /**
+   * Make committed a complete record another writer left without its newline, the one way such a
+   * record becomes visible (see the module comment). Authorized under the lock before any byte
+   * changes: a presented `fence` must be the current committed one, the `guard` is awaited. On a
+   * fenced inbox a caller presenting no fence must present a `guard` instead, and only its
+   * success authorizes the settle (a takeover, as for `acquireFence`), so a caller taking the
+   * inbox over is not wedged: the record was authorized against this same committed log by the
+   * writer that wrote it, and settling adds nothing of the settler's. Neither a fence nor a guard
+   * there is `REVISION_STALE` (`fence-required`); an unfenced inbox needs neither. A record that
+   * could not follow the log is `INBOX_INVALID`; a refused settle changes nothing. A torn tail is
+   * left for the next append to cut off.
+   */
+  settleTail(inboxId: string, options?: InboxSettleOptions): Promise<InboxSettlement<T>>;
   get(inboxId: string, key: string): Promise<InboxItem<T> | undefined>;
   items(inboxId: string, query?: InboxItemQuery): Promise<InboxItem<T>[]>;
   /** The items after `consumer`'s cursor (every item when it has none), from one read. */
@@ -269,12 +298,29 @@ type Op =
 type Decision<T> = { existing: InboxRecord<T> } | { record: InboxRecord<unknown> };
 
 /**
- * May this caller write at all: the fence check (not for `acquireFence`, which writes the next
- * fence), then its guard. Runs under the lock before any byte changes, on every path.
+ * May this caller write at all: the fence check, then its guard. Runs under the lock before any
+ * byte changes, on every path. `acquireFence` skips the fence check (it writes the next fence).
+ * So does a settle that presents no fence but a guard: a takeover, which that guard must pass. A
+ * settle that presents neither gets the fence check, so it passes only on an unfenced inbox (no
+ * fence to present there) and is `fence-required` on a fenced one.
  */
-async function authorize(inboxId: string, fold: Fold<unknown>, op: Op, options: InboxWriteOptions): Promise<void> {
-  if (op.kind !== "fence") checkFence(inboxId, fold, options.fence);
+async function authorize(
+  inboxId: string,
+  fold: Fold<unknown>,
+  op: Op | { kind: "settle" },
+  options: InboxWriteOptions,
+): Promise<void> {
+  const takeover = op.kind === "settle" && !options.fence && options.guard !== undefined;
+  if (op.kind !== "fence" && !takeover) checkFence(inboxId, fold, options.fence);
   await options.guard?.();
+}
+
+function tailUnsettled(inboxId: string, seq: number): OrreryError {
+  return new OrreryError("REVISION_STALE", `inbox ${inboxId} ends in a record not yet committed; settle it first`, {
+    reason: "tail-unsettled",
+    inboxId,
+    seq,
+  });
 }
 
 /** Decide `op` against the whole log: the record it replays, the record to write, or a refusal. */
@@ -413,6 +459,8 @@ export abstract class BaseDurableInbox<T> implements DurableInbox<T> {
     op: Op,
     options: InboxWriteOptions,
   ): Promise<{ record: InboxRecord<T>; fresh: boolean }>;
+  /** `settleTail` under the backend's exclusion. */
+  protected abstract settle(inboxId: string, options: InboxSettleOptions): Promise<InboxSettlement<T>>;
   /** Every committed record, parsed; never writes. */
   protected abstract records(inboxId: string): Promise<InboxRecord<T>[]>;
   abstract list(): Promise<string[]>;
@@ -448,22 +496,15 @@ export abstract class BaseDurableInbox<T> implements DurableInbox<T> {
     return fold;
   }
 
-  /**
-   * Authorize `op`, then decide it, against `fold`: the whole log under the backend's exclusion.
-   * Returns the refusal instead of throwing it, so a backend can settle a tail first.
-   */
-  protected async authorizeAndDecide(
-    inboxId: string,
-    fold: Fold<T>,
-    op: Op,
-    options: InboxWriteOptions,
-  ): Promise<{ decision: Decision<T> } | { refusal: unknown }> {
+  /** Authorize `op`, then decide it, against `fold`: the committed log under the backend's exclusion. */
+  protected async authorizeAndDecide(inboxId: string, fold: Fold<T>, op: Op, options: InboxWriteOptions) {
     await authorize(inboxId, fold, op, options);
-    try {
-      return { decision: decide(inboxId, fold, op, options, this.clock.isoNow()) };
-    } catch (refusal) {
-      return { refusal };
-    }
+    return decide(inboxId, fold, op, options, this.clock.isoNow());
+  }
+
+  /** Authorize a settle against `fold`, the committed log under the backend's exclusion. */
+  protected authorizeSettle(inboxId: string, fold: Fold<T>, options: InboxSettleOptions): Promise<void> {
+    return authorize(inboxId, fold, { kind: "settle" }, options);
   }
 
   async append(inboxId: string, input: InboxAppend<T>, options: InboxWriteOptions = {}) {
@@ -528,6 +569,12 @@ export abstract class BaseDurableInbox<T> implements DurableInbox<T> {
     );
     const fence = record as InboxFenceRecord;
     return { holder: fence.holder, token: fence.token };
+  }
+
+  async settleTail(inboxId: string, options: InboxSettleOptions = {}): Promise<InboxSettlement<T>> {
+    checkInboxId(inboxId);
+    const { fence, guard } = options;
+    return this.settle(inboxId, { ...(fence ? { fence } : {}), ...(guard ? { guard } : {}) });
   }
 
   async read(inboxId: string): Promise<InboxRecord<T>[]> {
@@ -595,13 +642,10 @@ export class InMemoryDurableInbox<T> extends BaseDurableInbox<T> {
   private readonly chains = new Map<string, Promise<unknown>>();
 
   protected commit(inboxId: string, op: Op, options: InboxWriteOptions) {
-    const prev = this.chains.get(inboxId) ?? Promise.resolve();
-    const next = prev.then(async () => {
+    return this.serialized(inboxId, async () => {
       const log = this.inboxes.get(inboxId) ?? { lines: [], bytes: 0 };
       const fold = this.fold(inboxId, this.parseLines(inboxId, log.lines));
-      const outcome = await this.authorizeAndDecide(inboxId, fold, op, options);
-      if ("refusal" in outcome) throw outcome.refusal;
-      const { decision } = outcome;
+      const decision = await this.authorizeAndDecide(inboxId, fold, op, options);
       if ("existing" in decision) return { record: structuredClone(decision.existing), fresh: false };
       const line = lineOf(decision.record);
       checkLogSize(inboxId, log.bytes + Buffer.byteLength(line));
@@ -610,6 +654,19 @@ export class InMemoryDurableInbox<T> extends BaseDurableInbox<T> {
       this.inboxes.set(inboxId, log);
       return { record: this.parseRecord(inboxId, JSON.parse(line) as unknown), fresh: true };
     });
+  }
+
+  /** Every line is whole here, so there is never a tail: only the authorization runs. */
+  protected settle(inboxId: string, options: InboxSettleOptions) {
+    return this.serialized(inboxId, async (): Promise<InboxSettlement<T>> => {
+      const log = this.inboxes.get(inboxId) ?? { lines: [] };
+      await this.authorizeSettle(inboxId, this.fold(inboxId, this.parseLines(inboxId, log.lines)), options);
+      return { settled: undefined };
+    });
+  }
+
+  private serialized<R>(inboxId: string, fn: () => Promise<R>): Promise<R> {
+    const next = (this.chains.get(inboxId) ?? Promise.resolve()).then(fn);
     this.chains.set(
       inboxId,
       next.catch(() => undefined),
@@ -648,7 +705,11 @@ export class JsonlDurableInbox<T> extends BaseDurableInbox<T> {
     return this.logs.withLockedLog(inboxId, (log) => this.commitLocked(inboxId, op, options, log));
   }
 
-  /** See the module comment: authorize, settle a complete tail, decide; nothing changes before the first. */
+  protected settle(inboxId: string, options: InboxSettleOptions) {
+    return this.logs.withLockedLog(inboxId, (log) => this.settleLocked(inboxId, options, log));
+  }
+
+  /** See the module comment: authorize, decide, append only after a committed record; a refusal changes nothing. */
   private async commitLocked(
     inboxId: string,
     op: Op,
@@ -657,35 +718,39 @@ export class JsonlDurableInbox<T> extends BaseDurableInbox<T> {
   ): Promise<{ record: InboxRecord<T>; fresh: boolean }> {
     const { end, lines, tail } = splitLog(inboxId, log.bytes);
     const fold = this.fold(inboxId, this.parseLines(inboxId, lines));
-    // Another writer's complete record that lost only its newline is folded like a committed one,
-    // so authorizing and deciding see the log as it will be once it is settled.
-    const settle = tail.kind === "complete";
-    if (tail.kind === "complete") applyRecord(inboxId, fold, this.parseRecord(inboxId, tail.raw));
-    const outcome = await this.authorizeAndDecide(inboxId, fold, op, options);
-    // Authorized from here on: settling the tail is no longer refused, whatever the decision.
-    let refusal = "refusal" in outcome ? outcome.refusal : undefined;
-    let decision = "decision" in outcome ? outcome.decision : undefined;
-    let line = "";
-    if (decision && "record" in decision) {
-      line = lineOf(decision.record);
-      try {
-        checkLogSize(inboxId, (settle ? log.bytes.length + 1 : end) + Buffer.byteLength(line));
-      } catch (error) {
-        [refusal, decision, line] = [error, undefined, ""];
-      }
+    const decision = await this.authorizeAndDecide(inboxId, fold, op, options);
+    if ("existing" in decision) {
+      // Committed already; synced again, as the acknowledgement it replays may follow a failed sync.
+      await log.sync();
+      return { record: decision.existing, fresh: false };
     }
-    if (settle) line = "\n" + line;
-    if (line) {
-      await log.stillHeld();
-      if (tail.kind === "torn") await log.truncate(end);
-      await log.append(line);
-    }
-    // A refusal that settled a tail syncs it before it is reported; a replay is synced again, as
-    // it may follow a sync that failed.
-    if (line || decision) await log.sync();
-    if (!decision) throw refusal;
-    if ("existing" in decision) return { record: decision.existing, fresh: false };
+    // Another writer's record without its newline: not committed, and not this write's to publish.
+    if (tail.kind === "complete") throw tailUnsettled(inboxId, fold.nextSeq);
+    const line = lineOf(decision.record);
+    checkLogSize(inboxId, end + Buffer.byteLength(line));
+    await log.stillHeld();
+    if (tail.kind === "torn") await log.truncate(end);
+    await log.append(line);
+    await log.sync();
     return { record: this.parseRecord(inboxId, decision.record), fresh: true };
+  }
+
+  /** Authorize, then check the tail follows the committed log, then finish its newline and sync. */
+  private async settleLocked(
+    inboxId: string,
+    options: InboxSettleOptions,
+    log: LockedJsonlLog,
+  ): Promise<InboxSettlement<T>> {
+    const { lines, tail } = splitLog(inboxId, log.bytes);
+    const fold = this.fold(inboxId, this.parseLines(inboxId, lines));
+    await this.authorizeSettle(inboxId, fold, options);
+    if (tail.kind !== "complete") return { settled: undefined };
+    const record = this.parseRecord(inboxId, tail.raw);
+    applyRecord(inboxId, fold, record); // INBOX_INVALID, changing nothing, unless it follows the log
+    await log.stillHeld();
+    await log.append("\n");
+    await log.sync();
+    return { settled: record };
   }
 
   /** Committed records only, strictly: a complete line that does not parse fails the read. */
@@ -697,7 +762,7 @@ export class JsonlDurableInbox<T> extends BaseDurableInbox<T> {
       if ((error as NodeJS.ErrnoException).code === "ENOENT") return [];
       throw error;
     }
-    // A last line with no newline is not committed yet; the next write settles or truncates it.
+    // A last line with no newline is not committed: only `settleTail` commits it, an append cuts a torn one.
     return this.parseLines(inboxId, splitLog(inboxId, bytes).lines);
   }
 
