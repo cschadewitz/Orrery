@@ -46,6 +46,13 @@ public object WireLimits {
     /** The only packet schema major this decoder reads. */
     public const val SCHEMA_MAJOR: Long = 1
 
+    /**
+     * The newest schema minor this build models (`MOBILE_SCHEMA_MINOR`): minor 1 adds the
+     * session's optional `policy` and the `commands` capability. Any minor of major 1 decodes, a
+     * later one with its additions dropped, so this is documentation and a test anchor, not a gate.
+     */
+    public const val SCHEMA_MINOR: Long = 1
+
     /** The only daemon protocol major a session may report. */
     public const val PROTOCOL_MAJOR: Long = 2
 }

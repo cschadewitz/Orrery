@@ -132,15 +132,23 @@ fun CompanionState.beginRead(ticket: String, resource: ReadResource, generation:
  * The app left the foreground. Artifact bodies are memory-only and go now; what remains is no
  * longer current, whatever the transport says, until a read after returning replaces it.
  */
-fun CompanionState.background(): CompanionState = invalidatedAll().copy(artifacts = emptyMap())
+fun CompanionState.background(): CompanionState = invalidatedAll().copy(artifacts = emptyMap(), foregrounded = false)
 
 /** The app returned: a new generation of reads, and nothing held counts as current. */
-fun CompanionState.foreground(generation: Long): CompanionState = beginRead(generation).invalidatedAll()
+fun CompanionState.foreground(generation: Long): CompanionState = beginRead(generation).invalidatedAll().copy(foregrounded = true)
 
-/** The monotonic clock moved on. Summaries past their lifetime are gone, not stale. */
+/**
+ * The monotonic clock moved on. Summaries past their lifetime are gone, not stale. While the app
+ * is foregrounded with a verified session, a summary held [PERIODIC_REREAD_SECONDS] or longer is
+ * marked due for a reread (#2112), the same mark a notification leaves, so a change whose
+ * notification the daemon dropped is still picked up. The next successful read clears it.
+ */
 fun CompanionState.advance(seconds: Long): CompanionState {
     val later = now + seconds
-    fun <T> Section<T>.live(): Section<T>? = takeIf { later - it.receivedAt < SUMMARY_TTL_SECONDS }
+    val periodic = periodicRereadApplies()
+    fun <T> Section<T>.live(): Section<T>? =
+        takeIf { later - it.receivedAt < SUMMARY_TTL_SECONDS }
+            ?.let { if (periodic && later - it.receivedAt >= PERIODIC_REREAD_SECONDS) it.copy(invalidated = true) else it }
     val runs = runs?.live()
     val attention = attention?.live()
     return copy(
@@ -150,6 +158,28 @@ fun CompanionState.advance(seconds: Long): CompanionState {
         // Evidence is reachable only through a summary that refers to it.
         artifacts = if (runs == null && attention == null) emptyMap() else artifacts,
     )
+}
+
+/**
+ * Whether the periodic reread runs: foregrounded, paired, with a verified session that is open and
+ * not rediscovering a new policy. A revocation, a denial or an identity mismatch stops it, and so
+ * does a policy change until a new session verifies.
+ */
+private fun CompanionState.periodicRereadApplies(): Boolean =
+    foregrounded && trusted != null && session != null && access == Access.OPEN && !rediscovering
+
+/**
+ * The collections a read client should read again now: each held one marked not current, by a
+ * notification or by the periodic reread, that the verified session still offers. Empty when the
+ * periodic reread does not apply ([periodicRereadApplies]); a client then reads only on its own
+ * lifecycle (foreground, rediscovery). Reads nothing itself.
+ */
+fun CompanionState.rereadsDue(): Set<ReadResource> {
+    if (!periodicRereadApplies()) return emptySet()
+    val due = LinkedHashSet<ReadResource>()
+    if (runs?.invalidated == true && can(Capability.RUNS)) due += ReadResource.RUNS
+    if (attention?.invalidated == true && can(Capability.ATTENTION)) due += ReadResource.ATTENTION
+    return due
 }
 
 /**

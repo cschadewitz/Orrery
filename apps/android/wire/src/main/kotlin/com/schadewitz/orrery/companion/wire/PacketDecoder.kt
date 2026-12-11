@@ -18,8 +18,9 @@ public sealed interface Decoded<out T> {
  * The decoder every screen and cache reads through: `decodeMobilePacket` of
  * packages/protocol/src/mobile.ts, rule for rule. It fails closed: an unknown kind, status or other
  * enumerated value, a missing required field, an unexpected null, a schema major other than 1,
- * a session whose protocol major is not 2, whose mode is not `read-only` or whose limits are not
- * the v1 ceilings, and any breach of [WireLimits] refuse the whole packet. Additive fields are
+ * a session whose protocol major is not 2, whose mode is not `read-only` (a commands enrollment
+ * says so in `policy` and the `commands` capability, schema minor 1, never in `mode`) or whose
+ * limits are not the v1 ceilings, and any breach of [WireLimits] refuse the whole packet. Additive fields are
  * accepted and dropped. The one degradation is an attention item from a source this build does
  * not know, which becomes a [GenericAttentionItem]; the rest of its packet is unchanged.
  *
@@ -107,6 +108,13 @@ public object PacketDecoder {
                     if (major == null || minor == null) null else Version(major, minor)
                 }
             literal(m["mode"], p / "mode", "read-only")
+            // `policy: { mode: name }.optional()` (schema minor 1): absent is fine, null is not.
+            val policy =
+                m["policy"]?.let { value ->
+                    obj(value, p / "policy") { v, _ ->
+                        name(v["mode"], p / "policy" / "mode")?.let { mode -> SessionPolicy(PolicyMode.entries.firstOrNull { it.wire == mode }) }
+                    }
+                }
             val visibility =
                 obj(m["visibility"], p / "visibility") { v, from ->
                     val runs = oneOf(v["runs"], p / "visibility" / "runs", RunVisibility.entries) { it.wire }
@@ -131,6 +139,8 @@ public object PacketDecoder {
                     // Unknown capabilities are dropped here, so no later code can branch on one.
                     capabilities = Capability.entries.filterTo(LinkedHashSet()) { it.wire in advertised!! },
                     credentialExpiresAt = expires!!,
+                    policy = policy,
+                    commandsListed = CommandsCapability.WIRE in advertised!!,
                 )
             }
         }

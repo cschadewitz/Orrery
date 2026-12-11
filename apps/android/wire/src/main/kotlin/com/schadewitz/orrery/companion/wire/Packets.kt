@@ -68,6 +68,36 @@ public enum class Capability(public val wire: String) {
 }
 
 /**
+ * The `commands` capability (schema minor 1, protocol 2.124: `MOBILE_COMMANDS_CAPABILITY` and
+ * `MOBILE_COMMAND_METHODS`). As in the TypeScript contract it is kept apart from [Capability], the
+ * read capabilities, so no read path, screen or capability list can pick it up by enumerating them.
+ *
+ * It is modelled so a commands session decodes faithfully, and for nothing else: this build is a
+ * read-only client (#1847). It offers no command and calls none of [METHODS]; commands are #1850.
+ */
+public object CommandsCapability {
+    public const val WIRE: String = "commands"
+
+    /** What the capability enables on a daemon that serves it. Never called by this build. */
+    public val METHODS: List<String> = listOf("mobile.catalog", "mobile.commandPrepare", "mobile.commandSubmit", "mobile.commandGet")
+
+    /** Whether this build offers commands at all. False: the Android companion stays read-only (#1847). */
+    public const val OFFERED: Boolean = false
+}
+
+/**
+ * The enrollment's policy mode as the owner set it (`policy.mode`, schema minor 1). An open name on
+ * the wire: one this build does not know is held as null and enables nothing.
+ */
+public enum class PolicyMode(public val wire: String) {
+    READ_ONLY("read-only"),
+    COMMANDS("commands"),
+}
+
+/** The session's optional `policy` (schema minor 1). [mode] is null for a name this build does not know. */
+public data class SessionPolicy(val mode: PolicyMode?)
+
+/**
  * Who and what a packet is about, as the server derived it from the verified session. The app
  * compares it with the enrollment it already trusts before showing or caching anything
  * ([checkIdentity]). These are locators, never credentials.
@@ -97,9 +127,12 @@ public sealed interface WorkflowScope {
 
 /**
  * A session is read-only by construction: `mode` is the literal `read-only` (anything else is
- * refused, `commands` included), and only the capabilities this build knows are kept, so nothing
- * can switch a write path on. The limits are the fixed v1 ceilings ([WireLimits]); a session that
- * states other values is refused, so they are not repeated here.
+ * refused, `commands` included), and only the read capabilities this build knows are kept in
+ * [capabilities], so nothing can switch a write path on. Schema minor 1 may add [policy] and list
+ * the `commands` capability ([commandsListed]); both are held for what they say and enable nothing
+ * here, because this build offers no command ([CommandsCapability.OFFERED]). The limits are the
+ * fixed v1 ceilings ([WireLimits]); a session that states other values is refused, so they are not
+ * repeated here.
  */
 public data class SessionData(
     val protocol: Version,
@@ -108,6 +141,10 @@ public data class SessionData(
     val capabilities: Set<Capability>,
     /** When this phone's credential expires, by the daemon's clock. Presentation only. */
     val credentialExpiresAt: Instant,
+    /** The enrollment's policy (schema minor 1). Null when absent, as in every minor 0 session. */
+    val policy: SessionPolicy? = null,
+    /** Whether the session lists the `commands` capability (schema minor 1). Enables nothing in this build. */
+    val commandsListed: Boolean = false,
 ) : PacketData {
     /** Whether this session lets a client call [method] (README rule 11). */
     public fun allows(method: MobileMethod): Boolean = method.capability == null || method.capability in capabilities

@@ -3,6 +3,7 @@ package com.schadewitz.orrery.companion.wire
 
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
 import kotlin.test.assertIs
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
@@ -160,6 +161,42 @@ class SharedFixtureConformanceTest {
         assertEquals(Version(2, 0), data.protocol)
         assertEquals(WorkflowScope.Listed(listOf("synthetic-workflow")), data.workflows)
         assertEquals(WorkflowScope.All, (accepted("all-workflows").data as SessionData).workflows)
+        assertEquals(Version(WireLimits.SCHEMA_MAJOR, WireLimits.SCHEMA_MINOR), accepted("session").schema)
+        assertEquals(SessionPolicy(PolicyMode.READ_ONLY), data.policy)
+        assertFalse(data.commandsListed)
+    }
+
+    @Test
+    fun `a commands session stays a read-only session in this build`() {
+        val commands = accepted("commands-session").data as SessionData
+        assertEquals(SessionPolicy(PolicyMode.COMMANDS), commands.policy)
+        assertTrue(commands.commandsListed)
+        // The read capabilities are unchanged and no method beyond the reads is allowed.
+        assertEquals(Capability.entries.toSet(), commands.capabilities)
+        assertEquals(MobileMethod.entries, MobileMethod.entries.filter(commands::allows))
+        assertTrue(MobileMethod.entries.none { it.wire in CommandsCapability.METHODS })
+        assertFalse(CommandsCapability.OFFERED)
+        // An unknown policy mode is held as unknown and enables nothing.
+        val future = accepted("future-policy-mode").data as SessionData
+        assertEquals(SessionPolicy(null), future.policy)
+        assertFalse(future.commandsListed)
+        // A minor 0 session has no policy and still decodes.
+        val minor0 = accepted("session-without-policy")
+        assertEquals(0L, minor0.schema.minor)
+        assertNull((minor0.data as SessionData).policy)
+    }
+
+    @Test
+    fun `commands json holds command results for a commands client, no packet or decode case`() {
+        // commands.json is the command surface (#1850). Its bodies are method results, not packets,
+        // and it states no decode outcome, reason or path: there is nothing in it a read-only client
+        // decodes. If it gains a packet or a decode case, this fails and a conformance test is due.
+        val commands = (StrictJson.parse(Fixtures.file("commands")) as JsonValue.Obj).members
+        assertTrue(commands.isNotEmpty())
+        for ((id, entry) in commands) {
+            val members = (entry as JsonValue.Obj).members
+            for (key in listOf("schema", "decode", "reason", "base", "changes")) assertNull(members[key], "$id.$key")
+        }
     }
 
     @Test

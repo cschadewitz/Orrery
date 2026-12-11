@@ -409,6 +409,60 @@ class ReducerTest {
     }
 
     @Test
+    fun `while foregrounded with a verified session, held data is due for a reread after a fixed interval`() {
+        val shown = start.then("session", "runs", "attention", "connected")
+        assertEquals(emptySet(), shown.rereadsDue())
+        // Short of the interval: still current, nothing due.
+        val early = shown.advance(PERIODIC_REREAD_SECONDS - 1)
+        assertFalse(early.runs!!.invalidated || early.attention!!.invalidated)
+        assertEquals(DataAge.CURRENT, assertIs<Listing.Shown<*>>(early.runsListing()).age)
+        assertEquals(emptySet(), early.rereadsDue())
+        // At the interval both collections are due, marked as a notification marks them, and shown
+        // as last observed exactly as quiet data already is: the mark changes nothing on screen.
+        val due = early.advance(1)
+        assertTrue(due.runs!!.invalidated && due.attention!!.invalidated)
+        assertEquals(setOf(ReadResource.RUNS, ReadResource.ATTENTION), due.rereadsDue())
+        assertEquals(DataAge.STALE, assertIs<Listing.Shown<*>>(due.runsListing()).age)
+        assertEquals(shown.runs!!.items, due.runs!!.items)
+        // A read replaces the page and clears the mark for that collection only.
+        val reread = due.then("runs")
+        assertFalse(reread.runs!!.invalidated)
+        assertEquals(setOf(ReadResource.ATTENTION), reread.rereadsDue())
+        assertEquals(DataAge.CURRENT, assertIs<Listing.Shown<*>>(reread.runsListing()).age)
+        // And the period restarts from that read.
+        assertFalse(reread.advance(PERIODIC_REREAD_SECONDS - 1).runs!!.invalidated)
+        assertTrue(reread.advance(PERIODIC_REREAD_SECONDS).runs!!.invalidated)
+        // The summary lifetime still wins: past it the rows are gone, not due.
+        assertNull(shown.advance(SUMMARY_TTL_SECONDS).runs)
+    }
+
+    @Test
+    fun `no periodic reread in the background, without a verified session, or once access is lost`() {
+        val shown = start.then("session", "runs", "attention", "connected")
+        // Backgrounded: everything is already last observed, but no reread is scheduled.
+        val away = shown.background()
+        assertFalse(away.foregrounded)
+        assertEquals(emptySet(), away.advance(PERIODIC_REREAD_SECONDS).rereadsDue())
+        assertTrue(away.foreground(2).foregrounded)
+        // No verified session (fixture playback before a session): nothing is marked by time.
+        val unverified = start.then("runs").advance(PERIODIC_REREAD_SECONDS)
+        assertFalse(unverified.runs!!.invalidated)
+        assertEquals(emptySet(), unverified.rereadsDue())
+        // Revoked: nothing is held and nothing is due.
+        assertEquals(emptySet(), shown.then("revoked").advance(PERIODIC_REREAD_SECONDS).rereadsDue())
+        // Rediscovering a new policy: only a session read is wanted, not the periodic one. (A real
+        // policy change has already dropped the rows; held rows here show the guard alone.)
+        assertTrue(shown.deliver(packet("attention").under(policy = policy2), shown.generation).rediscovering)
+        val rediscovering = shown.copy(rediscovering = true).advance(PERIODIC_REREAD_SECONDS)
+        assertFalse(rediscovering.runs!!.invalidated)
+        assertEquals(emptySet(), rediscovering.rereadsDue())
+        // A collection the session does not offer is never due.
+        val session = shown.session!!
+        val noAttention = shown.copy(session = session.copy(capabilities = session.capabilities - Capability.ATTENTION))
+        assertEquals(setOf(ReadResource.RUNS), noAttention.advance(PERIODIC_REREAD_SECONDS).rereadsDue())
+    }
+
+    @Test
     fun `times are absolute and name their zone`() {
         val label = absoluteTime(Instant.parse("2026-10-04T10:00:00Z"), ZoneId.of("UTC"), Locale.US)
         assertTrue("2026" in label && label.endsWith("UTC"), label)

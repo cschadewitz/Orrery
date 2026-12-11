@@ -124,6 +124,37 @@ class PacketDecoderTest {
     }
 
     @Test
+    fun `the session policy is optional, never null, and its mode an open name`() {
+        // Each refusal's path is what decodeMobilePacket in packages/protocol/src/mobile.ts reports.
+        val name80 = "x".repeat(WireLimits.MAX_NAME_LENGTH)
+        val name81 = "x".repeat(WireLimits.MAX_NAME_LENGTH + 1)
+        for ((literal, path) in listOf(
+            "null" to "data.policy",
+            "\"read-only\"" to "data.policy",
+            "[]" to "data.policy",
+            "{}" to "data.policy.mode",
+            "{\"mode\":\"\"}" to "data.policy.mode",
+            "{\"mode\":1}" to "data.policy.mode",
+            "{\"mode\":null}" to "data.policy.mode",
+            "{\"mode\":\"$name81\"}" to "data.policy.mode",
+        )) {
+            assertEquals(invalid(path), decodeRaw("session", "/data/policy", literal), literal)
+        }
+        for ((literal, mode) in listOf(
+            "{\"mode\":\"read-only\"}" to PolicyMode.READ_ONLY,
+            "{\"mode\":\"commands\",\"other\":1}" to PolicyMode.COMMANDS,
+            "{\"mode\":\"$name80\"}" to null,
+        )) {
+            val data = assertIs<Decoded.Accepted<Packet>>(decodeRaw("session", "/data/policy", literal), literal).value.data as SessionData
+            assertEquals(SessionPolicy(mode), data.policy, literal)
+        }
+        // `mode` is read first: a session with both wrong reports `mode`.
+        val both = Fixtures.patch(Fixtures.patch(Fixtures.packets.getValue("session"), listOf("data", "mode"), JsonValue.Str("commands")), listOf("data", "policy"), JsonValue.Null)
+        assertEquals(invalid("data.mode"), PacketDecoder.decode(Fixtures.encode(both)))
+        assertEquals(invalid("data.policy"), decode("session", "/data/policy", JsonValue.Null))
+    }
+
+    @Test
     fun `a version this build does not speak is told from a malformed one`() {
         fun schema(major: String) = decodeRaw("session", "/schema/major", major)
         assertEquals(Decoded.Rejected(WireRejection.SCHEMA_MAJOR), schema("2"))

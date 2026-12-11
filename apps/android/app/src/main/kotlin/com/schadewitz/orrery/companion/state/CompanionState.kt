@@ -60,9 +60,14 @@ data class CompanionState(
      * duplicate, or a reply for another resource, changes nothing. A new generation cancels them.
      */
     val outstanding: Map<String, ReadResource> = emptyMap(),
+    /**
+     * Whether the app is in the foreground. Only a foregrounded app with a verified session
+     * schedules the periodic reread ([PERIODIC_REREAD_SECONDS]); a backgrounded one reads nothing.
+     */
+    val foregrounded: Boolean = true,
 ) {
     override fun toString(): String =
-        "CompanionState(generation=$generation, access=$access, rediscovering=$rediscovering, failure=$failure, outstanding=${outstanding.size})"
+        "CompanionState(generation=$generation, access=$access, rediscovering=$rediscovering, failure=$failure, outstanding=${outstanding.size}, foregrounded=$foregrounded)"
 }
 
 /** What the verified session says this phone may read. */
@@ -133,6 +138,17 @@ enum class FailureKind {
 
 /** Proposed UI policy (contract.md, recovery step 5): quiet data is stale after this. */
 const val QUIET_STALE_SECONDS: Long = 60
+
+/**
+ * While foregrounded with a verified session, a collection held this long after local receipt is
+ * marked due for a reread (#2112). The daemon's watch intake drops notifications silently past its
+ * bound (#2070), so no hint is a promise that nothing changed: a periodic reread picks up a change
+ * whose notification was dropped. It equals [QUIET_STALE_SECONDS], so the mark changes nothing on
+ * screen: data that is due for a reread is already shown as last observed. The client's scheduler
+ * adds its own jitter and stays within the per-enrollment rate limits; this model only says what
+ * is due ([rereadsDue]).
+ */
+const val PERIODIC_REREAD_SECONDS: Long = QUIET_STALE_SECONDS
 
 /** Summaries expire this long after local receipt; a failed read never extends it. */
 const val SUMMARY_TTL_SECONDS: Long = 15 * 60
