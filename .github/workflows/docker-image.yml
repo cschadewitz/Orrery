@@ -14,6 +14,8 @@ on:
       - docker/**
       - tools/docker/**
       - tools/deploy/orrery-release.py
+      - tools/deploy/orrery-host-agents.py
+      - tools/deploy/host-agents.lock.json
       - tools/deploy/server-bundle.py
       - tools/deploy/test_docker_image.py
       # The daemon the image runs: a change to serve, /health or SIGTERM handling is tested

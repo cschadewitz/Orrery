@@ -3,3 +3,5 @@
 *
 !docker/server/
 !tools/deploy/orrery-release.py
+!tools/deploy/orrery-host-agents.py
+!tools/deploy/host-agents.lock.json

@@ -1,5 +1,5 @@
 #!/bin/sh
-# The Orrery server image's entrypoint (#1859, #1860), run under tini as PID 1.
+# The Orrery server image's entrypoint (#1859, #1860, #1861), run under tini as PID 1.
 #
 #   (no arguments) or `serve [flags]`   the daemon, after the start checks below: `orrery serve`
 #                                       on 127.0.0.1, port ORRERY_DOCKER_PORT (6722), with the
@@ -36,6 +36,13 @@
 #   ORRERY_DOCKER_WORKFLOWS   `none` (default): no workflows yet, since the shipped ones need
 #                             agents for their roles; `release`: the shipped workflows
 #                             (${ORRERY_RELEASE}/workflows/**/*.yaml).
+#   ORRERY_DOCKER_AGENTS      comma-separated codex, copilot, claude (#1861): installed from the
+#                             image's pinned lock onto the orrery-home volume (`orrery-agents
+#                             install`), and their `agents:` entries written into the config. An
+#                             agent unavailable for this platform is left out and said so; a failed
+#                             install refuses the start, and the next start tries again.
+#   ORRERY_DOCKER_CLAUDE_API_KEY_FILE   with claude: a secret file (/run/secrets/NAME) the Claude
+#                             entry reads its ANTHROPIC_API_KEY from, through the `file` provider.
 #
 # The daemon is exec'd, so tini forwards `docker stop`'s SIGTERM to it directly and reaps every
 # agent child it leaves behind.
@@ -103,6 +110,27 @@ first_start_config() {
     release) workflows_line="workflows: ['\${ORRERY_RELEASE}/workflows/**/*.yaml']" ;;
     *) refuse "ORRERY_DOCKER_WORKFLOWS is '$workflows'; use none or release" ;;
   esac
+  agents_yaml=""
+  ready=""
+  if [ -n "${ORRERY_DOCKER_AGENTS:-}" ]; then
+    wanted=$(printf '%s' "$ORRERY_DOCKER_AGENTS" | tr ',' ' ')
+    for agent in $wanted; do
+      case "$agent" in
+        codex|copilot|claude) ;;
+        *) refuse "ORRERY_DOCKER_AGENTS names '$agent'; use codex, copilot or claude" ;;
+      esac
+    done
+    # shellcheck disable=SC2086
+    if orrery-agents install $wanted; then :; else
+      status=$?
+      [ "$status" = 3 ] || refuse "could not install $ORRERY_DOCKER_AGENTS (above); nothing was configured, and the next start tries again"
+    fi
+    for agent in $wanted; do
+      if orrery-agents config "$agent" > /dev/null 2>&1; then ready="$ready $agent"; fi
+    done
+    # shellcheck disable=SC2086
+    if [ -n "$ready" ]; then agents_yaml=$(orrery-agents config $ready); fi
+  fi
   # A new file of this start's own: mktemp creates it exclusively (O_EXCL), mode 0600.
   partial=$(mktemp "$STATE/.orrery.config.yaml.XXXXXX") || refuse "could not create a temporary file in $STATE"
   (
@@ -122,9 +150,10 @@ workspace:
 $workflows_line
 templates: ['\${ORRERY_RELEASE}/templates/**/*.md']
 EOF
+    if [ -n "$agents_yaml" ]; then printf '%s\n' "$agents_yaml" >> "$partial"; fi
   ) || { rm -f -- "$partial"; refuse "could not write the first-start config in $STATE"; }
   if publish_config "$partial"; then
-    echo "orrery-entrypoint: first start: wrote $CONFIG (workflows: $workflows)" >&2
+    echo "orrery-entrypoint: first start: wrote $CONFIG (workflows: $workflows; agents:${ready:- none})" >&2
   fi
 }
 
