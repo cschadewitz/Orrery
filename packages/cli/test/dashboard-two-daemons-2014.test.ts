@@ -25,14 +25,17 @@
  */
 import { spawnSync } from "node:child_process";
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
-import { mkdtemp, readFile, rm } from "node:fs/promises";
+import { mkdtemp, rm } from "node:fs/promises";
 import { request, type IncomingMessage } from "node:http";
+import { connect, createServer, type Socket } from "node:net";
 import { tmpdir, userInfo } from "node:os";
 import { join } from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import {
   DASHBOARD_EVENTS_PATH,
   DashboardFleetMemberSchema,
+  LINK_PROOF_CREDENTIAL_HEADER,
+  LINK_PROOF_PATH,
   type DashboardFleetMember,
   type DashboardMemberReason,
   type DashboardMemberState,
@@ -136,6 +139,109 @@ class Browser {
   fleetEvents(): number {
     return (this.frames.match(/"collection":"fleet"/g) ?? []).length;
   }
+}
+
+/** What reached a daemon through {@link recordingProxy}: the request line, and whether it carried a credential. */
+interface SeenRequest {
+  /** Which connection it came on, counted from 0, and its place on that connection. */
+  connection: number;
+  order: number;
+  method: string;
+  path: string;
+  /** An `authorization` header was present. Its value is never kept. */
+  authorization: boolean;
+  /** The proof named this credential id (`LINK_PROOF_CREDENTIAL_HEADER`), compared, not kept. */
+  namesCredential: boolean;
+}
+
+/**
+ * A TCP proxy on `listenPort` in front of the daemon on `targetPort`, which reads each HTTP/1.1
+ * request the client sends on its way through: the method, the path, and whether it carried an
+ * `authorization` header, never the header's value. Every byte from the client is also searched
+ * for `secret`, so a credential is seen if it is sent at all, wherever it is put. A request it
+ * cannot read is recorded as `unreadable`, which fails any assertion that expects only proofs.
+ */
+async function recordingProxy(listenPort: number, targetPort: number, credentialId: string, secret: string) {
+  const seen: SeenRequest[] = [];
+  const sockets = new Set<Socket>();
+  let connections = 0;
+  let secretSeen = false;
+  const server = createServer((client) => {
+    const connection = connections++;
+    let order = 0;
+    let pending = Buffer.alloc(0);
+    let bodyLeft = 0;
+    let tail = Buffer.alloc(0);
+    const upstream = connect(targetPort, "127.0.0.1");
+    sockets.add(client).add(upstream);
+    const end = () => {
+      client.destroy();
+      upstream.destroy();
+    };
+    client.on("error", end).on("close", end);
+    upstream.on("error", end).on("close", end);
+    client.on("data", (chunk: Buffer) => {
+      // A secret split across chunks is still found: keep the last bytes of the one before.
+      const window = Buffer.concat([tail, chunk]);
+      if (window.includes(secret)) secretSeen = true;
+      tail = window.subarray(Math.max(0, window.length - secret.length));
+      pending = Buffer.concat([pending, chunk]);
+      for (;;) {
+        if (bodyLeft > 0) {
+          const skip = Math.min(bodyLeft, pending.length);
+          pending = pending.subarray(skip);
+          bodyLeft -= skip;
+          if (bodyLeft > 0) break;
+        }
+        const head = pending.indexOf("\r\n\r\n");
+        if (head < 0) break;
+        const [line = "", ...fields] = pending.subarray(0, head).toString("latin1").split("\r\n");
+        pending = pending.subarray(head + 4);
+        const headers = new Map(
+          fields.map((field) => {
+            const colon = field.indexOf(":");
+            return [field.slice(0, colon).trim().toLowerCase(), field.slice(colon + 1).trim()] as const;
+          }),
+        );
+        const [method = "unreadable", path = "unreadable"] = /^[A-Z]+ \S+ HTTP\/1\.1$/.test(line)
+          ? line.split(" ")
+          : [];
+        seen.push({
+          connection,
+          order: order++,
+          method,
+          path,
+          authorization: headers.has("authorization"),
+          namesCredential: headers.get(LINK_PROOF_CREDENTIAL_HEADER) === credentialId,
+        });
+        const length = Number(headers.get("content-length") ?? "0");
+        if (headers.has("transfer-encoding") || !Number.isInteger(length) || length < 0) {
+          // A body this reader cannot frame: say so, and stop reading this connection.
+          seen.push({ ...seen.at(-1)!, order: order++, method: "unreadable", path: "unreadable" });
+          bodyLeft = Number.POSITIVE_INFINITY;
+          break;
+        }
+        bodyLeft = length;
+      }
+      upstream.write(chunk);
+    });
+    upstream.on("data", (chunk: Buffer) => client.write(chunk));
+  });
+  await new Promise<void>((resolve, reject) => {
+    server.once("error", reject);
+    server.listen(listenPort, "127.0.0.1", () => resolve());
+  });
+  return {
+    seen,
+    connections: () => connections,
+    secretSeen: () => secretSeen,
+    /** Stop taking connections and cut the open ones: what is recorded then is final. */
+    close: () =>
+      new Promise<void>((resolve) => {
+        for (const socket of sockets) socket.destroy();
+        server.close(() => resolve());
+      }),
+  };
 }
 
 describe("a hub and its members, end to end (#2014)", () => {
@@ -362,25 +468,54 @@ describe("a hub and its members, end to end (#2014)", () => {
     const record = JSON.parse(readFileSync(join(hub.dir, "auth", "remotes", "member-box.dashboard.json"), "utf8")) as {
       credentialId: string;
     };
+    const secret = readFileSync(
+      join(hub.dir, "auth", "remotes", `member-box.dashboard.${record.credentialId}.token`),
+      "utf8",
+    )
+      .trim()
+      .split(".")[2]!;
+    expect(secret.length).toBeGreaterThan(16);
     await member.stop();
-    // Another workspace, a fresh store of its own, answering on the port the hub enrolled.
-    const replacement = await memberDaemon("replacement", member.port);
+    // Another workspace, a fresh store of its own, answering on the port the hub enrolled. It is
+    // reached through a proxy on that port, which records every request the hub's link sends it.
+    const replacement = await memberDaemon("replacement");
+    const proxy = await recordingProxy(member.port, replacement.port, record.credentialId, secret);
+    let shown: { row: DashboardFleetMember } | { error: unknown };
     try {
-      const row = await shows("store replaced", "member-box", "identity-changed", "workspace-changed", RETURN_BOUND_MS);
-      expect(row.overview).toBeUndefined();
-      // The credential never reached the impostor: it holds no audit record naming it.
-      const audit = await readFile(join(replacement.dir, "auth", "audit.jsonl"), "utf8").catch(() => "");
-      expect(audit).not.toContain(`"credentialId":"${record.credentialId}"`);
-      const token = readFileSync(
-        join(hub.dir, "auth", "remotes", `member-box.dashboard.${record.credentialId}.token`),
-        "utf8",
-      )
-        .trim()
-        .split(".")[2]!;
-      expect(audit).not.toContain(token);
+      shown = await shows(
+        "store replaced",
+        "member-box",
+        "identity-changed",
+        "workspace-changed",
+        RETURN_BOUND_MS,
+      ).then(
+        (row) => ({ row }),
+        (error: unknown) => ({ error }),
+      );
     } finally {
+      await proxy.close();
       await replacement.close();
     }
+    // What reached the replacement, seen at its port, checked first so a hub that sent the
+    // credential fails here whatever the fleet then showed: the hub did reach it, each connection
+    // asked only the uncredentialed workspace proof for the enrolled credential, and nothing
+    // followed it. No request carried an authorization header, and the credential's secret was
+    // in none of the bytes the hub sent.
+    expect(proxy.connections()).toBeGreaterThan(0);
+    expect(proxy.seen.length).toBeGreaterThan(0);
+    expect(proxy.seen).toEqual(
+      proxy.seen.map((seen) => ({
+        connection: seen.connection,
+        order: 0,
+        method: "POST",
+        path: LINK_PROOF_PATH,
+        authorization: false,
+        namesCredential: true,
+      })),
+    );
+    expect(proxy.secretSeen()).toBe(false);
+    if ("error" in shown) throw shown.error;
+    expect(shown.row.overview).toBeUndefined();
     // The enrolled member comes back on its port and is read again.
     await member.start();
     await shows("enrolled store back", "member-box", "current", undefined, RETURN_BOUND_MS);
