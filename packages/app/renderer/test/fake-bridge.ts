@@ -189,7 +189,15 @@ export type MethodName =
   | "memory.reject"
   | "memory.undo"
   | "memory.pin"
-  | "memory.declinePin";
+  | "memory.declinePin"
+  | "ui.views.list"
+  | "ui.views.get"
+  | "ui.views.activate"
+  | "ui.views.pin"
+  | "ui.views.unpin"
+  | "ui.views.rename"
+  | "ui.views.delete"
+  | "ui.data.query";
 
 type Answer<T> = BridgeResult<T> | Promise<BridgeResult<T>>;
 
@@ -258,6 +266,30 @@ export interface Handlers {
   "memory.undo": (params: { id: string }) => Answer<MemoryForgetResult>;
   "memory.pin": (params: import("@orrery/protocol").MemoryPinParams) => Answer<MemoryEntryResult>;
   "memory.declinePin": (params: { id: string }) => Answer<import("@orrery/protocol").MemoryDeclinePinResult>;
+  "ui.views.list": (
+    params: import("@orrery/protocol").UiViewsListParams,
+  ) => Answer<import("@orrery/protocol").UiViewsListResult>;
+  "ui.views.get": (
+    params: import("@orrery/protocol").UiViewsGetParams,
+  ) => Answer<import("@orrery/protocol").UiViewsGetResult>;
+  "ui.views.activate": (
+    params: import("@orrery/protocol").UiViewsActivateParams,
+  ) => Answer<import("@orrery/protocol").UiViewResult>;
+  "ui.views.pin": (
+    params: import("@orrery/protocol").UiViewsPinParams,
+  ) => Answer<import("@orrery/protocol").UiViewResult>;
+  "ui.views.unpin": (
+    params: import("@orrery/protocol").UiViewsPinParams,
+  ) => Answer<import("@orrery/protocol").UiViewResult>;
+  "ui.views.rename": (
+    params: import("@orrery/protocol").UiViewsRenameParams,
+  ) => Answer<import("@orrery/protocol").UiViewResult>;
+  "ui.views.delete": (
+    params: import("@orrery/protocol").UiViewsDeleteParams,
+  ) => Answer<import("@orrery/protocol").UiViewsDeleteResult>;
+  "ui.data.query": (
+    params: import("@orrery/protocol").UiDataQueryParams,
+  ) => Answer<import("@orrery/protocol").UiDataQueryResult>;
 }
 
 export interface BridgeCall {
@@ -842,7 +874,27 @@ const defaults: Handlers = {
   "memory.undo": ({ id }) => err("MEMORY_INVALID", `no memory entry ${id}`),
   "memory.pin": ({ id }) => err("MEMORY_INVALID", `no memory entry ${id}`),
   "memory.declinePin": ({ id }) => err("MEMORY_INVALID", `no memory entry ${id}`),
+  // Agent-designed views (#1971, incubating): a person with no views yet. Not in
+  // `HELLO.methods`, so there is no Views surface unless a test lists the methods;
+  // `fixtures-views.ts` scripts a store of views over these.
+  "ui.views.list": () =>
+    ok({ views: [], quotas: { views: 100, drafts: 20, revisions: 50, draftDays: 14 }, asOf: AS_OF }),
+  "ui.views.get": ({ viewId }) => noView(viewId),
+  "ui.views.activate": ({ viewId }) => noView(viewId),
+  "ui.views.pin": ({ viewId }) => noView(viewId),
+  "ui.views.unpin": ({ viewId }) => noView(viewId),
+  "ui.views.rename": ({ viewId }) => noView(viewId),
+  "ui.views.delete": ({ viewId }) => noView(viewId),
+  "ui.data.query": ({ viewId }) => noView(viewId),
 };
+
+/** What every view method answers for a view that is not the caller's, or not there at all. */
+function noView(viewId: string): BridgeResult<never> {
+  return {
+    ok: false,
+    error: { code: "UI_VIEW_INVALID", message: `no view ${viewId}`, details: { reason: "missing" } },
+  };
+}
 
 /** A fake `window.orrery`. Nothing is installed until `install()` is called. */
 export function fakeBridge(options: FakeBridgeOptions = {}): FakeBridge {
@@ -953,6 +1005,27 @@ export function fakeBridge(options: FakeBridgeOptions = {}): FakeBridge {
       pin: (params) => call("memory.pin", params) as Promise<BridgeResult<MemoryEntryResult>>,
       declinePin: (params) =>
         call("memory.declinePin", params) as Promise<BridgeResult<import("@orrery/protocol").MemoryDeclinePinResult>>,
+    },
+    ui: {
+      data: {
+        query: (params) =>
+          call("ui.data.query", params) as Promise<BridgeResult<import("@orrery/protocol").UiDataQueryResult>>,
+      },
+      views: {
+        list: (params = {}) =>
+          call("ui.views.list", params) as Promise<BridgeResult<import("@orrery/protocol").UiViewsListResult>>,
+        get: (params) =>
+          call("ui.views.get", params) as Promise<BridgeResult<import("@orrery/protocol").UiViewsGetResult>>,
+        activate: (params) =>
+          call("ui.views.activate", params) as Promise<BridgeResult<import("@orrery/protocol").UiViewResult>>,
+        pin: (params) => call("ui.views.pin", params) as Promise<BridgeResult<import("@orrery/protocol").UiViewResult>>,
+        unpin: (params) =>
+          call("ui.views.unpin", params) as Promise<BridgeResult<import("@orrery/protocol").UiViewResult>>,
+        rename: (params) =>
+          call("ui.views.rename", params) as Promise<BridgeResult<import("@orrery/protocol").UiViewResult>>,
+        delete: (params) =>
+          call("ui.views.delete", params) as Promise<BridgeResult<import("@orrery/protocol").UiViewsDeleteResult>>,
+      },
     },
     claims: {
       list: (params = {}) => call("claims.list", params) as Promise<BridgeResult<ClaimsListResult>>,

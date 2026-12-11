@@ -1,0 +1,10 @@
+- **app:** With the `agent-ui` flag on, the app has a Views surface (#1971), the eighth in the
+  rail at `⌘8`, listed only when the daemon offers `ui.views.list`. It lists a person's views
+  (pinned, drafts, then the rest) beside the open one, and its header holds Revisions (look at
+  any held revision, Use this revision), Keep, Pin, Unpin, Rename and Delete, which is
+  confirmed on the row. A draft or a proposed revision from an agent is labelled as an agent's
+  and never becomes what the person sees until they choose it. `orrery://view/<id>` and
+  `?rev=<n>` open a view, and the palette lists pinned views. New in the design system: the
+  `view` object kind, the `StateView` kinds `no-access`, `not-found` and `unavailable`, and the
+  token `views-list-width`. With the flag off the app has its seven surfaces and nothing else
+  changes.

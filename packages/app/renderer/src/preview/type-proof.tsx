@@ -327,6 +327,7 @@ const SAMPLE_IDS: Record<(typeof OBJECT_KINDS)[number], string> = {
   step: "step_01M4M899NFEG7WR79H3HC6SE2Q",
   gate: "hi_01M4M9GJ07FBCJC9NNGJQBY7RQ",
   event: "evt_01M4M9G8FA79TQJVJ8GR4BFJ1C",
+  view: "view_01M4M9J2Q7T3ZC5H8XN4W6KD2B",
 };
 const SAMPLE_NAMES: Record<(typeof OBJECT_KINDS)[number], string> = {
   run: "Database schema",
@@ -335,6 +336,7 @@ const SAMPLE_NAMES: Record<(typeof OBJECT_KINDS)[number], string> = {
   step: "design · attempt 2",
   gate: "Signed cookies or a server-side store?",
   event: "#148",
+  view: "Active work",
 };
 
 /** Every glyph the design system declares, with what declares it. Nothing is written twice. */

@@ -769,6 +769,21 @@ handle("orrery:memory.declinePin", (params: Parameters<DaemonClient["memoryDecli
 // Agent-designed views (#1970): a stored revision's bindings, answered by the focused daemon
 // for this client's principal. A read; offered only while `hello.methods` lists it.
 handle("orrery:ui.data.query", (params: Parameters<DaemonClient["uiDataQuery"]>[0]) => client().uiDataQuery(params));
+// The person's own views (#1971): two reads, and the five choices that are theirs alone. Each is
+// the focused daemon's to allow (`ui.read`, `ui.write`) and offered only while it lists the method.
+handle("orrery:ui.views.list", (params: Parameters<DaemonClient["uiViewsList"]>[0]) => client().uiViewsList(params));
+handle("orrery:ui.views.get", (params: Parameters<DaemonClient["uiViewsGet"]>[0]) => client().uiViewsGet(params));
+handle("orrery:ui.views.activate", (params: Parameters<DaemonClient["uiViewsActivate"]>[0]) =>
+  client().uiViewsActivate(params),
+);
+handle("orrery:ui.views.pin", (params: Parameters<DaemonClient["uiViewsPin"]>[0]) => client().uiViewsPin(params));
+handle("orrery:ui.views.unpin", (params: Parameters<DaemonClient["uiViewsUnpin"]>[0]) => client().uiViewsUnpin(params));
+handle("orrery:ui.views.rename", (params: Parameters<DaemonClient["uiViewsRename"]>[0]) =>
+  client().uiViewsRename(params),
+);
+handle("orrery:ui.views.delete", (params: Parameters<DaemonClient["uiViewsDelete"]>[0]) =>
+  client().uiViewsDelete(params),
+);
 handle("orrery:runs.cancel", (params: Parameters<DaemonClient["runsCancel"]>[0]) => client().runsCancel(params));
 handle("orrery:runs.resume", (params: Parameters<DaemonClient["runsResume"]>[0]) => client().runsResume(params));
 handle("orrery:runs.start", (params: Parameters<DaemonClient["runsStart"]>[0]) => client().runsStart(params));

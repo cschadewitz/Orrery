@@ -118,6 +118,24 @@
       "glyph": "◌",
       "fg": "ink-tertiary",
       "note": "Things exist, this filter matched none. The action clears the filter, never the data."
+    },
+    "no-access": {
+      "word": "no access",
+      "glyph": "⊘",
+      "fg": "ink-tertiary",
+      "note": "The person's access does not include what this reads (#1971: a view's binding the daemon answered `forbidden`). The cancelled glyph's shape, a way that is closed, in the quiet ink: it is not a failure and nothing here retries it."
+    },
+    "not-found": {
+      "word": "not found",
+      "glyph": "◌",
+      "fg": "ink-tertiary",
+      "note": "What was asked for by name is not there, or is not this person's to see; the two read the same on purpose (#1971). The empty glyph: there is nothing to show."
+    },
+    "unavailable": {
+      "word": "not available",
+      "glyph": "◌",
+      "fg": "ink-tertiary",
+      "note": "This daemon cannot answer what was asked: it is older than the thing asking, or the feature is off (#1971). Not `error`: nothing failed, and asking again changes nothing."
     }
   },
   "surface": {
@@ -155,6 +173,11 @@
       "word": "Machines",
       "glyph": "❐",
       "note": "Two joined squares: more than one machine, seen together (#882). Last in the rail so no existing shortcut moves. From the Math face, like the gate's ⊓."
+    },
+    "views": {
+      "word": "Views",
+      "glyph": "◰",
+      "note": "A frame with one tile set in it: a view is Orrery's frame around blocks somebody asked for (#1971, incubating `agent-ui`). Last in the rail so no existing shortcut moves, and in the rail only while the focused daemon lists `ui.views.list`: the app decides that, the vocabulary does not. Not ▦ or ▣-like fills, which read as the blocked status at chip scale."
     }
   },
   "objectKind": {
@@ -193,6 +216,12 @@
       "word": "event",
       "glyph": "✦",
       "note": "Only in an event's copy menu: a timeline row names its event by sequence number (#148), which is the better handle."
+    },
+    "view": {
+      "prefix": "view",
+      "word": "view",
+      "glyph": "◰",
+      "note": "The Views rail glyph, on purpose, for the same reason as run's: an id token points at the thing that surface lists (#1971)."
     }
   },
   "chrome": {

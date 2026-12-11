@@ -505,6 +505,34 @@ export interface OrreryBridge {
         params: import("@orrery/protocol").UiDataQueryParams,
       ) => Promise<BridgeResult<import("@orrery/protocol").UiDataQueryResult>>;
     };
+    /**
+     * The person's own views (#1971). The reads, and the five choices that are theirs alone:
+     * which revision they see, pinned or not, the name, and deleting. There is no `save` here:
+     * the app does not write a spec.
+     */
+    views: {
+      list: (
+        params?: import("@orrery/protocol").UiViewsListParams,
+      ) => Promise<BridgeResult<import("@orrery/protocol").UiViewsListResult>>;
+      get: (
+        params: import("@orrery/protocol").UiViewsGetParams,
+      ) => Promise<BridgeResult<import("@orrery/protocol").UiViewsGetResult>>;
+      activate: (
+        params: import("@orrery/protocol").UiViewsActivateParams,
+      ) => Promise<BridgeResult<import("@orrery/protocol").UiViewResult>>;
+      pin: (
+        params: import("@orrery/protocol").UiViewsPinParams,
+      ) => Promise<BridgeResult<import("@orrery/protocol").UiViewResult>>;
+      unpin: (
+        params: import("@orrery/protocol").UiViewsPinParams,
+      ) => Promise<BridgeResult<import("@orrery/protocol").UiViewResult>>;
+      rename: (
+        params: import("@orrery/protocol").UiViewsRenameParams,
+      ) => Promise<BridgeResult<import("@orrery/protocol").UiViewResult>>;
+      delete: (
+        params: import("@orrery/protocol").UiViewsDeleteParams,
+      ) => Promise<BridgeResult<import("@orrery/protocol").UiViewsDeleteResult>>;
+    };
   };
   inputs: {
     revise?: (

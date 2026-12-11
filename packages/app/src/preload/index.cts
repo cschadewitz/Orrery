@@ -475,6 +475,15 @@ const bridge: OrreryBridge = {
     data: {
       query: (params) => call("orrery:ui.data.query", params),
     },
+    views: {
+      list: (params = {}) => call("orrery:ui.views.list", params),
+      get: (params) => call("orrery:ui.views.get", params),
+      activate: (params) => call("orrery:ui.views.activate", params),
+      pin: (params) => call("orrery:ui.views.pin", params),
+      unpin: (params) => call("orrery:ui.views.unpin", params),
+      rename: (params) => call("orrery:ui.views.rename", params),
+      delete: (params) => call("orrery:ui.views.delete", params),
+    },
   },
   claims: {
     list: (params = {}) => call("orrery:claims.list", params),
