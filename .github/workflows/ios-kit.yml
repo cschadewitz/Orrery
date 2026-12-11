@@ -6,7 +6,9 @@ name: iOS kit
 
 on:
   pull_request:
-    branches: [main, "feature/**"]
+    # claude/mobile-** lets stacked mobile PRs (each based on the previous claude/mobile-*
+    # branch) run before their base reaches feature/**.
+    branches: [main, "feature/**", "claude/mobile-**"]
     paths:
       - apps/ios/**
       - packages/protocol/fixtures/mobile-v1/**
