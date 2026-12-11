@@ -43,6 +43,8 @@ import {
   type SecretGrant,
   type CapabilityGrant,
   type DisclosureGrant,
+  FeedbackSecretGrantSchema,
+  type FeedbackSecretGrant,
 } from "./principal.js";
 
 export const TOKEN_PREFIX = "orca1";
@@ -83,6 +85,11 @@ export const CredentialRecordSchema = z.object({
   capabilities: CapabilityGrantSchema.optional(),
   /** What this credential's principal's runs may disclose to a plain-rule review judge (#701). Absent: nothing. */
   disclosures: DisclosureGrantSchema.optional(),
+  /**
+   * The feedback-trigger tokens Orrery may read for this credential's principal (#1852). Absent:
+   * none. A reader from before it drops the key and reads the record as granting none.
+   */
+  feedbackSecrets: FeedbackSecretGrantSchema.optional(),
   createdAt: z.string(),
   expiresAt: z.string().optional(),
   revokedAt: z.string().optional(),
@@ -117,6 +124,8 @@ export interface IssueOptions {
   capabilities?: CapabilityGrant | undefined;
   /** What its runs may disclose to a plain-rule review judge (#701). Never from a preset. */
   disclosures?: DisclosureGrant | undefined;
+  /** The feedback-trigger tokens it may have read (#1852). Never from a preset. */
+  feedbackSecrets?: FeedbackSecretGrant | undefined;
   /** An absolute expiry; or `ttlMs` from now. Neither means it lasts until revoked. */
   expiresAt?: Date | undefined;
   ttlMs?: number | undefined;
@@ -213,6 +222,7 @@ export class CredentialStore {
     const capabilities = opts.capabilities ?? (preset && "capabilities" in preset ? preset.capabilities : undefined);
     // Never from a preset: a disclosure is granted only by naming it.
     const disclosures = opts.disclosures;
+    const feedbackSecrets = opts.feedbackSecrets;
     if (!scope) throw new CredentialError("a credential needs a preset or an explicit scope");
     if (permissions.length === 0) throw new CredentialError("a credential needs at least one permission");
     const parsedScope = ResourceScopeSchema.parse(scope);
@@ -252,6 +262,7 @@ export class CredentialStore {
       ...(secrets !== undefined ? { secrets: SecretGrantSchema.parse(secrets) } : {}),
       ...(capabilities !== undefined ? { capabilities: CapabilityGrantSchema.parse(capabilities) } : {}),
       ...(disclosures !== undefined ? { disclosures: DisclosureGrantSchema.parse(disclosures) } : {}),
+      ...(feedbackSecrets !== undefined ? { feedbackSecrets: FeedbackSecretGrantSchema.parse(feedbackSecrets) } : {}),
       createdAt: this.now().toISOString(),
       ...(expiresAt ? { expiresAt: expiresAt.toISOString() } : {}),
       ...(opts.bootstrap ? { bootstrap: true as const } : {}),
@@ -289,6 +300,7 @@ export class CredentialStore {
         secrets: old.secrets,
         capabilities: old.capabilities,
         disclosures: old.disclosures,
+        feedbackSecrets: old.feedbackSecrets,
         expiresAt: opts.expiresAt,
         ttlMs: opts.ttlMs,
         bootstrap: old.bootstrap,
@@ -382,6 +394,7 @@ export class CredentialStore {
         ...(record.secrets !== undefined ? { secrets: record.secrets } : {}),
         ...(record.capabilities !== undefined ? { capabilities: record.capabilities } : {}),
         ...(record.disclosures !== undefined ? { disclosures: record.disclosures } : {}),
+        ...(record.feedbackSecrets !== undefined ? { feedbackSecrets: record.feedbackSecrets } : {}),
         ...(record.expiresAt !== undefined ? { expiresAt: record.expiresAt } : {}),
       },
     };
