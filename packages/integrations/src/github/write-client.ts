@@ -74,7 +74,10 @@ export interface FeedbackCommentPortShape {
   list(target: {
     repositoryId: number;
     prNumber: number;
-  }): Promise<{ status: "listed"; comments: { id: number; body: string }[]; complete: boolean } | { status: "failed" }>;
+  }): Promise<
+    | { status: "listed"; comments: { id: number; body: string; authorId?: number }[]; complete: boolean }
+    | { status: "failed" }
+  >;
 }
 
 /** The answers a refusal can carry; everything else may have created the comment. */
@@ -82,7 +85,8 @@ const REFUSED = new Set(["unauthorized", "forbidden", "not-found", "refused"]);
 
 /**
  * The comment publisher's port over GitHub: `create` through the write client, `list` through the
- * read client's conversation comments (at most `listLimit`; a longer list is reported incomplete).
+ * read client's conversation comments with their authors' ids (at most `listLimit`; a longer list
+ * is reported incomplete).
  */
 export function feedbackCommentPort(
   read: GitHubReadClient,
@@ -109,7 +113,12 @@ export function feedbackCommentPort(
         });
         return {
           status: "listed",
-          comments: listed.items.map((comment) => ({ id: comment.id, body: comment.body })),
+          // The author's numeric id, so the publisher can require its own verified account.
+          comments: listed.items.map((comment) => ({
+            id: comment.id,
+            body: comment.body,
+            ...(comment.author ? { authorId: comment.author.id } : {}),
+          })),
           complete: listed.complete,
         };
       } catch {

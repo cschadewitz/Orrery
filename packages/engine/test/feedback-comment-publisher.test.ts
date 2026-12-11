@@ -5,7 +5,7 @@
  * against the fake GitHub.
  */
 import { describe, expect, it } from "vitest";
-import { EffectOutbox, FeedbackEffectRecordSchema, InMemoryDurableInbox } from "@orrery/store";
+import { EffectOutbox, FeedbackEffectRecordSchema, InMemoryDurableInbox, type InboxWriteOptions } from "@orrery/store";
 import {
   CommentPublisher,
   FEEDBACK_COMMENT_MAX_CHARS,
@@ -14,6 +14,9 @@ import {
   verifiedEffect,
   type CommentCreateResult,
   type CommentListResult,
+  type CommentScope,
+  type CommentTarget,
+  type FeedbackCommentAuthority,
   type FeedbackCommentPort,
   type FeedbackCommentReport,
 } from "../src/triggers/publish/index.js";
@@ -21,6 +24,14 @@ import {
 const KEY = Buffer.alloc(32, 7);
 const OTHER_KEY = Buffer.alloc(32, 8);
 const target = { repositoryId: 42, prNumber: 7 };
+const PUBLISHER = 4242;
+const granted = { ...target, bindingRevision: 1, publisherAccountId: PUBLISHER };
+/** The batch's binding revision is 1; `now()` is the authority at each read. */
+const scopeOf = (now: () => FeedbackCommentAuthority | undefined = () => granted): CommentScope => ({
+  bindingRevision: 1,
+  authority: async () => now(),
+});
+const scope = scopeOf();
 const effect = {
   effectId: "comment-1",
   batchId: `sha256:${"b".repeat(64)}`,
@@ -50,7 +61,7 @@ const report = (over: Partial<FeedbackCommentReport> = {}): FeedbackCommentRepor
 
 /** A provider double: comments in a list, and scripted answers for `create` and `list`. */
 function scriptedPort() {
-  const comments: { id: number; body: string }[] = [];
+  const comments: { id: number; body: string; authorId?: number }[] = [];
   const creates: (CommentCreateResult | "lose")[] = [];
   const lists: (CommentListResult | "real")[] = [];
   let next = 900;
@@ -58,7 +69,7 @@ function scriptedPort() {
     async create(_target, body) {
       const scripted = creates.shift();
       if (scripted && scripted !== "lose") return scripted;
-      comments.push({ id: ++next, body });
+      comments.push({ id: ++next, body, authorId: PUBLISHER });
       return scripted === "lose" ? { status: "unknown" } : { status: "created", commentId: next };
     },
     async list() {
@@ -70,28 +81,38 @@ function scriptedPort() {
   return { port, comments, creates, lists };
 }
 
-function setUp() {
-  const outbox = new EffectOutbox(new InMemoryDurableInbox(FeedbackEffectRecordSchema));
+function setUp(writeOptions?: () => InboxWriteOptions, inbox = new InMemoryDurableInbox(FeedbackEffectRecordSchema)) {
+  const outbox = new EffectOutbox(inbox);
   const provider = scriptedPort();
-  const publisher = new CommentPublisher({ outbox, outboxId: "github-42", port: provider.port, effectKey: KEY });
+  const publisher = new CommentPublisher({
+    outbox,
+    outboxId: "github-42",
+    port: provider.port,
+    effectKey: KEY,
+    ...(writeOptions ? { writeOptions } : {}),
+  });
   const { intent, body } = publisher.prepare(effect, renderFeedbackComment(report()));
   return { outbox, provider, publisher, intent, body };
 }
 
 describe("effect tag", () => {
-  it("verifies only the exact text it was made for, under the daemon's key", () => {
-    const body = tagComment(KEY, "comment-1", "hello\nworld");
-    expect(verifiedEffect(KEY, body)).toBe("comment-1");
-    expect(verifiedEffect(KEY, body.replace(/\n/g, "\r\n"))).toBe("comment-1");
-    expect(verifiedEffect(OTHER_KEY, body)).toBeUndefined();
-    expect(verifiedEffect(KEY, body.replace("hello", "hullo"))).toBeUndefined();
+  it("verifies only the exact text it was made for, on its pull request, under the daemon's key", () => {
+    const body = tagComment(KEY, "comment-1", target, "hello\nworld");
+    expect(verifiedEffect(KEY, target, body)).toBe("comment-1");
+    expect(verifiedEffect(KEY, target, body.replace(/\n/g, "\r\n"))).toBe("comment-1");
+    expect(verifiedEffect(OTHER_KEY, target, body)).toBeUndefined();
+    expect(verifiedEffect(KEY, target, body.replace("hello", "hullo"))).toBeUndefined();
+    // Copied to another pull request or another repository, it is not a tag of that comment.
+    expect(verifiedEffect(KEY, { ...target, prNumber: 8 }, body)).toBeUndefined();
+    expect(verifiedEffect(KEY, { ...target, repositoryId: 43 }, body)).toBeUndefined();
     // Quoted into a reviewer's comment, or followed by anything, it is not a tag of that comment.
-    expect(verifiedEffect(KEY, `> ${body.split("\n").join("\n> ")}\n\nplease redo`)).toBeUndefined();
-    expect(verifiedEffect(KEY, `please redo\n${body.split("\n").at(-1)}`)).toBeUndefined();
-    expect(verifiedEffect(KEY, `${body}\n`)).toBeUndefined();
-    expect(verifiedEffect(KEY, "no tag")).toBeUndefined();
-    expect(() => tagComment(Buffer.alloc(16), "comment-1", "x")).toThrow();
-    expect(() => tagComment(KEY, "bad id -->", "x")).toThrow();
+    expect(verifiedEffect(KEY, target, `> ${body.split("\n").join("\n> ")}\n\nplease redo`)).toBeUndefined();
+    expect(verifiedEffect(KEY, target, `please redo\n${body.split("\n").at(-1)}`)).toBeUndefined();
+    expect(verifiedEffect(KEY, target, `${body}\n`)).toBeUndefined();
+    expect(verifiedEffect(KEY, target, "no tag")).toBeUndefined();
+    expect(() => tagComment(Buffer.alloc(16), "comment-1", target, "x")).toThrow();
+    expect(() => tagComment(KEY, "bad id -->", target, "x")).toThrow();
+    expect(() => tagComment(KEY, "comment-1", { repositoryId: 0, prNumber: 7 }, "x")).toThrow();
   });
 });
 
@@ -148,73 +169,205 @@ describe("summary comment text", () => {
 describe("comment publisher", () => {
   it("posts once: a duplicate publication calls nothing and returns the stored outcome", async () => {
     const { outbox, provider, publisher, intent, body } = setUp();
-    const first = await publisher.publish(intent, body, target);
+    const first = await publisher.publish(intent, body, scope);
     expect(first).toMatchObject({ state: "success", outcome: { commentId: 901 } });
     expect(provider.comments).toHaveLength(1);
-    expect(await publisher.publish(intent, body, target)).toEqual(first);
+    expect(await publisher.publish(intent, body, scope)).toEqual(first);
     expect(provider.comments).toHaveLength(1);
     expect((await outbox.get("github-42", "comment-1"))?.intent.kind).toBe("comment");
   });
 
   it("refuses a body that is not the one the intent names, recording nothing", async () => {
     const { outbox, publisher, intent, body } = setUp();
-    await expect(publisher.publish(intent, `${body} `, target)).rejects.toMatchObject({ code: "RETRY_CONFLICT" });
+    await expect(publisher.publish(intent, `${body} `, scope)).rejects.toMatchObject({ code: "RETRY_CONFLICT" });
     const untagged = { ...intent, bodyDigest: `sha256:${"0".repeat(64)}` };
-    await expect(publisher.publish(untagged, "plain", target)).rejects.toMatchObject({ code: "RETRY_CONFLICT" });
+    await expect(publisher.publish(untagged, "plain", scope)).rejects.toMatchObject({ code: "RETRY_CONFLICT" });
     expect(await outbox.list("github-42")).toEqual([]);
   });
 
-  it("settles a lost response by finding its tag, never posting twice", async () => {
+  it("settles a lost response by finding its own tagged comment, never posting twice", async () => {
     const { provider, publisher, intent, body } = setUp();
     provider.creates.push("lose");
-    expect(await publisher.publish(intent, body, target)).toMatchObject({
+    expect(await publisher.publish(intent, body, scope)).toMatchObject({
       state: "uncertain",
       outcome: { reason: "effect-uncertain" },
     });
     expect(provider.comments).toHaveLength(1);
-    expect(await publisher.reconcile(intent, body, target)).toMatchObject({
+    expect(await publisher.reconcile(intent, body, scope)).toMatchObject({
       state: "success",
       outcome: { commentId: 901 },
     });
     expect(provider.comments).toHaveLength(1);
   });
 
-  it("posts again only when a complete list has no comment tagged for the effect", async () => {
+  it("never posts again on reconcile: a comment that is not listed leaves the effect uncertain", async () => {
     const { provider, publisher, intent, body } = setUp();
     provider.creates.push({ status: "unknown" });
-    await publisher.publish(intent, body, target);
-    // Someone quoting the text, or another effect's tag, does not count as this comment.
-    provider.comments.push({ id: 500, body: `> ${body}` });
-    provider.comments.push({ id: 501, body: tagComment(KEY, "comment-other", "x") });
-    provider.lists.push({ status: "failed" });
-    expect(await publisher.reconcile(intent, body, target)).toMatchObject({ state: "uncertain" });
-    provider.lists.push({ status: "listed", comments: [], complete: false });
-    expect(await publisher.reconcile(intent, body, target)).toMatchObject({ state: "uncertain" });
-    expect(provider.comments).toHaveLength(2);
-    expect(await publisher.reconcile(intent, body, target)).toMatchObject({
-      state: "success",
-      outcome: { commentId: 901 },
-    });
-    expect(provider.comments.filter((c) => verifiedEffect(KEY, c.body) === "comment-1")).toHaveLength(1);
+    await publisher.publish(intent, body, scope);
+    expect(provider.comments).toEqual([]);
+    for (const list of [
+      { status: "failed" as const },
+      { status: "listed" as const, comments: [], complete: false },
+      { status: "listed" as const, comments: [], complete: true },
+    ]) {
+      provider.lists.push(list);
+      expect(await publisher.reconcile(intent, body, scope)).toMatchObject({ state: "uncertain" });
+    }
+    // A complete list without it is not proof the lost post did not happen (a list can lag).
+    expect(await publisher.reconcile(intent, body, scope)).toMatchObject({ state: "uncertain" });
+    expect(provider.comments).toEqual([]);
   });
 
-  it("fails a comment the provider refuses, and leaves a rate-limited one pending with its time", async () => {
-    const a = setUp();
-    a.provider.creates.push({ status: "refused" });
-    expect(await a.publisher.publish(a.intent, a.body, target)).toMatchObject({
-      state: "failed",
-      outcome: { reason: "provider-refused" },
+  it("counts only its own account's comment with the exact stored body as the effect", async () => {
+    const { provider, publisher, intent, body } = setUp();
+    provider.creates.push({ status: "unknown" });
+    await publisher.publish(intent, body, scope);
+    // The exact tagged body under another account (a shared token, a copy), a quote, another
+    // effect's tag, the body with no author, and a body tagged for another pull request.
+    provider.comments.push({ id: 500, body, authorId: 777 });
+    provider.comments.push({ id: 501, body: `> ${body}`, authorId: PUBLISHER });
+    provider.comments.push({ id: 502, body: tagComment(KEY, "comment-other", target, "x"), authorId: PUBLISHER });
+    provider.comments.push({ id: 503, body });
+    const elsewhere = tagComment(KEY, "comment-1", { ...target, prNumber: 8 }, renderFeedbackComment(report()));
+    provider.comments.push({ id: 504, body: elsewhere, authorId: PUBLISHER });
+    expect(await publisher.reconcile(intent, body, scope)).toMatchObject({ state: "uncertain" });
+    provider.comments.push({ id: 505, body: body.replace(/\n/g, "\r\n"), authorId: PUBLISHER });
+    expect(await publisher.reconcile(intent, body, scope)).toMatchObject({
+      state: "success",
+      outcome: { commentId: 505 },
     });
-    const b = setUp();
-    b.provider.creates.push({ status: "refused", retryAt: 1_000 });
-    expect(await b.publisher.publish(b.intent, b.body, target)).toEqual({ state: "pending", retryAt: 1_000 });
-    expect(await b.publisher.reconcile(b.intent, b.body, target)).toMatchObject({ state: "success" });
-    expect(b.provider.comments).toHaveLength(1);
+  });
+
+  it("fails a comment the provider refuses, a rate limit included, posting nothing more", async () => {
+    for (const refusal of [{ status: "refused" as const }, { status: "refused" as const, retryAt: 1_000 }]) {
+      const a = setUp();
+      a.provider.creates.push(refusal);
+      expect(await a.publisher.publish(a.intent, a.body, scope)).toMatchObject({
+        state: "failed",
+        outcome: { reason: "provider-refused" },
+      });
+      expect(await a.publisher.reconcile(a.intent, a.body, scope)).toMatchObject({ state: "failed" });
+      expect(a.provider.comments).toEqual([]);
+    }
   });
 
   it("treats a port that throws as an unknown answer", async () => {
     const { provider, publisher, intent, body } = setUp();
     provider.port.create = () => Promise.reject(new Error("socket hang up"));
-    expect(await publisher.publish(intent, body, target)).toMatchObject({ state: "uncertain" });
+    expect(await publisher.publish(intent, body, scope)).toMatchObject({ state: "uncertain" });
+  });
+
+  describe("authority at the effect boundary", () => {
+    it("holds a new comment whose authority is gone, changed or refusing, posting nothing", async () => {
+      const cases: [FeedbackCommentAuthority | undefined, string][] = [
+        [undefined, "binding-not-current"],
+        [{ ...granted, prNumber: 8 }, "repository-mismatch"],
+        [{ ...granted, repositoryId: 43 }, "repository-mismatch"],
+        [{ ...granted, bindingRevision: 2 }, "binding-not-current"],
+        [{ ...granted, refusal: "pr-not-open" }, "pr-not-open"],
+      ];
+      for (const [now, reason] of cases) {
+        const { provider, publisher, intent, body } = setUp();
+        expect(
+          await publisher.publish(
+            intent,
+            body,
+            scopeOf(() => now),
+          ),
+        ).toMatchObject({
+          state: "held",
+          outcome: { reason },
+        });
+        expect(provider.comments).toEqual([]);
+      }
+    });
+
+    it("reads the authority again right before the post: a change since the first read holds it", async () => {
+      for (const change of [
+        { bindingRevision: 2 },
+        { publisherAccountId: 9 },
+        { refusal: "binding-disabled" as const },
+      ]) {
+        const { provider, publisher, intent, body } = setUp();
+        let reads = 0;
+        const result = await publisher.publish(
+          intent,
+          body,
+          scopeOf(() => (++reads === 1 ? granted : { ...granted, ...change })),
+        );
+        expect(result).toMatchObject({ state: "held" });
+        expect(reads).toBe(2);
+        expect(provider.comments).toEqual([]);
+      }
+    });
+
+    it("posts only to the intent's own pull request, whatever the authority says of others", async () => {
+      const { provider, publisher, intent, body } = setUp();
+      const posted: CommentTarget[] = [];
+      const create = provider.port.create.bind(provider.port);
+      provider.port.create = (where, text) => {
+        posted.push(where);
+        return create(where, text);
+      };
+      await publisher.publish(intent, body, scope);
+      expect(posted).toEqual([target]);
+    });
+
+    it("does not read another pull request for an open comment, and leaves it open", async () => {
+      const { outbox, provider, publisher, intent, body } = setUp();
+      await outbox.recordIntent("github-42", intent);
+      let listed = 0;
+      provider.port.list = async () => {
+        listed++;
+        return { status: "failed" };
+      };
+      for (const now of [undefined, { ...granted, prNumber: 8 }]) {
+        const result = await publisher.reconcile(
+          intent,
+          body,
+          scopeOf(() => now),
+        );
+        expect(result).toMatchObject({ state: "pending" });
+        expect(result.blocked).toBeDefined();
+      }
+      expect(listed).toBe(0);
+    });
+
+    it("refuses the post when the publisher lease was lost after the intent", async () => {
+      const inbox = new InMemoryDurableInbox(FeedbackEffectRecordSchema);
+      const mine = await inbox.acquireFence("github-42", "publisher-a");
+      const { outbox, provider, publisher, intent, body } = setUp(() => ({ fence: mine }), inbox);
+      let reads = 0;
+      const stolen = scopeOf(() => {
+        // Another daemon takes the lease once the intent is durable, before the post.
+        if (++reads === 2) void inbox.acquireFence("github-42", "publisher-b");
+        return granted;
+      });
+      await expect(publisher.publish(intent, body, stolen)).rejects.toMatchObject({
+        code: "REVISION_STALE",
+        details: { reason: "fence-stale" },
+      });
+      expect(provider.comments).toEqual([]);
+      expect(await outbox.get("github-42", "comment-1")).toMatchObject({ state: "pending" });
+
+      let leased = true;
+      const guarded = setUp(() => ({
+        guard: () => {
+          if (!leased) throw new Error("publisher lease lost");
+        },
+      }));
+      let guardedReads = 0;
+      await expect(
+        guarded.publisher.publish(
+          guarded.intent,
+          guarded.body,
+          scopeOf(() => {
+            if (++guardedReads === 2) leased = false;
+            return granted;
+          }),
+        ),
+      ).rejects.toThrow(/lease lost/);
+      expect(guarded.provider.comments).toEqual([]);
+    });
   });
 });
