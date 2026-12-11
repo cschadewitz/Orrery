@@ -3,7 +3,8 @@
  * `<store>/peers/<scopeId>.jsonl`, holding participants and messages together so that one lock
  * gives one order for registration, admission, quota counts and fencing.
  *
- * Every event carries the `seq` it was appended at (gap-free from 0) and when (`at`, ISO 8601).
+ * Every event carries the `seq` it was appended at (gap-free from 0) and when (`at`, ISO 8601
+ * with an offset, `PeerTimeSchema`; every time in an event is checked, not trusted).
  * The reducer (reducer.ts) checks each against the state it follows before the store appends it
  * with `appendDurableUnique`, so a stored journal always replays; an event that does not apply is
  * refused with `PEER_INVALID` (or a more specific peer code) and writes nothing.
@@ -13,6 +14,7 @@
  * Node-free: re-exported by `@orrery/core/schemas`.
  */
 import { z } from "zod";
+import { PeerTimeSchema } from "./time.js";
 import { PeerClaimIdSchema, PeerMessageIdSchema, PeerParticipantIdSchema } from "./ids.js";
 import {
   PeerAttemptSchema,
@@ -30,7 +32,7 @@ export const PEER_JOURNAL_VERSION = 1;
 const base = {
   seq: z.number().int().min(0),
   /** ISO 8601. */
-  at: z.string().min(1),
+  at: PeerTimeSchema,
 };
 
 const generation = z.number().int().min(1);
@@ -85,7 +87,7 @@ export const PeerEventSchema = z.discriminatedUnion("type", [
     via: PeerDeliveredViaSchema,
     messageIds: z.array(PeerMessageIdSchema).min(1),
     /** ISO 8601. */
-    deadline: z.string().min(1),
+    deadline: PeerTimeSchema,
   }),
   /**
    * A claim lapsed (its deadline passed, its generation advanced, or its send's outcome is
@@ -98,7 +100,7 @@ export const PeerEventSchema = z.discriminatedUnion("type", [
     recipient: PeerParticipantIdSchema,
     claimId: PeerClaimIdSchema,
     /** ISO 8601. */
-    notBefore: z.string().min(1),
+    notBefore: PeerTimeSchema,
     /** The claim may have reached the agent (a crash between hand-over and receipt). */
     mayHaveReached: z.boolean(),
   }),
@@ -120,15 +122,26 @@ export const PeerEventSchema = z.discriminatedUnion("type", [
     messageIds: z.array(PeerMessageIdSchema).min(1),
   }),
   /** Cancelled before receipt, for the recipients listed (every live one when absent). */
-  z.object({
-    ...base,
-    type: z.literal("message.cancelled"),
-    messageId: PeerMessageIdSchema,
-    by: PeerCancelledBySchema,
-    /** The operator who cancelled, for `by: operator`. Kept for the audit log; never shown to agents. */
-    principalId: z.string().min(1).optional(),
-    recipients: z.array(PeerParticipantIdSchema).min(1).optional(),
-  }),
+  z
+    .object({
+      ...base,
+      type: z.literal("message.cancelled"),
+      messageId: PeerMessageIdSchema,
+      by: PeerCancelledBySchema,
+      /**
+       * The operator who cancelled: required for `by: operator`, absent for `by: sender`. Kept for
+       * the audit log, so an operator's cancel is bound to an identity, not only a role; never shown
+       * to agents.
+       */
+      principalId: z.string().min(1).optional(),
+      recipients: z.array(PeerParticipantIdSchema).min(1).optional(),
+    })
+    .superRefine((event, ctx) => {
+      if (event.by === "operator" && event.principalId === undefined)
+        ctx.addIssue({ code: "custom", path: ["principalId"], message: "an operator's cancel names the operator" });
+      if (event.by === "sender" && event.principalId !== undefined)
+        ctx.addIssue({ code: "custom", path: ["principalId"], message: "a sender's cancel names no principal" });
+    }),
   /** Its time to live passed before receipt, for the recipients listed. Appended by the sweeper. */
   z.object({
     ...base,
