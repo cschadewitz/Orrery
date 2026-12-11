@@ -30,6 +30,11 @@ import {
   UiViewsPinParamsSchema,
   UiViewsRenameParamsSchema,
   UiViewsSaveParamsSchema,
+  UI_GRANTS,
+  UI_MANAGE_METHODS,
+  UI_METHOD_GRANTS,
+  UI_PROPOSE_METHODS,
+  UI_PROPOSER_GRANTS,
   legacyOperations,
   parseNotification,
 } from "@orrery/protocol";
@@ -39,7 +44,7 @@ const accepts = (schema: { safeParse(value: unknown): { success: boolean } }, va
   schema.safeParse(value).success;
 
 describe("the view methods", () => {
-  it("are ten ui methods at 2.141, four reads and six writes, with the data query of 2.142 beside them", () => {
+  it("are ten ui methods at 2.141, four reads, one proposal and five decisions, with the data query of 2.142 beside them", () => {
     expect(PROTOCOL_VERSION).toEqual({ major: 2, minor: 142 });
     expect(UI_VIEW_READ_METHODS).toEqual(["ui.views.list", "ui.views.get"]);
     expect(UI_DATA_METHODS).toEqual(["ui.data.query"]);
@@ -54,6 +59,14 @@ describe("the view methods", () => {
     ]);
     expect(UI_METHODS).toEqual([...UI_READ_METHODS, ...UI_WRITE_METHODS]);
     expect(new Set(UI_METHODS).size).toBe(11);
+    // Each method needs exactly one grant, and proposing is not keeping (ADR 0016, "Authority").
+    expect(UI_PROPOSE_METHODS).toEqual(["ui.views.save"]);
+    expect(UI_MANAGE_METHODS).toEqual(UI_WRITE_METHODS.filter((method) => method !== "ui.views.save"));
+    expect(UI_GRANTS).toEqual(["ui.read", "ui.propose", "ui.manage", "ui.data.read"]);
+    expect(Object.values(UI_METHOD_GRANTS).flat().sort()).toEqual([...UI_METHODS].sort());
+    expect(UI_PROPOSER_GRANTS).toEqual(["ui.read", "ui.propose"]);
+    const proposer = UI_PROPOSER_GRANTS.flatMap((grant) => [...UI_METHOD_GRANTS[grant]]);
+    for (const method of UI_MANAGE_METHODS) expect(proposer).not.toContain(method);
     // None is in the list a client from before 2.37 is given.
     expect(legacyOperations([...UI_METHODS])).toEqual([]);
     for (const method of UI_METHODS) expect(DISCOVERY_ADDED_AFTER_2_36).toContain(method);
@@ -81,21 +94,24 @@ describe("the view methods", () => {
   it("take a save as a new view or as a revision over the one the writer read", () => {
     const spec = UI_EXAMPLE_SPEC;
     expect(accepts(UiViewsSaveParamsSchema, { spec })).toBe(true);
-    expect(accepts(UiViewsSaveParamsSchema, { spec, note: "First cut.", surface: "tool" })).toBe(true);
+    expect(accepts(UiViewsSaveParamsSchema, { spec, note: "First cut." })).toBe(true);
     expect(accepts(UiViewsSaveParamsSchema, { viewId: VIEW, expectedRevision: 2, spec })).toBe(true);
     // One without the other is neither.
     expect(accepts(UiViewsSaveParamsSchema, { viewId: VIEW, spec })).toBe(false);
     expect(accepts(UiViewsSaveParamsSchema, { expectedRevision: 2, spec })).toBe(false);
     // The spec is whatever JSON arrives: the validator decides, not the params schema.
     expect(accepts(UiViewsSaveParamsSchema, { spec: { anything: true } })).toBe(true);
-    // No author, owner or activation rides along, and a surface names itself as a tool or not at all.
+    // No author, owner, activation, surface, route or authority rides along: who saved it is the
+    // daemon's to read from the call it verified.
     for (const extra of [
       { author: { kind: "person" } },
       { owner: "casey" },
       { activate: true },
       { title: "x" },
+      { surface: "tool" },
       { surface: "person" },
-      { surface: "client" },
+      { authority: "owner" },
+      { credentialId: "cred" },
       { via: { threadId: "t" } },
     ])
       expect(accepts(UiViewsSaveParamsSchema, { spec, ...extra })).toBe(false);

@@ -10,9 +10,15 @@
  *   answers exactly as one that does not exist, on every method, with the same error.
  * - **A spec is validated before it is written and again when it is read.** `validateUiSpec` is
  *   the only thing that decides what a spec is; core carries it as opaque sealed JSON.
- * - **A save never changes what the person sees.** It appends a revision, recorded as the
- *   person's or as agent-authored (a tool surface); only the person's own `activate` moves the
- *   current revision, and only their own call keeps, pins, renames or deletes.
+ * - **A save never changes what the person sees.** It appends a revision; only the person's own
+ *   `activate` moves the current revision, and only their own call keeps, pins, renames or
+ *   deletes.
+ * - **Who wrote what comes from the verified call** (`UiCaller`, caller.ts; ADR 0016,
+ *   "Authority"). A save is recorded as the person's only when the call carries owner authority
+ *   (the credential holds `ui.manage`, on the person's own client) and as an agent's otherwise,
+ *   with the credential it came through. No params say either. The guard refuses a proposer
+ *   every method but the reads and `save`; this service refuses again, so a lifecycle change is
+ *   never written for a caller without owner authority.
  * - **Bounded.** 100 views and 20 drafts an owner, 50 revisions a view (the journal drops the
  *   oldest that is neither current nor latest), and a draft nobody kept is removed 14 days after
  *   it last changed.
@@ -57,7 +63,9 @@ import {
   type UiViewsSaveResult,
 } from "@orrery/protocol";
 import { UI_VIEW_PURGE_REMAINS, type UiViewJournal, type UiViewPurgeResult } from "@orrery/store";
+import { authForbidden } from "../auth/errors.js";
 import type { UiChangeSource } from "../subscriptions.js";
+import type { UiCaller } from "./caller.js";
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 /** How often a running daemon looks for drafts that expired. */
@@ -107,6 +115,35 @@ const missing = (viewId: string): OrreryError => invalid("missing", `no view ${v
 function required(actor: MutationActor | undefined): MutationActor {
   if (!actor) throw new OrreryError("NOT_SUPPORTED", "views need an authenticated caller");
   return actor;
+}
+
+/** The same for a write, which needs to know what the caller may do as well as who it is. */
+function requiredCaller(caller: UiCaller | undefined): UiCaller {
+  required(caller?.actor);
+  return caller!;
+}
+
+const credentialOf = ({ actor }: UiCaller) => (actor.credentialId ? { credentialId: actor.credentialId } : {});
+
+/**
+ * The author of a save, from the verified caller: the person with owner authority, an agent
+ * without it. The credential the call came through is recorded either way.
+ */
+function authorOf(caller: UiCaller): Extract<UiViewAuthor, { kind: "person" | "agent" }> {
+  const principal = caller.actor.principalId;
+  return caller.authority === "owner"
+    ? { kind: "person", principal, ...credentialOf(caller) }
+    : { kind: "agent", principal, ...credentialOf(caller) };
+}
+
+/**
+ * The person behind one of their own decisions (activate, pin, unpin, rename, delete). The guard
+ * has required `ui.manage`; this refuses again, so no such event is written for a proposer.
+ */
+function personOf(caller: UiCaller | undefined): Extract<UiViewAuthor, { kind: "person" }> {
+  const who = requiredCaller(caller);
+  if (who.authority !== "owner") throw authForbidden();
+  return { kind: "person", principal: who.actor.principalId, ...credentialOf(who) };
 }
 
 type Live = UiViewState & { view: UiView };
@@ -238,14 +275,16 @@ export class UiViewService {
 
   // Writes. Each is the caller's own, over a view the caller owns.
 
-  async save(params: UiViewsSaveParams, actor: MutationActor | undefined): Promise<UiViewsSaveResult> {
-    const owner = required(actor).principalId;
+  async save(params: UiViewsSaveParams, caller: UiCaller | undefined): Promise<UiViewsSaveResult> {
+    const who = requiredCaller(caller);
+    const owner = who.actor.principalId;
     // Before anything is read or queued: a spec that does not validate changes nothing.
     const check = validateUiSpec(params.spec);
     if (!check.ok) throw refusedSpec(check.issues);
     const { spec, digest } = sealUiSpec(check.spec);
-    const author: UiViewAuthor =
-      params.surface === "tool" ? { kind: "agent", principal: owner } : { kind: "person", principal: owner };
+    // From the call the guard verified and nothing the request said: the person's own save only
+    // with owner authority, an agent's for every other caller. Neither moves the current revision.
+    const author = authorOf(who);
     const note = params.note === undefined ? {} : { note: params.note };
 
     return this.write(async () => {
@@ -286,27 +325,29 @@ export class UiViewService {
     });
   }
 
-  activate(params: UiViewsActivateParams, actor: MutationActor | undefined): Promise<UiViewResult> {
-    return this.change(actor, params.viewId, { type: "view.activated", payload: { revision: params.revision } });
+  activate(params: UiViewsActivateParams, caller: UiCaller | undefined): Promise<UiViewResult> {
+    return this.change(caller, params.viewId, { type: "view.activated", payload: { revision: params.revision } });
   }
 
-  pin(params: UiViewsPinParams, actor: MutationActor | undefined): Promise<UiViewResult> {
-    return this.change(actor, params.viewId, { type: "view.pinned", payload: {} });
+  pin(params: UiViewsPinParams, caller: UiCaller | undefined): Promise<UiViewResult> {
+    return this.change(caller, params.viewId, { type: "view.pinned", payload: {} });
   }
 
-  unpin(params: UiViewsPinParams, actor: MutationActor | undefined): Promise<UiViewResult> {
-    return this.change(actor, params.viewId, { type: "view.unpinned", payload: {} });
+  unpin(params: UiViewsPinParams, caller: UiCaller | undefined): Promise<UiViewResult> {
+    return this.change(caller, params.viewId, { type: "view.unpinned", payload: {} });
   }
 
-  rename(params: UiViewsRenameParams, actor: MutationActor | undefined): Promise<UiViewResult> {
-    return this.change(actor, params.viewId, { type: "view.renamed", payload: { title: params.title } });
+  rename(params: UiViewsRenameParams, caller: UiCaller | undefined): Promise<UiViewResult> {
+    return this.change(caller, params.viewId, { type: "view.renamed", payload: { title: params.title } });
   }
 
-  async delete(params: UiViewsDeleteParams, actor: MutationActor | undefined): Promise<UiViewsDeleteResult> {
-    const owner = required(actor).principalId;
+  async delete(params: UiViewsDeleteParams, caller: UiCaller | undefined): Promise<UiViewsDeleteResult> {
+    // Before the view is looked for: a proposer learns nothing about a view by asking to delete it.
+    const person = personOf(caller);
+    const owner = person.principal;
     return this.write(async () => {
       this.owned(owner, params.viewId);
-      const purged = await this.remove(params.viewId, { kind: "person", principal: owner }, undefined);
+      const purged = await this.remove(params.viewId, person, undefined);
       return {
         viewId: params.viewId,
         purged: purged.rewritten,
@@ -362,7 +403,7 @@ export class UiViewService {
   // Internals.
 
   private change(
-    actor: MutationActor | undefined,
+    caller: UiCaller | undefined,
     viewId: string,
     event: Omit<
       Extract<UiViewEventInput, { type: `view.${"activated" | "pinned" | "unpinned" | "renamed"}` }>,
@@ -370,9 +411,10 @@ export class UiViewService {
     >,
   ): Promise<UiViewResult> {
     return this.write(async () => {
-      const owner = required(actor).principalId;
-      this.owned(owner, viewId);
-      const input = { ...event, author: { kind: "person", principal: owner } } as UiViewEventInput;
+      // Before the view is looked for: a proposer learns nothing about a view by asking to change it.
+      const person = personOf(caller);
+      this.owned(person.principal, viewId);
+      const input = { ...event, author: person } as UiViewEventInput;
       const state = await this.append(viewId, input);
       return { view: this.summary(state), asOf: this.now().toISOString() };
     });
