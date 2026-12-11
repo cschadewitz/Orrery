@@ -47,16 +47,18 @@ export const listOrder = (views: readonly UiViewSummary[]): readonly UiViewSumma
 /**
  * Who saved a revision, as the frame and a note's lead-in say it ("Designed by …", "Note from
  * …"). The daemon records the author from the call it verified, never from the spec or the
- * request: `agent` is any save by a caller that may only propose. One the daemon's coordinator
- * gateway bound to a thread is the coordinator's; any other proposer (a credential without
- * `ui.manage`) is "an agent", because that is all the record says.
+ * request: `agent` is any save by a caller that may only propose, with the route the daemon
+ * verified (`via.route`). One that came through the daemon's coordinator gateway is the
+ * coordinator's, whether or not it names a thread; any other route (`credential`: a credential
+ * without `ui.manage`), or a record with no route, is "an agent", because that is all the
+ * record says.
  */
 export function authorWords(author: ViewAuthor): string {
   switch (author.kind) {
     case "person":
       return "you";
     case "agent":
-      return author.via?.threadId === undefined ? "an agent" : "the coordinator";
+      return author.via?.route === "coordinator" ? "the coordinator" : "an agent";
     case "system":
       return "Orrery";
   }

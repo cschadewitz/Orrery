@@ -46,7 +46,11 @@ export const VIEWS_AS_OF = "2026-12-10T14:02:00.000Z";
 
 export const PERSON = { kind: "person", principal: "local-client" } as const;
 export const AGENT = { kind: "agent", principal: "local-client" } as const;
-export const COORDINATOR = { kind: "agent", principal: "local-client", via: { threadId: "thr_1" } } as const;
+export const COORDINATOR = {
+  kind: "agent",
+  principal: "local-client",
+  via: { route: "coordinator", threadId: "thr_1" },
+} as const;
 
 export const ACTIVE_ID = "view_01M4M9J2Q7T3ZC5H8XN4W6KD2B";
 export const DRAFT_ID = "view_01M4M9J2Q7T3ZC5H8XN4W6KD3C";

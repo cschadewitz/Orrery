@@ -21,7 +21,11 @@ import {
 
 const PERSON: ViewAuthor = { kind: "person", principal: "person:local" };
 const AGENT: ViewAuthor = { kind: "agent", principal: "agent:helper" };
-const COORDINATOR: ViewAuthor = { kind: "agent", principal: "agent:coordinator", via: { threadId: "thread_1" } };
+const COORDINATOR: ViewAuthor = {
+  kind: "agent",
+  principal: "agent:coordinator",
+  via: { route: "coordinator", threadId: "thread_1" },
+};
 const SYSTEM: ViewAuthor = { kind: "system" };
 
 const AT = "2026-12-01T10:00:00.000Z";
@@ -70,6 +74,12 @@ describe("authorWords", () => {
     expect(authorWords(PERSON)).toBe("you");
     expect(authorWords(AGENT)).toBe("an agent");
     expect(authorWords(COORDINATOR)).toBe("the coordinator");
+    /* The route the daemon verified decides, not whether the record names a thread. */
+    expect(authorWords({ kind: "agent", principal: "agent:coordinator", via: { route: "coordinator" } })).toBe(
+      "the coordinator",
+    );
+    expect(authorWords({ kind: "agent", principal: "agent:x", via: { route: "credential" } })).toBe("an agent");
+    expect(authorWords({ kind: "agent", principal: "agent:x", via: { threadId: "thread_1" } })).toBe("an agent");
     expect(authorWords({ kind: "agent", principal: "agent:x", via: { actionId: "action_1" } })).toBe("an agent");
     expect(authorWords(SYSTEM)).toBe("Orrery");
     expect([PERSON, AGENT, COORDINATOR, SYSTEM].map(agentAuthored)).toEqual([false, true, true, false]);
