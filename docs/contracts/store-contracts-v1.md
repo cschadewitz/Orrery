@@ -194,6 +194,11 @@ Nothing writes it while the flag is off.
   a replay of the stored one returns it. The writer writes one only after a complete scan.
 - **Consumers and fencing:** the base's. `pending(repositoryId, consumer)` and `advance` see
   observations only. After `acquireFence`, every write needs the current fence.
+- **Another writer's unsettled tail:** a write the base refuses as `tail-unsettled` settles that
+  record with the caller's own fence and guard (`settleTail`) and is made once more, so it is
+  decided against the log that includes it; with the caller's `expectedSeq` that is then
+  `REVISION_STALE` (`moved`). `acquireFence` settles it only as a takeover, with a guard that
+  passes; without one a fenced log refuses (`fence-required`) and nothing changes.
 - **Readers never write:** every read is a read of the log, with nothing cached or repaired.
 - **Durability, storage, bounds, retention:** the base's. No table, migration or format epoch.
   Records hold no reviewer text, only ids, digests, states and reason codes.
