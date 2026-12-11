@@ -57,6 +57,8 @@ import {
   credentialSecretUse,
   credentialPeerAuthority,
   loopbackPeerAuthority,
+  peerTokenLifecycle,
+  SessionTokenStore,
   peerAuditSink,
   plainRuleJudgeSource,
   inspectJudgeBudget,
@@ -291,14 +293,15 @@ interface Command {
 }
 export const commands: Record<string, Command> = {
   mcp: {
-    help: "mcp [--endpoint <url>] [--token-env <name>]  Serve the daemon's tools to an MCP client over stdio.",
+    help: "mcp [--endpoint <url>] [--token-env <name>] [--toolset operator|peers]  Serve the daemon's tools to an MCP client over stdio.",
     usage:
-      "Connects to a running daemon with a credential you supply; it does not start a daemon.\n--endpoint <url> (or ORRERY_DAEMON_URL) selects the daemon; --token-env <name> names the environment variable holding the credential (default ORRERY_MCP_TOKEN).\n",
+      "Connects to a running daemon with a credential you supply; it does not start a daemon.\n--endpoint <url> (or ORRERY_DAEMON_URL) selects the daemon; --token-env <name> names the environment variable holding the credential (default ORRERY_MCP_TOKEN).\n--toolset peers (incubating peer-collaboration) is the one Orrery starts beside an agent session itself: it takes a session token from ORRERY_SESSION_TOKEN or ORRERY_SESSION_TOKEN_FD, reaches only a loopback daemon, and serves that session's peer tools.\n",
     async run(ctx) {
       const ended = new Promise<void>((resolve) => process.stdin.once("end", resolve));
       const handle = await mcpCommand({
         ...(typeof ctx.flags.endpoint === "string" ? { endpoint: ctx.flags.endpoint } : {}),
         ...(typeof ctx.flags["token-env"] === "string" ? { tokenEnv: ctx.flags["token-env"] } : {}),
+        ...(typeof ctx.flags.toolset === "string" ? { toolset: ctx.flags.toolset } : {}),
       });
       await ended;
       await handle.close();
@@ -1254,9 +1257,15 @@ async function serveDaemon(ctx: CommandContext, installedPluginRelease?: Install
   // the store's mailbox journal, under each run owner's live `peers.use`, recovered before any run
   // is driven again. Not built with the flag off or on a read-only daemon; refused on a store that
   // cannot keep a mailbox durably.
+  // Session capability tokens for the stdio shim (#1855): in memory, digests only; a participant's
+  // new generation or close revokes its tokens. Served on /session-rpc once the peer tool handlers
+  // are wired beside it.
+  const sessionTokens = new SessionTokenStore();
+  app.sessionTokens = sessionTokens;
   app.peers = readOnly
     ? undefined
     : createPeerRuntime({
+        onLifecycle: peerTokenLifecycle(sessionTokens),
         stores: app.orchestrator.stores,
         orchestrator: app.orchestrator,
         collaboration: () => app.generations.effectiveConfig().collaboration,
@@ -1637,6 +1646,7 @@ async function serveDaemon(ctx: CommandContext, installedPluginRelease?: Install
   if (continuationTimer) clearInterval(continuationTimer);
   consolidator?.close();
   await app.peers?.stop();
+  app.sessionTokens?.revokeAll();
   await recoveringContinuations;
   liveRuntime?.close();
   hostResources?.close();

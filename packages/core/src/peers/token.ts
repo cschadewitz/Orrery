@@ -1,4 +1,10 @@
 /**
+ * Implemented generically by the daemon's session capability tokens
+ * (`packages/daemon/src/auth/session-tokens.ts`): a peer participant is one subject kind
+ * (`peer-participant`) of the `peers` toolset, served by `orrery mcp --toolset peers` over
+ * `/session-rpc`. The token's secret goes in `ORRERY_SESSION_TOKEN` (`SESSION_TOKEN_ENV` in
+ * `@orrery/protocol`); the shapes below describe the same rules.
+ *
  * The participant capability token (#1855, ADR 0013 "The stdio shim"): what lets `orrery peers-mcp`,
  * a stdio MCP server launched beside an ACP agent that cannot take Orrery's tools over ACP, make
  * that participant's five peer tool calls and nothing else.
@@ -22,9 +28,9 @@ import { PeerParticipantIdSchema, PeerScopeIdSchema, PeerTokenIdSchema } from ".
 import { PeerTimeSchema } from "./time.js";
 
 /** The environment variable that hands the shim its token's secret. */
-export const PEER_TOKEN_ENV = "ORRERY_PEER_TOKEN";
+export const PEER_TOKEN_ENV = "ORRERY_SESSION_TOKEN";
 /** Instead of `PEER_TOKEN_ENV`: the number of an inherited file descriptor to read the secret from, once. */
-export const PEER_TOKEN_FD_ENV = "ORRERY_PEER_TOKEN_FD";
+export const PEER_TOKEN_FD_ENV = "ORRERY_SESSION_TOKEN_FD";
 /** How long one token lives before it must be renewed. */
 export const PEER_TOKEN_TTL_MS = 10 * 60_000;
 /** What a token may do: the five peer tool calls, nothing else. */

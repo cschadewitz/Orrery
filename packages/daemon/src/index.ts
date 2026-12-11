@@ -54,3 +54,5 @@ export * from "./delegation/index.js";
 export * from "./judge-budget.js";
 export * from "./plain-rule-judge.js";
 export * from "./judge-status.js";
+export * from "./session-rpc.js";
+export * from "./peers-toolset.js";
