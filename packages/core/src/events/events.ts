@@ -672,6 +672,12 @@ export const OrreryEventSchema = z.discriminatedUnion("type", [
        * without one; a reader must not turn that into an empty string on screen.
        */
       note: z.string().optional(),
+      /**
+       * The retry journal operation of the keyed `operator.answer` that recorded this answer
+       * (#474). A retry of that command after a lost reply finds its own answer by it instead
+       * of answering again. Absent on every other answer; an older reader ignores it.
+       */
+      commandId: z.string().min(1).optional(),
     }),
   ),
 ]);

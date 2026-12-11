@@ -49,6 +49,7 @@ export const operatorMutationParams = {
       resume: false,
     },
   },
+  "operator.commandStatus": { target: operatorTarget, command: "answer", idempotencyKey: "retained-intent" },
   "operator.continueRun": {
     target: operatorTarget,
     command: { runId: "run", expectedBoundary: "opaque" },
