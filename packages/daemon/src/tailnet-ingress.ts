@@ -1,6 +1,9 @@
 /**
  * The tailnet ingress socket (#1644): where the second, opt-in listener lives that only
  * `tailscale serve` is configured to reach (`tailscale serve --https=443 unix:<socket>`).
+ * The same socket, under the name "proxy socket" (#1863), is what a TLS-terminating sidecar
+ * reaches when the daemon runs in a container: a Tailscale or Caddy container that shares the
+ * socket's directory as a volume and runs as root or as the daemon's own user.
  *
  * Linux only - serve proxies to Unix sockets on Linux and macOS, and daemon hosts are Linux.
  * Everything here fails closed: a directory that is not the daemon user's private directory,
@@ -29,6 +32,8 @@ export interface IngressSocketChecks {
   uid?: number | undefined;
   /** The stale-socket probe's deadline; tests shorten it. */
   probeDeadlineMs?: number | undefined;
+  /** What the listener is called in a refusal: "tailnet ingress" (the default) or "proxy socket". */
+  label?: string | undefined;
 }
 
 /**
@@ -37,18 +42,17 @@ export interface IngressSocketChecks {
  */
 export async function prepareIngressSocket(socketPath: string, checks: IngressSocketChecks = {}): Promise<string> {
   const platform = checks.platform ?? process.platform;
-  if (platform !== "linux")
-    throw new DaemonSecurityError("the tailnet ingress listener is available on Linux hosts only");
-  if (!isAbsolute(socketPath))
-    throw new DaemonSecurityError(`tailnet ingress socket '${socketPath}' is not an absolute path`);
+  const label = checks.label ?? "tailnet ingress";
+  if (platform !== "linux") throw new DaemonSecurityError(`the ${label} listener is available on Linux hosts only`);
+  if (!isAbsolute(socketPath)) throw new DaemonSecurityError(`${label} socket '${socketPath}' is not an absolute path`);
   const path = resolve(socketPath);
   if (Buffer.byteLength(path) > MAX_SOCKET_PATH_BYTES)
-    throw new DaemonSecurityError(`tailnet ingress socket '${path}' is longer than a Unix socket path may be`);
+    throw new DaemonSecurityError(`${label} socket '${path}' is longer than a Unix socket path may be`);
   const uid = checks.uid ?? process.getuid?.();
   if (uid === undefined) throw new DaemonSecurityError("cannot tell which user the daemon runs as");
 
-  await checkPrivateDirectory(dirname(path), uid);
-  await clearStaleSocket(path, uid, checks.probeDeadlineMs ?? PROBE_DEADLINE_MS);
+  await checkPrivateDirectory(dirname(path), uid, label);
+  await clearStaleSocket(path, uid, checks.probeDeadlineMs ?? PROBE_DEADLINE_MS, label);
   return path;
 }
 
@@ -58,24 +62,22 @@ export async function prepareIngressSocket(socketPath: string, checks: IngressSo
  * that user or root and not group- or world-writable, except a root-owned sticky directory
  * such as `/tmp`, whose entries only their owners can rename.
  */
-async function checkPrivateDirectory(dir: string, uid: number): Promise<void> {
+async function checkPrivateDirectory(dir: string, uid: number, label: string): Promise<void> {
   const own = await lstat(dir).catch(() => undefined);
-  if (!own?.isDirectory())
-    throw new DaemonSecurityError(`tailnet ingress directory '${dir}' is not an existing directory`);
-  if (own.uid !== uid)
-    throw new DaemonSecurityError(`tailnet ingress directory '${dir}' is not owned by the daemon's user`);
+  if (!own?.isDirectory()) throw new DaemonSecurityError(`${label} directory '${dir}' is not an existing directory`);
+  if (own.uid !== uid) throw new DaemonSecurityError(`${label} directory '${dir}' is not owned by the daemon's user`);
   if ((own.mode & 0o077) !== 0)
-    throw new DaemonSecurityError(`tailnet ingress directory '${dir}' must be private (mode 0700)`);
+    throw new DaemonSecurityError(`${label} directory '${dir}' must be private (mode 0700)`);
   for (let parent = dirname(dir), child = dir; parent !== child; child = parent, parent = dirname(parent)) {
     const st = await lstat(parent).catch(() => undefined);
     if (!st?.isDirectory())
-      throw new DaemonSecurityError(`'${parent}' above the tailnet ingress directory is not a real directory`);
+      throw new DaemonSecurityError(`'${parent}' above the ${label} directory is not a real directory`);
     if (st.uid !== uid && st.uid !== 0)
-      throw new DaemonSecurityError(`'${parent}' above the tailnet ingress directory is owned by another user`);
+      throw new DaemonSecurityError(`'${parent}' above the ${label} directory is owned by another user`);
     const sharedWritable = (st.mode & 0o022) !== 0;
     const rootSticky = st.uid === 0 && (st.mode & 0o1000) !== 0;
     if (sharedWritable && !rootSticky)
-      throw new DaemonSecurityError(`'${parent}' above the tailnet ingress directory is writable by other users`);
+      throw new DaemonSecurityError(`'${parent}' above the ${label} directory is writable by other users`);
   }
 }
 
@@ -88,10 +90,10 @@ async function checkPrivateDirectory(dir: string, uid: number): Promise<void> {
  * daemon's user, so only that user or root could swap the entry between the last check and
  * the unlink.
  */
-async function clearStaleSocket(path: string, uid: number, deadlineMs: number): Promise<void> {
+async function clearStaleSocket(path: string, uid: number, deadlineMs: number, label: string): Promise<void> {
   const st = await lstat(path).catch((e: NodeJS.ErrnoException) => {
     if (e.code === "ENOENT") return undefined;
-    throw new DaemonSecurityError(`cannot inspect tailnet ingress socket '${path}': ${e.code ?? e.message}`);
+    throw new DaemonSecurityError(`cannot inspect ${label} socket '${path}': ${e.code ?? e.message}`);
   });
   if (!st) return;
   if (!st.isSocket()) throw new DaemonSecurityError(`'${path}' exists and is not a socket; refusing to replace it`);
