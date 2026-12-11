@@ -30,6 +30,7 @@ import {
 } from "@orrery/core";
 import { LocalWorkspaceProvider, Orchestrator, PausingHumanInput, SessionSlots } from "@orrery/engine";
 import {
+  CoordinatorActionsListResultSchema,
   CoordinatorThreadResultSchema,
   OperatorControlSessionResultSchema,
   OperatorLiveSessionResultSchema,
@@ -49,7 +50,7 @@ import {
   orchestratorResolver,
   type Principal,
 } from "../src/auth/index.js";
-import { CoordinatorGateway } from "../src/coordinator/index.js";
+import { CoordinatorGateway, type CoordinatorApprovals } from "../src/coordinator/index.js";
 
 const WORKFLOWS = [
   `
@@ -96,7 +97,7 @@ afterEach(async () => {
   vi.unstubAllEnvs();
 });
 
-async function setup(opts: { kinds?: LiveSessionControl["kind"][] } = {}) {
+async function setup(opts: { kinds?: LiveSessionControl["kind"][]; approvals?: CoordinatorApprovals } = {}) {
   const clock = new FakeClock();
   const stores = memoryStores(clock);
   const applied: LiveSessionControl[] = [];
@@ -180,7 +181,12 @@ async function setup(opts: { kinds?: LiveSessionControl["kind"][] } = {}) {
     coordinatorSource: {
       service: {
         journal,
-        config: () => ({ agent: coordinatorAgent.id, maxLiveSessions: 1, idleCloseMinutes: 10 }),
+        config: () => ({
+          agent: coordinatorAgent.id,
+          maxLiveSessions: 1,
+          idleCloseMinutes: 10,
+          ...(opts.approvals ? { approvals: opts.approvals } : {}),
+        }),
         host: {
           sessionFactory: scriptedCoordinatorFactory({ turns, onOpen: (r) => records.push(r) }),
           agents: () =>
@@ -522,7 +528,7 @@ describe("a grant changed while operator.controlSession runs (#1887)", () => {
 });
 
 describe("the coordinator's live session tools (#1887)", () => {
-  it("reads a step's session through the gateway as the person, narrowed, and offers no message tool without the action gate", async () => {
+  it("reads a step's session through the gateway as the person, narrowed, and offers no message tool unless approvals.message is ask", async () => {
     const s = await setup();
     const { runId, stepRunId } = await s.running();
     s.turns.splice(0, s.turns.length, [
@@ -553,8 +559,9 @@ describe("the coordinator's live session tools (#1887)", () => {
     expect(JSON.parse(calls[0]!.result.content[0]!.text)).toMatchObject({
       session: { sessionId: "sess_codex" },
     });
-    // The two writes fail closed: the session is never served them, so nothing reached the step's
-    // session or the run's log, and the journal holds only the read.
+    // No approvals set, so `message` is not offered: the two writes fail closed. The session is never
+    // served them, so nothing reached the step's session or the run's log, and the journal holds
+    // only the read.
     for (const c of calls.slice(1)) expect(c.result.isError).toBe(true);
     expect(s.applied).toEqual([]);
     expect(await s.controlled(runId)).toEqual([]);
@@ -565,7 +572,155 @@ describe("the coordinator's live session tools (#1887)", () => {
   });
 });
 
-describe("the coordinator's gateway without the action gate (#1887)", () => {
+describe("the coordinator's session tools through the action gate (#1887, #1885)", () => {
+  /**
+   * `approvals.message: ask`: the coordinator proposes, the owner decides. One case per tool shape:
+   * a message (`message_agent`, a steer) and a setting (`set_session_control`, effort).
+   */
+  const SHAPES = [
+    {
+      tool: "message_agent",
+      args: { text: "use the staging database" },
+      applied: { kind: "steer", text: "use the staging database" },
+    },
+    {
+      tool: "set_session_control",
+      args: { control: { kind: "effort", effort: "high" } },
+      applied: { kind: "effort", effort: "high" },
+    },
+  ] as const;
+
+  it.each(SHAPES)(
+    "$tool: nothing reaches the session before approval or after denial; approval dispatches once, as the approver, by the coordinator",
+    async (shape) => {
+      const s = await setup({ approvals: { read: "allow", message: "ask" } });
+      const { runId, stepRunId } = await s.running();
+      const args = { runId, stepRunId, sessionId: "sess_codex", ...shape.args };
+      // Two proposals of the same control: the first is denied, the second approved.
+      s.turns.splice(
+        0,
+        s.turns.length,
+        [{ call: shape.tool, arguments: args }, { say: "Asked." }],
+        [{ call: shape.tool, arguments: args }, { say: "Asked again." }],
+        [{ say: "Noted." }],
+      );
+      const threadId = (ok(await s.call("coordinator.threads.open")).thread as { id: string }).id;
+      const offered = ok(await s.call("coordinator.tools.list", { threadId })).tools as {
+        name: string;
+        effect: string;
+      }[];
+      expect(offered.find((t) => t.name === shape.tool)).toMatchObject({ effect: "message" });
+
+      const turn = async (text: string) => {
+        ok(await s.call("coordinator.send", { threadId, text }));
+        await vi.waitFor(
+          async () =>
+            expect(
+              CoordinatorThreadResultSchema.parse(ok(await s.call("coordinator.threads.get", { threadId }))).thread
+                .runningTurn,
+            ).toBeUndefined(),
+          { timeout: 5000 },
+        );
+      };
+      const actions = async () =>
+        CoordinatorActionsListResultSchema.parse(ok(await s.call("coordinator.actions.list", { threadId }))).actions;
+      const waiting = (index: number) =>
+        JSON.parse(s.records[0]!.calls[index]!.result.content[0]!.text) as { waiting: boolean; actionId: string };
+      const dispatches = () => s.audit.records.filter((r) => r.operation === "operator.controlSession");
+      const nothingReached = async () => {
+        expect(s.applied).toEqual([]);
+        expect(await s.controlled(runId)).toEqual([]);
+        expect(dispatches()).toEqual([]);
+      };
+
+      // Proposed: the call answers waiting, and nothing reaches the session.
+      await turn("Tell the step.");
+      const first = waiting(0);
+      expect(first).toMatchObject({ waiting: true, actionId: expect.stringMatching(/^act_/) });
+      await nothingReached();
+      const [proposed] = await actions();
+      expect(proposed).toMatchObject({
+        id: first.actionId,
+        status: "proposed",
+        tool: shape.tool,
+        effect: "message",
+        args,
+      });
+
+      // Denied: still nothing, and the denied action cannot be approved afterwards.
+      const denied = ok(
+        await s.call("coordinator.actions.decide", { threadId, actionId: first.actionId, decision: "deny" }),
+      );
+      expect(denied.action).toMatchObject({ status: "denied" });
+      await nothingReached();
+      const late = await s.call("coordinator.actions.decide", {
+        threadId,
+        actionId: first.actionId,
+        decision: "approve",
+        argsDigest: proposed!.argsDigest,
+      });
+      expect(late).toMatchObject({ ok: false, error: { details: { reason: "not-pending" } } });
+      await nothingReached();
+
+      // Proposed again, then approved: dispatched once, to the reviewed session, as the approver.
+      await turn("Tell the step after all.");
+      const second = waiting(1);
+      expect(second).toMatchObject({ waiting: true });
+      expect(second.actionId).not.toBe(first.actionId);
+      await nothingReached();
+      const reviewed = (await actions()).find((a) => a.id === second.actionId)!;
+      expect(reviewed).toMatchObject({ status: "proposed", args });
+      const approved = ok(
+        await s.call("coordinator.actions.decide", {
+          threadId,
+          actionId: reviewed.id,
+          decision: "approve",
+          argsDigest: reviewed.argsDigest,
+        }),
+      );
+      expect(approved.action).toMatchObject({ status: "executed", outcome: "ok", decidedBy: "casey" });
+
+      const via = { coordinator: threadId, action: reviewed.id };
+      expect(s.applied).toEqual([shape.applied]);
+      expect((await s.controlled(runId)).map((e) => e.payload)).toEqual([
+        expect.objectContaining({
+          stepRunId,
+          sessionId: "sess_codex",
+          control: shape.applied.kind,
+          actor: { principalId: "casey", via },
+          route: "coordinator",
+        }),
+      ]);
+      expect(dispatches()).toEqual([
+        expect.objectContaining({
+          transport: "coordinator",
+          actor: expect.objectContaining({ principal: "casey" }),
+          outcome: "succeeded",
+          via,
+        }),
+      ]);
+
+      // Approving again reaches nothing more.
+      const again = await s.call("coordinator.actions.decide", {
+        threadId,
+        actionId: reviewed.id,
+        decision: "approve",
+        argsDigest: reviewed.argsDigest,
+      });
+      expect(again).toMatchObject({ ok: false, error: { details: { reason: "not-pending" } } });
+      expect(s.applied).toEqual([shape.applied]);
+      expect(await s.controlled(runId)).toHaveLength(1);
+      expect(dispatches()).toHaveLength(1);
+      // The words never reach the run's log or the audit log.
+      if (shape.tool === "message_agent") {
+        expect(JSON.stringify(await s.orchestrator.events(runId))).not.toContain(shape.args.text);
+        expect(JSON.stringify(s.audit.records)).not.toContain(shape.args.text);
+      }
+    },
+  );
+});
+
+describe("the coordinator's gateway without approvals.message: ask (#1887)", () => {
   it("never offers or calls an ask tool, even when discovery lists its method for the person", async () => {
     const invoked: string[] = [];
     const target = { workspaceId: randomUUID(), instanceId: randomUUID() };
