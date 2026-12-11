@@ -23,7 +23,12 @@
  * 3. **Authority is rechecked after each await**, the way the configuration methods recheck
  *    theirs: a credential revoked, an enrollment revoked or a scope or policy changed while a
  *    read was in progress refuses the whole reply.
- * 4. **A failure is a fixed code** (`MOBILE_ERROR_RETRYABLE`), one fixed message and
+ * 4. **Artifact bodies need a grant.** A media type on the allowlist is a format, not a
+ *    disclosure decision. Body text leaves only for an enrollment whose owner set
+ *    `artifactBodies: "allowlisted"` with `devices.setPolicy`; every other device gets artifact
+ *    metadata (ids, media type, revision) and a body state, never text, and is not offered the
+ *    `artifact` capability.
+ * 5. **A failure is a fixed code** (`MOBILE_ERROR_RETRYABLE`), one fixed message and
  *    `{ retryable }`. Whatever went wrong inside is replaced, never forwarded.
  *
  * Where the rows come from is a seam ({@link MobileProjectionSource}), registered per packet
@@ -126,6 +131,12 @@ export interface MobileViewer {
   principal: Principal;
   enrollmentId: string;
   policyRevision: string;
+  /**
+   * The enrollment's artifact body grant (`DevicePolicy.artifactBodies`). Only `allowlisted`, set
+   * by the owner, lets body text of an allowlisted media type leave for this device. Absent is
+   * `none`: metadata only.
+   */
+  artifactBodies?: "none" | "allowlisted" | undefined;
   credentialExpiresAt: string;
   /** When the registry last recorded this device as seen. */
   lastSeenAt?: string | undefined;
@@ -205,6 +216,7 @@ export function mobileDeviceAuthority(opts: MobileDeviceAuthorityOptions): {
           principal,
           enrollmentId,
           policyRevision: record.policyRevision,
+          artifactBodies: record.policy.artifactBodies ?? "none",
           credentialExpiresAt: expiresAt,
           lastSeenAt: record.lastSeenAt,
         };
@@ -408,6 +420,14 @@ export interface MobileFacadeOptions {
   cursorKey?: Uint8Array | undefined;
 }
 
+/** An artifact body the enrollment holds no grant for: a state, and no text. */
+const WITHHELD = { state: "redacted" } as const;
+
+/** Whether the owner granted this enrollment the text of allowlisted artifact types. */
+function bodiesGranted(viewer: Pick<MobileViewer, "artifactBodies">): boolean {
+  return viewer.artifactBodies === "allowlisted";
+}
+
 /** Room left in a packet for the JSON-RPC envelope around it. */
 const ENVELOPE_BYTES = 1024;
 
@@ -429,13 +449,17 @@ export class MobileFacade {
     this.now = opts.now ?? (() => new Date());
   }
 
-  /** What a session may list in `capabilities`: only what this daemon answers. */
-  get capabilities(): MobileCapability[] {
+  /**
+   * What a session may list in `capabilities`: only what this daemon answers for this viewer.
+   * `artifact` (body reads) is listed only for an enrollment the owner granted artifact bodies;
+   * every other device still sees artifact metadata in `mobile.run`.
+   */
+  capabilities(viewer: Pick<MobileViewer, "artifactBodies">): MobileCapability[] {
     // `watch` is in the contract and not here: the `mobile.invalidated` feed is not served yet.
     const served: Record<MobileCapability, boolean> = {
       runs: true,
       attention: true,
-      artifact: this.opts.source.artifact !== undefined,
+      artifact: this.opts.source.artifact !== undefined && bodiesGranted(viewer),
       watch: false,
     };
     return (Object.keys(MOBILE_CAPABILITIES) as MobileCapability[]).filter((capability) => served[capability]);
@@ -459,7 +483,7 @@ export class MobileFacade {
             runs: scope.runs,
             workflows: scope.workflows === "*" ? "*" : scope.workflows.slice(0, MOBILE_MAX_PAGE_SIZE),
           },
-          capabilities: this.capabilities,
+          capabilities: this.capabilities(viewer),
           credentialExpiresAt: viewer.credentialExpiresAt,
           limits: {
             pageSize: MOBILE_PAGE_SIZE,
@@ -582,7 +606,8 @@ export class MobileFacade {
 
   /**
    * One artifact of one run. The artifact must belong to the run named and the run must be in
-   * scope; anything else, an artifact of another run included, is `ARTIFACT_MISSING`.
+   * scope; anything else, an artifact of another run included, is `ARTIFACT_MISSING`. Without
+   * the enrollment's body grant the answer is the artifact's metadata in state `redacted`.
    */
   artifact(raw: unknown, authority: MobileReadAuthority): Promise<MobileArtifactPacket> {
     return this.answer("artifact", MobileArtifactParamsSchema, raw, authority, async (viewer, params, check) => {
@@ -606,7 +631,9 @@ export class MobileFacade {
       const view = result?.artifact;
       // Only a step's output is served. An artifact no step produced is not on this surface.
       if (!view || view.id !== params.artifactId || !view.producedByStepRunId) throw missing();
-      const body = mobileArtifactBody(result, MOBILE_TEXT_BYTES);
+      // The media type says what the bytes are, not whether they may leave. Without the owner's
+      // grant for this enrollment no body is sent at all, whatever its type: metadata only.
+      const body = bodiesGranted(viewer) ? mobileArtifactBody(result, MOBILE_TEXT_BYTES) : WITHHELD;
       return {
         runId: params.runId,
         stepRunId: view.producedByStepRunId,
@@ -645,6 +672,7 @@ export class MobileFacade {
           latest.principal.credentialId !== viewer.principal.credentialId ||
           latest.enrollmentId !== viewer.enrollmentId ||
           latest.policyRevision !== viewer.policyRevision ||
+          latest.artifactBodies !== viewer.artifactBodies ||
           JSON.stringify(latest.principal.scope) !== JSON.stringify(viewer.principal.scope)
         )
           throw mobileError("AUTH_FORBIDDEN");

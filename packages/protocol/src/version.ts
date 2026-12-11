@@ -511,7 +511,10 @@ export type ProtocolVersion = z.infer<typeof ProtocolVersionSchema>;
  * device is still refused every method outside the mobile table. It also adds the error code
  * `MOBILE_UNAVAILABLE`, whose `details` is `{ retryable: true }`. All behind the incubating flag
  * `mobile-companion`: with it off a daemon registers none of the methods, so a 2.120 client
- * sees nothing new. `mobile.invalidated` is still not sent.
+ * sees nothing new. `mobile.invalidated` is still not sent. It also adds the optional
+ * `artifactBodies` (`none` | `allowlisted`) to `DevicePolicy`: artifact body text leaves for a
+ * phone only for an enrollment its owner set to `allowlisted` with `devices.setPolicy`. Absent is
+ * `none`, so every other device gets artifact metadata and no `artifact` capability.
  */
 /**
  * 2.123 (#475, held feature/mobile-companion, protocol block 2.120-2.129; 2.122 is

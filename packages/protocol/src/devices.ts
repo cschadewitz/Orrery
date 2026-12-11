@@ -153,12 +153,28 @@ export const DeviceScopeSchema = z
   .strict();
 export type DeviceScope = z.infer<typeof DeviceScopeSchema>;
 
+/** What artifact body text an enrollment may be sent. See {@link DevicePolicySchema}. */
+export const DEVICE_ARTIFACT_BODIES = ["none", "allowlisted"] as const;
+export type DeviceArtifactBodies = (typeof DEVICE_ARTIFACT_BODIES)[number];
+
 /**
  * What an enrollment may do beyond reading. `commands` is reserved for the command surface: a
  * daemon that does not serve it refuses the value, so a stored policy never names something the
  * daemon would later start honouring by itself.
  */
-export const DevicePolicySchema = z.object({ mode: z.enum(["read-only", "commands"]) }).strict();
+export const DevicePolicySchema = z
+  .object({
+    mode: z.enum(["read-only", "commands"]),
+    /**
+     * Whether a phone may be sent artifact body text (#472). A media type on the mobile allowlist
+     * is a format, not a disclosure decision: a note or a log can hold user data no secret catalog
+     * knows. `none` (the default, and what an absent value means) keeps every body on the desktop
+     * and the phone sees artifact metadata only. `allowlisted` is the owner's explicit grant to
+     * send the text of allowlisted prose types (plain text, Markdown) to this one enrollment.
+     */
+    artifactBodies: z.enum(DEVICE_ARTIFACT_BODIES).optional(),
+  })
+  .strict();
 export type DevicePolicy = z.infer<typeof DevicePolicySchema>;
 
 // ------------------------------------------------------------------ pairBegin
