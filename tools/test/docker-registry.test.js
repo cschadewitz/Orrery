@@ -6,6 +6,7 @@
 import { createHash } from "node:crypto";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { buildIndex, CREDENTIAL_ORIGINS, imageFromArchive, MEDIA, readTar, Registry } from "../docker/registry.mjs";
+import { move } from "../docker/floating-tags.mjs";
 
 const sha = (data) => `sha256:${createHash("sha256").update(data).digest("hex")}`;
 
@@ -397,5 +398,113 @@ describe("credentials go only to approved destinations", () => {
     );
     await expect(registry().blob(sha(data))).rejects.toThrow(/refusing a redirect/);
     expect(store.log.some((r) => r.url.startsWith("http:"))).toBe(false);
+  });
+});
+
+// #1866: the floating tags' last authorization check runs at the write boundary, inside
+// Registry.tag after its preparatory reads and before every PUT it sends, a retry included.
+// The real client against the fake registry, with a fake feed whose ring state the registry
+// side can change mid-move.
+describe("the floating tags' ring check sits at the registry write boundary", () => {
+  const offering = (version, extra = {}) => ({
+    format: 1,
+    rings: {},
+    server: { internal: { version }, stable: { version }, ...extra },
+  });
+  /** A feed whose rings.json is STATE.current at each read, counting the reads. */
+  const fakeFeed = (state) => {
+    const feed = { reads: 0, current: state };
+    feed.readRings = async () => {
+      feed.reads += 1;
+      return structuredClone(feed.current);
+    };
+    return feed;
+  };
+  /** Indexes for V1 and V2 (one architecture each), with `latest` and X.Y at V1. */
+  const setUp = async (v1, v2, line) => {
+    const r = registry();
+    const index = async (version) =>
+      (await r.pushIndex([(await r.pushArchive(archive("amd64", { version }).bytes)).digest])).digest;
+    const [old, next] = [await index(v1), await index(v2)];
+    await r.tag(old, "latest", { floating: true });
+    await r.tag(old, line, { floating: true });
+    return { old, next };
+  };
+  const puts = (from) => store.log.slice(from).filter((r) => r.method === "PUT");
+
+  it("issues no mutating request when authority is withdrawn during a preparatory read", async () => {
+    const { old, next } = await setUp("8.0.0", "8.0.1", "8.0");
+    const feed = fakeFeed(offering("8.0.1"));
+    // move() reads `latest` once to decide; Registry.tag reads it again to prepare the write.
+    // The servers are stopped while that second read is in flight.
+    let reads = 0;
+    hooks = {
+      "GET /v2/o/image/manifests/latest": () => {
+        reads += 1;
+        if (reads === 2) feed.current = { ...offering("8.0.1"), serverStop: true };
+        return undefined;
+      },
+    };
+    const from = store.log.length;
+    await expect(
+      move({ registry: registry(), ring: "stable", version: "8.0.1", digest: next, readRings: feed.readRings }),
+    ).rejects.toThrow(/servers are stopped/);
+    expect(reads).toBe(2);
+    expect(feed.reads).toBe(2); // the start, then the write boundary after the preparatory reads
+    expect(puts(from)).toEqual([]);
+    expect(store.tags.get("latest")).toBe(old);
+    expect(store.tags.get("8.0")).toBe(old);
+  });
+
+  it("checks again before a PUT retried with a fresh token, and sends no retry once authority is gone", async () => {
+    const { old, next } = await setUp("8.1.0", "8.1.1", "8.1");
+    const feed = fakeFeed(offering("8.1.1"));
+    // The first PUT of `latest` is answered 401 (nothing written); the ring moves on meanwhile.
+    let answered = false;
+    hooks = {
+      "PUT /v2/o/image/manifests/latest": () => {
+        if (answered) return undefined;
+        answered = true;
+        feed.current = offering("8.1.2");
+        return new Response(null, {
+          status: 401,
+          headers: {
+            "www-authenticate": `Bearer realm="${ORIGIN}/token",service="test",scope="repository:o/image:push"`,
+          },
+        });
+      },
+    };
+    const from = store.log.length;
+    await expect(
+      move({ registry: registry(), ring: "stable", version: "8.1.1", digest: next, readRings: feed.readRings }),
+    ).rejects.toThrow(/offers 8.1.2 to everyone, not 8.1.1/);
+    expect(feed.reads).toBe(3); // the start, before the PUT, before its retry
+    expect(puts(from).map((r) => new URL(r.url).pathname)).toEqual(["/v2/o/image/manifests/latest"]);
+    expect(store.tags.get("latest")).toBe(old);
+
+    // With the ring unchanged the retry goes through, after its own check.
+    answered = false;
+    hooks["PUT /v2/o/image/manifests/latest"] = () => {
+      if (answered) return undefined;
+      answered = true;
+      return new Response(null, {
+        status: 401,
+        headers: {
+          "www-authenticate": `Bearer realm="${ORIGIN}/token",service="test",scope="repository:o/image:push"`,
+        },
+      });
+    };
+    const live = fakeFeed(offering("8.1.1"));
+    const results = await move({
+      registry: registry(),
+      ring: "stable",
+      version: "8.1.1",
+      digest: next,
+      readRings: live.readRings,
+    });
+    expect(results.map((r) => r.action)).toEqual(["move", "move"]);
+    expect(live.reads).toBe(4); // the start, `latest` twice (PUT and its retry), `8.1` once
+    expect(store.tags.get("latest")).toBe(next);
+    expect(store.tags.get("8.1")).toBe(next);
   });
 });

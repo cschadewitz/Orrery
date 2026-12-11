@@ -245,9 +245,12 @@ metadata alone. Carrying a store across image versions: [below](#updating-and-go
 The floating tags follow the update feed's server rings, the rollout managed servers get. When
 Desktop feed (promote) (`feed-promote.yml`) takes the server channel's `stable` or `preview` ring
 to 100%, it dispatches Release (image tags) (`release-image-tags.yml`), which moves the ring's
-tags to the version's recorded index (`tools/docker/floating-tags.mjs`). Right before each tag is
-written it rechecks the feed's live ring state, so a tag moves only while that ring still offers
-the version to everyone and servers are not stopped. A rollout below 100%, a halt, or the
+tags to the version's recorded index (`tools/docker/floating-tags.mjs`). At the write itself, after
+the registry reads that prepare it and immediately before the registry request that moves the tag
+(and before any retry of that request), it rechecks the feed's live ring state, so a tag moves
+only while that ring still offers the version to everyone and servers are not stopped. That check
+is just in time, not atomic: the feed and the registry share no transaction, so a ring change in
+the moment between the last check and the registry applying the write is not seen. A rollout below 100%, a halt, or the
 `internal` ring moves nothing; pin `X.Y.Z` to follow `internal`. A move to an older
 version, or to other bytes for the same version, is refused and the run fails. Tooling that
 follows a tag should follow `X.Y.Z` (exact) or `X.Y` (patches only).

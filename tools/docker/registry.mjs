@@ -179,13 +179,17 @@ export class Registry {
    * Send METHOD to TARGET with the bearer token. Redirects are followed by hand, at most
    * MAX_REDIRECTS: to an approved origin with the token; elsewhere only when BLOB (a blob read),
    * over HTTPS and with no credential at all from then on; any other redirect is refused.
+   * BEFORESEND (optional, async) runs immediately before every request this sends: the first,
+   * each redirect hop and the resend after a 401 and a fresh token. When it throws, nothing more
+   * is sent.
    */
-  async request(method, target, { headers = {}, body, ok = [200], blob = false } = {}) {
+  async request(method, target, { headers = {}, body, ok = [200], blob = false, beforeSend } = {}) {
     const first = this.destination(target);
     const send = async () => {
       let url = first;
       let credentialed = true;
       for (let hop = 0; ; hop += 1) {
+        if (beforeSend) await beforeSend();
         const auth = credentialed && this.bearer ? { authorization: `Bearer ${this.bearer}` } : {};
         const response = await this.fetch(url.href, {
           method,
@@ -293,11 +297,13 @@ export class Registry {
     await this.request("PUT", done.href, { ok: [201] });
   }
 
-  async putManifest(reference, raw, mediaType) {
+  /** PUT RAW at REFERENCE; BEFOREWRITE runs immediately before every PUT sent (see request). */
+  async putManifest(reference, raw, mediaType, { beforeWrite } = {}) {
     const response = await this.request("PUT", `/manifests/${reference}`, {
       headers: { "content-type": mediaType },
       body: raw,
       ok: [201],
+      beforeSend: beforeWrite,
     });
     const said = response.headers.get("docker-content-digest");
     if (said && said !== sha256(raw)) throw new Error(`the registry stored ${said}, not ${sha256(raw)}`);
@@ -334,8 +340,13 @@ export class Registry {
    * Point TAG at DIGEST. Unless FLOATING, an existing TAG at other bytes is refused, never moved
    * by this client; check, PUT and read-back are separate requests, so this holds for callers
    * that serialize their writes, not against every writer (see the file's comment).
+   *
+   * BEFOREWRITE (optional, async) is the caller's last authorization check. It runs at the write
+   * boundary: after this method's preparatory reads (the target and the tag's current manifest),
+   * immediately before the PUT, and again before any resend of that PUT (a redirect, or a retry
+   * with a fresh token after a 401). When it throws, no PUT is sent from then on.
    */
-  async tag(digest, tag, { floating = false } = {}) {
+  async tag(digest, tag, { floating = false, beforeWrite } = {}) {
     if (!/^[A-Za-z0-9_][A-Za-z0-9._-]{0,127}$/.test(tag)) throw new Error(`not a tag: ${tag}`);
     const target = await this.manifest(digest);
     if (!target) throw new Error(`${this.image}@${digest} does not exist`);
@@ -343,7 +354,7 @@ export class Registry {
     if (current?.digest === digest) return { digest, moved: false };
     if (current && !floating)
       throw new Error(`${this.image}:${tag} already names ${current.digest}; this client never moves a version tag`);
-    await this.putManifest(tag, target.raw, target.mediaType);
+    await this.putManifest(tag, target.raw, target.mediaType, { beforeWrite });
     const after = await this.manifest(tag);
     if (after?.digest !== digest) throw new Error(`${this.image}:${tag} reads back as ${after?.digest}, not ${digest}`);
     return { digest, moved: Boolean(current), from: current?.digest };

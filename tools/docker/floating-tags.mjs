@@ -9,9 +9,19 @@
  * The dispatch is only a hint. Immediately before each registry write the feed's live
  * rings.json is read again (tools/deploy/feed-r2.sh read-rings, a read-only key), and the
  * write happens only while the server ring still offers exactly this version to everyone and
- * the servers are not stopped (ringAllows). A ring that has moved on, a rollout that never
- * reached 100%, or a stop switch set after the dispatch moves nothing from then on. The
- * forward-only rule (decide) still applies on top: it orders tags, it does not authorize them.
+ * the servers are not stopped (ringAllows). That check sits at the write boundary itself:
+ * Registry.tag runs it after its preparatory reads (the target and the tag's current manifest),
+ * immediately before the mutating PUT, and again before any resend of that PUT (a redirect or a
+ * retry with a fresh token). A ring that has moved on, a rollout that never reached 100%, or a
+ * stop switch set after the dispatch moves nothing from then on. The forward-only rule (decide)
+ * still applies on top: it orders tags, it does not authorize them.
+ *
+ * Limit: a just-in-time check is not a transaction across the feed and the registry. The feed
+ * offers no lock or compare-and-swap that a registry write could be bound to, so a ring change
+ * that lands after the last read of rings.json and before the registry applies the PUT (one
+ * request's round trip) is not seen by this run. The window is that one request, never a whole
+ * run; a tag written in it stays until the ring's next promotion moves it forward (tags never
+ * move back), so consumers that need an exact image pin X.Y.Z or the recorded digest.
  *
  *   node tools/docker/floating-tags.mjs move --image REPO --ring stable|preview --version X.Y.Z[-rc.N]
  *     --digest sha256:INDEX [--dry-run]
@@ -122,9 +132,11 @@ async function versionOf(registry, reference) {
 
 /**
  * Move RING's floating tags to VERSION at DIGEST. READRINGS returns the feed's current
- * rings.json; it is called before anything is read from the registry and again immediately
- * before every registry write, and a refusal stops the move there (tags already written stay:
- * they named the ring's version when they were written, and the ring never moves back).
+ * rings.json; it is called before anything is read from the registry and again at the write
+ * boundary, inside REGISTRY.tag after its preparatory reads and immediately before every PUT it
+ * sends (a retry included). A refusal stops the move there, with no mutating request sent for
+ * that tag (tags already written stay: they named the ring's version when they were written,
+ * and the ring never moves back). A dry run checks once per tag it would write.
  */
 export async function move({ registry, ring, version, digest, readRings, dryRun = false, say = () => {} }) {
   if (typeof readRings !== "function") throw new Error("move needs the feed's live ring state (readRings)");
@@ -143,8 +155,8 @@ export async function move({ registry, ring, version, digest, readRings, dryRun 
     const now = await versionOf(registry, tag);
     const decision = decide(tag, { version, digest, current: now.version ?? null, currentDigest: now.found?.digest });
     if (decision.action === "set" || decision.action === "move") {
-      await authorize();
-      if (!dryRun) await registry.tag(digest, tag, { floating: true });
+      if (dryRun) await authorize();
+      else await registry.tag(digest, tag, { floating: true, beforeWrite: authorize });
     }
     say(`${tag}: ${decision.action === "set" ? "set" : decision.note}${dryRun ? " (dry run)" : ""}`);
     results.push(decision);
