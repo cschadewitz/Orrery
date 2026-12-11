@@ -74,7 +74,7 @@ import {
   type InputsAnswerParams,
   type NotificationMessage,
 } from "@orrery/protocol";
-import { FIXTURE, startDemoDaemon, type Daemon } from "./daemon.js";
+import { FIXTURE, startDemoDaemon, type Daemon, seedCoordinatorThread } from "./daemon.js";
 
 /**
  * What the renderer sees on `window`. Declared here rather than imported: the bridge's types
@@ -260,6 +260,9 @@ test("the window comes up on the built renderer with a bridge in it", async () =
     // viewer draws (#177). Written down here, in the PR that widened `src/bridge.ts`.
     "config",
     "connection",
+    // #1883's coordinator panel (incubating): the focused daemon's threads, a person's message and
+    // a stop for the running turn. Offered only while the daemon lists the methods.
+    "coordinator",
     "daemonConnection",
     // #1368's "Restart daemon now": read, subscribe, dismiss, and a restart that carries only an
     // opaque confirmation token main issued. Main alone decides whether and what it restarts.
@@ -1192,4 +1195,72 @@ test("an agent step's prompt is saved as a template and the step uses it (#1379)
   await bar.getByRole("button", { name: "Review and publish" }).click();
   await page.locator(".orrery-wfedit__review-head").getByRole("button", { name: "Publish v2" }).click();
   await expect(page.getByText("smoke-created v2")).toBeVisible();
+});
+
+/* The coordinator panel (#1883, incubating flag `coordinator`, which the smoke daemon runs with):
+   open the panel from the palette, send a message in a thread,
+   follow a tool row to its run, and see it in both themes. The stub service answers no turn, so
+   the thread with a tool row is written through the journal's own writer (`seedCoordinatorThread`). */
+test("the coordinator panel opens a thread, sends a message and follows a tool row to its run (#1883)", async () => {
+  const runs = (await daemon.rpc("runs.list", { limit: 50 })) as { runs: { id: string; workflowId: string }[] };
+  const failed = runs.runs.find((run) => run.workflowId === FIXTURE.failure.workflowId);
+  expect(failed, "the fixture's failed run").toBeDefined();
+  const seeded = await seedCoordinatorThread(daemon, failed!.id);
+
+  await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0]?.setSize(1440, 900));
+  await gotoSurface("attention");
+  await page.keyboard.press("ControlOrMeta+KeyK");
+  const query = page.getByRole("combobox", { name: "Command palette" });
+  await query.fill("Open the coordinator");
+  await page.keyboard.press("Enter");
+
+  const panel = page.getByRole("region", { name: "Coordinator" });
+  await expect(panel).toBeVisible();
+  const list = panel.getByRole("list", { name: "Threads" });
+  await expect(list.getByRole("button", { name: /Smoke conversation/ })).toBeVisible();
+  await expect(list.locator(`[data-thread-id="${seeded.seededId}"]`)).toContainText(seeded.title);
+  // The panel stands beside the surface; it did not replace it.
+  await expect(page.locator('main.orrery-main[data-surface="attention"]')).toBeVisible();
+
+  // A message in the fixture's own thread: recorded, and said to have started no turn.
+  await list.getByRole("button", { name: /Smoke conversation/ }).click();
+  const field = panel.getByLabel("Message the coordinator");
+  await expect(field).toBeFocused();
+  await field.fill("Which runs failed overnight?");
+  await panel.getByRole("button", { name: "Send" }).click();
+  const conversation = panel.getByRole("region", { name: "Conversation" });
+  await expect(conversation.getByText("Which runs failed overnight?")).toBeVisible();
+  await expect(panel.getByText(/No coordinator agent answers on this daemon yet/)).toBeVisible();
+  await expect(panel.locator("[aria-live]")).toHaveCount(0);
+
+  // The seeded thread: the conversation and a tool row whose run opens through the route table.
+  await panel.getByRole("button", { name: "← Threads" }).click();
+  await expect(list.locator(`[data-thread-id="${seeded.openedId}"]`)).toBeFocused();
+  await list.locator(`[data-thread-id="${seeded.seededId}"]`).click();
+  await expect(conversation.getByText("get_run")).toBeVisible();
+  await expect(conversation.getByText(/exited with status 1/)).toBeVisible();
+
+  const shots = process.env.ORRERY_SMOKE_COORDINATOR_SHOTS;
+  for (const theme of ["light", "dark"] as const) {
+    await setTheme(theme);
+    await page.evaluate(() => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve))));
+    const body = await page.screenshot({ path: test.info().outputPath(`coordinator-${theme}.png`) });
+    await test.info().attach(`coordinator-${theme}.png`, { body, contentType: "image/png" });
+    if (shots) await page.screenshot({ path: join(shots, `coordinator-panel-${theme}.png`) });
+    // The panel itself, audited like a surface: contrast in this theme, names and roles.
+    const audit = await new AxeBuilder({ page })
+      .setLegacyMode(true)
+      .include(".orrery-coord")
+      .withTags(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa"])
+      .analyze();
+    expect(audit.violations.map((v) => `${v.id}: ${v.nodes.map((n) => n.target.join(" ")).join(", ")}`)).toEqual([]);
+  }
+
+  const tool = conversation.locator(".orrery-coord__tool", { hasText: "get_run" });
+  await tool.getByRole("button", { name: /^run / }).click();
+  const runsPane = page.locator('main.orrery-main[data-surface="runs"]');
+  await expect(runsPane).toBeVisible();
+  await expect(runsPane.locator(".orrery-tree-row--selected")).toContainText(FIXTURE.failure.workflowId);
+  // The thread is still open beside the run.
+  await expect(conversation.getByText("get_run")).toBeVisible();
 });

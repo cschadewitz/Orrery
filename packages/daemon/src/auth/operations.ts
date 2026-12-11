@@ -344,6 +344,20 @@ export const OPERATIONS: Readonly<Record<string, OperationSpec>> = {
   "memory.undo": { permission: "memory.write", resource: "none", audit: "mutation" },
   "memory.declinePin": { permission: "memory.write", resource: "none", audit: "mutation" },
 
+  // The coordinator (#1880, incubating flag `coordinator`): answered only with the flag on. The
+  // service decides whose thread it is from the exact credential; another principal's thread is
+  // not found. Workspace-wide, as the coordinator reads the whole workspace for its person.
+  "coordinator.threads.list": { permission: "coordinator.use", resource: "none" },
+  "coordinator.threads.get": { permission: "coordinator.use", resource: "none" },
+  "coordinator.threads.open": { permission: "coordinator.use", resource: "none", audit: "mutation" },
+  "coordinator.threads.close": { permission: "coordinator.use", resource: "none", audit: "mutation" },
+  "coordinator.send": { permission: "coordinator.use", resource: "none", audit: "mutation" },
+  "coordinator.cancelTurn": { permission: "coordinator.use", resource: "none", audit: "mutation" },
+  "coordinator.stop": { permission: "coordinator.use", resource: "none", audit: "mutation" },
+  // The tool gateway the agent's tool server reaches. Every write it makes waits on the action gate.
+  "coordinator.tools.list": { permission: "coordinator.use", resource: "none" },
+  "coordinator.tools.call": { permission: "coordinator.use", resource: "none", audit: "mutation" },
+
   // Store-wide subscriptions are open to any principal: each notification is gated on its own
   // (guard.ts `notificationGate`). A run-scoped one needs `runs.read` and the run.
   subscribe: { permission: null, resource: "subscription" },
