@@ -709,10 +709,15 @@ describe("an attempt is launched only when this dispatcher newly claimed it (#19
   function synthetic(replayStart: boolean) {
     const inner = new InMemoryHookJournal();
     const starts: { attempt: number; fresh: boolean }[] = [];
+    const claimed: { records?: string } = {};
     const journal: HookJournal = {
       open: (...args) => inner.open(...args),
       start: async (journalId, deliveryId, attempt, options) => {
-        if (replayStart) await inner.start(journalId, deliveryId, attempt);
+        if (replayStart) {
+          // Another owner claimed this attempt and is still running it.
+          await inner.start(journalId, deliveryId, attempt);
+          claimed.records = JSON.stringify(await inner.read(journalId));
+        }
         const written = await inner.start(journalId, deliveryId, attempt, options);
         starts.push({ attempt, fresh: written.fresh });
         return written;
@@ -723,11 +728,11 @@ describe("an attempt is launched only when this dispatcher newly claimed it (#19
       deliveries: (id) => inner.deliveries(id),
       list: () => inner.list(),
     };
-    return { journal, starts };
+    return { journal, starts, claimed };
   }
 
   async function dispatch(replayStart: boolean) {
-    const { journal, starts } = synthetic(replayStart);
+    const { journal, starts, claimed } = synthetic(replayStart);
     const launches = runner();
     const { dispatcher, deliveries, problems } = await harness([hook("notify", { event: "run.started" })], {
       journal,
@@ -742,6 +747,7 @@ describe("an attempt is launched only when this dispatcher newly claimed it (#19
       problems,
       after: await journal.deliveries(journalId),
       records: await journal.read(journalId),
+      claimed: claimed.records,
     };
   }
 
@@ -752,17 +758,15 @@ describe("an attempt is launched only when this dispatcher newly claimed it (#19
     expect(after).toMatchObject([{ state: "failed", reason: "completion-unverified", attempts: 1 }]);
   });
 
-  it("launches nothing on a replayed start and ends the delivery failed: completion-unverified, not retried", async () => {
-    const { launches, starts, after, records, problems } = await dispatch(true);
+  it("launches nothing on a replayed start and leaves the owner's in-flight attempt unchanged", async () => {
+    const { launches, starts, after, records, claimed, problems } = await dispatch(true);
     expect(starts).toEqual([{ attempt: 1, fresh: false }]);
     expect(launches).toEqual([]);
-    expect(after).toMatchObject([{ state: "failed", reason: "completion-unverified", attempts: 1, redeliveries: 0 }]);
+    // Not settled by the replay: still the owner's running attempt, byte for byte as the owner left it.
+    expect(after).toMatchObject([{ state: "running", attempts: 1, redeliveries: 0 }]);
     expect(after[0]!.outcome).toBeUndefined();
-    expect(records.map((r) => r.type)).toEqual([
-      "hook.delivery.opened",
-      "hook.delivery.started",
-      "hook.delivery.settled",
-    ]);
+    expect(records.map((r) => r.type)).toEqual(["hook.delivery.opened", "hook.delivery.started"]);
+    expect(JSON.stringify(records)).toBe(claimed);
     expect(problems).toEqual([]);
   });
 });

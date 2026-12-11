@@ -441,14 +441,12 @@ export class HookDispatcher {
 
   /**
    * The start of an attempt was a replay: the journal already held it, so this call did not claim
-   * the attempt and launches nothing. Whoever recorded that start may have launched the hook, and
-   * its end cannot be verified, so a delivery not yet final ends as any started command delivery
-   * whose end is not verified does: `failed: completion-unverified`, not attempted again.
+   * the attempt. It launches nothing and changes nothing: the fold it got back may describe a newer
+   * or still running attempt that another owner is finishing. That owner settles it, or crash
+   * recovery reconciles it after it has established ownership.
    */
-  private async recoverReplayedStart(entry: Entry): Promise<Step> {
-    const delivery = entry.delivery;
-    if (delivery.state !== "pending" && delivery.state !== "running") return { next: "done" };
-    return this.finish(entry, delivery.attempts, { state: "failed", reason: "completion-unverified" });
+  private recoverReplayedStart(): Step {
+    return { next: "done" };
   }
 
   /** One attempt of the delivery at the head of its lane. */
@@ -517,7 +515,7 @@ export class HookDispatcher {
     // this call newly wrote launches it. A replayed start takes the recovery path instead.
     const started = await this.record(entry, () => journal.start(entry.journalId, delivery.deliveryId, attempt));
     if (!started) return { next: "broken" };
-    if (!started.fresh) return this.recoverReplayedStart(entry);
+    if (!started.fresh) return this.recoverReplayedStart();
 
     const { runId, stepRunId } = eventIds(entry.event);
     const request: HookCommandRequest = {
