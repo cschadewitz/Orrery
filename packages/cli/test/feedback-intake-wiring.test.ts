@@ -104,6 +104,16 @@ describe("startFeedbackIntake", () => {
     expect(poller?.health()).toMatchObject([{ state: "ok" }]);
   });
 
+  it("reads no conversation comments while Orrery's own effects are not routed", async () => {
+    const pr = gh.openPullRequest(repositoryId, { head: { ref: "feature", sha: SHA } });
+    gh.addIssueComment(repositoryId, pr.number, { userId: reviewerId, body: "a conversation comment" });
+    await store.create(binding({ principal: { id: "feedback-trigger.fb1", credentialId: "c1" } }));
+    start({ secrets: { read: async () => "t-source" } });
+    await expect.poll(async () => (await store.get("fb-0000000000000001"))?.state).toBe("enabled");
+    expect(gh.requests.some((r) => r.path.includes("/pulls/"))).toBe(true);
+    expect(gh.requests.filter((r) => /\/issues\/\d+\/comments/.test(r.path))).toEqual([]);
+  });
+
   it("blocks a binding without a trigger principal before any request", async () => {
     await store.create(binding());
     const read = vi.fn(async () => "t-source");

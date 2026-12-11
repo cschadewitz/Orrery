@@ -6,13 +6,17 @@
  * - **One poller per store.** A cycle runs only while this process holds the `feedback-intake`
  *   lease (`lease-store.ts`, kept alive by `keepLease`). A second daemon on the same store stands
  *   by. Each holding of the lease is a **tenure**, captured when a scan starts and checked again
- *   wherever the scan acts: a journal fence is acquired, and every journal record written, only
- *   under a guard that proves (`LeaseStore.withOwnership`, under the journal's lock) that the
- *   tenure is still the store's current one, and a binding is enabled or suspended only inside
- *   `withOwnership` of that tenure. So a worker whose tenure ended while it awaited something (a
- *   token lookup, a request) can neither replace the current worker's fence nor commit a write or
- *   a binding change; the fence the new tenure takes refuses its stale one at the journal too. A
- *   lost tenure aborts its requests in flight. Each cycle proves its tenure again before it scans;
+ *   wherever the scan acts. Every journal write (a fence, an observation, a cursor, a checkpoint,
+ *   a baseline) and every binding change runs inside `LeaseStore.withOwnership` of that tenure:
+ *   the proof that it is still the store's current holding and the durable write (the journal's
+ *   append and sync) happen under one exclusion, held from before the proof until the write is
+ *   acknowledged, so no other poller can take the lease in between. The lock order is always the
+ *   lease store's exclusion, then the journal's lock; the journal's guard, which runs under the
+ *   journal's lock, checks only this process's view of the tenure and never takes the lease
+ *   store's. So a worker whose tenure ended while it awaited something (a token lookup, a request)
+ *   can neither replace the current worker's fence nor commit a write or a binding change; the
+ *   fence the new tenure takes refuses its stale one at the journal too. A lost tenure aborts its
+ *   requests in flight. Each cycle proves its tenure again before it scans;
  *   one the store no longer shows as current (its heartbeat missed the TTL) is dropped and a new
  *   one taken, with fresh fences.
  * - **Idle** while no binding is enabled or enrolling: it lists the bindings and holds no lease.
@@ -318,9 +322,22 @@ export class FeedbackIntakePoller {
     }
   }
 
-  /** Run `commit` only while `tenure` is the current holding, under the lease store's exclusion. */
-  private async underTenure<T>(tenure: Tenure, commit: () => Promise<T>): Promise<T> {
+  /**
+   * This process's view of `tenure`, without the lease store: the journal's guard, which runs under
+   * the journal's lock inside `underTenure`'s exclusion (taking the lease store's there would
+   * invert the lock order).
+   */
+  private checkTenure(tenure: Tenure): void {
     if (!tenure.held.held || tenure.abort.signal.aborted || this.tenure !== tenure) throw new TenureLost();
+  }
+
+  /**
+   * Run `commit` only while `tenure` is the current holding, under the lease store's exclusion
+   * from the proof until `commit` settles: a durable write inside it lands while the tenure is
+   * proven current, and no takeover can come between the proof and the write.
+   */
+  private async underTenure<T>(tenure: Tenure, commit: () => Promise<T>): Promise<T> {
+    this.checkTenure(tenure);
     try {
       return await this.opts.leases.withOwnership(tenure.held.lease, commit);
     } catch (error) {
@@ -333,11 +350,38 @@ export class FeedbackIntakePoller {
   private async fence(tenure: Tenure, repositoryId: number): Promise<InboxFence> {
     const known = tenure.fences.get(repositoryId);
     if (known) return known;
-    const fence = await this.opts.journal.acquireFence(repositoryId, this.opts.holder, {
-      guard: () => this.proveTenure(tenure),
+    const fence = await this.journalOf(tenure).acquireFence(repositoryId, this.opts.holder, {
+      guard: () => this.checkTenure(tenure),
     });
     tenure.fences.set(repositoryId, fence);
     return fence;
+  }
+
+  /**
+   * The journal as `tenure` writes it: each write inside `underTenure`, so it is proven and made
+   * durable under one exclusion. Reads go straight through; they take no lock.
+   */
+  private journalOf(tenure: Tenure): IntakeJournal {
+    const journal = this.opts.journal;
+    const under = <T>(write: () => Promise<T>) => this.underTenure(tenure, write);
+    return {
+      observe: (observation, options) => under(() => journal.observe(observation, options)),
+      tombstone: (target, options) => under(() => journal.tombstone(target, options)),
+      advance: (repositoryId, consumer, seq, options) =>
+        under(() => journal.advance(repositoryId, consumer, seq, options)),
+      writeCheckpoint: (checkpoint, expectedGeneration, options) =>
+        under(() => journal.writeCheckpoint(checkpoint, expectedGeneration, options)),
+      writeBaseline: (baseline, options) => under(() => journal.writeBaseline(baseline, options)),
+      adopt: (target, options) => under(() => journal.adopt(target, options)),
+      acquireFence: (repositoryId, holder, options) => under(() => journal.acquireFence(repositoryId, holder, options)),
+      events: (repositoryId, query) => journal.events(repositoryId, query),
+      pending: (repositoryId, consumer, query) => journal.pending(repositoryId, consumer, query),
+      history: (repositoryId, kind, nativeId, bindingId) => journal.history(repositoryId, kind, nativeId, bindingId),
+      checkpoint: (repositoryId) => journal.checkpoint(repositoryId),
+      baseline: (repositoryId, bindingId) => journal.baseline(repositoryId, bindingId),
+      state: (repositoryId) => journal.state(repositoryId),
+      sources: () => journal.sources(),
+    };
   }
 
   private async scan(source: IntakeSource, tenure: Tenure): Promise<Settled> {
@@ -373,7 +417,7 @@ export class FeedbackIntakePoller {
       const fence = await this.fence(tenure, source.repositoryId);
       const deps = {
         reader: this.opts.reader(source, token, this.etagsOf(source)),
-        journal: this.opts.journal,
+        journal: this.journalOf(tenure),
         payloads: this.opts.payloads,
         route: this.opts.route(source),
       };
@@ -385,7 +429,7 @@ export class FeedbackIntakePoller {
       };
       const options: ReconcileOptions = {
         fence,
-        guard: () => this.proveTenure(tenure),
+        guard: () => this.checkTenure(tenure),
         signal: AbortSignal.any([this.abort.signal, tenure.abort.signal]),
         now: () => new Date(this.now()),
         ...(this.opts.limits ? { limits: this.opts.limits } : {}),

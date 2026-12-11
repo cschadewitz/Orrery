@@ -227,6 +227,52 @@ describe("FeedbackIntakePoller", () => {
     expect(await states(repo)).toEqual([]);
   });
 
+  it("never commits a journal record after the lease changed hands between its proof and its write", async () => {
+    const [repo] = repos as [FakeRepository];
+    const pr = gh.openPullRequest(repo.id, { head: { ref: "feature", sha: SHA_A } });
+    review(repo, pr.number, "before");
+    sources.add("b1", repo, [reviewer.id], "enrolling");
+    // The order in which a's journal records became durable and b took the lease.
+    const order: string[] = [];
+    let takeover: Promise<void> | undefined;
+    // a's first observation: once its guard has passed (the proof), the lease is broken and b
+    // tries to take it, and the write waits for that before it goes on to persist.
+    const afterProof = async (guard: (() => void | Promise<void>) | undefined) => {
+      await guard?.();
+      if (takeover) return;
+      takeover = (async () => {
+        await leases.forceRelease(FEEDBACK_INTAKE_LEASE);
+        await leases.acquire({ resource: FEEDBACK_INTAKE_LEASE, holder: "daemon-b", ttlMs: 180_000 });
+        order.push("b-took-lease");
+      })();
+      await Promise.race([takeover, new Promise((resolve) => setTimeout(resolve, 25))]);
+    };
+    const racing: IntakeJournal = Object.assign(Object.create(journal) as IntakeJournal, {
+      observe: async (...[observation, options]: Parameters<IntakeJournal["observe"]>) => {
+        const written = await journal.observe(observation, {
+          ...options,
+          guard: () => afterProof(options?.guard),
+        });
+        order.push(`a-persisted-${written.event.nativeId}`);
+        return written;
+      },
+    });
+    const a = poller("daemon-a", { journal: racing });
+    expect(await a.tick()).toEqual({ status: "standby" });
+    await takeover;
+    // Whatever a persisted, it persisted while its tenure was proven current: b's takeover waited
+    // for the write it would otherwise have overtaken, and a wrote nothing after it.
+    expect(order.at(-1)).toBe("b-took-lease");
+    expect(order.filter((step) => step.startsWith("a-persisted"))).toHaveLength(1);
+    expect(sources.bindings.get("b1")).toMatchObject({ state: "enrolling", revision: 1 });
+    expect(await journal.baseline(repo.id, "b1")).toBeUndefined();
+    // b fences a out and goes on from what is durable.
+    const b = poller("daemon-b");
+    expect(await b.tick()).toEqual({ status: "ran", scanned: ["b1"] });
+    expect((await journal.state(repo.id)).fence?.holder).toBe("daemon-b");
+    expect(sources.bindings.get("b1")).toMatchObject({ state: "enabled", revision: 2 });
+  });
+
   it("scans at most its budget of due sources per cycle, round-robin", async () => {
     repos.forEach((repo, i) => sources.add(`b${i + 1}`, repo, [reviewer.id]));
     for (const repo of repos)
