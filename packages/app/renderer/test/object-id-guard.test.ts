@@ -140,6 +140,7 @@ const NEVER_DISPLAYED: Readonly<Record<string, string>> = {
   psc: "A peer collaboration scope is its root run's; the run is what a screen names (#377).",
   pcl: "A delivery claim is the mailbox's lease; a screen shows the delivery state, not the claim.",
   ptk: "A participant capability token is a credential: no screen ever shows one, not even its id.",
+  stk: "A session capability token is a credential: no screen ever shows one, not even its id.",
 };
 
 /** The members of `IdPrefix`, read out of core's source: `| "req" // Request`. */
