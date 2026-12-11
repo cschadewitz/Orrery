@@ -134,6 +134,20 @@ export const RunSummaryViewSchema = z.object({
   startedBy: z.object({ principalId: z.string() }).optional(),
   /** Protocol 2.14 (#365): the verified principal that cancelled this run, likewise. */
   cancelledBy: z.object({ principalId: z.string() }).optional(),
+  /**
+   * Protocol 2.81 (#1852, flag `feedback-triggers`): the feedback batch this run was admitted
+   * for, from the dispatch intent that recorded its run id. Never read from the run's own vars or
+   * its principal's name, so a run that merely looks like one carries none. Ids only.
+   */
+  trigger: z
+    .object({
+      bindingId: z.string().min(1),
+      repositoryId: z.number().int().positive(),
+      prNumber: z.number().int().positive(),
+      batchId: z.string().min(1),
+    })
+    .strict()
+    .optional(),
 });
 export type RunSummaryView = z.infer<typeof RunSummaryViewSchema>;
 

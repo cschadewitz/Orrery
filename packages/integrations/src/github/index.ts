@@ -6,4 +6,5 @@
  */
 export * from "./transport.js";
 export * from "./read-client.js";
+export * from "./write-client.js";
 export * from "./reconciler.js";

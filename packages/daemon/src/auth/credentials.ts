@@ -25,6 +25,8 @@ import { withFileLock } from "@orrery/store";
 import {
   PRESETS,
   MEMORY_PERMISSIONS,
+  COORDINATOR_PERMISSIONS,
+  TRIGGER_PERMISSIONS,
   ownerPresetPermissions,
   PermissionSchema,
   ResourceScopeSchema,
@@ -72,6 +74,18 @@ export const CredentialRecordSchema = z.object({
    * unrestricted scope, as every workspace-wide grant is.
    */
   memoryPermissions: z.array(z.enum(["memory.read", "memory.write"])).optional(),
+  /**
+   * The coordinator's grant (#1880), kept apart from `permissions` like `memoryPermissions`, for the
+   * same reason: a release from before it reads the record as holding no coordinator grant rather
+   * than refusing the file. Honoured only on an unrestricted scope.
+   */
+  coordinatorPermissions: z.array(z.enum(["coordinator.use"])).optional(),
+  /**
+   * Feedback triggers' grants (#1852), kept apart like `memoryPermissions` and for the same reason:
+   * a reader from before them drops this key and grants neither. Honoured only on an unrestricted
+   * scope.
+   */
+  triggerPermissions: z.array(z.enum(["triggers.read", "triggers.manage"])).optional(),
   /** The secret references this credential's principal may use (#336). Absent: none. */
   secrets: SecretGrantSchema.optional(),
   /** The catalog capabilities this credential's principal's runs may be given (#337). Absent: none. */
@@ -158,12 +172,20 @@ export function parseToken(token: string): { id: string; secret: string } | unde
 
 /** Every permission a record grants: its `permissions`, and its plan grants beside a plan list. */
 export function grantedPermissions(
-  record: Pick<CredentialRecord, "permissions" | "planPermissions" | "memoryPermissions" | "scope">,
+  record: Pick<
+    CredentialRecord,
+    "permissions" | "planPermissions" | "memoryPermissions" | "coordinatorPermissions" | "triggerPermissions" | "scope"
+  >,
 ): Permission[] {
   return [
-    ...record.permissions.filter((p) => !MEMORY_PERMISSIONS.includes(p)),
+    ...record.permissions.filter(
+      (p) =>
+        !MEMORY_PERMISSIONS.includes(p) && !COORDINATOR_PERMISSIONS.includes(p) && !TRIGGER_PERMISSIONS.includes(p),
+    ),
     ...(plansRestricted(record.scope) ? (record.planPermissions ?? []) : []),
     ...(isUnrestricted(record.scope) ? (record.memoryPermissions ?? []) : []),
+    ...(isUnrestricted(record.scope) ? (record.coordinatorPermissions ?? []) : []),
+    ...(isUnrestricted(record.scope) ? (record.triggerPermissions ?? []) : []),
   ];
 }
 
@@ -231,7 +253,17 @@ export class CredentialStore {
     const planGrants = plansRestricted(parsedScope) ? permissions.filter((p) => PLAN_PERMISSIONS.includes(p)) : [];
     // Memory grants likewise, so a release from before them still reads the file (#1395).
     const memoryGrants = permissions.filter((p) => MEMORY_PERMISSIONS.includes(p));
-    const stored = permissions.filter((p) => !planGrants.includes(p) && !memoryGrants.includes(p));
+    // And the coordinator's (#1880).
+    const coordinatorGrants = permissions.filter((p) => COORDINATOR_PERMISSIONS.includes(p));
+    // And the trigger grants (#1852).
+    const triggerGrants = permissions.filter((p) => TRIGGER_PERMISSIONS.includes(p));
+    const stored = permissions.filter(
+      (p) =>
+        !planGrants.includes(p) &&
+        !memoryGrants.includes(p) &&
+        !coordinatorGrants.includes(p) &&
+        !triggerGrants.includes(p),
+    );
     const id = newCredentialId();
     const secret = randomBytes(32).toString("base64url");
     const record: CredentialRecord = {
@@ -243,6 +275,8 @@ export class CredentialStore {
       scope: parsedScope,
       ...(planGrants.length ? { planPermissions: planGrants as ("plan.read" | "plan.write")[] } : {}),
       ...(memoryGrants.length ? { memoryPermissions: memoryGrants as ("memory.read" | "memory.write")[] } : {}),
+      ...(coordinatorGrants.length ? { coordinatorPermissions: coordinatorGrants as "coordinator.use"[] } : {}),
+      ...(triggerGrants.length ? { triggerPermissions: triggerGrants as ("triggers.read" | "triggers.manage")[] } : {}),
       ...(secrets !== undefined ? { secrets: SecretGrantSchema.parse(secrets) } : {}),
       ...(capabilities !== undefined ? { capabilities: CapabilityGrantSchema.parse(capabilities) } : {}),
       ...(disclosures !== undefined ? { disclosures: DisclosureGrantSchema.parse(disclosures) } : {}),

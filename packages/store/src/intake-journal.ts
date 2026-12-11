@@ -26,6 +26,11 @@
  *   until its baseline record exists.
  * - **Consumers and fencing** are the inbox's: named consumers with their own cursors (the router
  *   is one, a coordinator could be another), and a fence that refuses a writer that lost its lease.
+ * - **Another writer's unsettled tail.** A write the inbox refuses because another writer left a
+ *   complete record without its newline (`tail-unsettled`: it wrote the record and lost its
+ *   acknowledgement) settles that record with the caller's own fence and guard (`settleTail`) and
+ *   is decided again against the log that now includes it. With the caller's `expectedSeq`, the
+ *   settled record moved past it, so that write is `REVISION_STALE` (`moved`), as for any write.
  * - **Readers never write.** Every read is a read of the log; nothing is cached or repaired.
  * - **No prose.** Records carry ids, digests, states and reason codes. Reviewer text lives in
  *   protected storage, named by `payloadRef`.
@@ -409,10 +414,12 @@ export class InboxIntakeJournal implements IntakeJournal {
           { reason: "tombstoned", repositoryId },
         );
       try {
-        const { item, fresh } = await this.inbox.append(
-          inboxId,
-          { key, body: body.data, digest: identityDigest(observation, tombstone), stream: OBSERVATION },
-          { ...options, expectedSeq: callerSeq ?? records.length },
+        const { item, fresh } = await this.settlingTail(inboxId, options, () =>
+          this.inbox.append(
+            inboxId,
+            { key, body: body.data, digest: identityDigest(observation, tombstone), stream: OBSERVATION },
+            { ...options, expectedSeq: callerSeq ?? records.length },
+          ),
         );
         return { event: eventOf(item), fresh };
       } catch (error) {
@@ -443,7 +450,8 @@ export class InboxIntakeJournal implements IntakeJournal {
   }
 
   async advance(repositoryId: number, consumer: string, seq: number, options: IntakeWriteOptions = {}) {
-    await this.inbox.advance(intakeInboxId(repositoryId), consumer, seq, options);
+    const inboxId = intakeInboxId(repositoryId);
+    await this.settlingTail(inboxId, options, () => this.inbox.advance(inboxId, consumer, seq, options));
   }
 
   async history(
@@ -502,10 +510,12 @@ export class InboxIntakeJournal implements IntakeJournal {
           generation: current,
         });
       try {
-        const { item } = await this.inbox.append(
-          inboxId,
-          { key, body, stream: CHECKPOINT },
-          { ...options, expectedSeq: callerSeq ?? records.length },
+        const { item } = await this.settlingTail(inboxId, options, () =>
+          this.inbox.append(
+            inboxId,
+            { key, body, stream: CHECKPOINT },
+            { ...options, expectedSeq: callerSeq ?? records.length },
+          ),
         );
         return (item.body as z.infer<typeof StoredCheckpointSchema>).checkpoint;
       } catch (error) {
@@ -540,16 +550,19 @@ export class InboxIntakeJournal implements IntakeJournal {
     const parsed = IntakeBaselineSchema.safeParse({ ...input, v: FEEDBACK_RECORD_VERSION });
     if (!parsed.success) throw invalid("baseline", `intake ${input.repositoryId}: the baseline is not valid`);
     const baseline = { ...parsed.data, prNumbers: [...new Set(parsed.data.prNumbers)].sort((a, b) => a - b) };
-    const { item, fresh } = await this.inbox.append(
-      intakeInboxId(baseline.repositoryId),
-      {
-        key: `baseline:${baseline.bindingId}`,
-        body: { type: BASELINE, baseline },
-        // The same baseline taken again (a resumed enrollment) is a replay, whenever it finished.
-        digest: inboxDigest({ ...baseline, completedAt: null }),
-        stream: BASELINE,
-      },
-      options,
+    const inboxId = intakeInboxId(baseline.repositoryId);
+    const { item, fresh } = await this.settlingTail(inboxId, options, () =>
+      this.inbox.append(
+        inboxId,
+        {
+          key: `baseline:${baseline.bindingId}`,
+          body: { type: BASELINE, baseline },
+          // The same baseline taken again (a resumed enrollment) is a replay, whenever it finished.
+          digest: inboxDigest({ ...baseline, completedAt: null }),
+          stream: BASELINE,
+        },
+        options,
+      ),
     );
     return { baseline: (item.body as z.infer<typeof StoredBaselineSchema>).baseline, fresh };
   }
@@ -569,16 +582,48 @@ export class InboxIntakeJournal implements IntakeJournal {
       throw invalid("not-adoptable", `intake ${repositoryId}: pull request ${prNumber} is not adopted by a baseline`, {
         prNumber,
       });
-    const { fresh } = await this.inbox.append(
-      intakeInboxId(repositoryId),
-      { key: `adoption:${bindingId}:${prNumber}`, body: parsed.data, stream: BASELINE },
-      options,
+    const inboxId = intakeInboxId(repositoryId);
+    const { fresh } = await this.settlingTail(inboxId, options, () =>
+      this.inbox.append(
+        inboxId,
+        { key: `adoption:${bindingId}:${prNumber}`, body: parsed.data, stream: BASELINE },
+        options,
+      ),
     );
     return { fresh };
   }
 
+  /**
+   * One inbox write. Refused for another writer's unsettled tail, it settles that tail under the
+   * same fence and guard and is made once more: a write at the caller's `expectedSeq` is then
+   * `moved`, and the journal's own compare-and-swap re-reads and decides again.
+   */
+  private async settlingTail<T>(inboxId: string, options: IntakeWriteOptions, write: () => Promise<T>): Promise<T> {
+    try {
+      return await write();
+    } catch (error) {
+      if (!(
+        error instanceof OrreryError &&
+        error.code === "REVISION_STALE" &&
+        error.details?.reason === "tail-unsettled"
+      ))
+        throw error;
+      await this.inbox.settleTail(inboxId, {
+        ...(options.fence ? { fence: options.fence } : {}),
+        ...(options.guard ? { guard: options.guard } : {}),
+      });
+      return write();
+    }
+  }
+
+  /**
+   * Behind another writer's unsettled tail, the new holder settles it first only as a takeover:
+   * with its `guard`, which must pass. Without one, a fenced inbox refuses the settle
+   * (`fence-required`) and nothing changes.
+   */
   acquireFence(repositoryId: number, holder: string, options: Pick<InboxWriteOptions, "guard"> = {}) {
-    return this.inbox.acquireFence(intakeInboxId(repositoryId), holder, options);
+    const inboxId = intakeInboxId(repositoryId);
+    return this.settlingTail(inboxId, options, () => this.inbox.acquireFence(inboxId, holder, options));
   }
 
   async state(repositoryId: number): Promise<IntakeState> {
