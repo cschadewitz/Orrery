@@ -484,6 +484,15 @@ export type ProtocolVersion = z.infer<typeof ProtocolVersionSchema>;
  * store an operator compacted ever sends it, so a 2.76 peer sees it only from such a store.
  */
 /**
+ * 2.78 (#1852, the first of the 2.78-2.82 block reserved for feedback triggers, landing after 2.83
+ * was numbered) adds the optional `runs.admit` field `expectedGitRefObject`, listed in
+ * `hello.admitFields`: the object a named `gitRef` must name, or the admission ends with the
+ * final refusal `GIT_REF_MOVED` it already sends for a ref that moved before creation. An
+ * addition by this file's rule. A daemon without it (2.77, or a 2.83 from before it landed)
+ * refuses the field (the params are strict) rather than admitting without the check, so a client
+ * asks `admitFields`, never the minor, before sending it. Nothing sent before is sent differently.
+ */
+/**
  * 2.83 (#1880, the coordinator agent's first minor; tracking #1875) adds the coordinator's thread
  * methods: `coordinator.threads.list`, `coordinator.threads.get` and `coordinator.tools.list`
  * (reads), and `coordinator.threads.open`, `coordinator.threads.close`, `coordinator.send`,
@@ -492,8 +501,9 @@ export type ProtocolVersion = z.infer<typeof ProtocolVersionSchema>;
  * All behind the incubating flag `coordinator`: with it off a daemon lists none of them and answers
  * them as unknown methods, so an older client sees nothing new, and a client offers the coordinator
  * only to a daemon whose `hello.methods` lists them. An older client drops the two notifications as
- * methods it does not know. 2.78-2.82 are reserved for another workstream (feedback triggers)
- * still in flight, so a daemon at 2.83 does not by that alone have them.
+ * methods it does not know. 2.78-2.82 were reserved for another workstream (feedback triggers)
+ * and land after it (2.78 above; 2.79-2.82 still in flight), so a daemon at 2.83 does not by that
+ * alone have them.
  */
 /**
  * 2.84 (#1882, the coordinator workstream #1875) adds the operator reads a coordinator needs,
