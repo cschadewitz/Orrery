@@ -1,9 +1,10 @@
 /**
  * #1941: the `memory.admitting` gate at project memory's admission. A gate is asked only about a
  * note the owner's `auto` method would admit, and can only hold it: a held note stays proposed and
- * waits for a person, and the hold is kept beside the journal by the gate's id and fixed codes
- * only, so the digest shows it to whoever is shown the note. A runner that throws holds; holds that
- * cannot be read hold; a held note is never asked about again; without a gate nothing changes.
+ * waits for a person, and the hold is a `memory.held` record in the journal, by the gate's id and
+ * fixed codes only, so the digest shows it to whoever is shown the note. A runner that throws holds;
+ * a held note is never asked about again, and stays held without a gate; without a gate nothing
+ * else changes. (`memory-held-durable-1941.test.ts` covers the hold's durability.)
  * Fixture as in `memory-consolidation.e2e.test.ts`, with a stand-in agent writing the answer.
  */
 import { createHash } from "node:crypto";
@@ -324,7 +325,7 @@ describe("memory.admitting (#1941)", () => {
     expect(JSON.stringify(state)).not.toContain(CANARY_TEXT);
   });
 
-  it("a held note is never asked about again, and unreadable holds hold without asking", async () => {
+  it("a held note is never asked about again, and is held without a gate too", async () => {
     const hold = fixedGate("hold");
     const { f } = await consolidated(() => hold.gate);
     const [entry] = memoryEntries(await f.stores.memory!.state(WORKSPACE));
@@ -359,27 +360,11 @@ describe("memory.admitting (#1941)", () => {
     });
     expect(again).toBe(0);
     expect(replayed).toMatchObject({ admitted: [], held: [{ entryId: entry!.id, gate: "review" }] });
-    // Holds that cannot be read: held, and the gate is not asked.
-    const usage = f.stores.memory!.usage;
-    const holds = usage.holds.bind(usage);
-    usage.holds = async () => Promise.reject(new Error("unreadable"));
-    let asked = 0;
-    const unreadable = await f.memory.admit([entry!.id], context, {
-      consolidationRunId: "run_again",
-      method: "auto",
-      gate: async () => {
-        asked++;
-        return { hold: false };
-      },
-    });
-    expect(asked).toBe(0);
-    expect(unreadable).toMatchObject({
-      admitted: [],
-      held: [{ entryId: entry!.id, gate: "hooks", failed: true, failure: "holds-unreadable" }],
-    });
-    // A digest whose holds cannot be read still answers, without them.
-    expect((await f.memory.digest(owner)).held).toBeUndefined();
-    usage.holds = holds;
+    // The hold is the journal's: one `memory.held` record, and no gate is needed to honour it.
+    const records = await f.stores.memory!.read(WORKSPACE);
+    expect(records.filter((e) => e.type === "memory.held")).toHaveLength(1);
+    const ungated = await f.memory.admit([entry!.id], context, { consolidationRunId: "run_again", method: "auto" });
+    expect(ungated).toMatchObject({ admitted: [], held: [{ entryId: entry!.id, gate: "review" }] });
     // Someone who is not the note's person is shown neither the note nor its hold.
     const other = await f.memory.digest({ principalId: "someone-else" });
     expect(other.waiting).toEqual([]);
@@ -473,6 +458,6 @@ describe("memory.admitting (#1941)", () => {
     const digest = await f.memory.digest(owner);
     expect(Object.keys(digest).sort()).toEqual(["admitted", "since", "until", "waiting"]);
     expect(JSON.stringify(state)).not.toContain('"held"');
-    expect(await f.stores.memory!.usage.holds(WORKSPACE)).toEqual({});
+    expect((await f.stores.memory!.read(WORKSPACE)).some((e) => e.type === "memory.held")).toBe(false);
   });
 });

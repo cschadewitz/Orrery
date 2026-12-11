@@ -9,7 +9,9 @@
   and never adding one (none left fails the step `HOOK_BLOCKED`, naming the gate), and `fail` fails
   the step `HOOK_BLOCKED`, not retried; that turn's preview is withheld, so hook text reaches only
   the agent. At `memory.admitting`, asked only about a note `memory.admission: auto` would admit, a
-  `hold` keeps it waiting for a person: the hold is kept beside the memory journal by gate id and
-  fixed codes only and shown in `memory.digest`'s new optional `held`. No answer can make a note
+  `hold` keeps it waiting for a person: the hold is a `memory.held` record in the memory journal, by
+  gate id and fixed codes only, which admission honours with or without a gate wired and which the
+  journal enforces (only a person admits a held note), shown in `memory.digest`'s new optional
+  `held`. A daemon from before the record refuses a journal holding one rather than admit the note. No answer can make a note
   active. `orrery serve` constructs no hook gates; plugins' gates are asked at `step.completing`
   with the flag on.

@@ -291,23 +291,40 @@ with the flag on they ask plugins' gates (`api.lifecycle.gate`) too:
   gate is registered there; `orrery serve` does not set `admissionGates` yet. The payload is the
   note's id, kind, owner and place kinds and level, and its length and digest (its text only with
   `payload: full`). A `hold` (or a failure that counts as one, or a gate runner that throws) keeps
-  the note `proposed`, waiting for a person, and records the hold beside the memory journal with
-  its read counters (`MemoryUsageLog.hold`, the usage file's optional `held` key): the gate's id,
-  whether it failed and its fixed code, never a reason. `memory.digest` lists it in `held` (by
-  entry, for the notes the reader is shown waiting), and the consolidation's admission result in
-  `held` and in the note's waiting reason (`held by memory.admitting gate <id>; a person decides`).
-  A note already held is never asked about again, so a replayed admission cannot act twice; holds
-  that cannot be read hold every note without asking. A person accepting or rejecting the note
-  decides as before. `memory.digest`'s `held` is an optional field carried with 2.134.
+  the note `proposed`, waiting for a person, and is appended to the memory journal itself as a
+  `memory.held` record: the gate's id, whether it failed and its fixed code, never a reason. The
+  hold is a fact of the note from then on. `admit` honours it before the method or any gate, with
+  or without a gate wired, and the journal refuses any activation of a held note but a person's
+  (`memory.activated` with `origin.kind: person`), so a replay, a restart with the hooks flag off
+  or a lost file beside the journal cannot admit it. Nothing is kept beside the journal: a hold does
+  not depend on the usage file. A hold that cannot be written stops admission there, so nothing
+  after it is admitted. `memory.digest` lists it in `held` (by entry, for the notes the reader is
+  shown waiting), and the consolidation's admission result in `held` and in the note's waiting
+  reason (`held by memory.admitting gate <id>; a person decides`). A note already held is never
+  asked about again. A person accepting or rejecting the note decides as before, and accepting it
+  ends the hold. The lifecycle bus maps the record to `memory.changed` with `change: held`.
+  `memory.digest`'s `held` is an optional field carried with 2.134; a client from before it
+  ignores it (`memory-digest-held-1941.test.ts` decodes it with the 2.134-pre result schema).
+  - **Older daemons (the fence).** A daemon from before `memory.held` does not know the record, and
+    its journal read refuses a line it cannot parse rather than skip it: it refuses that whole
+    workspace journal (its memory reads, briefs and writes fail, and are logged; runs go on
+    without a brief) and writes nothing to it, so it can neither admit a held note nor rewrite the
+    hold away. Only a journal that holds a hold is affected; one without is as an older daemon
+    wrote it, and with the flag off none is ever written. Going back to an older Orrery after a
+    hold therefore costs that workspace's project memory until you upgrade again; nothing is lost.
 
 `packages/engine/test/hooks-gates-1941.test.ts` covers both gates' decisions and every closed path
 with synthetic hooks and a stub runner, `onFailure: continue`, never loosening, matching, and, through
 a real orchestrator and a scripted agent, a retry within the bound, a hook that cannot add
 follow-ups, a fail not retried, hook text absent from every event and public projection, and nothing
 asked with the flag off. `memory-admitting-1941.test.ts` drives consolidation with `auto`: a hold
-seen in the digest with the gate's id, no objection, `ask` never asking, a throwing runner, a replay,
-unreadable holds, a reader not shown the note, a command hook whose text is in no record, and no
-gate. `packages/store/test/memory-usage-holds-1941.test.ts` covers the holds file.
+seen in the digest with the gate's id, no objection, `ask` never asking, a throwing runner, a replay
+with and without a gate, a reader not shown the note, a command hook whose text is in no record, and no
+gate. `memory-held-durable-1941.test.ts` holds a note on a file-backed journal and shows it stays
+proposed with no gate wired, after a restart with the usage directory deleted, and that a person can
+still admit it while a policy cannot. `packages/core/test/memory-held-1941.test.ts` covers the
+record's replay, and `packages/store/test/memory-held-fence-1941.test.ts` an older reader refusing
+the journal and writing nothing.
 
 **The owner's acts (#1944, 2.132-2.134)** are in `hooksModel` beside the reads, given
 (`HooksModelOptions.acts`) only to a daemon with `control`, never `--read-only`, and only with the
