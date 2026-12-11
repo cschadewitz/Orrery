@@ -28,6 +28,20 @@ import {
 } from "@orrery/protocol";
 import { RevisionResultSchema, PendingRevisionViewSchema } from "@orrery/protocol";
 import {
+  PEERS_MESSAGES_CANCEL_METHOD,
+  PEERS_MESSAGES_GET_METHOD,
+  PEERS_MESSAGES_LIST_METHOD,
+  PEERS_PARTICIPANTS_LIST_METHOD,
+  PeersMessagesCancelResultSchema,
+  PeersMessagesGetResultSchema,
+  PeersMessagesListResultSchema,
+  PeersParticipantsListResultSchema,
+  type PeersMessagesCancelParams,
+  type PeersMessagesGetParams,
+  type PeersMessagesListParams,
+  type PeersParticipantsListParams,
+} from "@orrery/protocol";
+import {
   MEMORY_ACCEPT_METHOD,
   MEMORY_DIGEST_METHOD,
   MEMORY_REJECT_METHOD,
@@ -486,6 +500,21 @@ export class DaemonClient {
   }
   memoryDeclinePin(params: MemoryDeclinePinParams) {
     return this.call(MEMORY_DECLINE_PIN_METHOD, params, MemoryDeclinePinResultSchema);
+  }
+
+  /** Peer collaboration's reads (#377, incubating): only while `hello.methods` lists them. */
+  peersParticipants(params: PeersParticipantsListParams) {
+    return this.call(PEERS_PARTICIPANTS_LIST_METHOD, params, PeersParticipantsListResultSchema);
+  }
+  peersMessages(params: PeersMessagesListParams) {
+    return this.call(PEERS_MESSAGES_LIST_METHOD, params, PeersMessagesListResultSchema);
+  }
+  peersMessage(params: PeersMessagesGetParams) {
+    return this.call(PEERS_MESSAGES_GET_METHOD, params, PeersMessagesGetResultSchema);
+  }
+  /** `peers.messages.cancel` (2.101): an operator's cancel of the deliveries not yet received. */
+  peersCancel(params: PeersMessagesCancelParams) {
+    return this.call(PEERS_MESSAGES_CANCEL_METHOD, params, PeersMessagesCancelResultSchema);
   }
 
   inputsRevise(params: import("@orrery/protocol").InputsReviseParams) {
