@@ -6,7 +6,14 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { ReadModel, startDaemon } from "@orrery/daemon";
 import { CredentialStore, OwnershipStore, orchestratorResolver } from "../../daemon/src/auth/index.js";
 import { emptyFixture } from "../../daemon/test/fixture.js";
-import { NEVER_SHOWN, fakeTriggersSource, workspaceRecords } from "../../daemon/test/triggers-fixture.js";
+import {
+  NEVER_SHOWN,
+  binding,
+  fakeTriggersSource,
+  lane,
+  workspaceRecords,
+  type FakeTriggerRecords,
+} from "../../daemon/test/triggers-fixture.js";
 import { triggersCommand } from "../src/commands/triggers.js";
 import { ago } from "../src/commands/triggers-status.js";
 import type { CommandContext } from "../src/commands/index.js";
@@ -30,7 +37,7 @@ function context(positionals: string[], flags: CommandContext["flags"] = {}) {
   return { ctx, out };
 }
 
-async function daemon(options: { source?: boolean; preset?: "owner" | "viewer" } = {}) {
+async function daemon(options: { source?: boolean; preset?: "owner" | "viewer"; records?: FakeTriggerRecords } = {}) {
   const { orchestrator: orc } = emptyFixture();
   const reads = new ReadModel({ orchestrator: orc });
   const credentials = new CredentialStore();
@@ -40,7 +47,9 @@ async function daemon(options: { source?: boolean; preset?: "owner" | "viewer" }
     orreryVersion: "test",
     reads,
     source: orc,
-    ...(options.source === false ? {} : { triggersSource: fakeTriggersSource(workspaceRecords()).source }),
+    ...(options.source === false
+      ? {}
+      : { triggersSource: fakeTriggersSource(options.records ?? workspaceRecords()).source }),
     auth: { mode: "token", credentials, ownership: new OwnershipStore(), resolver: orchestratorResolver(orc) },
   });
   closers.push(() => handle.close());
@@ -82,6 +91,31 @@ describe("orrery triggers status", () => {
     const json = context(["status", "fb_widgets"], { json: true });
     await triggersCommand(json.ctx);
     expect(JSON.parse(json.out.join("\n"))).toMatchObject({ trigger: { bindingId: "fb_widgets" } });
+  });
+
+  it("follows every page of bindings and lanes, sorted by name to read", async () => {
+    const records = workspaceRecords();
+    const many = Array.from({ length: 120 }, (_, i) =>
+      binding({
+        bindingId: `fb_${String(i).padStart(3, "0")}`,
+        repositoryId: 8000 + i,
+        repositoryName: `z/r${119 - i}`,
+      }),
+    );
+    const lanes = Array.from({ length: 130 }, (_, i) => lane(100 + i));
+    await daemon({
+      records: { ...records, bindings: [...records.bindings, ...many], lanes: [...records.lanes!, ...lanes] },
+    });
+    const { ctx, out } = context(["status"], { json: true });
+    expect(await triggersCommand(ctx)).toBe(0);
+    const list = JSON.parse(out.join("\n")) as { triggers: { bindingId: string; repositoryName: string }[] };
+    expect(list.triggers).toHaveLength(122);
+    expect(list.triggers.slice(0, 3).map((t) => t.repositoryName)).toEqual(["acme/gadgets", "acme/widgets", "z/r0"]);
+    const detail = context(["status", "fb_widgets"], { json: true });
+    expect(await triggersCommand(detail.ctx)).toBe(0);
+    const { trigger } = JSON.parse(detail.out.join("\n")) as { trigger: { laneViews: { prNumber: number }[] } };
+    expect(trigger.laneViews).toHaveLength(135);
+    expect(new Set(trigger.laneViews.map((l) => l.prNumber)).size).toBe(135);
   });
 
   it("says why when the daemon reads no triggers, or the binding is unknown", async () => {

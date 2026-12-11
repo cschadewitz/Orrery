@@ -2,19 +2,33 @@
  * `triggers.setEnabled` (#1852, protocol 2.81; incubating flag `feedback-triggers`): a person pauses
  * or resumes an enrolled repository from the app, as `orrery triggers disable` and `enable` do.
  *
- * The change is the binding store's (`setFeedbackBindingEnabled`, engine), so the rules are the
- * CLI's: disabling stops intake and new admissions and leaves running work alone; enabling needs a
- * complete baseline, and a binding suspended over its profile needs `orrery triggers enroll
- * --update` instead. The store writes durably under its revision check before this answers.
+ * - **At the revision the caller read.** The change is one compare-and-swap in the binding store at
+ *   `params.revision`, under the CLI's rules (`setFeedbackBindingEnabled`): disabling stops intake
+ *   and new admissions and leaves running work alone, an enrolling binding is refused, and so is
+ *   any change to a suspended one (below). A binding that moved since the caller read it is
+ *   refused with `REVISION_STALE` and nothing is written or cancelled, so a retry of an old request
+ *   can never act on what a later revision admitted. Asking for the state the binding is already
+ *   in, at its current revision, writes nothing.
+ * - **A suspension is not a preference (#1994).** A suspended binding is waiting on its remediation
+ *   (`orrery triggers enroll --update` re-verifies a changed profile). Pausing it would replace the
+ *   suspension and its reason with `disabled`, and a later resume would skip the re-verification,
+ *   so both directions are refused and the binding is left exactly as it was. It admits nothing
+ *   while suspended in any case.
+ * - **Cancel binds to the pause and the runs it held.** `cancel` (with `enabled: false` only) is
+ *   refused before anything is written unless the daemon can both list and cancel a binding's runs.
+ *   After the pause is durable at revision R, the runs the binding's lanes hold are read once: only
+ *   runs a dispatch intent of this binding recorded, for a batch sealed at or before the revision the
+ *   caller read. Then the binding is read again (the fence): unless it is still paused at R, nothing
+ *   is cancelled and `REVISION_STALE` says so, because a resume may have admitted work the snapshot
+ *   cannot tell apart. Otherwise exactly that snapshot is cancelled, as the binding's trigger
+ *   principal, and never anything read later: a resume that lands while the cancel is in flight
+ *   cannot have its new runs cancelled. A cancel that fails leaves the pause in place.
  *
- * `cancel` (with `enabled: false` only) also stops the runs the binding's lanes hold now, through
- * `cancelRuns`, which cancels as the binding's trigger principal. The binding is disabled first,
- * so no new run can be admitted while the cancel runs; a cancel that fails leaves it disabled and
- * the error is answered, and asking again is safe (disable is then a no-op). A daemon given no
- * `cancelRuns` refuses `cancel` before it writes anything, rather than pausing without it.
+ * Incubating, not a certified guard: an admission in flight when the pause lands (a lane still
+ * `dispatched`) holds no run yet, so it is not in the snapshot; its run is admitted only if the
+ * dispatcher re-checks the binding, which is the dispatch workstream's rule, not this method's.
  */
 import { OrreryError, type FeedbackBinding } from "@orrery/core";
-import { setFeedbackBindingEnabled } from "@orrery/engine";
 import type { FeedbackBindingStore } from "@orrery/store";
 import type { TriggersSetEnabledParams, TriggersSetEnabledResult } from "@orrery/protocol";
 
@@ -24,31 +38,128 @@ export interface TriggerCancelOutcome {
   notCancelled: { runId: string; reason: string }[];
 }
 
+/** A run a lane of the binding holds, as the batch's dispatch intent recorded it. */
+export interface TriggerHeldRun {
+  runId: string;
+  bindingId: string;
+  batchId: string;
+  /** The binding revision the batch was sealed under (`FeedbackBatch.bindingRevision`). */
+  bindingRevision: number;
+}
+
 export interface TriggersControlSource {
-  /** The binding store; only `get` and `update` are used, through the engine's rules. */
+  /** The binding store; only `get` and `update` are used. */
   bindings: FeedbackBindingStore;
-  /** Cancel the runs the binding's lanes hold now, as its trigger principal. Absent: `cancel` is refused. */
-  cancelRuns?: (binding: FeedbackBinding) => Promise<TriggerCancelOutcome>;
+  /**
+   * The runs the binding's lanes hold now: each lane's active batch whose dispatch intent recorded
+   * an admitted run. Reads only. Absent: `cancel` is refused.
+   */
+  heldRuns?: (binding: FeedbackBinding) => Promise<readonly TriggerHeldRun[]>;
+  /**
+   * Cancel exactly `runIds`, as the binding's trigger principal, and no other run. Absent: `cancel`
+   * is refused.
+   */
+  cancelRuns?: (binding: FeedbackBinding, runIds: readonly string[]) => Promise<TriggerCancelOutcome>;
 }
 
 export interface TriggersControl {
   setEnabled(params: TriggersSetEnabledParams): Promise<TriggersSetEnabledResult>;
 }
 
+const notFound = (bindingId: string) =>
+  new OrreryError("TRIGGER_NOT_FOUND", `no feedback trigger '${bindingId}' in this workspace`, { bindingId });
+
+const refuse = (message: string, binding: FeedbackBinding) =>
+  new OrreryError("CONFIG_INVALID", message, {
+    bindingId: binding.bindingId,
+    revision: binding.revision,
+    state: binding.state,
+  });
+
+const stale = (message: string, binding: FeedbackBinding | undefined, bindingId: string) =>
+  new OrreryError("REVISION_STALE", message, {
+    bindingId,
+    ...(binding ? { revision: binding.revision, state: binding.state } : {}),
+  });
+
+/**
+ * The CLI's enable and disable rules (`setFeedbackBindingEnabled`), applied to the binding as the
+ * store holds it at the caller's revision, inside the store's compare-and-swap. Throws to refuse.
+ */
+function transition(current: FeedbackBinding, enabled: boolean): FeedbackBinding {
+  if (current.state === "enrolling")
+    throw refuse(
+      `${current.bindingId} is still enrolling (its baseline is not complete); ${enabled ? "it is enabled once the baseline is taken" : "unenroll it instead"}`,
+      current,
+    );
+  if (current.state === "suspended")
+    throw refuse(
+      `${current.bindingId} is suspended (${current.reason ?? "unknown reason"}) and stays so until it is remediated; re-verify it with orrery triggers enroll --update ${current.bindingId}`,
+      current,
+    );
+  const { reason: _reason, ...rest } = current;
+  return { ...rest, state: enabled ? "enabled" : "disabled" };
+}
+
 export function triggersControl(source: TriggersControlSource): TriggersControl {
   return {
     async setEnabled(params) {
-      if (params.cancel && !source.cancelRuns)
+      const { bindingId } = params;
+      if (params.cancel && !(source.heldRuns && source.cancelRuns))
         throw new OrreryError("NOT_SUPPORTED", "this daemon cannot cancel a trigger's runs; pause without cancel", {
-          bindingId: params.bindingId,
+          bindingId,
         });
-      if (!(await source.bindings.get(params.bindingId)))
-        throw new OrreryError("TRIGGER_NOT_FOUND", `no feedback trigger '${params.bindingId}' in this workspace`, {
-          bindingId: params.bindingId,
-        });
-      const binding = await setFeedbackBindingEnabled(source.bindings, params.bindingId, params.enabled);
-      const outcome: TriggerCancelOutcome =
-        params.cancel && source.cancelRuns ? await source.cancelRuns(binding) : { cancelled: [], notCancelled: [] };
+      const current = await source.bindings.get(bindingId);
+      if (!current) throw notFound(bindingId);
+      if (current.revision !== params.revision)
+        throw stale(
+          `${bindingId} is at revision ${current.revision}, not ${params.revision}; read it again`,
+          current,
+          bindingId,
+        );
+      const target = params.enabled ? "enabled" : "disabled";
+      // The rules first, even for a no-op: a suspended binding answers as suspended, never as paused.
+      if (current.state !== target) transition(current, params.enabled);
+      const binding =
+        current.state === target
+          ? current
+          : await source.bindings.update(bindingId, params.revision, (at) => transition(at, params.enabled));
+
+      let outcome: TriggerCancelOutcome = { cancelled: [], notCancelled: [] };
+      if (params.cancel && source.heldRuns && source.cancelRuns) {
+        const held = await source.heldRuns(binding);
+        const snapshot = [
+          ...new Set(
+            held
+              .filter((run) => run.bindingId === bindingId && run.bindingRevision <= params.revision)
+              .map((run) => run.runId),
+          ),
+        ];
+        // The fence: the snapshot is the pause's only while the binding is still paused at its revision.
+        const now = await source.bindings.get(bindingId);
+        if (!now || now.revision !== binding.revision || now.state !== "disabled")
+          throw stale(
+            `${bindingId} changed while its runs were being read; it was paused at revision ${binding.revision} and nothing was cancelled; read it again`,
+            now,
+            bindingId,
+          );
+        if (snapshot.length) {
+          const answered = await source.cancelRuns(binding, snapshot);
+          // Only what was asked, and a run the canceller did not answer for is not cancelled.
+          const cancelled = new Set(answered.cancelled.filter((runId) => snapshot.includes(runId)));
+          const refused = new Map(
+            answered.notCancelled
+              .filter(({ runId }) => snapshot.includes(runId) && !cancelled.has(runId))
+              .map(({ runId, reason }) => [runId, reason]),
+          );
+          outcome = {
+            cancelled: snapshot.filter((runId) => cancelled.has(runId)),
+            notCancelled: snapshot
+              .filter((runId) => !cancelled.has(runId))
+              .map((runId) => ({ runId, reason: refused.get(runId) ?? "not-answered" })),
+          };
+        }
+      }
       return {
         bindingId: binding.bindingId,
         revision: binding.revision,
