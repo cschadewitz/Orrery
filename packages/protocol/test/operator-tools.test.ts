@@ -60,7 +60,14 @@ describe("operator tool registry", () => {
     // #1875 decision 2 / ADR 0014: every answer always asks and a mandate never covers it.
     // continue_run can carry an exact durable answer in the same intent, so it always asks too.
     const askAlways = ["continue_run", "respond_to_approval", "revise_input"];
-    const ask = ["cancel_run", "reconcile_admission", "reconcile_continuation", "start_workflow", "submit_request"];
+    const ask = [
+      "cancel_run",
+      "reconcile_admission",
+      "reconcile_continuation",
+      "resume_run",
+      "start_workflow",
+      "submit_request",
+    ];
     const byApproval = (approval: string) =>
       OPERATOR_TOOLS.filter((t) => t.approval === approval)
         .map((t) => t.name)
@@ -126,7 +133,7 @@ describe("operator tool registry", () => {
       else expect(keys).toContain("target");
     }
     const untargeted = (Object.keys(OPERATOR_OPERATIONS) as OperatorOperation[]).filter(untargetedOperation);
-    expect(untargeted.sort()).toEqual(["dryRunReport", "workflowDraft"]);
+    expect(untargeted.sort()).toEqual(["dryRunReport", "resume", "workflowDraft"]);
   });
 
   it("lists this daemon alone as the linked daemons, from its discovery", () => {
@@ -152,8 +159,20 @@ describe("operator tool registry", () => {
     });
   });
 
-  it("offers every existing tool to every audience; coordinator and peer tools are reserved", () => {
-    expect(OPERATOR_TOOLS.every((t) => t.audience === "all")).toBe(true);
+  it("offers every tool to every audience but resume_run, the coordinator's own, under its flag (#1893)", () => {
+    expect(OPERATOR_TOOLS.filter((t) => t.audience !== "all").map((t) => t.name)).toEqual(["resume_run"]);
+    expect(byName(OPERATOR_TOOLS, "resume_run")).toMatchObject({
+      method: "runs.resume",
+      effect: "run",
+      approval: "ask",
+      audience: "coordinator",
+      flag: "coordinator",
+    });
+    // Never offered with the flag off; its model input names one run and nothing else.
+    expect(operatorToolsWith(() => false).map((t) => t.name)).not.toContain("resume_run");
+    const input = byName(OPERATOR_TOOLS, "resume_run").input;
+    expect(input.safeParse({ target, runId: "run-1" }).success).toBe(true);
+    expect(input.safeParse({ target, runId: "run-1", resume: false }).success).toBe(false);
   });
 
   it("freezes the registry and its entries, which several hosts in one process share", () => {
@@ -163,8 +182,10 @@ describe("operator tool registry", () => {
 
   it("treats exactly the audited mutation aliases and their writes as non-reads", () => {
     const audited = new Set(Object.keys(OperatorMutationContracts));
+    // Every write any surface may publish goes through an audited operator alias. resume_run is the
+    // coordinator's alone: only an approved action calls it, through the guarded method table (#1893).
     for (const tool of OPERATOR_TOOLS) {
-      if (tool.effect !== "read") expect(audited.has(tool.method)).toBe(true);
+      if (tool.effect !== "read" && tool.audience === "all") expect(audited.has(tool.method)).toBe(true);
     }
     expect(
       OPERATOR_TOOLS.filter((t) => t.effect !== "read")
@@ -177,6 +198,7 @@ describe("operator tool registry", () => {
         "reconcile_admission",
         "reconcile_continuation",
         "respond_to_approval",
+        "resume_run",
         "revise_input",
         "start_workflow",
         "submit_request",

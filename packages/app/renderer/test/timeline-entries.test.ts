@@ -148,6 +148,24 @@ describe("what a row says, per event type", () => {
       },
       reads: "Run created from sdlc v2",
     },
+    {
+      // Admitted through the coordinator (#1893): the line names its thread and action.
+      event: {
+        type: "run.created",
+        payload: {
+          workflowId: "sdlc",
+          workflowVersion: "2",
+          workspace: WORKSPACE,
+          vars: {},
+          coordinator: {
+            workspaceId: "40000000-0000-4000-8000-000000000001",
+            threadId: "thr_01JZ0000000000000000000000",
+            actionId: "act_1",
+          },
+        },
+      },
+      reads: "Run created from sdlc v2, through the coordinator, thread thr_01JZ0000000000000000000000, action act_1",
+    },
     { event: { type: "run.started", payload: {} }, reads: "Run started" },
     { event: { type: "run.paused", payload: {} }, reads: "Run paused" },
     { event: { type: "run.paused", payload: { reason: "the lease lapsed" } }, reads: "Run paused, the lease lapsed" },

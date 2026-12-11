@@ -555,7 +555,21 @@ export type ProtocolVersion = z.infer<typeof ProtocolVersionSchema>;
  * off a daemon lists neither method and answers them as unknown methods; a client finds them in
  * `hello.methods`, never by the minor.
  */
-export const PROTOCOL_VERSION: ProtocolVersion = { major: 2, minor: 85 };
+/**
+ * 2.87 (#1893, the coordinator workstream #1875) adds the coordinator's run tools and the
+ * coordinator admit field, behind the incubating `coordinator` flag. `start_workflow`,
+ * `submit_request`, `cancel_run`, `continue_run`, the reconcile tools and the new coordinator-only
+ * `resume_run` (over `runs.resume`, which exists) reach the daemon only as approved actions, made as
+ * the approver. An optional `coordinator: { workspaceId, threadId, actionId }` on `runs.admit` and on
+ * the `operator.admitRun` and `operator.submitRequest` commands is recorded on `run.created` and on
+ * `RunSummaryView.coordinator`. A daemon that takes it lists `coordinator` in `hello.admitFields`
+ * (only with the flag on), and a caller sends it only to a daemon that lists it, never by the minor;
+ * with the flag off a daemon refuses it. It is a record, never authority: the daemon's own coordinator
+ * path must state exactly the thread and action it executes for, and no other caller may name this
+ * daemon's workspace in it. An older client strips the view field. 2.86 (coordinator messaging,
+ * #2132) lands in its own pull request, so a daemon at 2.87 does not by that alone have it.
+ */
+export const PROTOCOL_VERSION: ProtocolVersion = { major: 2, minor: 87 };
 
 /**
  * The previous major this build still speaks, as its last minor, or `undefined` when there is

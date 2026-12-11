@@ -23,6 +23,7 @@ import {
   RunOutcomeSchema,
   RunCheckpointSchema,
   RunOriginSchema,
+  RunCoordinatorSchema,
   RunActorSchema,
   RunOverridesSchema,
   RunStatusSchema,
@@ -215,6 +216,11 @@ export const OrreryEventSchema = z.discriminatedUnion("type", [
       checkpoint: RunCheckpointSchema.optional(),
       /** A delegated run's parent workspace, run and step (#883, `runs.admit` `origin`). */
       origin: RunOriginSchema.optional(),
+      /**
+       * The coordinator thread and action the run was admitted through (#1893, `runs.admit` and the
+       * operator commands' `coordinator`). A record, never authority.
+       */
+      coordinator: RunCoordinatorSchema.optional(),
       /** A dry run (#183): every event of this run is simulated. Children of a dry run carry it too. */
       dryRun: DryRunSchema.optional(),
     }),

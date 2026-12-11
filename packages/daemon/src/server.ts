@@ -62,7 +62,7 @@ import {
   type ProtocolError,
   type ResponseMessage,
 } from "@orrery/protocol";
-import { methodsFor, type MethodContext, type MethodTable } from "./methods.js";
+import { admitFields, methodsFor, type MethodContext, type MethodTable } from "./methods.js";
 import type { daemonExecutionRuntime } from "./execution-runtime.js";
 import { Maintenance } from "./maintenance.js";
 import { attachSocket } from "./socket.js";
@@ -870,6 +870,8 @@ export async function startDaemon(opts: DaemonOptions): Promise<DaemonHandle> {
           approvals: () => svc.config()?.approvals,
           mayAct: (actor, method) => coordinatorMayAct(actor, method),
           execute: (approver, method, params, via) => coordinatorExecute(approver, method, params, via),
+          // What this daemon's hello lists (#1893): the admit field is sent only when it takes it.
+          admitFields: () => (ctx.control && ctx.admissionRetries && ctx.admissionAuthorities ? admitFields() : []),
         }),
         ...(hostOptions
           ? {

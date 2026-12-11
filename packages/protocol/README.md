@@ -5,7 +5,7 @@ both ends validate at the boundary and the TypeScript types fall out of them. It
 `@orrery/core` for the domain types and on nothing else — a client that depends only on this
 package cannot reach the engine, the stores or the transports (ADR 0008).
 
-Everything below is exported from the package root. Current main speaks protocol **2.85**
+Everything below is exported from the package root. Current main speaks protocol **2.87**
 (`PROTOCOL_VERSION` in [`version.ts`](src/version.ts), which also holds the history of every
 minor), store epoch `operator-journals-v4`.
 Protocol 2.0 requires coordinated client/daemon upgrade: old closed capability/event
@@ -49,6 +49,8 @@ current handshake version. See [release history](../../CHANGELOG.md).
 | 2.83 | the coordinator, behind the `coordinator` flag: the `coordinator.threads.*`, `coordinator.send`, `coordinator.cancelTurn`, `coordinator.stop` and `coordinator.tools.*` methods under `coordinator.use`, and the `coordinator.changed` and `coordinator.update` notifications (#1880) |
 | 2.84 | the coordinator's operator reads, behind the `coordinator` flag: a `status` filter on the `operator.page` runs collection, inputs across every visible run, the `agents`, `plans`, `planItems` and `schedule` collections with their `planId` and `itemId` filters and `OperatorRow` fields, and the `list_daemons`, `get_workflow_draft` and `get_dry_run_report` tools over existing methods (#1882) |
 | 2.85 | the coordinator's action gate, behind the `coordinator` flag: `coordinator.actions.list` and `coordinator.actions.decide` under `coordinator.use` (deciding also needs the action's own method permission), a coordinator tool that changes anything answering `waiting` with an `actionId`, and the optional `via: { coordinator, action }` on a verified actor and on `RunSummaryView.startedBy` and `cancelledBy` (#1885) |
+| 2.86 | reserved for coordinator messaging (#2132), which lands in its own pull request |
+| 2.87 | the coordinator's run tools and admit field, behind the `coordinator` flag: `start_workflow`, `submit_request`, `cancel_run`, `continue_run`, the reconcile tools and the coordinator-only `resume_run` (over `runs.resume`) as approved actions; an optional `coordinator: { workspaceId, threadId, actionId }` on `runs.admit` and the `operator.admitRun` and `operator.submitRequest` commands, listed as `coordinator` in `hello.admitFields` and recorded on `run.created` and `RunSummaryView.coordinator` (#1893) |
 
 **A minor is not always an order.** 2.83 was numbered while 2.78–2.82 were held for another
 workstream, so a daemon at 2.83 does not by that alone have what those minors add (2.78–2.81 landed after it; ask `hello.admitFields` or `hello.methods`). The 2.30–2.41 block was numbered on a branch held apart
@@ -1167,6 +1169,20 @@ approval and the call's start are durably journaled. Runs it starts are the appr
 events carry `actor.via: { coordinator, action }`. A pending action expires (24 hours by default)
 into `expired`, never a yes; a call a restart left without an answer is recorded `unknown`, never
 made again. Permission asks are never answered through it.
+
+**Run tools and the admit field (2.87, #1893).** The tools that start or change runs
+(`start_workflow`, `submit_request`, `cancel_run`, `continue_run`, `resume_run`,
+`reconcile_admission`, `reconcile_continuation`) are actions like any other change. An admission's
+preflight guards (workflow version, revision and configuration generation) are part of the approved
+arguments and reach admission unchanged: a workflow or configuration that moved since is refused,
+never re-pinned. The daemon fills in the target, the retry key (`coordinator:<actionId>`, so a
+retried action replays its admission) and, for an admission command, `coordinator: { workspaceId,
+threadId, actionId }`, sent only to a daemon whose `hello.admitFields` lists `coordinator`; the model
+can state none of them. The field is a record, never authority: admission runs under the approver's
+credential and guards exactly as without it. On the daemon that made the call it must match the
+call's `via` (and is filled in from it when absent); from any other caller it is that caller's
+statement, and naming this daemon's own workspace is refused. With the flag off a daemon does not
+list it and refuses it. `requests.submit` never takes it.
 
 ### `triggers.changed` — a feedback trigger moved
 

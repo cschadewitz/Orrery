@@ -286,8 +286,12 @@ const said = (error: { code: string; message: string }): string => `${error.code
  */
 export function summarise(event: OrreryEvent, subject: string): string {
   switch (event.type) {
-    case "run.created":
-      return `Run created from ${event.payload.workflowId} v${event.payload.workflowVersion}`;
+    case "run.created": {
+      const created = `Run created from ${event.payload.workflowId} v${event.payload.workflowVersion}`;
+      // Started through the coordinator (#1893): the thread and approved action it names, as recorded.
+      const via = event.payload.coordinator;
+      return via ? `${created}, through the coordinator, thread ${via.threadId}, action ${via.actionId}` : created;
+    }
     case "run.started":
       return "Run started";
     case "run.paused":

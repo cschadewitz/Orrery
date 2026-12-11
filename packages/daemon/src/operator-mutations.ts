@@ -1,5 +1,6 @@
 /** MCP aliases compose existing authenticated services; they own no durable lifecycle. */
-import { OrreryError } from "@orrery/core";
+import { OrreryError, type RunCoordinator } from "@orrery/core";
+import { coordinatorToRecord } from "./coordinator/admit-field.js";
 import { OperatorMutationContracts, type OperatorMutationName, type OperatorMutationParams } from "@orrery/protocol";
 import type { MethodContext, MethodTable } from "./methods.js";
 import { newAdmissionFence } from "./admission-retry.js";
@@ -20,6 +21,18 @@ export interface OperatorMutationComposition {
 export function createOperatorMutationMethods(ctx: MethodContext): MethodTable {
   const composition = ctx.operatorMutations;
   if (!composition || !ctx.identity || !ctx.operatorReads) return {};
+  /**
+   * The command with the coordinator admit field to record (#1893): checked against the actor the
+   * guard bound, and filled in from its `via` for a call this daemon makes for a coordinator action.
+   */
+  const withCoordinator = <C extends { coordinator?: RunCoordinator | undefined }>(
+    command: C,
+    invocation: MethodContext,
+  ): C => {
+    const { coordinator: stated, ...rest } = command;
+    const coordinator = coordinatorToRecord(stated, invocation.mutationActor, ctx.identity?.workspaceId);
+    return { ...rest, ...(coordinator ? { coordinator } : {}) } as C;
+  };
   const table: MethodTable = {};
   const add = <N extends OperatorMutationName>(
     name: N,
@@ -50,14 +63,14 @@ export function createOperatorMutationMethods(ctx: MethodContext): MethodTable {
   ) {
     add("operator.submitRequest", (p, call) =>
       ctx.requestSubmissionAuthority!(call).then((authority) =>
-        ctx.requestSubmissions!.submitRetry(p.command, authority, p.retry),
+        ctx.requestSubmissions!.submitRetry(withCoordinator(p.command, call), authority, p.retry),
       ),
     );
   }
   if (ctx.control && ctx.admissionRetries && ctx.admissionAuthorities) {
     add("operator.admitRun", async (p, call) => {
       const authorities = await ctx.admissionAuthorities!(call);
-      return ctx.admissionRetries!.admitRetry(p.command, p.retry, await authorities.direct());
+      return ctx.admissionRetries!.admitRetry(withCoordinator(p.command, call), p.retry, await authorities.direct());
     });
     add("operator.admission", async (p, call) => {
       const authorities = await ctx.admissionAuthorities!(call);

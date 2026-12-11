@@ -122,6 +122,12 @@ export const RunSummaryViewSchema = z.object({
   /** A delegated run (#883, protocol 2.6): the parent workspace, run and step it was started for. */
   origin: z.object({ workspaceId: z.string(), runId: z.string(), stepRunId: z.string().optional() }).optional(),
   /**
+   * Protocol 2.87 (#1893, flag `coordinator`): the coordinator workspace, thread and action this run
+   * was admitted through, from its `run.created`. On a run this daemon's coordinator started it
+   * matches `startedBy.via`; on any other it is what the admitting caller stated, never authority.
+   */
+  coordinator: z.object({ workspaceId: z.string(), threadId: z.string(), actionId: z.string() }).optional(),
+  /**
    * A dry run (#183, protocol 2.8): simulated with fixtures, never work. The exact definition
    * and draft revision it simulated, so a client can tell when later edits made it stale.
    */

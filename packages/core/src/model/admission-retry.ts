@@ -58,6 +58,8 @@ export interface DirectAdmissionCommand {
   workItemId?: string | undefined;
   /** A delegated run's parent workspace, run and step (#883): recorded on the run, never authority. */
   origin?: { workspaceId: string; runId: string; stepRunId?: string | undefined } | undefined;
+  /** The coordinator thread and action the run is admitted through (#1893): recorded on the run, never authority. */
+  coordinator?: { workspaceId: string; threadId: string; actionId: string } | undefined;
   /** A named git ref the run works from (#883): checked before admission, fetched at creation. */
   gitRef?: string | undefined;
   /**

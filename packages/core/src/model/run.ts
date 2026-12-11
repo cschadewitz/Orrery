@@ -7,7 +7,7 @@
 import { RunProvenanceSchema } from "./run-provenance.js";
 import { z } from "zod";
 import { ArtifactSchema } from "./artifact.js";
-import { CoordinatorViaSchema } from "./coordinator.js";
+import { CoordinatorThreadIdSchema, CoordinatorViaSchema } from "./coordinator.js";
 
 export const RunStatusSchema = z.enum(["created", "running", "waiting", "paused", "completed", "failed", "cancelled"]);
 export type RunStatus = z.infer<typeof RunStatusSchema>;
@@ -196,6 +196,22 @@ export const RunOriginSchema = z
   })
   .strict();
 export type RunOrigin = z.infer<typeof RunOriginSchema>;
+
+/**
+ * The coordinator a run was admitted through (#1893, protocol 2.87): the workspace of the daemon
+ * whose coordinator proposed it, the thread and the approved action. Recorded on `run.created` from
+ * `runs.admit` and the operator admission and Request commands. On the daemon that made the call it
+ * is the coordinator execution path's own record (it must match `via`); from any other caller it is
+ * that caller's statement, never authority, like `origin`. It grants nothing and changes no check.
+ */
+export const RunCoordinatorSchema = z
+  .object({
+    workspaceId: z.string().regex(CANONICAL_WORKSPACE_ID),
+    threadId: CoordinatorThreadIdSchema,
+    actionId: z.string().min(1).max(256),
+  })
+  .strict();
+export type RunCoordinator = z.infer<typeof RunCoordinatorSchema>;
 
 /**
  * A dry run (#183): a simulation of one exact definition with deterministic fixtures in place of
@@ -479,6 +495,8 @@ export const RunSchema = z.object({
   checkpoint: StepOriginSchema.optional(),
   /** A delegated run's parent workspace, run and step (#883). */
   origin: RunOriginSchema.optional(),
+  /** The coordinator thread and action the run was admitted through (#1893). */
+  coordinator: RunCoordinatorSchema.optional(),
   /** A simulated run (#183): never work, whatever its status says. */
   dryRun: DryRunSchema.optional(),
   /** The verified principal that started the run, from `run.created.actor` (#365). */
@@ -510,6 +528,7 @@ export const RunSummarySchema = RunSchema.pick({
   provenance: true,
   checkpoint: true,
   origin: true,
+  coordinator: true,
   dryRun: true,
   startedBy: true,
   cancelledBy: true,

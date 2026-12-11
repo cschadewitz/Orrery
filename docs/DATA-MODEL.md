@@ -216,6 +216,13 @@ can fall back to current. Same-version edits are not immutable recipe snapshots.
 `agent.session.opened` gains an optional `model`, the
 model the session was opened on (#187). All are absent on older logs and read as "none".
 
+`run.created` may also carry `coordinator: { workspaceId, threadId, actionId }` (#1893, protocol
+2.87, incubating flag `coordinator`): the coordinator workspace, thread and approved action a run
+was admitted through. `Run.coordinator` and `RunSummary.coordinator` project it. It is part of the
+admission's sealed command, so a replay of the same action's key must carry the same record, and
+the admission's execution policy checks the root records it. It is a record and never authority;
+absent on every other run and on older logs.
+
 ### Store format: dry runs
 
 A dry run (#183, `engine/src/dry-run.ts`) is stored like any run, in the same event log and
