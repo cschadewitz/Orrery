@@ -34,24 +34,37 @@
  *   `feedback-candidate` artifact (`v: 2`), or `candidate: null` with the reason. HEAD, the index
  *   and the working tree are never changed.
  *
- * **Provisional, not proof (`assurance: "provisional"`).** Every receipt and every candidate says
- * so, and it is not usable for publication. The verify checkout is writable while the commands
- * run; ignored files they read (prepare's outputs among them) are not bound; and a tree that is the
- * same before and after a command does not show what the command actually read (it may read
- * outside the checkout, or write and put back). A receipt shows only that the command ran in a
- * fresh checkout of the snapshot, isolated from the agent's checkout, with that exit code, and left
- * the tracked files as they were. The candidate artifact is at `v: 2` because of this: a reader
- * that knows only `v: 1` refuses it (C6b's evidence reader then holds the push, `no-candidate`),
- * and a publisher must refuse a provisional candidate. Read-only snapshot inputs and isolated
- * scratch outputs would be needed before a receipt could be accepted as proof; nothing here does
- * that. The verify checkout is out of reach of the agent's own sandbox only while no writable root
- * the agent's configuration names contains it. Incubating, not a certified guard.
+ * **Input-bound (`assurance: "input-bound"`, #2150), where the host can bind verify inputs**
+ * (`AddressFeedbackSource.verifyIsolation`) and the snapshot holds no submodule: verify does not use
+ * that checkout. `verifyBound` writes the snapshot's tree by object id into `<checkout>.verify/work`
+ * and proves it file by file, runs prepare there in a namespace of its own (writable, no network),
+ * proves the tracked files again and digests the whole directory, has a probe show that a verify
+ * command's namespace holds it read-only with separate scratch, and runs each verify vector there
+ * read-only through the session's decision with its own runner (`verify-inputs.ts`). A receipt
+ * records those inputs (`FeedbackVerifyInputs`) and says `input-bound` only when that runner ran
+ * the check once, saw the exit code the session reported, and the directory's digest did not
+ * change; anything else fails the step. The candidate says `input-bound` only when the verify step
+ * and every receipt do, on the same inputs of its tree. The host's system roots are named, not
+ * digested.
+ *
+ * **Provisional, not proof (`assurance: "provisional"`), everywhere else.** Every receipt and
+ * every candidate of the checkout path says so, and it is not usable for publication. The verify
+ * checkout is writable while the commands run; ignored files they read (prepare's outputs among
+ * them) are not bound; and a tree that is the same before and after a command does not show what
+ * the command actually read (it may read outside the checkout, or write and put back). A receipt
+ * shows only that the command ran in a fresh checkout of the snapshot, isolated from the agent's
+ * checkout, with that exit code, and left the tracked files as they were. The candidate artifact
+ * is at `v: 2` because of this: a reader that knows only `v: 1` refuses it (C6b's evidence reader
+ * then holds the push, `no-candidate`), and a publisher must refuse a provisional candidate. The
+ * verify checkout is out of reach of the agent's own sandbox only while no writable root the
+ * agent's configuration names contains it. Incubating, not a certified guard.
  */
 import { execFile } from "node:child_process";
-import { mkdtemp, rm } from "node:fs/promises";
+import { mkdir, mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { promisify } from "node:util";
+import { isDeepStrictEqual, promisify } from "node:util";
+import type { TrustedCommandGrant } from "@orrery/agents";
 import { z } from "zod";
 import {
   AgentSelectorSchema,
@@ -72,7 +85,19 @@ import {
   type StepContext,
 } from "../executors/types.js";
 import { CONTAINED, noFilters } from "../workspace/owned-root-worktree.js";
+import { FEEDBACK_PUBLISHABLE_VERIFY_ASSURANCE } from "./publish/gates.js";
 import { feedbackTrustedCommand } from "./trusted-command.js";
+import {
+  digestFeedbackWork,
+  feedbackIsolatedEnv,
+  feedbackTreeBindable,
+  materializeFeedbackTree,
+  probeFeedbackVerifyIsolation,
+  proveFeedbackTree,
+  runFeedbackIsolated,
+  type FeedbackTreeGit,
+  type FeedbackVerifyIsolation,
+} from "./verify-inputs.js";
 import {
   admittedFeedbackRun,
   FEEDBACK_PREPARE_KIND,
@@ -114,12 +139,34 @@ export const FEEDBACK_RUN_TRAILER = "Orrery-Run";
 const GIT_OBJECT = /^[a-f0-9]{40,64}$/;
 
 /**
- * What a verify receipt, and a candidate made from receipts, establishes: `provisional`, never
- * proof of the inputs a check read, and never enough to publish (see the module comment). The only
- * value there is until verify inputs are read-only and scratch outputs isolated.
+ * What a verify receipt of the checkout path, and a candidate made from such receipts,
+ * establishes: `provisional`, never proof of the inputs a check read, and never enough to publish
+ * (see the module comment).
  */
 export const FEEDBACK_VERIFY_ASSURANCE = "provisional";
-export type FeedbackVerifyAssurance = typeof FEEDBACK_VERIFY_ASSURANCE;
+/**
+ * What a receipt says when its check ran on independently bound inputs (#2150): the publication
+ * gates' `FEEDBACK_PUBLISHABLE_VERIFY_ASSURANCE`. Only the bound verify path records it.
+ */
+export const FEEDBACK_BOUND_VERIFY_ASSURANCE = FEEDBACK_PUBLISHABLE_VERIFY_ASSURANCE;
+export type FeedbackVerifyAssurance = typeof FEEDBACK_VERIFY_ASSURANCE | typeof FEEDBACK_BOUND_VERIFY_ASSURANCE;
+
+/**
+ * What a bound check could read, as its receipt records it (#2150): the snapshot's tree, the
+ * digest of the whole work directory it ran on (the tree as written plus prepare's outputs), the
+ * prepare vectors that made it, the environment, the host roots it could read (named, not
+ * digested), no network, and the bubblewrap that enforced it.
+ */
+export const FeedbackVerifyInputsSchema = z.strictObject({
+  tree: z.string().regex(GIT_OBJECT),
+  work: z.string().regex(/^sha256:[0-9a-f]{64}$/),
+  prepare: z.array(z.array(z.string())),
+  env: z.record(z.string(), z.string()),
+  hostRoots: z.array(z.string()),
+  network: z.literal("none"),
+  isolation: z.string().min(1),
+});
+export type FeedbackVerifyInputs = z.infer<typeof FeedbackVerifyInputsSchema>;
 
 /** The `feedback-snapshot` artifact's data: the tree the agent left, on the batch's head. */
 export const FeedbackSnapshotSchema = z.strictObject({
@@ -143,8 +190,13 @@ export interface FeedbackVerifyCheck {
   /** The tree it held once the command exited; null when it could not be read. */
   treeAfter: string | null;
   exitCode: number;
-  /** Always `provisional`: not proof of the inputs the command read, and not usable for publication. */
+  /**
+   * `provisional`: not proof of the inputs the command read, and not usable for publication.
+   * `input-bound`: it ran on exactly `inputs`, read-only (the bound path, #2150).
+   */
   assurance: FeedbackVerifyAssurance;
+  /** Set with `input-bound` only. */
+  inputs?: FeedbackVerifyInputs;
 }
 
 /**
@@ -162,7 +214,10 @@ export interface FeedbackCandidate {
   /** The commit to publish, or null when there is none (`reason` says why). */
   candidate: string | null;
   reason?: Extract<FeedbackReasonCode, "no-candidate" | "verify-failed" | "candidate-mismatch">;
-  /** Always `provisional`: what verify checked is not proven, so this candidate is not publishable. */
+  /**
+   * `input-bound` only when every receipt is, on the same inputs of this tree; otherwise
+   * `provisional`, and this candidate is not publishable.
+   */
   assurance: FeedbackVerifyAssurance;
 }
 
@@ -322,6 +377,199 @@ function snapshotOf(ctx: StepContext, batch: FeedbackBatch): { data: FeedbackSna
   return { data: parsed.data, artifact };
 }
 
+/** A trusted step's grant for `argv`, re-checked with `also` when given, run by `run` when given. */
+type Trusted = (
+  role: "prepare" | "verify",
+  argv: readonly string[],
+  also?: () => Promise<boolean>,
+  run?: TrustedCommandGrant["run"],
+) => { source: string; confirm(): Promise<boolean>; run?: TrustedCommandGrant["run"] };
+
+/** Git over the run's repository for `verify-inputs.ts`, with its filter drivers off. */
+const treeGit =
+  (ctx: StepContext, filters: readonly string[]): FeedbackTreeGit =>
+  (args, options = {}) =>
+    git(ctx, args, { filters, ...(options.index ? { index: options.index } : {}) });
+
+/**
+ * The runner for one command on the bound work directory, and its own record: it runs at most
+ * once, and `record` says whether it did and what exit code it saw (the session's report of the
+ * command is held to it).
+ */
+function boundRunner(isolation: FeedbackVerifyIsolation, work: string, writable: boolean, argv: readonly string[]) {
+  const record: { runs: number; exitCode?: number } = { runs: 0 };
+  const env = feedbackIsolatedEnv();
+  const run: NonNullable<TrustedCommandGrant["run"]> = async ({ signal, timeoutMs }) => {
+    if (record.runs++ > 0) throw refuse("a bound command runs only once");
+    const result = await runFeedbackIsolated(isolation, {
+      work,
+      writable,
+      argv,
+      env,
+      ...(signal ? { signal } : {}),
+      ...(timeoutMs ? { timeoutMs } : {}),
+    });
+    record.exitCode = result.exitCode;
+    return { exitCode: result.exitCode, stdout: result.stdout, stderr: result.stderr };
+  };
+  return { record, run, env };
+}
+
+/** The exit code a command step reported: 0, or a failure's, or undefined when it did not exit. */
+const exitOf = (ran: Awaited<ReturnType<typeof runCommandStep>>): number | undefined =>
+  ran.kind === "completed"
+    ? 0
+    : ran.error.code === "COMMAND_FAILED" && typeof ran.error.details?.["exitCode"] === "number"
+      ? ran.error.details["exitCode"]
+      : undefined;
+
+/**
+ * Verify on bound inputs (#2150; see `verify-inputs.ts`): the snapshot's tree written by object id
+ * into `<checkout>.verify/work` and proved; prepare run there (writable, no network) and the
+ * tracked files proved again; the whole directory digested; a probe showing a verify command's
+ * namespace holds it read-only; then each verify vector run there read-only, through the
+ * session's decision with this code's own runner. A check's receipt is `input-bound` only when
+ * that runner ran it once and saw the exit code the session reported, and the work directory's
+ * digest is unchanged after it. Anything else fails the step; nothing falls back to provisional
+ * once this path has begun.
+ */
+async function verifyBound(
+  ctx: StepContext,
+  o: {
+    isolation: FeedbackVerifyIsolation;
+    binding: FeedbackBinding;
+    agent: z.infer<typeof AgentSelectorSchema>;
+    completion: z.infer<typeof CompletionPolicySchema>;
+    snapshot: FeedbackSnapshot;
+    trusted: Trusted;
+  },
+) {
+  const { isolation, binding, agent, completion, snapshot, trusted } = o;
+  const base = feedbackVerifyCheckout(ctx.workspace.cwd);
+  const work = join(base, "work");
+  const workspace = { ...ctx.workspace, cwd: work };
+  let tg: FeedbackTreeGit;
+  try {
+    tg = treeGit(ctx, await noFilters(ctx.workspace.cwd));
+    await dropVerifyCheckout(ctx, base);
+    await mkdir(base, { mode: 0o700 });
+    await materializeFeedbackTree(tg, snapshot.tree, work);
+  } catch (error) {
+    await dropVerifyCheckout(ctx, base);
+    const refusal = refusedFeedbackStep(error);
+    return refusal.kind === "failed" ? { ...refusal, effect: "repeatable" as const } : refusal;
+  }
+  try {
+    const prepare = vectorsOf(binding, "prepare");
+    for (const [index, argv] of prepare.entries()) {
+      const bound = boundRunner(isolation, work, true, argv);
+      const ran = await runCommandStep(ctx, {
+        agent,
+        command: { run: [...argv], kind: FEEDBACK_PREPARE_KIND, name: `verify-prepare-${index + 1}` },
+        completion,
+        workspace,
+        trusted: trusted("prepare", argv, undefined, bound.run),
+      });
+      if (ran.kind === "failed") return failed(ran.error.code, ran.error.message, ran.error.details, false);
+      if (bound.record.runs !== 1 || bound.record.exitCode !== 0)
+        return failed("RUN_STATE", "a prepare command did not run on the bound verify inputs", {}, false);
+    }
+    // What a verify command can read of the project: the tree as written and prepare's outputs.
+    let inputs: FeedbackVerifyInputs;
+    try {
+      await proveFeedbackTree(tg, snapshot.tree, work, "tracked");
+      inputs = {
+        tree: snapshot.tree,
+        work: await digestFeedbackWork(work),
+        prepare: prepare.map((argv) => [...argv]),
+        env: feedbackIsolatedEnv(),
+        hostRoots: isolation.hostRoots.map((root) =>
+          root.link !== undefined ? `${root.path} -> ${root.link}` : root.path,
+        ),
+        network: "none",
+        isolation: isolation.version,
+      };
+      await probeFeedbackVerifyIsolation(isolation, work);
+    } catch (error) {
+      return refusedFeedbackStep(error);
+    }
+    const artifactIds: string[] = [];
+    for (const [index, argv] of binding.verify.entries()) {
+      const bound = boundRunner(isolation, work, false, argv);
+      let unchanged = false;
+      const ran = await runCommandStep(ctx, {
+        agent,
+        command: { run: [...argv], kind: FEEDBACK_VERIFY_KIND, name: feedbackVerifyReceiptName(index) },
+        completion,
+        workspace,
+        trusted: trusted("verify", argv, undefined, bound.run),
+        receipt: async () => {
+          unchanged = (await digestFeedbackWork(work).catch(() => undefined)) === inputs.work;
+          const bindable = unchanged && bound.record.runs === 1;
+          const receipt: Omit<FeedbackVerifyCheck, "exitCode"> = {
+            argv: [...argv],
+            tree: snapshot.tree,
+            treeAfter: unchanged ? snapshot.tree : null,
+            ...(bindable
+              ? { assurance: FEEDBACK_BOUND_VERIFY_ASSURANCE, inputs }
+              : { assurance: FEEDBACK_VERIFY_ASSURANCE }),
+          };
+          return receipt;
+        },
+      });
+      const artifactId =
+        ran.kind === "completed"
+          ? ran.artifacts[0]?.id
+          : ran.error.code === "COMMAND_FAILED"
+            ? ran.error.details?.["artifactId"]
+            : undefined;
+      if (typeof artifactId !== "string")
+        return ran.kind === "failed"
+          ? failed(ran.error.code, ran.error.message, ran.error.details, false)
+          : failed("RUN_STATE", "a verify check recorded no receipt", {}, false);
+      artifactIds.push(artifactId);
+      // The session's report is held to what this code's runner saw.
+      if (bound.record.runs !== 1 || bound.record.exitCode === undefined || exitOf(ran) !== bound.record.exitCode)
+        return failed(
+          "RUN_STATE",
+          `verify check ${index + 1} did not run on the bound verify inputs`,
+          { artifactId },
+          false,
+        );
+      if (!unchanged)
+        return failed(
+          "RUN_STATE",
+          `the bound verify inputs changed during verify check ${index + 1}`,
+          { artifactId },
+          false,
+        );
+      if (ran.kind === "failed")
+        return completed({
+          artifactIds,
+          data: {
+            ran: index + 1,
+            passed: false,
+            tree: snapshot.tree,
+            assurance: FEEDBACK_BOUND_VERIFY_ASSURANCE,
+            inputs,
+          },
+        });
+    }
+    return completed({
+      artifactIds,
+      data: {
+        ran: artifactIds.length,
+        passed: true,
+        tree: snapshot.tree,
+        assurance: FEEDBACK_BOUND_VERIFY_ASSURANCE,
+        inputs,
+      },
+    });
+  } finally {
+    await dropVerifyCheckout(ctx, base);
+  }
+}
+
 /** `custom:feedback-commands`: run the binding's prepare or verify vectors as command steps. */
 export function feedbackCommandsExecutor(
   source: AddressFeedbackSource | undefined,
@@ -355,14 +603,15 @@ export function feedbackCommandsExecutor(
       const completion = CompletionPolicySchema.parse({ mode: "turn-end", maxFollowUps: 0, maxAttempts: 1 });
       // Per run, per command: the binding read again through the run as admitted, at the same
       // revision, naming exactly this argv (B3's trusted-step grant), and `also` when given.
-      const trusted = (role: "prepare" | "verify", argv: readonly string[], also?: () => Promise<boolean>) => {
+      const trusted: Trusted = (role, argv, also, run) => {
         const grant = feedbackTrustedCommand({
           admitted: { bindingId: binding.bindingId, bindingRevision: binding.revision },
           role,
           argv,
           readBinding: async () => (await admittedFeedbackRun(ctx, source)).binding,
         });
-        return also ? { ...grant, confirm: async () => (await grant.confirm()) && (await also()) } : grant;
+        const confirmed = also ? { ...grant, confirm: async () => (await grant.confirm()) && (await also()) } : grant;
+        return run ? { ...confirmed, run } : confirmed;
       };
       if (!snapshot) {
         // Prepare, in the run's own checkout before the agent.
@@ -380,8 +629,17 @@ export function feedbackCommandsExecutor(
         }
         return completed({ artifactIds, data: { ran: artifactIds.length, passed: true } });
       }
-      // Verify, in a fresh checkout of exactly the snapshot, never in the agent's.
+      // Verify on bound inputs where this host can bind them (#2150), and the tree can be.
       const checked = snapshot;
+      const isolation = source?.verifyIsolation;
+      if (isolation) {
+        const bindable = await noFilters(ctx.workspace.cwd)
+          .then((filters) => feedbackTreeBindable(treeGit(ctx, filters), checked.tree))
+          .catch(() => false);
+        if (bindable)
+          return await verifyBound(ctx, { isolation, binding, agent, completion, snapshot: checked, trusted });
+      }
+      // Otherwise in a fresh checkout of exactly the snapshot, never in the agent's: provisional.
       let dir: string;
       try {
         dir = await makeVerifyCheckout(ctx, checked);
@@ -567,7 +825,11 @@ export function feedbackCandidateExecutor(
         const { parent, tree } = snapshot.data;
         // Nothing here moves HEAD, so a HEAD anywhere else has no explanation.
         if ((await headOf(ctx)) !== parent) throw refuse("the checkout's HEAD is not the batch's head");
-        const record = async (candidate: string | null, reason?: FeedbackCandidate["reason"]) => {
+        const record = async (
+          candidate: string | null,
+          reason?: FeedbackCandidate["reason"],
+          assurance: FeedbackVerifyAssurance = FEEDBACK_VERIFY_ASSURANCE,
+        ) => {
           const data: FeedbackCandidate = {
             v: 2,
             batchId: batch.batchId,
@@ -576,7 +838,7 @@ export function feedbackCandidateExecutor(
             tree,
             candidate,
             ...(reason ? { reason } : {}),
-            assurance: FEEDBACK_VERIFY_ASSURANCE,
+            assurance,
           };
           const artifact = await ctx.recordArtifact(
             {
@@ -591,14 +853,15 @@ export function feedbackCandidateExecutor(
           );
           return completed({
             artifactIds: [artifact.id],
-            data: { candidate, ...(reason ? { reason } : {}), assurance: FEEDBACK_VERIFY_ASSURANCE },
+            data: { candidate, ...(reason ? { reason } : {}), assurance },
           });
         };
         if (report.verifyPassed !== true) return await record(null, "verify-failed");
         // Verify must have checked exactly the snapshot's tree: every receipt says it ran on it and
         // left it as it was.
-        const verifiedTree = (completedStep(ctx, FEEDBACK_VERIFY_NODE)?.result?.data as { tree?: unknown } | undefined)
-          ?.tree;
+        const verified = completedStep(ctx, FEEDBACK_VERIFY_NODE)?.result?.data as
+          { tree?: unknown; assurance?: unknown; inputs?: unknown } | undefined;
+        const verifiedTree = verified?.tree;
         const receipts = (report.verify ?? []).map(
           (receipt) => ctx.run.state.artifacts[receipt.artifactId]?.data as Partial<FeedbackVerifyCheck> | undefined,
         );
@@ -607,7 +870,10 @@ export function feedbackCandidateExecutor(
           receipts.length === 0 ||
           receipts.some(
             (receipt) =>
-              receipt?.tree !== tree || receipt.treeAfter !== tree || receipt.assurance !== FEEDBACK_VERIFY_ASSURANCE,
+              receipt?.tree !== tree ||
+              receipt.treeAfter !== tree ||
+              (receipt.assurance !== FEEDBACK_VERIFY_ASSURANCE &&
+                receipt.assurance !== FEEDBACK_BOUND_VERIFY_ASSURANCE),
           )
         )
           return await record(null, "candidate-mismatch");
@@ -615,7 +881,23 @@ export function feedbackCandidateExecutor(
           return await record(null, "no-candidate");
         const commit = await candidateCommit(ctx, batch, snapshot);
         await pinCandidate(ctx, commit);
-        return await record(commit);
+        // Input-bound only when the verify step and every receipt say so, on the same inputs of this tree.
+        const stepInputs =
+          verified?.assurance === FEEDBACK_BOUND_VERIFY_ASSURANCE
+            ? FeedbackVerifyInputsSchema.safeParse(verified.inputs)
+            : undefined;
+        const bound =
+          stepInputs?.success === true &&
+          stepInputs.data.tree === tree &&
+          receipts.every((receipt) => {
+            const inputs = FeedbackVerifyInputsSchema.safeParse(receipt?.inputs);
+            return (
+              receipt?.assurance === FEEDBACK_BOUND_VERIFY_ASSURANCE &&
+              inputs.success &&
+              isDeepStrictEqual(inputs.data, stepInputs.data)
+            );
+          });
+        return await record(commit, undefined, bound ? FEEDBACK_BOUND_VERIFY_ASSURANCE : FEEDBACK_VERIFY_ASSURANCE);
       } catch (error) {
         // Repeating it is safe: it makes the same commit again, and pins nothing else.
         const refusal = refusedFeedbackStep(error);

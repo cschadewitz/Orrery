@@ -9,6 +9,7 @@ import { execFileSync } from "node:child_process";
 import { mkdtemp, mkdir, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
+import { pathToFileURL } from "node:url";
 import { afterEach, describe, expect, it } from "vitest";
 import { z } from "zod";
 import { AgentRegistry, LocalHost, type AgentSession } from "@orrery/agents";
@@ -41,6 +42,8 @@ import {
   type AddressFeedbackSource,
   type FeedbackCandidate,
   type FeedbackReport,
+  type FeedbackVerifyIsolation,
+  systemFeedbackVerifyIsolation,
 } from "../src/index.js";
 import { completed } from "../src/executors/types.js";
 import {
@@ -124,6 +127,13 @@ async function fixture(
     interruptCandidate?: boolean;
     /** The candidate node sees the run's verify receipts without their `assurance` (an earlier receipt shape). */
     unmarkedReceipts?: boolean;
+    /** The host's offer to bind verify inputs (#2150), given to the trusted nodes' source. */
+    isolation?: FeedbackVerifyIsolation;
+    /** The session runs a granted command itself even when its grant carries a runner. */
+    ignoreRunner?: boolean;
+    /** The binding's prepare and verify vectors, in place of `PREPARE` and `[VERIFY]`. */
+    prepare?: string[];
+    verify?: string[][];
   } = {},
 ) {
   const base = await mkdtemp(join(tmpdir(), "orrery-feedback-e2e-"));
@@ -161,8 +171,8 @@ async function fixture(
     publishSecret: "feedback-publish",
     workflowId: ADDRESS_FEEDBACK_WORKFLOW,
     agentId: "codex",
-    prepare: PREPARE,
-    verify: [VERIFY],
+    prepare: options.prepare ?? PREPARE,
+    verify: options.verify ?? [VERIFY],
     profileDigest: digest("d"),
     baseline: { maxPrNumber: 41, completedAt: at },
   });
@@ -238,6 +248,12 @@ async function fixture(
             !(await grant.confirm().catch(() => false))
           )
             return { outcome: "denied", decision: "trusted-step:refused", durationMs: 1 };
+          if (grant.run && !options.ignoreRunner) {
+            // The runner the trusted code bound the command's inputs with (#2150).
+            const ran = await grant.run(commandOptions?.signal ? { signal: commandOptions.signal } : {});
+            cwds.push(opened.cwd);
+            return { outcome: "ran", ...ran, durationMs: 1 };
+          }
           const verifying = sameArgv(argv, VERIFY);
           const runCheckout = opened.cwd.replace(/\.verify$/, "");
           if (verifying) await options.aroundVerify?.(runCheckout, false);
@@ -269,6 +285,7 @@ async function fixture(
     batch: async (bindingId, batchId) =>
       bindingId === binding.bindingId && batchId === batch.batchId ? { batch, items } : undefined,
     currentProfileDigest: async (current) => current.profileDigest,
+    ...(options.isolation ? { verifyIsolation: options.isolation } : {}),
   };
   bindAddressFeedback(orchestrator.executors, source);
   bindAddressFeedbackCandidate(orchestrator.executors, source);
@@ -338,7 +355,7 @@ async function fixture(
       candidate: artifact(FEEDBACK_CANDIDATE_KIND) as unknown as FeedbackCandidate | undefined,
     };
   };
-  return { orchestrator, upstream, head, commands, cwds, admit, run, batch, binding: () => binding };
+  return { orchestrator, upstream, head, commands, cwds, admit, run, batch, binding: () => binding, repo };
 }
 
 describe("an address-feedback run alone, in an owned root worktree", () => {
@@ -598,7 +615,12 @@ describe("publication of the run's own provisional candidate (C6b)", () => {
     const scratchRoot = await mkdtemp(join(tmpdir(), "orrery-feedback-publish-"));
     dirs.push(scratchRoot);
     const artifacts = Object.values(ran.state.artifacts).map((a) => ({ ...a, data: rewrite(a.data, a.kind) }));
-    const evidence = feedbackRunEvidence(f.batch, ran.runId, artifacts as (typeof ran.state.artifacts)[string][]);
+    const evidence = feedbackRunEvidence(
+      f.batch,
+      ran.runId,
+      artifacts as (typeof ran.state.artifacts)[string][],
+      Object.values(ran.state.steps),
+    );
     const objectsDir = join(git(ran.cwd, "rev-parse", "--path-format=absolute", "--git-common-dir"), "objects");
     const pr: FeedbackPullRequestFacts = {
       repositoryId: 7001,
@@ -638,7 +660,7 @@ describe("publication of the run's own provisional candidate (C6b)", () => {
         secretValues: async () => [],
         publisherToken: async () => undefined,
         publisherAccountId: async () => PUBLISHER,
-        pushTarget: async () => ({ remoteUrl: f.upstream, objectsDir }),
+        pushTarget: async () => ({ remoteUrl: pathToFileURL(f.upstream).href, objectsDir }),
       },
       comments: port,
       effectKey: Buffer.alloc(32, 7),
@@ -680,7 +702,11 @@ describe("publication of the run's own provisional candidate (C6b)", () => {
           evidence: {
             ...evidence!,
             inputsBound: true,
-            verify: evidence!.verify.map((v) => ({ ...v, assurance: FEEDBACK_PUBLISHABLE_VERIFY_ASSURANCE })),
+            verify: evidence!.verify.map((v) => ({
+              ...v,
+              assurance: FEEDBACK_PUBLISHABLE_VERIFY_ASSURANCE,
+              inputs: `sha256:${"9".repeat(64)}`,
+            })),
           },
           secrets: [],
           objectsDir,
@@ -702,5 +728,92 @@ describe("publication of the run's own provisional candidate (C6b)", () => {
     expect(result).toMatchObject({ push: { state: "held", outcome: { reason: "verify-provisional" } } });
     expect(git(f.upstream, "rev-parse", PR_REF)).toBe(f.head);
     expect(comments[0]).not.toMatch(/Verification|passed/);
+  });
+
+  describe("verify on bound inputs (#2150)", () => {
+    // Where the host offers it: a Linux host whose system bubblewrap may make a user namespace.
+    // `ORRERY_REQUIRE_VERIFY_ISOLATION=1` (the feedback verify inputs workflow) makes its absence a failure.
+    let isolation: FeedbackVerifyIsolation | undefined;
+    const offered = async (ctx: { skip(): never }) => {
+      isolation ??= await systemFeedbackVerifyIsolation();
+      if (!isolation && process.env["ORRERY_REQUIRE_VERIFY_ISOLATION"] === "1")
+        throw new Error("bound verify inputs are required on this host and not offered");
+      if (!isolation) ctx.skip();
+      return isolation;
+    };
+
+    it("verifies on the bound snapshot, records input-bound evidence, and publication pushes exactly it", async (ctx) => {
+      const f = await fixture({ isolation: await offered(ctx) });
+      const ran = await f.run();
+      expect(ran.state.run.status).toBe("completed");
+      // Prepare in the run's checkout, then prepare and verify on the bound work directory.
+      expect(f.commands).toEqual([PREPARE, PREPARE, VERIFY]);
+      expect(f.cwds).toEqual([ran.cwd, `${ran.cwd}.verify/work`, `${ran.cwd}.verify/work`]);
+      const receipt = ran.state.artifacts[ran.report!.verify[0]!.artifactId]!.data;
+      expect(receipt).toMatchObject({
+        argv: VERIFY,
+        tree: ran.candidate!.tree,
+        treeAfter: ran.candidate!.tree,
+        exitCode: 0,
+        assurance: "input-bound",
+        inputs: {
+          tree: ran.candidate!.tree,
+          work: expect.stringMatching(/^sha256:[0-9a-f]{64}$/),
+          prepare: [PREPARE],
+          env: { HOME: "/orrery/home", TMPDIR: "/tmp", LANG: "C.UTF-8", PATH: expect.any(String) },
+          network: "none",
+          isolation: expect.stringMatching(/^bubblewrap /),
+        },
+      });
+      const verifyStep = Object.values(ran.state.steps).find((s) => s.nodeId === "verify");
+      expect(verifyStep?.result?.data).toMatchObject({
+        passed: true,
+        assurance: "input-bound",
+        inputs: receipt["inputs"],
+      });
+      expect(ran.candidate).toMatchObject({ v: 2, assurance: "input-bound", candidate: expect.any(String) });
+      // The bound work directory is gone; the run's checkout and HEAD are as they were.
+      await expect(readFile(join(`${ran.cwd}.verify`, "work", "src.txt"))).rejects.toMatchObject({ code: "ENOENT" });
+      expect(git(ran.cwd, "rev-parse", "HEAD")).toBe(f.head);
+
+      const { evidence, result, comments } = await publish(f, ran);
+      expect(evidence).toMatchObject({ inputsBound: true, verify: [{ assurance: "input-bound" }] });
+      expect(result).toMatchObject({ complete: true, push: { state: "success" } });
+      expect(git(f.upstream, "rev-parse", PR_REF)).toBe(ran.candidate!.candidate);
+      expect(comments).toHaveLength(1);
+    });
+
+    it("lets a verify command read the snapshot but never write it", async (ctx) => {
+      const tries = [
+        node,
+        "-e",
+        "try{require('fs').writeFileSync('src.txt','x');process.exit(5)}catch(e){process.exit(e.code==='EROFS'&&require('fs').readFileSync('src.txt','utf8').includes('parseArgs')?0:6)}",
+      ];
+      const f = await fixture({ isolation: await offered(ctx), verify: [tries] });
+      const ran = await f.run();
+      expect(ran.report).toMatchObject({ verifyPassed: true, verify: [{ exitCode: 0 }] });
+      expect(ran.candidate).toMatchObject({ assurance: "input-bound" });
+    });
+
+    it("fails verify when the session runs the command some other way than the bound runner", async (ctx) => {
+      const f = await fixture({ isolation: await offered(ctx), ignoreRunner: true });
+      const ran = await f.run();
+      expect(ran.state.run.status).toBe("failed");
+      // The session ran prepare itself: nothing it did counts, and nothing is verified or committed.
+      expect(f.commands).toEqual([PREPARE, PREPARE]);
+      const verify = Object.values(ran.state.steps).find((s) => s.nodeId === "verify");
+      expect(verify?.error).toMatchObject({ code: "RUN_STATE", message: expect.stringMatching(/bound verify inputs/) });
+      expect(ran.candidate).toBeUndefined();
+    });
+
+    it("fails verify when prepare changes a file of the snapshot", async (ctx) => {
+      const rewrites = [node, "-e", "require('fs').writeFileSync('src.txt','prepared\\n')"];
+      const f = await fixture({ isolation: await offered(ctx), prepare: rewrites });
+      const ran = await f.run();
+      expect(ran.state.run.status).toBe("failed");
+      const verify = Object.values(ran.state.steps).find((s) => s.nodeId === "verify");
+      expect(verify?.error).toMatchObject({ message: expect.stringMatching(/src\.txt/) });
+      expect(ran.candidate).toBeUndefined();
+    });
   });
 });

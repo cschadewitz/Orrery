@@ -4,10 +4,10 @@
  * fails closed (no evidence, or no candidate).
  */
 import { describe, expect, it } from "vitest";
-import type { Artifact } from "@orrery/core";
+import type { Artifact, StepRun } from "@orrery/core";
 import { FEEDBACK_REPORT_KIND, FEEDBACK_VERIFY_KIND } from "../src/triggers/address-feedback.js";
 import { FEEDBACK_CANDIDATE_KIND } from "../src/triggers/address-feedback-candidate.js";
-import { feedbackRunEvidence } from "../src/triggers/publish/index.js";
+import { feedbackRunEvidence, feedbackVerifyRefusal } from "../src/triggers/publish/index.js";
 
 const head = "a".repeat(40);
 const commit = "c".repeat(40);
@@ -88,7 +88,7 @@ describe("feedbackRunEvidence", () => {
     });
   });
 
-  it("never says verify inputs are bound: a provisional or unmarked candidate is read and held by the gates", () => {
+  it("never says verify inputs are bound for a provisional or unmarked candidate: it is read and held by the gates", () => {
     const read = (...artifacts: RunArtifact[]) => feedbackRunEvidence(batch, "run-1", artifacts);
     // B10's candidate (v2, provisional), and the earlier unmarked shape (v1, no assurance) with an
     // unmarked receipt: both are read as a candidate that is not publication authority.
@@ -163,5 +163,129 @@ describe("feedbackRunEvidence", () => {
     // The checkout changed while the command ran, or could not be read after it.
     expect(verifyOf(report(), receipt({ treeAfter: "e".repeat(40) }))).toEqual(unproven);
     expect(verifyOf(report(), receipt({ treeAfter: null }))).toEqual(unproven);
+  });
+
+  describe("input-bound evidence (#2150), only from the bound verify path's own steps", () => {
+    const inputs = {
+      tree,
+      work: `sha256:${"9".repeat(64)}`,
+      prepare: [],
+      env: { PATH: "/usr/bin", HOME: "/orrery/home", TMPDIR: "/tmp", LANG: "C.UTF-8" },
+      hostRoots: ["/usr", "/bin -> usr/bin"],
+      network: "none",
+      isolation: "bubblewrap 0.9.0",
+    };
+    type Step = Pick<StepRun, "id" | "nodeId" | "nodeType" | "status" | "result" | "reusedFrom">;
+    const step = (patch: Partial<Step> & Pick<Step, "id">): Step => ({
+      nodeId: "verify",
+      nodeType: "custom:feedback-commands",
+      status: "completed",
+      result: { artifactIds: ["art_v"], data: { assurance: "input-bound", inputs, tree, passed: true } },
+      ...patch,
+    });
+    const verifyStep = step({ id: "step_v" });
+    const candidateStep = step({
+      id: "step_c",
+      nodeId: "candidate",
+      nodeType: "custom:feedback-candidate",
+      result: { artifactIds: ["art_c"], data: {} },
+    });
+    const boundReceipt = (patch: Record<string, unknown> = {}, meta: Partial<RunArtifact> = {}) =>
+      receipt(
+        { assurance: "input-bound", inputs, ...patch },
+        { producedBy: { runId: "run-1", stepRunId: "step_v" }, ...meta },
+      );
+    const boundCandidate = (patch: Record<string, unknown> = {}, meta: Partial<RunArtifact> = {}) =>
+      candidate(
+        { assurance: "input-bound", ...patch },
+        { id: "art_c", producedBy: { runId: "run-1", stepRunId: "step_c" }, ...meta },
+      );
+    const read = (artifacts: RunArtifact[], steps: Step[] = [verifyStep, candidateStep]) =>
+      feedbackRunEvidence(batch, "run-1", artifacts, steps);
+
+    it("is bound when the verify step and its receipts, and the candidate step, all recorded it", () => {
+      const evidence = read([report(), boundReceipt(), boundCandidate()]);
+      expect(evidence).toMatchObject({
+        inputsBound: true,
+        verify: [{ argv: ["pnpm", "test"], tree, exitCode: 0, assurance: "input-bound", inputs: inputs.work }],
+        candidate: { commit, parent: head },
+      });
+      // And the gate's verify check passes it, as it would refuse it with any receipt differing.
+      expect(feedbackVerifyRefusal(evidence!, [["pnpm", "test"]])).toBeUndefined();
+      const { inputs: _inputs, ...unnamed } = evidence!.verify[0]!;
+      for (const changed of [
+        unnamed,
+        { ...evidence!.verify[0]!, inputs: `sha256:${"8".repeat(64)}` },
+        { ...evidence!.verify[0]!, assurance: "provisional" },
+      ])
+        expect(
+          feedbackVerifyRefusal({ ...evidence!, verify: [...evidence!.verify, changed] }, [
+            ["pnpm", "test"],
+            ["pnpm", "test"],
+          ]),
+        ).toBe("verify-failed");
+    });
+
+    it("is not bound when anything but that path says so", () => {
+      const cases: [RunArtifact[], Step[]?][] = [
+        // No steps to name the producer.
+        [[report(), boundReceipt(), boundCandidate()], []],
+        // The verify step does not say input-bound, or says it with other inputs.
+        [
+          [report(), boundReceipt(), boundCandidate()],
+          [
+            step({ id: "step_v", result: { artifactIds: ["art_v"], data: { assurance: "provisional" } } }),
+            candidateStep,
+          ],
+        ],
+        [
+          [report(), boundReceipt(), boundCandidate()],
+          [
+            step({
+              id: "step_v",
+              result: {
+                artifactIds: ["art_v"],
+                data: { assurance: "input-bound", inputs: { ...inputs, work: `sha256:${"8".repeat(64)}` } },
+              },
+            }),
+            candidateStep,
+          ],
+        ],
+        // The receipt's own inputs differ, or are for another tree.
+        [[report(), boundReceipt({ inputs: { ...inputs, env: {} } }), boundCandidate()]],
+        [[report(), boundReceipt({ inputs: { ...inputs, tree: "e".repeat(40) } }), boundCandidate()]],
+        // The receipt was recorded by another step, or the step does not list it.
+        [
+          [report(), boundReceipt({}, { producedBy: { runId: "run-1", stepRunId: "step_x" } }), boundCandidate()],
+          [verifyStep, step({ id: "step_x", nodeType: "agent" }), candidateStep],
+        ],
+        [
+          [report(), boundReceipt(), boundCandidate()],
+          [step({ id: "step_v", result: { artifactIds: [], data: verifyStep.result!.data } }), candidateStep],
+        ],
+        // The verify step is reused from another run, not the trusted node, or ran twice.
+        [
+          [report(), boundReceipt(), boundCandidate()],
+          [step({ id: "step_v", reusedFrom: { runId: "run-0", stepRunId: "step_v0" } }), candidateStep],
+        ],
+        [
+          [report(), boundReceipt(), boundCandidate()],
+          [step({ id: "step_v", nodeType: "agent" }), candidateStep],
+        ],
+        [
+          [report(), boundReceipt(), boundCandidate()],
+          [verifyStep, step({ id: "step_v2" }), candidateStep],
+        ],
+        // The candidate is provisional, for another tree, or not recorded by the candidate node.
+        [[report(), boundReceipt(), boundCandidate({ assurance: "provisional" })]],
+        [[report(), boundReceipt(), boundCandidate({ tree: "e".repeat(40) })]],
+        [
+          [report(), boundReceipt(), boundCandidate()],
+          [verifyStep, { ...candidateStep, nodeType: "agent" }],
+        ],
+        [[report(), boundReceipt(), boundCandidate({}, { producedBy: { runId: "run-1" } })]],
+      ];
+      for (const [artifacts, steps] of cases) expect(read(artifacts, steps)).toMatchObject({ inputsBound: false });
+    });
   });
 });

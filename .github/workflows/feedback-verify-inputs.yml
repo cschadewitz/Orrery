@@ -17,6 +17,7 @@ on:
       - packages/engine/src/triggers/address-feedback-candidate.ts
       - packages/engine/src/triggers/publish/**
       - packages/engine/test/feedback-verify-inputs.test.ts
+      - packages/engine/test/address-feedback-e2e-1852.test.ts
       - packages/agents/src/session.ts
       - packages/agents/src/codex-exec-isolation.ts
       - .github/workflows/feedback-verify-inputs.yml
@@ -70,11 +71,12 @@ jobs:
           # From here a namespace test that cannot run is a failure, not a skip.
           echo "ORRERY_REQUIRE_VERIFY_ISOLATION=1" >> "$GITHUB_ENV"
 
-      - name: Run the bound verify input tests
+      - name: Run the bound verify input tests and the run that uses them
         shell: bash
         run: |
           set -euo pipefail
           pnpm exec vitest run packages/engine/test/feedback-verify-inputs.test.ts \
+            packages/engine/test/address-feedback-e2e-1852.test.ts \
             --reporter=default --reporter=json --outputFile="$RUNNER_TEMP/verify-inputs.json"
           node -e '
             const r = require(process.argv[1]);
