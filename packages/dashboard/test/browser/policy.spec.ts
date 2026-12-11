@@ -137,8 +137,16 @@ test("at phone width the page does not scroll sideways, and the field is reached
   const cdp = await page.context().newCDPSession(page);
   await cdp.send("Emulation.setFocusEmulationEnabled", { enabled: true });
   await expect(page.getByRole("heading", { name: "Sign in" })).toBeVisible();
-  await page.keyboard.press("Tab");
-  await expect(page.getByRole("link", { name: "Skip to content" })).toBeFocused();
+  // The page took no focus on arrival: nothing is focused but the document itself.
+  await expect.poll(() => page.evaluate(() => document.hasFocus())).toBe(true);
+  expect(await page.evaluate(() => document.activeElement === document.body)).toBe(true);
+  // From the start of the document, one Tab reaches the skip link. A Tab that lands before the
+  // emulated focus takes hold goes nowhere, so the step starts again from the document start.
+  await expect(async () => {
+    await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur());
+    await page.keyboard.press("Tab");
+    await expect(page.getByRole("link", { name: "Skip to content" })).toBeFocused({ timeout: 1000 });
+  }).toPass({ timeout: 15000 });
 });
 
 test("the policy blocks an inline script, and the recorder sees it", async () => {
