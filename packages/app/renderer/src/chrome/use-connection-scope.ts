@@ -1,18 +1,24 @@
 /**
  * The connection scope: one daemon and one grant, as a key a surface stamps what it reads with.
  *
- * What a surface shows was read from one daemon (the connection target's epoch) under one grant
- * (the app's authority on it, #882). Either can move while the surface is on screen: another
- * daemon is focused, or this one refuses the app and a later hello grants it again. What was read
- * before the move is not the next daemon's, or the next grant's, to show or to act on. This is
- * the coordinator panel's fence (`coordinator/use-coordinator.ts`), as one hook for surfaces that
- * keep what they hold across a transient disconnect:
+ * What a surface shows was read from one daemon (the connection target's epoch, and the identity
+ * the daemon gave for itself) under one grant (the app's authority on it, #882). Any of them can
+ * move while the surface is on screen: another daemon is focused, the daemon at this address
+ * turns out to be another one, or this one refuses the app and a later hello grants it again.
+ * What was read before the move is not the next daemon's, or the next grant's, to show or to act
+ * on. This is the coordinator panel's fence (`coordinator/use-coordinator.ts`), as one hook for
+ * surfaces that keep what they hold across a transient disconnect:
  *
  * - `useConnectionScope()` is the scope as React has it. State is kept beside the scope it was
  *   read under and shown only while that is still the scope, so it is hidden in the very render
  *   the scope moves, before anything is read again.
  * - `readConnectionScope()` is the scope the bridge is on right now. React's copy follows a
  *   render behind, so an answer that lands in between is judged against this one.
+ *
+ * It is made of what the main process binds a call to at its dispatch boundary
+ * (`main/ui-binding.ts`): the target's epoch, the grant and the daemon's identity. So when the
+ * main process would refuse an act as from another connection, the surface has already moved,
+ * or is about to, and reads again.
  *
  * The subscription generation is deliberately not part of it: a reconnect to the same daemon
  * under the same grant keeps what was read (marked as last known while the daemon is away) and
@@ -21,15 +27,17 @@
 import { useEffect, useState } from "react";
 
 /** The key for one daemon and one grant. Opaque: compared, never parsed. */
-export const connectionScopeOf = (epoch: number, authority: number | undefined): string =>
-  `${epoch}#${authority ?? "refused"}`;
+export const connectionScopeOf = (
+  epoch: number,
+  authority: number | undefined,
+  identity?: { workspaceId: string; instanceId: string },
+): string =>
+  JSON.stringify([epoch, authority ?? "refused", identity?.workspaceId ?? null, identity?.instanceId ?? null]);
 
 /** The scope the bridge is on right now, read synchronously. */
 export function readConnectionScope(): string {
-  return connectionScopeOf(
-    window.orrery.daemonConnection?.read().epoch ?? 0,
-    window.orrery.connection.read().authority,
-  );
+  const target = window.orrery.daemonConnection?.read();
+  return connectionScopeOf(target?.epoch ?? 0, window.orrery.connection.read().authority, target?.identity);
 }
 
 /** The scope, re-rendering the caller when the daemon or the grant moves. */

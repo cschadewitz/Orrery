@@ -19,7 +19,7 @@ import { act, cleanup, render } from "@testing-library/react";
 import type { JSX } from "react";
 import type { DaemonNotification, UiBindingResult, UiDataQueryParams, UiDataQueryResult } from "@orrery/protocol";
 import { REFRESH_INTERVAL_MS, ViewDataFeed, useViewData, type ViewDataQuery } from "../src/agent-ui/use-view-data.js";
-import { readConnectionScope, useConnectionScope } from "../src/chrome/use-connection-scope.js";
+import { connectionScopeOf, readConnectionScope, useConnectionScope } from "../src/chrome/use-connection-scope.js";
 import type { ViewData } from "../src/agent-ui/view-data.js";
 import type { NotificationStream } from "../src/notifications.js";
 import { NotificationProvider } from "../src/notifications-context.js";
@@ -734,8 +734,12 @@ describe("a view's data across a switch of daemon or grant", () => {
         else delete (window as { orrery?: unknown }).orrery;
       },
       /** Move the bridge. `told: false` is the moment before the window hears of it. */
-      move(next: { epoch?: number; authority?: number | undefined }, told = true) {
+      move(
+        next: { epoch?: number; authority?: number | undefined; identity?: DaemonTargetSnapshot["identity"] },
+        told = true,
+      ) {
         if (next.epoch !== undefined) target = { ...target, epoch: next.epoch };
+        if (next.identity !== undefined) target = { ...target, identity: next.identity };
         if ("authority" in next) {
           const { authority: _was, ...rest } = snapshot;
           snapshot = next.authority === undefined ? rest : { ...rest, authority: next.authority };
@@ -803,9 +807,14 @@ describe("a view's data across a switch of daemon or grant", () => {
   }
 
   it.each([
-    ["another daemon", { epoch: 2, authority: 2 }, "2#2"],
-    ["a new grant on the same daemon", { authority: 2 }, "1#2"],
-    ["the grant refused on the same daemon", { authority: undefined }, "1#refused"],
+    ["another daemon", { epoch: 2, authority: 2 }, connectionScopeOf(2, 2)],
+    ["a new grant on the same daemon", { authority: 2 }, connectionScopeOf(1, 2)],
+    ["the grant refused on the same daemon", { authority: undefined }, connectionScopeOf(1, undefined)],
+    [
+      "the daemon saying who it is, or that it is another",
+      { identity: { workspaceId: "ws-b", instanceId: "in-b" } },
+      connectionScopeOf(1, 1, { workspaceId: "ws-b", instanceId: "in-b" }),
+    ],
   ] as const)("clears what was read at once on %s, and ignores the late reply", async (_name, next, scope) => {
     const { calls, drawn } = await onDaemonA();
     const before = renders.length;
@@ -879,10 +888,10 @@ describe("a view's data across a switch of daemon or grant", () => {
 
   it("reads the scope with no daemon target on the bridge, as an older preload has none", () => {
     delete (window.orrery as { daemonConnection?: unknown }).daemonConnection;
-    expect(readConnectionScope()).toBe("0#1");
+    expect(readConnectionScope()).toBe(connectionScopeOf(0, 1));
     const made = scripted();
     const drawn = render(tree(made.query));
-    expect(renders.at(-1)!.scope).toBe("0#1");
+    expect(renders.at(-1)!.scope).toBe(connectionScopeOf(0, 1));
     drawn.unmount();
   });
 });
