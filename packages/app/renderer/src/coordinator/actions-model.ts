@@ -146,7 +146,9 @@ export function explanationOf(thread: CoordinatorThreadView, callId: string): st
 }
 
 /** What a decided or settled action came to, in words: the line that replaces its card. */
-export function actionOutcome(action: Pick<CoordinatorActionView, "status" | "outcome" | "decidedBy">): string {
+export function actionOutcome(
+  action: Pick<CoordinatorActionView, "status" | "outcome" | "decidedBy" | "code" | "attempted">,
+): string {
   const by = action.decidedBy !== undefined ? ` by ${action.decidedBy}` : "";
   switch (action.status) {
     case "proposed":
@@ -163,7 +165,12 @@ export function actionOutcome(action: Pick<CoordinatorActionView, "status" | "ou
       return action.outcome === "ok"
         ? `Approved${by} and done`
         : action.outcome === "failed"
-          ? `Approved${by}; the call failed`
+          ? // Refused before dispatch (#1885): the daemon says nothing was attempted.
+            action.attempted === false
+            ? action.code === "lapsed"
+              ? `Approved${by}, but the approval lapsed before the call was made; nothing was done`
+              : `Approved${by}, but the call was refused before it was made; nothing was done`
+            : `Approved${by}; the call failed`
           : `Approved${by}; whether the call took effect is unknown`;
   }
 }

@@ -18,7 +18,7 @@ import {
 } from "@orrery/protocol";
 import type { ConnectionSnapshot } from "../../src/bridge.js";
 import { coordinatorUrl } from "../src/route-table.js";
-import { actionAlertItems, argRows, mirroredInput } from "../src/coordinator/actions-model.js";
+import { actionAlertItems, actionOutcome, argRows, mirroredInput } from "../src/coordinator/actions-model.js";
 import { HELLO, INPUTS } from "./fixtures.js";
 import { harness, installBridge, renderChrome, stubMatchMedia } from "./harness.js";
 import { authoritativeDaemonTarget, type FakeBridge } from "./fake-bridge.js";
@@ -192,6 +192,24 @@ describe("the card's arithmetic", () => {
     const [alert] = actionAlertItems([ACT_1]);
     expect(alert).toMatchObject({ tier: "action", body: "Cancel a run", coordinator: { threadId: THREAD } });
     expect(JSON.stringify(alert)).not.toContain("tell nobody");
+  });
+
+  it("says what a settled call came to, and that nothing was done when it was never dispatched (#1885)", () => {
+    const executed = { status: "executed" as const, decidedBy: "laptop" };
+    expect(actionOutcome({ ...executed, outcome: "ok" })).toBe("Approved by laptop and done");
+    expect(actionOutcome({ ...executed, outcome: "failed", code: "AUTH_FORBIDDEN" })).toBe(
+      "Approved by laptop; the call failed",
+    );
+    expect(actionOutcome({ ...executed, outcome: "failed", code: "lapsed", attempted: false })).toBe(
+      "Approved by laptop, but the approval lapsed before the call was made; nothing was done",
+    );
+    expect(actionOutcome({ ...executed, outcome: "failed", code: "AUTH_FORBIDDEN", attempted: false })).toBe(
+      "Approved by laptop, but the call was refused before it was made; nothing was done",
+    );
+    // A malformed receipt is unconfirmed, never done.
+    expect(actionOutcome({ ...executed, outcome: "unknown", code: "receipt-malformed" })).toBe(
+      "Approved by laptop; whether the call took effect is unknown",
+    );
   });
 });
 
