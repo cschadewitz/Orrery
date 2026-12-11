@@ -202,9 +202,10 @@ describe("FeedbackPublishingSweep", () => {
     t.state.run = "completed";
     const noRun = await t.lane(2, {}, null);
     await t.lane(3, { state: "running" });
+    // The rotation goes on after lane 1, which the last sweep handled, and wraps around to it.
     expect(await t.sweep.sweep()).toEqual([
-      { key, kind: "ended" },
       { key: noRun.key, kind: "unchanged" },
+      { key, kind: "ended" },
     ]);
     expect(t.published).toHaveLength(1);
     expect(await t.lanes.get(noRun.key)).toMatchObject({ state: "publishing" });
@@ -246,18 +247,38 @@ describe("FeedbackPublishingSweep", () => {
     expect(await t.lanes.get(broken.key)).toMatchObject({ state: "publishing", generation: 0 });
   });
 
-  it("reads at most `limit` lanes, the longest-unchanged first", async () => {
+  it("reads at most `limit` lanes, and rotates past lanes that stay uncertain without writing them", async () => {
     const t = setup();
+    // Lanes 1 and 2 stay uncertain on every sweep; lane 3, later in the order, is ready.
+    const stuck = [await t.lane(1), await t.lane(2)];
+    const ready = await t.lane(3);
+    const published: number[] = [];
     const sweep = new FeedbackPublishingSweep({
       lanes: t.lanes,
       clock: new FakeClock(0),
       writer: { fence: 1 },
-      runEnd: async () => "unknown",
-      publication: { publish: async () => results.pushed! },
-      limit: 1,
+      runEnd: async () => "completed",
+      publication: {
+        publish: async (end) => {
+          published.push(end.batch.lane.prNumber);
+          return end.batch.lane.prNumber === 3 ? results.pushed! : results.pushUncertain!;
+        },
+      },
+      limit: 2,
     });
-    await t.lane(1, { updatedAt: "2026-12-10T12:05:00.000Z" });
-    const older = await t.lane(2, { updatedAt: "2026-12-10T11:00:00.000Z" });
-    expect(await sweep.sweep()).toEqual([{ key: older.key, kind: "unchanged" }]);
+    expect((await sweep.sweep()).map((o) => [o.key.prNumber, o.kind])).toEqual([
+      [1, "pending"],
+      [2, "pending"],
+    ]);
+    // The next tick starts after lane 2: lane 3 gets its turn although 1 and 2 never changed.
+    expect((await sweep.sweep()).map((o) => [o.key.prNumber, o.kind])).toEqual([
+      [3, "ended"],
+      [1, "pending"],
+    ]);
+    expect(await t.lanes.get(ready.key)).toMatchObject({ state: "idle" });
+    for (const { key } of stuck)
+      expect(await t.lanes.get(key)).toMatchObject({ state: "publishing", generation: 0, updatedAt: at });
+    expect((await sweep.sweep()).map((o) => o.key.prNumber)).toEqual([2, 1]);
+    expect(published).toEqual([1, 2, 3, 1, 2, 1]);
   });
 });

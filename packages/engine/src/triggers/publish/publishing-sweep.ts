@@ -4,7 +4,13 @@
  * each batch's effects through `FeedbackPublication`, and frees the lane only when every effect
  * the batch needs has a settled outcome.
  *
- * - **Bounded.** At most `limit` lanes per sweep, the longest-unchanged first.
+ * - **Bounded and fair.** At most `limit` lanes per sweep, in a stable order (the lane id) that
+ *   starts after the last lane the previous sweep handled and wraps around: a cursor kept by the
+ *   sweep, across ticks. A lane that stays pending or uncertain is not written to make room (it
+ *   keeps its state and `updatedAt`); it simply waits for its turn again, so a page full of such
+ *   lanes cannot keep a later lane from being published. The cursor is not durable: after a
+ *   restart the rotation begins at the first lane again. Discovery still reads the lane store's
+ *   listing, which has no paged read.
  * - **Occupied until settled.** A pending or uncertain effect leaves the lane in `publishing`, as
  *   it is; the next sweep publishes again, which reconciles by reading, never by sending twice.
  *   No timeout frees it. The effect's own state (and its reason) is in the outbox.
@@ -22,7 +28,7 @@
  * skipped for this sweep.
  */
 import { OrreryError, type Clock, type FeedbackDispatchIntent, type FeedbackLane } from "@orrery/core";
-import type { FeedbackLaneStore, FeedbackLaneWriter } from "@orrery/store";
+import { feedbackLaneId, type FeedbackLaneStore, type FeedbackLaneWriter } from "@orrery/store";
 import { FEEDBACK_RECOVERY_LIMIT } from "../recovery.js";
 import type { FeedbackPublication, FeedbackPublicationResult, FeedbackRunEnd } from "./publication.js";
 
@@ -59,23 +65,36 @@ export function feedbackPublicationHold(result: FeedbackPublicationResult) {
 }
 
 export class FeedbackPublishingSweep {
+  /** The id of the last lane a sweep handled: the next sweep starts after it. */
+  private cursor: string | undefined;
+
   constructor(private readonly deps: FeedbackPublishingDeps) {}
 
-  /** One bounded sweep. */
+  /** One bounded sweep, from where the last one stopped. */
   async sweep(): Promise<FeedbackPublishingOutcome[]> {
     const limit = this.deps.limit ?? FEEDBACK_RECOVERY_LIMIT;
-    const lanes = (await this.deps.lanes.list())
+    const publishing = (await this.deps.lanes.list())
       .filter((lane) => lane.state === "publishing" && lane.activeBatchId !== undefined)
-      .sort((a, b) => a.updatedAt.localeCompare(b.updatedAt))
-      .slice(0, limit);
+      .map((lane) => ({ id: feedbackLaneId(lane.key), lane }))
+      .sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
+    const after = this.cursor;
+    const start =
+      after === undefined
+        ? 0
+        : Math.max(
+            0,
+            publishing.findIndex(({ id }) => id > after),
+          );
+    const page = [...publishing.slice(start), ...publishing.slice(0, start)].slice(0, limit);
     const outcomes: FeedbackPublishingOutcome[] = [];
-    for (const lane of lanes) {
+    for (const { id, lane } of page) {
       try {
         outcomes.push(await this.publish(lane));
       } catch (error) {
         // One lane's failure does not stop the others; its own state is left as it was.
         outcomes.push(isStale(error) ? { key: lane.key, kind: "skipped" } : { key: lane.key, kind: "error", error });
       }
+      this.cursor = id;
     }
     return outcomes;
   }

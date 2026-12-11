@@ -10,6 +10,12 @@
  * - No candidate artifact, one for another batch, run or parent, or a report whose verification
  *   did not pass: no candidate. The reason the candidate node gave, when it gave one, is kept.
  *
+ * - Verify receipts: each entry of the report's `verify` list maps to one receipt for the gates
+ *   (`FeedbackVerifyReceipt`): the argv that ran and the tree it ran against, as the command step
+ *   recorded them, and its exit code. An entry that does not carry its argv and tree maps to a
+ *   receipt that matches no approved check, so the gate holds the push (`verify-failed`): a check
+ *   is never assumed to be the configured one, nor to have run on the candidate.
+ *
  * A step that ran again records a new version of its artifact; the latest version counts.
  */
 import { z } from "zod";
@@ -32,7 +38,15 @@ const ReportSchema = z.object({
       note: z.string(),
     }),
   ),
-  verify: z.array(z.object({ name: z.string(), exitCode: z.number().int() })),
+  verify: z.array(
+    z.object({
+      name: z.string(),
+      exitCode: z.number().int(),
+      /** The argv the command step ran, and the tree of the checkout it ran against. */
+      argv: z.array(z.string()).optional(),
+      tree: ObjectId.optional(),
+    }),
+  ),
   verifyPassed: z.boolean(),
 });
 
@@ -73,7 +87,7 @@ export function feedbackRunEvidence(
   if (!report.success || report.data.batchId !== batch.batchId || report.data.headSha !== batch.headSha)
     return undefined;
   const evidence: FeedbackRunEvidence = {
-    verify: report.data.verify.map((v) => ({ exitCode: v.exitCode })),
+    verify: report.data.verify.map((v) => ({ argv: v.argv ?? [], tree: v.tree ?? "", exitCode: v.exitCode })),
     verifyLabels: report.data.verify.map((v) => v.name),
     items: report.data.items.map((item) => ({
       kind: item.kind,

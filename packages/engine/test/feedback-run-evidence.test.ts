@@ -48,7 +48,8 @@ const candidate = (patch: Record<string, unknown> = {}, meta: Partial<RunArtifac
 describe("feedbackRunEvidence", () => {
   it("maps the report and the candidate", () => {
     expect(feedbackRunEvidence(batch, "run-1", [report(), candidate()])).toEqual({
-      verify: [{ exitCode: 0 }],
+      // The report names no argv or tree for its check: a receipt no gate accepts.
+      verify: [{ argv: [], tree: "", exitCode: 0 }],
       verifyLabels: ["test"],
       items: [
         { kind: "review", nativeId: 11, status: "addressed", note: "renamed" },
@@ -90,5 +91,15 @@ describe("feedbackRunEvidence", () => {
     ]);
     expect(evidence).toMatchObject({ candidateReason: "no-candidate" });
     expect(evidence?.candidate).toBeUndefined();
+  });
+
+  it("maps a verify entry's recorded argv and tree to its receipt", () => {
+    const tree = "d".repeat(40);
+    const withReceipt = report({
+      verify: [{ artifactId: "art_v", name: "test", exitCode: 0, argv: ["pnpm", "test"], tree }],
+    });
+    expect(feedbackRunEvidence(batch, "run-1", [withReceipt, candidate()])?.verify).toEqual([
+      { argv: ["pnpm", "test"], tree, exitCode: 0 },
+    ]);
   });
 });
