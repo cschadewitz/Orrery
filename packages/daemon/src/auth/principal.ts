@@ -23,7 +23,7 @@ import { featureEnabled } from "@orrery/core";
  * client with.
  */
 export const PERMISSIONS = [
-  /** Explicit opt-in host aggregate telemetry; never included in a preset. */
+  /** Advisory host aggregate telemetry (#491): in the owner, client and dashboard presets only. */
   "host.telemetry.read",
   /** runs.list/get/events, inputs.list, claims.list, and run notifications on a socket. */
   "runs.read",
@@ -456,6 +456,16 @@ export const PRESETS = {
   /** Watch everything except the configuration's raw bytes; change nothing. */
   viewer: {
     permissions: ["runs.read", "artifacts.read", "workflows.read", "plan.read", "agents.read"],
+    scope: UNRESTRICTED,
+  },
+  /**
+   * A browser signed in to the daemon dashboard (#2010, incubating flag `daemon-dashboard`): the
+   * viewer's grants plus the daemon machine's advisory host telemetry (#491), which the
+   * dashboard's host panel shows. It changes nothing. Every name in it is one the releases before
+   * the dashboard already know, so a record issued from it stays readable by them.
+   */
+  dashboard: {
+    permissions: ["runs.read", "artifacts.read", "workflows.read", "plan.read", "agents.read", "host.telemetry.read"],
     scope: UNRESTRICTED,
   },
   /**

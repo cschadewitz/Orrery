@@ -662,6 +662,41 @@ Things to know:
 - Funnel (public internet) requests are refused by the daemon. Do not turn Funnel on for it.
 - Windows hosts cannot use this: `tailscale serve` does not proxy to Unix sockets on Windows.
 
+#### The dashboard over the ingress (incubating)
+
+The daemon dashboard (#2010, flag `daemon-dashboard`) rides the same ingress: nothing new
+listens. Start the daemon with `--dashboard` beside `--tailnet-ingress`, then open the printed
+`https://<machine>.<tailnet>.ts.net/dashboard/` from a device the grants above admit, and sign in
+with a credential:
+
+```sh
+export ORRERY_INCUBATING=daemon-dashboard
+orrery serve --tailnet-ingress ~/.orrery-ingress/daemon.sock --dashboard
+# prints the loopback and tailnet dashboard addresses, and the serve command as above
+orrery auth issue phone --preset viewer --expires-at 2027-06-01T00:00:00Z
+orrery dashboard status   # the addresses and the daemon's role; never a credential
+```
+
+A `viewer` credential is the least that signs in, and the page shows "no access" on the host
+panel. For the host panel, issue `--preset dashboard` instead: the viewer's grants plus
+`host.telemetry.read`.
+
+Know what the token is. The browser's session cookie only reaches the dashboard's own allowlist
+(`dashboard.session` and `dashboard.overview` under `/dashboard/api/`). The token you paste to
+sign in is not limited that way: it is an ordinary bearer credential, accepted by every daemon
+API. A `viewer` token reads every workflow and run; a `dashboard` token reads those and the
+host's telemetry. Give it an expiry, keep it off shared devices, and `orrery auth revoke` it when
+the device no longer needs it.
+
+The daemon takes the tailnet HTTPS name from `tailscale status --json` and refuses requests whose
+forwarded name or `Origin` is anything else, requests not forwarded as https, and Funnel
+requests. It warns at start if serve shows Funnel on for that name. The rules are in
+[daemon security](daemon-security.md#dashboard-incubating).
+
+The tests for this route use a synthetic listener harness that speaks as `tailscale serve` over
+the Unix socket; they are not a live tailnet. Qualification on a real tailnet is tracked
+separately in #2016.
+
 ### Windows hosts
 
 Tailscale SSH has no Windows server, so a Windows x64 host uses the OpenSSH Server that Windows
