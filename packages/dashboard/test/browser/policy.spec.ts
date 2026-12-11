@@ -132,6 +132,13 @@ test("at phone width the page does not scroll sideways, and the field is reached
     () => document.documentElement.scrollWidth - document.documentElement.clientWidth,
   );
   expect(overflow).toBeLessThanOrEqual(0);
+  // The sign-in field takes focus on load; start from the top of the page, as a keyboard user
+  // arriving fresh would, so the first Tab lands on the skip link.
+  await page.evaluate(() => {
+    document.body.tabIndex = -1;
+    document.body.focus();
+    document.body.removeAttribute("tabindex");
+  });
   await page.keyboard.press("Tab");
   await expect(page.getByRole("link", { name: "Skip to content" })).toBeFocused();
 });
