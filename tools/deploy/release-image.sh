@@ -9,7 +9,7 @@
 #       for the one release vVERSION at SHA. action is
 #         build  no image record yet, and the release's linux-x64 and linux-arm64 bundles are
 #                recorded (a final still a draft, or a published prerelease);
-#         tag    a published release whose recorded image still needs its immutable VERSION tag
+#         tag    a published release whose recorded image still needs its VERSION tag
 #                (an rc's at once, a final's once Release (publish final) has published it);
 #         none   nothing to do (said why on stderr): before IMAGE_FROM, no docker/server at
 #                SHA, a bundle not recorded yet, or a final draft already recorded.

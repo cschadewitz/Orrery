@@ -1,5 +1,6 @@
-# Builds and tests the Orrery server image (docker/server/Dockerfile, #1859) for linux/amd64 and
-# linux/arm64 (#1864), each natively on a GitHub-hosted runner of its own architecture (no QEMU).
+# Builds and tests the Orrery server image (docker/server/Dockerfile, #1859) for linux/amd64 and,
+# where the commit's server bundle tooling can assemble it, linux/arm64 (#1864), each natively on
+# a GitHub-hosted runner of its own architecture (no QEMU).
 #
 #   plan    which architectures this commit's server bundle assembles: linux-arm64 joins as soon
 #           as tools/deploy/server-bundle.py can assemble it (#1858); until then the arm64 job is
@@ -14,11 +15,14 @@
 #           Grype scan gated by tools/docker/scan-gate.mjs (fixable Critical or High in OS packages
 #           fails, unless docker/server/vulnerability-exceptions.json has an unexpired, reviewed
 #           exception), an upgrade from the previous minor's published image on the same volumes
-#           (#1866), and a rebuild that must give the same image. Container logs, the SBOM and
+#           (#1866), and a --no-cache rebuild that must give the same image id (the job fails
+#           otherwise, after printing what differs). Container logs, the SBOM and
 #           the scan report are kept as run artifacts.
 #   published  weekly: the newest published image (ghcr.io/cschadewitz/orrery-server, #1865) is
-#           scanned for both architectures and the run fails on a fixable Critical, so the next
-#           base-digest bump is visible. Before the first image is published it says so and passes.
+#           scanned for both architectures, both pinned to the one index digest it resolves to,
+#           and the run fails on a fixable Critical, so the next base-digest bump is visible. It
+#           passes without a scan only on verified absence (tools/docker/published-image.mjs);
+#           when the registry or the release list cannot be read the run fails ("could not check").
 #
 # Release (server image), release-image.yml (#1865), calls this workflow with `bundles`: the
 # release's signed bundles in an artifact of the calling run. The image job then builds from those
@@ -41,6 +45,7 @@ on:
       - tools/deploy/test_docker_image.py
       - tools/test/docker-image-workflow.test.js
       - tools/test/docker-scan-gate.test.js
+      - tools/test/docker-published-image.test.js
       # What the bundle is built from: the daemon's packages, the shipped workflows and templates.
       - packages/*/src/**
       - packages/*/package.json
@@ -66,6 +71,7 @@ on:
       - tools/deploy/test_docker_image.py
       - tools/test/docker-image-workflow.test.js
       - tools/test/docker-scan-gate.test.js
+      - tools/test/docker-published-image.test.js
       # What the bundle is built from: the daemon's packages, the shipped workflows and templates.
       - packages/*/src/**
       - packages/*/package.json
@@ -367,6 +373,8 @@ jobs:
             --exceptions docker/server/vulnerability-exceptions.json \
             --title "Vulnerability scan (linux/${{ matrix.arch }})" --summary "$GITHUB_STEP_SUMMARY"
 
+      # Required, not advisory: a --no-cache rebuild must give the same image id (the
+      # configuration digest), or the job fails after printing what differs.
       - name: Rebuild and compare (reproducibility)
         if: env.SIGNED != 'true'
         env:
@@ -393,7 +401,8 @@ jobs:
           done
           diff "$RUNNER_TEMP/layers-${TAG##*:}" "$RUNNER_TEMP/layers-ci-again" || true
           diff "$RUNNER_TEMP/files-${TAG##*:}" "$RUNNER_TEMP/files-ci-again" || true
-          echo "::warning::two builds from the same commit differ ($first, $second); see the diff above"
+          echo "::error::two builds from the same commit differ ($first, $second); see the diff above"
+          exit 1
 
       - name: Container logs
         if: always()
@@ -457,7 +466,11 @@ jobs:
           tar -xzf "$RUNNER_TEMP/grype.tar.gz" -C "$bin" grype
           echo "$bin" >> "$GITHUB_PATH"
 
-      # The newest published release with an image, read anonymously as any user would.
+      # The newest published release with an image, read anonymously as any user would. The
+      # release list is read on its own, so a failed lookup fails the step instead of looking like
+      # an empty list. tools/docker/published-image.mjs skips only verified absence (each tag a
+      # 404, or no public repository while no published release records an image); an auth,
+      # server or network error fails the run as "could not check", never passes without a scan.
       - name: The newest published image
         id: newest
         env:
@@ -465,26 +478,30 @@ jobs:
           REPO: ${{ github.repository }}
         run: |
           set -euo pipefail
-          repository=${PUBLISHED_IMAGE#ghcr.io/}
-          token=$(curl -fsS "https://ghcr.io/token?scope=repository:$repository:pull" | jq -r .token) || token=""
-          for tag in $(gh api "repos/$REPO/releases?per_page=30" --jq '.[] | select(.draft | not) | .tag_name'); do
-            version=${tag#v}
-            status=$(curl -s -o /dev/null -w '%{http_code}' -I -H "Authorization: Bearer $token" \
-              -H 'Accept: application/vnd.oci.image.index.v1+json' \
-              "https://ghcr.io/v2/$repository/manifests/$version")
-            if [ "$status" = 200 ]; then
-              echo "image=$PUBLISHED_IMAGE:$version" >> "$GITHUB_OUTPUT"
-              echo "Scanning $PUBLISHED_IMAGE:$version, the newest published image." >> "$GITHUB_STEP_SUMMARY"
-              exit 0
-            fi
-          done
-          echo "::notice::no published image of $PUBLISHED_IMAGE yet (or the package is not public); nothing to scan"
-          echo "No published image yet; nothing scanned." >> "$GITHUB_STEP_SUMMARY"
+          releases="$RUNNER_TEMP/releases.json"
+          gh api "repos/$REPO/releases?per_page=30" > "$releases"
+          if ! node tools/docker/published-image.mjs --image "$PUBLISHED_IMAGE" --releases "$releases" > "$RUNNER_TEMP/newest"; then
+            echo "::error::could not check whether $PUBLISHED_IMAGE has a published image; nothing was scanned"
+            echo "Could not check for a published image (indeterminate); nothing scanned, the run fails." >> "$GITHUB_STEP_SUMMARY"
+            exit 1
+          fi
+          cat "$RUNNER_TEMP/newest" >> "$GITHUB_OUTPUT"
+          if grep -q '^digest=' "$RUNNER_TEMP/newest"; then
+            tag=$(sed -n 's/^tag=//p' "$RUNNER_TEMP/newest")
+            digest=$(sed -n 's/^digest=//p' "$RUNNER_TEMP/newest")
+            echo "Scanning $PUBLISHED_IMAGE:$tag, the newest published image, pinned to $digest." >> "$GITHUB_STEP_SUMMARY"
+          else
+            reason=$(sed -n 's/^none=//p' "$RUNNER_TEMP/newest")
+            echo "::notice::no published image of $PUBLISHED_IMAGE: $reason; nothing to scan"
+            echo "No published image ($reason); nothing scanned." >> "$GITHUB_STEP_SUMMARY"
+          fi
 
+      # Both architectures from the one index digest selected above, so a tag that moves between
+      # the two scans cannot mix images.
       - name: Scan both architectures
-        if: steps.newest.outputs.image != ''
+        if: steps.newest.outputs.digest != ''
         env:
-          IMAGE: ${{ steps.newest.outputs.image }}
+          IMAGE: ${{ steps.newest.outputs.image }}@${{ steps.newest.outputs.digest }}
         run: |
           set -uo pipefail
           status=0

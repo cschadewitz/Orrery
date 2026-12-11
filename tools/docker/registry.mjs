@@ -10,15 +10,24 @@
  *       push the multi-architecture index of those image manifests by digest, no tag; the same
  *       manifests always give the same index bytes, so a rerun gives the same digest. Prints digest=
  *   node tools/docker/registry.mjs tag --image REPO --digest DIGEST --tag TAG [--floating]
- *       point TAG at DIGEST. Without --floating the tag is immutable: an existing TAG at other
- *       bytes is refused, never moved. With --floating it may move (#1866's floating tags; the
- *       caller decides that the move goes forward). Prints digest= and moved=true|false
+ *       point TAG at DIGEST. Without --floating this client never moves the tag: an existing
+ *       TAG at other bytes is refused, and the tag is read back after the PUT. That is a
+ *       check-then-PUT, not an atomic registry guarantee: it protects tags against this
+ *       workflow, whose runs for one version are serialized, but not against another writer
+ *       with write access to the package between the check and the PUT (the registry enforces
+ *       no tag lock). Consumers pin the recorded index digest. With --floating it may move
+ *       (#1866's floating tags; the caller decides that the move goes forward). Prints digest=
+ *       and moved=true|false
  *   node tools/docker/registry.mjs resolve --image REPO --tag TAG
  *       print digest= for TAG, or nothing when it does not exist
  *
  * REPO is the image name with its registry, for example ghcr.io/cschadewitz/orrery-server.
  * Credentials come from REGISTRY_USER and REGISTRY_TOKEN (GitHub Actions: the actor and
- * GITHUB_TOKEN with packages: write); without them every request is anonymous.
+ * GITHUB_TOKEN with packages: write); without them every request is anonymous. They are bound
+ * to CREDENTIAL_ORIGINS: only HTTPS, only https://ghcr.io for ghcr.io, and the token realm, every
+ * absolute upload location and every redirect is checked before a credential goes with it. A
+ * blob read may follow a redirect elsewhere (GHCR serves blobs from its storage), but only over
+ * HTTPS and with no credential.
  */
 import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
@@ -102,51 +111,143 @@ export function imageFromArchive(bytes) {
   return { raw, digest: images[0].digest, mediaType: images[0].mediaType, manifest, blobs };
 }
 
+/**
+ * Where this client's credentials may go, per registry: the origins that may receive the Basic
+ * credentials (the token realm) and the bearer token (the registry API). Narrow on purpose:
+ * GHCR serves both from https://ghcr.io. Every request URL, token realm, absolute upload location
+ * and redirect is checked against it before a credential is attached; nothing else ever gets one.
+ */
+export const CREDENTIAL_ORIGINS = Object.freeze({ "ghcr.io": Object.freeze(["https://ghcr.io"]) });
+const MAX_REDIRECTS = 5;
+
 /** A registry client for one repository, with the Docker token flow. */
 export class Registry {
-  constructor(image, { user = process.env.REGISTRY_USER, token = process.env.REGISTRY_TOKEN, fetch: f } = {}) {
+  /**
+   * OPTIONS: user and token (default REGISTRY_USER, REGISTRY_TOKEN), fetch (the transport, for
+   * tests), origins (default CREDENTIAL_ORIGINS). The image's registry must be in ORIGINS, and
+   * every origin there must be HTTPS: there is no plain-HTTP or unlisted registry.
+   */
+  constructor(
+    image,
+    {
+      user = process.env.REGISTRY_USER,
+      token = process.env.REGISTRY_TOKEN,
+      fetch: f,
+      origins = CREDENTIAL_ORIGINS,
+    } = {},
+  ) {
     Object.assign(this, parseImage(image));
     this.image = image;
     this.credentials = user && token ? Buffer.from(`${user}:${token}`).toString("base64") : null;
     this.fetch = f ?? globalThis.fetch;
     this.bearer = null;
-    this.base = `${/^(localhost|127\.0\.0\.1)(:|$)/.test(this.registry) ? "http" : "https"}://${this.registry}`;
+    this.base = `https://${this.registry}`;
+    const listed = Object.hasOwn(origins, this.registry) ? origins[this.registry] : [];
+    this.origins = new Set();
+    for (const origin of listed) {
+      const url = new URL(origin);
+      if (url.protocol !== "https:" || url.origin !== origin)
+        throw new Error(`${this.registry}: a credential-bearing origin must be an HTTPS origin, not ${origin}`);
+      this.origins.add(origin);
+    }
+    if (!this.origins.has(this.base))
+      throw new Error(
+        `${this.registry} has no configured credential-bearing origin (${this.base}); refusing to talk to it`,
+      );
   }
 
-  async request(method, path, { headers = {}, body, ok = [200], redirect = "follow" } = {}) {
-    const url = path.startsWith("http") ? path : `${this.base}/v2/${this.name}${path}`;
-    const send = () =>
-      this.fetch(url, {
-        method,
-        headers: { ...headers, ...(this.bearer ? { authorization: `Bearer ${this.bearer}` } : {}) },
-        body,
-        redirect,
-      });
-    let response = await send();
-    if (response.status === 401) {
+  /** Whether URL may receive this client's credentials: HTTPS, no userinfo, an approved origin. */
+  approved(url) {
+    return url.protocol === "https:" && !url.username && !url.password && this.origins.has(url.origin);
+  }
+
+  /** TARGET (an absolute URL, or a path under /v2/NAME) as a URL that may carry credentials. */
+  destination(target, what = "a request") {
+    const url = new URL(target.startsWith("/") ? `/v2/${this.name}${target}` : target, this.base);
+    if (!this.approved(url))
+      throw new Error(`${this.image}: refusing ${what} to ${url.origin}, not an approved destination for credentials`);
+    return url;
+  }
+
+  /** An upload Location header, relative to FROM, checked before anything is sent to it. */
+  location(header, from) {
+    if (!header) throw new Error(`${this.image}: the registry gave no upload location`);
+    return this.destination(new URL(header, from).href, "an upload location");
+  }
+
+  /**
+   * Send METHOD to TARGET with the bearer token. Redirects are followed by hand, at most
+   * MAX_REDIRECTS: to an approved origin with the token; elsewhere only when BLOB (a blob read),
+   * over HTTPS and with no credential at all from then on; any other redirect is refused.
+   */
+  async request(method, target, { headers = {}, body, ok = [200], blob = false } = {}) {
+    const first = this.destination(target);
+    const send = async () => {
+      let url = first;
+      let credentialed = true;
+      for (let hop = 0; ; hop += 1) {
+        const auth = credentialed && this.bearer ? { authorization: `Bearer ${this.bearer}` } : {};
+        const response = await this.fetch(url.href, {
+          method,
+          headers: { ...headers, ...auth },
+          body,
+          redirect: "manual",
+        });
+        if (![301, 302, 303, 307, 308].includes(response.status)) return { response, credentialed };
+        if (hop >= MAX_REDIRECTS) throw new Error(`${method} ${first.href}: more than ${MAX_REDIRECTS} redirects`);
+        const next = new URL(response.headers.get("location") ?? "", url);
+        if (credentialed && this.approved(next)) url = next;
+        else if (
+          blob &&
+          (method === "GET" || method === "HEAD") &&
+          next.protocol === "https:" &&
+          !next.username &&
+          !next.password
+        ) {
+          url = next;
+          credentialed = false;
+        } else
+          throw new Error(
+            `${method} ${first.href}: refusing a redirect to ${next.origin}, not an approved destination`,
+          );
+      }
+    };
+    let { response, credentialed } = await send();
+    if (response.status === 401 && credentialed) {
       await this.authenticate(response.headers.get("www-authenticate"));
-      response = await send();
+      ({ response } = await send());
     }
     if (!ok.includes(response.status)) {
       const text = await response.text().catch(() => "");
-      const error = new Error(`${method} ${url}: HTTP ${response.status} ${text.slice(0, 300)}`);
+      const error = new Error(`${method} ${first.href}: HTTP ${response.status} ${text.slice(0, 300)}`);
       error.status = response.status;
       throw error;
     }
     return response;
   }
 
+  /** The Docker token flow; the realm must be an approved destination before credentials go to it. */
   async authenticate(challenge) {
     const fields = Object.fromEntries(
       [...(challenge ?? "").matchAll(/(\w+)="([^"]*)"/g)].map(([, key, value]) => [key, value]),
     );
     if (!/^Bearer /i.test(challenge ?? "") || !fields.realm)
       throw new Error(`${this.image}: the registry asks for authentication it cannot be given (${challenge})`);
-    const url = new URL(fields.realm);
+    let url;
+    try {
+      url = new URL(fields.realm);
+    } catch {
+      throw new Error(`${this.image}: the token realm is not a URL (${fields.realm})`);
+    }
+    if (!this.approved(url))
+      throw new Error(
+        `${this.image}: refusing the token realm ${url.origin}, not an approved destination for credentials`,
+      );
     if (fields.service) url.searchParams.set("service", fields.service);
     url.searchParams.set("scope", fields.scope ?? `repository:${this.name}:pull,push`);
-    const response = await this.fetch(url, {
+    const response = await this.fetch(url.href, {
       headers: this.credentials ? { authorization: `Basic ${this.credentials}` } : {},
+      redirect: "manual",
     });
     if (response.status !== 200) throw new Error(`${this.image}: no registry token (HTTP ${response.status})`);
     const json = await response.json();
@@ -166,27 +267,28 @@ export class Registry {
   }
 
   async blob(digest) {
-    const response = await this.request("GET", `/blobs/${digest}`);
+    const response = await this.request("GET", `/blobs/${digest}`, { blob: true });
     const data = Buffer.from(await response.arrayBuffer());
     if (sha256(data) !== digest) throw new Error(`blob ${digest} does not match its digest`);
     return data;
   }
 
   async hasBlob(digest) {
-    const response = await this.request("HEAD", `/blobs/${digest}`, { ok: [200, 404] });
+    const response = await this.request("HEAD", `/blobs/${digest}`, { ok: [200, 404], blob: true });
     return response.status === 200;
   }
 
   async putBlob(digest, data) {
     if (await this.hasBlob(digest)) return;
     const start = await this.request("POST", "/blobs/uploads/", { ok: [202] });
-    const location = new URL(start.headers.get("location"), this.base);
+    // Each Location is checked against the approved origins before the token is sent to it.
+    const location = this.location(start.headers.get("location"), start.url || this.base);
     const patched = await this.request("PATCH", location.href, {
       headers: { "content-type": "application/octet-stream" },
       body: data,
       ok: [202],
     });
-    const done = new URL(patched.headers.get("location") ?? location.href, this.base);
+    const done = patched.headers.get("location") ? this.location(patched.headers.get("location"), location) : location;
     done.searchParams.set("digest", digest);
     await this.request("PUT", done.href, { ok: [201] });
   }
@@ -228,7 +330,11 @@ export class Registry {
     return { digest: sha256(raw), raw };
   }
 
-  /** Point TAG at DIGEST; immutable unless FLOATING. */
+  /**
+   * Point TAG at DIGEST. Unless FLOATING, an existing TAG at other bytes is refused, never moved
+   * by this client; check, PUT and read-back are separate requests, so this holds for callers
+   * that serialize their writes, not against every writer (see the file's comment).
+   */
   async tag(digest, tag, { floating = false } = {}) {
     if (!/^[A-Za-z0-9_][A-Za-z0-9._-]{0,127}$/.test(tag)) throw new Error(`not a tag: ${tag}`);
     const target = await this.manifest(digest);
@@ -236,7 +342,7 @@ export class Registry {
     const current = await this.manifest(tag);
     if (current?.digest === digest) return { digest, moved: false };
     if (current && !floating)
-      throw new Error(`${this.image}:${tag} already names ${current.digest}; an immutable tag is never moved`);
+      throw new Error(`${this.image}:${tag} already names ${current.digest}; this client never moves a version tag`);
     await this.putManifest(tag, target.raw, target.mediaType);
     const after = await this.manifest(tag);
     if (after?.digest !== digest) throw new Error(`${this.image}:${tag} reads back as ${after?.digest}, not ${digest}`);

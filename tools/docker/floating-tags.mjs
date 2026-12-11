@@ -6,15 +6,29 @@
  * nothing. A floating tag never moves to an older version, and the `internal` ring has none
  * (pin a version instead).
  *
+ * The dispatch is only a hint. Immediately before each registry write the feed's live
+ * rings.json is read again (tools/deploy/feed-r2.sh read-rings, a read-only key), and the
+ * write happens only while the server ring still offers exactly this version to everyone and
+ * the servers are not stopped (ringAllows). A ring that has moved on, a rollout that never
+ * reached 100%, or a stop switch set after the dispatch moves nothing from then on. The
+ * forward-only rule (decide) still applies on top: it orders tags, it does not authorize them.
+ *
  *   node tools/docker/floating-tags.mjs move --image REPO --ring stable|preview --version X.Y.Z[-rc.N]
  *     --digest sha256:INDEX [--dry-run]
  *
  * prints one line per tag: `TAG: moved from VERSION`, `TAG: set`, `TAG: already VERSION` or the
  * refusal, and exits 1 when any tag was refused (the others still move). The version a tag
- * names now is read from its index's org.opencontainers.image.version annotation.
+ * names now is read from its index's org.opencontainers.image.version annotation. The CLI
+ * always checks the live ring state (the feed's FEED_* and AWS_* variables); there is no flag
+ * to skip it, a dry run included.
  */
-import { pathToFileURL } from "node:url";
+import { execFileSync } from "node:child_process";
+import { mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { fileURLToPath, pathToFileURL } from "node:url";
 import { parseArgs } from "node:util";
+import { validateRings } from "../deploy/feed-worker/rings.js";
 import { Registry } from "./registry.mjs";
 
 const VERSION = /^(\d+)\.(\d+)\.(\d+)(?:-rc\.(\d+))?$/;
@@ -27,6 +41,44 @@ export function compareVersions(a, b) {
   for (let i = 1; i <= 3; i++) if (Number(pa[i]) !== Number(pb[i])) return Number(pa[i]) - Number(pb[i]);
   const rc = (m) => (m[4] === undefined ? Infinity : Number(m[4]));
   return rc(pa) === rc(pb) ? 0 : rc(pa) < rc(pb) ? -1 : 1;
+}
+
+/**
+ * Whether the feed's ring state RINGS (rings.json, the authority for what each server ring
+ * offers) lets RING's floating tags name VERSION now: the server ring's full version, the one
+ * every server in it is offered, is exactly VERSION, and the servers' stop switch is off.
+ * A partial rollout of VERSION is not enough, and neither is a ring that has since moved on
+ * (its own promotion moves the tags). Returns { ok, note }.
+ */
+export function ringAllows(rings, ring, version) {
+  let state;
+  try {
+    state = validateRings(rings);
+  } catch (error) {
+    return { ok: false, note: `the feed's rings.json is unreadable (${error.message})` };
+  }
+  if (state.serverStop) return { ok: false, note: "the servers are stopped (serverStop); no tag moves" };
+  const entry = state.server?.[ring];
+  if (entry?.version === version) return { ok: true, note: `server ${ring} ring offers ${version} to everyone` };
+  const rollout = entry?.rollout?.version === version ? ` (${version} is only at ${entry.rollout.percent}%)` : "";
+  return {
+    ok: false,
+    note: `the server ${ring} ring offers ${entry?.version ?? "nothing"} to everyone, not ${version}${rollout}; no tag moves`,
+  };
+}
+
+/** The live rings.json, read with tools/deploy/feed-r2.sh read-rings (read-only; fails closed). */
+export function readLiveRings() {
+  const dir = mkdtempSync(join(tmpdir(), "orrery-rings-"));
+  try {
+    const out = join(dir, "rings.json");
+    execFileSync("bash", [fileURLToPath(new URL("../deploy/feed-r2.sh", import.meta.url)), "read-rings", out], {
+      stdio: ["ignore", "ignore", "inherit"],
+    });
+    return JSON.parse(readFileSync(out, "utf8"));
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
 }
 
 /** The floating tags RING's promotion of VERSION moves. */
@@ -68,8 +120,21 @@ async function versionOf(registry, reference) {
   return { found, version };
 }
 
-export async function move({ registry, ring, version, digest, dryRun = false, say = () => {} }) {
+/**
+ * Move RING's floating tags to VERSION at DIGEST. READRINGS returns the feed's current
+ * rings.json; it is called before anything is read from the registry and again immediately
+ * before every registry write, and a refusal stops the move there (tags already written stay:
+ * they named the ring's version when they were written, and the ring never moves back).
+ */
+export async function move({ registry, ring, version, digest, readRings, dryRun = false, say = () => {} }) {
+  if (typeof readRings !== "function") throw new Error("move needs the feed's live ring state (readRings)");
+  const authorize = async () => {
+    const verdict = ringAllows(await readRings(), ring, version);
+    if (!verdict.ok) throw new Error(verdict.note);
+    return verdict.note;
+  };
   const tags = tagsFor(ring, version);
+  say(`ring: ${await authorize()}`);
   const target = await versionOf(registry, digest);
   if (!target.found) throw new Error(`${registry.image}@${digest} does not exist`);
   if (target.version !== version) throw new Error(`${digest} is version ${target.version}, not ${version}`);
@@ -77,8 +142,10 @@ export async function move({ registry, ring, version, digest, dryRun = false, sa
   for (const tag of tags) {
     const now = await versionOf(registry, tag);
     const decision = decide(tag, { version, digest, current: now.version ?? null, currentDigest: now.found?.digest });
-    if (!dryRun && (decision.action === "set" || decision.action === "move"))
-      await registry.tag(digest, tag, { floating: true });
+    if (decision.action === "set" || decision.action === "move") {
+      await authorize();
+      if (!dryRun) await registry.tag(digest, tag, { floating: true });
+    }
     say(`${tag}: ${decision.action === "set" ? "set" : decision.note}${dryRun ? " (dry run)" : ""}`);
     results.push(decision);
   }
@@ -106,6 +173,7 @@ async function main() {
     ring: values.ring,
     version: values.version,
     digest: values.digest,
+    readRings: readLiveRings,
     dryRun: values["dry-run"],
     say: (line) => process.stdout.write(`${line}\n`),
   });
