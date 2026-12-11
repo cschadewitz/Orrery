@@ -55,6 +55,7 @@ import {
   hostIpcCaveat,
   hostIpcInventory,
   CLAUDE_ADAPTER_NAMES,
+  ORRERY_PEERS_SERVER,
   claudeModePin,
   claudeCodeSessionMeta,
   nativeToolHookNotQualified,
@@ -85,12 +86,14 @@ import {
   type OpenSessionOptions,
   type ProtectedPaths,
   offeredOrreryMemoryTools,
+  offeredOrreryPeerTools,
 } from "@orrery/agents";
 import {
   consoleLogger,
   silentLogger,
   experimentalOptIns,
   featureEnabled,
+  PEER_COLLABORATION_FLAG,
   featuresAt,
   featureWarning,
   literalEnv,
@@ -491,8 +494,19 @@ export function makeSessionFactory(
             daemonEnv: process.env,
           })
         : undefined;
+    // Orrery's peer tools (#376, incubating `peer-collaboration`): served over the relay to any agent
+    // that offers MCP over ACP, not only Claude's adapter, while the configured servers keep going to
+    // `session/new` as before. An agent without MCP over ACP goes without them: its participant is
+    // then checkpoint-only (`servedLocalMcpServers`). The plan's "and whose provider profile allows
+    // it" has nothing to read yet: Orrery has no per-provider profile, so the agent's own MCP over
+    // ACP capability is the whole gate until one exists.
+    const peersOffered =
+      featureEnabled(PEER_COLLABORATION_FLAG) &&
+      options.relayMcpServers === undefined &&
+      (options.localMcpServers ?? []).some((server) => server.name === ORRERY_PEERS_SERVER);
     const bound = {
       ...options,
+      ...(peersOffered ? { relayLocalOnly: { servers: [ORRERY_PEERS_SERVER], agent: () => true } } : {}),
       permissionFiles,
       protectedPaths,
       ...(memory && Object.keys(memory.env).length > 0 ? { env: { ...(options.env ?? {}), ...memory.env } } : {}),
@@ -747,6 +761,7 @@ export function makeSessionFactory(
       additionalDirectories: options.additionalDirectories,
       protectedPaths,
       memoryTools: offeredOrreryMemoryTools(options.localMcpServers),
+      peerTools: offeredOrreryPeerTools(options.localMcpServers),
       contextDir,
       runtime: hook.runtime,
       script: hook.script,
