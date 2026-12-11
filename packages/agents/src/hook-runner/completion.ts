@@ -1,22 +1,21 @@
 /**
- * Hooks (#1935, incubating flag `hooks`; docs/hooks.md "The `command` handler's contract"): what
- * the runner knows about the end of everything a command hook started, and the one check a
+ * Hooks (#1935, #2073, incubating flag `hooks`; docs/hooks.md "The `command` handler's contract"):
+ * what the runner knows about the end of everything a command hook started, and the one check a
  * dispatcher must pass a result through before it acts on it.
  *
- * - `verified`: the hook ran inside a containment whose end the kernel itself guarantees takes
- *   every process with it (a pid namespace or cgroup on Linux, a Job Object on Windows). No route
- *   produces it yet; that is #2073.
- * - `observed`: provisional. The program exited, both output pipes closed and a scan of `/proc`
- *   found nothing of the hook's still running. The scan is not containment: it cannot see a
- *   descendant that left the hook's session and process group and also dropped the scratch path
- *   from its environment and its working directory. So `observed` does not show that nothing the
- *   hook started is running, and it never authorizes a dispatch.
+ * - `verified`: the hook ran inside a containment (`containment.ts`: a cgroup v2 leaf or a pid
+ *   namespace on Linux) and the kernel showed that nothing in it is running: the leaf's
+ *   `populated 0`, or the end of the namespace's first process.
+ * - `observed`: only from the diagnostic `/proc` scan (`hookProcScanObservation`), which no host
+ *   is given for a dispatch. The program exited, both output pipes closed and the scan found
+ *   nothing of the hook's still running. The scan is not containment: it cannot see a descendant
+ *   that left the hook's session and process group and also dropped the scratch path from its
+ *   environment and its working directory. So `observed` never authorizes a dispatch.
  * - `unknown`: the runner stopped the hook and did not see that end.
- * - `not-started`: no process was started.
+ * - `not-started`: the hook's program was not started.
  *
  * `requireVerifiedCompletion` passes only `verified`. The dispatcher (#1937) takes a hook's answer
- * only from what it returns; anything else counts as the event's failure decision. Until #2073 adds
- * a `verified` route, it refuses every command hook result.
+ * only from what it returns; anything else counts as the event's failure decision.
  */
 import type { HookEventName } from "@orrery/core";
 import type { HookCommandResult } from "./command.js";

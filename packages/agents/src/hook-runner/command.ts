@@ -8,35 +8,33 @@
  *    an envelope that fails the contract's delivery-ready check (`checkDeliverableHookEnvelope`:
  *    unredacted, content text or an absolute path in a summary, over its byte bound, not
  *    canonical) or is for another hook, event or delivery, a command line `hookCommandLine`
- *    refuses, a platform without a containment Orrery can read back (`hookContainmentRefusal`:
- *    anything but Linux, so Windows and macOS are refused).
+ *    refuses, a host without a containment (`hookContainment`: a cgroup v2 leaf or a pid
+ *    namespace on Linux; Windows, macOS and anything else are refused, with a fixed code).
  * 2. Wait for a daemon-wide slot (`HookProcessSlots`).
  * 3. Check the pinned program's bytes against its trusted digest.
  * 4. Read the hook's secret references (`resolveHookSecretEnv`), after one use check.
  * 5. Make a fresh owner-only scratch directory; build the allow-listed environment.
- * 6. Start the program leading a session of its own, write the envelope to stdin and close it.
- * 7. Wait until it has exited and both output pipes have closed, then scan `/proc` for anything
- *    of the hook's still running (`hookProcessTree`). Something found is a failure
- *    (`left-running`), looked for as soon as the program exits, and is stopped. At the timeout, at
- *    the caller's signal, or as soon as stdout passes 64 KiB, the same stop: SIGTERM, then SIGKILL
- *    after two seconds, to the program's group and to every process found
- *    (`stopHookProcessTree`). A stop whose end is not seen is `completion: unknown`. The hook's
- *    own decision is read only after the exit, both pipes closed and a scan that found nothing;
- *    that is `completion: observed`, a provisional observation and not containment
- *    (`completion.ts`): the scan cannot see every way a descendant can leave.
+ * 6. Start the program inside its containment (it runs nothing before it is inside), write the
+ *    envelope to stdin and close it.
+ * 7. Wait until the program has exited and its output is over, then ask the containment whether
+ *    anything of the hook's is still running. Something found is a failure (`left-running`),
+ *    looked for as soon as the program exits, and everything of the hook's is ended. At the
+ *    timeout, at the caller's signal, or as soon as stdout passes 64 KiB, the same end
+ *    (`cgroup.kill`, or the end of the pid namespace). The hook's own decision is read only after
+ *    the exit, the end of its output and the containment's word that nothing of it runs; that word
+ *    is `completion: verified` (`completion.ts`). An end Orrery stopped and did not see is
+ *    `completion: unknown`.
  * 8. Remove the scratch directory unless the completion is `unknown` (it is then kept, since
  *    something may still be using it); give the slot back.
  *
  * The result's `decision` is what this run would count as at its event: the hook's own decision
- * when it gave one, else `hookFailureDecision(event, onFailure)`. No result of this route is
- * `verified`, so `requireVerifiedCompletion` refuses every one, and a dispatcher must not act on
- * one without it. Nothing calls this yet but tests: the dispatcher (#1937) will, with the pinned
- * program (#1934) and the envelope's bytes (#1936), once #2073 gives a `verified` route.
+ * when it gave one, else `hookFailureDecision(event, onFailure)`. A dispatcher takes a result only
+ * through `requireVerifiedCompletion`. Nothing calls this yet but tests: the dispatcher (#1937)
+ * will, with the pinned program (#1934) and the envelope's bytes (#1936).
  */
 import { performance } from "node:perf_hooks";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import type { ChildProcess } from "node:child_process";
 import {
   checkDeliverableHookEnvelope,
   featureEnabled,
@@ -62,12 +60,13 @@ import { pinnedProgramMatches, type PinnedHookProgram } from "./pinned-program.j
 import { makeHookScratch, removeHookScratch } from "./scratch.js";
 import { HookSecretUnavailable, resolveHookSecretEnv, type HookSecrets } from "./secret-env.js";
 import {
-  hookContainmentRefusal,
-  hookProcessTree,
-  spawnHookProcess,
-  stopHookProcessTree,
-  type HookProcessTree,
-} from "./process-tree.js";
+  hookContainment,
+  type HookContainment,
+  type HookContainmentChoice,
+  type HookContainmentKind,
+  type HookContainmentRefusalCode,
+  type HookLaunch,
+} from "./containment.js";
 import type { HookProcessSlots } from "./slots.js";
 
 /** The incubating flag the runner is behind. */
@@ -115,6 +114,11 @@ export interface HookRunnerOptions {
   readonly signal?: AbortSignal | undefined;
   /** Where scratch directories are made; the daemon's temporary directory by default. */
   readonly scratchRoot?: string | undefined;
+  /**
+   * The route to run in, or the refusal. This daemon's own (`hookContainment`) by default; tests
+   * name one, and only they name the diagnostic `proc-scan` (`hookProcScanObservation`).
+   */
+  readonly containment?: HookContainmentChoice | undefined;
 }
 
 export interface HookCommandResult<E extends HookEventName = HookEventName> {
@@ -139,12 +143,16 @@ export interface HookCommandResult<E extends HookEventName = HookEventName> {
   readonly exitCode: number | null;
   readonly signal: NodeJS.Signals | null;
   /**
-   * What is known of the end of everything the hook started (`completion.ts`). This route gives
-   * `observed` (provisional: the program exited, both pipes closed and a `/proc` scan found
-   * nothing), `unknown` (stopped, that end not seen; the scratch directory is then kept) or
-   * `not-started`; never `verified`.
+   * What is known of the end of everything the hook started (`completion.ts`): `verified` when its
+   * containment showed that end, `unknown` when Orrery stopped it and did not see it (the scratch
+   * directory is then kept), `not-started`, or, from the diagnostic `proc-scan` route only,
+   * `observed`.
    */
   readonly completion: HookCompletion;
+  /** The route the hook ran in, once one was chosen. */
+  readonly containment?: HookContainmentKind | "proc-scan";
+  /** Why it was refused before anything started, when that was for want of a containment. */
+  readonly refusal?: HookContainmentRefusalCode;
   /** The first 2,000 characters of stderr, redacted. */
   readonly stderr: string;
   readonly scratchRemoved: boolean;
@@ -175,12 +183,17 @@ export async function runHookCommand<E extends HookEventName>(
   let scratchRemoved = true;
   let exit: ProcessExit = { code: null, signal: null };
   let completion: HookCompletion = "not-started";
+  /** The route, once the run is past the containment check. */
+  const runIn: { route?: HookContainment } = {};
+  let refusal: HookContainmentRefusalCode | undefined;
 
   const finish = (outcome: HookExitOutcome<E> | { ok: false; failure: HookCommandFailure; message: string }) => {
     const common = {
       exitCode: exit.code,
       signal: exit.signal,
       completion,
+      ...(runIn.route !== undefined ? { containment: runIn.route.kind } : {}),
+      ...(refusal !== undefined ? { refusal } : {}),
       stderr,
       scratchRemoved,
       durationMs: Math.round(performance.now() - started),
@@ -236,8 +249,12 @@ export async function runHookCommand<E extends HookEventName>(
     if (error instanceof HookCommandRefused) return failed("refused", error.message);
     throw error;
   }
-  const uncontained = hookContainmentRefusal(process.platform);
-  if (uncontained !== undefined) return failed("refused", uncontained);
+  const chosen = options.containment ?? hookContainment();
+  if (chosen.refusal !== undefined) {
+    refusal = chosen.refusal.code;
+    return failed("refused", chosen.refusal.message);
+  }
+  runIn.route = chosen.containment;
 
   const deadline = new AbortController();
   const timer = setTimeout(() => deadline.abort(), request.timeoutSeconds * 1000);
@@ -321,80 +338,66 @@ export async function runHookCommand<E extends HookEventName>(
     cwd: string,
     env: Record<string, string>,
   ): Promise<HookCommandResult<E>> {
-    let child: ChildProcess;
+    const launch: HookLaunch = runIn.route!.launch(commandLine, { cwd, env });
     try {
-      child = spawnHookProcess(commandLine, { cwd, env });
-    } catch (error) {
-      return failed("spawn", `could not start: ${(error as NodeJS.ErrnoException).code ?? "an error"}`);
+      return await watchProcess(launch);
+    } finally {
+      await launch.dispose();
     }
-    // In this turn, before Node can reap the program.
-    const tree: HookProcessTree | undefined = child.pid === undefined ? undefined : hookProcessTree(child.pid, cwd);
+  }
+
+  async function watchProcess(launch: HookLaunch): Promise<HookCommandResult<E>> {
+    const { child } = launch;
+    if (child.stdout === null || child.stderr === null || child.stdin === null) {
+      const first = await launch.settled;
+      completion = first.kind === "not-started" ? first.completion : "unknown";
+      return failed("spawn", `could not start: ${first.kind === "not-started" ? first.reason : "no process"}`);
+    }
     let onStop: (stop: Stop) => void = () => undefined;
     const stop = new Promise<Stop>((resolve) => (onStop = resolve));
-    const out = captureStdout(child.stdout!, HOOK_LIMITS.stdoutBytes, () => onStop("over"));
-    const err = captureHead(child.stderr!, STDERR_HEAD_BYTES);
-    const closed = new Promise<ProcessExit>((resolve) =>
-      child.once("close", (code, sig) => resolve({ code, signal: sig })),
-    );
-    const spawnError = new Promise<string>((resolve) =>
-      child.once("error", (error: NodeJS.ErrnoException) => {
-        // Only a failed start matters here; a running process's errors end in `close`.
-        if (child.pid === undefined) resolve(error.code ?? "an error");
-      }),
-    );
-    child.once("exit", (code, sig) => {
-      exit = { code, signal: sig };
-      // Anything of the hook's still running once the program has exited is left behind; it may
-      // be what holds the pipes open, so it is looked for now, not at the timeout.
-      void tree?.members().then(
-        (members) => members.length > 0 && onStop("left-running"),
-        () => undefined,
-      );
-    });
+    const out = captureStdout(child.stdout, HOOK_LIMITS.stdoutBytes, () => onStop("over"));
+    const err = captureHead(child.stderr, STDERR_HEAD_BYTES);
     const onAbort = () => onStop(stopReason());
     stopped.addEventListener("abort", onAbort, { once: true });
     if (stopped.aborted) onAbort();
     // A program that exits without reading its stdin closes the pipe; that is its answer.
-    child.stdin!.on("error", () => undefined);
-    child.stdin!.end(request.envelope);
+    child.stdin.on("error", () => undefined);
+    child.stdin.end(request.envelope);
     const stopTree = async (): Promise<void> => {
-      if (await stopHookProcessTree(child, tree!, closed)) completion = "observed";
-      else {
-        completion = "unknown";
+      completion = await launch.stop();
+      if (completion === "unknown") {
         child.stdout?.destroy();
         child.stderr?.destroy();
       }
+      exit = launch.exit();
       stderr = stderrReason(err.bytes(), needles);
     };
     try {
       const first = await Promise.race([
-        closed.then((value) => ({ kind: "closed" as const, value })),
+        launch.settled.then((value) => ({ kind: "settled" as const, value })),
         stop.then((value) => ({ kind: "stop" as const, value })),
-        spawnError.then((value) => ({ kind: "spawn" as const, value })),
       ]);
-      if (first.kind === "spawn" || child.pid === undefined || tree === undefined) {
-        child.stdout?.destroy();
-        child.stderr?.destroy();
-        return failed("spawn", `could not start: ${first.kind === "spawn" ? first.value : "no process"}`);
-      }
-      if (first.kind === "closed") {
-        exit = first.value;
-        // The pipes closing says only that nothing holds them; what closed them may still run.
-        // An empty scan is an observation, not proof: see `completion.ts`.
-        let left: boolean;
-        try {
-          left = (await tree.members()).length > 0;
-        } catch {
-          left = true;
+      if (first.kind === "settled") {
+        const end = first.value;
+        if (end.kind === "not-started") {
+          completion = end.completion;
+          child.stdout.destroy();
+          child.stderr.destroy();
+          return failed("spawn", `could not start: ${end.reason}`);
         }
-        if (left) {
+        if (end.kind === "left") {
           await stopTree();
-          return stopFailure("left-running", "found after its output closed");
+          return stopFailure(
+            "left-running",
+            end.when === "exit" ? "found when it exited" : "found after its output closed",
+          );
         }
-        completion = "observed";
+        // The program exited, its output is over and its containment showed nothing of it running.
+        exit = launch.exit();
+        completion = end.completion;
         stderr = stderrReason(err.bytes(), needles);
         if (out.over) return failed("stdout-over-bound", "stdout is over 64 KiB");
-        return finish(hookExitOutcome(request.event, first.value, out.bytes(), stderr));
+        return finish(hookExitOutcome(request.event, exit, out.bytes(), stderr));
       }
       await stopTree();
       return stopFailure(

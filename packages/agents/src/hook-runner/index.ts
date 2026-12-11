@@ -1,10 +1,14 @@
 /**
  * Hooks (#1935, incubating flag `hooks`; docs/hooks.md): the command hook runner. Nothing calls it
  * yet but tests. The dispatcher (#1937) acts only on a result `requireVerifiedCompletion` passes,
- * and no result is `verified` until #2073.
+ * which only a containment's shown end gives (#2073).
  */
 export * from "./command.js";
 export * from "./completion.js";
+export * from "./containment.js";
+export { hookCgroupContainment, ownHookCgroup, probeHookCgroup } from "./cgroup.js";
+export { hookPidNamespaceContainment, probeHookPidNamespace } from "./pid-namespace.js";
+export { hookProcScanObservation } from "./process-tree.js";
 export * from "./command-line.js";
 export * from "./environment.js";
 export * from "./secret-env.js";
