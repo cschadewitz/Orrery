@@ -532,4 +532,121 @@ describe("#472 devices section", () => {
     await waitFor(() => expect(screen.getByText("revoked")).toBeTruthy());
     expect(screen.queryByRole("button", { name: "Revoke Casey's phone" })).toBeNull();
   });
+
+  /** Replace one fake `devices.*` call; the section reads `window.orrery.devices` at each press. */
+  function answer(fake: ReturnType<typeof show>["fake"], method: "pairConfirm" | "rename" | "revoke", result: unknown) {
+    const devices = (fake.bridge as unknown as { devices: Record<string, (params: unknown) => Promise<unknown>> })
+      .devices;
+    const original = devices[method]!;
+    devices[method] = async (params) => {
+      await original(params);
+      return result;
+    };
+  }
+  const REFUSED = { ok: false, error: { code: "INTERNAL", message: "the registry is locked" } } as const;
+
+  it("says why the devices could not be read when the daemon fails for a reason other than the grant", async () => {
+    show({ list: () => ({ ok: false, error: { code: "INTERNAL", message: "registry unreadable" } }) });
+    await waitFor(() => expect(screen.getByText(/could not be read: registry unreadable/)).toBeTruthy());
+    expect(screen.queryByText("Pair a phone")).toBeNull();
+    expect(screen.queryByText(/only the owner credential holds/)).toBeNull();
+  });
+
+  it("closes the pairing form on Cancel without starting anything, focus back on Pair a phone", async () => {
+    const { calls } = show();
+    await waitFor(() => expect(screen.getByText(/No phone is paired yet/)).toBeTruthy());
+    fireEvent.click(screen.getByText("Pair a phone"));
+    // Nothing named and no address: pressing Show pairing code sends nothing.
+    await act(async () => fireEvent.click(screen.getByText("Show pairing code")));
+    expect(calls.begin).toEqual([]);
+    await act(async () => {
+      fireEvent.click(screen.getByText("Cancel"));
+      await new Promise((done) => setTimeout(done));
+    });
+    expect(screen.queryByText("Show pairing code")).toBeNull();
+    expect(document.activeElement).toBe(screen.getByText("Pair a phone").closest("button"));
+    expect(calls.begin).toEqual([]);
+  });
+
+  it("keeps the form and says why when the daemon refuses to start a pairing; scope can go back to every run", async () => {
+    const { calls } = show({ begin: async () => REFUSED });
+    await waitFor(() => expect(screen.getByText(/No phone is paired yet/)).toBeTruthy());
+    fireEvent.click(screen.getByText("Pair a phone"));
+    fireEvent.change(screen.getByLabelText("Name"), { target: { value: "Casey's phone" } });
+    fireEvent.change(screen.getByLabelText("Address the phone uses"), {
+      target: { value: "https://box.tail1234.ts.net" },
+    });
+    fireEvent.click(screen.getByText("Only the runs you started"));
+    fireEvent.click(screen.getByText("Every run in every workflow"));
+    await act(async () => fireEvent.click(screen.getByText("Show pairing code")));
+    expect(calls.begin).toEqual([
+      { label: "Casey's phone", endpoint: "https://box.tail1234.ts.net", scope: { workflows: "*", runs: "all" } },
+    ]);
+    await waitFor(() =>
+      expect(document.querySelector("[data-devices-error]")?.textContent).toBe("the registry is locked"),
+    );
+    expect(screen.getByText("Show pairing code")).toBeTruthy();
+    expect(document.querySelector("[data-devices-qr]")).toBeNull();
+  });
+
+  it("shows the daemon's reason on the pairing's row when confirming or cancelling is refused", async () => {
+    const claimed = {
+      ...OPEN,
+      state: "claimed" as const,
+      device: {
+        name: "iPhone",
+        platform: "ios",
+        appVersion: "1.0.0",
+        deviceKeyFingerprint: FINGERPRINT,
+        code: "042917",
+      },
+    };
+    const { calls, fake } = show({ initial: listOf({ pairings: [claimed] }) });
+    answer(fake, "pairConfirm", { ok: false, error: { code: "PAIRING_EXPIRED", message: "the pairing lapsed" } });
+    answer(fake, "revoke", REFUSED);
+    await waitFor(() => expect(screen.getByText("042 917")).toBeTruthy());
+    await act(async () => fireEvent.click(screen.getByText("Codes match, pair it")));
+    expect(calls.confirm).toEqual([{ pairingId: OPEN.pairingId, code: "042917" }]);
+    await waitFor(() => expect(screen.getByText("the pairing lapsed")).toBeTruthy());
+
+    await act(async () => fireEvent.click(screen.getByText("Cancel pairing")));
+    expect(calls.revoke).toEqual([OPEN.enrollmentId]);
+    await waitFor(() => expect(screen.getByText("the registry is locked")).toBeTruthy());
+    expect(screen.queryByText("the pairing lapsed")).toBeNull();
+  });
+
+  it("keeps the rename open with the daemon's reason when it is refused, and Cancel leaves the name as it was", async () => {
+    const { calls, fake } = show({ initial: listOf({ devices: [device()] }) });
+    answer(fake, "rename", REFUSED);
+    await waitFor(() => expect(screen.getByText("Casey's phone")).toBeTruthy());
+
+    // Saving the name it already has sends nothing.
+    fireEvent.click(screen.getByRole("button", { name: "Rename Casey's phone" }));
+    await act(async () => fireEvent.click(screen.getByText("Save")));
+    expect(calls.rename).toEqual([]);
+    expect(screen.queryByLabelText("New name")).toBeNull();
+
+    fireEvent.click(screen.getByRole("button", { name: "Rename Casey's phone" }));
+    fireEvent.change(screen.getByLabelText("New name"), { target: { value: "Work phone" } });
+    await act(async () => fireEvent.click(screen.getByText("Save")));
+    expect(calls.rename).toEqual([{ enrollmentId: "enr_phone_0001", label: "Work phone" }]);
+    await waitFor(() => expect(screen.getByText("the registry is locked")).toBeTruthy());
+    expect(screen.getByLabelText<HTMLInputElement>("New name").value).toBe("Work phone");
+
+    fireEvent.click(screen.getByText("Cancel"));
+    expect(screen.queryByLabelText("New name")).toBeNull();
+    expect(screen.getByText("Casey's phone")).toBeTruthy();
+    expect(document.activeElement).toBe(screen.getByRole("button", { name: "Rename Casey's phone" }));
+  });
+
+  it("keeps a device listed with the daemon's reason when revoking it is refused", async () => {
+    const { calls, fake } = show({ initial: listOf({ devices: [device()] }) });
+    answer(fake, "revoke", REFUSED);
+    await waitFor(() => expect(screen.getByText("Casey's phone")).toBeTruthy());
+    fireEvent.click(screen.getByRole("button", { name: "Revoke Casey's phone" }));
+    await act(async () => fireEvent.click(screen.getByRole("button", { name: "Confirm revoke of Casey's phone" })));
+    expect(calls.revoke).toEqual(["enr_phone_0001"]);
+    await waitFor(() => expect(screen.getByText("the registry is locked")).toBeTruthy());
+    expect(screen.getByText("active")).toBeTruthy();
+  });
 });
