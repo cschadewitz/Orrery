@@ -142,12 +142,13 @@ export function attentionText(view: Pick<TriggerSummaryView, "state" | "lanes">)
   return parts.length ? parts.join(" · ") : undefined;
 }
 
-/** Whether a binding can be paused, resumed, or neither, as a person sees it. */
-export function pauseAction(view: Pick<TriggerSummaryView, "state" | "reason">): "pause" | "resume" | undefined {
+/**
+ * Whether a binding can be paused, resumed, or neither, as a person sees it. A suspended binding is
+ * neither: it waits on its remediation, which a pause would erase and a resume would skip, so the
+ * daemon refuses both (#1994). An enrolling one is neither until its baseline is taken.
+ */
+export function pauseAction(view: Pick<TriggerSummaryView, "state">): "pause" | "resume" | undefined {
   if (view.state === "enabled") return "pause";
   if (view.state === "disabled") return "resume";
-  // Suspended over its profile: `orrery triggers enroll --update`, not resume (the daemon refuses).
-  if (view.state === "suspended" && view.reason !== "profile-changed" && view.reason !== "profile-unsupported")
-    return "resume";
   return undefined;
 }

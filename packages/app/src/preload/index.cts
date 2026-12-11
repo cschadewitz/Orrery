@@ -472,7 +472,7 @@ const bridge: OrreryBridge = {
     declinePin: (params) => call("orrery:memory.declinePin", params),
   },
   triggers: {
-    list: () => call("orrery:triggers.list", {}),
+    list: (params = {}) => call("orrery:triggers.list", params),
     get: (params) => call("orrery:triggers.get", params),
     setEnabled: (params) => call("orrery:triggers.setEnabled", params),
   },

@@ -26,6 +26,7 @@ const summary: TriggerSummaryView = TriggerSummaryViewSchema.parse({
   workflowId: "wf_fix",
   agentId: "agent_fixer",
   reviewers: [{ id: 7, login: "casey" }],
+  omittedReviewers: 0,
   source: { state: "healthy", lastCompleteScanAt: AT, lastScanAt: AT, dropped: 2, saturatedPrs: 0 },
   events: { baseline: 4, accepted: 3, suppressed: 1, superseded: 0, tombstoned: 0 },
   lanes: { held: 1, running: 1, idle: 3 },
@@ -37,6 +38,14 @@ const suspended: TriggerSummaryView = {
   repositoryName: "acme/gadgets",
   state: "suspended",
   reason: "profile-changed",
+  lanes: {},
+};
+const tools: TriggerSummaryView = {
+  ...summary,
+  bindingId: "fbd_tools",
+  revision: 5,
+  repositoryId: 4444,
+  repositoryName: "acme/tools",
   lanes: {},
 };
 const LIST: TriggersListResult = { triggers: [summary, suspended], asOf: AT };
@@ -116,6 +125,125 @@ describe("the Triggers view", () => {
     expect(within(gadgets).queryByRole("button", { name: /Pause|Resume/ })).toBeNull();
   });
 
+  it("follows the daemon's pages and shows them by name, and says when there are more than it read", async () => {
+    mount();
+    const asked: unknown[] = [];
+    fake.script({
+      "triggers.list": (params) => {
+        asked.push(params);
+        return params.cursor === undefined
+          ? { ok: true, result: { triggers: [tools, summary], nextCursor: "fbd_widgets", asOf: AT } }
+          : { ok: true, result: { triggers: [suspended], asOf: AT } };
+      },
+    });
+    await openTriggers();
+    await card("acme/gadgets");
+    expect(asked).toEqual([{}, { cursor: "fbd_widgets" }]);
+    const names = screen.getAllByRole("article").map((a) => a.getAttribute("aria-label")!.split(",")[0]);
+    expect(names).toEqual(["acme/gadgets", "acme/tools", "acme/widgets"]);
+    expect(screen.queryByText(/More repositories are enrolled/)).toBeNull();
+
+    fake.script({
+      "triggers.list": () => ({ ok: true, result: { triggers: [summary], nextCursor: "fbd_widgets", asOf: AT } }),
+    });
+    act(() => {
+      fake.notify({
+        jsonrpc: "2.0",
+        method: "triggers.changed",
+        params: { subscriptionId: "sub_1", bindingId: "fbd_widgets", kind: "binding", at: AT },
+      } as never);
+    });
+    expect(await screen.findByText(/More repositories are enrolled than are shown here/)).toBeTruthy();
+  });
+
+  it("says a read the bridge rejected, never stays on Loading, and reads again when asked", async () => {
+    mount();
+    fake.script({ "triggers.list": () => Promise.reject(new Error("bridge closed")) });
+    await openTriggers();
+    expect(await screen.findByText("Could not read feedback triggers")).toBeTruthy();
+    expect(screen.getByText(/The app got no answer from the daemon: bridge closed/)).toBeTruthy();
+    fake.script({ "triggers.list": () => ({ ok: true, result: LIST }) });
+    fireEvent.click(screen.getByRole("button", { name: "Try again" }));
+    expect(await card("acme/widgets")).toBeTruthy();
+  });
+
+  it("settles a pause whose reply was lost: says the outcome is unknown, reads again, and never retries", async () => {
+    mount();
+    const setEnabled = vi.fn(() => Promise.reject(new Error("socket closed")));
+    fake.script({ "triggers.setEnabled": setEnabled });
+    await openTriggers();
+    const widgets = await card("acme/widgets");
+    const before = reads("triggers.list");
+    fireEvent.click(within(widgets).getByRole("button", { name: "Pause" }));
+    expect(await within(widgets).findByText(/Could not confirm whether the pause took effect/)).toBeTruthy();
+    await waitFor(() => expect(reads("triggers.list")).toBeGreaterThan(before));
+    // Not busy any more, and asked exactly once.
+    const pause = within(await card("acme/widgets")).getByRole("button", { name: "Pause" });
+    expect(pause.getAttribute("aria-disabled")).not.toBe("true");
+    expect(setEnabled).toHaveBeenCalledTimes(1);
+  });
+
+  it("keeps each card's pause apart: one answer never clears another card still in flight", async () => {
+    mount();
+    fake.script({ "triggers.list": () => ({ ok: true, result: { triggers: [tools, summary], asOf: AT } }) });
+    const answers = new Map<string, (ok: boolean) => void>();
+    fake.script({
+      "triggers.setEnabled": ({ bindingId, revision }) =>
+        new Promise((resolve, reject) =>
+          answers.set(bindingId, (ok) =>
+            ok
+              ? resolve({
+                  ok: true,
+                  result: { bindingId, revision: revision + 1, state: "disabled", cancelled: [], notCancelled: [] },
+                })
+              : reject(new Error("socket closed")),
+          ),
+        ),
+    });
+    await openTriggers();
+    const pauseOf = async (name: string) => within(await card(name)).getByRole("button", { name: "Pause" });
+    fireEvent.click(await pauseOf("acme/widgets"));
+    fireEvent.click(await pauseOf("acme/tools"));
+    await waitFor(() => expect(answers.size).toBe(2));
+    // A second click on a card in flight sends nothing.
+    fireEvent.click(await pauseOf("acme/widgets"));
+    expect(fake.calls.filter((c) => c.method === "triggers.setEnabled")).toHaveLength(2);
+
+    act(() => answers.get("fbd_widgets")!(true));
+    expect(await within(await card("acme/widgets")).findByText("Paused. Running work is left alone.")).toBeTruthy();
+    // The other card is still waiting, and says nothing yet.
+    expect((await pauseOf("acme/tools")).getAttribute("title")).toBe("Waiting for the daemon to answer");
+    expect(within(await card("acme/tools")).queryByRole("status")).toBeNull();
+
+    act(() => answers.get("fbd_tools")!(false));
+    expect(
+      await within(await card("acme/tools")).findByText(/Could not confirm whether the pause took effect/),
+    ).toBeTruthy();
+    // And the first card's report is still its own.
+    expect(within(await card("acme/widgets")).getByText("Paused. Running work is left alone.")).toBeTruthy();
+  });
+
+  it("drops an answer or a rejection that arrives under a grant that has since moved", async () => {
+    mount();
+    let fail!: (error: Error) => void;
+    fake.script({ "triggers.setEnabled": () => new Promise((_resolve, reject) => (fail = reject)) });
+    await openTriggers();
+    fireEvent.click(within(await card("acme/widgets")).getByRole("button", { name: "Pause" }));
+    await waitFor(() => expect(fail).toBeDefined());
+    act(() =>
+      fake.connect({
+        ...fake.connection,
+        authority: (fake.connection.authority ?? 0) + 1,
+        generation: (fake.connection.generation ?? 0) + 1,
+      }),
+    );
+    const widgets = await card("acme/widgets");
+    await act(async () => fail(new Error("socket closed")));
+    expect(within(widgets).queryByRole("status")).toBeNull();
+    // Under the new grant nothing is in flight: the card takes a pause again.
+    expect(within(widgets).getByRole("button", { name: "Pause" }).getAttribute("aria-disabled")).not.toBe("true");
+  });
+
   it("pauses, says what happened beside the control, and reads again", async () => {
     mount();
     const setEnabled = vi.fn(() => ({
@@ -135,7 +263,8 @@ describe("the Triggers view", () => {
     const before = reads("triggers.list");
     fireEvent.click(within(widgets).getByRole("button", { name: "Pause" }));
     expect(await within(widgets).findByText("Paused. Running work is left alone.")).toBeTruthy();
-    expect(setEnabled).toHaveBeenCalledWith({ bindingId: "fbd_widgets", enabled: false });
+    // With the revision the person was shown, so a binding that moved since is refused.
+    expect(setEnabled).toHaveBeenCalledWith({ bindingId: "fbd_widgets", revision: 2, enabled: false });
     await waitFor(() => expect(reads("triggers.list")).toBeGreaterThan(before));
   });
 

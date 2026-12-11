@@ -47,7 +47,7 @@ export function TriggersPanel({ triggers }: TriggersPanelProps): JSX.Element {
         action={{ label: "Try again", onClick: triggers.reload }}
       />
     );
-  const { triggers: views, asOf } = list.value;
+  const { triggers: views, asOf, nextCursor } = list.value;
   if (views.length === 0)
     return (
       <StateView
@@ -68,6 +68,11 @@ export function TriggersPanel({ triggers }: TriggersPanelProps): JSX.Element {
           </li>
         ))}
       </ul>
+      {nextCursor !== undefined && (
+        <Text style="caption" as="p">
+          More repositories are enrolled than are shown here. orrery triggers status lists them all.
+        </Text>
+      )}
     </div>
   );
 }
@@ -77,8 +82,8 @@ function BindingCard({ view, triggers }: { view: TriggerSummaryView; triggers: T
   const action = pauseAction(view);
   const attention = attentionText(view);
   const counts = sourceCountsText(view.source);
-  const report = triggers.report?.bindingId === view.bindingId ? triggers.report : undefined;
-  const busy = triggers.pending === view.bindingId;
+  const report = triggers.reports[view.bindingId];
+  const busy = triggers.pending.has(view.bindingId);
   const cannot = !triggers.canManage
     ? "This daemon does not take pause or resume from this app"
     : !writability.can
@@ -109,14 +114,17 @@ function BindingCard({ view, triggers }: { view: TriggerSummaryView; triggers: T
         {counts && <Fact term="Dropped">{counts}</Fact>}
         <Fact term="Intake">{eventCountsText(view.events)}</Fact>
         <Fact term="Pull requests">{laneCountsText(view.lanes)}</Fact>
-        <Fact term="Reviewers">{view.reviewers.map((reviewer) => reviewer.login).join(", ")}</Fact>
+        <Fact term="Reviewers">
+          {view.reviewers.map((reviewer) => reviewer.login).join(", ")}
+          {view.omittedReviewers > 0 && ` and ${view.omittedReviewers} more`}
+        </Fact>
         {attention && <Fact term="Needs you">{attention}</Fact>}
       </dl>
       {action && (
         <div className="orrery-triggers__actions">
           <Button
             size="sm"
-            onClick={() => triggers.setEnabled(view.bindingId, action === "resume")}
+            onClick={() => triggers.setEnabled(view, action === "resume")}
             {...(cannot ? { disabled: true, disabledReason: cannot } : {})}
           >
             {action === "pause" ? "Pause" : "Resume"}
