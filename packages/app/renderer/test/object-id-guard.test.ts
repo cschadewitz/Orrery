@@ -142,6 +142,7 @@ const NEVER_DISPLAYED: Readonly<Record<string, string>> = {
   msg: "No screen shows a peer message yet; the Messages tab (#377) decides how it names one.",
   pcl: "A delivery claim is a lease inside the mailbox journal; no screen addresses one.",
   ptk: "A participant capability token's id is a credential's handle; it is never shown.",
+  stk: "A session capability token's id is a credential's handle; it is never shown.",
 };
 
 /** The members of `IdPrefix`, read out of core's source: `| "req" // Request`. */
