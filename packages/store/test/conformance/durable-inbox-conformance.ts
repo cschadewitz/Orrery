@@ -8,7 +8,13 @@ import { appendFile, mkdir, readdir, readFile, writeFile } from "node:fs/promise
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import { z } from "zod";
-import { INBOX_MAX_RECORD_BYTES, inboxDigest, type InboxItem, type InboxRecord } from "@orrery/store";
+import {
+  INBOX_MAX_LOG_BYTES,
+  INBOX_MAX_RECORD_BYTES,
+  inboxDigest,
+  type InboxItem,
+  type InboxRecord,
+} from "@orrery/store";
 import type { BackendInstance, ConformanceBackend } from "./backend.js";
 
 const BodySchema = z.object({ text: z.string(), n: z.number().default(0) });
@@ -148,19 +154,98 @@ export function runDurableInboxConformance(backend: ConformanceBackend): void {
       expect(tokens.map((t) => t.token).sort()).toEqual([3, 4]);
     });
 
-    it("runs the guard under the lock before a new record only, and writes nothing it refuses", async () => {
+    it("awaits the guard under the lock on every write, a replay included, and writes nothing it refuses", async () => {
       const b = await create();
       const inbox = inboxOf(b);
       const refuse = () => {
         throw new Error("lease lost");
       };
+      // An async refusal counts as much as a sync one (a LeaseStore check is async).
+      const refuseLater = async () => {
+        await new Promise((resolve) => setTimeout(resolve, 1));
+        throw new Error("lease lost later");
+      };
       await expect(inbox.append("in", { key: "k", body: body("k") }, { guard: refuse })).rejects.toThrow("lease lost");
-      await expect(inbox.acquireFence("in", "a", { guard: refuse })).rejects.toThrow("lease lost");
+      await expect(inbox.append("in", { key: "k", body: body("k") }, { guard: refuseLater })).rejects.toThrow(
+        "lease lost later",
+      );
+      await expect(inbox.acquireFence("in", "a", { guard: refuseLater })).rejects.toThrow("lease lost later");
+      await expect(inbox.advance("in", "r", 0, { guard: refuseLater })).rejects.toThrow("lease lost later");
       expect(await inbox.read("in")).toEqual([]);
+      expect(await inbox.list()).toEqual([]);
       await inbox.append("in", { key: "k", body: body("k") });
       let calls = 0;
       const replay = await inbox.append("in", { key: "k", body: body("k") }, { guard: () => void calls++ });
-      expect({ fresh: replay.fresh, calls }).toEqual({ fresh: false, calls: 0 });
+      expect({ fresh: replay.fresh, calls }).toEqual({ fresh: false, calls: 1 });
+      // A writer that lost its lease is not told its item is stored, either.
+      await expect(inbox.append("in", { key: "k", body: body("k") }, { guard: refuseLater })).rejects.toThrow(
+        "lease lost later",
+      );
+      expect(await inbox.read("in")).toHaveLength(1);
+    });
+
+    it("keeps one gap-free sequence while async guards hold writes open", async () => {
+      const b = await create();
+      const slow = async () => new Promise<void>((resolve) => setTimeout(resolve, 2));
+      await Promise.all(
+        Array.from({ length: 6 }, (_, i) =>
+          inboxOf(b).append("in", { key: `k${i % 3}`, body: body(`t${i % 3}`) }, { guard: slow }),
+        ),
+      );
+      expect((await inboxOf(b).read("in")).map((r) => r.seq)).toEqual([0, 1, 2]);
+    });
+
+    it("makes the stream part of an item's identity", async () => {
+      const b = await create();
+      const inbox = inboxOf(b);
+      await inbox.append("in", { key: "k", body: body("k"), stream: "alice" });
+      for (const stream of ["bob", undefined])
+        await expect(
+          inbox.append("in", { key: "k", body: body("k"), ...(stream ? { stream } : {}) }),
+        ).rejects.toMatchObject({ code: "RETRY_CONFLICT", details: { reason: "key-conflict", seq: 0 } });
+      expect((await inbox.append("in", { key: "k", body: body("k"), stream: "alice" })).fresh).toBe(false);
+    });
+
+    it("reads a cursor only from what the log holds, whatever the consumer's name", async () => {
+      const b = await create();
+      const inbox = inboxOf(b);
+      for (const k of ["a", "b"]) await inbox.append("in", { key: k, body: body(k) });
+      for (const consumer of ["constructor", "toString", "hasOwnProperty", "valueOf"]) {
+        const state = await inbox.state("in");
+        expect(state.cursors[consumer], consumer).toBeUndefined();
+        expect(consumer in state.cursors, consumer).toBe(false);
+        expect(
+          (await inbox.pending("in", consumer)).map((i) => i.key),
+          consumer,
+        ).toEqual(["a", "b"]);
+      }
+      await inbox.advance("in", "constructor", 0);
+      expect((await inbox.pending("in", "constructor")).map((i) => i.key)).toEqual(["b"]);
+      expect((await inbox.state("in")).cursors).toEqual({ constructor: 0 });
+      expect((await inbox.pending("in", "toString")).map((i) => i.key)).toEqual(["a", "b"]);
+    });
+
+    it("stores a body as given and parses it once per read, so a write returns what a read does", async () => {
+      const b = await create();
+      const shout = b.inbox(
+        "shout",
+        z.string().transform((s) => `${s}!`),
+      );
+      const { item } = await shout.append("in", { key: "k", body: "a" });
+      expect(item.body).toBe("a!");
+      expect(
+        (
+          await b
+            .inbox(
+              "shout",
+              z.string().transform((s) => `${s}!`),
+            )
+            .get("in", "k")
+        )?.body,
+      ).toBe("a!");
+      expect((await shout.items("in")).map((i) => i.body)).toEqual(["a!"]);
+      expect(await shout.append("in", { key: "k", body: "a" })).toEqual({ fresh: false, item });
+      expect(item.digest).toBe(inboxDigest("a"));
     });
 
     it("writes only at the caller's expected seq, so a check and its write cannot be split", async () => {
@@ -212,6 +297,7 @@ export function runDurableInboxConformance(backend: ConformanceBackend): void {
       const line = (record: InboxRecord<Body>) => JSON.stringify(record) + "\n";
       const item = (seq: number, key: string): InboxItem<Body> => ({
         type: "inbox.item",
+        v: 1,
         seq,
         at: "2026-12-10T00:00:00.000Z",
         key,
@@ -248,6 +334,172 @@ export function runDurableInboxConformance(backend: ConformanceBackend): void {
         expect((await inboxOf(b).append("in", { key: "c", body: body("c") })).item.seq).toBe(2);
       });
 
+      // Another writer wrote a whole record and lost its newline (and acknowledgement) before it
+      // could finish: what a refused writer may do to it, and how a healthy one settles it.
+      const fence = (seq: number, holder: string, token: number): InboxRecord<Body> => ({
+        type: "inbox.fence",
+        v: 1,
+        seq,
+        at: "t",
+        holder,
+        token,
+      });
+      const other = (seq: number, key: string, streamSeq = seq): InboxItem<Body> => ({
+        ...item(seq, key),
+        streamSeq,
+        digest: "other",
+        body: body("other"),
+      });
+      const seed = async (b: BackendInstance, content: string) => {
+        await mkdir(join(b.dir!, "inbox"), { recursive: true });
+        await writeFile(fileOf(b, "in"), content);
+        return content;
+      };
+
+      it("changes no byte of another writer's unterminated record for a write its guard refuses", async () => {
+        const b = await create();
+        const content = await seed(b, line(item(0, "a")) + JSON.stringify(other(1, "k")));
+        for (const guard of [
+          () => {
+            throw new Error("lease lost");
+          },
+          async () => {
+            throw new Error("lease lost");
+          },
+        ]) {
+          for (const write of [
+            () => inboxOf(b).append("in", { key: "k", body: body("k") }, { expectedSeq: 1, guard }),
+            () => inboxOf(b).append("in", { key: "k", body: body("other"), digest: "other" }, { guard }),
+            () => inboxOf(b).append("in", { key: "z", body: body("z") }, { guard }),
+            () => inboxOf(b).advance("in", "r", 0, { guard }),
+            () => inboxOf(b).acquireFence("in", "h", { guard }),
+          ])
+            await expect(write()).rejects.toThrow("lease lost");
+        }
+        expect(await readFile(fileOf(b, "in"), "utf8")).toBe(content);
+        expect(await inboxOf(b).items("in")).toHaveLength(1);
+      });
+
+      it("changes no byte of another writer's unterminated record for a write with a stale fence", async () => {
+        const b = await create();
+        const stale = { holder: "a", token: 1 };
+        // The tail is an item, then a newer fence: either way the old holder writes nothing.
+        for (const tail of [JSON.stringify(other(2, "k", 0)), JSON.stringify(fence(2, "b", 3))]) {
+          const content = await seed(b, line(fence(0, "a", 1)) + line(fence(1, "b", 2)) + tail);
+          for (const write of [
+            () => inboxOf(b).append("in", { key: "k", body: body("k") }, { fence: stale }),
+            () => inboxOf(b).append("in", { key: "k", body: body("other"), digest: "other" }, { fence: stale }),
+            () => inboxOf(b).advance("in", "r", 0, { fence: stale }),
+            () => inboxOf(b).append("in", { key: "z", body: body("z") }),
+          ])
+            await expect(write()).rejects.toMatchObject({ code: "REVISION_STALE" });
+          expect(await readFile(fileOf(b, "in"), "utf8")).toBe(content);
+        }
+        // And a fence tail is authority already: its own holder's old token is stale against it.
+        const content = await seed(b, line(fence(0, "a", 1)) + JSON.stringify(fence(1, "b", 2)));
+        await expect(
+          inboxOf(b).append("in", { key: "z", body: body("z") }, { fence: { holder: "a", token: 1 } }),
+        ).rejects.toMatchObject({ code: "REVISION_STALE", details: { reason: "fence-stale", current: 2 } });
+        expect(await readFile(fileOf(b, "in"), "utf8")).toBe(content);
+      });
+
+      it("lets an authorized writer settle another writer's unterminated record before deciding its own", async () => {
+        const b = await create();
+        await seed(b, line(item(0, "a")) + JSON.stringify(other(1, "k")));
+        // Different content under that key: settled, then refused, as if it had been committed.
+        await expect(inboxOf(b).append("in", { key: "k", body: body("k") })).rejects.toMatchObject({
+          code: "RETRY_CONFLICT",
+          details: { reason: "key-conflict", seq: 1 },
+        });
+        expect((await readFile(fileOf(b, "in"), "utf8")).endsWith("}\n")).toBe(true);
+        expect((await inboxOf(b).items("in")).map((i) => i.key)).toEqual(["a", "k"]);
+        // The same content replays it.
+        expect(await inboxOf(b).append("in", { key: "k", body: body("other"), digest: "other" })).toMatchObject({
+          fresh: false,
+          item: { seq: 1, digest: "other" },
+        });
+
+        // A positional key (`seq:<n>`, a mailbox journal's) is never wedged behind the tail: the
+        // writer that proposed the tail's position moves on to the next one.
+        await seed(b, line(item(0, "seq:0")) + JSON.stringify(other(1, "seq:1")));
+        const appendNext = async () => {
+          const at = (await inboxOf(b).items("in")).length;
+          return inboxOf(b).append("in", { key: `seq:${at}`, body: body("mine") }, { expectedSeq: at });
+        };
+        await expect(appendNext()).rejects.toMatchObject({ code: "RETRY_CONFLICT" });
+        expect(await appendNext()).toMatchObject({ fresh: true, item: { seq: 2, key: "seq:2" } });
+
+        // expectedSeq from before the tail: settled, then `moved`.
+        await seed(b, line(item(0, "a")) + JSON.stringify(other(1, "k")));
+        await expect(inboxOf(b).append("in", { key: "z", body: body("z") }, { expectedSeq: 1 })).rejects.toMatchObject({
+          code: "REVISION_STALE",
+          details: { reason: "moved", nextSeq: 2 },
+        });
+        expect(await inboxOf(b).append("in", { key: "z", body: body("z") }, { expectedSeq: 2 })).toMatchObject({
+          fresh: true,
+          item: { seq: 2 },
+        });
+      });
+
+      it("settles an unterminated fence or cursor for the next authorized writer, never wedging the inbox", async () => {
+        const b = await create();
+        // A fence whose acquirer crashed before its newline: the next acquisition follows it.
+        await seed(b, line(item(0, "a")) + JSON.stringify(fence(1, "b", 1)));
+        await expect(inboxOf(b).append("in", { key: "z", body: body("z") })).rejects.toMatchObject({
+          details: { reason: "fence-required" },
+        });
+        expect(await inboxOf(b).acquireFence("in", "c")).toEqual({ holder: "c", token: 2 });
+        expect((await inboxOf(b).read("in")).map((r) => r.type)).toEqual(["inbox.item", "inbox.fence", "inbox.fence"]);
+
+        // A cursor move: other consumers and appends go on, and the move is kept.
+        await seed(
+          b,
+          line(item(0, "a")) + JSON.stringify({ type: "inbox.cursor", v: 1, seq: 1, at: "t", consumer: "r", after: 0 }),
+        );
+        expect((await inboxOf(b).append("in", { key: "z", body: body("z") })).item.seq).toBe(2);
+        expect(await inboxOf(b).advance("in", "q", 2)).toEqual({ after: 2, fresh: true });
+        expect((await inboxOf(b).state("in")).cursors).toEqual({ r: 0, q: 2 });
+      });
+
+      it("refuses, changing nothing, an unterminated record that could not follow the log", async () => {
+        const b = await create();
+        for (const tail of [
+          JSON.stringify(item(5, "k")),
+          JSON.stringify({ ...item(1, "k"), body: { text: 5 } }),
+          JSON.stringify(fence(1, "b", 3)),
+          JSON.stringify({ hello: "world" }),
+        ]) {
+          const content = await seed(b, line(item(0, "a")) + tail);
+          for (const write of [
+            () => inboxOf(b).append("in", { key: "z", body: body("z") }),
+            () => inboxOf(b).acquireFence("in", "c"),
+          ])
+            await expect(write(), tail).rejects.toMatchObject({ code: "INBOX_INVALID" });
+          expect(await readFile(fileOf(b, "in"), "utf8"), tail).toBe(content);
+          expect(await inboxOf(b).items("in"), tail).toHaveLength(1);
+        }
+      });
+
+      it("bounds the log: a write that would take it past INBOX_MAX_LOG_BYTES is refused", async () => {
+        const b = await create();
+        const big = { ...item(0, "big"), body: body("x".repeat(INBOX_MAX_LOG_BYTES)) };
+        const content = await seed(b, line(big));
+        await expect(inboxOf(b).append("in", { key: "z", body: body("z") })).rejects.toMatchObject({
+          code: "INBOX_INVALID",
+          details: { reason: "too-large-log" },
+        });
+        expect((await readFile(fileOf(b, "in"))).length).toBe(Buffer.byteLength(content));
+      });
+
+      it("lists only inboxes holding a committed record", async () => {
+        const b = await create();
+        await mkdir(join(b.dir!, "inbox"), { recursive: true });
+        await writeFile(fileOf(b, "torn"), '{"type":"inbox.item","se');
+        await writeFile(fileOf(b, "empty"), "");
+        await writeFile(fileOf(b, "kept"), line(item(0, "a")));
+        expect(await inboxOf(b).list()).toEqual(["kept"]);
+      });
+
       it("fails closed on a stored log that does not replay", async () => {
         const b = await create();
         await mkdir(join(b.dir!, "inbox"), { recursive: true });
@@ -259,16 +511,19 @@ export function runDurableInboxConformance(backend: ConformanceBackend): void {
           [
             "cursor back",
             line(item(0, "a")) +
-              line({ type: "inbox.cursor", seq: 1, at: "t", consumer: "r", after: 0 }) +
-              line({ type: "inbox.cursor", seq: 2, at: "t", consumer: "r", after: 0 }),
+              line({ type: "inbox.cursor", v: 1, seq: 1, at: "t", consumer: "r", after: 0 }) +
+              line({ type: "inbox.cursor", v: 1, seq: 2, at: "t", consumer: "r", after: 0 }),
           ],
-          ["fence skip", line({ type: "inbox.fence", seq: 0, at: "t", holder: "a", token: 2 })],
+          ["no version", JSON.stringify({ ...item(0, "a"), v: undefined }) + "\n"],
+          ["fence skip", line({ type: "inbox.fence", v: 1, seq: 0, at: "t", holder: "a", token: 2 })],
         ];
         for (const [name, content] of cases) {
           const id = name.replace(" ", "-");
           await writeFile(fileOf(b, id), content);
           await expect(inboxOf(b).read(id), name).rejects.toMatchObject({ code: "INBOX_INVALID" });
-          await expect(inboxOf(b).append(id, { key: "z", body: body("z") }), name).rejects.toThrow();
+          await expect(inboxOf(b).append(id, { key: "z", body: body("z") }), name).rejects.toMatchObject({
+            code: "INBOX_INVALID",
+          });
           expect(await readFile(fileOf(b, id), "utf8"), name).toBe(content);
         }
       });
