@@ -73,6 +73,28 @@ export function secretPurpose(def: { destination?: string | undefined; purpose?:
   return def.destination === undefined ? undefined : (def.purpose ?? "review-judge");
 }
 
+const LOOPBACK_HOSTS = new Set(["127.0.0.1", "localhost", "[::1]"]);
+
+/**
+ * A feedback-trigger pin's destination as one canonical identity: an API endpoint URL, `https`
+ * (plain `http` only on a loopback host), with no credentials, query or fragment, the host
+ * lower-cased, a default port dropped and no trailing slash (`https://api.github.com`,
+ * `https://ghe.example/api/v3`). Undefined when `value` is not such a URL. The GitHub transport
+ * names its endpoint in this same form, so a pin is compared by identity, not by spelling.
+ */
+export function canonicalApiDestination(value: string): string | undefined {
+  let url: URL;
+  try {
+    url = new URL(value.replace(/\/+$/, ""));
+  } catch {
+    return undefined;
+  }
+  if (url.username || url.password || url.search || url.hash) return undefined;
+  if (url.protocol !== "https:" && !(url.protocol === "http:" && LOOPBACK_HOSTS.has(url.hostname))) return undefined;
+  if (url.pathname.includes("//") || /(^|\/)\.\.?(\/|$)/.test(url.pathname)) return undefined;
+  return url.href.replace(/\/$/, "");
+}
+
 /** Where a secret's value is read, on its host. Only metadata: never the value. */
 export const SecretSourceSchema = z.discriminatedUnion("provider", [
   /** A variable in the environment of the host: the daemon's own on a local host, the login shell's over SSH. */
@@ -203,6 +225,16 @@ export function validateSecretReferences(config: {
       issues.push({
         path: `secrets.${id}.purpose`,
         message: `secret '${id}' names a purpose but no destination: only a value pinned to a destination has one`,
+      });
+  for (const [id, def] of Object.entries(secrets))
+    if (
+      (def.purpose === "feedback-source" || def.purpose === "feedback-publisher") &&
+      def.destination !== undefined &&
+      canonicalApiDestination(def.destination) !== def.destination
+    )
+      issues.push({
+        path: `secrets.${id}.destination`,
+        message: `secret '${id}' is a feedback trigger token, so its destination must be an API endpoint written in canonical form, such as 'https://api.github.com' (https, no trailing slash, query or credentials)`,
       });
   for (const [id, def] of Object.entries(secrets))
     if (def.destination !== undefined && def.provider !== "env")
