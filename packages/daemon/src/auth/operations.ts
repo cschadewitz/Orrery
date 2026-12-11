@@ -125,6 +125,8 @@ export const OPERATIONS: Readonly<Record<string, OperationSpec>> = {
   "operator.reconcileAdmission": { permission: "runs.start", resource: "none", audit: "mutation" },
   "operator.cancel": { permission: "runs.control", resource: "none", audit: "mutation" },
   "operator.answer": { permission: "inputs.answer", resource: "none", audit: "decision" },
+  // A read: the command's own grant and run access are checked on the claim it finds (#474).
+  "operator.commandStatus": { permission: "runs.read", resource: "none" },
   "operator.continueRun": { permission: "runs.control", resource: "none", audit: "mutation" },
   "operator.continuation": { permission: "runs.read", resource: "none" },
   "operator.reconcileContinuation": { permission: "runs.control", resource: "none", audit: "mutation" },
