@@ -1,0 +1,114 @@
+# Deploy the mobile companion's push relay Worker (tools/deploy/push-relay, #475) from main, and
+# put its secrets. Modelled on the feed Worker (tools/deploy/feed-worker): the Worker holds the
+# APNs key; daemons hold only a relay credential whose SHA-256 is in RELAY_TOKENS.
+#
+# Runs on a push to main that changes the Worker, and by hand. It skips cleanly, with a note in
+# the summary, until every secret below is set in the `push-relay` environment (deployments from
+# main only):
+#
+#   CLOUDFLARE_API_TOKEN, CLOUDFLARE_ACCOUNT_ID   a token that may edit Workers on the account
+#   APNS_KEY_ID, APNS_TEAM_ID, APNS_KEY_P8         the APNs auth key (.p8 contents, PEM)
+#   PUSH_RELAY_TOKENS                              {"<sha256 of a daemon's relay token>": {"name": "..."}}
+#
+# The optional variable PUSH_RELAY_ROUTE names a custom domain for the Worker; without it the
+# Worker is served on its workers.dev address. tools/deploy/push-relay/README.md has the setup.
+name: Push relay (deploy)
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - tools/deploy/push-relay/**
+      - .github/workflows/push-relay-deploy.yml
+  workflow_dispatch:
+
+concurrency:
+  group: push-relay-deploy
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+env:
+  WRANGLER_VERSION: 4.173.1
+
+jobs:
+  deploy:
+    name: deploy the push relay Worker
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    environment: push-relay
+    steps:
+      - name: Skip unless the relay is set up
+        id: ready
+        env:
+          HAS_CF_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN != '' }}
+          HAS_CF_ACCOUNT: ${{ secrets.CLOUDFLARE_ACCOUNT_ID != '' }}
+          HAS_KEY_ID: ${{ secrets.APNS_KEY_ID != '' }}
+          HAS_TEAM_ID: ${{ secrets.APNS_TEAM_ID != '' }}
+          HAS_KEY_P8: ${{ secrets.APNS_KEY_P8 != '' }}
+          HAS_TOKENS: ${{ secrets.PUSH_RELAY_TOKENS != '' }}
+        run: |
+          missing=""
+          for pair in CLOUDFLARE_API_TOKEN:$HAS_CF_TOKEN CLOUDFLARE_ACCOUNT_ID:$HAS_CF_ACCOUNT \
+            APNS_KEY_ID:$HAS_KEY_ID APNS_TEAM_ID:$HAS_TEAM_ID APNS_KEY_P8:$HAS_KEY_P8 \
+            PUSH_RELAY_TOKENS:$HAS_TOKENS; do
+            [ "${pair#*:}" = "true" ] || missing="$missing ${pair%%:*}"
+          done
+          if [ -n "$missing" ]; then
+            echo "The push relay is not set up (missing:$missing); nothing is deployed." | tee -a "$GITHUB_STEP_SUMMARY"
+            echo "ready=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "ready=true" >> "$GITHUB_OUTPUT"
+          fi
+
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        if: steps.ready.outputs.ready == 'true'
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        if: steps.ready.outputs.ready == 'true'
+        with:
+          node-version: 24
+
+      - name: Write the Worker config
+        if: steps.ready.outputs.ready == 'true'
+        env:
+          ROUTE: ${{ vars.PUSH_RELAY_ROUTE }}
+        run: |
+          set -euo pipefail
+          cd tools/deploy/push-relay
+          cp wrangler.toml.example wrangler.toml
+          if [ -n "$ROUTE" ]; then
+            [[ "$ROUTE" =~ ^[A-Za-z0-9.-]+$ ]] || { echo "::error::PUSH_RELAY_ROUTE is not a host name"; exit 1; }
+            sed -i 's/^workers_dev = true$/workers_dev = false/' wrangler.toml
+            printf '\n[[routes]]\npattern = "%s"\ncustom_domain = true\n' "$ROUTE" >> wrangler.toml
+          fi
+
+      - name: Deploy
+        if: steps.ready.outputs.ready == 'true'
+        working-directory: tools/deploy/push-relay
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+        run: npx --yes "wrangler@$WRANGLER_VERSION" deploy
+
+      - name: Put the Worker secrets
+        if: steps.ready.outputs.ready == 'true'
+        working-directory: tools/deploy/push-relay
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          APNS_KEY_ID: ${{ secrets.APNS_KEY_ID }}
+          APNS_TEAM_ID: ${{ secrets.APNS_TEAM_ID }}
+          APNS_KEY_P8: ${{ secrets.APNS_KEY_P8 }}
+          RELAY_TOKENS: ${{ secrets.PUSH_RELAY_TOKENS }}
+        run: |
+          set -euo pipefail
+          umask 077
+          secrets="$RUNNER_TEMP/push-relay-secrets.json"
+          trap 'rm -f "$secrets"' EXIT
+          jq -n '{APNS_KEY_ID: env.APNS_KEY_ID, APNS_TEAM_ID: env.APNS_TEAM_ID, APNS_KEY_P8: env.APNS_KEY_P8, RELAY_TOKENS: env.RELAY_TOKENS}' > "$secrets"
+          npx --yes "wrangler@$WRANGLER_VERSION" secret bulk "$secrets"
+          echo "Deployed the push relay Worker and put its secrets." >> "$GITHUB_STEP_SUMMARY"
