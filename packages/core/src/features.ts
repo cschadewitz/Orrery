@@ -57,6 +57,13 @@ export const FEATURES: readonly FeatureFlag[] = [
       "Run Codex through its app-server: agents with driver: codex-app-server open sessions instead of being refused.",
   },
   {
+    name: "daemon-dashboard",
+    stage: "incubating",
+    issue: 2002,
+    summary:
+      "Let a daemon serve a read-only web dashboard of its work in progress under /dashboard/, never on a public address.",
+  },
+  {
     name: "project-memory",
     stage: "incubating",
     issue: 1387,

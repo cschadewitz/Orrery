@@ -30,6 +30,10 @@
  *   requires token mode, `X-Forwarded-Proto: https`, refuses Funnel requests, can require an
  *   app capability that serve forwards, and never applies the loopback `Host` rule (serve sends
  *   `Host: localhost` to a Unix backend). The bearer credential remains the only identity.
+ * - **A route that identifies its caller itself still passes the listener's rules.** The
+ *   dashboard's routes (#2003) take a session cookie, not a bearer credential, so they cannot
+ *   use `admit`. `admitTransport` holds them to everything above that is not the credential, and
+ *   refuses a request that an undeclared proxy forwarded.
  */
 import type { IncomingMessage } from "node:http";
 import { isIP } from "node:net";
@@ -158,11 +162,39 @@ export type Admission =
   | { ok: true; principal: Principal; credentialId?: string | undefined; meta: RequestMeta }
   | { ok: false; status: 400 | 401 | 403; error: ProtocolError; meta: RequestMeta };
 
+/**
+ * What `admitTransport` answers: the listener's rules passed or refused. It names no principal,
+ * because the caller is still undecided: the route that asked owes that check.
+ */
+export type TransportAdmission = { ok: true; meta: RequestMeta } | Extract<Admission, { ok: false }>;
+
+type Refuse = (
+  status: 400 | 401 | 403,
+  code: AuthFailureCode,
+  reason: string,
+  credentialId?: string,
+) => Extract<Admission, { ok: false }>;
+
 const URL_CREDENTIAL_KEYS = ["token", "access_token", "auth", "authorization", "bearer", "credential", "key"];
 
 function header(req: IncomingMessage, name: string): string | undefined {
   const value = req.headers[name];
   return Array.isArray(value) ? value.join(",") : value;
+}
+
+/**
+ * Headers a proxy adds to what it relays, `tailscale serve` and Funnel included. A client can
+ * send them too, so they are only ever a reason to refuse.
+ */
+function forwarded(req: IncomingMessage): boolean {
+  return Object.keys(req.headers).some(
+    (name) =>
+      name === "forwarded" ||
+      name === "via" ||
+      name === "x-real-ip" ||
+      name.startsWith("x-forwarded-") ||
+      name.startsWith("tailscale-"),
+  );
 }
 
 export class TransportGate {
@@ -189,14 +221,56 @@ export class TransportGate {
 
   /** Decide who this request is, or why it is refused. Reads headers only - never the body. */
   admit(req: IncomingMessage, transport: RequestMeta["transport"]): Admission {
-    if (this.ingress) return this.admitIngress(req, transport, this.ingress);
-    const peer = normalizePeer(req.socket.remoteAddress);
-    const viaProxy = peer !== undefined && this.trusted.has(peer);
-    const meta: RequestMeta = { transport, remote: peer };
-    const refuse = (status: 400 | 401 | 403, code: AuthFailureCode, reason: string, credentialId?: string) => {
+    const meta: RequestMeta = { transport, remote: undefined };
+    const refuse = this.refuser(meta);
+    const listener = this.admitListener(req, meta, refuse);
+    if (!listener.ok) return listener;
+    return this.admitCaller(req, transport, meta, refuse);
+  }
+
+  /**
+   * The listener's rules without the caller's credential, for a route that identifies its
+   * caller itself (the dashboard's session cookie, #2003). Everything `admit` holds a request
+   * to before it reads a credential: the trusted-proxy, peer and loopback `Host` rules on the
+   * TCP listener, the https, Funnel and app capability rules on the tailnet ingress, and no
+   * credential in the URL. Two differences from `admit`:
+   *
+   * - On the TCP listener a request that carries forwarding headers is refused unless a trusted
+   *   proxy sent it. A proxy the policy does not name is relaying it, so the listener cannot be
+   *   shown to be loopback-only for this request. `/rpc` and `/socket` keep their rule as it is.
+   * - `allowedOrigins` is not consulted. It admits other origins to `/rpc`; a cookie route is
+   *   same-origin only and owes its own stricter `Origin` check.
+   *
+   * It decides no principal. A route that passes this has still to identify its caller.
+   */
+  admitTransport(req: IncomingMessage, transport: RequestMeta["transport"]): TransportAdmission {
+    const meta: RequestMeta = { transport, remote: undefined };
+    const refuse = this.refuser(meta);
+    const listener = this.admitListener(req, meta, refuse);
+    if (!listener.ok) return listener;
+    if (!this.ingress && !listener.viaProxy && forwarded(req))
+      return refuse(403, "AUTH_FORBIDDEN", "forwarded-by-undeclared-proxy");
+    return this.refuseUrlCredential(req, refuse) ?? { ok: true, meta };
+  }
+
+  /** A refusal is audited where it is made, against the `meta` the rules fill in as they go. */
+  private refuser(meta: RequestMeta): Refuse {
+    return (status, code, reason, credentialId) => {
       this.authorizer.denyAuthentication(meta, code, reason, credentialId);
       return { ok: false as const, status, error: authError(code), meta };
     };
+  }
+
+  /** The rules of the listener a request arrived on: who may reach it at all, and how. */
+  private admitListener(
+    req: IncomingMessage,
+    meta: RequestMeta,
+    refuse: Refuse,
+  ): { ok: true; viaProxy: boolean } | Extract<Admission, { ok: false }> {
+    if (this.ingress) return this.refuseIngress(req, meta, refuse, this.ingress) ?? { ok: true, viaProxy: false };
+    const peer = normalizePeer(req.socket.remoteAddress);
+    const viaProxy = peer !== undefined && this.trusted.has(peer);
+    meta.remote = peer;
 
     if (this.trusted.size && !viaProxy) return refuse(403, "AUTH_FORBIDDEN", "direct-backend-bypass");
     if (viaProxy) {
@@ -217,8 +291,7 @@ export class TransportGate {
       }
       if (!isLoopbackAddress(hostname)) return refuse(403, "AUTH_FORBIDDEN", "host-not-loopback");
     }
-
-    return this.admitCaller(req, transport, meta, refuse);
+    return { ok: true, viaProxy };
   }
 
   /**
@@ -227,16 +300,12 @@ export class TransportGate {
    * `X-Forwarded-*`, strips client-supplied `Tailscale-*` headers and sends `Host: localhost`,
    * so the trusted-proxy and loopback `Host` rules do not apply here; these do.
    */
-  private admitIngress(
+  private refuseIngress(
     req: IncomingMessage,
-    transport: RequestMeta["transport"],
+    meta: RequestMeta,
+    refuse: Refuse,
     profile: TailnetIngressProfile,
-  ): Admission {
-    const meta: RequestMeta = { transport, remote: undefined };
-    const refuse = (status: 400 | 401 | 403, code: AuthFailureCode, reason: string, credentialId?: string) => {
-      this.authorizer.denyAuthentication(meta, code, reason, credentialId);
-      return { ok: false as const, status, error: authError(code), meta };
-    };
+  ): Extract<Admission, { ok: false }> | undefined {
     const forwardedFor = (header(req, "x-forwarded-for") ?? "").split(",").pop()?.trim();
     if (forwardedFor && isIP(forwardedFor)) meta.remote = forwardedFor;
     if (header(req, "tailscale-funnel-request") !== undefined) return refuse(403, "AUTH_FORBIDDEN", "ingress-funnel");
@@ -247,7 +316,15 @@ export class TransportGate {
       !grantsCapability(header(req, "tailscale-app-capabilities"), profile.appCapability)
     )
       return refuse(403, "AUTH_FORBIDDEN", "ingress-app-capability");
-    return this.admitCaller(req, transport, meta, refuse);
+    return undefined;
+  }
+
+  /** Credentials never travel in a URL, whoever the caller turns out to be. */
+  private refuseUrlCredential(req: IncomingMessage, refuse: Refuse): Extract<Admission, { ok: false }> | undefined {
+    const query = new URL(req.url ?? "/", "http://daemon").searchParams;
+    for (const key of query.keys())
+      if (URL_CREDENTIAL_KEYS.includes(key.toLowerCase())) return refuse(401, "AUTH_INVALID", "credential-in-url");
+    return undefined;
   }
 
   /** The rules every listener shares: Origin, no credential in the URL, and the credential. */
@@ -255,14 +332,13 @@ export class TransportGate {
     req: IncomingMessage,
     transport: RequestMeta["transport"],
     meta: RequestMeta,
-    refuse: (status: 400 | 401 | 403, code: AuthFailureCode, reason: string, credentialId?: string) => Admission,
+    refuse: Refuse,
   ): Admission {
     const origin = header(req, "origin");
     if (origin !== undefined && !this.origins.has(origin)) return refuse(403, "AUTH_FORBIDDEN", "origin-not-allowed");
 
-    const query = new URL(req.url ?? "/", "http://daemon").searchParams;
-    for (const key of query.keys())
-      if (URL_CREDENTIAL_KEYS.includes(key.toLowerCase())) return refuse(401, "AUTH_INVALID", "credential-in-url");
+    const inUrl = this.refuseUrlCredential(req, refuse);
+    if (inUrl) return inUrl;
 
     if (this.auth.mode === "loopback-unauthenticated") return { ok: true, principal: LOCAL_PRINCIPAL, meta };
 

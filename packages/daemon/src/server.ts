@@ -89,6 +89,8 @@ import {
   type DaemonAuthOptions,
 } from "./auth/transport.js";
 import { prepareIngressSocket } from "./tailnet-ingress.js";
+import { dashboardMount, type DashboardListener, type DashboardOptions } from "./dashboard/options.js";
+import { isDashboardPath, routeDashboard } from "./dashboard/routes.js";
 
 export interface DaemonOptions extends MethodContext {
   runtimeIdle?: ReturnType<typeof daemonExecutionRuntime> | undefined;
@@ -158,6 +160,14 @@ export interface DaemonOptions extends MethodContext {
    * Tailscale version is vetted (#1645) and leaves this unset otherwise.
    */
   tailnetIngress?: { socketPath: string; appCapability?: string | undefined } | undefined;
+  /**
+   * Serve the daemon dashboard under `/dashboard/` (#2003, docs/adr/0015-daemon-dashboard.md):
+   * where its static files come from, which listeners carry its routes, and its session limits.
+   * Nothing is mounted unless the incubating `daemon-dashboard` flag is on, this is given and it
+   * lists a listener: none is a default. Listing `main` refuses the start unless this daemon is
+   * bound to loopback with no `trustedProxies`. With the flag off the option is not read.
+   */
+  dashboard?: DashboardOptions | undefined;
   /** `0` (the default) picks a free port; read the real one from `DaemonHandle.port`. */
   port?: number | undefined;
   methods?: MethodTable | undefined;
@@ -287,6 +297,13 @@ export async function startDaemon(opts: DaemonOptions): Promise<DaemonHandle> {
   validateDeployment(opts.auth, host);
   const auth = opts.auth;
   if (opts.tailnetIngress) validateIngress(auth, { appCapability: opts.tailnetIngress.appCapability });
+  // Resolved before a listener opens, so a malformed option, or one that lists a main listener
+  // that is not loopback-only, refuses the start. `undefined` with the `daemon-dashboard` flag
+  // off or no option: then no listener carries a dashboard route.
+  const dashboard = dashboardMount(opts.dashboard, {
+    main: { host, trustedProxies: auth.mode === "token" ? (auth.trustedProxies ?? []) : [] },
+    tailnetIngress: opts.tailnetIngress !== undefined,
+  });
   const identity = opts.identity ?? (opts.workspaceId ? createDaemonIdentity(opts.workspaceId) : undefined);
   if (identity && opts.workspaceId && identity.workspaceId !== opts.workspaceId)
     throw new OrreryError("CONFIG_INVALID", "daemon identity does not match its workspace");
@@ -1079,10 +1096,11 @@ export async function startDaemon(opts: DaemonOptions): Promise<DaemonHandle> {
       },
     ]),
   );
-  // One request handler per listener: each listener has its own gate (#1644).
-  const handlerFor = (gate: TransportGate) => (req: IncomingMessage, res: ServerResponse) => {
+  // One request handler per listener: each listener has its own gate (#1644), and a name that
+  // says whether it carries the dashboard's routes (#2003).
+  const handlerFor = (gate: TransportGate, name: DashboardListener) => (req: IncomingMessage, res: ServerResponse) => {
     void (async () => {
-      const path = (req.url ?? "").split("?")[0];
+      const path = (req.url ?? "").split("?")[0] ?? "";
       if (req.method === "GET" && path === "/health") return sendJson(res, 200, { ok: true });
       if (req.method === "POST" && path === "/rpc") {
         const admission = gate.admit(req, "http");
@@ -1114,6 +1132,19 @@ export async function startDaemon(opts: DaemonOptions): Promise<DaemonHandle> {
           ),
         );
       }
+      // The dashboard's routes join here, only on a listener that carries them, and only behind
+      // that listener's gate: a request the gate refuses gets its refusal and reaches no route.
+      // The gate decides no caller here; each route checks its own cookie and Origin. A path no
+      // route answers gets the same 404 as any other unknown path.
+      if (dashboard?.listeners.has(name) && isDashboardPath(path)) {
+        const ingress = gate.admitTransport(req, "http");
+        if (!ingress.ok) {
+          const refusal = refusalOf(ingress);
+          req.resume();
+          return sendJson(res, refusal.status, refusal.body, { ...refusal.headers, connection: "close" });
+        }
+        if (await routeDashboard({ mount: dashboard, listener: name, ingress, path, req, res })) return;
+      }
       sendJson(res, 404, { kind: "response", id: 0, ok: false, error: protocolError("PROTOCOL_METHOD", "not found") });
     })();
   };
@@ -1128,7 +1159,7 @@ export async function startDaemon(opts: DaemonOptions): Promise<DaemonHandle> {
           ...(opts.batchMs === undefined ? {} : { batchMs: opts.batchMs }),
         })
       : undefined;
-  const server: Server = createServer(handlerFor(gate));
+  const server: Server = createServer(handlerFor(gate, "main"));
   const detachSocket = socketFor(server, gate);
   await new Promise<void>((resolve, reject) => {
     server.once("error", reject);
@@ -1145,7 +1176,7 @@ export async function startDaemon(opts: DaemonOptions): Promise<DaemonHandle> {
       const ingressGate = new TransportGate(auth, host, authorizer, {
         appCapability: opts.tailnetIngress.appCapability,
       });
-      ingressServer = createServer(handlerFor(ingressGate));
+      ingressServer = createServer(handlerFor(ingressGate, "tailnet-ingress"));
       ingressDetach = socketFor(ingressServer, ingressGate);
       const listening = ingressServer;
       await new Promise<void>((resolve, reject) => {
