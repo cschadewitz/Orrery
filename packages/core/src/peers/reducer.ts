@@ -2,10 +2,10 @@
  * The mailbox journal's fold (ADR 0013): the state a scope's journal replays to, and the shape of
  * the pure reducer that checks every event against the state it follows.
  *
- * Pull request 0 fixes the contract only: the state, the applier's signature, the fold, and the
- * refusal of reserved kinds, which must hold from the first journal ever written. Workstream A
- * (#375, pull request A1) supplies `applyPeerEvent` with the full rules: generations, admission,
- * claim, receipt, acknowledgment, cancel, expiry, quotas and idempotency-key retention.
+ * This file is the contract: the state, the applier's signature, the fold, and the refusal of
+ * reserved kinds, which must hold from the first journal ever written. `applyPeerEvent` (apply.ts)
+ * is the applier with the full rules: generations, admission, claim, receipt, acknowledgment,
+ * cancel, expiry, quotas and idempotency-key retention.
  *
  * Like the memory journal's reducer (ADR 0012) it is pure and copy-on-write: applying an event never
  * changes the state it is given, so a reader may keep a state, fold more events onto it later, and
@@ -24,15 +24,25 @@ import { PEER_SUPPORTED_SCOPE_KINDS, type PeerScope } from "./scope.js";
 export interface PeerMessageRecord {
   readonly envelope: PeerEnvelope;
   readonly deliveries: Readonly<Record<string, PeerDelivery>>;
-  /** ISO 8601: when its last delivery became terminal, from which its idempotency key is kept. */
+  /** ISO 8601: when the journal admitted it (its `message.admitted` event's `at`). */
+  readonly admittedAt?: string;
+  /**
+   * ISO 8601: when no delivery was live any more (each one received or terminal), from which its
+   * idempotency key is kept.
+   */
   readonly endedAt?: string;
 }
 
-/** An idempotency key still held: the message it admitted and that message's content hash. */
+/**
+ * An idempotency key: the message it admitted and that message's content hash. Held while the
+ * message is live and until `forgetAfter`; a key past `forgetAfter` is free for new content.
+ */
 export interface PeerIdempotencyRecord {
   readonly messageId: string;
   readonly contentHash: string;
-  /** ISO 8601: when the key may be forgotten (`idempotencyRetentionMs` after its message ended). */
+  /** How long it is held after its message ends, as its `message.admitted` event recorded. */
+  readonly retentionMs: number;
+  /** ISO 8601: `retentionMs` after its message ended. Absent while the message is live. */
   readonly forgetAfter?: string;
 }
 
@@ -45,10 +55,15 @@ export interface PeerScopeState {
   readonly messages: Readonly<Record<string, PeerMessageRecord>>;
   /** Each recipient's next sequence number. */
   readonly nextRecipientSeq: Readonly<Record<string, number>>;
-  /** Held idempotency keys, by sender participant id and key. */
+  /**
+   * Idempotency keys, by sender participant id and key. The sender chooses the key, so each inner
+   * map has no prototype and is read only through own properties (`heldPeerIdempotencyKey`).
+   */
   readonly idempotency: Readonly<Record<string, Readonly<Record<string, PeerIdempotencyRecord>>>>;
   /** Messages admitted over the scope's life, for `maxMessagesPerScope`. */
   readonly admittedCount: number;
+  /** ISO 8601: the last event's `at`. Event time never goes backwards. */
+  readonly lastAt?: string;
 }
 
 export const EMPTY_PEER_SCOPE_STATE: PeerScopeState = Object.freeze({
@@ -62,9 +77,10 @@ export const EMPTY_PEER_SCOPE_STATE: PeerScopeState = Object.freeze({
 
 /**
  * The reducer's signature. Throws an `OrreryError` with a peer code (`PEER_INVALID`, `PEER_STALE`,
- * `PEER_CLOSED`, `PEER_LIMIT`, `PEER_IDEMPOTENCY_CONFLICT`, `PEER_STATE`, `PEER_UNSUPPORTED`) when
- * the event does not apply, and returns a new state when it does. Must call
- * `assertPeerEventSupported` first.
+ * `PEER_CLOSED`, `PEER_FORBIDDEN`, `PEER_NOT_FOUND`, `PEER_LIMIT`, `PEER_IDEMPOTENCY_CONFLICT`,
+ * `PEER_STATE`, `PEER_UNSUPPORTED`) when the event does not apply, and returns a new state when it
+ * does. Must call `assertPeerEventSupported` first. Everything a replay needs is in the events
+ * (idempotency retention included), so this signature folds a journal exactly as its writer did.
  */
 export type ApplyPeerEvent = (state: PeerScopeState, event: PeerEvent) => PeerScopeState;
 

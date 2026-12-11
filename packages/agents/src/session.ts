@@ -361,6 +361,13 @@ export interface AgentSession {
   onReport?(listener: (report: AgentReportInput) => void): () => void;
   /** Claude Code's file checkpoints (#1139), on a Claude Agent SDK session that keeps them. */
   readonly fileCheckpoints?: FileCheckpoints;
+  /**
+   * Orrery's own local MCP servers (`localMcpServers`) this session actually serves its agent, by
+   * name (#376): an agent without MCP over ACP, or one the route does not relay to, gets none. The
+   * engine reads it to tell a peer participant's delivery mode (`tools` or `checkpoint`). Absent on
+   * a route that does not report it.
+   */
+  readonly servedLocalMcpServers?: readonly string[];
   prompt(input: string | acp.ContentBlock[], options?: PromptOptions): Promise<TurnResult>;
   /**
    * Runs `command` (an argv vector) in the agent's own sandbox, without a model turn (#1180),
