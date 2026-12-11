@@ -83,8 +83,12 @@ export {
   readEnrollment,
   readPendingRevokes,
   tokenFileName,
+  unenrollRemote,
   type Enrollment,
+  type EnrollmentPurpose,
   type EnrollOptions,
+  type Unenrolled,
+  type UnenrollOptions,
 } from "./enrollment.js";
 export { remotesModel, type RemotesModel, type RemotesSource } from "./remotes-model.js";
 

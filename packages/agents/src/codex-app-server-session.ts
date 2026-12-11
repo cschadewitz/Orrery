@@ -4514,6 +4514,7 @@ export async function openCodexAppServerSession(opts: OpenCodexAppServerSessionO
                   : sent.outcome === "next-prompt"
                     ? "guidance held for the next prompt"
                     : "guidance sent, but Codex did not confirm the running turn took it",
+              delivery: sent.outcome,
             };
           }
           default:
