@@ -142,8 +142,9 @@ it("sends the action gate's two methods on their own channels, and main handles 
   const coordinator = bridge.coordinator!;
   invoke.mockResolvedValue({ ok: true, result: {} });
   const last = () => invoke.mock.calls.at(-1)?.slice(0, 2);
-  await coordinator.actionsList({ status: ["proposed"] });
-  expect(last()).toEqual(["orrery:coordinator.actions.list", { status: ["proposed"] }]);
+  const list = { status: ["proposed" as const], expected: { epoch: 1, grant: 1 } };
+  await coordinator.actionsList(list);
+  expect(last()).toEqual(["orrery:coordinator.actions.list", list]);
   const decide = {
     threadId: THREAD,
     actionId: "act_1",

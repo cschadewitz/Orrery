@@ -373,6 +373,15 @@ export interface FakeBridge {
   link: (url: string) => void;
   /** What `workspace.read()` would answer right now. */
   readonly workspace: WorkspaceSnapshot;
+  /**
+   * Move the main process's own connection for the action gate (#1886) without telling the
+   * renderer: what main reads while a pushed connection update is still on its way. `undefined`
+   * puts main back on what the renderer is told.
+   */
+  mainActionsConnection: (
+    moved:
+      { epoch: number; grant: number | undefined; identity?: { workspaceId: string; instanceId: string } } | undefined,
+  ) => void;
 }
 
 /** A daemon's refusal, thrown through the binding module the way `DaemonClientError` is. */
@@ -945,13 +954,15 @@ export function fakeBridge(options: FakeBridgeOptions = {}): FakeBridge {
 
   /**
    * The connection of the moment, as the main process reads it for the action gate (#1886): the
-   * target's epoch and identity, and the grant. The fixtures' snapshots mostly predate grants; an
-   * absent `authority` stands for grant 0 here, as the scope's own "refused" stands for it there.
+   * target's epoch and identity, and the grant: an absent `authority` is no grant, as it is there.
+   * Read from what the renderer is told, unless a test has moved main ahead of it.
    */
+  let mainMoved:
+    { epoch: number; grant: number | undefined; identity?: { workspaceId: string; instanceId: string } } | undefined;
   const actionsBinding: BindingSource = {
-    epoch: () => bridge.daemonConnection?.read().epoch ?? 0,
-    grant: () => connection.authority ?? 0,
-    identity: () => bridge.daemonConnection?.read().identity ?? undefined,
+    epoch: () => (mainMoved ? mainMoved.epoch : (bridge.daemonConnection?.read().epoch ?? 0)),
+    grant: () => (mainMoved ? mainMoved.grant : connection.authority),
+    identity: () => (mainMoved ? mainMoved.identity : (bridge.daemonConnection?.read().identity ?? undefined)),
   };
   /** The daemon behind the binding: the handlers, a refusal thrown the way `DaemonClient` throws one. */
   const daemonActions = (): ActionsClient => {
@@ -1186,6 +1197,9 @@ export function fakeBridge(options: FakeBridgeOptions = {}): FakeBridge {
     connect(snapshot) {
       connection = snapshot;
       for (const listener of [...connections]) listener(snapshot);
+    },
+    mainActionsConnection(moved) {
+      mainMoved = moved;
     },
     get alerts() {
       return alerts;

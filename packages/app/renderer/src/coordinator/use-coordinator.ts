@@ -122,15 +122,20 @@ export function liveScope(): string {
 const still = (current: { readonly current: string | undefined }, at: string): boolean =>
   current.current === at && liveScope() === at;
 
-/** The focused daemon's epoch and the facts that name its machine. */
-export function useTarget(): { epoch: number; host: HostFacts } {
+/** The focused daemon's epoch, its verified identity when known, and the facts that name its machine. */
+export function useTarget(): {
+  epoch: number;
+  identity: { workspaceId: string; instanceId: string } | undefined;
+  host: HostFacts;
+} {
   const bridge = window.orrery.daemonConnection;
-  const read = useCallback((): { epoch: number; host: HostFacts } => {
+  const read = useCallback(() => {
     const target = bridge?.read();
     const focused = bridge?.fleet?.read().machines.find((machine) => machine.focused);
     const machines = bridge?.fleet?.read().machines.length ?? 0;
     return {
       epoch: target?.epoch ?? 0,
+      identity: target?.identity,
       host: {
         ...(focused && machines > 1 ? { fleetName: focused.name } : {}),
         ...(target?.profile ? { profileName: target.profile.name } : {}),

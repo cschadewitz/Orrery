@@ -98,6 +98,7 @@ import type {
   AlertItem,
   AlertsUpdate,
   BoundCoordinatorActionsDecideParams,
+  BoundCoordinatorActionsListParams,
   BridgeResult,
   ConnectionSnapshot,
   WorkspaceSnapshot,
@@ -797,14 +798,15 @@ handle("orrery:coordinator.cancelTurn", (params: Parameters<DaemonClient["coordi
   client().coordinatorCancelTurn(params),
 );
 // The action gate's cards (#1886): read with their exact arguments, decided by the person.
-// Each read returns the connection it was read on (target epoch, grant, daemon identity); a
-// decision carries the card's back and is refused, before `client()` is read, if that moved.
+// Each read names the binding of the view that asks and is refused, before `client()` is read,
+// unless that is the connection of the moment; it returns the connection it was read on (target
+// epoch, grant, daemon identity). A decision carries the card's back and is refused the same way.
 const actionsBinding: BindingSource = {
   epoch: () => workspace.connectionTarget.epoch,
   grant: () => connection.authority,
   identity: () => workspace.connectionTarget.identity ?? undefined,
 };
-handle("orrery:coordinator.actions.list", (params: Parameters<DaemonClient["coordinatorActionsList"]>[0]) =>
+handle("orrery:coordinator.actions.list", (params: Partial<BoundCoordinatorActionsListParams> | undefined) =>
   listBound(actionsBinding, client, params ?? {}),
 );
 handle("orrery:coordinator.actions.decide", (params: BoundCoordinatorActionsDecideParams) =>

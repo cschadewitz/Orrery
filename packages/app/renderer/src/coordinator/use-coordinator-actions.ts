@@ -15,6 +15,12 @@
  * and an action id that also exist on another daemon never decide that one. Such a refusal
  * (`binding-changed`) reads the list again.
  *
+ * **Read for the connection this view is drawn for.** A list read names the binding of this view
+ * (`expected`); the main process refuses it unless that is the connection of the moment, and an
+ * answer is drawn only when the binding it was read under is the one expected. So a read started
+ * after the main process switched, but before this view heard of it, never draws the new
+ * connection's actions under the old view.
+ *
  * **The panel's fences, kept for action data** (`use-coordinator.ts`):
  *
  * - *Per connection.* What is held belongs to one daemon (target epoch), one grant and one
@@ -34,7 +40,12 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { COORDINATOR_ACTIONS_LIST_MAX, type CoordinatorActionDetailView, type ProtocolError } from "@orrery/protocol";
 import { useAuthority, useConnection, useSubscriptionGeneration, useWritability } from "../chrome/use-connection.js";
 import { useNotifications } from "../notifications-context.js";
-import { coordinatorActionsSupport, type BoundCoordinatorAction } from "./actions-model.js";
+import {
+  coordinatorActionsSupport,
+  expectedActionsBinding,
+  sameActionsBinding,
+  type BoundCoordinatorAction,
+} from "./actions-model.js";
 import { accessLost, liveScope, scopeOf, useTarget } from "./use-coordinator.js";
 
 export type CoordinatorActionsState =
@@ -97,7 +108,23 @@ export function useCoordinatorActions(): CoordinatorActions {
   const generation = useSubscriptionGeneration();
   const authority = useAuthority();
   const stream = useNotifications();
-  const { epoch } = useTarget();
+  const { epoch, identity } = useTarget();
+  const workspaceId = identity?.workspaceId;
+  const instanceId = identity?.instanceId;
+  /**
+   * The connection this view is drawn for. A read names it, and the main process refuses the read
+   * unless it is the connection of the moment; the answer is drawn only if it was read under it.
+   * The identity is part of it: its first arrival enriches an epoch without moving the scope.
+   */
+  const expected = useMemo(
+    () =>
+      expectedActionsBinding(
+        epoch,
+        authority,
+        workspaceId !== undefined && instanceId !== undefined ? { workspaceId, instanceId } : undefined,
+      ),
+    [epoch, authority, workspaceId, instanceId],
+  );
   const bridge = window.orrery.coordinator;
   const support = useMemo(() => coordinatorActionsSupport(connection.methods), [connection.methods]);
   const readable = support.read && bridge?.actionsList !== undefined;
@@ -149,9 +176,22 @@ export function useCoordinatorActions(): CoordinatorActions {
     if (access === undefined || !bridge?.actionsList) return;
     let live = true;
     const at: Ticket = { scope: access, reads: reads.current };
-    void bridge.actionsList({ status: ["proposed"], limit: COORDINATOR_ACTIONS_LIST_MAX }).then((answer) => {
+    const list = { status: ["proposed" as const], limit: COORDINATOR_ACTIONS_LIST_MAX };
+    // With no grant there is nothing to bind to: the main process refuses, and that is said.
+    void bridge.actionsList(expected ? { ...list, expected } : list).then((answer) => {
       if (!live || !admits(at)) return;
       if (!answer.ok && accessLost(answer.error)) return refused(access, answer.error);
+      /* Read on another connection than this view's: the main process has moved and this view has
+         not been told yet. Nothing of it is drawn here; the connection update that follows moves
+         the scope (or the identity) and reads again. Refused by the main process for the same
+         reason, or answered under a binding that is not the one asked for, the same holds. */
+      if (
+        expected !== undefined &&
+        (answer.ok
+          ? !sameActionsBinding(answer.result.binding, expected)
+          : answer.error.details?.["reason"] === "binding-changed")
+      )
+        return setReadOf({ scope: access, state: LOADING });
       setReadOf({
         scope: access,
         state: answer.ok
@@ -169,7 +209,7 @@ export function useCoordinatorActions(): CoordinatorActions {
     return () => {
       live = false;
     };
-  }, [access, bridge, attempt, admits, refused]);
+  }, [access, expected, bridge, attempt, admits, refused]);
 
   useEffect(() => {
     if (access === undefined) return;

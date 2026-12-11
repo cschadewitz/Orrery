@@ -29,6 +29,27 @@ import type { AlertItem, CoordinatorActionsBinding } from "../../../src/bridge.j
  */
 export type BoundCoordinatorAction = CoordinatorActionDetailView & { binding: CoordinatorActionsBinding };
 
+/**
+ * Exactly the same connection: every field present on one is present and equal on the other. The
+ * renderer accepts a list only when the binding it was read under is the one its view expected.
+ */
+export const sameActionsBinding = (a: CoordinatorActionsBinding, b: CoordinatorActionsBinding): boolean =>
+  a.epoch === b.epoch && a.grant === b.grant && a.workspaceId === b.workspaceId && a.instanceId === b.instanceId;
+
+/** The binding a view is drawn for, or none while it has no grant to bind to. */
+export function expectedActionsBinding(
+  epoch: number,
+  grant: number | undefined,
+  identity: { workspaceId: string; instanceId: string } | undefined,
+): CoordinatorActionsBinding | undefined {
+  if (grant === undefined) return undefined;
+  return {
+    epoch,
+    grant,
+    ...(identity ? { workspaceId: identity.workspaceId, instanceId: identity.instanceId } : {}),
+  };
+}
+
 /** What the focused daemon answers of the action gate, from `hello.methods`. */
 export interface CoordinatorActionsSupport {
   /** It lists the caller's actions with their arguments: cards can be drawn. */

@@ -17,6 +17,7 @@ import {
   type CoordinatorThreadView,
 } from "@orrery/protocol";
 import type { ConnectionSnapshot } from "../../src/bridge.js";
+import type { DaemonTargetSnapshot } from "../../src/daemon-connection.js";
 import { coordinatorUrl } from "../src/route-table.js";
 import { actionAlertItems, actionOutcome, argRows, mirroredInput } from "../src/coordinator/actions-model.js";
 import { HELLO, INPUTS } from "./fixtures.js";
@@ -106,6 +107,8 @@ const connection = (methods: readonly string[], extra: Partial<ConnectionSnapsho
   orreryVersion: HELLO.orreryVersion,
   capabilities: HELLO.capabilities,
   methods: [...(HELLO.methods ?? []), ...methods],
+  // A grant: the main process binds an action read to it, and refuses one with none (#1886).
+  authority: 1,
   ...extra,
 });
 
@@ -117,10 +120,12 @@ function mount(
   actions: CoordinatorActionDetailView[] = [ACT_1],
   thread: CoordinatorThreadView = THREAD_VIEW,
   methods: readonly string[] = METHODS,
+  target?: NonNullable<FakeBridge["bridge"]["daemonConnection"]>,
 ): void {
   stubMatchMedia(1440);
   pendingActions = [...actions];
   fake = installBridge({ connection: connection(methods) });
+  if (target) fake.bridge.daemonConnection = target;
   teardown.push(fake.install());
   fake.script({
     // Nothing else waits, so any count on screen beyond zero is the actions'.
@@ -435,7 +440,7 @@ describe("a decision bound to the connection its card was read on", () => {
       fireEvent.click(within(card).getByRole("button", { name: button }));
       await waitFor(() => expect(sent).toHaveBeenCalledTimes(1));
       // The decision carried the binding its list was read under, and was refused by it.
-      expect(sent.mock.calls[0]![0].binding).toEqual({ epoch: 0, grant: 0 });
+      expect(sent.mock.calls[0]![0].binding).toEqual({ epoch: 0, grant: 1 });
       expect(await sent.mock.results[0]!.value).toMatchObject({
         ok: false,
         error: { code: "COORDINATOR_INVALID", details: { reason: "binding-changed" } },
@@ -460,5 +465,108 @@ describe("a decision bound to the connection its card was read on", () => {
     fireEvent.click(within(card).getByRole("button", { name: "Deny" }));
     expect(await within(s).findByText(/read from another daemon or under another grant/)).toBeTruthy();
     await waitFor(() => expect(reads()).toBeGreaterThan(before));
+  });
+});
+
+/**
+ * The renderer hears of a switch by a pushed update. For a moment main is on the new connection
+ * while this view still draws the old one: a read started then must not draw the new connection's
+ * actions under the old view (review of #2137).
+ */
+describe("a list read for the connection this view is drawn for", () => {
+  /** The preload's daemon target, whose update reaches the renderer only when the test delivers it. */
+  function delayedTarget() {
+    const listeners = new Set<(target: DaemonTargetSnapshot) => void>();
+    let snapshot: DaemonTargetSnapshot = { ...authoritativeDaemonTarget().read(), epoch: 1 };
+    const bridge: NonNullable<FakeBridge["bridge"]["daemonConnection"]> = {
+      ...authoritativeDaemonTarget(),
+      read: () => snapshot,
+      subscribe: (listener) => {
+        listeners.add(listener);
+        return () => {
+          listeners.delete(listener);
+        };
+      },
+    };
+    return {
+      bridge,
+      /** The connection update, arriving late. */
+      deliver(next: DaemonTargetSnapshot) {
+        snapshot = next;
+        for (const listener of [...listeners]) listener(snapshot);
+      },
+      read: () => snapshot,
+    };
+  }
+  const B = { epoch: 2, identity: { workspaceId: "workspace-b", instanceId: "daemon-b" } };
+  const lists = () => fake.calls.filter((c) => c.method === "coordinator.actions.list").length;
+
+  it("main has switched, the update is delayed: a read started in between reaches no daemon and draws nothing", async () => {
+    const target = delayedTarget();
+    mount([ACT_1], THREAD_VIEW, METHODS, target.bridge);
+    const s = await section();
+    const card = await within(s).findByRole("alert");
+    expect(within(card).queryByText("second")).toBeNull();
+    // Main moves to B, whose pending action is another; the renderer has not been told.
+    pendingActions = [ACT_2];
+    fake.mainActionsConnection({ epoch: B.epoch, grant: 1, identity: B.identity });
+    const before = lists();
+    act(() => changed());
+    await waitFor(() => expect(within(s).queryAllByRole("alert")).toHaveLength(0));
+    // The read named the old view's binding, and was refused before a daemon was selected.
+    expect(lists()).toBe(before);
+    expect(within(s).queryByText("second")).toBeNull();
+    expect(within(s).getByText(/Reading the coordinator/)).toBeTruthy();
+    // The update lands: the view is B's now, and B's read is drawn, bound to B.
+    fake.mainActionsConnection(undefined);
+    act(() => target.deliver({ ...target.read(), ...B }));
+    const onB = await within(s).findByRole("alert");
+    expect(within(onB).getByText("second")).toBeTruthy();
+    expect(lists()).toBe(before + 1);
+    const coordinator = window.orrery.coordinator!;
+    const sent = vi.spyOn(coordinator, "actionsDecide");
+    fireEvent.click(within(onB).getByRole("button", { name: "Deny" }));
+    await waitFor(() => expect(sent).toHaveBeenCalledTimes(1));
+    expect(sent.mock.calls[0]![0].binding).toEqual({
+      epoch: 2,
+      grant: 1,
+      workspaceId: "workspace-b",
+      instanceId: "daemon-b",
+    });
+  });
+
+  it("names the view's binding in the read, and draws no answer read under another", async () => {
+    const target = delayedTarget();
+    mount([ACT_1], THREAD_VIEW, METHODS, target.bridge);
+    const s = await section();
+    await within(s).findByRole("alert");
+    const coordinator = window.orrery.coordinator!;
+    const list = vi.spyOn(coordinator, "actionsList");
+    // An answer read under B, though this view asked for A: whatever let it through, it is not drawn.
+    list.mockResolvedValueOnce({
+      ok: true,
+      result: { actions: [ACT_2], total: 1, asOf: LATER, binding: { epoch: B.epoch, grant: 1, ...B.identity } },
+    });
+    act(() => changed());
+    await waitFor(() => expect(list).toHaveBeenCalledTimes(1));
+    expect(list.mock.calls[0]![0]).toMatchObject({
+      expected: { epoch: 1, grant: 1, workspaceId: "workspace", instanceId: "daemon" },
+    });
+    await waitFor(() => expect(within(s).queryAllByRole("alert")).toHaveLength(0));
+    expect(within(s).queryByText("second")).toBeNull();
+    expect(within(s).getByText(/Reading the coordinator/)).toBeTruthy();
+  });
+
+  it("reads again when the identity first arrives for the same epoch", async () => {
+    const target = delayedTarget();
+    const { identity: _identity, ...unidentified } = target.read();
+    target.deliver(unidentified);
+    mount([ACT_1], THREAD_VIEW, METHODS, target.bridge);
+    const s = await section();
+    await within(s).findByRole("alert");
+    const before = lists();
+    act(() => target.deliver({ ...unidentified, identity: { workspaceId: "workspace", instanceId: "daemon" } }));
+    await waitFor(() => expect(lists()).toBe(before + 1));
+    await within(s).findByRole("alert");
   });
 });

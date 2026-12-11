@@ -283,6 +283,15 @@ export type CoordinatorActionsListAnswer = import("@orrery/protocol").Coordinato
   binding: CoordinatorActionsBinding;
 };
 
+/**
+ * `coordinator.actions.list`'s params over the bridge: the daemon's, and the binding of the view
+ * that asks. The main process refuses the read, before it picks a daemon, unless that is exactly
+ * the connection of the moment.
+ */
+export type BoundCoordinatorActionsListParams = Partial<import("@orrery/protocol").CoordinatorActionsListParams> & {
+  expected: CoordinatorActionsBinding;
+};
+
 /** A decision over the bridge: the daemon's params, and the binding of the card it was made on. */
 export type BoundCoordinatorActionsDecideParams = import("@orrery/protocol").CoordinatorActionsDecideParams & {
   binding: CoordinatorActionsBinding;
@@ -545,10 +554,12 @@ export interface OrreryBridge {
     ) => Promise<BridgeResult<import("@orrery/protocol").CoordinatorCancelTurnResult>>;
     /**
      * The caller's actions with their exact arguments (#1886, protocol 2.85), and the connection
-     * they were read on. Arguments are the agent's data: the renderer draws them inert, as text.
+     * they were read on. A read names the binding of the view that asks (`expected`), and is
+     * refused unless that is the connection of the moment. Arguments are the agent's data: the
+     * renderer draws them inert, as text.
      */
     actionsList: (
-      params?: Partial<import("@orrery/protocol").CoordinatorActionsListParams>,
+      params?: Partial<BoundCoordinatorActionsListParams>,
     ) => Promise<BridgeResult<CoordinatorActionsListAnswer>>;
     /**
      * Approve (naming the digest the card showed) or deny one action, on the connection the card

@@ -15,6 +15,13 @@
  * malformed binding, or any field that differs is a refusal, `COORDINATOR_INVALID` with reason
  * `binding-changed`, and nothing is sent. A list read whose binding moved while it was in flight is
  * refused the same way, so its actions are never drawn under the new one.
+ *
+ * **A read names the connection its view is on.** The renderer learns of a switch by a pushed
+ * update, so for a moment the main process can be on the new connection while the renderer still
+ * draws the old one. A list started in that interval would otherwise be read on the new daemon and
+ * drawn under the old view. So `coordinator.actions.list` carries `expected`, the binding of the
+ * view that asked, and is refused before a client is selected unless it is exactly the connection
+ * of the moment; the renderer also compares the answer's binding with the one it expected.
  */
 import type {
   CoordinatorActionsDecideParams,
@@ -87,18 +94,26 @@ function parseBinding(value: unknown): CoordinatorActionsBinding | undefined {
 const NO_GRANT = "The app has no current grant on this daemon; read the actions again after it reconnects";
 const MOVED = "This card was read from another daemon or under another grant; read the actions again";
 
+const ELSEWHERE =
+  "This view was drawn for another daemon or another grant than the app is on now; read the actions again";
+
 /**
  * Read the pending actions, with the binding they were read under. The binding is taken before the
- * client is selected and checked again when the answer arrives.
+ * client is selected, must be exactly the `expected` binding of the view that asked (fail closed:
+ * a missing or malformed one is refused too), and is checked again when the answer arrives.
+ * `expected` is not sent to the daemon (its params are strict).
  */
 export async function listBound(
   source: BindingSource,
   client: () => ActionsClient,
-  params: Partial<CoordinatorActionsListParams>,
+  params: Partial<CoordinatorActionsListParams> & { expected?: unknown },
 ): Promise<CoordinatorActionsListResult & { binding: CoordinatorActionsBinding }> {
   const binding = currentBinding(source);
   if (binding === undefined) throw new BindingRefusal(NO_GRANT);
-  const result = await client().coordinatorActionsList(params);
+  const expected = parseBinding(params?.expected);
+  if (expected === undefined || !sameBinding(expected, binding)) throw new BindingRefusal(ELSEWHERE);
+  const { expected: _expected, ...list } = params;
+  const result = await client().coordinatorActionsList(list);
   const now = currentBinding(source);
   if (now === undefined || !sameBinding(binding, now)) throw new BindingRefusal(MOVED);
   return { ...result, binding };
