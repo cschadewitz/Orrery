@@ -8,7 +8,12 @@ import { join } from "node:path";
 import { promisify } from "node:util";
 import type { FeedbackEffectIntent } from "@orrery/core";
 import { createBareRemote, type BareRemote } from "@orrery/testing/bare-remote";
-import type { FeedbackPushIntent, GitRunner } from "../src/triggers/publish/git-publisher.js";
+import type {
+  FeedbackPushAuthority,
+  FeedbackPushIntent,
+  GitPushTarget,
+  GitRunner,
+} from "../src/triggers/publish/git-publisher.js";
 import { spawnGit } from "../src/triggers/publish/git-publisher.js";
 
 const exec = promisify(execFile);
@@ -81,4 +86,30 @@ export function spyGit(
     return replaced === undefined ? result : { ...result, code: replaced };
   };
   return { git, calls, count: (sub) => calls.filter((c) => c.args[0] === sub).length };
+}
+
+/** The authority the binding of `publishFixture` grants: repository 42, revision 1, its branch. */
+export function grantedAuthority(remoteUrl: string): FeedbackPushAuthority {
+  return { repositoryId: 42, bindingRevision: 1, remoteUrl, ref: "refs/heads/feature" };
+}
+
+/**
+ * A push target under binding revision 1 whose authority is `now()` at each read (the granted one
+ * by default), counting the reads.
+ */
+export function pushTarget(
+  remoteUrl: string,
+  objectsDir: string,
+  now: () => FeedbackPushAuthority | undefined = () => grantedAuthority(remoteUrl),
+): GitPushTarget & { reads: () => number } {
+  let reads = 0;
+  return {
+    objectsDir,
+    bindingRevision: 1,
+    authority: async () => {
+      reads++;
+      return now();
+    },
+    reads: () => reads,
+  };
 }

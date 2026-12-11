@@ -17,7 +17,15 @@ import {
   type FeedbackEffectOutbox,
 } from "@orrery/store";
 import { GitPublisher, publisherGitEnv, type GitRunner } from "../src/triggers/publish/git-publisher.js";
-import { commitIn, publishFixture, pushIntent, spyGit, type PublishFixture } from "./feedback-git-publisher-fixture.js";
+import {
+  commitIn,
+  grantedAuthority,
+  publishFixture,
+  pushIntent,
+  pushTarget,
+  spyGit,
+  type PublishFixture,
+} from "./feedback-git-publisher-fixture.js";
 
 const exec = promisify(execFile);
 const cleanup: (() => Promise<unknown>)[] = [];
@@ -32,7 +40,7 @@ async function setUp(git?: GitRunner) {
   cleanup.push(() => rm(scratchRoot, { recursive: true, force: true }));
   const outbox: FeedbackEffectOutbox = new EffectOutbox(new InMemoryDurableInbox(FeedbackEffectRecordSchema));
   const publisher = new GitPublisher({ outbox, outboxId: "github-42", scratchRoot, ...(git ? { git } : {}) });
-  const target = { remoteUrl: f.remote.url, objectsDir: f.objectsDir };
+  const target = pushTarget(f.remote.url, f.objectsDir);
   return { f, outbox, publisher, target, scratchRoot };
 }
 const headOf = (f: PublishFixture) => f.remote.head("feature");
@@ -109,9 +117,9 @@ describe("feedback git publisher", () => {
   });
 
   it("refuses a remote URL that carries credentials or another transport, recording nothing", async () => {
-    const { f, outbox, publisher, target } = await setUp();
+    const { f, outbox, publisher } = await setUp();
     for (const remoteUrl of ["https://user:pw@github.test/o/r.git", "ssh://git@github.test/o/r.git", "not a url"])
-      await expect(publisher.publish(f.intent, { ...target, remoteUrl })).rejects.toMatchObject({
+      await expect(publisher.publish(f.intent, pushTarget(remoteUrl, f.objectsDir))).rejects.toMatchObject({
         code: "CONFIG_INVALID",
       });
     expect(await outbox.list("github-42")).toEqual([]);
@@ -127,7 +135,7 @@ describe("feedback git publisher", () => {
       { ...f.intent, ref: "refs/tags/v1" },
     ])
       await expect(publisher.publish(bad, target)).rejects.toMatchObject({ code: "INBOX_INVALID" });
-    await expect(publisher.publish(f.intent, { ...target, remoteUrl: "--upload-pack=x" })).rejects.toMatchObject({
+    await expect(publisher.publish(f.intent, pushTarget("--upload-pack=x", f.objectsDir))).rejects.toMatchObject({
       code: "CONFIG_INVALID",
     });
     expect(spy.calls).toEqual([]);
@@ -257,5 +265,166 @@ describe("feedback git publisher", () => {
     expect(await outbox.list("github-42")).toEqual([]);
     expect(spy.calls).toEqual([]);
     expect(await headOf(f)).toBe(f.head);
+  });
+
+  describe("authority and lease at the effect boundary", () => {
+    it("holds a new intent whose authority names another repository, contacting nothing", async () => {
+      const spy = spyGit();
+      const { f, outbox, publisher } = await setUp(spy.git);
+      const elsewhere = pushTarget(f.remote.url, f.objectsDir, () => ({
+        ...grantedAuthority(f.remote.url),
+        repositoryId: 43,
+      }));
+      expect(await publisher.publish(f.intent, elsewhere)).toMatchObject({
+        state: "held",
+        outcome: { reason: "repository-mismatch" },
+      });
+      expect(spy.calls).toEqual([]);
+      expect(await outbox.get("github-42", "push-1")).toMatchObject({ state: "held" });
+      expect(await headOf(f)).toBe(f.head);
+    });
+
+    it("holds a new intent under a changed binding revision, a refusal or another ref, pushing nothing", async () => {
+      const spy = spyGit();
+      const { f, publisher } = await setUp(spy.git);
+      const cases = [
+        [{ bindingRevision: 2 }, "binding-not-current"],
+        [{ refusal: "binding-disabled" as const }, "binding-disabled"],
+        [{ ref: "refs/heads/renamed" }, "protected-ref"],
+      ] as const;
+      for (const [i, [change, reason]] of cases.entries()) {
+        const target = pushTarget(f.remote.url, f.objectsDir, () => ({ ...grantedAuthority(f.remote.url), ...change }));
+        expect(await publisher.publish(pushIntent(f.head, f.candidate, `push-${i}`), target)).toMatchObject({
+          state: "held",
+          outcome: { reason },
+        });
+      }
+      expect(spy.count("push")).toBe(0);
+      expect(await headOf(f)).toBe(f.head);
+    });
+
+    it("rereads the authority right before the push: a change since the first read holds it", async () => {
+      const spy = spyGit();
+      const { f, publisher } = await setUp(spy.git);
+      for (const [i, change] of [{ bindingRevision: 2 }, { remoteUrl: `${f.remote.url}.other` }].entries()) {
+        let reads = 0;
+        const target = pushTarget(f.remote.url, f.objectsDir, () =>
+          ++reads === 1 ? grantedAuthority(f.remote.url) : { ...grantedAuthority(f.remote.url), ...change },
+        );
+        const result = await publisher.publish(pushIntent(f.head, f.candidate, `push-${i}`), target);
+        expect(result).toMatchObject({ state: "held" });
+        expect(reads).toBe(2);
+      }
+      expect(spy.count("push")).toBe(0);
+      expect(await headOf(f)).toBe(f.head);
+    });
+
+    it("never reads another repository for an open intent, and leaves the effect open", async () => {
+      const spy = spyGit();
+      const { f, outbox, publisher } = await setUp(spy.git);
+      await outbox.recordIntent("github-42", f.intent);
+      for (const now of [() => undefined, () => ({ ...grantedAuthority(f.remote.url), repositoryId: 43 })]) {
+        const result = await publisher.reconcile(f.intent, pushTarget(f.remote.url, f.objectsDir, now));
+        expect(result).toMatchObject({ state: "pending" });
+        expect(result.blocked).toMatch(/binding-not-current|repository-mismatch/);
+      }
+      expect(spy.calls).toEqual([]);
+      expect(await outbox.get("github-42", "push-1")).toMatchObject({ state: "pending" });
+    });
+
+    it("reconciles an open intent read-only once its binding changed: never pushed again", async () => {
+      const spy = spyGit();
+      const { f, outbox, publisher } = await setUp(spy.git);
+      await outbox.recordIntent("github-42", f.intent);
+      await outbox.recordOutcome("github-42", {
+        v: 1,
+        kind: "push",
+        effectId: "push-1",
+        outcome: "uncertain",
+        reason: "effect-uncertain",
+        at: "2026-12-10T00:00:01.000Z",
+      });
+      const disabled = pushTarget(f.remote.url, f.objectsDir, () => ({
+        ...grantedAuthority(f.remote.url),
+        bindingRevision: 2,
+        refusal: "binding-disabled",
+      }));
+      // The remote still names the expected head: not applied, and not retried without authority.
+      expect(await publisher.reconcile(f.intent, disabled)).toMatchObject({
+        state: "uncertain",
+        blocked: "binding-disabled",
+      });
+      expect(spy.count("ls-remote")).toBe(1);
+      expect(spy.count("push")).toBe(0);
+      // A push that did land is still settled by the read, under any authority that names the repository.
+      await exec("git", ["push", "-q", f.remote.url, `${f.candidate}:refs/heads/feature`], {
+        cwd: f.clone,
+        env: f.remote.env,
+      });
+      expect(await publisher.reconcile(f.intent, disabled)).toMatchObject({
+        state: "success",
+        outcome: { remoteHead: f.candidate },
+      });
+      expect(spy.count("push")).toBe(0);
+    });
+
+    it("refuses the push when the outbox fence moved after the intent, leaving it pending", async () => {
+      const inbox = new InMemoryDurableInbox(FeedbackEffectRecordSchema);
+      const outbox: FeedbackEffectOutbox = new EffectOutbox(inbox);
+      const mine = await inbox.acquireFence("github-42", "publisher-a");
+      const spy = spyGit({
+        before: async (sub) => {
+          // Another daemon takes the lease once the intent is durable, before git pushes.
+          if (sub === "update-ref" && (await outbox.get("github-42", "push-1")))
+            await inbox.acquireFence("github-42", "publisher-b");
+        },
+      });
+      const f = await publishFixture();
+      cleanup.push(() => f.remote.close());
+      const scratchRoot = await mkdtemp(join(tmpdir(), "orrery-publisher-"));
+      cleanup.push(() => rm(scratchRoot, { recursive: true, force: true }));
+      const publisher = new GitPublisher({
+        outbox,
+        outboxId: "github-42",
+        scratchRoot,
+        git: spy.git,
+        writeOptions: () => ({ fence: mine }),
+      });
+      await expect(publisher.publish(f.intent, pushTarget(f.remote.url, f.objectsDir))).rejects.toMatchObject({
+        code: "REVISION_STALE",
+        details: { reason: "fence-stale" },
+      });
+      expect(spy.count("push")).toBe(0);
+      expect(await outbox.get("github-42", "push-1")).toMatchObject({ state: "pending" });
+      expect(await headOf(f)).toBe(f.head);
+    });
+
+    it("refuses the push when the caller's lease guard fails at the boundary", async () => {
+      let leased = true;
+      const spy = spyGit({
+        before: (sub) => {
+          if (sub === "update-ref") leased = spy.calls.filter((c) => c.args[0] === "update-ref").length < 3;
+        },
+      });
+      const f = await publishFixture();
+      cleanup.push(() => f.remote.close());
+      const scratchRoot = await mkdtemp(join(tmpdir(), "orrery-publisher-"));
+      cleanup.push(() => rm(scratchRoot, { recursive: true, force: true }));
+      const outbox: FeedbackEffectOutbox = new EffectOutbox(new InMemoryDurableInbox(FeedbackEffectRecordSchema));
+      const publisher = new GitPublisher({
+        outbox,
+        outboxId: "github-42",
+        scratchRoot,
+        git: spy.git,
+        writeOptions: () => ({
+          guard: () => {
+            if (!leased) throw new Error("publisher lease lost");
+          },
+        }),
+      });
+      await expect(publisher.publish(f.intent, pushTarget(f.remote.url, f.objectsDir))).rejects.toThrow(/lease lost/);
+      expect(spy.count("push")).toBe(0);
+      expect(await outbox.get("github-42", "push-1")).toMatchObject({ state: "pending" });
+    });
   });
 });
