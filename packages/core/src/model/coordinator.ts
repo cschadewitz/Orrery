@@ -260,6 +260,12 @@ export const CoordinatorEventSchema = z.discriminatedUnion("type", [
       effect: CoordinatorActionEffectSchema,
       argsDigest: CoordinatorDigestSchema,
       /**
+       * When the daemon stored more than the agent's call (an answer carries the input it answers
+       * under `pending`, #1889): the digest of the call as the agent made it, which is the call's
+       * `argsDigest`. `argsDigest` then hashes the whole of `args`. Absent: they are the same.
+       */
+      callArgsDigest: CoordinatorDigestSchema.optional(),
+      /**
        * The arguments `argsDigest` hashes, as the agent gave them: what the person sees and approves,
        * and what the daemon calls with. Absent only in a journal written before the gate executed
        * anything; such an action can be denied or expire, never run.

@@ -576,6 +576,24 @@ operation, scope, resource and run-ownership check. A run it starts is the appro
 or make such an answer, reading the input's kind from this daemon's own record, and
 `inputs.answer` refuses any call that carries a coordinator `via` for a `permission` input.
 
+An answer through the coordinator (`respond_to_approval`, `revise_input`, both `ask-always`; #1889)
+carries only the person's own choice. At the proposal the gateway reads the input from this
+daemon's own record (`inputs.list`, as the owner) and stores it in the action's arguments under
+`pending`, beside the agent's exact call: the question, its options or form, its live turn or
+revision boundary, the link to its card in Attention (`orrery://gate/<inputId>`), the agent's
+answer marked as the coordinator's suggestion, and a fingerprint of the input. `argsDigest` covers
+all of it, so the approval binds the answer to that exact input; the journal also records the
+digest of the agent's call (`callArgsDigest`), which is the call's own. Refused at the proposal and
+again when the call is made, failing closed when the input cannot be read: a `permission` input
+(with the link to its card, for the person to answer there); any "always" or remembered answer (an
+`always` field, or an option whose id or label reads as one); an input no longer open (`INPUT_CLOSED`,
+including a live question whose turn ended: never answered late); an input asked again or changed
+since the proposal (`INPUT_CHANGED`: another step attempt, live invocation or revision token, other
+options); and a live question held by another daemon instance or whose owner is unavailable
+(`INPUT_NOT_OWNED`). An approved answer refused at the call is recorded `failed` with that code,
+and the agent is told it was not applied. Made, the answer is the approver's own `human.answered`,
+with `via`.
+
 Every action record is appended durably (flushed with its directory) under a key derived from the
 action id before anything depends on it: the approval before the call starts, `action.started`
 (with the call's idempotency key, `coordinator:<actionId>`, which replaces any retry key the agent

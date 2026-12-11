@@ -424,8 +424,21 @@ describe("the gateway's action seams (#1885)", () => {
         if (method === "operator.discover") return reads.discover();
         if (method === "inputs.list")
           return {
-            inputs: (options.permissionAsks ?? []).map((id) => ({ id, kind: "permission" })),
+            inputs: (options.permissionAsks ?? []).map((id) => ({
+              id,
+              kind: "permission",
+              question: "Run the tests?",
+              options: [{ id: "allow", label: "Allow" }],
+              context: {},
+              runId: "run-gate",
+              runName: "gate",
+              stepRunId: "s1",
+              requestedAt: new Date(0).toISOString(),
+              waitingMs: 0,
+              artifacts: [],
+            })),
             waiting: 0,
+            asOf: new Date(0).toISOString(),
           };
         throw new OrreryError("NOT_SUPPORTED", method);
       },
@@ -455,6 +468,7 @@ describe("the gateway's action seams (#1885)", () => {
     expect(await g.call(OWNER, "respond_to_approval", answer)).toMatchObject({
       outcome: "denied",
       code: "AUTH_FORBIDDEN",
+      refs: ["orrery://gate/req_1"],
     });
     expect(await g.execute(OWNER, "respond_to_approval", answer, via, () => true)).toMatchObject({
       outcome: "failed",
@@ -466,16 +480,17 @@ describe("the gateway's action seams (#1885)", () => {
 
   it("gates a change instead of making it, and makes it later only with the daemon's target and key", async () => {
     const { g, made } = real({});
-    expect(await g.call(OWNER, "respond_to_approval", answer)).toEqual({
+    const cancel = { runId: "run-gate", reason: "stale" };
+    expect(await g.call(OWNER, "cancel_run", cancel)).toEqual({
       outcome: "gated",
-      tool: "respond_to_approval",
+      tool: "cancel_run",
       effect: "mutate",
-      method: "operator.answer",
+      method: "operator.cancel",
     });
     expect(made).toEqual([]);
-    const done = await g.execute(OWNER, "respond_to_approval", answer, via, () => true);
+    const done = await g.execute(OWNER, "cancel_run", cancel, via, () => true);
     expect(done).toMatchObject({ outcome: "ok", made: true, receipt: "run-gate" });
-    expect(made).toEqual([{ method: "operator.answer", params: { ...answer, target }, via }]);
+    expect(made).toEqual([{ method: "operator.cancel", params: { ...cancel, target }, via }]);
   });
 
   it("refuses the call when the approver may no longer act, before reaching the method", async () => {
