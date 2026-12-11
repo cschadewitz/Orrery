@@ -30,6 +30,10 @@
  *   requires token mode, `X-Forwarded-Proto: https`, refuses Funnel requests, can require an
  *   app capability that serve forwards, and never applies the loopback `Host` rule (serve sends
  *   `Host: localhost` to a Unix backend). The bearer credential remains the only identity.
+ * - **The proxy socket is the same listener** (#1863), opened for a TLS-terminating sidecar
+ *   when the daemon runs in a container (a Tailscale or Caddy container sharing the socket's
+ *   directory). The same rules apply, without the app capability gate: a proxy other than
+ *   `tailscale serve` does not strip a client's copy of that header.
  */
 import type { IncomingMessage } from "node:http";
 import { isIP } from "node:net";
@@ -78,8 +82,13 @@ export interface LoopbackAuthOptions extends CommonAuthOptions {
 
 export type DaemonAuthOptions = TokenAuthOptions | LoopbackAuthOptions;
 
-/** The extra rules of the tailnet ingress listener (#1644). Absent: the ordinary TCP listener. */
+/**
+ * The extra rules of the tailnet ingress listener (#1644), and of the proxy socket that
+ * generalizes it (#1863). Absent: the ordinary TCP listener.
+ */
 export interface TailnetIngressProfile {
+  /** What the listener is called in a refusal: "tailnet ingress" (the default) or "proxy socket". */
+  label?: string | undefined;
   /**
    * When set, a request must carry this capability in `Tailscale-App-Capabilities`, which
    * `tailscale serve --accept-app-caps <name>` writes from the tailnet policy and strips from
@@ -147,7 +156,8 @@ export function validateDeployment(
 
 /** Refuse an ingress listener the policy cannot carry, before its socket is opened. */
 export function validateIngress(auth: DaemonAuthOptions, profile: TailnetIngressProfile): void {
-  if (auth.mode !== "token") throw new DaemonSecurityError("the tailnet ingress listener needs token authentication");
+  const label = profile.label ?? "tailnet ingress";
+  if (auth.mode !== "token") throw new DaemonSecurityError(`the ${label} listener needs token authentication`);
   if (profile.appCapability !== undefined && !APP_CAPABILITY.test(profile.appCapability))
     throw new DaemonSecurityError(
       `app capability '${profile.appCapability}' is not a '<domain>/<name>' capability name`,

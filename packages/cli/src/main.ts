@@ -39,6 +39,7 @@ const OPTIONS = {
   "trusted-proxy": { type: "string", multiple: true },
   "tailnet-ingress": { type: "string" },
   "tailnet-app-capability": { type: "string" },
+  "proxy-socket": { type: "string" },
   "allow-origin": { type: "string", multiple: true },
   "unauthenticated-loopback": { type: "boolean" },
   preset: { type: "string" },
