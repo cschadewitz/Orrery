@@ -81,6 +81,7 @@ import { remotesModel, type RemotesSource } from "./delegation/remotes-model.js"
 import { memoryModel, type MemoryModelOptions } from "./memory-model.js";
 import { sessionBearer, sessionRpc, sessionRpcRefusal, type SessionRpcOptions } from "./session-rpc.js";
 import { peersModel, type PeersModelOptions } from "./peers-model.js";
+import { peerBridgeModel } from "./delegation/peer-bridge-remote.js";
 import type { JudgeKeyState } from "@orrery/protocol";
 import {
   HostResourceReadModel,
@@ -827,6 +828,24 @@ export async function startDaemon(opts: DaemonOptions): Promise<DaemonHandle> {
       });
     ctx.peers = peersModel({ ...opts.peersSource, run });
     if (opts.peerSteer) ctx.peerSteer = opts.peerSteer;
+    if (identity) {
+      const workspaceId = identity.workspaceId;
+      ctx.peerBridge = peerBridgeModel({
+        service: opts.peersSource.service,
+        workspaceId,
+        rootOf: async (runId) => {
+          // Up the tree to its root; bounded, as a corrupt log must not loop.
+          let current = runId;
+          for (let depth = 0; depth < 64; depth += 1) {
+            const found = await run(current);
+            if (!found) return depth === 0 ? undefined : current;
+            if (!found.parentRunId) return current;
+            current = found.parentRunId;
+          }
+          return undefined;
+        },
+      });
+    }
   }
   if (opts.hostResourceSource && identity && auth.mode === "token") {
     const resources = new HostResourceReadModel(identity, opts.hostResourceSource);

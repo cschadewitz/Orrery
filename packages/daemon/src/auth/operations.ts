@@ -357,6 +357,17 @@ export const OPERATIONS: Readonly<Record<string, OperationSpec>> = {
   // delivery. A control of the run the step is in, audited; answered only with the flag on and for
   // a step whose node opted in to steering.
   "peers.steer": { permission: "runs.control", resource: "run", audit: "mutation" },
+  // 2.102: the delegation bridge's remote end (#376), a parent daemon's bridge acting on the
+  // delegated run's mailbox through mirrors only. A control of the run; the writes are audited.
+  "peers.bridge.participants": { permission: "runs.control", resource: "run" },
+  "peers.bridge.mirror": { permission: "runs.control", resource: "run", audit: "mutation" },
+  "peers.bridge.closeMirror": { permission: "runs.control", resource: "run", audit: "mutation" },
+  // A claim is the bridge's poll (a lease a confirm or a release settles): not audited each pass.
+  "peers.bridge.claim": { permission: "runs.control", resource: "run" },
+  "peers.bridge.confirm": { permission: "runs.control", resource: "run", audit: "mutation" },
+  "peers.bridge.release": { permission: "runs.control", resource: "run", audit: "mutation" },
+  "peers.bridge.send": { permission: "runs.control", resource: "run", audit: "mutation" },
+  "peers.bridge.counterparts": { permission: "runs.control", resource: "run" },
 
   // Store-wide subscriptions are open to any principal: each notification is gated on its own
   // (guard.ts `notificationGate`). A run-scoped one needs `runs.read` and the run.

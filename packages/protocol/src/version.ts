@@ -508,11 +508,15 @@ export type ProtocolVersion = z.infer<typeof ProtocolVersionSchema>;
 /**
  * 2.102 (#376, #1855, the same held block and flag) adds the delegation bridge and the stdio
  * shim's tool call. The bridge's remote end: `peers.bridge.participants`, `peers.bridge.mirror`,
- * `peers.bridge.closeMirror`, `peers.bridge.claim`, `peers.bridge.confirm`, `peers.bridge.release`
- * and `peers.bridge.send`, each under `runs.control` on the delegated run (the parent daemon's
- * enrolled principal admitted it) and answered only with the flag on, so a parent's
- * `DaemonSession` can mirror participants both ways and forward what waits for a mirror. The
- * `collaboration` admit field (`hello.admitFields` lists it, never inferred from the minor):
+ * `peers.bridge.closeMirror`, `peers.bridge.claim`, `peers.bridge.confirm`, `peers.bridge.release`,
+ * `peers.bridge.send` and `peers.bridge.counterparts`, each under `runs.control` on the delegated
+ * run (the parent daemon's enrolled principal admitted it) and answered only with the flag on, a
+ * peer service and control, so a parent's `DaemonSession` can mirror participants both ways and
+ * forward what waits for a mirror. The caller acts only as one of the bridge's registered mirrors
+ * (any other participant is `PEER_NOT_FOUND`); `counterparts` lists forwarded copies' ids so a
+ * restarted parent threads replies again. The
+ * `collaboration` admit field (`hello.admitFields` lists it once a daemon registers from it, never
+ * inferred from the minor):
  * `{ group, workspaceId, scopeId }` on `runs.admit` for a delegated step in a collaboration group,
  * so the remote registers the delegated run's agents into a scope of its own that the parent
  * bridges. And `peers.tool.call`, which is not on `/rpc` at all: it is taken only on

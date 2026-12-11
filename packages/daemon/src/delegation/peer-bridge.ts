@@ -28,6 +28,8 @@
  * - **What does not cross.** Artifact references do not cross daemons in this release: they are
  *   dropped and the body says how many. `inReplyTo` and `threadId` are translated to the other
  *   side's ids when this bridge forwarded the message they name; otherwise they are left out.
+ *   The translation is read back from the journals when memory does not have it (a forwarded
+ *   copy's key names its original, `counterparts`), so it survives a restarted parent.
  *
  * Transport: a `PeerBridgeEnd` is what one side offers the pump. `localPeerBridgeEnd` serves it
  * over a `PeerService`; the remote end over the delegation connection is the protocol's (the
@@ -84,6 +86,21 @@ export interface PeerBridgeEnd {
   confirm(as: PeerCaller, claimId: string): Promise<void>;
   release(as: PeerCaller, claimId: string, mayHaveReached: boolean): Promise<void>;
   send(as: PeerCaller, input: PeerSendInput): Promise<PeerSendResult>;
+  /**
+   * Every forwarded copy this side admitted, as `[copy id, original id]`, read from its journal
+   * (the copy's key is `bridgedIdempotencyKey(original)`). Absent: the translation is in memory only.
+   */
+  counterparts?(): Promise<readonly (readonly [string, string])[]>;
+}
+
+/** The prefix of a forwarded copy's idempotency key; `refused:` follows it for a refusal's status. */
+const BRIDGE_KEY_PREFIX = "bridge:";
+
+/** The original a forwarded copy's key names, or undefined for any other key (a refusal's included). */
+export function bridgedOriginal(idempotencyKey: string): string | undefined {
+  if (!idempotencyKey.startsWith(BRIDGE_KEY_PREFIX)) return undefined;
+  const original = idempotencyKey.slice(BRIDGE_KEY_PREFIX.length);
+  return original.startsWith("refused:") ? undefined : original;
 }
 
 export interface LocalPeerBridgeEndOptions {
@@ -133,6 +150,20 @@ export function localPeerBridgeEnd(options: LocalPeerBridgeEndOptions): PeerBrid
     confirm: (as, claimId) => service.confirm(as, claimId),
     release: (as, claimId, mayHaveReached) => service.release(as, claimId, { mayHaveReached }),
     send: (as, input) => service.send(as, input),
+    counterparts: async () => {
+      const pairs: (readonly [string, string])[] = [];
+      let cursor: string | undefined;
+      for (let page = 0; page < 50; page++) {
+        const found = await service.messages(scope.scopeId, { limit: 200, ...(cursor ? { cursor } : {}) });
+        for (const m of found.items) {
+          const original = bridgedOriginal(m.envelope.idempotencyKey);
+          if (original) pairs.push([m.envelope.messageId, original]);
+        }
+        if (!found.nextCursor) break;
+        cursor = found.nextCursor;
+      }
+      return pairs;
+    },
   };
 }
 
@@ -162,7 +193,7 @@ export interface PeerBridge {
 
 /** The key a forwarded copy is admitted under: the original's id, so a repeat is a replay. */
 export function bridgedIdempotencyKey(messageId: string): string {
-  return `bridge:${messageId}`;
+  return `${BRIDGE_KEY_PREFIX}${messageId}`;
 }
 
 function dropNote(dropped: number): string {
@@ -172,6 +203,21 @@ function dropNote(dropped: number): string {
 export function createPeerBridge(options: PeerBridgeOptions): PeerBridge {
   /** Message ids across the bridge, both ways: a copy's id → its original's, and back. */
   const counterpart = new Map<string, string>();
+  /** Whether this pass already read the journals' copies (once per pass, only when memory misses). */
+  let recalled = false;
+  /** The other side's id for `messageId`: from memory, else from what the journals record. */
+  const translate = async (messageId: string | undefined): Promise<string | undefined> => {
+    if (!messageId) return undefined;
+    const known = counterpart.get(messageId);
+    if (known || recalled) return known;
+    recalled = true;
+    for (const end of [options.home, options.remote])
+      for (const [copy, original] of (await end.counterparts?.()) ?? []) {
+        counterpart.set(copy, original);
+        counterpart.set(original, copy);
+      }
+    return counterpart.get(messageId);
+  };
   let running: Promise<PeerBridgePass> | undefined;
 
   const ends = { home: options.home, remote: options.remote } as const;
@@ -273,8 +319,8 @@ export function createPeerBridge(options: PeerBridgeOptions): PeerBridge {
               }
               throw new BridgeRetry(`participant ${m.sender.participantId} is not mirrored yet`);
             }
-            const inReplyTo = m.inReplyTo ? counterpart.get(m.inReplyTo) : undefined;
-            const threadId = m.threadId ? counterpart.get(m.threadId) : undefined;
+            const inReplyTo = await translate(m.inReplyTo);
+            const threadId = await translate(m.threadId);
             const dropped = m.artifactRefs.length + m.droppedRefs;
             try {
               const sent = await ends[far].send(as, {
@@ -320,6 +366,7 @@ export function createPeerBridge(options: PeerBridgeOptions): PeerBridge {
   };
 
   const pass = async (): Promise<PeerBridgePass> => {
+    recalled = false;
     const tally: Tally = { mirrored: 0, closed: 0, forwarded: 0, replayed: 0, refused: 0 };
     try {
       const [homeAll, remoteAll] = await Promise.all([options.home.participants(), options.remote.participants()]);
