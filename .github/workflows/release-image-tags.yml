@@ -55,6 +55,11 @@ jobs:
     runs-on: ubuntu-24.04
     # Only for the feed's read-only key (ORRERY_FEED_READER_*), as in the feed watchdog.
     environment: feed-reader
+    # Never while GHCR retention deletes (#1867): the same queue as its delete job.
+    concurrency:
+      group: release-draft-writes
+      cancel-in-progress: false
+      queue: max
     timeout-minutes: 10
     permissions:
       contents: read

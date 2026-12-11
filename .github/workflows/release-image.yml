@@ -396,18 +396,35 @@ jobs:
     needs: [resolve, push, sign, attest, verify]
     runs-on: ubuntu-24.04
     timeout-minutes: 10
-    # The shared draft-writes queue: every job that rewrites a release's notes is in it.
+    # The shared draft-writes queue: every job that rewrites a release's notes is in it, and so is
+    # GHCR retention's delete job (#1867), so the image cannot be deleted while it is recorded.
     concurrency:
       group: release-draft-writes
       cancel-in-progress: false
       queue: max
     permissions:
       contents: write
+      packages: read
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           ref: ${{ github.sha }}
           persist-credentials: false
+
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+          package-manager-cache: false
+
+      # Retention never deletes a recorded image, but it may have deleted an unrecorded one with
+      # these bytes (a rerun of a stopped run) before this run pushed them. Then this run fails
+      # here, records nothing, and the reconcile builds the image again.
+      - name: The image is still in the registry
+        env:
+          REGISTRY_USER: ${{ github.actor }}
+          REGISTRY_TOKEN: ${{ github.token }}
+          INDEX: ${{ needs.push.outputs.index }}
+        run: node tools/docker/ghcr-retention.mjs present --image "$IMAGE" --digest "$INDEX"
 
       - name: Record the image
         env:
@@ -429,6 +446,11 @@ jobs:
       (needs.resolve.outputs.action == 'build' && needs.record.result == 'success')) }}
     runs-on: ubuntu-24.04
     timeout-minutes: 10
+    # Never while GHCR retention deletes (#1867): the same queue as its delete job.
+    concurrency:
+      group: release-draft-writes
+      cancel-in-progress: false
+      queue: max
     permissions:
       contents: read
       packages: write

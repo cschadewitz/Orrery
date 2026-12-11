@@ -5,7 +5,8 @@
  *
  *   node tools/docker/ghcr-retention.mjs collect --image ghcr.io/OWNER/NAME --repo OWNER/REPO --out listing.json
  *   node tools/docker/ghcr-retention.mjs plan --listing listing.json --out plan.json [--summary FILE]
- *   node tools/docker/ghcr-retention.mjs delete --plan plan.json [--summary FILE]
+ *   node tools/docker/ghcr-retention.mjs delete --image ghcr.io/OWNER/NAME --repo OWNER/REPO --plan plan.json [--summary FILE]
+ *   node tools/docker/ghcr-retention.mjs present --image ghcr.io/OWNER/NAME --digest sha256:INDEX
  *
  * `collect` reads (GH_TOKEN, REGISTRY_USER/REGISTRY_TOKEN): every version of the user-owned
  * package (id, digest, tags, times), each version's manifest (an index's children, an OCI
@@ -29,9 +30,16 @@
  * children). Versions in no group (a referrer whose subject is not in the package) are reported
  * and left alone.
  *
- * `delete` first re-reads every planned version and refuses the whole plan, deleting nothing, if
- * any is changed (other digest or tags); then deletes in the plan's order and stops at the first
- * failure. Every run writes what it chose or deleted to the job summary.
+ * `delete` first collects the package, its manifests and the releases again and plans them
+ * afresh: if any planned version would no longer be deleted (a new release record, a new kept
+ * index or referrer that holds it, a new tag) it refuses the whole plan and deletes nothing.
+ * Then it deletes in the plan's order, re-reading each version immediately before its delete,
+ * and stops at the first change or failure. It runs inside the release-draft-writes queue with
+ * every image record and tag writer (ghcr-retention.yml), so nothing names a version between the
+ * recheck and its delete. Every run writes what it chose or deleted to the job summary.
+ *
+ * `present` exits 0 when an image index and every manifest it lists are in the registry (the
+ * record job's check that retention has not deleted the image it is about to record).
  */
 import { appendFileSync, readFileSync, writeFileSync } from "node:fs";
 import { pathToFileURL } from "node:url";
@@ -282,24 +290,80 @@ export async function collect({ image, repo, api = github(), registry = new Regi
   return listing;
 }
 
-/** Delete PLAN's versions after checking every one is still as planned. Returns the deleted ids. */
-export async function remove(result, { image, api = github(), say = () => {}, done = new Set() }) {
-  const path = packagePath(image);
-  const current = new Map();
+/**
+ * What changed between the plan RESULT and FRESH, a plan of the package, releases and records as
+ * they are now: every planned version that is still there but that the fresh plan no longer
+ * deletes with the same digest and tags (a new release record, a new kept index or referrer, a
+ * new tag). Versions already gone are not drift (an interrupted run's), and neither is a version
+ * still deleted under another root (its group lost a member already deleted). Returns
+ * { drift: [lines], gone: Set(ids) }.
+ */
+export function driftOf(result, fresh, listing) {
+  const now = new Map(fresh.delete.map((item) => [item.id, item]));
+  const present = new Set(listing.versions.map((v) => v.id));
+  const drift = [];
+  const gone = new Set();
   for (const item of result.delete) {
-    const v = await api("GET", `${path}/versions/${item.id}`, { ok: [200, 404] });
-    const tags = [...(v?.metadata?.container?.tags ?? [])].sort();
-    if (v && (v.name !== item.digest || tags.join(",") !== item.tags.join(",")))
-      throw new Error(
-        `version ${item.id} changed since the plan (${v.name} tagged ${tags.join(", ") || "-"}); nothing deleted`,
+    if (!present.has(item.id)) {
+      gone.add(item.id);
+      continue;
+    }
+    const again = now.get(item.id);
+    const kept = fresh.kept.find((k) => k.root === item.root);
+    if (!again)
+      drift.push(
+        `${item.id} ${item.digest}: no longer deleted (${kept ? kept.reason : "now part of a kept image or tagged"})`,
       );
-    current.set(item.id, v);
+    else if (again.digest !== item.digest || again.tags.join(",") !== item.tags.join(","))
+      drift.push(`${item.id} ${item.digest}: now ${again.digest} tagged ${again.tags.join(", ") || "-"}`);
+  }
+  return { drift, gone };
+}
+
+/**
+ * Delete PLAN's versions. Before the first delete the whole protection graph is computed again
+ * from the package, its manifests and every release's records as they are now (READLISTING,
+ * `collect` by default), and the whole plan is refused, nothing deleted, if any planned version
+ * would no longer be deleted (driftOf). Then, immediately before each delete, that version is
+ * read again and the run stops if its digest or tags changed. The caller runs this inside the
+ * release-draft-writes queue, which every image record and tag writer is in, so nothing can
+ * name a version between the recheck and its delete. Returns the deleted ids.
+ */
+export async function remove(
+  result,
+  {
+    image,
+    repo,
+    api = github(),
+    registry,
+    now = new Date(),
+    readListing = () => collect({ image, repo, api, registry: registry ?? new Registry(image), now }),
+    say = () => {},
+    done = new Set(),
+  },
+) {
+  const path = packagePath(image);
+  if (result.delete.length) {
+    const listing = await readListing();
+    const { drift, gone } = driftOf(result, plan(listing, result.policy), listing);
+    if (drift.length)
+      throw new Error(
+        `the protection graph changed since the plan (listing of ${listing.collectedAt}); nothing deleted:\n${drift.join("\n")}`,
+      );
+    say(`rechecked against the package and releases of ${listing.collectedAt}: no drift`);
+    for (const id of gone) say(`${id}: already gone`);
   }
   for (const item of result.delete) {
-    if (!current.get(item.id)) {
+    const v = await api("GET", `${path}/versions/${item.id}`, { ok: [200, 404] });
+    if (!v) {
       say(`${item.id} ${item.digest}: already gone`);
       continue;
     }
+    const tags = [...(v.metadata?.container?.tags ?? [])].sort();
+    if (v.name !== item.digest || tags.join(",") !== item.tags.join(","))
+      throw new Error(
+        `version ${item.id} changed since the plan (${v.name} tagged ${tags.join(", ") || "-"}); stopped, ${done.size} deleted`,
+      );
     await api("DELETE", `${path}/versions/${item.id}`, { ok: [204] }).catch((error) => {
       if (error.status !== 403) throw error;
       throw new Error(
@@ -312,6 +376,24 @@ export async function remove(result, { image, api = github(), say = () => {}, do
   return done;
 }
 
+/**
+ * Whether the image index DIGEST and every manifest it lists can still be read from REGISTRY.
+ * Release (server image)'s record job asks this inside the release-draft-writes queue, so a
+ * record never names an image retention has deleted (that run fails, and its reconcile builds
+ * the image again).
+ */
+export async function present(registry, digest) {
+  const index = await registry.manifest(digest);
+  if (!index || index.digest !== digest) return { ok: false, note: `${digest} is not in the registry` };
+  const json = JSON.parse(index.raw.toString("utf8"));
+  for (const child of (json.manifests ?? []).map((m) => m.digest)) {
+    const found = await registry.manifest(child);
+    if (!found || found.digest !== child)
+      return { ok: false, note: `${digest} lists ${child}, which is not in the registry` };
+  }
+  return { ok: true, note: `${digest} and its ${(json.manifests ?? []).length} manifest(s) are in the registry` };
+}
+
 async function main() {
   const { positionals, values } = parseArgs({
     allowPositionals: true,
@@ -322,6 +404,7 @@ async function main() {
       listing: { type: "string" },
       plan: { type: "string" },
       summary: { type: "string" },
+      digest: { type: "string" },
     },
   });
   const say = (line) => process.stdout.write(`${line}\n`);
@@ -346,7 +429,7 @@ async function main() {
       const result = JSON.parse(readFileSync(values.plan, "utf8"));
       const done = new Set();
       try {
-        await remove(result, { image: values.image, say, done });
+        await remove(result, { image: values.image, repo: values.repo, say, done });
       } finally {
         summary(
           render(result, { title: `GHCR retention: ${done.size} of ${result.delete.length} version(s) deleted`, done }),
@@ -354,8 +437,13 @@ async function main() {
       }
       return 0;
     }
+    case "present": {
+      const verdict = await present(new Registry(values.image), values.digest);
+      say(verdict.note);
+      return verdict.ok ? 0 : 1;
+    }
     default:
-      process.stderr.write("usage: ghcr-retention.mjs collect|plan|delete (see the header)\n");
+      process.stderr.write("usage: ghcr-retention.mjs collect|plan|delete|present (see the header)\n");
       return 2;
   }
 }

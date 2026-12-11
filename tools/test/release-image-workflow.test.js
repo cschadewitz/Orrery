@@ -33,7 +33,7 @@ describe("release-image.yml", () => {
       sign: { "id-token": "write", packages: "write" },
       attest: { contents: "read", "id-token": "write", attestations: "write", packages: "write" },
       verify: { contents: "read", attestations: "read" },
-      record: { contents: "write" },
+      record: { contents: "write", packages: "read" },
       tag: { contents: "read", packages: "write" },
       reconcile: { contents: "write", actions: "write" },
     });
@@ -96,6 +96,15 @@ describe("release-image.yml", () => {
       "cancel-in-progress": false,
       queue: "max",
     });
+  });
+
+  it("records and tags only inside GHCR retention's delete window boundary, an image still in the registry (#1867)", () => {
+    const queue = { group: "release-draft-writes", "cancel-in-progress": false, queue: "max" };
+    expect(wf.jobs.tag.concurrency).toEqual(queue);
+    const steps = wf.jobs.record.steps;
+    const present = steps.findIndex((s) => s.name === "The image is still in the registry");
+    expect(steps[present].run).toBe('node tools/docker/ghcr-retention.mjs present --image "$IMAGE" --digest "$INDEX"');
+    expect(present).toBeLessThan(steps.findIndex((s) => s.name === "Record the image"));
   });
 
   it("tags only a published release, immutably", () => {

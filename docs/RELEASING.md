@@ -448,9 +448,17 @@ It never chooses a final, a floating tag's target, any other tag, or anything a 
 (other than those rcs). An image is deleted with its per-architecture manifests, signatures and
 attestations: referrers first, never one alone, and never anything a kept image uses. The listing
 and the plan are kept as an artifact, and the summary lists the plan. The `delete` job (the only
-one with `packages: write`) re-reads every planned version and deletes nothing if any has changed.
-It stops at the first failure and lists what it deleted. A dry run chooses exactly what the real
-run would for the same listing.
+one with `packages: write`) waits in the `release-draft-writes` queue, which every image record
+writer (Release (server image) `record`) and image tag writer (its `tag`, Release (image tags)
+`move`) is in, so none of them runs during the delete window. Inside it, before deleting
+anything, it reads the package, every manifest and every release again and plans afresh: if any
+planned version would no longer be deleted (a new draft's record, a new kept index or signature
+holding it, a new tag), it deletes nothing and fails; the next run plans from the new state. It
+then re-reads each version immediately before its delete, stops at the first change or failure,
+and lists what it deleted. The record job checks, in the same queue, that the index it records is
+still in the registry, so a rerun whose bytes retention deleted fails before recording and the
+reconcile builds it again. A dry run chooses exactly what the real run would for the same
+listing.
 
 **Verifying an image.** The signer identity is pinned in `tools/deploy/orrery-release.py`
 (`IMAGE_SIGNER`, beside `BUNDLE_SIGNER`) and here:

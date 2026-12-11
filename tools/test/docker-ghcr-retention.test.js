@@ -5,7 +5,7 @@
 import { readFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import { describe, expect, it } from "vitest";
-import { collect, plan, recordsIn, remove, RETENTION } from "../docker/ghcr-retention.mjs";
+import { collect, driftOf, plan, present, recordsIn, remove, RETENTION } from "../docker/ghcr-retention.mjs";
 
 const FIXTURE = new URL("./fixtures/ghcr-retention/listing.json", import.meta.url);
 const recorded = () => JSON.parse(readFileSync(FIXTURE, "utf8"));
@@ -147,36 +147,162 @@ const apiVersion = (v) => ({
   metadata: { container: { tags: v.tags } },
 });
 
+/** A fake registry answering LISTING's manifests (an index lists its children; a referrer its subject). */
+const fakeRegistry = (listing) => ({
+  async manifest(digest) {
+    const m = listing.manifests[digest];
+    if (!m) return null;
+    const json = {
+      mediaType: m.mediaType,
+      ...(m.children?.length ? { manifests: m.children.map((d) => ({ digest: d })) } : {}),
+      ...(m.subject ? { subject: { digest: m.subject } } : {}),
+    };
+    return { raw: Buffer.from(JSON.stringify(json)), digest };
+  },
+});
+
+/** LISTING's releases as the GitHub API returns them. */
+const apiReleases = (listing) =>
+  listing.releases.map((r) => ({
+    name: r.name,
+    draft: r.draft,
+    prerelease: r.prerelease,
+    published_at: r.publishedAt,
+    body: r.records.map((d, i) => `<!-- orrery-image-run: ${i + 1} ${d} -->`).join("\n"),
+  }));
+
+/**
+ * The package and releases of LISTING behind a fake API and registry, for `remove`'s recheck
+ * (`collect` reads them again exactly as the delete job does). Nothing real is read or deleted.
+ */
+function fakePackage(listing) {
+  const versions = listing.versions.map(apiVersion);
+  const { api, calls } = fakeApi(versions, { releases: apiReleases(listing) });
+  return {
+    versions,
+    calls,
+    options: {
+      image: IMAGE,
+      repo: "cschadewitz/Orrery",
+      api,
+      registry: fakeRegistry(listing),
+      now: new Date(listing.collectedAt),
+    },
+  };
+}
+
 describe("deleting a plan", () => {
   it("deletes exactly the planned versions, in order, and nothing else", async () => {
     const listing = recorded();
     const result = plan(listing);
-    const versions = listing.versions.map(apiVersion);
-    const { api, calls } = fakeApi(versions);
-    const done = await remove(result, { image: IMAGE, api });
+    const { versions, calls, options } = fakePackage(listing);
+    const lines = [];
+    const done = await remove(result, { ...options, say: (l) => lines.push(l) });
     expect([...done]).toEqual(result.delete.map((item) => item.id));
     expect(calls.filter((c) => c.startsWith("DELETE"))).toEqual(
       result.delete.map((item) => `DELETE /users/cschadewitz/packages/container/orrery-server/versions/${item.id}`),
     );
     expect(versions).toHaveLength(listing.versions.length - result.delete.length);
+    // The whole package and every release were read again before the first delete.
+    const firstDelete = calls.findIndex((c) => c.startsWith("DELETE"));
+    expect(calls.slice(0, firstDelete)).toEqual(
+      expect.arrayContaining([expect.stringMatching(/^GET \/repos\/cschadewitz\/Orrery\/releases/)]),
+    );
+    expect(lines[0]).toMatch(/^rechecked against the package and releases of .*: no drift$/);
   });
 
   it("deletes nothing when a planned version changed since the plan", async () => {
     const listing = recorded();
     const result = plan(listing);
-    const versions = listing.versions.map(apiVersion);
+    const { versions, calls, options } = fakePackage(listing);
     versions.find((v) => v.id === result.delete.at(-1).id).metadata.container.tags.push("latest");
-    const { api, calls } = fakeApi(versions);
-    await expect(remove(result, { image: IMAGE, api })).rejects.toThrow(/changed since the plan.*nothing deleted/);
+    await expect(remove(result, options)).rejects.toThrow(/protection graph changed since the plan.*nothing deleted/s);
     expect(calls.some((c) => c.startsWith("DELETE"))).toBe(false);
+  });
+
+  it("deletes nothing when a new draft release records a planned image after planning", async () => {
+    const listing = recorded();
+    const result = plan(listing);
+    const stopped = result.delete.find((i) => i.reason.startsWith("untagged for 57 days")).root;
+    // A rerun pushed the same bytes and its record landed in a new draft after the plan was made;
+    // the planned version's own digest, tags and times are unchanged.
+    const now = recorded();
+    now.releases.push({ name: "v0.12.0", draft: true, prerelease: false, publishedAt: null, records: [stopped] });
+    const { calls, options } = fakePackage(now);
+    await expect(remove(result, options)).rejects.toThrow(
+      new RegExp(`nothing deleted:\\n(.|\\n)*${stopped}: no longer deleted \\(untagged, recorded by v0.12.0\\)`),
+    );
+    expect(calls.some((c) => c.startsWith("DELETE"))).toBe(false);
+  });
+
+  it("deletes nothing when a new kept index lists a planned manifest after planning", async () => {
+    const listing = recorded();
+    const result = plan(listing);
+    const rerun = result.delete.find((i) => i.reason.startsWith("untagged for 56 days"));
+    const child = result.delete.find((i) => i.root === rerun.root && i.digest !== rerun.root && !i.tags.length);
+    // A new final's index, pushed and tagged after the plan, shares a planned per-architecture
+    // manifest; nothing about the planned version itself changed.
+    const now = recorded();
+    const parent = `sha256:${"f".repeat(64)}`;
+    now.versions.push({
+      id: 999999,
+      digest: parent,
+      tags: ["0.12.0"],
+      created: now.collectedAt,
+      updated: now.collectedAt,
+    });
+    now.manifests[parent] = {
+      mediaType: "application/vnd.oci.image.index.v1+json",
+      children: [child.digest],
+      subject: null,
+    };
+    const { calls, options } = fakePackage(now);
+    await expect(remove(result, options)).rejects.toThrow(new RegExp(`${child.digest}: no longer deleted`));
+    expect(calls.some((c) => c.startsWith("DELETE"))).toBe(false);
+  });
+
+  it("stops before a version that changes between the recheck and its delete", async () => {
+    const listing = recorded();
+    const result = plan(listing);
+    const { versions, calls, options } = fakePackage(listing);
+    const api = async (method, path, opts) => {
+      // A tag lands on the third planned version right after the recheck.
+      if (method === "DELETE" && calls.filter((c) => c.startsWith("DELETE")).length === 1)
+        versions.find((v) => v.id === result.delete[2].id).metadata.container.tags.push("0.12");
+      return options.api(method, path, opts);
+    };
+    const done = new Set();
+    await expect(
+      remove(result, { ...options, api, readListing: () => collect({ ...options, api }), done }),
+    ).rejects.toThrow(/changed since the plan.*stopped, 2 deleted/);
+    expect(done.size).toBe(2);
   });
 
   it("skips a version already gone", async () => {
     const listing = recorded();
     const result = plan(listing);
-    const versions = listing.versions.map(apiVersion).filter((v) => v.id !== result.delete[0].id);
-    const done = await remove(result, { image: IMAGE, api: fakeApi(versions).api });
+    const gone = recorded();
+    gone.versions = gone.versions.filter((v) => v.id !== result.delete[0].id);
+    const done = await remove(result, fakePackage(gone).options);
     expect(done.size).toBe(result.delete.length - 1);
+  });
+
+  it("reports drift item by item", () => {
+    const listing = recorded();
+    const result = plan(listing);
+    expect(driftOf(result, result, listing)).toEqual({ drift: [], gone: new Set() });
+  });
+});
+
+describe("the record job's registry check", () => {
+  it("passes only when the index and every manifest it lists are in the registry", async () => {
+    const listing = recorded();
+    const index = tagged(listing, "0.10.0");
+    expect(await present(fakeRegistry(listing), index)).toMatchObject({ ok: true });
+    const partial = recorded();
+    delete partial.manifests[listing.manifests[index].children[1]];
+    expect(await present(fakeRegistry(partial), index)).toMatchObject({ ok: false });
+    expect(await present(fakeRegistry(listing), `sha256:${"0".repeat(64)}`)).toMatchObject({ ok: false });
   });
 });
 
@@ -253,11 +379,20 @@ describe("ghcr-retention.yml", () => {
   it("gives packages: write to the delete job only, which deletes only the plan's versions", () => {
     expect(wf.permissions).toEqual({ contents: "read" });
     expect(wf.jobs.plan.permissions).toEqual({ contents: "write", packages: "read" });
-    expect(wf.jobs.delete.permissions).toEqual({ contents: "read", packages: "write" });
+    expect(wf.jobs.delete.permissions).toEqual({ contents: "write", packages: "write" });
     expect(wf.jobs.delete.needs).toBe("plan");
     const run = wf.jobs.delete.steps.at(-1).run;
     expect(run).toContain("ghcr-retention.mjs delete");
+    expect(run).toContain('--repo "$GITHUB_REPOSITORY"');
     expect(run).toContain('--plan "$RUNNER_TEMP/retention/plan.json"');
     expect(wf.jobs.plan.steps.find((s) => s.id === "plan").run).toContain('--summary "$GITHUB_STEP_SUMMARY"');
+  });
+
+  it("deletes only inside the queue every image record and tag writer shares", () => {
+    expect(wf.jobs.delete.concurrency).toEqual({
+      group: "release-draft-writes",
+      "cancel-in-progress": false,
+      queue: "max",
+    });
   });
 });
