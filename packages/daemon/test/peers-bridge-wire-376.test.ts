@@ -6,7 +6,15 @@
  * reply to the message it answers. Synthetic credentials and ids only.
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { OrreryError, derivedPeerIdempotencyKey, peerRunScopeId, type Clock, type PeerCaller } from "@orrery/core";
+import {
+  OrreryError,
+  derivedPeerIdempotencyKey,
+  peerRunScopeId,
+  type Clock,
+  type PeerCaller,
+  type PeerParticipant,
+  type PeerRegistration,
+} from "@orrery/core";
 import { JournalPeerService } from "@orrery/engine";
 import { InMemoryMailboxJournal } from "@orrery/store";
 import { PEERS_BRIDGE_METHODS, PEERS_BRIDGE_SEND_METHOD, PROTOCOL_VERSION } from "@orrery/protocol";
@@ -34,7 +42,38 @@ const now = Date.parse("2026-12-11T09:00:00.000Z");
 const clock: Clock = { now: () => now, isoNow: () => new Date(now).toISOString() };
 const peerService = () => new JournalPeerService({ journal: new InMemoryMailboxJournal(clock), clock: () => now });
 
-async function remoteDaemon(options: { control?: boolean } = {}) {
+/**
+ * A peer service that holds every bridged registration at a gate, by its owner, until the test lets
+ * it through: two bridges' `mirror` calls both get past their ownership check before either
+ * registers, and the test decides which registers first.
+ */
+class GatedPeerService extends JournalPeerService {
+  private readonly waiting = new Map<string, () => void>();
+  private arrived: () => void = () => {};
+  /** Resolves once `count` bridged registrations wait at the gate. */
+  arrivals(count: number): Promise<void> {
+    return new Promise((resolve) => {
+      this.arrived = () => {
+        if (this.waiting.size >= count) resolve();
+      };
+    });
+  }
+  /** Let the waiting registration of `ownerPrincipalId` through. */
+  open(ownerPrincipalId: string): void {
+    this.waiting.get(ownerPrincipalId)!();
+  }
+  override async register(input: PeerRegistration): Promise<PeerParticipant> {
+    if (input.bridged) {
+      await new Promise<void>((resolve) => {
+        this.waiting.set(input.ownerPrincipalId, resolve);
+        this.arrived();
+      });
+    }
+    return super.register(input);
+  }
+}
+
+async function remoteDaemon(options: { control?: boolean; service?: JournalPeerService } = {}) {
   const { orchestrator: orc, stores } = emptyFixture();
   await stores.events.append({
     type: "run.created",
@@ -69,7 +108,7 @@ async function remoteDaemon(options: { control?: boolean } = {}) {
       })
     ).token,
   };
-  const service = peerService();
+  const service = options.service ?? peerService();
   const audit = new MemoryAuditSink();
   const reads = new ReadModel({ orchestrator: orc });
   const control = options.control !== false;
@@ -327,6 +366,48 @@ describe("peers.bridge.* (2.102)", () => {
     await expect(bridgeX.pump()).resolves.toMatchObject({ forwarded: 1 });
     expect((await inbox(homeX.service, homeX.lead)).map((m) => m.body)).toEqual(["for x only"]);
     expect(await inbox(homeY.service, homeY.lead)).toEqual([]);
+  });
+
+  it("refuses the loser of two controllers racing to mirror one origin exactly as an unknown id", async () => {
+    const service = new GatedPeerService({ journal: new InMemoryMailboxJournal(clock), clock: () => now });
+    const remote = await remoteDaemon({ service });
+    const target = { runId: DELEGATED, group: GROUP };
+    const origin = {
+      ...target,
+      of: { participantId: "ppt_0000000000000000000000000A", label: "lead", can: ["discover", "send", "receive"] },
+      fromWorkspaceId: "ws-home",
+    };
+    // Both principals hold runs.control on the run. Each mirror call passes its check that no other
+    // bridge holds the origin, then waits at the gate before registering.
+    const bothWaiting = service.arrivals(2);
+    const fromParent = remote.raw(remote.tokens.parent, "peers.bridge.mirror", origin);
+    const fromOther = remote.raw(remote.tokens.other, "peers.bridge.mirror", origin);
+    await bothWaiting;
+    // The parent registers first; the other's registration then collides with the parent's mirror.
+    service.open("parent");
+    const won = await fromParent;
+    service.open("other-bridge");
+    const lost = await fromOther;
+
+    expect(won.ok, JSON.stringify(won.error)).toBe(true);
+    const mirrorId = (won.result!.caller as PeerCaller).participantId;
+    expect(lost.ok).toBe(false);
+    // Byte for byte the refusal for a participant that does not exist, and it names no participant.
+    const unknown = await remote.raw(remote.tokens.other, "peers.bridge.claim", {
+      ...target,
+      as: { scopeId: remote.scope.scopeId, participantId: "ppt_0000000000000000000000000Z", generation: 1 },
+      maxMessages: 4,
+      maxBytes: 4096,
+    });
+    expect(unknown.error?.code).toBe("PEER_NOT_FOUND");
+    expect(JSON.stringify(lost.error)).toBe(JSON.stringify(unknown.error));
+    expect(JSON.stringify(lost)).not.toContain(mirrorId);
+    // One mirror of the origin, the winner's, registered once.
+    const mirrors = (await service.participants(remote.scope.scopeId))
+      .map((s) => s.participant)
+      .filter((p) => p.bridged?.remoteParticipantId === origin.of.participantId);
+    expect(mirrors).toHaveLength(1);
+    expect(mirrors[0]).toMatchObject({ participantId: mirrorId, ownerPrincipalId: "parent", state: "registered" });
   });
 
   it("needs runs.control on the delegated run, and hides one the caller cannot see", async () => {

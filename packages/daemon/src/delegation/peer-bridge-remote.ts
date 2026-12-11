@@ -12,9 +12,10 @@
  *   `send` and `closeMirror` refuse any participant that is not a registered mirror (`bridged`) of
  *   the bridged group in that scope, bound to the caller and that run, exactly as an unknown one
  *   (`PEER_NOT_FOUND`). `participants` lists no other bridge's mirrors, `counterparts` no other
- *   bridge's copies, and `mirror` refuses an origin another bridge already holds the same way. There
- *   is no separate bridge grant: the owner is the binding. Mirrors run under the caller's own
- *   `peers.use`, so the remote's grants decide what crosses, as at home.
+ *   bridge's copies, and `mirror` refuses an origin another bridge already holds the same way, also
+ *   when two bridges race to register it and the other wins. There is no separate bridge grant: the
+ *   owner is the binding. Mirrors run under the caller's own `peers.use`, so the remote's grants
+ *   decide what crosses, as at home.
  * - **Client** (`remotePeerBridgeEnd`, on the parent): a `PeerBridgeEnd` whose every operation is
  *   one of those calls, so `createPeerBridge` pumps it like a local end. Peer refusals come back as
  *   `OrreryError`s with their peer code, so the pump tells a refusal from a transport failure.
@@ -166,15 +167,27 @@ export function peerBridgeModel(options: PeerBridgeModelOptions): PeerBridgeMode
       // The same origin mirrored by another bridge (another principal, or this one for another
       // run) is that bridge's: refused as an unknown one, never re-registered or named.
       const id = bridgedPeerParticipantId(scope.scopeId, params.fromWorkspaceId, params.of.participantId);
-      const held = (await service.participants(scope.scopeId)).find((s) => s.participant.participantId === id);
-      if (held && !ownedBy(held.participant, params.runId, principalId)) throw notFound();
+      const heldByAnother = async () => {
+        const held = (await service.participants(scope.scopeId)).find((s) => s.participant.participantId === id);
+        return held !== undefined && !ownedBy(held.participant, params.runId, principalId);
+      };
+      if (await heldByAnother()) throw notFound();
       const of = {
         participantId: params.of.participantId,
         label: params.of.label,
         ...(params.of.role ? { role: params.of.role } : {}),
         can: [...params.of.can] as PeerAction[],
       } as unknown as PeerParticipant;
-      const caller = await end.mirror(of, params.fromWorkspaceId);
+      let caller: PeerCaller;
+      try {
+        caller = await end.mirror(of, params.fromWorkspaceId);
+      } catch (error) {
+        // Two bridges racing for one origin both pass the check above; the loser's registration
+        // collides with the winner's (a refusal that names the participant). It is the winner's
+        // mirror now, so the loser gets the same opaque refusal as the check gives.
+        if (error instanceof OrreryError && isPeerErrorCode(error.code) && (await heldByAnother())) throw notFound();
+        throw error;
+      }
       return {
         caller: { scopeId: caller.scopeId, participantId: caller.participantId, generation: caller.generation },
       };
