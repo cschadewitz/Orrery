@@ -146,6 +146,14 @@ describe("what a purge may remove", () => {
       expect(coordinatorPurgeBlocker(withAction({ status }))).toBeUndefined();
     for (const outcome of ["ok", "failed"] as const)
       expect(coordinatorPurgeBlocker(withAction({ status: "executed", outcome }))).toBeUndefined();
+    // A failed call the daemon refused before dispatch (no effect attempted) is settled.
+    expect(
+      coordinatorPurgeBlocker(withAction({ status: "executed", outcome: "failed", attempted: false })),
+    ).toBeUndefined();
+    // An approval that lapsed at its `executeBy` is expired: settled.
+    expect(
+      coordinatorPurgeBlocker(withAction({ status: "expired", lapsedAt: "2026-12-10T00:05:00.000Z" })),
+    ).toBeUndefined();
   });
 
   it("keeps an action executed with an unknown outcome until it is reconciled (nothing reconciles yet)", () => {
@@ -161,7 +169,13 @@ describe("what a purge may remove", () => {
         reason: "action-unsettled",
         actionId: "act_1",
       });
-    // The action gate's `started` (#2129) is not on the list, so it blocks until added on purpose.
+    // A call the action gate started (`action.started`) with no `action.executed` yet blocks.
+    expect(
+      coordinatorPurgeBlocker(
+        withAction({ status: "approved", startedAt: "2026-12-10T00:01:00.000Z", idempotencyKey: "idem_1" }),
+      ),
+    ).toEqual({ reason: "action-unsettled", actionId: "act_1" });
+    // A status it does not know is not on the list, so it blocks until added on purpose.
     expect(coordinatorPurgeBlocker(withAction({ status: "started" as never }))).toEqual({
       reason: "action-unsettled",
       actionId: "act_1",
@@ -218,6 +232,7 @@ describe("what a purge may remove", () => {
         origin: casey,
         payload: { actionId: "a2", decision: "approved", executeBy: "2026-12-12T00:00:00.000Z" },
       },
+      { type: "action.started", origin: daemon, payload: { actionId: "a2", idempotencyKey: "rcpt_1" } },
       {
         type: "action.executed",
         origin: daemon,

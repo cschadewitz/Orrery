@@ -326,6 +326,11 @@ describe("retention", () => {
       payload: { actionId: "act_1", decision: "approved", executeBy: new Date(clock.now() + DAY).toISOString() },
     });
     await journal.append(threadId, {
+      type: "action.started",
+      origin: daemon,
+      payload: { actionId: "act_1", idempotencyKey: "rcpt_1" },
+    });
+    await journal.append(threadId, {
       type: "action.executed",
       origin: daemon,
       payload: { actionId: "act_1", startedAt: clock.isoNow(), outcome: "unknown", receipt: "rcpt_1" },
@@ -366,12 +371,14 @@ describe("retention", () => {
     const threadId = await closedThread(s0);
     await s0.svc.shutdown();
     clock.advance(31 * DAY);
-    // The action gate (#2129) can leave an action approved or started in a closed thread's journal; a
-    // journal on main cannot, so this one says so for the thread it holds.
+    // The action gate (#2129) can leave an action approved, or approved and started (`action.started`
+    // with no `action.executed`), in a closed thread's journal; this one says so for the thread it holds.
+    // A status the purge does not know (`started` as a status) blocks too.
     // `executed` with no outcome recorded is not settled; `executed` with outcome `unknown` ran and is
     // not reconciled, so the journal that reconciles it is kept as well.
     const cases = [
       { status: "approved", reason: "action-unsettled" },
+      { status: "approved", startedAt: clock.isoNow(), idempotencyKey: "idem_1", reason: "action-unsettled" },
       { status: "started", reason: "action-unsettled" },
       { status: "executed", reason: "action-unsettled" },
       { status: "executed", outcome: "unknown", receipt: "rcpt_1", reason: "action-unreconciled" },
@@ -380,6 +387,7 @@ describe("retention", () => {
       const purge = vi.fn(async () => 1);
       const journal: CoordinatorJournal = {
         append: (id, input) => inner.append(id, input),
+        appendDurable: (id, input) => inner.appendDurable(id, input),
         read: (id) => inner.read(id),
         list: () => inner.list(),
         purge,

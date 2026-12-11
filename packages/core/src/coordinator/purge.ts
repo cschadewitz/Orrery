@@ -9,8 +9,9 @@
  *
  * A thread whose actions are not all settled is never purged (`coordinatorPurgeBlocker`): an action
  * that may still run, or that ran with no record of what it came to, keeps the journal that will
- * reconcile it. Settled is an allowlist, so a status this code does not know (the action gate's
- * `started`, #2129) blocks until it is added here on purpose. An action `executed` with outcome
+ * reconcile it. Settled is an allowlist, so a status this code does not know blocks until it is
+ * added here on purpose. The action gate (#1885, #2129) records a started call as `approved` with a
+ * `startedAt` (`action.started`) until its `action.executed` lands, so a started call blocks. An action `executed` with outcome
  * `unknown` is terminal for retries (it is never made again) but is not reconciled: the journal holds
  * the only evidence of it (tool, effect, args digest, receipt, approver, times) that an operator
  * reconciles it from, so its thread is kept too (`action-unreconciled`). Nothing records a
@@ -24,12 +25,15 @@ import { reduceCoordinatorThread } from "./reduce.js";
 /**
  * The action statuses after which nothing more is written for an action: refused (`denied`), timed
  * out before running (`expired`, including an approval that lapsed), withdrawn by a close, or
- * `executed` with its outcome recorded. Every other status, known or not, blocks a purge; so does an
+ * `executed` with its outcome recorded (a `failed` call refused before dispatch, `attempted: false`,
+ * included). Every other status, known or not, blocks a purge, `approved` among them, so an approved
+ * call that started (`action.started`) and has no `action.executed` yet blocks; so does an
  * `executed` action whose outcome is `unknown` (`COORDINATOR_UNRECONCILED_ACTION_OUTCOMES`), which
- * is settled for retries but not reconciled.
+ * is settled for retries but not reconciled. An approval that lapsed at `executeBy` is `expired`
+ * (with `lapsedAt`): settled.
  *
- * TODO(#2129): the action gate adds `started` (the call was made, no outcome yet). It must stay off
- * this list: a started action is settled only by its `executed` record (outcome `unknown` included).
+ * A started call must never be added here: it is settled only by its `executed` record (outcome
+ * `unknown` included).
  */
 export const COORDINATOR_SETTLED_ACTION_STATUSES: ReadonlySet<string> = new Set<CoordinatorAction["status"]>([
   "denied",
