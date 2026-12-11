@@ -19,13 +19,17 @@
  *   binding, so an answer about one binding never clears or overwrites another's, and a binding
  *   with a call in flight takes no second one. Each call names the revision the person was shown,
  *   so the daemon refuses it if the binding has moved since.
+ * - **Bound to the connection it was shown under.** The list read carries the opaque connection
+ *   `binding` it was answered under (every page the same one, or the read is refused), and a pause
+ *   or resume sends it back; the main process refuses the act before dispatch if the daemon or the
+ *   grant has changed since (`main/triggers-binding.ts`).
  * - **A pause is a plain button.** It is taken back by resume (rule 17), and the daemon keeps the
  *   binding store's rules: an enrolling or suspended binding is refused and the refusal is said
  *   beside the control.
  */
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import type { TriggerSummaryView, TriggersListResult } from "@orrery/protocol";
-import type { BridgeResult, OrreryBridge } from "../../../../src/bridge.js";
+import type { TriggerSummaryView } from "@orrery/protocol";
+import type { BridgeResult, OrreryBridge, TriggersListBoundResult } from "../../../../src/bridge.js";
 import { useAuthority, useConnection, useSubscriptionGeneration } from "../../chrome/use-connection.js";
 import { useNotifications } from "../../notifications-context.js";
 import { triggersSupport } from "./trigger-model.js";
@@ -40,8 +44,11 @@ export interface TriggerReport {
 }
 
 export interface Triggers {
-  /** Every page read, sorted by name; `nextCursor` set when there were more than were read. */
-  list: TriggersRead<TriggersListResult>;
+  /**
+   * Every page read, sorted by name; `nextCursor` set when there were more than were read; `binding`
+   * the connection every page was read under, which a pause or resume sends back.
+   */
+  list: TriggersRead<TriggersListBoundResult>;
   /** Whether this daemon takes pause and resume from this app. */
   canManage: boolean;
   /** The bindings with a pause or resume in flight. */
@@ -67,21 +74,35 @@ const failure = (error: { code: string; message: string }) => ({
 export const unreachable = (error: unknown): string =>
   `The app got no answer from the daemon: ${error instanceof Error ? error.message : String(error)}`;
 
-/** Every page of `triggers.list`, up to `LIST_PAGES_MAX`, sorted by name. Rejects as the bridge does. */
-async function readList(bridge: NonNullable<OrreryBridge["triggers"]>): Promise<BridgeResult<TriggersListResult>> {
+/**
+ * Every page of `triggers.list`, up to `LIST_PAGES_MAX`, sorted by name, all under one connection
+ * binding: pages answered under different ones are refused as stale, never shown together.
+ * Rejects as the bridge does.
+ */
+async function readList(bridge: NonNullable<OrreryBridge["triggers"]>): Promise<BridgeResult<TriggersListBoundResult>> {
   const triggers: TriggerSummaryView[] = [];
   let asOf: string | undefined;
+  let binding: string | undefined;
   let cursor: string | undefined;
   for (let page = 0; page < LIST_PAGES_MAX; page++) {
     const result = await bridge.list(cursor === undefined ? {} : { cursor });
     if (!result.ok) return result;
+    if (binding !== undefined && result.result.binding !== binding)
+      return {
+        ok: false,
+        error: { code: "CONNECTION_STALE", message: "The connection changed while triggers were read." },
+      };
+    binding = result.result.binding;
     triggers.push(...result.result.triggers);
     asOf ??= result.result.asOf;
     cursor = result.result.nextCursor;
     if (cursor === undefined) break;
   }
   triggers.sort((a, b) => a.repositoryName.localeCompare(b.repositoryName) || a.bindingId.localeCompare(b.bindingId));
-  return { ok: true, result: { triggers, asOf: asOf!, ...(cursor !== undefined ? { nextCursor: cursor } : {}) } };
+  return {
+    ok: true,
+    result: { triggers, asOf: asOf!, binding: binding!, ...(cursor !== undefined ? { nextCursor: cursor } : {}) },
+  };
 }
 
 /** `active` is whether the view is showing: nothing is read while it is not. */
@@ -98,18 +119,22 @@ export function useTriggers(active: boolean): Triggers {
   current.current = scope;
 
   const [attempt, setAttempt] = useState(0);
-  const [list, setList] = useState<{ scope: string; read: TriggersRead<TriggersListResult> }>();
+  const [list, setList] = useState<{ scope: string; read: TriggersRead<TriggersListBoundResult> }>();
   // By binding: the scope each call started under. Read through `current` so a moved scope hides them.
   const [pendingOf, setPendingOf] = useState<Readonly<Record<string, string>>>({});
   const [reportsOf, setReportsOf] = useState<Readonly<Record<string, { scope: string; report: TriggerReport }>>>({});
   // The same in-flight calls, synchronously, so a second click before the render is refused too.
   const inFlight = useRef(new Map<string, string>());
+  // The connection binding of the list shown under the current scope: a pause or resume carries it,
+  // and the main process refuses the act unless it is still the current connection's.
+  const shownBinding = useRef<string | undefined>(undefined);
+  shownBinding.current = list?.scope === scope && list.read.phase === "ready" ? list.read.value.binding : undefined;
   const reload = useCallback(() => setAttempt((n) => n + 1), []);
 
   useEffect(() => {
     if (!readable) return;
     let live = true;
-    const settle = (read: TriggersRead<TriggersListResult>) => {
+    const settle = (read: TriggersRead<TriggersListBoundResult>) => {
       if (!live || current.current !== scope) return;
       setList({ scope, read });
     };
@@ -127,6 +152,9 @@ export function useTriggers(active: boolean): Triggers {
   const setEnabled = useCallback(
     ({ bindingId, revision }: Pick<TriggerSummaryView, "bindingId" | "revision">, enabled: boolean) => {
       if (!bridge || !support.manage) return;
+      const binding = shownBinding.current;
+      // Nothing shown under this connection: there is no row the person reviewed here.
+      if (binding === undefined) return;
       const started = current.current;
       if (inFlight.current.get(bindingId) === started) return;
       inFlight.current.set(bindingId, started);
@@ -142,7 +170,7 @@ export function useTriggers(active: boolean): Triggers {
         reload();
       };
       const action = enabled ? "resume" : "pause";
-      bridge.setEnabled({ bindingId, revision, enabled }).then(
+      bridge.setEnabled({ bindingId, revision, enabled, binding }).then(
         (result) =>
           settle(
             result.ok

@@ -12,7 +12,7 @@ import type { ConnectionSnapshot } from "../../src/bridge.js";
 import { RunsSurface } from "../src/runs/runs-surface.js";
 import { HELLO } from "./fixtures.js";
 import { harness, installBridge } from "./harness.js";
-import type { FakeBridge } from "./fake-bridge.js";
+import { FAKE_TRIGGERS_BINDING, type FakeBridge } from "./fake-bridge.js";
 
 const AT = "2026-12-10T12:00:00.000Z";
 
@@ -264,7 +264,12 @@ describe("the Triggers view", () => {
     fireEvent.click(within(widgets).getByRole("button", { name: "Pause" }));
     expect(await within(widgets).findByText("Paused. Running work is left alone.")).toBeTruthy();
     // With the revision the person was shown, so a binding that moved since is refused.
-    expect(setEnabled).toHaveBeenCalledWith({ bindingId: "fbd_widgets", revision: 2, enabled: false });
+    expect(setEnabled).toHaveBeenCalledWith({
+      bindingId: "fbd_widgets",
+      revision: 2,
+      enabled: false,
+      binding: FAKE_TRIGGERS_BINDING,
+    });
     await waitFor(() => expect(reads("triggers.list")).toBeGreaterThan(before));
   });
 

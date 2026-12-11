@@ -902,6 +902,9 @@ const defaults: Handlers = {
 };
 
 /** A fake `window.orrery`. Nothing is installed until `install()` is called. */
+/** The connection binding the fake's `triggers.list` answers with, as the main process would. */
+export const FAKE_TRIGGERS_BINDING = "fake-connection";
+
 export function fakeBridge(options: FakeBridgeOptions = {}): FakeBridge {
   const handlers: Handlers = { ...defaults };
   const calls: BridgeCall[] = [];
@@ -1036,7 +1039,11 @@ export function fakeBridge(options: FakeBridgeOptions = {}): FakeBridge {
         >,
     },
     triggers: {
-      list: (params = {}) => call("triggers.list", params) as Promise<BridgeResult<TriggersListResult>>,
+      // Answered with the connection binding the main process adds (`main/triggers-binding.ts`).
+      list: (params = {}) =>
+        (call("triggers.list", params) as Promise<BridgeResult<TriggersListResult>>).then((result) =>
+          result.ok ? { ok: true as const, result: { ...result.result, binding: FAKE_TRIGGERS_BINDING } } : result,
+        ),
       get: (params) => call("triggers.get", params) as Promise<BridgeResult<TriggersGetResult>>,
       setEnabled: (params) => call("triggers.setEnabled", params) as Promise<BridgeResult<TriggersSetEnabledResult>>,
     },
