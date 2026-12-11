@@ -5,6 +5,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { FileFeedbackBindingStore } from "@orrery/store";
+import { issueTriggerPrincipal, openAuthDirectory } from "@orrery/daemon";
 import {
   DEFAULT_TRIGGERS_DEPS,
   parseArgv,
@@ -90,6 +91,10 @@ describe("orrery triggers", () => {
       profileDigest: digest,
     });
     expect(out.join("\n")).toMatch(/nothing is dispatched until the daemon has taken/);
+    // Its trigger principal is in the workspace's credentials file, which the daemon re-reads.
+    const credential = openAuthDirectory(join(dir, "auth")).credentials.list()[0]!;
+    expect(binding!.principal).toEqual({ id: `feedback-trigger.${binding!.bindingId}`, credentialId: credential.id });
+    expect(credential.scope).toEqual({ workflows: ["address-feedback"], runs: "owned" });
     out = [];
     expect(await run(["list"])).toBe(0);
     expect(out[0]).toContain(`${binding!.bindingId}  acme/widgets (#7001)  enrolling`);
@@ -119,7 +124,7 @@ describe("orrery triggers", () => {
     const [binding] = await store.list();
     const id = binding!.bindingId;
     // The daemon's baseline would do this; the test stands in for it.
-    await store.update(id, 1, (b) => ({
+    await store.update(id, binding!.revision, (b) => ({
       ...b,
       state: "enabled",
       baseline: { maxPrNumber: 1, completedAt: "2026-12-10T12:00:00Z" },
@@ -132,6 +137,22 @@ describe("orrery triggers", () => {
     await run(["disable", id]);
     expect(await run(["unenroll", id])).toBe(0);
     expect(await store.list()).toEqual([]);
+    expect(openAuthDirectory(join(dir, "auth")).credentials.list()[0]!.revokedAt).toBeDefined();
+  });
+
+  it("revokes, on unenroll, a trigger credential an earlier partial enrollment left behind", async () => {
+    // A credential for a binding that no longer exists: an exit between two files.
+    const { credentials } = openAuthDirectory(join(dir, "auth"));
+    await issueTriggerPrincipal(credentials, {
+      bindingId: "fb-0000000000000009",
+      workflowId: "address-feedback",
+      repositoryName: "acme/gone",
+    });
+    await run(["enroll", "github", "acme/widgets"], enrollFlags);
+    const [binding] = await FileFeedbackBindingStore.forConfigDir(dir).list();
+    expect(await run(["unenroll", binding!.bindingId])).toBe(0);
+    expect(credentials.list().filter((r) => !r.revokedAt)).toEqual([]);
+    expect(out.join("\n")).toMatch(/Revoked 1 trigger credential/);
   });
 
   it("says plainly that this build cannot reach GitHub yet", async () => {
