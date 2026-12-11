@@ -1,7 +1,8 @@
 // The server image's CI (#1864, .github/workflows/docker-image.yml): which changes start it,
 // native runners for both architectures, no docker/* action, every downloaded tool pinned by
-// version and SHA-256, a read-only token, and the call release-image.yml makes (#1865).
-import { readFileSync } from "node:fs";
+// version and SHA-256, a read-only token, the call release-image.yml makes (#1865), and the helper
+// tests run on the commit itself.
+import { existsSync, readFileSync, readdirSync } from "node:fs";
 import { createRequire } from "node:module";
 import { matchesGlob } from "node:path";
 import { describe, expect, it } from "vitest";
@@ -59,6 +60,41 @@ describe("docker-image.yml", () => {
       ".github/workflows/ci.yml",
     ])
       expect(starts(paths, file), file).toBe(false);
+  });
+
+  it("runs the Docker workflow helper tests on the commit itself, and starts for each of them", () => {
+    const job = workflow.jobs.helpers;
+    expect(job.name).toBe("Docker workflow helper tests");
+    // Not in the release's call, the weekly scan or a manual published-image scan.
+    expect(job.if).toBe(workflow.jobs.lint.if);
+    expect(job.steps[0].with?.ref).toBeUndefined();
+    const install = job.steps.find((s) => s.run?.startsWith("pnpm install"));
+    expect(install.run).toBe("pnpm install --frozen-lockfile");
+    expect(job.steps.find((s) => s.uses?.startsWith("actions/setup-node@")).with["node-version"]).toBe(24);
+    const patterns = job.env.HELPER_TESTS.split(/\s+/).filter(Boolean);
+    const python = job.env.HELPER_PYTHON.split(/\s+/).filter(Boolean);
+    expect(patterns).toEqual(
+      expect.arrayContaining(["tools/test/docker-*.test.js", "tools/test/release-image*.test.js"]),
+    );
+    expect(python).toContain("tools/deploy/test_docker_image.py");
+    // A named file exists (a pattern may match nothing yet on a lower branch), and a change to any
+    // selected file starts this workflow.
+    const tests = readdirSync(new URL("./", import.meta.url)).map((name) => `tools/test/${name}`);
+    for (const pattern of patterns) {
+      const matched = tests.filter((file) => matchesGlob(file, pattern));
+      if (!pattern.includes("*")) expect(matched, pattern).toEqual([pattern]);
+      for (const file of matched) expect(starts(paths, file), file).toBe(true);
+    }
+    expect(tests.filter((file) => file.startsWith("tools/test/docker-")).length).toBeGreaterThan(0);
+    for (const file of python) {
+      expect(existsSync(new URL(`../../${file}`, import.meta.url)), file).toBe(true);
+      expect(starts(paths, file), file).toBe(true);
+    }
+    // Each file must report and pass; a file that runs no test fails the job.
+    const vitest = job.steps.find((s) => s.name === "Vitest");
+    expect(vitest.run).toContain('git ls-files -- "${patterns[@]}"');
+    expect(vitest.run).toContain("did not run");
+    expect(vitest.run).toContain("GITHUB_STEP_SUMMARY");
   });
 
   it("builds each architecture natively, with no emulation", () => {

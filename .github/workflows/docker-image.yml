@@ -7,6 +7,8 @@
 #           not planned and the summary says so.
 #   lint    hadolint (pinned binary and SHA-256) on every shipped Dockerfile, and `docker compose
 #           config` on every shipped compose file over compose.yaml.
+#   helpers the Docker and release-image helper tests (Vitest and Python) on this exact commit,
+#           selected by pattern, with each file's pass counts in the run summary.
 #   image   per architecture: assembles an unsigned bundle from this commit (as
 #           release-server-bundle.yml's build job does) and builds with `docker buildx` and
 #           `--unsigned-dev`, which only this workflow uses; the image is labelled a development
@@ -41,10 +43,19 @@ on:
       - tools/deploy/orrery-host-agents.py
       - tools/deploy/host-agents.lock.json
       - tools/deploy/server-bundle.py
+      # The helpers job's tests (the helpers themselves are in tools/docker/**).
       - tools/deploy/test_docker_image.py
-      - tools/test/docker-image-workflow.test.js
-      - tools/test/docker-scan-gate.test.js
-      - tools/test/docker-published-image.test.js
+      - tools/deploy/test_server_bundle.py
+      - tools/deploy/test_auto_update.py
+      - tools/test/docker-*.test.js
+      - tools/test/release-image*.test.js
+      - tools/test/fixtures/ghcr-retention/**
+      - tools/test/release-workflow.test.js
+      - tools/test/release-attach.test.js
+      - tools/test/release-upgrade-check.test.js
+      - tools/test/feed-workflows.test.js
+      - tools/test/windows-server-setup.test.js
+      - tools/test/action-pins.test.js
       # What the bundle is built from: the daemon's packages, the shipped workflows and templates.
       - packages/*/src/**
       - packages/*/package.json
@@ -67,10 +78,19 @@ on:
       - tools/deploy/orrery-host-agents.py
       - tools/deploy/host-agents.lock.json
       - tools/deploy/server-bundle.py
+      # The helpers job's tests (the helpers themselves are in tools/docker/**).
       - tools/deploy/test_docker_image.py
-      - tools/test/docker-image-workflow.test.js
-      - tools/test/docker-scan-gate.test.js
-      - tools/test/docker-published-image.test.js
+      - tools/deploy/test_server_bundle.py
+      - tools/deploy/test_auto_update.py
+      - tools/test/docker-*.test.js
+      - tools/test/release-image*.test.js
+      - tools/test/fixtures/ghcr-retention/**
+      - tools/test/release-workflow.test.js
+      - tools/test/release-attach.test.js
+      - tools/test/release-upgrade-check.test.js
+      - tools/test/feed-workflows.test.js
+      - tools/test/windows-server-setup.test.js
+      - tools/test/action-pins.test.js
       # What the bundle is built from: the daemon's packages, the shipped workflows and templates.
       - packages/*/src/**
       - packages/*/package.json
@@ -218,6 +238,116 @@ jobs:
             echo "docker compose ${args[*]} config"
             docker compose "${args[@]}" config -q
           done
+
+  # The image's and the release image's helper tests on this exact commit. CI's full suite runs
+  # only for pull requests into main, release lines and feature/**, so a pull request stacked on
+  # another Docker branch would otherwise get no hosted run of them. The files are selected by
+  # pattern, so a helper test a stacked branch adds (docker-*.test.js, release-image*.test.js)
+  # runs here with no edit; every pattern also starts this workflow (the path filter above).
+  helpers:
+    name: Docker workflow helper tests
+    if: ${{ !inputs.bundles && github.event_name != 'schedule' && !inputs.scan_published }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    env:
+      # Vitest: the image and release-image helpers and their workflows' structure tests, the
+      # release workflows these branches change, and every workflow's action pins.
+      HELPER_TESTS: >-
+        tools/test/docker-*.test.js
+        tools/test/release-image*.test.js
+        tools/test/release-workflow.test.js
+        tools/test/release-attach.test.js
+        tools/test/release-upgrade-check.test.js
+        tools/test/feed-workflows.test.js
+        tools/test/windows-server-setup.test.js
+        tools/test/action-pins.test.js
+      # Python (stdlib unittest): bundle verification and staging, the bundle and auto-update.
+      HELPER_PYTHON: >-
+        tools/deploy/test_docker_image.py
+        tools/deploy/test_server_bundle.py
+        tools/deploy/test_auto_update.py
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      # Must precede setup-node: `cache: pnpm` needs the pnpm binary on PATH. Version comes from
+      # package.json packageManager, as in ci.yml.
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+          cache: pnpm
+
+      - run: pnpm install --frozen-lockfile
+        env:
+          ELECTRON_SKIP_BINARY_DOWNLOAD: 1
+
+      # Every selected file must report, and pass: a file that matches no test or is skipped
+      # whole fails the job instead of reading as green. The summary lists each file's counts.
+      - name: Vitest
+        run: |
+          set -euo pipefail
+          read -ra patterns <<<"$HELPER_TESTS"
+          mapfile -t files < <(git ls-files -- "${patterns[@]}")
+          if [ "${#files[@]}" -eq 0 ]; then echo "::error::no helper test matches $HELPER_TESTS"; exit 1; fi
+          printf 'helper test: %s\n' "${files[@]}"
+          printf '%s\n' "${files[@]}" > "$RUNNER_TEMP/helper-files.txt"
+          status=0
+          pnpm exec vitest run "${files[@]}" \
+            --reporter=default --reporter=json --outputFile.json="$RUNNER_TEMP/helper-tests.json" || status=$?
+          node --input-type=module <<'NODE'
+          import { appendFileSync, readFileSync } from 'node:fs';
+          import { join, relative } from 'node:path';
+
+          const temp = process.env.RUNNER_TEMP;
+          const expected = readFileSync(join(temp, 'helper-files.txt'), 'utf8').split('\n').filter(Boolean);
+          const report = JSON.parse(readFileSync(join(temp, 'helper-tests.json'), 'utf8'));
+          const byFile = new Map((report.testResults ?? []).map((f) => [relative(process.cwd(), f.name), f]));
+          const rows = [];
+          let bad = report.success !== true || byFile.size !== expected.length;
+          for (const file of expected) {
+            const tests = byFile.get(file)?.assertionResults;
+            if (!tests) { console.log(`::error::${file} did not run`); bad = true; rows.push(`| \`${file}\` | did not run | | |`); continue; }
+            const count = (status) => tests.filter((t) => t.status === status).length;
+            const [passed, failed, skipped] = [count('passed'), count('failed'), tests.length - count('passed') - count('failed')];
+            if (passed === 0 || failed > 0) bad = true;
+            rows.push(`| \`${file}\` | ${passed} | ${failed} | ${skipped} |`);
+          }
+          appendFileSync(process.env.GITHUB_STEP_SUMMARY, [
+            `### Docker workflow helper tests (Vitest) at ${process.env.GITHUB_SHA}`, '',
+            '| File | Passed | Failed | Skipped |', '| --- | --- | --- | --- |', ...rows, '',
+            `Total: ${report.numPassedTests} passed, ${report.numFailedTests} failed, ` +
+              `${report.numPendingTests + report.numTodoTests} skipped, in ${expected.length} files.`, '',
+          ].join('\n'));
+          if (bad) { console.log('::error::a helper test file failed, was skipped whole or did not run'); process.exit(1); }
+          NODE
+          exit "$status"
+
+      - name: Python
+        run: |
+          set -euo pipefail
+          read -ra suites <<<"$HELPER_PYTHON"
+          {
+            echo "### Docker workflow helper tests (Python) at $GITHUB_SHA"
+            echo
+            echo "| File | Result |"
+            echo "| --- | --- |"
+          } >> "$GITHUB_STEP_SUMMARY"
+          status=0
+          for suite in "${suites[@]}"; do
+            if [ ! -f "$suite" ]; then echo "::error::$suite is missing"; status=1; continue; fi
+            echo "::group::$suite"
+            if python3 -B "$suite" -v > "$RUNNER_TEMP/suite.log" 2>&1; then result=ok; else result=failed; status=1; fi
+            cat "$RUNNER_TEMP/suite.log"
+            echo "::endgroup::"
+            ran=$(grep -Eo '^Ran [0-9]+ tests?' "$RUNNER_TEMP/suite.log" | tail -n1 || true)
+            last=$(grep -E '^(OK|FAILED)' "$RUNNER_TEMP/suite.log" | tail -n1 || true)
+            echo "| \`$suite\` | $result: ${ran:-no tests ran}, ${last:-no result} |" >> "$GITHUB_STEP_SUMMARY"
+            [ "$result" = ok ] || echo "::error::$suite failed"
+          done
+          exit "$status"
 
   image:
     name: build and test (linux/${{ matrix.arch }})
