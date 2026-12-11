@@ -1,6 +1,8 @@
-/* The dashboard shell's layout (#2008). Token-bound like every app stylesheet: `pnpm run
+/* The dashboard's layout (#2008, #2009). Token-bound like every app stylesheet: `pnpm run
    lint:css` rejects a literal colour, size or duration here (docs/design/RULES.md rule 1).
-   The page is a stack of content, so it scrolls at its root. */
+   The page is a stack of content, so it scrolls at its root, and only downwards: every box can
+   shrink to a 360 px phone (`min-width: 0`, wrapping bars and grids), so nothing scrolls
+   sideways. */
 html,
 body {
   margin: 0;
@@ -12,27 +14,132 @@ body {
   min-height: 100vh;
   background: var(--surface-base);
 }
+.orrery-dashboard a {
+  color: var(--accent);
+}
+/* Out of sight until it is focused, then the first thing on the page. */
+/* type: label */
+.orrery-dash-skip {
+  position: absolute;
+  inset-inline-start: var(--space-2);
+  inset-block-start: calc(-1 * var(--space-16));
+  padding: var(--space-2) var(--space-3);
+  background: var(--surface-raised);
+  border-radius: var(--radius-sm);
+}
+.orrery-dash-skip:focus {
+  inset-block-start: var(--space-2);
+}
 .orrery-dashboard__header {
   display: flex;
-  align-items: baseline;
-  gap: var(--space-3);
+  flex-direction: column;
+  gap: var(--space-2);
   padding: var(--space-3) var(--space-4);
   border-bottom: var(--stroke-hairline) solid var(--border-hairline);
 }
+.orrery-dashboard__bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: var(--space-2) var(--space-3);
+  min-width: 0;
+}
 /* type: title */
-.orrery-dashboard__title {
+.orrery-dashboard .orrery-dashboard__title {
   margin: 0;
+  color: var(--ink-primary);
+  text-decoration: none;
 }
 /* type: caption */
 .orrery-dashboard__meta {
+  min-width: 0;
   color: var(--ink-secondary);
+}
+.orrery-dashboard__conn {
+  margin-inline-start: auto;
+  min-width: 0;
+}
+.orrery-dashboard__nav ul {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-1);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.orrery-dashboard__nav .orrery-nav {
+  width: auto;
+  text-decoration: none;
 }
 .orrery-dashboard__main {
   flex: 1;
-  display: flex;
+  min-width: 0;
   padding: var(--space-4);
-  overflow-y: auto;
+  outline: none;
 }
-.orrery-dashboard__main > .orrery-state {
-  flex: 1;
+/* type: title */
+.orrery-dash-screen-title {
+  margin: 0 0 var(--space-2);
+}
+.orrery-dash-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 44ch), 1fr));
+  gap: var(--space-4);
+  margin-top: var(--space-4);
+}
+.orrery-dash-card {
+  min-width: 0;
+}
+.orrery-dash-card h2,
+.orrery-dash-card p {
+  margin: 0 0 var(--space-2);
+}
+.orrery-dash-counts,
+.orrery-dash-warnings {
+  margin: 0 0 var(--space-2);
+  padding: 0;
+  list-style: none;
+}
+.orrery-dash-counts {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 22ch), 1fr));
+  gap: var(--space-1) var(--space-3);
+}
+/* A count is its chip and its number on one line, and the whole is the link to its rows. */
+.orrery-dashboard .orrery-dash-count {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  min-height: var(--control-md);
+  text-decoration: none;
+}
+/* type: mono-strong */
+.orrery-dash-count__n {
+  margin-inline-start: auto;
+  text-decoration: underline;
+}
+.orrery-dash-warnings li {
+  padding: var(--space-1) 0;
+}
+.orrery-dash-line {
+  display: block;
+}
+.orrery-dash-absent p {
+  margin: 0 0 var(--space-1);
+}
+.orrery-dash-signin {
+  max-width: var(--measure-prose);
+}
+.orrery-dash-signin__form {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: var(--space-2);
+  margin-top: var(--space-4);
+}
+.orrery-dash-signin__form .orrery-input {
+  width: 100%;
+}
+.orrery-dash-signin__form p {
+  margin: 0;
 }

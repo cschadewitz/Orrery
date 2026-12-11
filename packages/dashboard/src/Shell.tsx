@@ -1,30 +1,84 @@
 /**
- * The dashboard's shell (#2008): the frame every screen will sit in, and nothing else yet. The
- * screens (sign-in, overview, runs, run, attention, agents) arrive with #2009.
+ * The dashboard's frame (#2008, #2009): a skip link, the banner (the brand, the daemon's name,
+ * the connection, the navigation and sign out), the one `main`, and the page's one polite live
+ * region. Every screen sits in `main`.
  *
- * Every string here is text, never HTML; that holds for daemon data too once it arrives.
+ * Every string here is text, never HTML; that holds for daemon data too.
  */
+import type { JSX, ReactNode } from "react";
+import { BASE, href, type Route } from "./route.js";
 import type { DashboardSource } from "./source.js";
-import { counted } from "./words.js";
+import { Link } from "./ui.js";
 
-export function Shell({ source }: { source: DashboardSource }) {
-  const fixtures = source.kind === "fixtures" ? Object.keys(source.packets).length : undefined;
+const NAV: readonly { route: Route; word: string }[] = [
+  { route: { screen: "overview" }, word: "Overview" },
+  { route: { screen: "runs" }, word: "Runs" },
+  { route: { screen: "attention" }, word: "Attention" },
+  { route: { screen: "agents" }, word: "Agents" },
+];
+
+export interface ShellProps {
+  source: DashboardSource;
+  /** The live region's latest sentence. */
+  announcement?: string;
+  /** Present once signed in: the navigation and the connection show. */
+  signedIn?: { route: Route; daemonName?: string | undefined; connection: ReactNode; onSignOut: () => void };
+  children?: ReactNode;
+}
+
+export function Shell({ source, announcement = "", signedIn, children }: ShellProps): JSX.Element {
   return (
     <div className="orrery-dashboard">
+      <a className="orrery-dash-skip orrery-text-label" href="#main">
+        Skip to content
+      </a>
       <header className="orrery-dashboard__header">
-        <h1 className="orrery-dashboard__title orrery-text-title">Orrery</h1>
-        <span className="orrery-dashboard__meta orrery-text-caption">Daemon dashboard</span>
-      </header>
-      <main className="orrery-dashboard__main">
-        <div className="orrery-state" role="status">
-          <p className="orrery-state__title orrery-text-heading">Nothing to show yet</p>
-          <p className="orrery-state__body orrery-text-label">
-            {fixtures === undefined
-              ? "This daemon serves its dashboard here. Its screens are not built yet."
-              : `Playing back ${counted(fixtures, "fixture packet")}. The screens are not built yet.`}
-          </p>
+        <div className="orrery-dashboard__bar">
+          <a className="orrery-dashboard__title orrery-text-title" href={BASE}>
+            Orrery
+          </a>
+          {signedIn?.daemonName && (
+            <span className="orrery-dashboard__meta orrery-text-label orrery-truncate" title={signedIn.daemonName}>
+              {signedIn.daemonName}
+            </span>
+          )}
+          {import.meta.env.MODE === "fixtures" && source.kind === "fixtures" && (
+            <span className="orrery-dashboard__meta orrery-text-caption">Fixture playback</span>
+          )}
+          {signedIn && <span className="orrery-dashboard__conn">{signedIn.connection}</span>}
+          {signedIn && (
+            <button type="button" className="orrery-btn orrery-btn--sm orrery-text-label" onClick={signedIn.onSignOut}>
+              Sign out
+            </button>
+          )}
         </div>
+        {signedIn && (
+          <nav className="orrery-dashboard__nav" aria-label="Dashboard">
+            <ul>
+              {NAV.map(({ route, word }) => {
+                const current = route.screen === signedIn.route.screen;
+                return (
+                  <li key={word}>
+                    <Link
+                      to={href(route)}
+                      current={current}
+                      className={`orrery-nav orrery-text-label${current ? " orrery-nav--active" : ""}`}
+                    >
+                      {word}
+                    </Link>
+                  </li>
+                );
+              })}
+            </ul>
+          </nav>
+        )}
+      </header>
+      <main id="main" className="orrery-dashboard__main" tabIndex={-1}>
+        {children}
       </main>
+      <p className="orrery-visually-hidden" role="status" aria-live="polite">
+        {announcement}
+      </p>
     </div>
   );
 }

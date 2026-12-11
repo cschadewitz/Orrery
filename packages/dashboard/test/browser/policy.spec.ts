@@ -107,7 +107,10 @@ test.afterAll(async () => {
 });
 
 test("the page renders under the enforced policy and records no violation", async () => {
-  await expect(page.getByRole("heading", { level: 1 })).toHaveText("Orrery");
+  // Signed out (and, until #2006's session routes land on this branch, with no session route to
+  // ask), every path shows the sign-in screen.
+  await expect(page.getByRole("heading", { level: 1 })).toHaveText("Sign in");
+  await expect(page.getByRole("banner")).toContainText("Orrery");
   // The stylesheet and the bundled faces loaded: style-src and font-src allowed them.
   const fonts = await page.evaluate(async () => {
     await document.fonts.ready;
@@ -121,6 +124,16 @@ test("the page renders under the enforced policy and records no violation", asyn
   expect(fonts.plex).toBe(true);
   expect(fonts.loaded).toBeGreaterThan(0);
   expect(console_.filter((line) => /csp-violation|Refused to|Content Security Policy/i.test(line))).toEqual([]);
+});
+
+test("at phone width the page does not scroll sideways, and the field is reached by keyboard", async () => {
+  await page.setViewportSize({ width: 360, height: 740 });
+  const overflow = await page.evaluate(
+    () => document.documentElement.scrollWidth - document.documentElement.clientWidth,
+  );
+  expect(overflow).toBeLessThanOrEqual(0);
+  await page.keyboard.press("Tab");
+  await expect(page.getByRole("link", { name: "Skip to content" })).toBeFocused();
 });
 
 test("the policy blocks an inline script, and the recorder sees it", async () => {
