@@ -528,8 +528,10 @@ so a revocation or expiry answers `AUTH_INVALID` on the next request and a narro
 applies at once.
 
 - `POST /dashboard/api/rpc` dispatches one request envelope through the same guarded table as
-  `/rpc`, but only for the read methods in `DASHBOARD_METHODS`: the dashboard contract's own
-  `dashboard.session` and `dashboard.overview` (#2004), as the session's principal. Every other
+  `/rpc`, but only for `dashboard.session` and `dashboard.overview` (#2004), as the session's
+  principal. That list is written out in `dashboard/methods.ts`, an explicit subset of the
+  protocol's `DASHBOARD_METHODS` checked by type and at load; a method added to the protocol does
+  not reach a browser without its own reviewed change to that list. Every other
   operation is `AUTH_FORBIDDEN` before its params are read, whatever the credential holds. The
   session and credential are checked again after the body is read and again after the method
   answers: a read still pending at sign-out, revocation or expiry is withheld (`AUTH_INVALID`),

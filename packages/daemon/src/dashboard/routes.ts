@@ -13,7 +13,7 @@
  *   `DELETE` signs out.
  * - `POST /dashboard/api/rpc` (#2006): one request envelope from a session, dispatched through
  *   the daemon's guarded method table as the session's principal, after the read-only clamp
- *   (`DASHBOARD_METHODS`, the dashboard contract's `dashboard.*` reads). Nothing else of the
+ *   (`DASHBOARD_METHODS`: `dashboard.session` and `dashboard.overview`). Nothing else of the
  *   table is reachable from a browser.
  *
  * Any other path under `/dashboard/api/` falls through to the daemon's ordinary 404. `/rpc` and

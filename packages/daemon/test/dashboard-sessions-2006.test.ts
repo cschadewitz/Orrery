@@ -22,7 +22,8 @@ import {
   OwnershipStore,
   type ResourceResolver,
 } from "../src/auth/index.js";
-import { DASHBOARD_METHODS } from "../src/dashboard/methods.js";
+import { DASHBOARD_METHODS as CONTRACT_METHODS } from "@orrery/protocol";
+import { assertContractSubset, DASHBOARD_METHODS, isDashboardMethod } from "../src/dashboard/methods.js";
 import { DashboardSessions, SignInLimiter, SIGN_IN_LIMITS } from "../src/dashboard/sessions.js";
 import { DASHBOARD_CSP } from "../src/dashboard/headers.js";
 import { dashboardMount } from "../src/dashboard/options.js";
@@ -150,6 +151,33 @@ afterAll(() => {
     const cors = Object.keys(reply.headers).filter((name) => name.startsWith("access-control-"));
     expect(cors).toEqual([]);
   }
+});
+
+describe("the browser RPC allowlist", () => {
+  it("is exactly dashboard.session and dashboard.overview, not whatever the protocol lists", () => {
+    // A method added to the protocol's DASHBOARD_METHODS must not reach a browser session
+    // without its own reviewed change to this list.
+    expect([...DASHBOARD_METHODS].sort()).toEqual(["dashboard.overview", "dashboard.session"]);
+    expect(Object.isFrozen(DASHBOARD_METHODS)).toBe(true);
+  });
+
+  it("is a subset of the protocol's dashboard contract", () => {
+    for (const method of DASHBOARD_METHODS) expect(CONTRACT_METHODS).toContain(method);
+  });
+
+  it("does not follow a widened contract", () => {
+    expect(isDashboardMethod("dashboard.session")).toBe(true);
+    expect(isDashboardMethod("dashboard.overview")).toBe(true);
+    expect(isDashboardMethod("dashboard.runs")).toBe(false);
+    expect(isDashboardMethod("run.start")).toBe(false);
+  });
+
+  it("refuses a list naming a method outside the contract", () => {
+    expect(() => assertContractSubset(["dashboard.session"], CONTRACT_METHODS)).not.toThrow();
+    expect(() => assertContractSubset(["dashboard.session", "run.start"], CONTRACT_METHODS)).toThrow(
+      /run\.start is not in the protocol's DASHBOARD_METHODS/,
+    );
+  });
 });
 
 describe("DashboardSessions", () => {
@@ -557,7 +585,7 @@ describe("a daemon carrying the dashboard", () => {
   });
 
   it("refuses every operation outside DASHBOARD_METHODS to an owner session, and changes no store file", async () => {
-    const outside = Object.keys(OPERATIONS).filter((name) => !DASHBOARD_METHODS.includes(name));
+    const outside = Object.keys(OPERATIONS).filter((name) => !isDashboardMethod(name));
     expect(outside.length).toBeGreaterThan(50);
     const before = await snapshot(storeDir);
     for (const target of targets) {
