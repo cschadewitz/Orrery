@@ -8,6 +8,7 @@ import { RunProvenanceSchema } from "../model/run-provenance.js";
 
 import { z } from "zod";
 import { AgentOwnMemoryRecordSchema } from "../model/agent-own-memory.js";
+import { HOOK_RAN_HOOKS_PER_GATE, HookRanPayloadSchema, HookStricterEntrySchema } from "./hook-ran.js";
 import { ArtifactSchema } from "../model/artifact.js";
 import {
   BranchSkipReasonSchema,
@@ -455,6 +456,11 @@ export const OrreryEventSchema = z.discriminatedUnion("type", [
               advisory: z.boolean().optional(),
             })
             .optional(),
+          /**
+           * The hooks that made this decision stricter, and what each said (#1938, protocol 2.131;
+           * incubating flag `hooks`). Ids and the decision only, never a reason a hook wrote.
+           */
+          hooks: z.array(HookStricterEntrySchema).min(1).max(HOOK_RAN_HOOKS_PER_GATE).optional(),
         })
         .optional(),
       /** Explicit standing-rule Save acceptance; protected entry is never public or a callback answer. */
@@ -539,6 +545,13 @@ export const OrreryEventSchema = z.discriminatedUnion("type", [
     "agent.session.closed",
     z.object({ stepRunId: z.string(), sessionId: z.string(), error: ErrorInfoSchema.optional() }),
   ),
+
+  /**
+   * One hook ran, or was skipped, for an event in this run (#1938, protocol 2.131; incubating flag
+   * `hooks`). Fixed codes and ids only (`hook-ran.ts`); withheld from a client reading events in
+   * 2.130 or earlier (`EVENT_TYPES_SINCE`), keeping cursors.
+   */
+  base("hook.ran", HookRanPayloadSchema),
 
   base("artifact.recorded", z.object({ stepRunId: z.string(), artifact: ArtifactSchema })),
   base(

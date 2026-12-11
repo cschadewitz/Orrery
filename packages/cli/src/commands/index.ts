@@ -1431,6 +1431,8 @@ async function serveDaemon(ctx: CommandContext, installedPluginRelease?: Install
           },
         }
       : {}),
+    // The hook reads (#1938), only when the flag constructed the trust store.
+    ...(hookTrust ? { hooksSource: hookTrust.hooksSource() } : {}),
     admissionExecutionSource: async (runId) => {
       const status = await readAdmissionExecutionStatus(app.orchestrator.stores, runId);
       switch (status.state) {

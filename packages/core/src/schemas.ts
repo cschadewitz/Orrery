@@ -29,6 +29,7 @@ export * from "./model/memory.js";
 export * from "./model/memory-events.js";
 
 export * from "./events/events.js";
+export * from "./events/hook-ran.js";
 export * from "./events/reduce.js";
 export * from "./events/owned-fs.js";
 

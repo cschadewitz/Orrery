@@ -33,6 +33,7 @@ import {
   WORKFLOWS_CHANGED,
   PLAN_CHANGED,
   MEMORY_CHANGED,
+  HOOKS_CHANGED,
   type AgentView,
   type ConfigDocument,
   type DaemonNotification,
@@ -40,6 +41,7 @@ import {
   type SubscribeParams,
 } from "@orrery/protocol";
 import { notificationsFor, planChangeKindsFor, wants } from "./notifications.js";
+import type { HooksChangeSource } from "./hooks-model.js";
 import { liveInputInvalidated, type LiveInputChangeSource } from "./live-input-notifications.js";
 
 /** At most one `agent.update` notification per step per this many milliseconds. */
@@ -148,6 +150,8 @@ export interface SubscriptionOptions {
    * source already narrowed to the subscriber (`MemoryModel.changesFor`).
    */
   memory?: MemoryChangeSource | undefined;
+  /** The daemon's hooks (#1938), when the `hooks` flag is on. Store-wide subscriptions only. */
+  hooks?: HooksChangeSource | undefined;
   /** Owner-local expiry, scoped and authorized like other run notifications. */
   liveInputs?: LiveInputChangeSource | undefined;
   /** Overridable so a test can hold the batch window open or close it by hand. */
@@ -180,6 +184,7 @@ export class Subscription {
   private detachConfig: (() => void) | undefined;
   private detachPlans: (() => void) | undefined;
   private detachMemory: (() => void) | undefined;
+  private detachHooks: (() => void) | undefined;
   private detachLiveInputs: (() => void) | undefined;
   /** Events that arrived while the replay was still reading the log. */
   private buffered: OrreryEvent[] | undefined;
@@ -274,6 +279,13 @@ export class Subscription {
         this.emit({ method: MEMORY_CHANGED, params: { subscriptionId: this.id, at: change.at } });
       });
 
+    // The daemon's hooks are not a run's either (#1938). Nothing to replay; `hooks.list` is the answer.
+    if (runId === undefined && this.opts.hooks)
+      this.detachHooks = this.opts.hooks.onChange((change) => {
+        if (this.stopped) return;
+        this.emit({ method: HOOKS_CHANGED, params: { subscriptionId: this.id, at: change.at } });
+      });
+
     let replayed = 0;
     let through = -1;
     if (runId !== undefined && since !== undefined) {
@@ -308,6 +320,8 @@ export class Subscription {
     this.detachPlans = undefined;
     this.detachMemory?.();
     this.detachMemory = undefined;
+    this.detachHooks?.();
+    this.detachHooks = undefined;
     this.detachLiveInputs?.();
     this.detachLiveInputs = undefined;
   }

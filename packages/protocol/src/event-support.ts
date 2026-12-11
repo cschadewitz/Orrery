@@ -24,6 +24,9 @@ export const EVENT_TYPES_SINCE: Readonly<Record<string, ProtocolVersion>> = {
   "agent.session.controlled": { major: 2, minor: 70 },
   // A mark an agent left on the record (#1401; incubating flag `project-memory`).
   "agent.memory.marked": { major: 2, minor: 16 },
+  // One hook's run, or skip, for an event in the run (#1938; incubating flag `hooks`, the
+  // `feature/hooks` branch's reserved block 2.130-2.139, renumbered above main at landing).
+  "hook.ran": { major: 2, minor: 131 },
 };
 
 /** Whether a client reading events in `reader` (2.0 when absent) can parse an event of `type`. */

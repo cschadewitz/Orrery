@@ -8,10 +8,13 @@
  * attention item (`HookTrustAttention`). Nothing here grants trust: `config.apply` never does,
  * whoever applies, and a hook stays pending until the owner trusts exactly the definition and
  * program they reviewed (`orrery hooks trust`).
+ *
+ * The hook reads (#1938) are built over the same store: `hooksSource` gives `orrery serve` what the
+ * daemon's `hooks.list` and `hooks.get` read, read-only like everything else here.
  */
 import { featureEnabled, type OrreryConfig, type WorkflowDefinition, type Logger } from "@orrery/core";
-import { HookTrustAttention } from "@orrery/daemon";
-import { openHookTrustStore, type HookTrustStore } from "@orrery/store";
+import { HookTrustAttention, type HooksModel, type HooksModelOptions } from "@orrery/daemon";
+import { openHookJournal, openHookTrustStore, type HookTrustStore } from "@orrery/store";
 import { storePrivacy } from "./store-privacy.js";
 
 interface ServedApp {
@@ -31,6 +34,11 @@ export interface DaemonHookTrust {
   readonly attention: HookTrustAttention;
   /** Review the active generation now and after every change. */
   start(): void;
+  /**
+   * The hook reads (#1938, protocol 2.130) over the active generation, this trust store and the
+   * store's hook journal. `hooks.changed` is said for each generation the daemon activates.
+   */
+  hooksSource(): HooksModelOptions & { onModel: (model: HooksModel) => void };
 }
 
 /** The daemon's hook trust for the store at `storeDir`, or `undefined` with the flag off. */
@@ -53,6 +61,20 @@ export function daemonHookTrust(app: ServedApp, storeDir: string): DaemonHookTru
     start() {
       review();
       app.generations.onChange(review);
+    },
+    hooksSource() {
+      return {
+        generation: () => {
+          const { snapshot, workflows } = app.generations.current;
+          return { config: snapshot.config, workflows: workflows.list() };
+        },
+        configDir: app.configDir,
+        trust: store,
+        journal: openHookJournal(storeDir),
+        onModel: (model) => {
+          app.generations.onChange(() => model.changed());
+        },
+      };
     },
   };
 }

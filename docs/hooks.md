@@ -228,6 +228,21 @@ service yet hands out. What it does:
   envelope, stdout, stderr, a hook's reason or an error's message; problems are reported by fixed
   code and ids only.
 
+**The protocol (#1938, 2.130-2.131).** `hooks.list` and `hooks.get` (`config.read`) answer
+`HookView`s (`packages/protocol/src/hooks.ts`) built by `hooksModel` (`packages/daemon/src/hooks-model.ts`)
+from the active generation, the trust store's `check` and the hook journal's latest delivery of each
+hook; `hooks.changed` is a store-wide invalidation. `orrery serve` serves them only with the flag on
+(`hooksSource` in `packages/cli/src/hook-trust-serve.ts`) and sends `hooks.changed` for each
+generation it activates. A view carries the handler's kind only, never a command, address, key or
+anything a hook wrote. The `hook.ran` event (`packages/core/src/events/hook-ran.ts`) has its schema
+and is withheld from readers before 2.131; the dispatcher tells its `ran` listener each delivery it
+ends, and `hookRanEvent` (`packages/engine/src/hooks/ran.ts`) turns a run's into the event's
+payload. Nothing appends it yet: the dispatcher is not wired into `orrery serve`. An
+`agent.permission` rule's `hooks` and a permission ask's `context.hook` (`HookAskNoteSchema`) have
+their schemas for the gates (#1939) to write; the lifecycle bus carries the rule's `hooks` into
+`permission.decided`. Trust changes made by `orrery hooks trust` in another process do not send
+`hooks.changed` until trust moves into the daemon (#1944).
+
 `packages/engine/test/hooks-dispatcher-1937.test.ts` covers this with deterministic injection points
 (a held runner, a manual scheduler, a journal whose writes are cut as a power cut would): crashes
 before, during and after a hook run, a run that finishes while its hook still runs, backlog, skips,
@@ -889,9 +904,10 @@ payload.
 
 ## Observability
 
-- **Run log:** a `hook.ran` event with the hook id, event, delivery id, handler, decision,
-  outcome (`ok`, `blocked`, `failed`, `timeout`, `skipped`), a reason code, a message (at most
-  2,000 characters, redacted), duration and exit code. Never stdout bodies.
+- **Run log:** a `hook.ran` event with the hook's reference and id, event, delivery id, handler,
+  decision, outcome (`ok`, `blocked`, `failed`, `timeout`, `skipped`), a fixed reason code,
+  attempts, completion, duration and exit code (#1938). Never stdout, stderr, a reason a hook
+  wrote or an error's message: fixed codes and ids only, as the journal records.
 - **Hook journal:** the same record for daemon-level events.
 - **Audit:** trust and revoke are audited operations; a change made through the `orrery` handler
   is audited as its principal with `via: { hook, delivery }`.
@@ -907,8 +923,8 @@ held only while the flag is on, and stored apart from the other permissions (as 
 permissions are) so an older release still reads the credentials file. Reads use `config.read`
 ([Daemon security](daemon-security.md)).
 
-The workstream holds protocol minors **2.130-2.139**. None is used yet; the branch renumbers them
-above `main` when it lands.
+The workstream holds protocol minors **2.130-2.139**. 2.130 and 2.131 are used (#1938); the
+branch renumbers them above `main` when it lands, and the renumbering is noted in #1950.
 
 | Minor | Adds | Issue |
 | --- | --- | --- |

@@ -41,6 +41,7 @@ current handshake version. See [release history](../../CHANGELOG.md).
 | 2.75 | the configuration branch's 2.30–2.41 block landing on main. No message changes |
 | 2.76 | the rename to Orrery: `orreryVersion` on `hello` and `operator.discover`, with the names from before the rename still sent and read until 0.10 |
 | 2.77 | the `RETRY_EXPIRED` error code for a compacted idempotency key (#399) |
+| 2.130–2.131 | hooks, numbered on the held `feature/hooks` branch behind the `hooks` flag (block 2.130–2.139, renumbered above main when it lands): the reads `hooks.list` and `hooks.get` with `HookView`, and the `hooks.changed` notification (2.130, #1938); the `hook.ran` event, `hooks` on an `agent.permission` rule and `context.hook` on a permission ask (2.131, #1938). 2.132–2.136 are reserved for trust, test, deliveries, `via` and the relay; 2.137–2.139 spare |
 
 **A minor is not always an order.** The 2.30–2.41 block was numbered on a branch held apart
 from main, which went on to 2.74 without it. A daemon at 2.42–2.74 is main from before the
@@ -347,6 +348,7 @@ The conditions use these words:
 | `remotes.tailnetBinding` | `config.read` | a remotes source, flag `tailnet-hosts` |
 | `remotes.enroll` | `config.write` and `config.read` | a remotes source, which `orrery serve` supplies only when writable |
 | `memory.list`, `memory.get`, `memory.digest` | `memory.read` | a memory source, which `orrery serve` builds only with flag `project-memory` |
+| `hooks.list`, `hooks.get` | `config.read` | a hooks source, which `orrery serve` builds only with flag `hooks`; reads, so also on `--read-only` |
 | `memory.add`, `memory.supersede`, `memory.pin`, `memory.unpin`, `memory.forget`, `memory.accept`, `memory.reject`, `memory.undo`, `memory.declinePin` | `memory.write` | writable, a memory source (flag `project-memory`) |
 | `operator.discover` | any authenticated principal | operator, or a host-resource source alone |
 | `operator.page` | any authenticated principal; each collection checks its own grant | operator |
@@ -925,7 +927,7 @@ result: { stopped }
 ```
 
 `runId` absent means every authorized run in the store. `methods` absent or empty
-means all twelve notification methods, subject to current per-notification authority.
+means all thirteen notification methods, subject to current per-notification authority.
 `since` is a resume cursor and **requires `runId`** — see below. `stopped: false` means the
 id was not live; unsubscribing twice is not an error, and closing the socket ends every
 subscription on it.
@@ -934,7 +936,7 @@ Over `/rpc` these answer `NOT_SUPPORTED` — there is nowhere to push to. When t
 subscription source is installed, they join the method table; authenticated discovery
 and each call still apply current authority. The coarse capability is `runs.subscribe`.
 
-### The twelve notifications
+### The thirteen notifications
 
 Six are derived from a run log. Each carries `subscriptionId` (one connection may hold several),
 `runId`, `seq` — the sequence number, within that run, of the event behind it, and therefore
@@ -945,8 +947,9 @@ five are not about a run and carry no `runId`: `agent.changed`,
 `workflows.changed` and `config.changed` are about the process and about the workspace's
 files and have no cursor at all, `plan.changed` is about a plan and carries the *plan
 journal's* sequence number, which is not something `subscribe({ since })` takes, and
-`memory.changed` is about project memory and is sent only with that feature on. Each has its
-own section below.
+`memory.changed` is about project memory and is sent only with that feature on. `hooks.changed`
+(2.130) is about the daemon's hooks and is sent only with the `hooks` flag on. Each has its own
+section below.
 
 - **`run.changed`** — `status`, the `run.*` `event`, and `outcome?` / `reason?` / `error?`.
 - **`step.changed`** — `stepRunId`, `status`, `event`, plus `nodeId`/`nodeType`/`attempt` on
@@ -1108,6 +1111,49 @@ the flag on sends it, only on store-wide subscriptions, and only to a subscriber
 only for a change that can alter what that subscriber sees: one touching a shared entry or
 their own person's. Like `plan.changed` it hears this process's writes. A client re-reads
 `memory.list`. A 2.14 client drops it as a method it does not know.
+
+### `hooks.changed` — the daemon's hooks may differ
+
+```ts
+params: { subscriptionId; at }
+```
+
+Added in **2.130** (#1938), behind the incubating `hooks` flag: only a daemon with the flag on
+sends it, only on store-wide subscriptions, and only to a subscriber holding `config.read`. It
+names no hook and has no cursor; `at` is the daemon's clock. `orrery serve` sends it when it
+activates a configuration generation; trust and deliveries join when their writers run in the
+daemon (#1944, and the dispatcher's wiring). A client re-reads `hooks.list`. A 2.129 client drops
+it as a method it does not know.
+
+## Hooks — `hooks.list`, `hooks.get`
+
+Added in **2.130** (#1938), behind the incubating `hooks` flag (`docs/hooks.md`). Both are reads
+under `config.read`, listed in `hello.methods` only while the flag is on; with it off they answer
+`PROTOCOL_METHOD`. A `--read-only` daemon lists them too.
+
+```ts
+hooks.list  params: { scope?; event?; workflowId? }  result: { hooks: HookView[]; asOf }
+hooks.get   params: { hookRef }                      result: { hook: HookView | null; asOf }
+```
+
+A `HookView` is one hook the active configuration generation declares: `hookRef` (its unique
+reference, `daemon/<id>`, `workflow/<wf>/<id>` or `node/<wf>/<node>/<id>`), `hookId`, `scope`,
+`source`, `workflowId?`, `nodeId?`, `events`, `match?`, `handler` (`command` or `http`, the kind
+only), `enabled`, `counted` (whether `hooks.sources` counts its scope), `trust` (`trusted`,
+`untrusted` with the trust store's reason, or `unknown`) and `lastOutcome?`, the hook journal's
+latest delivery of it: `deliveryId`, `event`, `state`, `reasonCode?`, `attempts`, `runId?`,
+`stepRunId?`, `at`. A view never carries a command's program, arguments or environment, an
+`http` handler's address, headers or key, or anything a hook wrote. `hook: null` means no hook by
+that reference in the active generation.
+
+**2.131** adds the run log's side. `hook.ran` is an event (withheld from a client reading events
+in 2.130 or earlier, keeping cursors) with `hookRef`, `hookId`, `event`, `deliveryId`,
+`stepRunId?`, `handler?`, `outcome` (`ok`, `blocked`, `failed`, `timeout`, `skipped`),
+`decision?` (gates), `reasonCode?` (a fixed code), `attempts`, `redelivery?`, `completion?`,
+`exitCode?` and `durationMs?`: never stdout, stderr, a hook's reason or an error's message. An
+`agent.permission` rule may carry `hooks: [{ hookRef, hookId, decision }]` (`ask` or `deny`), the
+hooks that made it stricter, which an older client strips; a permission ask's `context.hook`
+(`HookAskNoteSchema`) names the hooks whose `ask` made it an ask, by reference and id only.
 
 ## The control methods
 

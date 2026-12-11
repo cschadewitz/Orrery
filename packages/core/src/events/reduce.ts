@@ -254,6 +254,7 @@ export function applyEvent(state: RunState, e: OrreryEvent): RunState {
     case "agent.session.controlled":
     case "agent.permission":
     case "agent.memory.marked":
+    case "hook.ran":
     case "agent.fs.authorized":
     case "agent.fs.completed":
     case "agent.turn.completed":

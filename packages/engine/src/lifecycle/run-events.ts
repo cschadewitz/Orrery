@@ -172,6 +172,10 @@ export function mapRunEvent(fold: RunLifecycleFold, event: OrreryEvent): Lifecyc
           ...(rule?.layer === undefined
             ? {}
             : { rule: { layer: rule.layer, ...(rule.index === undefined ? {} : { index: rule.index }) } }),
+          // The hooks that made it stricter (#1938): ids and decisions only, as the payload takes them.
+          ...(rule?.hooks === undefined
+            ? {}
+            : { hooks: rule.hooks.map(({ hookId, decision }) => ({ hookId, decision })) }),
         }),
       ];
     }
