@@ -4,11 +4,13 @@
  * One Orrery session is one streaming-input `query()` of the Claude Agent SDK, which runs the
  * person's own `claude` (already resolved and checked by `claudeSdkPreflight`, #1118) with
  * `--input-format stream-json`. Orrery owns that process: it is spawned here, in its own process
- * group, so closing the session ends Claude and everything it started.
+ * group. Closing the session ends Claude Code itself and leaves what it started (#1951); a stuck
+ * or failed session, or a revoked host grant, ends the whole group.
  *
  * - **Turns.** `prompt` sends one user message and settles on the turn's `result` message.
  *   `cancel` (or the prompt's signal or timeout) asks the SDK to `interrupt()`; a turn that
- *   still has not ended `cancelGraceMs` later is failed and the process stopped.
+ *   still has not ended `cancelGraceMs` later is failed and Claude Code's whole process group
+ *   stopped.
  * - **Updates.** Assistant text and thinking blocks, tool uses, tool results and `TodoWrite`
  *   plans are mapped to the ACP session updates every other Orrery session reports.
  * - **Model and effort.** The models Claude Code lists at `initialize` become a `model` option
@@ -335,7 +337,10 @@ export interface ClaudeSdkSessionOptions {
   startupTimeoutMs?: number | undefined;
   /** How long a turn has to end after an interrupt. Default: the agent's `cancelGraceMs`. */
   cancelGraceMs?: number | undefined;
-  /** How long `claude` has to exit after its input ends before its process group is killed. */
+  /**
+   * How long `claude` has to exit after its input ends before it is stopped: SIGTERM, then
+   * SIGKILL, or its whole process group SIGKILLed when the stop takes the group.
+   */
   exitGraceMs?: number | undefined;
 }
 
@@ -411,6 +416,8 @@ function checkClaudeSdkSubagents(agentId: string, subagents: readonly ClaudeSdkS
 
 export const CLAUDE_SDK_STARTUP_TIMEOUT_MS = 30_000;
 export const CLAUDE_SDK_EXIT_GRACE_MS = 5_000;
+/** How long a claude that outlived its input's end has to exit on SIGTERM before it is SIGKILLed. */
+const TERM_SETTLE_MS = 2_000;
 /** How long cleanup waits for the exit after the kill before it gives up observing it. */
 const KILL_SETTLE_MS = 1_000;
 
@@ -437,8 +444,9 @@ interface ActiveTurn {
 }
 
 /**
- * The refusal on Windows. A session owns Claude and everything it starts through a POSIX process
- * group; Windows has no tested equivalent yet (a job object), so nothing is launched there.
+ * The refusal on Windows. A session reaches everything Claude starts, when a stop needs that,
+ * through a POSIX process group; Windows has no tested equivalent yet (a job object), so nothing
+ * is launched there.
  */
 export function claudeSdkPlatformUnsupported(agentId: string): OrreryError {
   return new OrreryError(
@@ -811,6 +819,13 @@ async function openClaudeSdkProcess(
   const exited = proc.exited;
   const killGroup = (signal: NodeJS.Signals) => proc.killGroup(signal);
   /**
+   * Whether stopping this session stops Claude Code's whole process group, not only Claude Code
+   * (#1951). A normal close does not: what Claude started (a dev server, a watcher) keeps running.
+   * A stuck or failed session and a revoked host grant do (`terminate({ tree: true })`). On
+   * another machine the local process is ssh, whose group always goes, as before (#1952).
+   */
+  let stopTree = remote !== undefined;
+  /**
    * On another machine, what this launch started there is stopped there too, over a connection
    * of its own (#1130). A stop that cannot be confirmed is no evidence the process is gone:
    * `terminated` rejects and `close()` throws, with reason `remote-cleanup-unconfirmed`.
@@ -831,9 +846,10 @@ async function openClaudeSdkProcess(
           (e: unknown) => claudeSdkRemoteCleanupUnconfirmed(options.agent.id, remote.hostId, errorName(e)),
         )
       : Promise.resolve(undefined));
-  // Once the process is gone, anything it started in its group goes too, here and there.
+  // Once the process is gone, so is what this launch started on another machine, and its group
+  // when this stop is one that takes the group.
   const terminated: Promise<void> = exited.then(async () => {
-    killGroup("SIGKILL");
+    if (stopTree) killGroup("SIGKILL");
     const unconfirmed = proc.spawned ? await stopRemote() : undefined;
     if (unconfirmed) throw unconfirmed;
   });
@@ -1161,13 +1177,24 @@ async function openClaudeSdkProcess(
       });
 
   let terminating: Promise<void> | undefined;
+  /** Set once teardown is past its kills: a later ask for the group kills it there and then. */
+  let killsDone = false;
   /** While a judged host grant exists (#1150), checked again on a timer too: a command may use it between calls. */
   let hostGrantCheck: ReturnType<typeof setInterval> | undefined;
   let resolveClosed: () => void = () => undefined;
   const closed = new Promise<void>((r) => (resolveClosed = r));
-  /** End the input, give claude `exitGraceMs` to exit, then kill its group. Settles either way. */
-  const terminate = (): Promise<void> =>
-    (terminating ??= (async () => {
+  /**
+   * End the input and give claude `exitGraceMs` to exit; then SIGTERM it, and SIGKILL it after
+   * `TERM_SETTLE_MS` more. Settles either way. With `tree` (a stuck or failed session, a revoked
+   * host grant) its whole process group is SIGKILLed instead of SIGTERM, and again once it has
+   * exited; a `tree` ask that comes while a normal close runs turns it into one.
+   */
+  const terminate = (o: { tree?: boolean } = {}): Promise<void> => {
+    if (o.tree && !stopTree) {
+      stopTree = true;
+      if (killsDone && proc.spawned) killGroup("SIGKILL");
+    }
+    return (terminating ??= (async () => {
       // Retired first: nothing new is admitted or started once teardown begins.
       admit(false);
       sessionLive.abort();
@@ -1176,11 +1203,22 @@ async function openClaudeSdkProcess(
       // A spare never claimed is discarded: its process ends on its own.
       if (spare && !q) spare.spare.close();
       if (proc.spawned && !(await within(exited, exitGraceMs))) {
-        logger.warn("claude did not exit after its input ended; killing it", { agentId: options.agent.id });
-        killGroup("SIGKILL");
-        abort.abort();
-        await within(exited, KILL_SETTLE_MS);
+        if (!stopTree) {
+          logger.warn("claude did not exit after its input ended; stopping it", { agentId: options.agent.id });
+          proc.kill("SIGTERM");
+          await within(exited, TERM_SETTLE_MS);
+        }
+        if (!proc.exitObserved) {
+          logger.warn("claude did not exit; killing it", { agentId: options.agent.id, group: stopTree });
+          if (stopTree) killGroup("SIGKILL");
+          else proc.kill("SIGKILL");
+          abort.abort();
+          await within(exited, KILL_SETTLE_MS);
+        }
       }
+      // What Claude started in its group goes too only when this stop takes the group.
+      if (proc.spawned && stopTree) killGroup("SIGKILL");
+      killsDone = true;
       abort.abort();
       try {
         q?.close();
@@ -1197,6 +1235,7 @@ async function openClaudeSdkProcess(
       if (ownTelemetry) await telemetry?.finish();
       resolveClosed();
     })());
+  };
 
   // ---- startup ---------------------------------------------------------------------------
   const startupTimeoutMs = options.startupTimeoutMs ?? CLAUDE_SDK_STARTUP_TIMEOUT_MS;
@@ -1322,7 +1361,7 @@ async function openClaudeSdkProcess(
       const error =
         e instanceof OrreryError ? e : startupFailure("refused to start a session", { sdkError: errorName(e) });
       // The child, its group and the relay (nothing admitted, nothing queued served) go first.
-      await terminate();
+      await terminate({ tree: true });
       throw withStartupTermination(error, proc.spawned && !proc.exitObserved ? terminated : Promise.resolve());
     }
   } finally {
@@ -1336,7 +1375,7 @@ async function openClaudeSdkProcess(
       reason: spareFallback,
     });
     spares?.pool.claimFailed(claudeSdkSpareKey(host));
-    await terminate();
+    await terminate({ tree: true });
     // A cold Claude Code starts only once the spare's is known to be gone. When its exit cannot
     // be confirmed, or its cleanup reports a failure, the launch is refused and says so rather
     // than run a second process beside one that may still be there.
@@ -1456,7 +1495,7 @@ async function openClaudeSdkProcess(
             logger.warn("claude did not take back an effort change; stopping the session", {
               agentId: options.agent.id,
             });
-            void terminate();
+            void terminate({ tree: true });
             throw new OrreryError(
               "AGENT_TRANSPORT",
               `agent ${options.agent.id}: Claude Code took part of the change ${configId}=${value} and refused to undo it; the session was stopped`,
@@ -1519,7 +1558,7 @@ async function openClaudeSdkProcess(
     });
     ended ??= error;
     if (activeTurn) settle(activeTurn, error);
-    void terminate();
+    void terminate({ tree: true });
   };
 
   /**
@@ -1540,7 +1579,8 @@ async function openClaudeSdkProcess(
     });
     ended ??= error;
     if (activeTurn) settle(activeTurn, error);
-    void terminate();
+    // A breach is a failed session (#1951): its whole process group goes, as for any other.
+    void terminate({ tree: true });
   };
 
   const handle = (m: SDKMessage) => {
@@ -1671,17 +1711,25 @@ async function openClaudeSdkProcess(
 
   void (async () => {
     let end: OrreryError;
+    let failed: boolean;
     try {
       for await (const m of sdk) handle(m);
       end = new OrreryError("AGENT_TRANSPORT", `agent ${options.agent.id}: Claude Code ended the session`);
+      // The stream ending under a running turn that Orrery did not close is a dead session, not a
+      // close: it is marked failed before the turn is settled, so its whole group goes (#1951).
+      failed = activeTurn !== undefined && terminating === undefined;
     } catch (e) {
+      failed = terminating === undefined;
       end = new OrreryError("AGENT_TRANSPORT", `agent ${options.agent.id}: the Claude Agent SDK session failed`, {
         sdkError: errorName(e),
       });
     }
     ended = end;
     if (activeTurn) settle(activeTurn, end);
-    await terminate();
+    // A session that failed on its own, or whose stream ended under a running turn, takes the
+    // group; one that ended because Orrery closed it, or that Claude Code ended cleanly between
+    // turns, stops Claude Code only (#1951).
+    await terminate({ tree: failed });
   })();
 
   const requestCancel = (reason: string) => {
@@ -1700,7 +1748,7 @@ async function openClaudeSdkProcess(
           { reason },
         ),
       );
-      void terminate();
+      void terminate({ tree: true });
     }, cancelGraceMs);
   };
 
@@ -1760,7 +1808,7 @@ async function openClaudeSdkProcess(
       });
       ended ??= stopped;
       if (activeTurn) settle(activeTurn, stopped);
-      void terminate();
+      void terminate({ tree: true });
       throw stopped;
     }
     permissionMode = target;
@@ -1948,7 +1996,7 @@ async function openClaudeSdkProcess(
                 agentId: options.agent.id,
               });
               ended ??= stopped;
-              void terminate();
+              void terminate({ tree: true });
               return restored;
             };
             try {
@@ -2017,7 +2065,7 @@ async function openClaudeSdkProcess(
       turn,
       error instanceof Error ? error : new OrreryError("INTERNAL", "permission callback failed", {}, { cause: error }),
     );
-    void terminate();
+    void terminate({ tree: true });
   };
 
   // A judged host grant that no longer holds (#1150): Claude Code and every command it started are
@@ -2033,7 +2081,7 @@ async function openClaudeSdkProcess(
     ended ??= error;
     if (proc.spawned && !remote) killGroup("SIGKILL");
     if (activeTurn) settle(activeTurn, error);
-    void terminate();
+    void terminate({ tree: true });
     // Host grants are only ever on for a local Claude Code; a remote one is never confirmed.
     const stopped =
       proc.spawned && !remote
