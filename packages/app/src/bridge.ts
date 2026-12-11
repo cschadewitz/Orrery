@@ -494,6 +494,32 @@ export interface OrreryBridge {
     ) => Promise<BridgeResult<import("@orrery/protocol").MemoryDeclinePinResult>>;
   };
   /**
+   * The coordinator's threads on the focused daemon (#1883, incubating flag `coordinator`):
+   * present in an app that knows the methods, and offered only while `hello.methods` lists each.
+   * Agent text in a thread is data: the renderer draws it inert.
+   */
+  coordinator?: {
+    list: (
+      params?: Partial<import("@orrery/protocol").CoordinatorThreadsListParams>,
+    ) => Promise<BridgeResult<import("@orrery/protocol").CoordinatorThreadsListResult>>;
+    /** One bounded page; `limit` defaults to the daemon's. Read on with `cursor: nextCursor`. */
+    get: (
+      params: Omit<import("@orrery/protocol").CoordinatorThreadsGetParams, "limit"> & { limit?: number },
+    ) => Promise<BridgeResult<import("@orrery/protocol").CoordinatorThreadResult>>;
+    open: (
+      params?: import("@orrery/protocol").CoordinatorThreadsOpenParams,
+    ) => Promise<BridgeResult<import("@orrery/protocol").CoordinatorThreadResult>>;
+    close: (
+      params: import("@orrery/protocol").CoordinatorThreadsCloseParams,
+    ) => Promise<BridgeResult<import("@orrery/protocol").CoordinatorThreadResult>>;
+    send: (
+      params: import("@orrery/protocol").CoordinatorSendParams,
+    ) => Promise<BridgeResult<import("@orrery/protocol").CoordinatorSendResult>>;
+    cancelTurn: (
+      params: import("@orrery/protocol").CoordinatorCancelTurnParams,
+    ) => Promise<BridgeResult<import("@orrery/protocol").CoordinatorCancelTurnResult>>;
+  };
+  /**
    * Feedback triggers (#1852, incubating flag `feedback-triggers`): the reads and pause/resume,
    * offered only while `hello.methods` lists each.
    */
