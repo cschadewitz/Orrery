@@ -5,7 +5,7 @@ something. It lists what main implements, its known limits, and the open work, w
 owns each item. Issues are the source of truth: re-read one before scheduling work, and follow
 [Contributing](../CONTRIBUTING.md) to change it.
 
-Main's root version is **0.8.0** (0.9.0 is cut on `release/0.9`), wire protocol **2.79**, store
+Main's root version is **0.8.0** (0.9.0 is cut on `release/0.9`), wire protocol **2.84**, store
 epoch **`operator-journals-v4`**. A source version is not a deployed build or a native release
 verdict. Release history is in the
 [changelog](../CHANGELOG.md); pending notes are in [`changelog.d/`](../changelog.d/README.md).

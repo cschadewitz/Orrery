@@ -46,6 +46,7 @@ export * from "./triggers-model.js";
 export * from "./revision-input.js";
 
 export * from "./operator-read-model.js";
+export * from "./operator-workspace-collections.js";
 export * from "./continuation-admission.js";
 
 export * from "./host-resources/index.js";

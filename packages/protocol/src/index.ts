@@ -51,6 +51,7 @@ export * from "./continuation-admission.js";
 export * from "./operator-mutations.js";
 export * from "./operator-boundary-projection.js";
 export * from "./operator-tools.js";
+export * from "./linked-daemons.js";
 
 export * from "./host-resources.js";
 export * from "./host-resource-fixtures.js";
