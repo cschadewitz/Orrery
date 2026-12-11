@@ -141,14 +141,15 @@ export interface LocalMcpStdioFallback {
   readonly args: readonly string[];
   readonly env: Readonly<Record<string, string>>;
   /**
-   * Whether the stand-in is confirmed served: it was started and reached Orrery (it listed its
-   * tools), now or within `timeoutMs`. A session says it serves the server only once this is true.
-   * Absent: never confirmed, so never said to be served.
+   * Whether the stand-in looks ready: a call authenticated with its credential listed the tools
+   * at Orrery, now or within `timeoutMs`. That is evidence that something holding the credential
+   * reached the expected endpoint, not that the stand-in itself made the call. A session says it
+   * serves the server only once this is true. Absent: never ready, so never said to be served.
    */
   served?(timeoutMs: number): Promise<boolean>;
   /**
-   * This fallback will not be served (the session's setup failed or was cancelled, or the stand-in
-   * was not confirmed): whatever credential `env` holds is revoked. Idempotent.
+   * This fallback will not be served (the session's setup failed or was cancelled, or no ready
+   * listing came): whatever credential `env` holds is revoked. Idempotent.
    */
   release?(): void;
 }

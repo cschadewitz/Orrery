@@ -110,10 +110,14 @@ agent-visible. Its reach is bounded:
   never given to a later turn.
 - **When it ends:**
   - The participant's next generation or close revokes it, and so does a failed or cancelled
-    open, or a shim that was not confirmed served. A revoked token also ends any call still
-    in flight, with nothing disclosed.
+    open, or no listing made with the token within the wait. A revoked token also ends any call
+    still in flight, with nothing disclosed.
   - It expires ten minutes after its last renewal.
   - A daemon restart ends every token.
+
+The listing the session waits for is readiness only. It shows that a process holding the bearer
+reached the expected endpoint, not that the shim binary made the call, and it says nothing of
+the shim's isolation from the agent.
 
 So the agent can do with the token what it can already do with its own peer tool calls, from
 any process it starts, for as long as its step's session lives. It cannot do anything more.
