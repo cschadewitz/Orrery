@@ -24,6 +24,7 @@ import {
 } from "./participant.js";
 import { PeerScopeSchema } from "./scope.js";
 import { PeerEnvelopeSchema } from "./envelope.js";
+import { PEER_LIMIT_CEILINGS } from "./limits.js";
 import { PeerCancelledBySchema, PeerDeliveredViaSchema, PeerUndeliverableReasonSchema } from "./delivery.js";
 
 /** The journal format. A journal whose first event names a later version is refused, not guessed at. */
@@ -76,6 +77,13 @@ export const PeerEventSchema = z.discriminatedUnion("type", [
     type: z.literal("message.admitted"),
     envelope: PeerEnvelopeSchema,
     deliveries: z.array(z.object({ recipient: PeerParticipantIdSchema, seq: z.number().int().min(0) })).min(1),
+    /**
+     * How long the message's idempotency key is held after the message ends: the writer's
+     * `idempotencyRetentionMs` when it admitted it. Journal data, so a replay keeps exactly the
+     * keys the writer kept, whatever the configuration says today. Absent means the default
+     * (`PEER_LIMIT_DEFAULTS.idempotencyRetentionMs`).
+     */
+    idempotencyRetentionMs: z.number().int().min(1).max(PEER_LIMIT_CEILINGS.idempotencyRetentionMs).optional(),
   }),
   /** Pending deliveries were leased to the recipient's current generation. */
   z.object({
