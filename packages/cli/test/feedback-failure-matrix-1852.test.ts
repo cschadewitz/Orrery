@@ -12,8 +12,13 @@
  *   is still only feedback, and the round limit holds the lane until an approval.
  * - **Two daemons** on one store: only the lease holder polls; a stale fence cannot seal or publish.
  *
- * Cases that push use the fixture's test-only `inputBound` evidence; production evidence holds
- * every push (`verify-provisional`), and the hold path has its own crash points here.
+ * Cases that push run verify on bound inputs (`bound`: the production `systemFeedbackVerifyIsolation`
+ * given to the trusted nodes), so the run's own steps record the input-bound evidence publication
+ * needs; nothing marks it in the test. They need a host that offers bound verify inputs (Linux with
+ * a usable system bubblewrap): elsewhere they do not run, and where
+ * `ORRERY_REQUIRE_VERIFY_ISOLATION=1` (the feedback verify inputs workflow) its absence fails them.
+ * Without bound inputs every push is held (`verify-provisional`), and the hold path has its own
+ * crash points here, which run everywhere.
  */
 import { execFile, execFileSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
@@ -25,6 +30,7 @@ import {
   BINDING_ID,
   BRANCH,
   createFeedbackWorld,
+  feedbackVerifyOffer,
   openFeedbackDaemon,
   type FeedbackDaemon,
   type FeedbackWorld,
@@ -38,6 +44,8 @@ afterEach(async () => {
 });
 const SLOW = 180_000;
 const HOUR = 3_600_000;
+/** Whether the push cases run here: the host offers bound verify inputs, or the run requires them. */
+const pushes = (await feedbackVerifyOffer()) !== undefined || process.env["ORRERY_REQUIRE_VERIFY_ISOLATION"] === "1";
 
 async function world(): Promise<FeedbackWorld> {
   const w = await createFeedbackWorld();
@@ -93,7 +101,7 @@ async function invariants(w: FeedbackWorld, d: FeedbackDaemon) {
 
 const childSource = fileURLToPath(new URL("./feedback-pipeline-child.ts", import.meta.url));
 /** Run one daemon process over the world until it dies at `point` (or finishes without reaching it). */
-async function crashAt(w: FeedbackWorld, point: string, inputBound: boolean): Promise<"killed" | "done"> {
+async function crashAt(w: FeedbackWorld, point: string, bound: boolean): Promise<"killed" | "done"> {
   const bundled = childBundle("feedback-pipeline-child", { entries: { child: childSource } })?.child;
   const args = [
     ...(bundled ? [bundled] : ["--import", "tsx", childSource]),
@@ -101,7 +109,7 @@ async function crashAt(w: FeedbackWorld, point: string, inputBound: boolean): Pr
     "2",
     String(HOUR),
     point,
-    inputBound ? "1" : "0",
+    bound ? "1" : "0",
   ];
   try {
     const { stdout } = await promisify(execFile)(process.execPath, args, {
@@ -131,8 +139,8 @@ async function reviewed() {
 }
 
 /** Restart over the same store with a higher fence, and run until nothing moves. */
-async function restart(w: FeedbackWorld, inputBound: boolean) {
-  const d = await daemon(w, { fence: 3, skewMs: 4 * HOUR, inputBound });
+async function restart(w: FeedbackWorld, bound: boolean) {
+  const d = await daemon(w, { fence: 3, skewMs: 4 * HOUR, bound });
   for (let i = 0; i < 4; i++) await d.cycle();
   return d;
 }
@@ -148,7 +156,7 @@ interface Settled {
 const published: Settled = { lane: { state: "idle" }, pushes: 1, comments: 1 };
 
 describe("crash at each named boundary, then restart", () => {
-  // On the push path (test-only input-bound evidence), so publication is reached.
+  // On the push path (verify on bound inputs: the run's own input-bound evidence), so publication is reached.
   const pushPath: [string, Settled][] = [
     ["after-payload", published],
     ["after-record", published],
@@ -179,7 +187,7 @@ describe("crash at each named boundary, then restart", () => {
     ["after-comment-outcome", published],
   ];
   for (const [point, expected] of pushPath)
-    it(
+    it.runIf(pushes)(
       `${point}: nothing lost, one run, one publication per effect`,
       async () => {
         const w = await reviewed();
@@ -189,7 +197,7 @@ describe("crash at each named boundary, then restart", () => {
       SLOW,
     );
 
-  // On the hold path (production evidence), the push is held and only the comment is posted.
+  // On the hold path (provisional verify, no bound inputs), the push is held and only the comment is posted.
   const held: Settled = { lane: { state: "held", reason: "verify-provisional" }, pushes: 0, comments: 1 };
   const holdPath: [string, Settled][] = [
     // A push intent opened before the hold was recorded stays open: it is never sent on
@@ -280,10 +288,10 @@ describe("authority negatives: a reason code, and no run or no push", () => {
     SLOW,
   );
 
-  it(
+  it.runIf(pushes)(
     "holds the push when the run touched a protected path, even on input-bound evidence",
     async () => {
-      const { w, d } = await enabled({ fence: 1, agent: "protected-path", inputBound: true });
+      const { w, d } = await enabled({ fence: 1, agent: "protected-path", bound: true });
       const head = (await w.remote.head(BRANCH))!;
       review(w, w.reviewerId);
       await d.cycle();
@@ -343,11 +351,11 @@ describe("authority negatives: a reason code, and no run or no push", () => {
 });
 
 describe("loops", () => {
-  it(
+  it.runIf(pushes)(
     "takes a review quoting Orrery's tagged comment as feedback only, even from the publisher's own account",
     async () => {
       // The publisher token's account is also an enrolled reviewer (a shared account).
-      const { w, d } = await enabled({ fence: 1, inputBound: true });
+      const { w, d } = await enabled({ fence: 1, bound: true });
       review(w, w.reviewerId);
       await d.cycle();
       await syncHead(w.github, w.remote, w.repositoryId, w.prNumber);
@@ -368,10 +376,10 @@ describe("loops", () => {
     SLOW,
   );
 
-  it(
+  it.runIf(pushes)(
     "holds the lane at the round limit until an approval",
     async () => {
-      const { w, d } = await enabled({ fence: 1, inputBound: true });
+      const { w, d } = await enabled({ fence: 1, bound: true });
       for (let round = 1; round <= 3; round++) {
         review(w, w.reviewerId, `Round ${round}.`);
         await d.cycle();
@@ -402,11 +410,11 @@ describe("loops", () => {
 });
 
 describe("two daemons on one store", () => {
-  it(
+  it.runIf(pushes)(
     "only the lease holder polls and writes; a lower fence cannot seal or publish after a higher one",
     async () => {
-      const { w, d: first } = await enabled({ fence: 1, holder: "first", inputBound: true });
-      const second = await daemon(w, { fence: 2, holder: "second", inputBound: true });
+      const { w, d: first } = await enabled({ fence: 1, holder: "first", bound: true });
+      const second = await daemon(w, { fence: 2, holder: "second", bound: true });
       expect(first.leased).toBe(true);
       expect(second.leased).toBe(false);
       expect(await second.intake.tick()).toEqual({ status: "standby" });
@@ -421,7 +429,7 @@ describe("two daemons on one store", () => {
       await first.close();
 
       // A daemon with a higher fence takes over and writes the lane.
-      const third = await daemon(w, { fence: 3, holder: "third", inputBound: true });
+      const third = await daemon(w, { fence: 3, holder: "third", bound: true });
       review(w, w.reviewerId, "Round 2.");
       await third.cycle();
       expect(await third.lanes.get(third.key())).toMatchObject({ state: "idle", fence: 3, rounds: 2 });
@@ -429,7 +437,7 @@ describe("two daemons on one store", () => {
       await third.close();
 
       // A daemon that comes back with the lower fence holds the lease and still writes nothing.
-      const stale = await daemon(w, { fence: 2, holder: "stale", inputBound: true });
+      const stale = await daemon(w, { fence: 2, holder: "stale", bound: true });
       expect(stale.leased).toBe(true);
       review(w, w.reviewerId, "Round 3.");
       await stale.cycle().catch(() => undefined);

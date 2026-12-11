@@ -17,11 +17,15 @@
  * - The run: the shipped `address-feedback` workflow and templates, an owned root worktree
  *   (`isolateRoots`) of the workspace clone, and the trusted nodes bound to a source that reads the
  *   sealed batch and its protected payloads. The agent is scripted in process, as the Codex
- *   app-server driver's stand-in (`runCommand` honours only a step's per-run grant).
- * - Publication: `FeedbackPublication` with the run's evidence read by `triggerPublicationRuns`
- *   (always provisional, so the push is held). Only with `inputBound` does this file mark the
- *   evidence input-bound, as the C6b cross-check does: a test-only stand-in for verify inputs
- *   bound independently, which no production path can produce.
+ *   app-server driver's stand-in (`runCommand` honours only a step's per-run grant, and runs a
+ *   granted command with the grant's own runner when it has one, as the real driver does).
+ * - Verify inputs: with `bound`, the trusted nodes' source is given what this host offers
+ *   (`systemFeedbackVerifyIsolation`, the production function, with the Node running the tests as
+ *   the toolchain), so verify runs on bound inputs and records `input-bound` evidence itself.
+ *   Without it, or where the host offers nothing, verify is provisional.
+ * - Publication: `FeedbackPublication` with the run's evidence read by `triggerPublicationRuns`,
+ *   as the daemon reads it. Nothing here marks evidence: a push leaves the `verify-provisional`
+ *   hold only on the evidence the run's own steps recorded.
  *
  * Every store lives under the daemon's directory, so a second `openFeedbackDaemon` over it (in this
  * process or in a child, `feedback-pipeline-child.ts`) is the same daemon restarted.
@@ -49,7 +53,6 @@ import {
   bindAddressFeedback,
   bindAddressFeedbackCandidate,
   feedbackCandidateExecutor,
-  FEEDBACK_PUBLISHABLE_VERIFY_ASSURANCE,
   FeedbackBatcher,
   FeedbackDispatcher,
   FeedbackPublication,
@@ -59,7 +62,8 @@ import {
   workflowRevision,
   type AddressFeedbackItem,
   type FeedbackPullRequestFacts,
-  type FeedbackRunEvidence,
+  systemFeedbackVerifyIsolation,
+  type FeedbackVerifyIsolation,
 } from "@orrery/engine";
 import {
   AdmissionRetryModel,
@@ -239,8 +243,8 @@ export interface FeedbackDaemonOptions {
   /** The fence token of this daemon's `feedback-dispatch` lease; a restart takes a higher one. */
   fence: number;
   holder?: string;
-  /** Test only: mark the run's evidence input-bound, as no production path can (see the module comment). */
-  inputBound?: boolean;
+  /** Give the trusted nodes this host's bound verify inputs (see the module comment); it must be offered. */
+  bound?: boolean;
   agent?: ScriptedEdit;
   /** The profile digest as the daemon would compute it now (a changed one suspends the binding). */
   profileDigest?: () => string;
@@ -541,6 +545,7 @@ export async function openFeedbackDaemon(world: FeedbackWorldFacts, options: Fee
       return { batch, items };
     },
     currentProfileDigest: async () => profileDigest(),
+    ...(options.bound ? { verifyIsolation: await feedbackVerifyIsolation() } : {}),
   };
   bindAddressFeedback(app.orchestrator.executors, source);
   bindAddressFeedbackCandidate(app.orchestrator.executors, source);
@@ -602,10 +607,7 @@ export async function openFeedbackDaemon(world: FeedbackWorldFacts, options: Fee
     source: {
       binding: (id) => bindings.get(id),
       profileDigest: async () => profileDigest(),
-      evidence: async (runId, batch) => {
-        const evidence = await runs.evidence(runId, batch);
-        return options.inputBound && evidence ? inputBound(evidence) : evidence;
-      },
+      evidence: (runId, batch) => runs.evidence(runId, batch),
       pullRequest: async (_repositoryId, prNumber) => facts(prNumber),
       reviewers: async (batch) => {
         const seen = new Map<number, string>();
@@ -711,13 +713,16 @@ export async function openFeedbackDaemon(world: FeedbackWorldFacts, options: Fee
   };
 }
 
-/** The evidence with its receipts and candidate marked input-bound: test only (see the module comment). */
-function inputBound(evidence: FeedbackRunEvidence): FeedbackRunEvidence {
-  return {
-    ...evidence,
-    inputsBound: true,
-    verify: evidence.verify.map((v) => ({ ...v, assurance: FEEDBACK_PUBLISHABLE_VERIFY_ASSURANCE })),
-  };
+/** The toolchain verify commands need here: the install directory of the Node running the tests. */
+export const FEEDBACK_TOOLCHAIN = dirname(dirname(process.execPath));
+let offered: Promise<FeedbackVerifyIsolation | undefined> | undefined;
+/** What this host offers to bind verify inputs, through the production function; undefined when nothing. */
+export const feedbackVerifyOffer = () =>
+  (offered ??= systemFeedbackVerifyIsolation({ toolchain: [FEEDBACK_TOOLCHAIN] }));
+async function feedbackVerifyIsolation(): Promise<FeedbackVerifyIsolation> {
+  const isolation = await feedbackVerifyOffer();
+  if (!isolation) throw new Error("this host offers no bound verify inputs (Linux with a usable system bubblewrap)");
+  return isolation;
 }
 
 /**
@@ -749,6 +754,11 @@ function scriptedSession(edit: ScriptedEdit, at: (point: string) => void) {
         !(await grant.confirm().catch(() => false))
       )
         return { outcome: "denied", decision: "trusted-step:refused", durationMs: 1 };
+      // A runner trusted code bound the command's inputs with runs it, as the real driver does.
+      if (grant.run) {
+        const ran = await grant.run(commandOptions?.signal ? { signal: commandOptions.signal } : {});
+        return { outcome: "ran", ...ran, durationMs: 1 };
+      }
       try {
         const stdout = execFileSync(argv[0]!, argv.slice(1), { cwd: opened.cwd, encoding: "utf8" });
         return { outcome: "ran", exitCode: 0, stdout, stderr: "", durationMs: 1 };

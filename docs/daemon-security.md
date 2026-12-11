@@ -207,7 +207,8 @@ grants of this principal or of any agent: they are `secrets:` entries with a pur
 (`feedback-source`, `feedback-publisher`) and a destination, read by the poller and the publisher
 at the moment of use ([feedback-triggers.md](feedback-triggers.md)). The publisher may push only to
 an enrolled pull request's own head branch with an exact expected-head lease, never force, never a
-protected branch; in v1 it holds every push (`verify-provisional`).
+protected branch; it holds every push (`verify-provisional`) whose verify did not run on bound
+inputs ([feedback triggers](feedback-triggers.md)).
 
 The one exception is a scope that names its plans. It may hold `plan.read` and `plan.write`,
 and they apply to the plan methods below for those plans only:
