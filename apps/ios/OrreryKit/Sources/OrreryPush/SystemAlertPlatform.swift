@@ -51,20 +51,30 @@ public final class AttentionNotificationRouter: NSObject, UNUserNotificationCent
         }
     }
 
+    // The completion-handler forms, not the `async` ones. Swift runs an `async` delegate method in
+    // a task off the main thread and calls UIKit's completion handler from there, which UIKit
+    // refuses ("Call must be made on main thread") and the app terminates on the first tap. Here
+    // the handler is called on the thread iOS called the delegate on, and only the hand-over to
+    // the listener hops to the main actor.
+
     public nonisolated func userNotificationCenter(
-        _ center: UNUserNotificationCenter, didReceive response: UNNotificationResponse
-    ) async {
+        _ center: UNUserNotificationCenter, didReceive response: UNNotificationResponse,
+        withCompletionHandler completionHandler: @escaping () -> Void
+    ) {
         // Only the default action exists; a dismissal is not a tap.
-        guard response.actionIdentifier == UNNotificationDefaultActionIdentifier else { return }
-        let tap = NotificationTap.route(userInfo: response.notification.request.content.userInfo)
-        await MainActor.run { self.deliver(tap) }
+        let tap: NotificationTap =
+            response.actionIdentifier == UNNotificationDefaultActionIdentifier
+            ? NotificationTap.route(userInfo: response.notification.request.content.userInfo) : .ignore
+        Task { @MainActor in self.deliver(tap) }
+        completionHandler()
     }
 
     /// In the foreground the alert is shown, but the badge is left to the app's own reads.
     public nonisolated func userNotificationCenter(
-        _ center: UNUserNotificationCenter, willPresent notification: UNNotification
-    ) async -> UNNotificationPresentationOptions {
-        [.banner, .list]
+        _ center: UNUserNotificationCenter, willPresent notification: UNNotification,
+        withCompletionHandler completionHandler: @escaping (UNNotificationPresentationOptions) -> Void
+    ) {
+        completionHandler([.banner, .list])
     }
 }
 
