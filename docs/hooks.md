@@ -8,10 +8,12 @@ observe. At a few points, the **gates**, a hook may make Orrery's decision stric
 looser.
 
 **Status.** Incubating behind the flag `hooks` (tracking issue #1950), off by default. **Nothing
-runs a hook yet.** What exists is the contract the rest of the work builds on (see
-[What exists today](#what-exists-today)); turning the flag on with `ORRERY_INCUBATING=hooks`
-changes no behaviour. Everything else on this page is the design: behaviour it describes is not
-built yet, except where it names a schema in `packages/core/src/hooks/`. The work lands in small pull requests on the `feature/hooks` branch and reaches `main` with
+runs a hook yet.** What exists is the contract the rest of the work builds on and the lifecycle
+bus (see [What exists today](#what-exists-today)). Turning the flag on with
+`ORRERY_INCUBATING=hooks` starts the bus and gives plugins `api.lifecycle`; it changes no run
+unless a plugin registers a gate. Everything else on this page is the design: behaviour it
+describes is not built yet, except where it names a schema in `packages/core/src/hooks/` or a file
+in `packages/engine/src/lifecycle/`. The work lands in small pull requests on the `feature/hooks` branch and reaches `main` with
 the flag still off ([Workstreams](WORKSTREAMS.md)).
 
 ## What exists today
@@ -32,6 +34,53 @@ Pure schemas in `packages/core/src/hooks/`, exported from `@orrery/core` and
 | `delivery.ts` | The delivery-ready boundary: `HookDeliveryEnvelopeSchema` (one per event in `HOOK_DELIVERY_ENVELOPE_SCHEMAS`), `checkDeliverableHookEnvelope` and `assertDeliverableHookEnvelope`, `serializeHookEnvelope` and `hookEnvelopeByteLimit`. |
 | `canonical.ts` | `canonicalHookJson`: sorted keys, no whitespace; an envelope's bytes are its canonical JSON in UTF-8. |
 | `limits.ts` | The contract's fixed bounds (`HOOK_LIMITS`, `HOOK_TIMEOUT_SECONDS`). |
+
+The lifecycle bus (#1932) is in `packages/engine/src/lifecycle/`, exported from `@orrery/engine`,
+one concern per file:
+
+| File | Holds |
+| --- | --- |
+| `run-events.ts` | `mapRunEvent`: a pure fold (`RunLifecycleFold`) from a run's log to its events, with the record-to-event table. `node.transition` comes from `step.scheduled` and the edge it came along (first attempts only), `tool.post` from `agent.update` tool-call summaries. |
+| `plan-records.ts`, `memory-records.ts`, `daemon-records.ts` | The same for plan journal records, memory journal records (a fold, for owner and place kinds) and the daemon's own records (`DaemonLifecycleRecord`: `daemon.started`, `daemon.stopping`, `config.applied`, `remote.changed`). |
+| `event.ts` | Building one `LifecycleEvent` (text cut to the run log's bound) and checking it against its schema; an event that fails is reported, never delivered. A checked event is a `RawLifecycleEvent`: unredacted and in process only (see below). |
+| `cursor.ts`, `deliveries.ts` | `LifecycleCursor` (`source`, `key`, record `seq`, `index` within the record) and `LifecycleDelivery` (`cursor` and a `RawLifecycleEvent`). |
+| `replay.ts` | `replayLifecycle(sources, log, after?)`: every delivery of one durable log after a cursor; the same every time. |
+| `bus.ts` | `LifecycleBus`: listens through `EventStore.subscribe` and `PlanJournal.subscribe` (after durability), reads memory journals by cursor when project memory says one changed (`attachMemory`), takes the daemon's records (`publishDaemon`), and fans out to subscriptions. |
+| `subscription.ts` | `LifecycleConsumer` and its subscription: a bounded queue (`LIFECYCLE_LIMITS.queue`); past it, a durable log's events are read back from the log once the consumer catches up, and a daemon record is reported lost. |
+| `gates.ts` | `Gate`, `Stricter<E, C>`, `runGates` and `LifecycleGateRunner`: decision points ask gates, and an answer weaker than the current decision is refused and recorded as a gate failure, by a fixed code (`GATE_FAILURE_CODES`) and message. `retainedGateReason` redacts and bounds a reason a gate opted in to keep. |
+| `plugin-lifecycle.ts` | `api.lifecycle.on` and `api.lifecycle.gate` for plugins, and the registry behind them. |
+| `limits.ts` | The bus's bounds, all counts. |
+
+With the flag on, bootstrap starts the bus (`OrreryApp.lifecycle`), gives plugins `api.lifecycle`
+and asks plugins' `step.pre` gates before a step starts: a `block` fails the step `HOOK_BLOCKED`,
+not retried, naming the gate. `orrery serve` attaches project memory when that flag is on too. The
+daemon's own records have a seam (`publishDaemon`) but nothing publishes them yet (#1937).
+
+What a gate leaves in the run's record:
+
+- **A failure is a fixed code and message.** A gate that throws, runs out of time, answers
+  something its event does not take or answers a weaker decision is recorded as
+  `HOOK_GATE_THREW`, `HOOK_GATE_TIMEOUT`, `HOOK_GATE_INVALID` or `HOOK_GATE_WEAKER`, with fixed
+  text made only of Orrery's own values. What it threw, and a schema's complaint about its
+  answer, are dropped: they could hold anything. A blocked step's error then reads
+  `step.pre gate <id> failed (HOOK_GATE_THREW), which counts as a block`, with
+  `details: { gate, failed: true, failure }`; the daemon's log says the same. An observer that
+  throws is likewise logged as `the observer threw`.
+- **A reason is kept only when the gate opts in.** `api.lifecycle.gate(event, gate, { id,
+  retainReason: true })`. Otherwise the reason is dropped and the error reads
+  `step.pre gate <id> blocked the step`. A kept reason goes only in `details.reason`, never in the
+  message, and is first redacted by the run's redaction (`RunContext.redactSecrets`, so a
+  sensitive input or a secret a session read becomes `[REDACTED]`), then cut to 2,000 characters
+  (`HOOK_LIMITS.reasonChars`), in that order so a cut never leaves part of a secret. Both the
+  public run log and the private execution record hold only the redacted text.
+- A gate's `id` is at most 64 characters (`HOOK_LIMITS.idChars`).
+
+**The bus's events are raw; an envelope is what leaves Orrery.** A `LifecycleEvent` on the bus is
+bounded but not redacted, so the engine types it `RawLifecycleEvent`: in process only, for
+plugins' observers and gates and Orrery's own consumers. It is not assignable to `HookEnvelope` or
+`HookDeliveryEnvelope`, and the delivery boundary (`checkDeliverableHookEnvelope`) refuses it. The
+one way from a bus event to anything sent outside Orrery is the envelope builder (#1936), which
+redacts and bounds it into an envelope that the delivery boundary then checks.
 
 One golden envelope per event is in `packages/core/test/fixtures/hooks/`, and
 `packages/core/test/hooks-contract-1931.test.ts` checks each against its schema.
@@ -110,6 +159,27 @@ hook starts can outlive it.
 
 The bus is shared: the coordinator's watches (#1875), peer collaboration (#1853) and feedback
 triggers consume the same stream, so nobody builds a second one.
+
+### Reading the bus from another feature
+
+The coordinator's watches, peer collaboration and feedback triggers read the same bus; none of
+them is built here. What they use:
+
+- **Consume.** `app.lifecycle.subscribe({ name, names?, deliver, lost? })`. `deliver` gets one
+  `LifecycleDelivery` at a time, in log order per run (or plan, or memory journal), after the
+  record is durable, and the next waits until it settles. Events of different logs are not
+  ordered against each other. A slow consumer holds only its own bounded queue.
+- **Resume.** Keep the last delivered `cursor` durably. After a restart, `app.lifecycle.replay(log,
+  cursor)` returns exactly what came after it in that log; the mapping is a pure fold of the log,
+  so a replay never differs from what was delivered live. The daemon's own records are not
+  durable and cannot be replayed.
+- **Publish.** A feature that owns reserved names (`peer.`, `coordinator.`, `intake.`, `effect.`)
+  adds each event to the catalogue as a version 1 observe event, a mapper from its own durable
+  log beside the ones in `packages/engine/src/lifecycle/`, and a source kind
+  (`LifecycleSourceKind`) the bus subscribes to. Its events stay observe-only: a gate is a
+  decision point in code, never an event on the bus. Until then no hook or plugin may name them.
+- **Gate.** A decision point holds a `LifecycleGateRunner` and asks `decide(event, current)`; the
+  result is typed `Stricter<E, current>` and checked at run time.
 
 ## Event catalogue
 
@@ -518,9 +588,11 @@ tool call -> protected paths -> config rules -> sidecar -> defaults -> judge (if
 | `mcp` | second | Calls a tool on an MCP server from the capability catalog granted to the hook's owner; input from a fixed template of envelope fields. |
 | `orrery` | second | Calls a tool from the coordinator's shared operator registry: read tools, plus `cancel_run` and `pause` on the triggering run; audited with `via: { hook, delivery }`. |
 
-Model-judged hooks are not planned. Plugins ([Extensibility](EXTENSIBILITY.md)) will get the same
-events in process through `api.lifecycle.on` and `api.lifecycle.gate`, with the same
-stricter-only rule; a plugin is owner code already, so it needs no trust record.
+Model-judged hooks are not planned. Plugins ([Extensibility](EXTENSIBILITY.md)) get the same
+events in process through `api.lifecycle.on(event, observer)` and `api.lifecycle.gate(event, gate)`
+(#1932, with the flag on), with the same stricter-only rule; a plugin is owner code already, so it
+needs no trust record. A plugin has no matchers: it filters in its own code. A plugin gate ties
+admitted work to the process that loaded it, as any executable plugin callback does.
 
 ## Where hooks run
 
