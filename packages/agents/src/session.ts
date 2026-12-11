@@ -54,9 +54,28 @@ export interface TurnResult {
  * - `unknown`: the agent gave no usable answer, so it may have reached the turn. It is not sent again.
  */
 export interface SteerResult {
-  outcome: "steered" | "next-prompt" | "unknown";
+  /**
+   * `not-steered`: only with `holdForNext: false` (#1854): no turn could take it, and nothing was
+   * held; the caller keeps it (a peer message goes back to its mailbox for a checkpoint).
+   */
+  outcome: "steered" | "next-prompt" | "unknown" | "not-steered";
   /** Why it was not steered, for `next-prompt` and `unknown`. */
   reason?: string;
+}
+
+/** How `AgentSession.steer` frames and keeps what it is given. */
+export interface SteerOptions {
+  signal?: AbortSignal;
+  /**
+   * `person` (default): framed as a person's guidance. `peer` (#1854): the text is already framed
+   * by Orrery as messages from other agents and goes as it is.
+   */
+  from?: "person" | "peer";
+  /**
+   * Default true: what no running turn can take goes ahead of the next prompt (`next-prompt`).
+   * False: nothing is held (`not-steered`), so the caller can deliver it another way.
+   */
+  holdForNext?: boolean;
 }
 
 export interface SessionUpdateEvent {
@@ -361,6 +380,13 @@ export interface AgentSession {
   onReport?(listener: (report: AgentReportInput) => void): () => void;
   /** Claude Code's file checkpoints (#1139), on a Claude Agent SDK session that keeps them. */
   readonly fileCheckpoints?: FileCheckpoints;
+  /**
+   * Orrery's own local MCP servers (`localMcpServers`) this session actually serves its agent, by
+   * name (#376): an agent without MCP over ACP, or one the route does not relay to, gets none. The
+   * engine reads it to tell a peer participant's delivery mode (`tools` or `checkpoint`). Absent on
+   * a route that does not report it.
+   */
+  readonly servedLocalMcpServers?: readonly string[];
   prompt(input: string | acp.ContentBlock[], options?: PromptOptions): Promise<TurnResult>;
   /**
    * Runs `command` (an argv vector) in the agent's own sandbox, without a model turn (#1180),
@@ -371,10 +397,13 @@ export interface AgentSession {
   runCommand?(command: readonly string[], options?: CommandOptions): Promise<CommandResult>;
   /**
    * Hand a person's guidance to the turn that is running (#1174), marked as coming from a
-   * person. Only a session whose agent can add input to a running turn has it (the Codex
-   * app-server driver). Refuses a closed or stopped session and empty text.
+   * person, or Orrery's framed peer messages (#1854, `from: "peer"`). Only a session whose agent
+   * can add input to a running turn has it: the Codex app-server driver (`turn/steer`), and the
+   * Claude Agent SDK driver opened with `liveSteer` (at the turn's next main-thread tool boundary,
+   * through Orrery's PostToolUse hook). Never a second prompt. Refuses a closed or stopped
+   * session and empty text.
    */
-  steer?(text: string, options?: { signal?: AbortSignal }): Promise<SteerResult>;
+  steer?(text: string, options?: SteerOptions): Promise<SteerResult>;
   /**
    * The id of the turn running now, or undefined between turns (#1855): the same id the session
    * gives the tool calls it relays for that turn, cleared the moment the turn ends. What Orrery's

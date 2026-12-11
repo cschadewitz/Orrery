@@ -415,6 +415,23 @@ export const OrreryEventSchema = z.discriminatedUnion("type", [
       line: z.string().max(MEMORY_MARK_LINE_CHARS).optional(),
     }),
   ),
+  /**
+   * Peer messages handed to a step's agent (#376; incubating flag `peer-collaboration`): by a
+   * checkpoint block before a prompt, an inbox turn, or a steer into the running turn (#1854). Ids,
+   * counts and the mode only, never a body: the mailbox journal holds those.
+   */
+  base(
+    "agent.peer.delivered",
+    z.object({
+      stepRunId: z.string(),
+      sessionId: z.string(),
+      participantId: z.string(),
+      mode: z.enum(["prompt", "inbox-turn", "steer"]),
+      messageIds: z.array(z.string()).max(64),
+      /** How many were possibly repeats of an earlier handover. */
+      redeliveries: z.number().int().min(0),
+    }),
+  ),
   base(
     "agent.permission",
     z.object({

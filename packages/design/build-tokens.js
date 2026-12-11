@@ -328,6 +328,33 @@ export const HOST_AGENT_STATE_PRESENTATION: Record<HostAgentState, {
 ${presentation(S.hostAgentState, true)}
 };
 
+export type PeerDeliveryState = ${union(Object.keys(S.peerDelivery))};
+export const PEER_DELIVERY_STATES: readonly PeerDeliveryState[] = [${Object.keys(S.peerDelivery).map(quote).join(", ")}] as const;
+/**
+ * One peer message's delivery to one recipient (#377, incubating \`peer-collaboration\`): what
+ * Orrery observed, never what an agent understood. \`received\` is receipt and \`acknowledged\` is
+ * the agent's \`inbox_ack\`; neither is agreement. Word and glyph, no \`fg\`: not a run status, so
+ * drawn as a plain \`Chip\`, with glyphs reused from the states that mean the same.
+ */
+export const PEER_DELIVERY_PRESENTATION: Record<PeerDeliveryState, {
+  word: string; glyph: string;
+}> = {
+${presentation(S.peerDelivery, true)}
+};
+
+export type PeerPresence = ${union(Object.keys(S.peerPresence))};
+export const PEER_PRESENCES: readonly PeerPresence[] = [${Object.keys(S.peerPresence).map(quote).join(", ")}] as const;
+/**
+ * A peer participant's presence (#377), computed by the daemon when read and never stored.
+ * \`unknown\` is a run another process drives, never a guess. Word and glyph, drawn as a plain
+ * \`Chip\` like the delivery states.
+ */
+export const PEER_PRESENCE_PRESENTATION: Record<PeerPresence, {
+  word: string; glyph: string;
+}> = {
+${presentation(S.peerPresence, true)}
+};
+
 export type StateViewKind = ${union(Object.keys(S.stateView))};
 export const STATE_VIEW_KINDS: readonly StateViewKind[] = [${Object.keys(S.stateView).map(quote).join(", ")}] as const;
 /** The word is the accessible name of the view; 'loading' has no glyph because it draws skeletons. */

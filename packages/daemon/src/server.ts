@@ -42,7 +42,14 @@ import type { EventStore, LeaseStore } from "@orrery/store";
  * before its body is read, and every method runs behind the guard. `GET /health` is the one
  * unauthenticated answer, and all it ever says is `{ "ok": true }`.
  */
-import { isOrreryError, OrreryError, type OrreryConfig } from "@orrery/core";
+import {
+  featureEnabled,
+  isOrreryError,
+  OrreryError,
+  PEER_COLLABORATION_FLAG,
+  type OrreryConfig,
+  type OrreryEvent,
+} from "@orrery/core";
 import type { createRevisionInputServices, createRevisionRuntime } from "@orrery/engine";
 import { createDaemonIdentity } from "./daemon-identity.js";
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from "node:http";
@@ -71,6 +78,7 @@ import { judgeKeyStatus, judgeStatus } from "./judge-status.js";
 import { remotesModel, type RemotesSource } from "./delegation/remotes-model.js";
 import { memoryModel, type MemoryModelOptions } from "./memory-model.js";
 import { sessionBearer, sessionRpc, sessionRpcRefusal, type SessionRpcOptions } from "./session-rpc.js";
+import { peersModel, type PeersModelOptions } from "./peers-model.js";
 import type { JudgeKeyState } from "@orrery/protocol";
 import {
   HostResourceReadModel,
@@ -123,6 +131,12 @@ export interface DaemonOptions extends MethodContext {
    * `POST /session-rpc` only, from a loopback peer on the TCP listener. Absent: that path is 404.
    */
   sessionTools?: SessionRpcOptions;
+  /**
+   * Peer collaboration's operator reads and `peers.changed` (#377): served only while the
+   * `peer-collaboration` flag is on, whatever is passed here. `run` defaults to the run's
+   * `run.created` in `source`.
+   */
+  peersSource?: Omit<PeersModelOptions, "run"> & Partial<Pick<PeersModelOptions, "run">>;
   /** Installed protected evidence reader; never a callback that attaches execution. */
   admissionExecutionSource?: ((runId: string) => Promise<AdmissionExecutionView | undefined>) | undefined;
   /** Actual protected runtime and registered retry services; never a placeholder capability. */
@@ -792,6 +806,20 @@ export async function startDaemon(opts: DaemonOptions): Promise<DaemonHandle> {
   }
   if (opts.remotesSource) ctx.remotes = remotesModel(opts.remotesSource);
   if (opts.memorySource) ctx.memory = memoryModel(opts.memorySource);
+  if (opts.peersSource && featureEnabled(PEER_COLLABORATION_FLAG)) {
+    const source = opts.source;
+    const run: PeersModelOptions["run"] =
+      opts.peersSource.run ??
+      (async (runId) => {
+        // The engine's log reads take a limit (`EventRange`); a test source that ignores it still
+        // answers with `run.created` first.
+        const read = source?.eventsRange.bind(source) as
+          ((id: string, range: { limit: number }) => Promise<OrreryEvent[]>) | undefined;
+        const [first] = read ? await read(runId, { limit: 1 }) : [];
+        return first?.type === "run.created" ? { parentRunId: first.payload.parentRunId } : undefined;
+      });
+    ctx.peers = peersModel({ ...opts.peersSource, run });
+  }
   if (opts.hostResourceSource && identity && auth.mode === "token") {
     const resources = new HostResourceReadModel(identity, opts.hostResourceSource);
     ctx.hostResourceRead = (params, invocation) => {

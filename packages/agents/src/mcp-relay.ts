@@ -116,7 +116,15 @@ export interface LocalMcpServer {
     tool: string,
     args: unknown,
     signal: AbortSignal,
-    context?: { turnId?: string; committing?: () => void },
+    context?: {
+      turnId?: string;
+      committing?: () => void;
+      /**
+       * The agent's own id for this tool call, where the route has one (Codex's `callId`, the
+       * Claude Agent SDK's tool use id). The relay does not pass one on.
+       */
+      toolCallId?: string;
+    },
   ): Promise<LocalMcpToolResult>;
   /**
    * For an agent that cannot take this server over ACP (no MCP over ACP): the stdio MCP server to
