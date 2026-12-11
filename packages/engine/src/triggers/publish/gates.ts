@@ -9,7 +9,12 @@
  *
  * 1. `verify-failed`: for each verify vector of the binding, in order, one receipt the run's own
  *    command step recorded (never the agent's words, never the report's summary): the exact argv
- *    of that vector, exit code 0. A missing, extra, reordered or changed check is held.
+ *    of that vector, exit code 0, and the explicit assurance `input-bound`
+ *    (`FEEDBACK_PUBLISHABLE_VERIFY_ASSURANCE`). A missing, extra, reordered or changed check is
+ *    held, and so is a receipt whose assurance is missing, unknown or `provisional`, whatever an
+ *    upstream reader made of it. No producer records `input-bound` yet (the verify step's receipts
+ *    are `provisional`: a separate checkout and an unchanged tree do not prove which bytes the
+ *    command read), so today this gate holds every candidate and nothing is published.
  * 2. `no-candidate`, `candidate-mismatch`: the run recorded a candidate; the intent pushes exactly
  *    it over exactly the batch's head; in git the candidate is a commit with exactly one parent,
  *    that head; and every verify receipt names the candidate's own tree, so what was verified is
@@ -67,6 +72,12 @@ export const FEEDBACK_PROTECTED_PATHS: readonly string[] = [
 
 export const FEEDBACK_GATE_DEFAULTS = { maxFiles: 300, maxBytes: 4 * 1024 * 1024 } as const;
 
+/**
+ * The only verify assurance the gates accept: evidence bound to the exact inputs the command
+ * consumed. Nothing records it yet, so no candidate passes gate 1 today.
+ */
+export const FEEDBACK_PUBLISHABLE_VERIFY_ASSURANCE = "input-bound";
+
 /** One verify command's result, as the run's command step recorded it. */
 export interface FeedbackVerifyReceipt {
   /** The exact argv that ran. */
@@ -74,6 +85,11 @@ export interface FeedbackVerifyReceipt {
   /** The tree object of the checkout the command ran against. */
   tree: string;
   exitCode: number;
+  /**
+   * What the receipt proves, as its producer recorded it. Only
+   * `FEEDBACK_PUBLISHABLE_VERIFY_ASSURANCE` passes; missing, unknown or `provisional` is held.
+   */
+  assurance?: string;
 }
 
 /** What the run recorded, read from its artifacts by the caller. */
@@ -165,12 +181,17 @@ export async function checkFeedbackPublicationGates(
   const maxFiles = options.maxFiles ?? FEEDBACK_GATE_DEFAULTS.maxFiles;
   const maxBytes = options.maxBytes ?? FEEDBACK_GATE_DEFAULTS.maxBytes;
 
-  // 1. Verify: one passing receipt per approved check, by its exact argv, in order.
+  // 1. Verify: one passing, input-bound receipt per approved check, by its exact argv, in order.
   const sameArgv = (a: readonly string[], b: readonly string[]) =>
     a.length === b.length && a.every((arg, i) => arg === b[i]);
   if (
     evidence.verify.length !== binding.verify.length ||
-    evidence.verify.some((v, i) => v.exitCode !== 0 || !sameArgv(v.argv, binding.verify[i]!))
+    evidence.verify.some(
+      (v, i) =>
+        v.exitCode !== 0 ||
+        v.assurance !== FEEDBACK_PUBLISHABLE_VERIFY_ASSURANCE ||
+        !sameArgv(v.argv, binding.verify[i]!),
+    )
   )
     return held("verify-failed");
 
