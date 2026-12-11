@@ -47,7 +47,7 @@ final class ScreenAuditTests: XCTestCase {
                 .matching(NSPredicate(format: "identifier IN %@", ["screen.attention", "blocked-state"]))
                 .firstMatch
             XCTAssertTrue(shown.waitForExistence(timeout: 15), "attention with \(connection) did not appear")
-            try audit(app, named: "attention-\(connection).standard")
+            try audit(app, named: "attention-\(connection)-standard")
             app.terminate()
         }
     }
@@ -70,18 +70,19 @@ final class ScreenAuditTests: XCTestCase {
         XCTAssertTrue(
             app.descendants(matching: .any)["screen.\(screen)"].waitForExistence(timeout: 15),
             "\(screen) did not appear at \(size.rawValue) size")
-        try audit(app, named: "\(screen).\(size.rawValue)")
+        try audit(app, named: "\(screen)-\(size.rawValue)")
         app.terminate()
     }
 
-    /// Runs Xcode's accessibility audit, then keeps the screenshot as `audit.<name>`. The audit
+    /// Runs Xcode's accessibility audit, then keeps the screenshot as `audit-<name>`. The audit
     /// throws on any issue, so the attachment exists only for an audit that ran and passed;
     /// ios-app.yml counts these attachments as the evidence that each audit ran.
     private func audit(_ app: XCUIApplication, named name: String) throws {
         try XCTContext.runActivity(named: "Accessibility audit: \(name)") { _ in
             try app.performAccessibilityAudit()
         }
-        keepScreenshot(of: app, named: "audit.\(name)")
+        // No dots in the name: Xcode reads what follows one as a file extension.
+        keepScreenshot(of: app, named: "audit-\(name)")
     }
 
     private func launch(screen: String, connection: String, size: TextSize) -> XCUIApplication {
