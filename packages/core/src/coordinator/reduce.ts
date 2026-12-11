@@ -274,6 +274,17 @@ function apply(state: Draft, event: CoordinatorEvent): void {
       };
       break;
     }
+    case "memory.briefed": {
+      by("daemon");
+      const { turnId, sessionId, hash, entries, bytes } = event.payload;
+      inRunningTurn(turnId);
+      if (thread.turns[turnId]!.sessionId !== sessionId)
+        refuse(`turn ${turnId} belongs to session ${thread.turns[turnId]!.sessionId}`, { turnId });
+      const briefs = thread.briefs ?? [];
+      if (briefs.some((b) => b.turnId === turnId)) refuse(`turn ${turnId} was already briefed`, { turnId });
+      thread.briefs = [...briefs, { turnId, sessionId, hash, entries: entries.map((e) => ({ ...e })), bytes, at }];
+      break;
+    }
     case "action.proposed": {
       by("daemon");
       const { actionId, callId, tool, effect, argsDigest, daemon, expiresAt } = event.payload;

@@ -1,4 +1,5 @@
 export * from "./gateway.js";
 export * from "./host.js";
+export * from "./memory.js";
 export * from "./service.js";
 export * from "./transport.js";

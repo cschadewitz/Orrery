@@ -42,6 +42,9 @@ export const COORDINATOR_MESSAGE_MAX = 65_536;
 /** The most identifiers one tool call or result names (a page of rows). */
 export const COORDINATOR_REFS_MAX = 100;
 
+/** The most entries one brief record names. A brief is bounded by tokens, far below this. */
+export const COORDINATOR_BRIEF_ENTRIES_MAX = 500;
+
 /** The identifiers a tool call named or a result returned (run, step, workflow ids), never bodies. */
 const Refs = z.array(RefId).max(COORDINATOR_REFS_MAX).default([]);
 
@@ -158,6 +161,25 @@ export const CoordinatorEventSchema = z.discriminatedUnion("type", [
    * was no body to deliver. At most one per call, after its result.
    */
   base("tool.delivered", z.object({ callId: RefId, delivery: CoordinatorToolDeliverySchema, code: Code.optional() })),
+  /**
+   * The project memory brief a fresh session of the running turn was primed with (#1905;
+   * also needs the `project-memory` flag): what it was given, as the brief's digest, the entries
+   * and revisions it held and its size in UTF-8 bytes, never its text. Written by the daemon before
+   * the prompt that carries the brief is sent; at most one per turn.
+   */
+  base(
+    "memory.briefed",
+    z.object({
+      turnId: RefId,
+      sessionId: RefId,
+      hash: CoordinatorDigestSchema,
+      entries: z
+        .array(z.object({ id: RefId, revision: RefId }).strict())
+        .max(COORDINATOR_BRIEF_ENTRIES_MAX)
+        .default([]),
+      bytes: z.number().int().nonnegative(),
+    }),
+  ),
   /** Reserved for the action gate: a change a tool call asked for, waiting on a person. */
   base(
     "action.proposed",
@@ -236,6 +258,7 @@ export const CoordinatorEventSchema = z.discriminatedUnion("type", [
           "tool.called",
           "tool.result",
           "tool.delivered",
+          "memory.briefed",
           "action.proposed",
           "action.decided",
           "action.executed",
@@ -357,4 +380,19 @@ export interface CoordinatorThread {
   readonly runningTurn?: string;
   readonly toolCalls: Readonly<Record<string, CoordinatorToolCall>>;
   readonly actions: Readonly<Record<string, CoordinatorAction>>;
+  /**
+   * The memory briefs fresh sessions were primed with (#1905), in journal order: digests and entry
+   * revisions only. The journal's record, not part of the wire view.
+   */
+  readonly briefs?: readonly CoordinatorBrief[];
+}
+
+/** One `memory.briefed` record: which turn's session was given which brief, by digest. */
+export interface CoordinatorBrief {
+  readonly turnId: string;
+  readonly sessionId: string;
+  readonly hash: string;
+  readonly entries: readonly { readonly id: string; readonly revision: string }[];
+  readonly bytes: number;
+  readonly at: string;
 }
