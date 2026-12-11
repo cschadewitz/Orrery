@@ -100,7 +100,13 @@ import {
   type DaemonAuthOptions,
 } from "./auth/transport.js";
 import { prepareIngressSocket } from "./tailnet-ingress.js";
-import { DASHBOARD_FLAG, dashboardMount, type DashboardListener, type DashboardOptions } from "./dashboard/options.js";
+import {
+  DASHBOARD_FLAG,
+  DASHBOARD_SESSION_LIMITS,
+  dashboardMount,
+  type DashboardListener,
+  type DashboardOptions,
+} from "./dashboard/options.js";
 import { DASHBOARD_FACADE_READS, fleetWatchSource } from "./dashboard/facade.js";
 import { lanHosts, lanUrl } from "./dashboard/lan.js";
 import { isDashboardPath, routeDashboard, type DashboardRuntime } from "./dashboard/routes.js";
@@ -1169,6 +1175,24 @@ export async function startDaemon(opts: DaemonOptions): Promise<DaemonHandle> {
       },
     };
   }
+  // The owner's dashboard methods (#2017): status, and listing and revoking browser sessions by
+  // public id, over the session table built below once a listener carries the dashboard.
+  let dashboardRuntime: DashboardRuntime | undefined;
+  /** The main listener's URL, once it listens. */
+  const listening: { url?: string } = {};
+  if (featureEnabled(DASHBOARD_FLAG) && auth.mode === "token") {
+    const hub = dashboardHub;
+    ctx.dashboardOwner = {
+      mount: dashboard,
+      sessions: () => dashboardRuntime,
+      mainUrl: () => listening.url,
+      lan: () => (lan && lanServer?.listening ? { url: lanUrl(lan), fingerprint: lan.fingerprint } : undefined),
+      ...(hub ? { members: () => hub.fleet() } : {}),
+      credentials: auth.credentials,
+      authorizer,
+      maxSessions: (dashboard?.sessions ?? DASHBOARD_SESSION_LIMITS).maxSessions,
+    };
+  }
   // The workspace proof (#2011): answered under the same three conditions as the reads a hub
   // makes of a member, and by nothing else. With the flag off the path is not found.
   const linkProver =
@@ -1220,7 +1244,6 @@ export async function startDaemon(opts: DaemonOptions): Promise<DaemonHandle> {
     : undefined;
   // The dashboard's sessions live as long as this daemon: in memory only, so a restart ends them
   // all (#2006). A browser session is made from a credential, so it needs token authentication.
-  let dashboardRuntime: DashboardRuntime | undefined;
   if (dashboard?.listeners.size && auth.mode === "token") {
     const sessionMeta: RequestMeta = { transport: "dashboard", remote: undefined };
     dashboardRuntime = {
@@ -1231,6 +1254,7 @@ export async function startDaemon(opts: DaemonOptions): Promise<DaemonHandle> {
           sessionMeta,
           session.listener,
           why,
+          session.id,
         ),
       ),
       signIns: new SignInLimiter(),
@@ -1454,6 +1478,8 @@ export async function startDaemon(opts: DaemonOptions): Promise<DaemonHandle> {
   }
   const { port } = server.address() as AddressInfo;
   const url = `http://${host}:${port}`;
+  // An IPv6 loopback in brackets, so the dashboard's URL parses.
+  listening.url = host.includes(":") && !host.startsWith("[") ? `http://[${host}]:${port}` : url;
   const continuationModel = ctx.continuationAdmissions;
   const recoverContinuations =
     continuationModel && ctx.submissionWorkspaceId && auth.mode === "token"

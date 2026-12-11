@@ -1030,6 +1030,8 @@ export class Authorizer {
     meta: RequestMeta,
     listener: string,
     reason?: string,
+    /** The session's public id (#2017), never its cookie. */
+    session?: string,
   ): void {
     this.record({
       event,
@@ -1038,7 +1040,7 @@ export class Authorizer {
         "kind" in principal
           ? actorOf(principal)
           : { principal: principal.id, kind: "credential", credential: principal.credentialId },
-      target: { listener },
+      target: { listener, ...(session ? { session } : {}) },
       outcome: "succeeded",
       ...(reason ? { reason } : {}),
       remote: meta.remote,

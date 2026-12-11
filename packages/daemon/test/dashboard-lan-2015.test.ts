@@ -17,6 +17,7 @@ import { join } from "node:path";
 import { checkServerIdentity, connect, type PeerCertificate, type TLSSocket } from "node:tls";
 import WebSocket from "ws";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
+import { DashboardStatusResultSchema } from "@orrery/protocol";
 import { startDaemon, type DashboardLanPlatform } from "@orrery/daemon";
 import { CredentialStore, OwnershipStore, type ResourceResolver } from "../src/auth/index.js";
 import { DaemonSecurityError } from "../src/auth/transport.js";
@@ -398,6 +399,7 @@ describe("the local network listener, live", () => {
   let h: Harness;
   let port: number;
   let viewer: string;
+  let owner: string;
   let peer = NEIGHBOUR;
   const listened: string[] = [];
   let emit: ReturnType<typeof vi.spyOn>;
@@ -469,6 +471,7 @@ describe("the local network listener, live", () => {
   beforeAll(async () => {
     const credentials = new CredentialStore();
     viewer = (await credentials.issue({ principal: "watcher", preset: "viewer" })).token;
+    owner = (await credentials.issue({ principal: "keeper", preset: "owner" })).token;
     vi.stubEnv("ORRERY_INCUBATING", "daemon-dashboard");
     h = await harness({ credentials }, undefined, {
       dashboard: {
@@ -508,6 +511,19 @@ describe("the local network listener, live", () => {
       fingerprint: new X509Certificate(pair.cert).fingerprint256,
       peers: ["192.168.1.20/24", "10.1.0.0/16"],
     });
+  });
+
+  it("names itself, with its fingerprint, in the owner's dashboard.status (#2017)", async () => {
+    peer = "127.0.0.1";
+    const reply = await h.rpc(owner, "dashboard.status", {});
+    expect(reply.body.ok, JSON.stringify(reply.body.error)).toBe(true);
+    const status = DashboardStatusResultSchema.parse(reply.body.result);
+    expect(status.listeners.find((l) => l.name === "lan")).toEqual({
+      name: "lan",
+      url: h.daemon.dashboardLan!.url,
+      fingerprint: h.daemon.dashboardLan!.fingerprint,
+    });
+    expect(status.listeners.find((l) => l.name === "main")?.fingerprint).toBeUndefined();
   });
 
   it("serves the sign-in page over TLS 1.2 or later with the configured certificate, and no HSTS", async () => {

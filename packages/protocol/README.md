@@ -46,7 +46,8 @@ current handshake version. See [release history](../../CHANGELOG.md).
 | 2.152 | the dashboard's invalidations, behind the same flag: `dashboard.watch` on the socket, the `dashboard.invalidated` notification and the `WATCH_LIMITED` refusal (#2007) |
 | 2.153 | enrollment purposes on the remotes methods, behind the same flag: `purpose` (`delegation` or `dashboard`) and `expiresAt` on `remotes.enroll`, and a `purposes` record on `remotes.list` rows with each other purpose's enrollment state: credential id and expiry, never a token (#2011). No new method. Also the workspace proof, `POST /link/proof`: an uncredentialed request answered with a keyed value, so a daemon sends a credential it holds on another daemon only to the workspace that issued it |
 | 2.154 | the hub's fleet, behind the same flag: `dashboard.fleet` and its `fleet` packet (packet schema minor 2), answered only by a daemon whose configuration lists `dashboard.members`: each member's last overview, how fresh it is (`current`, `stale`, `never`, `refused`, `identity-changed`, `unsupported`, or `forbidden` for a restricted caller) and a fixed word saying why (#2012) |
-| 2.155–2.157 | reserved in the dashboard's plan: session management (#2017), approve-in-app sign-in (#2018), a later write mode |
+| 2.155 | the owner's dashboard methods, behind the same flag: `dashboard.status` and `dashboard.sessions.list` (`config.read`), and `dashboard.sessions.revoke` (`config.write`, absent on `--read-only`): the dashboard's listeners and URLs, its role and members, and the open browser sessions by a public id that is never the cookie. Not a browser session's. Landed after 2.158, so a client reads `hello.methods`, not the minor (#2017) |
+| 2.156–2.157 | reserved in the dashboard's plan: approve-in-app sign-in (#2018), a later write mode |
 | 2.158 | the rest of the hub, behind the same flag: an optional `daemon` on `dashboard.runs`, `dashboard.run`, `dashboard.attention` and `dashboard.agents`, which a hub answers by making that one read of that member, with `member` beside the packet (packet schema minor 3); and `fleet` invalidations with `daemon` on `dashboard.watch` (#2012) |
 
 **A minor is not always an order.** The 2.30–2.41 block was numbered on a branch held apart
@@ -1965,6 +1966,47 @@ else. The answer is the hub's packet: the hub's `context` for this caller, the m
 - It counts against the caller's 120 `dashboard.*` reads a minute, and a hub makes at most 4
   relayed reads at once (more answer `unavailable`/`busy`). Writes are never relayed, and a hub
   never relays to another hub's members.
+
+### The owner's methods: status and browser sessions (2.155)
+
+```
+dashboard.status          params: {}
+                          result: { served; listeners: [{ name: "main" | "tailnet-ingress" | "lan"; url; fingerprint? }];
+                                    role: "standalone" | "hub"; sessions: { open; max };
+                                    members: [{ id; name?; link; state; reason?; lastHeardAt? }] }
+dashboard.sessions.list   params: {}
+                          result: { sessions: [{ id; credentialId; principal; listener; remote?; createdAt;
+                                                 lastSeenAt; idleExpiresAt; expiresAt; streams }] }
+dashboard.sessions.revoke params: { id }
+                          result: { id; revoked }
+```
+
+For the daemon's owner (#2017), not for a page: `dashboard.status` and `dashboard.sessions.list`
+need `config.read`, and `dashboard.sessions.revoke` needs `config.write`, is audited as a mutation
+and is absent on a daemon started `--read-only`. A `viewer` or `dashboard` credential holds
+neither grant, and none of the three is among the methods a browser session may call, whatever
+its credential holds. They answer no packet, so they are not in `DASHBOARD_METHODS`; they are
+`DASHBOARD_OWNER_METHODS` in [`dashboard-sessions.ts`](src/dashboard-sessions.ts).
+
+- **A session's `id`** is `ds_` and 96 random bits the daemon draws at sign-in, apart from the
+  cookie: it says nothing about the cookie and cannot be turned into one. No answer carries a
+  cookie, a token, or a hash of either. The audit log names a session by the same id.
+- **The list** is the open sessions, the most recently used first, each with its credential read
+  again: a session whose credential lapsed ends as it is listed. `remote` is the client address
+  the listener saw at sign-in; `lastSeenAt` is its last request (an open event stream does not
+  count); `idleExpiresAt` is when it ends unless used again (12 hours by default), never after
+  `expiresAt` (7 days after sign-in, never past the credential's expiry).
+- **A revoke** ends one session: its next request is refused, a read it has in flight is
+  withheld, and its event streams end at once. The credential is untouched and still signs in.
+  `revoked: false` says no open session has that id (it ended already, or never was), so asking
+  twice is safe.
+- **`dashboard.status`**: `served` is whether any listener carries the dashboard; each listener
+  has the URL a browser opens (ending `/dashboard/`) and, on the local network listener (#2015),
+  the SHA-256 fingerprint of the certificate it serves. A hub lists each member's state and fixed
+  reason, as `dashboard.fleet` says them, and nothing it read of them.
+
+They landed after 2.158 (the minor was reserved for them), so a 2.158 daemon may lack them: a
+client reads `hello.methods`. A daemon with the flag off lists none of them.
 
 ## Template authoring — `templates.*`
 

@@ -97,6 +97,11 @@ export const DISCOVERY_ADDED_AFTER_2_36: readonly string[] = [
   "dashboard.watch",
   // A hub's members (2.154, #2012): listed only by a daemon with the flag on that reads members.
   "dashboard.fleet",
+  // The owner's dashboard methods (2.155, #2017), on the same terms: status, and listing and
+  // revoking browser sessions. Never a browser session's.
+  "dashboard.status",
+  "dashboard.sessions.list",
+  "dashboard.sessions.revoke",
 ];
 /** The legacy `operations` field: the permitted methods an earlier client knows. */
 export function legacyOperations(all: readonly string[]): string[] {

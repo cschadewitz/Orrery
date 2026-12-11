@@ -309,6 +309,7 @@ import type { PlanChangeSource, SubscriptionSource } from "./subscriptions.js";
 import type { LiveInputChangeSource } from "./live-input-notifications.js";
 import { templateMethods } from "./template-methods.js";
 import { dashboardMethods, type DashboardFacadeSource } from "./dashboard/facade.js";
+import { dashboardOwnerMethods, type DashboardOwnerSource } from "./dashboard/owner.js";
 import { workflowDraftMethods } from "./workflow-draft-methods.js";
 import { detectAgentCommands } from "./agent-detect.js";
 
@@ -372,6 +373,12 @@ export interface MethodContext {
    * guarded reads. Absent means none of them is in the table or `hello.methods`.
    */
   dashboardReads?: DashboardFacadeSource | undefined;
+  /**
+   * The owner's dashboard methods (#2017, protocol 2.155): `dashboard.status`,
+   * `dashboard.sessions.list` and, where the daemon writes, `dashboard.sessions.revoke`. Present
+   * only with the `daemon-dashboard` flag on and token authentication.
+   */
+  dashboardOwner?: DashboardOwnerSource | undefined;
   operatorMutations?: OperatorMutationComposition | undefined;
   /** Internal exact decision guard; never parsed from legacy RPC params. */
   operatorDecisionTarget?:
@@ -1229,6 +1236,7 @@ export function methodsFor(ctx: MethodContext): MethodTable {
     }
   }
   if (ctx.dashboardReads) Object.assign(table, dashboardMethods(ctx.dashboardReads));
+  if (ctx.dashboardOwner) Object.assign(table, dashboardOwnerMethods(ctx.dashboardOwner, Boolean(ctx.control)));
   // Its invalidations (#2007) are the connection's, like a subscription: the socket answers
   // `dashboard.watch`, and it is in the table so `hello.methods` lists it and `/rpc` says why not.
   if (ctx.dashboardReads && ctx.source)
