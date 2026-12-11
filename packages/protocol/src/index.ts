@@ -25,6 +25,7 @@ export * from "./secrets.js";
 export * from "./judge.js";
 export * from "./remotes.js";
 export * from "./memory.js";
+export * from "./coordinator.js";
 export * from "./triggers.js";
 export * from "./intake.js";
 export * from "./control.js";
@@ -50,6 +51,7 @@ export * from "./operator-reads.js";
 export * from "./continuation-admission.js";
 export * from "./operator-mutations.js";
 export * from "./operator-boundary-projection.js";
+export * from "./operator-tools.js";
 
 export * from "./host-resources.js";
 export * from "./host-resource-fixtures.js";

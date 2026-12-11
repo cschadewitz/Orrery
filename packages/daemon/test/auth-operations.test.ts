@@ -73,6 +73,7 @@ function everyAnsweredMethod(): string[] {
     },
     remotes: present,
     memory: present,
+    coordinator: present,
     triggers: present,
     intake: present,
   };
