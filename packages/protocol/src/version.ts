@@ -491,8 +491,15 @@ export type ProtocolVersion = z.infer<typeof ProtocolVersionSchema>;
  * this file's rule: a client that does not know the methods never calls them. A daemon at
  * 2.78-2.149 is some other branch's block and has none of this, so a client gates on
  * `hello.methods`, not on the minor.
+ *
+ * 2.151 (#2005) adds the dashboard's row reads: `dashboard.runs`, `dashboard.run`,
+ * `dashboard.attention` and `dashboard.agents`, with their packets in dashboard.ts, and the
+ * `RATE_LIMITED` refusal every `dashboard.*` method gives a caller past 120 reads a minute. On
+ * the same terms as 2.150: answered and listed only with the `daemon-dashboard` flag on, and
+ * additions a client that does not know them never meets. A 2.150 daemon with the flag on
+ * answers the first two methods and not these, so a client reads `hello.methods` for each.
  */
-export const PROTOCOL_VERSION: ProtocolVersion = { major: 2, minor: 150 };
+export const PROTOCOL_VERSION: ProtocolVersion = { major: 2, minor: 151 };
 
 /**
  * The previous major this build still speaks, as its last minor, or `undefined` when there is

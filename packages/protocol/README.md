@@ -5,7 +5,7 @@ both ends validate at the boundary and the TypeScript types fall out of them. It
 `@orrery/core` for the domain types and on nothing else — a client that depends only on this
 package cannot reach the engine, the stores or the transports (ADR 0008).
 
-Everything below is exported from the package root. Current main speaks protocol **2.150**
+Everything below is exported from the package root. Current main speaks protocol **2.151**
 (`PROTOCOL_VERSION` in [`version.ts`](src/version.ts), which also holds the history of every
 minor), store epoch `operator-journals-v4`.
 Protocol 2.0 requires coordinated client/daemon upgrade: old closed capability/event
@@ -42,6 +42,7 @@ current handshake version. See [release history](../../CHANGELOG.md).
 | 2.76 | the rename to Orrery: `orreryVersion` on `hello` and `operator.discover`, with the names from before the rename still sent and read until 0.10 |
 | 2.77 | the `RETRY_EXPIRED` error code for a compacted idempotency key (#399) |
 | 2.150 | the daemon dashboard's read contract, behind the `daemon-dashboard` flag: the packet envelope and section states (`dashboard.ts`), `dashboard.session` and `dashboard.overview` (#2004). Numbered from the block reserved for the dashboard workstream (2.150–2.159, #2002) |
+| 2.151 | the dashboard's row reads, behind the same flag: `dashboard.runs`, `dashboard.run`, `dashboard.attention` and `dashboard.agents`, the `RATE_LIMITED` refusal, and packet schema minor 1 (#2005) |
 
 **A minor is not always an order.** The 2.30–2.41 block was numbered on a branch held apart
 from main, which went on to 2.74 without it. A daemon at 2.42–2.74 is main from before the
@@ -356,6 +357,7 @@ The conditions use these words:
 | `operator.artifact` | `artifacts.read` and `runs.read` | operator, an artifact source |
 | `operator.hostResources` | `host.telemetry.read` | token, identity, a host-resource source; token-mode `orrery serve` supplies one |
 | `dashboard.session`, `dashboard.overview` | any authenticated principal; each section checks its own grant | flag `daemon-dashboard`, token, identity |
+| `dashboard.runs`, `dashboard.run`, `dashboard.attention`, `dashboard.agents` | any authenticated principal; each part checks its own grant | flag `daemon-dashboard`, token, identity |
 | `operator.submitRequest` | `runs.start` and `plan.write` | operator, writable, the Request submission and admission retry services |
 | `operator.admitRun`, `operator.admission`, `operator.reconcileAdmission` | `runs.start` | operator, writable, the admission retry service |
 | `operator.cancel` | `runs.control` | operator, writable |
@@ -1618,7 +1620,7 @@ Where they differ from the methods they adapt:
 - **`operator.admission`, `reconcileAdmission`, `continuation` and
   `reconcileContinuation`** take `{ target, operationId }` or `{ target, continuationId }`.
 
-## The dashboard reads (2.150)
+## The dashboard reads (2.150, 2.151)
 
 Two reads for the daemon dashboard, behind the incubating flag `daemon-dashboard` and only
 on a token-mode daemon with a workspace identity. With the flag off neither is installed, so
@@ -1662,7 +1664,7 @@ Each section of the overview carries its own state, and a missing value is never
 | `ok` | `value` is present |
 | `forbidden` | the caller does not hold the section's grant; the read was not made |
 | `unavailable` | the daemon cannot supply it now: `reason` is `no-source`, `busy` or `failed`, never the error's text. A daemon with no host collector answers this for `host` |
-| `not-measured` | nothing on this daemon measures it. In the contract for later sections; no 2.150 section answers it |
+| `not-measured` | nothing on this daemon measures it. In the contract for later sections; no section or part answers it in 2.151 |
 
 | Section | Grant | Value | Equals the caller's own |
 | --- | --- | --- | --- |
@@ -1683,6 +1685,85 @@ output, an artifact body, error text or configuration.
 The row schemas the dashboard shares with other read clients (a run row, an attention item,
 page and text limits, the strict JSON reader) live in
 [`read-projections.ts`](src/read-projections.ts), which imports nothing from Node.
+
+### Rows: runs, one run, attention and agents (2.151)
+
+Four more reads behind the same flag, installed under the same conditions. They list what the
+overview counts.
+
+```
+dashboard.runs       params: { status?: DisplayStatus[]; cursor?; limit?; since? }
+                     result: packet "runs"      — data: { runs: page of run rows }
+dashboard.run        params: { runId; since? }
+                     result: packet "run"       — data: { run: one run with its steps;
+                               attention: the open asks of that run }
+dashboard.attention  params: { cursor?; limit?; since? }
+                     result: packet "attention" — data: { attention: page of items, with
+                               the daemon's `waiting` count }
+dashboard.agents     params: { since? }
+                     result: packet "agents"    — data: { agents; sessions; liveSessions }
+```
+
+Each is the same packet envelope, with `schema.minor` 1, and each answers `{ unchanged: true }`
+for `since` at its current revision. Every part of `data` carries a state as an overview
+section does, under its own grant:
+
+| Packet | Part | Grant | Rows come from the caller's own |
+| --- | --- | --- | --- |
+| `runs` | `runs` | `runs.read` | `runs.list`, with the same `status` filter, order and cursor |
+| `run` | `run` | `runs.read` | `runs.get` |
+| `run` | `attention` | `runs.read` | `inputs.list { runId }` |
+| `attention` | `attention` | `runs.read` | `inputs.list`, then `runs.list { status: ["failed"] }` |
+| `agents` | `agents` | `agents.read` | `agents.list` |
+| `agents` | `sessions` | none | `hello.sessionSlots` |
+| `agents` | `liveSessions` | `runs.read` | `runs.list` of running and waiting runs, then `runs.get` for those with an agent session |
+
+The daemon makes those reads as the caller through the same guard, so a row is one the caller's
+direct read returns and a count is never larger. A run outside the caller's scope, a run that
+does not exist and a dry run all answer the one `RUN_NOT_FOUND` from `dashboard.run`; a caller
+without `runs.read` gets `forbidden` for every id alike.
+
+**What a row holds.** Status and structure only. A run row (`DashboardRunSchema`) has its id,
+workflow, one of the eight statuses, its public title, when it was created, started and
+finished, its last activity (`updatedAt`, `observedSeq`), where it is now (`currentStep`), its
+parent run, and for a delegated run the delegating daemon's workspace, run and step
+(`delegatedBy`). `dashboard.run` adds one row per step attempt: node, node type, attempt,
+iteration, agent, times, what it waits on. An attention item says what waits (`gate`,
+`permission` or `failure`), on which run, step and node, since when, whether it is `durable`
+or `live`, and whether anything would take an answer. An agent row has its id, name, kind,
+host, roles, health, last handshake and session use. A failure is `{ code }`, and `UNKNOWN`
+when the recorded code is not a machine word. No row carries a launch variable, a prompt,
+agent output, a tool call, an artifact or a reference to one, a gate's question or options, a
+path, configuration, or an error's message; an item's `summary` is its run's title. `hostId`
+beside an agent is present only when one of the caller's own reads names it: a caller without
+`agents.read` sees the agent and not its host.
+
+**Pages.** `dashboard.runs` lists newest created first, the order of `runs.list`; each row's
+`updatedAt` is its last activity. `dashboard.attention` lists open asks longest waiting first,
+then failed runs newest first; `waiting` is the daemon's count of the open asks and is on every
+page. `limit` is 50 by default and 100 at most, and a reply is 256 KiB at most: a page that
+stops at either says `truncated: true` and gives a `nextCursor`. A cursor is opaque, and good
+for one daemon boot, one caller with the authority it has now, and one `status` filter. Any
+other cursor answers `restartRequired: true` with no row: drop the cursors and read page one.
+A list that is not paged (`run.attention`, `agents.agents`, `agents.liveSessions`, a run's
+steps) says `complete` or `truncated`; a run with more than 100 step attempts keeps the latest.
+`liveSessions` reads at most 25 runs whole in one packet and is a view of the caller's own runs,
+not a census of agent processes.
+
+**Not one snapshot.** A page, the `waiting` count beside it and the parts of one packet are
+separate reads. A run that changes while they are taken is listed as one of them saw it, and a
+run that left the page's `status` filter in that time is left out; the next packet corrects it.
+
+**Revisions.** A row packet's revision covers what was asked (the filter, the cursor, the
+limit, the run id), the rows and each part's state. It holds no clock. A status that changes
+because time passed is a row field (a run whose lease lapsed turns `stale`, a live ask whose
+turn is gone turns `expired`), so it moves the revision with no new event.
+
+**Read limit.** Each credential may make 120 `dashboard.*` reads a minute, over the six methods
+together, counted in memory per daemon process. Past it the answer is the error
+`RATE_LIMITED` with `details: { retryable: true, retryAfterMs, limit: 120, windowMs: 60000 }`
+and no read is made; the same call succeeds after `retryAfterMs`. One caller's refusals do not
+touch another caller, or the refused caller's direct reads.
 
 ## Template authoring — `templates.*`
 

@@ -1,6 +1,6 @@
 # Daemon dashboard read contract v1: shared fixtures
 
-The canonical fixtures for the daemon dashboard's read contract (#2004, tracking #2002). Every
+The canonical fixtures for the daemon dashboard's read contract (#2004 and #2005, tracking #2002). Every
 consumer decodes the same files: this package's tests (`test/dashboard-contract.test.ts`), the
 daemon's facade tests, and the dashboard's web bundle, which renders its screens against them
 before a daemon answers. The contract in code is [`src/dashboard.ts`](../../src/dashboard.ts); the
@@ -12,17 +12,26 @@ All values are invented. No packet was captured from a daemon, an account or a m
 
 | File | Holds |
 | --- | --- |
-| [packets.json](packets.json) | One canonical packet per kind, by id: `session` and `overview`, every part `ok`. Each is the `result` of one `dashboard.*` method. |
+| [packets.json](packets.json) | One canonical packet per kind, by id, every part `ok`. Each is the `result` of one `dashboard.*` method. |
 | [cases.json](cases.json) | Named variants of those packets: each part in each state, the `unchanged` answer, and the packets a consumer must refuse, with the reason. |
 
 | Packet id | Method |
 | --- | --- |
 | `session` | `dashboard.session` |
 | `overview` | `dashboard.overview` |
+| `runs` | `dashboard.runs` |
+| `run` | `dashboard.run` |
+| `attention` | `dashboard.attention` |
+| `agents` | `dashboard.agents` |
+
+`session` and `overview` are as protocol 2.150 introduced them (packet schema minor 0). The four
+row packets came with 2.151 and say schema minor 1; a daemon on 2.151 says minor 1 on all six.
 
 ## Section states
 
-Every part of the overview (`runs`, `attention`, `sessions`, `agents`, `host`) says how it stands:
+Every part of the overview (`runs`, `attention`, `sessions`, `agents`, `host`) and every part of
+a row packet (`runs.runs`, `run.run`, `run.attention`, `attention.attention`, `agents.agents`,
+`agents.sessions`, `agents.liveSessions`) says how it stands:
 
 | State | Meaning | What a screen shows |
 | --- | --- | --- |
@@ -47,6 +56,27 @@ never works a status out of it.
 The eight run counts are separate reads, not one atomic snapshot. A run that changes status while
 they are taken can be counted twice or not at all in one packet, and `total` is the sum of the
 eight as read. A screen shows them as counts, and the next packet corrects them.
+
+## Rows
+
+The row packets hold status and structure, and the fixtures hold nothing else: no launch
+variable, prompt, output, artifact, question, option, path or error text appears in any of them,
+because no row has a field for one. The `*-unknown-field` cases add such fields and expect them
+dropped.
+
+- A list row (`runs`) has `steps` and `artifacts` `omitted`, and `currentStep` without a step id.
+  The `run` packet lists the steps and names the step.
+- `hostId` beside an agent is there only when the caller was told it. The `*-without-host` cases
+  are what a caller without `agents.read` gets.
+- `restartRequired` is not an empty list. `runs-restart-required` and
+  `attention-restart-required` tell a screen to drop its cursors and read page one;
+  `runs-page-empty` is a real empty page.
+- `waiting` on an attention page is the daemon's count, never the length of `items`
+  (`attention-page-truncated`). Failures are listed and not counted.
+- An attention item from a source a build does not know decodes as the generic row
+  (`attention-unknown-source`). An item from a known source that lacks a field fails the packet.
+- A failure is a code. The `*-failure-text` cases put text there and are refused.
+- A page of rows and the count beside it are separate reads, not one snapshot.
 
 ## Cases
 

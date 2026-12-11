@@ -88,6 +88,11 @@ export const DISCOVERY_ADDED_AFTER_2_36: readonly string[] = [
   // The daemon dashboard's reads (2.150, #2004), answered only with the `daemon-dashboard` flag on.
   "dashboard.session",
   "dashboard.overview",
+  // Its row reads (2.151, #2005), on the same terms.
+  "dashboard.runs",
+  "dashboard.run",
+  "dashboard.attention",
+  "dashboard.agents",
 ];
 /** The legacy `operations` field: the permitted methods an earlier client knows. */
 export function legacyOperations(all: readonly string[]): string[] {

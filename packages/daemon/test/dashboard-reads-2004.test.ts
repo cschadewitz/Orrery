@@ -662,16 +662,18 @@ describe("canaries: what a run, an agent, an artifact, an error and the configur
     await visible("hello", { client: "test", protocol: PROTOCOL_VERSION }, CANARIES.config);
   });
 
-  it("never appear in dashboard.session or dashboard.overview, over HTTP or the socket", async () => {
-    const { h, owner } = await planted();
+  it("never appear in any dashboard reply, over HTTP or the socket", async () => {
+    const { h, owner, runId } = await planted();
     const viewer = await h.issue("viewer", { preset: "viewer" });
     const replies: string[] = [];
     for (const token of [owner, viewer])
       for (const method of DASHBOARD_METHODS) {
-        const http = await h.rpc(token, method);
+        // `dashboard.run` (#2005) names a run: the one the canaries were planted in.
+        const params = method === "dashboard.run" ? { runId } : {};
+        const http = await h.rpc(token, method, params);
         expect(http.body.ok, method).toBe(true);
         replies.push(http.text);
-        const socket = await overSocket(h.daemon.socketUrl!, token, method);
+        const socket = await overSocket(h.daemon.socketUrl!, token, method, params);
         expect(socket.ok, method).toBe(true);
         replies.push(JSON.stringify(socket));
       }

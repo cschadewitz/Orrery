@@ -91,6 +91,15 @@ export const OPERATIONS: Readonly<Record<string, OperationSpec>> = {
   // part is the caller's own guarded read, so its scope filter and recount are the guard's.
   "dashboard.session": { permission: null, resource: "none" },
   "dashboard.overview": { permission: null, resource: "none" },
+  // Its rows (#2005), on the same terms: a part without its grant answers `forbidden`, and every
+  // row comes from the caller's own guarded `runs.list`, `runs.get`, `inputs.list` or
+  // `agents.list`. `dashboard.run` names a run, and its resource is `none` on purpose: the facade
+  // reads the run through the caller's `runs.get`, so the run check, its audit record and its
+  // not-found are that method's, and a second check here could only disagree with it.
+  "dashboard.runs": { permission: null, resource: "none" },
+  "dashboard.run": { permission: null, resource: "none" },
+  "dashboard.attention": { permission: null, resource: "none" },
+  "dashboard.agents": { permission: null, resource: "none" },
 
   // Authenticated production services retain current grant and exact-resource checks.
   // cancel/answer adapt into the existing guarded control methods after target validation.
