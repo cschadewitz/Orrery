@@ -41,6 +41,11 @@ import type { EventStore, LeaseStore } from "@orrery/store";
  * refuses to start without an explicit `auth` policy, a request is admitted on its headers
  * before its body is read, and every method runs behind the guard. `GET /health` is the one
  * unauthenticated answer, and all it ever says is `{ "ok": true }`.
+ *
+ * With the incubating `daemon-dashboard` flag on, a token-mode daemon also answers the workspace
+ * proof without a credential (`POST /link/proof`, #2011, auth/link-proof.ts), on its TCP
+ * listener only: a keyed value that says nothing to a caller who does not already hold one of
+ * its credentials. No body is read for it either.
  */
 import { featureEnabled, isOrreryError, OrreryError, type OrreryConfig } from "@orrery/core";
 import type { createRevisionInputServices, createRevisionRuntime } from "@orrery/engine";
@@ -51,6 +56,7 @@ import type { AddressInfo } from "node:net";
 import { describeError, describeErrorForClient } from "@orrery/core";
 import {
   isProtocolFault,
+  LINK_PROOF_PATH,
   parseMessage,
   protocolError,
   socketUrlFor,
@@ -78,7 +84,8 @@ import {
 import { authForbidden } from "./auth/errors.js";
 import { submissionAuthority } from "./request-submission.js";
 import { revisionAccess } from "./revision-input.js";
-import { authInvalid, authRequired } from "./auth/errors.js";
+import { authError, authInvalid, authRequired } from "./auth/errors.js";
+import { answerLinkProof } from "./auth/link-proof.js";
 import { OwnershipStore } from "./auth/ownership.js";
 import type { ResourceResolver } from "./auth/resources.js";
 import {
@@ -1121,6 +1128,12 @@ export async function startDaemon(opts: DaemonOptions): Promise<DaemonHandle> {
       },
     };
   }
+  // The workspace proof (#2011): answered under the same three conditions as the reads a hub
+  // makes of a member, and by nothing else. With the flag off the path is not found.
+  const linkProver =
+    featureEnabled(DASHBOARD_FLAG) && identity && auth.mode === "token"
+      ? { prover: auth.credentials, workspaceId: identity.workspaceId }
+      : undefined;
   const gate = new TransportGate(auth, host, authorizer);
   // The guard is outermost: a caller is authorized before maintenance admission is consulted,
   // so an unauthorized caller cannot even learn that an update is in progress.
@@ -1188,6 +1201,25 @@ export async function startDaemon(opts: DaemonOptions): Promise<DaemonHandle> {
     void (async () => {
       const path = (req.url ?? "").split("?")[0] ?? "";
       if (req.method === "GET" && path === "/health") return sendJson(res, 200, { ok: true });
+      // The workspace proof: no credential, so the listener's rules and then the route's own.
+      // Only the TCP listener carries it (a hub reaches a member through ssh to its loopback
+      // port), it reads headers and never a body, and its answer names nothing.
+      if (linkProver && name === "main" && req.method === "POST" && path === LINK_PROOF_PATH) {
+        req.resume();
+        const ingress = gate.admitTransport(req, "http");
+        if (!ingress.ok) {
+          const refusal = refusalOf(ingress);
+          return sendJson(res, refusal.status, refusal.body, { connection: "close" });
+        }
+        const answer = answerLinkProof(req.headers, linkProver);
+        if (answer.status === 200) return sendJson(res, 200, answer.body);
+        if (answer.status === 403) authorizer.denyAuthentication(ingress.meta, "AUTH_FORBIDDEN", "link-proof-origin");
+        const error =
+          answer.status === 403
+            ? authError("AUTH_FORBIDDEN")
+            : protocolError("PROTOCOL_MESSAGE", "a workspace proof names a credential id and a nonce");
+        return sendJson(res, answer.status, { kind: "response", id: 0, ok: false, error }, { connection: "close" });
+      }
       if (req.method === "POST" && path === "/rpc") {
         const admission = gate.admit(req, "http");
         if (!admission.ok) {

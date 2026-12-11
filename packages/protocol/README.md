@@ -44,7 +44,7 @@ current handshake version. See [release history](../../CHANGELOG.md).
 | 2.150 | the daemon dashboard's read contract, behind the `daemon-dashboard` flag: the packet envelope and section states (`dashboard.ts`), `dashboard.session` and `dashboard.overview` (#2004). Numbered from the block reserved for the dashboard workstream (2.150–2.159, #2002) |
 | 2.151 | the dashboard's row reads, behind the same flag: `dashboard.runs`, `dashboard.run`, `dashboard.attention` and `dashboard.agents`, the `RATE_LIMITED` refusal, and packet schema minor 1 (#2005) |
 | 2.152 | the dashboard's invalidations, behind the same flag: `dashboard.watch` on the socket, the `dashboard.invalidated` notification and the `WATCH_LIMITED` refusal (#2007) |
-| 2.153 | enrollment purposes on the remotes methods, behind the same flag: `purpose` (`delegation` or `dashboard`) and `expiresAt` on `remotes.enroll`, and a `purposes` record on `remotes.list` rows with each other purpose's enrollment state: credential id and expiry, never a token (#2011). No new method |
+| 2.153 | enrollment purposes on the remotes methods, behind the same flag: `purpose` (`delegation` or `dashboard`) and `expiresAt` on `remotes.enroll`, and a `purposes` record on `remotes.list` rows with each other purpose's enrollment state: credential id and expiry, never a token (#2011). No new method. Also the workspace proof, `POST /link/proof`: an uncredentialed request answered with a keyed value, so a daemon sends a credential it holds on another daemon only to the workspace that issued it |
 
 **A minor is not always an order.** The 2.30–2.41 block was numbered on a branch held apart
 from main, which went on to 2.74 without it. A daemon at 2.42–2.74 is main from before the
@@ -122,6 +122,17 @@ The default daemon requires a bearer credential on `/rpc` and `/socket`. HTTP us
 `Authorization: Bearer <token>`; WebSocket uses subprotocols `orrery.v1` and
 `orrery.bearer.<token>`. Tokens must never be placed in URLs. `/health` remains an
 unauthenticated `{ok:true}` liveness response without resource or identity details.
+
+From 2.153, with the incubating `daemon-dashboard` flag on, a token-mode daemon also answers
+`POST /link/proof` (`LINK_PROOF_PATH`) without a credential, on its TCP listener: the workspace
+proof (#2011). The request names a credential's public id (`orrery-link-credential`) and a
+32-byte base64url nonce (`orrery-link-nonce`) in headers and has no body. The answer is
+`{ "proof" }` (`LinkProofResultSchema`): HMAC-SHA256, base64url, keyed with the SHA-256 of that
+credential's secret half, over `orrery-link-proof-v1`, the id, the nonce and the daemon's
+workspace id, joined by newlines. A daemon that holds a credential on another daemon checks it
+against the workspace it enrolled before it sends the credential. The answer names no workspace
+and is the same shape for an id the daemon does not hold. With the flag off, and on a daemon
+before 2.153, the path is not found.
 
 Missing credentials produce `AUTH_REQUIRED` (401). Invalid, malformed, expired and revoked
 credentials produce the same `AUTH_INVALID` (401), without reason-specific details. An

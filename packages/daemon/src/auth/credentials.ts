@@ -43,6 +43,7 @@ import {
   type CapabilityGrant,
   type DisclosureGrant,
 } from "./principal.js";
+import { linkProof } from "./link-proof.js";
 
 export const TOKEN_PREFIX = "orca1";
 const TOKEN_RE = /^orca1\.([A-Za-z0-9_-]{12})\.([A-Za-z0-9_-]{43})$/;
@@ -175,6 +176,8 @@ export class CredentialStore {
   private seen: string | undefined;
   /** Set when the file could not be read or parsed: everything is refused until it can be. */
   private broken = false;
+  /** Keys the workspace proof of an id this store does not hold (`linkProof`). Never leaves it. */
+  private readonly unheld = randomBytes(32);
 
   constructor(opts: CredentialStoreOptions = {}) {
     this.file = opts.file;
@@ -337,6 +340,21 @@ export class CredentialStore {
     if (!record) return { ok: false, reason: "unknown", credentialId: parts.id };
     if (!match) return { ok: false, reason: "mismatch", credentialId: parts.id };
     return this.check(record);
+  }
+
+  /**
+   * The workspace proof for one of this store's credentials (#2011, link-proof.ts): an HMAC over
+   * the id, the asker's nonce and `workspaceId`, keyed with the record's secret hash, which the
+   * credential's holder can compute and compare. The hash itself is never returned. A revoked
+   * or expired record still proves: holding it is what is proven, not that it is usable. An id
+   * this store does not hold, or a file it cannot read, is answered under a key of its own, so
+   * the answer does not say whether a credential exists.
+   */
+  linkProof(credentialId: string, nonce: string, workspaceId: string): string {
+    this.reload();
+    const record = this.broken ? undefined : this.records.find((r) => r.id === credentialId);
+    const key = record ? Buffer.from(record.secretSha256, "hex") : this.unheld;
+    return linkProof(key, { credentialId, nonce, workspaceId });
   }
 
   /**

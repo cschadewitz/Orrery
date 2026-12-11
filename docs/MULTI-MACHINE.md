@@ -719,8 +719,13 @@ issues a new one and revokes the old one on the member, and `--issue` replaces i
 It is independent of delegation. `orrery auth revoke <id>` on the member for either credential
 leaves the other working, and enrolling one never touches the other's files. If the member's
 Orrery is older than the `dashboard` preset, or its CLI runs without the flag, enrollment says
-so and saves nothing. The details are in
-[daemon security](daemon-security.md#dashboard-incubating).
+so and saves nothing.
+
+The hub sends that credential only to the workspace it enrolled. Before each use, the member's
+daemon first proves, without being sent the credential, that it is that workspace; a member
+that serves another workspace now, or whose daemon runs without the flag and so cannot answer,
+is not sent the credential and is not read. Enroll it again if the change is intended. The
+details are in [daemon security](daemon-security.md#dashboard-incubating).
 
 ### Windows hosts
 

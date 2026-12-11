@@ -515,7 +515,11 @@ export type ProtocolVersion = z.infer<typeof ProtocolVersionSchema>;
  * `purposes`) before it sends one. Rows are strict too, so a client from before 2.153 could not
  * parse one that carries `purposes`: a daemon sends the key only with the incubating
  * `daemon-dashboard` flag on, and with it off every row is what it was at 2.152. That has to be
- * settled again before the flag is promoted.
+ * settled again before the flag is promoted. The same minor adds the workspace proof,
+ * `POST /link/proof` (remotes.ts): an uncredentialed request a daemon answers with a keyed value
+ * only the holder of one of its credentials can check, so that holder sends the credential only
+ * to the workspace that issued it. Not a method, answered only with the flag on, and not found
+ * on a daemon before 2.153 or with the flag off, which a hub treats as a member it cannot read.
  */
 export const PROTOCOL_VERSION: ProtocolVersion = { major: 2, minor: 153 };
 

@@ -520,6 +520,12 @@ credentials get one identical response; the reason appears only in the audit log
 
 `GET /health` is unauthenticated and always answers exactly `{ "ok": true }`.
 
+With the incubating `daemon-dashboard` flag on, a token-mode daemon answers one more request
+without a credential, on its TCP listener only: the workspace proof, `POST /link/proof`
+([a hub's credential on a member](#dashboard-incubating)). Its answer is a keyed value that only
+the holder of one of the daemon's credentials can check. It names no workspace and does not say
+whether a credential exists. With the flag off the path is not found.
+
 ### WebSocket `/socket`
 
 Authenticate the upgrade request in one of two ways:
@@ -784,16 +790,55 @@ ssh starts otherwise. Everything else is per purpose, so:
   directly against the member, it is refused every mutation, decision and configuration method
   in the matrix above. Like any `dashboard` token it is still an ordinary bearer credential for
   the member's read methods, so it is stored readable only by the daemon's user and expires.
-- **Checked before it is sent.** A reader on the hub gets the credential only through the
+- **Checked before it is sent.** A reader on the hub never holds the credential. It gets an
   enrolled link (`enrolledLink` in `packages/daemon/src/delegation/links.ts`): a remote that is
   not enrolled for the purpose, whose record is unreadable or another remote's or another
   purpose's, whose configured route is not the enrolled one, whose credential file is not the
   enrolled credential, or whose credential has expired, is refused with nothing connected to and
   nothing sent. ssh then goes only to the pinned hosts and only while they present the enrolled
-  keys. The member's first answer must name the enrolled workspace and principal; a daemon that
-  names another is refused there and asked nothing else. As with delegation, that first exchange
-  carries the credential (the daemon answers nothing without one), so a different store behind
-  the same host key and port is detected on its first answer, not before it.
+  keys. The credential is sent only by `withLinkedDaemon`, which makes two checks on every
+  connection, in order.
+- **The workspace is confirmed before the credential is sent.** The pinned host key says which
+  machine answered, not which workspace the daemon on its port serves. So the first request on
+  a connection carries no credential. It is the workspace proof: `POST /link/proof` with the
+  credential's public id and a fresh nonce in two headers, and no body. The member answers an
+  HMAC-SHA256 over the id, the nonce and its own workspace id, keyed with the SHA-256 of the
+  credential's secret half. That hash is all a daemon keeps of a credential, and the hub
+  computes it from the token. The hub compares the answer with the value for the workspace it
+  enrolled, and sends the credential on that same connection only when they match. A daemon
+  that serves another workspace, one that does not hold the credential's record (another store
+  behind the same host key and port), and one that cannot answer (an Orrery from before the
+  proof, or without the flag) are refused there: the credential was not sent, and reads of that
+  member stay unavailable until it proves or is enrolled again. Re-enrolling makes the same
+  check before it sends the credential on file again.
+
+  What the proof gives an uncredentialed caller is nothing it can read. The answer never names
+  the workspace; an id the member does not hold is answered in the same shape under a key drawn
+  at start-up, so it does not say whether a credential exists; and the value is no credential,
+  because `/rpc` still takes only the token. The request passes the listener's rules (loopback
+  `Host`, no undeclared proxy, no credential in the URL), is refused when it carries an `Origin`,
+  and is answered only on the TCP listener, in token mode, with the flag on. A revoked or
+  expired credential is still proven, because the member holding its record is the workspace
+  that issued it; the credential is then refused as any revoked one is.
+
+  The limits. The proof says the daemon that answered holds the enrolled credential's record
+  and serves the enrolled workspace. It does not show that nothing on the member's own machine
+  sits between ssh and that daemon: a process there that took the daemon's port and forwards
+  to the daemon passes the proof along with everything else, as it would for any local client
+  of that port. The ssh pin is what says the machine is the enrolled one. A person who can read
+  the member's credentials file and answer on its port could also answer the proof; that
+  person could not call the daemon with the file, and before the proof needed nothing at all
+  to be sent the credential. The first enrollment has no workspace to compare, so the
+  credential it has the member issue is proven by using it once, as delegation's is, and is
+  revoked on the member if the daemon does not accept it. Delegation's own sessions do not ask
+  for the proof yet: they check the workspace on the first credentialed answer, as before.
+- **The read scope is checked on every connection.** The first credentialed exchange
+  (`verifyLinkedDaemon`) must name the enrolled workspace and principal, and then passes the
+  same authority check enrollment made: the member's daemon must grant the credential nothing
+  but the `dashboard` preset's reads, and list no method for it that this release knows as a
+  mutation, a decision or a configuration method. A credential the member widened after
+  enrollment is refused on the next connection, before anything is read with it. A daemon that
+  fails either part is asked nothing else.
 - **Renewal.** Enrolling again within 30 days of the expiry issues a new credential and revokes
   the old one on the member; before that it reuses the one on file. `--issue` replaces it at
   once. A credential that could not be revoked stays in that purpose's journal, with a warning,

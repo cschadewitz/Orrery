@@ -1,7 +1,7 @@
 /**
  * An enrolled link to another daemon, for a purpose (#2011): what a reader on this daemon needs
- * before it may send that remote the purpose's credential, and the check it makes on the
- * remote's first answer.
+ * before it may send that remote the purpose's credential, and the checks made on every
+ * connection before the credential is sent and before anything is read.
  *
  * Delegation sessions make these same checks inline (`delegatingSessionFactory`). This is the
  * purpose-generic form, for a reader that is not a delegation: the dashboard hub reading a
@@ -14,12 +14,25 @@
  * hosts and only with the enrolled keys. So the credential goes nowhere but the machine that
  * was enrolled.
  *
- * `verifyLinkedDaemon` is the first exchange on a connection, before any read: the daemon must
- * name the enrolled workspace (`operator.discover`, and `hello.identity` when it gives one) and
- * answer for the enrolled principal. A daemon that names another is refused there and asked nothing else.
- * That exchange is authenticated, as delegation's is: the daemon is in token mode and answers
- * nothing without a credential, so the workspace it serves is learned from its first answer,
- * not before it. What is refused before the credential is sent is everything above.
+ * `withLinkedDaemon` is the only way from a link to a call that carries the credential, and it
+ * makes two checks on every connection, in this order:
+ *
+ * 1. **The workspace, before the credential is sent.** The pinned host key says which machine
+ *    answered, not which workspace the daemon on its port serves. So the first request on the
+ *    connection carries no credential: it asks the daemon to prove that it is the enrolled
+ *    workspace and holds the enrolled credential's record (`auth/link-proof.ts`). A daemon that
+ *    serves another workspace, that does not hold the record, or that cannot answer the proof
+ *    (an earlier release, or one without the flag) is refused there. The credential was not
+ *    sent to it and never is on that connection.
+ * 2. **The authority, before any read.** `verifyLinkedDaemon` is the first credentialed
+ *    exchange: the daemon must speak a protocol this one reads, name the enrolled workspace
+ *    (`operator.discover`, and `hello.identity` when it gives one), answer for the enrolled
+ *    principal, and grant the credential what the purpose may hold and no more: for the
+ *    dashboard, nothing but reads, as enrollment checked. A credential widened on the member
+ *    after enrollment is refused on the next connection, before anything is read with it.
+ *
+ * A link does not hand out its credential: `EnrolledLink` has no token field, and the calls
+ * `withLinkedDaemon` passes on exist only once both checks have passed on that connection.
  */
 import { readFileSync, statSync } from "node:fs";
 import { dirname, resolve } from "node:path";
@@ -34,6 +47,7 @@ import {
   type OperatorDiscovery,
 } from "@orrery/protocol";
 import { SshTunnel, type ConnectionProfile } from "@orrery/protocol/remote-access";
+import { askLinkProof } from "../auth/link-proof.js";
 import { delegationRefusal, type DelegationRefusalReason } from "./daemon-session.js";
 import {
   credentialIdOf,
@@ -47,7 +61,13 @@ import {
   type Enrollment,
 } from "./enrollment.js";
 import { DEFAULT_PURPOSE, PURPOSES, type EnrollmentPurpose } from "./purposes.js";
-import { RemoteFault, type ConnectionCall } from "./remote-client.js";
+import {
+  RemoteDaemonClient,
+  RemoteFault,
+  type ConnectionAsk,
+  type ConnectionCall,
+  type StreamConnect,
+} from "./remote-client.js";
 
 /** A remote's files for one purpose. The pins and the lock are the remote's, shared. */
 export interface PurposeFiles {
@@ -72,9 +92,14 @@ export interface EnrolledLink {
   profile: ConnectionProfile;
   files: PurposeFiles;
   enrollment: Enrollment;
-  /** The enrolled credential. Never logged; sent only through `linkTunnel`'s streams. */
-  token: string;
 }
+
+/**
+ * The enrolled credential of each link `enrolledLink` returned. Kept here and not on the link,
+ * so a reader cannot send it anywhere itself: only `withLinkedDaemon` reads it, and only onto a
+ * connection whose daemon proved it is the enrolled workspace. Never logged.
+ */
+const CREDENTIALS = new WeakMap<EnrolledLink, string>();
 
 const TOKEN = /^orca1\.[A-Za-z0-9_-]{12}\.[A-Za-z0-9_-]{43}$/;
 
@@ -158,7 +183,9 @@ export function enrolledLink(
       "not-enrolled",
       `The credential on file for ${spec.noun} on remote ${id} is not the one it was enrolled with. Nothing was sent. Run \`${how}\` again.`,
     );
-  return { purpose, remote, profile, files, enrollment, token };
+  const link: EnrolledLink = { purpose, remote, profile, files, enrollment };
+  CREDENTIALS.set(link, token);
+  return link;
 }
 
 /**
@@ -175,27 +202,75 @@ export function linkTunnel(link: EnrolledLink): SshTunnel {
   });
 }
 
+const howToEnroll = (link: Pick<EnrolledLink, "purpose" | "remote">) =>
+  link.purpose === DEFAULT_PURPOSE
+    ? `orrery remote enroll ${link.remote.id}`
+    : `orrery remote enroll ${link.remote.id} --${link.purpose}`;
+
+const linkRefusal =
+  (link: Pick<EnrolledLink, "purpose" | "remote">) =>
+  (reason: DelegationRefusalReason, message: string, details: Record<string, unknown> = {}) =>
+    delegationRefusal(link.remote.id, reason, message, {
+      ...(link.purpose === DEFAULT_PURPOSE ? {} : { purpose: link.purpose }),
+      ...details,
+    });
+
 /**
- * The first exchange on a connection to a linked daemon, before anything is read from it: the
- * daemon must speak a protocol this one reads, name the enrolled workspace (in its discovery,
- * and in its `hello` when that names one) and answer for the enrolled principal. Pass the calls of one connection
- * (`RemoteDaemonClient.onOneConnection`), so what this proves holds for the reads that follow
- * on it. A refusal here means nothing else is asked of that daemon.
+ * The first request on a connection to a linked daemon, and the only one before the credential:
+ * the daemon must prove, without being sent the credential, that it is the enrolled workspace
+ * and holds the enrolled credential's record. Throws the refusal; the caller then sends nothing
+ * else on the connection.
+ */
+async function confirmLinkedWorkspace(ask: ConnectionAsk, link: EnrolledLink, token: string): Promise<void> {
+  const id = link.remote.id;
+  const spec = PURPOSES[link.purpose];
+  const refuse = linkRefusal(link);
+  const outcome = await askLinkProof(ask, { token, workspaceId: link.enrollment.workspaceId });
+  if (outcome.proven) return;
+  if (outcome.why === "unanswered")
+    throw refuse(
+      "workspace-unconfirmed",
+      `The daemon on ${id} did not answer the workspace proof (HTTP ${outcome.status}), so this daemon cannot tell it is the workspace enrolled for ${spec.noun}. The credential was not sent and nothing was read. Its Orrery may be older than this one, or run without the incubating flag '${spec.flag ?? "daemon-dashboard"}'.`,
+      { status: outcome.status },
+    );
+  throw refuse(
+    "scope-changed",
+    `The daemon on ${id} did not prove it is the workspace enrolled for ${spec.noun}: it serves another workspace now, or does not hold the credential that was enrolled. The credential was not sent and nothing was read. If the change is intended, run \`${howToEnroll(link)}\` again.`,
+  );
+}
+
+export interface LinkCheckOptions {
+  /** This daemon's name in the remote's session list. */
+  client?: string;
+  /**
+   * The workflows the credential must be scoped to, for a purpose whose credentials are
+   * (delegation). Given, an issued credential must be scoped to exactly these; left out, it is
+   * held to what the purpose needs at least.
+   */
+  workflows?: readonly string[];
+}
+
+/**
+ * The first credentialed exchange on a connection to a linked daemon, before anything is read
+ * from it: the daemon must speak a protocol this one reads, name the enrolled workspace (in its
+ * discovery, and in its `hello` when that names one), answer for the enrolled principal, and
+ * grant the credential what the purpose may hold and no more (`PurposeSpec.authority`, the check
+ * enrollment made). That last check is made here on every connection, not only at enrollment:
+ * what the member grants the credential can change after it was enrolled. Pass the calls of one
+ * connection, so what this proves holds for the reads that follow on it. A refusal here means
+ * nothing else is asked of that daemon.
+ *
+ * `withLinkedDaemon` calls this; a reader does not call it itself.
  */
 export async function verifyLinkedDaemon(
   call: ConnectionCall,
   link: Pick<EnrolledLink, "purpose" | "remote" | "enrollment">,
-  client = "orrery-daemon/link",
+  options: LinkCheckOptions = {},
 ): Promise<{ hello: HelloResult; discovery: OperatorDiscovery }> {
   const id = link.remote.id;
   const spec = PURPOSES[link.purpose];
-  const how =
-    link.purpose === DEFAULT_PURPOSE ? `orrery remote enroll ${id}` : `orrery remote enroll ${id} --${link.purpose}`;
-  const refuse = (reason: DelegationRefusalReason, message: string, details: Record<string, unknown> = {}) =>
-    delegationRefusal(id, reason, message, {
-      ...(link.purpose === DEFAULT_PURPOSE ? {} : { purpose: link.purpose }),
-      ...details,
-    });
+  const how = howToEnroll(link);
+  const refuse = linkRefusal(link);
   const ask = async (method: string, params: unknown) => {
     try {
       return await call(method, params);
@@ -214,7 +289,9 @@ export async function verifyLinkedDaemon(
       "scope-changed",
       `The daemon on ${id} now names a different ${what} than when it was enrolled for ${spec.noun}: this is not the daemon that was enrolled. Nothing was read from it. If the change is intended, run \`${how}\` again.`,
     );
-  const hello = HelloResultSchema.parse(await ask("hello", { client, ...helloOffer() }));
+  const hello = HelloResultSchema.parse(
+    await ask("hello", { client: options.client ?? "orrery-daemon/link", ...helloOffer() }),
+  );
   if (!daemonRelation(hello.protocol))
     throw refuse(
       "protocol",
@@ -225,5 +302,59 @@ export async function verifyLinkedDaemon(
   const discovery = OperatorDiscoverySchema.parse(await ask("operator.discover", {}));
   if (discovery.target.workspaceId !== link.enrollment.workspaceId) throw changed("workspace");
   if (discovery.principalId !== link.enrollment.principalId) throw changed("principal");
+  // What the credential may do there now, by the purpose's own rule. An issued credential is held
+  // to exactly what enrollment asked for; one a person saved (delegation only), or a scoped one
+  // whose workflows the caller did not name, to what the purpose needs at least.
+  const exact =
+    link.enrollment.issued && !(spec.scopedToWorkflows && options.workflows === undefined)
+      ? { principal: link.enrollment.principalId }
+      : undefined;
+  const problem = spec.authority({ hello, discovery, workflows: options.workflows ?? [], exact });
+  if (problem)
+    throw refuse(
+      "scope-changed",
+      `The credential remote ${id} issued for ${spec.noun} is no longer what ${spec.noun} may hold: ${problem}. Nothing was read with it. Run \`${how}\` to have the remote issue a new one.`,
+    );
   return { hello, discovery };
+}
+
+/**
+ * Run `fn` with calls to the linked daemon that carry the link's credential, on one connection
+ * (`connect`, a stream of the link's tunnel: `() => tunnel.connect()`). This is the only way a
+ * link's credential is sent. On that connection, in order:
+ *
+ * 1. the daemon proves, without the credential, that it is the enrolled workspace
+ *    (`confirmLinkedWorkspace`); refused, the credential is never sent;
+ * 2. the daemon answers for the enrolled workspace and principal, and grants the credential
+ *    what the purpose may hold and no more (`verifyLinkedDaemon`); refused, nothing is read;
+ * 3. `fn` reads. Its calls travel on the same connection, and fail without sending anything
+ *    once that connection is gone, so both checks are about the daemon every read reaches.
+ *
+ * A reader calls this again for a new connection, and both checks are made again.
+ */
+export async function withLinkedDaemon<T>(
+  link: EnrolledLink,
+  connect: StreamConnect,
+  fn: (call: ConnectionCall, proved: { hello: HelloResult; discovery: OperatorDiscovery }) => Promise<T>,
+  options: LinkCheckOptions & { timeoutMs?: number } = {},
+): Promise<T> {
+  const token = CREDENTIALS.get(link);
+  if (token === undefined)
+    throw linkRefusal(link)(
+      "not-enrolled",
+      `This link to remote ${link.remote.id} did not come from its enrollment, so no credential is sent over it. Nothing was sent.`,
+    );
+  const client = new RemoteDaemonClient({
+    connect,
+    token,
+    ...(options.timeoutMs === undefined ? {} : { timeoutMs: options.timeoutMs }),
+  });
+  try {
+    return await client.onConfirmedConnection(
+      (ask) => confirmLinkedWorkspace(ask, link, token),
+      async (call) => fn(call, await verifyLinkedDaemon(call, link, options)),
+    );
+  } finally {
+    client.close();
+  }
 }

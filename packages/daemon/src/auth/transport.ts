@@ -33,7 +33,9 @@
  * - **A route that identifies its caller itself still passes the listener's rules.** The
  *   dashboard's routes (#2003) take a session cookie, not a bearer credential, so they cannot
  *   use `admit`. `admitTransport` holds them to everything above that is not the credential, and
- *   refuses a request that an undeclared proxy forwarded.
+ *   refuses a request that an undeclared proxy forwarded. The workspace proof (#2011,
+ *   link-proof.ts) passes it too: that request carries no credential by design, and its answer
+ *   decides no caller.
  */
 import type { IncomingMessage } from "node:http";
 import { isIP } from "node:net";

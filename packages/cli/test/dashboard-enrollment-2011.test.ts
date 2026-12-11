@@ -23,9 +23,8 @@ import {
   linkTunnel,
   OPERATIONS,
   PRESETS,
-  RemoteDaemonClient,
   remoteProfile,
-  verifyLinkedDaemon,
+  withLinkedDaemon,
   type EnrollmentPurpose,
 } from "@orrery/daemon";
 import {
@@ -262,8 +261,9 @@ edges:
 
   /**
    * Read the member through the hub's enrolled link for a purpose, as the hub's reader will:
-   * the checks before any connection, ssh to the pinned host with the enrolled keys, and the
-   * first exchange. For the dashboard, one dashboard read on the same connection.
+   * the checks before any connection, ssh to the pinned host with the enrolled keys, the
+   * member's workspace proof before the credential is sent, and the first credentialed
+   * exchange. For the dashboard, one dashboard read on the same connection.
    */
   async function readThrough(purpose: EnrollmentPurpose, id = "member-box") {
     const remote = RemoteDaemonSpecSchema.parse({ ...memberSpec, id });
@@ -272,15 +272,16 @@ edges:
       const link = enrolledLink(hub.dir, remote, remoteProfile(remote), purpose);
       const tunnel = linkTunnel(link);
       await tunnel.open();
-      const client = new RemoteDaemonClient({ connect: () => tunnel.connect(), token: link.token });
       try {
-        return await client.onOneConnection(async (send) => {
-          const proved = await verifyLinkedDaemon(send, link);
-          const overview = purpose === "dashboard" ? await send("dashboard.overview", {}) : undefined;
-          return { ...proved, overview };
-        });
+        return await withLinkedDaemon(
+          link,
+          () => tunnel.connect(),
+          async (send, proved) => {
+            const overview = purpose === "dashboard" ? await send("dashboard.overview", {}) : undefined;
+            return { ...proved, overview };
+          },
+        );
       } finally {
-        client.close();
         await tunnel.close();
       }
     } finally {

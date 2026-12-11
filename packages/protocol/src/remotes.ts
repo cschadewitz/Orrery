@@ -122,6 +122,37 @@ export const RemotePurposeEnrollmentViewSchema = z.discriminatedUnion("state", [
 ]);
 export type RemotePurposeEnrollmentView = z.infer<typeof RemotePurposeEnrollmentViewSchema>;
 
+/**
+ * The workspace proof (#2011, protocol 2.153): how a daemon that holds a credential on another
+ * daemon learns, before it sends that credential, that the daemon answering is the workspace
+ * that issued it.
+ *
+ * `POST /link/proof` on the daemon's own listener, with two headers and no body: the
+ * credential's public id and a nonce the asker just drew. The answer is
+ * `{ "proof": <HMAC-SHA256, base64url> }`, keyed with what the daemon keeps of the credential
+ * (the SHA-256 of its secret half, which the holder can compute and nobody else has) over
+ * `LINK_PROOF_CONTEXT`, the credential id, the nonce and the daemon's own workspace id, joined
+ * by newlines. The asker computes the same value for the workspace it enrolled and compares.
+ *
+ * The request carries no credential and the answer says nothing readable: not the workspace id,
+ * and not whether the credential exists (an id the daemon does not hold is answered with a
+ * value under a key drawn at start-up, which looks the same). A daemon answers it only with the
+ * incubating `daemon-dashboard` flag on, in token mode, on its TCP listener; anywhere else the
+ * path is not found, as on every daemon before 2.153. It is not a method and is in no
+ * `hello.methods`: the asker has no credentialed answer to read yet.
+ */
+export const LINK_PROOF_PATH = "/link/proof";
+export const LINK_PROOF_CREDENTIAL_HEADER = "orrery-link-credential";
+export const LINK_PROOF_NONCE_HEADER = "orrery-link-nonce";
+/** The first line of what the proof is computed over. Another use of the key never signs it. */
+export const LINK_PROOF_CONTEXT = "orrery-link-proof-v1";
+/** A credential's public id, as the proof request names it. */
+export const LinkProofCredentialIdSchema = z.string().regex(/^[A-Za-z0-9_-]{12}$/);
+/** 32 random bytes, base64url: the asker's nonce, and the shape of the proof. */
+export const LinkProofValueSchema = z.string().regex(/^[A-Za-z0-9_-]{43}$/);
+export const LinkProofResultSchema = z.object({ proof: LinkProofValueSchema }).strict();
+export type LinkProofResult = z.infer<typeof LinkProofResultSchema>;
+
 export const RemoteViewSchema = z
   .object({
     id: z.string(),

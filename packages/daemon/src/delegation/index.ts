@@ -15,8 +15,10 @@
  *   workspace and principal the daemon there named, and the enrolled credential's id.
  * - `auth/remotes/<id>.<purpose>.json` and `<id>.<purpose>.<credential id>.token`: the record and
  *   credential of an enrollment for another purpose than delegation (#2011, `purposes.ts`), such
- *   as `dashboard`. Delegation never reads them; a reader for that purpose gets the credential
- *   only through `enrolledLink` (`links.ts`). The pins above are shared by every purpose.
+ *   as `dashboard`. Delegation never reads them; a reader for that purpose never holds the
+ *   credential: `withLinkedDaemon` (`links.ts`) sends it for a link `enrolledLink` returned, and
+ *   only to a daemon that first proved it is the enrolled workspace. The pins above are shared
+ *   by every purpose.
  *
  * A remote that was never enrolled is refused before any connection. Each session opens its own
  * tunnel, trusting only the enrolled keys, and closes it with the session, so a session's slot
@@ -107,7 +109,9 @@ export {
   linkTunnel,
   purposeFiles,
   verifyLinkedDaemon,
+  withLinkedDaemon,
   type EnrolledLink,
+  type LinkCheckOptions,
   type PurposeFiles,
 } from "./links.js";
 export { remotesModel, type RemotesModel, type RemotesSource } from "./remotes-model.js";

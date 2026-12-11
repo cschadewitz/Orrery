@@ -4,7 +4,7 @@
  * journal. `dashboard` is a hub's read-only credential on a member.
  *
  * The member here is scripted in this process: a real `CredentialStore` behind a stand-in for its
- * `orrery auth` CLI and for its daemon's `hello` and `operator.discover`, reached through the
+ * `orrery auth` CLI and for its daemon's workspace proof, `hello` and `operator.discover`, reached through the
  * enrolling tunnel's test seam. So every refusal can be made on cue, and each test can say what
  * the member was sent. The same enrollment over a real sshd, against real `orrery serve`
  * processes and the real CLI, is `packages/cli/test/dashboard-enrollment-2011.test.ts`.
@@ -30,6 +30,7 @@ import { z } from "zod";
 import { AgentSpecSchema, RemoteDaemonSpecSchema, type OrreryConfig, type RemoteDaemonSpec } from "@orrery/core";
 import { LocalHost } from "@orrery/agents";
 import {
+  LINK_PROOF_PATH,
   PROTOCOL_VERSION,
   REMOTE_ENROLLMENT_PURPOSES,
   RemotesEnrollParamsSchema,
@@ -51,6 +52,7 @@ import {
   remoteProfile,
   remotesModel,
   verifyLinkedDaemon,
+  withLinkedDaemon,
   type EnrollmentPurpose,
   type EnrollOptions,
   type RemotesSource,
@@ -63,6 +65,7 @@ import {
   OwnershipStore,
   PERMISSIONS,
   PRESETS,
+  answerLinkProof,
   bindPrincipal,
   type Principal,
   type ResourceResolver,
@@ -103,6 +106,23 @@ class Member {
   readonly commands: string[][] = [];
   /** Every call its daemon received, with the public id of the credential it carried. */
   readonly calls: { method: string; credentialId: string | undefined }[] = [];
+  /**
+   * Every request its daemon received, on any path: the public id of the credential it carried,
+   * if it carried one, and the connection it came on (the peer's port).
+   */
+  readonly requests: { path: string; credentialId: string | undefined; connection: number | undefined }[] = [];
+  /**
+   * How its daemon answers the workspace proof. `none`: the path is not found, as on a release
+   * from before the proof or one without the flag. `replays`: the first proof it ever gave,
+   * again. `garbage`: an answer of the right shape and no meaning. `closes`: the proof, and then
+   * the connection is closed.
+   */
+  proof: "current" | "none" | "replays" | "garbage" | "closes" = "current";
+  private replayed: string | undefined;
+  /** Permissions its daemon grants every credential beyond what the record holds: widened after issue. */
+  alsoHolds: string[] = [];
+  /** Methods its daemon lists as callable by every credential, whatever its permissions. */
+  alsoAnswers: string[] = [];
   private server!: Server;
 
   get port(): number {
@@ -115,11 +135,39 @@ class Member {
 
   async start(): Promise<this> {
     this.server = createServer((req, res) => {
+      const bearer = /^Bearer (.+)$/.exec(req.headers.authorization ?? "")?.[1];
+      this.requests.push({
+        path: req.url ?? "",
+        credentialId: bearer?.split(".")[1],
+        connection: req.socket.remotePort,
+      });
+      if (req.url === LINK_PROOF_PATH) {
+        req.resume();
+        res.setHeader("content-type", "application/json");
+        const answer =
+          this.proof === "none"
+            ? ({ status: 404 } as const)
+            : answerLinkProof(req.headers, { prover: this.credentials, workspaceId: this.workspaceId });
+        res.statusCode = answer.status;
+        if (answer.status !== 200) return res.end(JSON.stringify({ kind: "response", id: 0, ok: false }));
+        this.replayed ??= answer.body.proof;
+        if (this.proof === "closes") res.setHeader("connection", "close");
+        return res.end(
+          JSON.stringify({
+            proof:
+              this.proof === "replays"
+                ? this.replayed
+                : this.proof === "garbage"
+                  ? randomBytes(32).toString("base64url")
+                  : answer.body.proof,
+          }),
+        );
+      }
       const chunks: Buffer[] = [];
       req.on("data", (chunk: Buffer) => chunks.push(chunk));
       req.on("end", () => {
         const { id, method } = JSON.parse(Buffer.concat(chunks).toString("utf8")) as { id: number; method: string };
-        const token = /^Bearer (.+)$/.exec(req.headers.authorization ?? "")?.[1] ?? "";
+        const token = bearer ?? "";
         this.calls.push({ method, credentialId: token.split(".")[1] });
         const answer = (body: Record<string, unknown>) => {
           res.setHeader("content-type", "application/json");
@@ -128,6 +176,7 @@ class Member {
         const check = this.credentials.authenticate(token);
         if (!check.ok) return answer({ ok: false, error: { code: "AUTH_INVALID", message: "invalid credential" } });
         const principal = check.principal;
+        const holds = new Set<string>([...principal.permissions, ...this.alsoHolds]);
         const identity = { workspaceId: this.workspaceId, instanceId: "22222222-2222-4222-8222-222222222222" };
         if (method === "hello")
           return answer({
@@ -142,10 +191,10 @@ class Member {
           });
         if (method === "operator.discover") {
           const operations = Object.entries(OPERATIONS)
-            .filter(([, spec]) =>
-              [spec.permission, ...(spec.additionalPermissions ?? [])].every(
-                (p) => p === null || principal.permissions.has(p),
-              ),
+            .filter(
+              ([name, spec]) =>
+                this.alsoAnswers.includes(name) ||
+                [spec.permission, ...(spec.additionalPermissions ?? [])].every((p) => p === null || holds.has(p)),
             )
             .map(([name]) => name);
           return answer({
@@ -156,7 +205,7 @@ class Member {
               orreryVersion: "0.0.0",
               principalId: principal.id,
               authentication: "credential",
-              scope: { ...principal.scope, permissions: [...principal.permissions].slice(0, 32) },
+              scope: { ...principal.scope, permissions: [...holds].slice(0, 32) },
               operations: operations.slice(0, 100),
               allOperations: operations,
               collections: [],
@@ -302,15 +351,26 @@ function enroll(
   });
 }
 
-/** Whether a reader of `purpose` on this hub is let through to the member, as a hub's reader would be. */
-async function read(at: ReturnType<typeof hub>, member: Member, purpose: EnrollmentPurpose, remote = spec()) {
+/**
+ * Whether a reader of `purpose` on this hub is let through to the member, as a hub's reader would
+ * be: the link, then one connection on which `reads` are asked once both checks have passed.
+ */
+async function read(
+  at: ReturnType<typeof hub>,
+  member: Member,
+  purpose: EnrollmentPurpose,
+  remote = spec(),
+  reads: readonly string[] = [],
+) {
   const link = enrolledLink(at.dir, remote, remoteProfile(remote), purpose);
-  const client = new RemoteDaemonClient({ connect: () => connect(member.port, "127.0.0.1"), token: link.token });
-  try {
-    return await client.onOneConnection((call) => verifyLinkedDaemon(call, link));
-  } finally {
-    client.close();
-  }
+  return withLinkedDaemon(
+    link,
+    () => connect(member.port, "127.0.0.1"),
+    async (call, proved) => {
+      for (const method of reads) await call(method, {}).catch(() => undefined);
+      return proved;
+    },
+  );
 }
 
 describe("the purposes", () => {
@@ -839,6 +899,7 @@ describe("a link is checked before the credential is sent", () => {
     await enroll(at, member, "delegation");
     const dashboard = await enroll(at, member, "dashboard", { hostKeys: [] });
     member.calls.length = 0;
+    member.requests.length = 0;
     member.commands.length = 0;
     return { at, member, dashboard };
   }
@@ -854,6 +915,7 @@ describe("a link is checked before the credential is sent", () => {
       details: { reason, profile: "member", purpose: "dashboard" },
     });
     expect(member.calls).toEqual([]);
+    expect(member.requests).toEqual([]);
     expect(member.commands).toEqual([]);
   };
 
@@ -862,6 +924,7 @@ describe("a link is checked before the credential is sent", () => {
     const member = await new Member().start();
     await enroll(at, member, "delegation");
     member.calls.length = 0;
+    member.requests.length = 0;
     member.commands.length = 0;
     await refusedBeforeSending(() => read(at, member, "dashboard"), member, "not-enrolled");
   });
@@ -926,16 +989,24 @@ describe("a link is checked before the credential is sent", () => {
     await expect(read(at, member, "delegation")).resolves.toBeTruthy();
   });
 
-  it("asks a daemon that now names a different workspace nothing beyond who it is", async () => {
-    const { at, member } = await enrolled();
-    member.workspaceId = OTHER_WORKSPACE;
-    await expect(read(at, member, "dashboard")).rejects.toMatchObject({
+  it("asks a daemon whose first credentialed answer names a different workspace nothing else", async () => {
+    const { at } = await enrolled();
+    // Past the proof, the daemon's own answers are still held to the enrolled workspace.
+    const verify = vi.fn(async () => ({
+      protocol: PROTOCOL_VERSION,
+      orreryVersion: "0",
+      capabilities: [],
+      identity: { workspaceId: OTHER_WORKSPACE, instanceId: "22222222-2222-4222-8222-222222222222" },
+    }));
+    const remote = spec();
+    const link = enrolledLink(at.dir, remote, remoteProfile(remote), "dashboard");
+    await expect(verifyLinkedDaemon(verify, link)).rejects.toMatchObject({
       code: "DELEGATION_REFUSED",
       message: expect.stringContaining("this is not the daemon that was enrolled"),
       details: { reason: "scope-changed", purpose: "dashboard" },
     });
     // Refused on its first answer: no read was asked of it.
-    expect(member.calls.map((c) => c.method)).toEqual(["hello"]);
+    expect(verify.mock.calls.map((c) => (c as unknown[])[0])).toEqual(["hello"]);
   });
 
   it("refuses a daemon that answers for another principal than the enrolled one", async () => {
@@ -962,6 +1033,262 @@ describe("a link is checked before the credential is sent", () => {
     const link = enrolledLink(at.dir, remote, remoteProfile(remote), "dashboard");
     await expect(verifyLinkedDaemon(verify, link)).rejects.toMatchObject({ details: { reason: "scope-changed" } });
     expect(verify.mock.calls.map((c) => c[0])).toEqual(["hello", "operator.discover"]);
+  });
+});
+
+describe("the workspace is confirmed before the credential is sent", () => {
+  async function enrolled() {
+    const at = hub();
+    const member = await new Member().start();
+    const dashboard = await enroll(at, member, "dashboard");
+    member.calls.length = 0;
+    member.requests.length = 0;
+    member.commands.length = 0;
+    const remote = spec();
+    const link = () => enrolledLink(at.dir, remote, remoteProfile(remote), "dashboard");
+    return { at, member, dashboard, link };
+  }
+  /** Read through the link to whatever answers on `daemon`'s port; `reader` says whether a read was reached. */
+  const through = (link: ReturnType<typeof enrolledLink>, daemon: Member, reader = vi.fn(async () => "read")) => ({
+    reader,
+    result: withLinkedDaemon(link, () => connect(daemon.port, "127.0.0.1"), reader),
+  });
+  /** No request this daemon ever received carried a credential. */
+  const neverSentACredential = (daemon: Member) => {
+    expect(daemon.calls).toEqual([]);
+    expect(daemon.requests.filter((r) => r.credentialId !== undefined)).toEqual([]);
+  };
+
+  it("asks for the proof without the credential, then sends the credential on that same connection", async () => {
+    const { member, dashboard, link } = await enrolled();
+    const proved = await withLinkedDaemon(
+      link(),
+      () => connect(member.port, "127.0.0.1"),
+      async (call, checked) => {
+        await call("dashboard.overview", {}).catch(() => undefined);
+        return checked;
+      },
+    );
+    expect(proved.discovery.principalId).toBe(dashboard.principalId);
+    expect(member.requests.map((r) => [r.path, r.credentialId])).toEqual([
+      [LINK_PROOF_PATH, undefined],
+      ["/rpc", dashboard.credentialId],
+      ["/rpc", dashboard.credentialId],
+      ["/rpc", dashboard.credentialId],
+    ]);
+    expect(member.calls.map((c) => c.method)).toEqual(["hello", "operator.discover", "dashboard.overview"]);
+    // One connection: what the proof said is about the daemon the credential went to.
+    expect(new Set(member.requests.map((r) => r.connection)).size).toBe(1);
+  });
+
+  it("refuses a daemon that now serves a different workspace, and never sends it the credential", async () => {
+    const { member, link } = await enrolled();
+    // The same machine, port and credentials file; another workspace behind them.
+    member.workspaceId = OTHER_WORKSPACE;
+    const { reader, result } = through(link(), member);
+    await expect(result).rejects.toMatchObject({
+      code: "DELEGATION_REFUSED",
+      message: expect.stringMatching(/did not prove it is the workspace enrolled .* The credential was not sent/),
+      details: { reason: "scope-changed", profile: "member", purpose: "dashboard" },
+    });
+    expect(reader).not.toHaveBeenCalled();
+    expect(member.requests.map((r) => r.path)).toEqual([LINK_PROOF_PATH]);
+    neverSentACredential(member);
+  });
+
+  it("refuses another store behind the enrolled host and port, whatever workspace it claims", async () => {
+    const { member, dashboard, link } = await enrolled();
+    // A daemon that names the enrolled workspace but does not hold the credential's record.
+    const other = await new Member().start();
+    other.workspaceId = member.workspaceId;
+    const { reader, result } = through(link(), other);
+    await expect(result).rejects.toMatchObject({ details: { reason: "scope-changed", purpose: "dashboard" } });
+    expect(reader).not.toHaveBeenCalled();
+    neverSentACredential(other);
+    // Nor one that holds a credential of the same principal under another id.
+    await other.credentials.issue({ principal: dashboard.principalId, preset: "dashboard" });
+    await expect(through(link(), other).result).rejects.toMatchObject({ details: { reason: "scope-changed" } });
+    neverSentACredential(other);
+  });
+
+  it("refuses a daemon that cannot answer the proof: reads stay unavailable, and nothing is sent", async () => {
+    const { member, link } = await enrolled();
+    member.proof = "none";
+    const { reader, result } = through(link(), member);
+    await expect(result).rejects.toMatchObject({
+      code: "DELEGATION_REFUSED",
+      message: expect.stringMatching(/did not answer the workspace proof \(HTTP 404\).* The credential was not sent/),
+      details: { reason: "workspace-unconfirmed", profile: "member", purpose: "dashboard", status: 404 },
+    });
+    expect(reader).not.toHaveBeenCalled();
+    neverSentACredential(member);
+  });
+
+  it("refuses a proof that was given for another request, and one that means nothing", async () => {
+    const { member, link } = await enrolled();
+    // It proves once, honestly; the nonce is this request's, so the same answer never serves again.
+    member.proof = "replays";
+    await expect(through(link(), member).result).resolves.toBe("read");
+    member.calls.length = 0;
+    member.requests.length = 0;
+    await expect(through(link(), member).result).rejects.toMatchObject({ details: { reason: "scope-changed" } });
+    neverSentACredential(member);
+    member.proof = "garbage";
+    await expect(through(link(), member).result).rejects.toMatchObject({ details: { reason: "scope-changed" } });
+    neverSentACredential(member);
+  });
+
+  it("sends the credential only on the connection that proved: when that one closes, nothing is sent", async () => {
+    const { member, link } = await enrolled();
+    member.proof = "closes";
+    const { reader, result } = through(link(), member);
+    await expect(result).rejects.toThrow(/no answer from the remote daemon/);
+    expect(reader).not.toHaveBeenCalled();
+    expect(member.requests.map((r) => r.path)).toEqual([LINK_PROOF_PATH]);
+    neverSentACredential(member);
+  });
+
+  it("still proves for a credential revoked on the member, which is then refused as revoked", async () => {
+    const { member, dashboard, link } = await enrolled();
+    await member.credentials.revoke(dashboard.credentialId);
+    await expect(through(link(), member).result).rejects.toMatchObject({ details: { reason: "auth" } });
+    expect(member.calls.map((c) => c.method)).toEqual(["hello"]);
+  });
+
+  it("gives a reader no credential to send itself: a link holds none, and only its own link is read through", async () => {
+    const { member, dashboard, link } = await enrolled();
+    const held = link();
+    const token = readFileSync(join(dirname(held.files.enrollmentFile), dashboard.tokenFile!), "utf8").trim();
+    expect(Object.keys(held).sort()).toEqual(["enrollment", "files", "profile", "purpose", "remote"]);
+    expect(JSON.stringify(held)).not.toContain(token.split(".")[2]);
+    // A copy, or a link put together by hand, is not an enrolled link.
+    const { reader, result } = through({ ...held }, member);
+    await expect(result).rejects.toMatchObject({ details: { reason: "not-enrolled", purpose: "dashboard" } });
+    expect(reader).not.toHaveBeenCalled();
+    expect(member.requests).toEqual([]);
+  });
+
+  it("re-enrolling does not send the credential on file to a daemon that is no longer the enrolled workspace", async () => {
+    const { at, member, dashboard } = await enrolled();
+    member.workspaceId = OTHER_WORKSPACE;
+    const warnings: string[] = [];
+    const again = await enroll(at, member, "dashboard", { hostKeys: [], warnings });
+    expect(warnings.join("\n")).toMatch(/did not prove it is the workspace that was enrolled.*was not sent/);
+    // What answers now was enrolled under a new credential; the old one was never sent to it.
+    expect(again.credentialId).not.toBe(dashboard.credentialId);
+    expect(again.workspaceId).toBe(OTHER_WORKSPACE);
+    expect(member.requests.filter((r) => r.credentialId === dashboard.credentialId)).toEqual([]);
+    // It is another workspace's now, so it is not revoked through this daemon either: it waits in
+    // the purpose's journal for the workspace that issued it.
+    expect(
+      readPendingRevokes(purposeEnrollmentFile(at.dir, "member", "dashboard"), "dashboard").map((p) => p.credentialId),
+    ).toEqual([dashboard.credentialId]);
+  });
+
+  it("re-enrolling reuses the credential on file once the daemon has proved it is the enrolled workspace", async () => {
+    const { at, member, dashboard } = await enrolled();
+    const again = await enroll(at, member, "dashboard", { hostKeys: [] });
+    expect(again.credentialId).toBe(dashboard.credentialId);
+    expect(member.requests.map((r) => [r.path, r.credentialId])).toEqual([
+      [LINK_PROOF_PATH, undefined],
+      ["/rpc", dashboard.credentialId],
+      ["/rpc", dashboard.credentialId],
+    ]);
+    // Delegation's enrollment is what it was: it asks no proof of a member.
+    member.requests.length = 0;
+    await enroll(at, member, "delegation", { hostKeys: [] });
+    await enroll(at, member, "delegation", { hostKeys: [] });
+    expect(member.requests.filter((r) => r.path === LINK_PROOF_PATH)).toEqual([]);
+  });
+});
+
+describe("the read scope is rechecked on every connection, before any read", () => {
+  async function enrolled() {
+    const at = hub();
+    const member = await new Member().start();
+    const dashboard = await enroll(at, member, "dashboard");
+    member.calls.length = 0;
+    member.requests.length = 0;
+    return { at, member, dashboard };
+  }
+  const refusedBeforeAnyRead = async (at: ReturnType<typeof hub>, member: Member, says: RegExp) => {
+    member.calls.length = 0;
+    await expect(read(at, member, "dashboard", spec(), ["dashboard.overview"])).rejects.toMatchObject({
+      code: "DELEGATION_REFUSED",
+      message: expect.stringMatching(says),
+      details: { reason: "scope-changed", profile: "member", purpose: "dashboard" },
+    });
+    // The first exchange and nothing after it: no read was asked with the credential.
+    expect(member.calls.map((c) => c.method)).toEqual(["hello", "operator.discover"]);
+  };
+
+  it("refuses a credential the member widened after enrollment, and reads again once it is narrowed", async () => {
+    const { at, member } = await enrolled();
+    await read(at, member, "dashboard", spec(), ["dashboard.overview"]);
+    expect(member.calls.map((c) => c.method)).toEqual(["hello", "operator.discover", "dashboard.overview"]);
+    // The same credential id and secret; the member now grants it a control permission.
+    member.alsoHolds = ["runs.control"];
+    await refusedBeforeAnyRead(
+      at,
+      member,
+      /no longer what the dashboard may hold: the credential holds runs\.control there\. Nothing was read with it/,
+    );
+    // Checked again on each connection, not remembered from the last one.
+    await refusedBeforeAnyRead(at, member, /runs\.control/);
+    member.alsoHolds = [];
+    await expect(read(at, member, "dashboard", spec(), ["dashboard.overview"])).resolves.toBeTruthy();
+  });
+
+  it("refuses every permission outside the dashboard preset's reads, one at a time", async () => {
+    const { at, member } = await enrolled();
+    const reads = new Set<string>(PRESETS.dashboard.permissions);
+    const beyond = PERMISSIONS.filter((p) => !reads.has(p));
+    expect(beyond.length).toBeGreaterThan(5);
+    for (const permission of beyond) {
+      member.alsoHolds = [permission];
+      await expect(read(at, member, "dashboard"), permission).rejects.toMatchObject({
+        details: { reason: "scope-changed" },
+      });
+    }
+  });
+
+  it("refuses a credential the member's daemon lists a mutation for, though its permissions are unchanged", async () => {
+    const { at, member } = await enrolled();
+    const mutation = Object.entries(OPERATIONS).find(([, operation]) => operation.audit)![0];
+    member.alsoAnswers = [mutation];
+    await refusedBeforeAnyRead(at, member, new RegExp(`the credential may call .*${mutation.replace(".", "\\.")}`));
+  });
+
+  it("refuses a dashboard record whose credential was not issued by enrollment", async () => {
+    const { at, member, dashboard } = await enrolled();
+    const remote = spec();
+    const link = enrolledLink(at.dir, remote, remoteProfile(remote), "dashboard");
+    const { issued: _issued, label: _label, ...saved } = dashboard;
+    const call = (method: string, params: unknown) =>
+      new RemoteDaemonClient({
+        connect: () => connect(member.port, "127.0.0.1"),
+        token: readFileSync(join(at.remotes, dashboard.tokenFile!), "utf8").trim(),
+      }).call(method, params);
+    await expect(verifyLinkedDaemon(call, { ...link, enrollment: saved })).rejects.toMatchObject({
+      message: expect.stringContaining("it was not issued by this enrollment"),
+      details: { reason: "scope-changed" },
+    });
+    await expect(verifyLinkedDaemon(call, link)).resolves.toBeTruthy();
+  });
+
+  it("holds a delegation link to what delegation needs, and to exactly its workflows when they are named", async () => {
+    const at = hub();
+    const member = await new Member().start();
+    await enroll(at, member, "delegation");
+    const remote = spec();
+    const link = enrolledLink(at.dir, remote, remoteProfile(remote), "delegation");
+    const to = () => connect(member.port, "127.0.0.1");
+    await expect(withLinkedDaemon(link, to, async () => "ok")).resolves.toBe("ok");
+    await expect(withLinkedDaemon(link, to, async () => "ok", { workflows: ["build"] })).resolves.toBe("ok");
+    await expect(withLinkedDaemon(link, to, async () => "ok", { workflows: ["deploy"] })).rejects.toMatchObject({
+      message: expect.stringContaining("scoped to build, not deploy"),
+      details: { reason: "scope-changed", profile: "member" },
+    });
   });
 });
 

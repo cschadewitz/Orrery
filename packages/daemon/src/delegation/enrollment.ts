@@ -71,6 +71,7 @@ import {
   type IssuedCredential,
   type NamedPurpose,
 } from "./purposes.js";
+import { askLinkProof } from "../auth/link-proof.js";
 import { DelegationReceipts } from "./receipts.js";
 import { RemoteDaemonClient, RemoteFault } from "./remote-client.js";
 
@@ -810,6 +811,26 @@ async function enrollLocked(
         client.close();
       }
     };
+    /**
+     * Whether the daemon proves, without being sent `token`, that it is `workspace` and holds
+     * that credential's record (#2011, `auth/link-proof.ts`). Asked before a credential on file
+     * is sent again for a purpose other than delegation, whose members all answer it.
+     */
+    const stillEnrolledWorkspace = async (token: string, workspace: string): Promise<boolean> => {
+      const client = new RemoteDaemonClient({ connect: () => tunnel.connect(), token });
+      try {
+        let proven = false;
+        await client.onConfirmedConnection(
+          async (ask) => {
+            proven = (await askLinkProof(ask, { token, workspaceId: workspace })).proven;
+          },
+          async () => undefined,
+        );
+        return proven;
+      } finally {
+        client.close();
+      }
+    };
     const proveWith = async (client: RemoteDaemonClient, exact: { principal: string } | undefined) => {
       const hello = HelloResultSchema.parse(
         await client.call("hello", { client: "orrery-daemon/enroll", ...helloOffer() }),
@@ -842,8 +863,13 @@ async function enrollLocked(
       previous.keys === keys &&
       !renewalDue(previous, spec.lifetimeMs, spec.renewWithinMs)
     ) {
-      const reused = await prove(previousToken, { principal: options.issue.principal });
-      if (!reused.problem && reused.discovery.target.workspaceId === previous.workspaceId) {
+      // The credential on file is sent again only to the workspace it was enrolled with. For a
+      // purpose other than delegation the daemon proves that first, without the credential; a
+      // daemon that does not is not sent it, and a new one is issued for what answers now.
+      const sameWorkspace =
+        purpose === DEFAULT_PURPOSE || (await stillEnrolledWorkspace(previousToken, previous.workspaceId));
+      const reused = sameWorkspace ? await prove(previousToken, { principal: options.issue.principal }) : undefined;
+      if (reused && !reused.problem && reused.discovery.target.workspaceId === previous.workspaceId) {
         token = previousToken;
         tokenFile = previous.tokenFile;
         label = previous.label;
@@ -851,7 +877,11 @@ async function enrollLocked(
         expiresAt = previous.expiresAt;
       } else
         options.warn?.(
-          `The credential issued for remote ${id} earlier no longer fits (${reused.problem ?? "the daemon names another workspace"}); issuing a new one.`,
+          `The credential issued for remote ${id} earlier no longer fits (${
+            reused
+              ? (reused.problem ?? "the daemon names another workspace")
+              : "the daemon did not prove it is the workspace that was enrolled, so the credential was not sent to it"
+          }); issuing a new one.`,
         );
     }
     if (!proven && options.issue) {
