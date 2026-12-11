@@ -345,6 +345,7 @@ export async function startDaemon(opts: DaemonOptions): Promise<DaemonHandle> {
     requestSubmissions: auth.mode === "token" ? opts.requestSubmissions : undefined,
     admissionRetries: auth.mode === "token" ? opts.admissionRetries : undefined,
     continuationAdmissions: auth.mode === "token" ? opts.continuationAdmissions : undefined,
+    operatorCommands: auth.mode === "token" ? opts.operatorCommands : undefined,
     submissionWorkspaceId: opts.submissionWorkspaceId,
     source: opts.source,
     liveInputs: opts.liveInputs,
@@ -714,6 +715,31 @@ export async function startDaemon(opts: DaemonOptions): Promise<DaemonHandle> {
       };
     };
   }
+  if (ctx.operatorCommands && ctx.submissionWorkspaceId && auth.mode === "token") {
+    const workspaceId = ctx.submissionWorkspaceId;
+    ctx.operatorCommandAuthority = async (invocation, permission) => {
+      const bound = principalOf(invocation);
+      const credentialId = bound?.principal.credentialId;
+      if (!bound || !credentialId) throw authRequired();
+      const principalId = bound.principal.id;
+      return {
+        principalId,
+        workspaceId,
+        authorize: async (command) => {
+          const current = auth.credentials.current(credentialId);
+          if (!current.ok) throw authInvalid();
+          const runId = (command as { runId?: unknown } | undefined)?.runId;
+          if (
+            current.principal.id !== principalId ||
+            !holds(current.principal, permission) ||
+            typeof runId !== "string" ||
+            !(await authorizer.runs.allows(current.principal, runId))
+          )
+            throw authForbidden();
+        },
+      };
+    };
+  }
   if (ctx.continuationAdmissions && ctx.submissionWorkspaceId && auth.mode === "token") {
     const workspaceId = ctx.submissionWorkspaceId;
     ctx.continuationAccess = async (invocation) => {
@@ -935,7 +961,7 @@ export async function startDaemon(opts: DaemonOptions): Promise<DaemonHandle> {
         authorizer.checkOperation(latest.principal, method, true, binding.meta);
         return bindPrincipal({ ...invocation }, latest.principal, binding.meta);
       },
-      async invokeLegacy(name, params, invocation, expected) {
+      async invokeLegacy(name, params, invocation, expected, cancelGuard) {
         const binding = principalOf(invocation);
         const credentialId = binding?.principal.credentialId;
         if (!credentialId) throw authRequired();
@@ -948,7 +974,11 @@ export async function startDaemon(opts: DaemonOptions): Promise<DaemonHandle> {
         return method.handle(
           method.params.parse(params),
           bindPrincipal(
-            { ...invocation, ...(expected ? { operatorDecisionTarget: expected } : {}) },
+            {
+              ...invocation,
+              ...(expected ? { operatorDecisionTarget: expected } : {}),
+              ...(cancelGuard ? { operatorCancelGuard: cancelGuard } : {}),
+            },
             latest.principal,
             binding.meta,
           ),

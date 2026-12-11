@@ -3,3 +3,7 @@
 .swiftpm/
 *.xcodeproj/
 DerivedData/
+<<<<<<< HEAD
+*.xcresult/
+=======
+>>>>>>> origin/feature/mobile-companion

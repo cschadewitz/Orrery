@@ -1,4 +1,5 @@
 /** Authorized bounded projections; never accepts a caller-selected principal or raw config RPC. */
+import { presentationRevision } from "./operator-commands.js";
 import { createHmac, randomBytes, timingSafeEqual } from "node:crypto";
 import { isDeepStrictEqual } from "node:util";
 import {
@@ -773,6 +774,17 @@ export function operatorEventCollections(options: {
                 options: p.options,
                 at: event.at,
                 ...(live ? { live: { target: live, state: options.liveState?.(live) ?? "owner-unavailable" } } : {}),
+                ...(live
+                  ? {}
+                  : {
+                      presentationRevision: presentationRevision({
+                        runId,
+                        stepRunId: p.stepRunId,
+                        id: p.requestId,
+                        kind: p.kind,
+                        requestedAt: event.at,
+                      }),
+                    }),
                 // An agent's question is answered with content that fits its form, so the form
                 // is shown (as recorded, redactions included); the rest of the context is not.
                 ...(form ? { form } : {}),
