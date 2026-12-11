@@ -7,6 +7,7 @@
 import { RunProvenanceSchema } from "./run-provenance.js";
 import { z } from "zod";
 import { ArtifactSchema } from "./artifact.js";
+import { CoordinatorViaSchema } from "./coordinator.js";
 
 export const RunStatusSchema = z.enum(["created", "running", "waiting", "paused", "completed", "failed", "cancelled"]);
 export type RunStatus = z.infer<typeof RunStatusSchema>;
@@ -452,9 +453,11 @@ export type RunCheckpoint = z.infer<typeof RunCheckpointSchema>;
 /**
  * Who did something to a run, as its public log and views say it (#365): a verified principal
  * id, never a credential id or secret. Absent where nobody authenticated did it - a run the
- * CLI started in process, an answer given there - rather than a guessed name.
+ * CLI started in process, an answer given there - rather than a guessed name. `via` names the
+ * coordinator thread and action when the daemon made the call for an approved coordinator action
+ * (#1885); the principal is still the person who approved it.
  */
-export const RunActorSchema = z.object({ principalId: z.string() });
+export const RunActorSchema = z.object({ principalId: z.string(), via: CoordinatorViaSchema.optional() });
 export type RunActor = z.infer<typeof RunActorSchema>;
 
 export const RunSchema = z.object({

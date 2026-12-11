@@ -47,7 +47,7 @@ import type { EventStore, LeaseStore } from "@orrery/store";
  * before its body is read, and every method runs behind the guard. `GET /health` is the one
  * unauthenticated answer, and all it ever says is `{ "ok": true }`.
  */
-import { featureEnabled, isOrreryError, OrreryError, type OrreryConfig } from "@orrery/core";
+import { featureEnabled, isOrreryError, OrreryError, type MutationActor, type OrreryConfig } from "@orrery/core";
 import type { createRevisionInputServices, createRevisionRuntime } from "@orrery/engine";
 import { createDaemonIdentity } from "./daemon-identity.js";
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from "node:http";
@@ -86,7 +86,9 @@ import {
   inProcessToolTransport,
   type CoordinatorApprovals,
   type CoordinatorHostOptions,
+  type CoordinatorActAuthority,
   type CoordinatorAuthorityCheck,
+  type CoordinatorExecute,
   type CoordinatorInvoke,
   type CoordinatorServiceConfig,
   type CoordinatorToolTransport,
@@ -847,6 +849,12 @@ export async function startDaemon(opts: DaemonOptions): Promise<DaemonHandle> {
     throw new OrreryError("NOT_SUPPORTED", "the daemon is not ready");
   };
   let coordinatorCurrent: CoordinatorAuthorityCheck = () => false;
+  // The action gate (#1885): whether a person may act through the coordinator now, and the call an
+  // approved action makes as its approver. Bound below with the table, like the reads.
+  let coordinatorMayAct: CoordinatorActAuthority = () => false;
+  let coordinatorExecute: CoordinatorExecute = async () => {
+    throw new OrreryError("NOT_SUPPORTED", "the daemon is not ready");
+  };
   let coordinatorService: CoordinatorService | undefined;
   if (opts.coordinatorSource && featureEnabled("coordinator")) {
     const source = opts.coordinatorSource;
@@ -860,6 +868,8 @@ export async function startDaemon(opts: DaemonOptions): Promise<DaemonHandle> {
           invoke: (actor, method, params) => coordinatorInvoke(actor, method, params),
           current: (actor, method) => coordinatorCurrent(actor, method),
           approvals: () => svc.config()?.approvals,
+          mayAct: (actor, method) => coordinatorMayAct(actor, method),
+          execute: (approver, method, params, via) => coordinatorExecute(approver, method, params, via),
         }),
         ...(hostOptions
           ? {
@@ -1225,6 +1235,51 @@ export async function startDaemon(opts: DaemonOptions): Promise<DaemonHandle> {
       if (!method) throw new OrreryError("NOT_SUPPORTED", `this daemon does not answer ${name}`);
       return method.handle(method.params.parse(params), bindPrincipal(ctx, narrowed, meta));
     };
+    /**
+     * The approver's credential as it stands now: in force, still the approver's, and holding
+     * `coordinator.use`. Undefined otherwise. Nothing is cached from the decision.
+     */
+    const approverNow = (actor: MutationActor): Principal | undefined => {
+      if (auth.mode !== "token" || !actor.credentialId) return undefined;
+      const latest = auth.credentials.current(actor.credentialId);
+      if (!latest.ok || latest.principal.id !== actor.principalId) return undefined;
+      return holds(latest.principal, "coordinator.use") ? latest.principal : undefined;
+    };
+    coordinatorMayAct = (actor, method) => {
+      const principal = approverNow(actor);
+      return (
+        principal !== undefined &&
+        Object.hasOwn(methods, method) &&
+        authorizer.permittedMethods(principal, [method]).length === 1
+      );
+    };
+    // The internal invocation path beside the transports: an approved coordinator action's call, made
+    // as the approver's current credential (not narrowed: the approval is the approver's own call),
+    // through the guarded table, so every operation, scope, resource and ownership check applies and
+    // a run it starts is the approver's. `via` rides on the bound actor and on every audit record.
+    coordinatorExecute = async (approver, name, params, via) => {
+      const meta: RequestMeta = { transport: "coordinator", via };
+      if (auth.mode !== "token" || !approver.credentialId)
+        throw new OrreryError("NOT_SUPPORTED", "the coordinator's actions need token authentication");
+      const latest = auth.credentials.current(approver.credentialId);
+      if (!latest.ok) {
+        authorizer.deny(undefined, meta, name, params, "AUTH_INVALID", "coordinator-approver-credential-invalid");
+        throw authInvalid();
+      }
+      if (latest.principal.id !== approver.principalId) {
+        authorizer.deny(latest.principal, meta, name, params, "AUTH_FORBIDDEN", "coordinator-approver-changed");
+        throw authForbidden();
+      }
+      if (!holds(latest.principal, "coordinator.use")) {
+        authorizer.deny(latest.principal, meta, name, params, "AUTH_FORBIDDEN", "missing-permission:coordinator.use");
+        throw authForbidden();
+      }
+      const method = Object.hasOwn(methods, name) ? methods[name] : undefined;
+      authorizer.checkOperation(latest.principal, name, method !== undefined, meta);
+      if (!method) throw new OrreryError("NOT_SUPPORTED", `this daemon does not answer ${name}`);
+      return method.handle(method.params.parse(params), bindPrincipal(ctx, latest.principal, meta));
+    };
+    coordinatorService.start();
   }
   // One request handler per listener: each listener has its own gate (#1644).
   const handlerFor = (gate: TransportGate) => (req: IncomingMessage, res: ServerResponse) => {

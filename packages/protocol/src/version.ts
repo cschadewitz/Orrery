@@ -544,7 +544,18 @@ export type ProtocolVersion = z.infer<typeof ProtocolVersionSchema>;
  * the new operator tools (`list_daemons`, `get_workflow_draft`, `get_dry_run_report`) call
  * methods that exist. A 2.83 client strips the row fields and never sends the filters.
  */
-export const PROTOCOL_VERSION: ProtocolVersion = { major: 2, minor: 84 };
+/**
+ * 2.85 (#1885, the coordinator workstream #1875) adds the action gate, behind the incubating
+ * `coordinator` flag: `coordinator.actions.list` (a read) and `coordinator.actions.decide` (absent on
+ * `--read-only`), both under `coordinator.use`, deciding also needing the permission of the method
+ * the action calls. A coordinator tool that changes anything now answers `waiting` with an
+ * `actionId`. The optional `via: { coordinator, action }` on the verified actor of run events and on
+ * `RunSummaryView.startedBy` and `cancelledBy` names the thread and action a call was made for; an
+ * older client strips it. The optional `idempotencyKey` on an action view, likewise. With the flag
+ * off a daemon lists neither method and answers them as unknown methods; a client finds them in
+ * `hello.methods`, never by the minor.
+ */
+export const PROTOCOL_VERSION: ProtocolVersion = { major: 2, minor: 85 };
 
 /**
  * The previous major this build still speaks, as its last minor, or `undefined` when there is

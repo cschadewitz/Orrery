@@ -13,7 +13,7 @@ import { RunProvenanceSchema } from "@orrery/core/schemas";
 import { z } from "zod";
 // The node-free subpath, not the package root: the renderer bundles this package, and the
 // root would drag `node:crypto` and `node:fs` into that bundle. See packages/core/src/schemas.ts.
-import { RunOutcomeSchema, WorkspaceSchema, OrreryEventSchema } from "@orrery/core/schemas";
+import { CoordinatorViaSchema, RunOutcomeSchema, WorkspaceSchema, OrreryEventSchema } from "@orrery/core/schemas";
 import { DisplayStatusSchema } from "./status.js";
 import { ArtifactViewSchema, ViewErrorSchema, WorkItemViewSchema } from "./views.js";
 import { ProtocolVersionSchema } from "./version.js";
@@ -130,10 +130,12 @@ export const RunSummaryViewSchema = z.object({
    * Protocol 2.14 (#365): the verified principal that started this run, from its
    * `run.created`. Absent when nobody authenticated started it (a run the CLI ran in process,
    * a child run, a log from before 2.14) - never a guess. A principal id, never a credential.
+   * Protocol 2.85 (#1885): `via` names the coordinator thread and action when the daemon made the
+   * call for an approved coordinator action; the principal is the person who approved it.
    */
-  startedBy: z.object({ principalId: z.string() }).optional(),
+  startedBy: z.object({ principalId: z.string(), via: CoordinatorViaSchema.optional() }).optional(),
   /** Protocol 2.14 (#365): the verified principal that cancelled this run, likewise. */
-  cancelledBy: z.object({ principalId: z.string() }).optional(),
+  cancelledBy: z.object({ principalId: z.string(), via: CoordinatorViaSchema.optional() }).optional(),
   /**
    * Protocol 2.81 (#1852, flag `feedback-triggers`): the feedback batch this run was admitted
    * for, from the dispatch intent that recorded its run id. Never read from the run's own vars or
