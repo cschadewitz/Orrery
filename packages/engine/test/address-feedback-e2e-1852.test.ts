@@ -30,9 +30,11 @@ import {
   FEEDBACK_CANDIDATE_KIND,
   FEEDBACK_COMMIT_IDENTITY,
   FEEDBACK_REPORT_KIND,
+  feedbackPayloadDigest,
   GitWorktreeProvider,
   Orchestrator,
   type AddressFeedbackItem,
+  type AddressFeedbackSource,
   type FeedbackCandidate,
   type FeedbackReport,
 } from "../src/index.js";
@@ -117,6 +119,13 @@ async function fixture(options: { agent?: Agent; denied?: boolean } = {}) {
     profileDigest: digest("d"),
     baseline: { maxPrNumber: 41, completedAt: at },
   });
+  const items: AddressFeedbackItem[] = [
+    {
+      eventId: "fev_1",
+      reviewerLogin: "reviewer",
+      payload: { kind: "review", nativeId: 900001, state: "CHANGES_REQUESTED", body: "Rename helper to parseArgs." },
+    },
+  ];
   const batch: FeedbackBatch = FeedbackBatchSchema.parse({
     v: 1,
     batchId: digest("c"),
@@ -127,18 +136,11 @@ async function fixture(options: { agent?: Agent; denied?: boolean } = {}) {
     bindingRevision: 1,
     profileDigest: digest("d"),
     ruleVersion: 1,
-    events: [{ eventId: "fev_1", kind: "review", nativeId: 900001, contentDigest: digest("b") }],
+    events: [
+      { eventId: "fev_1", kind: "review", nativeId: 900001, contentDigest: feedbackPayloadDigest(items[0]!.payload) },
+    ],
     sealedAt: at,
   });
-  const items: AddressFeedbackItem[] = [
-    {
-      eventId: "fev_1",
-      kind: "review",
-      nativeId: 900001,
-      reviewerLogin: "reviewer",
-      body: "Rename helper to parseArgs.",
-    },
-  ];
 
   const stores = memoryStores();
   const commands: string[][] = [];
@@ -195,11 +197,12 @@ async function fixture(options: { agent?: Agent; denied?: boolean } = {}) {
       return session;
     },
   });
-  const source = {
-    triggerBinding: async (actor: { principalId: string; credentialId?: string | undefined }) =>
+  const source: AddressFeedbackSource = {
+    triggerBinding: async (actor) =>
       actor.principalId === PRINCIPAL && actor.credentialId === "cred-trigger" ? binding : undefined,
-    batch: async (bindingId: string, batchId: string) =>
+    batch: async (bindingId, batchId) =>
       bindingId === binding.bindingId && batchId === batch.batchId ? { batch, items } : undefined,
+    currentProfileDigest: async (current) => current.profileDigest,
   };
   bindAddressFeedback(orchestrator.executors, source);
   bindAddressFeedbackCandidate(orchestrator.executors, source);
@@ -210,7 +213,7 @@ async function fixture(options: { agent?: Agent; denied?: boolean } = {}) {
       actor: { principalId: PRINCIPAL, credentialId: "cred-trigger" },
       gitRef: PR_REF,
       gitRefObject: head,
-      ...(allowance ? { allowedGitRef: PR_REF } : {}),
+      ...(allowance ? { allowedGitRef: { ref: PR_REF, object: head } } : {}),
     });
   const run = async () => {
     const runId = await admit();
