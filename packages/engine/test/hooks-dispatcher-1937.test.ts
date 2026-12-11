@@ -27,6 +27,7 @@ import {
 } from "@orrery/core";
 import {
   InMemoryEventStore,
+  InMemoryHookJournal,
   memoryStores,
   openHookJournal,
   type HookJournal,
@@ -696,6 +697,73 @@ describe("crash recovery: one final state, at most one redelivery (#1937)", () =
       state: "failed",
       cursor: { source: "daemon", key: "boot-1", seq: 0, index: 0 },
     });
+  });
+});
+
+describe("an attempt is launched only when this dispatcher newly claimed it (#1937)", () => {
+  /**
+   * A synthetic journal over an in-memory one. With `replayStart` set, every start is first
+   * recorded by "someone else" and then proposed again, so the dispatcher's own start is the
+   * replay of an already recorded one (`fresh: false`).
+   */
+  function synthetic(replayStart: boolean) {
+    const inner = new InMemoryHookJournal();
+    const starts: { attempt: number; fresh: boolean }[] = [];
+    const journal: HookJournal = {
+      open: (...args) => inner.open(...args),
+      start: async (journalId, deliveryId, attempt, options) => {
+        if (replayStart) await inner.start(journalId, deliveryId, attempt);
+        const written = await inner.start(journalId, deliveryId, attempt, options);
+        starts.push({ attempt, fresh: written.fresh });
+        return written;
+      },
+      retry: (...args) => inner.retry(...args),
+      settle: (...args) => inner.settle(...args),
+      read: (id) => inner.read(id),
+      deliveries: (id) => inner.deliveries(id),
+      list: () => inner.list(),
+    };
+    return { journal, starts };
+  }
+
+  async function dispatch(replayStart: boolean) {
+    const { journal, starts } = synthetic(replayStart);
+    const launches = runner();
+    const { dispatcher, deliveries, problems } = await harness([hook("notify", { event: "run.started" })], {
+      journal,
+      runner: launches.run,
+    });
+    await dispatcher.accept(named(deliveries, "run.started")[0]!);
+    await dispatcher.settled();
+    const journalId = (await journal.list())[0]!;
+    return {
+      launches: launches.calls,
+      starts,
+      problems,
+      after: await journal.deliveries(journalId),
+      records: await journal.read(journalId),
+    };
+  }
+
+  it("launches exactly once on a fresh start", async () => {
+    const { launches, starts, after } = await dispatch(false);
+    expect(starts).toEqual([{ attempt: 1, fresh: true }]);
+    expect(launches).toHaveLength(1);
+    expect(after).toMatchObject([{ state: "failed", reason: "completion-unverified", attempts: 1 }]);
+  });
+
+  it("launches nothing on a replayed start and ends the delivery failed: completion-unverified, not retried", async () => {
+    const { launches, starts, after, records, problems } = await dispatch(true);
+    expect(starts).toEqual([{ attempt: 1, fresh: false }]);
+    expect(launches).toEqual([]);
+    expect(after).toMatchObject([{ state: "failed", reason: "completion-unverified", attempts: 1, redeliveries: 0 }]);
+    expect(after[0]!.outcome).toBeUndefined();
+    expect(records.map((r) => r.type)).toEqual([
+      "hook.delivery.opened",
+      "hook.delivery.started",
+      "hook.delivery.settled",
+    ]);
+    expect(problems).toEqual([]);
   });
 });
 

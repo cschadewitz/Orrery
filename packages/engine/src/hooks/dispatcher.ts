@@ -8,7 +8,9 @@
  *
  * **Journal before acting.** A delivery is opened in the journal (flushed) before anything runs
  * for it, and each attempt is started in the journal before its hook is launched; an attempt's end
- * is recorded after. After a crash, `recover` finds each delivery still `running` (the daemon
+ * is recorded after. Only a start this dispatcher newly wrote (`fresh`) launches the hook: a start
+ * the journal already held is a replay, launches nothing, and ends the delivery
+ * `failed: completion-unverified`, since whoever recorded it may have launched it. After a crash, `recover` finds each delivery still `running` (the daemon
  * stopped between launching and recording), records it `interrupted` and delivers it again with
  * the same `deliveryId` and `redelivery: true`: that is the one duplicate window, one redelivery
  * per crash, within the five attempts. A delivery left
@@ -408,11 +410,16 @@ export class HookDispatcher {
     void work.finally(() => this.inflight.delete(work));
   }
 
-  /** Record `change` and keep the delivery it returns; a failed write breaks the lane. */
-  private async record(entry: Entry, change: () => Promise<HookJournalWrite>): Promise<boolean> {
+  /**
+   * Record `change` and keep the delivery it returns; `undefined` when the write failed, which
+   * breaks the lane. The write is returned whole so a caller can tell a change this call made
+   * (`fresh`) from the replay of one the journal already held.
+   */
+  private async record(entry: Entry, change: () => Promise<HookJournalWrite>): Promise<HookJournalWrite | undefined> {
     try {
-      entry.delivery = (await change()).delivery;
-      return true;
+      const written = await change();
+      entry.delivery = written.delivery;
+      return written;
     } catch {
       this.report({
         code: "journal-write-failed",
@@ -420,16 +427,28 @@ export class HookDispatcher {
         deliveryId: entry.delivery.deliveryId,
         hookRef: entry.delivery.hook.ref,
       });
-      return false;
+      return undefined;
     }
   }
 
   private async finish(entry: Entry, attempt: number, settle: HookDeliverySettle): Promise<Step> {
     const { journal } = this.options;
-    const ok = await this.record(entry, () =>
+    const written = await this.record(entry, () =>
       journal.settle(entry.journalId, entry.delivery.deliveryId, attempt, settle),
     );
-    return ok ? { next: "done" } : { next: "broken" };
+    return written ? { next: "done" } : { next: "broken" };
+  }
+
+  /**
+   * The start of an attempt was a replay: the journal already held it, so this call did not claim
+   * the attempt and launches nothing. Whoever recorded that start may have launched the hook, and
+   * its end cannot be verified, so a delivery not yet final ends as any started command delivery
+   * whose end is not verified does: `failed: completion-unverified`, not attempted again.
+   */
+  private async recoverReplayedStart(entry: Entry): Promise<Step> {
+    const delivery = entry.delivery;
+    if (delivery.state !== "pending" && delivery.state !== "running") return { next: "done" };
+    return this.finish(entry, delivery.attempts, { state: "failed", reason: "completion-unverified" });
   }
 
   /** One attempt of the delivery at the head of its lane. */
@@ -494,9 +513,11 @@ export class HookDispatcher {
       return this.finish(entry, last, { state: "failed", reason: "refused" });
     }
 
-    // Journal before acting: the attempt is durable before its hook is launched.
-    if (!(await this.record(entry, () => journal.start(entry.journalId, delivery.deliveryId, attempt))))
-      return { next: "broken" };
+    // Journal before acting: the attempt is durable before its hook is launched, and only a start
+    // this call newly wrote launches it. A replayed start takes the recovery path instead.
+    const started = await this.record(entry, () => journal.start(entry.journalId, delivery.deliveryId, attempt));
+    if (!started) return { next: "broken" };
+    if (!started.fresh) return this.recoverReplayedStart(entry);
 
     const { runId, stepRunId } = eventIds(entry.event);
     const request: HookCommandRequest = {
