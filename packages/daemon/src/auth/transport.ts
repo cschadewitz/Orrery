@@ -30,6 +30,13 @@
  *   requires token mode, `X-Forwarded-Proto: https`, refuses Funnel requests, can require an
  *   app capability that serve forwards, and never applies the loopback `Host` rule (serve sends
  *   `Host: localhost` to a Unix backend). The bearer credential remains the only identity.
+ * - **The dashboard's local network listener is a separate listener too** (#2015,
+ *   dashboard/lan.ts). A gate built with a LAN profile admits only to `admitTransport`, for the
+ *   dashboard's routes: `admit` (`/rpc`, `/socket`) and `admitLoopbackPeer` refuse everything on
+ *   it. The peer's own socket address must be in the listener's ranges, the `Host` must be one
+ *   the listener answers to, and any header a relay adds (`X-Forwarded-*`, `Forwarded`, `Via`,
+ *   `X-Real-IP`, `CF-Connecting-IP`, `True-Client-IP`, `Tailscale-*`) refuses the request, so a
+ *   port-forward or a proxy in front of it fails closed.
  * - **A route that identifies its caller itself still passes the listener's rules.** The
  *   dashboard's routes (#2003) take a session cookie, not a bearer credential, so they cannot
  *   use `admit`. `admitTransport` holds them to everything above that is not the credential, and
@@ -92,6 +99,14 @@ export interface TailnetIngressProfile {
    * client input. An extra gate on which tailnet devices may try; never an identity.
    */
   appCapability?: string | undefined;
+}
+
+/** The rules of the dashboard's local network listener (#2015). Absent: not that listener. */
+export interface LanListenerProfile {
+  /** Whether the socket's peer address is in the listener's ranges. */
+  peerAllowed(address: string | undefined): boolean;
+  /** The `Host` values the listener answers to, lower-case, each with its port. */
+  hosts(): ReadonlySet<string>;
 }
 
 /** Tailscale's app capability names are `<domain>/<path>`; the domain is the owner's. */
@@ -189,13 +204,22 @@ function header(req: IncomingMessage, name: string): string | undefined {
  * send them too, so they are only ever a reason to refuse.
  */
 function forwarded(req: IncomingMessage): boolean {
+  return relayed(req, false);
+}
+
+/**
+ * `forwarded`, plus, with `wide`, the client-address headers CDNs and other relays add. The
+ * local network listener refuses all of them: nothing should relay a request to it.
+ */
+function relayed(req: IncomingMessage, wide: boolean): boolean {
   return Object.keys(req.headers).some(
     (name) =>
       name === "forwarded" ||
       name === "via" ||
       name === "x-real-ip" ||
       name.startsWith("x-forwarded-") ||
-      name.startsWith("tailscale-"),
+      name.startsWith("tailscale-") ||
+      (wide && (name === "cf-connecting-ip" || name === "true-client-ip" || name === "x-client-ip")),
   );
 }
 
@@ -209,9 +233,14 @@ export class TransportGate {
     host: string,
     private readonly authorizer: Authorizer,
     private readonly ingress?: TailnetIngressProfile,
+    private readonly lan?: LanListenerProfile,
   ) {
     validateDeployment(auth, host);
     if (ingress) validateIngress(auth, ingress);
+    if (ingress && lan)
+      throw new DaemonSecurityError("a listener is the tailnet ingress or the local network one, not both");
+    if (lan && auth.mode !== "token")
+      throw new DaemonSecurityError("the dashboard's local network listener needs token authentication");
     this.trusted = new Set(auth.mode === "token" ? (auth.trustedProxies ?? []) : []);
     this.origins = new Set(auth.allowedOrigins ?? []);
     this.loopbackBind = isLoopbackAddress(host);
@@ -225,6 +254,11 @@ export class TransportGate {
   admit(req: IncomingMessage, transport: RequestMeta["transport"]): Admission {
     const meta: RequestMeta = { transport, remote: undefined };
     const refuse = this.refuser(meta);
+    // The local network listener carries the dashboard's routes only: no bearer route at all.
+    if (this.lan) {
+      meta.remote = normalizePeer(req.socket.remoteAddress);
+      return refuse(403, "AUTH_FORBIDDEN", "lan-dashboard-only");
+    }
     const listener = this.admitListener(req, meta, refuse);
     if (!listener.ok) return listener;
     return this.admitCaller(req, transport, meta, refuse);
@@ -266,7 +300,8 @@ export class TransportGate {
     const peer = normalizePeer(req.socket.remoteAddress);
     const meta: RequestMeta = { transport, remote: peer };
     const refuse = this.refuser(meta);
-    if (this.ingress || !isLoopbackAddress(peer)) return refuse(403, "AUTH_FORBIDDEN", "link-proof-peer-not-loopback");
+    if (this.ingress || this.lan || !isLoopbackAddress(peer))
+      return refuse(403, "AUTH_FORBIDDEN", "link-proof-peer-not-loopback");
     if (this.trusted.has(peer!)) return refuse(403, "AUTH_FORBIDDEN", "link-proof-peer-is-proxy");
     return { ok: true, meta };
   }
@@ -286,6 +321,7 @@ export class TransportGate {
     refuse: Refuse,
   ): { ok: true; viaProxy: boolean } | Extract<Admission, { ok: false }> {
     if (this.ingress) return this.refuseIngress(req, meta, refuse, this.ingress) ?? { ok: true, viaProxy: false };
+    if (this.lan) return this.refuseLan(req, meta, refuse, this.lan) ?? { ok: true, viaProxy: false };
     const peer = normalizePeer(req.socket.remoteAddress);
     const viaProxy = peer !== undefined && this.trusted.has(peer);
     meta.remote = peer;
@@ -334,6 +370,26 @@ export class TransportGate {
       !grantsCapability(header(req, "tailscale-app-capabilities"), profile.appCapability)
     )
       return refuse(403, "AUTH_FORBIDDEN", "ingress-app-capability");
+    return undefined;
+  }
+
+  /**
+   * The local network listener (#2015): the peer is the socket's own address and nothing a header
+   * says, it must be in the listener's ranges, nothing may have relayed the request, and `Host`
+   * must be a name the listener answers to (DNS rebinding).
+   */
+  private refuseLan(
+    req: IncomingMessage,
+    meta: RequestMeta,
+    refuse: Refuse,
+    profile: LanListenerProfile,
+  ): Extract<Admission, { ok: false }> | undefined {
+    const peer = normalizePeer(req.socket.remoteAddress);
+    meta.remote = peer;
+    if (!profile.peerAllowed(peer)) return refuse(403, "AUTH_FORBIDDEN", "lan-peer-not-allowed");
+    if (relayed(req, true)) return refuse(403, "AUTH_FORBIDDEN", "lan-relayed");
+    const host = (header(req, "host") ?? "").trim().toLowerCase();
+    if (!profile.hosts().has(host)) return refuse(403, "AUTH_FORBIDDEN", "lan-host");
     return undefined;
   }
 

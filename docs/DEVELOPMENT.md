@@ -243,7 +243,9 @@ by Electron. Development reloads the page on a change instead of hot-replacing c
   `http://127.0.0.1:5274/dashboard/`, reloading on a change, and proxies `/dashboard/api/` to a daemon
   (`ORRERY_DASHBOARD_DAEMON`, default `http://127.0.0.1:6722`). `dev:fixtures` plays back
   `packages/protocol/fixtures/dashboard-v1/` instead. To have `orrery serve` serve the built
-  page, set `ORRERY_INCUBATING=daemon-dashboard` and run `orrery serve --dashboard`.
+  page, set `ORRERY_INCUBATING=daemon-dashboard` and run `orrery serve --dashboard`. Add
+  `--dashboard-lan <address>:<port>` to serve it on the local network too, over the daemon's own
+  TLS listener (docs/daemon-security.md, "The local network listener").
 
 ### Demo workspaces
 

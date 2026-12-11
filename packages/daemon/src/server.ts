@@ -53,6 +53,7 @@ import type { createRevisionInputServices, createRevisionRuntime } from "@orrery
 import { createDaemonIdentity } from "./daemon-identity.js";
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from "node:http";
 import { chmod } from "node:fs/promises";
+import { createServer as createTlsServer } from "node:https";
 import type { AddressInfo } from "node:net";
 import { describeError, describeErrorForClient } from "@orrery/core";
 import {
@@ -101,6 +102,7 @@ import {
 import { prepareIngressSocket } from "./tailnet-ingress.js";
 import { DASHBOARD_FLAG, dashboardMount, type DashboardListener, type DashboardOptions } from "./dashboard/options.js";
 import { DASHBOARD_FACADE_READS } from "./dashboard/facade.js";
+import { lanHosts, lanUrl } from "./dashboard/lan.js";
 import { isDashboardPath, routeDashboard, type DashboardRuntime } from "./dashboard/routes.js";
 import { setDashboardHeaders } from "./dashboard/headers.js";
 import { DashboardSessions, SignInLimiter } from "./dashboard/sessions.js";
@@ -205,6 +207,11 @@ export interface DaemonHandle {
   socketUrl?: string | undefined;
   /** The tailnet ingress socket's path, when `tailnetIngress` was given. */
   ingressSocket?: string | undefined;
+  /**
+   * The dashboard's local network listener (#2015), when it is open: where a browser opens it,
+   * the SHA-256 fingerprint of the certificate it serves, and the peer ranges it admits.
+   */
+  dashboardLan?: { url: string; fingerprint: string; peers: readonly string[] } | undefined;
   /** Stop transports and await dispatched method handlers, including disconnected callers. */
   close: () => Promise<void>;
   /** Bounded startup sweep; resolves only the original sealed credential, never a process owner. */
@@ -212,6 +219,11 @@ export interface DaemonHandle {
 }
 
 const MAX_BODY_BYTES = 1_000_000;
+
+/** The answer to a path no route serves. */
+function notFound() {
+  return { kind: "response", id: 0, ok: false, error: protocolError("PROTOCOL_METHOD", "not found") } as const;
+}
 
 async function readBody(req: IncomingMessage): Promise<string> {
   const chunks: Buffer[] = [];
@@ -1219,6 +1231,13 @@ export async function startDaemon(opts: DaemonOptions): Promise<DaemonHandle> {
   const handlerFor = (gate: TransportGate, name: DashboardListener) => (req: IncomingMessage, res: ServerResponse) => {
     void (async () => {
       const path = (req.url ?? "").split("?")[0] ?? "";
+      // The local network listener (#2015) carries the dashboard's routes and nothing else: not
+      // `/health`, `/rpc`, the workspace proof or any other path. Its server has no upgrade
+      // handler, so `/socket` is never answered either.
+      if (name === "lan" && !isDashboardPath(path)) {
+        req.resume();
+        return sendJson(res, 404, notFound(), { connection: "close" });
+      }
       if (req.method === "GET" && path === "/health") return sendJson(res, 200, { ok: true });
       // The workspace proof: no credential, so its own peer rule and bound, then the listener's
       // rules, then the route's own. Only the TCP listener carries it, and only to a loopback
@@ -1317,7 +1336,7 @@ export async function startDaemon(opts: DaemonOptions): Promise<DaemonHandle> {
         )
           return;
       }
-      sendJson(res, 404, { kind: "response", id: 0, ok: false, error: protocolError("PROTOCOL_METHOD", "not found") });
+      sendJson(res, 404, notFound());
     })();
   };
   const socketFor = (listener: Server, listenerGate: TransportGate) =>
@@ -1371,6 +1390,45 @@ export async function startDaemon(opts: DaemonOptions): Promise<DaemonHandle> {
       throw e;
     }
   }
+  // The dashboard's local network listener (#2015): its own TLS server with its own gate, only
+  // when the mount resolved one (the flag on, `lan` listed and its settings checked). No socket
+  // is attached to it, and its handler answers nothing outside `/dashboard/`.
+  let lanServer: Server | undefined;
+  const lan = dashboard?.lan;
+  if (lan) {
+    try {
+      const lanGate = new TransportGate(auth, host, authorizer, undefined, {
+        peerAllowed: lan.peerAllowed,
+        hosts: () => lanHosts(lan),
+      });
+      lanServer = createTlsServer(
+        { cert: lan.tls.cert, key: lan.tls.key, minVersion: "TLSv1.2" },
+        handlerFor(lanGate, "lan"),
+      );
+      const listening = lanServer;
+      await new Promise<void>((resolve, reject) => {
+        listening.once("error", reject);
+        lan.platform.listen(listening, lan.bindHost, lan.port, () => resolve());
+      });
+      lan.port = (listening.address() as AddressInfo).port;
+    } catch (e) {
+      const stop = (listener: Server | undefined) =>
+        listener?.listening
+          ? new Promise<void>((resolve) => {
+              listener.close(() => resolve());
+              listener.closeAllConnections();
+            })
+          : undefined;
+      await Promise.allSettled([
+        stop(server),
+        stop(ingress?.server),
+        stop(lanServer),
+        detachSocket?.(),
+        ingress?.detach?.(),
+      ]);
+      throw e;
+    }
+  }
   const { port } = server.address() as AddressInfo;
   const url = `http://${host}:${port}`;
   const continuationModel = ctx.continuationAdmissions;
@@ -1410,6 +1468,7 @@ export async function startDaemon(opts: DaemonOptions): Promise<DaemonHandle> {
     ...(recoverContinuations ? { recoverContinuations } : {}),
     ...(detachSocket ? { socketUrl: socketUrlFor(url) } : {}),
     ...(ingress ? { ingressSocket: ingress.path } : {}),
+    ...(lan && lanServer ? { dashboardLan: { url: lanUrl(lan), fingerprint: lan.fingerprint, peers: lan.peers } } : {}),
     close: () => {
       closing ??= Promise.resolve().then(async () => {
         // Automatic admission attachment verifies durable receipts outside the
@@ -1428,7 +1487,13 @@ export async function startDaemon(opts: DaemonOptions): Promise<DaemonHandle> {
               ingress.server.closeAllConnections();
             })
           : undefined;
-        await Promise.all([stopped, detachSocket?.(), ingressStopped, ingress?.detach?.()]);
+        const lanStopped = lanServer
+          ? new Promise<void>((resolve, reject) => {
+              lanServer.close((e) => (e ? reject(e) : resolve()));
+              lanServer.closeAllConnections();
+            })
+          : undefined;
+        await Promise.all([stopped, detachSocket?.(), ingressStopped, ingress?.detach?.(), lanStopped]);
         // Handler rejection still settles its work. Dispatch retains the original error.
         await Promise.allSettled(pending);
         await admissionsStopped;
