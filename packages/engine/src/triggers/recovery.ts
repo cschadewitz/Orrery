@@ -4,8 +4,14 @@
  * leaves it occupied with the reason. Design: docs/feedback-triggers.md, "Dispatch through
  * existing admission" (Recovery).
  *
- * - **Bounded.** One sweep reads at most `limit` lanes, the longest-unchanged first; the rest wait
- *   for the next sweep. It runs at daemon start and on a timer (`startFeedbackRecovery`).
+ * - **Bounded, and every lane reached.** One sweep reads one page of at most `limit` lanes from
+ *   the store (`FeedbackLaneStore.page`), in lane-id order, and recovers those among them that
+ *   need it. The sweep keeps the cursor and starts the next sweep after the last lane it read,
+ *   wrapping to the first lane after the last page, so a page of lanes left unchanged never
+ *   holds back the lanes after it: every lane is read within `ceil(lanes / limit)` sweeps, and
+ *   nothing is written to a lane only to move it along. The cursor lives in the sweep, so a
+ *   daemon restart starts again from the first lane. It runs at daemon start and on a timer
+ *   (`startFeedbackRecovery`).
  * - **Receipts, never a second run.** A `dispatched` or `uncertain` lane's admission is looked up
  *   under its stored key (`inspect`, which reconciles the original admission and never admits
  *   under another key). Accepted: the receipt is recorded and the lane runs. Nothing under the
@@ -55,10 +61,10 @@ export type FeedbackRunState =
   | "unknown";
 
 export interface FeedbackRecoveryDeps {
-  lanes: FeedbackLaneStore;
+  lanes: Pick<FeedbackLaneStore, "page" | "getIntent" | "getBatch" | "recordReceipt" | "write">;
   clock: Clock;
   writer: FeedbackLaneWriter;
-  /** Lanes per sweep (default `FEEDBACK_RECOVERY_LIMIT`). */
+  /** Lanes read per sweep, recovering or not (default `FEEDBACK_RECOVERY_LIMIT`). */
   limit?: number;
   /** The binding of a lane's repository in its workspace, as stored now. */
   binding(key: FeedbackLaneKey): Promise<FeedbackBinding | undefined>;
@@ -86,6 +92,9 @@ const RECOVERING: ReadonlySet<FeedbackLane["state"]> = new Set(["dispatched", "r
 const isStale = (error: unknown) => error instanceof OrreryError && error.code === "REVISION_STALE";
 
 export class FeedbackRecoverySweep {
+  /** Where the next sweep starts: after this lane id, or from the first lane. */
+  private cursor: string | undefined;
+
   constructor(private readonly deps: FeedbackRecoveryDeps) {}
 
   private write(lane: FeedbackLane, next: FeedbackLane): Promise<FeedbackLane> {
@@ -96,13 +105,13 @@ export class FeedbackRecoverySweep {
     );
   }
 
-  /** One bounded sweep. */
+  /** One bounded sweep: the next page of lanes. */
   async sweep(): Promise<FeedbackRecoveryOutcome[]> {
     const limit = this.deps.limit ?? FEEDBACK_RECOVERY_LIMIT;
-    const lanes = (await this.deps.lanes.list())
-      .filter((lane) => RECOVERING.has(lane.state) && lane.activeBatchId !== undefined)
-      .sort((a, b) => a.updatedAt.localeCompare(b.updatedAt))
-      .slice(0, limit);
+    const page = await this.deps.lanes.page({ limit, ...(this.cursor !== undefined ? { after: this.cursor } : {}) });
+    // The next sweep reads the page after this one, or starts over after the last.
+    this.cursor = page.next;
+    const lanes = page.lanes.filter((lane) => RECOVERING.has(lane.state) && lane.activeBatchId !== undefined);
     const outcomes: FeedbackRecoveryOutcome[] = [];
     for (const lane of lanes) {
       try {
