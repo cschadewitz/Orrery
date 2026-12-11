@@ -3,9 +3,11 @@
 // this one admission; and every answer mapped so that only a known, unclaimed refusal is final.
 import { describe, expect, it, vi } from "vitest";
 import { FeedbackBindingSchema, OrreryError, type FeedbackBinding, type FeedbackDispatchIntent } from "@orrery/core";
+import type { FeedbackDispatchBoundary } from "@orrery/engine";
+import { InMemoryFeedbackBindingStore } from "@orrery/store";
 import type { DirectAdmissionAuthority, DirectAdmissionCommand } from "../../core/src/model/admission-retry.js";
 import type { Authorizer } from "../src/auth/guard.js";
-import { CredentialStore, issueTriggerPrincipal, triggerAdmission } from "../src/index.js";
+import { CredentialStore, issueTriggerPrincipal, triggerAdmission, triggerLookup } from "../src/index.js";
 
 const head = "a".repeat(40);
 const batchId = `sha256:${"e".repeat(64)}`;
@@ -72,13 +74,22 @@ async function setup() {
     ),
     find: vi.fn(async (): Promise<{ state: "absent" }> => ({ state: "absent" })),
   };
-  const admit = triggerAdmission({
-    workspaceId: "ws_1",
-    credentials,
-    authorizer: {} as Authorizer,
-    admissions,
-  });
-  return { credentials, principal, binding, intent, admissions, seen, admit };
+  const bindings = new InMemoryFeedbackBindingStore();
+  await bindings.create({ ...binding, revision: 1 });
+  for (let r = 1; r < binding.revision; r++) await bindings.update("fb-1", r, (b) => b);
+  const boundaryState = { refuse: undefined as string | undefined, checks: 0 };
+  const boundary: FeedbackDispatchBoundary = {
+    expected: { bindingId: "fb-1", revision: 4 },
+    check: async () => {
+      boundaryState.checks++;
+      if (boundaryState.refuse) throw new OrreryError("REVISION_STALE", "refused", { reason: boundaryState.refuse });
+    },
+  };
+  const options = { workspaceId: "ws_1", credentials, bindings, authorizer: {} as Authorizer, admissions };
+  const admitWith = triggerAdmission(options);
+  const admit = (b: FeedbackBinding, i: FeedbackDispatchIntent) => admitWith(b, i, boundary);
+  const lookup = triggerLookup(options);
+  return { credentials, principal, binding, bindings, intent, admissions, seen, admit, lookup, boundaryState };
 }
 
 describe("triggerAdmission", () => {
@@ -102,7 +113,7 @@ describe("triggerAdmission", () => {
     expect(call!.authority).toMatchObject({
       workspaceId: "ws_1",
       actor: { principalId: "feedback-trigger.fb-1", credentialId: t.principal.credentialId },
-      gitRefAllowance: "refs/heads/feature/x",
+      gitRefAllowance: { ref: "refs/heads/feature/x", object: head },
     });
     // The principal's own scope still decides: another workflow is not one it may start.
     await expect(call!.authority.authorize({ workflowId: "other" })).rejects.toMatchObject({
@@ -214,5 +225,51 @@ describe("triggerAdmission", () => {
     ];
     expect(authorities[0]).toBe(t.intent.idempotencyKey);
     expect(authorities[1]).toMatchObject({ principalId: "feedback-trigger.fb-1", workspaceId: "ws_1" });
+  });
+
+  it("re-reads the binding, not the one passed in: unenrolled, paused or changed admits nothing", async () => {
+    for (const change of ["remove", "disable", "revise"] as const) {
+      const t = await setup();
+      if (change === "remove") {
+        await t.bindings.update("fb-1", 4, (b) => ({ ...b, state: "disabled" }));
+        await t.bindings.remove("fb-1", 5);
+      } else if (change === "disable") await t.bindings.update("fb-1", 4, (b) => ({ ...b, state: "disabled" }));
+      else await t.bindings.update("fb-1", 4, (b) => b);
+      // The caller still holds the enabled binding at revision 4. Not known rather than refused:
+      // the dispatcher's next pass looks the key up and re-gates on the binding as it is.
+      expect(await t.admit(t.binding, t.intent)).toEqual({ kind: "pending" });
+      expect(t.admissions.admitRetry).not.toHaveBeenCalled();
+    }
+  });
+
+  it("checks the dispatcher's boundary at the authorization step, so a change during the call refuses", async () => {
+    const t = await setup();
+    t.admissions.admitRetry.mockImplementationOnce(async (command, _retry, authority) => {
+      // The lease is lost after the call began, before admission authorizes.
+      t.boundaryState.refuse = "fenced";
+      await authority.authorize(command);
+      throw new Error("unreachable");
+    });
+    // Nothing claimed and the boundary refused: not known, so the lane stays and is looked up.
+    expect(await t.admit(t.binding, t.intent)).toEqual({ kind: "pending" });
+    expect(t.boundaryState.checks).toBeGreaterThan(0);
+  });
+
+  it("looks the key up read only, for a paused binding too, and never admits", async () => {
+    const t = await setup();
+    expect(await t.lookup(t.binding, t.intent)).toEqual({ kind: "absent" });
+    t.admissions.find.mockResolvedValueOnce({
+      state: "resolved",
+      operationId: "op_1",
+      replayed: true,
+      result: { state: "accepted", admissionId: "adm_1", runId: "run_1" },
+    } as never);
+    await t.bindings.update("fb-1", 4, (b) => ({ ...b, state: "disabled" }));
+    expect(await t.lookup(t.binding, t.intent)).toMatchObject({ kind: "accepted", runId: "run_1" });
+    expect(t.admissions.admitRetry).not.toHaveBeenCalled();
+    expect(await t.lookup(t.binding, { ...t.intent, principalId: "someone-else" })).toEqual({
+      kind: "refused",
+      reason: "principal-revoked",
+    });
   });
 });

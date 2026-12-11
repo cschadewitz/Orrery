@@ -27,7 +27,7 @@ import { triggerAdmissionAnswer, triggerAuthority, type TriggerAdmissionOptions 
 
 export interface TriggerRecoveryOptions extends Pick<
   TriggerAdmissionOptions,
-  "workspaceId" | "credentials" | "authorizer"
+  "workspaceId" | "credentials" | "bindings" | "authorizer"
 > {
   admissions: Pick<AdmissionRetryModel, "find" | "reconcile" | "fence">;
   orchestrator: Pick<Orchestrator, "getSummary" | "stores">;
@@ -46,8 +46,9 @@ export function triggerRecovery(
   const reconcile = async (
     binding: FeedbackBinding,
     intent: FeedbackDispatchIntent,
+    mode: "current" | "read",
   ): Promise<FeedbackAdmissionAnswer | { kind: "absent" }> => {
-    const authority = triggerAuthority(options, binding, intent);
+    const authority = triggerAuthority(options, binding, intent, mode);
     if (!authority.ok) return { kind: "refused", reason: authority.reason };
     const found = await options.admissions.find(intent.idempotencyKey, authority.authorities);
     if (found.state === "absent") return { kind: "absent" };
@@ -56,9 +57,11 @@ export function triggerRecovery(
     );
   };
   return {
-    inspect: reconcile,
+    // Reconciling can finish creating the reserved run: only while the binding is enabled, as stored.
+    inspect: (binding, intent) => reconcile(binding, intent, "current"),
     fence: async (binding, intent) => {
-      const authority = triggerAuthority(options, binding, intent);
+      // A fence can only stop a run: the stored binding need only still name the grant.
+      const authority = triggerAuthority(options, binding, intent, "read");
       if (!authority.ok) return { kind: "refused", reason: authority.reason };
       const answer = await options.admissions.fence(
         intent.idempotencyKey,
@@ -82,7 +85,8 @@ export function triggerRecovery(
         if (lease && !lapsed(lease, now())) return "active";
         if ((await readAdmissionExecutionStatus(stores, runId)).state === "ready") {
           // Admitted and never driven: reconciling the admission hands it to execution.
-          const answer = await reconcile(binding, intent);
+          // A run admitted before a disable goes on (disable leaves running work).
+          const answer = await reconcile(binding, intent, "read");
           return answer.kind === "accepted" ? "active" : "unknown";
         }
         return "interrupted";

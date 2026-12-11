@@ -3,6 +3,7 @@
 // from the run's status and its interpreter lease.
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { FeedbackBindingSchema, type FeedbackBinding, type FeedbackDispatchIntent } from "@orrery/core";
+import { InMemoryFeedbackBindingStore } from "@orrery/store";
 import type { Authorizer } from "../src/auth/guard.js";
 import { CredentialStore, issueTriggerPrincipal, triggerRecovery } from "../src/index.js";
 
@@ -68,6 +69,9 @@ async function setup() {
     createdAt: "2026-12-10T12:00:00.000Z",
     receipt: { operationId: "op_1", admissionId: "adm_1", runId: "run_1" },
   };
+  const bindings = new InMemoryFeedbackBindingStore();
+  await bindings.create({ ...binding, revision: 1 });
+  for (let r = 1; r < binding.revision; r++) await bindings.update("fb-1", r, (b) => b);
   const resolved = (result: unknown) => ({ state: "resolved", operationId: "op_1", replayed: true, result }) as never;
   const admissions = {
     find: vi.fn(async (): Promise<never> => ({ state: "absent" }) as never),
@@ -82,12 +86,13 @@ async function setup() {
   const recovery = triggerRecovery({
     workspaceId: "ws_1",
     credentials,
+    bindings,
     authorizer: {} as Authorizer,
     admissions,
     orchestrator: orchestrator as never,
     now: () => NOW,
   });
-  return { credentials, principal, binding, intent, admissions, orchestrator, run, recovery, resolved };
+  return { credentials, principal, binding, bindings, intent, admissions, orchestrator, run, recovery, resolved };
 }
 
 beforeEach(() => {
@@ -115,10 +120,19 @@ describe("triggerRecovery inspect", () => {
     });
     const [operationId, authorities] = t.admissions.reconcile.mock.calls[0] as unknown as [
       string,
-      { direct(): Promise<{ gitRefAllowance?: string }> },
+      { direct(): Promise<{ gitRefAllowance?: unknown }> },
     ];
     expect(operationId).toBe("op_1");
-    expect((await authorities.direct()).gitRefAllowance).toBe("refs/heads/feature/x");
+    expect((await authorities.direct()).gitRefAllowance).toEqual({ ref: "refs/heads/feature/x", object: head });
+  });
+
+  it("re-reads the stored binding at every check: reconciling needs it enabled at the same revision", async () => {
+    const t = await setup();
+    await t.recovery.inspect(t.binding, t.intent);
+    const [, authorities] = t.admissions.find.mock.calls[0] as unknown as [string, { check(): Promise<void> }];
+    await expect(authorities.check()).resolves.toBeUndefined();
+    await t.bindings.update("fb-1", 4, (b) => ({ ...b, state: "disabled" }));
+    await expect(authorities.check()).rejects.toMatchObject({ code: "AUTH_INVALID" });
   });
 
   it("asks nothing once the principal is revoked", async () => {
@@ -141,6 +155,16 @@ describe("triggerRecovery fence", () => {
     ]);
     t.admissions.fence.mockResolvedValueOnce(t.resolved({ state: "accepted", admissionId: "adm_1", runId: "run_1" }));
     expect(await t.recovery.fence(t.binding, t.intent)).toMatchObject({ kind: "accepted", runId: "run_1" });
+  });
+
+  it("fences for a disabled binding while the stored binding names the grant, and not once it is gone", async () => {
+    const t = await setup();
+    const disabled = await t.bindings.update("fb-1", 4, (b) => ({ ...b, state: "disabled" }));
+    await t.recovery.fence(disabled, t.intent);
+    const authorities = (t.admissions.fence.mock.calls[0] as unknown[])[2] as { check(): Promise<void> };
+    await expect(authorities.check()).resolves.toBeUndefined();
+    await t.bindings.remove("fb-1", 5);
+    await expect(authorities.check()).rejects.toMatchObject({ code: "AUTH_INVALID" });
   });
 });
 

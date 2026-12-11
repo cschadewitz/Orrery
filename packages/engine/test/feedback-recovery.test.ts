@@ -12,7 +12,7 @@ import {
   type FeedbackLane,
   type FeedbackLaneKey,
 } from "@orrery/core";
-import { feedbackBatchId, FeedbackLaneStore, InMemoryDocumentStore } from "@orrery/store";
+import { feedbackBatchId, FeedbackLaneStore, InMemoryDocumentStore, InMemoryFeedbackBindingStore } from "@orrery/store";
 import { FeedbackBatcher } from "../src/triggers/batcher.js";
 import { feedbackIdempotencyKey, FeedbackDispatcher } from "../src/triggers/dispatcher.js";
 import {
@@ -46,6 +46,16 @@ const binding: FeedbackBinding = FeedbackBindingSchema.parse({
 });
 const keyOf = (prNumber: number): FeedbackLaneKey => ({ workspaceId: "ws_1", repositoryId: 7001, prNumber });
 const at = "2026-12-10T12:00:00.000Z";
+/** A writer that holds its lease throughout (the lease itself is the dispatcher's tests' concern). */
+const held = { fence: 1, guard: <T>(write: () => Promise<T>) => write() };
+
+/** A bindings store holding `stored` at its revision. */
+async function bindingsWith(stored: FeedbackBinding) {
+  const bindings = new InMemoryFeedbackBindingStore();
+  await bindings.create({ ...stored, revision: 1 });
+  for (let r = 1; r < stored.revision; r++) await bindings.update(stored.bindingId, r, (x) => x);
+  return bindings;
+}
 
 function batchFor(key: FeedbackLaneKey): FeedbackBatch {
   const content = {
@@ -172,12 +182,14 @@ describe("FeedbackRecoverySweep, admissions", () => {
     const dispatcher = new FeedbackDispatcher({
       lanes: t.lanes,
       clock: t.clock,
-      writer: { fence: 1 },
+      bindings: await bindingsWith(binding),
+      writer: held,
       pullRequest: async () => ({ eligible: true, headSha: head, headBranch: "feature/x" }),
       principalCurrent: async () => true,
       profileCurrent: async () => true,
-      workflowRevision: async () => "rev-2",
+      workflowRevision: async () => "rev-1",
       suspend: async () => {},
+      lookup: async () => ({ kind: "absent" }),
       admit: async (_b, intent) => {
         asked.push(intent);
         return accepted;
@@ -255,7 +267,8 @@ describe("FeedbackRecoverySweep, a disabled binding", () => {
       lanes: t.lanes,
       intake: { pending: async () => [], advance: async () => {} },
       clock: t.clock,
-      writer: { fence: 1 },
+      bindings: await bindingsWith({ ...binding, state: "disabled" }),
+      writer: held,
       revalidate: async () => ({ eligible: true, headSha: head, events: [] }),
       profileCurrent: async () => true,
       suspend: async () => {},
@@ -304,7 +317,8 @@ describe("FeedbackRecoverySweep, runs", () => {
       lanes: t.lanes,
       intake: { pending: async () => [], advance: async () => {} },
       clock: t.clock,
-      writer: { fence: 1 },
+      bindings: await bindingsWith(binding),
+      writer: held,
       revalidate: async (_b, _k, pending) => ({
         eligible: true,
         headSha: newHead,
@@ -336,13 +350,60 @@ describe("FeedbackRecoverySweep, runs", () => {
 });
 
 describe("FeedbackRecoverySweep, bounds and writers", () => {
-  it("reads at most `limit` lanes, the longest-unchanged first", async () => {
+  it("reads one bounded page per sweep and carries on after it, so lanes behind an unchanged page are reached", async () => {
     const t = setup();
-    await t.lane(41, { state: "running", updatedAt: "2026-12-10T12:03:00.000Z" }, { operationId: "o", runId: "r" });
-    await t.lane(42, { state: "running", updatedAt: "2026-12-10T12:01:00.000Z" }, { operationId: "o", runId: "r" });
-    await t.lane(43, { state: "running", updatedAt: "2026-12-10T12:02:00.000Z" }, { operationId: "o", runId: "r" });
-    const sweep = new FeedbackRecoverySweep({ ...t.deps, limit: 2 });
-    expect((await sweep.sweep()).map((o) => o.key.prNumber)).toEqual([42, 43]);
+    const receipt = (prNumber: number) => ({ operationId: `o${prNumber}`, runId: `r${prNumber}` });
+    for (const prNumber of [41, 42, 43, 44, 45]) await t.lane(prNumber, { state: "running" }, receipt(prNumber));
+    // The first page's runs stay active forever; the lane at 44 ended.
+    t.deps.runState = async (_b, intent) => (intent.lane.prNumber === 44 ? "ended" : "active");
+    const pages: { limit: number; after?: string }[] = [];
+    const lanes = t.lanes;
+    const sweep = new FeedbackRecoverySweep({
+      ...t.deps,
+      lanes: {
+        page: (options) => {
+          pages.push(options);
+          return lanes.page(options);
+        },
+        getIntent: (id) => lanes.getIntent(id),
+        getBatch: (id) => lanes.getBatch(id),
+        recordReceipt: (...args) => lanes.recordReceipt(...args),
+        write: (...args) => lanes.write(...args),
+      },
+      limit: 2,
+    });
+    const run = async () => (await sweep.sweep()).map((o) => [o.key.prNumber, o.kind]);
+    expect(await run()).toEqual([
+      [41, "unchanged"],
+      [42, "unchanged"],
+    ]);
+    // Unchanged lanes are not written to move the sweep along.
+    expect(await t.lanes.get(keyOf(41))).toMatchObject({ generation: 0, state: "running" });
+    expect(await run()).toEqual([
+      [43, "unchanged"],
+      [44, "publishing"],
+    ]);
+    expect(await t.lanes.get(keyOf(44))).toMatchObject({ state: "publishing" });
+    expect(await run()).toEqual([[45, "unchanged"]]);
+    // After the last page, the next sweep starts over.
+    expect(await run()).toEqual([
+      [41, "unchanged"],
+      [42, "unchanged"],
+    ]);
+    expect(pages.every((p) => p.limit === 2)).toBe(true);
+    expect(pages.map((p) => p.after)).toEqual([undefined, "lane:ws_1:7001:42", "lane:ws_1:7001:44", undefined]);
+  });
+
+  it("counts lanes that need no recovery against the page, and still reaches the ones after them", async () => {
+    const t = setup();
+    // Lanes 41-43 are past recovery (publishing); 44 is uncertain behind them.
+    for (const prNumber of [41, 42, 43]) await t.lane(prNumber, { state: "publishing" });
+    const { key } = await t.lane(44, { state: "uncertain", reason: "admission-uncertain" });
+    t.state.inspect = accepted;
+    const sweep = new FeedbackRecoverySweep({ ...t.deps, limit: 3 });
+    expect(await sweep.sweep()).toEqual([]);
+    expect(t.calls).toEqual({ inspect: 0, fence: 0, runState: 0 });
+    expect(await sweep.sweep()).toEqual([{ key, kind: "running" }]);
   });
 
   it("skips a lane another writer moved, and a stale fence writes nothing", async () => {

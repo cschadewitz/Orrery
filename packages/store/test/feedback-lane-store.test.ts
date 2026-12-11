@@ -106,6 +106,20 @@ describe.each(backends)("FeedbackLaneStore (%s)", (_name, open) => {
     expect(await store.list({ workspaceId: "ws_1", repositoryId: 7002 })).toHaveLength(0);
   });
 
+  it("pages lanes in id order, at most `limit` per page, with a cursor to the next", async () => {
+    const store = open();
+    for (const prNumber of [43, 41, 45, 42, 44])
+      await store.write(lane({ key: { ...key, prNumber } }), null, { fence: 1 });
+    const numbers = (page: { lanes: FeedbackLane[] }) => page.lanes.map((l) => l.key.prNumber);
+    const first = await store.page({ limit: 2 });
+    expect(numbers(first)).toEqual([41, 42]);
+    const second = await store.page({ limit: 2, after: first.next! });
+    expect(numbers(second)).toEqual([43, 44]);
+    const last = await store.page({ limit: 2, after: second.next! });
+    expect(numbers(last)).toEqual([45]);
+    expect(last.next).toBeUndefined();
+  });
+
   it("refuses a write at a generation it did not read", async () => {
     const store = open();
     await store.write(lane(), null, { fence: 1 });
@@ -180,7 +194,12 @@ describe.each(backends)("FeedbackLaneStore (%s)", (_name, open) => {
     // An intent is stored before any receipt exists.
     await expect(
       store.putIntent(
-        { ...intent, batchId: `sha256:${"e".repeat(64)}`, receipt: { operationId: "op_1" } },
+        {
+          ...intent,
+          batchId: `sha256:${"e".repeat(64)}`,
+          command: { ...intent.command, vars: { ...intent.command.vars, batchId: `sha256:${"e".repeat(64)}` } },
+          receipt: { operationId: "op_1" },
+        },
         { fence: 1 },
       ),
     ).rejects.toMatchObject({ code: "CONFIG_INVALID" });

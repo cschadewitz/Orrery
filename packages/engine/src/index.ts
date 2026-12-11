@@ -23,6 +23,7 @@ export * from "./triggers/profile.js";
 export * from "./triggers/batcher.js";
 export * from "./triggers/dispatcher.js";
 export * from "./triggers/recovery.js";
+export * from "./triggers/trusted-command.js";
 
 export * from "./configuration-generation.js";
 export * from "./configuration-provenance.js";
