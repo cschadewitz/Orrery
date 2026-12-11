@@ -7,6 +7,16 @@
 # moves nothing; the `internal` ring has no floating tag. A tag never moves to an older version
 # (tools/docker/floating-tags.mjs refuses, and the run fails visibly). The immutable X.Y.Z and
 # X.Y.Z-rc.N tags are Release (server image)'s and never move.
+#
+# The dispatch authorizes nothing by itself (a manual dispatch has the same inputs). The run
+# needs `promotion`, the Desktop feed (promote) run that took the ring to 100%, and proves it:
+# that workflow, from main, dispatched for exactly this server ring, version and 100%, with its
+# `promote` job successful. Then, immediately before every registry write, it reads the feed's
+# live rings.json again with the read-only key (the `feed-reader` environment, as the feed
+# watchdog does) and writes only while the server ring still offers exactly this version to
+# everyone and the servers are not stopped. A ring that moved on, was only rolled out, or a
+# stop switch set after the dispatch moves nothing; neither does a paused feed. To retry a
+# failed move, dispatch it again with the same promotion run id.
 name: Release (image tags)
 run-name: Release (image tags) ${{ inputs.ring }} v${{ inputs.version }}
 
@@ -20,6 +30,10 @@ on:
         options: [stable, preview]
       version:
         description: The version that ring now offers (X.Y.Z, or X.Y.Z-rc.N for preview)
+        required: true
+        type: string
+      promotion:
+        description: The Desktop feed (promote) run id that took this server ring to 100% for this version
         required: true
         type: string
       dry_run:
@@ -37,13 +51,26 @@ concurrency:
 jobs:
   move:
     name: move the floating image tags (${{ inputs.ring }} v${{ inputs.version }})
-    if: github.ref == 'refs/heads/main'
+    if: github.ref == 'refs/heads/main' && (vars.ORRERY_FEED_BUCKET || vars.ORCA_FEED_BUCKET) != ''
     runs-on: ubuntu-24.04
+    # Only for the feed's read-only key (ORRERY_FEED_READER_*), as in the feed watchdog.
+    environment: feed-reader
     timeout-minutes: 10
     permissions:
       contents: read
       packages: write
+      actions: read
     steps:
+      # Like a promotion, a tag move offers a version to people; a paused feed offers nothing.
+      - name: Refuse while the feed is paused
+        env:
+          PAUSE: ${{ vars.ORRERY_FEED_PAUSE || vars.ORCA_FEED_PAUSE }}
+        run: |
+          if [ "$PAUSE" = "true" ]; then
+            echo "::error::the feed is paused (ORRERY_FEED_PAUSE); no floating tag moves"
+            exit 1
+          fi
+
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           ref: ${{ github.sha }}
@@ -53,6 +80,31 @@ jobs:
         with:
           node-version: 24
           package-manager-cache: false
+
+      # The promotion this move belongs to: Desktop feed (promote) from main, dispatched for this
+      # server ring, version and 100% (its run name says so), whose `promote` job succeeded. The
+      # run itself may still be going: its last job is the one that dispatched this.
+      - name: The promotion this move belongs to
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          PROMOTION: ${{ inputs.promotion }}
+          RING: ${{ inputs.ring }}
+          VERSION: ${{ inputs.version }}
+        run: |
+          set -euo pipefail
+          [[ "$PROMOTION" =~ ^[0-9]+$ ]] || { echo "::error::promotion must be a run id"; exit 1; }
+          [[ "$VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+(-rc\.[0-9]+)?$ ]] || { echo "::error::not a release version: $VERSION"; exit 1; }
+          run=$(gh api "repos/$REPO/actions/runs/$PROMOTION" \
+            --jq '[.path, .event, .head_branch, .display_title] | @tsv')
+          expected=$(printf '%s\t%s\t%s\t%s' .github/workflows/feed-promote.yml workflow_dispatch main \
+            "Desktop feed (promote) server $RING $VERSION 100%")
+          [ "$run" = "$expected" ] ||
+            { echo "::error::run $PROMOTION is not a Desktop feed (promote) of server $RING $VERSION at 100% from main"; exit 1; }
+          promoted=$(gh api "repos/$REPO/actions/runs/$PROMOTION/jobs?per_page=100" \
+            --jq "[.jobs[] | select(.name == \"promote server $VERSION in $RING\" and .conclusion == \"success\")] | length")
+          [ "$promoted" = 1 ] || { echo "::error::run $PROMOTION did not promote server $RING $VERSION"; exit 1; }
+          echo "promotion: run $PROMOTION took server $RING to $VERSION at 100%" >> "$GITHUB_STEP_SUMMARY"
 
       # Only a published release's recorded and proven image: its receipt, not the notes alone.
       - name: The version's recorded image
@@ -71,8 +123,13 @@ jobs:
           [ -n "$index" ] || { echo "::error::v$VERSION has no recorded server image; no tag moves"; exit 1; }
           echo "index=$index" >> "$GITHUB_OUTPUT"
 
+      # floating-tags.mjs reads the live rings.json again immediately before every registry write.
       - name: Move the tags
         env:
+          AWS_ACCESS_KEY_ID: ${{ secrets.ORCA_FEED_READER_ACCESS_KEY_ID }}
+          AWS_SECRET_ACCESS_KEY: ${{ secrets.ORCA_FEED_READER_SECRET_ACCESS_KEY }}
+          FEED_ACCOUNT_ID: ${{ vars.ORRERY_FEED_ACCOUNT_ID || vars.ORCA_FEED_ACCOUNT_ID }}
+          FEED_BUCKET: ${{ vars.ORRERY_FEED_BUCKET || vars.ORCA_FEED_BUCKET }}
           REGISTRY_USER: ${{ github.actor }}
           REGISTRY_TOKEN: ${{ github.token }}
           RING: ${{ inputs.ring }}
