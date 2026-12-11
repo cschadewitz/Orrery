@@ -200,9 +200,13 @@ Nothing writes it while the flag is off.
 - **Payloads:** reviewer text is kept apart, in `intake-payloads.ts`: one authenticated,
   encrypted, owner-only, write-once record per content digest
   (`intake-payloads/github-<repositoryId>/<hex>.json`, the protected-file format of execution
-  records), at most 64 KiB as canonical JSON. `payloadRef` names it; a read checks that the
-  decrypted payload still has that digest and refuses it otherwise. `observeWithPayload` writes
-  the payload, synced, before the record that names it. A crash between the two leaves an
+  records), at most 64 KiB as canonical JSON. `payloadRef` names it. A payload is read for its
+  journal event, never for a bare reference: `get(event)` refuses (`INBOX_INVALID`,
+  `payload-ref`) a reference that does not name the event's own repository and content digest,
+  before opening anything, and refuses (`payload-mismatch`) a decrypted payload that does not
+  have that digest or is not that event's feedback (kind, id, review state, parent review).
+  `observeWithPayload` refuses a payload that is not the observation's own feedback by the same
+  rule, then writes the payload, synced, before the record that names it. A crash between the two leaves an
   orphan payload that nothing names; a crash after the record leaves a record that the next scan
   finds already present. The checkpoint is written last. A kill-point test in a child process
   covers each boundary (`packages/store/test/intake-payloads.test.ts`). Payloads are not
