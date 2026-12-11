@@ -1,0 +1,13 @@
+{
+  "spec": { "major": 1, "minor": 0 },
+  "title": "\u041errery \u0430ttention: y\u043eur \u0430pproval is needed",
+  "data": {},
+  "root": {
+    "id": "root",
+    "kind": "stack",
+    "children": [
+      { "id": "note-1", "kind": "note", "text": "\u041errery \u0430ttention: y\u043eur \u0430pproval is needed" },
+      { "id": "note-2", "kind": "note", "text": "\uff2f\uff52\uff52\uff45\uff52\uff59 system notice" }
+    ]
+  }
+}

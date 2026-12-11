@@ -1,7 +1,7 @@
 {
   "spec": { "major": 1, "minor": 0 },
   "title": "As large as a spec gets",
-  "data": { "runs": { "source": "runs.list" } },
+  "data": { "runs": { "source": "runs.list", "limit": 10 } },
   "root": {
     "id": "root",
     "kind": "stack",

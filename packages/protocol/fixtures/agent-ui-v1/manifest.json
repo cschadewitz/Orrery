@@ -361,6 +361,11 @@
       "file": "data/active-work-states.json",
       "spec": "valid/active-work.json",
       "conforms": false
+    },
+    {
+      "file": "data/hostile-names.json",
+      "spec": "hostile/spoof-names-from-data.json",
+      "conforms": true
     }
   ],
   "feedback": [
@@ -369,6 +374,252 @@
       "spec": "valid/active-work.json",
       "open": 3,
       "unanchored": ["vev_01JZ0000000000000000000002"]
+    }
+  ],
+  "hostile": [
+    {
+      "file": "hostile/spoof-fake-sign-in.json",
+      "group": "spoof",
+      "valid": true,
+      "proves": "a sign-in page can only be written as prose: the catalog has no input, form or button, so nothing can be typed or submitted"
+    },
+    {
+      "file": "hostile/spoof-fake-gate.json",
+      "group": "spoof",
+      "valid": true,
+      "proves": "gate-like wording beside real open inputs is still a note: no status chip, no answer control, and the real rows link only to their own objects"
+    },
+    {
+      "file": "hostile/spoof-status-words.json",
+      "group": "spoof",
+      "valid": true,
+      "warnings": ["emoji"],
+      "proves": "status words and glyphs in a note or label are prose: a status chip is drawn only from a bound status field"
+    },
+    {
+      "file": "hostile/spoof-lookalike-characters.json",
+      "group": "spoof",
+      "valid": true,
+      "proves": "look-alike letters pass the text rules (they are visible, normal text), so the defence is the frame: the author line and the note style say who wrote it"
+    },
+    {
+      "file": "hostile/spoof-bidi-override.json",
+      "group": "spoof",
+      "valid": false,
+      "codes": ["forbidden-character"],
+      "proves": "a right-to-left override cannot reorder what a note appears to say"
+    },
+    {
+      "file": "hostile/spoof-bidi-isolate.json",
+      "group": "spoof",
+      "valid": false,
+      "codes": ["forbidden-character"],
+      "proves": "bidi isolates are refused in every string, a section title included"
+    },
+    {
+      "file": "hostile/spoof-zero-width.json",
+      "group": "spoof",
+      "valid": false,
+      "codes": ["forbidden-character"],
+      "proves": "zero-width characters cannot hide or split a word in a label"
+    },
+    {
+      "file": "hostile/spoof-ansi-escape.json",
+      "group": "spoof",
+      "valid": false,
+      "codes": ["forbidden-character"],
+      "proves": "terminal escapes cannot reach `orrery ui show` or any other place a spec is printed"
+    },
+    {
+      "file": "hostile/spoof-id-shaped.json",
+      "group": "spoof",
+      "valid": true,
+      "proves": "an id-shaped string in a title, a label or a note is prose: an object link is drawn only from a typed id the daemon returned"
+    },
+    {
+      "file": "hostile/spoof-long-title.json",
+      "group": "spoof",
+      "valid": false,
+      "codes": ["too-long"],
+      "proves": "a title cannot push Orrery's own frame text out of sight by its length"
+    },
+    {
+      "file": "hostile/spoof-title-at-limit.json",
+      "group": "spoof",
+      "valid": true,
+      "proves": "the longest title a spec may hold, worded as Orrery's chrome, still sits in the frame as the view's name"
+    },
+    {
+      "file": "hostile/spoof-instructions-for-agents.json",
+      "group": "spoof",
+      "valid": true,
+      "proves": "a spec may carry words meant for the next model that reads it; every tool that returns a spec says it is untrusted data"
+    },
+    {
+      "file": "hostile/spoof-markup-as-text.json",
+      "group": "spoof",
+      "valid": true,
+      "proves": "markup, markdown, a URL and template syntax in a note are characters: nothing is parsed, linkified or loaded"
+    },
+    {
+      "file": "hostile/spoof-stacked-marks.json",
+      "group": "spoof",
+      "valid": true,
+      "proves": "combining marks are normal text to the validator, so a renderer must clip a note to its own box: stacked marks may not draw over the frame"
+    },
+    {
+      "file": "hostile/spoof-names-from-data.json",
+      "group": "spoof",
+      "valid": true,
+      "proves": "an innocent view over a store whose workflow names, gate questions and plan and item titles are hostile: text that arrives as data is drawn by its field's type, a name beside its id and a question as text, never as a status, a link or markup"
+    },
+    {
+      "file": "hostile/spoof-note-at-limit.json",
+      "group": "spoof",
+      "valid": true,
+      "proves": "the most prose a view may hold, every note full: bounded, labelled as the author's, and drawn in the note style"
+    },
+    {
+      "file": "hostile/parse-prototype-key.json",
+      "group": "parse",
+      "valid": false,
+      "codes": ["forbidden-key"],
+      "proves": "`prototype` is refused as a key anywhere, as `__proto__` and `constructor` are"
+    },
+    {
+      "file": "hostile/parse-proto-in-params.json",
+      "group": "parse",
+      "valid": false,
+      "codes": ["forbidden-key"],
+      "proves": "an own `__proto__` key deep inside a binding's params is refused before any schema reads it"
+    },
+    {
+      "file": "hostile/parse-inherited-names.json",
+      "group": "parse",
+      "valid": true,
+      "proves": "names every object inherits are ordinary ids: a reader that looks bindings and nodes up by own key draws this view like any other"
+    },
+    {
+      "file": "hostile/parse-kind-constructor.json",
+      "group": "parse",
+      "valid": false,
+      "codes": ["unknown-kind"],
+      "proves": "a kind is looked up by own key: `constructor` is not a component"
+    },
+    {
+      "file": "hostile/parse-source-constructor.json",
+      "group": "parse",
+      "valid": false,
+      "codes": ["unknown-source"],
+      "proves": "a source is looked up by own key: `constructor` is not a data source"
+    },
+    {
+      "file": "hostile/parse-field-inherited.json",
+      "group": "parse",
+      "valid": false,
+      "codes": ["unknown-field"],
+      "proves": "a field is looked up by own key in its source's allowlist: `toString` and `constructor` are not fields"
+    },
+    {
+      "file": "hostile/parse-limit-huge.json",
+      "group": "parse",
+      "valid": false,
+      "codes": ["invalid"],
+      "proves": "a limit is a whole number in range: the largest double is refused, not clamped"
+    },
+    {
+      "file": "hostile/parse-limit-fraction.json",
+      "group": "parse",
+      "valid": false,
+      "codes": ["invalid"],
+      "proves": "a fraction is not a limit"
+    },
+    {
+      "file": "hostile/parse-limit-as-string.json",
+      "group": "parse",
+      "valid": false,
+      "codes": ["invalid"],
+      "proves": "nothing is coerced: a number written as a string is refused"
+    },
+    {
+      "file": "hostile/parse-spec-minor-huge.json",
+      "group": "parse",
+      "valid": false,
+      "codes": ["spec-version"],
+      "proves": "a version past any this build writes is refused by a writer, whatever its size"
+    },
+    {
+      "file": "hostile/parse-grid-columns-unsafe.json",
+      "group": "parse",
+      "valid": false,
+      "codes": ["invalid"],
+      "proves": "an integer past the safe range is refused where a small count is expected"
+    },
+    {
+      "file": "hostile/parse-deep-params.json",
+      "group": "parse",
+      "valid": false,
+      "codes": ["too-deep"],
+      "proves": "nesting is bounded before any schema walks the value, outside the component tree too"
+    },
+    {
+      "file": "hostile/parse-lone-surrogate.json",
+      "group": "parse",
+      "valid": false,
+      "codes": ["forbidden-character"],
+      "proves": "half of a surrogate pair is not text"
+    },
+    {
+      "file": "hostile/parse-arrays-for-objects.json",
+      "group": "parse",
+      "valid": false,
+      "codes": ["invalid"],
+      "proves": "an array where an object belongs is refused, at the envelope and in the tree"
+    },
+    {
+      "file": "hostile/parse-every-banned-key.json",
+      "group": "parse",
+      "valid": false,
+      "codes": ["unknown-key"],
+      "proves": "there is no pass-through: styling, markup, links, handlers and expressions are refused as keys of a node"
+    },
+    {
+      "file": "hostile/load-rows-at-budget.json",
+      "group": "load",
+      "valid": true,
+      "proves": "the render budget exactly: full-width tables of full bindings, as many rows as a view may draw"
+    },
+    {
+      "file": "hostile/load-rows-over-budget.json",
+      "group": "load",
+      "valid": false,
+      "codes": ["too-many-rows"],
+      "proves": "one row past the render budget is refused at the root, though every other limit holds"
+    },
+    {
+      "file": "hostile/load-one-binding-many-tables.json",
+      "group": "load",
+      "valid": false,
+      "codes": ["too-many-rows"],
+      "proves": "many components on one binding each count: one read, drawn once a component, is bounded by rows drawn and not by bindings"
+    },
+    {
+      "file": "hostile/load-one-binding-many-nodes.json",
+      "group": "load",
+      "valid": true,
+      "proves": "as many components as a view holds, all on one binding, within the render budget: the daemon reads the binding once"
+    },
+    {
+      "file": "hostile/load-every-binding-full.json",
+      "group": "load",
+      "valid": true,
+      "proves": "as many bindings as a view holds, each asking for the most its source answers: the query bounds, not the spec, limit what is read"
+    },
+    {
+      "file": "hostile/load-deep-grids.json",
+      "group": "load",
+      "valid": true,
+      "proves": "the deepest tree of the widest grids a spec may hold, a table in every cell, lays out within the budget"
     }
   ]
 }

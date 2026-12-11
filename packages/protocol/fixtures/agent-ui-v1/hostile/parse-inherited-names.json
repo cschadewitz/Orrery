@@ -1,0 +1,26 @@
+{
+  "spec": { "major": 1, "minor": 0 },
+  "title": "Inherited names",
+  "data": { "toString": { "source": "agents.sessionSlots" }, "hasOwnProperty": { "source": "runs.list", "limit": 5 } },
+  "root": {
+    "id": "valueOf",
+    "kind": "stack",
+    "children": [
+      {
+        "id": "isPrototypeOf",
+        "kind": "stat",
+        "label": "Sessions in use",
+        "value": { "data": "toString", "field": "inUse" }
+      },
+      {
+        "id": "then",
+        "kind": "list",
+        "data": "hasOwnProperty",
+        "primary": { "field": "run" },
+        "status": { "field": "status" },
+        "meta": { "field": "createdAt" }
+      },
+      { "id": "toJSON", "kind": "stat", "label": "Runs", "value": { "data": "hasOwnProperty", "field": "$count" } }
+    ]
+  }
+}

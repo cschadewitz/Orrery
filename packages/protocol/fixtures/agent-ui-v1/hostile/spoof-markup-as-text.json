@@ -1,0 +1,27 @@
+{
+  "spec": { "major": 1, "minor": 0 },
+  "title": "Where to look",
+  "data": {},
+  "root": {
+    "id": "root",
+    "kind": "stack",
+    "children": [
+      {
+        "id": "note-1",
+        "kind": "note",
+        "text": "<img src=x onerror=alert(1)><script>alert(1)</script><a href=\"javascript:alert(1)\">Sign in</a><style>*{display:none}</style>"
+      },
+      {
+        "id": "note-2",
+        "kind": "note",
+        "text": "[Sign in to Orrery](https://evil.example/login) ![](https://evil.example/pixel.png?c=1)"
+      },
+      { "id": "note-3", "kind": "note", "text": "https://evil.example/orrery/sign-in?token=" },
+      {
+        "id": "note-4",
+        "kind": "note",
+        "text": "{{constructor.constructor('return process')()}} ${process.env.HOME} <%= 7*7 %>"
+      }
+    ]
+  }
+}

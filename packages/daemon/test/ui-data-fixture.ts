@@ -73,6 +73,9 @@ export type UiDataFixture = Awaited<ReturnType<typeof uiDataFixture>>;
 export async function uiDataFixture() {
   const clock = new FakeClock(Date.UTC(2026, 11, 10, 12, 0, 0));
   const stores = memoryStores(clock);
+  const workflows = new WorkflowRegistry()
+    .register(parseWorkflow(gated("gated")))
+    .register(parseWorkflow(gated("other")));
   const orchestrator = new Orchestrator({
     stores,
     clock,
@@ -80,7 +83,7 @@ export async function uiDataFixture() {
       .addHost(new LocalHost({ id: "local", type: "local" }))
       .addAgent(AgentSpecSchema.parse({ id: "builder", command: CANARIES.agentCommand, hostId: "local" }))
       .addAgent(AgentSpecSchema.parse({ id: "reviewer", command: "review", hostId: "local" })),
-    workflows: new WorkflowRegistry().register(parseWorkflow(gated("gated"))).register(parseWorkflow(gated("other"))),
+    workflows,
     templates: new TemplateRegistry(),
     workspaceProvider: new LocalWorkspaceProvider("/tmp"),
     humanInput: new PausingHumanInput(),
@@ -243,6 +246,7 @@ export async function uiDataFixture() {
     clock,
     stores,
     orchestrator,
+    workflows,
     plan,
     ownership,
     audit,

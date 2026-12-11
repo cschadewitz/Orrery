@@ -6,6 +6,7 @@ import {
   OPERATOR_MAX_RESULT_BYTES,
   HOST_RESOURCE_LIMITS,
   ResponseMessageSchema,
+  operatorCommandBytes,
 } from "@orrery/protocol";
 import {
   MCP_OPERATIONS,
@@ -61,8 +62,10 @@ export class DaemonOperatorBackend implements AuthenticatedOperatorBackend {
       throw new ProtocolFault("AUTH_REQUIRED", "A daemon credential is required");
     const id = crypto.randomUUID();
     const body = JSON.stringify({ kind: "request", id, method: spec.method, params: input });
-    if (Buffer.byteLength(body) > 64 * 1024)
-      throw new ProtocolFault("PROTOCOL_MESSAGE", "Operator command exceeds 64 KiB");
+    // The whole body, envelope included: 64 KiB, with room beside the spec for a command that carries one.
+    const ceiling = operatorCommandBytes(operation);
+    if (Buffer.byteLength(body) > ceiling)
+      throw new ProtocolFault("PROTOCOL_MESSAGE", `Operator command exceeds ${ceiling / 1024} KiB`);
     // Do not validate resource parameters here: the daemon checks authority first.
     let response: Response;
     try {

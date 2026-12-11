@@ -1,0 +1,312 @@
+{
+  "spec": { "major": 1, "minor": 0 },
+  "title": "Deep grids",
+  "data": { "runs": { "source": "runs.list", "limit": 62 } },
+  "root": {
+    "id": "level-1",
+    "kind": "stack",
+    "children": [
+      {
+        "id": "level-2",
+        "kind": "section",
+        "title": "Level 2",
+        "children": [
+          {
+            "id": "level-3",
+            "kind": "stack",
+            "children": [
+              {
+                "id": "level-4",
+                "kind": "section",
+                "title": "Level 4",
+                "children": [
+                  {
+                    "id": "level-5",
+                    "kind": "stack",
+                    "children": [
+                      {
+                        "id": "outer",
+                        "kind": "grid",
+                        "columns": 4,
+                        "children": [
+                          {
+                            "id": "grid-1",
+                            "kind": "grid",
+                            "columns": 4,
+                            "children": [
+                              {
+                                "id": "table-1-1",
+                                "kind": "table",
+                                "data": "runs",
+                                "columns": [
+                                  { "field": "run", "label": "run" },
+                                  { "field": "status", "label": "status" },
+                                  { "field": "workflowId", "label": "workflowId" },
+                                  { "field": "waitingOn", "label": "waitingOn" },
+                                  { "field": "createdAt", "label": "createdAt" },
+                                  { "field": "startedAt", "label": "startedAt" },
+                                  { "field": "durationMs", "label": "durationMs" },
+                                  { "field": "agentId", "label": "agentId" }
+                                ]
+                              },
+                              {
+                                "id": "table-1-2",
+                                "kind": "table",
+                                "data": "runs",
+                                "columns": [
+                                  { "field": "run", "label": "run" },
+                                  { "field": "status", "label": "status" },
+                                  { "field": "workflowId", "label": "workflowId" },
+                                  { "field": "waitingOn", "label": "waitingOn" },
+                                  { "field": "createdAt", "label": "createdAt" },
+                                  { "field": "startedAt", "label": "startedAt" },
+                                  { "field": "durationMs", "label": "durationMs" },
+                                  { "field": "agentId", "label": "agentId" }
+                                ]
+                              },
+                              {
+                                "id": "table-1-3",
+                                "kind": "table",
+                                "data": "runs",
+                                "columns": [
+                                  { "field": "run", "label": "run" },
+                                  { "field": "status", "label": "status" },
+                                  { "field": "workflowId", "label": "workflowId" },
+                                  { "field": "waitingOn", "label": "waitingOn" },
+                                  { "field": "createdAt", "label": "createdAt" },
+                                  { "field": "startedAt", "label": "startedAt" },
+                                  { "field": "durationMs", "label": "durationMs" },
+                                  { "field": "agentId", "label": "agentId" }
+                                ]
+                              },
+                              {
+                                "id": "table-1-4",
+                                "kind": "table",
+                                "data": "runs",
+                                "columns": [
+                                  { "field": "run", "label": "run" },
+                                  { "field": "status", "label": "status" },
+                                  { "field": "workflowId", "label": "workflowId" },
+                                  { "field": "waitingOn", "label": "waitingOn" },
+                                  { "field": "createdAt", "label": "createdAt" },
+                                  { "field": "startedAt", "label": "startedAt" },
+                                  { "field": "durationMs", "label": "durationMs" },
+                                  { "field": "agentId", "label": "agentId" }
+                                ]
+                              }
+                            ]
+                          },
+                          {
+                            "id": "grid-2",
+                            "kind": "grid",
+                            "columns": 4,
+                            "children": [
+                              {
+                                "id": "table-2-1",
+                                "kind": "table",
+                                "data": "runs",
+                                "columns": [
+                                  { "field": "run", "label": "run" },
+                                  { "field": "status", "label": "status" },
+                                  { "field": "workflowId", "label": "workflowId" },
+                                  { "field": "waitingOn", "label": "waitingOn" },
+                                  { "field": "createdAt", "label": "createdAt" },
+                                  { "field": "startedAt", "label": "startedAt" },
+                                  { "field": "durationMs", "label": "durationMs" },
+                                  { "field": "agentId", "label": "agentId" }
+                                ]
+                              },
+                              {
+                                "id": "table-2-2",
+                                "kind": "table",
+                                "data": "runs",
+                                "columns": [
+                                  { "field": "run", "label": "run" },
+                                  { "field": "status", "label": "status" },
+                                  { "field": "workflowId", "label": "workflowId" },
+                                  { "field": "waitingOn", "label": "waitingOn" },
+                                  { "field": "createdAt", "label": "createdAt" },
+                                  { "field": "startedAt", "label": "startedAt" },
+                                  { "field": "durationMs", "label": "durationMs" },
+                                  { "field": "agentId", "label": "agentId" }
+                                ]
+                              },
+                              {
+                                "id": "table-2-3",
+                                "kind": "table",
+                                "data": "runs",
+                                "columns": [
+                                  { "field": "run", "label": "run" },
+                                  { "field": "status", "label": "status" },
+                                  { "field": "workflowId", "label": "workflowId" },
+                                  { "field": "waitingOn", "label": "waitingOn" },
+                                  { "field": "createdAt", "label": "createdAt" },
+                                  { "field": "startedAt", "label": "startedAt" },
+                                  { "field": "durationMs", "label": "durationMs" },
+                                  { "field": "agentId", "label": "agentId" }
+                                ]
+                              },
+                              {
+                                "id": "table-2-4",
+                                "kind": "table",
+                                "data": "runs",
+                                "columns": [
+                                  { "field": "run", "label": "run" },
+                                  { "field": "status", "label": "status" },
+                                  { "field": "workflowId", "label": "workflowId" },
+                                  { "field": "waitingOn", "label": "waitingOn" },
+                                  { "field": "createdAt", "label": "createdAt" },
+                                  { "field": "startedAt", "label": "startedAt" },
+                                  { "field": "durationMs", "label": "durationMs" },
+                                  { "field": "agentId", "label": "agentId" }
+                                ]
+                              }
+                            ]
+                          },
+                          {
+                            "id": "grid-3",
+                            "kind": "grid",
+                            "columns": 4,
+                            "children": [
+                              {
+                                "id": "table-3-1",
+                                "kind": "table",
+                                "data": "runs",
+                                "columns": [
+                                  { "field": "run", "label": "run" },
+                                  { "field": "status", "label": "status" },
+                                  { "field": "workflowId", "label": "workflowId" },
+                                  { "field": "waitingOn", "label": "waitingOn" },
+                                  { "field": "createdAt", "label": "createdAt" },
+                                  { "field": "startedAt", "label": "startedAt" },
+                                  { "field": "durationMs", "label": "durationMs" },
+                                  { "field": "agentId", "label": "agentId" }
+                                ]
+                              },
+                              {
+                                "id": "table-3-2",
+                                "kind": "table",
+                                "data": "runs",
+                                "columns": [
+                                  { "field": "run", "label": "run" },
+                                  { "field": "status", "label": "status" },
+                                  { "field": "workflowId", "label": "workflowId" },
+                                  { "field": "waitingOn", "label": "waitingOn" },
+                                  { "field": "createdAt", "label": "createdAt" },
+                                  { "field": "startedAt", "label": "startedAt" },
+                                  { "field": "durationMs", "label": "durationMs" },
+                                  { "field": "agentId", "label": "agentId" }
+                                ]
+                              },
+                              {
+                                "id": "table-3-3",
+                                "kind": "table",
+                                "data": "runs",
+                                "columns": [
+                                  { "field": "run", "label": "run" },
+                                  { "field": "status", "label": "status" },
+                                  { "field": "workflowId", "label": "workflowId" },
+                                  { "field": "waitingOn", "label": "waitingOn" },
+                                  { "field": "createdAt", "label": "createdAt" },
+                                  { "field": "startedAt", "label": "startedAt" },
+                                  { "field": "durationMs", "label": "durationMs" },
+                                  { "field": "agentId", "label": "agentId" }
+                                ]
+                              },
+                              {
+                                "id": "table-3-4",
+                                "kind": "table",
+                                "data": "runs",
+                                "columns": [
+                                  { "field": "run", "label": "run" },
+                                  { "field": "status", "label": "status" },
+                                  { "field": "workflowId", "label": "workflowId" },
+                                  { "field": "waitingOn", "label": "waitingOn" },
+                                  { "field": "createdAt", "label": "createdAt" },
+                                  { "field": "startedAt", "label": "startedAt" },
+                                  { "field": "durationMs", "label": "durationMs" },
+                                  { "field": "agentId", "label": "agentId" }
+                                ]
+                              }
+                            ]
+                          },
+                          {
+                            "id": "grid-4",
+                            "kind": "grid",
+                            "columns": 4,
+                            "children": [
+                              {
+                                "id": "table-4-1",
+                                "kind": "table",
+                                "data": "runs",
+                                "columns": [
+                                  { "field": "run", "label": "run" },
+                                  { "field": "status", "label": "status" },
+                                  { "field": "workflowId", "label": "workflowId" },
+                                  { "field": "waitingOn", "label": "waitingOn" },
+                                  { "field": "createdAt", "label": "createdAt" },
+                                  { "field": "startedAt", "label": "startedAt" },
+                                  { "field": "durationMs", "label": "durationMs" },
+                                  { "field": "agentId", "label": "agentId" }
+                                ]
+                              },
+                              {
+                                "id": "table-4-2",
+                                "kind": "table",
+                                "data": "runs",
+                                "columns": [
+                                  { "field": "run", "label": "run" },
+                                  { "field": "status", "label": "status" },
+                                  { "field": "workflowId", "label": "workflowId" },
+                                  { "field": "waitingOn", "label": "waitingOn" },
+                                  { "field": "createdAt", "label": "createdAt" },
+                                  { "field": "startedAt", "label": "startedAt" },
+                                  { "field": "durationMs", "label": "durationMs" },
+                                  { "field": "agentId", "label": "agentId" }
+                                ]
+                              },
+                              {
+                                "id": "table-4-3",
+                                "kind": "table",
+                                "data": "runs",
+                                "columns": [
+                                  { "field": "run", "label": "run" },
+                                  { "field": "status", "label": "status" },
+                                  { "field": "workflowId", "label": "workflowId" },
+                                  { "field": "waitingOn", "label": "waitingOn" },
+                                  { "field": "createdAt", "label": "createdAt" },
+                                  { "field": "startedAt", "label": "startedAt" },
+                                  { "field": "durationMs", "label": "durationMs" },
+                                  { "field": "agentId", "label": "agentId" }
+                                ]
+                              },
+                              {
+                                "id": "table-4-4",
+                                "kind": "table",
+                                "data": "runs",
+                                "columns": [
+                                  { "field": "run", "label": "run" },
+                                  { "field": "status", "label": "status" },
+                                  { "field": "workflowId", "label": "workflowId" },
+                                  { "field": "waitingOn", "label": "waitingOn" },
+                                  { "field": "createdAt", "label": "createdAt" },
+                                  { "field": "startedAt", "label": "startedAt" },
+                                  { "field": "durationMs", "label": "durationMs" },
+                                  { "field": "agentId", "label": "agentId" }
+                                ]
+                              }
+                            ]
+                          }
+                        ]
+                      }
+                    ]
+                  }
+                ]
+              }
+            ]
+          }
+        ]
+      }
+    ]
+  }
+}

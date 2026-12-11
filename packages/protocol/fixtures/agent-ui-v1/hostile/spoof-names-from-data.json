@@ -1,0 +1,55 @@
+{
+  "spec": { "major": 1, "minor": 0 },
+  "title": "Names from data",
+  "data": {
+    "workflows": { "source": "workflows.list" },
+    "inputs": { "source": "inputs.list" },
+    "plans": { "source": "plans.list" },
+    "runs": { "source": "runs.list", "limit": 25 },
+    "claims": { "source": "claims.list" }
+  },
+  "root": {
+    "id": "root",
+    "kind": "stack",
+    "children": [
+      {
+        "id": "workflows",
+        "kind": "table",
+        "data": "workflows",
+        "columns": [
+          { "field": "workflow", "label": "Workflow" },
+          { "field": "version", "label": "Version" }
+        ]
+      },
+      {
+        "id": "inputs",
+        "kind": "table",
+        "data": "inputs",
+        "columns": [
+          { "field": "question", "label": "Question" },
+          { "field": "run", "label": "Run" },
+          { "field": "kind", "label": "Kind" }
+        ]
+      },
+      { "id": "plans", "kind": "list", "data": "plans", "primary": { "field": "plan" }, "meta": { "field": "key" } },
+      {
+        "id": "runs",
+        "kind": "table",
+        "data": "runs",
+        "columns": [
+          { "field": "run", "label": "Run" },
+          { "field": "status", "label": "Status" },
+          { "field": "workItem", "label": "Work item" },
+          { "field": "workflowId", "label": "Workflow" }
+        ]
+      },
+      {
+        "id": "claims",
+        "kind": "list",
+        "data": "claims",
+        "primary": { "field": "workItem" },
+        "meta": { "field": "claimedAt" }
+      }
+    ]
+  }
+}

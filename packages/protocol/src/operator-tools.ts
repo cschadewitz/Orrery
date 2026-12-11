@@ -36,6 +36,7 @@ import {
   UiViewsValidateResultSchema,
   type UiViewsSaveParams,
 } from "./agent-ui.js";
+import { UI_LIMITS } from "./agent-ui-limits.js";
 import { OperatorHostResourcesParamsSchema, OperatorHostResourcesResultSchema } from "./operator-host-resources.js";
 import { OperatorMutationContracts, OPERATOR_ANSWER_CHARS } from "./operator-mutations.js";
 import { OperatorBoundaryPageResultSchema } from "./operator-boundary-projection.js";
@@ -137,6 +138,29 @@ export const OPERATOR_OPERATIONS = {
   uiPropose: { method: UI_VIEWS_SAVE_METHOD, input: UiProposeViewParamsSchema, output: UiViewsSaveResultSchema },
 } as const;
 export type OperatorOperation = keyof typeof OPERATOR_OPERATIONS;
+
+/** One operator command as JSON, in bytes: the most a tool surface takes for a call. */
+export const OPERATOR_COMMAND_BYTES = 64 * 1024;
+/**
+ * Room beside the spec in a command that carries one (#1975): the view id, the revision, a
+ * change note of 500 characters, fifty feedback ids, and the envelope the adapter adds. Far
+ * more than those come to, so the validator's limit is the one a spec meets.
+ */
+export const UI_SPEC_COMMAND_ROOM_BYTES = 8 * 1024;
+/**
+ * The most bytes a command of `operation` may be. Every command is held to
+ * `OPERATOR_COMMAND_BYTES`, except the two that carry a whole view spec: a spec may itself be
+ * `UI_LIMITS.specBytes` (also 64 KiB), so they get that and `UI_SPEC_COMMAND_ROOM_BYTES`.
+ * Without it a spec near the validator's limit could be saved by a person and not proposed or
+ * even checked by a tool, and the refusal would be the transport's instead of an issue an
+ * agent can act on. A transport may still hold a whole request to less: the Streamable HTTP
+ * entry point keeps its own 64 KiB bound on the request body.
+ */
+export function operatorCommandBytes(operation: OperatorOperation): number {
+  return operation === "uiValidate" || operation === "uiPropose"
+    ? UI_LIMITS.specBytes + UI_SPEC_COMMAND_ROOM_BYTES
+    : OPERATOR_COMMAND_BYTES;
+}
 
 /**
  * What calling a tool does. `read` changes nothing; `message` puts words in front of an agent;
