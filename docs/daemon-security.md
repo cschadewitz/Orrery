@@ -434,8 +434,9 @@ every frame. A revoked or expired one closes the connection as above; one whose 
 scope changed, narrower or wider, gets a single `session` invalidation and the watch ends, so
 nothing held under the old grant is sent under the new one. Invalidations are coalesced to one
 per collection and run a second, a watcher holds changes for at most 256 runs (past that the
-watch ends with `overflow`, because a dropped change cannot be told from a hidden one), and
-nothing is sent because time passed.
+watch ends with `overflow`, because a dropped change cannot be told from a hidden one; a
+connection holding more than 1 MiB unread ends its watch the same way), and nothing is sent
+because time passed.
 
 ## Resource isolation
 

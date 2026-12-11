@@ -55,7 +55,7 @@ import type { MethodContext, MethodTable } from "./methods.js";
 import { dispatch, refusalOf } from "./server.js";
 import { resourceResponseForPublication } from "./operator-host-resources.js";
 import { Subscription, type SubscriptionSource } from "./subscriptions.js";
-import type { DashboardInvalidations, DashboardWatch } from "./dashboard/invalidations.js";
+import { WATCH_CONGESTED_BYTES, type DashboardInvalidations, type DashboardWatch } from "./dashboard/invalidations.js";
 import { authRequired } from "./auth/errors.js";
 import { bindPrincipal, type Authorizer } from "./auth/guard.js";
 import type { Principal } from "./auth/principal.js";
@@ -296,6 +296,7 @@ export function attachSocket(server: Server, opts: SocketOptions): () => Promise
                 current,
                 send: (invalidated) =>
                   send({ kind: "notification", method: DASHBOARD_INVALIDATED, params: invalidated }),
+                congested: () => ws.bufferedAmount > WATCH_CONGESTED_BYTES,
               },
               who,
             );

@@ -1816,7 +1816,8 @@ caused them.
 does for any socket. A credential whose permissions or scope changed, narrower or wider, gets
 one `{ collection: "session", reason: "grant-changed" }` and nothing more. A watcher for which
 more than 256 runs changed inside a second gets `{ collection: "session", reason: "overflow"
-}` and nothing more. After either, the caller rereads `dashboard.session` and what it shows, and
+}` and nothing more, and so does one whose connection has stopped reading what it is sent.
+After either, the caller rereads `dashboard.session` and what it shows, and
 calls `dashboard.watch` again.
 
 **What it does not do.** Nothing is replayed: a caller that connects, reconnects or watches

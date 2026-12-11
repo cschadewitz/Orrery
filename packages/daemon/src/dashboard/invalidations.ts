@@ -30,8 +30,9 @@
  *   collection that takes no run (`overview`, `agents`) is sent at most once a second however
  *   many runs caused it. A watcher holds changes for at most `maxPendingRuns` runs; past that it
  *   gets one `session` invalidation with `overflow` and the watch ends, because a dropped change
- *   cannot be told from one the caller may not see. Watchers are counted, per credential and in
- *   all, and one past either limit is refused.
+ *   cannot be told from one the caller may not see. A watcher whose connection has stopped
+ *   reading ends the same way, so its frames do not pile up in memory. Watchers are counted, per
+ *   credential and in all, and one past either limit is refused.
  * - **Nothing is replayed and nothing ticks.** A watcher hears what happens while it watches.
  *   A state only the clock changes (a lapsed lease, a stale host metric) is no event, so it is no
  *   invalidation: a timer here only ever releases a change that was already held.
@@ -107,6 +108,9 @@ export const DASHBOARD_WATCH_LIMITS: DashboardWatchLimits = {
   intervalMs: DASHBOARD_INVALIDATION_INTERVAL_MS,
 };
 
+/** Unsent bytes on a watcher's connection past which its watch ends instead of queueing more. */
+export const WATCH_CONGESTED_BYTES = 1024 * 1024;
+
 /** The clock a hub runs on: a monotonic time and one-shot timers. A test passes a fake one. */
 export interface WatchClock {
   now(): number;
@@ -164,6 +168,13 @@ export interface WatchSubscriber {
   current(): Principal | undefined;
   /** Write one invalidation. The params are already sealed with the contract's schema. */
   send(params: DashboardInvalidatedParams): void;
+  /**
+   * Whether the connection already holds more unsent bytes than it may ({@link
+   * WATCH_CONGESTED_BYTES}): its reader has stopped reading. Asked before every frame; a watch
+   * that is congested gets its last frame (`session`, `overflow`) and ends, so a reader that is
+   * gone costs one more frame and no more.
+   */
+  congested?(): boolean;
   /**
    * The daemon ended the watch and has sent its last frame (`session`, with this reason). Not
    * called when the transport closes the watch itself.
@@ -286,10 +297,19 @@ class Watcher implements DashboardWatch {
   }
 
   private write(params: DashboardInvalidatedParams): void {
+    if (params.collection !== "session" && this.unread()) return this.end("overflow");
     try {
       this.subscriber.send(DashboardInvalidatedParamsSchema.parse(params));
     } catch {
       // A connection that cannot be written to is closing; its transport ends the watch.
+    }
+  }
+
+  private unread(): boolean {
+    try {
+      return this.subscriber.congested?.() === true;
+    } catch {
+      return false;
     }
   }
 

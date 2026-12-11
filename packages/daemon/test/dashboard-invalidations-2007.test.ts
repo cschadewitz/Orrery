@@ -123,7 +123,7 @@ function setup(limits: Partial<typeof DASHBOARD_WATCH_LIMITS> = {}) {
   };
   /** One watcher: what it was sent, and a credential the test can change or take away. */
   const watcher = (initial: Principal) => {
-    const state = { principal: initial as Principal | undefined, reads: 0 };
+    const state = { principal: initial as Principal | undefined, reads: 0, congested: false };
     const frames: DashboardInvalidatedParams[] = [];
     const ended: string[] = [];
     const opened = hub.watch(
@@ -134,6 +134,7 @@ function setup(limits: Partial<typeof DASHBOARD_WATCH_LIMITS> = {}) {
           return state.principal;
         },
         send: (params) => void frames.push(params),
+        congested: () => state.congested,
         ended: (reason) => void ended.push(reason),
       },
       initial,
@@ -494,6 +495,20 @@ describe("what is bounded", () => {
     }
     expect(owner.watch.closed).toBe(false);
     expect(of(owner.frames, "runs")).toHaveLength(40);
+  });
+
+  it("ends the watch of a connection that has stopped reading, with one last frame", async () => {
+    const h = setup();
+    const owner = h.watcher(who("owner", PRESETS.owner.permissions));
+    await h.emit(runStarted("run-a"));
+    owner.frames.length = 0;
+    owner.state.congested = true;
+    await h.clock.advance(5000);
+    await h.emit(runStarted("run-b"), runStarted("run-c"));
+    await h.clock.advance(5000);
+    expect(owner.frames).toEqual([{ collection: "session", reason: "overflow" }]);
+    expect(owner.ended).toEqual(["overflow"]);
+    expect(h.hub.size).toBe(0);
   });
 
   it("refuses a watcher past the daemon's limit or the credential's, and takes one when another closes", async () => {
