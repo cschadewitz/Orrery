@@ -1,12 +1,7 @@
 /**
  * Agent-designed UI: the two closed catalogs of view spec v1 (#1965, protocol 2.140; incubating
- * flag `agent-ui`, ADR 0014). Spec minor 1.1 (#1976) added four sources and three kinds, each
- * marked `since: 1`: a spec uses one only when it says `spec.minor` 1 or later.
- *
- * TODO(#1976): spec 1.1 is protocol 2.145. `PROTOCOL_VERSION`, its history note in version.ts,
- * release-compatibility.json and the tests that pin the minor are deliberately not changed on
- * this branch: 2.143 (#1972) and 2.144 (#1973) join the spine first, and the bump to 2.145 is
- * made in the merge that puts this branch on top of them.
+ * flag `agent-ui`, ADR 0016). Spec minor 1.1 (#1976, protocol 2.145) added four sources and three
+ * kinds, each marked `since: 1`: a spec uses one only when it says `spec.minor` 1 or later.
  *
  * A view is a tree of components bound by name to data. Both come from here and from nowhere
  * else:

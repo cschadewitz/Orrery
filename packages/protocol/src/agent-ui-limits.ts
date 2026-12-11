@@ -1,6 +1,6 @@
 /**
  * Agent-designed UI: the limits and text rules of view spec v1 (#1965, protocol 2.140;
- * incubating flag `agent-ui`, ADR 0014).
+ * incubating flag `agent-ui`, ADR 0016).
  *
  * A view spec is untrusted input, whoever wrote it. Everything here is a bound the validator
  * (`validateUiSpec`, agent-ui-spec.ts) enforces before a spec is stored and again before it is

@@ -1,5 +1,5 @@
 /**
- * A person's comments on a view (#1972, protocol 2.143; incubating flag `agent-ui`, ADR 0014):
+ * A person's comments on a view (#1972, protocol 2.143; incubating flag `agent-ui`, ADR 0016):
  * `ui.feedback.list` whenever the daemon keeps views, and `ui.feedback.add` and
  * `ui.feedback.resolve` only on a daemon that may write.
  *

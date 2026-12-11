@@ -766,6 +766,27 @@ handle("orrery:memory.pin", (params: Parameters<DaemonClient["memoryPin"]>[0]) =
 handle("orrery:memory.declinePin", (params: Parameters<DaemonClient["memoryDeclinePin"]>[0]) =>
   client().memoryDeclinePin(params),
 );
+// The coordinator (#1883, incubating flag `coordinator`): the focused daemon's threads, offered
+// by the renderer only while `hello.methods` lists them. `client()` is the focused daemon, so a
+// thread is always read from the daemon it belongs to; the renderer fences what it holds by epoch.
+handle("orrery:coordinator.threads.list", (params: Parameters<DaemonClient["coordinatorThreadsList"]>[0]) =>
+  client().coordinatorThreadsList(params),
+);
+handle("orrery:coordinator.threads.get", (params: Parameters<DaemonClient["coordinatorThreadsGet"]>[0]) =>
+  client().coordinatorThreadsGet(params),
+);
+handle("orrery:coordinator.threads.open", (params: Parameters<DaemonClient["coordinatorThreadsOpen"]>[0]) =>
+  client().coordinatorThreadsOpen(params),
+);
+handle("orrery:coordinator.threads.close", (params: Parameters<DaemonClient["coordinatorThreadsClose"]>[0]) =>
+  client().coordinatorThreadsClose(params),
+);
+handle("orrery:coordinator.send", (params: Parameters<DaemonClient["coordinatorSend"]>[0]) =>
+  client().coordinatorSend(params),
+);
+handle("orrery:coordinator.cancelTurn", (params: Parameters<DaemonClient["coordinatorCancelTurn"]>[0]) =>
+  client().coordinatorCancelTurn(params),
+);
 // Agent-designed views (#1970): a stored revision's bindings, answered by the focused daemon
 // for this client's principal. A read; offered only while `hello.methods` lists it.
 handle("orrery:ui.data.query", (params: Parameters<DaemonClient["uiDataQuery"]>[0]) => client().uiDataQuery(params));
@@ -1233,11 +1254,14 @@ const workspace = new Workspace({
     daemonClient.subscribe({
       params: {},
       onNotification: (n) => {
+        // A replaced daemon's stream is not the focused one's: `send` tags each frame with the
+        // target's epoch now, so a late frame from the stream that was closed on a swap would
+        // otherwise reach the new daemon's screens under the new daemon's name.
+        if (workspace.client !== daemonClient) return;
         // The existing stream already validated this closed failure verdict.
-        if (workspace.client === daemonClient && n.method === "run.changed" && n.params.event === "run.failed")
-          observeDiagnostic("run", "run_failed");
+        if (n.method === "run.changed" && n.params.event === "run.failed") observeDiagnostic("run", "run_failed");
         broadcast({ kind: "notification", method: n.method, params: n.params });
-        if (fleetStarted && workspace.client === daemonClient) fleet.focusedChanged(n);
+        if (fleetStarted) fleet.focusedChanged(n);
         // The cursor the stream would resume from. A sequence number is per-run, so this
         // store-wide subscription has none and the status bar shows no event number — see
         // the note on `ConnectionMachine.sawCursor`.
