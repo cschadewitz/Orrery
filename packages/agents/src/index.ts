@@ -82,4 +82,5 @@ export * from "./claude-sdk/attestation.js";
 export * from "./claude-sdk/prewarm.js";
 export * from "./claude-sdk/usage.js";
 export * from "./claude-sdk/live-controls.js";
+export * from "./claude-sdk/tool-only.js";
 export * from "./live-controls.js";
