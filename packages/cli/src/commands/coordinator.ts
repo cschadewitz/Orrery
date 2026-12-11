@@ -5,6 +5,7 @@
  *   coordinator threads [--status open|closed] [--limit n] [--json]   your threads, newest first
  *   coordinator chat [<threadId>] [--title text] [--message text]     open or resume a thread and talk
  *   coordinator stop                                                  stop your sessions, turns and mandates
+ *   coordinator export <threadId> [--out file]                        one of your threads as text
  *
  * Every command goes over the same daemon methods the app uses (protocol 2.83), with the
  * credential this CLI presents: the workspace's local token, `ORRERY_DAEMON_TOKEN`, or the file
@@ -17,10 +18,20 @@
  * message started, by its id; a cancel the daemon refuses or cannot do is said, and the chat stops
  * following that turn rather than waiting on it.
  *
+ * An export (#1906) is built here from `coordinator.threads.get` pages and nothing else, so it holds
+ * exactly what the thread's owner can read (another principal's thread answers as not found) and no
+ * more: no tool bodies, no agent session ids, and not the model-written summary the daemon primes
+ * sessions from, which no read method returns. `--out` writes a new file with mode 0600 (only the
+ * caller can read it) and never over an existing one. On Windows a file mode sets no DACL, and the new
+ * file inherits its folder's ACL, which this CLI cannot verify is private, so `--out` is refused there
+ * before anything is read: the export goes to standard output, for the caller to put somewhere they
+ * know is private.
+ *
  * What the coordinator says is printed inert, the way the CLI prints an agent's question: under
  * Orrery's own label, each line indented, every control character shown as `?`, so agent text can
  * only be read and never act on the terminal.
  */
+import { writeFile } from "node:fs/promises";
 import readline from "node:readline";
 import { featureEnabled, OrreryError } from "@orrery/core";
 import {
@@ -41,6 +52,7 @@ import {
   type CoordinatorMessageView,
   type CoordinatorThreadResult,
   type CoordinatorThreadSummaryView,
+  type CoordinatorThreadView,
   type CoordinatorTurnView,
 } from "@orrery/protocol";
 import { daemonCall } from "../daemon-client.js";
@@ -48,13 +60,14 @@ import { inline, quoted } from "../human-input-cli.js";
 import { ORRERY_VERSION, type CommandContext } from "./index.js";
 
 export const COORDINATOR_HELP =
-  "coordinator <chat|threads|stop> ...  The daemon's coordinator agent (incubating, flag coordinator), from a terminal. Through the running daemon.";
+  "coordinator <chat|threads|stop|export> ...  The daemon's coordinator agent (incubating, flag coordinator), from a terminal. Through the running daemon.";
 
 export const COORDINATOR_USAGE = `Incubating: needs ORRERY_INCUBATING=coordinator here and on the daemon.
 
   coordinator threads [--status open|closed] [--limit n] [--json]
   coordinator chat [<threadId>] [--title text] [--message text]
   coordinator stop
+  coordinator export <threadId> [--out file]
 
 threads lists your coordinator threads on the daemon, most recently updated first.
 chat opens a new thread, or resumes the one named, prints what it holds and reads your messages
@@ -64,6 +77,10 @@ answers cancels the turn your message started (never another client's); a second
 following it.
 stop closes your live coordinator sessions, cancels your running turns and ends the mandates you
 granted; another person's are untouched. Threads stay readable.
+export prints one of your threads as text (or writes it to a new file with --out, readable only by
+you): what the daemon's thread read returns to you, nothing more. A purged thread exports with its
+content gone. --out is refused on Windows, where Orrery cannot make a file only you can read: print to
+standard output and redirect it to a folder you know is private.
 What the coordinator says is printed inert: control characters show as ?.
 --endpoint <url>, --host/--port or ORRERY_DAEMON_URL choose the daemon (default 127.0.0.1:6722).
 A remote daemon needs https and a credential holding coordinator.use: ORRERY_DAEMON_TOKEN, or
@@ -162,12 +179,127 @@ export async function coordinatorCommand(
       );
       return 0;
     }
+    case "export":
+      return exportThread(ctx, await connect(ctx, url), args[0]);
     default:
       throw new OrreryError(
         "CONFIG_INVALID",
-        `unknown coordinator command '${inline(sub)}': use chat, threads or stop`,
+        `unknown coordinator command '${inline(sub)}': use chat, threads, stop or export`,
       );
   }
+}
+
+/** Every page of the caller's thread, from the beginning: the thread as `coordinator.threads.get` gives it. */
+async function readWhole(call: Call, threadId: string): Promise<{ thread: CoordinatorThreadView; asOf: string }> {
+  let page = CoordinatorThreadResultSchema.parse(await call(COORDINATOR_THREADS_GET_METHOD, { threadId }));
+  const whole: CoordinatorThreadView = { ...page.thread };
+  const byId = <T extends { id: string }>(into: T[], more: readonly T[]) => {
+    for (const item of more) {
+      const at = into.findIndex((x) => x.id === item.id);
+      if (at < 0) into.push(item);
+      else into[at] = item;
+    }
+  };
+  whole.messages = [...page.thread.messages];
+  whole.turns = [...page.thread.turns];
+  whole.toolCalls = [...page.thread.toolCalls];
+  whole.actions = [...page.thread.actions];
+  while (!page.complete) {
+    page = CoordinatorThreadResultSchema.parse(
+      await call(COORDINATOR_THREADS_GET_METHOD, { threadId, cursor: page.nextCursor }),
+    );
+    const { messages, turns, toolCalls, actions, ...summary } = page.thread;
+    Object.assign(whole, summary);
+    // A message is written once; turns, calls and actions come again when they change.
+    const seen = new Set(whole.messages.map((m) => m.seq));
+    whole.messages.push(...messages.filter((m) => !seen.has(m.seq)));
+    byId(whole.turns, turns);
+    byId(whole.toolCalls, toolCalls);
+    byId(whole.actions, actions);
+  }
+  whole.messages.sort((a, b) => a.seq - b.seq);
+  return { thread: whole, asOf: page.asOf };
+}
+
+/**
+ * A thread as plain text: a header, the conversation in journal order, then the tool calls and
+ * actions as the journal keeps them (names, outcomes, digests and identifiers, never bodies). Every
+ * piece of text that came from a person, the model or a tool is printed inert.
+ */
+export function threadExportText(thread: CoordinatorThreadView, asOf: string): string {
+  const lines: string[] = [
+    `Orrery coordinator thread ${thread.id}${thread.title ? `: ${inline(thread.title)}` : ""}`,
+    `Owner: ${inline(thread.owner)}`,
+    `Status: ${thread.status}; opened ${thread.openedAt}${thread.closedAt ? `; closed ${thread.closedAt}` : ""}${thread.purgedAt ? `; purged ${thread.purgedAt}` : ""}`,
+    `Exported ${asOf} from the daemon's thread read. The coordinator's messages are model output, not a record.`,
+  ];
+  if (thread.purgedAt)
+    lines.push("", "This thread's content was purged after retention: only its id, owner and times are left.");
+  lines.push("", `Conversation (${thread.messages.length} ${thread.messages.length === 1 ? "message" : "messages"}):`);
+  for (const message of thread.messages)
+    lines.push(
+      "",
+      `#${message.seq} ${message.at} ${message.role === "agent" ? "coordinator (model-written)" : "person"}:`,
+      quoted(message.text),
+    );
+  const turns = [...thread.turns].sort((a, b) => a.startedAt.localeCompare(b.startedAt));
+  const unusual = turns.filter((t) => t.status !== "completed");
+  if (unusual.length) {
+    lines.push("", "Turns that did not complete:");
+    for (const t of unusual)
+      lines.push(`  ${inline(t.id)} ${t.status}${t.code ? ` (${inline(t.code)})` : ""}, started ${t.startedAt}`);
+  }
+  if (thread.toolCalls.length) {
+    lines.push("", "Tool calls (digests and identifiers only):");
+    for (const c of [...thread.toolCalls].sort((a, b) => a.calledAt.localeCompare(b.calledAt))) {
+      const result = c.result
+        ? `${c.result.outcome}${c.result.code ? ` (${inline(c.result.code)})` : ""}`
+        : "no result";
+      const refs = [...c.refs, ...(c.result?.refs ?? [])];
+      lines.push(
+        `  ${c.calledAt} ${inline(c.tool)}: ${result}; args ${c.argsDigest}${refs.length ? `; refs ${refs.map(inline).join(", ")}` : ""}`,
+      );
+    }
+  }
+  if (thread.actions.length) {
+    lines.push("", "Actions:");
+    for (const a of [...thread.actions].sort((x, y) => x.proposedAt.localeCompare(y.proposedAt)))
+      lines.push(
+        `  ${a.proposedAt} ${inline(a.tool)} (${a.effect}): ${a.status}${a.outcome ? `, ${a.outcome}` : ""}${a.decidedBy ? `; decided by ${inline(a.decidedBy)}` : ""}${a.note ? `; note: ${inline(a.note)}` : ""}`,
+      );
+  }
+  return `${lines.join("\n")}\n`;
+}
+
+/**
+ * Refuses `--out` where a new file cannot be made readable only by the caller. POSIX: mode 0600 on a
+ * file created exclusively does that. Windows: the mode sets only the read-only attribute and the file
+ * inherits its folder's ACL, which is not verified here, so no destination is trusted.
+ */
+export function refuseUnsafeExportOut(platform: NodeJS.Platform = process.platform): void {
+  if (platform === "win32")
+    throw new OrreryError(
+      "CONFIG_INVALID",
+      "--out is not available on Windows: Orrery cannot make a file there that only you can read. Leave out --out to print the export, and redirect it to a folder you know is private.",
+    );
+}
+
+async function exportThread(ctx: CommandContext, call: Call, threadId: string | undefined): Promise<number> {
+  if (!threadId) throw new OrreryError("CONFIG_INVALID", "name the thread to export: coordinator export <threadId>");
+  const out = str(ctx, "out");
+  // Before the thread is read: nothing of it is fetched for a destination that would not be private.
+  if (out !== undefined) refuseUnsafeExportOut();
+  const { thread, asOf } = await readWhole(call, threadId);
+  const text = threadExportText(thread, asOf);
+  if (out === undefined) {
+    ctx.out(text.replace(/\n$/, ""));
+    return 0;
+  }
+  // A new file, readable only by the caller (POSIX; Windows was refused above): an export never
+  // replaces a file or widens who reads it.
+  await writeFile(out, text, { encoding: "utf8", mode: 0o600, flag: "wx" });
+  ctx.out(`exported ${thread.id} to ${inline(out)}`);
+  return 0;
 }
 
 async function threads(ctx: CommandContext, call: Call): Promise<number> {

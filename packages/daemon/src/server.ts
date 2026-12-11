@@ -82,6 +82,7 @@ import {
   CoordinatorDispatchLapsed,
   CoordinatorGateway,
   CoordinatorHost,
+  CoordinatorMemory,
   CoordinatorService,
   COORDINATOR_READ_PERMISSIONS,
   inProcessToolTransport,
@@ -91,6 +92,8 @@ import {
   type CoordinatorAuthorityCheck,
   type CoordinatorExecute,
   type CoordinatorInvoke,
+  type CoordinatorMemoryAuthority,
+  type CoordinatorMemoryOptions,
   type CoordinatorServiceConfig,
   type CoordinatorToolTransport,
 } from "./coordinator/index.js";
@@ -222,6 +225,15 @@ export interface CoordinatorServiceSource {
   host?: (Omit<CoordinatorHostOptions, "transport"> & { transport?: CoordinatorToolTransport }) | undefined;
   updateIntervalMs?: number;
   cancelGraceMs?: number;
+  /** Purge closed threads past `coordinator.retentionDays`. False on a `--read-only` daemon. Default true. */
+  retention?: boolean;
+  retentionSweepMs?: number;
+  summaryTimeoutMs?: number;
+  /**
+   * This daemon's project memory for the coordinator (#1905): set only when the `project-memory`
+   * flag constructed the memory service. The daemon adds the credential check.
+   */
+  memory?: Omit<CoordinatorMemoryOptions, "holds"> | undefined;
 }
 
 export interface DaemonHandle {
@@ -850,6 +862,7 @@ export async function startDaemon(opts: DaemonOptions): Promise<DaemonHandle> {
     throw new OrreryError("NOT_SUPPORTED", "the daemon is not ready");
   };
   let coordinatorCurrent: CoordinatorAuthorityCheck = () => false;
+  let coordinatorMemoryHolds: CoordinatorMemoryAuthority = () => false;
   // The action gate (#1885): whether a person may act through the coordinator now, and the call an
   // approved action makes as its approver. Bound below with the table, like the reads.
   let coordinatorMayAct: CoordinatorActAuthority = () => false;
@@ -862,6 +875,14 @@ export async function startDaemon(opts: DaemonOptions): Promise<DaemonHandle> {
     if ("service" in source) {
       const svc = source.service;
       const hostOptions = svc.host;
+      // Project memory (#1905): this daemon's own service only, under the owner's current credential.
+      const memory =
+        svc.memory && featureEnabled("project-memory")
+          ? new CoordinatorMemory({
+              ...svc.memory,
+              holds: (actor, permission) => coordinatorMemoryHolds(actor, permission),
+            })
+          : undefined;
       coordinatorService = new CoordinatorService({
         journal: svc.journal,
         config: svc.config,
@@ -869,9 +890,11 @@ export async function startDaemon(opts: DaemonOptions): Promise<DaemonHandle> {
           invoke: (actor, method, params) => coordinatorInvoke(actor, method, params),
           current: (actor, method) => coordinatorCurrent(actor, method),
           approvals: () => svc.config()?.approvals,
+          memory,
           mayAct: (actor, method) => coordinatorMayAct(actor, method),
           execute: (approver, method, params, via, due) => coordinatorExecute(approver, method, params, via, due),
         }),
+        memory,
         ...(hostOptions
           ? {
               host: new CoordinatorHost({
@@ -882,6 +905,9 @@ export async function startDaemon(opts: DaemonOptions): Promise<DaemonHandle> {
           : {}),
         ...(svc.updateIntervalMs !== undefined ? { updateIntervalMs: svc.updateIntervalMs } : {}),
         ...(svc.cancelGraceMs !== undefined ? { cancelGraceMs: svc.cancelGraceMs } : {}),
+        ...(svc.retention !== undefined ? { retention: svc.retention } : {}),
+        ...(svc.retentionSweepMs !== undefined ? { retentionSweepMs: svc.retentionSweepMs } : {}),
+        ...(svc.summaryTimeoutMs !== undefined ? { summaryTimeoutMs: svc.summaryTimeoutMs } : {}),
       });
       ctx.coordinator = coordinatorService;
     } else ctx.coordinator = "model" in source ? source.model : stubCoordinatorModel(source);
@@ -956,41 +982,53 @@ export async function startDaemon(opts: DaemonOptions): Promise<DaemonHandle> {
       ...(sources.configStatus ? ["operator.config"] : []),
       ...(sources.artifact && sources.artifactRun ? ["operator.artifact"] : []),
     ];
+    /**
+     * The credential's current principal, never wider than the invocation was bound with: the
+     * coordinator's gateway binds a narrowed principal (#1881), which an operator method it calls
+     * (`operator.liveSession`, #1887) keeps. For every other caller the two hold the same grants.
+     *
+     * Refused (`AUTH_FORBIDDEN`) when anything the invocation was bound with has changed since:
+     * the principal, the credential, the resource scope or the permissions. Both the operator
+     * method's own checks (`current`) and the guarded run method it dispatches to (`invokeLegacy`)
+     * ask this, so a grant changed during an asynchronous step in between (the live-session read
+     * before a steer, #1887) is refused before dispatch, and the guarded call runs with the bound
+     * scope and permissions, never the credential's newer ones.
+     */
+    const refreshed = (invocation: MethodContext) => {
+      const binding = principalOf(invocation);
+      const credentialId = binding?.principal.credentialId;
+      if (!credentialId) throw authRequired();
+      const latest = auth.credentials.current(credentialId);
+      if (!latest.ok) throw authInvalid();
+      const permissions = new Set(
+        [...latest.principal.permissions].filter((p) => binding.principal.permissions.has(p)),
+      );
+      if (
+        latest.principal.id !== binding.principal.id ||
+        latest.principal.credentialId !== credentialId ||
+        JSON.stringify(latest.principal.scope) !== JSON.stringify(binding.principal.scope) ||
+        JSON.stringify([...permissions].sort()) !== JSON.stringify([...binding.principal.permissions].sort()) ||
+        // Only the gateway's binding may be narrower than the credential; any other must match it.
+        (binding.meta.transport !== "coordinator" && permissions.size !== latest.principal.permissions.size)
+      )
+        throw authForbidden();
+      const principal: Principal = { ...latest.principal, scope: binding.principal.scope, permissions };
+      return { principal, meta: binding.meta };
+    };
     ctx.operatorMutations = {
       async current(invocation, method) {
-        const binding = principalOf(invocation);
-        const credentialId = binding?.principal.credentialId;
-        if (!credentialId) throw authRequired();
-        const latest = auth.credentials.current(credentialId);
-        if (!latest.ok) throw authInvalid();
-        if (
-          latest.principal.id !== binding.principal.id ||
-          latest.principal.credentialId !== credentialId ||
-          JSON.stringify(latest.principal.scope) !== JSON.stringify(binding.principal.scope) ||
-          JSON.stringify([...latest.principal.permissions].sort()) !==
-            JSON.stringify([...binding.principal.permissions].sort())
-        )
-          throw authForbidden();
-        authorizer.checkOperation(latest.principal, method, true, binding.meta);
-        return bindPrincipal({ ...invocation }, latest.principal, binding.meta);
+        const { principal, meta } = refreshed(invocation);
+        authorizer.checkOperation(principal, method, true, meta);
+        return bindPrincipal({ ...invocation }, principal, meta);
       },
       async invokeLegacy(name, params, invocation, expected) {
-        const binding = principalOf(invocation);
-        const credentialId = binding?.principal.credentialId;
-        if (!credentialId) throw authRequired();
-        const latest = auth.credentials.current(credentialId);
-        if (!latest.ok) throw authInvalid();
-        if (latest.principal.id !== binding.principal.id) throw authForbidden();
-        authorizer.checkOperation(latest.principal, name, Boolean(methods[name]), binding.meta);
+        const { principal, meta } = refreshed(invocation);
+        authorizer.checkOperation(principal, name, Boolean(methods[name]), meta);
         const method = methods[name];
         if (!method) throw new OrreryError("NOT_SUPPORTED", "Operator action is unavailable");
         return method.handle(
           method.params.parse(params),
-          bindPrincipal(
-            { ...invocation, ...(expected ? { operatorDecisionTarget: expected } : {}) },
-            latest.principal,
-            binding.meta,
-          ),
+          bindPrincipal({ ...invocation, ...(expected ? { operatorDecisionTarget: expected } : {}) }, principal, meta),
         );
       },
     };
@@ -1221,6 +1259,13 @@ export async function startDaemon(opts: DaemonOptions): Promise<DaemonHandle> {
       const latest = auth.credentials.current(actor.credentialId);
       if (!latest.ok || latest.principal.id !== actor.principalId) return false;
       return authorizer.permittedMethods(coordinatorNarrowed(latest.principal), [method]).length === 1;
+    };
+    // Memory is not among the narrowed reads: its tools ask the owner's current credential for
+    // `memory.read` or `memory.write` itself (#1905). Token authentication only, like the reads.
+    coordinatorMemoryHolds = (actor, permission) => {
+      if (auth.mode !== "token" || !actor.credentialId) return false;
+      const latest = auth.credentials.current(actor.credentialId);
+      return latest.ok && latest.principal.id === actor.principalId && holds(latest.principal, permission);
     };
     coordinatorInvoke = async (actor, name, params) => {
       // Only a person's credential: a loopback daemon has no operator reads to offer anyway.

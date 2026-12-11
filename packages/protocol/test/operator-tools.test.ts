@@ -39,9 +39,11 @@ describe("operator tool registry", () => {
     for (const tool of pages) {
       expect(Object.keys((tool.input as unknown as { shape: object }).shape)).not.toContain("collection");
     }
+    // The two live session writes (#1887) each take a narrower input that the operation accepts.
+    const narrowed = ["message_agent", "set_session_control"];
     for (const tool of OPERATOR_TOOLS.filter((t) => t.operation !== "page")) {
       expect(tool.collection).toBeUndefined();
-      expect(tool.input).toBe(OPERATOR_OPERATIONS[tool.operation].input);
+      if (!narrowed.includes(tool.name)) expect(tool.input).toBe(OPERATOR_OPERATIONS[tool.operation].input);
     }
   });
 
@@ -60,7 +62,15 @@ describe("operator tool registry", () => {
     // #1875 decision 2 / ADR 0014: every answer always asks and a mandate never covers it.
     // continue_run can carry an exact durable answer in the same intent, so it always asks too.
     const askAlways = ["continue_run", "respond_to_approval", "revise_input"];
-    const ask = ["cancel_run", "reconcile_admission", "reconcile_continuation", "start_workflow", "submit_request"];
+    const ask = [
+      "cancel_run",
+      "message_agent",
+      "reconcile_admission",
+      "reconcile_continuation",
+      "set_session_control",
+      "start_workflow",
+      "submit_request",
+    ];
     const byApproval = (approval: string) =>
       OPERATOR_TOOLS.filter((t) => t.approval === approval)
         .map((t) => t.name)
@@ -161,8 +171,68 @@ describe("operator tool registry", () => {
     for (const tool of OPERATOR_TOOLS) expect(Object.isFrozen(tool)).toBe(true);
   });
 
+  it("adds the live session tools under the coordinator flag, the writes asking first (#1887)", () => {
+    const on = operatorToolsWith((flag) => flag === "coordinator");
+    expect(byName(on, "get_agent_session")).toMatchObject({
+      effect: "read",
+      approval: "auto",
+      method: "operator.liveSession",
+      flag: "coordinator",
+    });
+    for (const name of ["message_agent", "set_session_control"])
+      expect(byName(on, name)).toMatchObject({
+        effect: "message",
+        approval: "ask",
+        method: "operator.controlSession",
+        flag: "coordinator",
+      });
+    // The card shows the message exactly; nothing else in the registry is shown verbatim.
+    expect(OPERATOR_TOOLS.filter((t) => t.verbatim).map((t) => [t.name, t.verbatim])).toEqual([
+      ["message_agent", ["text"]],
+    ]);
+    const off = operatorToolsWith(() => false).map((t) => t.name);
+    for (const name of ["get_agent_session", "message_agent", "set_session_control"]) expect(off).not.toContain(name);
+    const operation = OPERATOR_OPERATIONS.controlSession.input;
+    const message = byName(on, "message_agent").input;
+    const args = { target, runId: "r", stepRunId: "s", text: "use the staging database" };
+    expect(message.safeParse(args).success).toBe(true);
+    expect(operation.safeParse(args).success).toBe(true);
+    // 16 KiB of UTF-8 at most, the existing steer bound; never empty.
+    expect(message.safeParse({ ...args, text: "x".repeat(16_384) }).success).toBe(true);
+    expect(message.safeParse({ ...args, text: "x".repeat(16_385) }).success).toBe(false);
+    expect(message.safeParse({ ...args, text: "é".repeat(8_193) }).success).toBe(false);
+    expect(message.safeParse({ ...args, text: "   " }).success).toBe(false);
+    expect(message.safeParse({ ...args, control: { kind: "model", model: "m" } }).success).toBe(false);
+    const setting = byName(on, "set_session_control").input;
+    for (const control of [
+      { kind: "model", model: "gpt-5" },
+      { kind: "effort", effort: "high" },
+      { kind: "stop-task", taskId: "t1" },
+    ]) {
+      expect(setting.safeParse({ target, runId: "r", stepRunId: "s", control }).success).toBe(true);
+      expect(operation.safeParse({ target, runId: "r", stepRunId: "s", control }).success).toBe(true);
+    }
+    // Never permission-mode, the MCP kinds, or a steer disguised as a setting, on either surface.
+    for (const control of [
+      { kind: "permission-mode", mode: "default" },
+      { kind: "mcp-reconnect", server: "x" },
+      { kind: "mcp-enabled", server: "x", enabled: false },
+      { kind: "steer", text: "hi" },
+    ]) {
+      expect(setting.safeParse({ target, runId: "r", stepRunId: "s", control }).success).toBe(false);
+      expect(operation.safeParse({ target, runId: "r", stepRunId: "s", control }).success).toBe(false);
+    }
+    // The method takes exactly one of text or control.
+    expect(operation.safeParse({ target, runId: "r", stepRunId: "s" }).success).toBe(false);
+    expect(
+      operation.safeParse({ target, runId: "r", stepRunId: "s", text: "a", control: { kind: "effort", effort: "low" } })
+        .success,
+    ).toBe(false);
+  });
+
   it("treats exactly the audited mutation aliases and their writes as non-reads", () => {
-    const audited = new Set(Object.keys(OperatorMutationContracts));
+    // `operator.controlSession` (#1887) is audited as a mutation in the daemon's inventory too.
+    const audited = new Set([...Object.keys(OperatorMutationContracts), "operator.controlSession"]);
     for (const tool of OPERATOR_TOOLS) {
       if (tool.effect !== "read") expect(audited.has(tool.method)).toBe(true);
     }
@@ -174,10 +244,12 @@ describe("operator tool registry", () => {
       [
         "cancel_run",
         "continue_run",
+        "message_agent",
         "reconcile_admission",
         "reconcile_continuation",
         "respond_to_approval",
         "revise_input",
+        "set_session_control",
         "start_workflow",
         "submit_request",
       ].sort(),

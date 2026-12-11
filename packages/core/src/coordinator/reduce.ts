@@ -28,6 +28,9 @@
  * Every time in the journal is an ISO 8601 instant with an offset (the schema refuses anything
  * else), compared as instants (`coordinatorInstant`), so these comparisons are exact.
  *
+ * The daemon may journal a model-written summary of the thread so far (`thread.summarized`), each
+ * covering more than the last; the thread keeps the latest.
+ *
  * A purged journal (coordinator/purge.ts) replays to the closed thread with its content gone.
  */
 import { OrreryError } from "../errors.js";
@@ -280,12 +283,37 @@ function apply(state: Draft, event: CoordinatorEvent): void {
       };
       break;
     }
+    case "memory.briefed": {
+      by("daemon");
+      const { turnId, sessionId, hash, entries, bytes } = event.payload;
+      inRunningTurn(turnId);
+      if (thread.turns[turnId]!.sessionId !== sessionId)
+        refuse(`turn ${turnId} belongs to session ${thread.turns[turnId]!.sessionId}`, { turnId });
+      const briefs = thread.briefs ?? [];
+      if (briefs.some((b) => b.turnId === turnId)) refuse(`turn ${turnId} was already briefed`, { turnId });
+      thread.briefs = [...briefs, { turnId, sessionId, hash, entries: entries.map((e) => ({ ...e })), bytes, at }];
+      break;
+    }
+    case "memory.withheld": {
+      by("daemon");
+      const { turnId, sessionId, hash, reason } = event.payload;
+      inRunningTurn(turnId);
+      const briefs = thread.briefs ?? [];
+      const i = briefs.findIndex((b) => b.turnId === turnId);
+      if (i < 0) refuse(`turn ${turnId} was not briefed`, { turnId });
+      const brief = briefs[i]!;
+      if (brief.sessionId !== sessionId || brief.hash !== hash)
+        refuse(`turn ${turnId} was briefed with another brief`, { turnId });
+      if (brief.withheld) refuse(`turn ${turnId}'s brief was already withheld`, { turnId });
+      thread.briefs = briefs.map((b, j) => (j === i ? { ...b, withheld: { reason, at } } : b));
+      break;
+    }
     case "action.proposed": {
       by("daemon");
-      const { actionId, callId, tool, effect, argsDigest, args, daemon, expiresAt } = event.payload;
+      const { actionId, callId, tool, effect, argsDigest, callArgsDigest, args, daemon, expiresAt } = event.payload;
       const call = thread.toolCalls[callId] ?? refuse(`no call ${callId}`, { callId });
       if (call.tool !== tool) refuse(`call ${callId} was to ${call.tool}, not ${tool}`, { callId });
-      if (call.argsDigest !== argsDigest)
+      if (call.argsDigest !== (callArgsDigest ?? argsDigest))
         refuse(`call ${callId} was made with other arguments than the action names`, { callId });
       if (time(expiresAt, "expiresAt") <= now()) refuse("an action expires after it is proposed", { actionId });
       if (call.result && call.result.outcome !== "waiting") refuse(`call ${callId} was already answered`, { callId });
@@ -388,6 +416,25 @@ function apply(state: Draft, event: CoordinatorEvent): void {
         ...(receipt !== undefined ? { receipt } : {}),
         ...(code !== undefined ? { code } : {}),
         ...(attempted !== undefined ? { attempted } : {}),
+      };
+      break;
+    }
+    case "thread.summarized": {
+      // The model wrote it; the daemon journals it, labelled as the model's.
+      by("daemon");
+      const { throughSeq, writtenBy, agentId, turnId, text } = event.payload;
+      if (throughSeq >= event.seq) refuse("a summary covers only events before it");
+      if (thread.summary && throughSeq <= thread.summary.throughSeq)
+        refuse(`a summary covers more than the last one (through #${thread.summary.throughSeq})`);
+      if (turnId !== undefined && !thread.turns[turnId]) refuse(`no turn ${turnId}`, { turnId });
+      thread.summary = {
+        seq: event.seq,
+        at,
+        throughSeq,
+        writtenBy,
+        ...(agentId !== undefined ? { agentId } : {}),
+        ...(turnId !== undefined ? { turnId } : {}),
+        text,
       };
       break;
     }

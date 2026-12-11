@@ -385,6 +385,19 @@ export const OrreryConfigSchema = z
           .max(24 * 60)
           .default(10),
         /**
+         * Once the messages a thread has not summarized yet hold this many characters, the turn
+         * that crossed it ends by asking the session's model for a summary (`thread.summarized`), and
+         * a fresh session is primed from that summary and what follows it rather than from every
+         * message. The summary is labelled as the model's, never as a record. `0`: never summarize.
+         */
+        summaryAfterChars: z.number().int().min(0).max(1_000_000).default(24_000),
+        /**
+         * A closed thread's content is purged this many days after it closed: its journal keeps only
+         * ids, owner, event types and times (`thread.redacted`). A thread with an action that is not
+         * settled is kept until it is. `0`: keep closed threads forever.
+         */
+        retentionDays: z.number().int().min(0).max(36_500).default(30),
+        /**
          * How long a proposed action waits for a person before it expires (into `expired`, never a
          * yes): 24 hours by default, at most 7 days (#1885).
          */
@@ -397,7 +410,10 @@ export const OrreryConfigSchema = z
         /**
          * What the gateway does with each side-effect class of tool. `read` runs as the thread's
          * owner (`allow`) or is not offered (`deny`). The other classes become actions that wait for
-         * a person (`ask`, the action gate, #1885) or are not offered (`deny`).
+         * a person (`ask`, the action gate, #1885) or are not offered (`deny`). The one exception,
+         * `memory_propose` (#1905, ADR 0014), is a private pending write for the owner to accept in
+         * the memory review, not an action; it is offered only under `mutate: ask`, and never under
+         * `mutate: deny`.
          */
         approvals: z
           .object({

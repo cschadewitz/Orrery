@@ -61,8 +61,20 @@ export const CoordinatorDigestSchema = z.string().regex(/^sha256:[0-9a-f]{64}$/,
 
 /** The most characters one message keeps, as the operator bounds a command (64 KiB). */
 export const COORDINATOR_MESSAGE_MAX = 65_536;
+/**
+ * The most characters one thread summary keeps (`thread.summarized`): small enough to prime a fresh
+ * session with room to spare, large enough to carry the earlier turns' facts.
+ */
+export const COORDINATOR_SUMMARY_MAX = 16_384;
 /** The most identifiers one tool call or result names (a page of rows). */
 export const COORDINATOR_REFS_MAX = 100;
+
+/** The most entries one brief record names. A brief is bounded by tokens, far below this. */
+export const COORDINATOR_BRIEF_ENTRIES_MAX = 500;
+
+/** Why a recorded brief was left out of the prompt it was composed for (`memory.withheld`). */
+export const COORDINATOR_BRIEF_WITHHELD_REASONS = ["authority", "scope", "turn-ended"] as const;
+export type CoordinatorBriefWithheldReason = (typeof COORDINATOR_BRIEF_WITHHELD_REASONS)[number];
 
 /** The most bytes of arguments one action keeps, as the gateway bounds a call (64 KiB). */
 export const COORDINATOR_ACTION_ARGS_MAX = 64 * 1024;
@@ -208,6 +220,41 @@ export const CoordinatorEventSchema = z.discriminatedUnion("type", [
    * was no body to deliver. At most one per call, after its result.
    */
   base("tool.delivered", z.object({ callId: RefId, delivery: CoordinatorToolDeliverySchema, code: Code.optional() })),
+  /**
+   * The project memory brief a fresh session of the running turn was primed with (#1905;
+   * also needs the `project-memory` flag): what it was given, as the brief's digest, the entries
+   * and revisions it held and its size in UTF-8 bytes, never its text. Written by the daemon before
+   * the prompt that carries the brief is sent; at most one per turn.
+   */
+  base(
+    "memory.briefed",
+    z.object({
+      turnId: RefId,
+      sessionId: RefId,
+      hash: CoordinatorDigestSchema,
+      entries: z
+        .array(z.object({ id: RefId, revision: RefId }).strict())
+        .max(COORDINATOR_BRIEF_ENTRIES_MAX)
+        .default([]),
+      bytes: z.number().int().nonnegative(),
+    }),
+  ),
+  /**
+   * A recorded brief was not sent after all (#1905): between its `memory.briefed` and the prompt,
+   * the owner's credential stopped holding `memory.read` or project memory was turned off
+   * (`authority`), the brief's scope changed (`scope`: its place, the private-entries rule, its
+   * budget or the person it was composed for), or the turn ended (`turn-ended`). The session was
+   * prompted without it. At most one per brief, in the turn it records.
+   */
+  base(
+    "memory.withheld",
+    z.object({
+      turnId: RefId,
+      sessionId: RefId,
+      hash: CoordinatorDigestSchema,
+      reason: z.enum(COORDINATOR_BRIEF_WITHHELD_REASONS),
+    }),
+  ),
   /** A change a tool call asked for, waiting on a person (#1885). */
   base(
     "action.proposed",
@@ -217,6 +264,12 @@ export const CoordinatorEventSchema = z.discriminatedUnion("type", [
       tool: RefId,
       effect: CoordinatorActionEffectSchema,
       argsDigest: CoordinatorDigestSchema,
+      /**
+       * When the daemon stored more than the agent's call (an answer carries the input it answers
+       * under `pending`, #1889): the digest of the call as the agent made it, which is the call's
+       * `argsDigest`. `argsDigest` then hashes the whole of `args`. Absent: they are the same.
+       */
+      callArgsDigest: CoordinatorDigestSchema.optional(),
       /**
        * The arguments `argsDigest` hashes, as the agent gave them: what the person sees and approves,
        * and what the daemon calls with. Absent only in a journal written before the gate executed
@@ -289,6 +342,27 @@ export const CoordinatorEventSchema = z.discriminatedUnion("type", [
     }),
   ),
   /**
+   * A summary of the thread through `throughSeq`, written by the coordinator's model at the daemon's
+   * request (#1906) and journaled by the daemon. `writtenBy: "model"` is the label every reader
+   * carries forward: it is the model's account of the conversation, not a record of it, and may be
+   * incomplete or wrong. A fresh session is primed from the latest summary and the messages after
+   * `throughSeq`, so a long thread does not have to fit the model's window. The messages it covers
+   * stay in the journal: a summary replaces nothing, and the journal stays the source of truth.
+   */
+  base(
+    "thread.summarized",
+    z.object({
+      /** The last journal event the summary covers: before this event, never before an earlier summary's. */
+      throughSeq: z.number().int().nonnegative(),
+      writtenBy: z.literal("model"),
+      /** The configured agent whose model wrote it (`coordinator.agent`). */
+      agentId: z.string().min(1).max(256).optional(),
+      /** The turn whose session wrote it. */
+      turnId: RefId.optional(),
+      text: z.string().min(1).max(COORDINATOR_SUMMARY_MAX),
+    }),
+  ),
+  /**
    * An event a purge emptied, in the place of the event it was: same `id`, `seq`, `at`, so the
    * journal stays gap-free. The opening keeps the thread's id and owner (and the owner as its
    * writer); every other redacted event keeps only its id, sequence number, time and the type it
@@ -317,10 +391,13 @@ export const CoordinatorEventSchema = z.discriminatedUnion("type", [
           "tool.called",
           "tool.result",
           "tool.delivered",
+          "memory.briefed",
+          "memory.withheld",
           "action.proposed",
           "action.decided",
           "action.started",
           "action.executed",
+          "thread.summarized",
         ]),
         purgedAt: CoordinatorTimeSchema,
       }),
@@ -427,6 +504,19 @@ export interface CoordinatorAction {
   readonly attempted?: boolean;
 }
 
+/** The latest summary of a thread (`thread.summarized`): model-written, never a record. */
+export interface CoordinatorThreadSummary {
+  /** The journal sequence number of the `thread.summarized` event. */
+  readonly seq: number;
+  readonly at: string;
+  /** The last event it covers. */
+  readonly throughSeq: number;
+  readonly writtenBy: "model";
+  readonly agentId?: string;
+  readonly turnId?: string;
+  readonly text: string;
+}
+
 /** A thread as its journal folds: the conversation, its turns, tool calls and actions. */
 export interface CoordinatorThread {
   readonly id: string;
@@ -445,4 +535,23 @@ export interface CoordinatorThread {
   readonly runningTurn?: string;
   readonly toolCalls: Readonly<Record<string, CoordinatorToolCall>>;
   readonly actions: Readonly<Record<string, CoordinatorAction>>;
+  /** The latest model-written summary, if one was made. Never part of a purged thread. */
+  readonly summary?: CoordinatorThreadSummary;
+  /**
+   * The memory briefs fresh sessions were primed with (#1905), in journal order: digests and entry
+   * revisions only. The journal's record, not part of the wire view.
+   */
+  readonly briefs?: readonly CoordinatorBrief[];
+}
+
+/** One `memory.briefed` record: which turn's session was given which brief, by digest. */
+export interface CoordinatorBrief {
+  readonly turnId: string;
+  readonly sessionId: string;
+  readonly hash: string;
+  readonly entries: readonly { readonly id: string; readonly revision: string }[];
+  readonly bytes: number;
+  readonly at: string;
+  /** Set by `memory.withheld`: the brief was recorded, then left out of the prompt. */
+  readonly withheld?: { readonly reason: CoordinatorBriefWithheldReason; readonly at: string };
 }
