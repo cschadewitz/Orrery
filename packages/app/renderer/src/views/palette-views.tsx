@@ -13,7 +13,9 @@
  * What was read belongs to the daemon and the grant it was read under
  * (`chrome/use-connection-scope.ts`): on another daemon or under another grant it is read again,
  * and an answer that lands after the move offers nothing, so one daemon's views are never rows
- * in the palette of the next.
+ * in the palette of the next. The read names that scope as the binding it expects, so the main
+ * process refuses it when it is already on another connection, and an answer read on another
+ * offers nothing either (`use-views.ts`).
  */
 import { useCallback, useEffect, useRef, type JSX } from "react";
 import type { UiViewSummary } from "@orrery/protocol";
@@ -21,6 +23,7 @@ import { readConnectionScope } from "../chrome/use-connection-scope.js";
 import { useNotifications } from "../notifications-context.js";
 import { usePaletteSource } from "../palette/sources.js";
 import { viewUrl } from "../route-table.js";
+import { readOn } from "./use-views.js";
 
 export interface PaletteViewsProps {
   /** Open an `orrery://` URL: `App`'s `navigate`, which is the route table. */
@@ -52,7 +55,8 @@ export function PaletteViews({ onOpen }: PaletteViewsProps): JSX.Element | null 
         if (pinned.current?.scope !== scope) {
           const read = {
             scope,
-            views: list({ pinned: true }).then((result) => {
+            views: list({ pinned: true, expected: scope }).then((answer) => {
+              const result = readOn(answer, scope);
               // A failed read is not remembered: the next time the palette asks, it asks again.
               if (!result.ok && pinned.current === read) pinned.current = undefined;
               return result.ok ? result.result.views : [];

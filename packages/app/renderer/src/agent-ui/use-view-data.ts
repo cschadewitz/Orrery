@@ -29,6 +29,15 @@
  *   lands after the move is dropped, judged against where the bridge is *now*
  *   (`readScope`), not where React last saw it. Only a transient loss of the same daemon
  *   under the same grant keeps rows as the last known.
+ * - **A read names the connection it is for, and an answer is drawn only if it was read on
+ *   that one.** This window hears of a switch, or of a new grant, by a pushed update, so the
+ *   main process can already be on the next connection when a read leaves here. Every read
+ *   therefore carries the scope as the binding it `expected`: the main process refuses it
+ *   before asking any daemon unless that is the connection of the moment
+ *   (`main/ui-binding.ts`). And the answer's own `binding`, the connection the main process
+ *   read it on, must be the scope asked under; an answer that names another, or none, is not
+ *   this view's and is treated as a read that failed. So a valid answer from the next daemon
+ *   is never drawn under the last one's scope, whatever this window has or has not heard.
  * - **A refusal of access holds nothing.** When the daemon refuses the call itself for want
  *   of access (an authentication refusal, or the method gone), the rows read before it are
  *   let go, not kept as the last known: the block says there is no access. An answer that
@@ -39,12 +48,15 @@
  */
 import { useEffect, useMemo, useRef, useState } from "react";
 import { AUTH_ERROR_CODES, type ProtocolError, type UiDataQueryParams, type UiDataQueryResult } from "@orrery/protocol";
-import type { BridgeResult } from "../../../src/bridge.js";
+import type { BridgeResult, UiBound, UiRead } from "../../../src/bridge.js";
 import { useNotifications } from "../notifications-context.js";
 import { readAnswer, type BindingState, type ViewData } from "./view-data.js";
 
-/** `window.orrery.ui.data.query`, or a canned stand-in for it. */
-export type ViewDataQuery = (params: UiDataQueryParams) => Promise<BridgeResult<UiDataQueryResult>>;
+/**
+ * `window.orrery.ui.data.query`, or a canned stand-in for it: asked with the binding of the
+ * connection the view is shown under (`expected`), answered with the one it was read on.
+ */
+export type ViewDataQuery = (params: UiRead<UiDataQueryParams>) => Promise<BridgeResult<UiBound<UiDataQueryResult>>>;
 
 /** The least time between two asks for one binding. */
 export const REFRESH_INTERVAL_MS = 1000;
@@ -65,6 +77,13 @@ export interface ViewDataFeedOptions {
   /** The binding ids of the revision's spec. */
   readonly bindings: readonly string[];
   readonly query: ViewDataQuery;
+  /**
+   * The connection this feed reads for (the daemon, and the app's grant on it), as the binding
+   * the main process knows it by (`useConnectionScope()`). Sent with every read, so the main
+   * process refuses one started for another connection than it is on; and an answer whose own
+   * `binding` is not this one is not drawn.
+   */
+  readonly expected: string;
   /** Called with the whole of the view's data each time any of it changes. */
   readonly onChange: (data: ViewData) => void;
   /**
@@ -179,17 +198,26 @@ export class ViewDataFeed {
       this.asking.add(id);
       this.asked.set(id, now);
     }
-    const { viewId, revision, bindings, query } = this.options;
-    let answer: BridgeResult<UiDataQueryResult> | undefined;
+    const { viewId, revision, bindings, query, expected } = this.options;
+    let answer: BridgeResult<UiBound<UiDataQueryResult>> | undefined;
     try {
       /* Every binding is the query's default: name them only when asking for some. */
-      answer = await query({ viewId, revision, ...(ids.length === bindings.length ? {} : { bindings: [...ids] }) });
+      answer = await query({
+        viewId,
+        revision,
+        ...(ids.length === bindings.length ? {} : { bindings: [...ids] }),
+        expected,
+      });
     } catch {
       answer = undefined;
     }
     for (const id of ids) this.asking.delete(id);
     /* Answered across a move of daemon or grant: not this connection's to show. */
     if (this.moved()) return;
+    /* Read on another connection than the one asked for (the main process had moved on and
+       this window had not heard), or on one it did not name: not this view's, whatever it
+       holds. A read that failed; the scope's own move, when it is heard, reads again. */
+    if (answer?.ok === true && answer.result.binding !== expected) answer = undefined;
 
     if (answer?.ok !== true) {
       const lost = answer === undefined ? undefined : accessLost(answer.error);
@@ -227,7 +255,8 @@ export interface UseViewDataOptions {
   live: boolean;
   /**
    * The connection the view is shown under, as an opaque key: the daemon, and the app's grant
-   * on it (`useConnectionScope()`). Data is held beside it and never shown under another.
+   * on it (`useConnectionScope()`). Data is held beside it and never shown under another. It
+   * is sent with every read as the binding expected, and an answer read on another is dropped.
    */
   scope: string;
   /**
@@ -276,6 +305,7 @@ export function useViewData({
       revision,
       bindings: ids,
       query,
+      expected: scope,
       onChange: (data) => setHeld({ owner, data }),
       current: () => reading.current === undefined || reading.current() === scope,
     });

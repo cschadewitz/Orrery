@@ -21,7 +21,7 @@
  * dropped rather than folded into the comments now on screen.
  */
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { act, cleanup, fireEvent, screen, waitFor, within } from "@testing-library/react";
+import { act, cleanup, fireEvent, renderHook, screen, waitFor, within } from "@testing-library/react";
 import {
   UI_FEEDBACK_ADD_METHOD,
   UI_FEEDBACK_LIST_METHOD,
@@ -30,6 +30,8 @@ import {
   validateUiSpec,
 } from "@orrery/protocol";
 import { outlineOf } from "../src/agent-ui/outline.js";
+import { connectionScopeOf } from "../src/chrome/use-connection-scope.js";
+import { useViewFeedback } from "../src/views/use-view-feedback.js";
 import { coordinatorUrl } from "../src/route-table.js";
 import type { UiFeedbackListResult, UiFeedbackResult } from "@orrery/protocol";
 import type { BridgeResult } from "../../src/bridge.js";
@@ -687,16 +689,30 @@ describe("compare", () => {
 });
 
 /**
- * A synthetic switch (#1972 review). The fake bridge keeps the main process's half of the fence
- * (`main/ui-binding.ts`): `rebind` is the main process on another daemon or grant, and a pushed
- * connection snapshot with another `authority` is this window hearing of it.
+ * A synthetic switch (#1972 review). The fake bridge runs the main process's half of the fence,
+ * the real module (`main/ui-binding.ts`): `rebind` is the main process on another daemon or
+ * grant, and a pushed connection snapshot with another `authority` is this window hearing of it.
  */
 describe("comments across a switch of daemon or grant", () => {
-  /** A new grant. `main` is the main process moving, `heard` the window hearing of it. */
+  /** The grant the main process is on: it moves first, and the window hears of it after. */
+  let mainGrant = 1;
+  beforeEach(() => {
+    mainGrant = 1;
+  });
+  /**
+   * A new grant, on the same daemon. `main` is the main process moving, `heard` the window
+   * hearing of it. The main process stays on the grant it was last moved to.
+   */
   function regrant(authority: number, { main = true, heard = true }: { main?: boolean; heard?: boolean } = {}): void {
-    if (main) fake.rebind(`grant-${authority}`);
+    if (main) mainGrant = authority;
+    fake.rebind({ authority: mainGrant });
     if (heard) act(() => fake.connect({ ...fake.connection, authority }));
   }
+  /** The second grant on the daemon these tests mount, as a binding. */
+  const SECOND_GRANT = connectionScopeOf(0, 2);
+  const flush = async (): Promise<void> => {
+    for (let turn = 0; turn < 5; turn++) await Promise.resolve();
+  };
   /** A call the test answers by hand, one at a time. */
   function byHand<T>() {
     const pending: ((answer: BridgeResult<T>) => void)[] = [];
@@ -764,30 +780,88 @@ describe("comments across a switch of daemon or grant", () => {
       viewId: ACTIVE_ID,
       revision: 2,
       text: "Still too wide.",
-      binding: "grant-2",
+      binding: SECOND_GRANT,
     });
   });
 
-  it("keeps a draft's binding from its first character, and begins again once it is emptied", async () => {
+  it("never takes up a grant this window has not heard of: emptied and begun again, a draft is still the old grant's", async () => {
     mount();
     await openActive();
     await comment();
     fireEvent.change(field(), { target: { value: "One" } });
-    /* The open view is read again under another binding while the draft stands (the daemon said
-       who it is; the main process moved): the draft still belongs to the one it was begun under. */
-    fake.rebind("grant-2");
-    act(() => store.propose(ACTIVE_ID, commentedSpecs().third));
-    await waitFor(() => expect(calls(UI_FEEDBACK_LIST_METHOD).length).toBeGreaterThan(1));
+    /* The main process moves to a new grant on the same daemon, and this window has not heard.
+       The daemon says the view changed: whatever is read again in that interval names the old
+       grant, so nothing on screen comes to carry the new one. */
+    const reads = () => [UI_FEEDBACK_LIST_METHOD, "ui.views.list", "ui.views.get"].map((m) => calls(m).length);
+    const before = reads();
+    regrant(2, { heard: false });
+    await act(async () => {
+      store.propose(ACTIVE_ID, commentedSpecs().third);
+      await flush();
+    });
+    expect(reads()).toEqual(before);
+
     fireEvent.change(field(), { target: { value: "One more" } });
     fireEvent.submit(composer());
     await waitFor(() => expect(said()).toContain("Could not add the comment: the connection to the daemon changed"));
     expect(calls(UI_FEEDBACK_ADD_METHOD).at(-1)).toMatchObject({ text: "One more", binding: FAKE_UI_BINDING });
-    /* Emptied and begun again, it is bound to what is on screen now. */
+
+    /* Emptied and begun again, with the window still on the old grant: it is bound to that same
+       grant, not to the one the main process is on, and is refused again. */
     fireEvent.change(field(), { target: { value: "" } });
     fireEvent.change(field(), { target: { value: "Begun again" } });
     fireEvent.submit(composer());
-    await waitFor(() => expect(texts(rowsUnder("Open"))).toContain("Begun again"));
-    expect(calls(UI_FEEDBACK_ADD_METHOD).at(-1)).toMatchObject({ text: "Begun again", binding: "grant-2" });
+    await waitFor(() => expect(calls(UI_FEEDBACK_ADD_METHOD)).toHaveLength(2));
+    expect(calls(UI_FEEDBACK_ADD_METHOD).at(-1)).toMatchObject({ text: "Begun again", binding: FAKE_UI_BINDING });
+    await waitFor(() => expect(said()).toContain("Could not add the comment: the connection to the daemon changed"));
+    expect(store.find(ACTIVE_ID)!.feedback).toHaveLength(4);
+    expect(field().value).toBe("Begun again");
+
+    /* The window hears of the new grant: same daemon, and the draft is discarded all the same. */
+    regrant(2, { main: false });
+    await waitFor(() => expect(field().value).toBe(""));
+    await waitFor(() => expect(rowsUnder("Open")).toHaveLength(3));
+    expect(said()).toBe("");
+    /* Nothing of it is left to send: a press now sends no comment under the new grant. */
+    fireEvent.submit(composer());
+    await act(flush);
+    expect(calls(UI_FEEDBACK_ADD_METHOD)).toHaveLength(2);
+    expect(store.find(ACTIVE_ID)!.feedback).toHaveLength(4);
+
+    /* A comment typed under the new grant is the new grant's. */
+    fireEvent.change(field(), { target: { value: "Typed under the new grant" } });
+    fireEvent.submit(composer());
+    await waitFor(() => expect(texts(rowsUnder("Open"))).toContain("Typed under the new grant"));
+    expect(calls(UI_FEEDBACK_ADD_METHOD).at(-1)).toMatchObject({
+      text: "Typed under the new grant",
+      binding: SECOND_GRANT,
+    });
+  });
+
+  it("sends no comment under a binding that is not this window's own connection", async () => {
+    fake = installBridge({});
+    teardown.push(fake.install());
+    store = installViews(fake, seedCommented());
+    const hook = renderHook(() => useViewFeedback(ACTIVE_ID, 1, true, true));
+    await waitFor(() => expect(hook.result.current.state.phase).toBe("ready"));
+    const params = { viewId: ACTIVE_ID, revision: 2, text: "Too wide." };
+    /* A draft that somehow carried the grant the main process is on, which this window is not. */
+    fake.rebind({ authority: 2 });
+    let taken = true;
+    await act(async () => {
+      taken = await hook.result.current.add(params, SECOND_GRANT);
+    });
+    expect(taken).toBe(false);
+    expect(feedbackWrites()).toEqual([]);
+    expect(hook.result.current.refusal).toContain("the connection to the daemon changed");
+    /* And none with no binding at all. */
+    await act(async () => {
+      taken = await hook.result.current.add(params, undefined);
+    });
+    expect(taken).toBe(false);
+    expect(feedbackWrites()).toEqual([]);
+    expect(store.find(ACTIVE_ID)!.feedback).toHaveLength(4);
+    hook.unmount();
   });
 
   it("has a resolve from a screen read under the old grant refused, with nothing resolved", async () => {
@@ -817,7 +891,7 @@ describe("comments across a switch of daemon or grant", () => {
     /* A re-read is out under the old grant when the grant moves. */
     act(() => store.propose(ACTIVE_ID, commentedSpecs().third));
     await waitFor(() => expect(pending).toHaveLength(1));
-    regrant(2, { main: false });
+    regrant(2);
     await waitFor(() => expect(pending).toHaveLength(2));
     expect(document.querySelectorAll(".orrery-views__comment")).toHaveLength(0);
 
@@ -825,9 +899,13 @@ describe("comments across a switch of daemon or grant", () => {
       ok: true,
       result: { view: store.find(ACTIVE_ID)!.summary, feedback: [{ ...first, text }], asOf: VIEWS_AS_OF },
     });
+    /* As if the main process had handed the old grant's answer over: this window drops it itself. */
+    fake.rebind({ authority: 1 });
     await settle(() => pending[0]!(answer("From the old grant.")));
+    await act(flush);
     expect(screen.queryByText("From the old grant.")).toBeNull();
     expect(document.querySelectorAll(".orrery-views__comment")).toHaveLength(0);
+    fake.rebind({ authority: 2 });
     await settle(() => pending[1]!(answer("From this grant.")));
     await waitFor(() => expect(texts(rowsUnder("Open"))).toEqual(["From this grant."]));
   });
