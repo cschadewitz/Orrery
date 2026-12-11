@@ -98,7 +98,7 @@ Reads over the daemon (protocol 2.79 and 2.80, incubating):
 | `triggers.get` | `triggers.read` | One binding with its lanes. Each lane shows its most recent batches, the events in each by id, the dispatch receipt (operation, admission, run) and each effect with its outcome. |
 | `triggers.changed` | `triggers.read` | A notification that a binding, its source, a lane or an effect changed. It carries ids only. |
 | `intake.list` | `triggers.read` | One binding's intake observations in journal order, paged by `observationSeq`. Envelopes only: ids, actor, observed head, content digest, state and reason. |
-| `intake.get` | `triggers.read` | One observation. With `payload: true` it also returns the feedback text, which needs `artifacts.read` as well. The text is untrusted data. |
+| `intake.get` | `triggers.read` | One observation. With `payload: true` it also returns the feedback text, which needs `artifacts.read` as well, on the credential as it stands when the text is answered. The text is untrusted data. |
 
 Both answers are bounded on the wire: each encodes to at most 256 KiB of JSON, whatever the
 stores hold. `triggers.list` pages bindings by id (`cursor`, `limit`, `nextCursor`), and

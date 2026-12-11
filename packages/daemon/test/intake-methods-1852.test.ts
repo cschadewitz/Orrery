@@ -6,7 +6,7 @@
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { INTAKE_READ_METHODS, IntakeGetResultSchema, IntakeListResultSchema, PROTOCOL_VERSION } from "@orrery/protocol";
-import { ReadModel, startDaemon } from "@orrery/daemon";
+import { ReadModel, intakeModel, startDaemon } from "@orrery/daemon";
 import { CredentialStore, OwnershipStore, orchestratorResolver } from "../src/auth/index.js";
 import { emptyFixture } from "./fixture.js";
 import { fakeIntakeSource, observation } from "./triggers-fixture.js";
@@ -23,7 +23,7 @@ afterEach(async () => {
 
 function journal() {
   return fakeIntakeSource({
-    bindings: ["fb_widgets", "fb_empty"],
+    bindings: { fb_widgets: 7001, fb_empty: 7005 },
     events: [
       observation(0, { state: "baseline", payloadRef: undefined }),
       observation(1),
@@ -170,6 +170,95 @@ describe("intake.get", () => {
     });
     await credentials.revoke(coordinator.credential.id);
     expect((await call(coordinator.token, "intake.get", params)).ok).toBe(false);
+  });
+
+  describe("with the text in flight", () => {
+    const params = { bindingId: "fb_widgets", eventId: "fev_1", payload: true };
+    /** Start a text read, wait until protected storage is being read, change something, then let it finish. */
+    async function racing(change: (ctx: Awaited<ReturnType<typeof setup>>) => Promise<unknown> | unknown) {
+      const ctx = await setup();
+      const gate = ctx.fake.hold();
+      const answer = ctx.call(ctx.coordinator.token, "intake.get", params);
+      await gate.entered;
+      await change(ctx);
+      gate.release();
+      const settled = await answer;
+      expect(JSON.stringify(settled)).not.toContain(TEXT);
+      return settled;
+    }
+
+    it("sends nothing once the credential is revoked during the read", async () => {
+      expect(
+        await racing(({ credentials, coordinator }) => credentials.revoke(coordinator.credential.id)),
+      ).toMatchObject({ ok: false, error: { code: "AUTH_FORBIDDEN" } });
+    });
+
+    it("sends nothing once the binding is unenrolled, or bound to another repository, during the read", async () => {
+      expect(await racing(({ fake }) => fake.unbind("fb_widgets"))).toMatchObject({
+        ok: false,
+        error: { code: "TRIGGER_NOT_FOUND" },
+      });
+      expect(await racing(({ fake }) => fake.rebind("fb_widgets", 7999))).toMatchObject({
+        ok: false,
+        error: { code: "TRIGGER_NOT_FOUND" },
+      });
+    });
+
+    it("sends nothing once the observation changed during the read", async () => {
+      expect(
+        await racing(({ fake }) =>
+          fake.replace(observation(1, { state: "tombstoned", reason: "event-deleted", payloadRef: undefined })),
+        ),
+      ).toMatchObject({ ok: false, error: { code: "REVISION_STALE" } });
+    });
+
+    it("answers the text when nothing moved, and envelopes never wait on protected storage", async () => {
+      const { call, fake, coordinator } = await setup();
+      const gate = fake.hold();
+      const answer = call(coordinator.token, "intake.get", params);
+      await gate.entered;
+      // An envelope read meanwhile neither opens protected storage nor waits for it.
+      fake.calls.length = 0;
+      expect(
+        (await call(coordinator.token, "intake.get", { bindingId: "fb_widgets", eventId: "fev_1" })).result,
+      ).toMatchObject({ event: { eventId: "fev_1" } });
+      expect(fake.calls).not.toContain("payload");
+      gate.release();
+      expect((await answer).result).toMatchObject({ payload: { state: "present", body: TEXT } });
+    });
+  });
+
+  it("refuses text the source verified against another digest, and an observation of another repository", async () => {
+    const fake = fakeIntakeSource({
+      bindings: { fb_widgets: 7001 },
+      events: [
+        observation(1),
+        observation(2, { source: { provider: "github", bindingId: "fb_widgets", repositoryId: 7002 } }),
+      ],
+      payloads: { "payloads/fev_1": { body: TEXT, contentDigest: `sha256:${"0".repeat(64)}` } },
+    });
+    const model = intakeModel({ source: fake.source, mayReadPayload: () => true });
+    await expect(
+      model.get({ bindingId: "fb_widgets", eventId: "fev_1", payload: true }, {} as never),
+    ).rejects.toMatchObject({ code: "STORE_FORMAT", details: { reason: "identity-mismatch" } });
+    await expect(model.get({ bindingId: "fb_widgets", eventId: "fev_2" }, {} as never)).rejects.toMatchObject({
+      code: "STORE_FORMAT",
+    });
+  });
+
+  it("asks for the grant again after the text is read, with nothing awaited after it", async () => {
+    let allowed = 0;
+    const fake = journal();
+    const model = intakeModel({
+      source: fake.source,
+      // Allowed when the call arrives, revoked by the time the text is in hand.
+      mayReadPayload: () => allowed++ === 0,
+    });
+    await expect(
+      model.get({ bindingId: "fb_widgets", eventId: "fev_1", payload: true }, {} as never),
+    ).rejects.toMatchObject({ code: "AUTH_FORBIDDEN" });
+    expect(fake.calls).toContain("payload");
+    expect(allowed).toBe(2);
   });
 
   it("answers an event of another binding as not found", async () => {

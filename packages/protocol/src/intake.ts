@@ -11,8 +11,9 @@
  *   observed, the content digest, the journal state and its reason. Never the text.
  * - `intake.get` (`triggers.read`): one observation. With `payload: true` it also returns the
  *   feedback text from protected storage, which needs `artifacts.read` as well (the text is what
- *   the binding's runs are given); without it the call is refused rather than answered without
- *   the text it asked for. A payload compaction removed says so (`payload: { state: "gone" }`).
+ *   the binding's runs are given), held when the text is answered and not only when the call
+ *   arrived; without it the call is refused rather than answered without the text it asked for.
+ *   A payload compaction removed says so (`payload: { state: "gone" }`).
  *
  * Both are answered from the journal and protected storage alone and never write: no consumer
  * cursor moves, nothing is marked read. The reviewer's text is untrusted data; a reader shows it

@@ -6,6 +6,8 @@
  * run, and each effect with its outcome.
  *
  * Read-only: it calls the two reads and nothing else, so it can run beside a daemon at any time.
+ * It follows every page the daemon offers (bindings by id, lanes by pull request number), each
+ * cursor strictly past the last, and says what a view left out rather than hiding it.
  * It shows ids, logins, counts and reason codes; the daemon sends no reviewer text to show.
  */
 import { OrreryError } from "@orrery/core";
@@ -77,13 +79,14 @@ function batchLines(batch: TriggerBatchView): string[] {
       ? `admission ${dispatch.operationId ? `${dispatch.operationId} ` : ""}not yet answered`
       : "not dispatched";
   return [
-    `    batch ${batch.sequence} ${short(batch.batchId)}  head ${batch.headSha.slice(0, 12)}  ${batch.events.length} event(s)  ${run}`,
+    `    batch ${batch.sequence} ${short(batch.batchId)}  head ${batch.headSha.slice(0, 12)}  ${batch.events.length + batch.omittedEvents} event(s)  ${run}`,
     ...batch.effects.map((effect) => {
       const outcome = effect.outcome ? withReason(effect.outcome.outcome, effect.outcome.reason) : "undecided";
       const target =
         effect.kind === "push" && effect.candidate ? ` ${effect.candidate.slice(0, 12)} to ${effect.ref}` : "";
       return `      ${effect.kind}${target}  ${outcome}  (${effect.effectId})`;
     }),
+    ...(batch.omittedEffects ? [`      (${batch.omittedEffects} more effect(s) not shown)`] : []),
   ];
 }
 
@@ -92,18 +95,58 @@ function laneLines(lane: TriggerLaneView, view: TriggerDetailView): string[] {
   return [
     `  PR #${lane.prNumber}  ${withReason(lane.state, lane.reason)}${pending}  round ${lane.rounds}/${view.limits.rounds}  ${lane.batchesToday}/${view.limits.batchesPerPrPerDay} today`,
     ...lane.batches.flatMap(batchLines),
+    ...(lane.olderBatches ? ["    (older batches not shown)"] : []),
   ];
 }
 
 export function detailLines(view: TriggerDetailView, asOf: string): string[] {
   return [
     ...summaryLines(view, asOf),
-    `  reviewers: ${view.reviewers.map((r) => `${r.login} (#${r.id})`).join(", ")}`,
+    `  reviewers: ${view.reviewers.map((r) => `${r.login} (#${r.id})`).join(", ")}${view.omittedReviewers ? ` and ${view.omittedReviewers} more` : ""}`,
     `  workflow:  ${view.workflowId} on agent ${view.agentId}, profile ${short(view.profileDigest)}`,
     `  baseline:  ${view.baseline ? `PRs up to #${view.baseline.maxPrNumber}, ${ago(view.baseline.completedAt, asOf)}` : "not complete"}`,
     ...view.laneViews.flatMap((lane) => laneLines(lane, view)),
-    ...(view.omittedLanes ? [`  (${view.omittedLanes} more idle or older lanes not shown)`] : []),
   ];
+}
+
+/** At most this many pages of either read: far past any workspace, and a stop for a daemon that loops. */
+const PAGES_MAX = 10_000;
+
+/** Every binding, page after page, each cursor strictly past the one before. */
+async function allTriggers(call: (method: string, params: unknown) => Promise<unknown>) {
+  const triggers: TriggerSummaryView[] = [];
+  let cursor: string | undefined;
+  let asOf = "";
+  for (let page = 0; page < PAGES_MAX; page++) {
+    const result = TriggersListResultSchema.parse(await call(TRIGGERS_LIST_METHOD, cursor ? { cursor } : {}));
+    triggers.push(...result.triggers);
+    asOf ||= result.asOf;
+    if (result.nextCursor === undefined) return { triggers, asOf };
+    if (cursor !== undefined && result.nextCursor <= cursor) break;
+    cursor = result.nextCursor;
+  }
+  throw new OrreryError("NOT_SUPPORTED", "the daemon's triggers.list pages did not end");
+}
+
+/** One binding with every lane, page after page, each cursor strictly below the one before. */
+async function wholeTrigger(call: (method: string, params: unknown) => Promise<unknown>, bindingId: string) {
+  let laneCursor: number | undefined;
+  let whole: { trigger: TriggerDetailView; asOf: string } | undefined;
+  for (let page = 0; page < PAGES_MAX; page++) {
+    const result = TriggersGetResultSchema.parse(
+      await call(TRIGGERS_GET_METHOD, { bindingId, ...(laneCursor ? { laneCursor } : {}) }),
+    );
+    if (!whole) whole = result;
+    else whole.trigger.laneViews.push(...result.trigger.laneViews);
+    const next = result.trigger.nextLaneCursor;
+    if (next === undefined) {
+      const { nextLaneCursor: _last, ...trigger } = whole.trigger;
+      return { trigger, asOf: whole.asOf };
+    }
+    if (laneCursor !== undefined && next >= laneCursor) break;
+    laneCursor = next;
+  }
+  throw new OrreryError("NOT_SUPPORTED", "the daemon's triggers.get lane pages did not end");
 }
 
 export async function triggersStatusCommand(
@@ -129,12 +172,16 @@ export async function triggersStatusCommand(
   };
   const json = ctx.flags.json === true;
   if (args[0] !== undefined) {
-    const { trigger, asOf } = TriggersGetResultSchema.parse(await call(TRIGGERS_GET_METHOD, { bindingId: args[0] }));
+    const { trigger, asOf } = await wholeTrigger(call, args[0]);
     if (json) ctx.out(JSON.stringify({ trigger, asOf }, null, 2));
     else for (const line of detailLines(trigger, asOf)) ctx.out(line);
     return 0;
   }
-  const { triggers, asOf } = TriggersListResultSchema.parse(await call(TRIGGERS_LIST_METHOD, {}));
+  const { triggers: pages, asOf } = await allTriggers(call);
+  // The daemon pages by id; a person reads them by name.
+  const triggers = pages.sort(
+    (a, b) => a.repositoryName.localeCompare(b.repositoryName) || a.bindingId.localeCompare(b.bindingId),
+  );
   if (json) ctx.out(JSON.stringify({ triggers, asOf }, null, 2));
   else if (!triggers.length) ctx.out("No repository is enrolled.");
   else for (const line of triggers.flatMap((view) => summaryLines(view, asOf))) ctx.out(line);
