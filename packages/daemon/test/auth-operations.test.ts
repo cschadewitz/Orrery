@@ -73,6 +73,7 @@ function everyAnsweredMethod(): string[] {
     },
     remotes: present,
     memory: present,
+    coordinator: present,
     triggers: present,
   };
   // Every experimental method too (`remotes.tailnetBinding` is listed only with `tailnet-hosts`).

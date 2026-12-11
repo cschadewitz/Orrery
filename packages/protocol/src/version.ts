@@ -492,7 +492,9 @@ export type ProtocolVersion = z.infer<typeof ProtocolVersionSchema>;
  * sending it. Nothing sent before is sent differently.
  */
 /**
- * 2.79 (#1852) adds the feedback-trigger reads, behind the incubating flag `feedback-triggers`:
+ * 2.79 (#1852, from the 2.78-2.82 block reserved for feedback triggers, which lands after 2.83,
+ * so the minor is not an order: a client finds these by `hello.methods`, never the minor alone)
+ * adds the feedback-trigger reads, behind the incubating flag `feedback-triggers`:
  * `triggers.list` and `triggers.get` under the new permission `triggers.read`, and the
  * `triggers.changed` notification. A second new permission, `triggers.manage`, is minted for the
  * trigger mutations that follow; nothing answers under it yet. Both are stored in a credential's
@@ -501,7 +503,19 @@ export type ProtocolVersion = z.infer<typeof ProtocolVersionSchema>;
  * and the trigger stores wired, so a 2.78 client sees nothing new and drops `triggers.changed` as
  * a method it does not know.
  */
-export const PROTOCOL_VERSION: ProtocolVersion = { major: 2, minor: 79 };
+/**
+ * 2.83 (#1880, the coordinator agent's first minor; tracking #1875) adds the coordinator's thread
+ * methods: `coordinator.threads.list`, `coordinator.threads.get` and `coordinator.tools.list`
+ * (reads), and `coordinator.threads.open`, `coordinator.threads.close`, `coordinator.send`,
+ * `coordinator.cancelTurn`, `coordinator.stop` and `coordinator.tools.call`, all under the new
+ * `coordinator.use` grant; and the `coordinator.changed` and `coordinator.update` notifications.
+ * All behind the incubating flag `coordinator`: with it off a daemon lists none of them and answers
+ * them as unknown methods, so an older client sees nothing new, and a client offers the coordinator
+ * only to a daemon whose `hello.methods` lists them. An older client drops the two notifications as
+ * methods it does not know. 2.78-2.82 are reserved for another workstream (feedback triggers)
+ * still in flight, so a daemon at 2.83 does not by that alone have them.
+ */
+export const PROTOCOL_VERSION: ProtocolVersion = { major: 2, minor: 83 };
 
 /**
  * The previous major this build still speaks, as its last minor, or `undefined` when there is
