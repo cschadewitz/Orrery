@@ -16,6 +16,8 @@ import {
   UI_DATA_QUERY_REFUSALS,
   UI_EXAMPLE_SPEC,
   UI_METHODS,
+  UI_METHOD_GRANTS,
+  UI_PROPOSER_GRANTS,
   UI_READ_METHODS,
   UI_VIEWS_DELETE_METHOD,
   UI_VIEWS_SAVE_METHOD,
@@ -26,7 +28,16 @@ import {
 } from "@orrery/protocol";
 import { InMemoryUiViewJournal } from "@orrery/store";
 import { methodsFor, startDaemon, type MethodContext } from "@orrery/daemon";
-import { CredentialStore, OPERATIONS, PRESETS, authInvalid, bindPrincipal, type Principal } from "../src/auth/index.js";
+import {
+  CredentialStore,
+  OPERATIONS,
+  PRESETS,
+  UI_OWNER_PERMISSIONS,
+  UI_PROPOSER_PERMISSIONS,
+  authInvalid,
+  bindPrincipal,
+  type Principal,
+} from "../src/auth/index.js";
 import { UiViewService } from "../src/ui/index.js";
 import { UiDataRateLimiter, uiDataAccess } from "../src/ui/data/index.js";
 import { uiDataFixture } from "./ui-data-fixture.js";
@@ -69,9 +80,14 @@ async function setup(options: { flag?: boolean; views?: boolean; stored?: { owne
   const credentials = new CredentialStore();
   const issue = async (principal: string, permissions: readonly string[], scope = PRESETS.viewer.scope) =>
     credentials.issue({ principal, permissions: [...permissions] as never, scope });
-  const VIEWS = ["ui.read", "ui.write"];
+  const VIEWS = ["ui.read", "ui.propose", "ui.manage", "ui.data.read"];
   const issued = {
     owner: await credentials.issue({ principal: "owner", preset: "owner" }),
+    /**
+     * The owner's agent: the same principal, every read a view could show, and of the view grants
+     * only a proposer's. It may read specs and propose, and may not have a view resolved.
+     */
+    proposer: await issue("owner", [...PRESETS.viewer.permissions, ...UI_PROPOSER_PERMISSIONS]),
     /** Another person who may read everything, and has views of their own. */
     other: await issue("other", [...PRESETS.viewer.permissions, ...VIEWS]),
     /** Its own runs only, and views. */
@@ -133,11 +149,19 @@ const runIds = (result: UiBindingResult | undefined): string[] =>
     .sort();
 
 describe("the method", () => {
-  it("is declared a read under ui.read, with no resource of its own", () => {
+  it("is declared a read under its own grant, ui.data.read, with no resource of its own", () => {
     expect(UI_DATA_METHODS).toEqual(["ui.data.query"]);
     expect(UI_READ_METHODS).toContain(UI_DATA_QUERY_METHOD);
     expect(UI_METHODS).toContain(UI_DATA_QUERY_METHOD);
-    expect(OPERATIONS[UI_DATA_QUERY_METHOD]).toEqual({ permission: "ui.read", resource: "none" });
+    expect(OPERATIONS[UI_DATA_QUERY_METHOD]).toEqual({ permission: "ui.data.read", resource: "none" });
+    // The viewer's grant is not the designer's: no method shares it, and a proposer does not hold it.
+    expect(UI_METHOD_GRANTS["ui.data.read"]).toEqual(["ui.data.query"]);
+    expect(UI_METHOD_GRANTS["ui.read"]).not.toContain(UI_DATA_QUERY_METHOD);
+    expect(UI_PROPOSER_GRANTS).not.toContain("ui.data.read");
+    expect(UI_PROPOSER_PERMISSIONS).not.toContain("ui.data.read");
+    expect(UI_OWNER_PERMISSIONS).toContain("ui.data.read");
+    for (const [grant, granted] of Object.entries(UI_METHOD_GRANTS))
+      for (const method of granted) expect(OPERATIONS[method]!.permission, method).toBe(grant);
     expect(DISCOVERY_ADDED_AFTER_2_36).toContain(UI_DATA_QUERY_METHOD);
     // Arrived in 2.142; the spine PRs after it move the minor on.
     expect(PROTOCOL_VERSION.major).toBe(2);
@@ -300,10 +324,44 @@ describe("a view that is not the caller's to read", () => {
     ).toBe("missing");
   });
 
-  it("is refused to a credential without ui.read, whatever else it may read", async () => {
+  it("is refused to a credential without ui.data.read, whatever else it may read", async () => {
     const { call, tokens, stored } = await setup({ stored: [{ owner: "viewer", spec: UI_EXAMPLE_SPEC }] });
     const answer = await call(tokens.viewer, UI_DATA_QUERY_METHOD, { viewId: stored[0], revision: 1 });
     expect(answer.error!.code).toBe("AUTH_FORBIDDEN");
+  });
+
+  it("is refused to a proposer at the outer method: it reads the spec and never what the view shows", async () => {
+    const { f, call, query, save, tokens, issued } = await setup();
+    // The person's view, and a draft the proposer saved itself: both are the same principal's.
+    const mine = await save(tokens.owner, UI_EXAMPLE_SPEC);
+    const proposed = await save(tokens.proposer, { ...UI_EXAMPLE_SPEC, title: "Proposed" });
+    // It holds `ui.read`: the spec, with the queries it names, is its to read.
+    for (const viewId of [mine, proposed])
+      expect((await call(tokens.proposer, "ui.views.get", { viewId })).result!["revision"]).toMatchObject({
+        spec: { data: UI_EXAMPLE_SPEC.data },
+      });
+    // It holds every grant the bindings need, so a direct read of the same rows is its own to make.
+    expect((await call(tokens.proposer, "runs.list", {})).ok).toBe(true);
+    const hello = await call(tokens.proposer, "hello", { client: "test", protocol: PROTOCOL_VERSION });
+    expect(hello.result!["methods"]).not.toContain(UI_DATA_QUERY_METHOD);
+    expect(hello.result!["methods"]).toEqual(expect.arrayContaining(["ui.views.get", "ui.views.save", "runs.list"]));
+    // The view's data is not: refused before the view is looked for, for any id, and audited.
+    for (const viewId of [mine, proposed, newId("view", f.clock.now())]) {
+      const from = f.audit.records.length;
+      const answer = await call(tokens.proposer, UI_DATA_QUERY_METHOD, { viewId, revision: 1 });
+      expect(answer.error, viewId).toMatchObject({ code: "AUTH_FORBIDDEN" });
+      expect(JSON.stringify(answer.error)).not.toContain(viewId);
+      const written = f.audit.records.slice(from);
+      expect(written).toHaveLength(1);
+      expect(written[0]).toMatchObject({
+        event: "authz.denied",
+        operation: UI_DATA_QUERY_METHOD,
+        reason: "missing-permission:ui.data.read",
+        actor: { principal: "owner", credential: issued.proposer.credential.id },
+      });
+    }
+    // The person looking at the agent's draft gets its data: the grant is the viewer's.
+    expect(ok((await query(tokens.owner, proposed)).bindings["active"]).rows!.items.length).toBeGreaterThan(0);
   });
 
   it("does not trust what was stored: a revision that is not a valid spec reads nothing", async () => {
@@ -362,7 +420,7 @@ describe("a spec can never widen access", () => {
     expect(ok(hers.bindings["steps"]).rows!.items.length).toBeGreaterThan(0);
   });
 
-  it("gives a credential that holds only ui.read a view with nothing in it", async () => {
+  it("gives a credential that holds only the view grants a view with nothing in it", async () => {
     const { f, query, tokens, save } = await setup();
     const viewId = await save(tokens.designer, UI_EXAMPLE_SPEC);
     const before = f.audit.records.length;
@@ -445,16 +503,25 @@ describe("authority that changes while a view is being answered", () => {
         },
       }),
     );
-    const run = () =>
+    const run = (transport: "socket" | "coordinator" = "socket") =>
       table[UI_DATA_QUERY_METHOD]!.handle(
         { viewId, revision: 1 },
-        bindPrincipal(f.ctx, start, { transport: "socket" }),
+        bindPrincipal(f.ctx, start, { transport }),
       ) as Promise<UiDataQueryResult>;
     return { f, state, run };
   }
   const withUi = (principal: Principal, permissions: readonly string[] = [...principal.permissions]): Principal => ({
     ...principal,
-    permissions: new Set([...permissions, "ui.read"]) as never,
+    permissions: new Set([...permissions, "ui.read", "ui.data.read"]) as never,
+  });
+
+  it("never answers the coordinator's gateway, even for a principal that holds the viewer's grant", async () => {
+    const base = (await uiDataFixture()).principals.owner;
+    const { state, run } = await live(withUi(base));
+    await expect(run("coordinator")).rejects.toMatchObject({ code: "AUTH_FORBIDDEN" });
+    // Nothing was read for it, and the same principal's own client is answered.
+    expect(state.reads).toEqual([]);
+    expect(Object.keys((await run()).bindings).length).toBeGreaterThan(0);
   });
 
   it("stops reading when the credential is revoked, and answers nothing read so far", async () => {
@@ -480,11 +547,16 @@ describe("authority that changes while a view is being answered", () => {
     expect(state.reads).toHaveLength(1);
   });
 
-  it("ends the call when the credential loses ui.read or comes to name someone else", async () => {
+  it("ends the call when the credential loses ui.data.read or comes to name someone else", async () => {
     const base = (await uiDataFixture()).principals.owner;
     const lost = await live(withUi(base));
     lost.state.current = () => (lost.state.reads.length >= 1 ? base : withUi(base));
     await expect(lost.run()).rejects.toMatchObject({ code: "AUTH_FORBIDDEN" });
+    // Narrowed to a proposer's grants under the call: `ui.read` alone does not keep it going.
+    const narrowed = await live(withUi(base));
+    const proposer = { ...base, permissions: new Set([...base.permissions, "ui.read", "ui.propose"]) as never };
+    narrowed.state.current = () => (narrowed.state.reads.length >= 1 ? proposer : withUi(base));
+    await expect(narrowed.run()).rejects.toMatchObject({ code: "AUTH_FORBIDDEN" });
     const renamed = await live(withUi(base));
     renamed.state.current = () =>
       renamed.state.reads.length >= 1 ? { ...withUi(base), id: "somebody-else" } : withUi(base);

@@ -119,9 +119,10 @@ kept as data: `owner` (the principal whose credential saved it; another principa
 as one that does not exist), `title`, `status` (`draft` until its owner keeps it, then `kept`),
 `pinned`, `currentRevision` (what the owner sees; only their own call moves it),
 `latestRevision`, `revisions` and `feedback`. A revision has a `number` from 1, the `spec` as
-canonical JSON text with its `digest` (`sha256:…`), the `author` the daemon recorded
-(`{kind: person, principal}`, `{kind: agent, principal, via?}` for a tool surface, or
-`{kind: system}`), `at` and an optional `note`. Core treats the spec as opaque sealed JSON
+canonical JSON text with its `digest` (`sha256:…`), the `author` the daemon recorded from the
+call it verified (`{kind: person, principal, credentialId?}` for a call with the owner's
+authority, `{kind: agent, principal, credentialId?, via?}` for one that may only propose, or
+`{kind: system}`; never a claim from the request), `at` and an optional `note`. Core treats the spec as opaque sealed JSON
 (`ui-view/spec.ts`): its schema is `@orrery/protocol`'s view spec, which the daemon validates
 before every append and again on read.
 
@@ -141,7 +142,8 @@ bounds: 100 views, 20 drafts, and a draft removed 14 days after it last changed.
 A comment in `feedback` (#1972) is the owner's own: its `id` is the id of the
 `view.feedback.added` event that recorded it, and it has the `revision` it was written on, an
 optional `nodeId` (a node of that revision's spec, which the service checks; the whole view when
-absent), `text` of at most 1000 characters, `author` (always a person), `at`, `addressedIn`
+absent), `text` of at most 1000 characters, `author` (always a person: the service writes one
+only for a call with the owner's authority, and the reducer refuses any other author), `at`, `addressedIn`
 (the latest revision whose `view.revised` named it in `addresses`) and `resolvedAt`. It is open
 until its owner resolves it; a revision that addresses it leaves it open. A view holds 200
 comments: past that the oldest resolved one is dropped, and a new one is refused while all are
