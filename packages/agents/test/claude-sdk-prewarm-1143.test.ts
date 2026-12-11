@@ -108,8 +108,9 @@ function alive(pid: number): boolean {
   try {
     const stat = readFileSync(`/proc/${pid}/stat`, "utf8");
     return stat.slice(stat.lastIndexOf(")") + 2, stat.lastIndexOf(")") + 3) !== "Z";
-  } catch {
-    return true;
+  } catch (error) {
+    // Reaped between the two checks: gone. Only a read that failed for another reason says nothing.
+    return (error as NodeJS.ErrnoException).code !== "ENOENT";
   }
 }
 
@@ -583,7 +584,12 @@ describe.runIf(process.platform !== "win32")("a session on a prewarmed Claude Co
       await p.close();
       await until(() => !alive(parked) && !alive(parkedChild));
     } finally {
-      if (alive(takenChild)) process.kill(takenChild, "SIGKILL");
+      // Cleanup must not throw: it would replace the failure it runs after.
+      try {
+        process.kill(takenChild, "SIGKILL");
+      } catch {
+        // Already gone.
+      }
     }
   });
 

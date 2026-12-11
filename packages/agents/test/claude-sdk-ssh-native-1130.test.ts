@@ -314,7 +314,8 @@ function alive(pid: number): boolean {
   try {
     const stat = readFileSync(`/proc/${pid}/stat`, "utf8");
     return stat.slice(stat.lastIndexOf(")") + 2, stat.lastIndexOf(")") + 3) !== "Z";
-  } catch {
-    return true;
+  } catch (error) {
+    // Reaped between the two checks: gone. Only a read that failed for another reason says nothing.
+    return (error as NodeJS.ErrnoException).code !== "ENOENT";
   }
 }

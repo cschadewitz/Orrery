@@ -74,8 +74,9 @@ function alive(pid: number): boolean {
   try {
     const stat = readFileSync(`/proc/${pid}/stat`, "utf8");
     return stat.slice(stat.lastIndexOf(")") + 2, stat.lastIndexOf(")") + 3) !== "Z";
-  } catch {
-    return true;
+  } catch (error) {
+    // Reaped between the two checks: gone. Only a read that failed for another reason says nothing.
+    return (error as NodeJS.ErrnoException).code !== "ENOENT";
   }
 }
 
@@ -453,7 +454,12 @@ describe.runIf(process.platform !== "win32")("Claude Agent SDK session (#1120)",
       await session.closed;
       await until(() => !alive(pid));
     } finally {
-      if (alive(pid)) process.kill(pid, "SIGKILL");
+      // Cleanup must not throw: it would replace the failure it runs after.
+      try {
+        process.kill(pid, "SIGKILL");
+      } catch {
+        // Already gone.
+      }
     }
   });
 
