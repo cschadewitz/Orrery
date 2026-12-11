@@ -532,6 +532,13 @@ export type ProtocolVersion = z.infer<typeof ProtocolVersionSchema>;
  * 2.155 to 2.157 are reserved in the dashboard's plan (#2017 session management, #2018
  * approve-in-app sign-in, and a later write mode), so the rest of #2012 takes the next free one.
  *
+ * 2.155 (#2017) adds the owner's dashboard methods (dashboard-sessions.ts): `dashboard.status` and
+ * `dashboard.sessions.list` under `config.read`, and `dashboard.sessions.revoke` under
+ * `config.write` (absent on `--read-only`). A browser session cannot call them. Additions, dark
+ * behind the `daemon-dashboard` flag like the rest of the block. They landed after 2.158, so
+ * `PROTOCOL_VERSION` stays 2.158 and a 2.158 daemon built before them lacks them: a client gates
+ * on `hello.methods`, as this block always asked, and never on the minor.
+ *
  * 2.158 (#2012) finishes the hub's reads. `dashboard.runs`, `dashboard.run`, `dashboard.attention`
  * and `dashboard.agents` take an optional `daemon`: on a hub, the id of a member it reads, which
  * makes the hub ask that member for that one method, by its fixed name, and answer with the

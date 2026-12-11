@@ -16,6 +16,9 @@
  * - **A new id at every sign-in.** `open` never reuses or extends an id, so a cookie planted
  *   before sign-in (session fixation) is never the one that becomes signed in.
  * - **At most `maxSessions`.** A sign-in beyond that ends the session used least recently.
+ * - **A public id beside the secret** (#2017): `ds_` and 96 random bits, drawn apart from the
+ *   cookie value, so the owner can list and revoke a session (`dashboard.sessions.*`) by a name
+ *   that says nothing about the cookie and cannot be turned into one.
  */
 import { createHash, randomBytes } from "node:crypto";
 import type { DashboardListener, DashboardSessionLimits } from "./options.js";
@@ -25,11 +28,15 @@ const SESSION_VALUE = /^[A-Za-z0-9_-]{43}$/;
 
 /** One live session, as the daemon holds it. The cookie value itself is never kept. */
 export interface DashboardSession {
+  /** The public id (#2017): what the owner lists and revokes, and what the audit log names. */
+  readonly id: string;
   /** The principal the credential named at sign-in, for the audit log. */
   readonly principal: string;
   /** The credential the session was made from. Every request re-checks it. */
   readonly credentialId: string;
   readonly listener: DashboardListener;
+  /** The client address the listener saw at sign-in, when it had one. */
+  readonly remote?: string | undefined;
   readonly createdAt: number;
   lastUsedAt: number;
   /** The absolute end: `createdAt + absoluteMs`, or the credential's expiry if sooner. */
@@ -40,13 +47,19 @@ export interface DashboardSession {
 export type SessionMiss = "unknown" | "malformed" | "idle" | "expired" | "listener";
 
 /** Why a session ended, for the `session.closed` audit record. */
-export type SessionEnd = "signed-out" | "replaced" | "evicted" | "idle" | "expired" | `credential-${string}`;
+export type SessionEnd =
+  "signed-out" | "replaced" | "evicted" | "idle" | "expired" | "revoked" | `credential-${string}`;
 
 export type SessionLookup =
   { ok: true; session: DashboardSession } | { ok: false; reason: SessionMiss; session?: DashboardSession | undefined };
 
 function digest(value: string): string {
   return createHash("sha256").update(value, "utf8").digest("hex");
+}
+
+/** A new public id: 12 random bytes of its own, never derived from the cookie. */
+function publicId(): string {
+  return `ds_${randomBytes(12).toString("base64url")}`;
 }
 
 export class DashboardSessions {
@@ -72,16 +85,22 @@ export class DashboardSessions {
   open(
     principal: { id: string; credentialId: string; expiresAt?: string | undefined },
     listener: DashboardListener,
+    remote?: string,
   ): { value: string; session: DashboardSession } {
     const credentialExpiresAt = principal.expiresAt;
     const now = this.now();
     this.sweep(now);
     while (this.table.size >= this.limits.maxSessions) this.evictLeastRecent();
     const credentialEnd = credentialExpiresAt === undefined ? Infinity : Date.parse(credentialExpiresAt);
+    const ids = new Set([...this.table.values()].map((held) => held.id));
+    let id = publicId();
+    while (ids.has(id)) id = publicId();
     const session: DashboardSession = {
+      id,
       principal: principal.id,
       credentialId: principal.credentialId,
       listener,
+      ...(remote ? { remote: remote.slice(0, 200) } : {}),
       createdAt: now,
       lastUsedAt: now,
       expiresAt: Math.min(now + this.limits.absoluteMs, Number.isNaN(credentialEnd) ? now : credentialEnd),
@@ -140,6 +159,30 @@ export class DashboardSessions {
       return false;
     }
     return false;
+  }
+
+  /**
+   * The live sessions, the most recently used first (#2017). Sessions found idle or past their end
+   * are removed first, as on a request. Listing touches none of them.
+   */
+  list(): DashboardSession[] {
+    this.sweep(this.now());
+    return [...this.table.values()].sort((a, b) => b.lastUsedAt - a.lastUsedAt || b.createdAt - a.createdAt);
+  }
+
+  /**
+   * End the live session whose public id is `id` (#2017), and answer it; `undefined` when no live
+   * session has that id. The caller audits and closes its streams: the table does not call
+   * `onEnd` for an end it was asked for, as it does not for `close`.
+   */
+  revoke(id: string): DashboardSession | undefined {
+    this.sweep(this.now());
+    for (const [key, session] of this.table) {
+      if (session.id !== id) continue;
+      this.table.delete(key);
+      return session;
+    }
+    return undefined;
   }
 
   /** The time a session stops being usable if it is not used again. */

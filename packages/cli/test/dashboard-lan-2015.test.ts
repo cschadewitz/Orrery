@@ -200,4 +200,57 @@ describe("dashboard status", () => {
     expect(lines.join("\n")).toContain(`certificate SHA-256 ${fingerprint}`);
     clear();
   });
+
+  it("prints the fingerprint the daemon serves now, never a pin from the file (#2017)", async () => {
+    const lines: string[] = [];
+    const ctx = (): CommandContext => ({
+      cwd: dir,
+      flags: {},
+      positionals: ["status"],
+      out: (line: string) => void lines.push(line),
+      err: (line: string) => void lines.push(line),
+    });
+    const auth = openAuthDirectory(join(dir, "auth"));
+    const pin = (address: string) =>
+      new X509Certificate(makeLanCertificate({ addresses: [address], names: [] }).cert).fingerprint256;
+    const saved = pin("192.168.1.20");
+    const live = pin("192.168.1.21");
+    expect(live).not.toBe(saved);
+    const answer = (fingerprint?: string) => async () => ({
+      served: true,
+      listeners: [
+        { name: "main", url: "http://127.0.0.1:6722/dashboard/" },
+        { name: "lan", url: "https://192.168.1.21:6723/dashboard/", ...(fingerprint ? { fingerprint } : {}) },
+      ],
+      role: "standalone",
+      sessions: { open: 0, max: 64 },
+      members: [],
+    });
+    const lan = { listener: "lan", url: "https://192.168.1.21:6723/dashboard/" };
+    // A saved pin that differs from the live one: the live one is printed, the saved one is not.
+    let clear = writeDashboardStatus(auth.dir, {
+      pid: process.pid,
+      startedAt: "2026-12-10T00:00:00.000Z",
+      daemonUrl: "http://127.0.0.1:9",
+      listeners: [{ listener: "lan", url: "https://192.168.1.20:6723/dashboard/", fingerprint: saved }],
+    });
+    let status = await dashboardStatus(ctx(), answer(live), () => true);
+    expect(status.listeners).toContainEqual({ ...lan, fingerprint: live });
+    expect(JSON.stringify(status)).not.toContain(saved);
+    // The daemon names no pin: none is filled in from the file.
+    status = await dashboardStatus(ctx(), answer(), () => true);
+    expect(status.listeners).toContainEqual(lan);
+    expect(JSON.stringify(status)).not.toContain(saved);
+    clear();
+    // A live pin with none saved is printed.
+    clear = writeDashboardStatus(auth.dir, {
+      pid: process.pid,
+      startedAt: "2026-12-10T00:00:00.000Z",
+      daemonUrl: "http://127.0.0.1:9",
+      listeners: [{ listener: "lan", url: "https://192.168.1.21:6723/dashboard/" }],
+    });
+    status = await dashboardStatus(ctx(), answer(live), () => true);
+    expect(status.listeners).toContainEqual({ ...lan, fingerprint: live });
+    clear();
+  });
 });

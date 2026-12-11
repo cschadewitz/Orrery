@@ -408,7 +408,8 @@ describe("a daemon carrying the dashboard", () => {
           event: "session.opened",
           transport: "dashboard",
           actor: { principal: "viewer", kind: "credential", credential: h.ids.viewer },
-          target: { listener: target.listener },
+          // The session's public id (#2017), never its cookie.
+          target: { listener: target.listener, session: expect.stringMatching(/^ds_[A-Za-z0-9_-]{16}$/) },
           remote: target.listener === "main" ? "127.0.0.1" : "100.64.0.7",
         }),
       ]);

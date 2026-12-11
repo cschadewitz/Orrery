@@ -107,6 +107,12 @@ export const OPERATIONS: Readonly<Record<string, OperationSpec>> = {
   // A hub's members (#2012): any authenticated principal may ask; the facade shows members only
   // to an unrestricted scope, each part under its own grant, and `forbidden` to anyone else.
   "dashboard.fleet": { permission: null, resource: "none" },
+  // The owner's dashboard methods (#2017): status and the browser sessions, by public id. Never a
+  // browser session's (not in `dashboard/methods.ts`); a viewer or dashboard credential lacks the
+  // grants. A revoke ends a session and leaves its credential as it was.
+  "dashboard.status": { permission: "config.read", resource: "none" },
+  "dashboard.sessions.list": { permission: "config.read", resource: "none" },
+  "dashboard.sessions.revoke": { permission: "config.write", resource: "none", audit: "mutation" },
 
   // Authenticated production services retain current grant and exact-resource checks.
   // cancel/answer adapt into the existing guarded control methods after target validation.
