@@ -6,12 +6,14 @@
  * screen shows (the design's "Rendering" rule). Synthetic fixtures only.
  */
 import { afterEach, describe, expect, it } from "vitest";
-import { cleanup, render } from "@testing-library/preact";
+import { cleanup, render, screen } from "@testing-library/preact";
 import { mergeParts, type ReadState } from "../src/controller.js";
 import { readPacket, type RowData, type RowKind } from "../src/read-packet.js";
 import { Agents } from "../src/screens/agents.js";
 import { Run } from "../src/screens/run.js";
 import { Runs } from "../src/screens/runs.js";
+import { Shell } from "../src/Shell.js";
+import { dashboardSource } from "../src/source.js";
 import { plain } from "../src/words.js";
 import { PACKETS } from "./fixtures.js";
 
@@ -81,5 +83,27 @@ describe("a screen shows names as text", () => {
     const text = document.body.textContent ?? "";
     expect(text).toContain(`${MARKUP}invoicetxt.exex`);
     expect(text).not.toMatch(hidden);
+  });
+
+  it("strips the controls from the daemon name in the signed-in header", () => {
+    render(
+      <Shell
+        source={dashboardSource(null)}
+        signedIn={{ route: { screen: "runs" }, daemonName: `build-host${BIDI}`, connection: null, onSignOut: () => {} }}
+      />,
+    );
+    const name = screen.getByRole("banner").querySelector(".orrery-dashboard__meta");
+    expect(name?.textContent).toBe("build-hostinvoicetxt.exex");
+    expect(name?.getAttribute("title")).toBe("build-hostinvoicetxt.exex");
+  });
+
+  it("shows no header name when the daemon's name is only controls", () => {
+    render(
+      <Shell
+        source={dashboardSource(null)}
+        signedIn={{ route: { screen: "runs" }, daemonName: "\u202E\u200B", connection: null, onSignOut: () => {} }}
+      />,
+    );
+    expect(screen.getByRole("banner").querySelector(".orrery-dashboard__meta")).toBeNull();
   });
 });
