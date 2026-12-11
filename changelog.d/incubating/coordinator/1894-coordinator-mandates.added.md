@@ -8,3 +8,6 @@
   else falls back to a card. A mandate never covers permission answers, input revisions,
   continuations or publishing a draft. `coordinator.mandates.list` and `coordinator.mandates.revoke`
   show and end them; stopping the coordinator or closing the thread ends them too.
+- **app:** A mandate request's card lists its whole scope and limits: every tool, workflow id and
+  run id, the most actions and how long it lasts. It says when its run tools may also act on runs
+  its own starts create later. A request the app cannot show in full offers Deny only.

@@ -16,6 +16,9 @@
 import {
   COORDINATOR_ACTIONS_DECIDE_METHOD,
   COORDINATOR_ACTIONS_LIST_METHOD,
+  COORDINATOR_MANDATE_RUN_TOOLS,
+  COORDINATOR_MANDATE_WORKFLOW_TOOLS,
+  CoordinatorMandateRequestSchema,
   type CoordinatorActionDetailView,
   type CoordinatorActionView,
   type CoordinatorThreadView,
@@ -93,6 +96,90 @@ export function actionQuestion(action: Pick<CoordinatorActionView, "tool">): str
  */
 export function actionKindLabel(action: Pick<CoordinatorActionView, "kind">): string {
   return action.kind === "mandate" ? "Coordinator mandate" : "Coordinator action";
+}
+
+/** The app's words for each tool a mandate can cover (#1894): what a mandate card lists. */
+const MANDATE_TOOL_WORDS: Readonly<Record<string, string>> = {
+  start_workflow: "Start a workflow",
+  submit_request: "Submit a request",
+  cancel_run: "Cancel a run",
+  resume_run: "Resume a run",
+  message_agent: "Message a run's agent",
+  set_session_control: "Change a run session's control",
+};
+
+/**
+ * A mandate request's whole scope and limits as its card draws them (#1894): every tool, every
+ * workflow id, every run id, the most actions and how long it lasts. Strings are the arguments'
+ * own, exactly as written: the very values the card's digest binds.
+ */
+export interface MandateScopeView {
+  /** The agent's words for the series: shown inert, as the coordinator's. */
+  summary: string;
+  tools: { tool: string; words: string }[];
+  workflows: string[];
+  runs: string[];
+  maxActions: number;
+  expiresInMinutes: number;
+  /** `expiresInMinutes` in words: "90 minutes (1 hour 30 minutes)". */
+  duration: string;
+  /**
+   * Its run tools, when it also has a workflow tool: those may act on runs the mandate's own
+   * admissions start later, which no list here can name yet. Empty otherwise.
+   */
+  runToolsOnStartedRuns: string[];
+}
+
+const plural = (n: number, word: string) => `${n} ${word}${n === 1 ? "" : "s"}`;
+
+/** A whole number of minutes in words: "45 minutes", "1440 minutes (1 day)". */
+export function minutesInWords(minutes: number): string {
+  const days = Math.floor(minutes / 1440);
+  const hours = Math.floor((minutes % 1440) / 60);
+  const mins = minutes % 60;
+  const parts = [
+    ...(days > 0 ? [plural(days, "day")] : []),
+    ...(hours > 0 ? [plural(hours, "hour")] : []),
+    ...(mins > 0 ? [plural(mins, "minute")] : []),
+  ];
+  const exact = plural(minutes, "minute");
+  return minutes < 60 ? exact : `${exact} (${parts.join(" ")})`;
+}
+
+/**
+ * A mandate request's scope for its card, or why it cannot be drawn in full. The arguments are
+ * checked against the very schema the daemon grants by (strict: no field it would not show, every
+ * list within its bound); anything else, including a request this build cannot read, is not drawn
+ * and not offered for approval, because approving it would grant what the person never saw.
+ */
+export function mandateScope(
+  args: Readonly<Record<string, unknown>> | undefined,
+): { ok: true; scope: MandateScopeView } | { ok: false; reason: string } {
+  const parsed = CoordinatorMandateRequestSchema.safeParse(args);
+  if (!parsed.success)
+    return {
+      ok: false,
+      reason:
+        "This mandate request cannot be shown in full: its arguments are not a mandate this app can draw. Deny it, or let it expire.",
+    };
+  const request = parsed.data;
+  const raw = args as { summary: string; workflows?: string[]; runs?: string[] };
+  const workflowTool = request.tools.some((t) => (COORDINATOR_MANDATE_WORKFLOW_TOOLS as readonly string[]).includes(t));
+  return {
+    ok: true,
+    scope: {
+      summary: raw.summary,
+      tools: request.tools.map((tool) => ({ tool, words: MANDATE_TOOL_WORDS[tool] ?? `Call ${tool}` })),
+      workflows: [...(raw.workflows ?? [])],
+      runs: [...(raw.runs ?? [])],
+      maxActions: request.maxActions,
+      expiresInMinutes: request.expiresInMinutes,
+      duration: minutesInWords(request.expiresInMinutes),
+      runToolsOnStartedRuns: workflowTool
+        ? request.tools.filter((t) => (COORDINATOR_MANDATE_RUN_TOOLS as readonly string[]).includes(t))
+        : [],
+    },
+  };
 }
 
 /** One argument as a card shows it. */

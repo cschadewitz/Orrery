@@ -89,6 +89,23 @@ import {
   CoordinatorTurnStatusSchema,
 } from "@orrery/core/schemas";
 
+/**
+ * A mandate request's schema and limits (2.88, #1894), re-exported so a renderer's mandate card
+ * checks the arguments against the same rule the daemon enforces before it offers Approve, and
+ * draws every part of the scope it would grant.
+ */
+export {
+  COORDINATOR_MANDATE_ACTIONS_MAX,
+  COORDINATOR_MANDATE_MINUTES_MAX,
+  COORDINATOR_MANDATE_RUNS_MAX,
+  COORDINATOR_MANDATE_RUN_TOOLS,
+  COORDINATOR_MANDATE_TOOLS,
+  COORDINATOR_MANDATE_WORKFLOWS_MAX,
+  COORDINATOR_MANDATE_WORKFLOW_TOOLS,
+  CoordinatorMandateRequestSchema,
+} from "@orrery/core/schemas";
+export type { CoordinatorMandateRequest } from "@orrery/core/schemas";
+
 export const COORDINATOR_THREADS_LIST_METHOD = "coordinator.threads.list";
 export const COORDINATOR_THREADS_GET_METHOD = "coordinator.threads.get";
 export const COORDINATOR_THREADS_OPEN_METHOD = "coordinator.threads.open";

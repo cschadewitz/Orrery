@@ -213,6 +213,13 @@
 .orrery-coord-action__value {
   white-space: pre-wrap;
 }
+/* A mandate's tools, workflows and runs (#1894): every item on its own line, none cut short. */
+.orrery-coord-action__list {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  overflow-wrap: anywhere;
+}
 /* type: caption */
 .orrery-coord-action__digest {
   margin: var(--space-2) 0;
