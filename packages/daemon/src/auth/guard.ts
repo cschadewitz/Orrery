@@ -95,7 +95,8 @@ import {
 import { RunAccess, type ResourceResolver } from "./resources.js";
 
 export interface RequestMeta {
-  transport: "http" | "socket";
+  /** `coordinator`: the coordinator's gateway, reading on behalf of a thread's owner (#1881). */
+  transport: "http" | "socket" | "coordinator";
   /** The peer address, or the client address a trusted proxy forwarded. */
   remote?: string | undefined;
 }

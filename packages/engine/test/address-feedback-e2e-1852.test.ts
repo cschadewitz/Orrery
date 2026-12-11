@@ -9,6 +9,7 @@ import { mkdtemp, mkdir, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
+import { z } from "zod";
 import { AgentRegistry, LocalHost, type AgentSession } from "@orrery/agents";
 import {
   AgentSpecSchema,
@@ -110,6 +111,8 @@ async function fixture(
     revisedBeforeGrant?: boolean;
     /** The candidate node's first attempt stops after its commit and ref, before its record. */
     interruptCandidate?: boolean;
+    /** The candidate node sees the run's verify receipts without their `assurance` (an earlier receipt shape). */
+    unmarkedReceipts?: boolean;
   } = {},
 ) {
   const base = await mkdtemp(join(tmpdir(), "orrery-feedback-e2e-"));
@@ -284,6 +287,25 @@ async function fixture(
       },
     });
   }
+  if (options.unmarkedReceipts) {
+    const real = feedbackCandidateExecutor(source);
+    orchestrator.executors.register({
+      type: real.type,
+      async execute(ctx) {
+        const artifacts = Object.fromEntries(
+          Object.entries(ctx.run.state.artifacts).map(([id, artifact]) => {
+            if (artifact.kind !== "feedback-verify") return [id, artifact];
+            const { assurance: _assurance, ...data } = artifact.data;
+            return [id, { ...artifact, data }];
+          }),
+        );
+        const seen = Object.create(ctx, {
+          run: { value: Object.create(ctx.run, { state: { value: { ...ctx.run.state, artifacts } } }) },
+        }) as typeof ctx;
+        return real.execute(seen as Parameters<typeof real.execute>[0]);
+      },
+    });
+  }
   const admit = (allowance = true) =>
     orchestrator.startRun({
       workflowId: ADDRESS_FEEDBACK_WORKFLOW,
@@ -319,10 +341,22 @@ describe("an address-feedback run alone, in an owned root worktree", () => {
     expect(f.commands).toEqual([PREPARE, PREPARE, VERIFY]);
     expect(f.cwds).toEqual([cwd, `${cwd}.verify`, `${cwd}.verify`]);
     expect(report).toMatchObject({ verifyPassed: true, verify: [{ name: "verify-1", exitCode: 0 }] });
-    expect(candidate).toMatchObject({ v: 1, parent: f.head, candidate: expect.stringMatching(/^[0-9a-f]{40}$/) });
+    // Provisional, never proof (#2041 review): the candidate says so, at v2.
+    expect(candidate).toMatchObject({
+      v: 2,
+      parent: f.head,
+      candidate: expect.stringMatching(/^[0-9a-f]{40}$/),
+      assurance: "provisional",
+    });
     // The receipt names the exact argv and the tree it checked, which is the candidate's.
     const receipt = state.artifacts[report!.verify[0]!.artifactId]!.data;
-    expect(receipt).toMatchObject({ argv: VERIFY, tree: candidate!.tree, treeAfter: candidate!.tree, exitCode: 0 });
+    expect(receipt).toMatchObject({
+      argv: VERIFY,
+      tree: candidate!.tree,
+      treeAfter: candidate!.tree,
+      exitCode: 0,
+      assurance: "provisional",
+    });
     // The verify checkout is gone, and so is its registration.
     expect(git(cwd, "worktree", "list", "--porcelain")).not.toContain(".verify");
     const commit = candidate!.candidate!;
@@ -354,8 +388,41 @@ describe("an address-feedback run alone, in an owned root worktree", () => {
     const { state, cwd, report, candidate } = await f.run();
     expect(state.run.status).toBe("completed");
     expect(report).toMatchObject({ verifyPassed: false, verify: [{ name: "verify-1", exitCode: 3 }] });
-    expect(candidate).toMatchObject({ candidate: null, reason: "verify-failed", parent: f.head });
+    expect(candidate).toMatchObject({
+      v: 2,
+      candidate: null,
+      reason: "verify-failed",
+      parent: f.head,
+      assurance: "provisional",
+    });
     expect(git(cwd, "rev-parse", "HEAD")).toBe(f.head);
+  });
+
+  it("keeps a passing verify provisional: no reader of the earlier candidate shape takes it for publishable", async () => {
+    const f = await fixture();
+    const { state, report, candidate } = await f.run();
+    expect(state.run.status).toBe("completed");
+    // Every receipt, the verify step's result and the candidate say "provisional": a fresh
+    // checkout of the snapshot is isolation from the agent, not read-only inputs, so a passing
+    // check is not proof of what it read.
+    for (const entry of report!.verify)
+      expect(state.artifacts[entry.artifactId]!.data).toMatchObject({ assurance: "provisional" });
+    const verify = Object.values(state.steps).find((step) => step.nodeId === "verify");
+    expect(verify?.result?.data).toMatchObject({ passed: true, assurance: "provisional" });
+    expect(candidate).toMatchObject({ v: 2, assurance: "provisional", candidate: expect.any(String) });
+    // A reader that knows only the v1 candidate (the shape publication read before this change)
+    // refuses it, so it holds the push rather than publishing a provisional candidate.
+    const v1Reader = z.object({ v: z.literal(1), candidate: z.string().nullable() });
+    expect(v1Reader.safeParse(candidate).success).toBe(false);
+  });
+
+  it("records no candidate from a receipt that does not say it is provisional", async () => {
+    const f = await fixture({ unmarkedReceipts: true });
+    const { state, cwd, report, candidate } = await f.run();
+    expect(state.run.status).toBe("completed");
+    expect(report).toMatchObject({ verifyPassed: true });
+    expect(candidate).toMatchObject({ candidate: null, reason: "candidate-mismatch", assurance: "provisional" });
+    expect(() => git(cwd, "rev-parse", "--verify", feedbackCandidateRef(state.run.id))).toThrow();
   });
 
   it("refuses a moved HEAD: nothing an agent committed itself is snapshotted, verified or published", async () => {

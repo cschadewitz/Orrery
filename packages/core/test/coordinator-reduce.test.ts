@@ -267,6 +267,35 @@ describe("the coordinator thread reducer", () => {
     expect(settled.thread?.toolCalls.call_1?.result?.outcome).toBe("denied");
   });
 
+  it("records once, after its result, whether a call's answer reached the agent, and only from the daemon", () => {
+    const call = [opened(), said("hi"), started("turn_1"), called("turn_1", "call_1")];
+    const delivered = (
+      callId: string,
+      delivery: "delivered" | "withheld" | "unknown",
+      code?: string,
+    ): CoordinatorEventInput => ({
+      type: "tool.delivered",
+      origin: daemon,
+      payload: { callId, delivery, ...(code ? { code } : {}) },
+    });
+    expect(refusal(after(call, delivered("call_9", "delivered")))).toMatch(/no call call_9/);
+    expect(refusal(after(call, delivered("call_1", "delivered")))).toMatch(/no result to deliver/);
+    const produced = [...call, result("call_1")];
+    expect(refusal(after(produced, { ...delivered("call_1", "delivered"), origin: agent }))).toMatch(/by the daemon/);
+    const withheld = after(produced, delivered("call_1", "withheld", "AUTH_INVALID"))();
+    expect(withheld.thread?.toolCalls.call_1?.result?.outcome).toBe("ok");
+    expect(withheld.thread?.toolCalls.call_1?.delivery).toMatchObject({ outcome: "withheld", code: "AUTH_INVALID" });
+    expect(
+      refusal(after([...produced, delivered("call_1", "withheld", "turn-ended")], delivered("call_1", "delivered"))),
+    ).toMatch(/already recorded/);
+    // A waiting answer's delivery does not carry over to the answer that settles it.
+    const settled = after(
+      [...call, result("call_1", "waiting"), delivered("call_1", "delivered")],
+      result("call_1", "denied"),
+    )();
+    expect(settled.thread?.toolCalls.call_1?.delivery).toBeUndefined();
+  });
+
   it("answers a gated call only as its action came out", () => {
     const call = [opened(), said("go"), started("turn_1"), called("turn_1", "call_1", "start_run")];
     const waiting = [...call, proposed("act_1", "call_1"), result("call_1", "waiting")];
