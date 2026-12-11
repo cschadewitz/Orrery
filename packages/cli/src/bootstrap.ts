@@ -2,6 +2,7 @@
  * Bootstrap: turn `orrery.config.yaml` into a wired Orchestrator + ProgramService.
  * The CLI, the ACP facade and embedders all go through here.
  */
+import { inspect } from "node:util";
 import type { StoreStatus } from "@orrery/protocol";
 import { claudeSdkFallbackOfferSetting } from "./claude-sdk-fallback-offer.js";
 import { enterFirstRunWriter, type FirstRunWriterHold } from "@orrery/protocol/first-run-fence";
@@ -130,6 +131,8 @@ import {
   type RequestSubmissionOptions,
   pluginRestorationRefusal,
   type PluginRestorationIdentityVerifier,
+  LifecycleBus,
+  LifecycleRegistry,
 } from "@orrery/engine";
 import { KeplerTaskWorkspaceProvider } from "@orrery/integrations";
 import { delegatingSessionFactory, receiptMember, RemoteCapacity, validateRemotes } from "@orrery/daemon";
@@ -249,6 +252,11 @@ export interface OrreryApp {
   firstRunWriter?: FirstRunWriterHold | undefined;
   /** What this daemon has learned of each remote's session cap (#884), for `agents.list`'s pools (#1237). */
   remoteCapacity?: RemoteCapacity | undefined;
+  /**
+   * The lifecycle bus (#1932, docs/hooks.md): started only with the incubating flag `hooks` on,
+   * for the consumers that read Orrery's lifecycle. Absent with the flag off.
+   */
+  lifecycle?: LifecycleBus | undefined;
 }
 
 export async function findConfig(
@@ -1092,7 +1100,16 @@ export async function bootstrap(opts: BootstrapOptions = {}): Promise<OrreryApp>
     },
   });
 
+  // Hooks (#1932, incubating flag `hooks`): plugins' `api.lifecycle`, only with the flag on. With it
+  // off a plugin sees no `lifecycle`, no gate is asked and no bus is started.
+  const lifecycle = featureEnabled("hooks")
+    ? new LifecycleRegistry({
+        gateFailed: (failure) => logger.warn("lifecycle gate failed", { ...failure }),
+        observerFailed: (failure) => logger.warn("lifecycle observer failed", { ...failure }),
+      })
+    : undefined;
   const api: PluginApi = {
+    ...(lifecycle ? { lifecycle: lifecycle.api } : {}),
     executors,
     templates,
     workflows,
@@ -1127,6 +1144,10 @@ export async function bootstrap(opts: BootstrapOptions = {}): Promise<OrreryApp>
     : undefined;
   const verifyPluginIdentity = installedRelease?.verify ?? opts.verifyPluginRestorationIdentity;
   const loadedPlugins = await loadPlugins(config, configDir, api, logger, installedRelease, pluginEntries);
+  lifecycle?.seal();
+  // A plugin's gate decides whether steps run, like any other executable callback: it ties
+  // admitted work to this boot and is not restorable (restoration v1 restores executors only).
+  const pluginLifecycleGates = lifecycle?.gating ?? false;
   for (const loaded of loadedPlugins) {
     const entry = pluginEntries?.find((entry) => entry.spec === loaded.spec);
     if (entry) loaded.entry = entry;
@@ -1147,8 +1168,10 @@ export async function bootstrap(opts: BootstrapOptions = {}): Promise<OrreryApp>
     pluginHosts.length > 0 ||
     pluginExecutors.length > 0 ||
     pluginPlanCallbacks ||
+    pluginLifecycleGates ||
     runtimeMutated();
   const unsupportedRestoration =
+    pluginLifecycleGates ||
     pluginWorkspaceProvider ||
     pluginHosts.length > 0 ||
     pluginPlanCallbacks ||
@@ -1250,6 +1273,24 @@ export async function bootstrap(opts: BootstrapOptions = {}): Promise<OrreryApp>
     ...(opts.lease ? { lease: opts.lease } : {}),
   });
   remoteCapacity.onChange(() => orchestrator.sessionSlots.pump());
+  // The lifecycle bus over the public run log and the plan journal, after durability (#1932).
+  let lifecycleBus: LifecycleBus | undefined;
+  if (lifecycle) {
+    orchestrator.lifecycleGates = lifecycle;
+    lifecycleBus = new LifecycleBus({
+      events: orchestrator.stores.events,
+      plans: stores.plan.journal,
+      problem: (problem) =>
+        logger.warn("lifecycle bus", {
+          message: problem.message,
+          ...(problem.log ? { source: problem.log.source, key: problem.log.key } : {}),
+          ...(problem.cause === undefined
+            ? {}
+            : { cause: problem.cause instanceof Error ? problem.cause.message : inspect(problem.cause) }),
+        }),
+    }).start();
+    if (lifecycle.observing) lifecycleBus.subscribe(lifecycle.consumer());
+  }
   const generations = new ConfigurationGenerations({
     store: stores.execution,
     workflows: stores.workflows,
@@ -1383,6 +1424,7 @@ export async function bootstrap(opts: BootstrapOptions = {}): Promise<OrreryApp>
     config,
     generations,
     remoteCapacity,
+    ...(lifecycleBus ? { lifecycle: lifecycleBus } : {}),
     submissionAuthority: submission?.authority,
     retryClaims,
     retryClaimStore,

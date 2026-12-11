@@ -101,6 +101,7 @@ describe("the delivery boundary", () => {
     const expected: Record<string, RegExp | null> = {
       "valid.full.prompt.pre.json": null,
       "valid.full.permission.request.json": null,
+      "valid.full.artifact.recorded.json": null,
       "invalid.unredacted.tool.post.json": /limits\.redacted: an envelope leaves Orrery only once every string/,
       "invalid.unredacted.full.tool.post.json": /limits\.redacted: an envelope leaves Orrery only once every string/,
       "invalid.text-in-summary.prompt.pre.json": /payload\.prompt: Unrecognized key: "text"/,
@@ -125,13 +126,31 @@ describe("the delivery boundary", () => {
     expect(HookEnvelopeSchema.safeParse(delivery("invalid.unredacted.tool.post.json")).success).toBe(true);
   });
 
-  it("serializes byte for byte as the canonical fixture, and takes those bytes as they are", () => {
-    const bytes = new Uint8Array(readFileSync(new URL("valid.full.prompt.pre.bytes", DELIVERY)));
-    const envelope = delivery("valid.full.prompt.pre.json");
-    expect(serializeHookEnvelope(envelope)).toEqual(bytes);
-    const check = checkDeliverableHookEnvelope(bytes);
-    expect(check.ok && check.bytes).toBe(bytes);
-    expect(check.ok && check.envelope).toEqual(envelope);
+  it.each(["valid.full.prompt.pre", "valid.full.artifact.recorded"])(
+    "%s: serializes byte for byte as the canonical fixture, and takes those bytes as they are",
+    (name) => {
+      const bytes = new Uint8Array(readFileSync(new URL(`${name}.bytes`, DELIVERY)));
+      const envelope = delivery(`${name}.json`);
+      expect(serializeHookEnvelope(envelope)).toEqual(bytes);
+      const check = checkDeliverableHookEnvelope(bytes);
+      expect(check.ok && check.bytes).toBe(bytes);
+      expect(check.ok && check.envelope).toEqual(envelope);
+    },
+  );
+
+  it("delivers artifact.recorded without the store's digest, in either mode", () => {
+    for (const envelope of [golden("artifact.recorded"), delivery("valid.full.artifact.recorded.json")]) {
+      expect(payloadOf(envelope)).not.toHaveProperty("digest");
+      expect(problems(envelope), String(envelope.payloadMode)).toBe("");
+      expect(new TextDecoder().decode(serializeHookEnvelope(envelope))).not.toMatch(/digest|sha256:/);
+    }
+    // Optional, not forbidden: the shape still takes one, should a verified final-redaction path
+    // ever produce it. None does in version 1, and the envelope builder never sends one.
+    const withDigest = {
+      ...golden("artifact.recorded"),
+      payload: { ...payloadOf(golden("artifact.recorded")), digest: `sha256:${"0".repeat(64)}` },
+    };
+    expect(problems(withDigest)).toBe("");
   });
 
   it("refuses bytes that are not exactly the canonical JSON of what they hold", () => {

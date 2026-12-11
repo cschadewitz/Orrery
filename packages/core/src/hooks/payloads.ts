@@ -11,8 +11,15 @@
  * Each payload comes in two modes, `summary` and `full` (`HookPayloadModeSchema`, the values of a
  * definition's `payload` setting). A summary payload cannot hold content text or a path outside
  * the workspace: its content is length and digest only (`HookSummaryContentSchema`) and its paths
- * are workspace-relative or `<outside>` (`HookSummaryPathSchema`). `HOOK_PAYLOAD_SCHEMAS` is the
- * full form, which is also what a lifecycle event carries before an envelope is built from it.
+ * are workspace-relative or `<outside>` (`HookSummaryPathSchema`). `HOOK_FULL_PAYLOAD_SCHEMAS` is
+ * the full form and `HOOK_SUMMARY_PAYLOAD_SCHEMAS` the summary form.
+ *
+ * `HOOK_PAYLOAD_SCHEMAS` is what a lifecycle event carries, inside Orrery, before an envelope is
+ * built from it: the full form, except that `artifact.recorded` must carry the store's `digest`.
+ * That digest is of the content as stored, which is not what any redaction of the envelope saw, so
+ * on an envelope (either mode) `artifact.recorded.digest` is optional, and the envelope builder
+ * omits it: no path from the store to a hook yet attests that a digest reflects the content after
+ * delivery redaction (docs/hooks.md, "The envelope").
  */
 import { z } from "zod";
 import { RunOutcomeSchema } from "../model/run.js";
@@ -86,22 +93,39 @@ export const HookMemoryPlaceSchema = z.enum(["everywhere", "project", "repo"]);
 /** A remote daemon's state, or a step it refused. */
 export const HookRemoteStateSchema = z.enum(["reachable", "unreachable", "refused"]);
 
-/** What tells the two modes apart: content, and paths. */
+/** An artifact's digest as the store records it: required inside Orrery, optional on an envelope. */
+const storeDigest = z.string().min(1);
+
+/**
+ * What tells the forms apart: content, paths, and whether `artifact.recorded` must carry the
+ * store's digest (a lifecycle event) or may leave it out (an envelope, in either mode).
+ */
 interface ModeFields {
   content: typeof HookContentSchema | typeof HookSummaryContentSchema;
   path: z.ZodType<string>;
+  artifactDigest: z.ZodString | z.ZodOptional<z.ZodString>;
 }
 
-const FULL: { content: typeof HookContentSchema; path: z.ZodString } = {
+const LIFECYCLE: { content: typeof HookContentSchema; path: z.ZodString; artifactDigest: z.ZodString } = {
   content: HookContentSchema,
   path: z.string().min(1),
+  artifactDigest: storeDigest,
 };
-const SUMMARY: { content: typeof HookSummaryContentSchema; path: typeof HookSummaryPathSchema } = {
+const FULL: { content: typeof HookContentSchema; path: z.ZodString; artifactDigest: z.ZodOptional<z.ZodString> } = {
+  ...LIFECYCLE,
+  artifactDigest: storeDigest.optional(),
+};
+const SUMMARY: {
+  content: typeof HookSummaryContentSchema;
+  path: typeof HookSummaryPathSchema;
+  artifactDigest: z.ZodOptional<z.ZodString>;
+} = {
   content: HookSummaryContentSchema,
   path: HookSummaryPathSchema,
+  artifactDigest: storeDigest.optional(),
 };
 
-const shapesFor = <M extends ModeFields>({ content, path }: M) => {
+const shapesFor = <M extends ModeFields>({ content, path, artifactDigest }: M) => {
   /** A tool call as Orrery decides it. Paths are workspace-relative, or `<outside>` in a summary. */
   const toolCall = {
     toolCallId: id.optional(),
@@ -206,7 +230,11 @@ const shapesFor = <M extends ModeFields>({ content, path }: M) => {
       kind: id,
       name: id,
       size: count,
-      digest: z.string().min(1),
+      /**
+       * The store's digest of the content. A lifecycle event carries it; an envelope may leave it
+       * out, and the envelope builder does, because it is not a digest of what was redacted.
+       */
+      digest: artifactDigest,
     },
     "plan.changed": { planId: id, change: id, itemIds: z.array(id) },
     "memory.changed": {
@@ -226,11 +254,20 @@ const shapesFor = <M extends ModeFields>({ content, path }: M) => {
   } satisfies Record<HookEventName, z.ZodRawShape>;
 };
 
+const lifecycleShapes = shapesFor(LIFECYCLE);
 const fullShapes = shapesFor(FULL);
 const summaryShapes = shapesFor(SUMMARY);
 
-/** Each event's payload in full form: content text optional, paths as given. A lifecycle event's payload. */
+/**
+ * Each event's payload as a lifecycle event carries it, inside Orrery: the full form, with
+ * `artifact.recorded`'s store digest required. Never an envelope's payload.
+ */
 export const HOOK_PAYLOAD_SCHEMAS = Object.fromEntries(
+  HOOK_EVENTS.map((event) => [event, z.strictObject(lifecycleShapes[event])]),
+) as { readonly [E in HookEventName]: z.ZodObject<(typeof lifecycleShapes)[E], z.core.$strict> };
+
+/** Each event's payload in a `full` envelope: content text optional, paths as given, no store digest needed. */
+export const HOOK_FULL_PAYLOAD_SCHEMAS = Object.fromEntries(
   HOOK_EVENTS.map((event) => [event, z.strictObject(fullShapes[event])]),
 ) as { readonly [E in HookEventName]: z.ZodObject<(typeof fullShapes)[E], z.core.$strict> };
 
@@ -240,4 +277,5 @@ export const HOOK_SUMMARY_PAYLOAD_SCHEMAS = Object.fromEntries(
 ) as { readonly [E in HookEventName]: z.ZodObject<(typeof summaryShapes)[E], z.core.$strict> };
 
 export type HookPayload<E extends HookEventName> = z.infer<(typeof HOOK_PAYLOAD_SCHEMAS)[E]>;
+export type HookFullPayload<E extends HookEventName> = z.infer<(typeof HOOK_FULL_PAYLOAD_SCHEMAS)[E]>;
 export type HookSummaryPayload<E extends HookEventName> = z.infer<(typeof HOOK_SUMMARY_PAYLOAD_SCHEMAS)[E]>;

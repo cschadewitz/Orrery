@@ -12,6 +12,7 @@ import type { TemplateRegistry, WorkflowRegistry } from "@orrery/core";
 import type { NodeExecutor, NodeExecutorRegistry } from "./executors/types.js";
 import type { HumanInputPort } from "./human-input.js";
 import type { PlanService } from "./plan/service.js";
+import type { PluginLifecycleApi } from "./lifecycle/plugin-lifecycle.js";
 import type { WorkspaceProvider } from "./workspace/provider.js";
 import { z } from "zod";
 import { OrreryError } from "@orrery/core";
@@ -162,6 +163,11 @@ export interface PluginApi {
   plan: PlanService;
   setHumanInput(port: HumanInputPort): void;
   setWorkspaceProvider(provider: WorkspaceProvider): void;
+  /**
+   * Observe lifecycle events and gate decision points (#1932, docs/hooks.md). Present only with
+   * the incubating flag `hooks` on; absent otherwise, so a plugin tests for it before using it.
+   */
+  readonly lifecycle?: PluginLifecycleApi;
 }
 
 export interface OrreryPlugin {
