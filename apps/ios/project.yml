@@ -5,6 +5,12 @@
 # Signing is off here: the simulator needs none, and ios-app.yml builds with
 # CODE_SIGNING_ALLOWED=NO as well. The TestFlight workflow (plan item 12) supplies the team and
 # turns cloud-managed signing on for its archive only.
+#
+# Push (#475): App/OrreryCompanion.entitlements grants `aps-environment` `development`. A
+# distribution profile (TestFlight, App Store) re-signs it as `production`; the app reads which one
+# it got from its embedded profile (OrreryPush/PushEnvironment.swift) and registers its token for
+# that environment. Push/attention-waiting.apns and Push/attention-failed.apns are the alerts the
+# simulator tests send with `xcrun simctl push`.
 name: OrreryCompanion
 
 options:
@@ -38,6 +44,7 @@ targets:
       - path: App
         excludes:
           - Info.plist
+          - OrreryCompanion.entitlements
       # The shared fixtures, read by relative path and copied as resources, never duplicated.
       # They are played when a launch argument names a fixture screen or connection (the UI tests).
       - path: ../../packages/protocol/fixtures/mobile-v1/packets.json
@@ -55,9 +62,12 @@ targets:
         product: OrreryTransport
       - package: OrreryKit
         product: OrreryVault
+      - package: OrreryKit
+        product: OrreryPush
     settings:
       base:
         PRODUCT_NAME: Orrery Companion
+        CODE_SIGN_ENTITLEMENTS: App/OrreryCompanion.entitlements
         PRODUCT_MODULE_NAME: OrreryCompanion
         PRODUCT_BUNDLE_IDENTIFIER: com.schadewitz.orrery.companion
         INFOPLIST_FILE: App/Info.plist

@@ -322,6 +322,59 @@ final class SessionDriverTests: XCTestCase {
         XCTAssertEqual(state.policyRevision, "policy-2")
     }
 
+    /// A tapped alert (#475): its hint is never sent; at most one scoped `mobile.attention` read.
+    func testATappedAlertMakesOneAttentionReadAndNothingElse() async throws {
+        let http = StubHTTP(Packets.serve)
+        let clock = TestClock(wall: Packets.wallStart)
+        let driver = try makeDriver(http: http, clock: clock)
+        await driver.start()
+        XCTAssertEqual(http.methods, ["mobile.session", "mobile.runs", "mobile.attention"])
+
+        // Right after the launch's own read: that read is the answer, nothing more is asked.
+        let coalesced = await driver.attentionAlertTapped()
+        XCTAssertFalse(coalesced)
+        XCTAssertEqual(http.methods.count, 3)
+
+        // Later, whatever hint the alert carried: one attention read with no parameters.
+        clock.advance(30)
+        let read = await driver.attentionAlertTapped()
+        XCTAssertTrue(read)
+        XCTAssertEqual(http.methods, ["mobile.session", "mobile.runs", "mobile.attention", "mobile.attention"])
+        XCTAssertEqual(http.calls.last?.params, .object([]))
+        XCTAssertTrue(http.calls.allSatisfy { $0.headers["Authorization"] == "Bearer token-1" })
+        let view = await driver.view()
+        XCTAssertNotNil(view.attention)
+    }
+
+    func testATapWhileTheForegroundRereadsAddsNoRead() async throws {
+        let http = StubHTTP(Packets.serve)
+        let clock = TestClock(wall: Packets.wallStart)
+        let driver = try makeDriver(http: http, clock: clock)
+        await driver.start()
+        clock.advance(30)
+        await driver.background()
+        // The tap brings the app back: the foreground already rereads attention.
+        async let tapped = driver.attentionAlertTapped()
+        await driver.foreground()
+        _ = await tapped
+        XCTAssertEqual(http.methods.filter { $0 == "mobile.attention" }.count, 2, "one read at launch, one at foreground")
+    }
+
+    func testATapAfterRevocationReadsNothing() async throws {
+        let http = StubHTTP(Packets.serve)
+        let clock = TestClock(wall: Packets.wallStart)
+        let driver = try makeDriver(http: http, clock: clock)
+        await driver.start()
+        http.answer { StubHTTP.error($0, DaemonErrorCode.authInvalid) }
+        clock.advance(30)
+        await driver.retry()
+        let calls = http.calls.count
+        clock.advance(30)
+        let read = await driver.attentionAlertTapped()
+        XCTAssertFalse(read)
+        XCTAssertEqual(http.calls.count, calls)
+    }
+
     func testRestoresAMatchingCacheAndPurgesAnother() async throws {
         let first = InMemorySummaryCache()
         let seeded = try makeDriver(http: StubHTTP(Packets.serve), cache: first)

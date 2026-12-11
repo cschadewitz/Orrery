@@ -19,7 +19,8 @@ apps/ios/
   project.yml                  XcodeGen: the app, its unit tests and its UI tests (iOS 18)
   App/                         the app shell: picks a data source, hands snapshots to OrreryUI
   AppTests/                    unit tests hosted in the app (bundled fixtures, launch routing)
-  AppUITests/                  XCUITest: every screen, two text sizes, accessibility audit
+  AppUITests/                  XCUITest: every screen, two text sizes, accessibility audit, the alert
+  Push/attention-*.apns       the attention alerts (waiting, failed) the simulator tests send with `simctl push`
   OrreryKit/
     Package.swift              swift-tools-version 6.0; iOS 18, macOS 15; builds on Linux
     Sources/OrreryWire/        Codable models mirroring mobile.ts, and the strict decoder
@@ -27,6 +28,7 @@ apps/ios/
     Sources/OrreryVault/       Keychain, Secure Enclave key, protected summary cache, proof bytes
     Sources/OrreryTransport/   JSON-RPC over URLSession, /socket and mobile.watch, SessionDriver
     Sources/OrreryPairing/     scanned payload, claim, code, delivery proof, renewal, lifecycle
+    Sources/OrreryPush/        attention alerts: payload, APNs environment, registration, the tap
     Sources/OrreryDesign/      Tokens.swift (GENERATED) and its SwiftUI face
     Sources/OrreryUI/Model/    what each screen may show, and its words; Foundation only
     Sources/OrreryUI/Views/    the SwiftUI screens, behind #if canImport(SwiftUI)
@@ -38,6 +40,7 @@ apps/ios/
     Tests/OrreryVaultTests/    SHA-256, pairing code and proof bytes against the daemon's vectors
     Tests/OrreryTransportTests/ stubbed RPC and socket: errors, origin, watch, cache, revocation
     Tests/OrreryPairingTests/  payload, claim, code, delivery and renewal against a stub daemon
+    Tests/OrreryPushTests/     the alert template, environment, register and unregister, re-pairing races, strings
     Tests/Vectors/             pairing-vectors.json and the TypeScript that generates it
 ```
 
@@ -103,6 +106,24 @@ apps/ios/
   `CredentialRenewer` renews past half life with a signature over `orrery-mobile-renew-v1`.
   `CompanionLifecycle` decides Pairing or reading, and forgets the credential, the key and the
   cache when a session ends revoked or expired.
+- **OrreryPush** (#475) reads a notification against the two templates the daemon sends
+  (`MobilePushPayloadSchema` in `packages/protocol/src/mobile-push.ts`): every member one names
+  with exactly its value or shape, other members ignored, nothing from it shown. iOS words the
+  alert from `App/en.lproj/Localizable.strings`: `ATTENTION_WAITING`, the count (one or more, and
+  the badge) as its `%@`, or the count-free `ATTENTION_FAILED` (no argument, badge 0) when a run
+  failed and nothing waits. iOS applies no `.stringsdict` plural rules to a remote alert, so the
+  words suit any count. A tap on either is untrusted: whatever its hint `h`, it opens Attention
+  after at most one authenticated `mobile.attention` read (`SessionDriver.attentionAlertTapped`), and none when a read is due,
+  in flight or under two seconds old. The hint is never sent, shown or logged. The badge is the
+  daemon's `waiting` count from that read, and 0 when unpaired. `PushRegistrar` sends
+  `mobile.pushRegister { token, environment, topic }` after pairing once alerts are allowed, on a
+  new token, after renewal and at most daily otherwise, and `mobile.pushUnregister` before a new
+  pairing replaces a working one; a revoked or expired enrollment is only forgotten. The
+  environment comes from the signed `aps-environment` in the embedded profile (`development` is
+  `sandbox`, `production` is `production`; no profile is the App Store, or the simulator's
+  sandbox). The app explains alerts once and then asks for ordinary authorization, never
+  provisional, since a quiet alert is easy to miss while a run waits. The `ORRERY_ATTENTION`
+  category has no actions.
 - **FixtureDataSource** (in OrreryUI) decodes `packets.json` through `MobileWire.parsePacket`,
   refuses a packet for another enrollment, and plays each entry of `local.json` (connected,
   offline, reconnecting, offline-empty, revoked, unavailable) as the snapshot a phone would hold.
@@ -129,9 +150,12 @@ screen:
 ```
 -orrery-screen attention|approval|runs|run-detail|artifact|connection
 -orrery-connection connected|offline|reconnecting|offline-empty|revoked|unavailable
+-orrery-request-notifications    ask for alerts at launch (the simulator push test)
 ```
 
-Signing is off in `project.yml`; the simulator needs none. The bundle id
+Signing is off in `project.yml`; the simulator needs none. `App/OrreryCompanion.entitlements`
+grants `aps-environment` `development` for a signed debug build; with signing off it is not
+applied, so the simulator gets no device token, but `xcrun simctl push` still delivers alerts. The bundle id
 `com.schadewitz.orrery.companion` is a placeholder until the app record exists.
 
 ## Testing
@@ -146,7 +170,8 @@ Run it from the repository root: the tests read fixtures outside the package dir
 mount the whole checkout. This builds every target but compiles none of the SwiftUI code, which
 is behind `#if canImport(SwiftUI)`; the screen models are tested here all the same. Nor does it
 compile the Keychain, Secure Enclave and URLSessionWebSocketTask code (`canImport(Security)`,
-`canImport(CryptoKit)`, `!canImport(FoundationNetworking)`): the logic around them runs against
+`canImport(CryptoKit)`, `!canImport(FoundationNetworking)`), or the UserNotifications bridge and
+the app shell (`OrreryPush/SystemAlertPlatform.swift`, `App/`): the logic around them runs against
 in-memory doubles and stubs, and the signatures are checked against the daemon's vectors.
 
 To regenerate the pairing vectors, with the pairing and renewal sources of the daemon in the
@@ -166,6 +191,12 @@ XcodeGen, generates the project and runs `xcodebuild test` on a pinned simulator
   audit check. The default size runs every check but Dynamic Type: that check enlarges text in
   place and reports any text the larger layout pushes under the tab bar as unsupported, so it
   is proven by the largest-size launch instead.
+- Then the attention alerts: a second step boots the same simulator and, for each of
+  `Push/attention-waiting.apns` and `Push/attention-failed.apns`, sends it with
+  `xcrun simctl push` every two seconds and runs its one `PushNotificationTests` case alone
+  (skipped elsewhere), requiring that it ran and passed. The waiting alert reads
+  "Waiting in Orrery: 3", the failure alert "A run failed in Orrery"; neither shows its key or
+  hint, and a tap on either opens Attention from Runs.
 
 Run that workflow by hand with `record` checked to export every screenshot from the result
 bundle and upload them as the `ios-snapshots-…` artifact. The screenshots are references for
@@ -178,4 +209,5 @@ and run the "Orrery Companion" scheme's tests.
 ## What comes next
 
 1. A device run against a paired daemon, and Pairing in the simulator tests' screen audit.
-2. Push registration and hint routing; then the signed TestFlight workflow.
+2. The signed TestFlight workflow, and a device check that a registered token receives an alert
+   from a daemon provider.

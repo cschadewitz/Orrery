@@ -239,6 +239,30 @@ public actor SessionDriver {
         await pump()
     }
 
+    /// How recent an attention read must be for a tapped alert to use it instead of reading again.
+    public static let tapCoalesceSeconds: Double = 2
+
+    /// A tapped attention alert (#475). Its hint is never passed here: whatever it said, the tap
+    /// causes at most one authenticated `mobile.attention` read. None when a read of it is already
+    /// due or in flight (a tap that brought the app to the front, whose foreground rereads
+    /// everything) or one was applied within ``tapCoalesceSeconds``. Returns whether it read.
+    @discardableResult
+    public func attentionAlertTapped() async -> Bool {
+        guard terminal == nil, state.canBeginRead else { return false }
+        advanceClock()
+        let inFlight = state.outstanding.values.contains { $0.resource == .attention && $0.generation == state.generation }
+        let recent = state.attention.map { state.now - $0.receivedAt < Self.tapCoalesceSeconds } ?? false
+        if state.needsRead.contains(.attention) || inFlight || recent {
+            publish()
+            return false
+        }
+        apply(.notificationHint(route: "attention"))
+        suppressed.remove(.attention)
+        waiting.remove(.attention)
+        await pump()
+        return true
+    }
+
     /// Move the reducer's clock and publish, so expiry and staleness show without a read.
     public func tick() {
         advanceClock()
