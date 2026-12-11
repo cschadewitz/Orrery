@@ -1,12 +1,21 @@
 # Hooks acceptance (#1948, H17; docs/hooks.md): the hooks suites against real processes on
-# GitHub-hosted Linux and Windows. It starts with the command runner (#1935). On Linux every case
-# starts its program: every exit path, the payload on stdin only, the allow-listed environment, the
-# process-tree stop, descendants left running after the program exits (in its group, after
-# setsid, with an empty environment), which must never count as the hook's answer, and one that
-# escapes the /proc scan, whose result must stay `observed` and be refused by
-# requireVerifiedCompletion. Passing covers these cases; it does not prove containment. On Windows,
-# where the runner has not even that scan and refuses command hooks, the same cases run and check
-# that refusal. Later phases add their suites here.
+# GitHub-hosted Linux and Windows. It starts with the command runner (#1935) and its containment
+# (#2073). Linux runs three times, once per kind of host (docs/hooks.md "Containment"):
+#   - cgroup: the suites run inside a systemd service with Delegate=yes as the runner's account,
+#     with no bubblewrap, so every hook runs in a cgroup leaf of its own;
+#   - pid-namespace: bubblewrap installed and unprivileged user namespaces granted to it alone by an
+#     AppArmor profile (the host setting docs/hooks.md names), on a runner whose own cgroup is not
+#     delegated, so every hook runs in a user and pid namespace of its own;
+#   - none: neither, so every case checks the refusal (HOOK_CONTAINMENT_UNAVAILABLE).
+# In the first two every case starts its program: every exit path, the payload on stdin only, the
+# allow-listed environment, the stop at the timeout, and descendants left running after the program
+# exits (in its group, after setsid, with an empty environment, and from / with none: the gap the
+# /proc scan could not see), each caught and ended. Only the pid namespace gives `verified` (once the
+# kernel showed the end); the cgroup job expects `observed` throughout, since the hook's account may
+# move a descendant out of its leaf, and checks that `requireVerifiedCompletion` refuses it.
+# Windows has no containment yet (a Job Object), so there every case checks the refusal
+# (HOOK_CONTAINMENT_PLATFORM). ORRERY_HOOK_TEST_CONTAINMENT names the routes each host must have;
+# the suite fails if it has others or fewer, and the job fails if any case is skipped.
 name: Hooks acceptance
 
 on:
@@ -17,6 +26,7 @@ on:
       - packages/agents/src/hook-runner/**
       - packages/agents/test/hook-runner-*.test.ts
       - packages/agents/test/fixtures/hook-runner/**
+      - packages/agents/src/codex-exec-isolation.ts
       - packages/core/src/hooks/**
       - .github/workflows/hooks-acceptance.yml
   workflow_dispatch:
@@ -30,11 +40,15 @@ concurrency:
 
 jobs:
   runner:
-    name: command runner (${{ matrix.os }})
+    name: command runner (${{ matrix.os }}, ${{ matrix.containment }})
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-24.04, windows-2025]
+        include:
+          - { os: ubuntu-24.04, containment: cgroup }
+          - { os: ubuntu-24.04, containment: pid-namespace }
+          - { os: ubuntu-24.04, containment: none }
+          - { os: windows-2025, containment: none }
     runs-on: ${{ matrix.os }}
     timeout-minutes: 20
     defaults:
@@ -56,12 +70,49 @@ jobs:
         env:
           ELECTRON_SKIP_BINARY_DOWNLOAD: "1"
 
-      # Fails if any case is skipped: every case runs on both platforms (see the header).
-      - name: Run the command runner suites natively
+      # Stock Ubuntu 24.04 keeps unprivileged user namespaces behind AppArmor; the image may not.
+      # Every Linux job sets it, so that only what each job grants is there.
+      - name: Prepare the Linux host (${{ matrix.containment }})
+        if: runner.os == 'Linux'
         run: |
           set -euo pipefail
-          pnpm exec vitest run packages/agents/test/hook-runner- \
-            --reporter=default --reporter=json --outputFile.json="$RUNNER_TEMP/hooks.json"
+          sudo sysctl -q -w kernel.apparmor_restrict_unprivileged_userns=1
+          if [ "${{ matrix.containment }}" = pid-namespace ]; then
+            sudo apt-get update -qq
+            sudo apt-get install -y -qq bubblewrap
+            printf '%s\n' 'abi <abi/4.0>,' 'include <tunables/global>' \
+              'profile orrery-hooks-bwrap /usr/bin/bwrap flags=(unconfined) {' '  userns,' '}' \
+              | sudo tee /etc/apparmor.d/orrery-hooks-bwrap > /dev/null
+            sudo apparmor_parser -r /etc/apparmor.d/orrery-hooks-bwrap
+            bwrap --unshare-user --unshare-pid --dev-bind / / true
+          elif command -v bwrap > /dev/null; then
+            sudo apt-get remove -y -qq bubblewrap
+          fi
+          if unshare --user --map-current-user true 2> /dev/null; then
+            echo "::error::an unrelated program can still make user namespaces"; exit 1
+          fi
+          echo "kernel $(uname -r); this job's cgroup: $(cat /proc/self/cgroup)"
+
+      # Fails if any case is skipped: every case runs on every host (see the header).
+      - name: Run the command runner suites natively
+        env:
+          ORRERY_HOOK_TEST_CONTAINMENT: ${{ matrix.containment }}
+        run: |
+          set -euo pipefail
+          run=(pnpm exec vitest run packages/agents/test/hook-runner-
+            --reporter=default --reporter=json --outputFile.json="$RUNNER_TEMP/hooks.json")
+          if [ "${{ matrix.containment }}" = cgroup ]; then
+            # A transient service with Delegate=yes, as this account: its cgroup is the account's.
+            sudo systemd-run --quiet --wait --pipe --collect \
+              --uid="$(id -u)" --gid="$(id -g)" -p Delegate=yes \
+              --working-directory="$PWD" \
+              --setenv=PATH="$PATH" --setenv=HOME="$HOME" --setenv=CI=true \
+              --setenv=RUNNER_TEMP="$RUNNER_TEMP" \
+              --setenv=ORRERY_HOOK_TEST_CONTAINMENT="$ORRERY_HOOK_TEST_CONTAINMENT" \
+              -- bash -c 'echo "suite cgroup: $(cat /proc/self/cgroup)"; exec "$@"' bash "${run[@]}"
+          else
+            "${run[@]}"
+          fi
           node -e '
             const r = require(process.argv[1]);
             const ran = r.numPassedTests, all = r.numTotalTests;
