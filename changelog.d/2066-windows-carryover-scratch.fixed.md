@@ -1,0 +1,1 @@
+- **store:** on Windows, a start that carries the store forward no longer fails with ENOENT on a `.validate-` scratch directory in `format-backups`. Windows can keep listing a directory that start has just removed, and pruning now skips a scratch entry that is already gone. Found by the Windows power-cut test (#2066).

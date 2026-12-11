@@ -22,6 +22,9 @@
  * writes: the append that produced it never completed, so nothing observed that record as
  * durable, and the sequence continues from the last complete one.
  *
+ * Only writers create the directory. A read, scan or list of a directory that does not exist
+ * answers empty and leaves the disk alone, so a reader on a read-only store never writes.
+ *
  * A caller that wants a slice rather than the whole log scans it: `scanLines` walks forward
  * from the start and `scanLinesBackward` walks backward from the end, both a chunk at a time
  * and both stopping the moment the callback says it has enough. Neither holds the file in
@@ -117,6 +120,7 @@ export class JsonlLogDir {
     return join(this.dir, `${key}.jsonl`);
   }
 
+  /** Makes the directory; only writers call this. A reader treats a missing directory as empty. */
   private init(): Promise<void> {
     this.ready ??= mkdir(this.dir, { recursive: true }).then(() => undefined);
     return this.ready;
@@ -299,8 +303,15 @@ export class JsonlLogDir {
   ): Promise<boolean> {
     const prev = this.chains.get(key) ?? Promise.resolve();
     const next = prev.then(async () => {
-      await this.init();
       const file = this.file(key);
+      // A log that does not exist is rewritten as empty without making its directory or lock file:
+      // a transform that leaves it alone (or refuses) writes nothing, as if it ran before the log
+      // was created. Only a transform that adds records goes on to the locked read below.
+      if (!(await fileExists(file))) {
+        const replaced = await transform([]);
+        if (replaced === undefined || replaced.length === 0) return false;
+      }
+      await this.init();
       return withFileLock(
         `${file}.lock`,
         async () => {
@@ -588,14 +599,12 @@ export class JsonlLogDir {
 
   /** Every record of `key`'s log, in file order; a missing log reads as empty. */
   async read<T>(key: string, parser: JsonlParser<T>): Promise<T[]> {
-    await this.init();
     const file = this.file(key);
     return readJsonl(file, parser, this.readOptions(file));
   }
 
   /** Only newline-terminated records: an interrupted final append is not committed. */
   async readCommitted<T>(key: string, parser: JsonlParser<T>): Promise<T[]> {
-    await this.init();
     const file = this.file(key);
     let contents: string;
     try {
@@ -618,7 +627,6 @@ export class JsonlLogDir {
 
   /** The raw lines of `key`'s log, for callers that want to pre-select before parsing. */
   async lines(key: string): Promise<string[]> {
-    await this.init();
     return readJsonlLines(this.file(key));
   }
 
@@ -633,7 +641,6 @@ export class JsonlLogDir {
    * treats it too.
    */
   async scanLines(key: string, onLine: (line: string) => boolean): Promise<void> {
-    await this.init();
     const handle = await this.openForScan(key);
     if (!handle) return;
     try {
@@ -674,7 +681,6 @@ export class JsonlLogDir {
    * event stream (#150) may yet say it needs.
    */
   async scanLinesBackward(key: string, onLine: (line: string) => boolean): Promise<void> {
-    await this.init();
     const handle = await this.openForScan(key);
     if (!handle) return;
     try {
@@ -718,12 +724,29 @@ export class JsonlLogDir {
     return parseJsonlLine(line, parser, this.readOptions(this.file(key)));
   }
 
-  /** Every key with a log file, sorted. Lock and scratch files are not logs. */
+  /** Every key with a log file, sorted. Lock and scratch files are not logs. A missing directory has none. */
   async keys(): Promise<string[]> {
-    await this.init();
-    return (await readdir(this.dir))
+    let names: string[];
+    try {
+      names = await readdir(this.dir);
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code === "ENOENT") return [];
+      throw error;
+    }
+    return names
       .filter((f) => f.endsWith(".jsonl"))
       .map((f) => f.slice(0, -".jsonl".length))
       .sort();
+  }
+}
+
+/** Whether `file` exists; any error but its absence is thrown. */
+async function fileExists(file: string): Promise<boolean> {
+  try {
+    await stat(file);
+    return true;
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === "ENOENT") return false;
+    throw error;
   }
 }

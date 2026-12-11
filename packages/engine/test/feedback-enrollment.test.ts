@@ -130,7 +130,7 @@ describe("enrollFeedbackRepository", () => {
 describe("enable, disable and unenroll", () => {
   async function enrolled(
     state: "enabled" | "suspended" = "enabled",
-    reason?: "profile-changed" | "principal-revoked",
+    reason?: "profile-changed" | "profile-unsupported" | "principal-revoked",
   ) {
     const store = new InMemoryFeedbackBindingStore();
     const binding = await enrollFeedbackRepository(request, deps(store));
@@ -160,11 +160,49 @@ describe("enable, disable and unenroll", () => {
   it("will not enable a binding suspended over its profile; other suspensions clear on enable", async () => {
     const changed = await enrolled("suspended", "profile-changed");
     await expect(setFeedbackBindingEnabled(changed.store, changed.id, true)).rejects.toThrow(/enroll --update/);
-    expect(await setFeedbackBindingEnabled(changed.store, changed.id, false)).toMatchObject({ state: "disabled" });
     const revoked = await enrolled("suspended", "principal-revoked");
     const enabled = await setFeedbackBindingEnabled(revoked.store, revoked.id, true);
     expect(enabled.state).toBe("enabled");
     expect(enabled.reason).toBeUndefined();
+  });
+
+  it("never reaches enabled from a profile suspension without re-verification, by any order of disable and enable", async () => {
+    for (const reason of ["profile-changed", "profile-unsupported"] as const) {
+      const { store, id } = await enrolled("suspended", reason);
+      const before = await store.get(id);
+      // Disable used to clear the reason, after which enable had nothing left to refuse.
+      for (const step of [false, true, false, false, true, true]) {
+        await expect(setFeedbackBindingEnabled(store, id, step)).rejects.toThrow(
+          step ? /enroll --update/ : /already stopped/,
+        );
+        expect(await store.get(id)).toEqual(before);
+      }
+      expect(before).toMatchObject({ state: "suspended", reason });
+    }
+  });
+
+  it("keeps every suspension's reason: a suspended binding is not disabled", async () => {
+    const revoked = await enrolled("suspended", "principal-revoked");
+    await expect(setFeedbackBindingEnabled(revoked.store, revoked.id, false)).rejects.toThrow(/drop the reason/);
+    expect(await revoked.store.get(revoked.id)).toMatchObject({ state: "suspended", reason: "principal-revoked" });
+    // It can still be removed.
+    await unenrollFeedbackBinding(revoked.store, revoked.id);
+    expect(await revoked.store.list()).toEqual([]);
+  });
+
+  it("refuses an enable decided on a stale read when a suspension lands in between", async () => {
+    const { store, id } = await enrolled();
+    await setFeedbackBindingEnabled(store, id, false);
+    const disabled = (await store.get(id))!;
+    const raced: typeof store = Object.create(store);
+    raced.get = async (bindingId) => {
+      const read = await store.get(bindingId);
+      // Orrery suspends the binding between the operator's read and write.
+      await store.update(id, disabled.revision, (b) => ({ ...b, state: "suspended", reason: "profile-changed" }));
+      return read;
+    };
+    await expect(setFeedbackBindingEnabled(raced, id, true)).rejects.toThrow(/revision/);
+    expect(await store.get(id)).toMatchObject({ state: "suspended", reason: "profile-changed" });
   });
 
   it("unenrolls only a binding that is not enabled", async () => {

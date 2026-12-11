@@ -33,6 +33,8 @@ import {
   INPUT_OPENED,
   PLAN_CHANGED,
   MEMORY_CHANGED,
+  COORDINATOR_CHANGED,
+  COORDINATOR_UPDATE,
   TRIGGERS_CHANGED,
   RUN_CHANGED,
   STEP_CHANGED,
@@ -944,6 +946,11 @@ export class Authorizer {
       // whose entries they touched (`MemoryModel.changesFor`, #1397).
       case MEMORY_CHANGED:
         return holds(principal, "memory.read");
+      // Only ever about the subscriber's own threads: which changes reach it at all is decided
+      // before this, by whose thread they touched (`CoordinatorModel.changesFor`, #1880).
+      case COORDINATOR_CHANGED:
+      case COORDINATOR_UPDATE:
+        return holds(principal, "coordinator.use");
       // Ids only (#1852); every binding in the workspace is visible to a holder of the grant.
       case TRIGGERS_CHANGED:
         return holds(principal, "triggers.read");

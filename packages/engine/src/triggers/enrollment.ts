@@ -156,6 +156,11 @@ const PROFILE_REASONS: ReadonlySet<FeedbackReasonCode> = new Set(["profile-chang
  * Turn a binding off or back on, as a person. Disabling stops intake and new admissions and
  * leaves running work alone. Enabling needs a complete baseline, and a binding suspended over
  * its profile needs the profile re-verified instead.
+ *
+ * A suspension is Orrery's, not the operator's preference, and its reason is the remediation, so
+ * no transition here erases it unresolved: a suspended binding is not disabled (it is already
+ * stopped; unenroll it to remove it), and one suspended over its profile is not enabled. Only a
+ * suspension whose cause a person fixes outside Orrery (a secret, a principal) clears on enable.
  */
 export async function setFeedbackBindingEnabled(
   store: FeedbackBindingStore,
@@ -170,10 +175,16 @@ export async function setFeedbackBindingEnabled(
     throw refuse(
       `${bindingId} is still enrolling (its baseline is not complete); ${enabled ? "it is enabled once the baseline is taken" : "unenroll it instead"}`,
     );
-  if (enabled && current.state === "suspended" && current.reason && PROFILE_REASONS.has(current.reason))
+  if (current.state === "suspended" && !enabled)
+    throw refuse(
+      `${bindingId} is suspended (${current.reason}) and already stopped; disabling it would drop the reason. Resolve the suspension, or unenroll it`,
+    );
+  if (enabled && current.state === "suspended" && (!current.reason || PROFILE_REASONS.has(current.reason)))
     throw refuse(
       `${bindingId} is suspended (${current.reason}); re-verify it with orrery triggers enroll --update ${bindingId}`,
     );
+  // The write names the revision read above, so a suspension written in between refuses it
+  // (REVISION_STALE) rather than being overwritten.
   return store.update(bindingId, current.revision, (binding) => {
     const { reason: _reason, ...rest } = binding;
     return { ...rest, state: target };
