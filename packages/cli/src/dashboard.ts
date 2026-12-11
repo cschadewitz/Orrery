@@ -119,6 +119,16 @@ export function dashboardAddresses(mainUrl: string, serve: DashboardServe): Dash
 }
 
 /**
+ * What `serve --dashboard` prints after the addresses. It names the least credential that signs
+ * in (`viewer`), and `dashboard` only for the host panel: that preset's token is an ordinary
+ * bearer credential with viewer rights over every run plus host telemetry, on any daemon API.
+ */
+export const DASHBOARD_SIGN_IN_HINTS: readonly string[] = [
+  "dashboard: sign in with a viewer credential: 'orrery auth issue <name> --preset viewer'",
+  "dashboard: '--preset dashboard' adds host telemetry for the host panel; its token is a bearer credential on every daemon API, not only the dashboard",
+];
+
+/**
  * The status file `serve --dashboard` writes beside the credentials (`auth/`, mode 0700) and
  * removes when it stops: which process serves the dashboard, and where. It holds no credential.
  */

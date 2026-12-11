@@ -686,20 +686,31 @@ match. Funnel requests are refused whatever serve's configuration says; when
 `tailscale serve status --json` shows Funnel on for that name's port 443, `orrery serve` also
 warns at start.
 
-**A credential for it.** `orrery auth issue <name> --preset dashboard` (also behind the flag)
-issues the viewer's grants plus `host.telemetry.read`, over every workflow and run, so the
-dashboard can show the machine's load. A `viewer` credential signs in too and sees "no access"
-for host resources. The record names only permissions earlier releases know, so they read it;
-`orrery auth list`, `rotate` and `revoke` treat it as any other credential.
+**A credential for it.** Sign in with the least credential that does the job: a `viewer`
+credential (`orrery auth issue <name> --preset viewer`) signs in and sees every workflow and run,
+with "no access" on the host panel. For the host panel, `orrery auth issue <name> --preset
+dashboard` (also behind the flag) issues the viewer's grants plus `host.telemetry.read`, over
+every workflow and run. The record names only permissions earlier releases know, so they read it;
+`orrery auth list`, `rotate` and `revoke` treat it as any other credential. `orrery serve
+--dashboard` prints the `viewer` command first and names `dashboard` as the host-panel option.
+
+**Cookie and token are not the same scope.** The session cookie a browser receives at sign-in is
+accepted only on the dashboard routes, and only for the dashboard allowlist (`dashboard.session`,
+`dashboard.overview`). The token typed in to get it is not narrowed by the dashboard: it is an
+ordinary bearer credential, accepted on every daemon API with its full grants. A token from
+`--preset dashboard` reads every workflow and run plus host telemetry through any read method a
+client could call, not only through the page. Treat it as any other daemon credential: set
+`--expires-at`, keep it off shared devices, and revoke it when the device is done with it.
 
 **Where it is.** `orrery dashboard status` says whether a daemon in this workspace serves the
 dashboard, each listener and its address, and the daemon's role (asked of the daemon with
 `dashboard.session` under the local client credential). It prints no credential. `serve`
 records this in `auth/dashboard.json` (no secret in it) and removes it when it stops.
 
-**Not yet verified.** The tailnet route is tested with a harness that speaks as `tailscale serve`
-over the Unix socket, not against a live tailnet; the security suite (#2016) covers the deployed
-path. Orrery never runs `tailscale serve` or edits tailnet policy.
+**Not yet qualified on a live tailnet.** The tailnet route is tested with a synthetic listener
+harness that speaks as `tailscale serve` over the Unix socket, not against a live tailnet. Live
+tailnet qualification is tracked separately in #2016. Orrery never runs `tailscale serve` or
+edits tailnet policy.
 
 ## Audit
 

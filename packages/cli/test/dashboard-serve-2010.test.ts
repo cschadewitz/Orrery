@@ -12,7 +12,13 @@ import { authCommand } from "../src/commands/auth.js";
 import { dashboardCommand, dashboardStatus } from "../src/commands/dashboard.js";
 import type { CommandContext } from "../src/commands/index.js";
 import { funnelWarning, type TailnetIngressRequest } from "../src/commands/tailnet-ingress.js";
-import { dashboardAddresses, NO_WEB_BUNDLE, serveDashboardOption, writeDashboardStatus } from "../src/dashboard.js";
+import {
+  DASHBOARD_SIGN_IN_HINTS,
+  dashboardAddresses,
+  NO_WEB_BUNDLE,
+  serveDashboardOption,
+  writeDashboardStatus,
+} from "../src/dashboard.js";
 
 const ON = { env: { ORRERY_INCUBATING: "daemon-dashboard" } };
 const OFF = { env: {} };
@@ -76,6 +82,13 @@ describe("serve --dashboard", () => {
       { listener: "main", url: "http://127.0.0.1:6722/dashboard/" },
       { listener: "tailnet-ingress", url: "https://box.tail1234.ts.net/dashboard/" },
     ]);
+  });
+
+  it("points sign-in at the viewer preset first, and names dashboard as the wider bearer option", () => {
+    const [first, second] = DASHBOARD_SIGN_IN_HINTS;
+    expect(first).toMatch(/--preset viewer/);
+    expect(first).not.toMatch(/--preset dashboard/);
+    expect(second).toMatch(/--preset dashboard.*host telemetry.*bearer credential on every daemon API/);
   });
 
   it("is refused with a tailnet ingress whose tailnet lists no HTTPS name", async () => {

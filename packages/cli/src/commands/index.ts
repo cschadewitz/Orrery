@@ -3,7 +3,12 @@
  * flags and an output sink; `main.ts` handles argument parsing and errors.
  */
 import { funnelWarning, tailnetIngressRequest } from "./tailnet-ingress.js";
-import { dashboardAddresses, serveDashboardOption, writeDashboardStatus } from "../dashboard.js";
+import {
+  DASHBOARD_SIGN_IN_HINTS,
+  dashboardAddresses,
+  serveDashboardOption,
+  writeDashboardStatus,
+} from "../dashboard.js";
 import { dashboardCommand } from "./dashboard.js";
 import { assertNoUnownedFirstRunMutation } from "@orrery/protocol/first-run-fence";
 import { firstRunRequiresExplicitContinuationRecovery } from "../first-run-recovery-fence.js";
@@ -806,7 +811,7 @@ export const commands: Record<string, Command> = {
   serve: {
     help: "serve [--host addr] [--port n] [--read-only] [--unauthenticated-loopback]  Run the authenticated Orrery daemon until interrupted. Default 127.0.0.1:6722; --read-only omits run controls.",
     usage:
-      "Token authentication is on by default; the local credential is stored in auth/local-client.token beside the workspace config.\n--unauthenticated-loopback explicitly permits unauthenticated local access.\nRemote binds require --trusted-proxy IP (repeatable) behind a TLS-terminating proxy.\n--tailnet-ingress <socket> [--tailnet-app-capability <domain/name>] opens a second listener for 'tailscale serve' (Linux, 'tailnet-hosts' flag, vetted Tailscale release only); the socket's directory must already exist with mode 0700.\n--allow-origin origin permits a browser origin (repeatable; none by default).\n--dashboard serves the daemon dashboard (incubating flag 'daemon-dashboard'; token authentication only) on the loopback listener and, with --tailnet-ingress, at the tailnet's HTTPS name. It prints the addresses; sign in with a credential such as 'orrery auth issue <name> --preset dashboard'.\n",
+      "Token authentication is on by default; the local credential is stored in auth/local-client.token beside the workspace config.\n--unauthenticated-loopback explicitly permits unauthenticated local access.\nRemote binds require --trusted-proxy IP (repeatable) behind a TLS-terminating proxy.\n--tailnet-ingress <socket> [--tailnet-app-capability <domain/name>] opens a second listener for 'tailscale serve' (Linux, 'tailnet-hosts' flag, vetted Tailscale release only); the socket's directory must already exist with mode 0700.\n--allow-origin origin permits a browser origin (repeatable; none by default).\n--dashboard serves the daemon dashboard (incubating flag 'daemon-dashboard'; token authentication only) on the loopback listener and, with --tailnet-ingress, at the tailnet's HTTPS name. It prints the addresses; sign in with a viewer credential ('orrery auth issue <name> --preset viewer'), or '--preset dashboard' for the host panel (viewer plus host telemetry; a bearer token on every daemon API).\n",
     run: (ctx) => serveDaemon(ctx),
   },
 
@@ -1580,7 +1585,7 @@ async function serveDaemon(ctx: CommandContext, installedPluginRelease?: Install
   if (dashboard && authDir) {
     const addresses = dashboardAddresses(daemon.url, dashboard);
     for (const { listener, url } of addresses) ctx.out(`dashboard (${listener}): ${url}`);
-    ctx.out("dashboard: sign in with a credential, such as one from 'orrery auth issue <name> --preset dashboard'");
+    for (const line of DASHBOARD_SIGN_IN_HINTS) ctx.out(line);
     if (dashboard.certDomain) {
       const funnel = await funnelWarning(dashboard.certDomain);
       if (funnel) ctx.err(`warning: ${funnel}`);
