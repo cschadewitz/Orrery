@@ -355,9 +355,9 @@ export class FeedbackPublication {
     const existing = await this.o.outbox.get(this.o.outboxId, effectId);
     if (existing?.intent.kind === "comment" && existing.intent.bodyDigest !== intent.bodyDigest) {
       // The text came out differently this time (a login or a note changed): the stored intent
-      // stands; only a read can settle it, and nothing new is posted.
-      if (existing.outcome) return { state: existing.state, outcome: existing.outcome };
-      return { state: existing.state, ...(existing.uncertain ? { outcome: existing.uncertain } : {}) };
+      // stands. It is reconciled by what was stored (its digest, the publisher's verified account,
+      // its own pull request), never by this render, and nothing new is posted.
+      return this.commentPublisher.reconcileStored(effectId, this.commentScope(batch));
     }
     return this.commentPublisher.publish(intent, body, this.commentScope(batch));
   }
