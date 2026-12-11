@@ -10,15 +10,21 @@
  *   anyone or open an HTML comment. The whole body stays under GitHub's comment bound.
  * - `CommentPublisher.prepare` appends the hidden effect tag (`effect-tag.ts`) and makes the
  *   intent, whose `bodyDigest` is over the exact tagged body.
- * - `publish` syncs the intent before the provider is called. A settled intent returns its
- *   outcome and calls nothing. The answer decides the outcome: created is `success` with the
- *   comment's id; a refusal the provider will repeat is `failed` (`provider-refused`); a rate limit
- *   leaves the effect `pending` with the provider's retry time; no answer (a lost response, a
- *   timeout, a server error) is `uncertain`.
- * - `reconcile` settles a pending or uncertain intent by listing the pull request's comments and
- *   looking for one whose tag verifies for this effect: found is `success`, absent from a
- *   complete list is posted again, and an incomplete or failed list stays `uncertain`. Creation
- *   is not idempotent, so nothing is posted again before that read.
+ * - `publish` checks the current authority (`CommentScope.authority`: the binding and pull
+ *   request as they are now) and syncs the intent before the provider is called; right before the
+ *   call it reads the authority again and checks the publisher lease (the outbox fence and the
+ *   caller's guard). The comment goes only to the intent's own pull request, by provider id: the
+ *   destination is the durable intent's, never the caller's. A settled intent returns its outcome
+ *   and calls nothing. A new intent refused by its authority is `held`. The answer decides the
+ *   outcome: created is `success` with the comment's id; a refusal (a rate limit included) is
+ *   `failed` (`provider-refused`); no answer (a lost response, a timeout, a server error) is
+ *   `uncertain`.
+ * - `reconcile` settles a pending or uncertain intent by listing the pull request's comments: a
+ *   comment by the publisher's own verified account, whose exact body has the stored digest and
+ *   whose tag verifies for this effect on this pull request, is `success`. Nothing else is: not a
+ *   tag alone, not a comment by another account. Creation is not idempotent and a list may lag a
+ *   creation, so a comment that is not (yet) listed proves nothing: the effect stays `uncertain`
+ *   and is never posted again automatically. A person resolves it.
  *
  * The provider is reached through `FeedbackCommentPort`; the GitHub adapter is in
  * `@orrery/integrations/github`. The port may only create a comment and list comments.
@@ -34,7 +40,7 @@ import {
   type FeedbackReasonCode,
 } from "@orrery/core";
 import type { FeedbackEffectOutbox, InboxWriteOptions } from "@orrery/store";
-import { tagComment, verifiedEffect } from "./effect-tag.js";
+import { effectBodyText, tagComment, verifiedEffect } from "./effect-tag.js";
 import type { PublishResult } from "./git-publisher.js";
 
 export type FeedbackCommentIntent = Extract<FeedbackEffectIntent, { kind: "comment" }>;
@@ -45,6 +51,7 @@ export const FEEDBACK_COMMENT_MAX_CHARS = 60_000;
 /** Each item's note, after it is made one line. */
 export const FEEDBACK_NOTE_MAX_CHARS = 500;
 
+/** Where the provider is asked to post or list: always the intent's own pull request. */
 export interface CommentTarget {
   repositoryId: number;
   prNumber: number;
@@ -59,8 +66,10 @@ export interface CommentTarget {
 export type CommentCreateResult =
   { status: "created"; commentId: number } | { status: "refused"; retryAt?: number } | { status: "unknown" };
 
+/** `authorId`: the numeric id of the comment's author, absent when the provider gave none. */
 export type CommentListResult =
-  { status: "listed"; comments: { id: number; body: string }[]; complete: boolean } | { status: "failed" };
+  | { status: "listed"; comments: { id: number; body: string; authorId?: number }[]; complete: boolean }
+  | { status: "failed" };
 
 /** What the comment publisher may do at the provider: create one comment, and list comments. */
 export interface FeedbackCommentPort {
@@ -68,10 +77,38 @@ export interface FeedbackCommentPort {
   list(target: CommentTarget): Promise<CommentListResult>;
 }
 
-export interface CommentPublishResult extends PublishResult {
-  /** For a `pending` effect the provider rate-limited: not before this (ms since the epoch). */
-  retryAt?: number;
+/**
+ * Where a comment may go, as trusted composition reads it now from the current binding and the
+ * pull request. Read before the provider is contacted and again right before the post.
+ */
+export interface FeedbackCommentAuthority {
+  /** The repository and pull request the binding and the provider name now. */
+  repositoryId: number;
+  prNumber: number;
+  /** The binding's revision now. */
+  bindingRevision: number;
+  /** The publisher token's own account, by numeric id, verified from the provider. */
+  publisherAccountId: number;
+  /** Why nothing may be posted now (a disabled binding, an ineligible pull request). */
+  refusal?: FeedbackReasonCode;
 }
+
+export interface CommentScope {
+  /** The binding revision the intent was decided under: the sealed batch's. */
+  bindingRevision: number;
+  /**
+   * The current authority for `intent`, or `undefined` when there is none (the binding is gone).
+   * A post needs it to name the intent's repository and pull request and `bindingRevision`, with
+   * no refusal; a list needs the repository and pull request. Anything else fails closed.
+   */
+  authority: (intent: FeedbackCommentIntent) => Promise<FeedbackCommentAuthority | undefined>;
+}
+
+/** What the current authority allows for one intent. */
+type Access =
+  | { level: "none"; reason: FeedbackReasonCode }
+  | { level: "read"; accountId: number; reason: FeedbackReasonCode }
+  | { level: "write"; accountId: number };
 
 // ------------------------------------------------------------------ rendering
 
@@ -174,7 +211,12 @@ export interface CommentPublisherOptions {
   clock?: Clock;
 }
 
-const digestOf = (body: string) => `sha256:${createHash("sha256").update(body, "utf8").digest("hex")}`;
+const digestOf = (body: string) => `sha256:${createHash("sha256").update(effectBodyText(body), "utf8").digest("hex")}`;
+const sameAuthority = (a: FeedbackCommentAuthority, b: FeedbackCommentAuthority) =>
+  a.repositoryId === b.repositoryId &&
+  a.prNumber === b.prNumber &&
+  a.bindingRevision === b.bindingRevision &&
+  a.publisherAccountId === b.publisherAccountId;
 
 export class CommentPublisher {
   private readonly clock: Clock;
@@ -183,70 +225,124 @@ export class CommentPublisher {
     this.clock = o.clock ?? systemClock;
   }
 
-  /** The exact body to post (`text` and its tag) and the intent that names it. */
+  /** The exact body to post (`text` and its tag, for the lane's pull request) and the intent that names it. */
   prepare(
     effect: Omit<FeedbackCommentIntent, "v" | "kind" | "bodyDigest" | "createdAt">,
     text: string,
   ): { intent: FeedbackCommentIntent; body: string } {
-    const body = tagComment(this.o.effectKey, effect.effectId, text);
+    const body = tagComment(this.o.effectKey, effect.effectId, scopeOf(effect), text);
     return {
       intent: { v: 1, ...effect, kind: "comment", bodyDigest: digestOf(body), createdAt: this.clock.isoNow() },
       body,
     };
   }
 
-  /** Post `body` once for `intent`; see the module comment for the outcomes. */
-  async publish(intent: FeedbackCommentIntent, body: string, target: CommentTarget): Promise<CommentPublishResult> {
+  /** Post `body` once for `intent`, on the intent's pull request; see the module comment. */
+  async publish(intent: FeedbackCommentIntent, body: string, scope: CommentScope): Promise<PublishResult> {
     this.checkBody(intent, body);
-    if (await this.o.outbox.get(this.o.outboxId, intent.effectId)) return this.reconcile(intent, body, target);
+    if (await this.o.outbox.get(this.o.outboxId, intent.effectId)) return this.reconcile(intent, body, scope);
+    const first = await scope.authority(intent);
+    const access = this.access(intent, scope, first);
+    // Nothing was sent: a refusal before the intent is a held effect, visible as such.
+    if (access.level !== "write" || !first)
+      return this.hold(intent, access.level === "write" ? "binding-not-current" : access.reason);
     const { fresh } = await this.o.outbox.recordIntent(this.o.outboxId, intent, this.write());
-    if (!fresh) return this.reconcile(intent, body, target);
-    return this.create(intent, body, target);
+    if (!fresh) return this.reconcile(intent, body, scope);
+    // The boundary: the authority unchanged, and the lease still held. This call recorded the
+    // intent, so nothing was sent under it yet and a refusal here is `held`.
+    const now = await scope.authority(intent);
+    const still = this.access(intent, scope, now);
+    if (still.level !== "write" || !now || !sameAuthority(first, now))
+      return this.settle(intent, "held", still.level === "write" ? "binding-not-current" : still.reason);
+    await this.leaseHeld(intent);
+    return this.create(intent, body);
   }
 
   /**
-   * Settle a pending or uncertain intent by reading the pull request's comments; post `body`
-   * again only when a complete list has no comment tagged for it. A settled intent is returned.
+   * Settle a pending or uncertain intent by reading the pull request's comments; see the module
+   * comment. Never posts. A settled intent is returned; one whose authority does not name its
+   * pull request is returned open, with `blocked`, and nothing is read.
    */
-  async reconcile(intent: FeedbackCommentIntent, body: string, target: CommentTarget): Promise<CommentPublishResult> {
+  async reconcile(intent: FeedbackCommentIntent, body: string, scope: CommentScope): Promise<PublishResult> {
     const view = await this.o.outbox.get(this.o.outboxId, intent.effectId);
     if (!view)
       throw new OrreryError("INBOX_INVALID", `no intent for effect ${intent.effectId}`, { reason: "effect-unknown" });
     if (view.outcome) return { state: view.state, outcome: view.outcome };
     if (view.intent.kind !== "comment")
       throw new OrreryError("INBOX_INVALID", `effect ${intent.effectId} is not a comment`, { reason: "effect-kind" });
-    this.checkBody(view.intent, body);
-    const listed = await this.o.port.list(target);
-    if (listed.status !== "listed") return this.settle(intent, "uncertain", "effect-uncertain");
+    const stored = view.intent;
+    this.checkBody(stored, body);
+    const access = this.access(stored, scope, await scope.authority(stored));
+    if (access.level === "none")
+      return { state: view.state, ...(view.uncertain ? { outcome: view.uncertain } : {}), blocked: access.reason };
+    const listed = await this.o.port.list(scopeOf(stored));
+    if (listed.status !== "listed") return this.settle(stored, "uncertain", "effect-uncertain");
     const ours = listed.comments
-      .filter((comment) => verifiedEffect(this.o.effectKey, comment.body) === intent.effectId)
+      .filter(
+        (comment) =>
+          comment.authorId === access.accountId &&
+          digestOf(comment.body) === stored.bodyDigest &&
+          verifiedEffect(this.o.effectKey, scopeOf(stored), comment.body) === stored.effectId,
+      )
       .sort((a, b) => a.id - b.id)[0];
-    if (ours) return this.settle(intent, "success", undefined, ours.id);
-    if (!listed.complete) return this.settle(intent, "uncertain", "effect-uncertain");
-    return this.create(view.intent, body, target);
+    if (ours) return this.settle(stored, "success", undefined, ours.id);
+    // Not listed, complete or not, proves nothing about a post that may have been sent.
+    return this.settle(stored, "uncertain", "effect-uncertain");
   }
 
-  private async create(
+  /**
+   * Record `intent` as refused before anything is sent: the intent and a `held` outcome. An intent
+   * already settled is returned; one already recorded and not settled may have been posted, so it
+   * is refused (`REVISION_STALE`).
+   */
+  async hold(intent: FeedbackCommentIntent, reason: FeedbackReasonCode): Promise<PublishResult> {
+    const { fresh } = await this.o.outbox.recordIntent(this.o.outboxId, intent, this.write());
+    if (!fresh) {
+      const view = await this.o.outbox.get(this.o.outboxId, intent.effectId);
+      if (view?.outcome) return { state: view.state, outcome: view.outcome };
+      throw new OrreryError("REVISION_STALE", `effect ${intent.effectId} may have been sent; reconcile it`, {
+        reason: "effect-unsettled",
+      });
+    }
+    return this.settle(intent, "held", reason);
+  }
+
+  private access(
     intent: FeedbackCommentIntent,
-    body: string,
-    target: CommentTarget,
-  ): Promise<CommentPublishResult> {
+    scope: CommentScope,
+    now: FeedbackCommentAuthority | undefined,
+  ): Access {
+    if (!now) return { level: "none", reason: "binding-not-current" };
+    if (now.repositoryId !== intent.lane.repositoryId || now.prNumber !== intent.lane.prNumber)
+      return { level: "none", reason: "repository-mismatch" };
+    const accountId = now.publisherAccountId;
+    if (!Number.isSafeInteger(accountId) || accountId < 1)
+      return { level: "none", reason: "publisher-secret-unavailable" };
+    if (now.refusal) return { level: "read", accountId, reason: now.refusal };
+    if (now.bindingRevision !== scope.bindingRevision)
+      return { level: "read", accountId, reason: "binding-not-current" };
+    return { level: "write", accountId };
+  }
+
+  /** The publisher lease at the boundary: the fence (the intent replayed under the outbox's lock), then the guard. */
+  private async leaseHeld(intent: FeedbackCommentIntent): Promise<void> {
+    const options = this.write();
+    await this.o.outbox.recordIntent(this.o.outboxId, intent, options);
+    options.guard?.();
+  }
+
+  private async create(intent: FeedbackCommentIntent, body: string): Promise<PublishResult> {
     let answer: CommentCreateResult;
     try {
-      answer = await this.o.port.create(target, body);
+      answer = await this.o.port.create(scopeOf(intent), body);
     } catch {
       answer = { status: "unknown" };
     }
     if (answer.status === "created") return this.settle(intent, "success", undefined, answer.commentId);
     if (answer.status === "unknown") return this.settle(intent, "uncertain", "effect-uncertain");
-    if (answer.retryAt === undefined) return this.settle(intent, "failed", "provider-refused");
-    // Not created, and the provider asked to wait: the intent stays as it is, to be reconciled.
-    const view = await this.o.outbox.get(this.o.outboxId, intent.effectId);
-    return {
-      state: view?.state ?? "pending",
-      ...(view?.uncertain ? { outcome: view.uncertain } : {}),
-      retryAt: answer.retryAt,
-    };
+    // The provider created nothing. Left open, a later list could not tell this from a lost
+    // answer, so it is settled now, a rate limit included: this batch gets no summary comment.
+    return this.settle(intent, "failed", "provider-refused");
   }
 
   private checkBody(intent: FeedbackEffectIntent, body: string): void {
@@ -254,7 +350,7 @@ export class CommentPublisher {
       throw new OrreryError("RETRY_CONFLICT", `the body is not the one effect ${intent.effectId} names`, {
         reason: "body-digest",
       });
-    if (verifiedEffect(this.o.effectKey, body) !== intent.effectId)
+    if (verifiedEffect(this.o.effectKey, scopeOf(intent), body) !== intent.effectId)
       throw new OrreryError("RETRY_CONFLICT", `the body is not tagged for effect ${intent.effectId}`, {
         reason: "effect-tag",
       });
@@ -265,7 +361,7 @@ export class CommentPublisher {
     outcome: CommentOutcome["outcome"],
     reason?: FeedbackReasonCode,
     commentId?: number,
-  ): Promise<CommentPublishResult> {
+  ): Promise<PublishResult> {
     const record: CommentOutcome = {
       v: 1,
       kind: "comment",
@@ -285,4 +381,9 @@ export class CommentPublisher {
   private write(): InboxWriteOptions {
     return this.o.writeOptions?.() ?? {};
   }
+}
+
+/** The pull request an intent is for: its lane's, by provider id. */
+function scopeOf(effect: Pick<FeedbackCommentIntent, "lane">): CommentTarget {
+  return { repositoryId: effect.lane.repositoryId, prNumber: effect.lane.prNumber };
 }
