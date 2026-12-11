@@ -1,7 +1,9 @@
 /**
  * Self-trigger suppression (#1852, design 9.4) with one GitHub account shared by the reviewer and
- * Orrery: Orrery's own comment is recognized by its recorded id or by its verified tag, never by
- * its author; a quoted tag, a review, or an inline comment under the same account stay feedback.
+ * Orrery: Orrery's own comment is recognized by its recorded id, or by being the exact comment of
+ * a comment effect the outbox holds for this pull request (publisher account, stored digest and
+ * verified tag together), never by its author alone; a quoted tag, a tagged body from another
+ * pull request, a review, or an inline comment under the same account stay feedback.
  */
 import { describe, expect, it } from "vitest";
 import { FeedbackBindingSchema, FeedbackEventSchema, type FeedbackEvent } from "@orrery/core";
@@ -71,12 +73,12 @@ const event = (kind: FeedbackEvent["kind"], nativeId: number): FeedbackEvent =>
 
 /** The provider: one PR's conversation comments, all posted under the shared account. */
 function provider() {
-  const comments: { id: number; body: string }[] = [];
+  const comments: { id: number; body: string; authorId?: number }[] = [];
   let next = 700_000_000;
   let lose = false;
   const port: FeedbackCommentPort = {
     async create(_target, body) {
-      comments.push({ id: ++next, body });
+      comments.push({ id: ++next, body, authorId: SHARED.id });
       return lose ? { status: "unknown" } : { status: "created", commentId: next };
     },
     async list() {
@@ -87,7 +89,7 @@ function provider() {
     port,
     comments,
     loseNext: () => (lose = true),
-    post: (body: string) => (comments.push({ id: ++next, body }), next),
+    post: (body: string) => (comments.push({ id: ++next, body, authorId: SHARED.id }), next),
   };
 }
 
@@ -112,23 +114,30 @@ async function setUp() {
         runId: "run-1",
       }),
     );
-    await publisher.publish(intent, body, { repositoryId: 7001, prNumber: 42 });
+    await publisher.publish(intent, body, {
+      bindingRevision: 1,
+      authority: async () => ({ repositoryId: 7001, prNumber: 42, bindingRevision: 1, publisherAccountId: SHARED.id }),
+    });
     return gh.comments.at(-1)!;
   };
+  const own = (prNumber = 42) =>
+    feedbackOwnEffects({
+      outbox,
+      outboxId: "github-7001",
+      effectKey: KEY,
+      pr: { repositoryId: 7001, prNumber },
+      publisherAccountId: SHARED.id,
+      issueComments: gh.comments,
+    });
   const route = async (kind: FeedbackEvent["kind"], nativeId: number, reviewState?: "CHANGES_REQUESTED") =>
     routeFeedbackEvent({
       event: event(kind, nativeId),
       binding,
       pr,
       ...(reviewState ? { reviewState } : {}),
-      ownEffects: await feedbackOwnEffects({
-        outbox,
-        outboxId: "github-7001",
-        effectKey: KEY,
-        issueComments: gh.comments,
-      }),
+      ownEffects: await own(),
     });
-  return { outbox, gh, post, route };
+  return { outbox, gh, publisher, post, route, own };
 }
 
 describe("self-trigger suppression under a shared account", () => {
@@ -214,8 +223,82 @@ describe("self-trigger suppression under a shared account", () => {
       remoteHead: "c".repeat(40),
       at,
     });
-    const own = await feedbackOwnEffects({ outbox, outboxId: "github-7001", effectKey: KEY });
-    expect([...own.commits]).toEqual(["c".repeat(40)]);
-    expect(own.commentIds.size).toBe(0);
+    const mine = await feedbackOwnEffects({
+      outbox,
+      outboxId: "github-7001",
+      effectKey: KEY,
+      pr: { repositoryId: 7001, prNumber: 42 },
+    });
+    expect([...mine.commits]).toEqual(["c".repeat(40)]);
+    expect(mine.commentIds.size).toBe(0);
+  });
+
+  it("matches a lost comment only to a stored intent of this exact pull request", async () => {
+    const { gh, outbox, publisher, own } = await setUp();
+    // A tag made with the daemon's key for an effect the outbox does not hold: not Orrery's.
+    const stray = publisher.prepare(
+      {
+        effectId: "comment-7",
+        batchId: digest("c"),
+        runId: "run-7",
+        lane: { workspaceId: "ws_1", repositoryId: 7001, prNumber: 42 },
+      },
+      "never recorded",
+    );
+    const strayId = gh.post(stray.body);
+    expect((await own()).commentIds.has(strayId)).toBe(false);
+
+    // The effect is held for this pull request, but its tagged body appears on another one.
+    gh.loseNext();
+    const other = publisher.prepare(
+      {
+        effectId: "comment-8",
+        batchId: digest("c"),
+        runId: "run-8",
+        lane: { workspaceId: "ws_1", repositoryId: 7001, prNumber: 43 },
+      },
+      "for pull request 43",
+    );
+    await outbox.recordIntent("github-7001", other.intent);
+    const copied = gh.post(other.body);
+    expect((await own(42)).commentIds.has(copied)).toBe(false);
+    expect((await own(43)).commentIds.has(copied)).toBe(true);
+  });
+
+  it("does not match the exact body under another account, nor without the publisher account", async () => {
+    const { gh, outbox, post } = await setUp();
+    gh.loseNext();
+    const lost = await post("comment-1");
+    const copy = { id: 1, body: lost.body, authorId: 9999 };
+    const base = {
+      outbox,
+      outboxId: "github-7001",
+      effectKey: KEY,
+      pr: { repositoryId: 7001, prNumber: 42 },
+    };
+    expect(
+      (await feedbackOwnEffects({ ...base, publisherAccountId: SHARED.id, issueComments: [copy] })).commentIds.size,
+    ).toBe(0);
+    expect((await feedbackOwnEffects({ ...base, issueComments: [lost] })).commentIds.size).toBe(0);
+    expect(
+      (await feedbackOwnEffects({ ...base, publisherAccountId: SHARED.id, issueComments: [lost] })).commentIds,
+    ).toEqual(new Set([lost.id]));
+  });
+
+  it("owns a conversation comment id only as that kind", async () => {
+    const { post, own } = await setUp();
+    const mine = await post("comment-1");
+    const set = await own();
+    expect(set.owns("issue_comment", mine.id)).toBe(true);
+    // The same number as a review or an inline comment is another object at the provider.
+    expect(set.owns("review_comment", mine.id)).toBe(false);
+    expect(set.owns("review", mine.id)).toBe(false);
+  });
+
+  it("scopes recorded ids to the pull request", async () => {
+    const { post, own } = await setUp();
+    const mine = await post("comment-1");
+    expect((await own(42)).commentIds.has(mine.id)).toBe(true);
+    expect((await own(43)).commentIds.has(mine.id)).toBe(false);
   });
 });

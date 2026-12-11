@@ -6,6 +6,7 @@
  */
 import { FeedbackEffectRecordSchema, EffectOutbox, JsonlDurableInbox } from "@orrery/store";
 import { GitPublisher, spawnGit, type FeedbackPushIntent } from "../src/triggers/publish/git-publisher.js";
+import { pushTarget } from "./feedback-git-publisher-fixture.js";
 
 const [storeDir, scratchRoot, remoteUrl, objectsDir, intentJson, mode] = process.argv.slice(2) as [
   string,
@@ -28,4 +29,4 @@ const publisher = new GitPublisher({
     return result;
   },
 });
-await publisher.publish(JSON.parse(intentJson) as FeedbackPushIntent, { remoteUrl, objectsDir });
+await publisher.publish(JSON.parse(intentJson) as FeedbackPushIntent, pushTarget(remoteUrl, objectsDir));

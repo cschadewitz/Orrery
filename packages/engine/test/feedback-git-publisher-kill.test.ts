@@ -11,7 +11,7 @@ import { afterEach, describe, expect, it } from "vitest";
 import { EffectOutbox, FeedbackEffectRecordSchema, JsonlDurableInbox } from "@orrery/store";
 import { GitPublisher } from "../src/triggers/publish/git-publisher.js";
 import { childCommand } from "./child-command.js";
-import { publishFixture, spyGit } from "./feedback-git-publisher-fixture.js";
+import { publishFixture, pushTarget, spyGit } from "./feedback-git-publisher-fixture.js";
 
 const childEntry = new URL("./feedback-git-publisher-child.ts", import.meta.url);
 const cleanup: (() => Promise<unknown>)[] = [];
@@ -56,7 +56,7 @@ describe("feedback git publisher kill points", () => {
       const spy = spyGit();
       const restarted = new GitPublisher({ outbox, outboxId: "github-42", scratchRoot, git: spy.git });
       // The restarted daemon asks to publish the same intent again: it reconciles first.
-      expect(await restarted.publish(f.intent, { remoteUrl: f.remote.url, objectsDir: f.objectsDir })).toMatchObject({
+      expect(await restarted.publish(f.intent, pushTarget(f.remote.url, f.objectsDir))).toMatchObject({
         state: "success",
         outcome: { remoteHead: f.candidate },
       });

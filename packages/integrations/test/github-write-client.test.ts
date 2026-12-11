@@ -1,7 +1,8 @@
 /**
  * The GitHub write client and the feedback comment port (#1852), against the fake GitHub: it can
  * only create a comment; a refusal, a rate limit and a lost response are told apart; and the
- * comment publisher settles a lost response by the comment's tag without posting twice.
+ * comment publisher settles a lost response by its own account's tagged comment without posting
+ * twice.
  */
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { CommentPublisher, renderFeedbackComment, verifiedEffect } from "@orrery/engine";
@@ -72,7 +73,11 @@ describe("GitHub write client", () => {
     expect(await port().create(target(), "x")).toEqual({ status: "unknown" });
     // That last one was created all the same: only a read can tell.
     expect(gh.issueComments(repo.id, pr)).toHaveLength(1);
-    expect(await port().list(target())).toMatchObject({ status: "listed", complete: true, comments: [{ body: "x" }] });
+    expect(await port().list(target())).toMatchObject({
+      status: "listed",
+      complete: true,
+      comments: [{ body: "x", authorId: bot.id }],
+    });
     gh.fail({ method: "GET", status: 500 });
     expect(await port().list(target())).toEqual({ status: "failed" });
   });
@@ -98,14 +103,18 @@ describe("comment publisher on the fake GitHub", () => {
         runId: "run-1",
       }),
     );
+    const scope = {
+      bindingRevision: 1,
+      authority: async () => ({ ...target(), bindingRevision: 1, publisherAccountId: bot.id }),
+    };
     gh.fail({ method: "POST", status: 502, afterEffect: true });
-    expect(await publisher.publish(intent, body, target())).toMatchObject({ state: "uncertain" });
-    const result = await publisher.reconcile(intent, body, target());
+    expect(await publisher.publish(intent, body, scope)).toMatchObject({ state: "uncertain" });
+    const result = await publisher.reconcile(intent, body, scope);
     const comments = gh.issueComments(repo.id, pr);
     expect(comments).toHaveLength(1);
     expect(result).toMatchObject({ state: "success", outcome: { commentId: comments[0]!.id } });
-    expect(verifiedEffect(KEY, comments[0]!.body)).toBe("comment-1");
-    expect(await publisher.publish(intent, body, target())).toEqual(result);
+    expect(verifiedEffect(KEY, target(), comments[0]!.body)).toBe("comment-1");
+    expect(await publisher.publish(intent, body, scope)).toEqual(result);
     expect(gh.issueComments(repo.id, pr)).toHaveLength(1);
   });
 });

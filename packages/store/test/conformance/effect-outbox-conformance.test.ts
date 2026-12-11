@@ -192,6 +192,81 @@ for (const backend of [memoryBackend, fileBackend, sqliteBackend]) {
       expect(await outbox.get(id, "push-1")).toMatchObject({ state: "pending" });
     });
 
+    it("keeps a caller's expectedSeq on an uncertain record: a stale one writes nothing", async () => {
+      const b = await create();
+      const outbox = outboxOf(b);
+      await outbox.recordIntent(id, push());
+      // The caller checked the outbox at seq 1; another effect landed since.
+      await outboxOf(b).recordIntent(id, comment());
+      await expect(outbox.recordOutcome(id, uncertain(), { expectedSeq: 1 })).rejects.toMatchObject({
+        code: "REVISION_STALE",
+        details: { reason: "moved", expectedSeq: 1, nextSeq: 2 },
+      });
+      expect(await outbox.get(id, "push-1")).toMatchObject({ state: "pending" });
+      // At the current revision it writes, exactly there.
+      expect(await outbox.recordOutcome(id, uncertain(), { expectedSeq: 2 })).toEqual({
+        outcome: uncertain(),
+        fresh: true,
+      });
+      expect((await b.inbox<FeedbackEffectRecord>("effects", FeedbackEffectRecordSchema).state(id)).nextSeq).toBe(3);
+    });
+
+    it("replays an uncertain record only at the caller's revision", async () => {
+      const b = await create();
+      const outbox = outboxOf(b);
+      await outbox.recordIntent(id, push());
+      await outbox.recordOutcome(id, uncertain(), { expectedSeq: 1 });
+      // The same call again (a lost acknowledgement): the marker is the write that revision described.
+      expect(await outbox.recordOutcome(id, uncertain(), { expectedSeq: 1 })).toEqual({
+        outcome: uncertain(),
+        fresh: false,
+      });
+      // At the current revision, too.
+      expect(await outbox.recordOutcome(id, uncertain(), { expectedSeq: 2 })).toMatchObject({ fresh: false });
+      // A caller that checked before the marker, or one that is behind later writes, is stale.
+      await expect(outbox.recordOutcome(id, uncertain(), { expectedSeq: 0 })).rejects.toMatchObject({
+        code: "REVISION_STALE",
+        details: { reason: "moved" },
+      });
+      await outbox.recordIntent(id, comment());
+      await expect(outbox.recordOutcome(id, uncertain(), { expectedSeq: 2 })).rejects.toMatchObject({
+        code: "REVISION_STALE",
+        details: { reason: "moved" },
+      });
+    });
+
+    it("refuses an uncertain record on a settled effect even at the caller's revision", async () => {
+      const b = await create();
+      const outbox = outboxOf(b);
+      await outbox.recordIntent(id, push());
+      await outbox.recordOutcome(id, pushed());
+      await expect(outbox.recordOutcome(id, uncertain(), { expectedSeq: 2 })).rejects.toMatchObject({
+        code: "REVISION_STALE",
+        details: { reason: "effect-settled" },
+      });
+    });
+
+    it("checks the fence on an uncertain replay, as on a write", async () => {
+      const b = await create();
+      const inbox = b.inbox<FeedbackEffectRecord>("effects", FeedbackEffectRecordSchema);
+      const outbox = new EffectOutbox(inbox);
+      const a = await inbox.acquireFence(id, "publisher-a");
+      await outbox.recordIntent(id, push(), { fence: a });
+      expect(await outbox.recordOutcome(id, uncertain(), { fence: a })).toMatchObject({ fresh: true });
+      expect(await outbox.recordOutcome(id, uncertain(), { fence: a })).toMatchObject({ fresh: false });
+      // No fence, and a fence lost to another publisher, are both refused on the replay.
+      await expect(outbox.recordOutcome(id, uncertain())).rejects.toMatchObject({
+        code: "REVISION_STALE",
+        details: { reason: "fence-required" },
+      });
+      const next = await inbox.acquireFence(id, "publisher-b");
+      await expect(outbox.recordOutcome(id, uncertain(), { fence: a })).rejects.toMatchObject({
+        code: "REVISION_STALE",
+        details: { reason: "fence-stale" },
+      });
+      expect(await outbox.recordOutcome(id, uncertain(), { fence: next })).toMatchObject({ fresh: false });
+    });
+
     it("lets exactly one of two concurrent, different settled outcomes win, across handles", async () => {
       const b = await create();
       await outboxOf(b).recordIntent(id, push());
