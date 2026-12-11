@@ -45,6 +45,8 @@ let dir: string;
 let h: Harness;
 let registry: DeviceRegistry;
 let admin: string;
+/** An owner without device administration, whatever the flags: the preset as it stood before #472. */
+let plainOwner: string;
 const sockets: WebSocket[] = [];
 
 beforeEach(async () => {
@@ -60,6 +62,15 @@ beforeEach(async () => {
     await h.credentials.issue({
       principal: "owner",
       permissions: [...PRESETS.owner.permissions, "devices.manage"],
+      scope: PRESETS.owner.scope,
+    })
+  ).token;
+  // Not `h.tokens.owner`: with `mobile-companion` on (ORRERY_INCUBATING=all) the owner preset
+  // itself carries `devices.manage`, so the plain owner is issued from the bare preset list.
+  plainOwner = (
+    await h.credentials.issue({
+      principal: "owner",
+      permissions: [...PRESETS.owner.permissions],
       scope: PRESETS.owner.scope,
     })
   ).token;
@@ -233,13 +244,13 @@ describe("a device credential over every operation", () => {
   });
 
   it("refuses the mobile methods to a credential that is not a device's, whatever it holds", async () => {
-    for (const token of [admin, h.tokens.owner, h.tokens.viewer, h.tokens.alice])
+    for (const token of [admin, plainOwner, h.tokens.viewer, h.tokens.alice])
       for (const method of DEVICE_PAIRING_METHODS) {
         expect(await overRpc(token, method, {})).toMatchObject(forbidden);
         expect(await overRpc(token, method, UNPARSEABLE)).toMatchObject(forbidden);
       }
     // And device administration to everyone but its holder.
-    for (const token of [h.tokens.owner, h.tokens.viewer, h.tokens.alice])
+    for (const token of [plainOwner, h.tokens.viewer, h.tokens.alice])
       for (const method of ["devices.list", "devices.pairBegin", "devices.revoke"])
         expect(await overRpc(token, method, {})).toMatchObject(forbidden);
   });
@@ -254,7 +265,7 @@ describe("a device credential over every operation", () => {
     const forAdmin = await methodsOf(admin);
     for (const method of DEVICE_METHODS)
       expect(forAdmin.includes(method)).toBe(!Object.hasOwn(MOBILE_OPERATIONS, method));
-    for (const token of [h.tokens.owner, h.tokens.viewer])
+    for (const token of [plainOwner, h.tokens.viewer])
       expect((await methodsOf(token)).filter((m) => m.startsWith("devices."))).toEqual([]);
   });
 });
