@@ -140,6 +140,77 @@ describe("live delivery: peer steer requests (#1854)", () => {
     await end();
   });
 
+  it("never copies an error's message, or a reason a session gave, into the audit", async () => {
+    const canary = "CANARY-7f3e /home/someone/secret.txt";
+    let failing: "messages" | "claim" | undefined = "messages";
+    const t = await setup({
+      steersPerStep: 10,
+      steersPerMinute: 10,
+      wrap: (s) =>
+        Object.assign(Object.create(s) as PeerService, {
+          messages: (...a: Parameters<PeerService["messages"]>) =>
+            failing === "messages" ? Promise.reject(new Error(canary)) : s.messages(...a),
+          claim: (...a: Parameters<PeerService["claim"]>) =>
+            failing === "claim" ? Promise.reject(new OrreryError("INTERNAL", canary, { why: canary })) : s.claim(...a),
+        }),
+    });
+    const answers: Array<() => SteerResult> = [
+      () => {
+        throw new Error(canary);
+      },
+      () => {
+        throw new OrreryError("RUN_STATE", canary, { promptSent: false });
+      },
+      () => ({ outcome: "not-steered", reason: canary }),
+      () => ({ outcome: "unknown", reason: canary }),
+    ];
+    const { session } = steering(() => answers.shift()!());
+    let end = t.live.turn(session, "turn-0");
+    await t.send("one");
+    await settled();
+    failing = "claim";
+    await t.live.deliver({ kind: "peer" });
+    failing = undefined;
+    await end();
+    // Each answer sends the batch back, so each gets a turn of its own to be tried in.
+    for (let i = 1; i <= 4; i++) {
+      end = t.live.turn(session, `turn-${i}`);
+      await settled();
+      await end();
+    }
+    expect(answers).toHaveLength(0);
+    // The operator's path too (a step with nothing waiting): a thrown RUN_STATE, then a
+    // session's own reasons.
+    const op = await setup({ steersPerStep: 10, steersPerMinute: 10 });
+    answers.push(
+      () => {
+        throw new OrreryError("RUN_STATE", canary);
+      },
+      () => ({ outcome: "unknown", reason: canary }),
+      () => ({ outcome: "next-prompt", reason: canary }),
+      () => ({ outcome: "not-steered", reason: canary }),
+    );
+    const opEnd = op.live.turn(session, "turn-op");
+    await settled();
+    for (let i = 0; i < 4; i++) await op.live.deliver({ kind: "operator", principalId: "p", text: "go" });
+    await opEnd();
+    expect(answers).toHaveLength(0);
+    const audits = [...t.audits, ...op.audits];
+    expect(audits.length).toBeGreaterThanOrEqual(11);
+    expect(JSON.stringify(audits)).not.toContain("CANARY");
+    expect(JSON.stringify(audits)).not.toContain("secret.txt");
+    expect(audits.map((a) => a.reason)).toEqual(
+      expect.arrayContaining([
+        "the mailbox could not be read (an unexpected error); the checkpoint delivers it",
+        "the mailbox could not be read (INTERNAL); the checkpoint delivers it",
+        "the steer failed (an unexpected error)",
+        "the steer failed (RUN_STATE)",
+        "the session could not take it (RUN_STATE)",
+        "the session held it for its next prompt",
+      ]),
+    );
+  });
+
   it("sends a claimed batch back untouched when it holds a message that did not ask to steer", async () => {
     // A service whose steer claim hands over anything pending: the check after the claim holds.
     const t = await setup({
@@ -340,7 +411,10 @@ describe("live delivery: peer steer requests (#1854)", () => {
     await end();
     // Counted: it may have reached the turn.
     expect(t.live.steers()).toBe(1);
-    expect(t.audits.at(-1)).toMatchObject({ outcome: "queued-for-checkpoint", reason: "connection reset" });
+    expect(t.audits.at(-1)).toMatchObject({
+      outcome: "queued-for-checkpoint",
+      reason: "the steer failed (an unexpected error)",
+    });
     const claim = await claimCheckpoint(t.peers);
     expect(claim?.messages[0]?.redelivery).toBe(true);
   });
