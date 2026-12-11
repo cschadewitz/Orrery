@@ -102,6 +102,13 @@ export type OrreryErrorCode =
    * refused write appended nothing.
    */
   | "INBOX_INVALID"
+  /**
+   * A coordinator thread journal event that does not apply to the thread it follows (ADR 0014): a
+   * journal not opened by its owner, a message or call outside the running turn, a call answered
+   * twice, an action decided or executed from the wrong state, anything after the close.
+   * `details` has `seq` and `type`.
+   */
+  | "COORDINATOR_INVALID"
   | "DEPENDENCY_CYCLE"
   | "STORE_LOCK_TIMEOUT"
   /** A lock holder found, just before committing, that its lock had been recovered by another process. */
