@@ -150,16 +150,23 @@ private enum Schemas {
         guard let value = c.object(value, path) else { return nil }
         let proto = version(&c, value[member: "protocol"], path + ["protocol"], major: MobileContract.protocolMajor)
         let mode = c.word(value[member: "mode"], path + ["mode"], MobileSessionMode.self)
+        let policy = c.optional(value[member: "policy"]) { c, policy in sessionPolicy(&c, policy, path + ["policy"]) }
         let visibility = visibility(&c, value[member: "visibility"], path + ["visibility"])
         let capabilities = c.array(value[member: "capabilities"], path + ["capabilities"], max: MobileContract.maxCapabilities) {
             c, item, at in c.name(item, at)
         }
         let expires = c.instant(value[member: "credentialExpiresAt"], path + ["credentialExpiresAt"])
         let limits = limits(&c, value[member: "limits"], path + ["limits"])
-        guard let proto, let mode, let visibility, let capabilities, let expires, let limits else { return nil }
+        guard let proto, let mode, let policy, let visibility, let capabilities, let expires, let limits else { return nil }
         return MobileSessionData(
-            protocol: proto, mode: mode, visibility: visibility, capabilities: capabilities,
+            protocol: proto, mode: mode, policy: policy, visibility: visibility, capabilities: capabilities,
             credentialExpiresAt: expires, limits: limits)
+    }
+
+    static func sessionPolicy(_ c: inout SchemaChecker, _ value: JSONValue?, _ path: [String]) -> MobileSessionPolicy? {
+        guard let value = c.object(value, path) else { return nil }
+        guard let mode = c.name(value[member: "mode"], path + ["mode"]) else { return nil }
+        return MobileSessionPolicy(mode: mode)
     }
 
     static func visibility(_ c: inout SchemaChecker, _ value: JSONValue?, _ path: [String]) -> MobileVisibility? {

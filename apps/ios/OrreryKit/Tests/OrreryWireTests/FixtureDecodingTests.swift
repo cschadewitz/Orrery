@@ -163,7 +163,8 @@ final class FixtureDecodingTests: XCTestCase {
             "lone-surrogate-key": "invalid-json", "paired-surrogate-escape": "accept", "byte-order-mark": "invalid-json",
             "depth-16-empty-container": "accept", "depth-17-empty-container": "too-deep",
             "invalidation-seq-without-run": "invalid", "invalidation-session-with-run": "invalid",
-            "unknown-source-answered": "accept",
+            "unknown-source-answered": "accept", "commands-session": "accept", "future-policy-mode": "accept",
+            "session-without-policy": "accept",
         ]
         for (id, outcome) in expected {
             let entry = Fixtures.cases.first { $0.id == id }
@@ -192,6 +193,63 @@ final class FixtureDecodingTests: XCTestCase {
             ])
         XCTAssertEqual(MobileCapability.required(for: "mobile.run"), .runs)
         XCTAssertNil(MobileCapability.required(for: "mobile.session"))
+    }
+
+    func testTheCommandsCapabilityIsKeptApartFromTheReadCapabilities() {
+        XCTAssertEqual(MobileContract.schemaMinor, 1)
+        XCTAssertEqual(MobileContract.commandsCapability, "commands")
+        XCTAssertNil(MobileContract.capabilities[MobileContract.commandsCapability])
+        XCTAssertEqual(
+            MobileContract.commandMethods, ["mobile.catalog", "mobile.commandPrepare", "mobile.commandSubmit", "mobile.commandGet"])
+        for method in MobileContract.commandMethods { XCTAssertNil(MobileCapability.required(for: method), method) }
+    }
+
+    // MARK: - Session policy (schema minor 1)
+
+    private func session(_ id: String) throws -> MobilePacket<MobileSessionData> {
+        let entry = try XCTUnwrap(Fixtures.cases.first { $0.id == id }, id)
+        guard case .session(let packet) = try MobileWire.decodePacket(entry.bytes, expecting: .session).get() else {
+            throw MobileRefusal(.unexpectedKind)
+        }
+        return packet
+    }
+
+    func testTheCanonicalSessionCarriesItsPolicyAndStaysReadOnly() throws {
+        guard case .session(let packet) = try MobileWire.parsePacket(Fixtures.packet("session")).get() else {
+            return XCTFail("session")
+        }
+        XCTAssertEqual([packet.schema.major, packet.schema.minor], [MobileContract.schemaMajor, MobileContract.schemaMinor])
+        XCTAssertEqual(packet.data.mode, .readOnly)
+        XCTAssertEqual(packet.data.policy, MobileSessionPolicy(mode: "read-only"))
+        XCTAssertFalse(packet.data.capabilities.contains(MobileContract.commandsCapability))
+    }
+
+    func testACommandsSessionListsTheCapabilityAndKeepsItsMode() throws {
+        let packet = try session("commands-session")
+        XCTAssertEqual(packet.data.mode, .readOnly)
+        XCTAssertEqual(packet.data.policy, MobileSessionPolicy(mode: "commands"))
+        XCTAssertTrue(packet.data.capabilities.contains(MobileContract.commandsCapability))
+        XCTAssertEqual(try session("future-policy-mode").data.policy, MobileSessionPolicy(mode: "synthetic-future-mode"))
+    }
+
+    func testAMinorZeroSessionHasNoPolicyAndEncodesNone() throws {
+        let packet = try session("session-without-policy")
+        XCTAssertEqual(packet.schema.minor, 0)
+        XCTAssertNil(packet.data.policy)
+        XCTAssertFalse(String(decoding: try JSONEncoder().encode(packet), as: UTF8.self).contains(#""policy""#))
+    }
+
+    func testABrokenPolicyIsRefusedAtItsPath() {
+        let base = Fixtures.packet("session")
+        for (policy, path) in [
+            (JSONValue.null, "data.policy"), (.string("commands"), "data.policy"),
+            (.object([]), "data.policy.mode"), (.object([JSONMember("mode", .string(""))]), "data.policy.mode"),
+            (.object([JSONMember("mode", .string(String(repeating: "x", count: 81)))]), "data.policy.mode"),
+        ] {
+            XCTAssertEqual(
+                refusal(MobileWire.parsePacket(base.setting("data", "policy", to: policy))), MobileRefusal(.invalid, path: path),
+                path)
+        }
     }
 
     // MARK: - Unknown attention source

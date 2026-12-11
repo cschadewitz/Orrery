@@ -36,7 +36,8 @@ public struct MobileContext: Sendable, Hashable, Codable {
 
 // MARK: - session
 
-/// The only mode of schema major 1. The command phase brings its own value and capability.
+/// The only mode of schema major 1. Commands never change it: they are said by the session's
+/// `policy` and the `commands` capability (schema minor 1).
 public enum MobileSessionMode: String, Sendable, Codable, CaseIterable {
     case readOnly = "read-only"
 }
@@ -73,6 +74,17 @@ public struct MobileVisibility: Sendable, Hashable, Codable {
     public var workflows: MobileWorkflowScope
 }
 
+/// The enrollment's policy as its owner set it (schema minor 1, protocol 2.124).
+public struct MobileSessionPolicy: Sendable, Hashable, Codable {
+    /// An open name: `read-only` or `commands` today. One this build does not know enables
+    /// nothing, and commands are offered only when the session also lists `commands`.
+    public var mode: String
+
+    public init(mode: String) {
+        self.mode = mode
+    }
+}
+
 public struct MobileSessionLimits: Sendable, Hashable, Codable {
     public var pageSize: Int
     public var maxPageSize: Int
@@ -84,6 +96,8 @@ public struct MobileSessionData: Sendable, Hashable, Codable {
     public var `protocol`: MobileVersion
     /// Always `read-only` in schema major 1.
     public var mode: MobileSessionMode
+    /// Absent from a schema minor 0 session; encoded only when present.
+    public var policy: MobileSessionPolicy?
     public var visibility: MobileVisibility
     /// Open names. One this build does not know enables nothing.
     public var capabilities: [String]

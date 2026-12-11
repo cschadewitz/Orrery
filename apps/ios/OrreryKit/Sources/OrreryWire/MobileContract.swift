@@ -40,6 +40,17 @@ public enum MobileContract {
     /// methods called; `mobile.session` needs none; a capability not named here enables nothing.
     public static let capabilities: [String: [String]] = Dictionary(
         uniqueKeysWithValues: MobileCapability.allCases.map { ($0.rawValue, $0.methods) })
+    /// The packet schema minor this build knows: minor 1 (protocol 2.124) adds the session's
+    /// optional `policy` and the `commands` capability. A higher minor still decodes.
+    public static let schemaMinor = 1
+    /// `MOBILE_COMMANDS_CAPABILITY`: listed by a session whose enrollment may send commands. Kept
+    /// apart from ``capabilities``, the read capabilities, as the TypeScript contract keeps it.
+    public static let commandsCapability = "commands"
+    /// `MOBILE_COMMAND_METHODS`: what the `commands` capability enables. This build calls none of
+    /// them; a client offers commands only when a session lists ``commandsCapability``.
+    public static let commandMethods = [
+        "mobile.catalog", "mobile.commandPrepare", "mobile.commandSubmit", "mobile.commandGet",
+    ]
 }
 
 /// A capability this build knows. Any other name a session lists enables nothing.
