@@ -418,10 +418,14 @@ tags) (`release-image-tags.yml`, `packages: write`, from `main`) with its own ru
 `promotion`. The dispatch authorizes nothing by itself: that workflow proves the promotion run
 (Desktop feed (promote) from `main`, run name `server RING VERSION 100%`, `promote` job
 successful), proves the published release's record with `release-image.sh check`, and then,
-immediately before every registry write, reads the live `rings.json` again with the feed's
-read-only key (`feed-reader` environment, as the watchdog does). It writes only while the
-server ring still offers exactly that version to everyone and the servers' stop switch is off,
-and refuses while the feed is paused. It moves `latest` and `X.Y` (finals only) to the
+at each registry write (after the registry reads that prepare it, immediately before the
+request that moves the tag, and again before any retry of that request), reads the live
+`rings.json` again with the feed's read-only key (`feed-reader` environment, as the watchdog
+does). It writes only while the server ring still offers exactly that version to everyone and
+the servers' stop switch is off, and refuses while the feed is paused. The check is just in
+time, not a transaction across the feed and the registry: a ring change that lands between the
+last read and the registry applying that one request is not seen, and the tag then stays until
+the ring's next promotion moves it forward. It moves `latest` and `X.Y` (finals only) to the
 recorded index; `preview` at 100% moves `preview`. `tools/docker/floating-tags.mjs` also
 refuses a move to an older version or to other bytes for the same version, so the run fails
 and no tag moves. A partial rollout, a halt, a ring that has moved on since the dispatch or the

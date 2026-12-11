@@ -11,12 +11,14 @@
 # The dispatch authorizes nothing by itself (a manual dispatch has the same inputs). The run
 # needs `promotion`, the Desktop feed (promote) run that took the ring to 100%, and proves it:
 # that workflow, from main, dispatched for exactly this server ring, version and 100%, with its
-# `promote` job successful. Then, immediately before every registry write, it reads the feed's
+# `promote` job successful. Then, at every registry write (after the reads that prepare it,
+# immediately before the request that moves the tag, and before any retry), it reads the feed's
 # live rings.json again with the read-only key (the `feed-reader` environment, as the feed
 # watchdog does) and writes only while the server ring still offers exactly this version to
 # everyone and the servers are not stopped. A ring that moved on, was only rolled out, or a
-# stop switch set after the dispatch moves nothing; neither does a paused feed. To retry a
-# failed move, dispatch it again with the same promotion run id.
+# stop switch set after the dispatch moves nothing; neither does a paused feed. The check is
+# just in time, not atomic across the feed and the registry (floating-tags.mjs says what that
+# leaves open). To retry a failed move, dispatch it again with the same promotion run id.
 name: Release (image tags)
 run-name: Release (image tags) ${{ inputs.ring }} v${{ inputs.version }}
 
@@ -128,7 +130,8 @@ jobs:
           [ -n "$index" ] || { echo "::error::v$VERSION has no recorded server image; no tag moves"; exit 1; }
           echo "index=$index" >> "$GITHUB_OUTPUT"
 
-      # floating-tags.mjs reads the live rings.json again immediately before every registry write.
+      # floating-tags.mjs reads the live rings.json again at every registry write, immediately
+      # before the request that moves a tag (and before any retry of it).
       - name: Move the tags
         env:
           AWS_ACCESS_KEY_ID: ${{ secrets.ORCA_FEED_READER_ACCESS_KEY_ID }}

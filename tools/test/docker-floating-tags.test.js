@@ -30,8 +30,14 @@ function fakeRegistry(versions, tags) {
     async blob() {
       throw new Error("no config needed");
     },
-    async tag(digest, tag, { floating }) {
+    // Like Registry.tag: its own preparatory reads, then the caller's check at the write
+    // boundary, then the write.
+    async tag(digest, tag, { floating, beforeWrite }) {
       expect(floating).toBe(true);
+      expect(typeof beforeWrite).toBe("function");
+      await this.manifest(digest);
+      await this.manifest(tag);
+      await beforeWrite();
       named.set(tag, digest);
       moves.push(tag);
     },
