@@ -691,7 +691,8 @@ describe("a binding's state", () => {
       const known = node(container, id).querySelector(".orrery-agentui__known");
       expect(known, id).not.toBeNull();
       const label = known!.querySelector(".orrery-agentui__known-label")!;
-      expect(label.textContent, id).toMatch(/^.Last known, read\d\d:\d\d:\d\d$/);
+      /* The time alone on the day it was read, with its date on any later day. */
+      expect(label.textContent, id).toMatch(/^.Last known, read(\w{3} \d{1,2} )?\d\d:\d\d:\d\d$/);
       expect(label.querySelector("time")?.getAttribute("datetime"), id).toBe("2026-12-10T14:02:00.000Z");
     }
     expect(container.querySelector(".orrery-state")).toBeNull();
