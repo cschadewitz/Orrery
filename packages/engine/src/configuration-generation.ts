@@ -1,4 +1,5 @@
 /** Immutable launch generations. Persistence uses the existing protected execution store. */
+import { collaborationChecker } from "./peers/collaboration.js";
 import { capabilityChecker } from "./capabilities.js";
 import { randomUUID } from "node:crypto";
 import { isDeepStrictEqual } from "node:util";
@@ -202,6 +203,7 @@ export class ConfigurationGenerations {
       hasWorkflow: (id) => material.workflows.has(id),
       hasAgent: (selector) => material.agents.canResolve(selector),
       checkCapabilities: capabilityChecker(material.agents),
+      checkCollaboration: collaborationChecker(material.snapshot.config.collaboration),
       ...(custom
         ? { validateCustomNode: custom }
         : executors
@@ -673,6 +675,7 @@ export class ConfigurationGenerations {
         hasWorkflow: (id) => material.workflows.has(id),
         hasAgent: (selector) => material.agents.canResolve(selector),
         checkCapabilities: capabilityChecker(material.agents),
+        checkCollaboration: collaborationChecker(material.snapshot.config.collaboration),
         ...(this.options.validateCustomNode ? { validateCustomNode: this.options.validateCustomNode } : {}),
       });
       if (!validation.ok)

@@ -31,5 +31,24 @@ export const RunProvenanceSchema = z.object({
   templatePack: ChoiceSchema.optional(),
   /** Effective dispatch default; individual node pins may select another workflow. */
   itemWorkflow: ChoiceSchema.optional(),
+  /**
+   * Peer collaboration (#373, incubating flag `peer-collaboration`): each collaborating node's
+   * settled groups, actions, inbox turns and steering, and the digest of the whole resolution
+   * (limits and group bounds included). Absent when no node collaborates.
+   */
+  collaboration: z
+    .object({
+      digest: z.string(),
+      nodes: z.array(
+        z.object({
+          nodeId: z.string(),
+          groups: z.array(z.string()),
+          can: z.array(z.string()),
+          inboxTurns: z.number().int(),
+          steer: z.boolean(),
+        }),
+      ),
+    })
+    .optional(),
 });
 export type RunProvenance = z.infer<typeof RunProvenanceSchema>;

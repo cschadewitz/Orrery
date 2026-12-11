@@ -15,6 +15,22 @@ export { ScriptedAgent, type ScriptedAgentOptions } from "./scripted-agent/agent
 export { FakePeerService, type FakePeerServiceOptions } from "./peers/fake-peer-service.js";
 export { PEER_INJECTION_FIXTURES, type PeerInjectionFixture } from "./peers/injection-fixtures.js";
 export {
+  FIVE_AGENT_FAULTS,
+  FIVE_AGENT_LABELS,
+  runFiveAgents,
+  seededRandom,
+  writeFiveAgentEvidence,
+  type FiveAgentFault,
+  type FiveAgentFaultRecord,
+  type FiveAgentFaultResult,
+  type FiveAgentInvariant,
+  type FiveAgentLabel,
+  type FiveAgentsEvidence,
+  type FiveAgentsLevel,
+  type FiveAgentsOptions,
+  type FiveAgentsStatus,
+} from "./five-agents.js";
+export {
   parsePlaybook,
   PlaybookSchema,
   PlaybookEntrySchema,

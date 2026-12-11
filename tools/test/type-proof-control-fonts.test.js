@@ -137,11 +137,11 @@ it("covers every declared glyph in both stacks without a host font", () => {
   }
 });
 
-it("uses DejaVu for twenty glyphs and only supplements the two known gaps", () => {
+it("uses DejaVu for twenty glyphs and only supplements the four known gaps", () => {
   const sans = create(loaded.find((face) => face.file === "DejaVuSans.woff2").bytes);
   const supplement = create(loaded.find((face) => face.family === "Orrery Proof Supplement").bytes);
   const gaps = [...glyphs].filter((cp) => !sans.hasGlyphForCodePoint(cp));
-  expect(gaps.sort()).toEqual([0x23f8, 0x2442].sort());
+  expect(gaps.sort()).toEqual([0x23f8, 0x2442, 0x25ce, 0x2709].sort());
   // HarfBuzz retains the cmap's U+FFFF -> .notdef sentinel; it is not a drawable glyph.
   expect(supplement.characterSet.filter((cp) => supplement.glyphForCodePoint(cp).id !== 0).sort()).toEqual(gaps.sort());
 });

@@ -1,10 +1,11 @@
 /**
- * Versioned contracts for the eight store seams (#338).
+ * Versioned contracts for the store seams (#338).
  *
- * Orrery persists through eight interfaces: the run event log (`EventStore`), artifacts
+ * Orrery persists through these interfaces: the run event log (`EventStore`), artifacts
  * (`ArtifactStore`), keyed document collections (`DocumentStore<T>`), work-item claims
  * (`ClaimStore`), run leases (`LeaseStore`), the plan journal (`PlanJournal`), pinned
- * workflow versions (`WorkflowVersionStore`) and the memory journal (`MemoryJournal`, incubating).
+ * workflow versions (`WorkflowVersionStore`), the memory journal (`MemoryJournal`, incubating) and
+ * the peer mailbox journal (`MailboxJournal`, incubating, #375).
  * The memory and file backends were the only ones, so what callers relied on was whatever those two happened to do. This module names the
  * guarantees instead, so a new backend (SQLite, #339) can be held to them by the conformance
  * suite in `packages/store/test/conformance/` rather than by rereading the file store.
@@ -49,6 +50,8 @@ export const STORE_CONTRACT_VERSIONS = {
   journal: 1,
   workflowVersion: 1,
   memoryJournal: 1,
+  /** Peer mailboxes (#375, incubating flag `peer-collaboration`); see mailbox-store.ts. */
+  mailboxJournal: 1,
 } as const;
 
 export type StoreSeam = keyof typeof STORE_CONTRACT_VERSIONS;
@@ -81,7 +84,9 @@ export type StoreCapability =
   /** `ArtifactStore.put` refuses a body whose SHA-256 is not the artifact's `contentHash`. */
   | "artifact.verifiedContent"
   /** `FileArtifactStore.unreferencedBlobs`: blobs no index record points at can be listed for reclaim. */
-  | "artifact.orphanInventory";
+  | "artifact.orphanInventory"
+  /** The peer mailbox journal (`MailboxJournal`) survives the process: peer collaboration may run (#375). */
+  | "mailbox.durable";
 
 export const STORE_CAPABILITIES: readonly StoreCapability[] = [
   "durable",
@@ -94,6 +99,7 @@ export const STORE_CAPABILITIES: readonly StoreCapability[] = [
   "event.observation",
   "artifact.verifiedContent",
   "artifact.orphanInventory",
+  "mailbox.durable",
 ];
 
 /** What one backend offers: its name, the contract versions it meets, and each capability. */
@@ -136,6 +142,7 @@ export const FILE_STORE_CAPABILITIES: StoreCapabilityMatrix = matrix("file", [
   "event.observation",
   "artifact.verifiedContent",
   "artifact.orphanInventory",
+  "mailbox.durable",
 ]);
 
 /**
@@ -154,6 +161,7 @@ export const SQLITE_STORE_CAPABILITIES: StoreCapabilityMatrix = matrix("sqlite",
   "event.observation",
   "artifact.verifiedContent",
   "artifact.orphanInventory",
+  "mailbox.durable",
 ]);
 
 /** Throw `NOT_SUPPORTED` unless the backend offers `capability`. */

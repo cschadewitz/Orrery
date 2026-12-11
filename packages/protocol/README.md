@@ -41,6 +41,7 @@ current handshake version. See [release history](../../CHANGELOG.md).
 | 2.75 | the configuration branch's 2.30–2.41 block landing on main. No message changes |
 | 2.76 | the rename to Orrery: `orreryVersion` on `hello` and `operator.discover`, with the names from before the rename still sent and read until 0.10 |
 | 2.77 | the `RETRY_EXPIRED` error code for a compacted idempotency key (#399) |
+| 2.100–2.105 | peer collaboration, numbered on the held `feature/peer-collaboration` branch behind the `peer-collaboration` flag: the reads `peers.participants.list`, `peers.messages.list`, `peers.messages.get`, the `peers.changed` notification and the `agent.peer.delivered` event (2.100, #377); `peers.messages.cancel` and the peer error codes `PEER_WIRE_ERROR_CODES` (2.101, #377); 2.102 and 2.103 reserved for the delegation bridge and `peers.tool.call`, and steering; 2.104 and 2.105 spare |
 
 **A minor is not always an order.** The 2.30–2.41 block was numbered on a branch held apart
 from main, which went on to 2.74 without it. A daemon at 2.42–2.74 is main from before the
@@ -348,6 +349,8 @@ The conditions use these words:
 | `remotes.enroll` | `config.write` and `config.read` | a remotes source, which `orrery serve` supplies only when writable |
 | `memory.list`, `memory.get`, `memory.digest` | `memory.read` | a memory source, which `orrery serve` builds only with flag `project-memory` |
 | `memory.add`, `memory.supersede`, `memory.pin`, `memory.unpin`, `memory.forget`, `memory.accept`, `memory.reject`, `memory.undo`, `memory.declinePin` | `memory.write` | writable, a memory source (flag `project-memory`) |
+| `peers.participants.list`, `peers.messages.list`, `peers.messages.get` | `runs.read` | a peer source, flag `peer-collaboration`; `runId` names any run of the scope, access is its root run's |
+| `peers.messages.cancel` | `runs.control` | as the reads; cancels as an operator every delivery not yet received, audited; `PEER_STATE` when none is (2.101) |
 | `operator.discover` | any authenticated principal | operator, or a host-resource source alone |
 | `operator.page` | any authenticated principal; each collection checks its own grant | operator |
 | `operator.config` | `config.read` | operator, a configuration status source |
@@ -925,7 +928,7 @@ result: { stopped }
 ```
 
 `runId` absent means every authorized run in the store. `methods` absent or empty
-means all twelve notification methods, subject to current per-notification authority.
+means all thirteen notification methods, subject to current per-notification authority.
 `since` is a resume cursor and **requires `runId`** — see below. `stopped: false` means the
 id was not live; unsubscribing twice is not an error, and closing the socket ends every
 subscription on it.
@@ -934,7 +937,7 @@ Over `/rpc` these answer `NOT_SUPPORTED` — there is nowhere to push to. When t
 subscription source is installed, they join the method table; authenticated discovery
 and each call still apply current authority. The coarse capability is `runs.subscribe`.
 
-### The twelve notifications
+### The thirteen notifications
 
 Six are derived from a run log. Each carries `subscriptionId` (one connection may hold several),
 `runId`, `seq` — the sequence number, within that run, of the event behind it, and therefore
@@ -946,7 +949,8 @@ five are not about a run and carry no `runId`: `agent.changed`,
 files and have no cursor at all, `plan.changed` is about a plan and carries the *plan
 journal's* sequence number, which is not something `subscribe({ since })` takes, and
 `memory.changed` is about project memory and is sent only with that feature on. Each has its
-own section below.
+own section below. `peers.changed` (2.100, behind `peer-collaboration`) names a run but carries
+no `seq`: its `mailboxSeq` is the mailbox journal's, not a run cursor; see its section.
 
 - **`run.changed`** — `status`, the `run.*` `event`, and `outcome?` / `reason?` / `error?`.
 - **`step.changed`** — `stepRunId`, `status`, `event`, plus `nodeId`/`nodeType`/`attempt` on
@@ -1108,6 +1112,33 @@ the flag on sends it, only on store-wide subscriptions, and only to a subscriber
 only for a change that can alter what that subscriber sees: one touching a shared entry or
 their own person's. Like `plan.changed` it hears this process's writes. A client re-reads
 `memory.list`. A 2.14 client drops it as a method it does not know.
+
+### `peers.changed` — a run's peer collaboration moved
+
+```ts
+params: { subscriptionId; runId; mailboxSeq }
+```
+
+Added in **2.100** (#377), behind the incubating `peer-collaboration` flag. A scoped
+invalidation like `plan.changed`: something about the peers of the run tree rooted at `runId`
+changed (a participant registered, advanced or closed, a message was admitted, delivered,
+acknowledged, cancelled or expired). It names no participant or message. `mailboxSeq` is the
+scope's mailbox journal sequence. It is not a run cursor, and is deliberately not called `seq`, so
+a client that takes `runId` with `seq` as its cursor never folds it in. Gated like a run notification: `runs.read` and the
+run visible. A store-wide subscription hears every scope, each named by its root run. A
+run-scoped subscription hears the scope of the tree its run is in, even when it subscribed to a
+child run, and the frame names the run it subscribed to, never the root. A client re-reads `peers.participants.list` and `peers.messages.list`. A 2.99 client drops it as
+a method it does not know.
+
+### Peer refusals — `PEER_WIRE_ERROR_CODES`
+
+Added in **2.101** (#377). A peer method that refuses answers `error.code` from
+`PEER_WIRE_ERROR_CODES` (`peers.ts`; the list is core's `PEER_ERROR_CODES`) with the daemon's
+message and details, and `isPeerWireError` tells one apart. A client branches on the code, never
+the message. `PEER_NOT_FOUND` is a participant or message that does not exist *or* that the
+caller may not see, with the same message and details either way. `PEER_STATE` is a request the
+message is past, such as `peers.messages.cancel` after every delivery was received;
+`details.states` lists each delivery's state. A run the caller cannot read stays `RUN_NOT_FOUND`.
 
 ## The control methods
 
