@@ -137,11 +137,9 @@ const NEVER_DISPLAYED: Readonly<Record<string, string>> = {
   pev: "A plan journal entry is shown by its sequence number and what it recorded.",
   mem: "No screen shows a memory entry yet; the Memory view (#1407) decides how it names one.",
   mev: "A memory journal entry is shown by its sequence number and what it recorded.",
-  psc: "A peer collaboration scope is shown by its root run; no screen names one yet (the Messages tab, #377, decides).",
-  ppt: "No screen shows a peer participant yet; the Messages tab (#377) decides how it names one.",
-  msg: "No screen shows a peer message yet; the Messages tab (#377) decides how it names one.",
-  pcl: "A delivery claim is a lease inside the mailbox journal; no screen addresses one.",
-  ptk: "A participant capability token's id is a credential's handle; it is never shown.",
+  psc: "A peer collaboration scope is its root run's; the run is what a screen names (#377).",
+  pcl: "A delivery claim is the mailbox's lease; a screen shows the delivery state, not the claim.",
+  ptk: "A participant capability token is a credential: no screen ever shows one, not even its id.",
   stk: "A session capability token's id is a credential's handle; it is never shown.",
 };
 

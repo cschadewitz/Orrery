@@ -57,6 +57,7 @@ import type { PolicyCall } from "./policy-call.js";
 import { claudeAcpTitle } from "./claude-acp-title.js";
 import { fitHookTelemetryLine, type HookTelemetryTarget } from "./hook-telemetry.js";
 import { isOrreryMemoryTool, ORRERY_MEMORY_SERVER } from "./memory-tool-names.js";
+import { isOrreryPeerTool, ORRERY_PEERS_SERVER } from "./peer-tools.js";
 import {
   decidePermission,
   existingDirectoryWithin,
@@ -109,6 +110,11 @@ export interface ClaudeHookContext {
    * allowed unless a rule that matches it asks or denies, as the relay that serves it decides.
    */
   memoryTools?: string[] | undefined;
+  /**
+   * Orrery's own peer tools the session was offered (#376), by name: the node's collaboration grant
+   * stands in for the policy's default decision, exactly as for `memoryTools`.
+   */
+  peerTools?: string[] | undefined;
 }
 
 /** The part of Claude's `PreToolUse` input the hook decides on. */
@@ -205,6 +211,12 @@ export function parseClaudeHookContext(raw: unknown): ClaudeHookContext {
     if (!tools.every((tool) => isOrreryMemoryTool(ORRERY_MEMORY_SERVER, tool)))
       throw new HookInputError("hook context memoryTools must name Orrery's memory tools");
     context.memoryTools = tools;
+  }
+  if (raw["peerTools"] !== undefined) {
+    const tools = stringArray(raw["peerTools"], "peerTools");
+    if (!tools.every((tool) => isOrreryPeerTool(ORRERY_PEERS_SERVER, tool)))
+      throw new HookInputError("hook context peerTools must name Orrery's peer tools");
+    context.peerTools = tools;
   }
   const pp = raw["protectedPaths"];
   if (pp !== undefined) {
@@ -454,11 +466,14 @@ export async function checkClaudePreTool(
   const mcp = mcpToolName(frame.toolName);
   if (mcp?.server === ORRERY_MEMORY_SERVER && context.memoryTools?.includes(mcp.tool))
     return checkMemoryToolCall(context, toolCall);
+  if (mcp?.server === ORRERY_PEERS_SERVER && context.peerTools?.includes(mcp.tool))
+    return checkMemoryToolCall(context, toolCall);
   return checkPreToolCall(context, toolCall, frame);
 }
 
 /**
- * A call to one of Orrery's memory tools the session was offered (#1398, #1401): the owner's opt-in
+ * A call to one of Orrery's memory tools (#1398, #1401) or peer tools (#376) the session was
+ * offered: the owner's opt-in
  * stands in for the policy's default decision, so the default never asks a person about it. A rule
  * that matches the call (or a protected location) decides it as for any tool: ask asks, deny
  * refuses. Orrery decides the call the same way again where it serves it.

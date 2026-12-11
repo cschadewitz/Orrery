@@ -297,6 +297,45 @@ export const HOST_AGENT_STATE_PRESENTATION: Record<HostAgentState, {
   'not-usable': { word: 'not usable', glyph: '✕' },
 };
 
+export type PeerDeliveryState = 'pending' | 'claimed' | 'received' | 'acknowledged' | 'expired' | 'cancelled' | 'undeliverable' | 'failed';
+export const PEER_DELIVERY_STATES: readonly PeerDeliveryState[] = ['pending', 'claimed', 'received', 'acknowledged', 'expired', 'cancelled', 'undeliverable', 'failed'] as const;
+/**
+ * One peer message's delivery to one recipient (#377, incubating `peer-collaboration`): what
+ * Orrery observed, never what an agent understood. `received` is receipt and `acknowledged` is
+ * the agent's `inbox_ack`; neither is agreement. Word and glyph, no `fg`: not a run status, so
+ * drawn as a plain `Chip`, with glyphs reused from the states that mean the same.
+ */
+export const PEER_DELIVERY_PRESENTATION: Record<PeerDeliveryState, {
+  word: string; glyph: string;
+}> = {
+  pending: { word: 'pending', glyph: '◌' },
+  claimed: { word: 'claimed', glyph: '◐' },
+  received: { word: 'received', glyph: '●' },
+  acknowledged: { word: 'acknowledged', glyph: '✓' },
+  expired: { word: 'expired', glyph: '◷' },
+  cancelled: { word: 'cancelled', glyph: '⊘' },
+  undeliverable: { word: 'undeliverable', glyph: '▣' },
+  failed: { word: 'failed', glyph: '✕' },
+};
+
+export type PeerPresence = 'listening' | 'busy' | 'idle' | 'disconnected' | 'terminal' | 'unknown';
+export const PEER_PRESENCES: readonly PeerPresence[] = ['listening', 'busy', 'idle', 'disconnected', 'terminal', 'unknown'] as const;
+/**
+ * A peer participant's presence (#377), computed by the daemon when read and never stored.
+ * `unknown` is a run another process drives, never a guess. Word and glyph, drawn as a plain
+ * `Chip` like the delivery states.
+ */
+export const PEER_PRESENCE_PRESENTATION: Record<PeerPresence, {
+  word: string; glyph: string;
+}> = {
+  listening: { word: 'listening', glyph: '◉' },
+  busy: { word: 'busy', glyph: '◐' },
+  idle: { word: 'idle', glyph: '●' },
+  disconnected: { word: 'disconnected', glyph: '◷' },
+  terminal: { word: 'closed', glyph: '⊘' },
+  unknown: { word: 'unknown', glyph: '◌' },
+};
+
 export type StateViewKind = 'empty' | 'loading' | 'error' | 'disconnected' | 'no-results';
 export const STATE_VIEW_KINDS: readonly StateViewKind[] = ['empty', 'loading', 'error', 'disconnected', 'no-results'] as const;
 /** The word is the accessible name of the view; 'loading' has no glyph because it draws skeletons. */
@@ -327,8 +366,8 @@ export const SURFACE_PRESENTATION: Record<SurfaceId, { word: string; glyph: stri
   machines: { word: 'Machines', glyph: '❐' },
 };
 
-export type ObjectKind = 'run' | 'workItem' | 'request' | 'step' | 'gate' | 'event';
-export const OBJECT_KINDS: readonly ObjectKind[] = ['run', 'workItem', 'request', 'step', 'gate', 'event'] as const;
+export type ObjectKind = 'run' | 'workItem' | 'request' | 'step' | 'gate' | 'event' | 'peer' | 'message';
+export const OBJECT_KINDS: readonly ObjectKind[] = ['run', 'workItem', 'request', 'step', 'gate', 'event', 'peer', 'message'] as const;
 /**
  * The kinds of object whose ids Orrery shows a person, and how an id of each is drawn: the
  * id's own `prefix` (`run_`, `wi_` …, without the underscore), the `word` that names the
@@ -343,6 +382,8 @@ export const OBJECT_KIND_PRESENTATION: Record<ObjectKind, { prefix: string; word
   step: { prefix: 'step', word: 'step', glyph: '◫' },
   gate: { prefix: 'hi', word: 'gate', glyph: '⊓' },
   event: { prefix: 'evt', word: 'event', glyph: '✦' },
+  peer: { prefix: 'ppt', word: 'peer', glyph: '◎' },
+  message: { prefix: 'msg', word: 'message', glyph: '✉' },
 };
 
 /** Glyphs the chrome renders that are not a state: the crumb separator and the command key. */

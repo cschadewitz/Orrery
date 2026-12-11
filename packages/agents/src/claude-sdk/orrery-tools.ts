@@ -65,6 +65,8 @@ import { resolveOwnedFsTarget } from "../owned-fs-gate.js";
 import { bindOwnedFs, OwnedFsNotDispatched, OwnedFsTooLarge, stillBound } from "../owned-fs-io.js";
 import { protectedPathFor, type PermissionRuleRecord, type ProtectedPaths } from "../permissions.js";
 import type { TurnDeliverable } from "../session.js";
+import type { LocalMcpServer } from "../mcp-relay.js";
+import { boundedPeerSignal } from "../peer-tool-policy.js";
 
 /** The in-process server's name: Claude's tools from it are `mcp__orrery__<tool>`. */
 export const ORRERY_SDK_SERVER = "orrery";
@@ -132,6 +134,18 @@ export interface OrreryStepToolsOptions {
   /** Puts an update on the step, as the session's own updates are. */
   emit: (update: acp.SessionUpdate) => void;
   logger: Logger;
+}
+
+/**
+ * The peer tools on this route (#376; incubating `peer-collaboration`): the engine's `orrery-peers`
+ * server (`peerToolsMcpServer`), answered on the in-process `orrery` server under the same tool
+ * names. Claude's role subagents share the session's participant, so their calls are the step's.
+ */
+export interface OrreryPeerToolsOptions {
+  server: LocalMcpServer;
+  liveTurn: () => { id: string; signal: AbortSignal } | undefined;
+  /** Orrery's policy for this call (`authorizePeerTool`): a refusal's text, or undefined to run it. */
+  authorize: (tool: string, toolUseId: string | undefined, signal: AbortSignal) => Promise<string | undefined>;
 }
 
 /** What the permission bridge decided for one read (`authorizeRead`). */
@@ -255,10 +269,12 @@ const DELIVERABLE_INPUT_SCHEMA = {
 export function claudeSdkOrreryServer(o: {
   read?: OrreryReadOptions | undefined;
   step?: OrreryStepToolsOptions | undefined;
+  peers?: OrreryPeerToolsOptions | undefined;
 }): McpSdkServerConfigWithInstance {
   const instance = new McpServer({ name: ORRERY_SDK_SERVER, version: "1" }, { capabilities: { tools: {} } });
   const read = o.read ? orreryRead(o.read) : undefined;
   const step = o.step;
+  const peers = o.peers;
   instance.server.setRequestHandler(ListToolsRequestSchema, () => ({
     tools: [
       ...(read
@@ -292,6 +308,10 @@ export function claudeSdkOrreryServer(o: {
             },
           ]
         : []),
+      // The peer tools (#376), as the node's grant lists them: `mcp__orrery__peer_send`, …
+      ...(peers
+        ? peers.server.tools.map((tool) => ({ ...tool, inputSchema: tool.inputSchema as { type: "object" } }))
+        : []),
     ],
   }));
   instance.server.setRequestHandler(CallToolRequestSchema, async (request, extra): Promise<CallToolResult> => {
@@ -302,6 +322,26 @@ export function claudeSdkOrreryServer(o: {
     if (name === ORRERY_PLAN_TOOL && step) return updatePlan(step, request.params.arguments);
     if (name === ORRERY_DELIVERABLE_TOOL && step)
       return reportDeliverable(step, request.params.arguments, extra.signal);
+    if (peers && peers.server.tools.some((tool) => tool.name === name)) {
+      // Answered in Orrery's process for the session's live turn; outside one the handlers refuse.
+      const turn = peers.liveTurn();
+      if (turn) {
+        // Orrery's policy decides it as on the ACP relay: the grant stands in for the default only.
+        const refused = await peers.authorize(name, toolUseId, extra.signal);
+        if (refused !== undefined) return refusal(refused);
+      }
+      // Bound by the request, the turn (the call ends with it) and the server's own deadline.
+      const signal = boundedPeerSignal(
+        turn ? AbortSignal.any([extra.signal, turn.signal]) : extra.signal,
+        peers.server,
+      );
+      const answer = await peers.server.call(name, request.params.arguments ?? {}, signal, {
+        ...(turn ? { turnId: turn.id } : {}),
+        // Claude's own tool use id: a repeated delivery of one call derives the same send key.
+        ...(toolUseId ? { toolCallId: toolUseId } : {}),
+      });
+      return { content: answer.content, ...(answer.isError ? { isError: true } : {}) };
+    }
     return refusal(`Orrery has no tool named ${JSON.stringify(String(name).slice(0, 64))}.`);
   });
   return { type: "sdk", name: ORRERY_SDK_SERVER, instance };
