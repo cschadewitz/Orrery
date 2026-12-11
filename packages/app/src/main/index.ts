@@ -148,10 +148,11 @@ if (app.isPackaged) {
             // First-run setup trusts the receipt on Windows only when it is private to this user.
             writeReceipt: (target, text) => {
               // As setup writes its own receipt: a private folder, made here or checked if an
-              // interrupted attempt already made it, then an exclusive private write.
+              // interrupted attempt already made it, then a private write placed by replacement,
+              // so the receipt is either absent or whole. The carry calls this only when absent.
               if (existsSync(dirname(target))) windowsDirectory(dirname(target));
               else windowsPrivateChild(dirname(target));
-              windowsWrite(target, text);
+              windowsWrite(target, text, true);
             },
           }
         : {},

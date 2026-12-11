@@ -18,7 +18,8 @@
  *
  * Compatibility for v0.9.0 only; v0.10.0 removes it with the other old-name reads.
  */
-import { cpSync, existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { randomUUID } from "node:crypto";
+import { cpSync, existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { basename, dirname, join } from "node:path";
 
 /** The product-named folder before the rename. */
@@ -29,6 +30,8 @@ export const CARRIED_ITEMS = ["preferences.json", "remote-daemons", "first-run"]
 export const RECEIPT_NAME = "selection.json";
 /** Written once the carry has run, so it never runs a second time. */
 export const CARRY_MARKER = "legacy-user-data.json";
+/** Staging folders for an item on its way into place, inside the new folder. */
+export const STAGING_PREFIX = ".legacy-carry-";
 
 export type CarryResult = "copied" | "nothing-to-copy" | "already-set-up" | "same-folder";
 
@@ -63,11 +66,20 @@ interface CarryRecord {
 function readRecord(path: string): CarryRecord | undefined {
   if (!existsSync(path)) return undefined;
   try {
-    return JSON.parse(readFileSync(path, "utf8")) as CarryRecord;
+    const record = JSON.parse(readFileSync(path, "utf8")) as CarryRecord;
+    return record && typeof record === "object" ? record : { state: "started", from: "" };
   } catch {
-    // An unreadable record is treated as finished: never copy over whatever is there.
-    return { state: "done", from: "" };
+    // Records are replaced atomically, so this is damage, not a finished carry. Resuming is
+    // safe: it only places what is missing and never replaces anything already there.
+    return { state: "started", from: "" };
   }
+}
+
+/** Replaces the record in one step, so a launch never reads half of one. */
+function writeRecord(path: string, record: CarryRecord): void {
+  const temporary = `${path}.${randomUUID()}.tmp`;
+  writeFileSync(temporary, `${JSON.stringify(record, null, 2)}\n`, { flag: "wx" });
+  renameSync(temporary, path);
 }
 
 /** Settings this folder holds of its own; an empty `first-run` folder holds none. */
@@ -79,15 +91,25 @@ function hasOwnSettings(userData: string): boolean {
   );
 }
 
+/** Scratch left by an interrupted carry: staged copies and unplaced records. */
+function removeScratch(userData: string): void {
+  for (const name of readdirSync(userData))
+    if (name.startsWith(STAGING_PREFIX) || (name.startsWith(`${CARRY_MARKER}.`) && name.endsWith(".tmp")))
+      rmSync(join(userData, name), { recursive: true, force: true });
+}
+
 /**
  * Copies the old folder's settings into `userData` once.
  *
- * A record is written before anything is copied and marked done after. A launch that finds
- * a `started` record resumes the interrupted attempt and copies only what is still missing,
- * so it never replaces a receipt, profile or preference written since. Without any record,
- * a folder with settings of its own is left alone (`already-set-up`). This includes an rc
- * build that started once before this fix: to carry from 0.8 then, quit Orrery and move
- * `preferences.json`, `remote-daemons` and `first-run` out of the new folder.
+ * A record is placed (atomically) before anything is copied and replaced by a done record
+ * after. Each item is copied whole into a staging folder inside `userData` and then renamed
+ * into place, and only where nothing is there yet, so an item is either absent or complete.
+ * A launch that finds a started (or damaged) record resumes: it clears the interrupted
+ * attempt's staging and places only what is still missing, so a receipt, profile or
+ * preference saved since is never replaced. Without any record, a folder with settings of its
+ * own is left alone (`already-set-up`). That includes an rc build that started once before
+ * this fix: to carry from 0.8 then, quit Orrery and move `preferences.json`, `remote-daemons`
+ * and `first-run` from the new folder to a backup folder (do not delete them), then start it.
  */
 export function carryLegacyUserData(userData: string, options: CarryOptions = {}): CarryResult {
   const folders = (options.from ?? legacyUserDataFolders(userData)).filter((folder) => folder !== userData);
@@ -106,7 +128,8 @@ export function carryLegacyUserData(userData: string, options: CarryOptions = {}
     (a, b) => Number(b === "first-run") - Number(a === "first-run"),
   );
   mkdirSync(userData, { recursive: true });
-  writeFileSync(markerPath, `${JSON.stringify({ state: "started", from: legacy, items }, null, 2)}\n`);
+  removeScratch(userData);
+  writeRecord(markerPath, { state: "started", from: legacy, items });
   for (const item of items) {
     if (item === "first-run") {
       // Only the receipt matters in this folder; it is written the way this platform trusts it,
@@ -115,12 +138,26 @@ export function carryLegacyUserData(userData: string, options: CarryOptions = {}
       const target = join(userData, item, RECEIPT_NAME);
       if (!existsSync(source) || existsSync(target)) continue;
       if (options.writeReceipt) options.writeReceipt(target, readFileSync(source, "utf8"));
-      else cpSync(source, target, { errorOnExist: true, force: false });
+      else place(userData, source, target);
       continue;
     }
-    // Copies what is missing and keeps whatever is already there.
-    cpSync(join(legacy, item), join(userData, item), { recursive: true, errorOnExist: false, force: false });
+    const target = join(userData, item);
+    if (!existsSync(target)) place(userData, join(legacy, item), target);
   }
-  writeFileSync(markerPath, `${JSON.stringify({ state: "done", from: legacy, items }, null, 2)}\n`);
+  writeRecord(markerPath, { state: "done", from: legacy, items });
   return "copied";
+}
+
+/** Copies `source` whole into a private staging folder, then renames it to `target`. */
+function place(userData: string, source: string, target: string): void {
+  const stage = join(userData, `${STAGING_PREFIX}${randomUUID()}`);
+  mkdirSync(stage, { mode: 0o700 });
+  try {
+    const staged = join(stage, basename(target));
+    cpSync(source, staged, { recursive: true, errorOnExist: true, force: false });
+    mkdirSync(dirname(target), { recursive: true, mode: 0o700 });
+    if (!existsSync(target)) renameSync(staged, target);
+  } finally {
+    rmSync(stage, { recursive: true, force: true });
+  }
 }

@@ -1,9 +1,23 @@
 /** The one-time carry of settings from the pre-rename userData folder (src/main/legacy-user-data.ts). */
 import { afterEach, beforeEach, expect, test } from "vitest";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import {
+  chmodSync,
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readdirSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { CARRY_MARKER, carryLegacyUserData, LEGACY_USER_DATA_NAME } from "../src/main/legacy-user-data.js";
+import {
+  CARRY_MARKER,
+  carryLegacyUserData,
+  LEGACY_USER_DATA_NAME,
+  STAGING_PREFIX,
+} from "../src/main/legacy-user-data.js";
 
 let appData: string;
 let legacy: string;
@@ -156,8 +170,50 @@ test("resuming never replaces a receipt, profile or preference written since the
   expect(read(userData, "preferences.json")).toBe('{"theme":"light"}\n');
   expect(read(userData, "first-run", "selection.json")).toBe('{"version":1,"new":true}\n');
   expect(read(userData, "remote-daemons", "profiles.json")).toBe('{"version":1,"profiles":["new"]}\n');
-  // What was still missing comes across.
+  // An item is placed whole or not at all: the person's own remote-daemons folder is left as it is.
+  expect(existsSync(join(userData, "remote-daemons", "credentials"))).toBe(false);
+  expect(JSON.parse(read(userData, CARRY_MARKER)).state).toBe("done");
+});
+
+test("a truncated record is resumed, never read as a finished carry", () => {
+  mkdirSync(userData);
+  writeFileSync(join(userData, CARRY_MARKER), '{"state":"sta');
+  expect(carryLegacyUserData(userData, { from: [legacy] })).toBe("copied");
+  expect(read(userData, "preferences.json")).toBe('{"theme":"dark"}\n');
+  expect(read(userData, "first-run", "selection.json")).toBe('{"version":1}\n');
+  expect(JSON.parse(read(userData, CARRY_MARKER))).toMatchObject({ state: "done", from: legacy });
+});
+
+test("a partly staged copy is cleared and the item placed whole on resume", () => {
+  mkdirSync(userData);
+  writeFileSync(join(userData, CARRY_MARKER), JSON.stringify({ state: "started", from: legacy, items: [] }));
+  // An attempt cut off while copying: half a profiles file in staging, half a record beside the marker.
+  const stage = join(userData, `${STAGING_PREFIX}0b1c2d3e`);
+  mkdirSync(join(stage, "remote-daemons"), { recursive: true });
+  writeFileSync(join(stage, "remote-daemons", "profiles.json"), '{"version":1,"prof');
+  writeFileSync(join(userData, `${CARRY_MARKER}.0b1c2d3e.tmp`), '{"state":"do');
+  expect(carryLegacyUserData(userData, { from: [legacy] })).toBe("copied");
+  expect(read(userData, "remote-daemons", "profiles.json")).toBe('{"version":1,"profiles":[]}\n');
   expect(read(userData, "remote-daemons", "credentials", "p1.credential")).toBe("sealed");
+  expect(readdirSync(userData).filter((name) => name.startsWith(".legacy-carry-") || name.endsWith(".tmp"))).toEqual(
+    [],
+  );
+});
+
+test("records and items are only ever placed whole: no partial file is left in place by a failed copy", () => {
+  // A copy that fails part-way leaves nothing at the item's real path, so a resume copies it again.
+  rmSync(join(legacy, "first-run"), { recursive: true });
+  writeFileSync(join(legacy, "remote-daemons", "credentials", "p2.credential"), "sealed too");
+  chmodSync(join(legacy, "remote-daemons", "credentials", "p2.credential"), 0o000);
+  const root = process.getuid?.() === 0;
+  if (!root) {
+    expect(() => carryLegacyUserData(userData, { from: [legacy] })).toThrow();
+    expect(existsSync(join(userData, "remote-daemons"))).toBe(false);
+    expect(JSON.parse(read(userData, CARRY_MARKER)).state).toBe("started");
+  }
+  chmodSync(join(legacy, "remote-daemons", "credentials", "p2.credential"), 0o600);
+  expect(carryLegacyUserData(userData, { from: [legacy] })).toBe("copied");
+  expect(read(userData, "remote-daemons", "credentials", "p2.credential")).toBe("sealed too");
 });
 
 test("an empty first-run folder is not a setting of the new folder's own", () => {
