@@ -69,7 +69,10 @@ export interface FeedbackEnrollmentRequest {
  * see `issueTriggerPrincipal` and `revokeTriggerPrincipalsFor` in @orrery/daemon).
  */
 export interface FeedbackTriggerPrincipals {
-  issue(binding: Pick<FeedbackBinding, "bindingId" | "workflowId" | "repositoryName">): Promise<{
+  /** Issues the principal with the token grant for the binding's own source and publish secrets. */
+  issue(
+    binding: Pick<FeedbackBinding, "bindingId" | "workflowId" | "repositoryName" | "sourceSecret" | "publishSecret">,
+  ): Promise<{
     id: string;
     credentialId: string;
   }>;
@@ -178,6 +181,8 @@ export async function enrollFeedbackRepository(
       bindingId,
       workflowId: request.workflowId,
       repositoryName: repository.fullName,
+      sourceSecret: request.sourceSecret,
+      publishSecret: request.publishSecret,
     });
     return await deps.store.update(bindingId, pending.revision, (binding) => ({ ...binding, principal }));
   } catch (error) {

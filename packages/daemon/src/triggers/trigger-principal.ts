@@ -9,6 +9,15 @@
  * grant a permission, write config or touch a plan. Its token is not kept anywhere: the daemon
  * admits as it in process, by credential id, and nothing outside the daemon ever presents it.
  *
+ * The same credential carries the binding's token grant (`feedbackSecrets`, #2152): one entry for
+ * its source secret (`feedback-source`) and one for its publish secret (`feedback-publisher`), each
+ * exactly as the secret catalog pins it at enrollment (`feedbackSecretGrantEntry`). That grant is
+ * what the daemon's token reads check (`feedbackSecrets`), per read, against the catalog as it is
+ * then: a secret re-pinned or moved since enrollment is refused until the binding is enrolled
+ * again. A credential naming any other token use is not this grant (`principal-revoked`). A
+ * credential issued before #2152 names none: it still admits, and every token read for it is
+ * refused (`source-secret-unavailable`) until it is enrolled again.
+ *
  * Every admission re-reads the binding and then the credential (`resolveCurrentTriggerPrincipal`).
  * A binding that is gone, disabled, suspended or at another revision than the batch was sealed
  * under refuses with `binding-not-current`, so unenrollment and every change to a binding end its
@@ -34,7 +43,7 @@
 import type { FeedbackBinding } from "@orrery/core";
 import type { FeedbackBindingStore } from "@orrery/store";
 import type { CredentialStore } from "../auth/credentials.js";
-import type { Permission, Principal } from "../auth/principal.js";
+import type { FeedbackSecretGrant, Permission, Principal } from "../auth/principal.js";
 
 /** The permissions a trigger principal holds: no more, no fewer. */
 export const TRIGGER_PRINCIPAL_PERMISSIONS: readonly Permission[] = [
@@ -54,31 +63,63 @@ const PRINCIPAL_PREFIX = "feedback-trigger.";
 /** The credentials a trigger principal needs: issue, re-check, list, revoke. */
 export type TriggerCredentials = Pick<CredentialStore, "issue" | "current" | "list" | "revoke">;
 
-/** Issue the trigger principal for a binding about to be stored. The token is dropped here. */
+/**
+ * Issue the trigger principal for a binding about to be stored. The token is dropped here.
+ * `tokens` is the binding's token grant: entries for its own source and publish secrets only
+ * (`triggerTokenGrantWithin`), refused otherwise before anything is issued.
+ */
 export async function issueTriggerPrincipal(
   credentials: TriggerCredentials,
-  binding: Pick<FeedbackBinding, "bindingId" | "workflowId" | "repositoryName">,
+  binding: Pick<FeedbackBinding, "bindingId" | "workflowId" | "repositoryName"> &
+    Partial<Pick<FeedbackBinding, "sourceSecret" | "publishSecret">>,
+  tokens?: FeedbackSecretGrant,
 ): Promise<{ id: string; credentialId: string }> {
+  if (tokens !== undefined && !triggerTokenGrantWithin(tokens, binding))
+    throw new Error("a trigger principal's token grant names only its binding's source and publish secrets");
   const id = triggerPrincipalName(binding.bindingId);
   const { credential } = await credentials.issue({
     principal: id,
     label: `feedback trigger for ${binding.repositoryName}`.slice(0, 200),
     permissions: TRIGGER_PRINCIPAL_PERMISSIONS,
     scope: { workflows: [binding.workflowId], runs: "owned" },
+    ...(tokens !== undefined ? { feedbackSecrets: tokens } : {}),
   });
   return { id, credentialId: credential.id };
+}
+
+/**
+ * Whether a token grant stays within `binding`'s own two uses: each entry its source secret for
+ * `feedback-source` or its publish secret for `feedback-publisher`, at most one of each. None at
+ * all is within it (a credential from before the grant existed reads no token).
+ */
+export function triggerTokenGrantWithin(
+  grant: FeedbackSecretGrant | undefined,
+  binding: Partial<Pick<FeedbackBinding, "sourceSecret" | "publishSecret">>,
+): boolean {
+  if (grant === undefined) return true;
+  const uses = grant.map((g) => `${g.purpose}\0${g.secret}`);
+  return (
+    new Set(uses).size === uses.length &&
+    grant.every(
+      (g) =>
+        (g.purpose === "feedback-source" && g.secret === binding.sourceSecret) ||
+        (g.purpose === "feedback-publisher" && g.secret === binding.publishSecret),
+    )
+  );
 }
 
 export type TriggerPrincipalCheck = { ok: true; principal: Principal } | { ok: false; reason: "principal-revoked" };
 
 /**
  * The credential check alone: the principal `binding` names, re-read now. Anything but the exact
- * grant issued for this binding is `principal-revoked`. It trusts `binding` as given; admission
- * uses `resolveCurrentTriggerPrincipal`, which re-reads the binding first.
+ * grant issued for this binding is `principal-revoked`, a token grant naming any use but the
+ * binding's own two included. It trusts `binding` as given; admission uses
+ * `resolveCurrentTriggerPrincipal`, which re-reads the binding first.
  */
 export function resolveTriggerPrincipal(
   credentials: Pick<CredentialStore, "current">,
-  binding: Pick<FeedbackBinding, "bindingId" | "workflowId" | "principal">,
+  binding: Pick<FeedbackBinding, "bindingId" | "workflowId" | "principal"> &
+    Partial<Pick<FeedbackBinding, "sourceSecret" | "publishSecret">>,
 ): TriggerPrincipalCheck {
   const refused = { ok: false, reason: "principal-revoked" } as const;
   if (!binding.principal || binding.principal.id !== triggerPrincipalName(binding.bindingId)) return refused;
@@ -97,7 +138,8 @@ export function resolveTriggerPrincipal(
     scope.plans === undefined &&
     principal.secrets === undefined &&
     principal.capabilities === undefined &&
-    principal.disclosures === undefined;
+    principal.disclosures === undefined &&
+    triggerTokenGrantWithin(principal.feedbackSecrets, binding);
   return exact ? { ok: true, principal } : refused;
 }
 
