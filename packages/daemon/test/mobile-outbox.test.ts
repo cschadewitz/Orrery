@@ -7,7 +7,8 @@
  * dedupe across passes and across restarts; a restart at each boundary of a pass; withdrawal of
  * what was answered or revoked before it left; the recheck between the durable enqueue and the
  * provider handoff (an item resolved, moved out of view or expired, the enrollment's authority or
- * address changed, during the journal write or another device's send); the count-free failure
+ * address changed, during the journal write or another device's send, or while the final
+ * projection read or run authorization is in flight); the count-free failure
  * template; expiry; retry with backoff on 429, 5xx and network failures; `unregistered` deleting only the address that was sent to; saturation; and that no
  * secret planted in what waits ever appears in a payload.
  */
@@ -57,6 +58,28 @@ let hidden: Set<string>;
 let failSource: boolean;
 let enrolled = 0;
 
+interface Deferred {
+  promise: Promise<void>;
+  resolve: () => void;
+}
+function deferred(): Deferred {
+  let resolve!: () => void;
+  const promise = new Promise<void>((r) => (resolve = r));
+  return { promise, resolve };
+}
+/**
+ * A delayed read: when armed, the next projection read or run authorization signals `entered`
+ * and then waits on `release` before it answers, so a test can change the world mid-await.
+ */
+let stall: { at: "projection" | "authorization"; entered: Deferred; release: Deferred } | undefined;
+async function maybeStall(at: "projection" | "authorization"): Promise<void> {
+  if (stall?.at !== at) return;
+  const armed = stall;
+  stall = undefined;
+  armed.entered.resolve();
+  await armed.release.promise;
+}
+
 beforeEach(async () => {
   dir = await mkdtemp(join(tmpdir(), "orrery-outbox-"));
   clock = T0;
@@ -67,6 +90,7 @@ beforeEach(async () => {
   waiting = new Map();
   hidden = new Set();
   failSource = false;
+  stall = undefined;
 });
 afterEach(async () => {
   await rm(dir, { recursive: true, force: true });
@@ -86,11 +110,17 @@ function outbox(boundary?: (point: OutboxBoundary) => void, p: FakePushProvider 
       {
         read: async (principal: Principal) => {
           if (failSource) throw new Error("source down");
-          return structuredClone(waiting.get(principal.device!.enrollmentId) ?? { items: [], waiting: 0 });
+          const answer = structuredClone(waiting.get(principal.device!.enrollmentId) ?? { items: [], waiting: 0 });
+          await maybeStall("projection");
+          return answer;
         },
       },
     ],
-    allowsRun: async (_principal, runId) => !hidden.has(runId),
+    allowsRun: async (_principal, runId) => {
+      const allowed = !hidden.has(runId);
+      await maybeStall("authorization");
+      return allowed;
+    },
     now: () => new Date(clock),
     ...(boundary ? { boundary } : {}),
   });
@@ -458,6 +488,78 @@ describe("recheck before the provider", () => {
     await box.reconcile();
     expect(provider.sent).toEqual([]);
     expect(box.journal().entries).toMatchObject([{ state: "withdrawn" }]);
+  });
+
+  // The final recheck's own reads await the projections and the run authorization. A device
+  // revoked, expired or re-addressed while those reads are in flight is caught after them.
+  const midRead: [string, (enrollmentId: string) => Promise<unknown>][] = [
+    [
+      "the enrollment is revoked",
+      (id) =>
+        registry.transaction((draft) => {
+          draft.devices.find((d) => d.enrollmentId === id)!.revokedAt = iso(clock);
+        }),
+    ],
+    [
+      "the enrollment expires",
+      (id) =>
+        registry.transaction((draft) => {
+          draft.devices.find((d) => d.enrollmentId === id)!.expiresAt = iso(clock);
+        }),
+    ],
+    [
+      "the address is replaced",
+      (id) =>
+        addresses.register(
+          id,
+          { token: TOKEN_B, environment: "sandbox", topic: "com.example.orrery" },
+          new Date(clock + 1),
+          () => undefined,
+        ),
+    ],
+  ];
+  for (const phase of ["projection", "authorization"] as const)
+    for (const [name, act] of midRead)
+      it(`sends nothing when ${name} while the final ${phase} read is in flight`, async () => {
+        const device = await enroll();
+        set(device.enrollmentId, [ask()]);
+        const entered = deferred();
+        const release = deferred();
+        // Armed once the entry is durably `sending`, so it stalls the final recheck's read.
+        const box = outbox(
+          once("persisted", () => {
+            stall = { at: phase, entered, release };
+          }),
+        );
+        const pass = box.reconcile();
+        await entered.promise;
+        // The read has captured the old enrollment and address and is now waiting.
+        expect(box.journal().entries).toMatchObject([{ state: "sending", attempts: 1 }]);
+        await act(device.enrollmentId);
+        release.resolve();
+        await pass;
+        expect(provider.sent).toEqual([]);
+        expect(box.journal().entries).toMatchObject([{ state: "withdrawn", attempts: 1 }]);
+        await box.reconcile();
+        expect(provider.sent).toEqual([]);
+      });
+
+  it("sends after a stalled final read when nothing changed meanwhile", async () => {
+    const device = await enroll();
+    set(device.enrollmentId, [ask()]);
+    const entered = deferred();
+    const release = deferred();
+    const box = outbox(
+      once("persisted", () => {
+        stall = { at: "authorization", entered, release };
+      }),
+    );
+    const pass = box.reconcile();
+    await entered.promise;
+    release.resolve();
+    await pass;
+    expect(provider.sent.map((s) => s.request.address.token)).toEqual([TOKEN_A]);
+    expect(box.journal().entries).toMatchObject([{ state: "sent" }]);
   });
 
   it("holds the alert, unsent, when the sources cannot be read at handoff", async () => {
