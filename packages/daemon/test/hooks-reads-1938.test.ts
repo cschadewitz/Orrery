@@ -202,7 +202,7 @@ describe("hooks.list and hooks.get (#1938, 2.130)", () => {
     const { call, tokens } = await setup();
     const hello = await call(tokens.owner, "hello", { client: "test", protocol: PROTOCOL_VERSION });
     expect(hello.result!.methods).toEqual(expect.arrayContaining([...HOOK_READ_METHODS]));
-    expect(hello.result!.protocol).toEqual({ major: 2, minor: 131 });
+    expect(hello.result!.protocol).toEqual({ major: 2, minor: PROTOCOL_VERSION.minor });
 
     const listed = await call(tokens.owner, "hooks.list");
     expect(listed.ok, JSON.stringify(listed.error)).toBe(true);

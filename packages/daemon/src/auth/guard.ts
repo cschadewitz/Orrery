@@ -22,7 +22,7 @@
  * owner sees exactly the daemon it always saw.
  */
 import type { ScopedRuleGrantAuthority } from "@orrery/agents";
-import { OrreryError, isOrreryError } from "@orrery/core";
+import { featureEnabled, OrreryError, isOrreryError } from "@orrery/core";
 import {
   AGENT_CHANGED,
   AGENT_UPDATE,
@@ -254,6 +254,10 @@ export class Authorizer {
       (permission) => permission !== null && !grants(principal, spec, permission),
     );
     if (missing) {
+      // The hook acts (#1944) with the `hooks` flag off: no daemon answers them and no credential
+      // issued then holds their grant, so they answer as any unknown method does
+      // (`PROTOCOL_METHOD`) rather than naming a grant nobody can hold.
+      if (!exists && missing === "hooks.trust" && !featureEnabled("hooks")) return;
       this.deny(principal, meta, method, undefined, "AUTH_FORBIDDEN", `missing-permission:${missing}`);
       throw authForbidden();
     }

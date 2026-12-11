@@ -73,7 +73,9 @@ function everyAnsweredMethod(): string[] {
     },
     remotes: present,
     memory: present,
-    hooks: present,
+    // With the owner's acts (#1944), as a daemon with `control` has them, and a test source.
+    hooks: { acting: true, testing: true } as never,
+    hookActor: present,
   };
   // Every experimental method too (`remotes.tailnetBinding` is listed only with `tailnet-hosts`).
   const saved = process.env.ORRERY_EXPERIMENTAL;

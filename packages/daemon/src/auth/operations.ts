@@ -348,6 +348,14 @@ export const OPERATIONS: Readonly<Record<string, OperationSpec>> = {
   // configuration, like `config.get`; a view never carries a command, an address or hook output.
   "hooks.list": { permission: "config.read", resource: "none" },
   "hooks.get": { permission: "config.read", resource: "none" },
+  // The owner's acts (#1944, 2.132-2.134), absent on a --read-only daemon. Trust and revoke audit
+  // themselves (hook-trust.ts: the reference and digests); a guard line would repeat them.
+  "hooks.trust": { permission: "hooks.trust", resource: "none" },
+  "hooks.revoke": { permission: "hooks.trust", resource: "none" },
+  "hooks.test": { permission: "hooks.trust", resource: "none", audit: "mutation" },
+  "hooks.deliveries.retry": { permission: "hooks.trust", resource: "none", audit: "mutation" },
+  // A read: a run's deliveries only from a run the caller may read (hooks-model.ts).
+  "hooks.deliveries.list": { permission: "config.read", resource: "none" },
 
   // Store-wide subscriptions are open to any principal: each notification is gated on its own
   // (guard.ts `notificationGate`). A run-scoped one needs `runs.read` and the run.
