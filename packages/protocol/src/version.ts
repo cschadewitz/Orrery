@@ -521,8 +521,9 @@ export type ProtocolVersion = z.infer<typeof ProtocolVersionSchema>;
  * credential renewal and rate limits. `mobile.watch {}`, over `/socket` only, starts the one
  * `mobile.invalidated` feed a connection has and answers `{ instanceId }`; the notification is
  * now sent, at most once per collection and run per second, and `mobile.session` lists the
- * `watch` capability. More changes at once than a feed holds for checking become one `session`
- * invalidation with reason `overflow`, never a run the check has not passed. `mobile.renew { proof? }` answers a challenge and then, against the
+ * `watch` capability. More changes at once than a feed holds for checking are dropped without
+ * any frame, because none of them has passed the device's check yet; the only coarse signal is
+ * one whole-collection invalidation past 256 admitted runs, never a run the check has not passed. `mobile.renew { proof? }` answers a challenge and then, against the
  * enrolled device key's signature over it, a new credential good for 30 more days; the old one
  * is revoked by the same step. Both need a device credential holding `mobile.read`. It also adds
  * the error code `MOBILE_RATE_LIMITED`, whose `details` is `{ retryable: true }`: one enrollment

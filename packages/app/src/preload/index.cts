@@ -521,6 +521,13 @@ const bridge: OrreryBridge = {
     saveJudgedRule: (params) => call("orrery:permissions.saveJudgedRule", params),
     judgeStatus: () => call("orrery:judge.status", {}),
   },
+  devices: {
+    list: () => call("orrery:devices.list", {}),
+    pairBegin: (params) => call("orrery:devices.pairBegin", params),
+    pairConfirm: (params) => call("orrery:devices.pairConfirm", params),
+    rename: (params) => call("orrery:devices.rename", params),
+    revoke: (params) => call("orrery:devices.revoke", params),
+  },
   remotes: {
     list: () => call("orrery:remotes.list", {}),
     binding: (params) => call("orrery:remotes.binding", params),

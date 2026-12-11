@@ -12,27 +12,36 @@
  *
  * 1. **Derived from the existing run notifications** (`notificationsFor`, and the live-input
  *    expiry), so the feed can never report something the desktop's stream would not.
- * 2. **Bounded before it is authorized.** A source event is turned into its collections and run
- *    at once, synchronously, and folded into at most one pending entry per collection and run,
- *    {@link MOBILE_WATCH_MAX_PENDING} entries at most. Nothing else of the event is kept. A burst
- *    past that bound drops every pending entry and, once the check in flight is done, sends one
- *    `session` invalidation with no run: the phone rereads everything through the facade, so
- *    nothing unverified leaves and nothing that moved is missed. Until then further events are
- *    dropped too, since that reread comes after them. Stopping the feed drops what is pending.
- * 3. **Authorized one by one, one at a time.** Each pending entry passes the Authorizer's
+ * 2. **A bounded intake, which no frame reflects.** A source event is turned into its
+ *    collections and run at once, synchronously, and folded into at most one intake entry per
+ *    collection and run, {@link MOBILE_WATCH_MAX_PENDING} entries at most. Nothing else of the
+ *    event is kept. Nothing in the intake has passed the device's check yet, so nothing about it
+ *    may reach the device: an entry past the bound is dropped silently ({@link MobileWatch.unheard}
+ *    counts them, for diagnostics), with no frame, no `session` resync and no end of the feed.
+ *    Otherwise a flood of runs the device may not read could make a run-scoped device see an
+ *    overflow, which would tell it that something it cannot see was busy (the #2104 boundary).
+ *    What a full intake costs is the change itself, whoever could have read it. Stopping the feed
+ *    drops what is in the intake.
+ * 3. **Admitted one by one, one at a time.** Each intake entry is put to the Authorizer's
  *    per-notification check for a device (`allowsMobileInvalidation`: `mobile.read`, and the run
- *    within the device's own scope) before it counts, with at most one check in flight per feed.
- *    A slow check holds back the bounded pending set, never a growing list of events. A run
- *    outside the scope produces nothing: no frame, no held state and no timer.
- * 4. **Authority is rechecked after the await** that check takes, and again before a held
- *    invalidation is sent. A device that may no longer read ends the feed, and the socket
- *    closes. A device whose scope or policy moved is told to reread its session, and the
- *    invalidation that was being decided under the old scope is dropped.
- * 5. **Coalesced.** At most one invalidation for one collection and run per
- *    `MOBILE_INVALIDATION_INTERVAL_MS`. The first goes at once; what arrives inside the window
- *    is folded into one more, sent when the window closes, carrying the highest position seen.
- *    Past {@link MOBILE_WATCH_MAX_KEYS} runs moving at once, the rest fold into one invalidation
- *    of the whole collection, so memory and frames stay bounded however many runs are in scope.
+ *    within the device's own scope) under the authority last seen, with at most one check in
+ *    flight per feed. An entry the check refuses leaves nothing behind: no frame, no held state,
+ *    no timer, no count toward any bound, and not even a read of the device's authority, so a
+ *    refused run cannot change when a `policy` resync or the end of the feed happens either.
+ *    Only admitted work is held after that, and only admitted work can fill a bound the device
+ *    can see (rule 5).
+ * 4. **Authority is rechecked once an entry is admitted**, and again before a held invalidation
+ *    is sent: the window's follow-up waits for the same check again, in its own lane beside the
+ *    intake, so a full intake never drops a change the device was already admitted for. A device
+ *    that may no longer read ends the feed, and the socket closes. A device whose scope or
+ *    policy moved is told to reread its session, and the invalidation decided under the old
+ *    scope is dropped.
+ * 5. **Coalesced, bounded by admitted work.** At most one invalidation for one collection and run
+ *    per `MOBILE_INVALIDATION_INTERVAL_MS`. The first goes at once; what arrives inside the
+ *    window is folded into one more, sent when the window closes, carrying the highest position
+ *    seen. Past {@link MOBILE_WATCH_MAX_KEYS} admitted runs moving at once, the rest fold into
+ *    one invalidation of the whole collection, so memory and frames stay bounded however many
+ *    runs are in scope. That is the feed's only coarse signal, and it counts admitted runs only.
  *
  * Which notification invalidates what ({@link invalidationsFor}): a run's or a step's status
  * invalidates `runs`; a run's status also invalidates `attention` (a failed run is listed
@@ -65,10 +74,11 @@ import type { SubscriptionSource } from "./subscriptions.js";
 /** Runs (per collection) a feed tracks at once before it invalidates the whole collection. */
 export const MOBILE_WATCH_MAX_KEYS = 256;
 /**
- * Collection-and-run entries a feed holds while they wait for their authorization check. Past
- * this the feed drops them all and asks the phone to reread its session instead.
+ * Collection-and-run entries a feed's intake holds while they wait for their first check. An
+ * entry past this is dropped silently: nothing in the intake has been admitted, so nothing about
+ * it, its overflow included, may reach the device.
  */
-export const MOBILE_WATCH_MAX_PENDING = 256;
+export const MOBILE_WATCH_MAX_PENDING = 1024;
 
 type Collection = MobileInvalidatedParams["collection"];
 
@@ -117,7 +127,7 @@ export interface MobileWatchOptions {
   intervalMs?: number | undefined;
 }
 
-/** One collection and run waiting for its authorization check, everything for it folded in. */
+/** One collection and run waiting for its check, everything for it folded in. */
 interface Pending {
   collection: Collection;
   runId: string | undefined;
@@ -143,10 +153,15 @@ export class MobileWatch {
   private detach: (() => void) | undefined;
   private detachLiveInputs: (() => void) | undefined;
   private viewer: MobileViewer | undefined;
-  /** What waits for its check, by collection and run, in arrival order. Bounded. */
-  private readonly pending = new Map<string, Pending>();
-  /** The pending set overflowed: a `session` invalidation is owed, and events are dropped. */
-  private overflowed = false;
+  /** Heard and not yet checked, by collection and run, in arrival order. Bounded; never seen. */
+  private readonly intake = new Map<string, Pending>();
+  /**
+   * Follow-ups of windows that closed: admitted once, waiting to be checked again before they are
+   * sent. At most one per window that was open, so bounded by {@link MOBILE_WATCH_MAX_KEYS}.
+   */
+  private readonly rechecks = new Map<string, Pending>();
+  /** Intake entries dropped because the intake was full. Diagnostics only; never sent. */
+  private dropped = 0;
   /** The one drain deciding pending entries, while it runs: one check in flight at a time. */
   private draining: Promise<void> | undefined;
   private stopped = false;
@@ -179,8 +194,8 @@ export class MobileWatch {
     this.held.clear();
     this.perCollection.clear();
     // A check in flight finds the feed stopped when it returns, and sends nothing.
-    this.pending.clear();
-    this.overflowed = false;
+    this.intake.clear();
+    this.rechecks.clear();
   }
 
   /**
@@ -197,15 +212,25 @@ export class MobileWatch {
     while (this.draining) await this.draining;
   }
 
-  /** Entries waiting for their check now. For tests: never above {@link MOBILE_WATCH_MAX_PENDING}. */
+  /** Intake entries waiting for their first check now. For tests: never above {@link MOBILE_WATCH_MAX_PENDING}. */
   get backlog(): number {
-    return this.pending.size;
+    return this.intake.size;
+  }
+
+  /** Admitted follow-ups waiting to be checked again before they are sent. For tests. */
+  get rechecking(): number {
+    return this.rechecks.size;
+  }
+
+  /** Intake entries dropped because the intake was full. For diagnostics; the device never learns it. */
+  get unheard(): number {
+    return this.dropped;
   }
 
   // ---------------------------------------------------------------- inside
 
   /**
-   * A source event, synchronously: what it invalidates, folded into the bounded pending set.
+   * A source event, synchronously: what it invalidates, folded into the bounded intake.
    * Nothing waits on a check here, so however slow the Authorizer is, one event costs at most
    * one pending entry per collection it touches.
    */
@@ -219,7 +244,7 @@ export class MobileWatch {
         if (targets.length === 0 || typeof runId !== "string") continue;
         const seq = typeof params.seq === "number" && Number.isSafeInteger(params.seq) ? params.seq : undefined;
         for (const target of targets)
-          this.hold({
+          this.take({
             collection: target.collection,
             runId,
             seq,
@@ -234,17 +259,22 @@ export class MobileWatch {
     this.drain();
   }
 
-  /** Fold one entry into the pending set, or overflow it: drop them all and owe a resync. */
-  private hold(next: Pending): void {
-    if (this.overflowed) return;
+  /**
+   * Fold one unchecked entry into the intake, or drop it when the intake is full. The drop is
+   * silent: whether the device could have read it is not known yet, so it must not be told.
+   */
+  private take(next: Pending): void {
     const key = `${next.collection}\n${next.runId ?? ""}`;
-    const prior = this.pending.get(key);
-    if (!prior && this.pending.size >= MOBILE_WATCH_MAX_PENDING) {
-      this.pending.clear();
-      this.overflowed = true;
+    const prior = this.intake.get(key);
+    if (prior) {
+      this.intake.set(key, fold(prior, next));
       return;
     }
-    this.pending.set(key, prior ? fold(prior, next) : next);
+    if (this.intake.size >= MOBILE_WATCH_MAX_PENDING) {
+      this.dropped += 1;
+      return;
+    }
+    this.intake.set(key, next);
   }
 
   /** Start the one drain if none runs. Its first entry is taken in this turn. */
@@ -263,34 +293,35 @@ export class MobileWatch {
 
   private async decideAll(): Promise<void> {
     while (!this.stopped) {
-      if (this.overflowed) {
-        // Before any entry heard after the overflow: the reread this asks for covers them.
-        this.overflowed = false;
-        if (!this.current()) return;
-        this.offer("session", undefined, undefined, "overflow", undefined);
-        continue;
-      }
-      const next = this.pending.entries().next();
+      // Admitted work first: a follow-up never waits behind a backlog of unchecked runs.
+      const lane = this.rechecks.size > 0 ? this.rechecks : this.intake;
+      const next = lane.entries().next();
       if (next.done) return;
       const [key, entry] = next.value;
-      this.pending.delete(key);
+      lane.delete(key);
       await this.decide(entry);
     }
   }
 
-  /** One pending entry: checked for this device now, then sent or folded into its window. */
+  /**
+   * One entry: put to the check under the authority last seen, then, once admitted, the device
+   * is read as it stands now and the entry is sent or folded into its window. A refused entry
+   * returns before that read, so it changes nothing the device can observe.
+   */
   private async decide(entry: Pending): Promise<void> {
-    const before = this.current();
-    if (!before) return;
+    const before = this.viewer;
+    if (this.stopped || !before) return;
     if (entry.check) {
       const allowed = await this.opts.allows(before.principal, entry.check.method, { runId: entry.check.runId });
-      // After the await: the device may have been revoked, or its scope moved, while it ran.
-      const after = this.current();
-      if (!after) return;
-      // Decided under a scope that no longer holds: the session invalidation `current` just
-      // offered makes the phone reread everything, and this one is not sent.
-      if (after !== before || !allowed) return;
+      if (this.stopped || !allowed) return;
     }
+    // Admitted. The device may have been revoked, or its scope moved, since that authority was
+    // seen (or while the check ran).
+    const after = this.current();
+    if (!after) return;
+    // Decided under a scope that no longer holds: the session invalidation `current` offered
+    // (now or earlier) makes the phone reread everything, and this one is not sent.
+    if (after !== before) return;
     this.offer(entry.collection, entry.runId, entry.seq, entry.reason, entry.check);
   }
 
@@ -363,8 +394,11 @@ export class MobileWatch {
     const pending = entry.pending;
     if (!pending || this.stopped) return;
     // Up to a window old: the run may have left the device's scope since it was decided, so it
-    // waits for its check again, in the same bounded set as everything else.
-    this.hold({ collection: entry.collection, runId: entry.runId, ...pending });
+    // waits for its check again. It was admitted once, so it waits in its own lane, which the
+    // intake's bound (and so unrelated activity) never touches.
+    const next: Pending = { collection: entry.collection, runId: entry.runId, ...pending };
+    const prior = this.rechecks.get(key);
+    this.rechecks.set(key, prior ? fold(prior, next) : next);
     this.drain();
   }
 
