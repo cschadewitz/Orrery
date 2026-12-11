@@ -85,7 +85,7 @@ const LOOPBACK_HOSTS = new Set(["127.0.0.1", "localhost", "[::1]"]);
 export function canonicalApiDestination(value: string): string | undefined {
   let url: URL;
   try {
-    url = new URL(value.replace(/\/+$/, ""));
+    url = new URL(withoutTrailingSlashes(value));
   } catch {
     return undefined;
   }
@@ -93,6 +93,13 @@ export function canonicalApiDestination(value: string): string | undefined {
   if (url.protocol !== "https:" && !(url.protocol === "http:" && LOOPBACK_HOSTS.has(url.hostname))) return undefined;
   if (url.pathname.includes("//") || /(^|\/)\.\.?(\/|$)/.test(url.pathname)) return undefined;
   return url.href.replace(/\/$/, "");
+}
+
+/** `value` without its trailing slashes; a linear scan, so a long run of slashes costs nothing. */
+function withoutTrailingSlashes(value: string): string {
+  let end = value.length;
+  while (end > 0 && value.charCodeAt(end - 1) === 0x2f) end--;
+  return value.slice(0, end);
 }
 
 /** Where a secret's value is read, on its host. Only metadata: never the value. */
