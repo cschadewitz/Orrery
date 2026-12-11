@@ -57,3 +57,6 @@ export * from "./checkpoint-admission.js";
 export * from "./dry-run.js";
 export * from "./hook-telemetry-ingest.js";
 export * from "./live-sessions.js";
+
+// The lifecycle bus and gates (#1932, incubating flag `hooks`).
+export * from "./lifecycle/index.js";
