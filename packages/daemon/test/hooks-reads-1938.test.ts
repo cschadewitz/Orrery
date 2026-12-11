@@ -51,6 +51,7 @@ function config(): OrreryConfig {
 
 const RUN = "run-hooks";
 const DELIVERY = "hd_01JFZ0000000000000000000AB";
+const DAEMON_DELIVERY = "hd_01JFZ0000000000000000000AC";
 
 async function setup(options: { hooks?: boolean } = {}) {
   const { orchestrator: orc, stores } = emptyFixture();
@@ -88,6 +89,14 @@ async function setup(options: { hooks?: boolean } = {}) {
   });
   await journal.start(journalId, DELIVERY, 1);
   await journal.settle(journalId, DELIVERY, 1, { state: "failed", reason: "completion-unverified" });
+  // The daemon's own journal: no run, so a config reader may see its outcome.
+  await journal.open(hookJournalId("daemon", "daemon"), {
+    deliveryId: DAEMON_DELIVERY,
+    hook: { ref: "daemon/webhook", id: "webhook" },
+    event: "daemon.started",
+    cursor: { source: "daemon", key: "daemon", seq: 1, index: 0 },
+    lifecycle: { version: 1, name: "daemon.started", at: "2026-12-11T00:00:00.000Z", payload: {} },
+  });
 
   const trust = {
     check: async (hook: { ref: string }): Promise<HookTrustCheck> =>
@@ -106,6 +115,21 @@ async function setup(options: { hooks?: boolean } = {}) {
       await credentials.issue({
         principal: "reader",
         permissions: ["runs.read"],
+        scope: { workflows: "*", runs: "all" },
+      })
+    ).token,
+    // Reads configuration, and no run: hook definitions yes, run activity no.
+    configOnly: (
+      await credentials.issue({
+        principal: "config-reader",
+        permissions: ["config.read"],
+        scope: { workflows: "*", runs: "all" },
+      })
+    ).token,
+    configAll: (
+      await credentials.issue({
+        principal: "all-reader",
+        permissions: ["config.read", "runs.read"],
         scope: { workflows: "*", runs: "all" },
       })
     ).token,
@@ -215,6 +239,13 @@ describe("hooks.list and hooks.get (#1938, 2.130)", () => {
         enabled: false,
         counted: true,
         trust: { state: "untrusted", reason: "untrusted" },
+        lastOutcome: {
+          deliveryId: DAEMON_DELIVERY,
+          event: "daemon.started",
+          state: "pending",
+          attempts: 0,
+          at: expect.any(String),
+        },
       },
     ]);
     const text = JSON.stringify(listed.result);
@@ -236,6 +267,37 @@ describe("hooks.list and hooks.get (#1938, 2.130)", () => {
       (await call(tokens.owner, "hooks.get", { hookRef: "workflow/build-app/notify" })).result,
     );
     expect(missing.hook).toBeNull();
+  });
+
+  it("give a last outcome from a run only to a caller that may read that run", async () => {
+    const { call, tokens } = await setup();
+    const outcomes = async (token: string) => {
+      const listed = await call(token, "hooks.list");
+      expect(listed.ok, JSON.stringify(listed.error)).toBe(true);
+      const { hooks } = HooksListResultSchema.parse(listed.result);
+      const got = HooksGetResultSchema.parse((await call(token, "hooks.get", { hookRef: "daemon/notify" })).result);
+      return {
+        list: Object.fromEntries(hooks.map((hook) => [hook.hookRef, hook.lastOutcome?.deliveryId ?? null])),
+        get: got.hook?.lastOutcome?.deliveryId ?? null,
+        definitions: hooks.map((hook) => hook.hookRef),
+        text: JSON.stringify([listed.result, got]),
+      };
+    };
+    // config.read needs a whole-workspace scope, so the restricted reader is one without runs.read.
+    for (const token of [tokens.configOnly]) {
+      const seen = await outcomes(token);
+      // Definitions stay visible; the run's delivery, its run id and its activity do not.
+      expect(seen.definitions).toEqual(["daemon/notify", "daemon/webhook"]);
+      expect(seen.list).toEqual({ "daemon/notify": null, "daemon/webhook": DAEMON_DELIVERY });
+      expect(seen.get).toBeNull();
+      expect(seen.text).not.toContain(RUN);
+      expect(seen.text).not.toContain(DELIVERY);
+    }
+    for (const token of [tokens.configAll, tokens.owner]) {
+      const seen = await outcomes(token);
+      expect(seen.list).toEqual({ "daemon/notify": DELIVERY, "daemon/webhook": DAEMON_DELIVERY });
+      expect(seen.get).toBe(DELIVERY);
+    }
   });
 
   it("are answered by a --read-only daemon, which has no control model", () => {

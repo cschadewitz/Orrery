@@ -1142,7 +1142,10 @@ reference, `daemon/<id>`, `workflow/<wf>/<id>` or `node/<wf>/<node>/<id>`), `hoo
 only), `enabled`, `counted` (whether `hooks.sources` counts its scope), `trust` (`trusted`,
 `untrusted` with the trust store's reason, or `unknown`) and `lastOutcome?`, the hook journal's
 latest delivery of it: `deliveryId`, `event`, `state`, `reasonCode?`, `attempts`, `runId?`,
-`stepRunId?`, `at`. A view never carries a command's program, arguments or environment, an
+`stepRunId?`, `at`. Definitions need only `config.read`, but a last outcome is run activity: a
+caller that cannot read every run sees the latest delivery it may see, from a run it may read
+(`runs.read` and that run's scope) or from the daemon's own journal, never one from another run,
+a plan or memory journal. A view never carries a command's program, arguments or environment, an
 `http` handler's address, headers or key, or anything a hook wrote. `hook: null` means no hook by
 that reference in the active generation.
 

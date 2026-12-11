@@ -1177,11 +1177,12 @@ export function methodsFor(ctx: MethodContext): MethodTable {
     const hooks = ctx.hooks;
     table[HOOKS_LIST_METHOD] = {
       params: HooksListParamsSchema,
-      handle: (p: z.infer<typeof HooksListParamsSchema>) => hooks.list(p),
+      // Definitions are configuration; a last outcome only from a run the caller may read.
+      handle: (p: z.infer<typeof HooksListParamsSchema>, call) => hooks.list(p, call.planRunVisible),
     };
     table[HOOKS_GET_METHOD] = {
       params: HooksGetParamsSchema,
-      handle: (p: z.infer<typeof HooksGetParamsSchema>) => hooks.get(p),
+      handle: (p: z.infer<typeof HooksGetParamsSchema>, call) => hooks.get(p, call.planRunVisible),
     };
   }
   if (ctx.memory) {

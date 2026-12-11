@@ -49,9 +49,17 @@ export interface HooksModelOptions {
   now?: () => string;
 }
 
+/**
+ * Whether the caller may see a run, as the guard answers it (`planRunVisible`): absent for a
+ * caller that sees every run. Hook definitions are configuration (`config.read`); a last outcome
+ * is run activity, so a restricted caller sees one only from a run it may read, or from the
+ * daemon's own journal, never from a plan or memory journal.
+ */
+export type HookRunVisibility = (runId: string) => Promise<boolean>;
+
 export interface HooksModel {
-  list(params: HooksListParams): Promise<HooksListResult>;
-  get(params: HooksGetParams): Promise<HooksGetResult>;
+  list(params: HooksListParams, runVisible?: HookRunVisibility): Promise<HooksListResult>;
+  get(params: HooksGetParams, runVisible?: HookRunVisibility): Promise<HooksGetResult>;
   /** The seam `hooks.changed` is sent from. */
   readonly changes: HooksChangeSource;
   /** Say that the hooks may have changed: a generation activated, trust changed, a delivery moved. */
@@ -63,12 +71,34 @@ function declaredHooks(config: OrreryConfig, workflows: readonly WorkflowDefinit
   return [...daemonHooks(config), ...workflows.flatMap((workflow) => workflowHooks(workflow))];
 }
 
-/** Each hook's most recent delivery, by reference. */
+/** Whether a restricted caller may see this delivery at all. */
+async function deliveryVisible(delivery: HookDelivery, runVisible: HookRunVisibility): Promise<boolean> {
+  if (delivery.runId !== undefined) return runVisible(delivery.runId);
+  return delivery.cursor.source === "daemon";
+}
+
+/** Each hook's most recent delivery the caller may see, by reference. */
 async function lastDeliveries(
   journal: Pick<HookJournal, "list" | "deliveries"> | undefined,
+  runVisible: HookRunVisibility | undefined,
 ): Promise<Map<string, HookDelivery>> {
   const last = new Map<string, HookDelivery>();
   if (!journal) return last;
+  const seen = new Map<string, boolean>();
+  const visible = async (delivery: HookDelivery): Promise<boolean> => {
+    if (!runVisible) return true;
+    const key = delivery.runId ?? `\u0000${delivery.cursor.source}`;
+    let answer = seen.get(key);
+    if (answer === undefined) {
+      try {
+        answer = await deliveryVisible(delivery, runVisible);
+      } catch {
+        answer = false;
+      }
+      seen.set(key, answer);
+    }
+    return answer;
+  };
   for (const journalId of await journal.list()) {
     let deliveries: HookDelivery[];
     try {
@@ -78,8 +108,9 @@ async function lastDeliveries(
       continue;
     }
     for (const delivery of deliveries) {
-      const seen = last.get(delivery.hook.ref);
-      if (!seen || delivery.updatedAt >= seen.updatedAt) last.set(delivery.hook.ref, delivery);
+      const kept = last.get(delivery.hook.ref);
+      if (kept && delivery.updatedAt < kept.updatedAt) continue;
+      if (await visible(delivery)) last.set(delivery.hook.ref, delivery);
     }
   }
   return last;
@@ -102,13 +133,16 @@ export function hooksModel(options: HooksModelOptions): HooksModel {
   const now = options.now ?? (() => new Date().toISOString());
   const listeners = new Set<(change: { at: string }) => void>();
 
-  async function views(filter: (hook: DeclaredHook) => boolean): Promise<HookView[]> {
+  async function views(
+    filter: (hook: DeclaredHook) => boolean,
+    runVisible: HookRunVisibility | undefined,
+  ): Promise<HookView[]> {
     const { config, workflows } = options.generation();
     const hooks = declaredHooks(config, workflows).filter(filter);
     if (!hooks.length) return [];
     const counted = new Set(hookSources(config.hooks));
     const { variables } = hookTrustContext(config, options.configDir);
-    const last = await lastDeliveries(options.journal);
+    const last = await lastDeliveries(options.journal, runVisible);
     const out: HookView[] = [];
     for (const hook of hooks) {
       let trust: HookTrustView;
@@ -141,7 +175,7 @@ export function hooksModel(options: HooksModelOptions): HooksModel {
   }
 
   return {
-    async list(params) {
+    async list(params, runVisible) {
       const asOf = now();
       const hooks = await views(
         (hook) =>
@@ -149,12 +183,13 @@ export function hooksModel(options: HooksModelOptions): HooksModel {
           (params.event === undefined || hookEvents(hook.definition).includes(params.event)) &&
           (params.workflowId === undefined ||
             (hook.origin.scope !== "daemon" && hook.origin.workflowId === params.workflowId)),
+        runVisible,
       );
       return { hooks, asOf };
     },
-    async get(params) {
+    async get(params, runVisible) {
       const asOf = now();
-      const [hook] = await views((candidate) => candidate.ref === params.hookRef);
+      const [hook] = await views((candidate) => candidate.ref === params.hookRef, runVisible);
       return { hook: hook ?? null, asOf };
     },
     changes: {
