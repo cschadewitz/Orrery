@@ -4,7 +4,8 @@
  * never chooses what an alert says: it receives the one fixed payload, already rendered and
  * validated against `MobilePushPayloadSchema`, and an address.
  *
- * Adapters are `fake` (tests, push/fake.ts) today; the relay and direct APNs adapters implement
+ * Adapters: `fake` (tests, push/fake.ts), `relay` (push/relay.ts) and `apns-direct` (push/apns.ts),
+ * picked by the config's `mobile.push` (push/configured.ts). They all implement
  * this same interface. The interface is also the seam another platform would arrive through.
  */
 import {
