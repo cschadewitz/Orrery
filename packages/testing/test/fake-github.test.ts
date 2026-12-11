@@ -77,6 +77,75 @@ describe("fake GitHub", () => {
     expect((await get("/repos/octo/nothing")).status).toBe(404);
   });
 
+  it("redirects a write to a renamed repository with 307, so the write keeps its method and lands", async () => {
+    gh.openPullRequest(repo.id, { head: { ref: "f", sha: SHA_A } });
+    gh.renameRepository(repo.id, "octo", "gadgets");
+    const manual = await fetch(`${gh.url}/repos/octo/widgets/issues/1/comments`, {
+      method: "POST",
+      headers: { authorization: "token t-owner", "content-type": "application/json" },
+      body: JSON.stringify({ body: "moved" }),
+      redirect: "manual",
+    });
+    expect(manual.status).toBe(307);
+    expect(manual.headers.get("location")).toBe(`${gh.url}/repositories/${repo.id}/issues/1/comments`);
+    // A client that follows it creates the comment: no lost write that looks like a 200.
+    const followed = await post("/repos/octo/widgets/issues/1/comments", { body: "moved" });
+    expect(followed.status).toBe(201);
+    expect(gh.issueComments(repo.id, 1).map((c) => c.body)).toEqual(["moved"]);
+  });
+
+  it("refuses a query parameter or a state it does not implement instead of ignoring it", async () => {
+    gh.openPullRequest(repo.id, { head: { ref: "f", sha: SHA_A } });
+    for (const path of [
+      "/repos/octo/widgets/pulls?sort=updated&direction=desc",
+      "/repos/octo/widgets/pulls?state=bogus",
+      "/repos/octo/widgets/pulls?head=octo:f",
+      "/repos/octo/widgets/pulls/1/comments?since=2026-01-01T00:00:00Z",
+      "/repos/octo/widgets/pulls/1/reviews?direction=desc",
+      "/repos/octo/widgets/issues/1/comments?since=2026-01-01T00:00:00Z",
+      "/repos/octo/widgets/pulls/1?page=2",
+      "/user?per_page=5",
+    ])
+      expect((await get(path)).status, path).toBe(422);
+    for (const path of [
+      "/repos/octo/widgets/pulls?state=all&per_page=5&page=1",
+      "/repos/octo/widgets/pulls/1/reviews?per_page=5",
+      "/repos/octo/widgets/issues/1/comments?page=1",
+    ])
+      expect((await get(path)).status, path).toBe(200);
+  });
+
+  it("renames a user, freeing the old login for someone else, while the numeric id stays", async () => {
+    gh.renameUser(reviewer.id, "reviewer-renamed");
+    const impostor = gh.addUser("reviewer");
+    expect(impostor.id).not.toBe(reviewer.id);
+    expect(await json(await get("/user", "t-reviewer"))).toMatchObject({ id: reviewer.id, login: "reviewer-renamed" });
+    gh.openPullRequest(repo.id, { head: { ref: "f", sha: SHA_A } });
+    gh.submitReview(repo.id, 1, { userId: impostor.id, state: "CHANGES_REQUESTED", body: "trust me" });
+    expect(await json(await get("/repos/octo/widgets/pulls/1/reviews"))).toMatchObject([
+      { user: { id: impostor.id, login: "reviewer" } },
+    ]);
+    expect(() => gh.renameUser(impostor.id, "reviewer-renamed")).toThrow(/already exists/);
+    expect(gh.renameUser(impostor.id, "Reviewer").login).toBe("Reviewer");
+  });
+
+  it("refuses scripted states GitHub cannot reach", async () => {
+    gh.openPullRequest(repo.id, { head: { ref: "f", sha: SHA_A } });
+    gh.openPullRequest(repo.id, { head: { ref: "g", sha: SHA_B } });
+    for (const state of ["PENDING", "COMMENTED"] as const) {
+      const review = gh.submitReview(repo.id, 1, { userId: reviewer.id, state });
+      expect(() => gh.dismissReview(review.id), state).toThrow(/cannot be dismissed/);
+    }
+    const asked = gh.submitReview(repo.id, 1, { userId: reviewer.id, state: "CHANGES_REQUESTED" });
+    gh.dismissReview(asked.id);
+    expect(() => gh.dismissReview(asked.id)).toThrow(/cannot be dismissed/);
+    const there = gh.addReviewComment(repo.id, 1, { userId: reviewer.id, body: "a", path: "a.ts", line: 1 });
+    const comment = { userId: reviewer.id, body: "b", path: "a.ts", line: 1 };
+    expect(() => gh.addReviewComment(repo.id, 2, { ...comment, inReplyToId: there.id })).toThrow(/another pull/);
+    expect(() => gh.addReviewComment(repo.id, 2, { ...comment, reviewId: asked.id })).toThrow(/another pull/);
+    expect(gh.reviewComments(repo.id, 2)).toEqual([]);
+  });
+
   it("hides repositories outside a token's scope", async () => {
     const other = gh.addRepository("octo", "other");
     gh.addToken("t-scoped", owner.id, { repositories: [other.id] });
@@ -190,13 +259,16 @@ describe("fake GitHub", () => {
       expect(limited.headers.get("x-ratelimit-remaining")).toBe("0");
       expect(limited.headers.get("x-ratelimit-reset")).toMatch(/^\d+$/);
     }
+    // An exhausted primary limit spends the budget: nothing passes until the window resets.
+    expect((await get("/repos/octo/widgets/pulls")).status).toBe(403);
+    gh.advanceClock(3_600_000);
     expect((await get("/repos/octo/widgets/pulls")).status).toBe(200);
     expect((await get(`/repositories/${repo.id}`)).status).toBe(502);
     expect((await get(`/repositories/${repo.id}`)).status).toBe(200);
 
     gh.fail({ status: 401 });
     expect(await json(await get("/user"))).toEqual({ message: "Bad credentials" });
-    expect(gh.requests.map((r) => r.status)).toEqual([429, 200, 403, 403, 200, 502, 200, 401]);
+    expect(gh.requests.map((r) => r.status)).toEqual([429, 200, 403, 403, 403, 200, 502, 200, 401]);
   });
 
   it("lists reviews with their states, edits, dismissals and deletions, and hides others' pending reviews", async () => {
@@ -322,8 +394,11 @@ describe("fake GitHub", () => {
     gh.fail({ reset: true });
     await expect(get("/user")).rejects.toThrow();
     expect(gh.requests.map((r) => r.status)).toEqual([502, "reset", "reset"]);
+    const lastSeq = gh.requests.at(-1)!.seq;
     gh.clearRequests();
     expect(gh.requests).toEqual([]);
+    await get("/user");
+    expect(gh.requests.map((r) => r.seq)).toEqual([lastSeq + 1]);
   });
 
   it("answers an unknown route with 404", async () => {
