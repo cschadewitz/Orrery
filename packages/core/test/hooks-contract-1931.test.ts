@@ -10,8 +10,11 @@ import {
   HOOK_EVENT_CONTEXT,
   HOOK_EVENTS,
   HOOK_FIXED_EVENTS,
+  HOOK_FULL_PAYLOAD_SCHEMAS,
   HOOK_GATE_EVENTS,
   HOOK_OBSERVE_EVENTS,
+  HOOK_PAYLOAD_SCHEMAS,
+  HOOK_SUMMARY_PAYLOAD_SCHEMAS,
   HookDefinitionSchema,
   HookEnvelopeSchema,
   HookEventNameSchema,
@@ -426,21 +429,36 @@ describe("envelope fixtures", () => {
 });
 
 describe("lifecycle events", () => {
+  /** The store's digest of an artifact: a lifecycle event's, never in a golden envelope. */
+  const STORE_DIGEST = `sha256:${"c".repeat(64)}`;
   const fromFixture = (event: HookEventName) => {
-    const envelope = fixture(event) as { at: string; payload: unknown; run?: { id: string }; step?: { id: string } };
+    const envelope = fixture(event) as { at: string; payload: object; run?: { id: string }; step?: { id: string } };
     return {
       version: 1,
       name: event,
       at: envelope.at,
       ...(envelope.run ? { runId: envelope.run.id } : {}),
       ...(envelope.step ? { stepRunId: envelope.step.id } : {}),
-      payload: envelope.payload,
+      payload: event === "artifact.recorded" ? { ...envelope.payload, digest: STORE_DIGEST } : envelope.payload,
     };
   };
 
   it.each([...HOOK_EVENTS])("%s: parses as version 1 with the envelope's payload", (event) => {
     const lifecycle = fromFixture(event);
     expect(LifecycleEventSchema.parse(lifecycle)).toEqual(lifecycle);
+  });
+
+  it("keeps artifact.recorded's store digest on the lifecycle event, and leaves it optional on an envelope", () => {
+    const lifecycle = fromFixture("artifact.recorded");
+    const { digest: _digest, ...withoutDigest } = lifecycle.payload as { digest: string };
+    expect(LifecycleEventSchema.safeParse({ ...lifecycle, payload: withoutDigest }).success).toBe(false);
+    expect(HOOK_PAYLOAD_SCHEMAS["artifact.recorded"].safeParse(withoutDigest).success).toBe(false);
+    expect(HOOK_FULL_PAYLOAD_SCHEMAS["artifact.recorded"].safeParse(withoutDigest).success).toBe(true);
+    expect(HOOK_SUMMARY_PAYLOAD_SCHEMAS["artifact.recorded"].safeParse(withoutDigest).success).toBe(true);
+    const envelope = fixture("artifact.recorded");
+    expect(envelope.payload).not.toHaveProperty("digest");
+    for (const payloadMode of ["summary", "full"])
+      expect(HookEnvelopeSchema.safeParse({ ...envelope, payloadMode }).success, payloadMode).toBe(true);
   });
 
   it("refuses reserved names, unknown versions and unknown fields", () => {
