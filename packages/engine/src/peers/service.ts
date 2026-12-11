@@ -18,7 +18,9 @@
  * - the run owner's live grant: `authorize`, asked before each operation (the daemon checks the
  *   owner's current credential for `peers.use`).
  * The run lease is the daemon-level fence: `guard` runs under the journal's lock just before an
- * event is written, so a process that lost a run's lease cannot append for its participants.
+ * event is written, so a process that lost a run's lease cannot append for its participants. A
+ * call made on a session's authority adds its own fence there (`withPeerWriteFence`): its token and
+ * turn are checked at the write itself, so a call whose authority ended appends nothing.
  *
  * Hidden equals missing: a participant outside every group the caller is in, or a message the
  * caller neither sent nor receives, is `PEER_NOT_FOUND` exactly as one that does not exist.
@@ -71,6 +73,7 @@ import {
   type PeerWaitOutcome,
 } from "@orrery/core";
 import type { MailboxJournal } from "@orrery/store";
+import { outsidePeerWriteFence, peerWriteFence } from "./write-fence.js";
 
 /** The participant operations the run owner's live grant is asked for. */
 export type PeerOperation =
@@ -206,7 +209,7 @@ export class JournalPeerService implements PeerService {
       limits: input.limits ?? this.limits,
       ...(input.maxParticipants ? { maxParticipants: input.maxParticipants } : {}),
     });
-    const guard = () => this.options.guard?.(binding.runId);
+    const guard = this.guardFor(binding.runId);
     // The scope's first event, once.
     await this.options.journal.append(
       scopeId,
@@ -216,7 +219,7 @@ export class JournalPeerService implements PeerService {
           refuse("PEER_INVALID", "the scope does not match the one this scope id was opened with", { scopeId });
         return undefined;
       },
-      { guard },
+      guard ? { guard } : {},
     );
     let registered: PeerParticipant | undefined;
     const { event, state } = await this.options.journal.append(
@@ -265,7 +268,7 @@ export class JournalPeerService implements PeerService {
         });
         return { type: "participant.registered", at: this.at(state), participant: registered };
       },
-      { guard },
+      guard ? { guard } : {},
     );
     if (event) this.changed(scopeId, state.nextSeq - 1);
     return registered!;
@@ -812,7 +815,12 @@ export class JournalPeerService implements PeerService {
   async sweep(scopeId: string): Promise<number> {
     let written = 0;
     for (let i = 0; i < 10_000; i++) {
-      const { event } = await this.options.journal.append(scopeId, (state) => this.dueEvent(state));
+      const guard = this.guardFor(undefined);
+      const { event } = await this.options.journal.append(
+        scopeId,
+        (state) => this.dueEvent(state),
+        guard ? { guard } : {},
+      );
       if (!event) break;
       written++;
       this.changed(scopeId, event.seq, true);
@@ -1024,25 +1032,44 @@ export class JournalPeerService implements PeerService {
     options: { limits?: PeerLimits; wake?: readonly string[]; wakeAll?: boolean } = {},
   ) {
     const runId = participant?.binding.kind === "step" ? participant.binding.runId : undefined;
+    const guard = this.guardFor(runId);
     const result = await this.options.journal.append(scopeId, decide, {
       ...(options.limits ? { limits: options.limits } : {}),
-      ...(runId && this.options.guard ? { guard: () => this.options.guard!(runId) } : {}),
+      ...(guard ? { guard } : {}),
     });
     if (result.event) this.changed(scopeId, result.event.seq, options.wakeAll === true, options.wake);
     return result;
   }
 
+  /**
+   * The guard for one write, run under the journal's lock: the run's lease fence, and the fence of
+   * the call the write is made for (`withPeerWriteFence`), as it stands when the write is asked for.
+   */
+  private guardFor(runId: string | undefined): (() => void) | undefined {
+    const guard = this.options.guard;
+    const lease = runId !== undefined && guard ? () => guard(runId) : undefined;
+    const call = peerWriteFence();
+    if (!lease || !call) return lease ?? call;
+    return () => {
+      lease();
+      call();
+    };
+  }
+
   private changed(scopeId: string, seq: number, wakeAll = false, wake?: readonly string[]): void {
-    const change = { scopeId, seq };
-    for (const listener of this.listeners) {
-      try {
-        listener(change);
-      } catch {
-        // A listener's failure is its own; the write is already durable.
+    // What a write sets off is not the writing call's own: never held to its fence.
+    outsidePeerWriteFence(() => {
+      const change = { scopeId, seq };
+      for (const listener of this.listeners) {
+        try {
+          listener(change);
+        } catch {
+          // A listener's failure is its own; the write is already durable.
+        }
       }
-    }
-    for (const waiter of [...this.waiters])
-      if (waiter.scopeId === scopeId && (wakeAll || !wake || wake.includes(waiter.participantId))) waiter.wake();
+      for (const waiter of [...this.waiters])
+        if (waiter.scopeId === scopeId && (wakeAll || !wake || wake.includes(waiter.participantId))) waiter.wake();
+    });
   }
 }
 

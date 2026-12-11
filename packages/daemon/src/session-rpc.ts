@@ -9,10 +9,12 @@
  * a body of at most 64 KiB.
  *
  * Authority is checked for the whole call, not only at its start: the toolset runs under a signal
- * that aborts when the token is revoked, and its answer (result or error) is released only if the
- * token is still live for the same claims when the call returns. A provisional token (issued
- * before its session opened, not bound to a generation yet) lists tools and calls nothing. Otherwise the caller gets the
- * same `AUTH_INVALID` as for any token that does not verify, and nothing of the call's outcome.
+ * that aborts when the token is revoked, it is given `live` to check the same claims again at its
+ * own durable writes (revocation by id and expiry included, which a signal alone does not see), and
+ * its answer (result or error) is released only if the token is still live for the same claims
+ * when the call returns. A provisional token (issued before its session opened, not bound to a
+ * generation yet) lists tools and calls nothing. Otherwise the caller gets the same `AUTH_INVALID`
+ * as for any token that does not verify, and nothing of the call's outcome.
  */
 import type { IncomingMessage } from "node:http";
 import { OrreryError, describeErrorForClient } from "@orrery/core";
@@ -38,7 +40,17 @@ import { isLoopbackAddress } from "./auth/transport.js";
 /** One toolset's server side: its tools for a subject, and one call. */
 export interface SessionToolset {
   list(claims: SessionTokenClaims, signal: AbortSignal): Promise<readonly SessionToolDefinition[]>;
-  call(claims: SessionTokenClaims, params: SessionToolCallParams, signal: AbortSignal): Promise<SessionToolCallResult>;
+  /**
+   * One call. `signal` aborts when the token is revoked or the request ends. `live` says whether
+   * the token is still live for `claims` now (expiry included): a toolset that writes checks it at
+   * the write itself, under its store's lock, and refuses the write when it is false.
+   */
+  call(
+    claims: SessionTokenClaims,
+    params: SessionToolCallParams,
+    signal: AbortSignal,
+    live: () => boolean,
+  ): Promise<SessionToolCallResult>;
 }
 
 export type SessionToolsets = Partial<Record<SessionToolsetName, SessionToolset>>;
@@ -154,7 +166,8 @@ export async function sessionRpc(
     } else if (request.method === SESSION_TOOLSETS[claims.toolset].callMethod && !claims.provisional) {
       const params = SessionToolCallParamsSchema.safeParse(request.params);
       if (!params.success) throw new ProtocolFault("PROTOCOL_MESSAGE", "invalid params");
-      const result = await toolset.call(claims, params.data, callSignal);
+      const live = () => !callSignal.aborted && options.tokens.isLive(claims);
+      const result = await toolset.call(claims, params.data, callSignal, live);
       outcome = () =>
         audit(claims, result.isError ? "failed" : "succeeded", { operation: `${claims.toolset}.${params.data.tool}` });
       answer = respond(result);

@@ -7,6 +7,7 @@ export * from "./peers/service.js";
 export * from "./peers/lifecycle.js";
 export * from "./peers/sweeper.js";
 export * from "./peers/runtime.js";
+export * from "./peers/write-fence.js";
 export * from "./run-context.js";
 export * from "./human-input.js";
 export * from "./plugin.js";

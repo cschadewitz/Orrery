@@ -7,11 +7,11 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { SessionToolCallResult } from "@orrery/protocol";
 import type { AgentSession, PeerToolBinding, PeerToolCallContext, PeerToolHandlers } from "@orrery/agents";
-import { peerRunScopeId } from "@orrery/core";
+import { derivedPeerIdempotencyKey, peerRunScopeId, type PeerCaller, type PeerScope } from "@orrery/core";
 import { JournalPeerService, LocalWorkspaceProvider, Orchestrator, PeerStepSeam } from "@orrery/engine";
 import { AgentRegistry } from "@orrery/agents";
 import { resolveNodeCollaboration, silentLogger, TemplateRegistry, WorkflowRegistry } from "@orrery/core";
-import { InMemoryMailboxJournal, memoryStores } from "@orrery/store";
+import { InMemoryMailboxJournal, memoryStores, type MailboxJournal } from "@orrery/store";
 import {
   PEERS_TOOL_CALL_METHOD,
   SESSION_DAEMON_URL_ENV,
@@ -557,7 +557,12 @@ describe("a call in flight when its authority ends", () => {
     const toolset = peersToolset({ handlers, turnId: () => turn });
     const tokens = new SessionTokenStore();
     const { claims } = tokens.issue({ toolset: "peers", subject: peerParticipantSubject(binding, ["receive"]) });
-    const call = toolset.call(claims, { tool: "inbox_read", callId: "c", arguments: {} }, new AbortController().signal);
+    const call = toolset.call(
+      claims,
+      { tool: "inbox_read", callId: "c", arguments: {} },
+      new AbortController().signal,
+      () => true,
+    );
     await Promise.resolve();
     expect(seen[0]).toMatchObject({ binding, turnId: "turn-1" });
     // The turn ends, and the next one starts, before the read returns.
@@ -569,7 +574,12 @@ describe("a call in flight when its authority ends", () => {
     // An aborted fence stops the call before the handler runs.
     const aborted = new AbortController();
     aborted.abort();
-    const refused = await toolset.call(claims, { tool: "inbox_read", callId: "d", arguments: {} }, aborted.signal);
+    const refused = await toolset.call(
+      claims,
+      { tool: "inbox_read", callId: "d", arguments: {} },
+      aborted.signal,
+      () => true,
+    );
     expect(refused.isError).toBe(true);
     expect(seen).toHaveLength(1);
   });
@@ -621,7 +631,7 @@ describe("a shim call and the step's live turn (#1855)", () => {
       const tokens = new SessionTokenStore();
       const { claims } = tokens.issue({ toolset: "peers", subject: peerParticipantSubject(seat, ["receive"]) });
       const read = (callId: string) =>
-        toolset.call(claims, { tool: "inbox_read", callId, arguments: {} }, new AbortController().signal);
+        toolset.call(claims, { tool: "inbox_read", callId, arguments: {} }, new AbortController().signal, () => true);
 
       turn = "turn-a";
       const delayed = read("c1");
@@ -653,5 +663,172 @@ describe("a shim call and the step's live turn (#1855)", () => {
     } finally {
       vi.unstubAllEnvs();
     }
+  });
+});
+
+describe("a write under way when its authority ends (the token fence at the durable write)", () => {
+  const scope: PeerScope = { kind: "run", scopeId: peerRunScopeId("run_ROOT"), rootRunId: "run_ROOT" };
+
+  /**
+   * A harmless deferred write: a real peer service over an in-memory journal whose appends wait at
+   * a gate the test opens, so a send has passed every check before its write and is waiting to
+   * land when the token is revoked. The participant's generation stays current throughout.
+   */
+  async function deferredWrite(options: { ttlMs?: number } = {}) {
+    let now = Date.parse("2026-12-10T00:00:00Z");
+    const inner = new InMemoryMailboxJournal();
+    let gate: { opened: Promise<void>; open: () => void; reached: () => void; waiting: Promise<void> } | undefined;
+    const journal: MailboxJournal = {
+      durable: inner.durable,
+      append: async (scopeId, decide, opts) => {
+        const g = gate;
+        if (g) {
+          g.reached();
+          await g.opened;
+        }
+        return inner.append(scopeId, decide, opts);
+      },
+      read: (scopeId) => inner.read(scopeId),
+      state: (scopeId) => inner.state(scopeId),
+      list: () => inner.list(),
+    };
+    const hold = () => {
+      let open!: () => void;
+      let reached!: () => void;
+      const opened = new Promise<void>((r) => (open = r));
+      const waiting = new Promise<void>((r) => (reached = r));
+      gate = { opened, open, reached, waiting };
+      return gate;
+    };
+    const service = new JournalPeerService({ journal, clock: () => now });
+    const tokens = new SessionTokenStore({ now: () => now, ttlMs: options.ttlMs ?? 60_000 });
+    const join = async (name: string) => {
+      const p = await service.register({
+        scope,
+        binding: { kind: "step", runId: "run_ROOT", delegationId: `step_${name}`, nodeId: name },
+        groups: ["build-team"],
+        label: name,
+        ownerPrincipalId: "owner",
+        attempt: { stepRunId: `step_${name}` },
+        can: ["send", "receive", "discover"],
+        deliveryMode: "tools",
+        steer: false,
+        inboxTurns: 1,
+      });
+      return p;
+    };
+    const sender = await join("api");
+    const recipient = await join("web");
+    // The fixture's one handler: a send over the real service, as the caller the binding names.
+    const handlers = {
+      peer_send: async (args: { to: string[]; body: string }, context: PeerToolCallContext) => {
+        const b = context.binding!;
+        const caller: PeerCaller = { scopeId: b.scopeId, participantId: b.participantId, generation: b.generation };
+        try {
+          const sent = await service.send(caller, {
+            to: args.to,
+            body: args.body,
+            idempotencyKey: derivedPeerIdempotencyKey(caller.participantId, caller.generation, context.toolCallId),
+          });
+          return { refused: false, value: { message_id: sent.messageId } };
+        } catch (error) {
+          return { refused: true, code: "PEER_UNAVAILABLE", text: String((error as { code?: string }).code) };
+        }
+      },
+    } as unknown as PeerToolHandlers;
+    let turn: string | undefined = "turn-1";
+    const toolset = peersToolset({ handlers, turnId: () => turn });
+    const senderBinding: PeerToolBinding = {
+      scopeId: scope.scopeId,
+      participantId: sender.participantId,
+      generation: sender.generation,
+      runId: "run_ROOT",
+      stepRunId: "step_api",
+      delegationId: "step_api",
+    };
+    const issued = tokens.issue({ toolset: "peers", subject: peerParticipantSubject(senderBinding, ["send"]) });
+    const audit = new MemoryAuditSink();
+    let n = 0;
+    const send = () =>
+      sessionRpc(
+        issued.secret,
+        JSON.stringify({
+          kind: "request",
+          id: 11,
+          method: PEERS_TOOL_CALL_METHOD,
+          params: { tool: "peer_send", callId: `c${++n}`, arguments: { to: [recipient.participantId], body: "hello" } },
+        }),
+        { tokens, toolsets: { peers: toolset }, audit },
+        new AbortController().signal,
+      );
+    const messages = async () => Object.keys((await inner.state(scope.scopeId)).messages).length;
+    const generation = async () => (await inner.state(scope.scopeId)).participants[sender.participantId]!.generation;
+    return {
+      tokens,
+      issued,
+      hold,
+      send,
+      messages,
+      generation,
+      senderGeneration: sender.generation,
+      advance: (ms: number) => (now += ms),
+      endTurn: () => (turn = "turn-2"),
+      events: async () => (await inner.read(scope.scopeId)).length,
+    };
+  }
+
+  it("appends nothing when the token is revoked by id while its write waits, the generation still current", async () => {
+    const t = await deferredWrite();
+    const before = await t.events();
+    const gate = t.hold();
+    const answer = t.send();
+    await gate.waiting;
+    t.tokens.revoke(t.issued.claims.tokenId, "owner-revoked");
+    gate.open();
+    const result = await answer;
+    expect([result.status, (result.body as { error?: { code?: string } }).error?.code]).toEqual([401, "AUTH_INVALID"]);
+    expect(await t.messages()).toBe(0);
+    expect(await t.events()).toBe(before);
+    expect(await t.generation()).toBe(t.senderGeneration);
+  });
+
+  it("appends nothing when the token expires while its write waits", async () => {
+    const t = await deferredWrite({ ttlMs: 60_000 });
+    const before = await t.events();
+    const gate = t.hold();
+    const answer = t.send();
+    await gate.waiting;
+    // No revocation event, so no abort: only the check at the write sees it.
+    t.advance(60_000);
+    gate.open();
+    expect((await answer).status).toBe(401);
+    expect(await t.messages()).toBe(0);
+    expect(await t.events()).toBe(before);
+    expect(await t.generation()).toBe(t.senderGeneration);
+  });
+
+  it("appends nothing when the captured turn ends while its write waits", async () => {
+    const t = await deferredWrite();
+    const before = await t.events();
+    const gate = t.hold();
+    const answer = t.send();
+    await gate.waiting;
+    t.endTurn();
+    gate.open();
+    const result = await answer;
+    expect((result.body as { result?: { isError?: boolean } }).result?.isError).toBe(true);
+    expect(await t.messages()).toBe(0);
+    expect(await t.events()).toBe(before);
+  });
+
+  it("lands the write when the token and the turn still hold at it", async () => {
+    const t = await deferredWrite();
+    const gate = t.hold();
+    const answer = t.send();
+    await gate.waiting;
+    gate.open();
+    const result = await answer;
+    expect(result.body).toMatchObject({ ok: true, result: { isError: false } });
+    expect(await t.messages()).toBe(1);
   });
 });
