@@ -106,15 +106,37 @@ export function reviewedPublish(
 }
 
 /**
- * The rows a card draws beside a publish's diff: every argument but the two texts the diff shows.
- * Any other action's rows are all of its arguments.
+ * The rows a card draws beside a publish's diffs: every argument but the texts the diffs show (the
+ * workflow's, each new template's, and the layout sidecar's before and after). Any other action's
+ * rows are all of its arguments.
  */
 export function cardRows(action: Pick<CoordinatorActionDetailView, "tool" | "args">): ArgRow[] {
   const rows = action.args ? argRows(action.args) : [];
   const reviewed = reviewedPublish(action);
   if (reviewed === undefined || reviewed === "invalid") return rows;
-  const drawn = new Set([`${COORDINATOR_REVIEWED_KEY}.baseText`, `${COORDINATOR_REVIEWED_KEY}.text`]);
+  const key = COORDINATOR_REVIEWED_KEY;
+  const drawn = new Set([
+    `${key}.baseText`,
+    `${key}.text`,
+    `${key}.writes.layout.before`,
+    `${key}.writes.layout.after`,
+    ...reviewed.writes.templates.map((_, index) => `${key}.writes.templates[${index}].text`),
+  ]);
   return rows.filter((row) => !drawn.has(row.path));
+}
+
+/**
+ * Why a publish's card cannot be approved (#1892): it does not draw every file the publish writes.
+ * A publish whose review is missing, or whose rows do not all fit on the card, is denied or left to
+ * expire; the person publishes such a draft in the workflow editor. Undefined for any other action.
+ */
+export function publishUnshown(action: Pick<CoordinatorActionDetailView, "tool" | "args">): string | undefined {
+  const reviewed = reviewedPublish(action);
+  if (reviewed === undefined) return undefined;
+  if (reviewed === "invalid") return "This publish carries no diff this app can show. Deny it, or let it expire.";
+  if (cardRows(action).length > ARG_ROWS_MAX)
+    return "This publish writes more than this card can show. Deny it, and publish the draft in the workflow editor.";
+  return undefined;
 }
 
 /** One argument as a card shows it. */

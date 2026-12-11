@@ -218,7 +218,9 @@ const DEFAULT_SWEEP_MS = 60_000;
 /** Why an approved publish wrote nothing (#1892), for the agent's notice. */
 const NOT_PUBLISHED: Record<string, string> = {
   DRAFT_REPLACED: "the draft is not the one the person reviewed (discarded, replaced, or someone else's)",
-  REVIEW_CHANGED: "the draft, the workflow file or its templates changed since the reviewed diff the person approved",
+  REVIEW_CHANGED:
+    "the draft, the workflow file, its templates or its layout changed since the reviewed diff the person approved",
+  WRITES_CHANGED: "publish would have written files, or bytes, other than the ones the person approved",
   NOT_EXECUTABLE: "the approved publish carried no review of this draft",
 };
 /**

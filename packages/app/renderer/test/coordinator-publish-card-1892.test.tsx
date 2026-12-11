@@ -12,6 +12,7 @@ import { ActionCard } from "../src/coordinator/action-card.js";
 import {
   actionQuestion,
   cardRows,
+  publishUnshown,
   reviewedPublish,
   type BoundCoordinatorAction,
 } from "../src/coordinator/actions-model.js";
@@ -32,7 +33,15 @@ const REVIEWED = {
   baseText: BASE,
   text: NEXT,
   reviewToken: "tok",
+  writes: {
+    path: "workflows/gated.yaml",
+    templates: [] as { id: string; path: string; text: string }[],
+    layout: { path: "workflows/.layout/gated.json", before: null as string | null, after: '{\n  "v": 1\n}\n' },
+  },
 };
+const HELLO = "---\nid: mine/hello\n---\nHello, <i>person</i>.\n";
+const LAYOUT_BEFORE = '{\n  "v": 1,\n  "s": { "x": 1 }\n}\n';
+const LAYOUT_AFTER = '{\n  "v": 1,\n  "s": { "x": 1 },\n  "done": { "x": 120 }\n}\n';
 
 const publish = (reviewed: unknown, extra: Partial<CoordinatorActionDetailView> = {}): BoundCoordinatorAction => ({
   id: "act_1",
@@ -67,6 +76,9 @@ describe("a publish's card arithmetic (#1892)", () => {
     expect(reviewedPublish(publish(REVIEWED))).toEqual(REVIEWED);
     expect(reviewedPublish(publish(undefined))).toBe("invalid");
     expect(reviewedPublish(publish({ ...REVIEWED, text: 3 }))).toBe("invalid");
+    // A review that does not say what else publish writes is not drawable.
+    const { writes: _unsaid, ...withoutWrites } = REVIEWED;
+    expect(reviewedPublish(publish(withoutWrites))).toBe("invalid");
     expect(reviewedPublish({ tool: "publish_workflow_draft" })).toBeUndefined();
     expect(reviewedPublish({ tool: "cancel_run", args: { [COORDINATOR_REVIEWED_KEY]: REVIEWED } })).toBeUndefined();
   });
@@ -77,6 +89,20 @@ describe("a publish's card arithmetic (#1892)", () => {
     expect(paths).toContain("reviewed.nextVersion");
     expect(paths).not.toContain("reviewed.baseText");
     expect(paths).not.toContain("reviewed.text");
+    expect(paths).toContain("reviewed.writes.path");
+    expect(paths).toContain("reviewed.writes.layout.path");
+    expect(paths).not.toContain("reviewed.writes.layout.before");
+    expect(paths).not.toContain("reviewed.writes.layout.after");
+    const starter = cardRows(
+      publish({
+        ...REVIEWED,
+        writes: { ...REVIEWED.writes, templates: [{ id: "mine/hello", path: "t/h.md", text: HELLO }] },
+      }),
+    ).map((row) => row.path);
+    expect(starter).toEqual(
+      expect.arrayContaining(["reviewed.writes.templates[0].id", "reviewed.writes.templates[0].path"]),
+    );
+    expect(starter).not.toContain("reviewed.writes.templates[0].text");
     // Undrawable: every row stays, and the card offers no approval.
     expect(cardRows(publish({ ...REVIEWED, text: 3 })).map((row) => row.path)).toContain("reviewed.text");
     expect(cardRows({ tool: "cancel_run" })).toEqual([]);
@@ -125,5 +151,99 @@ describe("a publish's card (#1892)", () => {
     expect(screen.getByText("This publish carries no diff this app can show. Deny it, or let it expire.")).toBeTruthy();
     fireEvent.click(screen.getByRole("button", { name: "Deny" }));
     expect(onDecide).toHaveBeenCalledWith(expect.anything(), "deny", "");
+  });
+
+  it("draws a starter's new template whole and the layout change, inside the card it approves", () => {
+    const onDecide = draw(
+      publish({
+        ...REVIEWED,
+        baseText: "",
+        baseVersion: "0",
+        nextVersion: "1",
+        writes: {
+          path: "workflows/fresh.yaml",
+          templates: [{ id: "mine/hello", path: "templates/mine/hello.md", text: HELLO }],
+          layout: { path: "workflows/.layout/fresh.json", before: null, after: LAYOUT_AFTER },
+        },
+      }),
+    );
+    const card = screen.getByRole("region", { name: /coordinator action, Publish a workflow/ });
+    expect(within(card).getByRole("figure", { name: "The reviewed diff it would publish" }).textContent).toContain(
+      "in workflows/fresh.yaml",
+    );
+    const template = within(card).getByRole("figure", { name: "A new template it would write, mine/hello" });
+    expect(template.textContent).toContain("Creates the template mine/hello at templates/mine/hello.md: 4\u00a0lines.");
+    expect(template.textContent).toContain("+ Hello, <i>person</i>.\n");
+    expect(template.querySelector("i")).toBeNull();
+    expect(template.querySelectorAll(".orrery-diff__line--add")).toHaveLength(4);
+    const layout = within(card).getByRole("figure", { name: "The layout it would write" });
+    expect(layout.textContent).toContain("Creates the layout file workflows/.layout/fresh.json.");
+    expect(layout.textContent).toContain('+   "done": { "x": 120 }\n');
+    fireEvent.click(within(card).getByRole("button", { name: "Approve" }));
+    expect(onDecide).toHaveBeenCalledWith(expect.objectContaining({ argsDigest: DIGEST }), "approve", "");
+  });
+
+  it("draws a layout-only change: the version line and the layout file's diff", () => {
+    const bumped = BASE.replace('version: "1"', 'version: "2"');
+    draw(
+      publish({
+        ...REVIEWED,
+        text: bumped,
+        writes: {
+          ...REVIEWED.writes,
+          layout: { ...REVIEWED.writes.layout, before: LAYOUT_BEFORE, after: LAYOUT_AFTER },
+        },
+      }),
+    );
+    const review = screen.getByRole("figure", { name: "The reviewed diff it would publish" });
+    expect(review.querySelectorAll(".orrery-diff__line--add")).toHaveLength(1);
+    const layout = screen.getByRole("figure", { name: "The layout it would write" });
+    expect(layout.textContent).toContain(
+      "Changes the layout file workflows/.layout/gated.json: 2\u00a0added, 1\u00a0removed.",
+    );
+    expect(layout.textContent).toContain('−   "s": { "x": 1 }\n');
+    expect(layout.textContent).toContain('+   "done": { "x": 120 }\n');
+    expect(screen.queryByRole("figure", { name: /A new template/ })).toBeNull();
+  });
+
+  it("says when the layout file is written unchanged, and draws no diff for it", () => {
+    draw(
+      publish({
+        ...REVIEWED,
+        writes: {
+          ...REVIEWED.writes,
+          layout: { ...REVIEWED.writes.layout, before: LAYOUT_AFTER, after: LAYOUT_AFTER },
+        },
+      }),
+    );
+    const layout = screen.getByRole("figure", { name: "The layout it would write" });
+    expect(layout.textContent).toBe("Rewrites the layout file workflows/.layout/gated.json unchanged.");
+  });
+
+  it("offers no approval for a publish that writes more than the card draws", () => {
+    const writes = {
+      ...REVIEWED.writes,
+      templates: Array.from({ length: 30 }, (_, i) => ({
+        id: `mine/t${i}`,
+        path: `templates/mine/t${i}.md`,
+        text: "x\n",
+      })),
+    };
+    const action = publish({ ...REVIEWED, writes });
+    // Not a review this app accepts (more templates than a card draws) ...
+    expect(reviewedPublish(action)).toBe("invalid");
+    // ... and even one that parses is refused when its rows overflow.
+    expect(publishUnshown(action)).toBe("This publish carries no diff this app can show. Deny it, or let it expire.");
+    const rows = Array.from({ length: 70 }, (_, i) => [`k${i}`, "v"]);
+    const crowded = publish(REVIEWED);
+    crowded.args = { ...crowded.args, ...Object.fromEntries(rows) };
+    expect(publishUnshown(crowded)).toBe(
+      "This publish writes more than this card can show. Deny it, and publish the draft in the workflow editor.",
+    );
+    const onDecide = draw(crowded);
+    fireEvent.click(screen.getByRole("button", { name: "Approve" }));
+    expect(onDecide).not.toHaveBeenCalled();
+    expect(publishUnshown(publish(REVIEWED))).toBeUndefined();
+    expect(publishUnshown({ tool: "cancel_run", args: {} })).toBeUndefined();
   });
 });

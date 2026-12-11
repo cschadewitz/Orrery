@@ -9,7 +9,7 @@
  * publish. A new generation is active afterwards, and a launch captured before it keeps its own.
  * Synthetic credentials.
  */
-import { mkdir, mkdtemp, readFile, readdir, rm, writeFile } from "node:fs/promises";
+import { lstat, mkdir, mkdtemp, readFile, readdir, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { randomUUID } from "node:crypto";
@@ -71,11 +71,11 @@ edges:
 `;
 const RENAME = { op: "setWorkflow", name: "Gated, renamed by the coordinator" };
 
-async function setup(turns: ScriptedCoordinatorStep[][]) {
+async function setup(turns: ScriptedCoordinatorStep[][], options: { config?: string } = {}) {
   const dir = await mkdtemp(join(tmpdir(), "orrery-coordinator-publish-"));
   closers.push(() => rm(dir, { recursive: true, force: true }));
   await mkdir(join(dir, "workflows"));
-  await writeFile(join(dir, "orrery.config.yaml"), CONFIG);
+  await writeFile(join(dir, "orrery.config.yaml"), options.config ?? CONFIG);
   await writeFile(join(dir, "workflows", "gated.yaml"), GATED);
   const loadWorkflows = async () =>
     Promise.all(
@@ -273,6 +273,12 @@ describe("publishing a workflow through the coordinator (#1892)", () => {
       baseText: GATED,
       text: review.text,
       reviewToken: review.reviewToken,
+      // Every other file publish writes: here the layout sidecar alone, which does not exist yet.
+      writes: {
+        path: "workflows/gated.yaml",
+        templates: [],
+        layout: { path: "workflows/.layout/gated.json", before: null, after: expect.stringContaining('"gated"') },
+      },
     });
     expect(action.args).toMatchObject(publish);
     // Nothing is published until the person decides.
@@ -457,6 +463,166 @@ describe("publishing a workflow through the coordinator (#1892)", () => {
   });
 });
 
+const exists = (path: string) =>
+  lstat(path).then(
+    () => true,
+    () => false,
+  );
+
+describe("what else a publish writes, on the card and bound (#1892)", () => {
+  const HELLO = "---\nid: mine/hello\n---\nHello from the starter.\n";
+  const STARTER = {
+    kind: "starter",
+    starterId: "hello-starter",
+    text: GATED.replace("id: gated", "id: hello-starter"),
+    templates: [{ id: "mine/hello", text: HELLO }],
+  };
+  const PLACE = { op: "place", id: "done", x: 120, y: 40 };
+
+  it("shows and binds a starter's new template and its layout, and writes exactly those", async () => {
+    const turns: ScriptedCoordinatorStep[][] = [
+      [{ call: "create_workflow_draft", arguments: { workflowId: "fresh", name: "Fresh", from: STARTER } }],
+      [
+        { call: "edit_workflow_draft", arguments: { workflowId: "fresh", expectedRevision: 0, ops: [PLACE] } },
+        { call: "review_workflow_draft", arguments: { workflowId: "fresh", expectedRevision: 1 } },
+      ],
+    ];
+    const s = await setup(turns, { config: "workflows: ['workflows/*.yaml']\ntemplates: ['templates/**/*.md']\n" });
+    await s.turn("make it from the starter");
+    expect((await s.approve(s.answer(0).actionId as string)).ok).toBe(true);
+    await s.turn("place a node and review");
+    const review = s.answer(2) as { reviewToken: string; writes: unknown };
+    turns.push([
+      {
+        call: "publish_workflow_draft",
+        arguments: { workflowId: "fresh", expectedRevision: 1, reviewToken: review.reviewToken },
+      },
+    ]);
+    await s.turn("publish it");
+    const actionId = s.answer(3).actionId as string;
+    const action = (await s.actions()).find((a) => a.id === actionId)!;
+    const stored = CoordinatorReviewedPublishSchema.parse(action.args![COORDINATOR_REVIEWED_KEY]);
+    // The card's arguments hold the template's whole text and the layout it writes; the approval
+    // binds them by digest.
+    expect(stored.writes).toEqual({
+      path: "workflows/fresh.yaml",
+      templates: [{ id: "mine/hello", path: "templates/mine/hello.md", text: HELLO }],
+      layout: { path: "workflows/.layout/fresh.json", before: null, after: expect.stringContaining('"x": 120') },
+    });
+    expect(stored.writes).toEqual(review.writes);
+    expect(await exists(join(s.dir, "templates"))).toBe(false);
+
+    const approved = await s.approve(actionId);
+    expect(approved.ok, JSON.stringify(approved.error)).toBe(true);
+    expect(approved.result!.action).toMatchObject({ status: "executed", outcome: "ok" });
+    // Exactly what the card showed, and nothing else.
+    expect(await readFile(join(s.dir, "workflows", "fresh.yaml"), "utf8")).toBe(stored.text);
+    expect(await readFile(join(s.dir, "templates", "mine", "hello.md"), "utf8")).toBe(HELLO);
+    expect(await readFile(join(s.dir, "workflows", ".layout", "fresh.json"), "utf8")).toBe(stored.writes.layout.after);
+    expect(await readdir(join(s.dir, "templates", "mine"))).toEqual(["hello.md"]);
+  });
+
+  /** Gated with a published layout, opened and changed in its layout alone, then proposed. */
+  async function layoutOnly() {
+    const turns: ScriptedCoordinatorStep[][] = [
+      [{ call: "open_workflow_draft", arguments: { workflowId: "gated" } }],
+      [
+        { call: "edit_workflow_draft", arguments: { workflowId: "gated", expectedRevision: 0, ops: [PLACE] } },
+        { call: "review_workflow_draft", arguments: { workflowId: "gated", expectedRevision: 1 } },
+      ],
+    ];
+    const s = await setup(turns);
+    const published = JSON.stringify({ v: 1, workflowId: "gated", graphs: { "": { s: { x: 1, y: 2 } } } }, null, 2);
+    await mkdir(join(s.dir, "workflows", ".layout"));
+    await writeFile(join(s.dir, "workflows", ".layout", "gated.json"), `${published}\n`);
+    await s.turn("open gated");
+    expect((await s.approve(s.answer(0).actionId as string)).ok).toBe(true);
+    await s.turn("move a node and review");
+    const review = s.answer(2) as { reviewToken: string; text: string };
+    turns.push([
+      {
+        call: "publish_workflow_draft",
+        arguments: { workflowId: "gated", expectedRevision: 1, reviewToken: review.reviewToken },
+      },
+    ]);
+    await s.turn("publish it");
+    const actionId = s.answer(3).actionId as string;
+    const action = (await s.actions()).find((a) => a.id === actionId)!;
+    return {
+      s,
+      actionId,
+      before: `${published}\n`,
+      stored: CoordinatorReviewedPublishSchema.parse(action.args![COORDINATOR_REVIEWED_KEY]),
+    };
+  }
+
+  it("shows and binds a layout-only change: the layout file now and as publish writes it", async () => {
+    const { s, actionId, before, stored } = await layoutOnly();
+    // The workflow's text changes only in its version; the layout is what the person approves.
+    expect(stored.text).toBe(GATED.replace('version: "1"', 'version: "2"'));
+    expect(stored.writes).toMatchObject({ templates: [], layout: { path: "workflows/.layout/gated.json", before } });
+    expect(JSON.parse(stored.writes.layout.after)).toEqual({
+      v: 1,
+      workflowId: "gated",
+      graphs: { "": { s: { x: 1, y: 2 }, done: { x: 120, y: 40 } } },
+    });
+    expect((await s.approve(actionId)).result!.action).toMatchObject({ outcome: "ok" });
+    expect(await readFile(join(s.dir, "workflows", ".layout", "gated.json"), "utf8")).toBe(stored.writes.layout.after);
+  });
+
+  it("refuses, overwriting nothing, when the layout file changed since the card showed it", async () => {
+    const { s, actionId, before } = await layoutOnly();
+    const theirs = before.replace('"x": 1', '"x": 999');
+    await writeFile(join(s.dir, "workflows", ".layout", "gated.json"), theirs);
+    const refused = (await s.approve(actionId)).result!.action as { outcome: string; code: string };
+    expect(refused).toMatchObject({ outcome: "failed", code: "CONFIG_STALE" });
+    expect(await readFile(join(s.dir, "workflows", ".layout", "gated.json"), "utf8")).toBe(theirs);
+    expect(await s.file()).toBe(GATED);
+  });
+
+  it("refuses a new workflow at the effect boundary leaving its previously absent folder absent", async () => {
+    const turns: ScriptedCoordinatorStep[][] = [
+      [
+        {
+          call: "create_workflow_draft",
+          arguments: { workflowId: "fresh", name: "Fresh", from: { kind: "workflow", workflowId: "gated" } },
+        },
+      ],
+      [{ call: "review_workflow_draft", arguments: { workflowId: "fresh", expectedRevision: 0 } }],
+    ];
+    // A new workflow goes in the first pattern's folder, which does not exist yet.
+    const s = await setup(turns, { config: "workflows: ['flows/new/*.yaml', 'workflows/*.yaml']\ntemplates: []\n" });
+    await s.turn("copy gated");
+    expect((await s.approve(s.answer(0).actionId as string)).ok).toBe(true);
+    await s.turn("review it");
+    const review = s.answer(1) as { reviewToken: string; writes: { path: string } };
+    expect(review.writes.path).toBe("flows/new/fresh.yaml");
+    turns.push([
+      {
+        call: "publish_workflow_draft",
+        arguments: { workflowId: "fresh", expectedRevision: 0, reviewToken: review.reviewToken },
+      },
+    ]);
+    await s.turn("publish it");
+    const actionId = s.answer(2).actionId as string;
+    // The approvals stop offering it while publish waits, past the guard's own checks.
+    const real = s.drafts.publish.bind(s.drafts);
+    const spy = vi.spyOn(s.drafts, "publish").mockImplementationOnce(async (...a) => {
+      s.approvals.mutate = "deny";
+      return real(...a);
+    });
+    closers.push(() => spy.mockRestore());
+    await s.approve(actionId);
+    expect((await s.thread()).actions[actionId]).toMatchObject({
+      status: "executed",
+      outcome: "failed",
+      code: "AUTH_FORBIDDEN",
+      attempted: false,
+    });
+    expect(await exists(join(s.dir, "flows"))).toBe(false);
+  });
+});
+
 describe("an approved publish's effect-boundary check (#1892)", () => {
   const reviewedPublish = {
     workflowId: "gated",
@@ -467,12 +633,18 @@ describe("an approved publish's effect-boundary check (#1892)", () => {
     baseText: GATED,
     text: GATED.replace('version: "1"', 'version: "2"'),
     reviewToken: "tok",
+    writes: {
+      path: "workflows/gated.yaml",
+      templates: [{ id: "mine/hello", path: "templates/mine/hello.md", text: "---\nid: mine/hello\n---\nHello.\n" }],
+      layout: { path: "workflows/.layout/gated.json", before: null, after: '{ "v": 1 }\n' },
+    },
   };
   const boundary = {
     workflowId: "gated",
     owner: "laptop",
     createdAt: reviewedPublish.draftCreatedAt,
     reviewToken: "tok",
+    writes: reviewedPublish.writes,
   };
   const ok = { due: true, mayPublish: true };
 
@@ -495,6 +667,24 @@ describe("an approved publish's effect-boundary check (#1892)", () => {
     );
     const { reviewToken: _none, ...unreviewed } = boundary;
     expect(publishCheck(reviewedPublish, "laptop", unreviewed, ok)?.code).toBe("REVIEW_CHANGED");
+  });
+
+  it("passes only a publish about to write exactly the files the card showed", () => {
+    const { writes } = reviewedPublish;
+    const { writes: _unsaid, ...withoutWrites } = boundary;
+    const template = writes.templates[0]!;
+    for (const other of [
+      undefined,
+      { ...writes, path: "workflows/other.yaml" },
+      { ...writes, templates: [] },
+      { ...writes, templates: [template, { ...template, id: "mine/extra", path: "templates/mine/extra.md" }] },
+      { ...writes, templates: [{ ...template, text: "---\nid: mine/hello\n---\nSomething else.\n" }] },
+      { ...writes, layout: { ...writes.layout, before: "{}\n" } },
+      { ...writes, layout: { ...writes.layout, after: '{ "v": 2 }\n' } },
+    ])
+      expect(
+        publishCheck(reviewedPublish, "laptop", other ? { ...boundary, writes: other } : withoutWrites, ok),
+      ).toMatchObject({ code: "WRITES_CHANGED" });
   });
 
   it("names only a publish's answer in its receipt", () => {
@@ -654,6 +844,7 @@ describe("an approved publish's effect-boundary check (#1892)", () => {
         baseText: reviewedPublish.baseText,
         text: reviewedPublish.text,
         reviewToken: "tok",
+        writes: reviewedPublish.writes,
       };
       const methods: string[] = [];
       const g = gateway(async (method, _params, check) => {
@@ -687,6 +878,32 @@ describe("an approved publish's effect-boundary check (#1892)", () => {
       expect(await huge.call(actor, "publish_workflow_draft", call, scope)).toMatchObject({
         outcome: "denied",
         code: "PUBLISH_IN_APP",
+      });
+      // More new templates than a card draws: published in the editor, never on a partial card.
+      const many = gateway(async (_m, _p, check) => {
+        check?.(boundary);
+        const template = reviewedPublish.writes.templates[0]!;
+        return {
+          ...reviewResult,
+          writes: {
+            ...reviewedPublish.writes,
+            templates: Array.from({ length: 17 }, (_, i) => ({ ...template, id: `mine/t${i}`, path: `t/${i}.md` })),
+          },
+        };
+      });
+      expect(await many.call(actor, "publish_workflow_draft", call, scope)).toMatchObject({
+        outcome: "denied",
+        code: "PUBLISH_IN_APP",
+      });
+      // A review that does not say what else publish writes is never proposed.
+      const { writes: _unsaid, ...withoutWrites } = reviewResult;
+      const silent = gateway(async (_m, _p, check) => {
+        check?.(boundary);
+        return withoutWrites;
+      });
+      expect(await silent.call(actor, "publish_workflow_draft", call, scope)).toMatchObject({
+        outcome: "error",
+        code: "PROTOCOL_MESSAGE",
       });
     });
   });

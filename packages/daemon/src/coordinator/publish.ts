@@ -13,25 +13,33 @@
  * revision, or naming a token that is not the review's now, is refused before anything is
  * proposed. Otherwise the action stores, beside the agent's arguments, that review under `reviewed`
  * (`CoordinatorReviewedPublishSchema`): the published text, exactly the bytes publish writes, the
- * versions, the draft's identity (`draftCreatedAt`) and the token. The card draws the diff from it,
- * and the approval binds all of it by `argsDigest`.
+ * versions, the draft's identity (`draftCreatedAt`), the token, and every other file publish writes
+ * (`writes`): where the workflow file is, a starter's new templates with their whole text, and the
+ * layout sidecar as it is now and as publish writes it. The card draws all of it, and the approval
+ * binds all of it by `argsDigest`. A draft whose writes a card cannot draw whole (more new templates
+ * than `COORDINATOR_PUBLISH_TEMPLATES_MAX`, or more than an action's arguments hold) is not
+ * proposed: the person publishes it in the workflow editor.
  *
  * When the approved call is made, every check is made again, last of all synchronously inside
  * publish's own critical section (the configuration writer lock and the draft's lock), after its
  * last await and before its first write (`publishCheck`): the approval is still before its
  * `executeBy`, the approver's current credential may still publish and the approvals still offer it,
  * and the draft is still the approver's, the same draft (`createdAt`), with the same review now
- * (`reviewToken`, which binds the revision, the published file, the written bytes and the
- * templates). Anything else refuses the call with nothing written (`attempted: false`). A publish
+ * (`reviewToken`, which binds the revision, the published file, the written bytes, the templates and
+ * the layout), about to write exactly the files the card showed (`writes`). Anything else refuses
+ * the call with nothing written and no folder made (`attempted: false`). A publish
  * that answered without asking the check is never reported `ok`: its outcome is `unknown`.
  */
+import { isDeepStrictEqual } from "node:util";
 import {
+  COORDINATOR_PUBLISH_TEMPLATES_MAX,
   COORDINATOR_REVIEWED_KEY,
   CoordinatorReviewedPublishSchema,
   WorkflowDraftPublishResultSchema,
   WorkflowDraftReviewSchema,
   type CoordinatorReviewedPublish,
   type OperatorToolDefinition,
+  type WorkflowDraftWrites,
 } from "@orrery/protocol";
 
 /** Whether `tool` publishes a workflow draft, so that its action carries the review it publishes. */
@@ -46,15 +54,20 @@ export function agentPublishArgs(args: Record<string, unknown>): Record<string, 
   return rest;
 }
 
-/** The arguments a publish action stores: the agent's call and the daemon's review of the draft. */
+/**
+ * The arguments a publish action stores: the agent's call and the daemon's review of the draft, with
+ * every file it writes. `too-many`: the draft brings more new templates than a card draws.
+ * Undefined: the review cannot be stored (a daemon's answer without its writes included).
+ */
 export function withReview(
   call: Record<string, unknown>,
   review: unknown,
   draftCreatedAt: string,
-): { args: Record<string, unknown>; reviewed: CoordinatorReviewedPublish } | undefined {
+): { args: Record<string, unknown>; reviewed: CoordinatorReviewedPublish } | "too-many" | undefined {
   const parsed = WorkflowDraftReviewSchema.safeParse(review);
   const workflowId = call.workflowId;
-  if (!parsed.success || typeof workflowId !== "string") return undefined;
+  if (!parsed.success || typeof workflowId !== "string" || parsed.data.writes === undefined) return undefined;
+  if (parsed.data.writes.templates.length > COORDINATOR_PUBLISH_TEMPLATES_MAX) return "too-many";
   const reviewed = CoordinatorReviewedPublishSchema.safeParse({
     workflowId,
     revision: parsed.data.revision,
@@ -64,6 +77,7 @@ export function withReview(
     baseText: parsed.data.baseText,
     text: parsed.data.text,
     reviewToken: parsed.data.reviewToken,
+    writes: parsed.data.writes,
   });
   if (!reviewed.success) return undefined;
   return { args: { ...call, [COORDINATOR_REVIEWED_KEY]: reviewed.data }, reviewed: reviewed.data };
@@ -90,7 +104,8 @@ export type PublishRefusal =
   | { code: "lapsed"; message: string }
   | { code: "AUTH_FORBIDDEN"; message: string }
   | { code: "DRAFT_REPLACED"; message: string }
-  | { code: "REVIEW_CHANGED"; message: string };
+  | { code: "REVIEW_CHANGED"; message: string }
+  | { code: "WRITES_CHANGED"; message: string };
 
 /** The draft as publish has it at its effect boundary: which draft it is, and its review now. */
 export interface PublishBoundary {
@@ -98,6 +113,8 @@ export interface PublishBoundary {
   owner: string;
   createdAt: string;
   reviewToken?: string;
+  /** Every file publish is about to write besides the workflow's text, exactly as it writes it. */
+  writes?: WorkflowDraftWrites;
 }
 
 /**
@@ -129,7 +146,14 @@ export function publishCheck(
   if (draft.reviewToken === undefined || draft.reviewToken !== reviewed.reviewToken)
     return {
       code: "REVIEW_CHANGED",
-      message: "the draft, the workflow file or its templates changed since the reviewed diff the person approved",
+      message:
+        "the draft, the workflow file, its templates or its layout changed since the reviewed diff the person approved",
+    };
+  // Exactly the files the card showed, with exactly their bytes: no more, no fewer, nothing else.
+  if (draft.writes === undefined || !isDeepStrictEqual(draft.writes, reviewed.writes))
+    return {
+      code: "WRITES_CHANGED",
+      message: "publish would write files, or bytes, other than the ones the person approved",
     };
   return undefined;
 }

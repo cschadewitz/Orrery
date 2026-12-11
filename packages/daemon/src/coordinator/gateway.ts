@@ -71,10 +71,12 @@
  * agent names the revision and the review's token; the gateway reviews the person's draft again
  * itself, through the draft's approval in this thread (a covered review, which writes nothing), and
  * proposes the publish only when that review is the one the agent named. The action stores the
- * review under `reviewed`: the diff the card shows and the approval binds. When the approved call
+ * review under `reviewed`, with every other file publish writes (a starter's new templates, the layout
+ * sidecar): the diff and the write set the card shows and the approval binds. When the approved call
  * is made, publish asks a check inside its own critical section, after its last await and before
  * its first write: still due, the approver's current credential may still publish, and the draft is
- * still theirs, the same draft, with the same review. Anything else writes nothing.
+ * still theirs, the same draft, with the same review, about to write exactly the files shown. Anything
+ * else writes nothing, and makes no folder.
  *
  * What the journal keeps of a call is a digest of its arguments and result and the identifiers they
  * named (`refs`), never the bodies.
@@ -106,6 +108,7 @@ import {
   type CoordinatorToolView,
   type OperatorDiscovery,
   type OperatorToolDefinition,
+  type WorkflowDraftWrites,
 } from "@orrery/protocol";
 import { OPERATIONS } from "../auth/operations.js";
 import {
@@ -264,6 +267,8 @@ export interface CoordinatorDraftInstance {
   createdAt: string;
   /** A publish's alone (#1892): the token of the review publish made inside its lock. */
   reviewToken?: string;
+  /** A publish's alone (#1892): every other file it is about to write, exactly as it writes it. */
+  writes?: WorkflowDraftWrites;
 }
 
 /**
@@ -1014,6 +1019,16 @@ export class CoordinatorGateway {
         refs,
       };
     const stored = withReview({ ...args }, reviewed.result, grant.createdAt);
+    // Every file publish writes is on the card, whole; a draft whose writes no card can show whole is
+    // the person's to publish in the workflow editor, where they see them.
+    if (stored === "too-many")
+      return {
+        outcome: "denied",
+        code: "PUBLISH_IN_APP",
+        message:
+          "this draft brings more new templates than an approval card shows; the person can publish it in the workflow editor instead. Nothing was proposed.",
+        refs,
+      };
     if (!stored)
       return { outcome: "error", code: "PROTOCOL_MESSAGE", message: "the daemon returned an invalid review", refs };
     if (new TextEncoder().encode(JSON.stringify(stored.args)).length > COORDINATOR_ACTION_ARGS_MAX)
@@ -1021,7 +1036,7 @@ export class CoordinatorGateway {
         outcome: "denied",
         code: "PUBLISH_IN_APP",
         message:
-          "this diff is too large for an approval card; the person can publish the draft in the workflow editor instead. Nothing was proposed.",
+          "this diff, with the templates and layout it writes, is too large for an approval card; the person can publish the draft in the workflow editor instead. Nothing was proposed.",
         refs,
       };
     if (tool.effect === "read") return uncovered;
