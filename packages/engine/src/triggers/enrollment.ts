@@ -200,8 +200,9 @@ async function abandonEnrollment(deps: FeedbackEnrollmentDeps, bindingId: string
 const PROFILE_REASONS: ReadonlySet<FeedbackReasonCode> = new Set(["profile-changed", "profile-unsupported"]);
 
 /**
- * Turn a binding off or back on, as a person. Disabling stops intake and new admissions and
- * leaves running work alone. Enabling needs a complete baseline, and a binding suspended over
+ * Turn a binding off or back on, as a person. Disabling stops intake and new admissions; a run
+ * already admitted is not stopped, but its trusted commands are refused from then on, since the
+ * binding is no longer at the revision it was admitted under (`feedbackTrustedCommand`). Enabling needs a complete baseline, and a binding suspended over
  * its profile needs the profile re-verified instead.
  *
  * A suspension is Orrery's, not the operator's preference, and its reason is the remediation, so

@@ -1,13 +1,12 @@
 // `orrery triggers enroll`'s profile check against a real config (#449; incubating
-// `feedback-triggers`, #1852): it writes the vectors' allow rules once, keeping the YAML's
-// comments, and only when the profile would be accepted with them.
+// `feedback-triggers`, #1852): it reads the config and writes nothing, and the binding's own
+// vectors need no allow rule in the agent's shared policy (an exact one is refused).
 import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { parse as parseYaml } from "yaml";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { FileFeedbackBindingStore } from "@orrery/store";
-import { addAgentRules, workspaceProfileCheck } from "../src/feedback-profile.js";
+import { workspaceProfileCheck } from "../src/feedback-profile.js";
 import { triggersCommand } from "../src/commands/triggers.js";
 
 const WORKFLOW = `
@@ -57,24 +56,25 @@ const request = {
 };
 
 describe("workspaceProfileCheck", () => {
-  it("writes one allow rule per vector, keeps the comments, and digests the profile", async () => {
+  it("digests the profile without writing anything, and the same config gives the same digest", async () => {
     await writeFile(file(), config(CODEX));
+    const before = await readFile(file(), "utf8");
     const { profileDigest } = await workspaceProfileCheck(dir, undefined, "linux")(request);
     expect(profileDigest).toMatch(/^sha256:/);
-    const text = await readFile(file(), "utf8");
-    expect(text).toContain("# the workflows this workspace runs");
-    expect(text).toContain("# the agent feedback runs use");
-    const rules = (parseYaml(text) as { agents: { permissions: { rules: unknown[] } }[] }).agents[0]!.permissions.rules;
-    expect(rules).toEqual([
-      { match: { kind: "execute", titlePattern: "^pnpm install --offline$" }, decision: "allow" },
-      { match: { kind: "execute", titlePattern: "^pnpm test$" }, decision: "allow" },
-    ]);
-    // Again: nothing is added twice, and the digest is the same.
+    expect(await readFile(file(), "utf8")).toBe(before);
     expect(await workspaceProfileCheck(dir, undefined, "linux")(request)).toEqual({ profileDigest });
-    expect(await readFile(file(), "utf8")).toBe(text);
   });
 
-  it("writes nothing when the profile would be refused anyway", async () => {
+  it("refuses a standing allow rule for a vector in the agent's policy (synthetic rule)", async () => {
+    const allowing =
+      "{ id: codex, command: /opt/codex/bin/codex, driver: codex-app-server, permissions: { rules: [{ match: { kind: execute, titlePattern: '^pnpm test$' }, decision: allow }] } }";
+    await writeFile(file(), config(allowing));
+    await expect(workspaceProfileCheck(dir, undefined, "linux")(request)).rejects.toThrow(
+      /a permission rule allows execute titled \^pnpm test\$/,
+    );
+  });
+
+  it("refuses every other profile, writing nothing", async () => {
     for (const text of [
       config("{ id: codex, command: codex-acp }"),
       config(CODEX, "{ provider: git-worktree, repo: . }"),
@@ -92,18 +92,6 @@ describe("workspaceProfileCheck", () => {
     await expect(workspaceProfileCheck(dir, undefined, "linux")({ ...request, workflowId: "missing" })).rejects.toThrow(
       /workflow is not configured/,
     );
-  });
-
-  it("adds rules to a JSON config as well", () => {
-    const json = JSON.stringify({
-      agents: [{ id: "codex", permissions: { rules: [{ match: {}, decision: "deny" }] } }],
-    });
-    const rule = { match: { kind: "execute" as const, titlePattern: "^x$" }, decision: "allow" as const };
-    expect(JSON.parse(addAgentRules("c.json", json, "codex", [rule])).agents[0].permissions.rules).toEqual([
-      { match: {}, decision: "deny" },
-      rule,
-    ]);
-    expect(() => addAgentRules("c.json", json, "other", [rule])).toThrow(/no agent other/);
   });
 });
 
@@ -140,7 +128,7 @@ describe("orrery triggers enroll --update", () => {
     const store = FileFeedbackBindingStore.forConfigDir(dir);
     const [enrolled] = await store.list();
     // The baseline completes, then the profile changes and the binding is suspended.
-    await store.update(enrolled!.bindingId, 1, (b) => ({
+    await store.update(enrolled!.bindingId, enrolled!.revision, (b) => ({
       ...b,
       state: "suspended",
       reason: "profile-changed",
@@ -149,7 +137,11 @@ describe("orrery triggers enroll --update", () => {
     }));
     expect(await triggersCommand(ctx(["enroll", enrolled!.bindingId], { update: true }), deps)).toBe(0);
     const updated = (await store.get(enrolled!.bindingId))!;
-    expect(updated).toMatchObject({ state: "enabled", profileDigest: enrolled!.profileDigest, revision: 3 });
+    expect(updated).toMatchObject({
+      state: "enabled",
+      profileDigest: enrolled!.profileDigest,
+      revision: enrolled!.revision + 2,
+    });
     expect(updated.reason).toBeUndefined();
   });
 });

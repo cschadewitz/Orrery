@@ -52,7 +52,7 @@ export const TRIGGERS_USAGE = `Incubating: needs ORRERY_INCUBATING=feedback-trig
       [--workflow address-feedback] [--protected-branch <pattern>...] [--opt-out-label <name>]
   triggers enroll --update <bindingId>   re-verify the execution profile and accept its digest
   triggers list [--json]
-  triggers disable <bindingId>     stop intake and new runs; running work is left alone
+  triggers disable <bindingId>     stop intake and new runs; a started run's commands are refused
   triggers enable <bindingId>
   triggers unenroll <bindingId>    remove a disabled binding
 `;
@@ -150,7 +150,10 @@ export async function triggersCommand(
           oneId(),
         );
         ctx.out(describe(binding));
-        ctx.out(`The execution profile is re-verified; its digest is ${binding.profileDigest}.`);
+        ctx.out(
+          `The execution profile is re-verified; its digest is ${binding.profileDigest}. ` +
+            "The digest detects a changed profile; it is not an enforcement or a certification.",
+        );
         return 0;
       }
       const [provider, repository, ...extra] = args;
