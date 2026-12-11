@@ -246,6 +246,8 @@ export function attachSocket(server: Server, opts: SocketOptions): () => Promise
                   }),
                 }
               : {}),
+            // Feedback triggers' change seam (#1852): flag on and stores wired; gated per frame.
+            ...(opts.ctx.triggers?.changes ? { triggers: opts.ctx.triggers.changes } : {}),
             ...(opts.ctx.liveInputs ? { liveInputs: opts.ctx.liveInputs } : {}),
             ...(opts.batchMs === undefined ? {} : { batchMs: opts.batchMs }),
           });

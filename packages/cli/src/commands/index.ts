@@ -13,6 +13,7 @@ import {
   configuredUpdateExistingWorkOpen,
   closedUpdateStartupReceipt,
 } from "../update-bootstrap.js";
+import { TRIGGERS_HELP, TRIGGERS_USAGE, triggersCommand } from "./triggers.js";
 import { mcpCommand } from "./mcp.js";
 import {
   AdmissionRetryModel,
@@ -622,6 +623,12 @@ export const commands: Record<string, Command> = {
         detach();
       }
     },
+  },
+
+  triggers: {
+    help: TRIGGERS_HELP,
+    usage: TRIGGERS_USAGE,
+    run: (ctx) => triggersCommand(ctx),
   },
 
   memory: {
