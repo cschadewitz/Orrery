@@ -23,6 +23,12 @@ export const CONTROL_ERROR_CODES = [
   "INPUT_ANSWERED",
   /** The run is not parked on anything: it is running, or it has already finished. */
   "RUN_NOT_WAITING",
+  /**
+   * The input changed after it was shown (#474): the `presentationRevision` an answer carried no
+   * longer names the request as it is now. `details` carries `runId` and `requestId`. Read the
+   * input again before answering.
+   */
+  "INPUT_STALE",
   /** Not an option this request offers. `details.options` is the list that is. */
   "INPUT_OPTION_UNKNOWN",
   /**

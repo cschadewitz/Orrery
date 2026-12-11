@@ -1,9 +1,10 @@
 # The Android companion (apps/android, tracking #1844): tests, lint and a debug APK.
 #
-# Runs only for changes that can alter what it builds: the app itself, the shared mobile contract
-# fixtures its conformance tests read from the repository, the design vocabulary and colour tokens
-# those tests compare against, and this file. GitHub-hosted on purpose: the hosted image carries
-# the Android SDK and a JDK, and this never takes a self-hosted runner from the required `check`.
+# Runs only for changes that can alter what it builds: the app itself, the canonical mobile read
+# contract (packages/protocol/src/mobile.ts) and the fixtures its conformance tests read from the
+# repository, the design vocabulary and colour tokens those tests compare against, and this file.
+# GitHub-hosted on purpose: the hosted image carries the Android SDK and a JDK, and this never
+# takes a self-hosted runner from the required `check`.
 #
 # It holds no secret. Release signing and distribution are a separate, protected job (#1845);
 # a pull request, from a fork or not, can never reach a signing key through this workflow.
@@ -16,7 +17,8 @@ on:
   pull_request:
     paths:
       - "apps/android/**"
-      - "docs/archive/preparation/swiftui-readonly-pilot/fixtures/**"
+      - "packages/protocol/fixtures/mobile-v1/**"
+      - "packages/protocol/src/mobile.ts"
       - "packages/design/semantics.json"
       - "packages/design/tokens.json"
       - ".github/workflows/android.yml"
@@ -24,7 +26,8 @@ on:
     branches: [main]
     paths:
       - "apps/android/**"
-      - "docs/archive/preparation/swiftui-readonly-pilot/fixtures/**"
+      - "packages/protocol/fixtures/mobile-v1/**"
+      - "packages/protocol/src/mobile.ts"
       - "packages/design/semantics.json"
       - "packages/design/tokens.json"
       - ".github/workflows/android.yml"

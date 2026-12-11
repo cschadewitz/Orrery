@@ -483,7 +483,105 @@ export type ProtocolVersion = z.infer<typeof ProtocolVersionSchema>;
  * nothing new is admitted. A different command under the key is still `RETRY_CONFLICT`. Only a
  * store an operator compacted ever sends it, so a 2.76 peer sees it only from such a store.
  */
-export const PROTOCOL_VERSION: ProtocolVersion = { major: 2, minor: 77 };
+/**
+ * Numbering on the held mobile companion branch (`feature/mobile-companion`, #472 to #478): its
+ * additions take 2.120 to 2.129, a block reserved so they never collide with main's or another
+ * held branch's, and they are renumbered above main's when the branch merges. Until then only
+ * that branch's builds carry 2.120 and up, and nothing between 2.78 and 2.119 is implied by them.
+ */
+/**
+ * 2.120 (#472, held feature/mobile-companion, protocol block 2.120-2.129) adds device pairing,
+ * inventory and revocation: `devices.pairBegin`, `devices.pairConfirm`, `devices.list`,
+ * `devices.rename`, `devices.revoke` and `devices.setPolicy` under the new workspace permission
+ * `devices.manage`, and `devices.pairClaim` and `devices.pairStatus` for a phone's single-use
+ * pairing credential. `devices.pairStatus` delivers the device credential only against a `proof`:
+ * the confirmed device key's signature over a nonce from its `confirmed` answer, the pairing,
+ * the enrollment and the workspace. It also adds the error codes `DEVICE_PAIRING` and `DEVICE_NOT_FOUND`. All
+ * behind the incubating flag `mobile-companion`: with it off a daemon registers none of the
+ * methods, so a 2.77 client sees nothing new, and a client offers pairing only to a daemon whose
+ * `hello.methods` lists them. A device credential is refused every other method, `hello`
+ * included, with `AUTH_FORBIDDEN`.
+ */
+/**
+ * 2.121 (#472, held feature/mobile-companion, protocol block 2.120-2.129) adds the mobile read
+ * facade: `mobile.session`, `mobile.runs`, `mobile.run`, `mobile.attention` and
+ * `mobile.artifact`, each answering one packet of the v1 mobile read contract (`mobile.ts`).
+ * Only a device credential holding the mobile grant `mobile.read` may call them, within that
+ * device's resource scope; every other credential is refused them with `AUTH_FORBIDDEN`, and a
+ * device is still refused every method outside the mobile table. It also adds the error code
+ * `MOBILE_UNAVAILABLE`, whose `details` is `{ retryable: true }`. All behind the incubating flag
+ * `mobile-companion`: with it off a daemon registers none of the methods, so a 2.120 client
+ * sees nothing new. `mobile.invalidated` is not sent until 2.122. It also adds the optional
+ * `artifactBodies` (`none` | `allowlisted`) to `DevicePolicy`: artifact body text leaves for a
+ * phone only for an enrollment its owner set to `allowlisted` with `devices.setPolicy`. Absent is
+ * `none`, so every other device gets artifact metadata and no `artifact` capability.
+ */
+/**
+ * 2.122 (#472, held feature/mobile-companion, protocol block 2.120-2.129) adds the device's feed,
+ * credential renewal and rate limits. `mobile.watch {}`, over `/socket` only, starts the one
+ * `mobile.invalidated` feed a connection has and answers `{ instanceId }`; the notification is
+ * now sent, at most once per collection and run per second, and `mobile.session` lists the
+ * `watch` capability. More changes at once than a feed holds for checking are dropped without
+ * any frame, because none of them has passed the device's check yet; the only coarse signal is
+ * one whole-collection invalidation past 256 admitted runs, never a run the check has not passed. `mobile.renew { proof? }` answers a challenge and then, against the
+ * enrolled device key's signature over it, a new credential good for 30 more days; the old one
+ * is revoked by the same step. Both need a device credential holding `mobile.read`. It also adds
+ * the error code `MOBILE_RATE_LIMITED`, whose `details` is `{ retryable: true }`: one enrollment
+ * gets 120 reads a minute, 20 of them artifact reads, and 6 renewals. An enrollment holds one
+ * socket: a newer one closes the older with `4409`, and a feed whose device may no longer read
+ * closes with `4403`. All behind the incubating flag `mobile-companion`: with it off a daemon
+ * registers none of the methods, so a 2.121 client sees nothing new. A 2.121 phone that never
+ * calls `mobile.watch` is sent no notification; it can now be answered `MOBILE_RATE_LIMITED`,
+ * which its contract reads as a retryable failure only once it knows the code.
+ */
+/**
+ * 2.123 (#475, held feature/mobile-companion, protocol block 2.120-2.129) adds mobile attention
+ * alerts:
+ * `mobile.pushRegister { token, environment, topic }` and `mobile.pushUnregister {}`, which a
+ * device credential holding `mobile.read` calls to store or remove its push address and which
+ * write nothing but that address; and `push` on each `devices.list` device: whether an address
+ * is registered, when the push provider last accepted an alert, and the class of its last error.
+ * Every alert is one of the two fixed `MobilePushPayloadSchema` templates (`mobile-push.ts`):
+ * `ATTENTION_WAITING` with a count of one or more, or the count-free `ATTENTION_FAILED`. All
+ * behind the incubating flag `mobile-companion`: with it off a daemon registers none of the
+ * methods, so a 2.122 client sees nothing new, and a 2.122 desktop ignores `push`.
+ */
+/**
+ * 2.124 (#476, held feature/mobile-companion, protocol block 2.120-2.129) adds the mobile command
+ * surface: `mobile.catalog`, `mobile.commandPrepare`, `mobile.commandSubmit` and
+ * `mobile.commandGet`, for a device credential holding `mobile.read` whose enrollment the owner
+ * set to the new `commands` policy (`devices.setPolicy`, which may now store `commands`; a device
+ * can never call it). Kinds `answer` (durable gates) and `cancel`, authorized by the device's own
+ * credential and its scope alone; `launch` keeps its name and shape (and the policy its reserved
+ * `launch` list, refused if non-empty) but is not served and is refused `not-available`;
+ * `coordinator.ask` is reserved and refused. A submission is signed by the new optional
+ * `confirmKey`, registered in `devices.pairClaim` and covered by its proof, over
+ * `mobileCommandSigningMessage` and a server nonce, and routes through 2.125's keyed answer and
+ * cancel, so a resubmission returns the original receipt.
+ * It adds the error code `MOBILE_COMMAND_REFUSED` (`details` `{ retryable: false, reason }`),
+ * `devices.list`'s `confirmKeyFingerprint`, and mobile packet schema minor 1: the session's
+ * optional `policy` and the `commands` capability, while `mode` stays `read-only` so a minor 0
+ * reader is unchanged. All behind the incubating flag `mobile-companion`, and registered only
+ * where the shared keyed services run: otherwise none of the methods exist. Its number sits below
+ * 2.125 because the two were built in parallel; this build is 2.125 and has both, and a 2.124
+ * daemon (the command branch alone) never existed as a release, so a client offers commands only
+ * to a daemon whose session lists the `commands` capability, never by minor alone.
+ */
+/**
+ * 2.125 (#474, from the 2.120-2.129 block) hardens the shared answer and cancel commands. It is
+ * not mobile-specific: the desktop and any coordinator use it. `operator.answer` and
+ * `operator.cancel` take an optional `retry` (the admission retry key): a resubmit with the same
+ * key and body answers the original receipt, a different body under it is `RETRY_CONFLICT`, and
+ * the receipt gains optional `operationId`, `replayed`, `outcome` and `status`. A durable decision
+ * may carry `presentationRevision`, which `inputs.list` (`OpenInputView`) and `operator.page`
+ * input rows now send, and is refused with the new control code `INPUT_STALE` when the request
+ * changed. `operator.commandStatus` (a read) looks a keyed command up by its key without
+ * claiming or recovering it. Additions only: a client that sends no key is answered exactly as
+ * before, an older client strips the new fields, and a 2.77 daemon refuses the unknown `retry`
+ * and `presentationRevision` (strict params), so a client offers them only to a daemon that
+ * lists `operator.commandStatus`.
+ */
+export const PROTOCOL_VERSION: ProtocolVersion = { major: 2, minor: 125 };
 
 /**
  * The previous major this build still speaks, as its last minor, or `undefined` when there is

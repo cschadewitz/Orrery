@@ -31,6 +31,8 @@ class MainActivity : ComponentActivity() {
             FixturePlayback(
                 FixtureCatalog.load(
                     packets = asset("packets.json"),
+                    notifications = asset("notifications.json"),
+                    local = asset("local.json"),
                     cases = asset("cases.json"),
                     scenarios = asset("scenarios.json"),
                 ),

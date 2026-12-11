@@ -85,6 +85,8 @@ export const DISCOVERY_ADDED_AFTER_2_36: readonly string[] = [
   // With it the owner's legacy list passes 100, so a client before 2.37 sees it only through a
   // daemon that does not mount it; current clients read it from `allOperations`.
   "operator.hostResources",
+  // Keyed command lookup (2.125, #474).
+  "operator.commandStatus",
 ];
 /** The legacy `operations` field: the permitted methods an earlier client knows. */
 export function legacyOperations(all: readonly string[]): string[] {
@@ -155,6 +157,8 @@ export const OperatorRowSchema = z.object({
     .array(z.object({ id: OperatorIdSchema, label: z.string(), destructive: z.boolean().optional() }))
     .optional(),
   live: LiveInputViewSchema.optional(),
+  /** A durable gate's presentation revision (2.125, #474), as `OpenInputView.presentationRevision`. */
+  presentationRevision: OperatorIdSchema.optional(),
   /**
    * An agent's question (#1133): the form its live answer must fit, as the run recorded it.
    * The answer is `encodeElicitationAnswer`'s JSON, sent as `operator.answer`'s `optionId`.

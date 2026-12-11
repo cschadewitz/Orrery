@@ -107,6 +107,35 @@ import type { Maintenance } from "./maintenance.js";
 import { featureEnabled, OrreryError, type MutationActor } from "@orrery/core";
 import {
   REMOTES_ENROLL_METHOD,
+  DEVICES_LIST_METHOD,
+  DEVICES_PAIR_BEGIN_METHOD,
+  DEVICES_PAIR_CLAIM_METHOD,
+  DEVICES_PAIR_CONFIRM_METHOD,
+  DEVICES_PAIR_STATUS_METHOD,
+  DEVICES_RENAME_METHOD,
+  DEVICES_REVOKE_METHOD,
+  DEVICES_SET_POLICY_METHOD,
+  DevicesListParamsSchema,
+  DevicesPairBeginParamsSchema,
+  DevicesPairClaimParamsSchema,
+  DevicesPairConfirmParamsSchema,
+  DevicesPairStatusParamsSchema,
+  DevicesRenameParamsSchema,
+  DevicesRevokeParamsSchema,
+  DevicesSetPolicyParamsSchema,
+  MOBILE_ARTIFACT_METHOD,
+  MOBILE_RENEW_METHOD,
+  MOBILE_CATALOG_METHOD,
+  MOBILE_COMMAND_PREPARE_METHOD,
+  MOBILE_COMMAND_SUBMIT_METHOD,
+  MOBILE_COMMAND_GET_METHOD,
+  MOBILE_WATCH_METHOD,
+  MOBILE_ATTENTION_METHOD,
+  MOBILE_RUN_METHOD,
+  MOBILE_RUNS_METHOD,
+  MOBILE_SESSION_METHOD,
+  MOBILE_PUSH_REGISTER_METHOD,
+  MOBILE_PUSH_UNREGISTER_METHOD,
   MEMORY_ACCEPT_METHOD,
   MEMORY_ADD_METHOD,
   MEMORY_DIGEST_METHOD,
@@ -139,6 +168,11 @@ import {
 } from "@orrery/protocol";
 import type { RemotesModel } from "./delegation/remotes-model.js";
 import type { MemoryModel } from "./memory-model.js";
+import type { DeviceAdminAuthority, DevicePairingAuthority, DevicesModel } from "./devices-model.js";
+import { mobileError, type MobileFacade, type MobileReadAuthority } from "./mobile-facade.js";
+import type { MobileCommands } from "./mobile-commands.js";
+import type { Principal } from "./auth/principal.js";
+import type { MobilePushRegistration } from "./push/registration.js";
 import {
   SECRETS_CHECK_METHOD,
   JUDGE_STATUS_METHOD,
@@ -298,7 +332,10 @@ import {
 import type { WorkflowInputsModel } from "./workflow-inputs.js";
 import type { AgentModel } from "./agent-model.js";
 import type { ConfigModel } from "./config-model.js";
-import type { ControlModel } from "./control.js";
+import type { ControlModel, OperatorDecisionTarget } from "./control.js";
+import type { OperatorCommandModel } from "./operator-commands.js";
+import type { CancelGuard } from "@orrery/engine";
+import type { RetryAuthority } from "../../core/src/model/admission-retry.js";
 import type { PlanControlModel } from "./plan-control.js";
 import type { PlanModel } from "./plan-model.js";
 import type { ReadModel, RunListScope } from "./read-model.js";
@@ -363,10 +400,64 @@ export interface MethodContext {
    * the guard bound to it, never one from the params.
    */
   memory?: MemoryModel | undefined;
+  /**
+   * Device pairing, inventory and revocation (#472), present only while the `mobile-companion`
+   * flag is on. `admin` and `pairing` resolve the caller the transport verified, as it is now:
+   * the owner holding `devices.manage`, or the phone's pairing credential.
+   */
+  devices?:
+    | {
+        model: DevicesModel;
+        admin(invocation: MethodContext): DeviceAdminAuthority;
+        pairing(invocation: MethodContext): DevicePairingAuthority;
+      }
+    | undefined;
+  /**
+   * The mobile read facade (#472), present only while the `mobile-companion` flag is on and the
+   * daemon has the sources it reads. `authority` resolves the device the transport verified, as
+   * it is each time it is asked.
+   */
+  mobile?:
+    | {
+        facade: MobileFacade;
+        authority(invocation: MethodContext): MobileReadAuthority;
+        /** The command surface (#476, protocol 2.124), when this daemon serves it. */
+        commands?: MobileCommands | undefined;
+        /**
+         * The `mobile.invalidated` feed (protocol 2.122), for the socket: the authority of the
+         * device a connection verified, and the Authorizer's check on each notification.
+         */
+        feed?:
+          | {
+              authority(principal: Principal): MobileReadAuthority;
+              allows(principal: Principal, method: string, params: Record<string, unknown>): Promise<boolean>;
+            }
+          | undefined;
+        /** Push address registration (#475, protocol 2.123). */
+        push?: MobilePushRegistration | undefined;
+      }
+    | undefined;
   operatorMutations?: OperatorMutationComposition | undefined;
   /** Internal exact decision guard; never parsed from legacy RPC params. */
-  operatorDecisionTarget?:
-    { runId: string; requestId: string; stepRunId: string; kind: "decision" | "live" } | undefined;
+  operatorDecisionTarget?: OperatorDecisionTarget | undefined;
+  /** Internal keyed cancel guard and correlation (#474); never parsed from legacy RPC params. */
+  operatorCancelGuard?: CancelGuard | undefined;
+  /**
+   * Keyed `operator.answer` and `operator.cancel` and `operator.commandStatus` (#474): their
+   * claims in the shared retry journal. Absent without one; the unkeyed aliases need none.
+   */
+  operatorCommands?: OperatorCommandModel | undefined;
+  /**
+   * The keyed commands' retry authority for an invocation: its principal and persistent
+   * workspace, and a check, repeated at every step and under the run's lease, of the credential
+   * as it is now, the grant and access to the command's run.
+   */
+  operatorCommandAuthority?:
+    | ((
+        invocation: MethodContext,
+        permission: "inputs.answer" | "runs.control",
+      ) => Promise<RetryAuthority<{ runId: string }>>)
+    | undefined;
   admissionExecution?:
     ((invocation: MethodContext, runId: string) => Promise<RunsGetResult["admissionExecution"]>) | undefined;
   continuationAdmissions?: ContinuationAdmissionModel | undefined;
@@ -828,7 +919,7 @@ export const runsResume: Method<RunsResumeParams, RunsResumeResult> = {
 /** `runs.cancel`: close a run and the children it is waiting on. */
 export const runsCancel: Method<RunsCancelParams, RunsCancelResult> = {
   params: RunsCancelParamsSchema,
-  handle: (params, ctx) => control(ctx).cancelRun(params, ctx.mutationActor),
+  handle: (params, ctx) => control(ctx).cancelRun(params, ctx.mutationActor, ctx.operatorCancelGuard),
 };
 
 /** `runs.liveSession` (#1144): a running step's live session and its diagnostics. */
@@ -1217,6 +1308,78 @@ export function methodsFor(ctx: MethodContext): MethodTable {
         params: MemoryDeclinePinParamsSchema,
         handle: (p: z.infer<typeof MemoryDeclinePinParamsSchema>, call) => memory.declinePin(p, call.mutationActor),
       };
+    }
+  }
+  if (ctx.devices) {
+    const devices = ctx.devices;
+    const model = devices.model;
+    const admin = (call: MethodContext) => devices.admin(call);
+    const pairing = (call: MethodContext) => devices.pairing(call);
+    table[DEVICES_PAIR_BEGIN_METHOD] = {
+      params: DevicesPairBeginParamsSchema,
+      handle: (p: z.infer<typeof DevicesPairBeginParamsSchema>, call) => model.pairBegin(p, admin(call)),
+    };
+    table[DEVICES_PAIR_CLAIM_METHOD] = {
+      params: DevicesPairClaimParamsSchema,
+      handle: (p: z.infer<typeof DevicesPairClaimParamsSchema>, call) => model.pairClaim(p, pairing(call)),
+    };
+    table[DEVICES_PAIR_CONFIRM_METHOD] = {
+      params: DevicesPairConfirmParamsSchema,
+      handle: (p: z.infer<typeof DevicesPairConfirmParamsSchema>, call) => model.pairConfirm(p, admin(call)),
+    };
+    table[DEVICES_PAIR_STATUS_METHOD] = {
+      params: DevicesPairStatusParamsSchema,
+      handle: (p: z.infer<typeof DevicesPairStatusParamsSchema>, call) => model.pairStatus(p, pairing(call)),
+    };
+    table[DEVICES_LIST_METHOD] = { params: DevicesListParamsSchema, handle: (_p, call) => model.list(admin(call)) };
+    table[DEVICES_RENAME_METHOD] = {
+      params: DevicesRenameParamsSchema,
+      handle: (p: z.infer<typeof DevicesRenameParamsSchema>, call) => model.rename(p, admin(call)),
+    };
+    table[DEVICES_REVOKE_METHOD] = {
+      params: DevicesRevokeParamsSchema,
+      handle: (p: z.infer<typeof DevicesRevokeParamsSchema>, call) => model.revoke(p, admin(call)),
+    };
+    table[DEVICES_SET_POLICY_METHOD] = {
+      params: DevicesSetPolicyParamsSchema,
+      handle: (p: z.infer<typeof DevicesSetPolicyParamsSchema>, call) => model.setPolicy(p, admin(call)),
+    };
+  }
+  if (ctx.mobile) {
+    const mobile = ctx.mobile;
+    const facade = mobile.facade;
+    const authority = (call: MethodContext) => mobile.authority(call);
+    // Parameters are read by the facade, after it has established who is asking, and a refusal
+    // of them is its fixed error: nothing of a caller's input is echoed back.
+    const params = z.unknown();
+    table[MOBILE_SESSION_METHOD] = { params, handle: (p, call) => facade.session(p, authority(call)) };
+    table[MOBILE_RUNS_METHOD] = { params, handle: (p, call) => facade.runs(p, authority(call)) };
+    table[MOBILE_RUN_METHOD] = { params, handle: (p, call) => facade.oneRun(p, authority(call)) };
+    table[MOBILE_ATTENTION_METHOD] = { params, handle: (p, call) => facade.attention(p, authority(call)) };
+    table[MOBILE_ARTIFACT_METHOD] = { params, handle: (p, call) => facade.artifact(p, authority(call)) };
+    table[MOBILE_RENEW_METHOD] = { params, handle: (p, call) => facade.renew(p, authority(call)) };
+    // The command surface (protocol 2.124): registered only where it is served, so with the flag
+    // off, or on a daemon without the shared keyed services, the methods do not exist.
+    const commands = mobile.commands;
+    if (commands) {
+      table[MOBILE_CATALOG_METHOD] = { params, handle: (p, call) => commands.catalog(p, authority(call)) };
+      table[MOBILE_COMMAND_PREPARE_METHOD] = { params, handle: (p, call) => commands.prepare(p, authority(call)) };
+      table[MOBILE_COMMAND_SUBMIT_METHOD] = { params, handle: (p, call) => commands.submit(p, authority(call)) };
+      table[MOBILE_COMMAND_GET_METHOD] = { params, handle: (p, call) => commands.get(p, authority(call)) };
+    }
+    // The feed's lifetime is a connection's, so the socket answers `mobile.watch` (socket.ts).
+    // Anywhere else there is nowhere to push to, and the call is refused with a fixed error.
+    table[MOBILE_WATCH_METHOD] = {
+      params,
+      handle: (_p, call) => {
+        authority(call).current();
+        throw mobileError("PROTOCOL_MESSAGE");
+      },
+    };
+    const push = mobile.push;
+    if (push) {
+      table[MOBILE_PUSH_REGISTER_METHOD] = { params, handle: (p, call) => push.register(p, authority(call)) };
+      table[MOBILE_PUSH_UNREGISTER_METHOD] = { params, handle: (p, call) => push.unregister(p, authority(call)) };
     }
   }
   if (ctx.hostResourceRead) {

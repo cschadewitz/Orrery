@@ -115,18 +115,18 @@ prove Electron keychain restart or the full key lifecycle in #331.
 TypeScript project references and every release artifact, so none of the commands above reach
 it. It has two parts:
 
-- `wire/` is pure Kotlin on the JVM. It decodes the shared mobile read contract and is tested
-  against the one copy of the contract fixtures in
-  `docs/archive/preparation/swiftui-readonly-pilot/fixtures` (the pilot's draft; it moves to
-  the canonical fixtures of `@orrery/protocol` when #472's contract lands) and against
-  `packages/design/semantics.json`, both read from the repository. It needs a JDK and no
-  Android SDK: `./gradlew -p wire check` from `apps/android`.
+- `wire/` is pure Kotlin on the JVM. It decodes the mobile read contract of `@orrery/protocol`
+  (`packages/protocol/src/mobile.ts`, #472) and is tested against the one copy of its canonical
+  fixtures, `packages/protocol/fixtures/mobile-v1`, refusing every shared case with the same
+  reason and path as the TypeScript decoder, and against `packages/design/semantics.json`, both
+  read from the repository. It needs a JDK and no Android SDK: `./gradlew -p wire check` from
+  `apps/android`.
 - `app/` is the Compose shell. It needs the Android SDK (`ANDROID_HOME`):
   `./gradlew :app:testDebugUnitTest :app:lintDebug :app:assembleDebug`.
 
 The **Android** workflow (`.github/workflows/android.yml`) runs all of that on a GitHub-hosted
-runner for a pull request or a push to `main` that touches `apps/android`, those fixtures or
-`semantics.json`, and uploads the debug APK. It is not a required check and holds no secret.
+runner for a pull request or a push to `main` that touches `apps/android`, `mobile.ts`, those
+fixtures or `semantics.json`, and uploads the debug APK. It is not a required check and holds no secret.
 
 ## Documentation-only review
 

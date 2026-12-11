@@ -13,6 +13,9 @@ import {
   OPERATOR_METHODS,
   OperatorMutationContracts,
   AGENT_METHODS,
+  DEVICE_METHODS,
+  MOBILE_METHODS,
+  MOBILE_PUSH_METHODS,
   SECRET_METHODS,
   CONTROL_METHODS,
   HELLO_METHOD,
@@ -73,6 +76,8 @@ function everyAnsweredMethod(): string[] {
     },
     remotes: present,
     memory: present,
+    devices: present,
+    mobile: present,
   };
   // Every experimental method too (`remotes.tailnetBinding` is listed only with `tailnet-hosts`).
   const saved = process.env.ORRERY_EXPERIMENTAL;
@@ -107,6 +112,9 @@ describe("the operation inventory", () => {
       ...CONTROL_METHODS,
       ...AGENT_METHODS,
       ...SECRET_METHODS,
+      ...DEVICE_METHODS,
+      ...MOBILE_METHODS,
+      ...MOBILE_PUSH_METHODS,
       ...SUBSCRIPTION_METHODS,
       ...Object.keys(TEMPLATE_METHOD_CONTRACTS),
       ...Object.keys(WORKFLOW_DRAFT_METHOD_CONTRACTS),
@@ -130,7 +138,8 @@ describe("the operation inventory", () => {
     expect(Object.fromEntries([...rows].sort())).toEqual(
       Object.fromEntries(
         Object.entries(OPERATIONS)
-          .map(([name, spec]) => [name, spec.permission ?? ""] as const)
+          // A device-audience method is documented with its mobile grant (#472).
+          .map(([name, spec]) => [name, spec.permission ?? spec.mobile ?? ""] as const)
           .sort(),
       ),
     );

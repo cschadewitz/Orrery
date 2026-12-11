@@ -45,6 +45,9 @@ export default tseslint.config(
       "packages/design/src/tokens.ts",
       // Generated from a pinned Codex by tools/codex-protocol.mjs and checked byte for byte (#1156).
       "packages/agents/src/codex-protocol/**",
+      // A one-off generator for the iOS package's test vectors, outside the TypeScript project; it
+      // imports the daemon's pairing sources by path and is run by hand with tsx.
+      "apps/ios/OrreryKit/Tests/Vectors/**",
     ],
   },
   js.configs.recommended,

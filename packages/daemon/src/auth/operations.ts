@@ -9,7 +9,7 @@
  * cannot be reached by anyone until somebody decides who may call it. Reads are not exempt
  * and neither is anything that "only" reports a capability.
  */
-import type { Permission } from "./principal.js";
+import type { MobilePermission, Permission } from "./principal.js";
 
 /**
  * What a call is aimed at, which decides how the guard checks it (guard.ts):
@@ -62,7 +62,45 @@ export interface OperationSpec {
   audit?: "mutation" | "decision";
   /** The method is reserved for a story that has not shipped; nothing registers it yet. */
   reserved?: true;
+  /**
+   * A device-audience operation (#472): only a device principal holding this mobile grant may
+   * call it, and `permission` is `null`. It is `MOBILE_OPERATIONS[method]`, repeated here so the
+   * one inventory says who may call every method.
+   */
+  mobile?: MobilePermission;
 }
+
+/**
+ * The audience fence's table (#472): every method a device credential may call, and the mobile
+ * grant each needs. A device principal is refused every method that is not here, before its
+ * params are read, whatever its record says; a principal that is not a device is refused every
+ * method that is. It holds the pairing side, the read facade's five `mobile.*` reads, the feed
+ * and renewal methods that came with protocol 2.122, the two push address methods (2.123) and
+ * the four command methods (2.124).
+ */
+export const MOBILE_OPERATIONS: Readonly<Record<string, MobilePermission>> = {
+  "devices.pairClaim": "mobile.pair",
+  "devices.pairStatus": "mobile.pair",
+  "mobile.session": "mobile.read",
+  "mobile.runs": "mobile.read",
+  "mobile.run": "mobile.read",
+  "mobile.attention": "mobile.read",
+  "mobile.artifact": "mobile.read",
+  "mobile.watch": "mobile.read",
+  "mobile.renew": "mobile.read",
+  // A push address (#475): besides `mobile.renew`, the only writes a read-only device holds, and
+  // they write nothing but that device's own entry in the push address file.
+  "mobile.pushRegister": "mobile.read",
+  "mobile.pushUnregister": "mobile.read",
+  // The command surface (#476, protocol 2.124). The fence admits a reading device; the facade
+  // then requires the enrollment's `commands` policy, which only the owner sets, and each submit
+  // a signature by the enrolled confirmation key. `mobile.command` stays unissued: the policy in
+  // the registry is the one switch, so a credential copied before it changed gains nothing.
+  "mobile.catalog": "mobile.read",
+  "mobile.commandPrepare": "mobile.read",
+  "mobile.commandSubmit": "mobile.read",
+  "mobile.commandGet": "mobile.read",
+};
 
 /** The method string reserved by #330 for preflight validation of launch inputs. */
 export const WORKFLOWS_VALIDATE_INPUTS_OPERATION = "workflows.validateInputs";
@@ -98,6 +136,8 @@ export const OPERATIONS: Readonly<Record<string, OperationSpec>> = {
   "operator.reconcileAdmission": { permission: "runs.start", resource: "none", audit: "mutation" },
   "operator.cancel": { permission: "runs.control", resource: "none", audit: "mutation" },
   "operator.answer": { permission: "inputs.answer", resource: "none", audit: "decision" },
+  // A read: the command's own grant and run access are checked on the claim it finds (#474).
+  "operator.commandStatus": { permission: "runs.read", resource: "none" },
   "operator.continueRun": { permission: "runs.control", resource: "none", audit: "mutation" },
   "operator.continuation": { permission: "runs.read", resource: "none" },
   "operator.reconcileContinuation": { permission: "runs.control", resource: "none", audit: "mutation" },
@@ -343,6 +383,43 @@ export const OPERATIONS: Readonly<Record<string, OperationSpec>> = {
   "memory.reject": { permission: "memory.write", resource: "none", audit: "mutation" },
   "memory.undo": { permission: "memory.write", resource: "none", audit: "mutation" },
   "memory.declinePin": { permission: "memory.write", resource: "none", audit: "mutation" },
+
+  // Mobile devices (#472, incubating flag `mobile-companion`): answered only with the flag on.
+  // Pairing, the inventory and revocation are the owner's; the claim and the status poll are
+  // the phone's, under the pairing credential's one mobile grant (`MOBILE_OPERATIONS`).
+  "devices.pairBegin": { permission: "devices.manage", resource: "none", audit: "mutation" },
+  "devices.pairConfirm": { permission: "devices.manage", resource: "none", audit: "decision" },
+  "devices.list": { permission: "devices.manage", resource: "none" },
+  "devices.rename": { permission: "devices.manage", resource: "none", audit: "mutation" },
+  "devices.revoke": { permission: "devices.manage", resource: "none", audit: "mutation" },
+  "devices.setPolicy": { permission: "devices.manage", resource: "none", audit: "mutation" },
+  "devices.pairClaim": { permission: null, resource: "none", audit: "mutation", mobile: "mobile.pair" },
+  // Not audited per call: a phone polls it. Delivery of the credential is recorded by the model.
+  "devices.pairStatus": { permission: null, resource: "none", mobile: "mobile.pair" },
+  // The mobile read facade (#472, protocol 2.121): an enrolled device's reads. `resource` is
+  // `none` because the facade enforces the device's scope itself, row by row, and rechecks its
+  // authority after each await (mobile-facade.ts). Reads, so not audited per call.
+  "mobile.session": { permission: null, resource: "none", mobile: "mobile.read" },
+  "mobile.runs": { permission: null, resource: "none", mobile: "mobile.read" },
+  "mobile.run": { permission: null, resource: "none", mobile: "mobile.read" },
+  "mobile.attention": { permission: null, resource: "none", mobile: "mobile.read" },
+  "mobile.artifact": { permission: null, resource: "none", mobile: "mobile.read" },
+  // The device's own feed and credential renewal (#472, protocol 2.122). `mobile.watch` starts
+  // the `mobile.invalidated` feed on a socket; each invalidation is authorized as it is sent
+  // (`Authorizer.allowsMobileInvalidation`). `mobile.renew` replaces the device credential
+  // against a signature by the enrolled device key, so it is audited as a mutation.
+  "mobile.watch": { permission: null, resource: "none", mobile: "mobile.read" },
+  "mobile.renew": { permission: null, resource: "none", audit: "mutation", mobile: "mobile.read" },
+  // Push addresses (#475, protocol 2.123): the caller's own enrollment only, never one a
+  // parameter names. Audited; the target names no token.
+  "mobile.pushRegister": { permission: null, resource: "none", audit: "mutation", mobile: "mobile.read" },
+  "mobile.pushUnregister": { permission: null, resource: "none", audit: "mutation", mobile: "mobile.read" },
+  // Mobile commands (#476, protocol 2.124). Catalog, preparation and lookup change no run; a
+  // submission is audited as a mutation here and again by the facade with its attribution.
+  "mobile.catalog": { permission: null, resource: "none", mobile: "mobile.read" },
+  "mobile.commandPrepare": { permission: null, resource: "none", mobile: "mobile.read" },
+  "mobile.commandSubmit": { permission: null, resource: "none", audit: "mutation", mobile: "mobile.read" },
+  "mobile.commandGet": { permission: null, resource: "none", mobile: "mobile.read" },
 
   // Store-wide subscriptions are open to any principal: each notification is gated on its own
   // (guard.ts `notificationGate`). A run-scoped one needs `runs.read` and the run.

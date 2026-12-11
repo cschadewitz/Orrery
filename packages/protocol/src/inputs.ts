@@ -101,6 +101,12 @@ export const OpenInputViewSchema = z.object({
   revisionActionId: z.string().min(1).optional(),
   /** Absent for durable workflow gates; expired permission asks cannot be answered. */
   live: LiveInputViewSchema.optional(),
+  /**
+   * The server-issued revision of this durable gate as shown (protocol 2.125, #474). Opaque;
+   * `operator.answer` may carry it so that an answer to a question asked again is refused.
+   * Absent on a live ask and from an older daemon.
+   */
+  presentationRevision: z.string().min(1).max(200).optional(),
   id: z.string(),
   /**
    * `permission` is tier 1 (an agent turn is held open), `decision` and `question` are

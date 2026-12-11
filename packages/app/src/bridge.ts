@@ -39,6 +39,15 @@ import type {
 import type { ConnectionState } from "@orrery/design";
 import type { HostResourceSnapshot, OperatorHostResourcesParams } from "@orrery/protocol";
 import type {
+  DevicesListResult,
+  DevicesPairBeginParams,
+  DevicesPairBeginResult,
+  DevicesPairConfirmParams,
+  DevicesPairConfirmResult,
+  DevicesRenameParams,
+  DevicesRenameResult,
+  DevicesRevokeParams,
+  DevicesRevokeResult,
   SearchParams,
   SearchResult,
   AgentsListParams,
@@ -698,6 +707,18 @@ export interface OrreryBridge {
     enrollFromTailnet?: (
       params: Omit<RemotesEnrollParams, "hostKeys" | "expect"> & { expect: string },
     ) => Promise<BridgeResult<RemotesEnrollResult & { advertised: { machine: string; fingerprints: string[] } }>>;
+  };
+  /**
+   * Paired phones (protocol 2.120, #472; incubating flag `mobile-companion`): pair with a QR
+   * code and a compared six-digit code, list, rename and revoke. Offered only when the daemon
+   * lists `devices.list`; each call needs `devices.manage`, which only the owner preset holds.
+   */
+  devices?: {
+    list: () => Promise<BridgeResult<DevicesListResult>>;
+    pairBegin: (params: DevicesPairBeginParams) => Promise<BridgeResult<DevicesPairBeginResult>>;
+    pairConfirm: (params: DevicesPairConfirmParams) => Promise<BridgeResult<DevicesPairConfirmResult>>;
+    rename: (params: DevicesRenameParams) => Promise<BridgeResult<DevicesRenameResult>>;
+    revoke: (params: DevicesRevokeParams) => Promise<BridgeResult<DevicesRevokeResult>>;
   };
   /** Optional until the integration owner registers the typed template IPC dispatcher. */
   templates?: TemplateBridge;

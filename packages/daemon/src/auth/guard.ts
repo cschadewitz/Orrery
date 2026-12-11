@@ -76,12 +76,13 @@ import {
   runNotFound,
   workflowNotFound,
 } from "./errors.js";
-import { CAPABILITY_PERMISSIONS, OPERATIONS, type OperationSpec } from "./operations.js";
+import { CAPABILITY_PERMISSIONS, MOBILE_OPERATIONS, OPERATIONS, type OperationSpec } from "./operations.js";
 import type { OwnershipStore } from "./ownership.js";
 import {
   PERMISSIONS,
   PLAN_PERMISSIONS,
   holds,
+  holdsMobile,
   holdsPlan,
   planAllowed,
   plansRestricted,
@@ -232,6 +233,22 @@ export class Authorizer {
    * refused, because that is the bypass deny-by-default exists to stop.
    */
   checkOperation(principal: Principal, method: string, exists: boolean, meta: RequestMeta): void {
+    // The audience fence (#472), ahead of everything else. A device may call the mobile
+    // operations and nothing more, whether or not anything answers the method it named: an
+    // unknown method is refused like a known one, so a device learns nothing from the difference.
+    const mobile = Object.hasOwn(MOBILE_OPERATIONS, method) ? MOBILE_OPERATIONS[method] : undefined;
+    if (principal.device) {
+      if (!mobile || !holdsMobile(principal, mobile)) {
+        const reason = mobile ? `missing-permission:${mobile}` : "device-audience";
+        this.deny(principal, meta, method, undefined, "AUTH_FORBIDDEN", reason);
+        throw authForbidden();
+      }
+      return;
+    }
+    if (mobile) {
+      this.deny(principal, meta, method, undefined, "AUTH_FORBIDDEN", "not-a-device");
+      throw authForbidden();
+    }
     if (method.startsWith("requests.") && (!holds(principal, "runs.start") || !holds(principal, "plan.write"))) {
       this.deny(principal, meta, method, undefined, "AUTH_FORBIDDEN", "request-submission-not-permitted");
       throw authForbidden();
@@ -262,8 +279,11 @@ export class Authorizer {
   permittedMethods(principal: Principal, names: readonly string[]): string[] {
     return names.filter((name) => {
       const spec = OPERATIONS[name];
+      const mobile = Object.hasOwn(MOBILE_OPERATIONS, name) ? MOBILE_OPERATIONS[name] : undefined;
+      if (principal.device) return spec !== undefined && mobile !== undefined && holdsMobile(principal, mobile);
       return (
         spec !== undefined &&
+        mobile === undefined &&
         (!spec.permission || grants(principal, spec, spec.permission)) &&
         (spec.additionalPermissions ?? []).every((permission) => grants(principal, spec, permission)) &&
         (name !== "operator.artifact" || holds(principal, "runs.read")) &&
@@ -924,6 +944,8 @@ export class Authorizer {
    * this gate does not know is withheld - a newer push is not a bypass either.
    */
   async allowsNotification(principal: Principal, method: string, params: Record<string, unknown>): Promise<boolean> {
+    // A device is sent none of these: its own feed comes with the mobile read facade (#472).
+    if (principal.device) return false;
     if (method === EVENT_APPENDED && !holds(principal, "artifacts.read")) {
       const event = params.event as { type?: string } | undefined;
       if (!event?.type || artifactEvent(event.type)) return false;
@@ -948,6 +970,23 @@ export class Authorizer {
     }
   }
 
+  /**
+   * Whether a run notification may become a `mobile.invalidated` for this device (#472). The
+   * same per-notification rule as above, for the one audience it refuses outright: the device
+   * must hold `mobile.read`, the notification must be about a run, and that run must be one the
+   * device's own scope reads. Nothing of the notification is sent; the feed derives a collection,
+   * a run id and a position from it (mobile-watch.ts).
+   */
+  async allowsMobileInvalidation(
+    principal: Principal,
+    method: string,
+    params: Record<string, unknown>,
+  ): Promise<boolean> {
+    if (!principal.device || !holdsMobile(principal, "mobile.read")) return false;
+    if (!RUN_NOTIFICATIONS.has(method) || typeof params.runId !== "string") return false;
+    return this.runs.allows(principal, params.runId, "read");
+  }
+
   /** Authorize and project for this recipient, without changing a shared frame or stored event. */
   async projectNotification(
     principal: Principal,
@@ -969,6 +1008,10 @@ export class Authorizer {
     runId: string | undefined,
     meta: RequestMeta,
   ): Promise<"replay" | "silent"> {
+    if (principal.device) {
+      this.deny(principal, meta, "subscribe", undefined, "AUTH_FORBIDDEN", "device-audience");
+      throw authForbidden();
+    }
     if (runId === undefined) return "replay";
     if (!holds(principal, "runs.read")) {
       this.deny(principal, meta, "subscribe", { runId }, "AUTH_FORBIDDEN", "missing-permission:runs.read");
@@ -1079,6 +1122,7 @@ function operationTarget(
       "operator.reconcileAdmission",
       "operator.cancel",
       "operator.answer",
+      "operator.commandStatus",
       "operator.continueRun",
       "operator.continuation",
       "operator.reconcileContinuation",
