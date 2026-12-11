@@ -24,6 +24,10 @@
  * by the tool's own schema; the target comes from discovery and the idempotency key from the action
  * id (`coordinatorIdempotencyKey`), never from the agent; and the call goes through the guarded
  * method table with `via` (`CoordinatorExecute`), where every scope and ownership check applies.
+ * The approval's `executeBy` is carried to the dispatch: asked after the gateway's own awaits and
+ * again inside the guarded table immediately before the handler, so a slow append, discovery or
+ * read can never start the effect after it (refused there, with nothing attempted). An answer that
+ * does not fit the tool's contract is recorded `unknown`, never `ok`, and never made again.
  * An answer to an input is refused when that input is a permission ask, read from this daemon's own
  * record, at the proposal and again at the call (and `inputs.answer` refuses it a third time,
  * at the receiving side, for any call that carries a coordinator `via`).
@@ -94,13 +98,28 @@ export function coordinatorIdempotencyKey(actionId: string): string {
 /**
  * Makes one approved call as `approver`'s current credential (not narrowed: an approval is the
  * approver's own call), through the guarded method table, bound with `via`. Throws the refusal.
+ * `due` is asked last, synchronously, immediately before the method's handler is invoked: when it
+ * answers false (the approval's `executeBy` has passed) the call throws `CoordinatorDispatchLapsed`
+ * and the handler is never reached.
  */
 export type CoordinatorExecute = (
   approver: MutationActor,
   method: string,
   params: unknown,
   via: CoordinatorVia,
+  due: () => boolean,
 ) => Promise<unknown>;
+
+/**
+ * An approved call refused at dispatch because its approval's `executeBy` had passed: thrown before
+ * the method's handler is invoked, so no effect was attempted.
+ */
+export class CoordinatorDispatchLapsed extends Error {
+  override readonly name = "CoordinatorDispatchLapsed";
+  constructor() {
+    super("the approval lapsed before the call was dispatched");
+  }
+}
 
 /**
  * Whether `actor`'s credential is still the one in force and holds `coordinator.use` and the
@@ -154,10 +173,17 @@ export interface GatedCall {
   method: string;
 }
 
-/** What an approved call came to. `made` says whether the method was reached at all. */
+/**
+ * What an approved call came to. `made` says whether the method was reached at all. `unknown`: the
+ * method was reached and answered, but its answer did not fit the tool's contract, so the effect is
+ * unconfirmed: never reported `ok`, and never made again.
+ */
 export interface ExecutedAnswer {
-  outcome: "ok" | "failed";
-  /** False when the call was refused before it reached the method (no longer offered, bad arguments). */
+  outcome: "ok" | "failed" | "unknown";
+  /**
+   * False when the call was refused before it reached the method (no longer offered, bad arguments,
+   * the approval lapsed at dispatch): no effect was attempted.
+   */
   made: boolean;
   result?: unknown;
   resultDigest?: string;
@@ -507,9 +533,20 @@ export class CoordinatorGateway {
   /**
    * Make an approved action's call as `approver`, with every check made again now: the tool is still
    * offered to the approver, the approved arguments still parse, an answer is not to a permission
-   * ask. The target is discovery's and the idempotency key is derived from `via.action`. Never throws.
+   * ask, and the approval is still `due` (before its `executeBy`) once those awaits are over and again
+   * inside the guarded dispatch, immediately before the handler. The target is discovery's and the
+   * idempotency key is derived from `via.action`. Never throws.
+   *
+   * An answer that does not fit the tool's contract is `unknown`: the call was made and may have had
+   * its effect, but nothing verified says so, so it is neither `ok` nor `failed`.
    */
-  async execute(approver: MutationActor, name: string, args: unknown, via: CoordinatorVia): Promise<ExecutedAnswer> {
+  async execute(
+    approver: MutationActor,
+    name: string,
+    args: unknown,
+    via: CoordinatorVia,
+    due: () => boolean,
+  ): Promise<ExecutedAnswer> {
     const key = coordinatorIdempotencyKey(via.action);
     const refused = (code: string, message: string): ExecutedAnswer => ({
       outcome: "failed",
@@ -544,23 +581,35 @@ export class CoordinatorGateway {
         ...(takesTarget(tool) ? { target: discovery.target } : {}),
         ...(takesRetry(tool) ? { retry: { idempotencyKey: key } } : {}),
       };
+      // Discovery and the permission-ask read took time: the deadline is asked again now, and once
+      // more inside the guarded dispatch (`due`), immediately before the handler.
+      if (!due()) return refused("lapsed", "the approval lapsed before the call was dispatched");
       made = true;
-      const raw = await execute(approver, tool.method, input, via);
+      const raw = await execute(approver, tool.method, input, via, due);
       const safe = tool.output.safeParse(raw);
-      const result = safe.success ? safe.data : undefined;
+      if (!safe.success)
+        // The call was made and answered, but its answer is not a receipt anyone can verify: the
+        // effect may have happened, so it is unconfirmed, under the key it was made with.
+        return {
+          outcome: "unknown",
+          made,
+          refs: [],
+          receipt: key,
+          code: "receipt-malformed",
+          message: "the daemon's answer did not fit the tool's contract; the outcome is unconfirmed",
+        };
       return {
         outcome: "ok",
         made,
-        ...(result !== undefined
-          ? { result, resultDigest: coordinatorDigest(result), refs: resultRefs(result) }
-          : { refs: [] }),
+        result: safe.data,
+        resultDigest: coordinatorDigest(safe.data),
+        refs: resultRefs(safe.data),
         receipt: receiptOf(raw, key),
-        // The call was made and answered; only its answer did not fit the contract.
-        ...(safe.success
-          ? {}
-          : { code: "PROTOCOL_MESSAGE", message: "the daemon's answer did not fit the tool's contract" }),
       };
     } catch (error) {
+      // Refused inside the guarded dispatch, before the handler: nothing was attempted.
+      if (error instanceof CoordinatorDispatchLapsed)
+        return refused("lapsed", "the approval lapsed before the call was dispatched");
       const code = errorCode(error);
       return {
         outcome: "failed",

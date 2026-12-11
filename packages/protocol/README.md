@@ -1167,8 +1167,10 @@ approver, rechecking the approver's current credential, `coordinator.use` and th
 permission at the call, under an idempotency key derived from the action id, and only after the
 approval and the call's start are durably journaled. Runs it starts are the approver's; their
 events carry `actor.via: { coordinator, action }`. A pending action expires (24 hours by default)
-into `expired`, never a yes; a call a restart left without an answer is recorded `unknown`, never
-made again. Permission asks are never answered through it.
+into `expired`, never a yes; a call a restart left without an answer, or whose answer did not fit
+the tool's contract (`receipt-malformed`), is recorded `unknown`, never made again. An approval
+whose `executeBy` passes before the call reaches its handler is refused there: `failed`
+(`lapsed`) with `attempted: false` on the action view, nothing attempted. Permission asks are never answered through it.
 
 **Run tools and the admit field (2.87, #1893).** The tools that start or change runs
 (`start_workflow`, `submit_request`, `cancel_run`, `continue_run`, `resume_run`,
