@@ -198,8 +198,9 @@ the action gate (#1885) decides them.
 
 The registry's workflow draft tools (`create_workflow_draft`, `open_workflow_draft`,
 `edit_workflow_draft`, `review_workflow_draft`, `dry_run_workflow_draft`,
-`discard_workflow_draft`, #1891) have the `coordinator` audience: their one approval per draft is
-the coordinator gateway's (docs/daemon-security.md), so this adapter never publishes them.
+`discard_workflow_draft`, #1891) and `publish_workflow_draft` (#1892, `ask-always`) have the
+`coordinator` audience: their approvals are the coordinator gateway's (docs/daemon-security.md), so
+this adapter never publishes them.
 
 Current `orrery serve` registers the five read/preflight operations when their sources are
 available and conditionally registers all ten mutation/receipt aliases when their production

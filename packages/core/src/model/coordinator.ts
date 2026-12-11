@@ -76,6 +76,19 @@ export const COORDINATOR_BRIEF_ENTRIES_MAX = 500;
 export const COORDINATOR_BRIEF_WITHHELD_REASONS = ["authority", "scope", "turn-ended"] as const;
 export type CoordinatorBriefWithheldReason = (typeof COORDINATOR_BRIEF_WITHHELD_REASONS)[number];
 
+/**
+ * The tools a mandate never covers (ADR 0014; the registry's `ask-always` tools, #1892): an answer
+ * is always the person's own choice, and publishing a workflow changes stored configuration for
+ * every later run, so each is decided by a person, every time. The reducer refuses a mandate's
+ * approval of any of them, whatever the daemon's mandate code says.
+ */
+export const COORDINATOR_ASK_ALWAYS_TOOLS: readonly string[] = Object.freeze([
+  "respond_to_approval",
+  "revise_input",
+  "continue_run",
+  "publish_workflow_draft",
+]);
+
 /** The most bytes of arguments one action keeps, as the gateway bounds a call (64 KiB). */
 export const COORDINATOR_ACTION_ARGS_MAX = 64 * 1024;
 

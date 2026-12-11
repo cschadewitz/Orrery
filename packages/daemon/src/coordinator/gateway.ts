@@ -64,8 +64,17 @@
  * and opened again by hand, another's, or one replaced while the call waited is not covered, and
  * nothing is written. Edit, review and dry run are refused without a covering approval; discard
  * always asks.
- * The draft methods are the only ones a coordinator action may reach with the configuration grants,
- * and publishing, deleting and renaming are not among them.
+ * The draft methods are the only ones a coordinator action may reach with the configuration grants;
+ * deleting and renaming are not among them.
+ *
+ * Publishing (#1892, `publish.ts`) is an `ask-always` action that no draft approval covers. The
+ * agent names the revision and the review's token; the gateway reviews the person's draft again
+ * itself, through the draft's approval in this thread (a covered review, which writes nothing), and
+ * proposes the publish only when that review is the one the agent named. The action stores the
+ * review under `reviewed`: the diff the card shows and the approval binds. When the approved call
+ * is made, publish asks a check inside its own critical section, after its last await and before
+ * its first write: still due, the approver's current credential may still publish, and the draft is
+ * still theirs, the same draft, with the same review. Anything else writes nothing.
  *
  * What the journal keeps of a call is a digest of its arguments and result and the identifiers they
  * named (`refs`), never the bodies.
@@ -80,7 +89,13 @@
  */
 import { createHash } from "node:crypto";
 import { z } from "zod";
-import { isOrreryError, COORDINATOR_REFS_MAX, type CoordinatorVia, type MutationActor } from "@orrery/core";
+import {
+  isOrreryError,
+  COORDINATOR_ACTION_ARGS_MAX,
+  COORDINATOR_REFS_MAX,
+  type CoordinatorVia,
+  type MutationActor,
+} from "@orrery/core";
 import {
   discoveredOperations,
   isProtocolFault,
@@ -104,6 +119,7 @@ import {
   type AnswerRefusal,
 } from "./answers.js";
 import type { Permission } from "../auth/principal.js";
+import { agentPublishArgs, publishCheck, publishesDraft, publishReceipt, reviewedFor, withReview } from "./publish.js";
 import { OPERATOR_COLLECTION_PERMISSIONS } from "../operator-read-model.js";
 import {
   isCoordinatorMemoryTool,
@@ -139,11 +155,13 @@ export const COORDINATOR_ACTION_PERMISSIONS: readonly Permission[] = [
 /**
  * The only methods a coordinator action may reach with the configuration grants (`config.read`,
  * `config.write`), which are the only grants that cover workflow drafts today: the person's own
- * draft, read, made, opened, edited, reviewed, dry-run and discarded (#1891). Never publish, delete
- * or rename a workflow, and never any other configuration method.
+ * draft, read, made, opened, edited, reviewed, dry-run and discarded (#1891), and published as an
+ * always-asked action on its reviewed diff (#1892). Never delete or rename a workflow, and never any
+ * other configuration method.
  */
 export const COORDINATOR_DRAFT_METHODS: readonly string[] = [
   "workflowDrafts.get",
+  "workflowDrafts.publish",
   "workflowDrafts.create",
   "workflowDrafts.open",
   "workflowDrafts.apply",
@@ -164,7 +182,14 @@ export const COORDINATOR_DRAFT_BOUND_METHODS: readonly string[] = [
   "workflowDrafts.review",
   "workflowDrafts.dryRun",
   "workflowDrafts.discard",
+  "workflowDrafts.publish",
 ];
+
+/**
+ * The draft methods a coordinator call may never make without the effect-boundary check (#1892):
+ * the execute path refuses one that carries none, so a publish is always bound to the reviewed draft.
+ */
+export const COORDINATOR_DRAFT_CHECKED_METHODS: readonly string[] = ["workflowDrafts.publish"];
 
 /**
  * The approval that covers a workflow draft in one thread (#1891): the executed `create` or `open`
@@ -237,6 +262,8 @@ export interface CoordinatorDraftInstance {
   workflowId: string;
   owner: string;
   createdAt: string;
+  /** A publish's alone (#1892): the token of the review publish made inside its lock. */
+  reviewToken?: string;
 }
 
 /**
@@ -390,6 +417,8 @@ function takesRetry(tool: OperatorToolDefinition): boolean {
  * is the approver's own: that receipt is what lets its approval cover the draft.
  */
 function receiptOf(tool: OperatorToolDefinition, result: unknown, key: string, approver: string): string {
+  // A publish names what it published and the generation active after it (#1892).
+  if (publishesDraft(tool)) return publishReceipt(result) ?? key;
   if (tool.draftApproval === "grants") {
     const view = result as {
       workflowId?: unknown;
@@ -420,6 +449,12 @@ function receiptOf(tool: OperatorToolDefinition, result: unknown, key: string, a
 /** Whether the daemon method takes the operator target the gateway fills in (an `untargeted` one does not). */
 function takesTarget(tool: OperatorToolDefinition): boolean {
   return tool.input instanceof z.ZodObject && "target" in tool.input.shape && !untargetedOperation(tool.operation);
+}
+
+/** A call scope for a check that writes nothing: no effect for the turn's end to wait for (`begin`). */
+function reviewScope(scope: CoordinatorCallScope): CoordinatorCallScope {
+  const { begin: _begin, ...rest } = scope;
+  return rest;
 }
 
 /** A refusal's own message, one line and bounded, for a covered draft call the agent must correct. */
@@ -723,6 +758,13 @@ export class CoordinatorGateway {
       if (tool.effect !== "read") {
         if (!args || typeof args !== "object" || Array.isArray(args))
           return refuse("error", "PROTOCOL_MESSAGE", "an action's arguments are an object");
+        if (publishesDraft(tool))
+          return this.proposePublish(
+            actor,
+            tool,
+            parsed.data as { workflowId: string; expectedRevision: number; reviewToken: string },
+            scope,
+          );
         if (tool.draftApproval) {
           const covered = await this.coveredDraftCall(actor, tool, parsed.data, scope);
           if (covered) return covered;
@@ -924,6 +966,153 @@ export class CoordinatorGateway {
   }
 
   /**
+   * A publish the agent asked for (#1892): reviewed again now, as the person, through the draft's
+   * approval in this thread, and proposed with that review stored under `reviewed` only when it is
+   * the review the agent named (same revision, same token). Refused, with nothing proposed, when no
+   * approval in this thread covers the person's draft, when the draft is not the one it covers, or
+   * when the draft, the workflow or its templates changed since the agent's review. Never throws.
+   */
+  private async proposePublish(
+    actor: MutationActor,
+    tool: OperatorToolDefinition,
+    args: { workflowId: string; expectedRevision: number; reviewToken: string },
+    scope: CoordinatorCallScope | undefined,
+  ): Promise<GatewayAnswer | GatedCall> {
+    const refs = [args.workflowId];
+    const review = OPERATOR_TOOLS.find((t) => t.operation === "reviewWorkflowDraft");
+    const grant = scope?.draftGrant(args.workflowId);
+    const uncovered: GatewayAnswer = {
+      outcome: "denied",
+      code: "AUTH_FORBIDDEN",
+      message:
+        "no approved draft of this workflow in this thread, or the draft was discarded or replaced since: open_workflow_draft (or create_workflow_draft) asks the person first; then review_workflow_draft, then publish with its reviewToken",
+      refs,
+    };
+    if (!review || !scope || !grant) return uncovered;
+    // The review writes nothing, so there is no effect for a turn's end to wait for (`begin`).
+    const reviewed = await this.coveredDraftCall(
+      actor,
+      review,
+      { workflowId: args.workflowId, expectedRevision: args.expectedRevision },
+      reviewScope(scope),
+    );
+    if (!reviewed) return uncovered;
+    if (reviewed.outcome !== "ok")
+      return {
+        outcome: reviewed.outcome,
+        ...(reviewed.code !== undefined ? { code: reviewed.code } : {}),
+        message: reviewed.message ?? "the draft could not be reviewed; nothing was proposed",
+        refs,
+      };
+    const result = reviewed.result as { revision?: unknown; reviewToken?: unknown };
+    if (result.revision !== args.expectedRevision || result.reviewToken !== args.reviewToken)
+      return {
+        outcome: "error",
+        code: "CONFIG_STALE",
+        message:
+          "CONFIG_STALE: the draft, the workflow or the templates it brings changed since that review, or the token is not this draft's review. Call review_workflow_draft again, read the new diff, and publish with its reviewToken. Nothing was proposed.",
+        refs,
+      };
+    const stored = withReview({ ...args }, reviewed.result, grant.createdAt);
+    if (!stored)
+      return { outcome: "error", code: "PROTOCOL_MESSAGE", message: "the daemon returned an invalid review", refs };
+    if (new TextEncoder().encode(JSON.stringify(stored.args)).length > COORDINATOR_ACTION_ARGS_MAX)
+      return {
+        outcome: "denied",
+        code: "PUBLISH_IN_APP",
+        message:
+          "this diff is too large for an approval card; the person can publish the draft in the workflow editor instead. Nothing was proposed.",
+        refs,
+      };
+    if (tool.effect === "read") return uncovered;
+    return { outcome: "gated", tool: tool.name, effect: tool.effect, method: tool.method, args: stored.args };
+  }
+
+  /**
+   * Make an approved publish (#1892) as `approver`: only from the review the person approved, and
+   * only if publish's effect-boundary check finds, inside its lock, that the approval is still due,
+   * the approver may still publish, and the draft is the same draft with the same review. A refused
+   * check writes nothing (`made: false`). A publish that answered without asking the check was not
+   * bound to the review, so its outcome is `unknown`, never `ok`. Never throws.
+   */
+  private async executePublish(
+    approver: MutationActor,
+    tool: OperatorToolDefinition,
+    record: Record<string, unknown>,
+    call: { workflowId: string; expectedRevision: number; reviewToken: string },
+    via: CoordinatorVia,
+    due: () => boolean,
+    key: string,
+  ): Promise<ExecutedAnswer> {
+    const refused = (code: string, message: string): ExecutedAnswer => ({
+      outcome: "failed",
+      made: false,
+      refs: [call.workflowId],
+      receipt: key,
+      code,
+      message,
+    });
+    const execute = this.options.execute!;
+    const reviewed = reviewedFor(record, call);
+    if (!reviewed)
+      return refused("NOT_EXECUTABLE", "the approved publish carries no review of this draft; nothing was published");
+    if (!due()) return refused("lapsed", "the approval lapsed before the call was dispatched");
+    // What the effect-boundary check came to: whether it was asked, and why it refused, if it did.
+    const boundary: { checked: boolean; refusal?: { code: string; message: string } } = { checked: false };
+    const check: CoordinatorDraftCheck = (draft) => {
+      boundary.checked = true;
+      const refusal = publishCheck(reviewed, approver.principalId, draft, {
+        due: due(),
+        mayPublish: this.mayCover(approver, tool),
+      });
+      if (refusal) {
+        boundary.refusal = refusal;
+        throw new Error(refusal.message);
+      }
+    };
+    let raw: unknown;
+    try {
+      raw = await execute(approver, tool.method, { ...call }, via, due, check);
+    } catch (error) {
+      // The check refused before publish wrote anything.
+      if (boundary.refusal) return refused(boundary.refusal.code, boundary.refusal.message);
+      if (error instanceof CoordinatorDispatchLapsed)
+        return refused("lapsed", "the approval lapsed before the call was dispatched");
+      const code = errorCode(error);
+      return {
+        outcome: "failed",
+        // A guard refusal is decided before the method runs.
+        made: !DENIALS.has(code),
+        refs: [call.workflowId],
+        receipt: key,
+        code,
+        message: DENIALS.has(code) ? "Orrery refused the call for the approver" : "Orrery refused the call",
+      };
+    }
+    const safe = tool.output.safeParse(raw);
+    const checked = boundary.checked;
+    if (!checked || !safe.success)
+      return {
+        outcome: "unknown",
+        made: true,
+        refs: [call.workflowId],
+        receipt: key,
+        code: checked ? "receipt-malformed" : "unbound",
+        message: checked
+          ? "the daemon's answer did not fit the tool's contract; the outcome is unconfirmed"
+          : "publish answered without checking the reviewed draft; the outcome is unconfirmed",
+      };
+    return {
+      outcome: "ok",
+      made: true,
+      result: safe.data,
+      resultDigest: coordinatorDigest(safe.data),
+      refs: [...new Set([call.workflowId, ...resultRefs(safe.data)])],
+      receipt: receiptOf(tool, raw, key, approver.principalId),
+    };
+  }
+
+  /**
    * Make an approved action's call as `approver`, with every check made again now: the tool is still
    * offered to the approver, the approved arguments still parse, an answer is not to a permission
    * ask, and the approval is still `due` (before its `executeBy`) once those awaits are over and again
@@ -965,12 +1154,23 @@ export class CoordinatorGateway {
       if (!tool || !discovery)
         return refused("AUTH_FORBIDDEN", "the approver may no longer make this call, or it is no longer offered");
       const record = args && typeof args === "object" && !Array.isArray(args) ? (args as Record<string, unknown>) : {};
-      // The agent's call: for an answer, without the daemon's snapshot of the input it answers.
-      const call = answersInput(tool) ? agentArgs(record) : record;
+      // The agent's call: for an answer, without the daemon's snapshot of the input it answers; for a
+      // publish, without the daemon's review.
+      const call = answersInput(tool) ? agentArgs(record) : publishesDraft(tool) ? agentPublishArgs(record) : record;
       const always = answersInput(tool) ? alwaysRefusal(call) : undefined;
       if (always) return refusedFor(always);
       const parsed = modelInput(tool).safeParse(call);
       if (!parsed.success) return refused("PROTOCOL_MESSAGE", "the approved arguments no longer fit the tool");
+      if (publishesDraft(tool))
+        return await this.executePublish(
+          approver,
+          tool,
+          record,
+          parsed.data as { workflowId: string; expectedRevision: number; reviewToken: string },
+          via,
+          due,
+          key,
+        );
       if (answersInput(tool)) {
         // Every check of the proposal again, against the input as it stands now, and the input the
         // person approved must be that input: a changed, re-asked or closed one is never answered.

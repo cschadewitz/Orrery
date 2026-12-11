@@ -21,9 +21,18 @@
  *   false, so one action is never said twice at once.
  */
 import { useCallback, useId, useLayoutEffect, useRef, useState, type JSX } from "react";
-import { Button, Card, ObjectId, Text, Time, textClass } from "../ui/index.js";
+import { Button, Card, ObjectId, Text, Time, textClass, unit } from "../ui/index.js";
 import { MachineText } from "../ui/object-id.js";
-import { ARG_ROWS_MAX, actionQuestion, argRows, mirroredInput, type BoundCoordinatorAction } from "./actions-model.js";
+import { useMemo } from "react";
+import { diffText, gutterFor } from "../artifacts/diff.js";
+import {
+  ARG_ROWS_MAX,
+  actionQuestion,
+  cardRows,
+  mirroredInput,
+  reviewedPublish,
+  type BoundCoordinatorAction,
+} from "./actions-model.js";
 import type { CardFocus } from "./use-card-focus.js";
 
 export interface ActionCardProps {
@@ -84,7 +93,8 @@ export function ActionCard({
   }, [id, leaving]);
   const [note, setNote] = useState("");
   const noteId = useId();
-  const rows = action.args ? argRows(action.args) : [];
+  const rows = cardRows(action);
+  const reviewed = reviewedPublish(action);
   const shown = rows.slice(0, ARG_ROWS_MAX);
   const input = mirroredInput(action);
   const question = actionQuestion(action);
@@ -94,7 +104,9 @@ export function ActionCard({
       ? "Proposed without its arguments: it cannot run. Deny it, or let it expire."
       : mismatch
         ? "The thread and the action list disagree about this action. Read it again before approving."
-        : undefined);
+        : reviewed === "invalid"
+          ? "This publish carries no diff this app can show. Deny it, or let it expire."
+          : undefined);
   const decide = (decision: "approve" | "deny") => {
     focus?.deciding(id);
     onDecide(action, decision, note);
@@ -148,6 +160,7 @@ export function ActionCard({
               )}
             </div>
           )}
+          {reviewed !== undefined && reviewed !== "invalid" && <ReviewedDiff reviewed={reviewed} />}
           {action.args === undefined ? (
             <Text style="caption" as="p">
               The daemon has no arguments for this action.
@@ -226,5 +239,39 @@ export function ActionCard({
         </figure>
       )}
     </div>
+  );
+}
+
+/**
+ * The diff a publish would make (#1892), drawn from the review the daemon stored in the action's
+ * arguments: the published file and exactly the bytes publish writes, as text, gutters and all. It
+ * is part of what the approval binds, so it is inside the card.
+ */
+function ReviewedDiff({
+  reviewed,
+}: {
+  reviewed: { workflowId: string; baseVersion: string; nextVersion: string; baseText: string; text: string };
+}): JSX.Element {
+  const diff = useMemo(() => diffText(reviewed.baseText, reviewed.text), [reviewed]);
+  const creates = reviewed.baseText === "";
+  return (
+    <figure className="orrery-coord-action__review" aria-label="The reviewed diff it would publish">
+      <figcaption className={textClass("caption")}>
+        {creates
+          ? `Creates ${reviewed.workflowId} at v${reviewed.nextVersion}: ${unit(diff.added, "added")}.`
+          : `${reviewed.workflowId} v${reviewed.baseVersion} to v${reviewed.nextVersion}: ${unit(diff.added, "added")}, ${unit(diff.removed, "removed")}. Runs already started keep v${reviewed.baseVersion}.`}
+      </figcaption>
+      <pre className={`orrery-coord-action__diff ${textClass("mono-log")}`}>
+        {diff.coarse && "The files are too far apart to line up; this is the whole new file.\n"}
+        {diff.lines.map((line, index) => (
+          <span
+            key={index}
+            className={`orrery-diff__line${line.op === "add" ? " orrery-diff__line--add" : line.op === "del" ? " orrery-diff__line--del" : ""}`}
+          >
+            {`${gutterFor(line.op)} ${line.text}\n`}
+          </span>
+        ))}
+      </pre>
+    </figure>
   );
 }

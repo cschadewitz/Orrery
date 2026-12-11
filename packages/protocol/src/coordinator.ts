@@ -439,10 +439,40 @@ export const CoordinatorActionDetailViewSchema = CoordinatorActionViewSchema.ext
    * answers as the daemon read it: the question, options or form, live turn or revision boundary,
    * its Attention link (`orrery://gate/<inputId>`), the agent's answer as `suggested`, and a
    * fingerprint the call is checked against (#1889). Not part of the call the daemon makes.
+   * A publish's (`publish_workflow_draft`) hold, under `reviewed`, the review the daemon made of
+   * the draft when the action was proposed (`CoordinatorReviewedPublishSchema`, #1892): the diff
+   * the card shows and the approval binds.
    */
   args: z.record(z.string(), z.unknown()).optional(),
 });
 export type CoordinatorActionDetailView = z.infer<typeof CoordinatorActionDetailViewSchema>;
+
+/** The key of a publish action's arguments that holds the daemon's review of the draft (#1892). */
+export const COORDINATOR_REVIEWED_KEY = "reviewed";
+
+/**
+ * The review a `publish_workflow_draft` action stores beside the agent's arguments (#1892): the
+ * daemon's own review of the person's draft at the revision and token the agent named, read as the
+ * person when the action was proposed. The card draws the diff from `baseText` to `text` (exactly
+ * the bytes publish writes); the approval binds all of it by `argsDigest`; the call is refused
+ * unless publish, inside the draft's lock, finds this same draft (`draftCreatedAt`) with this same
+ * review (`reviewToken`, which binds the revision, the workflow file, the written bytes and the
+ * templates). Data the daemon read, never the agent's words.
+ */
+export const CoordinatorReviewedPublishSchema = z.strictObject({
+  workflowId: z.string().min(1),
+  revision: z.number().int().nonnegative(),
+  /** Which draft it is: the person's draft made at this time (a discarded and re-made one differs). */
+  draftCreatedAt: z.string().min(1),
+  baseVersion: z.string(),
+  nextVersion: z.string(),
+  /** The published file now; empty for a workflow publish will create. */
+  baseText: z.string(),
+  /** Exactly the bytes publish will write. */
+  text: z.string(),
+  reviewToken: z.string().min(1).max(128),
+});
+export type CoordinatorReviewedPublish = z.infer<typeof CoordinatorReviewedPublishSchema>;
 
 export const CoordinatorActionsListParamsSchema = z
   .object({

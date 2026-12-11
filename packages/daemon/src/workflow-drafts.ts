@@ -143,6 +143,11 @@ export interface DraftInstance {
   workflowId: string;
   owner: string;
   createdAt: string;
+  /**
+   * For a publish alone (#1892): the token of the review publish made inside the lock, from the
+   * draft, the workflow file and the templates as they are then: what a covered publish binds to.
+   */
+  reviewToken?: string;
 }
 
 /** Who is asking, and the two authority checks the guard hands every configuration method. */
@@ -156,7 +161,8 @@ export interface DraftCaller {
    * for a call that writes nothing, with the very record its answer is made from), with the
    * caller's draft as it is then, or undefined when there is none. It throws to refuse, and then
    * nothing is written. Create and open never make a draft under it: with no draft there is
-   * nothing it covers.
+   * nothing it covers. A coordinator's approved publish (#1892) carries one too, asked before the
+   * first write with the review publish made in the lock (`reviewToken`).
    */
   instance?: (draft: DraftInstance | undefined) => void;
 }
@@ -439,6 +445,10 @@ export class WorkflowDraftService {
 
         const previousLayout = await readBounded(layoutPath).catch(missingAsUndefined);
         const layoutText = layoutFileText(params.workflowId, record.layout);
+        // The effect boundary (#1892): nothing is awaited between this check and the first write. A
+        // coordinator's publish is refused here unless this is still the draft and the review the
+        // person approved, and they may still make it; then nothing is written.
+        caller.instance?.({ ...instanceOf(record), reviewToken: review.reviewToken });
         /* What this attempt has written, so a failure at any later step undoes exactly that,
            and only while the bytes on disk are still the ones it wrote: a file somebody else
            has replaced since is theirs. The draft is kept until activation succeeds, so a

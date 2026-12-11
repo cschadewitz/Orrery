@@ -16,6 +16,9 @@
 import {
   COORDINATOR_ACTIONS_DECIDE_METHOD,
   COORDINATOR_ACTIONS_LIST_METHOD,
+  COORDINATOR_REVIEWED_KEY,
+  CoordinatorReviewedPublishSchema,
+  type CoordinatorReviewedPublish,
   type CoordinatorActionDetailView,
   type CoordinatorActionView,
   type CoordinatorThreadView,
@@ -78,11 +81,40 @@ const TOOL_WORDS: Readonly<Record<string, string>> = {
   continue_run: "Continue a run",
   reconcile_continuation: "Reconcile a continuation",
   revise_input: "Revise a waiting input",
+  publish_workflow_draft: "Publish a workflow",
 };
+
+/** The tool whose card draws the reviewed diff it would publish (#1892). */
+const PUBLISH_TOOL = "publish_workflow_draft";
 
 /** The card's question: what the action would do, in the app's words. */
 export function actionQuestion(action: Pick<CoordinatorActionView, "tool">): string {
   return TOOL_WORDS[action.tool] ?? `Call ${action.tool}`;
+}
+
+/**
+ * What a publish action would publish (#1892): the daemon's review stored beside the agent's
+ * arguments, from which the card draws the diff. `undefined` for any other action; `invalid` for a
+ * publish whose review is missing or does not parse, which the card does not offer for approval.
+ */
+export function reviewedPublish(
+  action: Pick<CoordinatorActionDetailView, "tool" | "args">,
+): CoordinatorReviewedPublish | "invalid" | undefined {
+  if (action.tool !== PUBLISH_TOOL || action.args === undefined) return undefined;
+  const parsed = CoordinatorReviewedPublishSchema.safeParse(action.args[COORDINATOR_REVIEWED_KEY]);
+  return parsed.success ? parsed.data : "invalid";
+}
+
+/**
+ * The rows a card draws beside a publish's diff: every argument but the two texts the diff shows.
+ * Any other action's rows are all of its arguments.
+ */
+export function cardRows(action: Pick<CoordinatorActionDetailView, "tool" | "args">): ArgRow[] {
+  const rows = action.args ? argRows(action.args) : [];
+  const reviewed = reviewedPublish(action);
+  if (reviewed === undefined || reviewed === "invalid") return rows;
+  const drawn = new Set([`${COORDINATOR_REVIEWED_KEY}.baseText`, `${COORDINATOR_REVIEWED_KEY}.text`]);
+  return rows.filter((row) => !drawn.has(row.path));
 }
 
 /** One argument as a card shows it. */
