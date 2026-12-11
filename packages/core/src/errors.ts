@@ -98,7 +98,8 @@ export type OrreryErrorCode =
   /**
    * A durable inbox (store `durable-inbox.ts`) refused a write or could not replay its log: an id,
    * key or body it does not accept, a record over its size bound, a cursor moved past the end, or
-   * a stored log that is not valid. `details.reason` says which; nothing was written.
+   * a stored log that is not valid, or a log at its size bound. `details.reason` says which; the
+   * refused write appended nothing.
    */
   | "INBOX_INVALID"
   | "DEPENDENCY_CYCLE"
