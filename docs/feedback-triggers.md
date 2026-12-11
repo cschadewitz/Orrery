@@ -4,14 +4,13 @@ This page is for contributors building the feature and for reviewers. It describ
 will pick up a pull request review on an enrolled GitHub repository and address it without a
 person starting, approving or publishing the run.
 
-**Status: incubating, not a certified guard, and not wired end to end in `orrery serve`.**
-Everything is behind the incubating flag `feedback-triggers` (tracking issue #1852) and is off
-unless the process runs with `ORRERY_INCUBATING=feedback-triggers`. With the flag on,
-`orrery serve` polls enrolled repositories into the intake journal (the poller row below) and
-does nothing else with them: the batcher, dispatcher, recovery sweep and publisher are built and
-tested, and the acceptance tests compose them (see "Acceptance evidence"), but `serve` does not
-start them yet. Even composed, no batch is ever published: every push is held (see "Limits"). The
-design may change before the flag is promoted.
+**Status: incubating, and not a certified guard.** Everything is behind the incubating flag
+`feedback-triggers` (tracking issue #1852) and is off unless the process runs with
+`ORRERY_INCUBATING=feedback-triggers`. With the flag on, `orrery serve` (not `--read-only`, with
+an auth directory) runs the intake poller and, beside it, the batcher, dispatcher, recovery sweep
+and publishing sweep (the "Daemon" row below). They hold no lease and do nothing while no
+repository is enrolled. No batch is ever published: every push is held (see "Limits"). The design
+may change before the flag is promoted.
 
 This page replaces the architecture note on the `codex/triggered-workflows-proposal` branch
 (`docs/preparation/triggered-workflows/architecture.md`). That note stays on its branch as history.
@@ -107,6 +106,7 @@ workspace), not part of v1.
 | Intake journal | The ninth store seam, `IntakeJournal` on `DurableInbox` ([store contracts](contracts/store-contracts-v1.md#9-intake-journal-intakejournal-incubating-flag-feedback-triggers)). The payload is synced first, then the record, then the checkpoint. A record is unique on `(repositoryId, bindingId, kind, nativeId, contentDigest)`, so each binding of a repository keeps its own observations and baseline. Reviewer text lives only in protected storage. Reader paths never write. |
 | Reconciler | `reconcileRepository` in `@orrery/integrations/github` scans one repository once. It refuses a binding without a baseline. It reads the repository by id and stops with `repository-mismatch` if the name changed. It skips fork pull requests, and drops items from accounts that are not enrolled reviewers without journaling them. It routes each observation **before** journaling it, through an injected router (the engine's, which must fail closed): only what the router accepts is journaled `accepted`, with its payload; the rest is `suppressed` with the router's reason, or dropped. So a consumer of `accepted` rows never sees one whose routing is not already in the same record; the verdict is recorded once per observation. An edit is a new observation, a dismissal (of a review, or of an inline comment's review) is `suppressed` with `review-dismissed`, an inline comment whose review was not read as submitted is skipped until it is, and text over 64 KiB is `suppressed` with `batch-too-large`. An item is tombstoned as `event-deleted` only when it is missing from a list that was read in full. A list over its bound or a failed request implies nothing, and the scan then writes no checkpoint. A checkpoint follows the generation read before the scan began, so a scan that another one overtook is refused instead of writing over a newer checkpoint. |
 | Poller | `FeedbackIntakePoller` in `@orrery/integrations/github`, started by `orrery serve` only with the flag on, when it may write its store and has an auth directory. It holds the `feedback-intake` lease, so a second daemon on the store stands by. Each holding of the lease is a tenure: a scan captures it, and takes a repository's journal fence, writes a journal record, or enables or suspends a binding only inside the lease store's exclusion for that tenure (`withOwnership`), held from the proof that the tenure is still current until the write is durable, so no takeover comes between the two. The lock order is the lease store's, then the journal's; the journal's guard checks only the process's own view of the tenure. A worker whose tenure ended while it waited (a token lookup, a request) takes no fence and commits nothing, and its requests in flight are aborted. Every 60 seconds with jitter it scans at most 10 due enabled or enrolling bindings, round-robin. An enrolling binding gets its baseline and is then enabled. The source token is checked per request, for the binding's trigger principal, with the transport's endpoint as the destination and the transport scoped to the binding's repository. Before anything is journaled `accepted`, the engine's router decides on the binding as the store has it now; a binding gone or at another revision suppresses. Orrery's own comments are not yet known to the router here (the effect outbox is not wired), which is safe only while conversation comments are not read. A rate limit waits for the provider's retry time; other failures back off exponentially up to 30 minutes. A renamed repository, or an enabled binding whose journal has no baseline, suspends the binding. Each binding's health (state, reason, last scan, last complete scan, next scan, failures, counts, saturation) is kept in memory; nothing reads it over the protocol yet. The batcher's journal cursor is written through the poller (`advanceCursor`), the same way: inside the current tenure, with its journal fence for the repository, so a daemon that does not poll a source moves no cursor on it (`REVISION_STALE`, `fenced`). One tenure takes each repository's fence once, so a scan and a cursor write never replace each other's. |
+| Daemon | `startFeedbackTriggers` (`packages/cli/src/feedback-pipeline.ts`), from `orrery serve`: the poller, and the stages after it on the same token service, journal and binding store (`createFeedbackPipeline`). Every 30 seconds, while this process holds the `feedback-dispatch` lease and no other live process polls the store, it runs the batcher and the dispatcher for each enabled binding of the workspace, then one recovery sweep and one publishing sweep. Each holding of the lease takes the next lane fence from a durable counter (`<store>/feedback/dispatch.json`), so a daemon that lost the lease writes no lane its successor wrote, and fences each repository's effect outbox for that holding. Reads and the summary comment use the binding's own tokens, read for its trigger principal at each request. The publish token is never given to git: no push is sent in v1, so reading an open push's remote uses no credential. Lanes, batches and intents are under `<store>/feedback`, outboxes under `<store>/effects`, and the comment tag key is `auth/feedback-effect-key` (32 bytes, created once, never replaced). A binding's failure is logged by id and leaves the others to run. Incubating; not a certified guard. |
 | Router | A pure function with a rule version. It returns accept, suppress or drop, each with a reason code. |
 | Lane and batch | One lane per `(workspaceId, repositoryId, prNumber)`. A lane is written only by compare-and-swap under the dispatcher lease's fence. A sealed batch cannot change, and its id is the digest of its content. Feedback that arrives during a run goes to the next batch. If the head moves before admission, the batch is superseded. |
 | Dispatch | The intent (the exact admission command and an idempotency key from the batch id) is persisted before the call. A replay gets the original admission back. The launch vars must name the intent's own batch, repository and pull request. An unknown outcome keeps the lane occupied with its batch (`uncertain`), and no timeout frees it. A claim that a later pass finds still unfinished under the key (a daemon killed mid-admission) is left `uncertain` for the recovery sweep, which reconciles the original admission and never admits another. |
@@ -130,9 +130,11 @@ as the Codex app-server driver's stand-in (its `command/exec` runs only on a ste
 The end-to-end tests (`packages/cli/test/feedback-acceptance-1852.test.ts`) compose the shipped
 components over one store directory, the way a daemon would
 (`packages/cli/test/feedback-pipeline-fixture.ts`): the intake poller `serve` starts, then the
-batcher, the dispatcher with in-process admission as the trigger principal on the production
-`AdmissionRetryModel`, the shipped `address-feedback` workflow in an owned root worktree, the
-recovery sweep and the publishing sweep.
+stages after it as `serve` composes them (`createFeedbackPipeline`: the batcher, the dispatcher
+with in-process admission as the trigger principal on the production `AdmissionRetryModel`, the
+recovery sweep and the publishing sweep), and the shipped `address-feedback` workflow in an owned
+root worktree. The fixture injects only the fake provider's endpoint and push remote, the token
+values, a skewed clock, the lane fence of each daemon, and observers at the named crash points.
 
 | Case | What is asserted |
 | --- | --- |
@@ -193,8 +195,10 @@ the token grant reads no token, so its source is blocked with nothing journaled.
 
 What this evidence is not: it does not exercise the real Codex app-server binary (that is the
 optional real-driver job in the plan), it does not prove GitHub's own handling of the push lease
-or of conditional requests (that needs the optional live canary), and it does not show that
-`orrery serve` composes the stages after intake, because it does not yet.
+or of conditional requests (that needs the optional live canary), and it does not run the
+`orrery serve` process itself: it runs the composition `serve` starts
+(`packages/cli/test/feedback-pipeline-2152.test.ts` covers the flag, idling without an enrolled
+repository, standing by, and the lane fence counter).
 
 ## Operator visibility
 
@@ -248,9 +252,8 @@ because a trigger blocks no run.
 
 ## Promotion
 
-Not yet. Before the flag can leave incubating, `orrery serve` must compose the stages after intake,
-the failure matrix (a crash at each boundary, revocation, two daemons on one store) must pass on
-that composition, and verify inputs must be bound independently so that a push can be published
+Not yet. Before the flag can leave incubating, the failure matrix (a crash at each boundary,
+revocation, two daemons on one store) must keep passing on the composition `serve` runs, and verify inputs must be bound independently so that a push can be published
 at all. Then one
 pull request moves the flag to `experimental` with a warning: the profile is not a certified
 guard, and Orrery will push to your branches. It does not go to `stable` until a route is
