@@ -111,6 +111,9 @@ export const FEEDBACK_REASON_CODES = [
   "binding-not-current",
   "effect-uncertain",
   "provider-refused",
+  // The run's verify receipts and candidate are provisional (not independently bound inputs), so
+  // they are not publication authority: the push is held.
+  "verify-provisional",
 ] as const;
 export const FeedbackReasonCodeSchema = z.enum(FEEDBACK_REASON_CODES);
 export type FeedbackReasonCode = z.infer<typeof FeedbackReasonCodeSchema>;

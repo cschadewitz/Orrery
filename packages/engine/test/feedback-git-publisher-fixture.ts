@@ -3,8 +3,8 @@
  * branch, a clone that holds a candidate commit on top of the branch's head, and a push intent.
  */
 import { execFile } from "node:child_process";
-import { writeFile } from "node:fs/promises";
-import { join } from "node:path";
+import { mkdir, symlink, writeFile } from "node:fs/promises";
+import { dirname, join } from "node:path";
 import { promisify } from "node:util";
 import type { FeedbackEffectIntent } from "@orrery/core";
 import { createBareRemote, type BareRemote } from "@orrery/testing/bare-remote";
@@ -28,11 +28,19 @@ export interface PublishFixture {
   intent: FeedbackPushIntent;
 }
 
-/** A commit in `clone` on top of `parent`, changing `file`. */
-export async function commitIn(remote: BareRemote, clone: string, parent: string, file: string): Promise<string> {
+/** A commit in `clone` on top of `parent`, changing `file` (to `content`, or a symlink to `link`). */
+export async function commitIn(
+  remote: BareRemote,
+  clone: string,
+  parent: string,
+  file: string,
+  options: { content?: string; link?: string } = {},
+): Promise<string> {
   const git = async (...args: string[]) => (await exec("git", args, { cwd: clone, env: remote.env })).stdout.trim();
   await git("checkout", "-q", "--detach", parent);
-  await writeFile(join(clone, file), `${file} ${parent}\n`);
+  await mkdir(dirname(join(clone, file)), { recursive: true });
+  if (options.link !== undefined) await symlink(options.link, join(clone, file));
+  else await writeFile(join(clone, file), options.content ?? `${file} ${parent}\n`);
   await git("add", "--", file);
   await git("commit", "-q", "-m", `edit ${file}`);
   return git("rev-parse", "HEAD");
