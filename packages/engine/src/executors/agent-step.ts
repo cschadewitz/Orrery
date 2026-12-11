@@ -14,7 +14,6 @@ import { randomUUID } from "node:crypto";
 import type {
   AgentSession,
   CodeReviewTarget,
-  CommandGrant,
   HostFileSystem,
   OpenSessionSubagent,
   SessionUpdateEvent,
@@ -771,8 +770,12 @@ export async function runCommandStep(
     agent: AgentSelector;
     command: StepCommand;
     completion: CompletionPolicy;
-    /** Trusted node code only (#1852): the per-run authority for exactly this command. */
-    grant?: CommandGrant;
+    /**
+     * Trusted engine code only (a feedback trigger's prepare and verify steps, #1852): a grant
+     * for exactly `command.run` in this run, re-checked by `confirm` just before it runs, in
+     * place of a config allow rule. An ordinary command step never has one.
+     */
+    trusted?: { source: string; confirm(): Promise<boolean> };
   },
 ): Promise<AgentTurnOutcome> {
   const fail = (code: string, message: string, details: Record<string, unknown> = {}): AgentTurnOutcome => ({
@@ -788,6 +791,7 @@ export async function runCommandStep(
   const unsubscribe = session.onUpdate(recorder.handle);
   const { agent } = ctx.agents.resolve(spec.agent);
   const timeoutMs = spec.completion.timeoutMs ?? agent.turnTimeoutMs;
+  const trusted = spec.trusted;
   try {
     if (!session.runCommand)
       return fail(
@@ -814,7 +818,16 @@ export async function runCommandStep(
       result = await session.runCommand(spec.command.run, {
         signal: ctx.signal,
         ...(timeoutMs ? { timeoutMs } : {}),
-        ...(spec.grant ? { grant: spec.grant } : {}),
+        ...(trusted
+          ? {
+              trustedStep: {
+                runId: ctx.run.id,
+                argv: [...spec.command.run],
+                source: trusted.source,
+                confirm: () => trusted.confirm(),
+              },
+            }
+          : {}),
         turn: {
           runId: ctx.run.id,
           stepRunId: ctx.step.id,

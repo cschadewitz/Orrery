@@ -897,15 +897,14 @@ export function commandStepAuthority(resolved: {
 }
 
 /**
- * Whether a policy decision leaves a command step to its per-run grant (#1852,
- * `CommandOptions.grant`): any allow, or an ask with nobody to answer it. A deny, a protected
- * path, an expired or cancelled ask is never overridden.
+ * Whether a policy decision leaves a command step to its trusted grant (#1852,
+ * `CommandOptions.trustedStep`): an allow, or an ask with nobody to answer it (a granted step asks
+ * nobody). A deny, a protected path, an expired or cancelled ask, or any decision this does not
+ * know is never overridden.
  */
 export function commandGrantable(decision: string): boolean {
   return decision === "allow" || decision === "ask:no-answerer";
 }
-const sameArgv = (a: readonly string[], b: readonly string[]) =>
-  a.length === b.length && a.every((word, i) => word === b[i]);
 
 /** What is wrong with a `command/exec` answer, or undefined when it is Codex's final result. */
 export function commandExecAnswerProblem(answer: unknown): string | undefined {
@@ -4100,11 +4099,11 @@ export async function openCodexAppServerSession(opts: OpenCodexAppServerSessionO
           invocationId: randomUUID(),
           signal: asks.signal,
         };
-        const grant = options.grant;
+        // A trusted step (#1852) asks nobody and consults no judge: its grant decides, below.
+        const grant = options.trustedStep;
         const resolved = await resolvePermission(await policyForAsk(), {
           request,
           signal: asks.signal,
-          // With a per-run grant nobody is asked: the grant, not a person, answers.
           ...(opts.askPermission && !grant
             ? {
                 ask: (req: acp.RequestPermissionRequest, said?: JudgedDecision) =>
@@ -4112,19 +4111,22 @@ export async function openCodexAppServerSession(opts: OpenCodexAppServerSessionO
               }
             : {}),
           scope: evalScope,
-          ...(judged ? { judged } : {}),
+          ...(judged && !grant ? { judged } : {}),
         });
         decision = resolved.decision;
         opts.onPermission?.({ toolCallId, title, decision, ...(resolved.rule ? { rule: resolved.rule } : {}) });
         const verdict = commandStepAuthority(resolved);
         if (grant) {
-          allowed =
-            commandGrantable(resolved.decision) &&
-            !asks.signal.aborted &&
-            sameArgv(grant.argv, command) &&
-            (await grant.authorize([...command]).catch(() => false)) === true;
-          if (commandGrantable(resolved.decision)) {
-            decision = allowed ? "allow:run-grant" : "deny:run-grant";
+          // The grant stands in for an allow rule for this call only; a deny still wins. It must
+          // name this run and exactly this argv, and hold when re-checked now.
+          const denied = !commandGrantable(resolved.decision) || asks.signal.aborted;
+          const matches =
+            options.turn?.runId === grant.runId &&
+            grant.argv.length === command.length &&
+            grant.argv.every((word, index) => word === command[index]);
+          allowed = !denied && matches && (await grant.confirm().catch(() => false)) === true;
+          if (!denied) {
+            decision = allowed ? `allow:trusted-step:${grant.source}` : "trusted-step:refused";
             opts.onPermission?.({ toolCallId, title, decision });
           }
         } else if (verdict === "implicit-allow") {

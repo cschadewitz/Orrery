@@ -212,9 +212,14 @@ async function fixture(
           commands.push([...argv]);
           if (options.denied) return { outcome: "denied", decision: "deny", durationMs: 1 };
           if (options.revisedBeforeGrant) binding = { ...binding, revision: binding.revision + 1 };
-          const grant = commandOptions?.grant;
-          if (!grant || !(await grant.authorize(argv)))
-            return { outcome: "denied", decision: "deny:run-grant", durationMs: 1 };
+          const grant = commandOptions?.trustedStep;
+          if (
+            !grant ||
+            grant.runId !== commandOptions?.turn?.runId ||
+            !sameArgv(grant.argv, argv) ||
+            !(await grant.confirm().catch(() => false))
+          )
+            return { outcome: "denied", decision: "trusted-step:refused", durationMs: 1 };
           let result: { exitCode: number; stdout: string };
           try {
             result = {

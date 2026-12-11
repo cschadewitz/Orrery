@@ -5,8 +5,9 @@
  * - `custom:feedback-commands` runs the binding's own `prepare` or `verify` vectors as command
  *   steps (`runCommandStep`, #1180) in the agent's sandbox, one after another. The vectors come
  *   from the binding the run was admitted under, never from the workflow, the run's vars or the
- *   feedback. Each runs under a per-run grant (`CommandOptions.grant`): right before it runs, the
- *   run is checked again as admitted, under the same binding revision, for exactly that argv. No
+ *   feedback. Each runs under the trusted-step grant (`feedbackTrustedCommand`,
+ *   `CommandOptions.trustedStep`): right before it runs, the binding is read again through the
+ *   run as admitted, at the same revision, naming exactly that argv. No
  *   standing allow rule runs it, and a deny in the agent's policy still wins. A verify command
  *   that exits non-zero is a result, not a failure: its output is recorded, the rest are skipped,
  *   and the report says verify did not pass. A command that is refused, or a prepare that fails,
@@ -55,6 +56,7 @@ import {
   type StepContext,
 } from "../executors/types.js";
 import { CONTAINED, noFilters } from "../workspace/owned-root-worktree.js";
+import { feedbackTrustedCommand } from "./trusted-command.js";
 import {
   admittedFeedbackRun,
   FEEDBACK_REPORT_KIND,
@@ -131,8 +133,6 @@ export interface FeedbackCandidateNode extends CustomNode {
 
 const NodeFieldsSchema = z.object({ vectors: z.enum(["prepare", "verify"]), agent: AgentSelectorSchema });
 const refuse = (message: string) => new OrreryError("RUN_STATE", message);
-const sameArgv = (a: readonly string[], b: readonly string[]) =>
-  a.length === b.length && a.every((word, i) => word === b[i]);
 const vectorsOf = (binding: FeedbackBinding, vectors: "prepare" | "verify"): readonly (readonly string[])[] =>
   vectors === "prepare" ? (binding.prepare ? [binding.prepare] : []) : binding.verify;
 
@@ -246,6 +246,7 @@ export function feedbackCommandsExecutor(
         argvs: readonly (readonly string[])[],
         agent: z.infer<typeof AgentSelectorSchema>,
         revision: number,
+        bindingId: string,
         snapshot: FeedbackSnapshot | undefined;
       try {
         const fields = NodeFieldsSchema.safeParse(ctx.node);
@@ -260,6 +261,7 @@ export function feedbackCommandsExecutor(
           );
         argvs = vectorsOf(binding, vectors);
         revision = binding.revision;
+        bindingId = binding.bindingId;
         // Verify checks the snapshot's tree: the checkout must hold exactly it before anything runs.
         if (vectors === "verify") {
           ownCheckout(ctx);
@@ -282,24 +284,14 @@ export function feedbackCommandsExecutor(
             name: vectors === "verify" ? feedbackVerifyReceiptName(index) : `prepare-${index + 1}`,
           },
           completion,
-          // Per run, per command: the run as admitted, the same binding revision, exactly this argv.
-          grant: {
-            argv: [...argv],
-            authorize: async (command) => {
-              try {
-                const now = await admittedFeedbackRun(ctx, source);
-                const expected = vectorsOf(now.binding, vectors)[index];
-                return (
-                  now.binding.revision === revision &&
-                  expected !== undefined &&
-                  sameArgv(expected, argv) &&
-                  sameArgv(command, argv)
-                );
-              } catch {
-                return false;
-              }
-            },
-          },
+          // Per run, per command (B3's trusted-step grant): the binding read again through the run
+          // as admitted, at the same revision, naming exactly this argv.
+          trusted: feedbackTrustedCommand({
+            admitted: { bindingId, bindingRevision: revision },
+            role: vectors,
+            argv,
+            readBinding: async () => (await admittedFeedbackRun(ctx, source)).binding,
+          }),
         });
         if (ran.kind === "completed") {
           artifactIds.push(...ran.artifacts.map((artifact) => artifact.id));
