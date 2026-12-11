@@ -805,7 +805,8 @@ const uiBound = uiBindingHandlers({
 });
 handle("orrery:ui.data.query", (params: Parameters<typeof uiBound.dataQuery>[0]) => uiBound.dataQuery(params));
 // The person's own views (#1971): two reads, and the five choices that are theirs alone. Each is
-// the focused daemon's to allow (`ui.read`, `ui.write`) and offered only while it lists the method.
+// the focused daemon's to allow (`ui.read` for the reads, `ui.manage` for the choices) and
+// offered only while it lists the method.
 // The reads answer with the binding they ran under; each choice carries the binding its row and
 // its confirmation were shown from, and is refused before any client is touched unless that is
 // still the current connection: a choice from a screen read under another daemon or an earlier
