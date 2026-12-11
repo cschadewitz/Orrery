@@ -11,7 +11,7 @@ it("names why each route cannot host a tool-only session", () => {
     [{ id: "d", type: "orrery-daemon", profile: "r", workflow: "w" }, "orrery-daemon"],
   ] as const;
   for (const [raw, route] of routes) {
-    const refusal = toolOnlyRefusal(AgentSpecSchema.parse(raw));
+    const refusal = toolOnlyRefusal(AgentSpecSchema.parse(raw))!;
     expect(refusal.code).toBe("NOT_SUPPORTED");
     expect(refusal.details).toMatchObject({ reason: TOOL_ONLY_UNAVAILABLE, route, agentId: raw.id });
   }

@@ -3,13 +3,20 @@
  * with the scripted coordinator agent (`@orrery/testing`) behind the in-process tool transport.
  * Synthetic credentials only.
  */
-import { mkdtemp, rm, readdir } from "node:fs/promises";
+import { chmod, mkdtemp, rm, readdir, readFile, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { fileURLToPath } from "node:url";
 import { randomUUID } from "node:crypto";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { WebSocket } from "ws";
-import { AgentRegistry, LocalHost, type AgentSession, type OpenSessionOptions } from "@orrery/agents";
+import {
+  AgentRegistry,
+  LocalHost,
+  openClaudeSdkSession,
+  type AgentSession,
+  type OpenSessionOptions,
+} from "@orrery/agents";
 import { AgentSpecSchema } from "@orrery/core";
 import { SessionSlots } from "@orrery/engine";
 import { COORDINATOR_UPDATE, CoordinatorThreadResultSchema, PROTOCOL_VERSION } from "@orrery/protocol";
@@ -613,6 +620,74 @@ describe("coordinator service", () => {
       expect(call.result).toEqual(expect.objectContaining({ outcome: "denied", code: "AUTH_INVALID", refs: [] }));
       expect(call.result!.resultDigest).toBeUndefined();
     });
+
+  it.runIf(process.platform !== "win32")(
+    "hosts a turn on the Claude Agent SDK route with no tools of its own, reaching the gateway in process (#1904)",
+    async () => {
+      // The SDK stand-in as Claude Code: it uses the coordinator's list_runs, then tries Bash.
+      const standIn = fileURLToPath(new URL("../../agents/test/fixtures/claude-sdk-stand-in.mjs", import.meta.url));
+      const bin = await mkdtemp(join(tmpdir(), "orrery-coordinator-sdk-"));
+      closers.push(() => rm(bin, { recursive: true, force: true }));
+      const claude = join(bin, "claude");
+      const log = join(bin, "log.jsonl");
+      await writeFile(claude, `#!/bin/sh\nexec "${process.execPath}" "${standIn}" "$@"\n`);
+      await chmod(claude, 0o755);
+      const sdk = async (o: OpenSessionOptions) =>
+        openClaudeSdkSession({
+          agent: o.agent,
+          hostId: o.host.id,
+          cwd: o.cwd,
+          preflight: {
+            executable: claude,
+            env: {
+              PATH: process.env.PATH ?? "",
+              STAND_IN_LOG: log,
+              STAND_IN_INIT_SDK: "1",
+              STAND_IN_SCRIPT: `mcpcall ${JSON.stringify({ server: COORDINATOR_MCP_SERVER, name: "list_runs", arguments: { limit: 5 } })}`,
+            },
+          },
+          ...(o.ownTools === "none" ? { toolOnly: { servers: o.localMcpServers ?? [] } } : {}),
+          ...(o.askPermission ? { askPermission: o.askPermission } : {}),
+          ...(o.onSessionContinuity ? { onSessionContinuity: o.onSessionContinuity } : {}),
+          ...(o.resumeSessionId ? { resumeSessionId: o.resumeSessionId } : {}),
+          startupTimeoutMs: 10_000,
+          exitGraceMs: 1_000,
+        });
+      const s = await setup({ factory: sdk });
+      const threadId = await s.openThread();
+      const turnId = await s.turn(threadId);
+      const thread = await s.thread(threadId);
+      expect(thread.turns[0]).toMatchObject({ id: turnId, status: "completed" });
+      expect(thread.toolCalls).toEqual([
+        expect.objectContaining({
+          tool: "list_runs",
+          result: expect.objectContaining({ outcome: "ok", refs: expect.arrayContaining(["run-parent"]) }),
+        }),
+      ]);
+      expect(thread.messages.at(-1)).toMatchObject({ role: "agent", text: expect.stringContaining("run-parent") });
+      // Opened tool-only: Claude Code with no built-in tools, told only the gateway's server name.
+      const lines = (await readFile(log, "utf8"))
+        .trim()
+        .split("\n")
+        .map(
+          (l) =>
+            JSON.parse(l) as {
+              argv?: string[];
+              env?: Record<string, string>;
+              in?: { request?: Record<string, unknown> };
+            },
+        );
+      const start = lines.find((l) => l.argv)!;
+      expect(start.argv).toEqual(expect.arrayContaining(["--tools=", "--setting-sources=", "--strict-mcp-config"]));
+      expect(lines.find((l) => l.in?.request?.subtype === "initialize")!.in!.request!.sdkMcpServers).toEqual([
+        COORDINATOR_MCP_SERVER,
+      ]);
+      // No credential reaches Claude Code: neither person's token is in its environment or arguments.
+      const raw = JSON.stringify({ argv: start.argv, env: start.env });
+      for (const token of [s.tokens.owner, s.tokens.other]) expect(raw).not.toContain(token.split(".").at(-1)!);
+    },
+  );
+
   it("withholds a result whose owner's credential is revoked while it is being journaled", async () => {
     const s = await setup({ script: { turns: [[{ hang: true }]] } });
     const threadId = await s.openThread();

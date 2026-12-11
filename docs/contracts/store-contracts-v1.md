@@ -182,10 +182,12 @@ yet. Types and backends are in `packages/store/src/durable-inbox.ts`;
   A refused write changes no byte of the log and nothing a reader sees, whatever path it was on.
 - **Settling a tail (`settleTail`):** the only operation that makes such a record committed. It
   is authorized under the lock before any byte changes: a presented fence must be the current
-  committed one, and the `guard` is awaited. With no fence presented on a fenced inbox the guard
-  alone authorizes it, as it does `acquireFence`, so a caller taking the inbox over is not wedged;
-  the record was authorized against this same committed log by the writer that wrote it, and
-  settling adds nothing of the settler's. A record there that could not follow the log is
+  committed one, and the `guard` is awaited. On a fenced inbox a caller presenting no fence must
+  present a `guard`, and only its success authorizes the settle (a takeover, as for
+  `acquireFence`), so a caller taking the inbox over is not wedged; the record was authorized
+  against this same committed log by the writer that wrote it, and settling adds nothing of the
+  settler's. Neither a fence nor a guard on a fenced inbox is `REVISION_STALE`
+  (`reason: "fence-required"`), changing nothing; an unfenced inbox needs neither. A record there that could not follow the log is
   `INBOX_INVALID`. Its outcome is `{ settled }`: the record it made committed (newline written and
   synced), or `undefined` when there was none and nothing changed. A refused settle changes
   nothing. A writer refused with `tail-unsettled` settles and retries: a replay of its own lost
@@ -229,6 +231,39 @@ yet. Types and backends are in `packages/store/src/durable-inbox.ts`;
   new inbox (per run, per day) well before the log bound.
 - **Retention:** nothing is removed. A seam that needs compaction or purge adds it with its own
   contract.
+
+## Built on the inbox: effect outbox (`EffectOutbox`, incubating flag `feedback-triggers`)
+
+The outbox of external writes for feedback-triggered workflows (#1852), shaped so the tracker
+outbox (#350) can reuse it instead of a second ledger. It is a wrapper over a `DurableInbox`, in
+`packages/store/src/effect-outbox.ts`; `packages/store/test/conformance/effect-outbox-conformance.test.ts`
+runs on memory, file and SQLite. Nothing is wired to it yet, and it is not yet in
+`STORE_CONTRACT_VERSIONS`: it gets an entry when the publisher starts writing to it.
+
+- **Identity:** `(outboxId, effectId)`. A feedback outbox id is `github-<repositoryId>`, the
+  repository's provider id, never its name.
+- **Intent before effect:** `recordIntent` resolves only once the intent is synced. The caller makes
+  the external write after that, never before. An intent is immutable: the same intent again
+  (whatever its `createdAt`) returns the stored one with `fresh: false`; another intent under the
+  id is `RETRY_CONFLICT`.
+- **One settled outcome:** `success`, `failed` or `held`, at most once per effect, and only for a
+  stored intent of the same kind (`INBOX_INVALID`: `effect-unknown`, `effect-kind`). The same
+  outcome again (whatever its `at`) replays; another is `RETRY_CONFLICT`.
+- **Uncertain:** the first `uncertain` record is kept; later ones replay it. It does not settle the
+  effect, and it is refused once the effect is settled (`REVISION_STALE`, `effect-settled`). An
+  intent with no outcome reads as `pending`: after a crash nobody knows whether the write
+  happened, so the caller reconciles a pending effect exactly as an uncertain one, by reading the
+  provider, before any retry. A caller's `expectedSeq` is honoured on an uncertain record as on
+  any write, never replaced by a later revision; a replay of the stored marker checks the
+  caller's fence, and its `expectedSeq` unless the marker was written at that revision.
+- **Fencing, durability, storage, bounds:** the inbox's. Writes take its fence and guard;
+  `<dir>/<outboxId>.jsonl` under `effects/` on every durable backend. Reads never write.
+- **Another writer's unsettled tail:** a write the inbox refuses with `tail-unsettled` settles
+  that record through `settleTail`, under the same fence and guard (a refused settle changes
+  nothing), and is decided once more against the log that now includes it: the same record
+  replays, another conflicts, and a caller's `expectedSeq` that the settled record moved past is
+  `moved`.
+- **Retention:** nothing is removed.
 
 ## Capability matrix
 
