@@ -1,142 +1,109 @@
-# Archives the iPhone app (#477) with cloud-managed signing and uploads it to TestFlight for the
-# internal testers group. Nothing here needs a certificate, a provisioning profile or a person:
-# the App Store Connect API key lets xcodebuild create and renew the signing assets itself
-# (-allowProvisioningUpdates), and `xcodebuild -exportArchive` with apps/ios/ExportOptions.plist
-# (`destination` upload) sends the build.
+# Archives the iPhone app (#477), checks the archive, and (on main only) uploads it to TestFlight
+# for the internal testers group. Two jobs, so the macOS build is proven before any key exists:
 #
-# When it runs:
-# - on a push to main or feature/mobile-companion that touches apps/ios/ or this file;
-# - on the 3rd of every month, because a TestFlight build expires 90 days after upload. A
-#   schedule only fires from the default branch, and it builds feature/mobile-companion while
-#   that branch exists, main afterwards;
-# - by hand (workflow_dispatch), from main or feature/mobile-companion.
+# validate  No secrets, no signing, no environment. Builds an unsigned Release archive with
+#           every pinned Xcode (the one ios-app.yml tests with, and the one the upload uses),
+#           then checks the bundle id, version and build number, the Info.plist keys and the
+#           entitlements with apps/ios/scripts/archive-check.py. Fails on any mismatch and
+#           uploads the report. Runs on pull requests, on pushes to main and feature/**, and on
+#           a manual run.
+# upload    Runs after validate passes, only when the ref is refs/heads/main, and only for:
+#           - a manual run (workflow_dispatch) from main, or
+#           - a push to main while the repository variable IOS_TESTFLIGHT_AUTO_UPLOAD is `true`.
+#           Unset (the default), a push to main validates and does not upload; a manual run from
+#           main still uploads. A pull request, a feature branch or any other ref never uploads,
+#           and there is no schedule.
+#           It checks out the exact commit validate checked (github.sha of this run, never a
+#           branch name resolved again), archives it signed, runs the same archive check on the
+#           signed archive and on the App Store export, and only then uploads that export.
 #
-# Secrets, in the `ios-testflight` environment (Settings > Environments; deployment branches
-# limited to main and feature/mobile-companion, no required reviewers, no wait timer):
-# APPLE_TEAM_ID, APPLE_API_KEY_ID, APPLE_API_ISSUER and APPLE_API_KEY (the .p8, as text or as
-# base64). The names are the ones docs/RELEASING.md already uses. Until all four are set, and
-# on a ref that has no apps/ios/project.yml, the run says so in a notice and ends green.
+# Secrets, in the `ios-testflight` environment (Settings > Environments; deployment branches:
+# main only): APPLE_TEAM_ID, APPLE_API_KEY_ID, APPLE_API_ISSUER and APPLE_API_KEY (the .p8, as
+# text or as base64). Until all four are set the upload job says so in a notice and ends green.
+# The key's minimum role and the one-time owner steps are in apps/ios/README.md ("TestFlight").
 #
 # The build is internal only: `testFlightInternalTestingOnly` in ExportOptions.plist makes
-# App Store Connect refuse it for external testers and for review. One-time owner steps are in
-# apps/ios/README.md ("TestFlight").
+# App Store Connect refuse it for external testers and for review.
 #
-# The build number is `<run number>.<run attempt>`, so it rises with every run and every
-# re-run. Renaming this file restarts the run number: raise apps/ios/VERSION when that happens.
+# The build number is `<run number>.<run attempt>`, the same in both jobs of a run, so validate
+# checks the number the upload will carry. Renaming this file restarts the run number: raise
+# apps/ios/VERSION when that happens.
 name: iOS TestFlight
 
 on:
-  push:
-    branches: [main, feature/mobile-companion]
+  pull_request:
+    # claude/mobile-** lets stacked mobile PRs run before their base reaches feature/**.
+    branches: [main, "feature/**", "claude/mobile-**"]
     paths:
       - apps/ios/**
       - .github/workflows/ios-testflight.yml
-  schedule:
-    - cron: "23 6 3 * *"
+  push:
+    branches: [main, "feature/**"]
+    paths:
+      - apps/ios/**
+      - .github/workflows/ios-testflight.yml
   workflow_dispatch:
 
 permissions:
   contents: read
 
-# One upload at a time. A run in progress finishes; of the runs waiting behind it only the
-# newest is kept.
+# Pull requests cancel their older runs; pushes and manual runs queue, so an upload in progress
+# is never cut off.
 concurrency:
-  group: ios-testflight
-  cancel-in-progress: false
+  group: ios-testflight-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 env:
-  # App Store Connect accepts only builds made with the current SDK, so this is newer than the
-  # Xcode ios-app.yml pins for its simulator references.
-  XCODE_VERSION: "26.3"
+  BUNDLE_ID: com.schadewitz.orrery.companion
+  # App Store Connect accepts only builds made with the current SDK, so the upload uses a newer
+  # Xcode than the one ios-app.yml pins for its simulator references. validate builds with both.
+  UPLOAD_XCODE_VERSION: "26.3"
   # XcodeGen release, pinned by version and by the digest of its zip (as in ios-app.yml).
   XCODEGEN_VERSION: "2.44.1"
   XCODEGEN_SHA256: a2e905fb68446e9bb4008cdfe2e13e3f176d0cbcca828b71770f8e53fca91b73
-  FEATURE_BRANCH: feature/mobile-companion
 
 jobs:
-  gate:
-    name: Decide whether to upload
-    runs-on: ubuntu-24.04
-    timeout-minutes: 5
-    environment: ios-testflight
-    outputs:
-      ready: ${{ steps.decide.outputs.ready }}
-      ref: ${{ steps.ref.outputs.ref }}
-    steps:
-      - name: Pick the ref to build
-        id: ref
-        run: |
-          ref="$GITHUB_SHA"
-          if [ "$GITHUB_EVENT_NAME" = "schedule" ]; then
-            if git ls-remote --exit-code --heads \
-              "${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}.git" "$FEATURE_BRANCH" >/dev/null; then
-              ref="$FEATURE_BRANCH"
-            fi
-          fi
-          echo "ref=$ref" >> "$GITHUB_OUTPUT"
-          echo "Building $ref"
-
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          ref: ${{ steps.ref.outputs.ref }}
-          persist-credentials: false
-          sparse-checkout: |
-            apps/ios/project.yml
-            apps/ios/VERSION
-            apps/ios/ExportOptions.plist
-          sparse-checkout-cone-mode: false
-
-      - name: Decide
-        id: decide
-        env:
-          APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
-          APPLE_API_KEY_ID: ${{ secrets.APPLE_API_KEY_ID }}
-          APPLE_API_ISSUER: ${{ secrets.APPLE_API_ISSUER }}
-          APPLE_API_KEY: ${{ secrets.APPLE_API_KEY }}
-        run: |
-          skip() {
-            echo "::notice title=TestFlight upload skipped::$1"
-            echo "TestFlight upload skipped: $1" >> "$GITHUB_STEP_SUMMARY"
-            echo "ready=false" >> "$GITHUB_OUTPUT"
-            exit 0
-          }
-          missing=""
-          for name in APPLE_TEAM_ID APPLE_API_KEY_ID APPLE_API_ISSUER APPLE_API_KEY; do
-            if [ -z "${!name}" ]; then missing="$missing $name"; fi
-          done
-          if [ -n "$missing" ]; then
-            skip "the ios-testflight environment has no value for:$missing (apps/ios/README.md, TestFlight)"
-          fi
-          for file in apps/ios/project.yml apps/ios/VERSION apps/ios/ExportOptions.plist; do
-            if [ ! -f "$file" ]; then skip "this ref has no $file"; fi
-          done
-          echo "ready=true" >> "$GITHUB_OUTPUT"
-
-  upload:
-    name: Archive and upload to TestFlight
-    needs: gate
-    if: needs.gate.outputs.ready == 'true'
+  validate:
+    name: Unsigned archive and metadata check (Xcode ${{ matrix.xcode }})
     runs-on: macos-15
     timeout-minutes: 60
-    environment: ios-testflight
+    strategy:
+      fail-fast: false
+      matrix:
+        # 16.4: ios-app.yml's toolchain. 26.3: UPLOAD_XCODE_VERSION, so the upload's compiler
+        # and SDK have built this commit before any key is used. Keep the second in step.
+        xcode: ["16.4", "26.3"]
+    outputs:
+      sha: ${{ steps.sha.outputs.sha }}
     defaults:
       run:
         working-directory: apps/ios
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          ref: ${{ needs.gate.outputs.ref }}
+          ref: ${{ github.sha }}
           persist-credentials: false
+
+      - name: Record the commit
+        id: sha
+        run: |
+          sha="$(git rev-parse HEAD)"
+          if [ "$sha" != "$GITHUB_SHA" ]; then
+            echo "::error::checked out $sha, expected $GITHUB_SHA"
+            exit 1
+          fi
+          echo "sha=$sha" >> "$GITHUB_OUTPUT"
 
       - name: Set paths
         run: |
           {
             echo "ARCHIVE_PATH=$RUNNER_TEMP/OrreryCompanion.xcarchive"
-            echo "EXPORT_PATH=$RUNNER_TEMP/export"
-            echo "API_KEY_PATH=$RUNNER_TEMP/asc-key/AuthKey.p8"
+            echo "REPORT_PATH=$RUNNER_TEMP/archive-check"
           } >> "$GITHUB_ENV"
 
       - name: Select Xcode
+        env:
+          XCODE_VERSION: ${{ matrix.xcode }}
         run: |
           if [ ! -d "/Applications/Xcode_${XCODE_VERSION}.app" ]; then
             echo "::error::Xcode ${XCODE_VERSION} is not on this runner image. Installed:"
@@ -172,27 +139,208 @@ jobs:
           echo "build=$build" >> "$GITHUB_OUTPUT"
           echo "Orrery Companion $marketing ($build)"
 
-      # The key is on disk only between this step and the last one, readable by this user only.
-      - name: Write the App Store Connect API key
+      - name: Archive without signing
         env:
+          MARKETING_VERSION: ${{ steps.version.outputs.marketing }}
+          BUILD_NUMBER: ${{ steps.version.outputs.build }}
+        run: |
+          set -o pipefail
+          xcodebuild archive \
+            -project OrreryCompanion.xcodeproj \
+            -scheme "Orrery Companion" \
+            -configuration Release \
+            -destination "generic/platform=iOS" \
+            -archivePath "$ARCHIVE_PATH" \
+            CODE_SIGNING_ALLOWED=NO \
+            CODE_SIGNING_REQUIRED=NO \
+            CODE_SIGN_IDENTITY="" \
+            MARKETING_VERSION="$MARKETING_VERSION" \
+            CURRENT_PROJECT_VERSION="$BUILD_NUMBER"
+
+      # Unsigned, the binary carries no entitlements: check the file the target names, which is
+      # what the signed build signs with. Read from the build settings, not assumed.
+      - name: Check archive metadata and entitlements
+        env:
+          MARKETING_VERSION: ${{ steps.version.outputs.marketing }}
+          BUILD_NUMBER: ${{ steps.version.outputs.build }}
+        run: |
+          entitlements="$(xcodebuild -showBuildSettings -json \
+            -project OrreryCompanion.xcodeproj -target "Orrery Companion" -configuration Release \
+            | python3 -c 'import json,sys; print(json.load(sys.stdin)[0]["buildSettings"].get("CODE_SIGN_ENTITLEMENTS", ""))')"
+          if [ -z "$entitlements" ] || [ ! -f "$entitlements" ]; then
+            echo "::error::CODE_SIGN_ENTITLEMENTS is '$entitlements', not a file"
+            exit 1
+          fi
+          python3 scripts/archive-check.py \
+            --mode unsigned \
+            --app "$ARCHIVE_PATH/Products/Applications/Orrery Companion.app" \
+            --archive-info "$ARCHIVE_PATH/Info.plist" \
+            --entitlements "$entitlements" \
+            --bundle-id "$BUNDLE_ID" \
+            --version "$MARKETING_VERSION" \
+            --build "$BUILD_NUMBER" \
+            --report "$REPORT_PATH"
+
+      - name: Summary
+        if: ${{ always() }}
+        env:
+          AUTO_UPLOAD: ${{ vars.IOS_TESTFLIGHT_AUTO_UPLOAD }}
+        run: |
+          if [ -f "$REPORT_PATH/report.md" ]; then cat "$REPORT_PATH/report.md" >> "$GITHUB_STEP_SUMMARY"; fi
+          if [ "$GITHUB_REF" != "refs/heads/main" ]; then
+            why="this run is for $GITHUB_REF; only main uploads"
+          elif [ "$GITHUB_EVENT_NAME" = "workflow_dispatch" ]; then
+            why="a manual run from main uploads once validate passes"
+          elif [ "$GITHUB_EVENT_NAME" = "push" ] && [ "$AUTO_UPLOAD" = "true" ]; then
+            why="IOS_TESTFLIGHT_AUTO_UPLOAD is true, so this push to main uploads once validate passes"
+          else
+            why="IOS_TESTFLIGHT_AUTO_UPLOAD is not true, so a push to main does not upload; run the workflow from main to upload"
+          fi
+          echo "TestFlight upload: $why." >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Upload the archive check report
+        if: ${{ always() }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: ios-archive-check-unsigned-xcode${{ matrix.xcode }}
+          path: ${{ runner.temp }}/archive-check
+          if-no-files-found: warn
+
+  upload:
+    name: Signed archive, check and upload to TestFlight
+    needs: validate
+    if: >-
+      github.ref == 'refs/heads/main' &&
+      (github.event_name == 'workflow_dispatch' ||
+       (github.event_name == 'push' && vars.IOS_TESTFLIGHT_AUTO_UPLOAD == 'true'))
+    runs-on: macos-15
+    timeout-minutes: 60
+    environment: ios-testflight
+    # One upload at a time across all runs; a waiting upload is never cancelled.
+    concurrency:
+      group: ios-testflight-upload
+      cancel-in-progress: false
+    defaults:
+      run:
+        working-directory: apps/ios
+    steps:
+      - name: Check the environment secrets
+        id: secrets
+        working-directory: .
+        env:
+          APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+          APPLE_API_KEY_ID: ${{ secrets.APPLE_API_KEY_ID }}
+          APPLE_API_ISSUER: ${{ secrets.APPLE_API_ISSUER }}
           APPLE_API_KEY: ${{ secrets.APPLE_API_KEY }}
         run: |
-          umask 077
-          mkdir -p "$(dirname "$API_KEY_PATH")"
-          if printf '%s' "$APPLE_API_KEY" | grep -q "BEGIN PRIVATE KEY"; then
-            printf '%s\n' "$APPLE_API_KEY" > "$API_KEY_PATH"
+          missing=""
+          for name in APPLE_TEAM_ID APPLE_API_KEY_ID APPLE_API_ISSUER APPLE_API_KEY; do
+            if [ -z "${!name}" ]; then missing="$missing $name"; fi
+          done
+          if [ -n "$missing" ]; then
+            echo "::notice title=TestFlight upload skipped::the ios-testflight environment has no value for:$missing (apps/ios/README.md, TestFlight)"
+            echo "TestFlight upload skipped: the ios-testflight environment has no value for:$missing." >> "$GITHUB_STEP_SUMMARY"
+            echo "ready=false" >> "$GITHUB_OUTPUT"
           else
-            printf '%s' "$APPLE_API_KEY" | base64 --decode > "$API_KEY_PATH"
+            echo "ready=true" >> "$GITHUB_OUTPUT"
           fi
-          chmod 600 "$API_KEY_PATH"
-          if ! grep -q "BEGIN PRIVATE KEY" "$API_KEY_PATH"; then
+
+      # The commit validate checked, by its full SHA. Never a branch name: main may have moved.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        if: steps.secrets.outputs.ready == 'true'
+        with:
+          ref: ${{ needs.validate.outputs.sha }}
+          persist-credentials: false
+
+      - name: Confirm the commit is the validated one
+        if: steps.secrets.outputs.ready == 'true'
+        env:
+          VALIDATED_SHA: ${{ needs.validate.outputs.sha }}
+        run: |
+          sha="$(git rev-parse HEAD)"
+          if [ -z "$VALIDATED_SHA" ] || [ "$sha" != "$VALIDATED_SHA" ] || [ "$sha" != "$GITHUB_SHA" ]; then
+            echo "::error::checked out '$sha'; validate checked '$VALIDATED_SHA'; this run is for '$GITHUB_SHA'"
+            exit 1
+          fi
+          echo "Building $sha"
+
+      - name: Set paths
+        if: steps.secrets.outputs.ready == 'true'
+        run: |
+          {
+            echo "ARCHIVE_PATH=$RUNNER_TEMP/OrreryCompanion.xcarchive"
+            echo "EXPORT_PATH=$RUNNER_TEMP/export"
+            echo "REPORT_PATH=$RUNNER_TEMP/archive-check"
+            echo "API_KEY_DIR=$RUNNER_TEMP/asc-key"
+          } >> "$GITHUB_ENV"
+
+      - name: Select Xcode
+        if: steps.secrets.outputs.ready == 'true'
+        run: |
+          if [ ! -d "/Applications/Xcode_${UPLOAD_XCODE_VERSION}.app" ]; then
+            echo "::error::Xcode ${UPLOAD_XCODE_VERSION} is not on this runner image. Installed:"
+            ls -d /Applications/Xcode_*.app
+            exit 1
+          fi
+          sudo xcode-select -s "/Applications/Xcode_${UPLOAD_XCODE_VERSION}.app"
+          xcodebuild -version
+
+      - name: Install XcodeGen
+        if: steps.secrets.outputs.ready == 'true'
+        run: |
+          curl -fsSL -o "$RUNNER_TEMP/xcodegen.zip" \
+            "https://github.com/yonaskolb/XcodeGen/releases/download/${XCODEGEN_VERSION}/xcodegen.zip"
+          echo "${XCODEGEN_SHA256}  $RUNNER_TEMP/xcodegen.zip" | shasum -a 256 -c -
+          unzip -q "$RUNNER_TEMP/xcodegen.zip" -d "$RUNNER_TEMP"
+          echo "$RUNNER_TEMP/xcodegen/bin" >> "$GITHUB_PATH"
+
+      - name: Generate the Xcode project
+        if: steps.secrets.outputs.ready == 'true'
+        run: |
+          xcodegen --version
+          xcodegen generate
+
+      - name: Version and build number
+        if: steps.secrets.outputs.ready == 'true'
+        id: version
+        run: |
+          marketing="$(tr -d '[:space:]' < VERSION)"
+          if ! [[ "$marketing" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+            echo "::error file=apps/ios/VERSION::expected MAJOR.MINOR.PATCH, found '$marketing'"
+            exit 1
+          fi
+          build="${GITHUB_RUN_NUMBER}.${GITHUB_RUN_ATTEMPT}"
+          echo "marketing=$marketing" >> "$GITHUB_OUTPUT"
+          echo "build=$build" >> "$GITHUB_OUTPUT"
+          echo "Orrery Companion $marketing ($build)"
+
+      # The key is on disk only between this step and "Delete the API key", readable by this
+      # user only, named the way altool looks for it (API_PRIVATE_KEYS_DIR).
+      - name: Write the API key
+        if: steps.secrets.outputs.ready == 'true'
+        env:
+          APPLE_API_KEY_ID: ${{ secrets.APPLE_API_KEY_ID }}
+          APPLE_API_KEY: ${{ secrets.APPLE_API_KEY }}
+        run: |
+          mkdir -p "$API_KEY_DIR"
+          chmod 700 "$API_KEY_DIR"
+          key="$API_KEY_DIR/AuthKey_${APPLE_API_KEY_ID}.p8"
+          if printf '%s' "$APPLE_API_KEY" | grep -q "BEGIN PRIVATE KEY"; then
+            printf '%s\n' "$APPLE_API_KEY" > "$key"
+          else
+            printf '%s' "$APPLE_API_KEY" | base64 --decode > "$key"
+          fi
+          chmod 600 "$key"
+          if ! grep -q "BEGIN PRIVATE KEY" "$key"; then
             echo "::error::APPLE_API_KEY is neither the .p8 text nor its base64"
             exit 1
           fi
+          echo "API_KEY_PATH=$key" >> "$GITHUB_ENV"
 
       # project.yml turns signing off; these settings turn it on for this build only. Xcode
       # signs the archive with a cloud-managed development certificate and a profile it creates.
-      - name: Archive
+      - name: Archive signed
+        if: steps.secrets.outputs.ready == 'true'
         env:
           APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
           APPLE_API_KEY_ID: ${{ secrets.APPLE_API_KEY_ID }}
@@ -219,9 +367,30 @@ jobs:
             MARKETING_VERSION="$MARKETING_VERSION" \
             CURRENT_PROJECT_VERSION="$BUILD_NUMBER"
 
-      # Re-signs with a cloud-managed distribution certificate and an App Store profile (which
-      # makes aps-environment production) and uploads. Processing on Apple's side follows.
-      - name: Export and upload to App Store Connect
+      - name: Check the signed archive
+        if: steps.secrets.outputs.ready == 'true'
+        env:
+          EXPECTED_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+          MARKETING_VERSION: ${{ steps.version.outputs.marketing }}
+          BUILD_NUMBER: ${{ steps.version.outputs.build }}
+        run: |
+          app="$ARCHIVE_PATH/Products/Applications/Orrery Companion.app"
+          codesign --verify --strict --deep "$app"
+          codesign -d --entitlements - --xml "$app" > "$RUNNER_TEMP/archive.entitlements.plist"
+          python3 scripts/archive-check.py \
+            --mode signed \
+            --app "$app" \
+            --archive-info "$ARCHIVE_PATH/Info.plist" \
+            --entitlements "$RUNNER_TEMP/archive.entitlements.plist" \
+            --bundle-id "$BUNDLE_ID" \
+            --version "$MARKETING_VERSION" \
+            --build "$BUILD_NUMBER" \
+            --report "$REPORT_PATH/signed"
+
+      # Re-signs with a cloud-managed distribution certificate and an App Store profile into an
+      # .ipa on the runner. Nothing is sent yet: ExportOptions.plist has `destination` export.
+      - name: Export for App Store Connect
+        if: steps.secrets.outputs.ready == 'true'
         env:
           APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
           APPLE_API_KEY_ID: ${{ secrets.APPLE_API_KEY_ID }}
@@ -239,24 +408,62 @@ jobs:
             -authenticationKeyPath "$API_KEY_PATH" \
             -authenticationKeyID "$APPLE_API_KEY_ID" \
             -authenticationKeyIssuerID "$APPLE_API_ISSUER"
+          ls -la "$EXPORT_PATH"
 
-      - name: Delete the API key
-        if: ${{ always() }}
-        run: rm -rf "$(dirname "$API_KEY_PATH")"
-
-      # The upload has happened by now, so this warns and never fails. Xcode writes the summary
-      # beside the export; when it does not, there is nothing to read and the step says so.
-      - name: Check the push environment of the uploaded build
+      # The same check on the exact .ipa that the next step uploads.
+      - name: Check the App Store export
+        if: steps.secrets.outputs.ready == 'true'
         env:
+          EXPECTED_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
           MARKETING_VERSION: ${{ steps.version.outputs.marketing }}
           BUILD_NUMBER: ${{ steps.version.outputs.build }}
         run: |
-          summary="$EXPORT_PATH/DistributionSummary.plist"
-          if [ ! -f "$summary" ]; then
-            echo "::notice title=Push environment::no DistributionSummary.plist to check"
-          elif plutil -convert json -o - "$summary" | grep -q '"aps-environment" *: *"production"'; then
-            echo "aps-environment is production"
-          else
-            echo "::warning title=Push environment::the uploaded build is not signed with aps-environment production"
+          shopt -s nullglob
+          ipas=("$EXPORT_PATH"/*.ipa)
+          if [ "${#ipas[@]}" -ne 1 ]; then
+            echo "::error::expected one .ipa in the export, found ${#ipas[@]}"
+            exit 1
           fi
-          echo "Uploaded Orrery Companion ${MARKETING_VERSION} (${BUILD_NUMBER}) to TestFlight, internal testing only." >> "$GITHUB_STEP_SUMMARY"
+          echo "IPA_PATH=${ipas[0]}" >> "$GITHUB_ENV"
+          unpacked="$RUNNER_TEMP/ipa"
+          rm -rf "$unpacked"
+          ditto -x -k "${ipas[0]}" "$unpacked"
+          app="$unpacked/Payload/Orrery Companion.app"
+          codesign --verify --strict --deep "$app"
+          codesign -d --entitlements - --xml "$app" > "$RUNNER_TEMP/export.entitlements.plist"
+          python3 scripts/archive-check.py \
+            --mode distribution \
+            --app "$app" \
+            --entitlements "$RUNNER_TEMP/export.entitlements.plist" \
+            --bundle-id "$BUNDLE_ID" \
+            --version "$MARKETING_VERSION" \
+            --build "$BUILD_NUMBER" \
+            --report "$REPORT_PATH/distribution"
+
+      - name: Upload to TestFlight
+        if: steps.secrets.outputs.ready == 'true'
+        env:
+          APPLE_API_KEY_ID: ${{ secrets.APPLE_API_KEY_ID }}
+          APPLE_API_ISSUER: ${{ secrets.APPLE_API_ISSUER }}
+          MARKETING_VERSION: ${{ steps.version.outputs.marketing }}
+          BUILD_NUMBER: ${{ steps.version.outputs.build }}
+        run: |
+          API_PRIVATE_KEYS_DIR="$API_KEY_DIR" xcrun altool --upload-app \
+            --type ios \
+            --file "$IPA_PATH" \
+            --apiKey "$APPLE_API_KEY_ID" \
+            --apiIssuer "$APPLE_API_ISSUER"
+          echo "Uploaded Orrery Companion ${MARKETING_VERSION} (${BUILD_NUMBER}) from ${GITHUB_SHA} to TestFlight, internal testing only." >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Delete the API key
+        if: ${{ always() }}
+        working-directory: .
+        run: rm -rf "$RUNNER_TEMP/asc-key"
+
+      - name: Upload the archive check report
+        if: ${{ always() && steps.secrets.outputs.ready == 'true' }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: ios-archive-check-signed
+          path: ${{ runner.temp }}/archive-check
+          if-no-files-found: warn

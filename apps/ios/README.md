@@ -179,36 +179,103 @@ and run the "Orrery Companion" scheme's tests.
 
 ## TestFlight
 
-`.github/workflows/ios-testflight.yml` (#477) archives the app on a `macos-15` hosted runner and
-uploads it to TestFlight. It runs on every push to `main` or `feature/mobile-companion` that
-touches `apps/ios/`, on the 3rd of each month (a TestFlight build expires 90 days after upload)
-and by hand. No run needs a person, and the workflow has no approval step.
+`.github/workflows/ios-testflight.yml` (#477) has two jobs, so the macOS build is proven before
+any Apple key exists and nothing is signed or sent until that proof passes.
+
+- **`validate`** needs no secret and no environment. On every pull request and push that
+  touches `apps/ios/` (branches `main`, `feature/**`, and `claude/mobile-**` pull requests) it
+  builds an unsigned Release archive on `macos-15` with Xcode 16.4 (the `ios-app.yml`
+  toolchain) and with the upload's Xcode, then runs
+  [`scripts/archive-check.py`](scripts/archive-check.py) on it. The check fails the job on any
+  mismatch and its report is uploaded as the `ios-archive-check-unsigned-*` artifacts.
+- **`upload`** needs `validate` and runs in the `ios-testflight` environment, only when the
+  ref is `refs/heads/main`, and only for a manual run from `main` or for a push to `main` while
+  the repository variable `IOS_TESTFLIGHT_AUTO_UPLOAD` is `true`. Pull requests, feature
+  branches and other refs never upload, and there is no schedule.
+
+**The upload gate is one variable.** Settings > Secrets and variables > Actions > Variables:
+
+| `IOS_TESTFLIGHT_AUTO_UPLOAD` | A push to `main` | Actions > iOS TestFlight > Run workflow on `main` |
+| --- | --- | --- |
+| unset (default) or anything but `true` | validates, does not upload | validates, then uploads |
+| `true` | validates, then uploads | validates, then uploads |
+
+**One immutable commit.** `validate` checks out `github.sha` and records it. `upload` checks
+out that recorded SHA, and fails unless it equals both the validated SHA and the run's
+`github.sha`; it never resolves `main` again, so a later push cannot slip in between the check
+and the upload. A re-run builds the same commit.
+
+**Checked before upload.** `upload` archives the commit signed, then runs the same archive
+check twice: on the signed archive, and on the `.ipa` that `xcodebuild -exportArchive` writes
+with [`ExportOptions.plist`](ExportOptions.plist) (`destination` export, so the export itself
+sends nothing). Only that checked `.ipa` is uploaded, with `xcrun altool --upload-app`. The
+check covers:
+
+- bundle id `com.schadewitz.orrery.companion`, `CFBundleShortVersionString` equal to
+  [`VERSION`](VERSION), and `CFBundleVersion` equal to this run's build number, in the app and
+  in the archive's own Info.plist;
+- the Info.plist keys: package type, display name, `ITSAppUsesNonExemptEncryption` false,
+  iPhone only, iOS 18.0; privacy prompts limited to `NSCameraUsageDescription` (with text); no
+  `UIBackgroundModes`, file sharing or arbitrary loads; no unresolved `$(...)`;
+- no app extension, watch app or app clip in the bundle; no provisioning profile in the
+  unsigned archive, one in the signed builds;
+- entitlements: `aps-environment` and no other capability. Unsigned, the file the target names
+  (`CODE_SIGN_ENTITLEMENTS`, read from the build settings) says `development` and holds no
+  signing key. Signed, `codesign` must verify, `application-identifier` and the team id must be
+  the team's, `aps-environment` is `development` with `get-task-allow` true in the archive, and
+  `production` with `get-task-allow` false in the export.
+
+A new capability or privacy prompt fails the check until it is added to the lists at the top
+of `archive-check.py`, in the same change. The report names the team as `<team>`, because
+artifacts are not masked.
 
 Signing is cloud-managed. `xcodebuild archive -allowProvisioningUpdates` with the App Store
 Connect API key lets Xcode create and renew the certificates and profiles itself, so the
-repository holds no certificate and no provisioning profile. `xcodebuild -exportArchive` with
-[`ExportOptions.plist`](ExportOptions.plist) (`method` app-store-connect, `destination` upload)
-re-signs for distribution and uploads in one step. The key is written to the runner's temporary
-directory with mode 0600 and deleted when the job ends, whatever the outcome.
+repository holds no certificate and no provisioning profile. The key is written to the
+runner's temporary directory with mode 0600 and deleted when the job ends, whatever the
+outcome.
 
 - **Version.** `MARKETING_VERSION` is the content of [`VERSION`](VERSION). Raise it there and
   in `project.yml` together.
 - **Build number.** `CURRENT_PROJECT_VERSION` is `<run number>.<run attempt>` of the workflow,
-  so it rises with every run and re-run. Renaming the workflow file restarts the run number;
-  raise `VERSION` in the same change.
-- **Push environment.** `App/OrreryCompanion.entitlements` says `aps-environment` development,
-  which is what the archive's development profile allows. The App Store export re-signs with
-  `production`; the workflow reads Xcode's distribution summary afterwards and warns if not.
+  the same in both jobs of a run, so it rises with every run and re-run. Renaming the workflow
+  file restarts the run number; raise `VERSION` in the same change.
 - **Export compliance.** `ITSAppUsesNonExemptEncryption` is `false` in `App/Info.plist`, so a
   build needs no answer in App Store Connect before testers get it.
 - **Internal only.** `testFlightInternalTestingOnly` in `ExportOptions.plist` makes App Store
   Connect refuse the build for external testers and for App Store review.
-- **Skips.** Until all four secrets exist, or on a ref without `apps/ios/project.yml`, the run
-  prints a "TestFlight upload skipped" notice and ends green.
+- **Skips.** Until all four secrets exist, `upload` prints a "TestFlight upload skipped" notice
+  and ends green; `validate` still runs.
 
-The schedule and the manual trigger exist only once the workflow file is on `main`. Before
-that, pushes to `feature/mobile-companion` are what start it. The monthly run builds
-`feature/mobile-companion` while that branch exists and `main` afterwards.
+The manual trigger exists only once the workflow file is on `main`.
+
+### Minimum Apple role
+
+From Apple's [role permissions table](https://developer.apple.com/help/account/manage-your-team/roles/)
+(Apps section, and Certificates, Identifiers & Profiles):
+
+| Permission | Admin | App Manager | Developer |
+| --- | --- | --- | --- |
+| Upload builds | yes | only with Access to Certificates, Identifiers & Profiles | only with that access |
+| Manage internal TestFlight groups and add builds | yes | yes | yes |
+| Manage TestFlight builds, external groups | yes | yes | read only |
+| Create and revoke distribution certificates | yes | only with that access | no |
+| Create and delete distribution provisioning profiles | yes | only with that access | no |
+| Create other cloud-managed certificate types | yes | granted separately | granted separately |
+| Generate API keys | yes | no | no |
+
+For a person, App Manager with Access to Certificates, Identifiers & Profiles covers upload and
+internal tester distribution, and Developer with that access covers upload plus internal
+groups but not distribution certificates or profiles. A team API key has no such checkboxes:
+it gets only its role's defaults. So an App Manager or Developer key cannot upload, and
+`xcodebuild -exportArchive -allowProvisioningUpdates` with such a key fails with "Cloud
+signing permission error" ([Apple Developer Forums 698117](https://developer.apple.com/forums/thread/698117)).
+
+**The minimum key for this workflow is a team key with the Admin role.** It is the only role
+whose key can create the cloud-managed signing assets, the distribution certificate and the
+App Store profile, and upload. A lower role becomes possible only by giving up cloud-managed
+signing: a distribution certificate and profile kept as further secrets, which this workflow
+does not do.
 
 ### One-time owner steps
 
@@ -222,11 +289,10 @@ Each is done once. Nothing recurs per build.
    first if the list does not offer it; turn Push Notifications on), any SKU, primary language
    English. The API cannot create an app record.
 3. **API key.** Users and Access > Integrations > App Store Connect API > Team Keys: generate
-   a key with the **Admin** role and download the `.p8` (offered once). Cloud-managed signing
-   needs Admin; an individual key or a lower role cannot create the distribution certificate.
+   a key with the **Admin** role ([Minimum Apple role](#minimum-apple-role)) and download the
+   `.p8` (offered once).
 4. **GitHub environment.** Settings > Environments > New environment `ios-testflight`.
-   Deployment branches: selected branches, `main` and `feature/mobile-companion`. No required
-   reviewers and no wait timer. Add four environment secrets:
+   Deployment branches: selected branches, `main` only. Add four environment secrets:
 
    | Secret | Value |
    | --- | --- |
@@ -235,33 +301,26 @@ Each is done once. Nothing recurs per build.
    | `APPLE_API_ISSUER` | the issuer id shown above the list of keys |
    | `APPLE_API_KEY` | the whole `.p8` file as text (base64 of it also works) |
 
-5. **Internal testers.** In the app's TestFlight tab, create an internal group, add the testers
+   Required reviewers are optional: the gate above already limits uploads to `main`, and with
+   `IOS_TESTFLIGHT_AUTO_UPLOAD` unset a person starts each upload by running the workflow.
+5. **Upload mode.** Leave `IOS_TESTFLIGHT_AUTO_UPLOAD` unset to upload only by hand from
+   `main`, or set it to `true` to upload every validated push to `main`.
+6. **Internal testers.** In the app's TestFlight tab, create an internal group, add the testers
    (they must be users of the App Store Connect team) and turn on automatic distribution, so
    every processed build reaches them without a click. Add no external group.
-6. **A device, if the first archive asks for one.** Xcode builds a development profile for the
+7. **A device, if the first archive asks for one.** Xcode builds a development profile for the
    archive, and Apple may refuse to create one for a team with no registered device ("no
    devices from which to generate a provisioning profile"). Registering the pilot iPhone under
    Certificates, Identifiers & Profiles > Devices settles it for good.
-
-### If the export cannot upload
-
-The fallback is to export a file and send it with `altool`: change `destination` to `export` in
-`ExportOptions.plist`, then
-
-```sh
-mkdir -p ~/.appstoreconnect/private_keys
-cp AuthKey.p8 ~/.appstoreconnect/private_keys/AuthKey_<key id>.p8
-xcrun altool --upload-app --type ios -f "export/Orrery Companion.ipa" \
-  --apiKey <key id> --apiIssuer <issuer id>
-```
 
 `notarytool` is for Developer ID software on the Mac and has no part in an iOS upload.
 
 ### Not yet run
 
-The workflow was written and linted on Linux (`actionlint`) and has never run on a Mac: the
-first run with the secrets in place is its first test. It builds with Xcode 26.3, because App
-Store Connect accepts only the current SDK, while `ios-app.yml` tests on Xcode 16.4.
+The workflow was written on Linux and has never run on a Mac. `validate` is the first macOS
+proof and needs no key; the first signed run is the first test of signing and upload only.
+`archive-check.py` is tested on Linux against synthetic archives
+(`tools/test/ios-testflight.test.js`).
 
 ## What comes next
 

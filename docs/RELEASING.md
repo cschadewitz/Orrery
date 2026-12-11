@@ -812,10 +812,12 @@ merge the result, and `gh release create vX.Y.Z --notes-file <(node tools/releas
   variables `WINDOWS_SIGNING_ENDPOINT`, `WINDOWS_SIGNING_ACCOUNT`, `WINDOWS_SIGNING_PROFILE`
   and `WINDOWS_SIGNING_PUBLISHER_CN`. The repository variables `ORRERY_RELEASE_AUTO_SIGN` and
   `ORRERY_FEED_PUBLISHER_CN` drive the attach ([Publishing a final](#publishing-a-final)).
-- **iPhone TestFlight** uploads run in the `ios-testflight` environment (deployment branches
-  `main` and `feature/mobile-companion`, no reviewers), which holds `APPLE_TEAM_ID`,
-  `APPLE_API_KEY_ID`, `APPLE_API_ISSUER` and `APPLE_API_KEY`
-  ([apps/ios/README.md](../apps/ios/README.md#testflight)). Without them the workflow skips.
+- **iPhone TestFlight** uploads run in the `ios-testflight` environment (deployment branch
+  `main` only), which holds `APPLE_TEAM_ID`, `APPLE_API_KEY_ID`, `APPLE_API_ISSUER` and
+  `APPLE_API_KEY` (a team key with the Admin role). The repository variable
+  `IOS_TESTFLIGHT_AUTO_UPLOAD` set to `true` also uploads every validated push to `main`;
+  unset, only a manual run from `main` uploads
+  ([apps/ios/README.md](../apps/ios/README.md#testflight)). Without the secrets the upload skips.
 - **macOS signing** is still pending: the secret names are in
   [Signing and notarisation](#signing-and-notarisation) above. `desktop.yml` is called by
   `release-publish.yml`, so a reusable-workflow `secrets:` block is where they will have to be
