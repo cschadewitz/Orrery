@@ -1,27 +1,25 @@
 /**
- * Hooks (#1935, incubating flag `hooks`; docs/hooks.md "The `command` handler's contract"): a
- * command hook's process and everything it starts, and what Orrery can observe of their end.
+ * Hooks (#1935, kept by #2073 for diagnostics only; docs/hooks.md "Containment"): a command
+ * hook's process and everything it starts, and what Orrery can observe of their end by scanning
+ * `/proc`.
  *
- * This is an observation, not containment. An empty scan is reported as `completion: observed`,
- * which is provisional and never authorizes a dispatch (`completion.ts`); containment whose end
- * the kernel guarantees is #2073. Command hooks run only where there is at least this scan:
+ * This is an observation, not containment. It is never chosen to run a hook for a dispatch
+ * (`hookContainment` chooses only a cgroup or a pid namespace, and refuses where there is
+ * neither); it is the `proc-scan` route a caller asks for by name (`hookProcScanObservation`), and
+ * the most it gives is `completion: observed`, which never authorizes a dispatch (`completion.ts`).
  *
- * - Linux: the program leads a new session and process group (`detached`), and the kernel's
- *   process table (`/proc`) is scanned to find what is left of it. A process belongs to the hook
- *   when it started no earlier than the program and is in the program's session or process
- *   group, or carries this run's `ORRERY_HOOK_SCRATCH` in its environment, or has its working
- *   directory inside the scratch directory. So a descendant that closes its output, calls
- *   `setsid` or moves to another process group is still found. Zombies hold nothing and are
- *   not counted.
- * - Windows, macOS and anything else: refused before anything starts (`hookContainmentRefusal`).
- *   `taskkill /T` follows only descendants whose parent is still running, and process groups
- *   alone cannot be read back for a descendant that left them; neither shows the end.
+ * The program leads a new session and process group (`detached`), and the kernel's process
+ * table (`/proc`) is scanned to find what is left of it. A process belongs to the hook when it
+ * started no earlier than the program and is in the program's session or process group, or
+ * carries this run's `ORRERY_HOOK_SCRATCH` in its environment, or has its working directory
+ * inside the scratch directory. So a descendant that closes its output, calls `setsid` or moves to
+ * another process group is still found. Zombies hold nothing and are not counted.
  *
  * What it cannot see: a descendant that leaves the session and the process group, and also
  * drops the scratch path from its environment and its working directory (for example `setsid`
  * then `exec` with a cleared environment from another directory). The test suite starts one and
- * checks that it is missed and that the result is still only `observed`. A pid namespace or
- * cgroup would close this (#2073) and is not used here.
+ * checks that it is missed here and that the result is still only `observed`; the cgroup and pid
+ * namespace routes catch it.
  *
  * A stop (`stopHookProcessTree`) signals the program's group while the program is not yet
  * reaped, and every member found by pid after checking its start time again, SIGTERM then
@@ -29,24 +27,12 @@
  * and an empty scan were all seen within the grace.
  */
 import { spawn, type ChildProcess } from "node:child_process";
-import { existsSync, readFileSync, realpathSync } from "node:fs";
+import { readFileSync, realpathSync } from "node:fs";
 import { readdir, readFile, readlink } from "node:fs/promises";
 import { sep } from "node:path";
+import type { ProcessExit } from "../host.js";
 import type { HookCommandLine } from "./command-line.js";
-
-/** Why command hooks cannot run on `platform`, or `undefined` where they can. */
-export function hookContainmentRefusal(
-  platform: NodeJS.Platform,
-  procReadable: () => boolean = () => existsSync("/proc/self/stat"),
-): string | undefined {
-  if (platform === "win32")
-    return "command hooks do not run on Windows yet: Orrery cannot find there every process a hook starts, nor contain them";
-  if (platform !== "linux")
-    return `command hooks run only on Linux for now: on ${platform} Orrery cannot find every process a hook starts, nor contain them`;
-  if (!procReadable())
-    return "command hooks need /proc on Linux: without it Orrery cannot look for the processes a hook starts";
-  return undefined;
-}
+import type { HookContainment, HookLaunch, HookLaunchSettled } from "./containment.js";
 
 /** Start `line` in `cwd` with exactly `env`, leading a session of its own. Throws when Node refuses at once. */
 export function spawnHookProcess(
@@ -221,3 +207,66 @@ export async function stopHookProcessTree(
   }
   return false;
 }
+
+/**
+ * The `/proc` scan as a route, for diagnostics and tests only: never chosen for a dispatch, and
+ * the most it gives is `observed`.
+ */
+export const hookProcScanObservation: HookContainment = {
+  kind: "proc-scan",
+  best: "observed",
+  completionReason:
+    "proc scan only: nothing of the hook's was found in its session, process group or by its markers, but a descendant that left them all is not seen",
+  launch(line, o): HookLaunch {
+    let exit: ProcessExit = { code: null, signal: null };
+    let settle: (value: HookLaunchSettled) => void = () => undefined;
+    const settled = new Promise<HookLaunchSettled>((resolve) => (settle = resolve));
+    let child: ChildProcess;
+    try {
+      child = spawnHookProcess(line, o);
+    } catch (error) {
+      const reason = (error as NodeJS.ErrnoException).code ?? "an error";
+      settle({ kind: "not-started", reason, completion: "not-started" });
+      return {
+        child: { pid: undefined, stdout: null, stderr: null, stdin: null } as unknown as ChildProcess,
+        settled,
+        exit: () => exit,
+        stop: async () => "not-started",
+        dispose: async () => undefined,
+      };
+    }
+    // In this turn, before Node can reap the program.
+    const tree = child.pid === undefined ? undefined : hookProcessTree(child.pid, o.cwd);
+    child.once("error", (error: NodeJS.ErrnoException) => {
+      // Only a failed start matters here; a running process's errors end in `close`.
+      if (child.pid === undefined)
+        settle({ kind: "not-started", reason: error.code ?? "an error", completion: "not-started" });
+    });
+    const closed = new Promise<void>((resolve) => child.once("close", () => resolve()));
+    const left = async () => {
+      try {
+        return (await tree!.members()).length > 0;
+      } catch {
+        return true;
+      }
+    };
+    child.once("exit", (code, signal) => {
+      exit = { code, signal };
+      // Anything of the hook's still running once the program has exited is left behind; it may
+      // be what holds the pipes open, so it is looked for now, not at the timeout.
+      if (tree) void left().then((found) => found && settle({ kind: "left", when: "exit" }));
+    });
+    void closed.then(async () => {
+      if (!tree) return;
+      // The pipes closing says only that nothing holds them; what closed them may still run.
+      settle((await left()) ? { kind: "left", when: "close" } : { kind: "ended", completion: "observed" });
+    });
+    return {
+      child,
+      settled,
+      exit: () => exit,
+      stop: async () => (tree && (await stopHookProcessTree(child, tree, closed)) ? "observed" : "unknown"),
+      dispose: async () => undefined,
+    };
+  },
+};
