@@ -852,7 +852,10 @@ permission rules decide the command first, as they would the agent's own command
 you wrote in the config or recorded in the permission sidecar, or a person's one-time allow. A
 deny always wins. When the rules say ask, or the only allow is the policy's `default`, a
 built-in default rule or a judge's recommendation, a person is asked; with nobody to ask, the
-command does not run. Orrery records
+command does not run. (The one other way, used only by the incubating `feedback-triggers` nodes
+that run a binding's own `prepare` and `verify` commands, is a grant from Orrery's own code for
+exactly that argv in that one run, re-checked against the binding just before it runs; a deny
+still wins, and a workflow cannot ask for one.) Orrery records
 `{ exitCode, stdout, stderr }` as an `application/json` artifact of `command.kind` (default
 `command`) named `command.name` (default: the node id), which the next step reads as
 `inputs.<name>.data.exitCode` and so on.
@@ -1121,6 +1124,10 @@ workspace:
   fails with `DELEGATION_REFUSED`, reason `git-ref`; a retry admits again under a new key. The
   refusal is stored with the reserved run's write-once record, so an older worker never creates
   that run. If the worker cannot record it, it answers a reconcilable failure instead.
+- **An expected object (#1852).** A caller that knows which commit it means sends it as
+  `expectedGitRefObject` with the ref (protocol 2.78, listed in `hello.admitFields`). Admission
+  then ends with `GIT_REF_MOVED` unless the ref names exactly that object when it is checked,
+  final for the key like any moved ref. Without it, admission pins whatever the ref names then.
 - **A quiet fetch.** No remote-tracking refs, pruning, `FETCH_HEAD`, tags, submodules or automatic
   maintenance. No prompts (no terminal, askpass or credential manager; batch-mode SSH unless
   `core.sshCommand` is set). Deadlines: 30 seconds to list, 2 minutes to fetch.
@@ -1503,6 +1510,7 @@ loads it.
 | `workflows/program.yaml` | decompose → register → assess-risks → decide (a matrix per open decision) → schedule → plan-gate → dispatch → summarize. |
 | `workflows/plan-resume.yaml` | schedule → gate → dispatch with `scope: plan`. Picks up deferred work (`orrery plan dispatch`). |
 | `workflows/memory-consolidate.yaml` | Project memory consolidation (#1402; incubating flag `project-memory`, opt-in with `memory.consolidate.enabled`). Orrery starts it after a request ends; nobody starts it by hand. It proposes notes; the admission policy decides which become active. |
+| `workflows/address-feedback.yaml` | Review feedback on an enrolled pull request (#1852; incubating flag `feedback-triggers`, not yet wired to a trigger). load → address → report. A feedback trigger starts it in an owned checkout of the pull request's head; its nodes refuse any other actor, and any item whose text is not exactly what the batch sealed. The report checks the agent's answer against the batch, one status per item, and counts only the verify step's own receipts. |
 
 **Which item workflow runs.** Neither shipped program pins it on `custom:plan-dispatch`. Both
 default `vars.itemWorkflow` to `ai-sdlc`, and `orrery submit` and `orrery plan dispatch` set it from

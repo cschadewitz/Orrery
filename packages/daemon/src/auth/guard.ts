@@ -35,6 +35,7 @@ import {
   MEMORY_CHANGED,
   COORDINATOR_CHANGED,
   COORDINATOR_UPDATE,
+  TRIGGERS_CHANGED,
   RUN_CHANGED,
   STEP_CHANGED,
   WORKFLOWS_CHANGED,
@@ -95,7 +96,8 @@ import {
 import { RunAccess, type ResourceResolver } from "./resources.js";
 
 export interface RequestMeta {
-  transport: "http" | "socket";
+  /** `coordinator`: the coordinator's gateway, reading on behalf of a thread's owner (#1881). */
+  transport: "http" | "socket" | "coordinator";
   /** The peer address, or the client address a trusted proxy forwarded. */
   remote?: string | undefined;
 }
@@ -950,6 +952,9 @@ export class Authorizer {
       case COORDINATOR_CHANGED:
       case COORDINATOR_UPDATE:
         return holds(principal, "coordinator.use");
+      // Ids only (#1852); every binding in the workspace is visible to a holder of the grant.
+      case TRIGGERS_CHANGED:
+        return holds(principal, "triggers.read");
       default:
         return false;
     }
