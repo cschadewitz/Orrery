@@ -8,10 +8,16 @@
  *
  * - the main listener, which must be loopback-only: bound to a loopback address with no
  *   `--trusted-proxy`. Anything else is refused here, before the daemon starts, and again by the
- *   daemon itself (`dashboardMount`). The local network listener is a separate opt-in (#2015).
+ *   daemon itself (`dashboardMount`).
  * - the `--tailnet-ingress` listener, when one is open. Its browser origin is
  *   `https://<CertDomains[0]>`, the tailnet HTTPS name `tailscale status --json` lists; without
  *   one the start is refused, because no browser origin could be checked.
+ * - the local network listener (#2015), only with `--dashboard-lan <address>:<port>` beside
+ *   `--dashboard`: its own TLS listener on one private address of this machine, dashboard routes
+ *   only. `--dashboard-name`, `--dashboard-allow`, `--dashboard-tls-cert` and
+ *   `--dashboard-tls-key` refine it and are refused without it. With no certificate named, the
+ *   daemon's own is made, or reused, in the auth directory, and its fingerprint printed. These are
+ *   start-up flags and never workspace configuration, so `config.set` cannot open the listener.
  *
  * The web bundle is the one embedded in `@orrery/dashboard/embedded`. A build that did not build
  * `packages/dashboard` has no embedded module; the source is then empty, and the daemon answers
@@ -25,8 +31,13 @@ import {
   DASHBOARD_FLAG,
   DASHBOARD_LISTENERS,
   isLoopbackAddress,
+  lanCertificate,
+  parseLanBind,
+  resolveLanBinding,
   type AssetSource,
+  type DashboardLanPlatform,
   type DashboardListener,
+  type LanKeyStorage,
   type DashboardOptions,
 } from "@orrery/daemon";
 import type { TailnetIngressRequest } from "./commands/tailnet-ingress.js";
@@ -51,6 +62,64 @@ export interface DashboardServe {
   option: DashboardOptions;
   /** The tailnet HTTPS name the ingress answers on, when the ingress carries the dashboard. */
   certDomain?: string | undefined;
+  /**
+   * When `--dashboard-lan` was given: whether its certificate is the daemon's own (made or reused
+   * in the auth directory) rather than the owner's files, and, when it is, whether it was kept on
+   * file or made in memory for this start only (Windows, where its key's privacy cannot be
+   * checked). The daemon reports the fingerprint.
+   */
+  lan?: { generated: boolean; inMemory?: boolean | undefined } | undefined;
+}
+
+/** The flags that refine `--dashboard-lan`, refused without it. */
+const LAN_FLAGS = ["dashboard-name", "dashboard-allow", "dashboard-tls-cert", "dashboard-tls-key"] as const;
+
+function strings(value: unknown): string[] {
+  return Array.isArray(value) ? value.filter((v): v is string => typeof v === "string") : [];
+}
+
+/**
+ * `DashboardOptions.lan` from the flags, or `undefined` without `--dashboard-lan`. The address,
+ * names and ranges are checked first (`resolveLanBinding`), so a bind the daemon would refuse
+ * makes and reads no certificate.
+ */
+function lanOption(
+  flags: Record<string, unknown>,
+  authDir: string | undefined,
+  platform: DashboardLanPlatform | undefined,
+  keyStorage: LanKeyStorage | undefined,
+): { option: NonNullable<DashboardOptions["lan"]>; generated: boolean; inMemory: boolean } | undefined {
+  const bind = flags["dashboard-lan"];
+  if (typeof bind !== "string") return undefined;
+  const { address, port } = parseLanBind(bind);
+  const names = strings(flags["dashboard-name"]);
+  const allow = strings(flags["dashboard-allow"]);
+  const binding = resolveLanBinding({ address, port, names, allow, platform });
+  const certFile = flags["dashboard-tls-cert"];
+  const keyFile = flags["dashboard-tls-key"];
+  if ((typeof certFile === "string") !== (typeof keyFile === "string"))
+    throw new OrreryError("CONFIG_INVALID", "--dashboard-tls-cert and --dashboard-tls-key go together");
+  let tls: { cert: string; key: string };
+  let inMemory = false;
+  const generated = typeof certFile !== "string";
+  if (typeof certFile === "string" && typeof keyFile === "string") {
+    tls = { cert: readFileSync(certFile, "utf8"), key: readFileSync(keyFile, "utf8") };
+  } else {
+    if (!authDir)
+      throw new OrreryError("CONFIG_INVALID", "--dashboard-lan needs token authentication and its auth directory");
+    const made = lanCertificate(authDir, { addresses: [binding.address], names: binding.names }, undefined, keyStorage);
+    tls = made;
+    inMemory = made.kept === "memory";
+  }
+  const option = {
+    address,
+    port,
+    names,
+    allow,
+    tls: { cert: tls.cert, key: tls.key },
+    ...(platform ? { platform } : {}),
+  };
+  return { option, generated, inMemory };
 }
 
 /**
@@ -62,7 +131,18 @@ export async function serveDashboardOption(
   tailnet: TailnetIngressRequest | undefined,
   context: FeatureContext = {},
   load?: () => Promise<{ assets: AssetSource }>,
+  lan: {
+    authDir?: string | undefined;
+    platform?: DashboardLanPlatform | undefined;
+    /** Tests only: how the daemon's own key is kept private, instead of this machine's. */
+    keyStorage?: LanKeyStorage | undefined;
+  } = {},
 ): Promise<DashboardServe | undefined> {
+  for (const flag of LAN_FLAGS)
+    if (flags[flag] !== undefined && flags["dashboard-lan"] === undefined)
+      throw new OrreryError("CONFIG_INVALID", `--${flag} refines --dashboard-lan, which was not given`);
+  if (flags["dashboard-lan"] !== undefined && !flags.dashboard)
+    throw new OrreryError("CONFIG_INVALID", "--dashboard-lan serves the dashboard, so it needs --dashboard too");
   if (!flags.dashboard) return undefined;
   if (!featureEnabled(DASHBOARD_FLAG, context))
     throw new OrreryError(
@@ -92,13 +172,18 @@ export async function serveDashboardOption(
     certDomain = tailnet.certDomain;
     listeners.push("tailnet-ingress");
   }
+  // Checked last, after every refusal above: a certificate is made only for a start that can go on.
+  const local = lanOption(flags, lan.authDir, lan.platform, lan.keyStorage);
+  if (local) listeners.push("lan");
   return {
     option: {
       assets: await embeddedWebBundle(load),
       listeners,
       ...(certDomain ? { ingressOrigin: `https://${certDomain}` } : {}),
+      ...(local ? { lan: local.option } : {}),
     },
     ...(certDomain ? { certDomain } : {}),
+    ...(local ? { lan: { generated: local.generated, inMemory: local.inMemory } } : {}),
   };
 }
 
@@ -106,15 +191,25 @@ export async function serveDashboardOption(
 export interface DashboardAddress {
   listener: DashboardListener;
   url: string;
+  /** The SHA-256 fingerprint of the certificate the listener serves (the local network one). */
+  fingerprint?: string | undefined;
 }
 
-/** The dashboard's addresses on a daemon listening on `mainUrl` (`http://127.0.0.1:6722`). */
-export function dashboardAddresses(mainUrl: string, serve: DashboardServe): DashboardAddress[] {
+/**
+ * The dashboard's addresses on a daemon listening on `mainUrl` (`http://127.0.0.1:6722`), with
+ * the local network listener's when the daemon opened one (`DaemonHandle.dashboardLan`).
+ */
+export function dashboardAddresses(
+  mainUrl: string,
+  serve: DashboardServe,
+  lan?: { url: string; fingerprint: string },
+): DashboardAddress[] {
   return [
     { listener: "main", url: `${mainUrl.replace(/\/$/, "")}/dashboard/` },
     ...(serve.certDomain
       ? [{ listener: "tailnet-ingress" as const, url: `https://${serve.certDomain}/dashboard/` }]
       : []),
+    ...(lan ? [{ listener: "lan" as const, url: lan.url, fingerprint: lan.fingerprint }] : []),
   ];
 }
 
@@ -155,7 +250,12 @@ function statusRecord(value: unknown): DashboardStatusRecord | undefined {
     const e = entry as Record<string, unknown> | null;
     if (!e || typeof e.url !== "string" || !(DASHBOARD_LISTENERS as readonly unknown[]).includes(e.listener))
       return undefined;
-    listeners.push({ listener: e.listener as DashboardListener, url: e.url });
+    if (e.fingerprint !== undefined && typeof e.fingerprint !== "string") return undefined;
+    listeners.push({
+      listener: e.listener as DashboardListener,
+      url: e.url,
+      ...(typeof e.fingerprint === "string" ? { fingerprint: e.fingerprint } : {}),
+    });
   }
   return { version: 1, pid: r.pid as number, startedAt: r.startedAt, daemonUrl: r.daemonUrl, listeners };
 }

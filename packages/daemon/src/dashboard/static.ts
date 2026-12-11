@@ -37,7 +37,7 @@
  */
 import type { DashboardRequest, DashboardRoute } from "./routes.js";
 import { setDashboardHeaders } from "./headers.js";
-import { listenerHost } from "./gate.js";
+import { listenerHost, listenerOrigin } from "./gate.js";
 
 const PREFIX = "/dashboard/";
 const API = "/dashboard/api";
@@ -80,13 +80,12 @@ export function staticTarget(path: string): StaticTarget {
 /**
  * This listener's own origin, as a browser on the page would send it: on `main` (loopback-only
  * whenever it carries the dashboard) `http://` and its `Host`; on the tailnet ingress the
- * configured `ingressOrigin`, never the backend `Host`.
+ * configured `ingressOrigin`, never the backend `Host`; on the local network listener (#2015)
+ * `https://` and its `Host`, which its transport gate held to the bound address or a configured
+ * name (`listenerOrigin` in `gate.ts`, the session routes' own rule).
  */
 function ownOrigin(request: DashboardRequest): string | undefined {
-  if (request.listener === "tailnet-ingress") return request.mount.ingressOrigin;
-  const host = request.req.headers.host;
-  if (!host) return undefined;
-  return `http://${host}`;
+  return listenerOrigin(request.req, request.listener, request.mount.ingressOrigin);
 }
 
 function header(request: DashboardRequest, name: string): string | undefined {

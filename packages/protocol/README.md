@@ -1873,8 +1873,9 @@ data: {"collection":"overview","reason":"changed"}
 Each event is named `dashboard.invalidated` and its one `data` line is the params above, with
 the same checks and coalescing. A stream names only the collections its session can reread
 through the methods a browser may call. Those are `dashboard.session`, `dashboard.overview`,
-`dashboard.runs`, `dashboard.run`, `dashboard.attention` and `dashboard.agents`, so a stream
-names `session`, `overview`, `runs`, `attention` and `agents`, never `fleet`; a `runId` and `seq`
+`dashboard.runs`, `dashboard.run`, `dashboard.attention`, `dashboard.agents` and
+`dashboard.fleet`, so a stream names `session`, `overview`, `runs`, `attention`, `agents` and,
+on a hub, `fleet` (only to a session whose scope there is unrestricted); a `runId` and `seq`
 only for a run the session can see. An invalidation is a disclosure of its own, even of a name
 or an id, so a collection is announced to a browser only once its read is one a browser may
 call. The `session` events that end a stream, `overflow` included, are sent as on a socket. A comment arrives when the stream opens and at
@@ -1959,8 +1960,9 @@ else. The answer is the hub's packet: the hub's `context` for this caller, the m
 - **When the member does not answer**, every part is `unavailable` and `member.state` is
   `unavailable` with the fleet's fixed word for why. A run the member does not have, or does not
   show the hub, is `RUN_NOT_FOUND` as on any daemon.
-- **Refused**: `daemon` on a daemon that reads no members, naming a member this hub does not read,
-  or from a browser session is `NOT_SUPPORTED`. A daemon before 2.158 refuses the unknown param.
+- **Refused**: `daemon` on a daemon that reads no members, or naming a member this hub does not
+  read, is `NOT_SUPPORTED`. A browser session may name a member (#2013), under the same clamps. A
+  daemon before 2.158 refuses the unknown param.
 - It counts against the caller's 120 `dashboard.*` reads a minute, and a hub makes at most 4
   relayed reads at once (more answer `unavailable`/`busy`). Writes are never relayed, and a hub
   never relays to another hub's members.

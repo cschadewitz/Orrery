@@ -262,8 +262,8 @@ describe("the event stream's wire", () => {
 /**
  * A synthetic daemon, one credential, two ways in. The browser session's rpc allowlist reads
  * `dashboard.session`, `dashboard.overview`, `dashboard.runs`, `dashboard.run`,
- * `dashboard.attention` and `dashboard.agents` (#2009), so its stream names `session`,
- * `overview`, `runs`, `attention` and `agents`, and never a hub's `fleet`. The bearer connection
+ * `dashboard.attention`, `dashboard.agents` (#2009) and `dashboard.fleet` (#2013), so its stream names `session`,
+ * `overview`, `runs`, `attention`, `agents` and, on a hub, `fleet`. The bearer connection
  * beside it reaches every read and is told of every collection.
  */
 describe("a stream names only what its session can reread", () => {
@@ -271,14 +271,15 @@ describe("a stream names only what its session can reread", () => {
     expect([...DASHBOARD_METHODS].sort()).toEqual([
       "dashboard.agents",
       "dashboard.attention",
+      "dashboard.fleet",
       "dashboard.overview",
       "dashboard.run",
       "dashboard.runs",
       "dashboard.session",
     ]);
-    expect(DASHBOARD_SESSION_COLLECTIONS).toEqual(["session", "overview", "runs", "attention", "agents"]);
+    // `fleet` with `dashboard.fleet` (#2013); only a hub announces it (dashboard-browser-fleet-2013).
+    expect(DASHBOARD_SESSION_COLLECTIONS).toEqual(["session", "overview", "runs", "attention", "agents", "fleet"]);
     expect(DASHBOARD_SESSION_COLLECTIONS).toEqual(collectionsReadBy(DASHBOARD_METHODS));
-    expect(DASHBOARD_SESSION_COLLECTIONS).not.toContain("fleet");
     expect(Object.isFrozen(DASHBOARD_SESSION_COLLECTIONS)).toBe(true);
     expect(Object.isFrozen(DASHBOARD_COLLECTION_READS)).toBe(true);
     // Each collection is opened by its own read and by no other, and by nothing off the list.
@@ -287,12 +288,10 @@ describe("a stream names only what its session can reread", () => {
     expect(collectionsReadBy(["dashboard.runs"])).toEqual(["runs"]);
     expect(collectionsReadBy(["dashboard.overview", "dashboard.attention"])).toEqual(["overview", "attention"]);
     expect(collectionsReadBy(["dashboard.session", "dashboard.overview"])).toEqual(["session", "overview"]);
-    // The table is the contract's: every collection but a hub's `fleet`, each read by a contract method.
-    expect(Object.keys(DASHBOARD_COLLECTION_READS).sort()).toEqual(
-      DASHBOARD_COLLECTIONS.filter((collection) => collection !== "fleet").sort(),
-    );
+    // The table is the contract's: every collection, each read by a contract method.
+    expect(Object.keys(DASHBOARD_COLLECTION_READS).sort()).toEqual([...DASHBOARD_COLLECTIONS].sort());
     for (const method of Object.values(DASHBOARD_COLLECTION_READS)) expect(CONTRACT_METHODS).toContain(method);
-    expect(collectionsReadBy(CONTRACT_METHODS)).not.toContain("fleet");
+    expect(collectionsReadBy(["dashboard.fleet"])).toEqual(["fleet"]);
   });
 
   it("invalidates runs, attention and agents, newly read, as the socket does, beside the overview", async () => {

@@ -1,6 +1,7 @@
 /**
  * `orrery dashboard status` (#2010): whether a daemon in this workspace serves the dashboard, each
- * listener that carries it and its address, and the daemon's role. It reads the status file
+ * listener that carries it and its address (with the local network listener's certificate
+ * fingerprint, #2015), and the daemon's role. It reads the status file
  * `serve --dashboard` keeps beside the credentials and asks the daemon itself with
  * `dashboard.status` (#2017, protocol 2.155) over loopback, under the local client credential; a
  * daemon without that method is asked its role with `dashboard.session`. It prints no credential.
@@ -207,7 +208,10 @@ export async function dashboardCommand(ctx: CommandContext): Promise<number> {
     return 0;
   }
   ctx.out(`dashboard: on (pid ${status.pid}, since ${status.startedAt})`);
-  for (const { listener, url } of status.listeners) ctx.out(`  ${listener.padEnd(16)} ${url}`);
+  for (const { listener, url, fingerprint } of status.listeners) {
+    ctx.out(`  ${listener.padEnd(16)} ${url}`);
+    if (fingerprint) ctx.out(`  ${"".padEnd(16)} certificate SHA-256 ${fingerprint}`);
+  }
   ctx.out(`role: ${status.role ?? "unknown (the daemon did not answer dashboard.session)"}`);
   if (status.sessions) ctx.out(`browser sessions: ${status.sessions.open} of ${status.sessions.max}`);
   for (const member of status.members ?? [])

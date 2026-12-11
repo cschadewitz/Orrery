@@ -260,11 +260,11 @@ that the two match. A method that is missing from the table is refused with
 | `dashboard.attention` | any authenticated principal | As `dashboard.runs`: the caller's own guarded `inputs.list` (and its `waiting` count) and `runs.list` of failed runs. An item says where something waits; never the question, an option, a tool call or an artifact (#2005). | — |
 | `dashboard.agents` | any authenticated principal | Only with the `daemon-dashboard` flag on, token daemons. Configured agents need `agents.read` (the caller's own guarded `agents.list`: kind, host, roles, health, session use; never a command, an environment or error text); steps in progress on an agent need `runs.read` (the caller's own `runs.list` and `runs.get`); session slots are what `hello` tells every caller (#2005). | — |
 | `dashboard.watch` | any authenticated principal | Only with the `daemon-dashboard` flag on, token daemons, and only on `/socket` (`/rpc` answers `NOT_SUPPORTED`). Starts the connection's one stream of `dashboard.invalidated` notifications, each derived from a run, step, ask or agent notification that passed the notification check below for this caller at that moment. At most 16 watches a credential and 128 a daemon; past either the answer is the retryable `WATCH_LIMITED` refusal (#2007). | — |
-| `dashboard.fleet` | any authenticated principal | Only with the `daemon-dashboard` flag on, token daemons, and only on a hub (`dashboard.members` configured). Answered from what the hub holds in memory; no member is reached by the call. A caller whose scope on the hub is not unrestricted gets `forbidden` for every member; an unrestricted caller gets each part of a member's overview only under the grant that part needs on the hub. A member's `context`, the error behind its state, host names, addresses and credential ids are never in the answer. Not in the browser session's method list (#2012). | — |
+| `dashboard.fleet` | any authenticated principal | Only with the `daemon-dashboard` flag on, token daemons, and only on a hub (`dashboard.members` configured). Answered from what the hub holds in memory; no member is reached by the call. A caller whose scope on the hub is not unrestricted gets `forbidden` for every member; an unrestricted caller gets each part of a member's overview only under the grant that part needs on the hub. A member's `context`, the error behind its state, host names, addresses and credential ids are never in the answer. In the browser session's method list, under the same rules (#2012, opened to a browser for the Fleet screen of #2013). | — |
 | `dashboard.status` | `config.read` | Only with the `daemon-dashboard` flag on, token daemons. Whether the dashboard is served, each listener that carries it with its URL (and the local network listener's certificate fingerprint, when there is one), the role, how many browser sessions are open against the limit, and on a hub each member's state and fixed reason. No credential, cookie or address of a client. Not in the browser session's method list (2.155, #2017). | — |
 | `dashboard.sessions.list` | `config.read` | Only with the `daemon-dashboard` flag on, token daemons. The open browser sessions: a public id drawn apart from the cookie, the credential id and principal, the listener, the client address it signed in from, created, last seen, idle end, end, and open event streams. Never a cookie, a token or a hash of either. Each session's credential is read again first, and one that lapsed ends then (`session.closed`). Not in the browser session's method list (2.155, #2017). | — |
 | `dashboard.sessions.revoke` | `config.write` | Only with the `daemon-dashboard` flag on, token daemons; absent on `--read-only`. Ends one browser session by its public id (`revoked: false` when none is open with it): its next request is refused, a read it has in flight is withheld, and its event streams end at once. The credential is untouched and still signs in. The audit target is the public `id` only, and a `session.closed` record with `reason: "revoked"` follows. Not in the browser session's method list (2.155, #2017). | mutation |
-| `dashboard.runs` / `run` / `attention` / `agents` with `daemon` | any authenticated principal | Only on a hub, from a bearer caller on `/rpc` or `/socket`; `daemon` from a browser session, on a standalone daemon or naming a member the hub does not read is `NOT_SUPPORTED`. The hub makes that one read of that member by its fixed name over the enrolled link (the same proof and authority checks as its polls), with only the params it parsed. A caller whose scope on the hub is restricted gets every part `forbidden` for any id, and nothing is asked of a member. Otherwise each part only under its grant on the hub, a run's or live session's host only with `agents.read` there, the hub's context, a revision over what this caller sees, and cursors re-sealed to this caller, member and filter. A member's failure is a fixed word. At most 4 relayed reads at once (2.158, #2012). | — |
+| `dashboard.runs` / `run` / `attention` / `agents` with `daemon` | any authenticated principal | Only on a hub, from a bearer caller on `/rpc` or `/socket` or a browser session through `POST /dashboard/api/rpc` (#2013); `daemon` on a standalone daemon or naming a member the hub does not read is `NOT_SUPPORTED`. The hub makes that one read of that member by its fixed name over the enrolled link (the same proof and authority checks as its polls), with only the params it parsed. A caller whose scope on the hub is restricted gets every part `forbidden` for any id, and nothing is asked of a member. Otherwise each part only under its grant on the hub, a run's or live session's host only with `agents.read` there, the hub's context, a revision over what this caller sees, and cursors re-sealed to this caller, member and filter. A member's failure is a fixed word. At most 4 relayed reads at once (2.158, #2012). | — |
 | `operator.submitRequest` | `runs.start` | Also requires `plan.write` before validation; current target, workspace Request admission and authorized workflow. | mutation |
 | `operator.admitRun` | `runs.start` | Current target, authorized workflow and linked Request/work-item grants. | mutation |
 | `operator.admission` | `runs.start` | Current target and own operation in this workspace; original grants/resources, including `plan.write` for Request receipts. | — |
@@ -565,17 +565,19 @@ Behind the incubating `daemon-dashboard` flag, and only on a listener the `dashb
 lists (#2003), a browser signs in once: `POST /dashboard/api/session` with `{ "credential":
 "<token>" }` in a JSON body. The daemon checks it with the credential store and answers with a
 session cookie, never the token: `__Host-orrery-dash` (`Secure; HttpOnly; SameSite=Strict;
-Path=/`) on the tailnet ingress, `orrery-dash` (the same without `Secure`) on the plain-HTTP
-loopback listener. The session is 256 random bits kept only as a SHA-256 in memory, bound to
+Path=/`) on the tailnet ingress and the local network listener, `orrery-dash` (the same without
+`Secure`) on the plain-HTTP loopback listener. The session is 256 random bits kept only as a SHA-256 in memory, bound to
 the credential id and the listener; it ends after 12 hours idle, 7 days in all, or at the
 credential's expiry, and a restart ends every session. Every request re-reads the credential,
 so a revocation or expiry answers `AUTH_INVALID` on the next request and a narrowed grant
 applies at once.
 
 - `POST /dashboard/api/rpc` dispatches one request envelope through the same guarded table as
-  `/rpc`, but only for the six dashboard reads `dashboard.session`, `dashboard.overview`
+  `/rpc`, but only for the seven dashboard reads `dashboard.session`, `dashboard.overview`
   (#2004), `dashboard.runs`, `dashboard.run`, `dashboard.attention` and `dashboard.agents`
-  (#2005, opened to a browser for the screens of #2009), as the session's principal, each under
+  (#2005, opened to a browser for the screens of #2009), and `dashboard.fleet` (#2012, opened to
+  a browser for the Fleet screen of #2013), with the row reads' `daemon` on a hub, as the
+  session's principal, each under
   its own grants (a list holds only the runs the principal can see; a section it lacks the
   permission for reads `forbidden`) and the per-session read limit (`RATE_LIMITED`). They carry
   status and structure; no read returns agent output, artifacts or a run's inputs. That list is written out in `dashboard/methods.ts`, an explicit subset of the
@@ -591,7 +593,8 @@ applies at once.
   bearer connection and under the same checks, made for the session's principal before anything
   of a change is held for the stream and again before each event is written. A stream names only
   the collections the session can reread through the allowlist above: `session`, `overview`,
-  `runs`, `attention` and `agents`, never `fleet`. The set is derived from that allowlist in code
+  `runs`, `attention`, `agents` and `fleet`. `fleet` is sent only by a hub, and only to a
+  session whose scope there is unrestricted, when what it sees of a member moved. The set is derived from that allowlist in code
   and no option widens it. An invalidation is a disclosure of its own, even when it holds only a
   name or an id, so a collection reaches a stream only through the reviewed change that opens
   its read. A run id and a run's event position are written only for a run the session's
@@ -614,7 +617,10 @@ applies at once.
 - `/rpc` and `/socket` never read the cookie.
 - Each listener keeps its transport rules (loopback `Host`, no undeclared proxy, no Funnel, no
   credential in a URL). On the tailnet ingress, where `tailscale serve` sends `Host: localhost`,
-  `X-Forwarded-Host` must be the configured tailnet HTTPS name (`ingressOrigin`).
+  `X-Forwarded-Host` must be the configured tailnet HTTPS name (`ingressOrigin`). On the local
+  network listener (#2015) the peer, `Host` and relay rules of
+  [its own section](#the-local-network-listener-2015) apply, and its origin is `https://` and that
+  `Host`.
 - The page's static files (#2008) need no session, but follow the same listener rules: on the
   tailnet ingress the forwarded name must be the configured one, and any `Origin` must be the
   configured `https://` origin, never one derived from the backend `Host` (#2010).
@@ -735,8 +741,8 @@ and the daemon does not start, when:
 - the incubating flag is off (the message names it);
 - the daemon runs with `--unauthenticated-loopback`, because a browser signs in with a credential;
 - the main listener is not loopback-only: bound off loopback or behind a `--trusted-proxy`. The
-  daemon applies the same rule again where it resolves the mount. A local network listener is a
-  separate, later opt-in (#2015); there is none today.
+  daemon applies the same rule again where it resolves the mount. The local network listener is
+  a separate opt-in with its own rules: `--dashboard-lan`, below.
 - `--tailnet-ingress` is open but the tailnet lists no HTTPS certificate domain in
   `tailscale status --json` (`CertDomains`), so no browser origin could be checked.
 
@@ -879,7 +885,8 @@ ssh starts otherwise. Everything else is per purpose, so:
   (`daemon`, 2.158) makes one more read, again by fixed name from a table of four
   (`dashboard.runs`, `dashboard.run`, `dashboard.attention`, `dashboard.agents`) with only the
   params the hub parsed: a method name a caller sends is never passed on, and the strict params
-  refuse anything else before a member is reached. A browser session cannot name a member. What it keeps is the last
+  refuse anything else before a member is reached. A browser session names a member under the same
+  clamps as a bearer caller (#2013). What it keeps is the last
   overview, in memory, bound to the workspace and credential the link verified, without the
   member's `context`. A refused credential, a widened one, a different workspace or principal,
   and a member without the dashboard drop it at once; a member that stops answering keeps it,
@@ -893,15 +900,16 @@ ssh starts otherwise. Everything else is per purpose, so:
   scope sees no member; each part under its grant on the hub; hosts only with `agents.read`), and
   its revision is over what that caller sees. A `fleet` invalidation reaches a watcher only when
   what it sees of the member moved, compared under the grants its watch was opened with, so a
-  change confined to a part it may not read sends it nothing, and a restricted watcher or a
-  browser session is never sent one.
+  change confined to a part it may not read sends it nothing, and a restricted watcher, a
+  browser session's stream included, is never sent one.
 
 A further purpose is one more entry in the same table (`PURPOSES` in
 `packages/daemon/src/delegation/purposes.ts`); the coordinator workstream plans `coordinator`
 (#1897).
 
 **Where it is.** `orrery dashboard status` says whether a daemon in this workspace serves the
-dashboard, each listener and its address, and the daemon's role. It asks the daemon with
+dashboard, each listener and its address (with the local network listener's certificate
+fingerprint), and the daemon's role. It asks the daemon with
 `dashboard.status` (2.155, #2017) under the local client credential, which also gives the open
 session count and a hub's members, and falls back to `dashboard.session` for the role on a daemon
 without it. It prints no credential. `serve` records this in `auth/dashboard.json` (no secret in
@@ -922,6 +930,83 @@ are still memory only, and a restart still ends them all.
 harness that speaks as `tailscale serve` over the Unix socket, not against a live tailnet. Live
 tailnet qualification is tracked separately in #2016. Orrery never runs `tailscale serve` or
 edits tailnet policy.
+
+### The local network listener (#2015)
+
+For people and devices on the local network that are not on a tailnet. The main listener's rule
+does not change: it still refuses a non-loopback bind without `--trusted-proxy`, and
+`validateDeployment` is the same. The local network gets a door of its own, narrower than the
+main one:
+
+```sh
+ORRERY_INCUBATING=daemon-dashboard orrery serve --dashboard --dashboard-lan 192.168.1.20:6723 \
+  [--dashboard-name orrery.lan] [--dashboard-tls-cert cert.pem --dashboard-tls-key key.pem] \
+  [--dashboard-allow 192.168.2.0/24]
+```
+
+- **Opt-in at start-up, per machine.** A start-up flag, never workspace configuration, so
+  `config.set` from another machine cannot open it. It needs `--dashboard` and token
+  authentication; `--dashboard-name`, `--dashboard-allow` and the certificate flags are refused
+  without `--dashboard-lan`. The desktop app's bundled daemon never passes it: that daemon stays
+  on loopback.
+- **Dashboard routes only.** It is a separate TLS listener with its own gate. It answers the
+  page, sign-in and sign-out, the event stream and the six reads under `/dashboard/`, and 404 for
+  everything else: `/rpc`, `/socket` (no upgrade is answered), `/health` and the workspace proof
+  `/link/proof`. A bearer credential is never accepted there.
+- **One private address of this machine.** The bind address must be held by an interface of
+  this machine and lie in `10.0.0.0/8`, `172.16.0.0/12`, `192.168.0.0/16`, `169.254.0.0/16`,
+  `fc00::/7` or `fe80::/10` (a link-local IPv6 address with its zone, `[fe80::…%en0]:6723`). The
+  start is refused with `DaemonSecurityError`, before any port opens, for `0.0.0.0`, `::`, a
+  public address, loopback, an address no interface holds, and tailnet addresses
+  (`100.64.0.0/10`, `fd7a:115c:a1e0::/48`), whose route is `--tailnet-ingress`.
+- **Peers.** The socket's own peer address, never a header, must be inside the bound interface's
+  subnet (from its netmask) or a range given with `--dashboard-allow` (repeatable). Both kinds of
+  range obey one rule: wholly inside one of the private ranges above, sharing no address with a
+  tailnet range (so `fd00::/8`, which holds `fd7a:115c:a1e0::/48`, is refused). When the OS
+  reports an interface subnet that breaks it (a `/0`, a `/8` on a `172.16/12` or `192.168/16`
+  address), the start is refused before any port opens; nothing is clamped. Anything else is 403
+  with an `authn.denied` record (`lan-peer-not-allowed`).
+- **Nothing relayed.** A request carrying `X-Forwarded-*`, `Forwarded`, `Via`, `X-Real-IP`,
+  `CF-Connecting-IP`, `True-Client-IP`, `X-Client-IP` or any `Tailscale-*` header (Funnel's
+  included) is 403 and audited (`lan-relayed`), so a port-forward through a proxy, or a public
+  proxy in front, fails closed.
+- **Host.** The bound address or a `--dashboard-name`, with the listener's port (or without it
+  on 443). Anything else is 403 and audited (`lan-host`): this is what stops DNS rebinding. The
+  page's `Origin` must then be `https://` and that same host.
+- **TLS always**, 1.2 or later; plain HTTP to the port gets no dashboard answer. With
+  `--dashboard-tls-cert` and `--dashboard-tls-key` (both or neither) the owner's own certificate
+  is served, and a certificate and key that do not match refuse the start. Otherwise the daemon
+  makes one: P-256, self-signed, the address and the names as subject alternative names,
+  `auth/dashboard-lan.key.pem` and `auth/dashboard-lan.cert.pem`. It is reused across restarts
+  while it names the same address and names and has more than 30 days left (it lasts 397);
+  otherwise a new one is made and the fingerprint changes. The key's privacy is established, not
+  assumed. On Linux and macOS the auth directory must be a real directory of this user's with no
+  group or other bits, and the key is created owner-only at creation (`O_CREAT|O_EXCL|O_NOFOLLOW`,
+  mode 0600, checked through its handle, flushed, renamed into place). A key on file is opened
+  without following links and reused only when it is a regular file with one link, owned by this
+  user, with no group or other bits; the certificate beside it must be this user's and writable by
+  no one else. Anything else refuses the start with `DaemonSecurityError` naming the file, and
+  changes nothing: remove it to have a new one made. On Windows, mode bits are not an ACL and the
+  packaged protected-storage boundary writes only its own fixed files under its own private roots,
+  so no key is kept: each start makes one in memory only, `orrery serve` says so, and the
+  fingerprint changes on every restart. Name your own certificate to keep one there.
+  `orrery serve` and `orrery dashboard status` print its SHA-256 fingerprint: compare it with the
+  one the browser shows before accepting the certificate warning.
+- **The browser session** is as on the other listeners, with the `__Host-orrery-dash` cookie
+  (`Secure; HttpOnly; SameSite=Strict; Path=/`), bound to this listener: a session made on
+  loopback or the ingress is no session here. No `Strict-Transport-Security` is sent, so the
+  daemon does not pin a browser to https for the address or name.
+- **Any operating system.** It is plain Node TLS, so a Windows or macOS standing daemon can use
+  it. The address and interface rules are unit-tested against what Linux, macOS and Windows
+  report; the listener itself has run natively on Linux only.
+
+What the daemon **cannot** detect: a person who tunnels the port out by hand (an SSH reverse
+forward, a VPN or a tunnelling agent on the same machine or subnet) so that the outside reaches
+it through a peer address that looks local, or a router that rewrites source addresses. Those
+requests carry no relay header the daemon can see. Authentication is still required in every
+case: a peer that passes every network rule gets only the sign-in page until it presents a
+credential. Firewall rules and discovery (mDNS) are not Orrery's; nothing opens a port in the
+firewall.
 
 ## Audit
 

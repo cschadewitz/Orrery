@@ -154,12 +154,14 @@ afterAll(() => {
 });
 
 describe("the browser RPC allowlist", () => {
-  it("is exactly the six dashboard reads, not whatever the protocol lists", () => {
+  it("is exactly the seven dashboard reads, not whatever the protocol lists", () => {
     // A method added to the protocol's DASHBOARD_METHODS must not reach a browser session
-    // without its own reviewed change to this list (#2006 opened two reads, #2009 four more).
+    // without its own reviewed change to this list (#2006 opened two reads, #2009 four more,
+    // #2013 the hub's fleet).
     expect([...DASHBOARD_METHODS].sort()).toEqual([
       "dashboard.agents",
       "dashboard.attention",
+      "dashboard.fleet",
       "dashboard.overview",
       "dashboard.run",
       "dashboard.runs",
@@ -177,9 +179,9 @@ describe("the browser RPC allowlist", () => {
     expect(isDashboardMethod("dashboard.overview")).toBe(true);
     for (const method of ["dashboard.runs", "dashboard.run", "dashboard.attention", "dashboard.agents"])
       expect(isDashboardMethod(method)).toBe(true);
-    // Not the bearer-only watch, a hub's fleet read, or the general reads the dashboard reads are built on.
+    expect(isDashboardMethod("dashboard.fleet")).toBe(true);
+    // Not the bearer-only watch, or the general reads the dashboard reads are built on.
     expect(isDashboardMethod("dashboard.watch")).toBe(false);
-    expect(isDashboardMethod("dashboard.fleet")).toBe(false);
     expect(isDashboardMethod("runs.list")).toBe(false);
     expect(isDashboardMethod("agents.list")).toBe(false);
     expect(isDashboardMethod("run.start")).toBe(false);
@@ -627,6 +629,8 @@ describe("a daemon carrying the dashboard", () => {
     for (const target of targets) {
       const cookie = cookieOf(await signIn(target, h.tokens.viewer));
       for (const method of DASHBOARD_METHODS) {
+        // Only a hub answers the fleet; this daemon reads no members (dashboard-browser-fleet-2013).
+        if (method === "dashboard.fleet") continue;
         const reply = await rpc(target, cookie, method, method === "dashboard.run" ? { runId: h.runs.alice } : {});
         expect([reply.status, reply.json?.ok], `${target.listener} ${method}`).toEqual([200, true]);
         const packet = (reply.json as { result: { kind: string; context: { principalId: string } } }).result;

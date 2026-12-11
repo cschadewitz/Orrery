@@ -104,6 +104,11 @@ const OPTIONS = {
   "no-resume": { type: "boolean" },
   "read-only": { type: "boolean" },
   dashboard: { type: "boolean" },
+  "dashboard-lan": { type: "string" },
+  "dashboard-name": { type: "string", multiple: true },
+  "dashboard-allow": { type: "string", multiple: true },
+  "dashboard-tls-cert": { type: "string" },
+  "dashboard-tls-key": { type: "string" },
   help: { type: "boolean" },
   version: { type: "boolean" },
 } as const;

@@ -13,7 +13,7 @@
  *   `DELETE` signs out.
  * - `POST /dashboard/api/rpc` (#2006): one request envelope from a session, dispatched through
  *   the daemon's guarded method table as the session's principal, after the read-only clamp
- *   (`DASHBOARD_METHODS`: the six `dashboard.*` reads in `methods.ts`). Nothing else of the
+ *   (`DASHBOARD_METHODS`: the seven `dashboard.*` reads in `methods.ts`). Nothing else of the
  *   table is reachable from a browser.
  * - `GET /dashboard/api/events` (#2007): server-sent events for a session, carrying
  *   `dashboard.invalidated` and nothing else (`events.ts`), and only for the collections the

@@ -9,7 +9,8 @@
  *
  * - **Only what the page can reread.** A stream names the collections a session's rpc allowlist
  *   reads (`DASHBOARD_SESSION_COLLECTIONS` in `methods.ts`: `session`, `overview`, `runs`,
- *   `attention` and `agents`) and no other; `fleet` is never written to one. A run id and an
+ *   `attention`, `agents` and `fleet`) and no other; `fleet` only on a hub and only to a session
+ *   whose scope there is unrestricted. A run id and an
  *   event position are written only for a run the session's principal can see, as on the
  *   socket, and a burst of more runs than a watch holds ends the stream with `overflow`, after
  *   which the page reconnects and rereads. The list is not an option: nothing a caller of this
