@@ -7,7 +7,8 @@
  * 1. **The listener's rules** were the transport gate's: on `main` the loopback `Host`, no
  *    forwarding headers from an undeclared proxy (so `Tailscale-Funnel-Request` too), no
  *    credential in the URL; on the tailnet ingress https, no Funnel, the app capability, no
- *    credential in the URL. `listenerHost` adds the ingress's `Host` rule, which the transport
+ *    credential in the URL; on the local network listener (#2015) a peer in its ranges, nothing
+ *    relayed, a `Host` it answers to, no credential in the URL. `listenerHost` adds the ingress's `Host` rule, which the transport
  *    gate cannot apply because `tailscale serve` sends `Host: localhost` to a Unix socket backend:
  *    the name the browser asked for arrives as `X-Forwarded-Host`, and it must be the tailnet
  *    HTTPS name the dashboard was configured with.
@@ -93,10 +94,13 @@ export function listenerOrigin(
   ingressOrigin: string | undefined,
 ): string | undefined {
   if (listener === "tailnet-ingress") return ingressOrigin;
+  const host = header(req, "host")?.trim().toLowerCase();
+  // The local network listener (#2015) is https, and its transport gate has already held `Host`
+  // to the bound address or a configured name, with the listener's port.
+  if (listener === "lan") return host ? `https://${host}` : undefined;
   // `main` carries the dashboard only on a loopback bind with no proxy, and the transport gate
   // has already held `Host` to a loopback name: the origin is that name over plain HTTP.
-  const host = header(req, "host");
-  return host ? `http://${host.toLowerCase()}` : undefined;
+  return host ? `http://${host}` : undefined;
 }
 
 /** A refusal one of these checks made: the reason is for the audit log only. */
@@ -109,7 +113,8 @@ export interface GateRefusal {
 /**
  * The listener's `Host` rule that the transport gate leaves to the dashboard: on the tailnet
  * ingress the name the browser used (`X-Forwarded-Host`, which `tailscale serve` writes) must be
- * the configured tailnet HTTPS name. On `main` the transport gate already applied it.
+ * the configured tailnet HTTPS name. On `main` and on the local network listener (#2015) the
+ * transport gate already applied it.
  */
 export function listenerHost(
   req: IncomingMessage,

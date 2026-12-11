@@ -813,7 +813,7 @@ export const commands: Record<string, Command> = {
   serve: {
     help: "serve [--host addr] [--port n] [--read-only] [--unauthenticated-loopback]  Run the authenticated Orrery daemon until interrupted. Default 127.0.0.1:6722; --read-only omits run controls.",
     usage:
-      "Token authentication is on by default; the local credential is stored in auth/local-client.token beside the workspace config.\n--unauthenticated-loopback explicitly permits unauthenticated local access.\nRemote binds require --trusted-proxy IP (repeatable) behind a TLS-terminating proxy.\n--tailnet-ingress <socket> [--tailnet-app-capability <domain/name>] opens a second listener for 'tailscale serve' (Linux, 'tailnet-hosts' flag, vetted Tailscale release only); the socket's directory must already exist with mode 0700.\n--allow-origin origin permits a browser origin (repeatable; none by default).\n--dashboard serves the daemon dashboard (incubating flag 'daemon-dashboard'; token authentication only) on the loopback listener and, with --tailnet-ingress, at the tailnet's HTTPS name. It prints the addresses; sign in with a viewer credential ('orrery auth issue <name> --preset viewer'), or '--preset dashboard' for the host panel (viewer plus host telemetry; a bearer token on every daemon API).\n",
+      "Token authentication is on by default; the local credential is stored in auth/local-client.token beside the workspace config.\n--unauthenticated-loopback explicitly permits unauthenticated local access.\nRemote binds require --trusted-proxy IP (repeatable) behind a TLS-terminating proxy.\n--tailnet-ingress <socket> [--tailnet-app-capability <domain/name>] opens a second listener for 'tailscale serve' (Linux, 'tailnet-hosts' flag, vetted Tailscale release only); the socket's directory must already exist with mode 0700.\n--allow-origin origin permits a browser origin (repeatable; none by default).\n--dashboard serves the daemon dashboard (incubating flag 'daemon-dashboard'; token authentication only) on the loopback listener and, with --tailnet-ingress, at the tailnet's HTTPS name. It prints the addresses; sign in with a viewer credential ('orrery auth issue <name> --preset viewer'), or '--preset dashboard' for the host panel (viewer plus host telemetry; a bearer token on every daemon API).\n--dashboard-lan <address>:<port> (with --dashboard) also serves it on the local network: a separate TLS listener, dashboard routes only, bound to one private address of this machine (10/8, 172.16/12, 192.168/16, 169.254/16, fc00::/7, fe80::/10; never 0.0.0.0, ::, public or tailnet addresses). Peers must be on that interface's subnet; --dashboard-allow <cidr> (repeatable, private ranges only) adds more. --dashboard-name <name> (repeatable) adds a host name browsers may use. --dashboard-tls-cert <file> --dashboard-tls-key <file> name your own certificate; otherwise the daemon makes one in auth/ (key created owner-only and checked owner-only on every reuse; on Windows kept in memory for that start only) and prints its SHA-256 fingerprint to compare with the browser's warning.\n",
     run: (ctx) => serveDaemon(ctx),
   },
 
@@ -1169,7 +1169,9 @@ async function serveDaemon(ctx: CommandContext, installedPluginRelease?: Install
   // The daemon dashboard (#2010): only with --dashboard, which is refused without the incubating
   // flag or token authentication. On loopback and, when it is open, the tailnet ingress, whose
   // browser origin is the tailnet HTTPS name serve answers on. Resolved before anything starts.
-  const dashboard = await serveDashboardOption(ctx.flags, tailnetIngress);
+  // With --dashboard-lan, the local network listener too (#2015), its certificate made or reused
+  // in the auth directory unless the owner names one.
+  const dashboard = await serveDashboardOption(ctx.flags, tailnetIngress, {}, undefined, { authDir: authDir?.dir });
   // Secret references are delivered only under the run owner's current grant (#336).
   app.orchestrator.secretUse = authDir
     ? credentialSecretUse({
@@ -1598,8 +1600,20 @@ async function serveDaemon(ctx: CommandContext, installedPluginRelease?: Install
   }
   let clearDashboardStatus: (() => void) | undefined;
   if (dashboard && authDir) {
-    const addresses = dashboardAddresses(daemon.url, dashboard);
+    const addresses = dashboardAddresses(daemon.url, dashboard, daemon.dashboardLan);
     for (const { listener, url } of addresses) ctx.out(`dashboard (${listener}): ${url}`);
+    if (daemon.dashboardLan) {
+      ctx.out(`dashboard (lan): certificate SHA-256 ${daemon.dashboardLan.fingerprint}`);
+      if (dashboard.lan?.generated)
+        ctx.out(
+          "dashboard (lan): the daemon made this certificate itself; compare the fingerprint with the one your browser shows before you accept it",
+        );
+      if (dashboard.lan?.inMemory)
+        ctx.out(
+          "dashboard (lan): its key is kept in memory only, because its privacy cannot be checked on this platform, so the fingerprint changes on every restart; name your own with --dashboard-tls-cert and --dashboard-tls-key to keep one",
+        );
+      ctx.out(`dashboard (lan): peers allowed from ${daemon.dashboardLan.peers.join(", ")}`);
+    }
     for (const line of DASHBOARD_SIGN_IN_HINTS) ctx.out(line);
     if (dashboard.certDomain) {
       const funnel = await funnelWarning(dashboard.certDomain);

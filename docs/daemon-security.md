@@ -562,8 +562,8 @@ Behind the incubating `daemon-dashboard` flag, and only on a listener the `dashb
 lists (#2003), a browser signs in once: `POST /dashboard/api/session` with `{ "credential":
 "<token>" }` in a JSON body. The daemon checks it with the credential store and answers with a
 session cookie, never the token: `__Host-orrery-dash` (`Secure; HttpOnly; SameSite=Strict;
-Path=/`) on the tailnet ingress, `orrery-dash` (the same without `Secure`) on the plain-HTTP
-loopback listener. The session is 256 random bits kept only as a SHA-256 in memory, bound to
+Path=/`) on the tailnet ingress and the local network listener, `orrery-dash` (the same without
+`Secure`) on the plain-HTTP loopback listener. The session is 256 random bits kept only as a SHA-256 in memory, bound to
 the credential id and the listener; it ends after 12 hours idle, 7 days in all, or at the
 credential's expiry, and a restart ends every session. Every request re-reads the credential,
 so a revocation or expiry answers `AUTH_INVALID` on the next request and a narrowed grant
@@ -611,7 +611,10 @@ applies at once.
 - `/rpc` and `/socket` never read the cookie.
 - Each listener keeps its transport rules (loopback `Host`, no undeclared proxy, no Funnel, no
   credential in a URL). On the tailnet ingress, where `tailscale serve` sends `Host: localhost`,
-  `X-Forwarded-Host` must be the configured tailnet HTTPS name (`ingressOrigin`).
+  `X-Forwarded-Host` must be the configured tailnet HTTPS name (`ingressOrigin`). On the local
+  network listener (#2015) the peer, `Host` and relay rules of
+  [its own section](#the-local-network-listener-2015) apply, and its origin is `https://` and that
+  `Host`.
 - The page's static files (#2008) need no session, but follow the same listener rules: on the
   tailnet ingress the forwarded name must be the configured one, and any `Origin` must be the
   configured `https://` origin, never one derived from the backend `Host` (#2010).
@@ -732,8 +735,8 @@ and the daemon does not start, when:
 - the incubating flag is off (the message names it);
 - the daemon runs with `--unauthenticated-loopback`, because a browser signs in with a credential;
 - the main listener is not loopback-only: bound off loopback or behind a `--trusted-proxy`. The
-  daemon applies the same rule again where it resolves the mount. A local network listener is a
-  separate, later opt-in (#2015); there is none today.
+  daemon applies the same rule again where it resolves the mount. The local network listener is
+  a separate opt-in with its own rules: `--dashboard-lan`, below.
 - `--tailnet-ingress` is open but the tailnet lists no HTTPS certificate domain in
   `tailscale status --json` (`CertDomains`), so no browser origin could be checked.
 
@@ -898,7 +901,8 @@ A further purpose is one more entry in the same table (`PURPOSES` in
 (#1897).
 
 **Where it is.** `orrery dashboard status` says whether a daemon in this workspace serves the
-dashboard, each listener and its address, and the daemon's role (asked of the daemon with
+dashboard, each listener and its address (with the local network listener's certificate
+fingerprint), and the daemon's role (asked of the daemon with
 `dashboard.session` under the local client credential). It prints no credential. `serve`
 records this in `auth/dashboard.json` (no secret in it) and removes it when it stops.
 
@@ -906,6 +910,83 @@ records this in `auth/dashboard.json` (no secret in it) and removes it when it s
 harness that speaks as `tailscale serve` over the Unix socket, not against a live tailnet. Live
 tailnet qualification is tracked separately in #2016. Orrery never runs `tailscale serve` or
 edits tailnet policy.
+
+### The local network listener (#2015)
+
+For people and devices on the local network that are not on a tailnet. The main listener's rule
+does not change: it still refuses a non-loopback bind without `--trusted-proxy`, and
+`validateDeployment` is the same. The local network gets a door of its own, narrower than the
+main one:
+
+```sh
+ORRERY_INCUBATING=daemon-dashboard orrery serve --dashboard --dashboard-lan 192.168.1.20:6723 \
+  [--dashboard-name orrery.lan] [--dashboard-tls-cert cert.pem --dashboard-tls-key key.pem] \
+  [--dashboard-allow 192.168.2.0/24]
+```
+
+- **Opt-in at start-up, per machine.** A start-up flag, never workspace configuration, so
+  `config.set` from another machine cannot open it. It needs `--dashboard` and token
+  authentication; `--dashboard-name`, `--dashboard-allow` and the certificate flags are refused
+  without `--dashboard-lan`. The desktop app's bundled daemon never passes it: that daemon stays
+  on loopback.
+- **Dashboard routes only.** It is a separate TLS listener with its own gate. It answers the
+  page, sign-in and sign-out, the event stream and the six reads under `/dashboard/`, and 404 for
+  everything else: `/rpc`, `/socket` (no upgrade is answered), `/health` and the workspace proof
+  `/link/proof`. A bearer credential is never accepted there.
+- **One private address of this machine.** The bind address must be held by an interface of
+  this machine and lie in `10.0.0.0/8`, `172.16.0.0/12`, `192.168.0.0/16`, `169.254.0.0/16`,
+  `fc00::/7` or `fe80::/10` (a link-local IPv6 address with its zone, `[fe80::…%en0]:6723`). The
+  start is refused with `DaemonSecurityError`, before any port opens, for `0.0.0.0`, `::`, a
+  public address, loopback, an address no interface holds, and tailnet addresses
+  (`100.64.0.0/10`, `fd7a:115c:a1e0::/48`), whose route is `--tailnet-ingress`.
+- **Peers.** The socket's own peer address, never a header, must be inside the bound interface's
+  subnet (from its netmask) or a range given with `--dashboard-allow` (repeatable). Both kinds of
+  range obey one rule: wholly inside one of the private ranges above, sharing no address with a
+  tailnet range (so `fd00::/8`, which holds `fd7a:115c:a1e0::/48`, is refused). When the OS
+  reports an interface subnet that breaks it (a `/0`, a `/8` on a `172.16/12` or `192.168/16`
+  address), the start is refused before any port opens; nothing is clamped. Anything else is 403
+  with an `authn.denied` record (`lan-peer-not-allowed`).
+- **Nothing relayed.** A request carrying `X-Forwarded-*`, `Forwarded`, `Via`, `X-Real-IP`,
+  `CF-Connecting-IP`, `True-Client-IP`, `X-Client-IP` or any `Tailscale-*` header (Funnel's
+  included) is 403 and audited (`lan-relayed`), so a port-forward through a proxy, or a public
+  proxy in front, fails closed.
+- **Host.** The bound address or a `--dashboard-name`, with the listener's port (or without it
+  on 443). Anything else is 403 and audited (`lan-host`): this is what stops DNS rebinding. The
+  page's `Origin` must then be `https://` and that same host.
+- **TLS always**, 1.2 or later; plain HTTP to the port gets no dashboard answer. With
+  `--dashboard-tls-cert` and `--dashboard-tls-key` (both or neither) the owner's own certificate
+  is served, and a certificate and key that do not match refuse the start. Otherwise the daemon
+  makes one: P-256, self-signed, the address and the names as subject alternative names,
+  `auth/dashboard-lan.key.pem` and `auth/dashboard-lan.cert.pem`. It is reused across restarts
+  while it names the same address and names and has more than 30 days left (it lasts 397);
+  otherwise a new one is made and the fingerprint changes. The key's privacy is established, not
+  assumed. On Linux and macOS the auth directory must be a real directory of this user's with no
+  group or other bits, and the key is created owner-only at creation (`O_CREAT|O_EXCL|O_NOFOLLOW`,
+  mode 0600, checked through its handle, flushed, renamed into place). A key on file is opened
+  without following links and reused only when it is a regular file with one link, owned by this
+  user, with no group or other bits; the certificate beside it must be this user's and writable by
+  no one else. Anything else refuses the start with `DaemonSecurityError` naming the file, and
+  changes nothing: remove it to have a new one made. On Windows, mode bits are not an ACL and the
+  packaged protected-storage boundary writes only its own fixed files under its own private roots,
+  so no key is kept: each start makes one in memory only, `orrery serve` says so, and the
+  fingerprint changes on every restart. Name your own certificate to keep one there.
+  `orrery serve` and `orrery dashboard status` print its SHA-256 fingerprint: compare it with the
+  one the browser shows before accepting the certificate warning.
+- **The browser session** is as on the other listeners, with the `__Host-orrery-dash` cookie
+  (`Secure; HttpOnly; SameSite=Strict; Path=/`), bound to this listener: a session made on
+  loopback or the ingress is no session here. No `Strict-Transport-Security` is sent, so the
+  daemon does not pin a browser to https for the address or name.
+- **Any operating system.** It is plain Node TLS, so a Windows or macOS standing daemon can use
+  it. The address and interface rules are unit-tested against what Linux, macOS and Windows
+  report; the listener itself has run natively on Linux only.
+
+What the daemon **cannot** detect: a person who tunnels the port out by hand (an SSH reverse
+forward, a VPN or a tunnelling agent on the same machine or subnet) so that the outside reaches
+it through a peer address that looks local, or a router that rewrites source addresses. Those
+requests carry no relay header the daemon can see. Authentication is still required in every
+case: a peer that passes every network rule gets only the sign-in page until it presents a
+credential. Firewall rules and discovery (mDNS) are not Orrery's; nothing opens a port in the
+firewall.
 
 ## Audit
 

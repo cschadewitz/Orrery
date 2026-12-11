@@ -16,6 +16,7 @@
  */
 import { featureEnabled, OrreryError, type FeatureContext } from "@orrery/core";
 import { DaemonSecurityError, isLoopbackAddress } from "../auth/transport.js";
+import { resolveLan, type DashboardLanMount, type DashboardLanOptions } from "./lan.js";
 
 /** The incubating flag everything about the dashboard is behind (packages/core/src/features.ts). */
 export const DASHBOARD_FLAG = "daemon-dashboard";
@@ -48,11 +49,14 @@ export interface AssetSource {
  *   bound to a loopback address with no reverse proxy named in `trustedProxies`. The name does
  *   not say that, so `dashboardMount` checks it and refuses the start otherwise.
  * - `tailnet-ingress`: the Unix socket behind `tailscale serve` (`tailnetIngress`, #1644).
+ * - `lan`: the local network listener (#2015, `lan.ts`), the dashboard's own TLS listener on one
+ *   private address of this machine. It exists only when the option lists it and gives `lan`,
+ *   and it carries the dashboard's routes and nothing else.
  */
-export type DashboardListener = "main" | "tailnet-ingress";
+export type DashboardListener = "main" | "tailnet-ingress" | "lan";
 
 /** Every listener that can carry the dashboard, in a fixed order. None of them is a default. */
-export const DASHBOARD_LISTENERS: readonly DashboardListener[] = ["main", "tailnet-ingress"];
+export const DASHBOARD_LISTENERS: readonly DashboardListener[] = ["main", "tailnet-ingress", "lan"];
 
 /**
  * What the daemon opens, as `dashboardMount` needs it: the facts that decide who can reach each
@@ -108,6 +112,13 @@ export interface DashboardOptions {
    * listed and open: without it the daemon does not start.
    */
   ingressOrigin?: string | undefined;
+  /**
+   * The local network listener (#2015): its address, port, names, peer ranges and certificate.
+   * Required when `listeners` lists `lan`, and refused when it does not: the listener opens only
+   * when both say so. The address, ranges, names and certificate are checked before any port
+   * opens (`resolveLan`); anything they refuse refuses the start.
+   */
+  lan?: DashboardLanOptions | undefined;
 }
 
 /** A dashboard that is mounted: the option, resolved against the listeners the daemon opens. */
@@ -118,6 +129,8 @@ export interface DashboardMount {
   readonly sessions: DashboardSessionLimits;
   /** The tailnet ingress's https origin; set whenever `tailnet-ingress` is in `listeners`. */
   readonly ingressOrigin?: string | undefined;
+  /** The local network listener, checked; set whenever `lan` is in `listeners`. */
+  readonly lan?: DashboardLanMount | undefined;
 }
 
 /** `ingressOrigin` checked: an https origin and nothing more (no path, no credentials). */
@@ -168,7 +181,8 @@ function mainNotLoopbackOnly(main: DashboardBindings["main"]): string | undefine
  * any listener opens: a listener carries the dashboard only when the option lists it and it is
  * the tailnet ingress or a main listener that is loopback-only. Listing `main` on a daemon bound
  * off loopback, or behind a reverse proxy, throws a `DaemonSecurityError`, so the daemon does not
- * start. A later listener of its own (the local network one) is a separate, explicit opt-in.
+ * start. The local network listener is a separate, explicit opt-in: listed as `lan` and given
+ * its settings in `option.lan`, both, or neither (#2015).
  */
 export function dashboardMount(
   option: DashboardOptions | undefined,
@@ -194,10 +208,20 @@ export function dashboardMount(
     ingressOrigin = httpsOrigin(option.ingressOrigin);
     listeners.add("tailnet-ingress");
   }
+  let lan: DashboardLanMount | undefined;
+  if (wanted.includes("lan") !== (option.lan !== undefined))
+    throw new DaemonSecurityError(
+      "the dashboard's local network listener opens only when the listeners name 'lan' and its settings are given, both",
+    );
+  if (option.lan) {
+    lan = resolveLan(option.lan);
+    listeners.add("lan");
+  }
   return {
     assets: option.assets,
     listeners,
     sessions: sessionLimits(option.sessions),
     ...(ingressOrigin ? { ingressOrigin } : {}),
+    ...(lan ? { lan } : {}),
   };
 }
