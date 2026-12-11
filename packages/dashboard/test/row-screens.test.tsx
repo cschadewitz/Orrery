@@ -56,9 +56,14 @@ function show(kind: RowKind, packet: unknown) {
 const ESTIMATES = /%|remaining|left|eta|\$|cost|complete\b/i;
 
 describe("every accepted row case renders", () => {
+  // A member's rows relayed by a hub (`member`, 2.158) are never sent to a browser session, and the
+  // page's reader refuses them (read-packet.test.ts).
   const accepted = CASES.filter(
     (c) =>
-      ["runs", "run", "attention", "agents"].includes(c.base) && c.decode === "accept" && !c.id.endsWith("-unchanged"),
+      ["runs", "run", "attention", "agents"].includes(c.base) &&
+      c.decode === "accept" &&
+      !c.id.endsWith("-unchanged") &&
+      !c.changes.some((change) => change.path === "/member"),
   );
   it("has cases for each row kind", () => {
     for (const kind of ["runs", "run", "attention", "agents"])

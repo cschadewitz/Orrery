@@ -7,8 +7,11 @@
  * (`delegation/links.ts`): `enrolledLink` for the member's `dashboard` enrollment, then
  * `withLinkedDaemon`, which has the member prove it is the enrolled workspace before the
  * credential is sent and checks its authority before anything is read, on every connection. The
- * hub holds no credential and builds no client of its own. It only ever asks a member for
- * `dashboard.overview`, by that fixed name: it relays nothing and writes nothing.
+ * hub holds no credential and builds no client of its own. On its own schedule it only ever asks a
+ * member for `dashboard.overview`, by that fixed name. When a caller names the member on one of
+ * the row reads (`daemon`, protocol 2.158), {@link DashboardHub.relay} asks it for that one read,
+ * again by a fixed name from {@link HUB_RELAYED_METHODS}: no method name a caller sent is ever
+ * passed on, and nothing is written.
  *
  * The rules it keeps, which are the app's Machines surface's (`packages/app/src/main/fleet.ts`,
  * #882) on the daemon side:
@@ -28,38 +31,79 @@
  *   a late reply from an old connection is dropped.
  * - **Bounded.** At most {@link HUB_CONCURRENCY} members are read at once, each call has
  *   {@link HUB_CALL_DEADLINE_MS} and a whole read {@link HUB_READ_DEADLINE_MS}. A member is read
- *   every {@link HUB_WATCHED_POLL_MS} while someone reads the fleet and every
- *   {@link HUB_IDLE_POLL_MS} otherwise; after a failure it is tried again after 2 seconds,
- *   doubling to {@link HUB_BACKOFF_MAX_MS}. An overview larger than
+ *   every {@link HUB_WATCHED_POLL_MS} while someone watches the fleet ({@link DashboardHub.watch}:
+ *   an open `dashboard.watch` that can hear it, counted) and every {@link HUB_IDLE_POLL_MS}
+ *   otherwise; at most {@link HUB_RELAY_CONCURRENCY} relayed reads run at once; after a failure it is tried again after 2 seconds,
+ *   doubling to {@link HUB_BACKOFF_MAX_MS}. A read past its deadline is answered `timed-out` at
+ *   once and cancelled (its streams destroyed), but it keeps its slot until it has settled, so
+ *   each bound counts the work actually out, not the callers still waiting. A poll and a relay
+ *   that need a member's transport at once open one between them. An overview larger than
  *   {@link HUB_MEMBER_OVERVIEW_BYTES} is not held, so 16 members always fit one packet.
  * - **Nothing of a failure but a fixed word.** The error behind a state is never kept, logged or
  *   sent: not its message, a host name, an address or a credential id.
+ * - **Changes are told, not what changed.** {@link DashboardHub.onChange} hears a member's id when
+ *   its state, reason, release or held overview moved; what a caller may hear of that is the
+ *   invalidations' business (`invalidations.ts`).
  */
+import type { Duplex } from "node:stream";
 import { ZodError } from "zod";
 import { OrreryError, type RemoteDaemonSpec } from "@orrery/core";
 import {
+  DASHBOARD_AGENTS_METHOD,
+  DASHBOARD_ATTENTION_METHOD,
   DASHBOARD_FLEET_MAX_MEMBERS,
   DASHBOARD_OVERVIEW_METHOD,
+  DASHBOARD_RUN_METHOD,
+  DASHBOARD_RUNS_METHOD,
   isDashboardUnchanged,
   parseDashboardPacket,
   PROJECTION_PACKET_BYTES,
+  type DashboardAgentsFullPacket,
+  type DashboardAttentionFullPacket,
   type DashboardFleetMember,
   type DashboardMemberLink,
   type DashboardMemberOverview,
   type DashboardMemberReason,
   type DashboardMemberState,
+  type DashboardRunFullPacket,
+  type DashboardRunsFullPacket,
 } from "@orrery/protocol";
 import { TunnelRefusal } from "@orrery/protocol/remote-access";
 import { remoteProfile } from "../delegation/index.js";
 import { enrolledLink, linkTunnel, withLinkedDaemon, type EnrolledLink } from "../delegation/links.js";
 import { RemoteFault, RemoteUnreachable, type StreamConnect } from "../delegation/remote-client.js";
 
-/** How often a member is read while someone reads the fleet. */
+/** How often a member is read while someone watches the fleet. */
 export const HUB_WATCHED_POLL_MS = 5_000;
 /** How often a member is read otherwise. */
 export const HUB_IDLE_POLL_MS = 60_000;
-/** A read of the fleet counts as someone watching it for this long. */
-export const HUB_WATCH_WINDOW_MS = 30_000;
+/** Relayed reads (`daemon` on a row read) running at once, over every member. One more answers `busy`. */
+export const HUB_RELAY_CONCURRENCY = 4;
+
+/**
+ * The only methods a hub relays to a member, each by this fixed name, and the packet kind each
+ * answers. A relay names one of these keys; it never carries a method name a caller sent.
+ */
+export const HUB_RELAYED_METHODS = {
+  runs: DASHBOARD_RUNS_METHOD,
+  run: DASHBOARD_RUN_METHOD,
+  attention: DASHBOARD_ATTENTION_METHOD,
+  agents: DASHBOARD_AGENTS_METHOD,
+} as const;
+export type HubRelayedKind = keyof typeof HUB_RELAYED_METHODS;
+interface RelayedPackets {
+  runs: DashboardRunsFullPacket;
+  run: DashboardRunFullPacket;
+  attention: DashboardAttentionFullPacket;
+  agents: DashboardAgentsFullPacket;
+}
+
+/** What one relayed read came to. Nothing of a failure but a fixed word. */
+export type HubRelayOutcome<K extends HubRelayedKind> =
+  | { kind: "answered"; packet: RelayedPackets[K] }
+  /** The member answered `RUN_NOT_FOUND`: a run it does not have, or does not show the hub. */
+  | { kind: "not-found" }
+  | { kind: "failed"; reason: DashboardMemberReason };
 /** Each call to a member: the proof, `hello`, `operator.discover`, `dashboard.overview`. */
 export const HUB_CALL_DEADLINE_MS = 5_000;
 /** One whole read of a member, from opening its link to holding its overview. */
@@ -85,6 +129,9 @@ export interface HubTransport {
 
 /** Opens the transport for a link. The default is the link's pinned tunnel (`linkTunnel`). */
 export type HubDialer = (link: EnrolledLink) => Promise<HubTransport>;
+
+/** Finds a member's enrolled link. The default is `enrolledLink` for the `dashboard` purpose. */
+export type HubLinker = (remote: RemoteDaemonSpec, now: number) => EnrolledLink;
 
 /** The clocks the hub reads and the timers it sets. */
 export interface HubClock {
@@ -132,6 +179,10 @@ export interface DashboardHubOptions {
   members: readonly string[];
   /** Test seam: how a link's streams are opened. Default: its pinned ssh tunnel. */
   dial?: HubDialer;
+  /** Test seam: how a member's link is found. Default: its `dashboard` enrollment on file. */
+  link?: HubLinker;
+  /** Test seam: how one connection over a link is proved and used. Default: `withLinkedDaemon`. */
+  linked?: typeof withLinkedDaemon;
   clock?: HubClock;
   /** Overrides, for tests. */
   concurrency?: number;
@@ -162,7 +213,13 @@ interface Member {
   standing: { state: DashboardMemberState; reason?: DashboardMemberReason | undefined };
   release?: string | undefined;
   transport?: { key: string; transport: HubTransport } | undefined;
+  /** A transport being opened, so a poll and a relay that need one at once open one. */
+  dialing?: { key: string; opened: Promise<HubTransport> } | undefined;
 }
+
+/** What a change of a member is counted by: everything `fleet()` shows of it but its times. */
+const standingOf = (member: Member): string =>
+  JSON.stringify([member.standing.state, member.standing.reason, member.release, member.held?.overview.revision]);
 
 /** The link's binding: the workspace and credential its enrollment verified. */
 const bindingOf = (link: EnrolledLink): string =>
@@ -251,6 +308,33 @@ export function classifyMemberFailure(error: unknown): MemberReadOutcome {
 class Deadline extends Error {}
 
 /**
+ * What one read past its deadline can be stopped by: every stream it opened over the member's
+ * transport is destroyed, and it opens no more, so each call it still has out fails at once. The
+ * transport itself is the member's, shared with other reads, and is left to them.
+ */
+class Cancel {
+  private readonly streams = new Set<Duplex>();
+  private cancelled = false;
+
+  /** `connect`, with each stream it opens kept so `cancel` can end it. */
+  wrap(connect: StreamConnect, method: string): StreamConnect {
+    return () => {
+      if (this.cancelled) throw new RemoteUnreachable(method, new Error("cancelled"));
+      const stream = connect();
+      this.streams.add(stream);
+      stream.once("close", () => this.streams.delete(stream));
+      return stream;
+    };
+  }
+
+  cancel(): void {
+    this.cancelled = true;
+    for (const stream of this.streams) stream.destroy();
+    this.streams.clear();
+  }
+}
+
+/**
  * Reads every member on its own schedule and holds what each last answered. `start` begins
  * reading; `members` is the fleet as it stands now; `close` stops everything.
  */
@@ -258,12 +342,21 @@ export class DashboardHub {
   private readonly members: Member[];
   private readonly clock: HubClock;
   private readonly dial: HubDialer;
+  private readonly link: HubLinker;
+  private readonly linked: typeof withLinkedDaemon;
   private readonly concurrency: number;
   private readonly callDeadlineMs: number;
   private readonly readDeadlineMs: number;
   private readonly queue: Member[] = [];
+  /** Polls holding a slot: each from when it starts until its work has settled, deadline or not. */
   private running = 0;
-  private watchedUntil = Number.NEGATIVE_INFINITY;
+  /** Relays holding a slot, counted the same way. */
+  private relaying = 0;
+  /** The work still out, cancelled when the hub closes. */
+  private readonly outstanding = new Set<Cancel>();
+  /** Open watches that can hear the fleet. */
+  private watchers = 0;
+  private readonly listeners = new Set<(id: string) => void>();
   private closed = false;
   private started = false;
   /** Reads begun, for tests that count them. */
@@ -286,6 +379,10 @@ export class DashboardHub {
     }));
     this.clock = options.clock ?? SYSTEM_CLOCK;
     this.dial = options.dial ?? tunnelDialer;
+    this.link =
+      options.link ??
+      ((remote, now) => enrolledLink(options.configDir, remote, remoteProfile(remote), "dashboard", now));
+    this.linked = options.linked ?? withLinkedDaemon;
     this.concurrency = Math.max(1, options.concurrency ?? HUB_CONCURRENCY);
     this.callDeadlineMs = options.callDeadlineMs ?? HUB_CALL_DEADLINE_MS;
     this.readDeadlineMs = options.readDeadlineMs ?? HUB_READ_DEADLINE_MS;
@@ -294,6 +391,16 @@ export class DashboardHub {
   /** Whether no read is running or waiting for a slot. */
   get idle(): boolean {
     return this.running === 0 && this.queue.length === 0;
+  }
+
+  /** Polls holding a slot now, including any whose caller already heard its deadline. */
+  get pollsRunning(): number {
+    return this.running;
+  }
+
+  /** Relays holding a slot now, including any whose caller already heard its deadline. */
+  get relaysRunning(): number {
+    return this.relaying;
   }
 
   /** The member ids, in order. */
@@ -309,19 +416,108 @@ export class DashboardHub {
   }
 
   /**
-   * Someone read the fleet: read members at the watched interval for {@link HUB_WATCH_WINDOW_MS}.
-   * A member waiting out the idle interval is read once the watched one has passed since its last
-   * read began; one backing off after a failure keeps its backoff.
+   * Someone started watching the fleet: read members at the watched interval until every watch
+   * has been released. Answers the release, which is safe to call twice. With the first watch, a
+   * member waiting out the idle interval is read once the watched one has passed since its last
+   * read began; one backing off after a failure keeps its backoff. When the last is released, each
+   * member's next wait is the idle one.
    */
-  watched(): void {
-    const now = this.clock.monotonic();
-    const was = this.watching(now);
-    this.watchedUntil = now + HUB_WATCH_WINDOW_MS;
-    if (was || this.closed || !this.started) return;
-    for (const member of this.members) {
-      if (member.reading || member.queued || member.failures > 0 || member.startedMono === undefined) continue;
-      this.schedule(member, Math.max(0, member.startedMono + HUB_WATCHED_POLL_MS - now));
+  watch(): () => void {
+    let released = false;
+    this.watchers++;
+    if (this.watchers === 1 && !this.closed && this.started) {
+      const now = this.clock.monotonic();
+      for (const member of this.members) {
+        if (member.reading || member.queued || member.failures > 0 || member.startedMono === undefined) continue;
+        this.schedule(member, Math.max(0, member.startedMono + HUB_WATCHED_POLL_MS - now));
+      }
     }
+    return () => {
+      if (released) return;
+      released = true;
+      this.watchers--;
+    };
+  }
+
+  /** Watches open now. */
+  get watching(): number {
+    return this.watchers;
+  }
+
+  /**
+   * Hear the id of a member whose state, reason, release or held overview changed. Not called for
+   * what only the clock changes (a `current` member turning `late`). Answers the unsubscribe.
+   */
+  onChange(listener: (id: string) => void): () => void {
+    this.listeners.add(listener);
+    return () => this.listeners.delete(listener);
+  }
+
+  /** Whether `id` is a member this hub reads. */
+  has(id: string): boolean {
+    return this.members.some((member) => member.id === id);
+  }
+
+  /**
+   * Make one read of member `id` now and answer what it gave: `kind` names the method, from
+   * {@link HUB_RELAYED_METHODS}, and `params` are what the caller's read named, already parsed by
+   * the facade. The member is asked over its enrolled link exactly as a poll asks it, with the
+   * same proof and authority checks, and its answer must be a full packet of that kind about the
+   * workspace the link proved. Nothing it answers is held, and the fleet's state is not changed:
+   * the polls own that.
+   */
+  async relay<K extends HubRelayedKind>(
+    id: string,
+    kind: K,
+    params: Record<string, unknown>,
+  ): Promise<HubRelayOutcome<K>> {
+    const method = Object.hasOwn(HUB_RELAYED_METHODS, kind) ? HUB_RELAYED_METHODS[kind] : undefined;
+    const member = this.members.find((candidate) => candidate.id === id);
+    if (method === undefined || !member)
+      throw new OrreryError("INTERNAL", "The hub relays only its fixed reads, to its own members");
+    if (this.closed) return { kind: "failed", reason: "unreachable" };
+    if (this.relaying >= HUB_RELAY_CONCURRENCY) return { kind: "failed", reason: "busy" };
+    // The slot is the work's, not the caller's: held until the read has settled, so a caller that
+    // heard its deadline leaves no read out beyond the bound.
+    this.relaying++;
+    const { result, settled } = this.deadlined((cancel) => this.relayOnce(member, kind, method, params, cancel));
+    void settled.then(() => {
+      this.relaying--;
+    });
+    try {
+      return await result;
+    } catch (error) {
+      if (error instanceof Deadline) return { kind: "failed", reason: "timed-out" };
+      if (error instanceof RemoteFault && error.code === "RUN_NOT_FOUND") return { kind: "not-found" };
+      const failure = classifyMemberFailure(error);
+      return { kind: "failed", reason: "reason" in failure ? failure.reason : "failed" };
+    }
+  }
+
+  /**
+   * Runs `work` against the read deadline. `result` is what the caller waits for: the work's own
+   * answer, or a `Deadline` as soon as the deadline passes, when the work is cancelled.
+   * `settled` resolves only once the work itself is over, whichever came first: whoever holds a
+   * slot for it releases that slot there and not before.
+   */
+  private deadlined<T>(work: (cancel: Cancel) => Promise<T>): { result: Promise<T>; settled: Promise<void> } {
+    const cancel = new Cancel();
+    this.outstanding.add(cancel);
+    const running = work(cancel);
+    const settled = running.then(
+      () => undefined,
+      () => undefined,
+    );
+    void settled.then(() => this.outstanding.delete(cancel));
+    let timer: unknown;
+    const deadline = new Promise<never>((_, reject) => {
+      timer = this.clock.setTimeout(() => {
+        cancel.cancel();
+        reject(new Deadline());
+      }, this.readDeadlineMs);
+    });
+    const result = Promise.race([running, deadline]).finally(() => this.clock.clearTimeout(timer));
+    return { result, settled };
   }
 
   /** Every member as it stands now, in the configuration's order. Nothing here is a caller's view. */
@@ -374,11 +570,9 @@ export class DashboardHub {
       member.held = undefined;
     }
     this.queue.length = 0;
+    this.listeners.clear();
+    for (const cancel of this.outstanding) cancel.cancel();
     await Promise.all(closing);
-  }
-
-  private watching(now: number): boolean {
-    return now < this.watchedUntil;
   }
 
   private schedule(member: Member, ms: number): void {
@@ -406,17 +600,18 @@ export class DashboardHub {
   }
 
   private async read(member: Member): Promise<void> {
+    // Counted from before the read: a held overview dropped for another binding is a change too.
+    const before = standingOf(member);
     member.reading = true;
     member.startedMono = this.clock.monotonic();
     const generation = ++member.generation;
     this.reads++;
     let outcome: MemberReadOutcome;
-    let timer: unknown;
+    // The poll's slot (`pump`) is held until `settled`: past its deadline the read is cancelled,
+    // and the next member waits until it is over rather than running beside it.
+    const { result, settled } = this.deadlined((cancel) => this.readOnce(member, generation, cancel));
     try {
-      const deadline = new Promise<never>((_, reject) => {
-        timer = this.clock.setTimeout(() => reject(new Deadline()), this.readDeadlineMs);
-      });
-      outcome = await Promise.race([this.readOnce(member, generation), deadline]);
+      outcome = await result;
     } catch (error) {
       outcome = error instanceof Deadline ? { kind: "transient", reason: "timed-out" } : classifyMemberFailure(error);
       // A read past its deadline is over: whatever it still brings back is from an old generation.
@@ -424,22 +619,32 @@ export class DashboardHub {
         member.generation++;
         await this.dropTransport(member);
       }
-    } finally {
-      if (timer !== undefined) this.clock.clearTimeout(timer);
     }
     member.reading = false;
-    if (this.closed) return;
+    if (this.closed) return settled;
     this.apply(member, outcome);
+    if (standingOf(member) !== before) this.changed(member.id);
     const failed = outcome.kind !== "overview" && outcome.kind !== "unchanged";
     member.failures = failed ? member.failures + 1 : 0;
     this.schedule(
       member,
       failed ? Math.min(HUB_BACKOFF_MAX_MS, HUB_BACKOFF_MIN_MS * 2 ** (member.failures - 1)) : this.interval(),
     );
+    await settled;
   }
 
   private interval(): number {
-    return this.watching(this.clock.monotonic()) ? HUB_WATCHED_POLL_MS : HUB_IDLE_POLL_MS;
+    return this.watchers > 0 ? HUB_WATCHED_POLL_MS : HUB_IDLE_POLL_MS;
+  }
+
+  private changed(id: string): void {
+    for (const listener of [...this.listeners]) {
+      try {
+        listener(id);
+      } catch {
+        // A listener that fails is its own business; the hub goes on.
+      }
+    }
   }
 
   private apply(member: Member, outcome: MemberReadOutcome): void {
@@ -478,20 +683,20 @@ export class DashboardHub {
   }
 
   /** One read of one member, through its enrolled link. Throws what `classifyMemberFailure` reads. */
-  private async readOnce(member: Member, generation: number): Promise<MemberReadOutcome> {
+  private async readOnce(member: Member, generation: number, cancel: Cancel): Promise<MemberReadOutcome> {
     const remote = this.options.remotes().find((candidate) => candidate.id === member.id);
     if (!remote) return { kind: "refused", reason: "not-enrolled" };
     // Refused here, nothing was sent: not enrolled, another route, an expired or missing credential.
-    const link = enrolledLink(this.options.configDir, remote, remoteProfile(remote), "dashboard", this.clock.now());
+    const link = this.link(remote, this.clock.now());
     const binding = bindingOf(link);
     // What was held was read over another enrollment: it is not this link's to show.
     if (member.held && member.held.binding !== binding) member.held = undefined;
     const transport = await this.transportFor(member, link);
     try {
       const since = member.held?.overview.revision;
-      const outcome = await withLinkedDaemon(
+      const outcome = await this.linked(
         link,
-        transport.connect,
+        cancel.wrap(transport.connect, DASHBOARD_OVERVIEW_METHOD),
         async (call, proved): Promise<MemberReadOutcome> => {
           const release = proved.hello.orreryVersion.slice(0, 100) || "unknown";
           if (!proved.hello.methods?.includes(DASHBOARD_OVERVIEW_METHOD))
@@ -537,15 +742,76 @@ export class DashboardHub {
     }
   }
 
-  private async transportFor(member: Member, link: EnrolledLink): Promise<HubTransport> {
+  /** One relayed read of `member`, through its enrolled link. Throws what `classifyMemberFailure` reads. */
+  private async relayOnce<K extends HubRelayedKind>(
+    member: Member,
+    kind: K,
+    method: (typeof HUB_RELAYED_METHODS)[K],
+    params: Record<string, unknown>,
+    cancel: Cancel,
+  ): Promise<HubRelayOutcome<K>> {
+    const remote = this.options.remotes().find((candidate) => candidate.id === member.id);
+    if (!remote) return { kind: "failed", reason: "not-enrolled" };
+    const link = this.link(remote, this.clock.now());
+    const transport = await this.transportFor(member, link);
+    return this.linked(
+      link,
+      cancel.wrap(transport.connect, method),
+      async (call, proved): Promise<HubRelayOutcome<K>> => {
+        if (!proved.hello.methods?.includes(method)) return { kind: "failed", reason: "no-dashboard" };
+        const answer = await call(method, params);
+        if (Buffer.byteLength(JSON.stringify(answer) ?? "") > PROJECTION_PACKET_BYTES)
+          return { kind: "failed", reason: "invalid-answer" };
+        const parsed = parseDashboardPacket(answer, kind);
+        // Asked without `since`, so an `unchanged` answer is not one this read can use.
+        if (!parsed.ok || isDashboardUnchanged(parsed.value)) return { kind: "failed", reason: "invalid-answer" };
+        // A member answers for itself: a packet about anything else, or relayed on, is not its own.
+        const packet = parsed.value as RelayedPackets[K] & { member?: unknown };
+        if (packet.context.workspaceId !== link.enrollment.workspaceId)
+          return { kind: "failed", reason: "workspace-changed" };
+        if (packet.member !== undefined) return { kind: "failed", reason: "invalid-answer" };
+        return { kind: "answered", packet };
+      },
+      { client: this.options.client ?? "orrery-daemon/dashboard-hub", timeoutMs: this.callDeadlineMs },
+    );
+  }
+
+  /**
+   * The member's transport for `link`: the open one, the one being opened, or a new one. The claim
+   * is made before anything is awaited, so a poll and a relay that ask at once open one between
+   * them: whichever comes second finds `dialing` already set and waits on the same dial.
+   */
+  private transportFor(member: Member, link: EnrolledLink): Promise<HubTransport> {
     const key = transportKeyOf(link);
-    if (member.transport?.key === key) return member.transport.transport;
-    await this.dropTransport(member);
-    const transport = await this.dial(link);
+    if (member.transport?.key === key) return Promise.resolve(member.transport.transport);
+    // Another read is opening this same transport: share it rather than open a second.
+    if (member.dialing?.key === key) return member.dialing.opened;
+    const dialing = { key } as { key: string; opened: Promise<HubTransport> };
+    member.dialing = dialing;
+    dialing.opened = this.openTransport(member, link, dialing);
+    return dialing.opened;
+  }
+
+  /** Opens the transport `dialing` claimed, in place of whatever the member had open. */
+  private async openTransport(
+    member: Member,
+    link: EnrolledLink,
+    dialing: { key: string; opened: Promise<HubTransport> },
+  ): Promise<HubTransport> {
+    const { key } = dialing;
+    let transport: HubTransport;
+    try {
+      await this.dropTransport(member);
+      transport = await this.dial(link);
+    } finally {
+      if (member.dialing === dialing) member.dialing = undefined;
+    }
     if (this.closed) {
       await transport.close().catch(() => undefined);
       throw new RemoteUnreachable(DASHBOARD_OVERVIEW_METHOD, new Error("closed"));
     }
+    // A transport for another key was opened meanwhile: this one replaces it.
+    if (member.transport && member.transport.transport !== transport) await this.dropTransport(member);
     member.transport = { key, transport };
     return transport;
   }

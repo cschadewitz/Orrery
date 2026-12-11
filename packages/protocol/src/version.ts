@@ -526,11 +526,23 @@ export type ProtocolVersion = z.infer<typeof ProtocolVersionSchema>;
  * with how fresh that is and, when it is not, a fixed word saying why. Answered and listed in
  * `hello.methods` only by a daemon with the `daemon-dashboard` flag on that reads members, so a
  * standalone daemon, or any daemon with the flag off, lists nothing new; an earlier client never
- * calls it. The `daemon` parameter on the row reads and the `fleet` invalidation are left for a
- * later change in the same minor: the flag keeps all of it dark, and a client still reads
- * `hello.methods` for each method.
+ * calls it. The `daemon` parameter on the row reads and the `fleet` invalidation came later, in
+ * 2.158.
+ *
+ * 2.155 to 2.157 are reserved in the dashboard's plan (#2017 session management, #2018
+ * approve-in-app sign-in, and a later write mode), so the rest of #2012 takes the next free one.
+ *
+ * 2.158 (#2012) finishes the hub's reads. `dashboard.runs`, `dashboard.run`, `dashboard.attention`
+ * and `dashboard.agents` take an optional `daemon`: on a hub, the id of a member it reads, which
+ * makes the hub ask that member for that one method, by its fixed name, and answer with the
+ * member's own data under the caller's grants on the hub and a `member` beside it (packet schema
+ * minor 3). The params are strict, so a daemon before 2.158 refuses a read that names `daemon`
+ * instead of answering about itself; a client reads the minor before it sends one. A hub also
+ * names `fleet` in `dashboard.watch`'s collections and sends `dashboard.invalidated` for it, with
+ * `daemon`, when what that watcher sees of a member changes. Additions, dark behind the
+ * `daemon-dashboard` flag like the rest of the block; no method is added.
  */
-export const PROTOCOL_VERSION: ProtocolVersion = { major: 2, minor: 154 };
+export const PROTOCOL_VERSION: ProtocolVersion = { major: 2, minor: 158 };
 
 /**
  * The previous major this build still speaks, as its last minor, or `undefined` when there is
