@@ -55,6 +55,9 @@ import {
   orchestratorResolver,
   credentialCapabilityUse,
   credentialSecretUse,
+  credentialPeerAuthority,
+  loopbackPeerAuthority,
+  peerAuditSink,
   plainRuleJudgeSource,
   inspectJudgeBudget,
   existingJudgeBudget,
@@ -116,6 +119,7 @@ import {
   createRevisionRuntime,
   createRevisionInputServices,
   readAdmissionExecutionStatus,
+  createPeerRuntime,
 } from "@orrery/engine";
 import { AgentRegistry } from "@orrery/agents";
 import { RequestSubmissionModel } from "@orrery/daemon";
@@ -1246,6 +1250,35 @@ async function serveDaemon(ctx: CommandContext, installedPluginRelease?: Install
         },
       }
     : undefined;
+  // Peer collaboration (#373, #375; incubating flag `peer-collaboration`): the one peer service over
+  // the store's mailbox journal, under each run owner's live `peers.use`, recovered before any run
+  // is driven again. Not built with the flag off or on a read-only daemon; refused on a store that
+  // cannot keep a mailbox durably.
+  app.peers = readOnly
+    ? undefined
+    : createPeerRuntime({
+        stores: app.orchestrator.stores,
+        orchestrator: app.orchestrator,
+        collaboration: () => app.generations.effectiveConfig().collaboration,
+        authorize: authDir
+          ? credentialPeerAuthority({
+              resolver: orchestratorResolver(app.orchestrator),
+              ownership: authDir.ownership,
+              credentials: authDir.credentials,
+              audit: authDir.audit,
+            })
+          : loopbackPeerAuthority(LOCAL_PRINCIPAL),
+        ...(authDir ? { audit: peerAuditSink(authDir.audit) } : {}),
+        onError: (error, scopeId) =>
+          app.logger.warn("peer sweep failed", {
+            ...(scopeId ? { scopeId } : {}),
+            error: error instanceof Error ? error.message : String(error),
+          }),
+      });
+  if (app.peers) {
+    const recovered = await app.peers.start();
+    if (recovered.swept || recovered.closed) app.logger.info("peer mailboxes recovered", { ...recovered });
+  }
   // The plain-rule review judge (#701): prepared per session from the judge config, the run
   // owner's key and disclosure grants and the qualified budget, from each run's pinned judge
   // settings while they match the active generation's. Token mode only: loopback keeps no
@@ -1603,6 +1636,7 @@ async function serveDaemon(ctx: CommandContext, installedPluginRelease?: Install
   });
   if (continuationTimer) clearInterval(continuationTimer);
   consolidator?.close();
+  await app.peers?.stop();
   await recoveringContinuations;
   liveRuntime?.close();
   hostResources?.close();

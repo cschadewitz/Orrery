@@ -72,7 +72,7 @@ export interface PeerStepSeamOptions {
    * The workspace's `collaboration` configuration, for a run admitted without a configuration
    * generation. A run pinned to one always uses its generation's.
    */
-  readonly collaboration?: PeerCollaborationConfig;
+  readonly collaboration?: () => PeerCollaborationConfig | undefined;
   /** The step session's tool servers (workstream B's `peerSessionTools`). Absent: none (checkpoint only). */
   readonly servers?: (input: PeerSessionServersInput) => readonly LocalMcpServer[];
   /**

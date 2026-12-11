@@ -23,6 +23,7 @@ import {
 } from "@orrery/core";
 import { InMemoryMailboxJournal, memoryStores } from "@orrery/store";
 import {
+  createPeerRuntime,
   JournalPeerService,
   LocalWorkspaceProvider,
   Orchestrator,
@@ -64,7 +65,7 @@ function seam() {
   const seats: (() => PeerStepSeat | undefined)[] = [];
   const peers = new PeerStepSeam({
     service,
-    collaboration: config,
+    collaboration: () => config,
     servers: ({ seat }) => {
       seats.push(seat);
       return [{ name: "orrery-peers", tools: [], call: async () => ({ content: [] }) } as unknown as LocalMcpServer];
@@ -197,7 +198,7 @@ edges: [{ from: work, to: done }]
     const service = new JournalPeerService({ journal: new InMemoryMailboxJournal() });
     const peers = new PeerStepSeam({
       service,
-      collaboration: config,
+      collaboration: () => config,
       servers: ({ seat }) => [
         { name: "orrery-peers", tools: [], seat, call: async () => ({ content: [] }) } as unknown as LocalMcpServer,
       ],
@@ -231,5 +232,44 @@ edges: [{ from: work, to: done }]
     await t.orchestrator.run(runId);
     expect(t.opened[0]!.localMcpServers ?? []).toEqual([]);
     expect(await t.service.participants(peerRunScopeId(runId))).toEqual([]);
+  });
+});
+
+describe("createPeerRuntime", () => {
+  const orchestrator = () =>
+    new Orchestrator({
+      stores: memoryStores(),
+      logger: silentLogger,
+      agents: new AgentRegistry(),
+      workflows: new WorkflowRegistry(),
+      templates: new TemplateRegistry(),
+      workspaceProvider: new LocalWorkspaceProvider(process.cwd()),
+    });
+
+  it("is nothing with the flag off, and refuses a store that cannot keep a mailbox durably", () => {
+    const orc = orchestrator();
+    vi.stubEnv("ORRERY_INCUBATING", "");
+    expect(createPeerRuntime({ stores: orc.stores, orchestrator: orc, collaboration: () => config })).toBeUndefined();
+    vi.stubEnv("ORRERY_INCUBATING", "peer-collaboration");
+    expect(() => createPeerRuntime({ stores: orc.stores, orchestrator: orc, collaboration: () => config })).toThrow(
+      expect.objectContaining({ code: "PEER_UNAVAILABLE" }),
+    );
+  });
+
+  it("gives the orchestrator its seam once recovered, and takes it back at stop", async () => {
+    const orc = orchestrator();
+    const runtime = createPeerRuntime({
+      stores: orc.stores,
+      orchestrator: orc,
+      collaboration: () => config,
+      allowMemory: true,
+    })!;
+    expect(orc.peers).toBeUndefined();
+    expect(await runtime.start()).toEqual({ scopes: 0, swept: 0, closed: 0 });
+    expect(orc.peers).toBe(runtime.seam);
+    expect(await orc.peerRunStatus("run_NOPE")).toBe("missing");
+    orc.peerWriteFence("run_NOPE");
+    await runtime.stop();
+    expect(orc.peers).toBeUndefined();
   });
 });

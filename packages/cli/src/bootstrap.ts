@@ -122,6 +122,7 @@ import {
   PausingHumanInput,
   PlanService,
   type MemoryService,
+  type PeerRuntime,
   ProgramService,
   type HumanInputPort,
   type OrreryPlugin,
@@ -234,6 +235,8 @@ export interface OrreryApp {
   plan: PlanService;
   /** Project memory's one writer (#1395); set by `orrery serve`, and only with `project-memory` on. */
   memory?: MemoryService | undefined;
+  /** Peer collaboration's service, step seam and sweeper (#373); set by `orrery serve`, and only with `peer-collaboration` on. */
+  peers?: PeerRuntime | undefined;
   workflows: WorkflowRegistry;
   templates: TemplateRegistry;
   agents: AgentRegistry;
