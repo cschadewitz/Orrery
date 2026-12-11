@@ -159,7 +159,10 @@ XcodeGen, generates the project and runs `xcodebuild test` on a pinned simulator
   screen resolves.
 - `OrreryCompanionUITests`: each screen at the default text size and at the largest
   accessibility size, with `performAccessibilityAudit()` and a screenshot attachment each;
-  every connection fixture on Attention; no screen offers to act.
+  every connection fixture on Attention; no screen offers to act. The largest size runs every
+  audit check. The default size runs every check but Dynamic Type: that check enlarges text in
+  place and reports any text the larger layout pushes under the tab bar as unsupported, so it
+  is proven by the largest-size launch instead.
 
 Run that workflow by hand with `record` checked to export every screenshot from the result
 bundle and upload them as the `ios-snapshots-…` artifact. The screenshots are references for
