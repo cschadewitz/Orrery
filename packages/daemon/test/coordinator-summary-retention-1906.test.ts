@@ -289,7 +289,77 @@ describe("retention", () => {
     await restarted.svc.shutdown();
   });
 
-  it("keeps a closed thread past retention while an action in it is not settled", async () => {
+  it("keeps a real journal's closed thread whose action ran with an unknown outcome, and its evidence", async () => {
+    const clock = new FakeClock(Date.UTC(2026, 11, 1));
+    const journal = new InMemoryCoordinatorJournal({ clock });
+    const threadId = "thr_01JF0000000000000000000000";
+    const person = { kind: "person" as const, principal: "laptop" };
+    const daemon = { kind: "daemon" as const };
+    const digest = `sha256:${"c".repeat(64)}`;
+    await journal.append(threadId, { type: "thread.opened", origin: person, payload: { threadId, owner: "laptop" } });
+    await journal.append(threadId, { type: "message.user", origin: person, payload: { text: "cancel run_01" } });
+    await journal.append(threadId, {
+      type: "turn.started",
+      origin: daemon,
+      payload: { turnId: "turn_1", cause: "message", sessionId: "ses_1" },
+    });
+    await journal.append(threadId, {
+      type: "tool.called",
+      origin: { kind: "agent", agentId: "coord", sessionId: "ses_1" },
+      payload: { turnId: "turn_1", callId: "call_1", tool: "cancel_run", argsDigest: digest, refs: ["run_01"] },
+    });
+    await journal.append(threadId, {
+      type: "action.proposed",
+      origin: daemon,
+      payload: {
+        actionId: "act_1",
+        callId: "call_1",
+        tool: "cancel_run",
+        effect: "mutate",
+        argsDigest: digest,
+        expiresAt: new Date(clock.now() + DAY).toISOString(),
+      },
+    });
+    await journal.append(threadId, {
+      type: "action.decided",
+      origin: person,
+      payload: { actionId: "act_1", decision: "approved", executeBy: new Date(clock.now() + DAY).toISOString() },
+    });
+    await journal.append(threadId, {
+      type: "action.executed",
+      origin: daemon,
+      payload: { actionId: "act_1", startedAt: clock.isoNow(), outcome: "unknown", receipt: "rcpt_1" },
+    });
+    await journal.append(threadId, {
+      type: "turn.finished",
+      origin: daemon,
+      payload: { turnId: "turn_1", outcome: "completed" },
+    });
+    await journal.append(threadId, { type: "thread.closed", origin: person, payload: {} });
+    const before = await journal.read(threadId);
+    clock.advance(365 * DAY);
+    const s = service({ clock, journal, config: { retentionDays: 30 } });
+    await s.svc.ready;
+    expect(await s.svc.sweepRetention()).toEqual({
+      purged: [],
+      kept: [{ threadId, reason: "action-unreconciled", actionId: "act_1" }],
+    });
+    // The journal refuses the purge itself, so nothing past the sweep's check removes the evidence.
+    await expect(journal.purge(threadId)).rejects.toMatchObject({
+      code: "COORDINATOR_INVALID",
+      details: { reason: "action-unreconciled", actionId: "act_1" },
+    });
+    expect(await journal.read(threadId)).toEqual(before);
+    expect((await s.thread(threadId)).actions.act_1).toMatchObject({
+      status: "executed",
+      outcome: "unknown",
+      receipt: "rcpt_1",
+      argsDigest: digest,
+    });
+    await s.svc.shutdown();
+  });
+
+  it("keeps a closed thread past retention while an action in it is not settled or not reconciled", async () => {
     const clock = new FakeClock(Date.UTC(2026, 11, 1));
     const inner = new InMemoryCoordinatorJournal({ clock });
     const s0 = service({ clock, journal: inner, retention: false });
@@ -298,8 +368,15 @@ describe("retention", () => {
     clock.advance(31 * DAY);
     // The action gate (#2129) can leave an action approved or started in a closed thread's journal; a
     // journal on main cannot, so this one says so for the thread it holds.
-    const statuses = ["approved", "started", "executed"] as const;
-    for (const status of statuses) {
+    // `executed` with no outcome recorded is not settled; `executed` with outcome `unknown` ran and is
+    // not reconciled, so the journal that reconciles it is kept as well.
+    const cases = [
+      { status: "approved", reason: "action-unsettled" },
+      { status: "started", reason: "action-unsettled" },
+      { status: "executed", reason: "action-unsettled" },
+      { status: "executed", outcome: "unknown", receipt: "rcpt_1", reason: "action-unreconciled" },
+    ] as const;
+    for (const { status, reason, ...recorded } of cases) {
       const purge = vi.fn(async () => 1);
       const journal: CoordinatorJournal = {
         append: (id, input) => inner.append(id, input),
@@ -321,8 +398,8 @@ describe("retention", () => {
                   argsDigest: `sha256:${"0".repeat(64)}`,
                   expiresAt: clock.isoNow(),
                   proposedAt: clock.isoNow(),
-                  // `executed` with no outcome recorded.
                   status: status as never,
+                  ...recorded,
                 },
               },
             },
@@ -338,7 +415,7 @@ describe("retention", () => {
       });
       expect(await sweeper.sweepRetention()).toEqual({
         purged: [],
-        kept: [{ threadId, reason: "action-unsettled", actionId: "act_1" }],
+        kept: [{ threadId, reason, actionId: "act_1" }],
       });
       expect(purge).not.toHaveBeenCalled();
       await sweeper.shutdown();

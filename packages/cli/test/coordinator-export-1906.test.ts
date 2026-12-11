@@ -5,12 +5,12 @@
 import { mkdtemp, readFile, rm, stat, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { InMemoryCoordinatorJournal } from "@orrery/store";
 import { ControlModel, ReadModel, startDaemon } from "@orrery/daemon";
 import { CredentialStore, OwnershipStore, orchestratorResolver } from "../../daemon/src/auth/index.js";
 import { emptyFixture } from "../../daemon/test/fixture.js";
-import { coordinatorCommand } from "../src/commands/coordinator.js";
+import { coordinatorCommand, refuseUnsafeExportOut } from "../src/commands/coordinator.js";
 import type { CommandContext } from "../src/commands/index.js";
 
 const closers: (() => Promise<void> | void)[] = [];
@@ -125,32 +125,73 @@ it("answers another principal's thread as not found, exporting nothing", async (
   expect(out).toEqual([]);
 });
 
-it("writes a new file only the caller can read, never over an existing one; a purged thread says so", async () => {
-  const d = await setup();
-  vi.stubEnv("ORRERY_DAEMON_TOKEN", d.owner);
-  const dir = await mkdtemp(join(tmpdir(), "orrery-export-"));
-  closers.push(() => rm(dir, { recursive: true, force: true }));
-  const file = join(dir, "thread.txt");
-  expect(await coordinatorCommand(context(["export", THREAD], { out: file }).ctx, d.url)).toBe(0);
-  expect((await stat(file)).mode & 0o777).toBe(0o600);
-  expect(await readFile(file, "utf8")).toContain("question 0");
-  await writeFile(file, "mine");
-  await expect(coordinatorCommand(context(["export", THREAD], { out: file }).ctx, d.url)).rejects.toThrow(/EEXIST/);
-  expect(await readFile(file, "utf8")).toBe("mine");
+// POSIX only: on Windows `--out` is refused (tested below with a platform stub).
+it.skipIf(process.platform === "win32")(
+  "writes a new file only the caller can read, never over an existing one; a purged thread says so",
+  async () => {
+    const d = await setup();
+    vi.stubEnv("ORRERY_DAEMON_TOKEN", d.owner);
+    const dir = await mkdtemp(join(tmpdir(), "orrery-export-"));
+    closers.push(() => rm(dir, { recursive: true, force: true }));
+    const file = join(dir, "thread.txt");
+    expect(await coordinatorCommand(context(["export", THREAD], { out: file }).ctx, d.url)).toBe(0);
+    expect((await stat(file)).mode & 0o777).toBe(0o600);
+    expect(await readFile(file, "utf8")).toContain("question 0");
+    await writeFile(file, "mine");
+    await expect(coordinatorCommand(context(["export", THREAD], { out: file }).ctx, d.url)).rejects.toThrow(/EEXIST/);
+    expect(await readFile(file, "utf8")).toBe("mine");
 
-  await d.journal.append(THREAD, { type: "thread.closed", origin: laptop, payload: {} });
-  await d.journal.purge(THREAD);
-  const { ctx, out } = context(["export", THREAD]);
-  expect(await coordinatorCommand(ctx, d.url)).toBe(0);
-  const text = out.join("\n");
-  expect(text).toMatch(/Status: closed; opened .*; closed .*; purged /);
-  expect(text).toContain("content was purged after retention");
-  expect(text).toContain("Conversation (0 messages):");
-  expect(text).not.toContain("question 0");
-});
+    await d.journal.append(THREAD, { type: "thread.closed", origin: laptop, payload: {} });
+    await d.journal.purge(THREAD);
+    const { ctx, out } = context(["export", THREAD]);
+    expect(await coordinatorCommand(ctx, d.url)).toBe(0);
+    const text = out.join("\n");
+    expect(text).toMatch(/Status: closed; opened .*; closed .*; purged /);
+    expect(text).toContain("content was purged after retention");
+    expect(text).toContain("Conversation (0 messages):");
+    expect(text).not.toContain("question 0");
+  },
+);
 
 it("asks for the thread to export", async () => {
   const d = await setup();
   vi.stubEnv("ORRERY_DAEMON_TOKEN", d.owner);
   await expect(coordinatorCommand(context(["export"]).ctx, d.url)).rejects.toThrow(/name the thread to export/);
+});
+
+describe("--out on Windows", () => {
+  const real = Object.getOwnPropertyDescriptor(process, "platform")!;
+  afterEach(() => Object.defineProperty(process, "platform", real));
+
+  it("is refused, since no Windows destination is verified private; POSIX platforms are not", () => {
+    expect(() => refuseUnsafeExportOut("win32")).toThrow(/--out is not available on Windows/);
+    for (const platform of ["linux", "darwin", "freebsd"] as const)
+      expect(() => refuseUnsafeExportOut(platform)).not.toThrow();
+  });
+
+  it("refuses the export before the thread is read, writes no file, and still prints to stdout", async () => {
+    const d = await setup();
+    vi.stubEnv("ORRERY_DAEMON_TOKEN", d.owner);
+    const dir = await mkdtemp(join(tmpdir(), "orrery-export-win-"));
+    closers.push(() => rm(dir, { recursive: true, force: true }));
+    const file = join(dir, "thread.txt");
+    const fetch = vi.spyOn(globalThis, "fetch");
+    Object.defineProperty(process, "platform", { ...real, value: "win32" });
+    const refused = coordinatorCommand(context(["export", THREAD], { out: file }).ctx, d.url);
+    await expect(refused).rejects.toMatchObject({ code: "CONFIG_INVALID" });
+    await expect(refused).rejects.toThrow(/redirect it to a folder you know is private/);
+    // No thread read went out for a destination that would not be private.
+    const reads = () =>
+      fetch.mock.calls.filter((c) =>
+        (typeof c[1]?.body === "string" ? c[1].body : "").includes("coordinator.threads.get"),
+      ).length;
+    expect(reads()).toBe(0);
+    await expect(stat(file)).rejects.toMatchObject({ code: "ENOENT" });
+    // Without --out the export prints, as on any platform (and that read is what the spy would see).
+    const { ctx, out } = context(["export", THREAD]);
+    expect(await coordinatorCommand(ctx, d.url)).toBe(0);
+    expect(out.join("\n")).toContain("question 0");
+    expect(reads()).toBeGreaterThan(0);
+    fetch.mockRestore();
+  });
 });

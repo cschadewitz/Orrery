@@ -2,6 +2,7 @@
 import { describe, expect, it } from "vitest";
 import {
   COORDINATOR_SETTLED_ACTION_STATUSES,
+  COORDINATOR_UNRECONCILED_ACTION_OUTCOMES,
   CoordinatorEventSchema,
   OrreryError,
   coordinatorPurgeBlocker,
@@ -137,13 +138,21 @@ describe("what a purge may remove", () => {
     },
   });
 
-  it("settles only on an allowlist: refused, expired, withdrawn, or executed with its outcome (unknown too)", () => {
+  it("settles only on an allowlist: refused, expired, withdrawn, or executed with a known outcome", () => {
     expect([...COORDINATOR_SETTLED_ACTION_STATUSES].sort()).toEqual(["denied", "executed", "expired", "withdrawn"]);
+    expect([...COORDINATOR_UNRECONCILED_ACTION_OUTCOMES]).toEqual(["unknown"]);
     expect(coordinatorPurgeBlocker(base)).toBeUndefined();
     for (const status of ["denied", "expired", "withdrawn"] as const)
       expect(coordinatorPurgeBlocker(withAction({ status }))).toBeUndefined();
-    for (const outcome of ["ok", "failed", "unknown"] as const)
+    for (const outcome of ["ok", "failed"] as const)
       expect(coordinatorPurgeBlocker(withAction({ status: "executed", outcome }))).toBeUndefined();
+  });
+
+  it("keeps an action executed with an unknown outcome until it is reconciled (nothing reconciles yet)", () => {
+    expect(coordinatorPurgeBlocker(withAction({ status: "executed", outcome: "unknown", receipt: "rcpt_1" }))).toEqual({
+      reason: "action-unreconciled",
+      actionId: "act_1",
+    });
   });
 
   it("blocks an action still waiting, approved, started without a record, or in a status it does not know", () => {
@@ -166,7 +175,7 @@ describe("what a purge may remove", () => {
     expect(coordinatorPurgeBlocker({ ...base, runningTurn: "turn_1" })).toEqual({ reason: "turn-running" });
   });
 
-  it("purges a closed thread whose actions settled: withdrawn by the close, executed with an unknown outcome", () => {
+  it("purges a closed thread whose actions settled, and refuses one holding an unreconciled unknown outcome", () => {
     const at = (s: number) => new Date(Date.UTC(2026, 11, 10, 0, 0, s)).toISOString();
     const events = journal([
       ...conversation,
@@ -219,7 +228,16 @@ describe("what a purge may remove", () => {
     ]);
     const thread = reduceCoordinatorThread(events).thread!;
     expect(thread.actions.a1!.status).toBe("withdrawn");
-    expect(thread.actions.a2).toMatchObject({ status: "executed", outcome: "unknown" });
-    expect(purgeCoordinatorEvents(events, "2027-01-10T00:00:00.000Z")).toHaveLength(events.length);
+    expect(thread.actions.a2).toMatchObject({ status: "executed", outcome: "unknown", receipt: "rcpt_1" });
+    // The journal is the evidence that reconciles a2 (tool, args digest, receipt, approver): kept.
+    expect(() => purgeCoordinatorEvents(events, "2027-01-10T00:00:00.000Z")).toThrow(
+      /action a2, which ran with an unknown outcome; it is kept until that is reconciled/,
+    );
+    // The same thread with a2's outcome known is purged.
+    const known = events.map((event) =>
+      event.type === "action.executed" ? { ...event, payload: { ...event.payload, outcome: "ok" as const } } : event,
+    );
+    expect(reduceCoordinatorThread(known).thread!.actions.a2).toMatchObject({ status: "executed", outcome: "ok" });
+    expect(purgeCoordinatorEvents(known, "2027-01-10T00:00:00.000Z")).toHaveLength(events.length);
   });
 });

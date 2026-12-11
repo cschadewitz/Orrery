@@ -21,7 +21,11 @@
  * An export (#1906) is built here from `coordinator.threads.get` pages and nothing else, so it holds
  * exactly what the thread's owner can read (another principal's thread answers as not found) and no
  * more: no tool bodies, no agent session ids, and not the model-written summary the daemon primes
- * sessions from, which no read method returns. `--out` writes a new file only the caller can read.
+ * sessions from, which no read method returns. `--out` writes a new file with mode 0600 (only the
+ * caller can read it) and never over an existing one. On Windows a file mode sets no DACL, and the new
+ * file inherits its folder's ACL, which this CLI cannot verify is private, so `--out` is refused there
+ * before anything is read: the export goes to standard output, for the caller to put somewhere they
+ * know is private.
  *
  * What the coordinator says is printed inert, the way the CLI prints an agent's question: under
  * Orrery's own label, each line indented, every control character shown as `?`, so agent text can
@@ -75,7 +79,8 @@ stop closes your live coordinator sessions, cancels your running turns and ends 
 granted; another person's are untouched. Threads stay readable.
 export prints one of your threads as text (or writes it to a new file with --out, readable only by
 you): what the daemon's thread read returns to you, nothing more. A purged thread exports with its
-content gone.
+content gone. --out is refused on Windows, where Orrery cannot make a file only you can read: print to
+standard output and redirect it to a folder you know is private.
 What the coordinator says is printed inert: control characters show as ?.
 --endpoint <url>, --host/--port or ORRERY_DAEMON_URL choose the daemon (default 127.0.0.1:6722).
 A remote daemon needs https and a credential holding coordinator.use: ORRERY_DAEMON_TOKEN, or
@@ -266,16 +271,32 @@ export function threadExportText(thread: CoordinatorThreadView, asOf: string): s
   return `${lines.join("\n")}\n`;
 }
 
+/**
+ * Refuses `--out` where a new file cannot be made readable only by the caller. POSIX: mode 0600 on a
+ * file created exclusively does that. Windows: the mode sets only the read-only attribute and the file
+ * inherits its folder's ACL, which is not verified here, so no destination is trusted.
+ */
+export function refuseUnsafeExportOut(platform: NodeJS.Platform = process.platform): void {
+  if (platform === "win32")
+    throw new OrreryError(
+      "CONFIG_INVALID",
+      "--out is not available on Windows: Orrery cannot make a file there that only you can read. Leave out --out to print the export, and redirect it to a folder you know is private.",
+    );
+}
+
 async function exportThread(ctx: CommandContext, call: Call, threadId: string | undefined): Promise<number> {
   if (!threadId) throw new OrreryError("CONFIG_INVALID", "name the thread to export: coordinator export <threadId>");
+  const out = str(ctx, "out");
+  // Before the thread is read: nothing of it is fetched for a destination that would not be private.
+  if (out !== undefined) refuseUnsafeExportOut();
   const { thread, asOf } = await readWhole(call, threadId);
   const text = threadExportText(thread, asOf);
-  const out = str(ctx, "out");
   if (out === undefined) {
     ctx.out(text.replace(/\n$/, ""));
     return 0;
   }
-  // A new file, readable only by the caller: an export never replaces a file or widens who reads it.
+  // A new file, readable only by the caller (POSIX; Windows was refused above): an export never
+  // replaces a file or widens who reads it.
   await writeFile(out, text, { encoding: "utf8", mode: 0o600, flag: "wx" });
   ctx.out(`exported ${thread.id} to ${inline(out)}`);
   return 0;

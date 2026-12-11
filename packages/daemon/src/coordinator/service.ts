@@ -52,8 +52,9 @@
  *
  * Retention (#1906): a closed thread is purged `coordinator.retentionDays` after it closed (the
  * journal's own purge: only ids, owner, event types and times remain). It runs once recovery is done
- * and then every hour, never on a `--read-only` daemon. A thread holding an action that is not settled
- * (`coordinatorPurgeBlocker` in core) is kept, and looked at again on the next sweep.
+ * and then every hour, never on a `--read-only` daemon. A thread holding an action that is not settled,
+ * or one that executed with an `unknown` outcome not yet reconciled (`coordinatorPurgeBlocker` in
+ * core), is kept, and looked at again on the next sweep.
  *
  * The wire `coordinator.tools.call` is the stdio tool host's door (#1855), and that host's session
  * token does not exist yet, so the method refuses every caller (`session-credential-required`):
@@ -64,6 +65,7 @@ import {
   COORDINATOR_MESSAGE_MAX,
   COORDINATOR_SUMMARY_MAX,
   coordinatorPurgeBlocker,
+  type CoordinatorPurgeBlocker,
   newId,
   OrreryError,
   systemClock,
@@ -1008,7 +1010,7 @@ export class CoordinatorService implements CoordinatorModel {
 /** What one retention sweep did: the threads it purged, and those past retention it kept, with why. */
 export interface CoordinatorRetentionSweep {
   purged: string[];
-  kept: { threadId: string; reason: "open" | "turn-running" | "action-unsettled" | "live"; actionId?: string }[];
+  kept: { threadId: string; reason: CoordinatorPurgeBlocker["reason"] | "live"; actionId?: string }[];
 }
 
 function isNoSlot(error: unknown): boolean {

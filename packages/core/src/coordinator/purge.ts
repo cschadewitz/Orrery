@@ -10,7 +10,12 @@
  * A thread whose actions are not all settled is never purged (`coordinatorPurgeBlocker`): an action
  * that may still run, or that ran with no record of what it came to, keeps the journal that will
  * reconcile it. Settled is an allowlist, so a status this code does not know (the action gate's
- * `started`, #2129) blocks until it is added here on purpose.
+ * `started`, #2129) blocks until it is added here on purpose. An action `executed` with outcome
+ * `unknown` is terminal for retries (it is never made again) but is not reconciled: the journal holds
+ * the only evidence of it (tool, effect, args digest, receipt, approver, times) that an operator
+ * reconciles it from, so its thread is kept too (`action-unreconciled`). Nothing records a
+ * reconciliation yet, so such a thread stays until an event that does is added and this check learns
+ * it; keeping it is the fail-closed side.
  */
 import { OrreryError } from "../errors.js";
 import type { CoordinatorAction, CoordinatorEvent, CoordinatorThread } from "../model/coordinator.js";
@@ -19,8 +24,9 @@ import { reduceCoordinatorThread } from "./reduce.js";
 /**
  * The action statuses after which nothing more is written for an action: refused (`denied`), timed
  * out before running (`expired`, including an approval that lapsed), withdrawn by a close, or
- * `executed` with its outcome recorded (`ok`, `failed`, or `unknown` for one recovery reconciles by
- * its receipt). Every other status, known or not, blocks a purge.
+ * `executed` with its outcome recorded. Every other status, known or not, blocks a purge; so does an
+ * `executed` action whose outcome is `unknown` (`COORDINATOR_UNRECONCILED_ACTION_OUTCOMES`), which
+ * is settled for retries but not reconciled.
  *
  * TODO(#2129): the action gate adds `started` (the call was made, no outcome yet). It must stay off
  * this list: a started action is settled only by its `executed` record (outcome `unknown` included).
@@ -33,12 +39,25 @@ export const COORDINATOR_SETTLED_ACTION_STATUSES: ReadonlySet<string> = new Set<
 ]);
 
 /**
- * Why `thread` may not be purged now, or `undefined` when it may: it is open, a turn still runs, or
- * an action is not settled (an executed action needs its outcome).
+ * Executed outcomes that keep a thread: the call was made and what it did is not known. The journal
+ * is the evidence an operator reconciles it from, so a purge waits for a reconciliation (none is
+ * recorded yet, so it waits indefinitely).
  */
-export function coordinatorPurgeBlocker(
-  thread: CoordinatorThread,
-): { reason: "open" | "turn-running" | "action-unsettled"; actionId?: string } | undefined {
+export const COORDINATOR_UNRECONCILED_ACTION_OUTCOMES: ReadonlySet<string> = new Set<
+  NonNullable<CoordinatorAction["outcome"]>
+>(["unknown"]);
+
+export type CoordinatorPurgeBlocker = {
+  reason: "open" | "turn-running" | "action-unsettled" | "action-unreconciled";
+  actionId?: string;
+};
+
+/**
+ * Why `thread` may not be purged now, or `undefined` when it may: it is open, a turn still runs, an
+ * action is not settled (an executed action needs its outcome), or an action executed with an
+ * `unknown` outcome that has not been reconciled.
+ */
+export function coordinatorPurgeBlocker(thread: CoordinatorThread): CoordinatorPurgeBlocker | undefined {
   if (thread.status !== "closed") return { reason: "open" };
   if (thread.runningTurn !== undefined) return { reason: "turn-running" };
   for (const action of Object.values(thread.actions)) {
@@ -46,6 +65,8 @@ export function coordinatorPurgeBlocker(
       COORDINATOR_SETTLED_ACTION_STATUSES.has(action.status) &&
       (action.status !== "executed" || action.outcome !== undefined);
     if (!settled) return { reason: "action-unsettled", actionId: action.id };
+    if (action.status === "executed" && COORDINATOR_UNRECONCILED_ACTION_OUTCOMES.has(action.outcome!))
+      return { reason: "action-unreconciled", actionId: action.id };
   }
   return undefined;
 }
@@ -70,9 +91,11 @@ export function purgeCoordinatorEvents(
   if (blocked)
     throw new OrreryError(
       "COORDINATOR_INVALID",
-      blocked.actionId !== undefined
-        ? `thread ${thread.id} holds action ${blocked.actionId}, which is not settled; it is kept until it is`
-        : `thread ${thread.id} cannot be purged yet (${blocked.reason})`,
+      blocked.reason === "action-unreconciled"
+        ? `thread ${thread.id} holds action ${blocked.actionId}, which ran with an unknown outcome; it is kept until that is reconciled`
+        : blocked.actionId !== undefined
+          ? `thread ${thread.id} holds action ${blocked.actionId}, which is not settled; it is kept until it is`
+          : `thread ${thread.id} cannot be purged yet (${blocked.reason})`,
       { threadId: thread.id, ...blocked },
     );
   return events.map((event): CoordinatorEvent => {

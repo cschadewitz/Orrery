@@ -27,7 +27,8 @@ remote daemons, and a store journal added without a format change (the memory jo
   directory an older Orrery never opens, so no store epoch change and no SQLite migration. The
   journal is the source of truth; an agent's own transcript is a cache. Tool arguments and
   results are kept as identifiers and digests, not bodies. A closed thread can be purged, and is
-  after `coordinator.retentionDays`, unless an action in it is not settled (#1906). A long thread
+  after `coordinator.retentionDays`, unless an action in it is not settled or ran with an `unknown`
+  outcome that is not reconciled: its journal is the evidence to reconcile it from (#1906). A long thread
   carries a summary the model wrote (`thread.summarized`, labelled as the model's, never a record);
   a fresh session is primed from it and the messages after it.
 - **Hosting: an agent with no tools of its own, denied by capability.** `coordinator.agent` names an
