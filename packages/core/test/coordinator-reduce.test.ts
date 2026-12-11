@@ -367,6 +367,17 @@ describe("the coordinator thread reducer", () => {
     expect(after(call, proposed("act_1", "call_1"))().thread?.actions.act_1?.argsDigest).toBe(DIGEST);
   });
 
+  it("links an answer's action to its call by the call's digest when the daemon stored more (#1889)", () => {
+    const call = [opened(), said("go"), started("turn_1"), called("turn_1", "call_1", "start_run")];
+    const whole = `sha256:${"c".repeat(64)}`;
+    const withCall = (callArgsDigest: string): CoordinatorEventInput => {
+      const event = proposed("act_1", "call_1", "start_run", whole);
+      return { ...event, payload: { ...event.payload, callArgsDigest } } as CoordinatorEventInput;
+    };
+    expect(after(call, withCall(DIGEST))().thread?.actions.act_1?.argsDigest).toBe(whole);
+    expect(refusal(after(call, withCall(`sha256:${"b".repeat(64)}`)))).toMatch(/other arguments/);
+  });
+
   it("decides by event time at the expiry boundary, without an expiry event", () => {
     const waiting = [
       opened(),

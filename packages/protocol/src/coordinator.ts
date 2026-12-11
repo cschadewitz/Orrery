@@ -431,7 +431,13 @@ export const COORDINATOR_ACTIONS_LIST_MAX = 200;
  */
 export const CoordinatorActionDetailViewSchema = CoordinatorActionViewSchema.extend({
   threadId: ThreadId,
-  /** The arguments `argsDigest` hashes. Absent for an action proposed without them, which cannot run. */
+  /**
+   * The arguments `argsDigest` hashes. Absent for an action proposed without them, which cannot run.
+   * An answer's (`respond_to_approval`, `revise_input`) also hold, under `pending`, the input it
+   * answers as the daemon read it: the question, options or form, live turn or revision boundary,
+   * its Attention link (`orrery://gate/<inputId>`), the agent's answer as `suggested`, and a
+   * fingerprint the call is checked against (#1889). Not part of the call the daemon makes.
+   */
   args: z.record(z.string(), z.unknown()).optional(),
 });
 export type CoordinatorActionDetailView = z.infer<typeof CoordinatorActionDetailViewSchema>;

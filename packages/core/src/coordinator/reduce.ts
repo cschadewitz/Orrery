@@ -281,10 +281,10 @@ function apply(state: Draft, event: CoordinatorEvent): void {
     }
     case "action.proposed": {
       by("daemon");
-      const { actionId, callId, tool, effect, argsDigest, args, daemon, expiresAt } = event.payload;
+      const { actionId, callId, tool, effect, argsDigest, callArgsDigest, args, daemon, expiresAt } = event.payload;
       const call = thread.toolCalls[callId] ?? refuse(`no call ${callId}`, { callId });
       if (call.tool !== tool) refuse(`call ${callId} was to ${call.tool}, not ${tool}`, { callId });
-      if (call.argsDigest !== argsDigest)
+      if (call.argsDigest !== (callArgsDigest ?? argsDigest))
         refuse(`call ${callId} was made with other arguments than the action names`, { callId });
       if (time(expiresAt, "expiresAt") <= now()) refuse("an action expires after it is proposed", { actionId });
       if (call.result && call.result.outcome !== "waiting") refuse(`call ${callId} was already answered`, { callId });

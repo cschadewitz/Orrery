@@ -115,6 +115,7 @@ import {
   type GatedCall,
   type GatewayAnswer,
 } from "./gateway.js";
+import { actionAgentArgs } from "./answers.js";
 import { CoordinatorHost, COORDINATOR_NO_SLOT, type CoordinatorHostConfig, type HostedSession } from "./host.js";
 import type { GatewaySessionBinding } from "./transport.js";
 
@@ -148,6 +149,18 @@ const DEFAULT_CANCEL_GRACE_MS = 10_000;
 const DEFAULT_ACTION_EXPIRY_MINUTES = 24 * 60;
 const DEFAULT_EXECUTE_WITHIN_MS = 5 * 60_000;
 const DEFAULT_SWEEP_MS = 60_000;
+
+/**
+ * An approved answer the daemon did not make, and why (#1889): the input it answered closed,
+ * changed or belongs to another daemon by the time the call was due. Told to the agent truthfully.
+ */
+const NOT_APPLIED: Record<string, string> = {
+  INPUT_CLOSED: "the input was no longer open (answered, withdrawn, or its turn ended)",
+  INPUT_CHANGED: "the input changed or was asked again since it was approved",
+  INPUT_NOT_OWNED: "the question's turn is held by another daemon",
+  INPUT_UNREADABLE: "Orrery could not read the input to check it",
+  NOT_EXECUTABLE: "the approved answer carried no input",
+};
 /** How much of the journal primes a fresh session, at most. */
 const PRIMING_CHARS = 32_000;
 
@@ -1035,7 +1048,9 @@ export class CoordinatorService implements CoordinatorModel {
       };
     }
     const actionId = newId("act", this.clock.now());
-    const record = (args ?? {}) as Record<string, unknown>;
+    const call = (args ?? {}) as Record<string, unknown>;
+    // What the person reads and approves: the call, and for an answer the input it answers (#1889).
+    const record = gated.args ?? call;
     const minutes = this.options.config()?.actionExpiryMinutes ?? DEFAULT_ACTION_EXPIRY_MINUTES;
     const expiresAt = new Date(this.clock.now() + minutes * 60_000).toISOString();
     const proposal = (async () => {
@@ -1048,6 +1063,7 @@ export class CoordinatorService implements CoordinatorModel {
           tool: gated.tool,
           effect: gated.effect,
           argsDigest: coordinatorDigest(record),
+          ...(gated.args ? { callArgsDigest: coordinatorDigest(call) } : {}),
           args: record,
           expiresAt,
         },
@@ -1105,9 +1121,10 @@ export class CoordinatorService implements CoordinatorModel {
       if (
         !call ||
         call.tool !== action.tool ||
-        call.argsDigest !== action.argsDigest ||
         action.args === undefined ||
-        coordinatorDigest(action.args) !== action.argsDigest
+        coordinatorDigest(action.args) !== action.argsDigest ||
+        // The agent's call, without the daemon's snapshot of the input an answer carries (#1889).
+        call.argsDigest !== coordinatorDigest(actionAgentArgs(action))
       )
         return;
       const started = await this.durable(threadId, thread.owner, {
@@ -1220,7 +1237,9 @@ export class CoordinatorService implements CoordinatorModel {
               ? `${head} approved and made as the person: ok (receipt ${action.receipt ?? "none"}).${note}`
               : action.outcome === "unknown"
                 ? `${head} approved and started, but the daemon stopped before its answer: the outcome is unknown. It was not repeated; reconcile it by key ${action.idempotencyKey ?? coordinatorIdempotencyKey(action.id)}.`
-                : `${head} approved, and the call was refused: ${action.code ?? "failed"}.${note}`,
+                : action.code !== undefined && NOT_APPLIED[action.code] !== undefined
+                  ? `${head} approved, but not applied: ${NOT_APPLIED[action.code]}; nothing was answered.${note}`
+                  : `${head} approved, and the call was refused: ${action.code ?? "failed"}.${note}`,
           );
           break;
         default:
