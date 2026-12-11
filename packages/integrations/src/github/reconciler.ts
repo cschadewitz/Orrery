@@ -155,6 +155,11 @@ export interface ReconcileOptions {
   limits?: Partial<ReconcileLimits>;
   /** The intake fence the caller holds. */
   fence?: IntakeWriteOptions["fence"];
+  /**
+   * Runs under the journal's lock before every write (the poller checks its lease tenure there).
+   * Throw to refuse; nothing is written.
+   */
+  guard?: IntakeWriteOptions["guard"];
   signal?: AbortSignal;
   /** The writer's clock, for the checkpoint's and the baseline's `completedAt`. */
   now?: () => Date;
@@ -363,7 +368,10 @@ async function scanRepository(
 ): Promise<ScanResult> {
   const limits = { ...RECONCILE_DEFAULTS, ...options.limits };
   const signal = options.signal;
-  const write: IntakeWriteOptions = options.fence ? { fence: options.fence } : {};
+  const write: IntakeWriteOptions = {
+    ...(options.fence ? { fence: options.fence } : {}),
+    ...(options.guard ? { guard: options.guard } : {}),
+  };
   const counts = zeroCounts();
   const saturated = { pullRequests: false, prNumbers: [] as number[] };
   const { reader, journal } = deps;

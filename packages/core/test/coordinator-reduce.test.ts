@@ -5,6 +5,8 @@ import {
   EMPTY_COORDINATOR_STATE,
   OrreryError,
   applyCoordinatorEvent,
+  coordinatorDeadlinePassed,
+  coordinatorInstant,
   purgeCoordinatorEvents,
   purgedCoordinatorThread,
   reduceCoordinatorThread,
@@ -25,14 +27,17 @@ type TimedInput = CoordinatorEventInput & { at?: string };
 
 /**
  * A journal from inputs: seq from `from`, ids and times in order, each event parsed by its schema.
- * An `action.executed` with no `startedAt` started at its own event time.
+ * An `action.executed` with no `startedAt` started when its `action.started` was written (or at its
+ * own event time when there is none).
  */
 function journal(inputs: readonly TimedInput[], from = 0): CoordinatorEvent[] {
+  const starts = new Map<string, string>();
   return inputs.map((input, i) => {
     const at = input.at ?? new Date(Date.UTC(2026, 11, 10, 0, 0, from + i)).toISOString();
+    if (input.type === "action.started") starts.set(input.payload.actionId, at);
     const payload =
       input.type === "action.executed" && (input.payload as { startedAt?: string }).startedAt === undefined
-        ? { ...input.payload, startedAt: at }
+        ? { ...input.payload, startedAt: starts.get(input.payload.actionId) ?? at }
         : input.payload;
     return CoordinatorEventSchema.parse({ ...input, payload, id: `cev_${from + i}`, seq: from + i, at });
   });
@@ -99,6 +104,11 @@ const decided = (
   origin,
   payload: { actionId, decision, ...(executeBy !== undefined ? { executeBy } : {}) },
 });
+const callStarted = (actionId: string): CoordinatorEventInput => ({
+  type: "action.started",
+  origin: daemon,
+  payload: { actionId, idempotencyKey: `coordinator-${actionId}` },
+});
 const executed = (actionId: string, startedAt?: string): CoordinatorEventInput =>
   ({
     type: "action.executed",
@@ -129,6 +139,7 @@ const conversation: CoordinatorEventInput[] = [
   result("call_2", "waiting"),
   finished("turn_2", "waiting"),
   decided("act_1", "approved"),
+  callStarted("act_1"),
   executed("act_1"),
   result("call_2", "ok"),
   { type: "thread.renamed", origin: daemon, payload: { title: "Overnight failures" } },
@@ -309,7 +320,7 @@ describe("the coordinator thread reducer", () => {
     expect(refusal(after(denied, result("call_1", "ok")))).toMatch(/action is denied; its answer cannot be ok/);
     expect(after(denied, result("call_1", "denied"))().thread?.toolCalls.call_1?.result?.outcome).toBe("denied");
     // An execution answers `ok` or `error`, never `denied`.
-    const ran = [...approved, executed("act_1")];
+    const ran = [...approved, callStarted("act_1"), executed("act_1")];
     expect(refusal(after(ran, result("call_1", "denied")))).toMatch(/action is executed/);
     expect(after(ran, result("call_1", "ok"))().thread?.toolCalls.call_1?.result?.outcome).toBe("ok");
   });
@@ -404,23 +415,28 @@ describe("the coordinator thread reducer", () => {
       at("2026-12-10T23:00:00.000Z", decided("act_1", "approved", casey, "2026-12-11T01:00:00.000Z")),
     ];
     const BY = "2026-12-11T01:00:00.000Z";
-    // Executing after the approval's expiresAt is fine while the execution deadline holds.
-    const ran = after(approved, at("2026-12-11T00:30:00.000Z", executed("act_1")))().thread?.actions.act_1;
-    expect(ran).toMatchObject({ status: "executed", executeBy: BY, startedAt: "2026-12-11T00:30:00.000Z" });
-    // A call started at or after executeBy is refused, even when its result is the next event.
-    expect(refusal(after(approved, at(BY, executed("act_1"))))).toMatch(/had to start before/);
+    // Starting after the approval's expiresAt is fine while the execution deadline holds.
+    const begun = [...approved, at("2026-12-11T00:30:00.000Z", callStarted("act_1"))];
+    const ran = after(begun, at("2026-12-11T00:30:01.000Z", executed("act_1")))().thread?.actions.act_1;
+    expect(ran).toMatchObject({
+      status: "executed",
+      executeBy: BY,
+      startedAt: "2026-12-11T00:30:00.000Z",
+      idempotencyKey: "coordinator-act_1",
+    });
+    // A call started at or after executeBy is refused.
+    expect(refusal(after(approved, at(BY, callStarted("act_1"))))).toMatch(/had to start before/);
     // A long call started in time may report after the deadline.
+    expect(after(begun, at("2026-12-11T02:00:00.000Z", executed("act_1")))().thread?.actions.act_1?.status).toBe(
+      "executed",
+    );
+    // The execution record repeats the start that was journaled, and nothing else; never one without it.
     expect(
-      after(approved, at("2026-12-11T02:00:00.000Z", executed("act_1", "2026-12-11T00:59:59.999Z")))().thread?.actions
-        .act_1?.status,
-    ).toBe("executed");
-    // A start before the approval, or after its own result, is refused.
-    expect(
-      refusal(after(approved, at("2026-12-11T00:30:00.000Z", executed("act_1", "2026-12-10T22:00:00.000Z")))),
-    ).toMatch(/starts after its approval/);
-    expect(
-      refusal(after(approved, at("2026-12-11T00:30:00.000Z", executed("act_1", "2026-12-11T00:40:00.000Z")))),
-    ).toMatch(/starts after its approval/);
+      refusal(after(begun, at("2026-12-11T00:40:00.000Z", executed("act_1", "2026-12-11T00:20:00.000Z")))),
+    ).toMatch(/call started at 2026-12-11T00:30:00.000Z/);
+    expect(refusal(after(approved, at("2026-12-11T00:30:00.000Z", executed("act_1"))))).toMatch(/never started/);
+    // A start is journaled once.
+    expect(refusal(after(begun, at("2026-12-11T00:31:00.000Z", callStarted("act_1"))))).toMatch(/already started/);
     // An approval nobody acted on lapses at executeBy, not before, and is never executed after.
     expect(refusal(after(approved, at("2026-12-11T00:59:59.999Z", decided("act_1", "expired", daemon))))).toMatch(
       /may run until/,
@@ -431,9 +447,39 @@ describe("the coordinator thread reducer", () => {
       decidedBy: "casey",
       lapsedAt: BY,
     });
-    expect(refusal(after(lapsed, at(BY, executed("act_1", "2026-12-11T00:30:00.000Z"))))).toMatch(
-      /is expired, not approved/,
+    expect(refusal(after(lapsed, at(BY, callStarted("act_1"))))).toMatch(/is expired, not approved/);
+    // A call that was started never lapses: only its execution record settles it.
+    expect(refusal(after(begun, at(BY, decided("act_1", "expired", daemon))))).toMatch(/was started; record how/);
+  });
+
+  it("binds an approval to the owner and the exact arguments", () => {
+    const waiting = [
+      opened(),
+      said("go"),
+      started("turn_1"),
+      called("turn_1", "call_1", "start_run"),
+      proposed("act_1", "call_1"),
+    ];
+    const approval = (digest: string, origin: CoordinatorOrigin = casey): CoordinatorEventInput => ({
+      type: "action.decided",
+      origin,
+      payload: { actionId: "act_1", decision: "approved", executeBy: EXECUTE_BY, argsDigest: digest },
+    });
+    expect(after(waiting, approval(DIGEST))().thread?.actions.act_1?.status).toBe("approved");
+    expect(refusal(after(waiting, approval(`sha256:${"b".repeat(64)}`)))).toMatch(/other arguments/);
+    // Another person may not decide the owner's action.
+    expect(refusal(after(waiting, approval(DIGEST, { kind: "person", principal: "mallory" })))).toMatch(
+      /only the thread's owner/,
     );
+    expect(
+      refusal(
+        after(waiting, {
+          type: "action.decided",
+          origin: casey,
+          payload: { actionId: "act_1", decision: "denied", argsDigest: DIGEST },
+        }),
+      ),
+    ).toMatch(/only an approval names the digest/);
   });
 
   it("closes once nothing is running, withdraws what was waiting, and takes nothing after", () => {
@@ -453,7 +499,8 @@ describe("the coordinator thread reducer", () => {
     // still be journaled; once it ran or lapsed, the thread closes.
     const approved = [...waiting, finished("turn_1", "waiting"), decided("act_1", "approved")];
     expect(refusal(after(approved, closed()))).toMatch(/act_1 is approved and has neither run nor lapsed/);
-    expect(after([...approved, executed("act_1")], closed())().thread?.status).toBe("closed");
+    expect(refusal(after([...approved, callStarted("act_1")], closed()))).toMatch(/neither run nor lapsed/);
+    expect(after([...approved, callStarted("act_1"), executed("act_1")], closed())().thread?.status).toBe("closed");
     const lapsed = [...approved, at(EXECUTE_BY, decided("act_1", "expired", daemon))];
     expect(after(lapsed, at(EXECUTE_BY, closed()))().thread?.status).toBe("closed");
     expect(refusal(after([opened(), closed()], closed()))).toMatch(/is closed/);
@@ -611,5 +658,18 @@ describe("purging a closed thread", () => {
     expect(purgeCoordinatorEvents(purged, PURGED_AT)).toBeUndefined();
     const more = journal([said("hi")], purged.length)[0]!;
     expect(refusal(() => reduceCoordinatorThread([...purged, more]))).toMatch(/is closed/);
+  });
+});
+
+describe("the shared instant comparator (#1885)", () => {
+  it("compares deadlines as instants across offsets, and fails closed on what does not parse", () => {
+    expect(coordinatorInstant("2026-12-11T01:00:00.000+01:00")).toBe(coordinatorInstant("2026-12-11T00:00:00.000Z"));
+    // Same instant, different text: at the deadline is past it.
+    expect(coordinatorDeadlinePassed("2026-12-11T00:00:00.000Z", "2026-12-11T01:00:00.000+01:00")).toBe(true);
+    // Earlier instant whose text sorts later is not past.
+    expect(coordinatorDeadlinePassed("2026-12-11T00:00:00.000Z", "2026-12-11T00:59:59.999+01:00")).toBe(false);
+    expect(coordinatorDeadlinePassed("tomorrow", "2026-12-11T00:00:00.000Z")).toBe(true);
+    expect(coordinatorDeadlinePassed("2026-12-11T00:00:00.000Z", "2026-12-11 00:00")).toBe(true);
+    expect(Number.isNaN(coordinatorInstant("2026-12-11T00:00:00"))).toBe(true);
   });
 });

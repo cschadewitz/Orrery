@@ -1,11 +1,19 @@
 /**
  * What the Runs surface's Triggers view (#1852, incubating flag `feedback-triggers`) says about a
- * binding, in a plain module with a plain test.
+ * binding, a lane, a batch and an effect, in a plain module with a plain test.
  *
- * Every sentence is built from what `triggers.list` sent: states, reason codes, counts and times.
- * Nothing is estimated (rule 12): a source with no complete scan says so.
+ * Every sentence is built from what `triggers.list` and `triggers.get` sent: states, reason codes,
+ * counts and times. Nothing is estimated (rule 12): a source with no complete scan says so, an
+ * effect with no outcome is "not decided yet", never done, and a run is named only when the
+ * dispatch receipt has its id.
  */
-import type { TriggerLaneView, TriggerSummaryView } from "@orrery/protocol";
+import type {
+  TriggerBatchView,
+  TriggerDetailView,
+  TriggerEffectView,
+  TriggerLaneView,
+  TriggerSummaryView,
+} from "@orrery/protocol";
 import {
   TRIGGERS_GET_METHOD,
   TRIGGERS_LIST_METHOD,
@@ -142,6 +150,26 @@ export function attentionText(view: Pick<TriggerSummaryView, "state" | "lanes">)
   return parts.length ? parts.join(" · ") : undefined;
 }
 
+export function laneText(lane: TriggerLaneView): string {
+  return lane.reason ? `${LANE_WORDS[lane.state]}: ${reasonText(lane.reason)}` : LANE_WORDS[lane.state];
+}
+
+/** Where a batch's admission stands, from its dispatch receipt alone. */
+export function dispatchText(batch: TriggerBatchView): string {
+  if (!batch.dispatch) return "Not dispatched";
+  if (batch.dispatch.runId) return "Run admitted";
+  return batch.dispatch.operationId ? "Admission sent, answer not recorded yet" : "Admission intent recorded";
+}
+
+/** An effect's outcome, never "done" before it has one. */
+export function effectText(effect: TriggerEffectView): string {
+  const what = effect.kind === "push" ? "Push" : "Comment";
+  if (!effect.outcome) return `${what}: not decided yet`;
+  const outcome = effect.outcome;
+  const word = { success: "published", failed: "failed", uncertain: "outcome unknown", held: "held" }[outcome.outcome];
+  return outcome.reason ? `${what}: ${word}, ${reasonText(outcome.reason)}` : `${what}: ${word}`;
+}
+
 /**
  * Whether a binding can be paused, resumed, or neither, as a person sees it. A suspended binding is
  * neither: it waits on its remediation, which a pause would erase and a resume would skip, so the
@@ -151,4 +179,25 @@ export function pauseAction(view: Pick<TriggerSummaryView, "state">): "pause" | 
   if (view.state === "enabled") return "pause";
   if (view.state === "disabled") return "resume";
   return undefined;
+}
+
+/** The lanes of a binding that ask for a person: held or uncertain, as `triggers.get` sent them. */
+export function attentionLanes(view: TriggerDetailView): TriggerLaneView[] {
+  return view.laneViews.filter((lane) => lane.state === "held" || lane.state === "uncertain");
+}
+
+/** The run of the batch a lane is working on, only when its dispatch receipt names one. */
+export function activeRunId(lane: TriggerLaneView): string | undefined {
+  if (lane.activeBatchId === undefined) return undefined;
+  return lane.batches.find((batch) => batch.batchId === lane.activeBatchId)?.dispatch?.runId;
+}
+
+/**
+ * What a person can do about a suspended binding. Never resume or pause from the app: the daemon
+ * refuses both while it is suspended, so the cause is fixed on the daemon's machine.
+ */
+export function suspendedHint(view: Pick<TriggerSummaryView, "state" | "reason">): string {
+  return view.reason === "profile-changed" || view.reason === "profile-unsupported"
+    ? "Re-verify it on the daemon's machine with orrery triggers enroll --update."
+    : "Fix the cause on the daemon's machine; it cannot be resumed from the app while suspended.";
 }

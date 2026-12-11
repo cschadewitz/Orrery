@@ -36,8 +36,8 @@
  *   and the host load and usage it cannot measure per run say "unavailable".
  * - **Triggers sit beside the board (#1852).** Against a daemon that offers `triggers.list` and
  *   `triggers.get` (incubating flag `feedback-triggers`), **Triggers** takes the left column
- *   too: each enrolled repository, its source, intake and lanes, and pause and resume. Where the
- *   daemon does not offer them the button is not there.
+ *   too: each enrolled repository, its lanes and batches, and pause and resume. A batch's run
+ *   opens in the tree. Where the daemon does not offer them the button is not there.
  * - **History is paged (#340).** The tree holds the pages read so far, newest first; the count
  *   says how much of the filter that is, and **Load older runs** beside it reads the next page
  *   (`use-runs.ts` has the cursor, the fallback and the dropped-page rule). A link to a run no
@@ -369,7 +369,8 @@ export function RunsSurface({ connection, onCrumbs, open, onOpen, onLaunch }: Ru
   useRunWrites(selectedRunId, selectedRun?.name);
   const searchable = useMethodPresent(SEARCH_METHOD);
   const triggerable = triggersSupport(useConnection().methods).read;
-  const triggers = useTriggers(view === "triggers");
+  const [triggerId, setTriggerId] = useState<string | undefined>(undefined);
+  const triggers = useTriggers(view === "triggers", triggerId);
   /* A hit is a canonical URL; the chrome's route table opens it. Rendered without one (a test,
      a host that does not route), a hit still opens its run here. */
   const openHit = useCallback(
@@ -561,7 +562,16 @@ export function RunsSurface({ connection, onCrumbs, open, onOpen, onLaunch }: Ru
                 />
               ) : undefined
             }
-            triggers={view === "triggers" ? <TriggersPanel triggers={triggers} /> : undefined}
+            triggers={
+              view === "triggers" ? (
+                <TriggersPanel
+                  triggers={triggers}
+                  selected={triggerId}
+                  onSelect={setTriggerId}
+                  onOpenRun={openInTree}
+                />
+              ) : undefined
+            }
             search={
               view === "search" && searchable ? (
                 <RunSearch

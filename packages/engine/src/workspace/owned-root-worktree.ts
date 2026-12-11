@@ -47,9 +47,10 @@ async function succeeds(cwd: string, ...args: string[]): Promise<boolean> {
 /**
  * Preparing a caller-selected ref (#883) happens outside any agent sandbox, so no repository
  * hook (checkout, reference-transaction), fsmonitor command or submodule recursion may run.
- * Filter drivers are switched off separately, by name (`noFilters`).
+ * Filter drivers are switched off separately, by name (`noFilters`). The feedback candidate commit
+ * (#1852) uses the same options in a run's checkout.
  */
-const CONTAINED = [
+export const CONTAINED = [
   "-c",
   "core.hooksPath=/dev/null",
   "-c",
@@ -68,7 +69,7 @@ const FETCH_MS = 120_000;
  * at `cwd` names, so content a caller selected is written as stored, with no driver command
  * run outside the agent sandbox. A driver name `-c` cannot carry refuses provisioning.
  */
-async function noFilters(cwd: string): Promise<string[]> {
+export async function noFilters(cwd: string): Promise<string[]> {
   let keys: string;
   try {
     keys = (await exec("git", ["config", "--name-only", "--get-regexp", "^filter\\."], { cwd })).stdout;

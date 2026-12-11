@@ -24,6 +24,7 @@ import {
   codexLiveMcpServers,
   codexPlanUpdate,
   codexStopReason,
+  commandGrantable,
   commandStepAuthority,
   LocalHost,
   openCodexAppServerSession,
@@ -4512,6 +4513,23 @@ describe("command steps (#1180)", () => {
       "cancelled",
     ])
       expect(commandStepAuthority({ decision })).toBe("refused");
+  });
+
+  it("leaves a command to a trusted step's grant only after an allow or an ask nobody answers (#1852)", () => {
+    expect(commandGrantable("allow")).toBe(true);
+    expect(commandGrantable("ask:no-answerer")).toBe(true);
+    // A deny, a protected path, an expired or cancelled ask, or anything unknown is never overridden.
+    for (const decision of [
+      "deny",
+      "deny:protected",
+      "ask:expired",
+      "ask:cancelled",
+      "ask:reject_once",
+      "cancelled",
+      "allow:no-one-time-option",
+      "something-new",
+    ])
+      expect(commandGrantable(decision)).toBe(false);
   });
 
   it("stops the session when the answer after a terminate is not Codex's final result (#1180 review)", async () => {

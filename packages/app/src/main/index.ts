@@ -73,6 +73,7 @@ import { basename, dirname, join } from "node:path";
 import { existsSync, readFileSync, statSync } from "node:fs";
 import { windowIcon } from "./window-icon.js";
 import { carryLegacyUserData } from "./legacy-user-data.js";
+import { windowsDirectory, windowsPrivateChild, windowsWrite } from "@orrery/protocol/first-run-fence";
 import { removeLegacyUpdaterCache } from "./legacy-updater-cache.js";
 import { revealWarning, revealWhenReady } from "./window-reveal.js";
 import { fileURLToPath } from "node:url";
@@ -135,12 +136,31 @@ import { HostWorkflows } from "./host-workflows.js";
 import { enrollFromTailnet } from "./remote-tailnet-enroll.js";
 import { MAX_WATCHED_PROFILES } from "../preferences/schema.js";
 
+// One running app per settings folder. Taken first, so only the instance that holds it carries
+// settings across below; a second launch never writes there and quits (see `!primary`).
+const primary = app.requestSingleInstanceLock();
+
 // Before anything reads or writes the settings folder: a packaged app's first launch under
 // the new name brings the saved preferences and remote profiles over from the old folder.
 // A failure leaves the new folder as it is and the app starts with defaults.
-if (app.isPackaged) {
+if (app.isPackaged && primary) {
   try {
-    carryLegacyUserData(app.getPath("userData"));
+    carryLegacyUserData(
+      app.getPath("userData"),
+      process.platform === "win32"
+        ? {
+            // First-run setup trusts the receipt on Windows only when it is private to this user.
+            writeReceipt: (target, text) => {
+              // As setup writes its own receipt: a private folder, made here or checked if an
+              // interrupted attempt already made it, then a private write placed by replacement,
+              // so the receipt is either absent or whole. The carry calls this only when absent.
+              if (existsSync(dirname(target))) windowsDirectory(dirname(target));
+              else windowsPrivateChild(dirname(target));
+              windowsWrite(target, text, true);
+            },
+          }
+        : {},
+    );
   } catch (error) {
     console.error(`settings from the previous app name were not copied: ${(error as Error).message}`);
   }
@@ -462,7 +482,6 @@ diagnosticHandle("acknowledgeUnknown", z.object({ operationHandle: opaqueDiagnos
  * the second process exits and hands its command line to this one as `second-instance`
  * (#165); macOS never starts a second process and sends `open-url` instead.
  */
-const primary = app.requestSingleInstanceLock();
 
 const deepLinks = new DeepLinkQueue();
 
