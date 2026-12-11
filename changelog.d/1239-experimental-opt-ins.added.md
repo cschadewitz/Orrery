@@ -1,1 +1,0 @@
-- **config:** experimental features can be turned on by their owner with `experimental: { <name>: true }` in `orrery.config.yaml` (#1239); an incubating or unknown name is refused. A feature whose risk must be accepted knowingly carries a warning: the app's Config review shows it and saves only once you accept it.
