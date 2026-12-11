@@ -278,9 +278,22 @@ dispatch on is a separate decision. What holds wherever it is set:
   `tool.pre` hook raised from an allow, `context.hook` naming it. The agent is told a hook denied by
   the hook's id (on the Claude route; ACP asks carry no reason). Never a hook's reason, note,
   stdout or stderr: a `permission.request` `note` has no field before 2.132 and is dropped.
-- **Coverage.** A hook with `coverage: required` refuses a session on every route but the Claude
-  Agent SDK, naming the hook (`toolHooksSeeEveryCall`; [Agent hook coverage](agent-hook-coverage.md)
-  has the per-route column).
+- **Coverage.** A route is described by class of call, not by its name: `toolHookCoverage`
+  (`packages/agents/src/tool-hooks.ts`) reads the session's configuration (driver, delegation,
+  whether Orrery's memory tools are offered, read-only) and marks each class in
+  `TOOL_CALL_CLASSES` `routed` (every call of it that the policy does not deny is shown to
+  `tool.pre`), `not-routed`, or `absent` (the configuration proves none runs). The classes:
+  `agent-builtin` (the agent's own tools), `agent-mcp` (MCP servers the agent calls itself),
+  `orrery-mcp-relay`, `orrery-file-gate`, `orrery-tools` (memory tools, the Claude route's step and
+  read tools, the Codex app-server's Orrery tools), `state-only` (`TodoWrite`, `StructuredOutput`,
+  plan updates), `user-question` (`AskUserQuestion`) and `provider-hosted` (hosted search). A hook
+  with `coverage: required` means every class: the session is refused, naming the hook and each
+  `not-routed` class, unless every class is `routed` or `absent`. **No route qualifies today**, so
+  `coverage: required` refuses every session; the Claude Agent SDK route, the closest, leaves
+  `orrery-tools`, `state-only` and `user-question` unshown. There is no narrower setting yet: a
+  hook without `coverage` runs wherever it is shown a call. [Agent hook coverage](agent-hook-coverage.md)
+  has the per-route table. `permission.request` has no `coverage`; it is not asked on the Codex
+  app-server's single combined ask for a multi-effect request (each effect is shown to `tool.pre`).
 
 `packages/agents/test/tool-hooks-1939.test.ts` (every policy decision against every hook answer,
 failures and hangs included), `packages/agents/test/claude-sdk-tool-hooks-1939.test.ts`,
@@ -774,7 +787,7 @@ definitions are loaded (#1933). Defaults are left unapplied, so a definition sta
 | `payload` | `summary` (the default) or `full`. |
 | `env` | Variable names to values, each a literal or `{ secret: <id> }`. Names starting `ORRERY_` are Orrery's and are refused. |
 | `enabled` | `true` (the default) or `false`. |
-| `coverage` | `required`, on `tool.pre` only: refuse a session whose route cannot show this hook every call. |
+| `coverage` | `required`, on `tool.pre` only: refuse a session unless its configuration shows this hook every class of tool call or proves the class absent (see the tool gates under "What exists today"; no route qualifies today, so it refuses every session). |
 
 There is no `async` field: observe hooks are always delivered asynchronously and gate hooks
 always run synchronously.
@@ -891,13 +904,15 @@ tool call -> protected paths -> config rules -> sidecar -> defaults -> judge (if
 ```
 
 - `agent.permission` names the hooks that made a decision stricter, so the log says why (#1939).
-- **Coverage depends on the route.** `tool.pre` hooks will see every call on the Claude Agent SDK
-  route, every call that reaches Orrery as an ask on ACP routes, every Codex app-server ask, and
+- **Coverage depends on the route.** `tool.pre` hooks see every call to Claude's own tools and
+  relayed MCP tools on the Claude Agent SDK route, every call that reaches Orrery as an ask on ACP routes, every Codex app-server ask, and
   every call through Orrery's file gate and MCP relay. On the Claude ACP adapter and Codex ACP
   with `nativeToolHook: experimental`, the native hook decides in the agent's process, and calls
   it lets through may run without reaching the daemon; user hooks do not see those in the first
-  release. A hook may set `coverage: required` to refuse such a session instead of leaving a
-  silent gap. A relay from the native hook to the daemon is deferred (#1949).
+  release. Orrery's own tools, state-only tools and `AskUserQuestion` are not shown to them on
+  any route. A hook may set `coverage: required` to refuse a session with any such gap instead of
+  leaving it silent; today that is every session. A relay from the native hook to the daemon is
+  deferred (#1949).
 - A user hook never runs inside the agent's hook process or sandbox, never answers a permission
   ask and never writes the sidecar.
 - Judges (#701) decide first; a hook can still make a judge's allow stricter. Judges never see

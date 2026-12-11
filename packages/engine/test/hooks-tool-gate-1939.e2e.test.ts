@@ -8,6 +8,10 @@
  * - `deny`: nothing is written, nobody is asked, and `rule.hooks` names the hook.
  * - `coverage: required` on this route (ACP, which cannot show a hook every call): the session is
  *   refused, naming the hook.
+ * - `coverage: required` on an agent configured for the Claude Agent SDK route, whose session has
+ *   classes of call no hook is shown (state-only tools, `AskUserQuestion`, Orrery's own tools):
+ *   refused before any session opens, naming the hook and those classes. The session factory is the
+ *   ACP one either way: the admission check reads the agent's configuration, never the session.
  * - no hook (`toolHooks` unset): the run is what it was before.
  */
 import { createHash } from "node:crypto";
@@ -93,7 +97,11 @@ function verified(decision: "continue" | "ask" | "deny"): HookCommandResult {
   };
 }
 
-async function run(answer: "ask" | "deny" | undefined, definition: Record<string, unknown> = {}) {
+async function run(
+  answer: "ask" | "deny" | undefined,
+  definition: Record<string, unknown> = {},
+  driver?: "claude-agent-sdk" | "codex-app-server",
+) {
   const dir = await realpath(await mkdtemp(join(tmpdir(), "orrery-tool-gate-e2e-")));
   dirs.push(dir);
   const configDir = join(dir, "config");
@@ -101,12 +109,13 @@ async function run(answer: "ask" | "deny" | undefined, definition: Record<string
   await writeFile(join(configDir, "hooks", "gate.sh"), "#!/bin/sh\n");
   const pinned = join(dir, "pinned");
   await writeFile(pinned, "#!/bin/sh\n");
-  const agent = scriptedAgentSpec({
+  const scripted = scriptedAgentSpec({
     id: "scripted",
     playbookJson: { kinds: { note: [{ askPermission: true, body: "written\n" }] } },
     stateFile: join(dir, ".orrery-test", "state.json"),
     roles: ["builder"],
   });
+  const agent = driver ? { ...scripted, driver } : scripted;
   const declared: DeclaredHook = {
     origin: { scope: "daemon" },
     sourceId: "daemon",
@@ -119,6 +128,7 @@ async function run(answer: "ask" | "deny" | undefined, definition: Record<string
     }),
   };
   const ranAt: string[] = [];
+  let opened = 0;
   const port = new Answering();
   const toolHooks: OrchestratorOptions["toolHooks"] =
     answer === undefined
@@ -168,13 +178,16 @@ async function run(answer: "ask" | "deny" | undefined, definition: Record<string
     templates: new TemplateRegistry(),
     workspaceProvider: new LocalWorkspaceProvider(dir),
     humanInput: port,
-    sessionFactory: (options: OpenSessionOptions) => openAcpSession(options),
+    sessionFactory: (options: OpenSessionOptions) => {
+      opened++;
+      return openAcpSession(options);
+    },
     logger: silentLogger,
     ...(toolHooks ? { toolHooks } : {}),
   });
   const state = await orchestrator.startAndRun({ workflowId: "gated" });
   const events = await orchestrator.events(state.run.id);
-  return { state, events, port, ranAt };
+  return { state, events, port, ranAt, opened };
 }
 
 const permissions = (events: OrreryEvent[]) =>
@@ -226,4 +239,20 @@ describe("tool.pre hooks on a real ACP session (#1939)", () => {
     expect(JSON.stringify(state.run.error)).toContain("coverage: required");
     expect(port.asked).toHaveLength(0);
   });
+
+  it.each(["claude-agent-sdk", "codex-app-server"] as const)(
+    "coverage: required does not admit a %s session that has a class of call no hook is shown",
+    async (driver) => {
+      const { state, port, opened, events } = await run("deny", { coverage: "required" }, driver);
+      expect(opened).toBe(0);
+      expect(state.run.status).toBe("failed");
+      const error = JSON.stringify(state.run.error);
+      expect(error).toContain("daemon/guard");
+      expect(error).toContain("coverage: required");
+      // The excluded classes this configuration has, by name.
+      for (const excluded of ["state-only", "user-question", "orrery-tools"]) expect(error).toContain(excluded);
+      expect(port.asked).toHaveLength(0);
+      expect(events.some((e) => e.type === "hook.ran")).toBe(false);
+    },
+  );
 });

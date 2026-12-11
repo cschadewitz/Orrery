@@ -27,7 +27,8 @@ import {
   resolveMcpServerCommand,
   secretHostBinding,
   startupTermination,
-  toolHooksSeeEveryCall,
+  toolHookCoverage,
+  uncoveredToolCallClasses,
   type AgentHost,
   type LocalMcpServer,
   type CapabilityUse,
@@ -3505,6 +3506,14 @@ export class Orchestrator {
    * shareable notes (`shownNotes`), never what a brief or `memory_search` could add. Its launch
    * vars or its working vars name the request; either withholds, and so does an ancestor's.
    */
+  /** Whether Orrery's project memory tools would be offered to a session of `rc` now (#1398). */
+  private memoryToolsOffered(rc: RunContext): boolean {
+    const source = this.memoryTools;
+    if (!source || this.memoryWithheld(rc)) return false;
+    const offered = source.offered(this.memorySearchRun(rc));
+    return offered.search || offered.marks;
+  }
+
   private memoryWithheld(rc: RunContext): boolean {
     const seen = new Set<string>();
     for (let at: RunContext | undefined = rc; at && !seen.has(at.id);) {
@@ -3964,15 +3973,26 @@ export class Orchestrator {
     // The owner's `tool.pre` and `permission.request` hooks (#1939), only when any is declared.
     const hookGate = this.toolHooks?.({ rc, agent, hostId: host.spec.id, step: () => current.step });
     const toolHooks = hookGate?.active ? hookGate : undefined;
-    // A hook that must see every call refuses a session on a route that cannot show it every call.
-    if (toolHooks && toolHooks.requiredCoverage.length > 0 && !toolHooksSeeEveryCall(agent)) {
-      const named = toolHooks.requiredCoverage.map((h) => h.hookRef).join(", ");
-      throw new OrreryError(
-        "NOT_SUPPORTED",
-        `hook ${named} has coverage: required, but agent ${agent.id} runs on a route where tool calls can run without reaching Orrery, so the hook would not see every call; ` +
-          `Orrery refuses the session rather than leave a gap (docs/agent-hook-coverage.md). Remove coverage: required, or use driver: claude-agent-sdk.`,
-        { agentId: agent.id, hooks: toolHooks.requiredCoverage.map((h) => h.hookRef) },
-      );
+    // A hook with `coverage: required` is admitted only where every class of call is shown to it or
+    // proven absent, as this session's configuration says, never by the route's name alone.
+    if (toolHooks && toolHooks.requiredCoverage.length > 0) {
+      const coverage = toolHookCoverage({
+        driver: agent.driver,
+        delegated: agent.type === "orrery-daemon",
+        memoryTools: agent.type !== "orrery-daemon" && this.memoryToolsOffered(rc),
+        readOnly,
+      });
+      const uncovered = uncoveredToolCallClasses(coverage);
+      if (uncovered.length > 0) {
+        const named = toolHooks.requiredCoverage.map((h) => h.hookRef);
+        throw new OrreryError(
+          "NOT_SUPPORTED",
+          `hook ${named.join(", ")} has coverage: required (every class of tool call), but on agent ${agent.id}'s route ` +
+            `(driver: ${agent.driver ?? "acp"}) these classes of call run without being shown to it: ${uncovered.join(", ")}; ` +
+            `Orrery refuses the session rather than leave a gap (docs/agent-hook-coverage.md). Remove coverage: required to run with the gap.`,
+          { agentId: agent.id, hooks: named, uncovered },
+        );
+      }
     }
     const slot = await this.takeSessionSlot(rc, step, agent, host, pooling, tried);
     // The slot wait can be long: ask again now that the session is about to open.

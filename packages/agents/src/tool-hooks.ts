@@ -80,7 +80,10 @@ export interface ToolHooks {
    * that could run, plus grace. Past it the answer counts as the event's failure decision.
    */
   readonly deadlineMs: number;
-  /** Hooks on `tool.pre` that set `coverage: required`: a route that cannot show them every call refuses the session. */
+  /**
+   * Hooks on `tool.pre` that set `coverage: required`: a session is refused unless its route shows
+   * them every class of call in `TOOL_CALL_CLASSES` or proves the class absent (`toolHookCoverage`).
+   */
   readonly requiredCoverage?: readonly ToolHookName[] | undefined;
   toolPre(query: ToolPreQuery, signal: AbortSignal): Promise<ToolPreAnswer>;
   permissionRequest?(query: PermissionRequestQuery, signal: AbortSignal): Promise<PermissionRequestAnswer>;
@@ -244,11 +247,113 @@ export async function gatePermissionRequest(
 }
 
 /**
- * Whether a route shows a `tool.pre` hook every call an agent makes (docs/agent-hook-coverage.md,
- * "User `tool.pre` hooks"). Only the Claude Agent SDK route decides every call in Orrery's process;
- * on every other route an agent can run calls without asking Orrery, so a hook with
- * `coverage: required` refuses the session there.
+ * Every class of tool call an agent session can make (docs/agent-hook-coverage.md, "User `tool.pre`
+ * hooks"), by who runs it and where it is decided. `coverage: required` is a claim about all of
+ * them: a session is admitted only when each is either shown to the hooks or proven not to occur.
+ *
+ * - `agent-builtin`: the agent's own tools, run by the agent (shell, edits, reads, fetches, its
+ *   subagents' calls).
+ * - `agent-mcp`: MCP tools on servers the agent is configured with and calls itself.
+ * - `orrery-mcp-relay`: MCP tools on servers Orrery runs and relays the calls to (#1125).
+ * - `orrery-file-gate`: file reads and writes the agent asks Orrery to perform (ACP `fs/*`).
+ * - `orrery-tools`: Orrery's own tools: project memory tools (#1398), the Claude route's step and
+ *   read tools (#1142), the Codex app-server's Orrery tools. Each decides what it does when it
+ *   runs; no hook is asked.
+ * - `state-only`: tools that change only the agent's own state (`TodoWrite`, a typed result's
+ *   `StructuredOutput`, plan updates). Allowed without the policy or a hook.
+ * - `user-question`: the agent's question to a person (`AskUserQuestion`): a person answers it, never
+ *   the policy or a hook.
+ * - `provider-hosted`: tools the model provider runs on its own side (hosted web search).
  */
-export function toolHooksSeeEveryCall(agent: { readonly driver?: string | undefined }): boolean {
-  return agent.driver === "claude-agent-sdk";
+export const TOOL_CALL_CLASSES = [
+  "agent-builtin",
+  "agent-mcp",
+  "orrery-mcp-relay",
+  "orrery-file-gate",
+  "orrery-tools",
+  "state-only",
+  "user-question",
+  "provider-hosted",
+] as const;
+export type ToolCallClass = (typeof TOOL_CALL_CLASSES)[number];
+
+/**
+ * How a session's route treats one class of call, as far as its configuration proves:
+ * - `routed`: every call of it that Orrery's policy does not deny is shown to `tool.pre` hooks;
+ * - `not-routed`: some calls of it run, or may run, without any hook being shown them;
+ * - `absent`: the configuration proves no call of it runs (none is offered, or Orrery denies every
+ *   one before anything runs).
+ * Anything not proven `routed` or `absent` is `not-routed`.
+ */
+export type ToolCallClassRouting = "routed" | "not-routed" | "absent";
+export type ToolHookCoverage = Readonly<Record<ToolCallClass, ToolCallClassRouting>>;
+
+/** The parts of a session's configuration that decide which classes reach the hooks. */
+export interface ToolHookRouteConfig {
+  /** The agent's driver (`acp` when unset). */
+  readonly driver?: string | undefined;
+  /** The step is delegated to another Orrery daemon (`type: orrery-daemon`): no call reaches these hooks. */
+  readonly delegated?: boolean | undefined;
+  /** Orrery's project memory tools may be offered to the session. */
+  readonly memoryTools?: boolean | undefined;
+  /** The session is opened read-only (the Codex app-server is then given no Orrery tools). */
+  readonly readOnly?: boolean | undefined;
+}
+
+/**
+ * Which classes of tool call a session configured as `config` shows its `tool.pre` hooks
+ * (docs/agent-hook-coverage.md). Read from the session's configuration, class by class; a class the
+ * route may run without asking Orrery is `not-routed`, however the route is named.
+ */
+export function toolHookCoverage(config: ToolHookRouteConfig): ToolHookCoverage {
+  const all = (routing: ToolCallClassRouting) =>
+    Object.fromEntries(TOOL_CALL_CLASSES.map((c) => [c, routing])) as Record<ToolCallClass, ToolCallClassRouting>;
+  if (config.delegated === true) return all("not-routed");
+  const memory: ToolCallClassRouting = config.memoryTools === true ? "not-routed" : "absent";
+  switch (config.driver ?? "acp") {
+    case "claude-agent-sdk":
+      return {
+        ...all("not-routed"),
+        // Every call Claude makes reaches the `PreToolUse` callback, subagents' and MCP calls included.
+        "agent-builtin": "routed",
+        // `strictMcpConfig`: Claude is given only Orrery's relayed servers and its own tools.
+        "agent-mcp": "absent",
+        // A relayed server's tool is a `mcp__…` call to Claude, seen in `PreToolUse` like any other.
+        "orrery-mcp-relay": "routed",
+        // Claude reads and writes files itself; there is no `fs/*` request on this route.
+        "orrery-file-gate": "absent",
+        // The step tools are offered wherever there is a host (#1142), and allowed without a hook.
+        "orrery-tools": "not-routed",
+        // `TodoWrite` (and a typed result's `StructuredOutput`) are allowed before any hook.
+        "state-only": "not-routed",
+        // `AskUserQuestion` goes to a person, never to a hook.
+        "user-question": "not-routed",
+        // Orrery denies Claude's hosted search tools before any hook, so none of them runs.
+        "provider-hosted": "absent",
+      };
+    case "codex-app-server":
+      // Codex runs what its sandbox policy allows without asking; only its asks reach the hooks.
+      return {
+        ...all("not-routed"),
+        "orrery-mcp-relay": "absent",
+        "orrery-file-gate": "absent",
+        "orrery-tools": config.readOnly === true ? memory : "not-routed",
+      };
+    case "acp":
+      // The agent runs what its own hook or settings let through without asking Orrery; Orrery's
+      // file gate and MCP relay are decided in Orrery's process and always reach the hooks.
+      return {
+        ...all("not-routed"),
+        "orrery-mcp-relay": "routed",
+        "orrery-file-gate": "routed",
+        "orrery-tools": memory,
+      };
+    default:
+      return all("not-routed");
+  }
+}
+
+/** The classes `coverage` does not show its hooks: what refuses a `coverage: required` hook. */
+export function uncoveredToolCallClasses(coverage: ToolHookCoverage): ToolCallClass[] {
+  return TOOL_CALL_CLASSES.filter((c) => coverage[c] === "not-routed");
 }

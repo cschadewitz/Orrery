@@ -9,6 +9,11 @@
   `PreToolUse` callback and `canUseTool`, the ACP route's permission asks, Orrery's file gate and
   MCP relay, and the Codex app-server's asks. `hook.ran` is recorded before a hook's answer is
   applied, `agent.permission.rule.hooks` names the hooks that made a decision stricter, and an ask
-  a hook raised carries `context.hook`; nothing a hook wrote is stored or sent. A hook with
-  `coverage: required` refuses a session on any route but the Claude Agent SDK. Nothing in
+  a hook raised carries `context.hook`; nothing a hook wrote is stored or sent. Each session's
+  configuration is read for which classes of tool call reach the hooks (`TOOL_CALL_CLASSES`: the
+  agent's own tools, its own MCP servers, Orrery's MCP relay and file gate, Orrery's own tools,
+  state-only tools, `AskUserQuestion`, provider-hosted tools); a hook with `coverage: required`
+  means every class, and a session that leaves any class unshown is refused, naming the hook and
+  the classes. No route qualifies today: the Claude Agent SDK route shows the agent's own and
+  relayed MCP calls but not Orrery's own tools, state-only tools or `AskUserQuestion`. Nothing in
   `orrery serve` constructs the gate yet: the engine takes it as `OrchestratorOptions.toolHooks`.

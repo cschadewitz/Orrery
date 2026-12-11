@@ -11,7 +11,9 @@ import type { PermissionDecision, PermissionPolicy } from "@orrery/core";
 import {
   gateToolPre,
   resolvePermission,
-  toolHooksSeeEveryCall,
+  TOOL_CALL_CLASSES,
+  toolHookCoverage,
+  uncoveredToolCallClasses,
   type PermissionRequestAnswer,
   type ToolHooks,
   type ToolPreAnswer,
@@ -244,8 +246,71 @@ describe("permission.request (#1939)", () => {
 });
 
 describe("coverage (#1939)", () => {
-  it("only the Claude Agent SDK route shows a hook every call", () => {
-    expect(toolHooksSeeEveryCall({ driver: "claude-agent-sdk" })).toBe(true);
-    for (const driver of [undefined, "acp", "codex-app-server"]) expect(toolHooksSeeEveryCall({ driver })).toBe(false);
+  const routed = (config: Parameters<typeof toolHookCoverage>[0]) =>
+    TOOL_CALL_CLASSES.filter((c) => toolHookCoverage(config)[c] === "routed");
+
+  it("names every class of call, each routed, not routed or absent on every route", () => {
+    expect(TOOL_CALL_CLASSES).toEqual([
+      "agent-builtin",
+      "agent-mcp",
+      "orrery-mcp-relay",
+      "orrery-file-gate",
+      "orrery-tools",
+      "state-only",
+      "user-question",
+      "provider-hosted",
+    ]);
+    for (const driver of [undefined, "acp", "claude-agent-sdk", "codex-app-server", "unknown"])
+      for (const memoryTools of [false, true])
+        expect(Object.keys(toolHookCoverage({ driver, memoryTools })).sort()).toEqual([...TOOL_CALL_CLASSES].sort());
+  });
+
+  it("the Claude Agent SDK route: the agent's calls and relayed MCP calls are routed, Orrery's own, state-only and questions are not", () => {
+    const coverage = toolHookCoverage({ driver: "claude-agent-sdk" });
+    expect(routed({ driver: "claude-agent-sdk" })).toEqual(["agent-builtin", "orrery-mcp-relay"]);
+    expect(coverage["agent-mcp"]).toBe("absent");
+    expect(coverage["orrery-file-gate"]).toBe("absent");
+    expect(coverage["provider-hosted"]).toBe("absent");
+    expect(uncoveredToolCallClasses(coverage)).toEqual(["orrery-tools", "state-only", "user-question"]);
+  });
+
+  it("the ACP route: only Orrery's file gate and MCP relay are routed; memory tools are not, when offered", () => {
+    for (const driver of [undefined, "acp"]) {
+      expect(routed({ driver })).toEqual(["orrery-mcp-relay", "orrery-file-gate"]);
+      expect(toolHookCoverage({ driver })["orrery-tools"]).toBe("absent");
+      expect(toolHookCoverage({ driver, memoryTools: true })["orrery-tools"]).toBe("not-routed");
+      expect(uncoveredToolCallClasses(toolHookCoverage({ driver }))).toEqual([
+        "agent-builtin",
+        "agent-mcp",
+        "state-only",
+        "user-question",
+        "provider-hosted",
+      ]);
+    }
+  });
+
+  it("the Codex app-server route: nothing is routed for every call; its Orrery tools are absent only read-only without memory", () => {
+    expect(routed({ driver: "codex-app-server" })).toEqual([]);
+    expect(toolHookCoverage({ driver: "codex-app-server" })["orrery-tools"]).toBe("not-routed");
+    expect(toolHookCoverage({ driver: "codex-app-server", readOnly: true })["orrery-tools"]).toBe("absent");
+    expect(toolHookCoverage({ driver: "codex-app-server", readOnly: true, memoryTools: true })["orrery-tools"]).toBe(
+      "not-routed",
+    );
+  });
+
+  it("a delegated step or an unknown driver routes nothing", () => {
+    expect(uncoveredToolCallClasses(toolHookCoverage({ driver: "claude-agent-sdk", delegated: true }))).toEqual([
+      ...TOOL_CALL_CLASSES,
+    ]);
+    expect(uncoveredToolCallClasses(toolHookCoverage({ driver: "unknown" }))).toEqual([...TOOL_CALL_CLASSES]);
+  });
+
+  it("no configuration today shows a hook every class: coverage: required is refused everywhere", () => {
+    for (const driver of [undefined, "acp", "claude-agent-sdk", "codex-app-server"])
+      for (const memoryTools of [false, true])
+        for (const readOnly of [false, true])
+          expect(uncoveredToolCallClasses(toolHookCoverage({ driver, memoryTools, readOnly })).length).toBeGreaterThan(
+            0,
+          );
   });
 });
