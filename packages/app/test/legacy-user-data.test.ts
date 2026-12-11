@@ -234,3 +234,18 @@ test("an rc build that already started keeps its own settings until they are mov
   expect(carryLegacyUserData(userData, { from: [legacy] })).toBe("copied");
   expect(read(userData, "preferences.json")).toBe('{"theme":"dark"}\n');
 });
+
+test("startup carries only in the instance that holds the single-instance lock, before settings are read", () => {
+  // Two launches at once must not both run the carry: each would clear the other's staging as
+  // abandoned. The lock is taken first, the carry is guarded by it, and preferences are read after.
+  const source = readFileSync(new URL("../src/main/index.ts", import.meta.url), "utf8");
+  const lock = source.indexOf("const primary = app.requestSingleInstanceLock();");
+  const guard = source.indexOf("if (app.isPackaged && primary) {");
+  const carry = source.indexOf("carryLegacyUserData(");
+  const preferences = source.indexOf("new PreferencesFile(");
+  expect(lock).toBeGreaterThan(-1);
+  expect(source.indexOf("requestSingleInstanceLock(")).toBe(source.lastIndexOf("requestSingleInstanceLock("));
+  expect(lock).toBeLessThan(guard);
+  expect(guard).toBeLessThan(carry);
+  expect(carry).toBeLessThan(preferences);
+});

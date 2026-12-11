@@ -136,10 +136,14 @@ import { HostWorkflows } from "./host-workflows.js";
 import { enrollFromTailnet } from "./remote-tailnet-enroll.js";
 import { MAX_WATCHED_PROFILES } from "../preferences/schema.js";
 
+// One running app per settings folder. Taken first, so only the instance that holds it carries
+// settings across below; a second launch never writes there and quits (see `!primary`).
+const primary = app.requestSingleInstanceLock();
+
 // Before anything reads or writes the settings folder: a packaged app's first launch under
 // the new name brings the saved preferences and remote profiles over from the old folder.
 // A failure leaves the new folder as it is and the app starts with defaults.
-if (app.isPackaged) {
+if (app.isPackaged && primary) {
   try {
     carryLegacyUserData(
       app.getPath("userData"),
@@ -478,7 +482,6 @@ diagnosticHandle("acknowledgeUnknown", z.object({ operationHandle: opaqueDiagnos
  * the second process exits and hands its command line to this one as `second-instance`
  * (#165); macOS never starts a second process and sends `open-url` instead.
  */
-const primary = app.requestSingleInstanceLock();
 
 const deepLinks = new DeepLinkQueue();
 
