@@ -392,7 +392,7 @@ Its jobs:
 | `attest` | `id-token`, `attestations`, `packages: write` | `actions/attest-build-provenance` and `actions/attest-sbom` (one SPDX SBOM per architecture), all on the index digest, pushed to the registry. |
 | `verify on a clean runner (linux/ARCH)` | `contents: read`, `attestations: read` | On an amd64 and an arm64 runner with no registry credentials: pulls by digest anonymously and checks the signature against the pinned identity. It also checks that the identities of a pull request, `docker-image.yml` and `release-server-bundle.yml` are refused. It verifies both attestations, checks with `tools/docker/check-image-bundle.py` that `/opt/orrery` is exactly the release's signed bundle, and runs the release commit's smoke test. |
 | record | `contents: write` | In the `release-draft-writes` queue. Writes `<!-- orrery-image-run: RUN sha256:INDEX -->` into the notes. Never replaces another record. |
-| `tag the image VERSION` | `packages: write` | Points the immutable tag `VERSION` at the recorded index, but only for a published release. An existing tag at other bytes is refused, never moved. |
+| `tag the image VERSION` | `packages: write` | Points the tag `VERSION` at the recorded index, but only for a published release. An existing tag at other bytes is refused, never moved by this workflow (see **Tags** for the limit). |
 
 The record job's name is the image's **receipt**:
 `server image receipt: release ID vX.Y.Z SHA sha256:R`, where `R` is the SHA-256 of
@@ -402,9 +402,15 @@ and `M64` and `MARM` are the recorded linux-x64 and linux-arm64 manifests' diges
 successful Release (server image) dispatch from `main` for exactly that version and commit, and
 its signing job, both clean-runner jobs and that receipt job must have passed.
 
-**Tags.** A release candidate gets the immutable `X.Y.Z-rc.N` as soon as it is recorded. A final
-is pushed by digest only while it is a draft. When Release (publish final) publishes it, the tag
-job adds the immutable `X.Y.Z` to the recorded digest.
+**Tags.** A release candidate gets `X.Y.Z-rc.N` as soon as it is recorded. A final is pushed by
+digest only while it is a draft. When Release (publish final) publishes it, the tag job adds
+`X.Y.Z` to the recorded digest. Version tags are never moved by this workflow: `registry.mjs tag`
+refuses a tag that already names other bytes and reads the tag back after writing it, and
+Release (server image) runs for one version one at a time. That is a check-then-PUT, not an
+atomic guarantee of the registry: GHCR has no tag lock this workflow sets, so another writer with
+write access to the package could still move a tag between the check and the PUT, or later.
+Treat a version tag as a convenience: the index digest in the release record is what the
+signature and attestations name, and what to pin and verify.
 
 **Floating tags (#1866)** follow the server rings. When Desktop feed (promote) takes the server
 channel's `stable` ring to 100% for a version, its `image-tags` job dispatches Release (image

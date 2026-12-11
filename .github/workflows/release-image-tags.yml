@@ -5,8 +5,8 @@
 # that line), `preview` moves `preview`, each to the version's recorded image index (#1865), so
 # image users get the same controlled rollout as managed servers. A rollout below 100% or a halt
 # moves nothing; the `internal` ring has no floating tag. A tag never moves to an older version
-# (tools/docker/floating-tags.mjs refuses, and the run fails visibly). The immutable X.Y.Z and
-# X.Y.Z-rc.N tags are Release (server image)'s and never move.
+# (tools/docker/floating-tags.mjs refuses, and the run fails visibly). The version tags X.Y.Z and
+# X.Y.Z-rc.N are Release (server image)'s, which never moves them.
 #
 # The dispatch authorizes nothing by itself (a manual dispatch has the same inputs). The run
 # needs `promotion`, the Desktop feed (promote) run that took the ring to 100%, and proves it:

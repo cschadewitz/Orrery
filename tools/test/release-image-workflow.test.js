@@ -107,7 +107,7 @@ describe("release-image.yml", () => {
     expect(present).toBeLessThan(steps.findIndex((s) => s.name === "Record the image"));
   });
 
-  it("tags only a published release, immutably", () => {
+  it("tags only a published release, never moving a tag", () => {
     expect(wf.jobs.tag.if).toContain("needs.resolve.outputs.published == 'true'");
     const run = wf.jobs.tag.steps.map((s) => s.run ?? "").join("\n");
     expect(run).toContain('registry.mjs tag --image "$IMAGE" --digest "$INDEX" --tag "$VERSION"');

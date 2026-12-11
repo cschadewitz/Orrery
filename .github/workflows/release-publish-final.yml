@@ -92,7 +92,7 @@ jobs:
             -f version="$VERSION" -f release_id="$ID"
 
   # A final's server image (#1865) is pushed by digest only while it is a draft: Release (server
-  # image) adds the immutable X.Y.Z tag to the recorded index now that it is published. Its
+  # image) adds the X.Y.Z tag to the recorded index now that it is published. Its
   # 6-hourly reconcile retries a missed dispatch; a release without an image record needs nothing.
   image:
     name: tag the server image
