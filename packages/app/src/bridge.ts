@@ -177,6 +177,13 @@ export type ProtectedStorageStage = "before-send" | "after-send" | "unconfirmed"
 type Params<T> = Partial<T>;
 
 /**
+ * An agent-designed view's read as the bridge answers it (#1970): with the `binding` it was read
+ * under, the opaque connection (target, grant and daemon identity) of the moment
+ * (`main/ui-binding.ts`). Compared for equality, never parsed.
+ */
+export type UiBound<R> = R & { binding: string };
+
+/**
  * What the main process knows about the daemon connection, as one object. The state
  * machine behind it is `src/main/connection-state.ts`; this is only its wire shape, and it
  * lives here because the preload, the renderer and the machine all have to agree on it.
@@ -527,9 +534,14 @@ export interface OrreryBridge {
    */
   ui?: {
     data: {
+      /**
+       * With `binding`: the opaque connection (target, grant and daemon identity) the answer was
+       * read under. The main process refuses an answer read across a switch of daemon or a new
+       * grant (`CONNECTION_STALE`) rather than hand it to a window now on another.
+       */
       query: (
         params: import("@orrery/protocol").UiDataQueryParams,
-      ) => Promise<BridgeResult<import("@orrery/protocol").UiDataQueryResult>>;
+      ) => Promise<BridgeResult<UiBound<import("@orrery/protocol").UiDataQueryResult>>>;
     };
   };
   inputs: {
