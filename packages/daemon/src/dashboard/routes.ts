@@ -3,11 +3,23 @@
  * listener that carries the dashboard. `handlerFor` in `server.ts` asks it before its own 404,
  * and only after the listener's `TransportGate` admitted the request.
  *
- * The table holds the static files (#2008, `static.ts`): the web bundle's shell and assets, for
- * every path under `/dashboard/` except `/dashboard/api/`. Sessions and the read facade's routes
- * arrive with #2006; until then a path under `/dashboard/api/` that the gate admits falls through
- * to the daemon's ordinary 404. Every response under `/dashboard/` carries `DASHBOARD_HEADERS`
- * (`headers.ts`), which `handlerFor` sets before the gate runs.
+ * The routes:
+ *
+ * - The static files (#2008, `static.ts`): the web bundle's shell and assets, for every path
+ *   under `/dashboard/` except `/dashboard/api/`. They hold no data, so they need no session;
+ *   they still pass the listener's rules and their own guard.
+ * - `POST /dashboard/api/session` signs in (#2006): the credential in a JSON body, checked with
+ *   the `CredentialStore`, turned into a session cookie. `GET` says who the session is;
+ *   `DELETE` signs out.
+ * - `POST /dashboard/api/rpc` (#2006): one request envelope from a session, dispatched through
+ *   the daemon's guarded method table as the session's principal, after the read-only clamp
+ *   (`DASHBOARD_METHODS`: `dashboard.session` and `dashboard.overview`). Nothing else of the
+ *   table is reachable from a browser.
+ *
+ * Any other path under `/dashboard/api/` falls through to the daemon's ordinary 404. `/rpc` and
+ * `/socket` never read the cookie, so a session is no credential there. Every response under
+ * `/dashboard/` carries `DASHBOARD_HEADERS` (`headers.ts`), which `handlerFor` sets before the
+ * gate runs.
  *
  * What every route slice owes, and what this file holds it to:
  *
@@ -26,13 +38,54 @@
  *    cannot be registered: the type requires one and `routeDashboard` refuses to run one without.
  */
 import type { IncomingMessage, ServerResponse } from "node:http";
+import type { ResponseMessage } from "@orrery/protocol";
+import type { CredentialStore } from "../auth/credentials.js";
+import { authForbidden, type AuthFailureCode } from "../auth/errors.js";
+import type { Authorizer, RequestMeta } from "../auth/guard.js";
+import type { Principal } from "../auth/principal.js";
 import type { TransportAdmission } from "../auth/transport.js";
+import {
+  clearedCookie,
+  cookieValue,
+  crossSite,
+  listenerHost,
+  sendDashboardJson,
+  sendRefusal,
+  sessionCookie,
+  type GateRefusal,
+} from "./gate.js";
+import { isDashboardMethod } from "./methods.js";
 import type { DashboardListener, DashboardMount } from "./options.js";
+import type { DashboardSession, DashboardSessions, SignInLimiter } from "./sessions.js";
+import { DASHBOARD_HEADERS } from "./headers.js";
 import { STATIC_ROUTE } from "./static.js";
+
+/**
+ * What the routes need of the daemon they run in. `startDaemon` builds one per daemon, so the
+ * session table and the sign-in limiter live exactly as long as the daemon does.
+ */
+export interface DashboardRuntime {
+  readonly sessions: DashboardSessions;
+  readonly signIns: SignInLimiter;
+  readonly credentials: CredentialStore;
+  readonly authorizer: Authorizer;
+  /**
+   * Run one request envelope through the daemon's guarded method table with `principal` bound,
+   * as `/rpc` does. `clamp` runs first, once the envelope parses and before the operation check
+   * and the params; it throws to refuse.
+   */
+  dispatch(
+    body: string,
+    principal: Principal,
+    meta: RequestMeta,
+    clamp: (method: string) => void,
+  ): Promise<ResponseMessage>;
+}
 
 /** One request for a path under `/dashboard/`, on a listener that carries the dashboard. */
 export interface DashboardRequest {
   readonly mount: DashboardMount;
+  readonly runtime: DashboardRuntime;
   /** The listener it arrived on. Its rules differ per listener, so a route must know. */
   readonly listener: DashboardListener;
   /**
@@ -60,8 +113,272 @@ export interface DashboardRoute {
   readonly handle: (request: DashboardRequest) => void | Promise<void>;
 }
 
+const SESSION_PATH = "/dashboard/api/session";
+const RPC_PATH = "/dashboard/api/rpc";
+/** A sign-in body holds one credential; an rpc body one small read envelope. */
+const MAX_SIGN_IN_BYTES = 4096;
+const MAX_RPC_BYTES = 65_536;
+
+/** Refuse `request` and audit why. The caller sees only the code. */
+function refuse(
+  request: DashboardRequest,
+  refusal: GateRefusal,
+  credentialId?: string,
+  headers: Record<string, string | string[]> = {},
+): false {
+  request.runtime.authorizer.denyAuthentication(request.ingress.meta, refusal.code, refusal.reason, credentialId);
+  request.req.resume();
+  sendRefusal(request.res, refusal, headers);
+  return false;
+}
+
+function refuseAuth(
+  request: DashboardRequest,
+  status: 401 | 403,
+  code: AuthFailureCode,
+  reason: string,
+  credentialId?: string,
+  headers?: Record<string, string | string[]>,
+): false {
+  return refuse(request, { status, code, reason }, credentialId, headers);
+}
+
+/** The listener's own `Host` rule, then cross-site protection: every API route's first check. */
+function apiGuard(request: DashboardRequest): boolean {
+  const refusal =
+    listenerHost(request.req, request.listener, request.mount.ingressOrigin) ??
+    crossSite(request.req, request.listener, request.mount.ingressOrigin);
+  return refusal ? refuse(request, refusal) : true;
+}
+
+async function readLimited(req: IncomingMessage, max: number): Promise<string | undefined> {
+  const chunks: Buffer[] = [];
+  let size = 0;
+  for await (const chunk of req) {
+    const buf = chunk as Buffer;
+    size += buf.length;
+    if (size > max) return undefined;
+    chunks.push(buf);
+  }
+  return Buffer.concat(chunks).toString("utf8");
+}
+
+function tooLarge(request: DashboardRequest): void {
+  sendDashboardJson(
+    request.res,
+    413,
+    { kind: "response", id: 0, ok: false, error: { code: "PROTOCOL_MESSAGE", message: "body too large" } },
+    { connection: "close" },
+  );
+}
+
+/**
+ * The session this request's cookie names, its credential re-read now; or `undefined` once it
+ * has refused the request. A session whose credential is revoked, expired or gone ends here.
+ */
+function signedIn(
+  request: DashboardRequest,
+): { principal: Principal; session: DashboardSession; value: string } | undefined {
+  const { runtime, listener, req } = request;
+  const value = cookieValue(req, listener);
+  if (value === undefined) {
+    refuseAuth(request, 401, "AUTH_REQUIRED", "dashboard-no-session");
+    return undefined;
+  }
+  const lookup = runtime.sessions.resolve(value, listener);
+  if (!lookup.ok) {
+    refuseAuth(request, 401, "AUTH_INVALID", `dashboard-session-${lookup.reason}`, lookup.session?.credentialId, {
+      "set-cookie": clearedCookie(listener),
+    });
+    return undefined;
+  }
+  const { session } = lookup;
+  const check = runtime.credentials.current(session.credentialId);
+  if (!check.ok) {
+    runtime.sessions.close(value);
+    runtime.authorizer.dashboardSession(
+      "session.closed",
+      { id: session.principal, credentialId: session.credentialId },
+      request.ingress.meta,
+      listener,
+      `credential-${check.reason}`,
+    );
+    refuseAuth(request, 401, "AUTH_INVALID", check.reason, session.credentialId, {
+      "set-cookie": clearedCookie(listener),
+    });
+    return undefined;
+  }
+  return { principal: check.principal, session, value };
+}
+
+/** Who a session is, as `GET` and a sign-in answer it. Never a token. */
+function whoAmI(request: DashboardRequest, principal: Principal, session: DashboardSession) {
+  return {
+    principal: principal.id,
+    credentialId: session.credentialId,
+    mode: "read-only" as const,
+    listener: request.listener,
+    permissions: [...principal.permissions].sort(),
+    expiresAt: new Date(session.expiresAt).toISOString(),
+    idleExpiresAt: new Date(request.runtime.sessions.idleEnd(session)).toISOString(),
+  };
+}
+
+/** `POST /dashboard/api/session`: sign in with a credential posted once in the body. */
+const signIn: DashboardRoute = {
+  matches: ({ req, path }) => req.method === "POST" && path === SESSION_PATH,
+  guard: apiGuard,
+  handle: async (request) => {
+    const { runtime, req, res, ingress } = request;
+    const address = ingress.meta.remote ?? "unknown";
+    // Check the limits and take this attempt's slot in one synchronous step, before any await:
+    // requests that arrive together cannot all pass the check and then all fail.
+    const slot = runtime.signIns.reserve(address);
+    if (!slot.ok) {
+      req.resume();
+      runtime.authorizer.denyAuthentication(ingress.meta, "AUTH_INVALID", "dashboard-sign-in-rate-limited");
+      // The status and `Retry-After` say why; the envelope is the one every refused sign-in gets,
+      // so a limited request learns nothing about the credential it carried, which is not read.
+      return sendRefusal(res, { status: 429, code: "AUTH_INVALID" }, { "retry-after": String(slot.retryAfter) });
+    }
+    try {
+      if (signInWith(request, await readLimited(req, MAX_SIGN_IN_BYTES))) slot.attempt.succeeded();
+    } finally {
+      // Anything but a session made counts as a failure: a bad credential, a body too large, a
+      // request that ended before its body did.
+      slot.attempt.failed();
+    }
+  },
+};
+
+/** Sign in with `body`, the request's whole body (`undefined`: too large). `true`: a session was made. */
+function signInWith(request: DashboardRequest, body: string | undefined): boolean {
+  const { runtime, listener, req, res, ingress } = request;
+  if (body === undefined) {
+    tooLarge(request);
+    return false;
+  }
+  let credential: unknown;
+  try {
+    credential = (JSON.parse(body) as { credential?: unknown } | null)?.credential;
+  } catch {
+    credential = undefined;
+  }
+  // Every way a sign-in can fail gets the one answer the transport gives an invalid credential.
+  const check =
+    typeof credential === "string"
+      ? runtime.credentials.authenticate(credential)
+      : ({ ok: false, reason: "malformed", credentialId: undefined } as const);
+  if (!check.ok || !check.principal.credentialId) {
+    const reason = check.ok ? "no-credential-id" : check.reason;
+    const credentialId = check.ok ? undefined : check.credentialId;
+    refuseAuth(request, 401, "AUTH_INVALID", reason, credentialId);
+    return false;
+  }
+  // No fixation: whatever cookie came in is ended, and the session gets a new id.
+  const previous = runtime.sessions.close(cookieValue(req, listener));
+  if (previous)
+    runtime.authorizer.dashboardSession(
+      "session.closed",
+      { id: previous.principal, credentialId: previous.credentialId },
+      ingress.meta,
+      listener,
+      "replaced",
+    );
+  const principal = check.principal;
+  const { value, session } = runtime.sessions.open(
+    { id: principal.id, credentialId: principal.credentialId!, expiresAt: principal.expiresAt },
+    listener,
+  );
+  runtime.authorizer.dashboardSession("session.opened", principal, ingress.meta, listener);
+  sendDashboardJson(res, 200, whoAmI(request, principal, session), {
+    "set-cookie": sessionCookie(listener, value, (session.expiresAt - session.createdAt) / 1000),
+  });
+  return true;
+}
+
+/** `GET /dashboard/api/session`: who the session is. */
+const whoIs: DashboardRoute = {
+  matches: ({ req, path }) => (req.method === "GET" || req.method === "HEAD") && path === SESSION_PATH,
+  guard: apiGuard,
+  handle: (request) => {
+    const current = signedIn(request);
+    if (current) sendDashboardJson(request.res, 200, whoAmI(request, current.principal, current.session));
+  },
+};
+
+/** `DELETE /dashboard/api/session`: sign out. Always clears the cookie. */
+const signOut: DashboardRoute = {
+  matches: ({ req, path }) => req.method === "DELETE" && path === SESSION_PATH,
+  guard: apiGuard,
+  handle: (request) => {
+    const { runtime, listener, req, res, ingress } = request;
+    req.resume();
+    const ended = runtime.sessions.close(cookieValue(req, listener));
+    if (ended)
+      runtime.authorizer.dashboardSession(
+        "session.closed",
+        { id: ended.principal, credentialId: ended.credentialId },
+        ingress.meta,
+        listener,
+        "signed-out",
+      );
+    res.writeHead(204, { ...DASHBOARD_HEADERS, "set-cookie": clearedCookie(listener) });
+    res.end();
+  },
+};
+
+/** `POST /dashboard/api/rpc`: one read, clamped to `DASHBOARD_METHODS`. */
+const rpc: DashboardRoute = {
+  matches: ({ req, path }) => req.method === "POST" && path === RPC_PATH,
+  guard: (request) => apiGuard(request) && signedIn(request) !== undefined,
+  handle: async (request) => {
+    const body = await readLimited(request.req, MAX_RPC_BYTES);
+    if (body === undefined) return tooLarge(request);
+    // The body can outlive the credential, as on `/rpc`: re-check before binding the principal.
+    const current = signedIn(request);
+    if (!current) return;
+    const { principal } = current;
+    const meta = request.ingress.meta;
+    const response = await request.runtime.dispatch(body, principal, meta, (method) => {
+      if (isDashboardMethod(method)) return;
+      request.runtime.authorizer.deny(principal, meta, method, undefined, "AUTH_FORBIDDEN", "not-a-dashboard-method");
+      throw authForbidden();
+    });
+    // The dispatch can outlive the session or the credential too: a read still pending at
+    // sign-out, revocation, expiry or a narrowed grant is withheld, never answered.
+    if (!stillCurrent(request, current)) return;
+    sendDashboardJson(request.res, 200, response);
+  },
+};
+
+/**
+ * Whether the session `before` names is still live with the same credential, and that
+ * credential still grants at least what it did when the read was dispatched; otherwise the
+ * request has been refused. A narrowed grant keeps the session (its next request runs under the
+ * narrower grant) but withholds this answer, which was computed under the wider one.
+ */
+function stillCurrent(request: DashboardRequest, before: { principal: Principal; session: DashboardSession }): boolean {
+  const after = signedIn(request);
+  if (!after) return false;
+  if (after.session !== before.session) {
+    refuseAuth(request, 401, "AUTH_INVALID", "dashboard-session-replaced", before.session.credentialId);
+    return false;
+  }
+  const was = before.principal;
+  const now = after.principal;
+  const same =
+    now.id === was.id &&
+    now.credentialId === was.credentialId &&
+    [...was.permissions].every((permission) => now.permissions.has(permission)) &&
+    JSON.stringify(now.scope) === JSON.stringify(was.scope);
+  if (same) return true;
+  refuseAuth(request, 403, "AUTH_FORBIDDEN", "dashboard-grant-changed-during-read", was.credentialId);
+  return false;
+}
+
 /** Tried in order; the first that `matches` takes the request. */
-const ROUTES: readonly DashboardRoute[] = [STATIC_ROUTE];
+const ROUTES: readonly DashboardRoute[] = [signIn, whoIs, signOut, rpc, STATIC_ROUTE];
 
 /** Whether `path` (no query string) belongs to the dashboard. */
 export function isDashboardPath(path: string): boolean {

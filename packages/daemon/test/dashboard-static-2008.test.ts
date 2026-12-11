@@ -95,6 +95,9 @@ afterEach(async () => {
   await rm(dir, { recursive: true, force: true });
 });
 
+/** The tailnet HTTPS name the ingress tests configure (#2006's `ingressOrigin`). */
+const INGRESS_ORIGIN = "https://orrery.tailnet-example.ts.net";
+
 async function start(
   assets: AssetSource,
   {
@@ -108,7 +111,11 @@ async function start(
     orreryVersion: "0",
     capabilities: [],
     auth: { mode: "token", credentials: new CredentialStore(), ownership: new OwnershipStore(), resolver },
-    dashboard: { assets, listeners },
+    dashboard: {
+      assets,
+      listeners,
+      ...(listeners.includes("tailnet-ingress") ? { ingressOrigin: INGRESS_ORIGIN } : {}),
+    },
     ...(ingress ? { tailnetIngress: { socketPath: join(dir, "ingress.sock") } } : {}),
   });
   return daemon;
@@ -235,7 +242,8 @@ describe("serving the web bundle", () => {
   it("leaves /dashboard/api/ to the data routes: no static file answers there", async () => {
     const assets = bundle();
     const handle = await start(assets);
-    const reply = await send({ url: handle.url }, "/dashboard/api/session");
+    // A path under /dashboard/api/ that no data route (#2006) answers falls through to the 404.
+    const reply = await send({ url: handle.url }, "/dashboard/api/nothing-here");
     expect(reply.status).toBe(404);
     expect(reply.headers["content-type"]).toBe("application/json");
     expectPolicy(reply, "api");
@@ -351,7 +359,7 @@ describe("where the files are not served", () => {
   // rule lands. Until then the route refuses the ingress listener outright.
   describe.runIf(linux)("on the tailnet ingress, until #2053's origin rule lands", () => {
     /** What `tailscale serve` relays: backend `Host: localhost`, the page's HTTPS origin. */
-    const PAGE_ORIGIN = "https://orrery.tailnet-example.ts.net";
+    const PAGE_ORIGIN = INGRESS_ORIGIN;
     const proxied = { "x-forwarded-proto": "https", host: "localhost" };
 
     it("refuses the proxy-shaped request carrying the legitimate external Origin", async () => {

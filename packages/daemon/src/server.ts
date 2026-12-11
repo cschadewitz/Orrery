@@ -61,7 +61,7 @@ import { methodsFor, type MethodContext, type MethodTable } from "./methods.js";
 import type { daemonExecutionRuntime } from "./execution-runtime.js";
 import { Maintenance } from "./maintenance.js";
 import { attachSocket } from "./socket.js";
-import { Authorizer, bindPrincipal, principalOf } from "./auth/guard.js";
+import { Authorizer, bindPrincipal, principalOf, type RequestMeta } from "./auth/guard.js";
 import { SecretsReadModel, type SecretsSource } from "./secrets-model.js";
 import { directAdmissionAuthority } from "./admission-retry.js";
 import { holds, type Principal } from "./auth/principal.js";
@@ -82,6 +82,7 @@ import { authInvalid, authRequired } from "./auth/errors.js";
 import { OwnershipStore } from "./auth/ownership.js";
 import type { ResourceResolver } from "./auth/resources.js";
 import {
+  DaemonSecurityError,
   TransportGate,
   validateDeployment,
   validateIngress,
@@ -91,8 +92,9 @@ import {
 import { prepareIngressSocket } from "./tailnet-ingress.js";
 import { DASHBOARD_FLAG, dashboardMount, type DashboardListener, type DashboardOptions } from "./dashboard/options.js";
 import { DASHBOARD_FACADE_READS } from "./dashboard/facade.js";
-import { isDashboardPath, routeDashboard } from "./dashboard/routes.js";
+import { isDashboardPath, routeDashboard, type DashboardRuntime } from "./dashboard/routes.js";
 import { setDashboardHeaders } from "./dashboard/headers.js";
+import { DashboardSessions, SignInLimiter } from "./dashboard/sessions.js";
 
 export interface DaemonOptions extends MethodContext {
   runtimeIdle?: ReturnType<typeof daemonExecutionRuntime> | undefined;
@@ -306,6 +308,11 @@ export async function startDaemon(opts: DaemonOptions): Promise<DaemonHandle> {
     main: { host, trustedProxies: auth.mode === "token" ? (auth.trustedProxies ?? []) : [] },
     tailnetIngress: opts.tailnetIngress !== undefined,
   });
+  // A browser session is made from a credential (#2006), so the dashboard needs token mode.
+  if (dashboard?.listeners.size && auth.mode !== "token")
+    throw new DaemonSecurityError(
+      "the dashboard signs browsers in with a credential, so it needs token authentication",
+    );
   const identity = opts.identity ?? (opts.workspaceId ? createDaemonIdentity(opts.workspaceId) : undefined);
   if (identity && opts.workspaceId && identity.workspaceId !== opts.workspaceId)
     throw new OrreryError("CONFIG_INVALID", "daemon identity does not match its workspace");
@@ -1138,6 +1145,33 @@ export async function startDaemon(opts: DaemonOptions): Promise<DaemonHandle> {
       },
     ]),
   );
+  // The dashboard's sessions live as long as this daemon: in memory only, so a restart ends them
+  // all (#2006). A browser session is made from a credential, so it needs token authentication.
+  let dashboardRuntime: DashboardRuntime | undefined;
+  if (dashboard?.listeners.size && auth.mode === "token") {
+    const sessionMeta: RequestMeta = { transport: "dashboard", remote: undefined };
+    dashboardRuntime = {
+      sessions: new DashboardSessions(dashboard.sessions, Date.now, (session, why) =>
+        authorizer.dashboardSession(
+          "session.closed",
+          { id: session.principal, credentialId: session.credentialId },
+          sessionMeta,
+          session.listener,
+          why,
+        ),
+      ),
+      signIns: new SignInLimiter(),
+      credentials: auth.credentials,
+      authorizer,
+      // The same guarded table `/rpc` dispatches through, with the session's principal bound;
+      // the route's clamp runs first, then the operation check, then the params.
+      dispatch: (body, principal, meta, clamp) =>
+        dispatch(body, methods, bindPrincipal(ctx, principal, meta), (method, exists) => {
+          clamp(method);
+          authorizer.checkOperation(principal, method, exists, meta);
+        }),
+    };
+  }
   // One request handler per listener: each listener has its own gate (#1644), and a name that
   // says whether it carries the dashboard's routes (#2003).
   const handlerFor = (gate: TransportGate, name: DashboardListener) => (req: IncomingMessage, res: ServerResponse) => {
@@ -1181,13 +1215,25 @@ export async function startDaemon(opts: DaemonOptions): Promise<DaemonHandle> {
       if (dashboard?.listeners.has(name) && isDashboardPath(path)) {
         // The policy headers go on every answer under /dashboard/, the gate's refusals included.
         setDashboardHeaders(res);
-        const ingress = gate.admitTransport(req, "http");
+        const ingress = gate.admitTransport(req, "dashboard");
         if (!ingress.ok) {
           const refusal = refusalOf(ingress);
           req.resume();
-          return sendJson(res, refusal.status, refusal.body, { ...refusal.headers, connection: "close" });
+          return sendJson(res, refusal.status, refusal.body, { connection: "close" });
         }
-        if (await routeDashboard({ mount: dashboard, listener: name, ingress, path, req, res })) return;
+        if (
+          dashboardRuntime &&
+          (await routeDashboard({
+            mount: dashboard,
+            runtime: dashboardRuntime,
+            listener: name,
+            ingress,
+            path,
+            req,
+            res,
+          }))
+        )
+          return;
       }
       sendJson(res, 404, { kind: "response", id: 0, ok: false, error: protocolError("PROTOCOL_METHOD", "not found") });
     })();

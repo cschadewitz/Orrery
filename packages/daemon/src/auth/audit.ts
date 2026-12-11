@@ -21,6 +21,8 @@ export type AuditEvent =
   | "authz.denied"
   | "operation"
   | "connection.closed"
+  | "session.opened"
+  | "session.closed"
   | "secret.use"
   | "capability.use"
   | "judge.disclosure";
@@ -35,7 +37,7 @@ export interface AuditRecord {
   at: string;
   event: AuditEvent;
   /** `engine` for a decision the daemon makes for a run, not for a call (a secret use). */
-  transport: "http" | "socket" | "engine";
+  transport: "http" | "socket" | "dashboard" | "engine";
   actor?: AuditActor | undefined;
   operation?: string | undefined;
   target?: Record<string, string> | undefined;
