@@ -8,7 +8,9 @@
  *
  * Rules every schema here follows:
  * - Decisions bind to provider identity: numeric repository, user, review and comment ids, and
- *   git object ids. A login or a repository name is kept for display only and never compared.
+ *   git object ids. A login or a repository name is kept for display and never used to grant or
+ *   select anything; the one comparison is fail-closed (a repository name that no longer matches
+ *   the fetch remote suspends the binding).
  * - Reviewer prose is never in these records. It lives in protected storage, named by
  *   `payloadRef`; a record carries ids, digests, counts and reason codes.
  * - Records are strict: an unknown field is refused, not carried along.
@@ -59,7 +61,8 @@ const Count = z.number().int().nonnegative();
  * matched by tests; never renamed once released. A new code is added at the end of its group.
  */
 export const FEEDBACK_REASON_CODES = [
-  // Routing: why an observation is not dispatched.
+  // Routing: why an observation is not dispatched. `baseline` is the router's verdict for an
+  // observation from before enrollment; the event record itself says so by its `baseline` state.
   "baseline",
   "binding-disabled",
   "binding-suspended",
@@ -253,10 +256,12 @@ export const FeedbackBatchSchema = z
   .superRefine((batch, ctx) => {
     const seen = new Set<string>();
     batch.events.forEach((event, index) => {
-      const key = `${event.kind}:${event.nativeId}`;
-      if (seen.has(key))
-        ctx.addIssue({ code: "custom", message: `${key} is in the batch twice`, path: ["events", index] });
-      seen.add(key);
+      // By provider identity and by observation: neither may appear twice.
+      for (const key of [`${event.kind}:${event.nativeId}`, `event:${event.eventId}`]) {
+        if (seen.has(key))
+          ctx.addIssue({ code: "custom", message: `${key} is in the batch twice`, path: ["events", index] });
+        seen.add(key);
+      }
     });
   });
 export type FeedbackBatch = z.infer<typeof FeedbackBatchSchema>;
@@ -285,7 +290,23 @@ export const FeedbackLaneStateSchema = z.enum([
 ]);
 export type FeedbackLaneState = z.infer<typeof FeedbackLaneStateSchema>;
 
-const LANE_STATES_WITH_BATCH: readonly FeedbackLaneState[] = ["sealed", "dispatched", "running", "publishing"];
+/** States that hold a batch. `uncertain` too: an unknown outcome keeps its batch until it is reconciled. */
+const LANE_STATES_WITH_BATCH: readonly FeedbackLaneState[] = [
+  "sealed",
+  "dispatched",
+  "running",
+  "publishing",
+  "uncertain",
+];
+
+/** A calendar day, `YYYY-MM-DD`, that exists (no `2026-02-30`). */
+const CalendarDay = z
+  .string()
+  .regex(/^\d{4}-\d{2}-\d{2}$/)
+  .refine((day) => {
+    const date = new Date(`${day}T00:00:00Z`);
+    return !Number.isNaN(date.getTime()) && date.toISOString().slice(0, 10) === day;
+  }, "a calendar day");
 
 /** One pull request's lane. Written only by compare-and-swap on `generation`, under `fence`. */
 export const FeedbackLaneSchema = z
@@ -310,7 +331,7 @@ export const FeedbackLaneSchema = z
     /** Consecutive rounds without an approval or a human-authored commit. */
     rounds: Count,
     /** Batches sealed on `day` (UTC, YYYY-MM-DD). */
-    quota: z.strictObject({ day: z.string().regex(/^\d{4}-\d{2}-\d{2}$/), batches: Count }),
+    quota: z.strictObject({ day: CalendarDay, batches: Count }),
     updatedAt: Timestamp,
   })
   .superRefine((lane, ctx) => {
@@ -323,8 +344,18 @@ export const FeedbackLaneSchema = z
     if (needsReason && lane.reason === undefined) issue(`${a(lane.state)} lane says why`, "reason");
     if (!needsReason && lane.reason !== undefined) issue(`${a(lane.state)} lane carries no reason`, "reason");
     if (lane.state === "accumulating" && lane.pending.length === 0) issue("nothing is pending", "pending");
-    if (lane.pending.length > 0 !== (lane.pendingFirstAt !== undefined && lane.pendingLastAt !== undefined))
-      issue("pending events and their times go together", "pending");
+    if (lane.state === "idle" && lane.pending.length > 0) issue("an idle lane has nothing pending", "pending");
+    // All or none: with events pending both times are set, with none neither is.
+    const pending = lane.pending.length > 0;
+    for (const field of ["pendingFirstAt", "pendingLastAt"] as const)
+      if ((lane[field] !== undefined) !== pending)
+        issue(pending ? "pending events have their times" : "nothing pending has no times", field);
+    if (
+      lane.pendingFirstAt !== undefined &&
+      lane.pendingLastAt !== undefined &&
+      Date.parse(lane.pendingLastAt) < Date.parse(lane.pendingFirstAt)
+    )
+      issue("the last pending event is not before the first", "pendingLastAt");
     if (new Set(lane.pending).size !== lane.pending.length) issue("an event is pending twice", "pending");
   });
 export type FeedbackLane = z.infer<typeof FeedbackLaneSchema>;
@@ -363,9 +394,10 @@ const SecretId = z.string().regex(/^[A-Za-z0-9][A-Za-z0-9._-]*$/, "a secret id")
 
 /**
  * - `enrolling`: the baseline is being taken; nothing is dispatched.
- * - `enabled`: intake, dispatch and publication run.
- * - `disabled`: a person turned it off.
- * - `suspended`: Orrery stopped it, failing closed (the reason says why), until a person acts.
+ * - `enabled`: intake, dispatch and publication run. Only an enabled binding needs its baseline.
+ * - `disabled`: a person turned it off, possibly before its baseline was complete.
+ * - `suspended`: Orrery stopped it, failing closed (the reason says why), until a person acts;
+ *   also during enrollment (a token revoked, `baseline-incomplete`), so with no baseline.
  */
 export const FeedbackBindingStateSchema = z.enum(["enrolling", "enabled", "disabled", "suspended"]);
 export type FeedbackBindingState = z.infer<typeof FeedbackBindingStateSchema>;
@@ -410,8 +442,10 @@ export const FeedbackBindingSchema = z
     const issue = (message: string, path: string) => ctx.addIssue({ code: "custom", message, path: [path] });
     const ids = binding.reviewers.map((reviewer) => reviewer.id);
     if (new Set(ids).size !== ids.length) issue("a reviewer is enrolled twice", "reviewers");
-    if (binding.state !== "enrolling" && binding.baseline === undefined)
-      issue(`${a(binding.state)} binding needs a complete baseline`, "baseline");
+    if (binding.state === "enabled" && binding.baseline === undefined)
+      issue("an enabled binding needs a complete baseline", "baseline");
+    if (binding.sourceSecret === binding.publishSecret)
+      issue("reading and publishing use two different secrets", "publishSecret");
     if (binding.state === "suspended" && binding.reason === undefined) issue("a suspended binding says why", "reason");
     if (binding.state !== "suspended" && binding.reason !== undefined)
       issue(`${a(binding.state)} binding carries no reason`, "reason");
@@ -427,31 +461,42 @@ export type FeedbackBindingInput = z.input<typeof FeedbackBindingSchema>;
  * so a lost response, contention or a restart replays the same admission. Launch vars carry only
  * the batch id and provider ids: never text, paths, commands or secret names from feedback.
  */
-export const FeedbackDispatchIntentSchema = z.strictObject({
-  v,
-  batchId: FeedbackDigestSchema,
-  lane: FeedbackLaneKeySchema,
-  /** Derived from the batch id. */
-  idempotencyKey: z.string().min(1).max(200),
-  /** The trigger principal the admission runs as. */
-  principalId: Id,
-  command: z.strictObject({
-    workflowId: Id,
-    expectedWorkflowRevision: Id,
-    /** The pull request's head branch. */
-    gitRef: FeedbackBranchRefSchema,
-    /** The head the batch was verified against; admission refuses if the ref moved. */
-    expectedGitRefObject: GitObjectIdSchema,
-    vars: z.strictObject({
-      batchId: FeedbackDigestSchema,
-      repositoryId: GitHubNumericIdSchema,
-      prNumber: GitHubNumericIdSchema,
+export const FeedbackDispatchIntentSchema = z
+  .strictObject({
+    v,
+    batchId: FeedbackDigestSchema,
+    lane: FeedbackLaneKeySchema,
+    /** Derived from the batch id. */
+    idempotencyKey: z.string().min(1).max(200),
+    /** The trigger principal the admission runs as. */
+    principalId: Id,
+    command: z.strictObject({
+      workflowId: Id,
+      expectedWorkflowRevision: Id,
+      /** The pull request's head branch. */
+      gitRef: FeedbackBranchRefSchema,
+      /** The head the batch was verified against; admission refuses if the ref moved. */
+      expectedGitRefObject: GitObjectIdSchema,
+      vars: z.strictObject({
+        batchId: FeedbackDigestSchema,
+        repositoryId: GitHubNumericIdSchema,
+        prNumber: GitHubNumericIdSchema,
+      }),
     }),
-  }),
-  createdAt: Timestamp,
-  /** Filled from the admission's answer, once known. */
-  receipt: z.strictObject({ operationId: Id, admissionId: Id.optional(), runId: Id.optional() }).optional(),
-});
+    createdAt: Timestamp,
+    /** Filled from the admission's answer, once known. */
+    receipt: z.strictObject({ operationId: Id, admissionId: Id.optional(), runId: Id.optional() }).optional(),
+  })
+  .superRefine((intent, ctx) => {
+    // The launch vars name the very batch and pull request the intent is for, never another.
+    const { vars } = intent.command;
+    const issue = (message: string, field: string) =>
+      ctx.addIssue({ code: "custom", message, path: ["command", "vars", field] });
+    if (vars.batchId !== intent.batchId) issue("the launch vars name the intent's batch", "batchId");
+    if (vars.repositoryId !== intent.lane.repositoryId)
+      issue("the launch vars name the lane's repository", "repositoryId");
+    if (vars.prNumber !== intent.lane.prNumber) issue("the launch vars name the lane's pull request", "prNumber");
+  });
 export type FeedbackDispatchIntent = z.infer<typeof FeedbackDispatchIntentSchema>;
 
 // ---------------------------------------------------------------------------------------------
@@ -471,20 +516,25 @@ const effectBase = {
  * - `push`: `candidate` to `ref` with an exact lease on `expectedHead`; never forced.
  * - `comment`: one summary comment; `bodyDigest` is over the exact body, hidden tag included.
  */
-export const FeedbackEffectIntentSchema = z.discriminatedUnion("kind", [
-  z.strictObject({
-    ...effectBase,
-    kind: z.literal("push"),
-    ref: FeedbackBranchRefSchema,
-    expectedHead: GitObjectIdSchema,
-    candidate: GitObjectIdSchema,
-  }),
-  z.strictObject({
-    ...effectBase,
-    kind: z.literal("comment"),
-    bodyDigest: FeedbackDigestSchema,
-  }),
-]);
+export const FeedbackEffectIntentSchema = z
+  .discriminatedUnion("kind", [
+    z.strictObject({
+      ...effectBase,
+      kind: z.literal("push"),
+      ref: FeedbackBranchRefSchema,
+      expectedHead: GitObjectIdSchema,
+      candidate: GitObjectIdSchema,
+    }),
+    z.strictObject({
+      ...effectBase,
+      kind: z.literal("comment"),
+      bodyDigest: FeedbackDigestSchema,
+    }),
+  ])
+  .superRefine((intent, ctx) => {
+    if (intent.kind === "push" && intent.candidate === intent.expectedHead)
+      ctx.addIssue({ code: "custom", message: "a push moves the ref", path: ["candidate"] });
+  });
 export type FeedbackEffectIntent = z.infer<typeof FeedbackEffectIntentSchema>;
 export type FeedbackEffectKind = FeedbackEffectIntent["kind"];
 
