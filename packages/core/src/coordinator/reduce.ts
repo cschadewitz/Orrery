@@ -23,7 +23,8 @@
  * `action.started` at or after the approval's `executeBy`. The daemon may expire a proposed action
  * only from `expiresAt`, and an approved one only from `executeBy` and only if its call never
  * started: a started call is always settled by `action.executed` (its outcome `unknown` when a
- * restart lost it), never lapsed. `action.executed` follows `action.started` and repeats its time.
+ * restart lost it, or `failed` with `attempted: false` when the daemon refused it at dispatch),
+ * never lapsed. `action.executed` follows `action.started` and repeats its time.
  * Every time in the journal is an ISO 8601 instant with an offset (the schema refuses anything
  * else), compared as instants (`coordinatorInstant`), so these comparisons are exact.
  *
@@ -376,13 +377,16 @@ function apply(state: Draft, event: CoordinatorEvent): void {
     }
     case "action.executed": {
       by("daemon");
-      const { actionId, startedAt, outcome, receipt, code } = event.payload;
+      const { actionId, startedAt, outcome, receipt, code, attempted } = event.payload;
       const current = action(actionId);
       if (current.status !== "approved") refuse(`action ${actionId} is ${current.status}, not approved`, { actionId });
       // Only a call whose start was journaled first is ever recorded as made.
       if (current.startedAt === undefined) refuse(`action ${actionId}'s call was never started`, { actionId });
       if (time(startedAt, "startedAt") !== time(current.startedAt!, "startedAt"))
         refuse(`action ${actionId}'s call started at ${current.startedAt}`, { actionId });
+      // A call that never reached the method did nothing: it cannot be ok, nor of unknown effect.
+      if (attempted === false && outcome !== "failed")
+        refuse(`action ${actionId}'s call was not attempted, so it cannot be ${outcome}`, { actionId });
       thread.actions[actionId] = {
         ...current,
         status: "executed",
@@ -391,6 +395,7 @@ function apply(state: Draft, event: CoordinatorEvent): void {
         outcome,
         ...(receipt !== undefined ? { receipt } : {}),
         ...(code !== undefined ? { code } : {}),
+        ...(attempted !== undefined ? { attempted } : {}),
       };
       break;
     }

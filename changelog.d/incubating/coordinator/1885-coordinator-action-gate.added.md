@@ -7,4 +7,6 @@
   durably journaled; runs it starts are the approver's, and their events and audit records carry
   `via`. Denials return to the agent with the person's note; actions expire after
   `coordinator.actionExpiryMinutes` (24 hours by default), never into a yes; a call a restart left
-  unanswered is recorded `unknown`, never repeated. Permission asks are never answered through it.
+  unanswered, or whose answer did not fit the tool's contract, is recorded `unknown`, never
+  repeated, and an approval whose deadline passes before the call is dispatched is refused there
+  with nothing attempted. Permission asks are never answered through it.

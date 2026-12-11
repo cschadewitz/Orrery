@@ -96,7 +96,10 @@ at or after it is refused; the daemon may expire a proposed action from `expires
 approval whose call never started from `executeBy`, never earlier, and never a started one.
 `action.started` carries the call's idempotency key (`coordinator:<actionId>`); `action.executed`
 follows it, repeating its time, with an outcome `ok`, `failed` or `unknown` (a restart found the
-start and no outcome) and the receipt. Every time is an ISO 8601 instant with an offset, compared
+start and no outcome, or the call's answer did not fit the tool's contract, `receipt-malformed`)
+and the receipt. `attempted: false` marks a call the daemon refused before dispatch (`failed`
+only; for example `lapsed`, when `executeBy` passed while the call was being prepared), so no
+effect was attempted. Every time is an ISO 8601 instant with an offset, compared
 as an instant (`coordinatorInstant`, `coordinatorDeadlinePassed`). A gated call's final `tool.result` follows its action
 (`denied` after a denial, expiry or withdrawal; `ok` or `error` after its execution). A call that
 is no action of its own but was covered by an executed, ok approval (a workflow draft's, #1891)

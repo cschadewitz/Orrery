@@ -79,6 +79,7 @@ import { triggersModel, type TriggersReadSource } from "./triggers-model.js";
 import { intakeModel, type IntakeReadSource } from "./intake-model.js";
 import { triggersControl, type TriggersControlSource } from "./triggers-control.js";
 import {
+  CoordinatorDispatchLapsed,
   CoordinatorGateway,
   CoordinatorHost,
   CoordinatorService,
@@ -870,8 +871,8 @@ export async function startDaemon(opts: DaemonOptions): Promise<DaemonHandle> {
           current: (actor, method) => coordinatorCurrent(actor, method),
           approvals: () => svc.config()?.approvals,
           mayAct: (actor, method) => coordinatorMayAct(actor, method),
-          execute: (approver, method, params, via, draftInstance) =>
-            coordinatorExecute(approver, method, params, via, draftInstance),
+          execute: (approver, method, params, via, due, draftInstance) =>
+            coordinatorExecute(approver, method, params, via, due, draftInstance),
         }),
         ...(hostOptions
           ? {
@@ -1259,7 +1260,7 @@ export async function startDaemon(opts: DaemonOptions): Promise<DaemonHandle> {
     // as the approver's current credential (not narrowed: the approval is the approver's own call),
     // through the guarded table, so every operation, scope, resource and ownership check applies and
     // a run it starts is the approver's. `via` rides on the bound actor and on every audit record.
-    coordinatorExecute = async (approver, name, params, via, draftInstance) => {
+    coordinatorExecute = async (approver, name, params, via, due, draftInstance) => {
       const meta: RequestMeta = { transport: "coordinator", via };
       if (auth.mode !== "token" || !approver.credentialId)
         throw new OrreryError("NOT_SUPPORTED", "the coordinator's actions need token authentication");
@@ -1285,8 +1286,19 @@ export async function startDaemon(opts: DaemonOptions): Promise<DaemonHandle> {
       const method = Object.hasOwn(methods, name) ? methods[name] : undefined;
       authorizer.checkOperation(latest.principal, name, method !== undefined, meta);
       if (!method) throw new OrreryError("NOT_SUPPORTED", `this daemon does not answer ${name}`);
-      const bound = draftInstance ? { ...ctx, coordinatorDraftInstance: draftInstance } : ctx;
-      return method.handle(method.params.parse(params), bindPrincipal(bound, latest.principal, meta));
+      const parsed = method.params.parse(params);
+      const bound = bindPrincipal(
+        draftInstance ? { ...ctx, coordinatorDraftInstance: draftInstance } : ctx,
+        latest.principal,
+        meta,
+      );
+      // The approval's deadline, asked last and synchronously: nothing runs between this and the
+      // handler, so a call whose `executeBy` has passed never reaches it (no effect attempted).
+      if (!due()) {
+        authorizer.deny(latest.principal, meta, name, params, "AUTH_FORBIDDEN", "coordinator-approval-lapsed");
+        throw new CoordinatorDispatchLapsed();
+      }
+      return method.handle(parsed, bound);
     };
     coordinatorService.start();
   }

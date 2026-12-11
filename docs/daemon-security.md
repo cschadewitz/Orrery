@@ -570,7 +570,13 @@ gave) before the call is made, and `action.executed` once it answered. Only the 
 recorded `unknown` under its key and never made again; an approval whose call never started is not
 made by itself (the approver's credential is not in the journal) and lapses at its `executeBy`. A
 pending action expires after `coordinator.actionExpiryMinutes` (24 hours by default) into
-`expired`, never a yes; deadlines are compared as instants with one shared comparator.
+`expired`, never a yes; deadlines are compared as instants with one shared comparator. The
+approval's `executeBy` is carried to the dispatch itself: it is asked again after the gateway's
+discovery and checks and, synchronously, inside the guarded table immediately before the handler,
+so a slow append or discovery never starts an effect late; such a call is recorded `failed`
+(`lapsed`) with `attempted: false`. An answer that does not fit the tool's contract is never
+reported `ok`: it is recorded `unknown` (`receipt-malformed`) under the call's key and never made
+again.
 
 Workflow drafts take one approval per draft (#1891). The draft tools are coordinator-only (the MCP
 operator adapter does not publish them) and are the only actions that may need the configuration
