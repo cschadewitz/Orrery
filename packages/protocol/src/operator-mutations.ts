@@ -45,6 +45,14 @@ const retried = <T extends z.ZodType>(result: T) =>
  * (`ELICITATION_LIMITS.answer`); such an answer is given in the app (#1133).
  */
 export const OPERATOR_ANSWER_CHARS = 16384;
+/**
+ * The server-issued revision of a pending input as it was shown (#474): `inputs.list`'s
+ * `OpenInputView.presentationRevision` and an `operator.page` input row's. Opaque. A durable
+ * `operator.answer` that carries it is refused with `INPUT_STALE` unless it still names the
+ * request as it is now, checked under the run's writer lease immediately before the answer is
+ * recorded. A guard, never authority.
+ */
+export const PresentationRevisionSchema = z.string().min(1).max(200);
 const decision = z.discriminatedUnion("lifetime", [
   z.strictObject({
     lifetime: z.literal("durable"),
@@ -54,6 +62,7 @@ const decision = z.discriminatedUnion("lifetime", [
     optionId: z.string().min(1).max(OPERATOR_ANSWER_CHARS),
     note: z.string().max(16384).optional(),
     resume: z.literal(false),
+    presentationRevision: PresentationRevisionSchema.optional(),
   }),
   z.strictObject({
     lifetime: z.literal("live"),
@@ -62,7 +71,61 @@ const decision = z.discriminatedUnion("lifetime", [
     note: z.string().max(16384).optional(),
   }),
 ]);
-const receipt = z.object({ runId: id, requestId: id.optional(), asOf: z.iso.datetime() });
+/**
+ * What a keyed `operator.answer` or `operator.cancel` did (#474), as its retry journal receipt
+ * keeps it. `recorded`: the durable answer is in the run's log (the run is not resumed).
+ * `cancelled`: the run's log has the `run.cancelled` this command recorded (its operation id is
+ * on the event). `requested`: the cancellation was delivered to a run being driven, and the run
+ * had not ended when the command finished. `ended`: the first attempt found the run already
+ * ended (`status` says how), or it ended by something else while this command was applied, so
+ * this command did not end it. `unknown`: a retry after an interrupted attempt found the run
+ * ended without this command's marker; whether that attempt had any effect cannot be read from
+ * the log, so no outcome is inferred and nothing is cancelled again.
+ */
+export const OperatorCommandOutcomeSchema = z.object({
+  runId: id,
+  requestId: id.optional(),
+  outcome: z.enum(["recorded", "cancelled", "requested", "ended", "unknown"]),
+  status: z.string().min(1).max(100).optional(),
+});
+export type OperatorCommandOutcome = z.infer<typeof OperatorCommandOutcomeSchema>;
+/**
+ * The answer and cancel receipt. Without a retry key it is `runId`, `requestId` and `asOf`, as
+ * before 2.125. With one it adds the journal `operationId`, whether it is a `replayed` receipt,
+ * and the `outcome` (and `status`) above.
+ */
+const receipt = z.object({
+  runId: id,
+  requestId: id.optional(),
+  asOf: z.iso.datetime(),
+  operationId: id.optional(),
+  replayed: z.boolean().optional(),
+  outcome: OperatorCommandOutcomeSchema.shape.outcome.optional(),
+  status: OperatorCommandOutcomeSchema.shape.status,
+});
+/** A command's lookup by the client's retry key (#474). Never claims, writes, repairs or resumes. */
+export const OperatorCommandStatusParamsSchema = z.strictObject({
+  target,
+  command: z.enum(["answer", "cancel"]),
+  idempotencyKey: RetryKeySchema,
+});
+export const OperatorCommandStatusResultSchema = z.discriminatedUnion("state", [
+  /** No claim under this key and command for this principal and workspace, at this moment. */
+  z.object({ state: z.literal("absent"), asOf: z.iso.datetime() }),
+  /** Claimed, with no recorded outcome: still running, interrupted, or refused when applied. */
+  z.object({
+    state: z.literal("in-progress"),
+    operationId: id,
+    recovery: z.literal("inspect-or-retry"),
+    asOf: z.iso.datetime(),
+  }),
+  z.object({
+    state: z.literal("resolved"),
+    operationId: id,
+    result: OperatorCommandOutcomeSchema,
+    asOf: z.iso.datetime(),
+  }),
+]);
 const lookup = z.strictObject({ target, operationId: AdmissionsGetParamsSchema.shape.operationId });
 const continuationLookup = z.strictObject({
   target,
@@ -82,10 +145,11 @@ export const OperatorMutationContracts = {
   "operator.admission": { params: lookup, result: admitted },
   "operator.reconcileAdmission": { params: lookup, result: admitted },
   "operator.cancel": {
-    params: z.strictObject({ target, runId: id, reason: z.string().max(2000).optional() }),
+    params: z.strictObject({ target, runId: id, reason: z.string().max(2000).optional(), retry: retry.optional() }),
     result: receipt,
   },
-  "operator.answer": { params: z.strictObject({ target, decision }), result: receipt },
+  "operator.answer": { params: z.strictObject({ target, decision, retry: retry.optional() }), result: receipt },
+  "operator.commandStatus": { params: OperatorCommandStatusParamsSchema, result: OperatorCommandStatusResultSchema },
   "operator.continueRun": {
     params: z.strictObject({ target, command: ContinuationCommandSchema, retry }),
     result: RunsContinueResultSchema,

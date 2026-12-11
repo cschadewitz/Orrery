@@ -79,6 +79,12 @@ export const MCP_OPERATIONS = {
     output: OperatorMutationContracts["operator.answer"].result,
     write: true,
   },
+  commandStatus: {
+    method: "operator.commandStatus",
+    input: OperatorMutationContracts["operator.commandStatus"].params,
+    output: OperatorMutationContracts["operator.commandStatus"].result,
+    write: false,
+  },
   continueRun: {
     method: "operator.continueRun",
     input: OperatorMutationContracts["operator.continueRun"].params,

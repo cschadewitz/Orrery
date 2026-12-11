@@ -22,7 +22,7 @@
  * restart, and it is why `inputs.answer` is a write to a log and a re-drive rather than the
  * resolution of a promise.
  */
-import type { LiveAnswerAuthority, ExecutionResumeAuthority } from "@orrery/engine";
+import type { AnswerGuard, CancelGuard, LiveAnswerAuthority, ExecutionResumeAuthority } from "@orrery/engine";
 import {
   OrreryError,
   elicitationOf,
@@ -94,6 +94,20 @@ export interface AnswerAndResumeOptions {
   resumeWith?: ((runId: string) => Promise<RunState>) | undefined;
   /** Runs under the answer lease after durable acceptance, before any automatic resume. */
   afterAnswer?: ((request: HumanInputRequest, state: RunState) => Promise<void>) | undefined;
+  /** Checks under the answer lease before the answer is appended, and its correlation (#474). */
+  guard?: AnswerGuard | undefined;
+}
+
+/**
+ * The exact request an operator alias answers (`operator.answer`): a durable gate or a live
+ * turn's ask, by run, step and request. `guard` runs under the run's lease (#474).
+ */
+export interface OperatorDecisionTarget {
+  runId: string;
+  requestId: string;
+  stepRunId: string;
+  kind: "decision" | "live";
+  guard?: AnswerGuard | undefined;
 }
 
 export interface AnswerAndResumeResult {
@@ -149,7 +163,7 @@ export async function answerAndResume(orc: Orchestrator, opts: AnswerAndResumeOp
   await refuseIfLeasedElsewhere(orc, runId);
 
   const request = await leased(runId, () =>
-    orc.answer(opts.requestId, opts.answer, runId, opts.note, opts.afterAnswer, opts.actor),
+    orc.answer(opts.requestId, opts.answer, runId, opts.note, opts.afterAnswer, opts.actor, opts.guard),
   );
   if (opts.resume === false) return { request };
   // `resume` walks up to the topmost parked ancestor and re-attaches on the way down, so a
@@ -299,7 +313,7 @@ export class ControlModel {
     params: InputsAnswerParams,
     actor?: MutationActor,
     authority?: LiveAnswerAuthority,
-    expected?: { runId: string; requestId: string; stepRunId: string; kind: "decision" | "live" },
+    expected?: OperatorDecisionTarget,
   ): Promise<InputsAnswerResult> {
     const candidate = await findInput(this.orc, params.requestId, params.runId);
     if (
@@ -332,6 +346,7 @@ export class ControlModel {
       ...(params.runId ? { runId: params.runId } : {}),
       ...(params.note ? { note: params.note } : {}),
       resume: params.resume,
+      ...(expected?.guard ? { guard: expected.guard } : {}),
       resumeWith: async (runId) => {
         try {
           return this.orc.liveInput?.withResumeAuthority
@@ -461,9 +476,9 @@ export class ControlModel {
    * holder's pid, rather than raising the engine's `RUN_LEASED` with a message a screen
    * cannot branch on.
    */
-  async cancelRun(params: RunsCancelParams, actor?: MutationActor): Promise<RunsCancelResult> {
+  async cancelRun(params: RunsCancelParams, actor?: MutationActor, guard?: CancelGuard): Promise<RunsCancelResult> {
     await refuseIfLeasedElsewhere(this.orc, params.runId);
-    await leased(params.runId, () => this.orc.cancel(params.runId, params.reason, actor));
+    await leased(params.runId, () => this.orc.cancel(params.runId, params.reason, actor, guard));
     return { run: await this.runView(params.runId), asOf: this.clock.isoNow() };
   }
 
