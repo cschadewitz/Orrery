@@ -21,7 +21,7 @@ There are two independent version numbers, and neither implies the other:
 | **Contract version**, one per seam | `STORE_CONTRACT_VERSIONS` | A documented guarantee below is weakened or changed. Adding an optional capability does not bump it. |
 | **Store format epoch** | `store-format.json`, `STORE_FORMAT_EPOCH` | The bytes on disk change shape. Governed by #566 and #897. |
 
-All eight seams are at contract version **1**. A backend's
+All nine seams are at contract version **1**. A backend's
 `StoreCapabilityMatrix` states the contract versions it meets and every optional
 capability as `true` or `false`; `Stores.capabilities` carries it.
 
@@ -37,8 +37,9 @@ capability as `true` or `false`; `Stores.capabilities` carries it.
 | Journal | The plan's append-only log (`plans/<planId>.jsonl`). | Plan read models. The plan/dependency/risk/decision collections are documents of their own, authoritative for current state. |
 | Workflow version | The first snapshot written for `(id, version)`. | `versions()` is a directory listing. |
 | Memory journal | Each journal's append-only log (`memory/<journalId>.jsonl`, on every durable backend). | The current entries (`state()`): the journal folded by `reduceMemory`. |
+| Intake journal | Each source's append-only log (`intake/github-<repositoryId>.jsonl`, on every durable backend), checkpoints included. | An event's current observation (`history().at(-1)`), counts, lanes and every read model built from observations. |
 
-## The eight seams
+## The nine seams
 
 Each seam lists identity, ordering, durability, retention and errors. "Durable"
 means the file backend has synced the bytes before the call resolves; the memory
@@ -155,12 +156,60 @@ backend makes no durability promise (`durable: false`).
   caller must keep secrets out of them, and must enforce that before it enables writes.
 - **Errors:** an unknown journal reads as empty.
 
+### 9. Intake journal (`IntakeJournal`, incubating flag `feedback-triggers`)
+
+What a feedback source observed at a provider (#450, #1852), on the durable inbox base below.
+Types in `packages/store/src/intake-journal.ts`; conformance in
+`packages/store/test/conformance/intake-journal-conformance.ts` on memory, file and SQLite.
+Nothing writes it while the flag is off.
+
+- **Identity:** one log per source repository (`github-<repositoryId>`). An observation is
+  unique on `(repositoryId, kind, nativeId, contentDigest)`. Its `eventId` is derived from that
+  identity (`intakeEventId`), so it is the same on every backend and never reused. The record is
+  the feedback event envelope (`packages/core/src/model/feedback-triggers.ts`) less `eventId`,
+  `observationSeq` and `observedAt`, which the journal assigns.
+- **Append-unique:** the same identity again is a no-op that returns the stored observation
+  (`fresh: false`), whatever else changed (`headSha` is evidence). The same identity with another
+  subject, actor or review is `RETRY_CONFLICT` (`key-conflict`). Another `contentDigest` for the
+  same `(kind, nativeId)` is a new observation of the same event: an edit. `history()` lists an
+  event's observations; the last is its current one.
+- **States written:** `baseline`, `accepted` (needs `payloadRef`) and `suppressed` (needs a
+  reason), checked against the envelope schema before any I/O (`INBOX_INVALID`). `tombstone()`
+  records that an event is gone at the provider as a tombstone of its last observation, without
+  its payload reference. That observation is chosen from the same read of the log that the
+  append's compare-and-swap is made against, on every attempt, so an edit that lands first is the
+  one tombstoned. Nothing is observed of a tombstoned event afterwards (`RETRY_CONFLICT`,
+  `tombstoned`); its identity is kept.
+- **Revisions:** without `expectedSeq`, a write re-reads the log and decides again when another
+  writer moved it (a bounded number of times, then `RETRY_CONFLICT`, `contended`). With the
+  caller's `expectedSeq` (a `nextSeq` it read), the write happens at exactly that `seq` or is
+  `REVISION_STALE` (`moved`), and is not retried: the caller's revision is never replaced.
+- **Ordering:** `observationSeq` numbers a source's observations gap-free from 0, decided under
+  the log's lock; `observedAt` is the store's clock. Neither decides whether an observation is new.
+- **Checkpoint:** a record of the same log (stream `checkpoint`), so it comes after every
+  observation it covers by construction. It carries the generation (gap-free from 1), the
+  binding, when the scan completed, and the pull requests it read in full with the head seen on
+  each. A writer names the generation it read; another checkpoint written since is
+  `RETRY_CONFLICT` (`checkpoint-moved`, or `key-conflict` for a race on the same generation), and
+  a replay of the stored one returns it. The writer writes one only after a complete scan.
+- **Consumers and fencing:** the base's. `pending(repositoryId, consumer)` and `advance` see
+  observations only. After `acquireFence`, every write needs the current fence.
+- **Another writer's unsettled tail:** a write the base refuses as `tail-unsettled` settles that
+  record with the caller's own fence and guard (`settleTail`) and is made once more, so it is
+  decided against the log that includes it; with the caller's `expectedSeq` that is then
+  `REVISION_STALE` (`moved`). `acquireFence` settles it only as a takeover, with a guard that
+  passes; without one a fenced log refuses (`fence-required`) and nothing changes.
+- **Readers never write:** every read is a read of the log, with nothing cached or repaired.
+- **Durability, storage, bounds, retention:** the base's. No table, migration or format epoch.
+  Records hold no reviewer text, only ids, digests, states and reason codes.
+- **Errors:** an unknown source reads as empty.
+
 ## Shared base: durable inbox (`DurableInbox`, incubating)
 
 Not a seam of its own and not in `STORE_CONTRACT_VERSIONS`: a base that seams build on, and
-incubating, not a certified guard of anything by itself. The intake journal (#450) is planned on
-it, and peer mailboxes (#375) are meant to adopt it rather than add a second one. Nothing uses it
-yet. Types and backends are in `packages/store/src/durable-inbox.ts`;
+incubating, not a certified guard of anything by itself. The intake journal (#450) is built on
+it, and peer mailboxes (#375) are meant to adopt it rather than add a second one. Types and
+backends are in `packages/store/src/durable-inbox.ts`;
 `packages/store/test/conformance/durable-inbox-conformance.ts` runs on memory, file and SQLite.
 
 - **Identity:** `(inboxId, seq)`, and for an item also its caller-supplied `key`. An inbox id has
@@ -182,10 +231,12 @@ yet. Types and backends are in `packages/store/src/durable-inbox.ts`;
   A refused write changes no byte of the log and nothing a reader sees, whatever path it was on.
 - **Settling a tail (`settleTail`):** the only operation that makes such a record committed. It
   is authorized under the lock before any byte changes: a presented fence must be the current
-  committed one, and the `guard` is awaited. With no fence presented on a fenced inbox the guard
-  alone authorizes it, as it does `acquireFence`, so a caller taking the inbox over is not wedged;
-  the record was authorized against this same committed log by the writer that wrote it, and
-  settling adds nothing of the settler's. A record there that could not follow the log is
+  committed one, and the `guard` is awaited. On a fenced inbox a caller presenting no fence must
+  present a `guard`, and only its success authorizes the settle (a takeover, as for
+  `acquireFence`), so a caller taking the inbox over is not wedged; the record was authorized
+  against this same committed log by the writer that wrote it, and settling adds nothing of the
+  settler's. Neither a fence nor a guard on a fenced inbox is `REVISION_STALE`
+  (`reason: "fence-required"`), changing nothing; an unfenced inbox needs neither. A record there that could not follow the log is
   `INBOX_INVALID`. Its outcome is `{ settled }`: the record it made committed (newline written and
   synced), or `undefined` when there was none and nothing changed. A refused settle changes
   nothing. A writer refused with `tail-unsettled` settles and retries: a replay of its own lost
@@ -313,7 +364,7 @@ format epoch that goes with that, wait for the format carry-over gates (#897,
 
 ## Adding a backend
 
-1. Implement the eight interfaces, `VersionedDocumentStore` for collections when
+1. Implement the nine interfaces, `VersionedDocumentStore` for collections when
    you can, and `Stores.unitOfWork` only if writes across metadata collections
    really commit together.
 2. Declare a `StoreCapabilityMatrix` that states only what you guarantee.

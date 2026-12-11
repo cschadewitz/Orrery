@@ -34,8 +34,11 @@ export interface AuditActor {
 export interface AuditRecord {
   at: string;
   event: AuditEvent;
-  /** `engine` for a decision the daemon makes for a run, not for a call (a secret use). */
-  transport: "http" | "socket" | "engine";
+  /**
+   * `engine` for a decision the daemon makes for a run, not for a call (a secret use);
+   * `coordinator` for a read the coordinator's gateway made on behalf of a thread's owner (#1881).
+   */
+  transport: "http" | "socket" | "engine" | "coordinator";
   actor?: AuditActor | undefined;
   operation?: string | undefined;
   target?: Record<string, string> | undefined;
@@ -69,6 +72,7 @@ const TARGET_KEYS = [
   "agentId",
   "subscriptionId",
   "action",
+  "bindingId",
   // Coordinator thread, turn and tool-call ids: opaque ids, never text (#1880).
   "threadId",
   "turnId",

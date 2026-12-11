@@ -357,6 +357,17 @@ export const OPERATIONS: Readonly<Record<string, OperationSpec>> = {
   // The tool gateway the agent's tool server reaches. Every write it makes waits on the action gate.
   "coordinator.tools.list": { permission: "coordinator.use", resource: "none" },
   "coordinator.tools.call": { permission: "coordinator.use", resource: "none", audit: "mutation" },
+  // Feedback triggers (#1852, incubating flag `feedback-triggers`): answered only with the flag on
+  // and the trigger stores wired. Read from the stores alone; no reviewer text, token or secret id.
+  // Workspace-wide grants, so only an unrestricted scope holds them.
+  "triggers.list": { permission: "triggers.read", resource: "none" },
+  "triggers.get": { permission: "triggers.read", resource: "none" },
+  // The intake journal (#1852, 2.80): envelopes only; `intake.get` with `payload` also needs
+  // `artifacts.read`, checked against the caller's current credential before any text is read.
+  "intake.list": { permission: "triggers.read", resource: "none" },
+  "intake.get": { permission: "triggers.read", resource: "none" },
+  // Pause or resume a binding (#1852, 2.81); `cancel` stops its lanes' runs as its trigger principal.
+  "triggers.setEnabled": { permission: "triggers.manage", resource: "none", audit: "mutation" },
 
   // Store-wide subscriptions are open to any principal: each notification is gated on its own
   // (guard.ts `notificationGate`). A run-scoped one needs `runs.read` and the run.

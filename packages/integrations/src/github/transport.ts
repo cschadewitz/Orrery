@@ -20,6 +20,7 @@
  * - **No provider words in errors.** A `GitHubRequestError` carries the method, the path, the
  *   status and the retry guidance; never the provider's message, which may echo request data.
  */
+import { canonicalApiDestination } from "@orrery/core";
 import { withoutTrailingSlashes } from "@orrery/protocol";
 
 export const GITHUB_API_URL = "https://api.github.com";
@@ -31,8 +32,32 @@ export const GITHUB_MAX_RESPONSE_BYTES = 8 * 1024 * 1024;
 const SECONDARY_LIMIT_WAIT_MS = 60_000;
 const MAX_REDIRECTS = 3;
 
+/**
+ * What a token is being read for: the one request about to be sent. The transport calls the token
+ * reader only after it has checked that `url` is on `endpoint` (and in `scope`, when set), and it
+ * sends the value only to `url`. A reader that holds a destination pin (`feedbackSecretToken` in
+ * `@orrery/daemon`) checks `endpoint` and `url` against the pin, so the pin is decided per request,
+ * paging links and redirects included.
+ */
+export interface GitHubTokenUse {
+  /** The transport's endpoint, canonical: `https://host[/base]`, no trailing slash. */
+  endpoint: string;
+  /** The URL the value goes to, on `endpoint`. */
+  url: string;
+  method: string;
+}
+
 /** Reads the token at the moment of use. Called once per request; never cached here. */
-export type GitHubToken = () => Promise<string>;
+export type GitHubToken = (use: GitHubTokenUse) => Promise<string>;
+
+/**
+ * Where a transport may send its token beyond the endpoint check: with a repository id, only to
+ * `/repositories/<id>` and below, and to `/user` (the token's own account). A path outside it is
+ * refused before the token is read.
+ */
+export interface GitHubRequestScope {
+  repositoryId: number;
+}
 
 export interface GitHubTransportOptions {
   token: GitHubToken;
@@ -43,6 +68,8 @@ export interface GitHubTransportOptions {
   maxResponseBytes?: number;
   /** Milliseconds since the epoch; for `retryAt`. */
   now?: () => number;
+  /** Narrow where the token may go, under the endpoint. */
+  scope?: GitHubRequestScope;
 }
 
 /** What the provider said about the token's rate budget, from the `x-ratelimit-*` headers. */
@@ -175,16 +202,26 @@ export class GitHubTransport {
   private readonly timeoutMs: number;
   private readonly maxResponseBytes: number;
   private readonly now: () => number;
+  private readonly scope: GitHubRequestScope | undefined;
   private rate: GitHubRateLimit | undefined;
 
   constructor(options: GitHubTransportOptions) {
     this.endpoint = endpointOf(options.baseUrl ?? GITHUB_API_URL);
-    this.baseUrl = this.endpoint.href.replace(/\/$/, "");
+    // The same canonical form a feedback-trigger pin is written in, so the two compare by identity.
+    const canonical = canonicalApiDestination(this.endpoint.href);
+    if (canonical === undefined) throw new TypeError("the GitHub API URL is not a canonical endpoint");
+    this.baseUrl = canonical;
     this.fetchImpl = options.fetch ?? fetch;
     this.token = options.token;
     this.timeoutMs = options.timeoutMs ?? GITHUB_REQUEST_TIMEOUT_MS;
     this.maxResponseBytes = options.maxResponseBytes ?? GITHUB_MAX_RESPONSE_BYTES;
     this.now = options.now ?? Date.now;
+    if (
+      options.scope !== undefined &&
+      !(Number.isSafeInteger(options.scope.repositoryId) && options.scope.repositoryId > 0)
+    )
+      throw new TypeError("a GitHub request scope names a positive repository id");
+    this.scope = options.scope === undefined ? undefined : Object.freeze({ ...options.scope });
   }
 
   /** The rate budget the last answer reported, if any did. */
@@ -201,6 +238,15 @@ export class GitHubTransport {
       !url.password &&
       (base === "" || url.pathname === base || url.pathname.startsWith(`${base}/`))
     );
+  }
+
+  /** Whether `url` (already on the endpoint) is inside the scope, when there is one. */
+  inScope(url: URL): boolean {
+    if (this.scope === undefined) return true;
+    const base = this.endpoint.pathname.replace(/\/$/, "");
+    const path = url.pathname.slice(base.length);
+    const repository = `/repositories/${this.scope.repositoryId}`;
+    return path === "/user" || path === repository || path.startsWith(`${repository}/`);
   }
 
   private resolve(path: string, query: GitHubRequest["query"], label: { method: string; path: string }): URL {
@@ -238,9 +284,13 @@ export class GitHubTransport {
   }
 
   private async send(method: string, url: URL, req: GitHubRequest, label: { method: string; path: string }) {
+    // The hand-off: whatever led here (a path, a paging link, a redirect), the token is read for
+    // this URL only once it is on the endpoint and in scope, and goes to this URL only.
+    if (!this.onEndpoint(url)) throw new GitHubRequestError("refused", "the URL is not on the GitHub endpoint", label);
+    if (!this.inScope(url)) throw new GitHubRequestError("refused", "the URL is outside the request scope", label);
     const signals = [AbortSignal.timeout(this.timeoutMs), ...(req.signal ? [req.signal] : [])];
     const signal = AbortSignal.any(signals);
-    const token = await this.token();
+    const token = await this.token({ endpoint: this.baseUrl, url: url.href, method });
     const headers: Record<string, string> = {
       accept: "application/vnd.github+json",
       authorization: `Bearer ${token}`,

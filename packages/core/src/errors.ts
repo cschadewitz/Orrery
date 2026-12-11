@@ -90,6 +90,11 @@ export type OrreryErrorCode =
   | "PLAN_NOT_FOUND"
   | "PLAN_INVALID"
   /**
+   * A feedback trigger read named nothing this workspace has (#1852): an unknown binding id, or
+   * an unknown intake event. `details` names the id it looked for.
+   */
+  | "TRIGGER_NOT_FOUND"
+  /**
    * A memory journal event that does not apply to the entries it follows (#1393): an unknown or
    * forgotten entry, a status or level move from the wrong state, a copy less private than its
    * original. `details` has `seq` and `type`, and `entryId` when there is one.

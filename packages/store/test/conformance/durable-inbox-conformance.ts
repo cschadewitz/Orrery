@@ -152,6 +152,21 @@ export function runDurableInboxConformance(backend: ConformanceBackend): void {
         code: "REVISION_STALE",
         details: { reason: "fence-stale", token: 1, current: 2 },
       });
+      // Neither the current fence nor a takeover guard on a fenced inbox: refused (#1874 review).
+      for (const options of [undefined, {}])
+        await expect(inbox.settleTail("in", options)).rejects.toMatchObject({
+          code: "REVISION_STALE",
+          details: { reason: "fence-required", current: 2 },
+        });
+      // A takeover guard stands in for the fence only by passing.
+      await expect(
+        inbox.settleTail("in", {
+          guard: () => {
+            throw new Error("lease lost");
+          },
+        }),
+      ).rejects.toThrow("lease lost");
+      expect(await inbox.settleTail("in", { guard: () => {} })).toEqual({ settled: undefined });
       expect(await inbox.settleTail("in", { fence: fenceB })).toEqual({ settled: undefined });
       await inboxOf(b).advance("in", "router", 0, { fence: fenceB });
       expect(await inbox.state("in")).toMatchObject({ fence: fenceB, cursors: { router: 0 } });
@@ -435,6 +450,8 @@ export function runDurableInboxConformance(backend: ConformanceBackend): void {
           throw new Error("lease lost");
         };
         for (const [options, expected] of [
+          // Neither the current fence nor a takeover guard: a default settle on a fenced inbox.
+          [{}, { code: "REVISION_STALE", details: { reason: "fence-required", current: 2 } }],
           [{ fence: { holder: "a", token: 1 } }, { code: "REVISION_STALE", details: { reason: "fence-stale" } }],
           [{ fence: { holder: "a", token: 2 } }, { code: "REVISION_STALE", details: { reason: "fence-stale" } }],
           [{ fence: { holder: "b", token: 2 }, guard: refuse }, { message: "lease lost" }],
@@ -451,6 +468,58 @@ export function runDurableInboxConformance(backend: ConformanceBackend): void {
           settled: { seq: 2, key: "k" },
         });
         expect(guarded).toBe(1);
+      });
+
+      it("refuses a default-options settle on a fenced inbox, changing nothing; a takeover guard then settles it", async () => {
+        const b = await create();
+        // A fenced inbox whose current holder (b, token 2) crashed after writing a whole item and
+        // before its newline: only its fence, or a takeover that passes its guard, may publish it.
+        const content = await seed(
+          b,
+          line(fence(0, "a", 1)) + line(fence(1, "b", 2)) + JSON.stringify({ ...other(2, "k"), streamSeq: 0 }),
+        );
+        const visible = async () => ({
+          bytes: await readFile(fileOf(b, "in"), "utf8"),
+          records: await inboxOf(b).read("in"),
+          items: await inboxOf(b).items("in"),
+          get: await inboxOf(b).get("in", "k"),
+          pending: await inboxOf(b).pending("in", "router"),
+          state: await inboxOf(b).state("in"),
+        });
+        const before = await visible();
+        expect(before).toEqual({
+          bytes: content,
+          records: [fence(0, "a", 1), fence(1, "b", 2)],
+          items: [],
+          get: undefined,
+          pending: [],
+          state: { nextSeq: 2, cursors: {}, fence: { holder: "b", token: 2 } },
+        });
+        for (const settle of [() => inboxOf(b).settleTail("in"), () => inboxOf(b).settleTail("in", {})]) {
+          await expect(settle()).rejects.toMatchObject({
+            code: "REVISION_STALE",
+            details: { reason: "fence-required", current: 2 },
+          });
+          expect(await visible()).toEqual(before);
+        }
+        // The refused settle published nothing a later write could build on either.
+        await expect(
+          inboxOf(b).append("in", { key: "z", body: body("z") }, { fence: { holder: "b", token: 2 } }),
+        ).rejects.toMatchObject(unsettled(2));
+        expect(await visible()).toEqual(before);
+
+        // The approved takeover: no fence, a guard that passes (awaited once, under the lock).
+        let guarded = 0;
+        const guard = async () => void guarded++;
+        expect(await inboxOf(b).settleTail("in", { guard })).toEqual({ settled: { ...other(2, "k"), streamSeq: 0 } });
+        expect(guarded).toBe(1);
+        expect(await readFile(fileOf(b, "in"), "utf8")).toBe(content + "\n");
+        expect((await inboxOf(b).items("in")).map((i) => i.key)).toEqual(["k"]);
+        expect(await inboxOf(b).acquireFence("in", "c", { guard })).toEqual({ holder: "c", token: 3 });
+
+        // Unfenced recovery is unchanged: a default settle publishes the tail.
+        await seed(b, line(item(0, "a")) + JSON.stringify(other(1, "k")));
+        expect(await inboxOf(b).settleTail("in")).toEqual({ settled: other(1, "k") });
       });
 
       it("lets a caller taking a fenced inbox over settle with its guard alone, then acquire", async () => {
