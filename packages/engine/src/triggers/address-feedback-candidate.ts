@@ -3,20 +3,26 @@
  * flag `feedback-triggers`). Design: docs/feedback-triggers.md, "Execution".
  *
  * - `custom:feedback-commands` runs the binding's own `prepare` or `verify` vectors as command
- *   steps (`runCommandStep`, #1180) in the agent's sandbox, one after another. The vectors come
- *   from the binding the run was admitted under, never from the workflow, the run's vars or the
- *   feedback. Each runs under the trusted-step grant (`feedbackTrustedCommand`,
- *   `CommandOptions.trustedStep`): right before it runs, the binding is read again through the
- *   run as admitted, at the same revision, naming exactly that argv. No
- *   standing allow rule runs it, and a deny in the agent's policy still wins. A verify command
- *   that exits non-zero is a result, not a failure: its output is recorded, the rest are skipped,
- *   and the report says verify did not pass. A command that is refused, or a prepare that fails,
- *   fails the step.
+ *   steps (`runCommandStep`, #1180), one after another. The vectors come from the binding the run
+ *   was admitted under, never from the workflow, the run's vars or the feedback. Each runs under
+ *   the trusted-step grant (`feedbackTrustedCommand`, `CommandOptions.trustedStep`): right before
+ *   it runs, the binding is read again through the run as admitted, at the same revision, naming
+ *   exactly that argv. No standing allow rule runs it, and a deny in the agent's policy still wins.
+ *   A verify command that exits non-zero is a result, not a failure: its output is recorded, the
+ *   rest are skipped, and the report says verify did not pass. A command that is refused, or a
+ *   prepare that fails, fails the step.
  * - `custom:feedback-snapshot` runs after the agent: it captures what the checkout holds as an
  *   immutable git tree (a private index, no hook, fsmonitor or filter driver, the agent's answer
  *   left out) on exactly the batch's head, and records it. A moved HEAD is refused: the agent
- *   never commits. Verify then checks that the checkout is exactly that tree before and after its
- *   commands, and says which tree it verified (`tree`, null when the checkout changed meanwhile).
+ *   never commits.
+ * - Verify never runs in the agent's checkout. Trusted code makes a fresh checkout of exactly the
+ *   snapshot's tree on the batch's head, beside the run's own (`feedbackVerifyCheckout`, not one
+ *   of the agent's own writable roots), runs the binding's `prepare` there again (its outputs are scratch,
+ *   in ignored files), then each verify vector in a session of its own in that checkout. Each
+ *   check's grant also requires that checkout to hold exactly the snapshot (HEAD and tree) just
+ *   before it runs, and its receipt records its exact `argv`, that `tree`, its `exitCode` and the
+ *   tree the checkout held after it (`treeAfter`). A check that changed the files it checked fails
+ *   the step. The checkout is removed afterwards; a retry makes it again.
  * - `custom:feedback-candidate` makes the candidate from the snapshot, never from the checkout as
  *   it is later: when every verify vector passed on exactly the snapshot's tree, it writes a commit
  *   of that tree on the batch's head with `git commit-tree`, a fixed identity, the snapshot's
@@ -29,7 +35,9 @@
  *   reason. HEAD, the index and the working tree are never changed.
  *
  * Incubating, not a certified guard: the tree binding covers files git tracks or would add, not
- * ignored files the commands may read, and the checkout is compared, not isolated.
+ * ignored files the commands may read or write (prepare's outputs among them). The verify checkout
+ * is out of reach of the agent's own sandbox only while no writable root the agent's configuration
+ * names contains it, and the verify commands themselves can write it (which their receipts show).
  */
 import { execFile } from "node:child_process";
 import { mkdtemp, rm } from "node:fs/promises";
@@ -59,6 +67,7 @@ import { CONTAINED, noFilters } from "../workspace/owned-root-worktree.js";
 import { feedbackTrustedCommand } from "./trusted-command.js";
 import {
   admittedFeedbackRun,
+  FEEDBACK_PREPARE_KIND,
   FEEDBACK_REPORT_KIND,
   FEEDBACK_VERIFY_KIND,
   FEEDBACK_VERIFY_NODE,
@@ -70,8 +79,6 @@ import {
 
 const exec = promisify(execFile);
 
-/** The artifact kind of each prepare command's result. */
-export const FEEDBACK_PREPARE_KIND = "feedback-prepare";
 /** The artifact kind of the snapshot `custom:feedback-snapshot` records. */
 export const FEEDBACK_SNAPSHOT_KIND = "feedback-snapshot";
 /** The workflow node that takes the snapshot; only its record counts. */
@@ -80,6 +87,11 @@ export const FEEDBACK_SNAPSHOT_NODE = "snapshot";
 export const FEEDBACK_CANDIDATE_KIND = "feedback-candidate";
 /** Where the agent's outcome deliverable is written in the checkout; never committed. */
 export const feedbackOutcomeDir = (runId: string) => `.orrery/work/feedback/${runId}`;
+/**
+ * Where a run's verify checkout is made: beside the run's own checkout (`<checkout>.verify`), in
+ * the daemon's worktree root, never inside the checkout or a temporary directory the agent may write.
+ */
+export const feedbackVerifyCheckout = (checkout: string) => `${checkout}.verify`;
 /** The ref a run's candidate commit is pinned under, so it stays reachable for the publisher. */
 export const feedbackCandidateRef = (runId: string) => `refs/orrery/feedback/${runId}/candidate`;
 /** The fixed identity every candidate commit is authored and committed as. */
@@ -102,6 +114,20 @@ export const FeedbackSnapshotSchema = z.strictObject({
   tree: z.string().regex(GIT_OBJECT),
 });
 export type FeedbackSnapshot = z.infer<typeof FeedbackSnapshotSchema>;
+
+/**
+ * A verify check's receipt: the `feedback-verify` artifact its command step records (`verify-1`,
+ * `verify-2`, ... in the binding's order), with the command's output.
+ */
+export interface FeedbackVerifyCheck {
+  /** The exact argv that ran. */
+  argv: string[];
+  /** The tree the verify checkout held, on the batch's head, just before the command ran: the snapshot's. */
+  tree: string;
+  /** The tree it held once the command exited; null when it could not be read. */
+  treeAfter: string | null;
+  exitCode: number;
+}
 
 /** The `feedback-candidate` artifact's data. */
 export interface FeedbackCandidate {
@@ -140,7 +166,7 @@ const vectorsOf = (binding: FeedbackBinding, vectors: "prepare" | "verify"): rea
 async function git(
   ctx: StepContext,
   args: readonly string[],
-  options: { filters?: readonly string[]; index?: string; env?: NodeJS.ProcessEnv } = {},
+  options: { filters?: readonly string[]; index?: string; env?: NodeJS.ProcessEnv; cwd?: string } = {},
 ): Promise<string> {
   const env: NodeJS.ProcessEnv = {
     PATH: process.env.PATH,
@@ -168,36 +194,74 @@ async function git(
       ...(options.filters ?? []),
       ...args,
     ],
-    { cwd: ctx.workspace.cwd, env, timeout: 120_000, killSignal: "SIGKILL", maxBuffer: 16 * 1024 * 1024 },
+    {
+      cwd: options.cwd ?? ctx.workspace.cwd,
+      env,
+      timeout: 120_000,
+      killSignal: "SIGKILL",
+      maxBuffer: 16 * 1024 * 1024,
+    },
   );
   return result.stdout.trim();
 }
 
-const headOf = (ctx: StepContext) => git(ctx, ["rev-parse", "--verify", "--end-of-options", "HEAD^{commit}"]);
+const headOf = (ctx: StepContext, cwd?: string) =>
+  git(ctx, ["rev-parse", "--verify", "--end-of-options", "HEAD^{commit}"], cwd ? { cwd } : {});
 
 /**
- * The tree the checkout holds now, on `parent`: every file git tracks or would add, the agent's
- * answer left out, staged in a private index (the checkout's own index is not read or changed).
+ * The tree a checkout (the run's, or `cwd`) holds now, on `parent`: every file git tracks or would
+ * add, the agent's answer left out, staged in a private index (the checkout's own index is not
+ * read or changed).
  */
-async function checkoutTree(ctx: StepContext, parent: string): Promise<string> {
+async function checkoutTree(ctx: StepContext, parent: string, cwd = ctx.workspace.cwd): Promise<string> {
   const dir = await mkdtemp(join(tmpdir(), "orrery-feedback-index-"));
   const index = join(dir, "index");
   try {
-    const filters = await noFilters(ctx.workspace.cwd);
-    await git(ctx, ["read-tree", "--end-of-options", `${parent}^{tree}`], { filters, index });
+    const filters = await noFilters(cwd);
+    await git(ctx, ["read-tree", "--end-of-options", `${parent}^{tree}`], { filters, index, cwd });
     await git(ctx, ["add", "--all", "--", ".", `:(exclude,top)${feedbackOutcomeDir(ctx.run.id)}`], {
       filters,
       index,
+      cwd,
     });
-    return await git(ctx, ["write-tree"], { filters, index });
+    return await git(ctx, ["write-tree"], { filters, index, cwd });
   } finally {
     await rm(dir, { recursive: true, force: true });
   }
 }
 
-/** Whether the checkout is exactly `snapshot`: HEAD on its parent and the same tree. */
-async function holds(ctx: StepContext, snapshot: FeedbackSnapshot): Promise<boolean> {
-  return (await headOf(ctx)) === snapshot.parent && (await checkoutTree(ctx, snapshot.parent)) === snapshot.tree;
+/** Whether a checkout (the run's, or `cwd`) is exactly `snapshot`: HEAD on its parent and the same tree. */
+async function holds(ctx: StepContext, snapshot: FeedbackSnapshot, cwd?: string): Promise<boolean> {
+  return (
+    (await headOf(ctx, cwd)) === snapshot.parent && (await checkoutTree(ctx, snapshot.parent, cwd)) === snapshot.tree
+  );
+}
+
+/** Remove the run's verify checkout, and its registration, if there is one. */
+async function dropVerifyCheckout(ctx: StepContext, dir: string): Promise<void> {
+  await git(ctx, ["worktree", "remove", "--force", "--force", "--end-of-options", dir]).catch(() => undefined);
+  await rm(dir, { recursive: true, force: true });
+}
+
+/**
+ * A fresh checkout of exactly `snapshot` (HEAD detached on its parent, the index and files its
+ * tree) beside the run's own, made by trusted code with no hook, fsmonitor or filter driver. A
+ * leftover from an earlier attempt is removed first, never reused.
+ */
+async function makeVerifyCheckout(ctx: StepContext, snapshot: FeedbackSnapshot): Promise<string> {
+  const dir = feedbackVerifyCheckout(ctx.workspace.cwd);
+  await dropVerifyCheckout(ctx, dir);
+  const filters = await noFilters(ctx.workspace.cwd);
+  await git(
+    ctx,
+    ["worktree", "add", "--force", "--detach", "--no-checkout", "--end-of-options", dir, snapshot.parent],
+    {
+      filters,
+    },
+  );
+  await git(ctx, ["read-tree", "--reset", "-u", "--end-of-options", snapshot.tree], { filters, cwd: dir });
+  if (!(await holds(ctx, snapshot, dir))) throw refuse("the verify checkout does not hold the snapshot");
+  return dir;
 }
 
 function ownCheckout(ctx: StepContext): void {
@@ -243,74 +307,123 @@ export function feedbackCommandsExecutor(
     type: "custom:feedback-commands",
     async execute(ctx) {
       let vectors: "prepare" | "verify",
-        argvs: readonly (readonly string[])[],
+        binding: FeedbackBinding,
         agent: z.infer<typeof AgentSelectorSchema>,
-        revision: number,
-        bindingId: string,
         snapshot: FeedbackSnapshot | undefined;
       try {
         const fields = NodeFieldsSchema.safeParse(ctx.node);
         if (!fields.success)
           throw new OrreryError("WORKFLOW_INVALID", "a feedback commands step names its vectors and agent");
-        const { binding, batch } = await admittedFeedbackRun(ctx, source);
+        const admitted = await admittedFeedbackRun(ctx, source);
+        binding = admitted.binding;
         ({ vectors, agent } = fields.data);
         if (vectors === "verify" && ctx.nodeId !== FEEDBACK_VERIFY_NODE)
           throw new OrreryError(
             "WORKFLOW_INVALID",
             `the verify vectors run only in the '${FEEDBACK_VERIFY_NODE}' step`,
           );
-        argvs = vectorsOf(binding, vectors);
-        revision = binding.revision;
-        bindingId = binding.bindingId;
-        // Verify checks the snapshot's tree: the checkout must hold exactly it before anything runs.
         if (vectors === "verify") {
           ownCheckout(ctx);
-          snapshot = snapshotOf(ctx, batch).data;
-          if (!(await holds(ctx, snapshot))) throw refuse("the checkout changed after it was snapshotted");
+          snapshot = snapshotOf(ctx, admitted.batch).data;
         }
       } catch (error) {
         return refusedFeedbackStep(error);
       }
       const completion = CompletionPolicySchema.parse({ mode: "turn-end", maxFollowUps: 0, maxAttempts: 1 });
-      const artifactIds: string[] = [];
-      // The tree verify checked: the snapshot's, if the checkout still holds exactly it afterwards.
-      const verified = async () => (snapshot && (await holds(ctx, snapshot)) ? snapshot.tree : null);
-      for (const [index, argv] of argvs.entries()) {
-        const ran = await runCommandStep(ctx, {
-          agent,
-          command: {
-            run: [...argv],
-            kind: vectors === "verify" ? FEEDBACK_VERIFY_KIND : FEEDBACK_PREPARE_KIND,
-            name: vectors === "verify" ? feedbackVerifyReceiptName(index) : `prepare-${index + 1}`,
-          },
-          completion,
-          // Per run, per command (B3's trusted-step grant): the binding read again through the run
-          // as admitted, at the same revision, naming exactly this argv.
-          trusted: feedbackTrustedCommand({
-            admitted: { bindingId, bindingRevision: revision },
-            role: vectors,
-            argv,
-            readBinding: async () => (await admittedFeedbackRun(ctx, source)).binding,
-          }),
+      // Per run, per command: the binding read again through the run as admitted, at the same
+      // revision, naming exactly this argv (B3's trusted-step grant), and `also` when given.
+      const trusted = (role: "prepare" | "verify", argv: readonly string[], also?: () => Promise<boolean>) => {
+        const grant = feedbackTrustedCommand({
+          admitted: { bindingId: binding.bindingId, bindingRevision: binding.revision },
+          role,
+          argv,
+          readBinding: async () => (await admittedFeedbackRun(ctx, source)).binding,
         });
-        if (ran.kind === "completed") {
+        return also ? { ...grant, confirm: async () => (await grant.confirm()) && (await also()) } : grant;
+      };
+      if (!snapshot) {
+        // Prepare, in the run's own checkout before the agent.
+        const artifactIds: string[] = [];
+        for (const [index, argv] of vectorsOf(binding, "prepare").entries()) {
+          const ran = await runCommandStep(ctx, {
+            agent,
+            command: { run: [...argv], kind: FEEDBACK_PREPARE_KIND, name: `prepare-${index + 1}` },
+            completion,
+            trusted: trusted("prepare", argv),
+          });
+          // A command that ran may have changed the checkout, so a failed one is not run again.
+          if (ran.kind === "failed") return failed(ran.error.code, ran.error.message, ran.error.details, false);
           artifactIds.push(...ran.artifacts.map((artifact) => artifact.id));
-          continue;
         }
-        // A verify command that ran and exited non-zero is the answer "verify did not pass"; its
-        // output is recorded. Anything else (refused, a prepare that failed, a store error) fails
-        // the step, and a command that may have changed the checkout is not run again.
-        if (vectors === "verify" && ran.error.code === "COMMAND_FAILED") {
-          const artifactId = ran.error.details?.["artifactId"];
-          if (typeof artifactId === "string") artifactIds.push(artifactId);
-          return completed({ artifactIds, data: { ran: index + 1, passed: false, tree: await verified() } });
-        }
-        return failed(ran.error.code, ran.error.message, ran.error.details, false);
+        return completed({ artifactIds, data: { ran: artifactIds.length, passed: true } });
       }
-      return completed({
-        artifactIds,
-        data: { ran: argvs.length, passed: true, ...(vectors === "verify" ? { tree: await verified() } : {}) },
-      });
+      // Verify, in a fresh checkout of exactly the snapshot, never in the agent's.
+      const checked = snapshot;
+      let dir: string;
+      try {
+        dir = await makeVerifyCheckout(ctx, checked);
+      } catch (error) {
+        const refusal = refusedFeedbackStep(error);
+        return refusal.kind === "failed" ? { ...refusal, effect: "repeatable" } : refusal;
+      }
+      const workspace = { ...ctx.workspace, cwd: dir };
+      const intact = () => holds(ctx, checked, dir).catch(() => false);
+      try {
+        for (const [index, argv] of vectorsOf(binding, "prepare").entries()) {
+          const ran = await runCommandStep(ctx, {
+            agent,
+            command: { run: [...argv], kind: FEEDBACK_PREPARE_KIND, name: `verify-prepare-${index + 1}` },
+            completion,
+            workspace,
+            trusted: trusted("prepare", argv),
+          });
+          if (ran.kind === "failed") return failed(ran.error.code, ran.error.message, ran.error.details, false);
+        }
+        const artifactIds: string[] = [];
+        for (const [index, argv] of binding.verify.entries()) {
+          let treeAfter: string | null = null;
+          const ran = await runCommandStep(ctx, {
+            agent,
+            command: { run: [...argv], kind: FEEDBACK_VERIFY_KIND, name: feedbackVerifyReceiptName(index) },
+            completion,
+            workspace,
+            // It runs only on exactly the snapshot: checked again just before the command does.
+            trusted: trusted("verify", argv, intact),
+            receipt: async () => {
+              treeAfter = await checkoutTree(ctx, checked.parent, dir).catch(() => null);
+              const receipt: Omit<FeedbackVerifyCheck, "exitCode"> = { argv: [...argv], tree: checked.tree, treeAfter };
+              return receipt;
+            },
+          });
+          const artifactId =
+            ran.kind === "completed"
+              ? ran.artifacts[0]?.id
+              : ran.error.code === "COMMAND_FAILED"
+                ? ran.error.details?.["artifactId"]
+                : undefined;
+          // Anything but a check that ran and exited (refused, a store error) fails the step, and a
+          // command that may have changed the checkout is not run again.
+          if (typeof artifactId !== "string")
+            return ran.kind === "failed"
+              ? failed(ran.error.code, ran.error.message, ran.error.details, false)
+              : failed("RUN_STATE", "a verify check recorded no receipt", {}, false);
+          artifactIds.push(artifactId);
+          // A check that changed the files it checked leaves the next one nothing verified to run on.
+          if (treeAfter !== checked.tree)
+            return failed(
+              "RUN_STATE",
+              `verify check ${index + 1} changed the snapshot it checked`,
+              { artifactId, tree: checked.tree, treeAfter },
+              false,
+            );
+          // A verify command that exited non-zero is the answer "verify did not pass".
+          if (ran.kind === "failed")
+            return completed({ artifactIds, data: { ran: index + 1, passed: false, tree: checked.tree } });
+        }
+        return completed({ artifactIds, data: { ran: artifactIds.length, passed: true, tree: checked.tree } });
+      } finally {
+        await dropVerifyCheckout(ctx, dir);
+      }
     },
   };
 }
@@ -444,10 +557,19 @@ export function feedbackCandidateExecutor(
           return completed({ artifactIds: [artifact.id], data: { candidate, ...(reason ? { reason } : {}) } });
         };
         if (report.verifyPassed !== true) return await record(null, "verify-failed");
-        // Verify must have checked exactly the snapshot's tree, and found the checkout unchanged after.
+        // Verify must have checked exactly the snapshot's tree: every receipt says it ran on it and
+        // left it as it was.
         const verifiedTree = (completedStep(ctx, FEEDBACK_VERIFY_NODE)?.result?.data as { tree?: unknown } | undefined)
           ?.tree;
-        if (verifiedTree !== tree) return await record(null, "candidate-mismatch");
+        const receipts = (report.verify ?? []).map(
+          (receipt) => ctx.run.state.artifacts[receipt.artifactId]?.data as Partial<FeedbackVerifyCheck> | undefined,
+        );
+        if (
+          verifiedTree !== tree ||
+          receipts.length === 0 ||
+          receipts.some((receipt) => receipt?.tree !== tree || receipt.treeAfter !== tree)
+        )
+          return await record(null, "candidate-mismatch");
         if (tree === (await git(ctx, ["rev-parse", "--verify", "--end-of-options", `${parent}^{tree}`])))
           return await record(null, "no-candidate");
         const commit = await candidateCommit(ctx, batch, snapshot);

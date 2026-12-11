@@ -53,6 +53,8 @@ export const FEEDBACK_VAR = "feedback";
 export const FEEDBACK_OUTCOME_KIND = "feedback-outcome";
 /** The artifact kind of each verify command's result (`command.kind` of the verify steps). */
 export const FEEDBACK_VERIFY_KIND = "feedback-verify";
+/** The artifact kind of each prepare command's result (never a verify receipt). */
+export const FEEDBACK_PREPARE_KIND = "feedback-prepare";
 /** The workflow node that runs the binding's verify vectors; only its receipts count. */
 export const FEEDBACK_VERIFY_NODE = "verify";
 /** The receipt name of the binding's verify vector at `index` (from 0), as the verify step records it. */
@@ -289,7 +291,11 @@ function verifyReceipts(ctx: StepContext, binding: FeedbackBinding): FeedbackRep
   if (steps.length === 0) return [];
   const [step] = steps;
   if (steps.length > 1 || step!.reusedFrom !== undefined) throw invalid();
-  const ids = step!.result?.artifactIds ?? [];
+  // Its receipts are its `feedback-verify` artifacts; the step also records the setup it ran
+  // (prepare, in its verify checkout), which is never a receipt.
+  const ids = (step!.result?.artifactIds ?? []).filter(
+    (id) => ctx.run.state.artifacts[id]?.kind !== FEEDBACK_PREPARE_KIND,
+  );
   // A completed verify step ran at least the first vector, and at most every one, once each.
   if (ids.length === 0 || ids.length > binding.verify.length || new Set(ids).size !== ids.length) throw invalid();
   const receipts = ids.map((id, index) => {

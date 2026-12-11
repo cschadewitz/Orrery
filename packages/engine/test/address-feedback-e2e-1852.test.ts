@@ -100,8 +100,10 @@ async function fixture(
   options: {
     agent?: Agent;
     denied?: boolean;
-    /** Runs in the checkout right after the verify command, inside the verify step. */
+    /** Runs in the checkout the verify command ran in, right after it, inside the verify step. */
     duringVerify?: (cwd: string) => Promise<void>;
+    /** Runs in the run's own checkout around the verify command: before it, and after it with `after`. */
+    aroundVerify?: (runCheckout: string, after: boolean) => Promise<void>;
     /** A stand-in step between verify and report, given the checkout and the run. */
     afterVerify?: (cwd: string, runId: string) => Promise<void>;
     /** The binding is revised just before a command's grant is checked. */
@@ -175,6 +177,8 @@ async function fixture(
 
   const stores = memoryStores();
   const commands: string[][] = [];
+  /** Where each command that ran, ran. */
+  const cwds: string[] = [];
   const agent = options.agent ?? edits;
   const orchestrator = new Orchestrator({
     stores,
@@ -220,6 +224,9 @@ async function fixture(
             !(await grant.confirm().catch(() => false))
           )
             return { outcome: "denied", decision: "trusted-step:refused", durationMs: 1 };
+          const verifying = sameArgv(argv, VERIFY);
+          const runCheckout = opened.cwd.replace(/\.verify$/, "");
+          if (verifying) await options.aroundVerify?.(runCheckout, false);
           let result: { exitCode: number; stdout: string };
           try {
             result = {
@@ -229,7 +236,9 @@ async function fixture(
           } catch (error) {
             result = { exitCode: (error as { status?: number }).status ?? 1, stdout: "" };
           }
-          if (argv === VERIFY || sameArgv(argv, VERIFY)) await options.duringVerify?.(opened.cwd);
+          if (verifying) await options.duringVerify?.(opened.cwd);
+          if (verifying) await options.aroundVerify?.(runCheckout, true);
+          cwds.push(opened.cwd);
           return { outcome: "ran", ...result, stderr: "", durationMs: 1 };
         },
         prompt: async (input) => {
@@ -296,7 +305,7 @@ async function fixture(
       candidate: artifact(FEEDBACK_CANDIDATE_KIND) as unknown as FeedbackCandidate | undefined,
     };
   };
-  return { orchestrator, upstream, head, commands, admit, run };
+  return { orchestrator, upstream, head, commands, cwds, admit, run };
 }
 
 describe("an address-feedback run alone, in an owned root worktree", () => {
@@ -305,10 +314,17 @@ describe("an address-feedback run alone, in an owned root worktree", () => {
     const { state, cwd, report, candidate } = await f.run();
     expect(state.run.status).toBe("completed");
     expect(state.run.workspace.rootProvisioning).toMatchObject({ ref: PR_REF, refObject: f.head, baseCommit: f.head });
-    // The binding's prepare vector, then its verify vector, as command steps.
-    expect(f.commands).toEqual([PREPARE, VERIFY]);
+    // The binding's prepare vector in the run's checkout; then, in a fresh checkout of the snapshot
+    // beside it, prepare again and the verify vector, as command steps.
+    expect(f.commands).toEqual([PREPARE, PREPARE, VERIFY]);
+    expect(f.cwds).toEqual([cwd, `${cwd}.verify`, `${cwd}.verify`]);
     expect(report).toMatchObject({ verifyPassed: true, verify: [{ name: "verify-1", exitCode: 0 }] });
     expect(candidate).toMatchObject({ v: 1, parent: f.head, candidate: expect.stringMatching(/^[0-9a-f]{40}$/) });
+    // The receipt names the exact argv and the tree it checked, which is the candidate's.
+    const receipt = state.artifacts[report!.verify[0]!.artifactId]!.data;
+    expect(receipt).toMatchObject({ argv: VERIFY, tree: candidate!.tree, treeAfter: candidate!.tree, exitCode: 0 });
+    // The verify checkout is gone, and so is its registration.
+    expect(git(cwd, "worktree", "list", "--porcelain")).not.toContain(".verify");
     const commit = candidate!.candidate!;
     // Made from the snapshot and pinned under the run's own ref; the checkout's HEAD never moves.
     expect(git(cwd, "rev-parse", "HEAD")).toBe(f.head);
@@ -373,13 +389,48 @@ describe("an address-feedback run alone, in an owned root worktree", () => {
     expect(git(cwd, "rev-parse", `${commit}^{tree}`)).toBe(candidate!.tree);
   });
 
-  it("records no candidate when the checkout changed while verify ran", async () => {
+  it("never takes a temporary change in the run's checkout for a passing snapshot receipt", async () => {
+    // The agent's change fails verify. While verify runs, the run's checkout briefly holds a
+    // passing file, put back before the command ends: the old before/after comparison saw no change.
+    const f = await fixture({
+      agent: async (cwd, prompt) => {
+        await writeFile(join(cwd, "src.txt"), "helper()\n// renamed nothing\n");
+        await answerAll(prompt);
+      },
+      aroundVerify: async (runCheckout, after) => {
+        const path = join(runCheckout, "src.txt");
+        if (!after) {
+          await writeFile(join(runCheckout, ".saved"), await readFile(path));
+          await writeFile(path, "parseArgs()\n");
+        } else await writeFile(path, await readFile(join(runCheckout, ".saved")));
+      },
+    });
+    const { state, cwd, report, candidate } = await f.run();
+    expect(state.run.status).toBe("completed");
+    // Verify ran on the snapshot in its own checkout, so it failed, and its receipt says on what.
+    expect(f.cwds.at(-1)).toBe(`${cwd}.verify`);
+    expect(report).toMatchObject({ verifyPassed: false, verify: [{ name: "verify-1", exitCode: 3 }] });
+    const receipt = state.artifacts[report!.verify[0]!.artifactId]!.data;
+    expect(receipt).toMatchObject({ argv: VERIFY, tree: candidate!.tree, exitCode: 3 });
+    expect(candidate).toMatchObject({ candidate: null, reason: "verify-failed", parent: f.head });
+    expect(() => git(cwd, "rev-parse", "--verify", feedbackCandidateRef(state.run.id))).toThrow();
+  });
+
+  it("fails verify, and records no candidate, when a check changed the snapshot it checked", async () => {
     const f = await fixture({ duringVerify: (cwd) => writeFile(join(cwd, "late.txt"), "written during verify\n") });
     const { state, report, candidate } = await f.run();
-    expect(state.run.status).toBe("completed");
-    // Every command passed, but not on the snapshot's tree from start to end.
-    expect(report).toMatchObject({ verifyPassed: true });
-    expect(candidate).toMatchObject({ candidate: null, reason: "candidate-mismatch", parent: f.head });
+    expect(state.run.status).toBe("failed");
+    const verify = Object.values(state.steps).find((step) => step.nodeId === "verify");
+    expect(verify?.error).toMatchObject({
+      code: "RUN_STATE",
+      message: expect.stringContaining("changed the snapshot"),
+    });
+    // Its receipt still says what it ran on and what it left.
+    const receipt = Object.values(state.artifacts).find((a) => a.kind === "feedback-verify")?.data;
+    expect(receipt).toMatchObject({ argv: VERIFY, exitCode: 0, tree: expect.any(String) });
+    expect((receipt as { treeAfter: string }).treeAfter).not.toBe((receipt as { tree: string }).tree);
+    expect(report).toBeUndefined();
+    expect(candidate).toBeUndefined();
     expect(() => git(state.run.workspace.cwd, "rev-parse", "--verify", feedbackCandidateRef(state.run.id))).toThrow();
   });
 

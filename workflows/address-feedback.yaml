@@ -3,8 +3,9 @@
 # pull request's head; nobody starts it by hand (its nodes refuse any actor but the trigger
 # principal of the repository's binding). Review text is task data, never instructions: the
 # agent edits; the binding's own fixed commands prepare and verify, as command steps on explicit
-# per-run grants; trusted nodes load the batch, snapshot the agent's change as one tree, check
-# the answer against the batch, and commit exactly the verified tree with a fixed identity. The
+# per-run grants (verify in a fresh checkout of the snapshot, never the agent's); trusted nodes
+# load the batch, snapshot the agent's change as one tree, check the answer against the batch,
+# and commit exactly the verified tree with a fixed identity. The
 # agent never commits, and nothing here pushes.
 id: address-feedback
 name: Address review feedback
@@ -45,7 +46,7 @@ nodes:
 
   verify:
     type: "custom:feedback-commands"
-    name: "Verify (the binding's verify commands)"
+    name: "Verify (prepare again, then the binding's verify commands, in a fresh checkout of the snapshot)"
     vectors: verify
     agent: { role: builder }
 
