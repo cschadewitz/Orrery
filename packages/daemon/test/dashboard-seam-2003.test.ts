@@ -1,10 +1,13 @@
 /**
  * #2003: the daemon dashboard's option seam. `startDaemon` accepts `dashboard`, and mounts
  * nothing unless the incubating `daemon-dashboard` flag is on, the option was given and it lists
- * a listener. No listener is a default, and `main` is refused unless it is loopback-only. The
- * seam is tested here in front of an empty route table, so a `GET /dashboard/` the listener's
- * gate admits answers the daemon's ordinary 404 in every case; one the gate refuses gets the
- * gate's refusal and reaches no route.
+ * a listener. No listener is a default, and `main` is refused unless it is loopback-only.
+ *
+ * These tests hold the seam itself, so they stand an empty route table in for the real one
+ * (the routes behind it have tests of their own: dashboard-sessions-2006.test.ts and
+ * dashboard-static-2008.test.ts): a `GET /dashboard/` the listener's gate admits answers the
+ * daemon's ordinary 404 in every case, and one the gate refuses gets the gate's refusal and
+ * reaches no route.
  */
 import { request } from "node:http";
 import { chmod, mkdtemp, rm } from "node:fs/promises";
@@ -12,9 +15,9 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-// The seam itself: a spy in place of the route table, running an empty one, to see which
-// requests reach it. The routes behind the seam have tests of their own (the static files:
-// dashboard-static-2008.test.ts).
+// The seam itself: a spy over an empty route table, run the way the real one is, to see which
+// requests reach it. The routes behind the seam have tests of their own (the sessions:
+// dashboard-sessions-2006.test.ts; the static files: dashboard-static-2008.test.ts).
 vi.mock("../src/dashboard/routes.js", async (importOriginal) => {
   const actual = await importOriginal<typeof import("../src/dashboard/routes.js")>();
   return {
@@ -67,6 +70,8 @@ const tokenAuth = (extra: Partial<TokenAuthOptions> = {}): TokenAuthOptions => (
 });
 const on = { env: { ORRERY_INCUBATING: "daemon-dashboard" } };
 const off = { env: {} };
+/** The tailnet HTTPS name a dashboard on the ingress is configured with (#2006). */
+const INGRESS_ORIGIN = "https://daemon.example.ts.net";
 
 /** An asset source that records what it was asked for; nothing may ask yet. */
 function assetSource(): AssetSource & { asked: string[] } {
@@ -142,7 +147,7 @@ afterEach(async () => {
 });
 
 describe("dashboardMount", () => {
-  const option: DashboardOptions = { assets: assetSource(), listeners: BOTH };
+  const option: DashboardOptions = { assets: assetSource(), listeners: BOTH, ingressOrigin: INGRESS_ORIGIN };
   const listed = (listeners: DashboardOptions["listeners"], bindings: DashboardBindings) => [
     ...(dashboardMount({ ...option, listeners }, bindings, on)?.listeners ?? ["none: nothing mounted"]),
   ];
@@ -163,7 +168,7 @@ describe("dashboardMount", () => {
   });
 
   it("carries the dashboard on no listener when the option lists none: no listener is a default", () => {
-    const { listeners: _, ...unlisted } = option;
+    const { listeners: _, ingressOrigin: __, ...unlisted } = option;
     const mount = dashboardMount(unlisted, withIngress, on);
     expect([...(mount?.listeners ?? ["none: nothing mounted"])]).toEqual([]);
     expect(listed(undefined, withIngress)).toEqual([]);
@@ -230,8 +235,9 @@ describe("the route table's contract", () => {
   const mount = dashboardMount({ assets: assetSource(), listeners: ["main"] }, loopback, on)!;
   const admitted = (): DashboardRequest => ({
     mount,
+    runtime: {} as DashboardRequest["runtime"],
     listener: "main",
-    ingress: { ok: true, meta: { transport: "http", remote: "127.0.0.1" } },
+    ingress: { ok: true, meta: { transport: "dashboard", remote: "127.0.0.1" } },
     path: "/dashboard/",
     req: {} as DashboardRequest["req"],
     res: {} as DashboardRequest["res"],
@@ -299,7 +305,7 @@ describe("startDaemon with a dashboard option", () => {
       capabilities: [],
       auth: tokenAuth(auth),
       ...(host ? { host } : {}),
-      ...(dashboard ? { dashboard } : {}),
+      ...(dashboard ? { dashboard: { ingressOrigin: INGRESS_ORIGIN, ...dashboard } } : {}),
       ...(ingress ? { tailnetIngress: { socketPath: join(dir, "ingress.sock") } } : {}),
     });
     return daemon;
@@ -379,7 +385,10 @@ describe("startDaemon with a dashboard option", () => {
       await expectMounted({ url: handle.url }, "main");
       expect((await send({ url: handle.url }, "/dashboard/")).status).toBe(404);
       expect(routed.mock.calls[0]?.[0].mount.assets).toBe(assets);
-      expect(routed.mock.calls[0]?.[0].ingress).toEqual({ ok: true, meta: { transport: "http", remote: "127.0.0.1" } });
+      expect(routed.mock.calls[0]?.[0].ingress).toEqual({
+        ok: true,
+        meta: { transport: "dashboard", remote: "127.0.0.1" },
+      });
       // A path that only starts with the same letters is not the dashboard's.
       routed.mockClear();
       expect(await send({ url: handle.url }, "/dashboards")).toEqual(NOT_FOUND);
@@ -412,7 +421,7 @@ describe("startDaemon with a dashboard option", () => {
       ] as const;
       for (const [headers, path, refusal, reason] of refusals) {
         for (const method of ["GET", "POST"]) expect(await send(target, path, method, headers)).toMatchObject(refusal);
-        expect(audit.records.at(-1), reason).toMatchObject({ reason, transport: "http" });
+        expect(audit.records.at(-1), reason).toMatchObject({ reason, transport: "dashboard" });
       }
       expect(routed).not.toHaveBeenCalled();
       // The gate decides no caller for a dashboard path: no bearer credential is asked for, and
@@ -530,7 +539,7 @@ describe("startDaemon with a dashboard option", () => {
         orreryVersion: "0",
         capabilities: [],
         auth: tokenAuth({ audit }),
-        dashboard: { assets: assetSource(), listeners: ["tailnet-ingress"] },
+        dashboard: { assets: assetSource(), listeners: ["tailnet-ingress"], ingressOrigin: INGRESS_ORIGIN },
         tailnetIngress: { socketPath: join(dir, "ingress.sock"), appCapability: capability },
       });
       const target = { socketPath: daemon.ingressSocket! };
@@ -547,7 +556,7 @@ describe("startDaemon with a dashboard option", () => {
       ] as const;
       for (const [headers, path, refusal, reason] of refusals) {
         for (const method of ["GET", "POST"]) expect(await send(target, path, method, headers)).toMatchObject(refusal);
-        expect(audit.records.at(-1), reason).toMatchObject({ reason, transport: "http" });
+        expect(audit.records.at(-1), reason).toMatchObject({ reason, transport: "dashboard" });
       }
       expect(routed).not.toHaveBeenCalled();
       // What serve sends is admitted, forwarding headers and all, and reaches the empty table.
@@ -555,7 +564,7 @@ describe("startDaemon with a dashboard option", () => {
         NOT_FOUND,
       );
       expect(seen()).toEqual(["tailnet-ingress GET /dashboard/"]);
-      expect(routed.mock.calls[0]?.[0].ingress.meta).toEqual({ transport: "http", remote: "100.64.0.7" });
+      expect(routed.mock.calls[0]?.[0].ingress.meta).toEqual({ transport: "dashboard", remote: "100.64.0.7" });
     });
   });
 });

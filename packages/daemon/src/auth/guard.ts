@@ -93,7 +93,8 @@ import {
 import { RunAccess, type ResourceResolver } from "./resources.js";
 
 export interface RequestMeta {
-  transport: "http" | "socket";
+  /** `dashboard`: a browser session's request under `/dashboard/` (#2006). */
+  transport: "http" | "socket" | "dashboard";
   /** The peer address, or the client address a trusted proxy forwarded. */
   remote?: string | undefined;
 }
@@ -1015,6 +1016,31 @@ export class Authorizer {
       code,
       reason,
       ...(credentialId ? { target: { credentialId } } : {}),
+      remote: meta.remote,
+    });
+  }
+
+  /**
+   * A dashboard browser session opened or closed (#2006): the credential id, the listener and the
+   * client address. Never the credential or the cookie, which nothing here is handed.
+   */
+  dashboardSession(
+    event: "session.opened" | "session.closed",
+    principal: Principal | { id: string; credentialId: string },
+    meta: RequestMeta,
+    listener: string,
+    reason?: string,
+  ): void {
+    this.record({
+      event,
+      transport: meta.transport,
+      actor:
+        "kind" in principal
+          ? actorOf(principal)
+          : { principal: principal.id, kind: "credential", credential: principal.credentialId },
+      target: { listener },
+      outcome: "succeeded",
+      ...(reason ? { reason } : {}),
       remote: meta.remote,
     });
   }

@@ -100,6 +100,14 @@ export interface DashboardOptions {
   listeners?: readonly DashboardListener[] | undefined;
   /** Session limits; a limit left out takes its value from `DASHBOARD_SESSION_LIMITS`. */
   sessions?: Partial<DashboardSessionLimits> | undefined;
+  /**
+   * The tailnet ingress's own origin, `https://<machine>.<tailnet>.ts.net` (with `:<port>` when
+   * serve listens on another port): the tailnet HTTPS name the CLI reads from Tailscale's
+   * `CertDomains` before it prints the serve command (#2006). A browser's `Origin` and serve's
+   * `X-Forwarded-Host` must match it. Required, as an https origin, when `tailnet-ingress` is
+   * listed and open: without it the daemon does not start.
+   */
+  ingressOrigin?: string | undefined;
 }
 
 /** A dashboard that is mounted: the option, resolved against the listeners the daemon opens. */
@@ -108,6 +116,23 @@ export interface DashboardMount {
   /** The open listeners that carry the routes: listed by the caller and checked. May be empty. */
   readonly listeners: ReadonlySet<DashboardListener>;
   readonly sessions: DashboardSessionLimits;
+  /** The tailnet ingress's https origin; set whenever `tailnet-ingress` is in `listeners`. */
+  readonly ingressOrigin?: string | undefined;
+}
+
+/** `ingressOrigin` checked: an https origin and nothing more (no path, no credentials). */
+function httpsOrigin(given: string | undefined): string {
+  let parsed: URL | undefined;
+  try {
+    parsed = given === undefined ? undefined : new URL(given);
+  } catch {
+    parsed = undefined;
+  }
+  if (!parsed || parsed.protocol !== "https:" || parsed.origin !== given)
+    throw new DaemonSecurityError(
+      "the dashboard on the tailnet ingress needs ingressOrigin: its https origin, the tailnet HTTPS name",
+    );
+  return given;
 }
 
 function sessionLimits(given: Partial<DashboardSessionLimits> = {}): DashboardSessionLimits {
@@ -164,6 +189,15 @@ export function dashboardMount(
       );
     listeners.add("main");
   }
-  if (wanted.includes("tailnet-ingress") && bindings.tailnetIngress) listeners.add("tailnet-ingress");
-  return { assets: option.assets, listeners, sessions: sessionLimits(option.sessions) };
+  let ingressOrigin: string | undefined;
+  if (wanted.includes("tailnet-ingress") && bindings.tailnetIngress) {
+    ingressOrigin = httpsOrigin(option.ingressOrigin);
+    listeners.add("tailnet-ingress");
+  }
+  return {
+    assets: option.assets,
+    listeners,
+    sessions: sessionLimits(option.sessions),
+    ...(ingressOrigin ? { ingressOrigin } : {}),
+  };
 }
