@@ -106,6 +106,11 @@ create the directory. A purge rewrites a closed thread's events to `thread.redac
 time and former type, written by the daemon. No content, principal or session is left; the number,
 types and times of the events are.
 
+The coordinator's host session (#1881) keeps one empty working directory per thread under
+`private-execution/coordinator-scratch/<threadId>`; nothing is written there by Orrery and no
+store format reads it. Which earlier agent session a thread resumes is held in memory only: after
+a restart a fresh session is primed from the journal.
+
 ## Artifact (`model/artifact.ts`)
 
 | field | meaning |
