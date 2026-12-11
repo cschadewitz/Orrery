@@ -60,6 +60,19 @@ remote daemons, and a store journal added without a format change (the memory jo
   permission the underlying method needs, and the daemon executes it as that person, with an
   optional `via` naming the thread and action on the event and the audit record. A denial is a
   tool result; an undecided action expires, never into a yes.
+
+  **One exception: `memory_propose` (#1905).** A memory proposal does not become a pending action.
+  It is an audited, private, pending write to this daemon's memory journal, never an accepted
+  memory: it lands as the thread owner's own `proposed`, `inferred`, private entry, traceable to the
+  thread and the tool call that made it, that no brief, search or other reader sees and that
+  `memory.admission` never admits. Only the owner's own accept in the memory review
+  (`memory.accept`, under their own credential) makes it a memory, so that accept is the person's
+  decision and a second approval card would ask for the same decision twice. The write needs the
+  owner's current `memory.write` and the `memory.marks` opt-in, both asked again under the memory
+  journal's lock, and is bounded per turn. Fail closed: the tool is offered, and a call is written,
+  only while `coordinator.approvals.mutate` is `ask`; under `mutate: deny`, the policy that
+  disallows coordinator mutations, it is not offered and a call is refused, checked again under the
+  lock. Widening this exception to any other write, or to `mutate: deny`, needs this ADR amended.
 - **Durable, idempotent action journaling comes before any live effect.** No approved action
   reaches a method, on this daemon, a linked daemon or through the app relay, until the journal
   that records it is durable and idempotent. Its `action.*` events are written with a durable,
@@ -145,7 +158,10 @@ remote daemons, and a store journal added without a format change (the memory jo
   and store, not a surface. The MCP operator is the same surface with different authority: an
   outside agent's writes run as its credential, the coordinator's wait for a recorded approval.
   Project memory stays the long-term memory: a thread gets the brief a step gets and may later
-  search and propose, never write a linked daemon's memory. Judges, the planner and the engine's
+  search and propose (the exception above), never write a linked daemon's memory. The brief is
+  sent only if, at dispatch, the owner's credential still holds `memory.read` and the brief's
+  scope (place, private-entries rule, budget, person) is unchanged since it was composed;
+  otherwise the prompt goes without it and the journal records `memory.withheld`. Judges, the planner and the engine's
   `Orchestrator` are untouched. In peer collaboration the coordinator joins a team as the
   principal's participant through the reserved `peers.participate` grant; live delivery to a
   running agent reuses that workstream's steer-or-checkpoint module rather than a second one.

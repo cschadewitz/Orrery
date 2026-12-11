@@ -20,9 +20,12 @@
  * again inside the guarded table immediately before the handler, so a slow append, discovery or
  * read can never start the effect after it (refused there, with nothing attempted). An answer that
  * does not fit the tool's contract is recorded `unknown`, never `ok`, and never made again.
- * An answer to an input is refused when that input is a permission ask, read from this daemon's own
- * record, at the proposal and again at the call (and `inputs.answer` refuses it a third time,
- * at the receiving side, for any call that carries a coordinator `via`).
+ * An answer to an input (`respond_to_approval`, `revise_input`; #1889, `answers.ts`) is checked
+ * against the input as this daemon's own record holds it, at the proposal and again at the call: a
+ * permission ask is refused with a link to its card in Attention (and `inputs.answer` refuses it a
+ * third time, at the receiving side, for any call that carries a coordinator `via`), an "always"
+ * answer is refused, and only an input open now, on the daemon that owns its turn, unchanged since
+ * the proposal, is answered. Its action stores the input as the card shows it under `pending`.
  *
  * A call runs as the thread's owner, narrowed. `invoke` (built by `startDaemon`) calls the guarded
  * method table under the person's current credential with its permissions intersected with
@@ -57,6 +60,14 @@
  *
  * What the journal keeps of a call is a digest of its arguments and result and the identifiers they
  * named (`refs`), never the bodies.
+ *
+ * With project memory on (#1905), the gateway also offers `memory_search` and `memory_propose`
+ * (memory.ts). They are not operator tools and call no daemon method: they reach this daemon's own
+ * memory service in process, as a step's memory tools do, under the owner's current credential's
+ * `memory.read` and `memory.write` rather than the narrowed reads above. `memory_search` follows
+ * `coordinator.approvals.read`; `memory_propose`, a private pending write for a person to accept
+ * (ADR 0014's one exception to the action gate), is offered only while `coordinator.approvals.mutate`
+ * is `ask`, and is off under `deny`.
  */
 import { createHash } from "node:crypto";
 import { z } from "zod";
@@ -73,8 +84,24 @@ import {
   type OperatorToolDefinition,
 } from "@orrery/protocol";
 import { OPERATIONS } from "../auth/operations.js";
+import {
+  agentArgs,
+  alwaysRefusal,
+  answersInput,
+  checkAnswer,
+  COORDINATOR_PENDING_KEY,
+  sameInput,
+  withSnapshot,
+  type AnswerRefusal,
+} from "./answers.js";
 import type { Permission } from "../auth/principal.js";
 import { OPERATOR_COLLECTION_PERMISSIONS } from "../operator-read-model.js";
+import {
+  isCoordinatorMemoryTool,
+  type CoordinatorMemory,
+  type CoordinatorMemoryCall,
+  type CoordinatorMemoryPolicy,
+} from "./memory.js";
 
 /**
  * The permissions a coordinator's read runs with, at most (intersected with the person's): runs,
@@ -234,10 +261,13 @@ export type CoordinatorInvoke = (actor: MutationActor, method: string, params: u
 
 export interface CoordinatorApprovals {
   read: "allow" | "deny";
-  /** Each side-effect class: offered as an action (`ask`) or not at all (`deny`). Absent: `deny`. */
-  message?: "ask" | "deny";
-  mutate?: "ask" | "deny";
-  run?: "ask" | "deny";
+  /**
+   * Each side-effect class: offered as an action (`ask`) or not at all (`deny`). Absent: `deny`.
+   * The memory tools (#1905) read an unset `mutate` as the config default, `ask`.
+   */
+  message?: "ask" | "deny" | undefined;
+  mutate?: "ask" | "deny" | undefined;
+  run?: "ask" | "deny" | undefined;
 }
 
 /**
@@ -253,6 +283,8 @@ export interface CoordinatorGatewayOptions {
   current?: CoordinatorAuthorityCheck;
   /** The `coordinator.approvals` in force; `read: allow` and no actions when unset. */
   approvals?: () => CoordinatorApprovals | undefined;
+  /** This daemon's project memory for the coordinator (#1905); absent with `project-memory` off. */
+  memory?: CoordinatorMemory | undefined;
   /** Absent: no tool that changes anything is offered. */
   mayAct?: CoordinatorActAuthority;
   /** Absent: no approved call can be made. */
@@ -265,6 +297,11 @@ export interface GatedCall {
   tool: string;
   effect: "message" | "mutate" | "run";
   method: string;
+  /**
+   * The arguments the action stores and the person approves, when they are more than the agent's
+   * call: an answer's carry the input it answers under `pending` (#1889). Absent: the call's own.
+   */
+  args?: Record<string, unknown>;
 }
 
 /**
@@ -299,7 +336,10 @@ export interface GatewayAnswer {
   resultDigest?: string;
   /** The identifiers the answer named. */
   refs: string[];
-  /** For `ok`: the method the result was read through, whose authority is asked again at delivery. */
+  /**
+   * For `ok`: the method the result was read through, whose authority is asked again at delivery.
+   * For a memory tool, the tool's name (its permission is asked again instead).
+   */
   method?: string;
   /**
    * Which authority the delivery check asks of `method`: `read` (the person narrowed to the
@@ -331,20 +371,6 @@ function modelInput(tool: OperatorToolDefinition): z.ZodType<object> {
 
 function takesRetry(tool: OperatorToolDefinition): boolean {
   return tool.effect !== "read" && tool.input instanceof z.ZodObject && "retry" in tool.input.shape;
-}
-
-/** What the permission-ask check reads of `inputs.list`: each open input's id and kind, nothing else. */
-const OPEN_INPUT_KINDS = z.object({ inputs: z.array(z.object({ id: z.string(), kind: z.string() })) });
-
-/** The run and input an answer names, for the permission-ask check. */
-function answerTarget(args: object): { runId: string; requestId: string } | undefined {
-  const decision = (args as { decision?: { lifetime?: unknown; live?: unknown; runId?: unknown; requestId?: unknown } })
-    .decision;
-  const target = (decision?.lifetime === "live" ? decision.live : decision) as
-    { runId?: unknown; requestId?: unknown } | undefined;
-  return typeof target?.runId === "string" && typeof target.requestId === "string"
-    ? { runId: target.runId, requestId: target.requestId }
-    : undefined;
 }
 
 /**
@@ -462,6 +488,16 @@ export class CoordinatorGateway {
     return (this.options.approvals?.()?.read ?? "allow") === "allow";
   }
 
+  /** The `coordinator.approvals` policy as the memory tools read it, asked afresh at each check. */
+  private memoryPolicy(): CoordinatorMemoryPolicy {
+    const approvals = this.options.approvals?.();
+    return {
+      reads: (approvals?.read ?? "allow") === "allow",
+      // Fail closed: only the `ask` policy (the default) lets a coordinator propose a change.
+      mutations: (approvals?.mutate ?? "ask") === "ask",
+    };
+  }
+
   /** Whether the approvals in force offer `effect` as an action: only an explicit `ask`. */
   private asks(effect: "message" | "mutate" | "run"): boolean {
     return this.options.approvals?.()?.[effect] === "ask";
@@ -538,21 +574,18 @@ export class CoordinatorGateway {
   }
 
   /**
-   * Whether the input an answer names is a permission ask, from this daemon's own record, read as the
-   * owner. Fails closed: a read that does not answer counts as one.
+   * The input an answer or revision names, read from this daemon's own record as `actor` and checked
+   * (see `answers.ts`): the snapshot an action stores, or why the coordinator may not answer it.
    */
-  private async permissionAsk(actor: MutationActor, args: object): Promise<boolean> {
-    const target = answerTarget(args);
-    if (!target) return true;
-    try {
-      const listed = OPEN_INPUT_KINDS.safeParse(
-        await this.options.invoke(actor, "inputs.list", { runId: target.runId, kind: ["permission"] }),
-      );
-      if (!listed.success) return true;
-      return listed.data.inputs.some((input) => input.kind === "permission" && input.id === target.requestId);
-    } catch {
-      return true;
-    }
+  private async inputFor(actor: MutationActor, tool: OperatorToolDefinition, parsed: object, instanceId: string) {
+    return checkAnswer({
+      operation: tool.operation,
+      parsed,
+      lookup: (runId) => this.options.invoke(actor, "inputs.list", { runId }),
+      instanceId,
+      digest: coordinatorDigest,
+      json: stableJson,
+    });
   }
 
   /**
@@ -593,21 +626,48 @@ export class CoordinatorGateway {
 
   /**
    * Whether `actor`'s credential is still in force and, narrowed, may still call `method`: asked
-   * again when a result is about to be handed to the agent. True when no check is configured.
+   * again when a result is about to be handed to the agent. True when no check is configured. A
+   * memory tool asks project memory's own check; `act` (a covered draft call, #1891) asks the
+   * person's authority to act on `method`.
    */
   holds(actor: MutationActor, method: string, authority: "read" | "act" = "read"): boolean {
+    if (isCoordinatorMemoryTool(method)) return this.options.memory?.holds(actor, method) ?? false;
     if (authority === "act") return this.options.mayAct?.(actor, method) ?? false;
     return this.options.current ? this.options.current(actor, method) : true;
   }
 
   /** The tools `actor`'s coordinator is offered now. */
   async list(actor: MutationActor): Promise<CoordinatorToolView[]> {
-    return this.offered(await this.discover(actor), actor).map((tool) => ({
+    const tools: CoordinatorToolView[] = this.offered(await this.discover(actor), actor).map((tool) => ({
       name: tool.name,
       description: tool.description,
       effect: tool.effect,
       inputSchema: { ...z.toJSONSchema(modelInput(tool), { io: "input", unrepresentable: "any" }), type: "object" },
     }));
+    return [...tools, ...(this.options.memory?.tools(actor, this.memoryPolicy()) ?? [])];
+  }
+
+  /** One memory tool call (#1905), with what the journal keeps of it. */
+  private async memoryCall(
+    actor: MutationActor,
+    name: Parameters<CoordinatorMemory["call"]>[1],
+    args: unknown,
+    call: CoordinatorMemoryCall | undefined,
+  ): Promise<GatewayAnswer> {
+    const memory = this.options.memory;
+    if (!memory)
+      return { outcome: "denied", code: "NOT_SUPPORTED", message: `the coordinator offers no tool ${name}`, refs: [] };
+    if (Buffer.byteLength(JSON.stringify(args ?? {})) > MAX_ARGS_BYTES)
+      return { outcome: "error", code: "PROTOCOL_MESSAGE", message: "the arguments exceed 64 KiB", refs: [] };
+    const answer = await memory.call(actor, name, args, call, () => this.memoryPolicy());
+    if (answer.outcome !== "ok") return { ...answer, refs: answer.refs ?? [] };
+    return {
+      outcome: "ok",
+      result: answer.result,
+      resultDigest: coordinatorDigest(answer.result),
+      refs: answer.refs.filter((ref) => REF.test(ref)).slice(0, COORDINATOR_REFS_MAX),
+      method: name,
+    };
   }
 
   /**
@@ -619,7 +679,10 @@ export class CoordinatorGateway {
     name: string,
     args: unknown,
     scope?: CoordinatorCallScope,
+    /** The journaled call this is, for a tool that writes (`memory_propose`). */
+    context?: CoordinatorMemoryCall,
   ): Promise<GatewayAnswer | GatedCall> {
+    if (isCoordinatorMemoryTool(name)) return this.memoryCall(actor, name, args, context);
     const refuse = (outcome: "error" | "denied", code: string, message: string): GatewayAnswer => ({
       outcome,
       code,
@@ -637,19 +700,18 @@ export class CoordinatorGateway {
         );
       if (Buffer.byteLength(JSON.stringify(args ?? {})) > MAX_ARGS_BYTES)
         return refuse("error", "PROTOCOL_MESSAGE", "the arguments exceed 64 KiB");
+      // "Always" is refused by name, before the schema would only call the field unknown (#1889).
+      const always = answersInput(tool) ? alwaysRefusal(args) : undefined;
+      if (always) return { outcome: "denied", code: always.code, message: always.message, refs: [] };
+      // The input an answer carries is the daemon's to read, never the agent's to supply.
+      if (answersInput(tool) && args && typeof args === "object" && Object.hasOwn(args, COORDINATOR_PENDING_KEY))
+        return refuse("error", "PROTOCOL_MESSAGE", "invalid arguments; consult this tool's input schema");
       const parsed = modelInput(tool).safeParse(args ?? {});
       if (!parsed.success)
         return refuse("error", "PROTOCOL_MESSAGE", "invalid arguments; consult this tool's input schema");
       if (tool.effect !== "read") {
         if (!args || typeof args !== "object" || Array.isArray(args))
           return refuse("error", "PROTOCOL_MESSAGE", "an action's arguments are an object");
-        // The coordinator never answers a permission ask: not even proposed.
-        if (tool.operation === "answer" && (await this.permissionAsk(actor, parsed.data)))
-          return refuse(
-            "denied",
-            "AUTH_FORBIDDEN",
-            "the coordinator never answers a permission ask; answer it in Orrery",
-          );
         if (tool.draftApproval) {
           const covered = await this.coveredDraftCall(actor, tool, parsed.data, scope);
           if (covered) return covered;
@@ -660,7 +722,20 @@ export class CoordinatorGateway {
               "no approved draft of this workflow in this thread, or the draft was discarded or replaced since: open_workflow_draft (or create_workflow_draft) asks the person first",
             );
         }
-        return { outcome: "gated", tool: tool.name, effect: tool.effect, method: tool.method };
+        if (!answersInput(tool)) return { outcome: "gated", tool: tool.name, effect: tool.effect, method: tool.method };
+        // An answer carries the person's own choice (#1889): never "always", never a permission ask,
+        // only an input open now on this daemon; the action stores the input as the card shows it.
+        const refusal = (r: AnswerRefusal): GatewayAnswer => ({
+          outcome: "denied",
+          code: r.code,
+          message: r.message,
+          refs: r.link !== undefined && REF.test(r.link) ? [r.link] : [],
+        });
+        const checked = await this.inputFor(actor, tool, parsed.data, discovery.target.instanceId);
+        if ("refusal" in checked) return refusal(checked.refusal);
+        const stored = withSnapshot(args as Record<string, unknown>, checked.snapshot);
+        if ("refusal" in stored) return refusal(stored.refusal);
+        return { outcome: "gated", tool: tool.name, effect: tool.effect, method: tool.method, args: stored.args };
       }
       const input = {
         ...parsed.data,
@@ -863,6 +938,10 @@ export class CoordinatorGateway {
       code,
       message,
     });
+    const refusedFor = (r: AnswerRefusal): ExecutedAnswer => ({
+      ...refused(r.code, r.message),
+      refs: r.link !== undefined && REF.test(r.link) ? [r.link] : [],
+    });
     const execute = this.options.execute;
     if (!execute) return refused("NOT_SUPPORTED", "this daemon makes no coordinator calls");
     let made = false;
@@ -874,10 +953,23 @@ export class CoordinatorGateway {
       );
       if (!tool || !discovery)
         return refused("AUTH_FORBIDDEN", "the approver may no longer make this call, or it is no longer offered");
-      const parsed = modelInput(tool).safeParse(args ?? {});
+      const record = args && typeof args === "object" && !Array.isArray(args) ? (args as Record<string, unknown>) : {};
+      // The agent's call: for an answer, without the daemon's snapshot of the input it answers.
+      const call = answersInput(tool) ? agentArgs(record) : record;
+      const always = answersInput(tool) ? alwaysRefusal(call) : undefined;
+      if (always) return refusedFor(always);
+      const parsed = modelInput(tool).safeParse(call);
       if (!parsed.success) return refused("PROTOCOL_MESSAGE", "the approved arguments no longer fit the tool");
-      if (tool.operation === "answer" && (await this.permissionAsk(approver, parsed.data)))
-        return refused("AUTH_FORBIDDEN", "the coordinator never answers a permission ask");
+      if (answersInput(tool)) {
+        // Every check of the proposal again, against the input as it stands now, and the input the
+        // person approved must be that input: a changed, re-asked or closed one is never answered.
+        const checked = await this.inputFor(approver, tool, parsed.data, discovery.target.instanceId);
+        if ("refusal" in checked) return refusedFor(checked.refusal);
+        if (!Object.hasOwn(record, COORDINATOR_PENDING_KEY))
+          return refused("NOT_EXECUTABLE", "the approved answer carries no input; nothing was answered");
+        const changed = sameInput(record[COORDINATOR_PENDING_KEY], checked.snapshot, coordinatorDigest);
+        if (changed) return refusedFor(changed);
+      }
       const input = {
         ...parsed.data,
         ...(takesTarget(tool) ? { target: discovery.target } : {}),
