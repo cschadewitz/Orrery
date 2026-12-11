@@ -420,7 +420,7 @@ that moment, before it is written to the socket:
 | `plan.changed`                                                                                 | `plan.read`, and the plan in the plan scope            |
 | `workflows.changed`                                                                            | `workflows.read`, and the workflow in scope            |
 | `memory.changed`                                                                               | `memory.read`, and the change touched a shared entry or the caller's own (only with the `project-memory` flag on) |
-| `dashboard.invalidated`                                                                        | Sent only after `dashboard.watch`, never by `subscribe`. Each one stands for a notification above and needs what that one needs: `runs.read` and the run visible, or `agents.read` (only with the `daemon-dashboard` flag on) |
+| `dashboard.invalidated`                                                                        | Sent only after `dashboard.watch` or on a dashboard session's event stream, never by `subscribe`. Each one stands for a notification above and needs what that one needs: `runs.read` and the run visible, or `agents.read` (only with the `daemon-dashboard` flag on) |
 | anything else                                                                                  | withheld                                               |
 
 `dashboard.invalidated` (incubating `daemon-dashboard` flag, #2007) is the one notification a
@@ -558,6 +558,23 @@ applies at once.
   answers: a read still pending at sign-out, revocation or expiry is withheld (`AUTH_INVALID`),
   and one whose grant narrowed while it ran is withheld (`AUTH_FORBIDDEN`) while the session
   lives on.
+- `GET /dashboard/api/events` (#2007) is the session's event stream: `text/event-stream`, one
+  `dashboard.invalidated` event per invalidation, exactly the params `dashboard.watch` sends a
+  bearer connection and under the same checks, made for the session's principal immediately
+  before each event is written. It names what to reread and carries none of it; the page
+  rereads through `POST /dashboard/api/rpc`, so the stream shows nothing the allowlist above
+  does not. It is a route, not a method: it adds nothing to that allowlist, and `subscribe`,
+  `unsubscribe` and `dashboard.watch` stay `AUTH_FORBIDDEN` for a session. It passes the same
+  gate as every API request (the listener's transport rules, `X-Orrery-Dashboard: 1`, the
+  fetch-metadata and `Origin` checks, then the cookie), so a page reads it with `fetch`, not
+  `EventSource`. The session and its credential are read again before every event and on the
+  revalidation interval (5 seconds): sign-out, expiry or revocation ends the response with
+  nothing more written, and a grant that changed gets one `session` event and then the end. A
+  session holds 4 streams; a fifth is refused with 429 `WATCH_LIMITED` before anything is
+  written, and the refusal is audited. A comment is written every 15 seconds so a dropped
+  connection is noticed, the response is sent unbuffered (`Cache-Control: no-store,
+  no-transform`), and a reader more than 64 KiB behind is ended. Nothing is replayed: a page
+  that connects again rereads.
 - `/rpc` and `/socket` never read the cookie.
 - Each listener keeps its transport rules (loopback `Host`, no undeclared proxy, no Funnel, no
   credential in a URL). On the tailnet ingress, where `tailscale serve` sends `Host: localhost`,

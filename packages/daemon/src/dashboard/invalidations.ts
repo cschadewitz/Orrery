@@ -197,7 +197,7 @@ export interface DashboardWatch {
 }
 
 /** Which limit refused a watch. */
-export type WatchRefusal = DashboardWatchLimitDetails["limit"];
+export type WatchRefusal = Exclude<DashboardWatchLimitDetails["limit"], "session">;
 
 /** What a caller is, for telling whether its grants moved: the facade's own definition of authority. */
 const grantsOf = (principal: Principal): string =>

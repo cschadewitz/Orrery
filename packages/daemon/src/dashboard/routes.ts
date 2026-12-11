@@ -15,6 +15,10 @@
  *   the daemon's guarded method table as the session's principal, after the read-only clamp
  *   (`DASHBOARD_METHODS`: `dashboard.session` and `dashboard.overview`). Nothing else of the
  *   table is reachable from a browser.
+ * - `GET /dashboard/api/events` (#2007): server-sent events for a session, carrying
+ *   `dashboard.invalidated` and nothing else (`events.ts`). It names what the page should reread
+ *   through the rpc route; it is no second way to read. The raw `subscribe` stream stays where
+ *   it was, on `/socket`, which never reads the cookie.
  *
  * Any other path under `/dashboard/api/` falls through to the daemon's ordinary 404. `/rpc` and
  * `/socket` never read the cookie, so a session is no credential there. Every response under
@@ -38,7 +42,12 @@
  *    cannot be registered: the type requires one and `routeDashboard` refuses to run one without.
  */
 import type { IncomingMessage, ServerResponse } from "node:http";
-import type { ResponseMessage } from "@orrery/protocol";
+import {
+  DASHBOARD_EVENTS_PATH,
+  DASHBOARD_WATCH_LIMITED,
+  type DashboardWatchLimitDetails,
+  type ResponseMessage,
+} from "@orrery/protocol";
 import type { CredentialStore } from "../auth/credentials.js";
 import { authForbidden, type AuthFailureCode } from "../auth/errors.js";
 import type { Authorizer, RequestMeta } from "../auth/guard.js";
@@ -54,6 +63,7 @@ import {
   sessionCookie,
   type GateRefusal,
 } from "./gate.js";
+import type { DashboardEventStreams } from "./events.js";
 import { isDashboardMethod } from "./methods.js";
 import type { DashboardListener, DashboardMount } from "./options.js";
 import type { DashboardSession, DashboardSessions, SignInLimiter } from "./sessions.js";
@@ -69,6 +79,11 @@ export interface DashboardRuntime {
   readonly signIns: SignInLimiter;
   readonly credentials: CredentialStore;
   readonly authorizer: Authorizer;
+  /**
+   * The event streams (#2007), on a daemon that mounts the read facade. Absent: the events path
+   * is no route, and answers the ordinary 404.
+   */
+  readonly streams?: DashboardEventStreams | undefined;
   /**
    * Run one request envelope through the daemon's guarded method table with `principal` bound,
    * as `/rpc` does. `clamp` runs first, once the envelope parses and before the operation check
@@ -377,8 +392,85 @@ function stillCurrent(request: DashboardRequest, before: { principal: Principal;
   return false;
 }
 
+/**
+ * `GET /dashboard/api/events`: the session's stream of invalidations (`events.ts`). The same
+ * guard as the rpc route: the listener's `Host` rule, the cross-site checks (the custom header
+ * included, so a page reads the stream with `fetch` and an `EventSource` from another site
+ * cannot open one) and the session with its credential re-read.
+ */
+const events: DashboardRoute = {
+  matches: ({ req, path, runtime }) =>
+    runtime.streams !== undefined && req.method === "GET" && path === DASHBOARD_EVENTS_PATH,
+  guard: (request) => apiGuard(request) && signedIn(request) !== undefined,
+  handle: (request) => {
+    const { runtime, req, res, listener } = request;
+    const meta = request.ingress.meta;
+    req.resume();
+    const signed = signedIn(request);
+    if (!signed || !runtime.streams) return;
+    const { session, value } = signed;
+    const opened = runtime.streams.start({
+      session,
+      principal: signed.principal,
+      // Asked before every frame and on the revalidation interval. It never touches the
+      // session, so a stream left open does not keep it from going idle.
+      current: () => {
+        if (!runtime.sessions.alive(session)) return undefined;
+        const check = runtime.credentials.current(session.credentialId);
+        if (check.ok) return check.principal;
+        // As on any request: a credential that lapsed ends the session it made.
+        if (runtime.sessions.close(value))
+          runtime.authorizer.dashboardSession(
+            "session.closed",
+            { id: session.principal, credentialId: session.credentialId },
+            meta,
+            listener,
+            `credential-${check.reason}`,
+          );
+        return undefined;
+      },
+      sink: {
+        begin: () => {
+          res.writeHead(200, {
+            ...DASHBOARD_HEADERS,
+            "content-type": "text/event-stream; charset=utf-8",
+            // Nothing between the daemon and the page may hold an event back or rewrite it.
+            "cache-control": "no-store, no-transform",
+            "x-accel-buffering": "no",
+          });
+          res.flushHeaders();
+        },
+        write: (chunk) => res.write(chunk),
+        end: () => res.end(),
+        get writableLength() {
+          return res.writableLength;
+        },
+      },
+    });
+    if (!opened.ok) {
+      const details: DashboardWatchLimitDetails = { retryable: true, limit: opened.limit };
+      runtime.authorizer.deny(
+        signed.principal,
+        meta,
+        "dashboard.events",
+        undefined,
+        DASHBOARD_WATCH_LIMITED,
+        `dashboard-streams-${opened.limit}`,
+      );
+      return sendDashboardJson(res, 429, {
+        kind: "response",
+        id: 0,
+        ok: false,
+        error: { code: DASHBOARD_WATCH_LIMITED, message: "too many dashboard event streams", details },
+      });
+    }
+    // The browser went away, or the response ended: give the stream's place back.
+    res.on("close", () => opened.stream.close());
+  },
+};
+
 /** Tried in order; the first that `matches` takes the request. */
-const ROUTES: readonly DashboardRoute[] = [signIn, whoIs, signOut, rpc, STATIC_ROUTE];
+const ROUTES: readonly DashboardRoute[] = [signIn, whoIs, signOut, rpc, events, STATIC_ROUTE];
 
 /** Whether `path` (no query string) belongs to the dashboard. */
 export function isDashboardPath(path: string): boolean {

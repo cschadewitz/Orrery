@@ -1829,7 +1829,35 @@ decode an invalidation rereads everything.
 
 **Limits.** 16 watches for one credential and 128 for a daemon, counted in memory. Past either
 the answer is the error `WATCH_LIMITED` with `details: { retryable: true, limit: "credential" |
-"daemon" }` and no watch is started.
+"daemon" }` and no watch is started. A browser session's event stream counts against both, and
+has a limit of its own, `"session"`: 4 streams.
+
+**A browser session reads the same thing as an event stream.** A page signed in with the
+dashboard's cookie cannot open the socket, so the daemon offers it `GET /dashboard/api/events`
+(`DASHBOARD_EVENTS_PATH`): a `text/event-stream` response, behind the same gate as the
+dashboard's other API routes.
+
+```
+: open
+
+event: dashboard.invalidated
+data: {"collection":"runs","runId":"run-1","seq":41,"reason":"changed"}
+
+: hb
+```
+
+Each event is named `dashboard.invalidated` and its one `data` line is the params above, with
+the same checks, coalescing and limits. A comment arrives when the stream opens and at least
+every 15 seconds (`DASHBOARD_EVENTS_HEARTBEAT_MS`); a page that reads nothing for a few of those
+takes the stream as dropped. `dashboardEventDecoder()` reads the response text as it arrives,
+cut anywhere, and answers `{ kind: "invalidated", params }` for an event of this contract and
+`{ kind: "unreadable" }` for anything else (another event name, `data` that is not JSON, params
+the contract refuses, an event over 4096 characters). There is no event id and no
+`Last-Event-ID`: nothing is replayed. So a page rereads what it shows when the stream opens,
+when it opens again after a drop, and on `unreadable`. The response ends, with nothing more
+written, when the session or its credential ends; after a `session` event it ends too, and the
+page rereads and asks again. A fifth stream on one session answers 429 with the `WATCH_LIMITED`
+error and `limit: "session"`.
 
 ## Template authoring — `templates.*`
 
