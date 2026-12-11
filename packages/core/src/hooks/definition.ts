@@ -149,7 +149,10 @@ export const HookDefinitionSchema = z
       )
       .optional(),
     enabled: z.boolean().optional(),
-    /** `tool.pre` only: refuse a session whose route cannot show this hook every tool call. */
+    /**
+     * `tool.pre` only: refuse a session unless its configuration shows this hook every class of tool
+     * call or proves the class absent (`TOOL_CALL_CLASSES` in `@orrery/agents`; docs/hooks.md).
+     */
     coverage: z.literal("required").optional(),
   })
   .superRefine((hook, ctx) => {

@@ -28,6 +28,7 @@ import {
   type JudgedDecision,
   type Logger,
   type ConfiguredPermissionPolicy,
+  type PermissionExplanation,
   type PermissionPolicy,
   type SecretsConfig,
   type SessionConfigOption,
@@ -85,9 +86,11 @@ import {
   protectedPathFor,
   permissionRuleRecord,
   resolvePermission,
+  withHooks,
   type PermissionRuleRecord,
   type ProtectedPaths,
 } from "./permissions.js";
+import { gateToolPre, type ToolHooks, type ToolPreGated } from "./tool-hooks.js";
 import {
   summarizeUpdate,
   withStartupTermination,
@@ -296,6 +299,13 @@ export interface OpenSessionOptions {
    * callbacks are decided by the typed rules.
    */
   judgePermission?: JudgePermission;
+  /**
+   * The owner's `tool.pre` and `permission.request` hooks (#1939, incubating flag `hooks`): asked
+   * after the policy and the judge, only to make a decision stricter. On this route they see the
+   * agent's permission asks, Orrery's file gate and the MCP relay; a call the agent runs without
+   * asking Orrery is not shown to them (docs/agent-hook-coverage.md).
+   */
+  toolHooks?: ToolHooks | undefined;
   /**
    * The experimental classes (#701 per-kind switches), each its own judge with its own disclosure
    * grant, and each used only alongside `judgePermission`:
@@ -721,7 +731,31 @@ async function openPlanned(
     const explained = explain(policy);
     const decision = explained.decision;
     const rule = permissionRuleRecord(explained);
-    if (decision === "allow") {
+    /** The file's own id for this operation: the hooks and the ask both name it. */
+    const fsCallId = `orrery-fs-${randomUUID()}`;
+    /** The owner's `tool.pre` hooks (#1939), after the policy and any judge; only ever stricter. */
+    let hooked: ToolPreGated | undefined;
+    const hookGate = async (decided: PermissionExplanation) =>
+      gateToolPre(
+        opts.toolHooks,
+        decided,
+        {
+          call: { sessionId: acpSessionId, toolCall: fsToolCall(resolved ?? path, access, fsCallId), options: [] },
+          toolCallId: fsCallId,
+        },
+        turn.abort.signal,
+      );
+    if (decision === "allow" && opts.toolHooks) {
+      hooked = await hookGate(explained);
+      if (!live()) return refuse("turn-ended", "the turn ended while the file request was decided", rule);
+      if (hooked.explained.decision === "deny")
+        return refuse(
+          hooked.failed ? "deny:hook-failed" : "deny:hook",
+          "not allowed: an owner's hook denies it",
+          withHooks(rule, hooked.hooks),
+        );
+    }
+    if (decision === "allow" && hooked?.explained.decision !== "ask") {
       record("allow", rule);
       // A rule's allow holds only while the policy still allows it.
       return {
@@ -732,14 +766,21 @@ async function openPlanned(
         stillAllowed: (now) => explain(now).decision === "allow",
       };
     }
-    if (decision !== "ask") return refuse(decision, `not allowed: ${decision}`, rule);
+    if (decision !== "ask" && hooked?.explained.decision !== "ask")
+      return refuse(decision, `not allowed: ${decision}`, rule);
     let advice: JudgedDecision | undefined;
     // A plain-language rule may allow a read Orrery performs itself (#701): this one read, once. Only for a path that
     // is the file it reaches (no link), so the file the judge is shown is the one decided and read.
     // The judge is shown the file the I/O is bound to, by identity, and the read opens that file and checks it again
     // on the descriptor (`readBound`): so the file judged and the file read are one (#701 activation review). With
     // no binding to an existing file (a remote host), no read is judged.
-    if (access === "read" && judgedRead && binding?.exists === true && (resolved === undefined || resolved === path)) {
+    if (
+      hooked === undefined &&
+      access === "read" &&
+      judgedRead &&
+      binding?.exists === true &&
+      (resolved === undefined || resolved === path)
+    ) {
       // One canonical request for every policy check of this read, at decision and at I/O: the one the file gate's
       // own typed check uses (`explainFsCall`). The label the provider sees is the lane's own, made separately from
       // the verified workspace-relative path, so the judge never sees the absolute one.
@@ -751,6 +792,26 @@ async function openPlanned(
       const lane = await judgedRead(policy, canonical, evalScope, turn.abort.signal, [binding.identity]);
       if (!live()) return refuse("turn-ended", "the turn ended while the file request was judged", rule);
       if (
+        lane.decision === "allow" &&
+        lane.basis === "judged" &&
+        lane.judged?.ruleId !== undefined &&
+        lane.judged.ruleRevision !== undefined
+      ) {
+        const judgedRule = permissionRuleRecord(lane);
+        // The judge's allow is still shown to the owner's hooks (#1939), which may only tighten it.
+        if (opts.toolHooks) {
+          hooked = await hookGate(lane);
+          if (!live()) return refuse("turn-ended", "the turn ended while the file request was decided", rule);
+          if (hooked.explained.decision === "deny")
+            return refuse(
+              hooked.failed ? "deny:hook-failed" : "deny:hook",
+              "not allowed: an owner's hook denies it",
+              withHooks(judgedRule, hooked.hooks),
+            );
+        }
+      }
+      if (
+        hooked?.explained.decision !== "ask" &&
         lane.decision === "allow" &&
         lane.basis === "judged" &&
         lane.judged?.ruleId !== undefined &&
@@ -804,7 +865,7 @@ async function openPlanned(
     const asked = await resolvePermission(policy, {
       request: {
         sessionId: acpSessionId,
-        toolCall: fsToolCall(resolved ?? path, access, `orrery-fs-${randomUUID()}`),
+        toolCall: fsToolCall(resolved ?? path, access, fsCallId),
         options: [
           { optionId: "allow", name: "Allow once", kind: "allow_once" },
           { optionId: "reject", name: "Reject", kind: "reject_once" },
@@ -814,9 +875,13 @@ async function openPlanned(
       // The recommendation goes with the ask, so the person sees it where they answer (#701).
       ...askThrough(turn, invocation, advice),
       scope: evalScope,
+      // The hooks' answer when they were already asked about this operation; otherwise they are asked there (#1939).
+      ...(opts.toolHooks ? { toolHooks: opts.toolHooks } : {}),
+      ...(hooked ? { toolPre: hooked } : {}),
     });
     // Only a person's one-time allow for this very operation.
-    if (asked.decision !== "ask:allow_once") return refuse(asked.decision, `not allowed: ${asked.decision}`, rule);
+    if (asked.decision !== "ask:allow_once")
+      return refuse(asked.decision, `not allowed: ${asked.decision}`, asked.rule ?? rule);
     // The wait may have been long: read the policy again, and the turn must still be live.
     const after = explain(await policyForAsk());
     if (after.decision === "deny")
@@ -1086,14 +1151,44 @@ async function openPlanned(
     const policy = await policyForAsk();
     if (!live()) return refuse("turn-ended", "the turn ended before the tool call was decided");
     const decision = decide(policy);
+    /** The relayed call's own id for this request: the hooks and the ask both name it. */
+    const mcpCallId = `orrery-mcp-${randomUUID()}`;
+    /** The owner's `tool.pre` hooks (#1939), after the policy and any judge; only ever stricter. */
+    let hooked: ToolPreGated | undefined;
+    const hookGate = async (decided: PermissionExplanation): Promise<"deny" | "ask" | "allow"> => {
+      hooked = await gateToolPre(
+        opts.toolHooks,
+        decided,
+        { call: { sessionId: acpSessionId, toolCall: toolCall(mcpCallId), options: [] }, toolCallId: mcpCallId },
+        AbortSignal.any([turn.abort.signal, request]),
+      );
+      if (!live()) refuse("turn-ended", "the turn ended before the tool call was decided");
+      if (hooked.explained.decision === "deny") {
+        opts.onPermission?.({
+          title,
+          decision: `mcp:${hooked.failed ? "deny:hook-failed" : "deny:hook"}`,
+          rule: withHooks(permissionRuleRecord(hooked.explained), hooked.hooks),
+        });
+        throw new Error("an owner's hook denies it");
+      }
+      return hooked.explained.decision;
+    };
     if (decision === "allow") {
-      record(title, "allow");
-      return gate;
+      const explained = explainPermission(
+        policy,
+        { sessionId: acpSessionId, toolCall: toolCall(""), options: [] },
+        evalScope,
+      );
+      if (!opts.toolHooks || (await hookGate(explained)) === "allow") {
+        record(title, "allow");
+        return gate;
+      }
     }
-    if (decision !== "ask") return refuse(decision, `Orrery's policy says ${decision}`);
+    if (decision !== "ask" && hooked?.explained.decision !== "ask")
+      return refuse(decision, `Orrery's policy says ${decision}`);
     // The experimental MCP class (#701): a judged rule naming this exact tool may allow this one call, once.
     let notAllowed: JudgedDecision | undefined;
-    if (judgedMcp) {
+    if (judgedMcp && hooked === undefined) {
       const ask = { sessionId: acpSessionId, toolCall: toolCall(""), options: [] };
       const lane = judgedMcpLane({
         judge: judgedMcp,
@@ -1106,15 +1201,17 @@ async function openPlanned(
         { server: call.server, tool: call.tool, arguments: call.arguments, request: ask, ctx: evalScope },
         AbortSignal.any([turn.abort.signal, request]),
       );
-      if (outcome.allowed) {
+      const judgedAllow: PermissionExplanation = { decision: "allow", basis: "judged", judged: outcome.judged };
+      // The judge's allow is still shown to the owner's hooks (#1939), which may only tighten it.
+      if (outcome.allowed && (!opts.toolHooks || (await hookGate(judgedAllow)) === "allow")) {
         if (!live()) return refuse("judged:turn-ended", "the turn ended while the tool call was judged");
-        record(title, "judged", permissionRuleRecord({ decision: "allow", basis: "judged", judged: outcome.judged }));
+        record(title, "judged", permissionRuleRecord(judgedAllow));
         grantedBy = "judged";
         stillCovered = outcome.stillCovered;
         return gate;
       }
       notAllowed = outcome.judged;
-      if (outcome.judged)
+      if (outcome.judged && !outcome.allowed)
         record(
           title,
           "judged:not-allowed",
@@ -1132,7 +1229,7 @@ async function openPlanned(
     const asked = await resolvePermission(policy, {
       request: {
         sessionId: acpSessionId,
-        toolCall: toolCall(`orrery-mcp-${randomUUID()}`),
+        toolCall: toolCall(mcpCallId),
         options: [
           { optionId: "allow", name: "Allow once", kind: "allow_once" },
           { optionId: "reject", name: "Reject", kind: "reject_once" },
@@ -1142,6 +1239,9 @@ async function openPlanned(
       // Why the judge did not allow it goes with the ask (#701).
       ...askThrough(turn, invocation, notAllowed),
       scope: evalScope,
+      // The hooks' answer when they were already asked about this call; otherwise they are asked there (#1939).
+      ...(opts.toolHooks ? { toolHooks: opts.toolHooks } : {}),
+      ...(hooked ? { toolPre: hooked } : {}),
     });
     if (asked.decision !== "ask:allow_once") return refuse(asked.decision, `not allowed: ${asked.decision}`);
     if (decide(await policyForAsk()) === "deny")
@@ -1370,6 +1470,7 @@ async function openPlanned(
         // Orrery's own files go ahead of every rule, so no policy can open them (C4-01).
         scope: evalScope,
         ...(judged ? { judged } : {}),
+        ...(opts.toolHooks ? { toolHooks: opts.toolHooks } : {}),
       });
       opts.onPermission?.({
         ...(ctx.params.toolCall.toolCallId ? { toolCallId: ctx.params.toolCall.toolCallId } : {}),
