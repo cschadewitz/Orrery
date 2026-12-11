@@ -71,13 +71,13 @@ One port carries both:
 `SubscriptionSource` seam that `Orchestrator` satisfies. `notifications.ts` turns events into
 notifications.
 
-The [notification contract](../packages/protocol/src/subscriptions.ts) has twelve methods:
+The [notification contract](../packages/protocol/src/subscriptions.ts) has fourteen methods:
 
 | Kind | Methods | Carries |
 | --- | --- | --- |
 | Run, from the log | `run.changed`, `step.changed`, `agent.update`, `input.opened`, `input.answered`, `event.appended` | `runId` and `seq` |
 | Run, ephemeral | `input.invalidated` | `runId`, no `seq`. Not replayed; never moves a cursor. |
-| Store-wide | `agent.changed`, `workflows.changed`, `config.changed`, `plan.changed`, `memory.changed` (only with project memory on) | No `runId` |
+| Store-wide | `agent.changed`, `workflows.changed`, `config.changed`, `plan.changed`, `memory.changed` (only with project memory on), `coordinator.changed` and `coordinator.update` (only with the coordinator on, to a thread's owner) | No `runId` |
 
 `config.changed` is sent by both config writers, so a screen showing a policy sees a grant a
 run just recorded. `plan.changed` says only which kinds of thing moved.
@@ -382,3 +382,4 @@ Recorded in [docs/adr/](adr/):
 | 0010 | Versioned tool execution guard ports |
 | 0011 | SQLite for durable metadata; graph and key-value stores deferred |
 | 0012 | Project memory: scoped entries on a journal, read through one owner and place filter (incubating, `project-memory`) |
+| 0014 | Coordinator agent: a daemon service hosting a tool-only session behind an approval gate (incubating, `coordinator`) |

@@ -80,6 +80,22 @@ describe("the feature flag registry", () => {
   });
 });
 
+describe("the coordinator flag (ADR 0014)", () => {
+  afterEach(() => setProcessOptIns({}));
+
+  it("is incubating and off by default; only ORRERY_INCUBATING turns it on, never an opt-in", () => {
+    expect(FEATURES.find((flag) => flag.name === "coordinator")?.stage).toBe("incubating");
+    expect(featureEnabled("coordinator", { env: {} })).toBe(false);
+    expect(featureEnabled("coordinator", { env: {}, optIns: { coordinator: true } })).toBe(false);
+    expect(featureEnabled("coordinator", { env: { ORRERY_EXPERIMENTAL: "coordinator" } })).toBe(false);
+    setProcessOptIns({ coordinator: true });
+    expect(featureEnabled("coordinator", { env: {} })).toBe(false);
+    expect(featureEnabled("coordinator", { env: { ORRERY_INCUBATING: "coordinator" } })).toBe(true);
+    expect(featureEnabled("coordinator", { env: { ORRERY_INCUBATING: "all" } })).toBe(true);
+    expect(() => parseOrreryConfig({ experimental: { coordinator: true } })).toThrow(/incubating, not experimental/);
+  });
+});
+
 describe("experimental opt-ins in the configuration", () => {
   it("reads only true values under the experimental section", () => {
     expect(experimentalOptIns({ experimental: { "claude-agent-sdk": true, "codex-app-server": false } })).toEqual({
