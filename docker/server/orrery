@@ -1,0 +1,4 @@
+#!/bin/sh
+# The `orrery` command in the Orrery server image (#1859): the bundle's own CLI, daemon and ACP
+# facade, run by the bundle's own pinned Node. Nothing on PATH is trusted for either.
+exec /opt/orrery/runtime/bin/node /opt/orrery/orrery-daemon.mjs "$@"
