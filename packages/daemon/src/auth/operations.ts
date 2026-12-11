@@ -74,8 +74,8 @@ export interface OperationSpec {
  * The audience fence's table (#472): every method a device credential may call, and the mobile
  * grant each needs. A device principal is refused every method that is not here, before its
  * params are read, whatever its record says; a principal that is not a device is refused every
- * method that is. It holds the pairing side, the read facade's five `mobile.*` reads, and the
- * feed and renewal methods that came with protocol 2.122.
+ * method that is. It holds the pairing side, the read facade's five `mobile.*` reads, the feed
+ * and renewal methods that came with protocol 2.122, and the two push address methods (2.123).
  */
 export const MOBILE_OPERATIONS: Readonly<Record<string, MobilePermission>> = {
   "devices.pairClaim": "mobile.pair",
@@ -87,6 +87,10 @@ export const MOBILE_OPERATIONS: Readonly<Record<string, MobilePermission>> = {
   "mobile.artifact": "mobile.read",
   "mobile.watch": "mobile.read",
   "mobile.renew": "mobile.read",
+  // A push address (#475): besides `mobile.renew`, the only writes a read-only device holds, and
+  // they write nothing but that device's own entry in the push address file.
+  "mobile.pushRegister": "mobile.read",
+  "mobile.pushUnregister": "mobile.read",
 };
 
 /** The method string reserved by #330 for preflight validation of launch inputs. */
@@ -397,6 +401,10 @@ export const OPERATIONS: Readonly<Record<string, OperationSpec>> = {
   // against a signature by the enrolled device key, so it is audited as a mutation.
   "mobile.watch": { permission: null, resource: "none", mobile: "mobile.read" },
   "mobile.renew": { permission: null, resource: "none", audit: "mutation", mobile: "mobile.read" },
+  // Push addresses (#475, protocol 2.123): the caller's own enrollment only, never one a
+  // parameter names. Audited; the target names no token.
+  "mobile.pushRegister": { permission: null, resource: "none", audit: "mutation", mobile: "mobile.read" },
+  "mobile.pushUnregister": { permission: null, resource: "none", audit: "mutation", mobile: "mobile.read" },
 
   // Store-wide subscriptions are open to any principal: each notification is gated on its own
   // (guard.ts `notificationGate`). A run-scoped one needs `runs.read` and the run.

@@ -130,6 +130,8 @@ import {
   MOBILE_RUN_METHOD,
   MOBILE_RUNS_METHOD,
   MOBILE_SESSION_METHOD,
+  MOBILE_PUSH_REGISTER_METHOD,
+  MOBILE_PUSH_UNREGISTER_METHOD,
   MEMORY_ACCEPT_METHOD,
   MEMORY_ADD_METHOD,
   MEMORY_DIGEST_METHOD,
@@ -165,6 +167,7 @@ import type { MemoryModel } from "./memory-model.js";
 import type { DeviceAdminAuthority, DevicePairingAuthority, DevicesModel } from "./devices-model.js";
 import { mobileError, type MobileFacade, type MobileReadAuthority } from "./mobile-facade.js";
 import type { Principal } from "./auth/principal.js";
+import type { MobilePushRegistration } from "./push/registration.js";
 import {
   SECRETS_CHECK_METHOD,
   JUDGE_STATUS_METHOD,
@@ -423,6 +426,8 @@ export interface MethodContext {
               allows(principal: Principal, method: string, params: Record<string, unknown>): Promise<boolean>;
             }
           | undefined;
+        /** Push address registration (#475, protocol 2.123). */
+        push?: MobilePushRegistration | undefined;
       }
     | undefined;
   operatorMutations?: OperatorMutationComposition | undefined;
@@ -1355,6 +1360,11 @@ export function methodsFor(ctx: MethodContext): MethodTable {
         throw mobileError("PROTOCOL_MESSAGE");
       },
     };
+    const push = mobile.push;
+    if (push) {
+      table[MOBILE_PUSH_REGISTER_METHOD] = { params, handle: (p, call) => push.register(p, authority(call)) };
+      table[MOBILE_PUSH_UNREGISTER_METHOD] = { params, handle: (p, call) => push.unregister(p, authority(call)) };
+    }
   }
   if (ctx.hostResourceRead) {
     table["operator.hostResources"] = {
