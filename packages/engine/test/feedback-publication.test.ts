@@ -1,0 +1,420 @@
+/**
+ * Publication of a finished feedback run (#1852, design 9.1 and 9.3 to 9.5), end to end against
+ * a real bare remote and a scripted comment provider: gates, push and summary comment once each;
+ * a lane completes only when every effect is settled; calling again (the sweep) publishes nothing
+ * twice.
+ */
+import { execFile } from "node:child_process";
+import { mkdtemp, rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { promisify } from "node:util";
+import { afterEach, describe, expect, it } from "vitest";
+import { FeedbackBindingSchema, type FeedbackBatch, type FeedbackBinding } from "@orrery/core";
+import { EffectOutbox, FeedbackEffectRecordSchema, InMemoryDurableInbox } from "@orrery/store";
+import {
+  FEEDBACK_PUBLISHABLE_VERIFY_ASSURANCE,
+  FeedbackPublication,
+  feedbackEffectIds,
+  verifiedEffect,
+  type FeedbackCommentPort,
+  type FeedbackPublicationSource,
+  type FeedbackRunEvidence,
+  type GitRunner,
+} from "../src/triggers/publish/index.js";
+import type { FeedbackPullRequestFacts } from "../src/triggers/router.js";
+import { commitIn, publishFixture, spyGit, type PublishFixture } from "./feedback-git-publisher-fixture.js";
+
+const KEY = Buffer.alloc(32, 5);
+const PUBLISHER = 6002;
+const exec = promisify(execFile);
+/**
+ * A passing receipt for the binding's one verify vector, run against `commit`'s tree. Synthetic: it
+ * claims the `input-bound` assurance that no producer records yet (C3's gate holds anything else),
+ * so these tests can exercise a push; `assurance` overrides it.
+ */
+const passed = async (
+  f: PublishFixture,
+  commit: string,
+  exitCode = 0,
+  assurance: string = FEEDBACK_PUBLISHABLE_VERIFY_ASSURANCE,
+) => [
+  {
+    argv: ["pnpm", "test"],
+    tree: (await exec("git", ["rev-parse", `${commit}^{tree}`], { cwd: f.clone, env: f.remote.env })).stdout.trim(),
+    exitCode,
+    assurance,
+  },
+];
+const digest = (c: string) => `sha256:${c.repeat(64)}`;
+const cleanup: (() => Promise<unknown>)[] = [];
+afterEach(async () => {
+  for (const done of cleanup.splice(0).reverse()) await done();
+});
+
+const enrolled: FeedbackBinding = FeedbackBindingSchema.parse({
+  v: 1,
+  bindingId: "fb_1",
+  revision: 1,
+  provider: "github",
+  repositoryId: 42,
+  repositoryName: "acme/widgets",
+  workspaceId: "ws",
+  state: "enabled",
+  reviewers: [{ id: 5001, login: "cal" }],
+  tokenAccountId: 6001,
+  sourceSecret: "gh-read",
+  publishSecret: "gh-write",
+  workflowId: "address-feedback",
+  agentId: "codex",
+  verify: [["pnpm", "test"]],
+  profileDigest: digest("d"),
+  baseline: { maxPrNumber: 1, completedAt: "2026-12-10T00:00:00Z" },
+});
+
+async function setUp(
+  options: { git?: GitRunner; evidence?: (f: PublishFixture) => Promise<FeedbackRunEvidence> } = {},
+) {
+  const f = await publishFixture();
+  cleanup.push(() => f.remote.close());
+  const scratchRoot = await mkdtemp(join(tmpdir(), "orrery-publication-"));
+  cleanup.push(() => rm(scratchRoot, { recursive: true, force: true }));
+  const batch: FeedbackBatch = {
+    v: 1,
+    batchId: digest("b"),
+    lane: { workspaceId: "ws", repositoryId: 42, prNumber: 7 },
+    sequence: 1,
+    headSha: f.head,
+    bindingId: "fb_1",
+    bindingRevision: 1,
+    profileDigest: digest("d"),
+    ruleVersion: 1,
+    events: [{ eventId: "fev_1", kind: "review", nativeId: 5000001, contentDigest: digest("e") }],
+    sealedAt: "2026-12-10T00:00:00Z",
+  };
+  const pr: FeedbackPullRequestFacts = {
+    repositoryId: 42,
+    prNumber: 7,
+    prNodeId: "PR_7",
+    state: "open",
+    draft: false,
+    headRepositoryId: 42,
+    headBranch: "feature",
+    defaultBranch: "main",
+    labelIds: [],
+  };
+  const evidence: FeedbackRunEvidence = options.evidence
+    ? await options.evidence(f)
+    : {
+        verify: await passed(f, f.candidate),
+        verifyLabels: ["test"],
+        candidate: { commit: f.candidate, parent: f.head },
+        items: [{ kind: "review", nativeId: 5000001, status: "addressed", note: "done" }],
+      };
+  // The binding as stored now: a test may disable, replace or remove it mid-publication.
+  const current: { binding: FeedbackBinding | undefined; login: string } = { binding: enrolled, login: "cal" };
+  const source: FeedbackPublicationSource = {
+    binding: async () => current.binding,
+    profileDigest: async () => digest("d"),
+    evidence: async () => evidence,
+    pullRequest: async () => pr,
+    reviewers: async () => [{ id: 5001, login: current.login }],
+    secretValues: async () => ["a-secret-value-nobody-wrote"],
+    publisherToken: async () => undefined,
+    publisherAccountId: async () => PUBLISHER,
+    pushTarget: async () => ({ remoteUrl: f.remote.url, objectsDir: f.objectsDir }),
+  };
+  const comments: { id: number; body: string; authorId: number }[] = [];
+  let loseNextComment = false;
+  let lists = 0;
+  const port: FeedbackCommentPort = {
+    async create(_target, body) {
+      comments.push({ id: comments.length + 1, body, authorId: PUBLISHER });
+      if (loseNextComment) {
+        loseNextComment = false;
+        return { status: "unknown" };
+      }
+      return { status: "created", commentId: comments.length };
+    },
+    async list() {
+      lists++;
+      return { status: "listed", comments: structuredClone(comments), complete: true };
+    },
+  };
+  const outbox = new EffectOutbox(new InMemoryDurableInbox(FeedbackEffectRecordSchema));
+  const publication = new FeedbackPublication({
+    outbox,
+    outboxId: "github-42",
+    source,
+    comments: port,
+    effectKey: KEY,
+    scratchRoot,
+    ...(options.git ? { git: options.git } : {}),
+  });
+  const end = { batch, runId: "run-1", status: "completed" as const };
+  return {
+    f,
+    outbox,
+    publication,
+    comments,
+    end,
+    current,
+    lists: () => lists,
+    loseComment: () => (loseNextComment = true),
+  };
+}
+
+describe("feedback publication", () => {
+  it("pushes the candidate, then posts one comment that says so; again publishes nothing twice", async () => {
+    const spy = spyGit();
+    const { f, outbox, publication, comments, end } = await setUp({ git: spy.git });
+    const result = await publication.publish(end);
+    expect(result).toMatchObject({ complete: true, push: { state: "success" }, comment: { state: "success" } });
+    expect(await f.remote.head("feature")).toBe(f.candidate);
+    expect(comments).toHaveLength(1);
+    expect(comments[0]!.body).toContain(`Pushed \`${f.candidate}\` to \`feature\`.`);
+    expect(comments[0]!.body.startsWith("@cal ")).toBe(true);
+    expect(verifiedEffect(KEY, { repositoryId: 42, prNumber: 7 }, comments[0]!.body)).toBe(
+      feedbackEffectIds(end.batch.batchId).comment,
+    );
+
+    const pushes = spy.count("push");
+    expect(await publication.publish(end)).toMatchObject({ complete: true });
+    expect(spy.count("push")).toBe(pushes);
+    expect(comments).toHaveLength(1);
+    expect((await outbox.list("github-42")).map((v) => [v.intent.kind, v.state])).toEqual([
+      ["push", "success"],
+      ["comment", "success"],
+    ]);
+    expect(await publication.openBatches()).toEqual([]);
+  });
+
+  it("holds a candidate a gate refuses, pushes nothing, and says why in the comment", async () => {
+    const { f, outbox, publication, comments, end } = await setUp({
+      evidence: async (f) => {
+        const commit = await commitIn(f.remote, f.clone, f.head, ".github/workflows/ci.yml");
+        return {
+          verify: await passed(f, commit),
+          verifyLabels: ["test"],
+          candidate: { commit, parent: f.head },
+          items: [{ kind: "review", nativeId: 5000001, status: "addressed" }],
+        };
+      },
+    });
+    const result = await publication.publish(end);
+    expect(result).toMatchObject({ complete: true, push: { state: "held" }, reason: "protected-path" });
+    expect(await f.remote.head("feature")).toBe(f.head);
+    expect(comments[0]!.body).toContain("No commit was pushed (`protected-path`).");
+    expect((await outbox.get("github-42", feedbackEffectIds(end.batch.batchId).push))?.state).toBe("held");
+  });
+
+  it("holds a candidate whose verify receipts are only provisional, and pushes nothing", async () => {
+    const { f, outbox, publication, comments, end } = await setUp({
+      evidence: async (f) => ({
+        verify: await passed(f, f.candidate, 0, "provisional"),
+        verifyLabels: ["test"],
+        candidate: { commit: f.candidate, parent: f.head },
+        items: [{ kind: "review", nativeId: 5000001, status: "addressed" }],
+      }),
+    });
+    const result = await publication.publish(end);
+    expect(result).toMatchObject({ complete: true, push: { state: "held" }, reason: "verify-failed" });
+    expect(await f.remote.head("feature")).toBe(f.head);
+    expect(comments[0]!.body).toContain("No commit was pushed (`verify-failed`).");
+    expect((await outbox.get("github-42", feedbackEffectIds(end.batch.batchId).push))?.state).toBe("held");
+  });
+
+  it("comments without a push when verification failed", async () => {
+    const { outbox, publication, comments, end } = await setUp({
+      evidence: async (f) => ({
+        verify: await passed(f, f.head, 1),
+        verifyLabels: ["test"],
+        items: [{ kind: "review", nativeId: 5000001, status: "unaddressed", note: "tests fail" }],
+      }),
+    });
+    expect(await publication.publish(end)).toMatchObject({ complete: true, reason: "verify-failed" });
+    expect(comments[0]!.body).toContain("No commit was pushed (`verify-failed`).");
+    expect(comments[0]!.body).toContain("test failed");
+    expect((await outbox.list("github-42")).map((v) => v.intent.kind)).toEqual(["comment"]);
+  });
+
+  it("publishes nothing for a run that did not complete", async () => {
+    const { outbox, publication, comments, end } = await setUp();
+    expect(await publication.publish({ ...end, status: "interrupted" })).toEqual({
+      complete: true,
+      reason: "run-interrupted",
+    });
+    expect(comments).toEqual([]);
+    expect(await outbox.list("github-42")).toEqual([]);
+  });
+
+  it("keeps the lane open while the push is uncertain, comments only after it settles", async () => {
+    let down = true;
+    const spy = spyGit({ after: (sub) => (down && (sub === "push" || sub === "ls-remote") ? 128 : undefined) });
+    const { f, publication, comments, end } = await setUp({ git: spy.git });
+    expect(await publication.publish(end)).toMatchObject({ complete: false, push: { state: "uncertain" } });
+    expect(comments).toEqual([]);
+    expect(await publication.openBatches()).toEqual([{ batchId: end.batch.batchId, runId: "run-1" }]);
+    // The push did land (the answer was lost); the sweep reads it and goes on to the comment.
+    expect(await f.remote.head("feature")).toBe(f.candidate);
+    down = false;
+    expect(await publication.publish(end)).toMatchObject({ complete: true, push: { state: "success" } });
+    expect(comments).toHaveLength(1);
+    expect(spy.count("push")).toBe(1);
+  });
+
+  it("reports a branch that moved under the push, without overwriting it", async () => {
+    let moved = "";
+    const spy = spyGit({
+      before: async (sub) => {
+        if (sub === "push" && !moved) moved = await fixture.remote.commit("feature", { "theirs.txt": "x\n" });
+      },
+    });
+    const ctx = await setUp({ git: spy.git });
+    const fixture = ctx.f;
+    expect(await ctx.publication.publish(ctx.end)).toMatchObject({
+      complete: true,
+      push: { state: "failed" },
+      reason: "head-moved",
+    });
+    expect(await fixture.remote.head("feature")).toBe(moved);
+    expect(ctx.comments[0]!.body).toContain("No commit was pushed (`head-moved`).");
+  });
+
+  it("settles a comment whose answer was lost by its own tagged comment, never posting twice", async () => {
+    const { publication, comments, end, loseComment } = await setUp();
+    loseComment();
+    expect(await publication.publish(end)).toMatchObject({ complete: false, comment: { state: "uncertain" } });
+    expect(await publication.publish(end)).toMatchObject({ complete: true, comment: { state: "success" } });
+    expect(comments).toHaveLength(1);
+  });
+
+  it("settles a lost comment by its stored intent once the render has changed, posting nothing again", async () => {
+    const { outbox, publication, comments, end, current, lists, loseComment } = await setUp();
+    loseComment();
+    expect(await publication.publish(end)).toMatchObject({ complete: false, comment: { state: "uncertain" } });
+    expect(comments).toHaveLength(1);
+    // The reviewer's login changed: today's render is not the stored intent's body.
+    current.login = "cal-renamed";
+    expect(await publication.publish(end)).toMatchObject({
+      complete: true,
+      comment: { state: "success", outcome: { commentId: 1 } },
+    });
+    expect(comments).toHaveLength(1);
+    expect(comments[0]!.body.startsWith("@cal ")).toBe(true);
+    // Settled once: a later call returns the outcome and neither lists nor posts.
+    const read = lists();
+    expect(await publication.publish(end)).toMatchObject({ complete: true, comment: { state: "success" } });
+    expect(lists()).toBe(read);
+    expect(comments).toHaveLength(1);
+    expect((await outbox.get("github-42", feedbackEffectIds(end.batch.batchId).comment))?.state).toBe("success");
+  });
+
+  it("leaves a lost comment uncertain after a changed render when the original is not listed", async () => {
+    const { publication, comments, end, current, loseComment } = await setUp();
+    loseComment();
+    expect(await publication.publish(end)).toMatchObject({ comment: { state: "uncertain" } });
+    comments.splice(0);
+    current.login = "cal-renamed";
+    expect(await publication.publish(end)).toMatchObject({ complete: false, comment: { state: "uncertain" } });
+    expect(comments).toEqual([]);
+  });
+
+  it("does not settle a changed-render comment by a copy under another account", async () => {
+    const { publication, comments, end, current, loseComment } = await setUp();
+    loseComment();
+    expect(await publication.publish(end)).toMatchObject({ comment: { state: "uncertain" } });
+    comments[0]!.authorId = 9999;
+    current.login = "cal-renamed";
+    expect(await publication.publish(end)).toMatchObject({ complete: false, comment: { state: "uncertain" } });
+    expect(comments).toHaveLength(1);
+  });
+
+  describe("authority after the intent", () => {
+    it("reconciles an uncertain push read-only once the binding was disabled: no new push", async () => {
+      let down = true;
+      let pushes = 0;
+      const spy = spyGit({ after: (sub) => (down && sub === "ls-remote" ? 128 : undefined) });
+      // Every push is lost before it reaches the remote, and the remote cannot be read at first.
+      const git: GitRunner = async (call) => {
+        if (call.args[0] !== "push") return spy.git(call);
+        pushes++;
+        return { code: 128, stdout: "", raw: Buffer.alloc(0), truncated: false, stderr: "", timedOut: false };
+      };
+      const { f, publication, comments, end, current } = await setUp({ git });
+      expect(await publication.publish(end)).toMatchObject({ complete: false, push: { state: "uncertain" } });
+      expect(pushes).toBe(1);
+      current.binding = { ...enrolled, revision: 2, state: "disabled" };
+      down = false;
+      // The remote still names the head: not applied, and not retried without authority.
+      expect(await publication.publish(end)).toMatchObject({
+        complete: false,
+        push: { state: "uncertain", blocked: "binding-not-current" },
+      });
+      expect(spy.count("ls-remote")).toBe(2);
+      expect(pushes).toBe(1);
+      expect(await f.remote.head("feature")).toBe(f.head);
+      expect(comments).toEqual([]);
+      // Enabled again at the batch's revision: the authority allows exactly this push now.
+      current.binding = enrolled;
+      expect(await publication.publish(end)).toMatchObject({ push: { state: "uncertain" } });
+      expect(pushes).toBe(2);
+    });
+
+    it("never pushes or reads for an open push once the binding is gone", async () => {
+      const spy = spyGit({ after: (sub) => (sub === "push" || sub === "ls-remote" ? 128 : undefined) });
+      const { publication, end, current } = await setUp({ git: spy.git });
+      expect(await publication.publish(end)).toMatchObject({ push: { state: "uncertain" } });
+      const calls = spy.calls.length;
+      current.binding = undefined;
+      expect(await publication.publish(end)).toMatchObject({
+        complete: false,
+        push: { state: "uncertain", blocked: "binding-not-current" },
+      });
+      expect(spy.calls.length).toBe(calls);
+    });
+
+    it("holds the push when the binding is replaced between the gates and the push", async () => {
+      const spy = spyGit({
+        before: (sub) => {
+          // After the gates and the first authority read, before the push, the binding is re-enrolled.
+          if (sub === "update-ref" && spy.count("update-ref") === 3) ctx.current.binding = { ...enrolled, revision: 2 };
+        },
+      });
+      const ctx = await setUp({ git: spy.git });
+      const result = await ctx.publication.publish(ctx.end);
+      expect(result).toMatchObject({ push: { state: "held", outcome: { reason: "binding-not-current" } } });
+      expect(spy.count("push")).toBe(0);
+      expect(await ctx.f.remote.head("feature")).toBe(ctx.f.head);
+      // The comment is held too: the binding that authorized the batch is not the current one.
+      expect(result).toMatchObject({ complete: true, comment: { state: "held" } });
+      expect(ctx.comments).toEqual([]);
+    });
+
+    it("holds the comment on the no-candidate path when the binding is disabled", async () => {
+      const { outbox, publication, comments, end, current } = await setUp({
+        evidence: async (f) => ({
+          verify: await passed(f, f.head, 1),
+          verifyLabels: ["test"],
+          items: [{ kind: "review", nativeId: 5000001, status: "unaddressed" }],
+        }),
+      });
+      current.binding = { ...enrolled, revision: 2, state: "disabled" };
+      expect(await publication.publish(end)).toMatchObject({
+        complete: true,
+        comment: { state: "held", outcome: { reason: "binding-not-current" } },
+      });
+      expect(comments).toEqual([]);
+      expect((await outbox.list("github-42")).map((v) => [v.intent.kind, v.state])).toEqual([["comment", "held"]]);
+    });
+
+    it("leaves an uncertain comment uncertain when its post is not listed, posting nothing again", async () => {
+      const { publication, comments, end, loseComment } = await setUp();
+      loseComment();
+      expect(await publication.publish(end)).toMatchObject({ comment: { state: "uncertain" } });
+      comments.splice(0); // The lost post did not land after all; the provider cannot say so.
+      expect(await publication.publish(end)).toMatchObject({ complete: false, comment: { state: "uncertain" } });
+      expect(comments).toEqual([]);
+    });
+  });
+});
