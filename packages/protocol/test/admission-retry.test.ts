@@ -55,3 +55,16 @@ it("accepts a stable expected scope but refuses credentials and transient instan
       RunsAdmitParamsSchema.safeParse({ ...params, expectedScope: { ...params.expectedScope, [field]: "no" } }).success,
     ).toBe(false);
 });
+
+it("takes an expected git ref object as a full lowercase object id, and never a ref allowance (2.78, #1852)", () => {
+  const object = "a".repeat(40);
+  const params = { workflowId: "program", gitRef: "refs/heads/feature" };
+  expect(RunsAdmitParamsSchema.parse({ ...params, expectedGitRefObject: object }).expectedGitRefObject).toBe(object);
+  expect(RunsAdmitParamsSchema.safeParse({ ...params, expectedGitRefObject: "b".repeat(64) }).success).toBe(true);
+  for (const bad of ["a".repeat(12), "A".repeat(40), `${object}\n`, "refs/heads/feature"])
+    expect(RunsAdmitParamsSchema.safeParse({ ...params, expectedGitRefObject: bad }).success).toBe(false);
+  // The per-admission allowance is trusted composition only: the wire cannot name it.
+  for (const field of ["gitRefAllowance", "allowedGitRef", "allowedRefs"])
+    for (const value of ["refs/heads/feature", { ref: "refs/heads/feature", object }])
+      expect(RunsAdmitParamsSchema.safeParse({ ...params, [field]: value }).success).toBe(false);
+});
