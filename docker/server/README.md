@@ -102,12 +102,19 @@ A new named volume takes the image directory's owner (10001) and mode (0700).
   anything. A bind-mounted host directory needs `chown 10001:10001 DIR && chmod 0700 DIR`.
 - **One writer.** The daemon holds an exclusive lock on `/var/lib/orrery/.orrery-image.lock` for
   as long as it runs, so a second container on the same state volume is refused. Never share
-  `orrery-state` between containers, or with an Orrery on the host.
+  `orrery-state` between containers, or with an Orrery on the host. The lock entry must be a
+  regular file owned by the running uid with a single link; a symlink, FIFO, directory or other
+  owner's file there (say, from a restored volume) is refused before it is opened. Remove it
+  while no container uses the volume.
 - **First start.** With no `orrery.config.yaml`, one is written once: `workspace.root:
   /workspaces`, the shipped templates from `${ORRERY_RELEASE}`, and the workflows
   `ORRERY_DOCKER_WORKFLOWS` names: `none` (the default) or `release`. The shipped workflows need
   agents for their roles. A config that already exists is never rewritten, whether it was
-  generated or mounted (`-v ./orrery.config.yaml:/var/lib/orrery/orrery.config.yaml:ro`).
+  generated or mounted (`-v ./orrery.config.yaml:/var/lib/orrery/orrery.config.yaml:ro`). The
+  new config is written to a temporary file of its own and published with a hard link, which
+  never replaces anything: a config restored or created there meanwhile is kept as it is, and
+  used if it is a regular file (anything else is refused). The state volume's filesystem must
+  support hard links.
   `ORRERY_DOCKER_*` variables are read only when the config is created.
 
 ### Credentials and secrets

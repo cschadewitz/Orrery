@@ -448,5 +448,134 @@ class BuildImage(unittest.TestCase):
         self.assertEqual(self.calls(), [])
 
 
+ENTRYPOINT = REPO / "docker" / "server" / "entrypoint"
+OPERATOR_CONFIG = "# restored by an operator\nversion: 1\nstoreDir: .orrery\nworkflows: []\n"
+
+
+@unittest.skipUnless(shutil.which("sh") and shutil.which("flock") and shutil.which("ln"), "needs sh, flock and ln")
+class Entrypoint(unittest.TestCase):
+    """The entrypoint's first-start config and one-writer lock (docker/server/entrypoint, #1860),
+    on a temporary state directory: its functions, loaded without the dispatch at the end, run
+    against fixtures that make the races and the restored entries happen on purpose."""
+
+    def setUp(self):
+        self.tmp = Path(tempfile.mkdtemp(prefix="orrery-entrypoint-test-"))
+        self.addCleanup(shutil.rmtree, self.tmp)
+        self.state = self.tmp / "state"
+        self.state.mkdir(mode=0o700)
+        self.config = self.state / "orrery.config.yaml"
+        self.lock = self.state / ".orrery-image.lock"
+        self.outside = self.tmp / "outside"
+        self.outside.write_text("someone else's file\n")
+        text = ENTRYPOINT.read_text()
+        functions = text[: text.index("\n# main ")]
+        self.assertIn("\nSTATE=/var/lib/orrery\n", functions)
+        self.library = functions.replace("\nSTATE=/var/lib/orrery\n", f"\nSTATE='{self.state}'\n", 1)
+        self.bin = self.tmp / "bin"
+        self.bin.mkdir()
+        self.env = {**os.environ, "PATH": f"{self.bin}{os.pathsep}{os.environ['PATH']}"}
+        self.env.pop("ORRERY_DOCKER_WORKFLOWS", None)
+
+    def run_sh(self, commands):
+        script = self.tmp / "run.sh"
+        script.write_text(f'{self.library}\nuid=$(id -u); gid=$(id -g); name=$(id -un)\n{commands}\n')
+        return subprocess.run(["sh", str(script)], env=self.env, capture_output=True, text=True, timeout=20)
+
+    def race(self, make_entry):
+        """An `ln` that first makes ENTRY (shell) at the config's name, as an operator restoring or
+        mounting a config would between the entrypoint's missing-file check and its publication."""
+        real = shutil.which("ln", path=os.environ["PATH"])
+        shim = self.bin / "ln"
+        shim.write_text(f"#!/bin/sh\n{make_entry}\nexec '{real}' \"$@\"\n")
+        shim.chmod(0o755)
+
+    def leftovers(self):
+        return sorted(p.name for p in self.state.iterdir() if p.name.startswith(".orrery.config.yaml."))
+
+    def test_first_start_publishes_a_new_config_without_a_temporary_file_left(self):
+        result = self.run_sh("first_start_config")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn("first start: wrote", result.stderr)
+        self.assertIn("  root: /workspaces\n", self.config.read_text())
+        self.assertEqual(self.config.stat().st_mode & 0o777, 0o600)
+        self.assertEqual(self.config.stat().st_nlink, 1)
+        self.assertEqual(self.leftovers(), [])
+
+    def test_a_config_that_appears_while_one_is_written_is_kept_and_used(self):
+        quoted = OPERATOR_CONFIG.replace("'", "'\\''")
+        self.race(f"printf '%s' '{quoted}' > '{self.config}'")
+        result = self.run_sh("first_start_config; echo continued")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(self.config.read_text(), OPERATOR_CONFIG)
+        self.assertIn("appeared while one was being written; kept it", result.stderr)
+        self.assertNotIn("first start: wrote", result.stderr)
+        self.assertIn("continued", result.stdout)
+        self.assertEqual(self.leftovers(), [])
+
+    def test_an_entry_that_appears_and_is_not_a_regular_file_is_kept_and_refused(self):
+        for kind, make in (("directory", f"mkdir '{self.config}'"),
+                           ("symlink", f"'{shutil.which('ln')}' -s '{self.outside}' '{self.config}'")):
+            with self.subTest(kind=kind):
+                self.race(make)
+                result = self.run_sh("first_start_config; echo continued")
+                self.assertEqual(result.returncode, 78, result.stderr)
+                self.assertIn("is not a regular file", result.stderr)
+                self.assertNotIn("continued", result.stdout)
+                if kind == "directory":
+                    self.assertTrue(self.config.is_dir())
+                    self.assertEqual(list(self.config.iterdir()), [])
+                    self.config.rmdir()
+                else:
+                    self.assertEqual(os.readlink(self.config), str(self.outside))
+                    self.config.unlink()
+                self.assertEqual(self.outside.read_text(), "someone else's file\n")
+                self.assertEqual(self.leftovers(), [])
+
+    def test_the_lock_is_created_as_a_private_regular_file_and_held(self):
+        result = self.run_sh("open_lock; flock -n 9 && echo held")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn("held", result.stdout)
+        self.assertTrue(self.lock.is_file() and not self.lock.is_symlink())
+        self.assertEqual(self.lock.stat().st_mode & 0o777, 0o600)
+        # An existing lock of the right kind is reused as it is.
+        result = self.run_sh("open_lock; flock -n 9 && echo held")
+        self.assertEqual(result.returncode, 0, result.stderr)
+
+    def test_an_unexpected_lock_entry_is_refused_before_it_is_opened(self):
+        before = (self.outside.read_text(), self.outside.stat().st_mtime_ns)
+        cases = {
+            "symlink": lambda: self.lock.symlink_to(self.outside),
+            "dangling symlink": lambda: self.lock.symlink_to(self.tmp / "would-be-created"),
+            "fifo": lambda: os.mkfifo(self.lock, 0o600),
+            "directory": lambda: self.lock.mkdir(mode=0o700),
+            "hard link": lambda: os.link(self.state / "other", self.lock),
+        }
+        (self.state / "other").write_text("other\n")
+        for kind, make in cases.items():
+            with self.subTest(kind=kind):
+                make()
+                result = self.run_sh("open_lock; echo opened")
+                self.assertEqual(result.returncode, 78, result.stderr)
+                self.assertIn(str(self.lock), result.stderr)
+                self.assertIn("docker run --rm", result.stderr)
+                self.assertNotIn("opened", result.stdout)
+                self.assertEqual((self.outside.read_text(), self.outside.stat().st_mtime_ns), before)
+                self.assertFalse((self.tmp / "would-be-created").exists())
+                self.assertEqual((self.state / "other").read_text(), "other\n")
+                if self.lock.is_dir() and not self.lock.is_symlink():
+                    self.lock.rmdir()
+                else:
+                    self.lock.unlink()
+
+    @unittest.skipUnless(os.geteuid() == 0, "making a file owned by another uid needs root")
+    def test_a_lock_owned_by_another_uid_is_refused(self):
+        self.lock.write_text("")
+        os.chown(self.lock, 4242, 4242)
+        result = self.run_sh("uid=10001; open_lock; echo opened")
+        self.assertEqual(result.returncode, 78, result.stderr)
+        self.assertIn("is owned by uid 4242, not 10001", result.stderr)
+        self.assertNotIn("opened", result.stdout)
+
+
 if __name__ == "__main__":
     unittest.main()
