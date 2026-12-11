@@ -24,12 +24,20 @@ final class ScreenAuditTests: XCTestCase {
         }
     }
 
-    func testAttention() throws { try checkScreen("attention") }
-    func testApprovalSummary() throws { try checkScreen("approval") }
-    func testRuns() throws { try checkScreen("runs") }
-    func testRunDetail() throws { try checkScreen("run-detail") }
-    func testSafeArtifact() throws { try checkScreen("artifact") }
-    func testConnection() throws { try checkScreen("connection") }
+    // One test per screen and text size, so the result bundle names each pair that ran.
+    // ios-app.yml reads the bundle and fails if any of these is missing or did not pass.
+    func testAttentionStandard() throws { try checkScreen("attention", at: .standard) }
+    func testAttentionLargest() throws { try checkScreen("attention", at: .largest) }
+    func testApprovalSummaryStandard() throws { try checkScreen("approval", at: .standard) }
+    func testApprovalSummaryLargest() throws { try checkScreen("approval", at: .largest) }
+    func testRunsStandard() throws { try checkScreen("runs", at: .standard) }
+    func testRunsLargest() throws { try checkScreen("runs", at: .largest) }
+    func testRunDetailStandard() throws { try checkScreen("run-detail", at: .standard) }
+    func testRunDetailLargest() throws { try checkScreen("run-detail", at: .largest) }
+    func testSafeArtifactStandard() throws { try checkScreen("artifact", at: .standard) }
+    func testSafeArtifactLargest() throws { try checkScreen("artifact", at: .largest) }
+    func testConnectionStandard() throws { try checkScreen("connection", at: .standard) }
+    func testConnectionLargest() throws { try checkScreen("connection", at: .largest) }
 
     /// Every connection fixture on Attention: the freshness notices and the blocked states.
     func testConnectionStatesOnAttention() throws {
@@ -39,8 +47,7 @@ final class ScreenAuditTests: XCTestCase {
                 .matching(NSPredicate(format: "identifier IN %@", ["screen.attention", "blocked-state"]))
                 .firstMatch
             XCTAssertTrue(shown.waitForExistence(timeout: 15), "attention with \(connection) did not appear")
-            try app.performAccessibilityAudit()
-            keepScreenshot(of: app, named: "attention-\(connection)")
+            try audit(app, named: "attention-\(connection).standard")
             app.terminate()
         }
     }
@@ -58,16 +65,23 @@ final class ScreenAuditTests: XCTestCase {
         }
     }
 
-    private func checkScreen(_ screen: String) throws {
-        for size in TextSize.allCases {
-            let app = launch(screen: screen, connection: "connected", size: size)
-            XCTAssertTrue(
-                app.descendants(matching: .any)["screen.\(screen)"].waitForExistence(timeout: 15),
-                "\(screen) did not appear at \(size.rawValue) size")
+    private func checkScreen(_ screen: String, at size: TextSize) throws {
+        let app = launch(screen: screen, connection: "connected", size: size)
+        XCTAssertTrue(
+            app.descendants(matching: .any)["screen.\(screen)"].waitForExistence(timeout: 15),
+            "\(screen) did not appear at \(size.rawValue) size")
+        try audit(app, named: "\(screen).\(size.rawValue)")
+        app.terminate()
+    }
+
+    /// Runs Xcode's accessibility audit, then keeps the screenshot as `audit.<name>`. The audit
+    /// throws on any issue, so the attachment exists only for an audit that ran and passed;
+    /// ios-app.yml counts these attachments as the evidence that each audit ran.
+    private func audit(_ app: XCUIApplication, named name: String) throws {
+        try XCTContext.runActivity(named: "Accessibility audit: \(name)") { _ in
             try app.performAccessibilityAudit()
-            keepScreenshot(of: app, named: "\(screen)-\(size.rawValue)")
-            app.terminate()
         }
+        keepScreenshot(of: app, named: "audit.\(name)")
     }
 
     private func launch(screen: String, connection: String, size: TextSize) -> XCUIApplication {

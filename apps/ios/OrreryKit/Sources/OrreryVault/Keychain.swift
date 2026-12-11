@@ -29,11 +29,14 @@ enum Keychain {
     }
 
     /// Replace the item, never update it in place, so its accessibility is always the one set here.
-    static func write(_ data: Data, service: String, account: String) throws {
+    static func write(
+        _ data: Data, service: String, account: String,
+        accessible: CFString = kSecAttrAccessibleWhenPasscodeSetThisDeviceOnly
+    ) throws {
         try delete(service: service, account: account)
         var item = base(service: service, account: account)
         item[kSecValueData as String] = data
-        item[kSecAttrAccessible as String] = kSecAttrAccessibleWhenPasscodeSetThisDeviceOnly
+        item[kSecAttrAccessible as String] = accessible
         let status = SecItemAdd(item as CFDictionary, nil)
         switch status {
         case errSecSuccess: return
@@ -82,6 +85,33 @@ public struct KeychainCredentialVault: CredentialVault {
 
     public func save(_ enrollment: StoredEnrollment) throws {
         try Keychain.write(JSONEncoder().encode(enrollment), service: service, account: account)
+    }
+
+    public func clear() throws {
+        try Keychain.delete(service: service, account: account)
+    }
+}
+/// The summary cache's quarantine marker in the Keychain: a store apart from the file system, so
+/// a file error that stops the purge does not also lose the marker. It holds no summary and no
+/// secret, so it is readable after the first unlock, and never leaves the device.
+public struct KeychainQuarantineMarker: QuarantineMarkerStore {
+    public static let defaultService = "com.schadewitz.orrery.companion.cache-quarantine"
+    private let service: String
+    private let account = "summary-cache"
+
+    public init(service: String = KeychainQuarantineMarker.defaultService) {
+        self.service = service
+    }
+
+    public func read() throws -> CacheQuarantine? {
+        guard let data = try Keychain.read(service: service, account: account) else { return nil }
+        return (try? JSONDecoder().decode(CacheQuarantine.self, from: data)) ?? CacheQuarantine(reason: .unreadable, at: 0)
+    }
+
+    public func write(_ marker: CacheQuarantine) throws {
+        try Keychain.write(
+            JSONEncoder().encode(marker), service: service, account: account,
+            accessible: kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly)
     }
 
     public func clear() throws {

@@ -85,6 +85,10 @@ public actor SessionDriver {
     private let onTerminal: @Sendable (SessionTerminal) -> Void
 
     private var lastMonotonic: Double
+    /// Set while nothing on disk may be restored or saved: this driver or an earlier launch
+    /// quarantined the cache, and no live session read has verified the enrollment and policy
+    /// since. Lifted only once the purge is confirmed and the marker is cleared.
+    private var fence: CacheFence?
     private var packets = HeldPackets()
     private var lastSuccessAsOf: String?
     /// Reads asked for by the person (next page, an artifact), beyond what the reducer needs.
@@ -131,8 +135,12 @@ public actor SessionDriver {
     // MARK: - Lifecycle
 
     /// Show what the protected cache still holds for this enrollment and policy, then connect.
+    /// Under a quarantine marker nothing is restored: the purge is tried again, and the cache
+    /// stays fenced until a live session read verifies the enrollment and policy.
     public func start() async {
-        if let stored = cache.load() {
+        if cache.quarantineMarker() != nil {
+            fence = CacheFence(purged: (try? cache.purge()) != nil)
+        } else if let stored = cache.load() {
             if !state.restore(stored.summaries, ageSeconds: stored.age(now: clock.wall())) {
                 // Another enrollment, another policy, too old, or the clock went back: not kept.
                 try? cache.purge()
@@ -373,18 +381,22 @@ public actor SessionDriver {
         case (nil, _):
             break
         }
-        keepCache(afterPacket: { if case .packet = delivery { return true } else { return false } }())
+        let applied: Bool = {
+            guard case .applied? = state.lastOutcome, case .packet = delivery else { return false }
+            return true
+        }()
+        keepCache(afterPacket: applied, verifiedSession: applied && resource == .session)
     }
 
-    private func keepCache(afterPacket: Bool) {
+    private func keepCache(afterPacket: Bool, verifiedSession: Bool) {
         if let block = state.block {
             switch block {
             case .revoked:
-                try? cache.purge()
+                quarantineCache(.revoked)
                 finish(.revoked)
             case .identityMismatch:
                 // Quarantine: nothing this enrollment saw may be shown again.
-                try? cache.purge()
+                quarantineCache(.identityMismatch)
                 finish(.identityMismatch)
             case .versionMismatch:
                 finish(.versionMismatch)
@@ -393,15 +405,33 @@ public actor SessionDriver {
         }
         if state.pendingPolicyRevision != nil {
             // A new policy was seen: what the old one allowed is gone from memory, and from disk.
-            try? cache.purge()
+            if fence?.purged != true { quarantineCache(.policyChanged) }
             return
         }
         if case .read(let failure)? = state.lastFailure, failure.code == .denied {
-            try? cache.purge()
+            if fence?.purged != true { quarantineCache(.denied) }
             return
         }
-        guard afterPacket, let snapshot = state.cacheSnapshot() else { return }
+        if verifiedSession { liftFence() }
+        guard fence == nil, afterPacket, let snapshot = state.cacheSnapshot() else { return }
         try? cache.save(snapshot, savedAt: clock.wall(), maxBytes: state.policy.maxBytes)
+    }
+
+    /// Fence, then purge (`SummaryCacheStore.quarantine`). A purge that fails leaves the fence up
+    /// in this driver and the marker on disk for the next launch.
+    private func quarantineCache(_ reason: CacheQuarantine.Reason) {
+        fence = CacheFence(purged: cache.quarantine(reason, at: clock.wall()))
+    }
+
+    /// A session packet was applied with no block and no pending policy: the enrollment and
+    /// policy are verified live. Finish the purge if it never completed, then clear the marker.
+    /// If either fails the fence stays: nothing is saved, and the next launch restores nothing.
+    private func liftFence() {
+        guard var current = fence else { return }
+        if !current.purged { current.purged = (try? cache.purge()) != nil }
+        fence = current
+        guard current.purged, (try? cache.clearQuarantine()) != nil else { return }
+        fence = nil
     }
 
     private func scheduleRetry(longer: Bool) {
@@ -652,6 +682,11 @@ public actor SessionDriver {
             artifact: state.artifact.map { packets.artifact.rebuilt(.artifact, $0, fallback) },
             connection: connection)
     }
+}
+
+/// The cache is fenced: `purged` is whether the purge since the quarantine was confirmed.
+struct CacheFence: Sendable, Hashable {
+    var purged: Bool
 }
 
 /// The envelopes of the last packet of each kind, so held data can be shown as a packet again.

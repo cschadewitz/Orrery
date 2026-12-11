@@ -137,6 +137,108 @@ final class SessionDriverTests: XCTestCase {
         XCTAssertNil(view.attention)
     }
 
+    /// Cal's case: an identity mismatch whose purge fails, then the app is relaunched. The second
+    /// driver, over the same storage and the same kept credential, must not show the cache the
+    /// first one quarantined, offline or online, until a live session read verifies the
+    /// enrollment and the purge is confirmed.
+    func testAQuarantineWithAFailedPurgeHoldsAcrossRelaunch() async throws {
+        let disk = InMemorySummaryCache()
+        let http = StubHTTP(Packets.serve)
+        let terminals = Terminals()
+        let first = try makeDriver(http: http, cache: disk, terminals: terminals)
+        await first.start()
+        XCTAssertNotNil(disk.load())
+
+        disk.fail(.purge)
+        http.answer { call in
+            StubHTTP.ok(call, Packets.packet(for: call.method).setting("context", "enrollmentId", to: .string("someone-else")))
+        }
+        await first.retry()
+        XCTAssertEqual(terminals.all, [.identityMismatch])
+        XCTAssertNotNil(disk.load(), "the synthetic storage error left the summaries on disk")
+        XCTAssertEqual(disk.quarantineMarker()?.reason, .identityMismatch)
+        XCTAssertEqual(Array(disk.log.suffix(2)), ["quarantine", "purge failed"], "the marker is written before the purge")
+
+        // Relaunch, offline, one minute later: the summaries match this enrollment and are young
+        // enough, but the marker withholds them. The purge is tried again and fails again.
+        let offline = StubHTTP { _ in throw URLError(.notConnectedToInternet) }
+        let relaunched = try makeDriver(http: offline, cache: disk, clock: TestClock(wall: Packets.wallStart + 60))
+        await relaunched.start()
+        var view = await relaunched.view()
+        XCTAssertNil(view.session)
+        XCTAssertNil(view.runs)
+        XCTAssertNil(view.attention)
+        XCTAssertEqual(disk.log.last, "purge failed")
+        XCTAssertNotNil(disk.quarantineMarker())
+
+        // Online and verified live, but the purge still fails: shown live, never saved, still fenced.
+        let live = try makeDriver(http: StubHTTP(Packets.serve), cache: disk, clock: TestClock(wall: Packets.wallStart + 120))
+        await live.start()
+        view = await live.view()
+        XCTAssertNotNil(view.runs)
+        XCTAssertEqual(disk.load()?.savedAt, Packets.wallStart, "nothing saved over an unconfirmed purge")
+        XCTAssertNotNil(disk.quarantineMarker())
+        XCTAssertFalse(disk.log.contains("unquarantine"))
+
+        // Storage recovers: the next launch purges, verifies live, lifts the marker, caches again.
+        disk.heal(.purge)
+        let healed = try makeDriver(http: StubHTTP(Packets.serve), cache: disk, clock: TestClock(wall: Packets.wallStart + 180))
+        await healed.start()
+        XCTAssertNil(disk.quarantineMarker())
+        XCTAssertEqual(disk.load()?.savedAt, Packets.wallStart + 180)
+    }
+
+    /// The same for a policy change and for a revocation, each with a failed purge.
+    func testPolicyAndRevocationQuarantinesHoldAcrossRelaunch() async throws {
+        let offline = StubHTTP { _ in throw URLError(.notConnectedToInternet) }
+        for failure in ["policy", "revoked"] {
+            let disk = InMemorySummaryCache()
+            let http = StubHTTP(Packets.serve)
+            let first = try makeDriver(http: http, cache: disk)
+            await first.start()
+            disk.fail(.purge)
+            if failure == "policy" {
+                http.answer { call in
+                    call.method == "mobile.session"
+                        ? StubHTTP.error(call, "MOBILE_UNAVAILABLE", retryable: true)
+                        : StubHTTP.ok(
+                            call, Packets.packet(for: call.method).setting("context", "policyRevision", to: .string("policy-2")))
+                }
+                await first.notificationHint(route: "attention")
+                XCTAssertEqual(disk.quarantineMarker()?.reason, .policyChanged)
+            } else {
+                http.answer { StubHTTP.error($0, "AUTH_INVALID", status: 401, id: .number(0)) }
+                await first.retry()
+                XCTAssertEqual(disk.quarantineMarker()?.reason, .revoked)
+            }
+            XCTAssertNotNil(disk.load(), "\(failure): the purge failed")
+            let relaunched = try makeDriver(http: offline, cache: disk, clock: TestClock(wall: Packets.wallStart + 60))
+            await relaunched.start()
+            let runs = await relaunched.view().runs
+            XCTAssertNil(runs, "\(failure): nothing quarantined is restored")
+        }
+    }
+
+    /// Even with the marker unwritable, a failed purge keeps this driver from saving again.
+    func testNoMarkerAndNoPurgeStillSavesNothing() async throws {
+        let disk = InMemorySummaryCache()
+        let http = StubHTTP(Packets.serve)
+        let driver = try makeDriver(http: http, cache: disk)
+        await driver.start()
+        disk.fail(.purge)
+        disk.fail(.writeQuarantine)
+        http.answer { call in
+            call.method == "mobile.session"
+                ? StubHTTP.error(call, "MOBILE_UNAVAILABLE", retryable: true)
+                : StubHTTP.ok(call, Packets.packet(for: call.method).setting("context", "policyRevision", to: .string("policy-2")))
+        }
+        await driver.notificationHint(route: "attention")
+        XCTAssertTrue(disk.log.contains("quarantine failed"))
+        let saves = disk.log.filter { $0 == "save" }.count
+        await driver.retry()
+        XCTAssertEqual(disk.log.filter { $0 == "save" }.count, saves)
+    }
+
     func testANewPolicyPurgesTheCacheUntilTheSessionConfirmsIt() async throws {
         let http = StubHTTP(Packets.serve)
         let cache = InMemorySummaryCache()
@@ -150,6 +252,7 @@ final class SessionDriverTests: XCTestCase {
         XCTAssertTrue(cache.log.contains("purge"))
         // Then the session confirms it, everything is reread and cached under the new key.
         await eventually("cached under the new policy") { cache.load()?.summaries.key.policyRevision == "policy-2" }
+        XCTAssertNil(cache.quarantineMarker(), "the live session lifted the marker")
         let state = await driver.state
         XCTAssertNil(state.pendingPolicyRevision)
         XCTAssertEqual(state.policyRevision, "policy-2")

@@ -5,9 +5,10 @@
 # sends apps/ios/Push/attention-waiting.apns while XCUITest checks its words and that a tap opens
 # Attention.
 #
-# Run it by hand with `record` to export those screenshots as the reference set and upload them
-# as an artifact. References are tied to the pinned Xcode and simulator below; when the runner
-# image moves, bump both here and record again.
+# Every run checks the result bundle with scripts/xcresult-evidence.py (both text sizes and every
+# audit ran) and uploads that evidence. Run it by hand with `record` to export the screenshots as
+# the reference set and upload them as an artifact. References are tied to the pinned Xcode and
+# simulator below; when the runner image moves, bump both here and record again.
 #
 # No secrets and no signing: the simulator needs none. The Linux half (OrreryKit's swift test)
 # is ios-kit.yml.
@@ -15,7 +16,9 @@ name: iOS app
 
 on:
   pull_request:
-    branches: [main, "feature/**"]
+    # claude/mobile-** lets stacked mobile PRs (each based on the previous claude/mobile-*
+    # branch) run before their base reaches feature/**.
+    branches: [main, "feature/**", "claude/mobile-**"]
     paths:
       - apps/ios/**
       - packages/design/**
@@ -127,14 +130,40 @@ jobs:
             -resultBundlePath "$RUNNER_TEMP/OrreryCompanionPush.xcresult" \
             CODE_SIGNING_ALLOWED=NO
 
+      # Proof of what ran, from the result bundle: every test case with its result and counts,
+      # each screen at both text sizes, and each screen's accessibility audit (the `audit.*`
+      # screenshot is kept only after the audit returned). Written to the job summary and
+      # uploaded as ios-app-evidence. Fails if any expected test or audit is missing.
       - name: Export screenshots
-        if: ${{ always() && inputs.record }}
+        if: ${{ always() }}
         run: |
           mkdir -p "$RUNNER_TEMP/snapshots"
           xcrun xcresulttool export attachments \
             --path "$RUNNER_TEMP/OrreryCompanion.xcresult" \
             --output-path "$RUNNER_TEMP/snapshots"
           ls -la "$RUNNER_TEMP/snapshots"
+
+      - name: Check test and accessibility audit evidence
+        if: ${{ always() }}
+        run: |
+          mkdir -p "$RUNNER_TEMP/evidence"
+          xcrun xcresulttool get test-results summary \
+            --path "$RUNNER_TEMP/OrreryCompanion.xcresult" > "$RUNNER_TEMP/evidence/summary.json"
+          xcrun xcresulttool get test-results tests \
+            --path "$RUNNER_TEMP/OrreryCompanion.xcresult" > "$RUNNER_TEMP/evidence/tests.json"
+          cp "$RUNNER_TEMP/snapshots/manifest.json" "$RUNNER_TEMP/evidence/attachments-manifest.json"
+          python3 scripts/xcresult-evidence.py \
+            "$RUNNER_TEMP/evidence/tests.json" "$RUNNER_TEMP/snapshots" "$RUNNER_TEMP/evidence"
+
+      - name: Upload test evidence
+        if: ${{ always() }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: ios-app-evidence
+          path: |
+            ${{ runner.temp }}/evidence
+            ${{ runner.temp }}/snapshots
+          if-no-files-found: error
 
       - name: Upload snapshot references
         if: ${{ always() && inputs.record }}

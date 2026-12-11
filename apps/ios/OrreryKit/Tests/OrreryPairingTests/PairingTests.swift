@@ -361,10 +361,21 @@ final class LifecycleTests: XCTestCase {
         XCTAssertEqual(lifecycle.phase(after: .revoked), .needsPairing(.revoked))
         XCTAssertNil(try vault.load())
         XCTAssertNil(try keys.load())
-        XCTAssertEqual(cache.log, ["purge"])
+        XCTAssertEqual(cache.log, ["quarantine", "purge"], "the marker goes down before the purge")
         // An identity mismatch quarantines but keeps the credential for review.
         try vault.save(enrollment)
         XCTAssertNil(lifecycle.phase(after: .identityMismatch))
         XCTAssertNotNil(try vault.load())
+        XCTAssertEqual(cache.quarantineMarker()?.reason, .identityMismatch)
+    }
+
+    func testAFailedPurgeStillLeavesTheMarker() throws {
+        let cache = InMemorySummaryCache()
+        cache.fail(.purge)
+        let lifecycle = CompanionLifecycle(
+            vault: InMemoryCredentialVault(enrollment), keys: VectorKeyStore(existing: true), cache: cache)
+        XCTAssertEqual(lifecycle.phase(after: .revoked), .needsPairing(.revoked))
+        XCTAssertEqual(cache.log, ["quarantine", "purge failed"])
+        XCTAssertEqual(cache.quarantineMarker()?.reason, .forgotten)
     }
 }
