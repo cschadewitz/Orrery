@@ -22,6 +22,11 @@ public enum MobilePacketKind: String, Sendable, Codable, CaseIterable {
 public struct MobileVersion: Sendable, Hashable, Codable {
     public var major: Int
     public var minor: Int
+
+    public init(major: Int, minor: Int) {
+        self.major = major
+        self.minor = minor
+    }
 }
 
 /// Who a packet was produced for. The phone compares it with its enrollment before rendering.
@@ -32,6 +37,14 @@ public struct MobileContext: Sendable, Hashable, Codable {
     public var principalId: String
     public var enrollmentId: String
     public var policyRevision: String
+
+    public init(workspaceId: String, instanceId: String, principalId: String, enrollmentId: String, policyRevision: String) {
+        self.workspaceId = workspaceId
+        self.instanceId = instanceId
+        self.principalId = principalId
+        self.enrollmentId = enrollmentId
+        self.policyRevision = policyRevision
+    }
 }
 
 // MARK: - session
@@ -320,6 +333,17 @@ public struct MobilePacket<Payload: Sendable & Hashable & Codable>: Sendable, Ha
     /// Opaque: compare for equality, never order.
     public var revision: String
     public var data: Payload
+
+    /// A packet the phone already holds, rebuilt for display (for example from its summary
+    /// cache). Never a substitute for ``MobileWire/parsePacket(_:expecting:)`` on a reply.
+    public init(schema: MobileVersion, kind: MobilePacketKind, context: MobileContext, asOf: String, revision: String, data: Payload) {
+        self.schema = schema
+        self.kind = kind
+        self.context = context
+        self.asOf = asOf
+        self.revision = revision
+        self.data = data
+    }
 }
 
 /// A decoded packet of any kind.
