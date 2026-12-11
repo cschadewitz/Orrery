@@ -37,7 +37,8 @@ export interface BareRemote {
   head(branch: string): Promise<string | undefined>;
   /**
    * Commit `files` on top of `branch` (or on `from` for a new branch) and move the branch to it,
-   * only if it still names what it did when read; returns the new commit.
+   * only if it still names what it did when read; returns the new commit. `from` for a branch
+   * that exists is refused.
    */
   commit(branch: string, files: FileChanges, options?: { from?: string; message?: string }): Promise<string>;
   /** Clone into a new temporary directory, removed by `close`. */
@@ -111,8 +112,15 @@ export async function createBareRemote(
 
   const head = async (branch: string) => {
     const ref = `refs/heads/${checked(BRANCH, branch, "branch name")}`;
-    const out = await git(["for-each-ref", "--format=%(objectname)", ref]);
-    return out === "" ? undefined : out;
+    // `for-each-ref` matches a pattern up to a slash, so `refs/heads/a` also lists `refs/heads/a/b`;
+    // only the line whose name is exactly `ref` answers.
+    const out = await git(["for-each-ref", "--format=%(objectname) %(refname)", ref]);
+    const exact = out
+      .split("\n")
+      .map((line) => line.split(" "))
+      .filter(([, name]) => name === ref);
+    if (exact.length > 1) throw new Error(`${ref} is listed twice`);
+    return exact[0]?.[0];
   };
 
   /** A commit of `parent`'s tree with `files` applied, built in a scratch index. */
@@ -154,6 +162,8 @@ export async function createBareRemote(
       head,
       async commit(branch, files, opts = {}) {
         const current = await head(branch);
+        if (current && opts.from !== undefined)
+          throw new Error(`branch ${branch} exists; \`from\` only starts a new branch`);
         const parent = current ?? (opts.from === undefined ? undefined : checked(COMMIT, opts.from, "commit id"));
         if (!parent) throw new Error(`no branch ${branch}, and no commit to start it from`);
         const created = await build(parent, files, opts.message ?? `change ${branch}`);
