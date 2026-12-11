@@ -13,6 +13,7 @@ import {
   CredentialStore,
   feedbackSecretGrantEntry,
   feedbackSecrets,
+  feedbackSecretToken,
   FeedbackSecretRefused,
   type AuditRecord,
   type FeedbackSecretGrantEntry,
@@ -181,6 +182,86 @@ describe("feedback trigger tokens (#1852)", () => {
     expect(await h.attempt()).toBe("refused:wrong-destination");
   });
 
+  it("decides both checks and the audit on one copy of the request taken on entry", async () => {
+    const h = harness();
+    const request = {
+      principalId: PRINCIPAL,
+      secret: "gh-read",
+      purpose: "feedback-source" as const,
+      destination: API,
+    };
+    h.read.mockImplementationOnce(async (id) => {
+      // The caller's object changes while the value is read: another secret, purpose and place.
+      Object.assign(request, {
+        secret: "gh-write",
+        purpose: "feedback-publisher",
+        destination: "https://evil.example",
+      });
+      return `value-of-${id}`;
+    });
+    expect(await h.service.read(request)).toBe("value-of-gh-read");
+    expect(h.read).toHaveBeenCalledTimes(1);
+    expect(h.audit.at(-1)).toMatchObject({
+      outcome: "succeeded",
+      target: { secrets: "gh-read", purpose: "feedback-source" },
+    });
+
+    // A principal swapped mid-read is not the one the second check uses either.
+    const swap = { principalId: PRINCIPAL, secret: "gh-read", purpose: "feedback-source" as const, destination: API };
+    h.read.mockImplementationOnce(async (id) => {
+      swap.principalId = "someone-else";
+      h.setPrincipals([principal()]);
+      return `value-of-${id}`;
+    });
+    expect(await h.service.read(swap)).toBe("value-of-gh-read");
+    expect(h.audit.at(-1)!.actor).toMatchObject({ principal: PRINCIPAL });
+  });
+
+  it("compares destinations as canonical endpoints, never as spellings", async () => {
+    const h = harness();
+    expect(await h.attempt({ destination: "https://API.github.com/" })).toBe("value-of-gh-read");
+    expect(await h.attempt({ destination: "https://api.github.com:443" })).toBe("value-of-gh-read");
+    for (const destination of [
+      "https://api.github.com/x",
+      "https://api.github.com?x=1",
+      "https://u:p@api.github.com",
+      "http://api.github.com",
+      "api.github.com",
+      "https://api.github.com.evil.example",
+    ])
+      expect(await h.attempt({ destination })).toMatch(/^refused:wrong-destination$/);
+    // A pin not written canonically is refused at read too (config validation also rejects it).
+    h.setSecrets({ ...catalog(), "gh-read": { ...catalog()["gh-read"]!, destination: `${API}/` } });
+    expect(await h.attempt()).toBe("refused:wrong-destination");
+    expect(h.read).toHaveBeenCalledTimes(2);
+  });
+
+  it("reads a token at the hand-off for the transport's endpoint, refusing a URL off it", async () => {
+    const h = harness();
+    const token = feedbackSecretToken(h.service, {
+      principalId: PRINCIPAL,
+      secret: "gh-read",
+      purpose: "feedback-source",
+    });
+    const send = (endpoint: string, url: string) =>
+      token({ endpoint, url }).catch((e: unknown) => (e instanceof FeedbackSecretRefused ? `refused:${e.code}` : e));
+    expect(await send(API, `${API}/repositories/1/pulls?page=2`)).toBe("value-of-gh-read");
+    // The transport's endpoint is the destination: another endpoint is refused by the pin.
+    expect(await send("https://ghe.example/api/v3", "https://ghe.example/api/v3/user")).toBe(
+      "refused:wrong-destination",
+    );
+    // A URL that is not on the endpoint it names is refused before anything is read.
+    const reads = h.read.mock.calls.length;
+    for (const url of [
+      "https://evil.example/user",
+      "https://api.github.com.evil.example/user",
+      "https://x:y@api.github.com/user",
+      "not a url",
+    ])
+      expect(await send(API, url)).toBe("refused:wrong-destination");
+    expect(h.read.mock.calls.length).toBe(reads);
+  });
+
   it("builds the grant entry enrollment writes, refusing what a read would refuse", () => {
     expect(feedbackSecretGrantEntry(catalog(), host, "gh-read")).toEqual(entry("gh-read"));
     expect(feedbackSecretGrantEntry(catalog(), host, "gh-write")).toEqual(entry("gh-write"));
@@ -202,6 +283,22 @@ describe("feedback trigger tokens in config and credentials (#1852)", () => {
       b: { host: "local", provider: "env", name: "K", destination: API, purpose: "feedback-publisher" },
     };
     expect(check(twice)).toEqual(["secrets.a", "secrets.b"]);
+    // A feedback pin is written as a canonical endpoint, so it compares by identity.
+    for (const destination of [`${API}/`, "https://API.github.com", "https://api.github.com/x/../y", "ftp://x"])
+      expect(
+        check({ a: { host: "local", provider: "env", name: "A", destination, purpose: "feedback-source" } }),
+      ).toEqual(["secrets.a.destination"]);
+    expect(
+      check({
+        a: {
+          host: "local",
+          provider: "env",
+          name: "A",
+          destination: "https://ghe.example/api/v3",
+          purpose: "feedback-publisher",
+        },
+      }),
+    ).toEqual([]);
     expect(sharesPinnedSource(twice, "a")).toBe(true);
     // A judge key's implicit purpose and an explicit `review-judge` are the same pin.
     expect(

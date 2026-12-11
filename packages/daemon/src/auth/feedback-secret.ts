@@ -19,7 +19,17 @@
  *   read.
  * - Nothing is cached. Every read checks the catalog and the grant, reads the value, then checks
  *   both again synchronously before handing it over, so a re-pin, a re-bind or a revocation while
- *   the read was awaited refuses it.
+ *   the read was awaited refuses it. The request (principal, secret, purpose, destination) is
+ *   copied once on entry, and that one copy is what both checks and the audit use.
+ * - **`read` alone is an eligibility check, not a destination guarantee.** It decides whether this
+ *   principal may have this value for this purpose and destination; it cannot see where the caller
+ *   then sends it. The destination is enforced at the network hand-off by `feedbackSecretToken`,
+ *   the token reader given to `GitHubTransport` (`@orrery/integrations/github`): the transport
+ *   calls it per request, paging links and redirects included, only after checking the URL is on
+ *   its endpoint (and in its repository scope), and the reader passes the transport's canonical
+ *   endpoint as the destination and refuses a URL outside it. Destinations are compared in the
+ *   canonical form of core's `canonicalApiDestination`, which config validation requires a
+ *   feedback pin to be written in.
  * - Refusals are fixed codes, never a value or a provider's words. Each decision is audited as a
  *   `secret.use` by ids only.
  *
@@ -27,6 +37,7 @@
  * stop a process with the daemon's own privileges from reading the daemon's environment.
  */
 import {
+  canonicalApiDestination,
   featureEnabled,
   secretPurpose,
   secretSource,
@@ -109,6 +120,9 @@ function pinned(secrets: SecretsConfig, host: (id: string) => HostSpec | undefin
   const purpose = secretPurpose(def);
   if (purpose !== "feedback-source" && purpose !== "feedback-publisher")
     throw new FeedbackSecretRefused("wrong-purpose");
+  // Config validation refuses a pin not written canonically; refuse it here too.
+  if (canonicalApiDestination(def.destination) !== def.destination)
+    throw new FeedbackSecretRefused("wrong-destination");
   if (def.provider !== "env") throw new FeedbackSecretRefused("file-unsupported");
   if (sharesPinnedSource(secrets, id)) throw new FeedbackSecretRefused("aliased-source");
   const spec = host(def.host);
@@ -149,7 +163,15 @@ export function feedbackSecrets(opts: FeedbackSecretsOptions): FeedbackSecrets {
     opts.principals(principalId).some((p) => p.id === principalId && feedbackGrantCovers(p.feedbackSecrets, entry));
 
   return Object.freeze({
-    async read(request: FeedbackSecretRequest): Promise<string> {
+    async read(input: FeedbackSecretRequest): Promise<string> {
+      // One copy of the request, taken now: the caller's object may change while the value is read.
+      const destination = canonicalApiDestination(String(input.destination));
+      const request: FeedbackSecretRequest = Object.freeze({
+        principalId: String(input.principalId),
+        secret: String(input.secret),
+        purpose: input.purpose,
+        destination: destination ?? "",
+      });
       const audit = (outcome: "succeeded" | "denied", reason?: string) =>
         opts.audit?.record({
           at: new Date().toISOString(),
@@ -164,6 +186,7 @@ export function feedbackSecrets(opts: FeedbackSecretsOptions): FeedbackSecrets {
         audit("denied", code);
         throw new FeedbackSecretRefused(code);
       };
+      if (destination === undefined) refused("wrong-destination");
       let before: ReturnType<typeof decide>;
       try {
         before = decide(request);
@@ -193,4 +216,40 @@ export function feedbackSecrets(opts: FeedbackSecretsOptions): FeedbackSecrets {
       return value;
     },
   });
+}
+
+/** What a token is read for at the network hand-off: the shape `GitHubTransport` passes its reader. */
+export interface FeedbackTokenHandoff {
+  /** The transport's canonical endpoint. */
+  endpoint: string;
+  /** The one URL the value goes to. */
+  url: string;
+}
+
+/**
+ * The token reader to give a feedback trigger's GitHub transport: each call reads `use`'s secret
+ * for the request the transport is about to send, with the transport's endpoint as the
+ * destination, so the pin is checked against where the value actually goes. A URL that is not on
+ * that endpoint is refused before anything is read. Refusals are `FeedbackSecretRefused`.
+ */
+export function feedbackSecretToken(
+  secrets: FeedbackSecrets,
+  use: Omit<FeedbackSecretRequest, "destination">,
+): (handoff: FeedbackTokenHandoff) => Promise<string> {
+  const fixed = Object.freeze({ principalId: use.principalId, secret: use.secret, purpose: use.purpose });
+  return async (handoff) => {
+    const endpoint = canonicalApiDestination(String(handoff.endpoint));
+    if (endpoint === undefined || !onEndpoint(endpoint, String(handoff.url)))
+      throw new FeedbackSecretRefused("wrong-destination");
+    return secrets.read({ ...fixed, destination: endpoint });
+  };
+}
+
+/** Whether `url` is `endpoint` or under it: same origin, under its path, no credentials. */
+function onEndpoint(endpoint: string, url: string): boolean {
+  const base = URL.parse(endpoint);
+  const target = URL.parse(url);
+  if (!base || !target || target.username || target.password || target.origin !== base.origin) return false;
+  const path = base.pathname.replace(/\/$/, "");
+  return path === "" || target.pathname === path || target.pathname.startsWith(`${path}/`);
 }
