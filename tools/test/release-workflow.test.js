@@ -576,6 +576,56 @@ it("starts the Windows server bundle with the 0.9 line in the dispatch and in re
   expect(dispatch).toContain("gh workflow run release-server-bundle-windows.yml");
 });
 
+it("runs the release commit only after resolve trusts it, read-only and with no Actions cache, on every platform", () => {
+  // Every job of this workflow runs in main's cache scope, where a saved cache is later restored
+  // by trusted runs (CodeQL's actions/cache-poisoning/poisonable-step). The only jobs that run a
+  // commit other than main's are the bundle builds, and each runs only once resolve has proved
+  // that commit is the release's, on its protected release/X.Y line.
+  const file = workflow("release-server-bundle.yml");
+  const { jobs } = file;
+  const checkouts = (job) => (job.steps ?? []).filter((step) => step.uses?.startsWith("actions/checkout@"));
+  const builders = Object.entries(jobs)
+    .filter(([, job]) => checkouts(job).some((step) => step.with?.ref !== "${{ github.sha }}"))
+    .map(([name]) => name);
+  expect(builders).toEqual(["build", "build-arm64"]);
+  const output = { build: "build-x64", "build-arm64": "build-arm64" };
+  for (const name of builders) {
+    const job = jobs[name];
+    expect(
+      checkouts(job).map((step) => step.with),
+      name,
+    ).toEqual([{ ref: "${{ inputs.source_sha }}", "persist-credentials": false }]);
+    // Only after resolve succeeded and asked for this bundle: no status function that would let
+    // it run after a failed or skipped resolve (a schedule run skips resolve, so builds nothing).
+    expect(job.needs, name).toBe("resolve");
+    expect(job.if, name).toBe(`needs.resolve.outputs.${output[name]} == 'true'`);
+    expect(job.permissions, name).toEqual({ contents: "read" });
+  }
+  expect(jobs.resolve.if).toBe("github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main'");
+  expect(jobs.resolve.steps.map((step) => step.run ?? step.uses.split("@")[0])).toEqual([
+    "actions/checkout",
+    'bash tools/deploy/release-attach.sh server-target "$VERSION" "$SHA" >> "$GITHUB_OUTPUT"',
+  ]);
+  // server-target says build=true only after the lane, the one release and its target checked out.
+  const script = readFileSync("tools/deploy/release-attach.sh", "utf8");
+  const target = script.slice(script.indexOf("\n  server-target)"), script.indexOf("\n  server-attach)"));
+  const at = (text) => {
+    expect(target).toContain(text);
+    return target.indexOf(text);
+  };
+  expect(at('release-lane.js" on-lane "$sha" "$version"')).toBeLessThan(at("release_for_server "));
+  expect(at("release_for_server ")).toBeLessThan(at("printf 'build-%s=%s\\n'"));
+  // No job restores or saves an Actions cache: no cache action, no setup-node cache (an absent
+  // `cache` still lets setup-node detect a package manager and cache it), no pnpm store cache.
+  for (const [name, job] of Object.entries(jobs))
+    for (const step of job.steps ?? []) {
+      expect(step.uses ?? "", `${name} ${step.name}`).not.toMatch(/^actions\/cache(\/(restore|save))?@/);
+      if (step.uses?.startsWith("actions/setup-node@"))
+        expect(step.with, name).toEqual({ "node-version": 24, "package-manager-cache": false });
+      if (step.uses?.startsWith("pnpm/action-setup@")) expect(step.with, name).toBeUndefined();
+    }
+});
+
 it("builds, signs, checks and attaches linux-arm64 in the same run and identity, never holding up linux-x64 (#1858)", () => {
   const file = workflow("release-server-bundle.yml");
   const jobs = file.jobs;
