@@ -483,7 +483,16 @@ export type ProtocolVersion = z.infer<typeof ProtocolVersionSchema>;
  * nothing new is admitted. A different command under the key is still `RETRY_CONFLICT`. Only a
  * store an operator compacted ever sends it, so a 2.76 peer sees it only from such a store.
  */
-export const PROTOCOL_VERSION: ProtocolVersion = { major: 2, minor: 77 };
+/**
+ * 2.150 (#2004, from the 2.150-2.159 block reserved for the daemon dashboard, tracking #2002) adds
+ * the dashboard's read contract (dashboard.ts) and its first two methods, `dashboard.session` and
+ * `dashboard.overview`. A daemon answers them, and lists them in `hello.methods`, only with the
+ * incubating `daemon-dashboard` flag on; with it off nothing on the wire changes. Additions by
+ * this file's rule: a client that does not know the methods never calls them. A daemon at
+ * 2.78-2.149 is some other branch's block and has none of this, so a client gates on
+ * `hello.methods`, not on the minor.
+ */
+export const PROTOCOL_VERSION: ProtocolVersion = { major: 2, minor: 150 };
 
 /**
  * The previous major this build still speaks, as its last minor, or `undefined` when there is

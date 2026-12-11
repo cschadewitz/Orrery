@@ -85,6 +85,9 @@ export const DISCOVERY_ADDED_AFTER_2_36: readonly string[] = [
   // With it the owner's legacy list passes 100, so a client before 2.37 sees it only through a
   // daemon that does not mount it; current clients read it from `allOperations`.
   "operator.hostResources",
+  // The daemon dashboard's reads (2.150, #2004), answered only with the `daemon-dashboard` flag on.
+  "dashboard.session",
+  "dashboard.overview",
 ];
 /** The legacy `operations` field: the permitted methods an earlier client knows. */
 export function legacyOperations(all: readonly string[]): string[] {

@@ -42,7 +42,7 @@ import type { EventStore, LeaseStore } from "@orrery/store";
  * before its body is read, and every method runs behind the guard. `GET /health` is the one
  * unauthenticated answer, and all it ever says is `{ "ok": true }`.
  */
-import { isOrreryError, OrreryError, type OrreryConfig } from "@orrery/core";
+import { featureEnabled, isOrreryError, OrreryError, type OrreryConfig } from "@orrery/core";
 import type { createRevisionInputServices, createRevisionRuntime } from "@orrery/engine";
 import { createDaemonIdentity } from "./daemon-identity.js";
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from "node:http";
@@ -89,7 +89,8 @@ import {
   type DaemonAuthOptions,
 } from "./auth/transport.js";
 import { prepareIngressSocket } from "./tailnet-ingress.js";
-import { dashboardMount, type DashboardListener, type DashboardOptions } from "./dashboard/options.js";
+import { DASHBOARD_FLAG, dashboardMount, type DashboardListener, type DashboardOptions } from "./dashboard/options.js";
+import { DASHBOARD_FACADE_READS } from "./dashboard/facade.js";
 import { isDashboardPath, routeDashboard } from "./dashboard/routes.js";
 import { setDashboardHeaders } from "./dashboard/headers.js";
 
@@ -1068,6 +1069,46 @@ export async function startDaemon(opts: DaemonOptions): Promise<DaemonHandle> {
           // MCP mutation aliases remain absent until their real adapters are installed.
           operations: (principal) => authorizer.permittedMethods(principal, Object.keys(methods)),
         });
+      },
+    };
+  }
+  // The dashboard's read facade (#2004): `dashboard.session` and `dashboard.overview`, only with
+  // the `daemon-dashboard` flag on, on a daemon that authenticates by credential and knows its
+  // identity. It needs no `dashboard` option: the methods are RPC reads behind the same gate and
+  // guard as every other method, and what a hub reads from a member (docs/adr/0015). With the
+  // flag off nothing is installed, so neither method is in the table or in `hello.methods`.
+  if (featureEnabled(DASHBOARD_FLAG) && identity && auth.mode === "token") {
+    const credentials = auth.credentials;
+    /** The caller as its credential stands now: a revoked or narrowed one stops answering. */
+    const current = (invocation: MethodContext) => {
+      const binding = principalOf(invocation);
+      const credentialId = binding?.principal.credentialId;
+      if (!binding || !credentialId) throw authRequired();
+      const latest = credentials.current(credentialId);
+      if (!latest.ok) throw authInvalid();
+      if (latest.principal.id !== binding.principal.id || latest.principal.credentialId !== credentialId)
+        throw authForbidden();
+      return { principal: latest.principal, meta: binding.meta };
+    };
+    ctx.dashboardReads = {
+      identity,
+      role: "standalone",
+      startedAt: new Date(),
+      readOnly: !ctx.control,
+      draining: () => maintenance.admissionClosed(),
+      current: (invocation) => current(invocation).principal,
+      answers: (name) => Object.hasOwn(methods, name),
+      // The caller's own read, through the guarded table: the operation check, the scope filter
+      // and the recount are the guard's, as they are for a direct call.
+      read: async (name, params, invocation) => {
+        if (!DASHBOARD_FACADE_READS.includes(name))
+          throw new OrreryError("INTERNAL", "The dashboard facade does not make that read");
+        const { principal, meta } = current(invocation);
+        const method = Object.hasOwn(methods, name) ? methods[name] : undefined;
+        if (!method) throw new OrreryError("NOT_SUPPORTED", "This daemon does not answer that read");
+        // The outer call's own scopes are not carried over: the guard installs this read's.
+        const { listScope: _listScope, planScope: _planScope, planRunVisible: _planRunVisible, ...call } = invocation;
+        return method.handle(method.params.parse(params), bindPrincipal(call, principal, meta));
       },
     };
   }
