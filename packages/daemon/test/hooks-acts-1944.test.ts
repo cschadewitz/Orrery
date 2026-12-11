@@ -2,7 +2,8 @@
  * #1944 (protocol 2.132-2.134): `hooks.trust`, `hooks.revoke`, `hooks.test`,
  * `hooks.deliveries.list` and `hooks.deliveries.retry` through the real transport and guard:
  * owner-only acts, exactly-reviewed trust (`REVISION_STALE` otherwise), revocation, test runs that
- * refuse what a delivery would not run and change no byte of the store, deliveries filtered by run
+ * refuse what a delivery would not run and change no byte of the store, no test without an
+ * authoritative writable-roots resolver (not offered, and refused), deliveries filtered by run
  * visibility, `hooks.changed` on trust and revoke, and nothing with the flag off or read-only.
  * Synthetic credentials, ids and programs only.
  */
@@ -219,6 +220,8 @@ async function setup(options: Setup = {}) {
                   protocol: "2.134",
                 },
                 containment: () => contained,
+                // The authoritative writable-roots answer a daemon must give for a test to run.
+                roots: async () => [],
                 ...options.test,
                 runner,
               },
@@ -510,6 +513,53 @@ describe("hooks.test (#1944, 2.133)", () => {
       ok: false,
     });
   });
+
+  posixOnly(
+    "without an authoritative writable-roots resolver: not offered, refused, and the runner is never asked",
+    async () => {
+      const missing = await setup({ test: { roots: undefined } });
+      expect((await missing.trust()).ok).toBe(true);
+      const hello = await missing.call(missing.tokens.owner, "hello", { client: "test", protocol: PROTOCOL_VERSION });
+      // The other acts stay; the test, which runs the real program, is not in the method table.
+      expect(hello.result!.methods).toContain("hooks.trust");
+      expect(hello.result!.methods).not.toContain("hooks.test");
+      expect(
+        await missing.call(missing.tokens.owner, "hooks.test", {
+          hookRef: "daemon/notify",
+          fixture: { event: FIXTURE },
+        }),
+      ).toMatchObject({ ok: false, error: { code: "PROTOCOL_METHOD" } });
+      // The model itself fails closed too: no fallback to the configuration's roots.
+      expect(missing.model()!.testing).toBe(false);
+      await expect(
+        missing.model()!.test({ hookRef: "daemon/notify", fixture: { event: FIXTURE } }),
+      ).rejects.toMatchObject({
+        code: "HOOK_REFUSED",
+        details: { hookRef: "daemon/notify", reason: "writable-roots-unavailable" },
+      });
+      expect(missing.runner).toHaveBeenCalledTimes(0);
+
+      // A resolver that throws: offered, refused the same way, its message not passed on.
+      const throwing = await setup({
+        test: {
+          roots: async () => {
+            throw new Error("roots-canary");
+          },
+        },
+      });
+      expect((await throwing.trust()).ok).toBe(true);
+      const answer = await throwing.call(throwing.tokens.owner, "hooks.test", {
+        hookRef: "daemon/notify",
+        fixture: { event: FIXTURE },
+      });
+      expect(answer).toMatchObject({
+        ok: false,
+        error: { code: "HOOK_REFUSED", details: { reason: "writable-roots-unavailable" } },
+      });
+      expect(JSON.stringify(answer)).not.toContain("roots-canary");
+      expect(throwing.runner).toHaveBeenCalledTimes(0);
+    },
+  );
 });
 
 describe("hooks.deliveries.list and hooks.deliveries.retry (#1944, 2.134)", () => {

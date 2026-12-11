@@ -13,21 +13,16 @@
  * daemon's `hooks.list` and `hooks.get` read, read-only like everything else here.
  *
  * The owner's acts (#1944, protocol 2.132-2.134) are offered beside them: `hooks.trust` and
- * `hooks.revoke` on this same store, `hooks.deliveries.retry` on the store's hook journal, and
- * `hooks.test` with process slots of `hooks.limits.maxConcurrent`, this host's containment and no
- * recorded events (no run context for an envelope is served yet). The daemon keeps them only when
- * it has `control`, never `--read-only`. Nothing here starts the dispatcher: live hook dispatch
- * stays off in `orrery serve`.
+ * `hooks.revoke` on this same store and `hooks.deliveries.retry` on the store's hook journal. The
+ * daemon keeps them only when it has `control`, never `--read-only`. Nothing here starts the
+ * dispatcher: live hook dispatch stays off in `orrery serve`.
+ *
+ * `hooks.test` is not offered by `orrery serve`: a test runs the real program, and it may run only
+ * after the authoritative writable-roots check (every directory agents can write now, live
+ * sessions' included), which `orrery serve` cannot answer yet. The configuration's roots alone are
+ * not that check, so no test source is given and the method is not in serve's table.
  */
-import {
-  featureEnabled,
-  HOOK_CONFIG_DEFAULTS,
-  type OrreryConfig,
-  type WorkflowDefinition,
-  type Logger,
-} from "@orrery/core";
-import { hookProcessSlots } from "@orrery/agents";
-import type { HookEnvelopeDaemon } from "@orrery/engine";
+import { featureEnabled, type OrreryConfig, type WorkflowDefinition, type Logger } from "@orrery/core";
 import { HookTrustAttention, type HooksModel, type HooksModelOptions } from "@orrery/daemon";
 import { openHookJournal, openHookTrustStore, type HookTrustStore } from "@orrery/store";
 import { storePrivacy } from "./store-privacy.js";
@@ -53,7 +48,7 @@ export interface DaemonHookTrust {
    * The hook reads (#1938, protocol 2.130) over the active generation, this trust store and the
    * store's hook journal. `hooks.changed` is said for each generation the daemon activates.
    */
-  hooksSource(options: { daemon: HookEnvelopeDaemon }): HooksModelOptions & { onModel: (model: HooksModel) => void };
+  hooksSource(): HooksModelOptions & { onModel: (model: HooksModel) => void };
 }
 
 /** The daemon's hook trust for the store at `storeDir`, or `undefined` with the flag off. */
@@ -77,9 +72,8 @@ export function daemonHookTrust(app: ServedApp, storeDir: string): DaemonHookTru
       review();
       app.generations.onChange(review);
     },
-    hooksSource({ daemon }) {
+    hooksSource() {
       const journal = openHookJournal(storeDir);
-      const limits = app.generations.current.snapshot.config.hooks?.limits;
       return {
         generation: () => {
           const { snapshot, workflows } = app.generations.current;
@@ -88,14 +82,8 @@ export function daemonHookTrust(app: ServedApp, storeDir: string): DaemonHookTru
         configDir: app.configDir,
         trust: store,
         journal,
-        acts: {
-          store,
-          journal,
-          test: {
-            slots: hookProcessSlots(limits?.maxConcurrent ?? HOOK_CONFIG_DEFAULTS.limits.maxConcurrent),
-            daemon,
-          },
-        },
+        // No `test`: without the authoritative writable-roots resolver `hooks.test` is not offered.
+        acts: { store, journal },
         onModel: (model) => {
           app.generations.onChange(() => model.changed());
           // A trust or revoke through the daemon (#1944) settles or raises attention items now.

@@ -16,7 +16,8 @@
  * `acts` (never on `--read-only`): `trust` and `revoke` through `trustHookAs` and `revokeHookAs`
  * (owner-only `hooks.trust`, audited by reference and digests, never trusting more than was
  * reviewed), `test` through `testHook` (`@orrery/engine`: the delivery's own launch checks, runner
- * and containment, nothing recorded or applied), and `retry`, which reopens a `failed` delivery in
+ * and containment, nothing recorded or applied; only with an authoritative writable-roots resolver,
+ * `HooksTestSource.roots`, and without one `hooks.test` is not in the method table), and `retry`, which reopens a `failed` delivery in
  * the journal under its own id. `deliveries` is a read, filtered by the caller's run visibility
  * exactly as a last outcome is. Each act that changes something says `changed`.
  */
@@ -93,7 +94,13 @@ export interface HooksTestSource extends Pick<
 > {
   /** The workspace root for the envelope; the configuration's, else its directory. */
   readonly workspaceRoot?: string | undefined;
-  /** Every directory agents can write now; the configuration's roots when absent. */
+  /**
+   * Every directory agents can write now: the daemon's authoritative answer, the configuration's
+   * roots and every live session's. There is no fallback to the configuration's roots: absent, the
+   * daemon does not offer `hooks.test` (`HooksModel.testing` is false) and a call to `test` is
+   * refused `HOOK_REFUSED` (`writable-roots-unavailable`) before anything starts, as is one whose
+   * resolver throws.
+   */
   readonly roots?: HookTestOptions["roots"] | undefined;
   /**
    * The lifecycle event at `seq` (`index`) of `runId`'s log and its run context, or `undefined`.
@@ -126,6 +133,11 @@ export interface HooksModel {
   deliveries(params: HooksDeliveriesListParams, runVisible?: HookRunVisibility): Promise<HooksDeliveriesListResult>;
   /** Whether the owner's acts are here (`HooksModelOptions.acts`). */
   readonly acting: boolean;
+  /**
+   * Whether `hooks.test` can run here: the acts, a test source and its authoritative writable-roots
+   * resolver. False, the daemon leaves `hooks.test` out of its method table.
+   */
+  readonly testing: boolean;
   /** `hooks.trust` (2.132): the review without `reviewed`; exactly that trust with it. */
   trust(params: HooksTrustParams, actor: HookActor): Promise<HooksTrustResult>;
   /** `hooks.revoke` (2.132). */
@@ -331,6 +343,7 @@ export function hooksModel(options: HooksModelOptions): HooksModel {
 
   return {
     acting: acts !== undefined,
+    testing: typeof acts?.test?.roots === "function",
     async deliveries(params, runVisible) {
       const asOf = now();
       const limit = params.limit ?? 100;
@@ -431,10 +444,12 @@ export function hooksModel(options: HooksModelOptions): HooksModel {
       if (!input) throw refused("event-invalid", { hookRef: hook.ref });
       const context = hookTrustContext(config, options.configDir);
       const workspace = config.workspace as { root?: string | undefined };
+      // Only the authoritative resolver: absent or throwing, `testHook` refuses
+      // `writable-roots-unavailable` before anything starts. Never the configuration's roots alone.
       const result = await testHook(hook, input, {
         trust: store,
         variables: context.variables,
-        roots: test.roots ?? (() => Promise.resolve(context.roots)),
+        roots: test.roots,
         daemon: test.daemon,
         workspaceRoot: test.workspaceRoot ?? workspace.root ?? options.configDir,
         slots: test.slots,

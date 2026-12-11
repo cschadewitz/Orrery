@@ -258,7 +258,16 @@ under `config.read`.
   declare is `HOOK_REFUSED` (`not-declared`) for trust; a revoke ends its record regardless.
 - `hooks.test` is `testHook` (`packages/engine/src/hooks/test-run.ts`): the delivery's own
   launch checks (`hookLaunch`: trust afresh, the pinned copy, writable roots), this host's
-  containment, the runner and the envelope builder, with a fresh delivery id of its own. Untrusted
+  containment, the runner and the envelope builder, with a fresh delivery id of its own. **A test
+  runs the real program and may have external effects** (whatever the program does: files outside
+  its scratch directory, the network, other services). That nothing is recorded in a journal and
+  no gate is changed does not make it an effect-free preview. Writable roots come only from the
+  daemon's authoritative resolver (`HooksTestSource.roots`: the configuration's roots and every
+  live session's); there is no fallback to the configuration's roots. Without that resolver, or
+  when it throws, the test is `HOOK_REFUSED` (`writable-roots-unavailable`) before the trust check
+  and before anything starts, and a daemon without one leaves `hooks.test` out of its method table
+  (`PROTOCOL_METHOD`). `orrery serve` cannot answer live sessions' roots yet, so it does not offer
+  `hooks.test` at all; the model and its tests are in place for when it can. Untrusted
   is `HOOK_UNTRUSTED` with the trust store's reason; disabled, no command, an event the hook does
   not name, a program in a writable root, no containment, a missing run context or an envelope over
   its bound is `HOOK_REFUSED` with a fixed `reason`, before anything starts. The decision is

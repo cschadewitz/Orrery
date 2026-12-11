@@ -1220,13 +1220,15 @@ export function methodsFor(ctx: MethodContext): MethodTable {
         params: HooksRevokeParamsSchema,
         handle: (p: z.infer<typeof HooksRevokeParamsSchema>, call) => hooks.revoke(p, actor(call)),
       };
-      table[HOOKS_TEST_METHOD] = {
-        params: HooksTestParamsSchema,
-        handle: (p: z.infer<typeof HooksTestParamsSchema>, call) => {
-          actor(call);
-          return hooks.test(p, call.planRunVisible);
-        },
-      };
+      // A test runs the real program: only where an authoritative writable-roots check is wired.
+      if (hooks.testing)
+        table[HOOKS_TEST_METHOD] = {
+          params: HooksTestParamsSchema,
+          handle: (p: z.infer<typeof HooksTestParamsSchema>, call) => {
+            actor(call);
+            return hooks.test(p, call.planRunVisible);
+          },
+        };
       table[HOOKS_DELIVERIES_RETRY_METHOD] = {
         params: HooksDeliveriesRetryParamsSchema,
         handle: (p: z.infer<typeof HooksDeliveriesRetryParamsSchema>, call) => {

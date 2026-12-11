@@ -41,7 +41,7 @@ current handshake version. See [release history](../../CHANGELOG.md).
 | 2.75 | the configuration branch's 2.30–2.41 block landing on main. No message changes |
 | 2.76 | the rename to Orrery: `orreryVersion` on `hello` and `operator.discover`, with the names from before the rename still sent and read until 0.10 |
 | 2.77 | the `RETRY_EXPIRED` error code for a compacted idempotency key (#399) |
-| 2.130–2.134 | hooks, numbered on the held `feature/hooks` branch behind the `hooks` flag (block 2.130–2.139, renumbered above main when it lands): the reads `hooks.list` and `hooks.get` with `HookView`, and the `hooks.changed` notification (2.130, #1938); the `hook.ran` event, `hooks` on an `agent.permission` rule and `context.hook` on a permission ask (2.131, #1938); `hooks.trust`, `hooks.revoke` and the codes `HOOK_UNTRUSTED`, `HOOK_REFUSED`, `HOOK_BLOCKED` (2.132, #1944); `hooks.test` (2.133, #1944); `hooks.deliveries.list` and `hooks.deliveries.retry` (2.134, #1944). 2.135–2.136 are reserved for `via` and the relay; 2.137–2.139 spare |
+| 2.130–2.134 | hooks, numbered on the held `feature/hooks` branch behind the `hooks` flag (block 2.130–2.139, renumbered above main when it lands): the reads `hooks.list` and `hooks.get` with `HookView`, and the `hooks.changed` notification (2.130, #1938); the `hook.ran` event, `hooks` on an `agent.permission` rule and `context.hook` on a permission ask (2.131, #1938); `hooks.trust`, `hooks.revoke` and the codes `HOOK_UNTRUSTED`, `HOOK_REFUSED`, `HOOK_BLOCKED` (2.132, #1944); `hooks.test` (2.133, #1944; runs the real program, offered only with an authoritative writable-roots check, not by `orrery serve` yet); `hooks.deliveries.list` and `hooks.deliveries.retry` (2.134, #1944). 2.135–2.136 are reserved for `via` and the relay; 2.137–2.139 spare |
 
 **A minor is not always an order.** The 2.30–2.41 block was numbered on a branch held apart
 from main, which went on to 2.74 without it. A daemon at 2.42–2.74 is main from before the
@@ -1193,7 +1193,13 @@ store's reason), `HOOK_REFUSED` (`details.reason`, one of `HOOK_REFUSAL_REASONS`
 
 **2.133.** `hooks.test` runs one hook once against a fixture (a version 1 lifecycle event; with
 the run and step context its envelope needs when it names them) or a recorded event of a run the
-caller may read, and reports its decision. It never loosens anything: an untrusted hook is
+caller may read, and reports its decision. A test runs the real program and may have external
+effects: that it records nothing and changes no gate does not make it an effect-free preview. It
+runs only after the daemon's authoritative writable-roots check (every directory agents can write
+now, live sessions' included); a daemon that cannot make that check does not offer `hooks.test`
+(it is not in `hello.methods` and answers `PROTOCOL_METHOD`), and a check that is missing or
+fails is `HOOK_REFUSED` (`writable-roots-unavailable`) before anything starts. `orrery serve`
+does not offer it yet. It never loosens anything: an untrusted hook is
 `HOOK_UNTRUSTED` and does not run; a disabled hook, one with no command, an event it does not
 name, a program inside a directory agents can write, or a host with no containment (Windows,
 macOS, a Linux host with neither route) is `HOOK_REFUSED` before anything starts. It goes through
@@ -1201,9 +1207,8 @@ the delivery's own launch checks, runner and containment, with an envelope under
 id of its own. `decision` is given only from a verified end (the pid-namespace route); elsewhere
 `outcome` is `failed` with `reasonCode: completion-unverified`. Nothing is recorded or applied:
 no journal, run log, trust or gate changes. The answer is fixed codes, ids, completion, exit code
-and duration, never stdout, stderr or anything the hook wrote. `orrery serve` does not yet
-resolve recorded events (it has no run context for an envelope), so `recorded` is `HOOK_REFUSED`
-(`event-unavailable`) there.
+and duration, never stdout, stderr or anything the hook wrote. A daemon with the check but no
+source of run context for an envelope answers `recorded` with `HOOK_REFUSED` (`event-unavailable`).
 
 **2.134.** `hooks.deliveries.list` lists the hook journal's deliveries, most recently changed
 first, as `HookDeliveryView`s: `deliveryId`, `hookRef`, `hookId`, `event`, `source` (`run`,

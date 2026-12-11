@@ -177,7 +177,10 @@ export type HookAskNote = z.infer<typeof HookAskNoteSchema>;
  *   only. The error codes `HOOK_UNTRUSTED`, `HOOK_REFUSED` and `HOOK_BLOCKED` are this minor's.
  * - 2.133 `hooks.test` (`hooks.trust`): one run of a trusted hook against a fixture event or a
  *   recorded one, through the delivery's own launch checks, runner and containment. Its decision
- *   is reported, never applied; nothing is recorded. Fixed codes and ids only.
+ *   is reported, never applied; nothing is recorded. Fixed codes and ids only. It runs the real
+ *   program, which may have external effects: no journal or gate change is not "no effects". Only
+ *   after the daemon's authoritative writable-roots check: a daemon without one does not offer it,
+ *   and a missing or failing check is `HOOK_REFUSED` (`writable-roots-unavailable`).
  * - 2.134 `hooks.deliveries.list` (`config.read`; a delivery in a run only to a caller that may
  *   read that run, as `hooks.list`'s last outcome) and `hooks.deliveries.retry` (`hooks.trust`):
  *   a `failed` delivery with an attempt left goes back to `pending` under the same `deliveryId`.
@@ -213,6 +216,7 @@ export const HOOK_REFUSAL_REASONS = [
   "envelope-too-large",
   "program-in-writable-root",
   "trust-check-failed",
+  "writable-roots-unavailable",
   "no-containment",
   "delivery-unknown",
 ] as const;

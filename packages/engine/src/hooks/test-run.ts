@@ -11,6 +11,11 @@
  *   store's reason; nothing about it is run or read.
  * - **A disabled hook, one with no command, one whose events do not include the event, or a host
  *   with no containment** is refused `HOOK_REFUSED` with a fixed reason, before anything starts.
+ * - **Writable roots only from an authoritative resolver**: `roots` must be the daemon's own answer
+ *   for every directory agents can write now (live sessions' included), never the configuration's
+ *   roots alone. Absent, or throwing, the test is refused `HOOK_REFUSED`
+ *   (`writable-roots-unavailable`) before the trust check and before anything starts; there is no
+ *   fallback.
  * - **The same runner and containment** as a delivery (`runHookCommand`, the daemon's slots), with
  *   the bytes `buildHookEnvelope` makes and nothing else on stdin. The envelope has a fresh delivery
  *   id of its own, so no delivery's id is reused and nothing is recorded under one.
@@ -20,6 +25,10 @@
  * - **Nothing is recorded or applied**: no journal, no run log, no trust store write, no gate. The
  *   result is fixed codes, ids, completion, exit code and duration: never stdout, stderr, a reason,
  *   context or note the hook wrote, or an error's message.
+ *
+ * A test is not a preview: it runs the real program, which may have external effects (whatever the
+ * program does: files outside its scratch directory, the network, other services). That nothing
+ * is recorded or applied by Orrery says nothing about what the program itself did.
  */
 import { randomUUID } from "node:crypto";
 import {
@@ -67,14 +76,20 @@ export type HookTestRefusal =
   | "envelope-too-large"
   | "program-in-writable-root"
   | "trust-check-failed"
+  | "writable-roots-unavailable"
   | "no-containment";
 
 export interface HookTestOptions {
   readonly trust: Pick<HookTrustStore, "check">;
   /** `hookCommandVariables` of the configuration the hook was loaded from. */
   readonly variables: HookCommandVariables;
-  /** Every directory agents can write now, asked at the launch, as a delivery asks. */
-  readonly roots: () => Promise<readonly HookRefusedRoot[]>;
+  /**
+   * Every directory agents can write now, asked at the launch, as a delivery asks: the daemon's
+   * authoritative answer (the configuration's roots and every live session's). Required: absent,
+   * or throwing, the test is refused `writable-roots-unavailable` and nothing runs. Never stand the
+   * configuration's roots alone in for it.
+   */
+  readonly roots?: (() => Promise<readonly HookRefusedRoot[]>) | undefined;
   readonly daemon: HookEnvelopeDaemon;
   readonly workspaceRoot: string;
   /** The daemon's process slots, shared with every delivery. */
@@ -146,11 +161,23 @@ export async function testHook(
   if (!event) throw refused(ref, "event-invalid");
   if (!hookEvents(hook.definition).includes(event.name)) throw refused(ref, "event-not-handled");
 
+  // Writable roots now, from the authoritative resolver only: none, or one that fails, and the
+  // test is refused before the trust check reads anything and before anything starts.
+  const resolveRoots = options.roots;
+  if (typeof resolveRoots !== "function") throw refused(ref, "writable-roots-unavailable");
+  let roots: readonly HookRefusedRoot[];
+  try {
+    roots = await resolveRoots();
+  } catch {
+    throw refused(ref, "writable-roots-unavailable");
+  }
+  if (!Array.isArray(roots)) throw refused(ref, "writable-roots-unavailable");
+
   // The same checks as a delivery's launch: trust afresh, the pinned copy, writable roots now.
   const launch = await hookLaunch(hook, {
     trust: options.trust,
     variables: options.variables,
-    roots: options.roots,
+    roots: () => Promise.resolve(roots),
     rules: options.rules,
     realPathOf: options.realPathOf,
   });

@@ -173,6 +173,45 @@ describe("testHook (#1944)", () => {
     },
   );
 
+  posixOnly(
+    "fails closed without an authoritative writable-roots check: missing or throwing, nothing runs",
+    async () => {
+      // Missing: no fallback to the configuration's roots; the runner is never asked.
+      const missing = options({});
+      const { roots: _roots, ...withoutRoots } = missing.opts;
+      await expect(
+        testHook(hook(), { event: toolPre, run: context }, withoutRoots as HookTestOptions),
+      ).rejects.toMatchObject({
+        code: "HOOK_REFUSED",
+        details: { hookRef: "daemon/guard", reason: "writable-roots-unavailable" },
+      });
+      await expect(
+        testHook(hook(), { event: toolPre, run: context }, { ...missing.opts, roots: undefined }),
+      ).rejects.toMatchObject({ code: "HOOK_REFUSED", details: { reason: "writable-roots-unavailable" } });
+      expect(missing.runner).toHaveBeenCalledTimes(0);
+
+      // Throwing: the same refusal, and its message is not passed on.
+      const throwing = options({});
+      const broken = {
+        ...throwing.opts,
+        roots: async (): Promise<never> => {
+          throw new Error(CANARY);
+        },
+      };
+      const error = await testHook(hook(), { event: toolPre, run: context }, broken).catch((e: unknown) => e);
+      expect(error).toMatchObject({ code: "HOOK_REFUSED", details: { reason: "writable-roots-unavailable" } });
+      expect(JSON.stringify(error)).not.toContain(CANARY);
+      expect(throwing.runner).toHaveBeenCalledTimes(0);
+
+      // With the resolver: it runs, once.
+      const present = options({});
+      await expect(testHook(hook(), { event: toolPre, run: context }, present.opts)).resolves.toMatchObject({
+        outcome: "ok",
+      });
+      expect(present.runner).toHaveBeenCalledTimes(1);
+    },
+  );
+
   it("refuses with the flag off", async () => {
     vi.stubEnv("ORRERY_INCUBATING", "");
     const { opts } = options({});
