@@ -57,6 +57,13 @@ export const FEATURES: readonly FeatureFlag[] = [
       "Run Codex through its app-server: agents with driver: codex-app-server open sessions instead of being refused.",
   },
   {
+    name: "coordinator",
+    stage: "incubating",
+    issue: 1875,
+    summary:
+      "A chat coordinator in the daemon that reads runs freely and acts only on a person's approval or a bounded mandate.",
+  },
+  {
     name: "feedback-triggers",
     stage: "incubating",
     issue: 1852,

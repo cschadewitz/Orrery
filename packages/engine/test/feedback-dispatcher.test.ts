@@ -18,6 +18,8 @@ import {
   feedbackBatchId,
   FeedbackLaneStore,
   InMemoryDocumentStore,
+  InMemoryFeedbackBindingStore,
+  InMemoryLeaseStore,
   JsonFileDocumentStore,
   StoredFeedbackBatchSchema,
   StoredFeedbackIntentSchema,
@@ -91,6 +93,12 @@ class FakeAdmission {
   /** Throw after admitting, as a lost response. */
   loseNext = false;
   next: FeedbackAdmissionAnswer | undefined;
+  lookups = 0;
+  /** Read only: what is claimed under the key. */
+  async lookup(_binding: FeedbackBinding, intent: FeedbackDispatchIntent) {
+    this.lookups++;
+    return this.claims.get(intent.idempotencyKey)?.answer ?? { kind: "absent" as const };
+  }
   async admit(_binding: FeedbackBinding, intent: FeedbackDispatchIntent): Promise<FeedbackAdmissionAnswer> {
     this.calls.push(structuredClone(intent));
     const command = JSON.stringify(intent.command);
@@ -116,12 +124,29 @@ class FakeAdmission {
   }
 }
 
-function setup(
+/** A bindings store holding `stored` at its revision. */
+async function bindingsWith(stored: FeedbackBinding) {
+  const bindings = new InMemoryFeedbackBindingStore();
+  await bindings.create({ ...stored, revision: 1 });
+  for (let r = 1; r < stored.revision; r++) await bindings.update(stored.bindingId, r, (x) => x);
+  return bindings;
+}
+
+async function setup(
   lanes = new FeedbackLaneStore(new InMemoryDocumentStore(), new InMemoryDocumentStore(), new InMemoryDocumentStore()),
+  options: { leases?: InMemoryLeaseStore; holder?: string; fence?: number } = {},
 ) {
   const clock = new FakeClock(Date.parse("2026-12-10T12:01:00Z"));
+  const leases = options.leases ?? new InMemoryLeaseStore(clock);
+  const lease = await leases.acquire({
+    resource: "feedback-dispatch:ws_1",
+    holder: options.holder ?? "dispatcher-a",
+    ttlMs: 600_000,
+  });
+  const fence = options.fence ?? 1;
   const admission = new FakeAdmission();
   const suspended: string[] = [];
+  const bindings = await bindingsWith(binding);
   const state = {
     pr: { eligible: true, headSha: head, headBranch: "feature/x" } as FeedbackPullRequestNow,
     principal: true,
@@ -131,24 +156,37 @@ function setup(
   const deps: FeedbackDispatcherDeps = {
     lanes,
     clock,
-    writer: { fence: 1 },
+    bindings,
+    writer: { fence, guard: (write) => leases.withOwnership(lease, write) },
     pullRequest: async () => state.pr,
     principalCurrent: async () => state.principal,
     profileCurrent: async () => state.profile,
     workflowRevision: async () => state.revision,
     suspend: async (_b, reason) => void suspended.push(reason),
+    lookup: (b, intent) => admission.lookup(b, intent),
     admit: (b, intent) => admission.admit(b, intent),
   };
   const seal = async () => {
     await lanes.putBatch(batch, { fence: 1 });
     await lanes.write(sealed, null, { fence: 1 });
   };
-  return { dispatcher: new FeedbackDispatcher(deps), deps, lanes, clock, admission, suspended, state, seal };
+  return {
+    dispatcher: new FeedbackDispatcher(deps),
+    deps,
+    lanes,
+    clock,
+    admission,
+    suspended,
+    state,
+    seal,
+    bindings,
+    leases,
+  };
 }
 
 describe("FeedbackDispatcher", () => {
   it("stores the intent before asking, then records the receipt and runs", async () => {
-    const t = setup();
+    const t = await setup();
     await t.seal();
     let storedFirst: FeedbackDispatchIntent | undefined;
     let laneFirst: FeedbackLane | undefined;
@@ -192,8 +230,8 @@ describe("FeedbackDispatcher", () => {
     expect(t.admission.runs).toEqual(["run_1"]);
   });
 
-  it("replays a lost answer with the same key and command, and gets the original admission", async () => {
-    const t = setup();
+  it("reconciles a lost answer by looking the key up, and gets the original admission", async () => {
+    const t = await setup();
     await t.seal();
     t.admission.loseNext = true;
     expect(await t.dispatcher.dispatch(binding, key)).toEqual({ kind: "pending", batchId: batch.batchId });
@@ -201,16 +239,17 @@ describe("FeedbackDispatcher", () => {
     // Meanwhile the workflow revision changed: the replay still sends the stored command.
     t.state.revision = "rev-2";
     t.clock.advance(30_000);
+    // The next pass looks the key up, read only, and records the original admission: no new ask.
     expect(await t.dispatcher.pass(binding)).toEqual([
       { kind: "running", batchId: batch.batchId, operationId: "op_1", runId: "run_1" },
     ]);
-    expect(t.admission.calls).toHaveLength(2);
-    expect(t.admission.calls[1]).toEqual(t.admission.calls[0]);
+    expect(t.admission.lookups).toBe(1);
+    expect(t.admission.calls).toHaveLength(1);
     expect(t.admission.runs).toEqual(["run_1"]);
   });
 
   it("uses an intent stored before a crash, not a rebuilt one", async () => {
-    const t = setup();
+    const t = await setup();
     await t.seal();
     const before = {
       v: 1 as const,
@@ -233,7 +272,7 @@ describe("FeedbackDispatcher", () => {
   });
 
   it("refuses a different command under a stored intent: a conflict, nothing asked", async () => {
-    const t = setup();
+    const t = await setup();
     await t.seal();
     await t.dispatcher.dispatch(binding, key);
     // Another daemon build would compute another revision for the same batch.
@@ -245,7 +284,7 @@ describe("FeedbackDispatcher", () => {
   });
 
   it("holds the lane when the key already holds another command: no run", async () => {
-    const t = setup();
+    const t = await setup();
     await t.seal();
     t.admission.claims.set(feedbackIdempotencyKey(batch.batchId), {
       command: "{}",
@@ -265,7 +304,7 @@ describe("FeedbackDispatcher", () => {
   });
 
   it("supersedes the batch when the head moved before the call, or admission found it moved", async () => {
-    const t = setup();
+    const t = await setup();
     await t.seal();
     t.state.pr = { eligible: true, headSha: "c".repeat(40), headBranch: "feature/x" };
     expect(await t.dispatcher.dispatch(binding, key)).toEqual({
@@ -277,7 +316,7 @@ describe("FeedbackDispatcher", () => {
     expect(t.admission.calls).toEqual([]);
     expect(await t.lanes.getIntent(batch.batchId)).toBeUndefined();
 
-    const u = setup();
+    const u = await setup();
     await u.seal();
     u.admission.next = { kind: "refused", reason: "head-moved", operationId: "op_1", admissionId: "adm_1" };
     expect(await u.dispatcher.dispatch(binding, key)).toMatchObject({ kind: "superseded", reason: "head-moved" });
@@ -286,7 +325,7 @@ describe("FeedbackDispatcher", () => {
   });
 
   it("holds the lane with the router's reason when the pull request is no longer eligible", async () => {
-    const t = setup();
+    const t = await setup();
     await t.seal();
     t.state.pr = { eligible: false, reason: "pr-draft" };
     expect(await t.dispatcher.dispatch(binding, key)).toMatchObject({ kind: "superseded", reason: "pr-draft" });
@@ -295,9 +334,10 @@ describe("FeedbackDispatcher", () => {
   });
 
   it("supersedes a batch sealed under another binding revision", async () => {
-    const t = setup();
+    const t = await setup();
     await t.seal();
-    expect(await t.dispatcher.dispatch({ ...binding, revision: 5 }, key)).toMatchObject({
+    await t.bindings.update("fb-1", 4, (b) => b);
+    expect(await t.dispatcher.dispatch(binding, key)).toMatchObject({
       kind: "superseded",
       reason: "binding-not-current",
     });
@@ -309,7 +349,7 @@ describe("FeedbackDispatcher", () => {
       ["principal", "principal-revoked"],
       ["profile", "profile-changed"],
     ] as const) {
-      const t = setup();
+      const t = await setup();
       await t.seal();
       t.state[field] = false;
       expect(await t.dispatcher.dispatch(binding, key)).toEqual({ kind: "suspended", reason });
@@ -317,14 +357,14 @@ describe("FeedbackDispatcher", () => {
       expect(await t.lanes.get(key)).toMatchObject({ state: "sealed", generation: 0 });
       expect(t.admission.calls).toEqual([]);
     }
-    const t = setup();
+    const t = await setup();
     await t.seal();
-    const { principal: _p, ...unprincipled } = binding;
-    expect(await t.dispatcher.dispatch(unprincipled, key)).toEqual({ kind: "suspended", reason: "principal-revoked" });
+    await t.bindings.update("fb-1", 4, ({ principal: _p, ...unprincipled }) => unprincipled);
+    expect(await t.dispatcher.dispatch(binding, key)).toEqual({ kind: "suspended", reason: "principal-revoked" });
   });
 
   it("leaves the lane uncertain when the principal was revoked between the check and the call", async () => {
-    const t = setup();
+    const t = await setup();
     await t.seal();
     t.admission.next = { kind: "refused", reason: "principal-revoked" };
     expect(await t.dispatcher.dispatch(binding, key)).toMatchObject({ kind: "uncertain", reason: "principal-revoked" });
@@ -333,7 +373,7 @@ describe("FeedbackDispatcher", () => {
   });
 
   it("leaves an admission that needs reconciling uncertain, occupied, for the sweep", async () => {
-    const t = setup();
+    const t = await setup();
     await t.seal();
     t.admission.next = { kind: "reconcile", operationId: "op_1", admissionId: "adm_1", runId: "run_1" };
     expect(await t.dispatcher.dispatch(binding, key)).toMatchObject({
@@ -346,12 +386,137 @@ describe("FeedbackDispatcher", () => {
   });
 
   it("does not replay a dispatched lane of a disabled binding", async () => {
-    const t = setup();
+    const t = await setup();
     await t.seal();
     t.admission.loseNext = true;
     await t.dispatcher.dispatch(binding, key);
-    expect(await t.dispatcher.dispatch({ ...binding, state: "disabled" }, key)).toEqual({ kind: "waiting" });
+    // The lost admission never claimed the key here.
+    t.admission.claims.clear();
+    await t.bindings.update("fb-1", 4, (b) => ({ ...b, state: "disabled" }));
+    expect(await t.dispatcher.dispatch(binding, key)).toEqual({ kind: "waiting" });
+    expect(t.admission.lookups).toBe(1);
     expect(t.admission.calls).toHaveLength(1);
+  });
+
+  describe("a dispatched lane is reconciled, not admitted on its stored intent alone", () => {
+    /** A lane dispatched whose call left nothing under the key. */
+    async function dispatchedUnclaimed() {
+      const t = await setup();
+      await t.seal();
+      t.deps.admit = () => Promise.reject(new Error("connection lost before the call"));
+      await new FeedbackDispatcher(t.deps).dispatch(binding, key);
+      t.deps.admit = (b, intent) => t.admission.admit(b, intent);
+      expect(await t.lanes.get(key)).toMatchObject({ state: "dispatched" });
+      return t;
+    }
+
+    it("re-gates a new admission: a changed profile suspends and asks nothing", async () => {
+      const t = await dispatchedUnclaimed();
+      t.state.profile = false;
+      expect(await new FeedbackDispatcher(t.deps).dispatch(binding, key)).toEqual({
+        kind: "suspended",
+        reason: "profile-changed",
+      });
+      expect(t.admission.calls).toEqual([]);
+    });
+
+    it("supersedes when the stored intent no longer matches what would be built now", async () => {
+      const t = await dispatchedUnclaimed();
+      t.state.revision = "rev-2";
+      expect(await new FeedbackDispatcher(t.deps).dispatch(binding, key)).toMatchObject({
+        kind: "superseded",
+        reason: "binding-not-current",
+      });
+      expect(t.admission.calls).toEqual([]);
+      expect(await t.lanes.get(key)).toMatchObject({ state: "accumulating", pending: ["fev_1"] });
+    });
+
+    it("supersedes after a pause and resume (a new binding revision), asking nothing", async () => {
+      const t = await dispatchedUnclaimed();
+      await t.bindings.update("fb-1", 4, (b) => ({ ...b, state: "disabled" }));
+      expect(await new FeedbackDispatcher(t.deps).dispatch(binding, key)).toEqual({ kind: "waiting" });
+      await t.bindings.update("fb-1", 5, (b) => ({ ...b, state: "enabled" }));
+      expect(await new FeedbackDispatcher(t.deps).dispatch(binding, key)).toMatchObject({
+        kind: "superseded",
+        reason: "binding-not-current",
+      });
+      expect(t.admission.calls).toEqual([]);
+    });
+
+    it("admits again, with the stored intent, only when every check still holds", async () => {
+      const t = await dispatchedUnclaimed();
+      expect(await new FeedbackDispatcher(t.deps).dispatch(binding, key)).toMatchObject({ kind: "running" });
+      expect(t.admission.calls).toHaveLength(1);
+      expect(t.admission.calls[0]).toMatchObject({
+        idempotencyKey: feedbackIdempotencyKey(batch.batchId),
+        command: { expectedWorkflowRevision: "rev-1" },
+      });
+    });
+  });
+
+  describe("the effect boundary between the durable intent and the call", () => {
+    /** Run `between` right after the lane is written `dispatched`, before the call. */
+    async function withBetween(between: (t: Awaited<ReturnType<typeof setup>>) => Promise<void>) {
+      const t = await setup();
+      await t.seal();
+      const write = t.lanes.write.bind(t.lanes);
+      t.lanes.write = async (lane, expected, writer) => {
+        const written = await write(lane, expected, writer);
+        if (lane.state === "dispatched") await between(t);
+        return written;
+      };
+      return { t, outcome: await new FeedbackDispatcher(t.deps).dispatch(binding, key) };
+    }
+
+    it("asks nothing when the lease is lost", async () => {
+      const { t, outcome } = await withBetween(async (t) => {
+        t.clock.advance(601_000);
+        await t.leases.acquire({ resource: "feedback-dispatch:ws_1", holder: "dispatcher-b", ttlMs: 600_000 });
+      });
+      expect(outcome).toEqual({ kind: "waiting" });
+      expect(t.admission.calls).toEqual([]);
+      expect(await t.lanes.get(key)).toMatchObject({ state: "dispatched" });
+    });
+
+    it("suspends and asks nothing when the profile changed", async () => {
+      const { t, outcome } = await withBetween(async (t) => {
+        t.state.profile = false;
+      });
+      expect(outcome).toEqual({ kind: "suspended", reason: "profile-changed" });
+      expect(t.suspended).toEqual(["profile-changed"]);
+      expect(t.admission.calls).toEqual([]);
+    });
+
+    it("asks nothing when the binding was paused or changed", async () => {
+      const { t, outcome } = await withBetween(async (t) => {
+        await t.bindings.update("fb-1", 4, (b) => ({ ...b, state: "disabled" }));
+      });
+      expect(outcome).toEqual({ kind: "waiting" });
+      expect(t.admission.calls).toEqual([]);
+    });
+
+    it("hands the admission a boundary that refuses once anything changes during the call", async () => {
+      const t = await setup();
+      await t.seal();
+      const checks: unknown[] = [];
+      t.deps.admit = async (b, intent, boundary) => {
+        expect(boundary.expected).toEqual({ bindingId: "fb-1", revision: 4 });
+        await boundary.check();
+        t.state.profile = false;
+        checks.push(await boundary.check().catch((error: { details?: { reason?: string } }) => error.details?.reason));
+        return { kind: "pending" };
+      };
+      await new FeedbackDispatcher(t.deps).dispatch(binding, key);
+      expect(checks).toEqual(["profile-changed"]);
+    });
+  });
+
+  it("refuses to dispatch without a lease guard", async () => {
+    const t = await setup();
+    await t.seal();
+    const unguarded = new FeedbackDispatcher({ ...t.deps, writer: { fence: 1 } });
+    await expect(unguarded.dispatch(binding, key)).rejects.toThrow(/lease guard/);
+    expect(t.admission.calls).toEqual([]);
   });
 });
 
@@ -371,9 +536,10 @@ describe("two dispatchers on one store", () => {
     );
 
   it("lets one make the call; the other asks nothing", async () => {
-    const a = setup(open());
-    const b = setup(open());
+    const a = await setup(open());
+    const b = await setup(open());
     b.deps.admit = (bd, intent) => a.admission.admit(bd, intent);
+    b.deps.lookup = (bd, intent) => a.admission.lookup(bd, intent);
     b.clock.advance(5_000);
     await a.seal();
     const outcomes = await Promise.all([a.dispatcher.dispatch(binding, key), b.dispatcher.dispatch(binding, key)]);
@@ -385,7 +551,7 @@ describe("two dispatchers on one store", () => {
   });
 
   it("refuses a dispatcher whose fence is stale", async () => {
-    const t = setup(open());
+    const t = await setup(open());
     await t.seal();
     const lane = (await t.lanes.get(key))!;
     // A successor wrote the lane under fence 2.

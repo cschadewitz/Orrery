@@ -16,12 +16,14 @@ import {
 import {
   FeedbackLaneStore,
   InMemoryDocumentStore,
+  InMemoryFeedbackBindingStore,
+  InMemoryLeaseStore,
   JsonFileDocumentStore,
   StoredFeedbackBatchSchema,
   StoredFeedbackLaneSchema,
 } from "@orrery/store";
 import {
-  FEEDBACK_BATCHER_CONSUMER,
+  feedbackBatcherConsumer,
   FeedbackBatcher,
   supersedeFeedbackBatch,
   type FeedbackBatcherDeps,
@@ -49,6 +51,7 @@ const binding: FeedbackBinding = FeedbackBindingSchema.parse({
   profileDigest: digest("d"),
   baseline: { maxPrNumber: 1, completedAt: "2026-12-10T00:00:00Z" },
 });
+const CONSUMER = feedbackBatcherConsumer(binding);
 const keyOf = (prNumber: number): FeedbackLaneKey => ({ workspaceId: "ws_1", repositoryId: 7001, prNumber });
 
 /** An in-memory intake journal with one consumer cursor per name. */
@@ -94,8 +97,30 @@ const batchEvents = (intake: FakeIntake, ids: readonly string[]): FeedbackBatchE
     return { eventId: id, kind: event.kind, nativeId: event.nativeId, contentDigest: event.contentDigest };
   });
 
-function setup(lanes = new FeedbackLaneStore(new InMemoryDocumentStore(), new InMemoryDocumentStore()), fence = 1) {
-  const clock = new FakeClock(Date.parse("2026-12-10T12:00:00Z"));
+/** The bindings store, holding `binding` as the current binding. */
+async function bindingsWith(...stored: FeedbackBinding[]) {
+  const bindings = new InMemoryFeedbackBindingStore();
+  for (const b of stored) {
+    await bindings.create({ ...b, revision: 1 });
+    for (let r = 1; r < b.revision; r++) await bindings.update(b.bindingId, r, (x) => x);
+  }
+  return bindings;
+}
+
+/** A lease on the dispatcher resource and the writer guard it gives. */
+async function leased(leases: InMemoryLeaseStore, holder: string, fence: number, ttlMs = 24 * 3600 * SECOND) {
+  const lease = await leases.acquire({ resource: "feedback-dispatch:ws_1", holder, ttlMs });
+  return { fence, guard: <T>(write: () => Promise<T>) => leases.withOwnership(lease, write) };
+}
+
+async function setup(
+  lanes = new FeedbackLaneStore(new InMemoryDocumentStore(), new InMemoryDocumentStore()),
+  fence = 1,
+  shared?: { leases: InMemoryLeaseStore; clock: FakeClock; holder: string; ttlMs?: number },
+) {
+  const clock = shared?.clock ?? new FakeClock(Date.parse("2026-12-10T12:00:00Z"));
+  const leases = shared?.leases ?? new InMemoryLeaseStore(clock);
+  const bindings = await bindingsWith(binding);
   const intake = new FakeIntake();
   const suspended: string[] = [];
   const state = {
@@ -107,18 +132,19 @@ function setup(lanes = new FeedbackLaneStore(new InMemoryDocumentStore(), new In
     lanes,
     intake,
     clock,
-    writer: { fence },
+    bindings,
+    writer: await leased(leases, shared?.holder ?? `worker-${fence}`, fence, shared?.ttlMs),
     revalidate: async (_b, _k, pending) =>
       state.revalidation ?? { eligible: true, headSha: state.head, events: batchEvents(intake, pending) },
     profileCurrent: async () => state.profileCurrent,
     suspend: async (_b, reason) => void suspended.push(reason),
   };
-  return { batcher: new FeedbackBatcher(deps), lanes, clock, intake, state, suspended, deps };
+  return { batcher: new FeedbackBatcher(deps), lanes, clock, intake, state, suspended, deps, bindings, leases };
 }
 
 describe("FeedbackBatcher intake", () => {
   it("moves accepted events into their lanes once, and moves the cursor after", async () => {
-    const { batcher, lanes, intake } = setup();
+    const { batcher, lanes, intake } = await setup();
     const a = intake.add(42);
     const b = intake.add(42);
     intake.add(42, { state: "suppressed", reason: "kind-unsupported", kind: "issue_comment", reviewState: undefined });
@@ -126,15 +152,15 @@ describe("FeedbackBatcher intake", () => {
     expect(await batcher.intake(binding)).toHaveLength(2);
     expect(await lanes.get(keyOf(42))).toMatchObject({ state: "accumulating", pending: [a.eventId, b.eventId] });
     expect(await lanes.get(keyOf(43))).toMatchObject({ pending: [c.eventId] });
-    expect(intake.cursors.get(FEEDBACK_BATCHER_CONSUMER)).toBe(3);
+    expect(intake.cursors.get(CONSUMER)).toBe(3);
     // A crash before the cursor moved replays into lanes that already hold the events.
-    intake.cursors.delete(FEEDBACK_BATCHER_CONSUMER);
+    intake.cursors.delete(CONSUMER);
     await batcher.intake(binding);
     expect(await lanes.get(keyOf(42))).toMatchObject({ generation: 0, pending: [a.eventId, b.eventId] });
   });
 
   it("ignores another binding's events", async () => {
-    const { batcher, lanes, intake } = setup();
+    const { batcher, lanes, intake } = await setup();
     intake.add(42, { source: { provider: "github", bindingId: "fb-other", repositoryId: 7001 } });
     await batcher.intake(binding);
     expect(await lanes.get(keyOf(42))).toBeUndefined();
@@ -143,7 +169,7 @@ describe("FeedbackBatcher intake", () => {
 
 describe("FeedbackBatcher sealing", () => {
   it("waits for the debounce: 60 s after the last event, at most 5 min after the first", async () => {
-    const { batcher, clock, intake } = setup();
+    const { batcher, clock, intake } = await setup();
     intake.add(42);
     await batcher.pass(binding);
     clock.advance(59 * SECOND);
@@ -152,7 +178,7 @@ describe("FeedbackBatcher sealing", () => {
     expect((await batcher.pass(binding))[0]).toMatchObject({ kind: "sealed" });
 
     // A steady trickle still seals at five minutes.
-    const other = setup();
+    const other = await setup();
     for (let i = 0; i < 10; i++) {
       other.intake.add(42);
       expect((await other.batcher.pass(binding))[0]?.kind).toBe("waiting");
@@ -162,7 +188,7 @@ describe("FeedbackBatcher sealing", () => {
   });
 
   it("seals an immutable batch against the head it revalidated, and names it on the lane", async () => {
-    const { batcher, clock, intake, lanes, state } = setup();
+    const { batcher, clock, intake, lanes, state } = await setup();
     const a = intake.add(42);
     const b = intake.add(42);
     await batcher.pass(binding);
@@ -196,7 +222,7 @@ describe("FeedbackBatcher sealing", () => {
   });
 
   it("drops events gone at the provider, and empties a lane with none left", async () => {
-    const { batcher, clock, intake, lanes, state } = setup();
+    const { batcher, clock, intake, lanes, state } = await setup();
     intake.add(42);
     await batcher.pass(binding);
     clock.advance(60 * SECOND);
@@ -206,7 +232,7 @@ describe("FeedbackBatcher sealing", () => {
   });
 
   it("holds a lane whose pull request is no longer eligible, and seals once it is again", async () => {
-    const { batcher, clock, intake, lanes, state } = setup();
+    const { batcher, clock, intake, lanes, state } = await setup();
     intake.add(42);
     await batcher.pass(binding);
     clock.advance(60 * SECOND);
@@ -222,7 +248,7 @@ describe("FeedbackBatcher sealing", () => {
   });
 
   it("suspends the binding instead of sealing when the profile changed", async () => {
-    const { batcher, clock, intake, lanes, state, suspended } = setup();
+    const { batcher, clock, intake, lanes, state, suspended } = await setup();
     intake.add(42);
     await batcher.pass(binding);
     clock.advance(60 * SECOND);
@@ -233,7 +259,7 @@ describe("FeedbackBatcher sealing", () => {
   });
 
   it("does nothing for a binding that is not enabled", async () => {
-    const { batcher, intake, lanes } = setup();
+    const { batcher, intake, lanes } = await setup();
     intake.add(42);
     expect(await batcher.pass({ ...binding, state: "disabled" })).toEqual([]);
     expect(await lanes.get(keyOf(42))).toBeUndefined();
@@ -242,7 +268,7 @@ describe("FeedbackBatcher sealing", () => {
 
 describe("FeedbackBatcher quotas", () => {
   /** Seal one batch on `pr`, then finish it so the lane is idle again. */
-  async function round(t: ReturnType<typeof setup>, pr: number) {
+  async function round(t: Awaited<ReturnType<typeof setup>>, pr: number) {
     t.intake.add(pr);
     await t.batcher.pass(binding);
     t.clock.advance(60 * SECOND);
@@ -256,7 +282,7 @@ describe("FeedbackBatcher quotas", () => {
   }
 
   it("holds a lane at the round limit until an enrolled reviewer approves", async () => {
-    const t = setup();
+    const t = await setup();
     for (let i = 0; i < 3; i++) expect((await round(t, 42))[0]).toMatchObject({ kind: "sealed" });
     expect(await round(t, 42)).toEqual([{ kind: "held", reason: "round-limit" }]);
     expect(await t.lanes.get(keyOf(42))).toMatchObject({ state: "held", reason: "round-limit", rounds: 3 });
@@ -276,7 +302,7 @@ describe("FeedbackBatcher quotas", () => {
   });
 
   it("holds a lane at six batches a day, and releases it the next day", async () => {
-    const t = setup();
+    const t = await setup();
     const limits = { ...binding.limits, rounds: 100 };
     const many = { ...binding, limits };
     for (let i = 0; i < 6; i++) {
@@ -298,7 +324,7 @@ describe("FeedbackBatcher quotas", () => {
   });
 
   it("holds a third pull request while two batches are active in the repository", async () => {
-    const t = setup();
+    const t = await setup();
     for (const pr of [41, 42, 43]) t.intake.add(pr);
     await t.batcher.pass(binding);
     t.clock.advance(60 * SECOND);
@@ -315,7 +341,7 @@ describe("FeedbackBatcher quotas", () => {
 
 describe("supersedeFeedbackBatch", () => {
   it("returns the batch's events ahead of newer ones, and does not count the round", async () => {
-    const t = setup();
+    const t = await setup();
     const a = t.intake.add(42);
     await t.batcher.pass(binding);
     t.clock.advance(60 * SECOND);
@@ -347,8 +373,8 @@ describe("two workers on one store", () => {
     );
 
   it("seals a lane once when both try at the same moment", async () => {
-    const a = setup(fileLanes(), 1);
-    const b = setup(fileLanes(), 1);
+    const a = await setup(fileLanes(), 1);
+    const b = await setup(fileLanes(), 1);
     b.intake.entries = a.intake.entries;
     a.intake.add(42);
     await a.batcher.pass(binding);
@@ -362,14 +388,14 @@ describe("two workers on one store", () => {
   });
 
   it("refuses the stale fence once the new holder has written the lane", async () => {
-    const stale = setup(fileLanes(), 1);
-    const current = setup(fileLanes(), 2);
+    const stale = await setup(fileLanes(), 1);
+    const current = await setup(fileLanes(), 2);
     current.intake.entries = stale.intake.entries;
     stale.intake.add(42);
     await stale.batcher.intake(binding);
     // The lease moves: the new holder writes the lane under fence 2.
     stale.intake.add(42);
-    current.intake.cursors.set(FEEDBACK_BATCHER_CONSUMER, 0);
+    current.intake.cursors.set(CONSUMER, 0);
     await current.batcher.intake(binding);
     stale.clock.advance(60 * SECOND);
     await expect(stale.batcher.seal(binding, keyOf(42))).rejects.toMatchObject({
@@ -377,5 +403,87 @@ describe("two workers on one store", () => {
       details: { reason: "fenced" },
     });
     expect(await fileLanes().get(keyOf(42))).toMatchObject({ state: "accumulating", fence: 2 });
+  });
+});
+
+describe("FeedbackBatcher cursor fencing", () => {
+  it("does not move the cursor when the lease is lost after the lanes are written", async () => {
+    const clock = new FakeClock(Date.parse("2026-12-10T12:00:00Z"));
+    const leases = new InMemoryLeaseStore(clock);
+    const lanes = new FeedbackLaneStore(new InMemoryDocumentStore(), new InMemoryDocumentStore());
+    const stale = await setup(lanes, 1, { leases, clock, holder: "worker-a", ttlMs: 30 * SECOND });
+    const a = stale.intake.add(42);
+    // The lease lapses and another worker takes it right after the stale worker's lane write.
+    const write = lanes.write.bind(lanes);
+    let taken = false;
+    lanes.write = async (...args) => {
+      const written = await write(...args);
+      if (!taken) {
+        taken = true;
+        clock.advance(31 * SECOND);
+        await leases.acquire({ resource: "feedback-dispatch:ws_1", holder: "worker-b", ttlMs: 30 * SECOND });
+      }
+      return written;
+    };
+    await expect(stale.batcher.intake(binding)).rejects.toMatchObject({ code: "RUN_LEASED" });
+    expect(stale.intake.cursors.get(CONSUMER)).toBeUndefined();
+    // The lane holds the event once; the new holder replays from the unmoved cursor.
+    lanes.write = write;
+    const current = await setup(lanes, 2, { leases, clock, holder: "worker-b", ttlMs: 30 * SECOND });
+    current.intake.entries = stale.intake.entries;
+    await current.batcher.intake(binding);
+    expect(current.intake.cursors.get(CONSUMER)).toBe(0);
+    expect(await lanes.get(keyOf(42))).toMatchObject({ pending: [a.eventId] });
+  });
+
+  it("does not move the cursor when the binding changed while the lanes were written", async () => {
+    const t = await setup();
+    t.intake.add(42);
+    const get = t.bindings.get.bind(t.bindings);
+    let reads = 0;
+    t.bindings.get = async (id) => {
+      const read = await get(id);
+      // The second read, just before the cursor moves, sees the binding at a new revision.
+      if (++reads === 2) await t.bindings.update(id, read!.revision, (b) => ({ ...b, state: "disabled" }));
+      return get(id);
+    };
+    await expect(t.batcher.intake(binding)).rejects.toMatchObject({
+      code: "REVISION_STALE",
+      details: { reason: "binding-not-current" },
+    });
+    expect(t.intake.cursors.get(CONSUMER)).toBeUndefined();
+    // Nothing is read for a binding that is no longer current.
+    expect(await t.batcher.intake(binding)).toEqual([]);
+  });
+
+  it("keeps one cursor per workspace and binding, so a re-enrolled repository misses nothing", async () => {
+    const t = await setup();
+    const old = t.intake.add(42);
+    // An observation for the binding that re-enrolls the repository, interleaved before it is current.
+    const next = t.intake.add(42, { source: { provider: "github", bindingId: "fb-2", repositoryId: 7001 } });
+    await t.batcher.intake(binding);
+    expect(t.intake.cursors.get(CONSUMER)).toBe(1);
+    expect(await t.lanes.get(keyOf(42))).toMatchObject({ pending: [old.eventId] });
+
+    // Unenrolled and enrolled again as fb-2: its batcher reads from its own cursor, from the start.
+    const reEnrolled = FeedbackBindingSchema.parse({ ...binding, bindingId: "fb-2", revision: 1 });
+    const again = await setup(t.lanes);
+    again.intake.entries = t.intake.entries;
+    again.deps.bindings = await bindingsWith(reEnrolled);
+    const batcher = new FeedbackBatcher(again.deps);
+    await batcher.intake(reEnrolled);
+    expect(feedbackBatcherConsumer(reEnrolled)).not.toBe(CONSUMER);
+    expect(again.intake.cursors.get(feedbackBatcherConsumer(reEnrolled))).toBe(1);
+    expect((await t.lanes.get(keyOf(42)))!.pending).toContain(next.eventId);
+    // Another workspace's binding of the same id has its own cursor too.
+    expect(feedbackBatcherConsumer({ ...binding, workspaceId: "ws_2" })).not.toBe(CONSUMER);
+  });
+
+  it("refuses to consume without a lease guard", async () => {
+    const t = await setup();
+    t.intake.add(42);
+    const unguarded = new FeedbackBatcher({ ...t.deps, writer: { fence: 1 } });
+    await expect(unguarded.intake(binding)).rejects.toThrow(/lease guard/);
+    expect(t.intake.cursors.size).toBe(0);
   });
 });

@@ -87,16 +87,29 @@ export type DirectAdmissionResult =
     }
   /** The key was claimed by a fence: no run was, or ever will be, admitted under it (#883). */
   | { state: "fenced"; admissionId: string };
+/**
+ * One named ref allowed for one admission beyond the workspace's `allowedRefs` (#1852), together
+ * with the object it must name. The two are one grant: the ref is allowed only while it names
+ * exactly `object`, so an allowance never admits whatever the ref names when it is checked.
+ */
+export interface GitRefAllowance {
+  /** A fully qualified ref (`refs/heads/…` or `refs/tags/…`), matched exactly: never a pattern. */
+  readonly ref: string;
+  /** The full lowercase hex id of the object `ref` must name (for an annotated tag, the tag object). */
+  readonly object: string;
+}
+
 export interface DirectAdmissionAuthority {
   readonly workspaceId: string;
   readonly actor: MutationActor;
   /**
-   * A full ref the composing daemon code allows for this one admission beyond the workspace's
+   * A ref and the object it must name, allowed for this one admission beyond the workspace's
    * `allowedRefs` (#1852): set only by trusted in-process composition (the feedback-trigger
-   * dispatcher, from the repository binding), never from the wire. It must be the command's own
-   * `gitRef`; the admission records it, and replay and recovery need the same allowance.
+   * dispatcher, from the repository binding), never from the wire. It must be exactly the
+   * command's own `gitRef` and `expectedGitRefObject`, or nothing is claimed; the admission
+   * records it, and creation, replay and recovery need the same allowance.
    */
-  readonly gitRefAllowance?: string | undefined;
+  readonly gitRefAllowance?: GitRefAllowance | undefined;
   authorize(command: DirectAdmissionCommand): Promise<void>;
   onRunAdmitted(runId: string): Promise<void>;
   /** Verify existing exact durable ownership without attributing or repairing it. */
