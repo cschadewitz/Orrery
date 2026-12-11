@@ -8,7 +8,9 @@
   and is asked again at most once a second when the daemon says its data changed. What a
   binding holds belongs to one daemon, one grant of access and one revision: on a switch of
   daemon or a new grant it is cleared at once and a late answer is dropped, and only a
-  transient loss of the same daemon keeps rows as the last known. No string
-  from a spec or from data is markup, a link, a style or a class; a test over the renderer's
-  source holds that. The protocol's view fixtures are drawn at `#preview` in both themes.
-  Nothing shows a view yet; views are off behind the `agent-ui` flag.
+  transient loss of the same daemon keeps rows as the last known. Each read names the
+  connection its view is drawn for: the app refuses it before asking any daemon when it has
+  already moved to another, and draws an answer only when it was read on the one named.
+  No string from a spec or from data is markup, a link, a style or a class; a test over the
+  renderer's source holds that. The protocol's view fixtures are drawn at `#preview` in both
+  themes. Nothing shows a view yet; views are off behind the `agent-ui` flag.

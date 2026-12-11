@@ -20,19 +20,32 @@
  * main process would refuse an act as from another connection, the surface has already moved,
  * or is about to, and reads again.
  *
+ * **Under a grant, the scope is that binding itself** (`src/ui-connection-binding.ts`, the one
+ * function both sides make it with). This window hears of a switch or a new grant by a pushed
+ * update, so the scope can be a moment behind the main process. A surface therefore sends its
+ * scope with each read as the binding it `expected`; the main process refuses the read before
+ * asking any daemon unless that is the connection of the moment, and the surface draws an
+ * answer only when the `binding` it came back with is the scope it asked under. Without a
+ * grant the scope is a key no binding equals, so nothing is read under it.
+ *
  * The subscription generation is deliberately not part of it: a reconnect to the same daemon
  * under the same grant keeps what was read (marked as last known while the daemon is away) and
  * reads again. A surface that must drop on every reconnect adds the generation itself.
  */
 import { useEffect, useState } from "react";
+import { uiConnectionBinding } from "../../../src/ui-connection-binding.js";
 
-/** The key for one daemon and one grant. Opaque: compared, never parsed. */
+/**
+ * The key for one daemon and one grant. Opaque: compared, never parsed. Under a grant it is the
+ * binding the main process answers a read with; without one it is a key that is no binding.
+ */
 export const connectionScopeOf = (
   epoch: number,
   authority: number | undefined,
   identity?: { workspaceId: string; instanceId: string },
 ): string =>
-  JSON.stringify([epoch, authority ?? "refused", identity?.workspaceId ?? null, identity?.instanceId ?? null]);
+  uiConnectionBinding(epoch, authority, identity) ??
+  JSON.stringify([epoch, "refused", identity?.workspaceId ?? null, identity?.instanceId ?? null]);
 
 /** The scope the bridge is on right now, read synchronously. */
 export function readConnectionScope(): string {

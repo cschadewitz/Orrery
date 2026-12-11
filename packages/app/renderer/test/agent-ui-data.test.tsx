@@ -13,6 +13,12 @@
  * in the render it happens in and drops its late answer; another revision that reuses a
  * binding's name never draws the old one's rows; a refusal of access holds nothing; only a
  * transient loss of the same daemon under the same grant keeps rows, as the last known.
+ *
+ * And the read itself is bound: it names the connection its view is drawn for, and an answer is
+ * drawn only when it was read on that one. With the main process's own half behind the hook
+ * (`main/ui-binding.ts`, two fake daemons) and the window's update delayed, a read started
+ * after the main process moved reaches no daemon, and a valid answer from the next daemon is
+ * never drawn under the last one's scope.
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { act, cleanup, render } from "@testing-library/react";
@@ -23,8 +29,10 @@ import { connectionScopeOf, readConnectionScope, useConnectionScope } from "../s
 import type { ViewData } from "../src/agent-ui/view-data.js";
 import type { NotificationStream } from "../src/notifications.js";
 import { NotificationProvider } from "../src/notifications-context.js";
-import type { BridgeResult, ConnectionSnapshot, OrreryBridge } from "../../src/bridge.js";
+import type { BridgeResult, ConnectionSnapshot, OrreryBridge, UiBound } from "../../src/bridge.js";
+import { DaemonClientError } from "../../src/client/daemon-client.js";
 import type { DaemonTargetSnapshot } from "../../src/daemon-connection.js";
+import { UI_BINDING_STALE, uiBindingHandlers } from "../../src/main/ui-binding.js";
 
 const VIEW = "view_01JF2Q8ZK4M7N9P3R5T7V9XVW1";
 const AS_OF = "2026-12-10T14:02:00.000Z";
@@ -45,16 +53,35 @@ const refusal = (code: string): BridgeResult<UiDataQueryResult> => ({ ok: false,
 
 const DOWN: BridgeResult<UiDataQueryResult> = { ok: false, error: { code: "UNAVAILABLE", message: "down" } } as never;
 
-/** A query whose answers the test hands out, one call at a time. */
+/** The connection a feed made here reads for, where a test has no bridge to read one from. */
+const HERE = "1#1";
+
+/**
+ * A query whose answers the test hands out, one call at a time. `params` is what the daemon is
+ * sent and `expected` the connection the read named, which the main process checks and keeps
+ * from the daemon. An answer is read on the connection the read named, as the main process
+ * answers one it did not refuse, unless the test says another (`on`), or none (`null`).
+ */
 function scripted() {
   const calls: {
     params: UiDataQueryParams;
-    settle: (result: BridgeResult<UiDataQueryResult>) => void;
+    expected: string;
+    settle: (result: BridgeResult<UiDataQueryResult>, on?: string | null) => void;
     fail: () => void;
   }[] = [];
-  const query: ViewDataQuery = (params) =>
+  const query: ViewDataQuery = ({ expected, ...params }) =>
     new Promise((resolve, reject) => {
-      calls.push({ params, settle: resolve, fail: () => reject(new Error("the bridge threw")) });
+      calls.push({
+        params,
+        expected,
+        settle: (result, on = expected) =>
+          resolve(
+            (result.ok && on !== null
+              ? { ok: true, result: { ...result.result, binding: on } }
+              : result) as BridgeResult<UiBound<UiDataQueryResult>>,
+          ),
+        fail: () => reject(new Error("the bridge threw")),
+      });
     });
   return { calls, query };
 }
@@ -93,6 +120,7 @@ describe("ViewDataFeed", () => {
       revision: 3,
       bindings,
       query,
+      expected: HERE,
       onChange: (data) => changes.push(data),
     });
     return { calls, changes, feed: made, last: () => changes[changes.length - 1] };
@@ -384,6 +412,7 @@ describe("ViewDataFeed", () => {
       revision: 3,
       bindings: ["active"],
       query,
+      expected: HERE,
       onChange: (data) => changes.push(data),
       current: () => here,
     });
@@ -416,12 +445,60 @@ describe("ViewDataFeed", () => {
       revision: 3,
       bindings: ["active"],
       query: late.query,
+      expected: HERE,
       onChange: () => {},
       current: () => false,
     });
     never.start();
     vi.advanceTimersByTime(10 * REFRESH_INTERVAL_MS);
     expect(late.calls).toHaveLength(0);
+  });
+
+  it("names the connection it reads for in every read, and never as something for the daemon", async () => {
+    const { calls, feed: made } = feed();
+    made.start();
+    expect(calls[0]!.expected).toBe(HERE);
+    expect(calls[0]!.params).not.toHaveProperty("expected");
+    calls[0]!.settle(answer({ active: rows(6), week: rows(52, ["plan.changed"]) }));
+    await settled();
+    made.notify("run.changed");
+    vi.advanceTimersByTime(REFRESH_INTERVAL_MS);
+    expect(calls[1]!.params).toEqual({ viewId: VIEW, revision: 3, bindings: ["active"] });
+    expect(calls[1]!.expected).toBe(HERE);
+    made.close();
+  });
+
+  it("does not draw an answer read on another connection than the one it named, or on none", async () => {
+    const { calls, feed: made, last } = feed(["active"]);
+    made.start();
+    /* The first answer was read by a main process that had already moved on: nothing of it is shown. */
+    calls[0]!.settle(answer({ active: rows(9) }), "2#2");
+    await settled();
+    expect(last()).toEqual({ active: { state: "failed" } });
+    /* It named nothing to refresh on either: only the way back to live asks again. */
+    made.notify("run.changed");
+    made.setLive(false);
+    made.setLive(true);
+    vi.advanceTimersByTime(REFRESH_INTERVAL_MS);
+    expect(calls).toHaveLength(2);
+    calls[1]!.settle(answer({ active: rows(6) }));
+    await settled();
+    expect(seen(last(), "active")).toBe(6);
+    /* A refresh answered on another connection keeps this one's rows, as the last known. */
+    made.notify("run.changed");
+    vi.advanceTimersByTime(REFRESH_INTERVAL_MS);
+    expect(calls).toHaveLength(3);
+    calls[2]!.settle(answer({ active: rows(9) }), "2#2");
+    await settled();
+    expect(seen(last(), "active")).toBe("last known 6");
+    /* And so does an answer that does not say where it was read. */
+    made.notify("run.changed");
+    vi.advanceTimersByTime(REFRESH_INTERVAL_MS);
+    expect(calls).toHaveLength(4);
+    calls[3]!.settle(answer({ active: rows(9) }), null);
+    await settled();
+    expect(seen(last(), "active")).toBe("last known 6");
+    made.close();
   });
 
   it("asks for nothing when a view has no bindings", () => {
@@ -685,11 +762,14 @@ describe("useViewData", () => {
       calls[0]!.settle(answer({ active: rows(6) }));
       await settled();
     });
+    expect(calls[0]!.expected).toBe("1#1");
     drawn.rerender(tree("1#2"));
     for (const made of renders.filter((one) => one.scope === "1#2")) {
       expect(made.data).toEqual({ active: { state: "loading" } });
     }
     expect(calls).toHaveLength(2);
+    /* Each read names the scope it was started under. */
+    expect(calls[1]!.expected).toBe("1#2");
     await act(async () => {
       calls[1]!.settle(answer({ active: rows(9) }));
       await settled();
@@ -859,6 +939,148 @@ describe("a view's data across a switch of daemon or grant", () => {
     for (const made of renders) expect(seen(made.data, "active")).not.toBe(7);
     drawn.unmount();
   });
+
+  it("does not draw a valid answer from the next daemon under the last one's scope", async () => {
+    const { calls, drawn } = await onDaemonA();
+    expect(calls[1]!.expected).toBe(connectionScopeOf(1, 1));
+    /* Nothing this window can read has moved: its bridge and its React agree on daemon A. But
+       the main process had switched before it started the read, and answers from daemon B. */
+    await act(async () => {
+      calls[1]!.settle(answer({ active: rows(9) }), connectionScopeOf(2, 2));
+      await settled();
+    });
+    expect(readConnectionScope()).toBe(connectionScopeOf(1, 1));
+    expect(seen(shown, "active")).toBe("last known 6");
+    /* The switch is heard: daemon A's rows go in that render, and B is read under B's scope. */
+    act(() => wired.move({ epoch: 2, authority: 2 }));
+    expect(shown).toEqual({ active: { state: "loading" } });
+    expect(calls).toHaveLength(3);
+    expect(calls[2]!.expected).toBe(connectionScopeOf(2, 2));
+    await act(async () => {
+      calls[2]!.settle(answer({ active: rows(9) }));
+      await settled();
+    });
+    expect(seen(shown, "active")).toBe(9);
+    for (const made of renders.filter((one) => one.scope === connectionScopeOf(1, 1))) {
+      expect(seen(made.data, "active")).not.toBe(9);
+    }
+    drawn.unmount();
+  });
+
+  /**
+   * The main process's own half behind the hook: the real `uiBindingHandlers`, two fake daemons,
+   * and main's connection, which the test moves ahead of what this window's bridge reports. The
+   * snapshot a window reads is the last one published, so main can be on the next daemon or
+   * grant while everything the window can read still says the last.
+   */
+  function mainProcess() {
+    const from =
+      (total: number) =>
+      (_params: UiDataQueryParams): Promise<UiDataQueryResult> =>
+        Promise.resolve({ viewId: VIEW, revision: 3, bindings: { active: rows(total) }, asOf: AS_OF });
+    const daemons = { a: vi.fn(from(6)), b: vi.fn(from(9)) };
+    const main: {
+      epoch: number;
+      authority: number | undefined;
+      identity?: DaemonTargetSnapshot["identity"];
+      daemon: keyof typeof daemons;
+    } = { epoch: 1, authority: 1, daemon: "a" };
+    /** `client()`: counted, so a refusal can be shown to come before a daemon is selected. */
+    const selected = vi.fn(() => ({ uiDataQuery: daemons[main.daemon] }));
+    const handlers = uiBindingHandlers({
+      connection: () => ({
+        epoch: main.epoch,
+        authority: main.authority,
+        ...(main.identity ? { identity: main.identity } : {}),
+      }),
+      client: selected,
+    });
+    const refused: string[] = [];
+    /* `handle` in `main/index.ts`: a refusal is an answer, never a rejection. */
+    const query: ViewDataQuery = async (params) => {
+      try {
+        return { ok: true, result: await handlers.dataQuery(params) };
+      } catch (e) {
+        if (!(e instanceof DaemonClientError)) throw e;
+        refused.push(e.error.code);
+        return { ok: false, error: e.error };
+      }
+    };
+    return { daemons, main, selected, query, refused };
+  }
+
+  it.each([
+    ["another daemon", { epoch: 2, authority: 2, daemon: "b" }, { epoch: 2, authority: 2 }],
+    ["a new grant on the same daemon", { authority: 2 }, { authority: 2 }],
+    [
+      "another daemon at the same address",
+      { identity: { workspaceId: "ws-b", instanceId: "in-b" }, daemon: "b" },
+      { identity: { workspaceId: "ws-b", instanceId: "in-b" } },
+    ],
+  ] as const)(
+    "main is on %s and this window has not heard: a read started in between reaches no daemon",
+    async (_name, moved, heard) => {
+      const main = mainProcess();
+      const listeners = new Set<(notification: DaemonNotification) => void>();
+      const speaking: NotificationStream = {
+        on: () => () => {},
+        onAny: (listener) => {
+          listeners.add(listener);
+          return () => listeners.delete(listener);
+        },
+        listeners: 0,
+      };
+      const drawn = render(
+        <NotificationProvider value={speaking}>
+          <Bound query={main.query} />
+        </NotificationProvider>,
+      );
+      await act(settled);
+      expect(seen(shown, "active")).toBe(6);
+      const before = connectionScopeOf(1, 1);
+      expect(renders.at(-1)!.scope).toBe(before);
+      main.selected.mockClear();
+      main.daemons.a.mockClear();
+
+      /* Main moves. The window's update is still on its way, and so is the published snapshot:
+         React and the bridge both still say the last connection. */
+      Object.assign(main.main, moved);
+      expect(readConnectionScope()).toBe(before);
+      /* A refresh starts in that interval. It names the connection the view is drawn for. */
+      await act(async () => {
+        for (const listener of listeners) listener({ method: "run.changed", params: {} } as DaemonNotification);
+        vi.advanceTimersByTime(REFRESH_INTERVAL_MS);
+        await settled();
+      });
+      /* Refused before a daemon was selected: neither the old daemon nor the new one was asked. */
+      expect(main.refused).toEqual([UI_BINDING_STALE]);
+      expect(main.selected).not.toHaveBeenCalled();
+      expect(main.daemons.a).not.toHaveBeenCalled();
+      expect(main.daemons.b).not.toHaveBeenCalled();
+      /* What the view holds is the last connection's, said as the last known; nothing of the next. */
+      expect(seen(shown, "active")).toBe("last known 6");
+
+      /* The update arrives: the last connection's rows go in that render, and it is read again. */
+      const told = renders.length;
+      act(() => wired.move(heard));
+      for (const made of renders.slice(told)) {
+        expect(made.scope).not.toBe(before);
+        expect(made.data).toEqual({ active: { state: "loading" } });
+      }
+      await act(settled);
+      expect(main.selected).toHaveBeenCalledTimes(1);
+      const total = main.main.daemon === "b" ? 9 : 6;
+      expect(seen(shown, "active")).toBe(total);
+      /* Nothing drawn for the last connection ever held what the next one answers. */
+      if (total === 9) {
+        for (const made of renders.filter((one) => one.scope === before)) {
+          expect(seen(made.data, "active")).not.toBe(9);
+        }
+        expect(main.daemons.a).not.toHaveBeenCalled();
+      }
+      drawn.unmount();
+    },
+  );
 
   it("keeps the rows as the last known through a transient loss of the same daemon and grant", async () => {
     const made = scripted();
