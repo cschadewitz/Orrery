@@ -191,6 +191,7 @@ export function ConnectionProfiles({
   connect,
   close,
   epoch,
+  addDockerMachine,
 }: {
   profiles: RemoteProfilesBridge;
   /** The profile the app is connected through now, if any. */
@@ -203,6 +204,11 @@ export function ConnectionProfiles({
   close?: () => void;
   /** The daemon connection's epoch as this dialog shows it: the workspace a next step is for. */
   epoch?: number;
+  /**
+   * Add a machine's Docker path (#1863), where saved HTTPS connections are offered: shows its
+   * steps and the HTTPS connection form instead. Nothing on it sets a server up over SSH.
+   */
+  addDockerMachine?: (() => void) | undefined;
 }): JSX.Element {
   const canSetUp = profiles.setUpServer !== undefined && profiles.inspectServer !== undefined;
   const adding = startAddingMachine === true && canSetUp;
@@ -568,6 +574,11 @@ export function ConnectionProfiles({
               Add a machine…
             </Button>
           )}
+          {addDockerMachine && (
+            <Button size="sm" disabled={disabled} onClick={addDockerMachine}>
+              Running in Docker…
+            </Button>
+          )}
         </div>
       )}
       {addingMachine && editing && (
@@ -578,6 +589,21 @@ export function ConnectionProfiles({
           already has an Orrery it did not install. Linux x64 with Python 3.8 or newer, or Windows x64 with its OpenSSH
           Server on.
         </Text>
+      )}
+      {addingMachine && editing && addDockerMachine && (
+        <div className="orrery-dialog__actions">
+          <Button
+            size="sm"
+            disabled={disabled}
+            onClick={() => {
+              setEditing(undefined);
+              setAddingMachine(false);
+              addDockerMachine();
+            }}
+          >
+            Running in Docker instead…
+          </Button>
+        </div>
       )}
       {confirming && (
         <ServerConfirmation
