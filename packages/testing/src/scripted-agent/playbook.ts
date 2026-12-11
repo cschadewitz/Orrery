@@ -4,8 +4,36 @@
  * last one repeats), which lets a test model "reviewer asks for changes, then
  * approves" without any LLM.
  */
+import { ORRERY_PEERS_SERVER } from "@orrery/agents";
 import { SessionConfigOptionSchema } from "@orrery/core";
 import { z } from "zod";
+
+/**
+ * One MCP tool call the agent makes over MCP over ACP (#1853, #376): to a server Orrery declared
+ * for the session (`{ type: "acp" }` in `session/new`), by name. The agent advertises MCP over ACP
+ * only when the playbook says `mcpOverAcp` (or `ORRERY_MCP_OVER_ACP=1`). Each call is appended to
+ * the prompt log as `{ sessionId, turn, mcpCall }`. By default only safe metadata is logged (server,
+ * tool, argument names, the outcome and the answer's size); the arguments and the answer's text,
+ * JSON or error are logged only with `mcpTrace: "full"`, for tests whose values are all synthetic.
+ *
+ * Placeholders in string arguments:
+ * - `{peer:<label>}`: the id of the peer with that label in the last `peers_list` answer;
+ * - `"{received}"` as a whole array item or value: the message ids of the last `inbox_read` answer;
+ * - `{var:NAME}`: the playbook's own `vars.NAME`: synthetic test values, never the process's
+ *   environment, so a fixture beside credential-bearing sessions cannot read or log them.
+ */
+export const McpCallSchema = z.object({
+  /** The declared server's name. Default: Orrery's peer server. */
+  server: z.string().default(ORRERY_PEERS_SERVER),
+  tool: z.string(),
+  arguments: z.record(z.string(), z.unknown()).default({}),
+  /**
+   * When this call fails: in a deliverable's `mcpCalls`, stop the calls and the deliverable; in
+   * `turnCalls`, stop the calls and end the turn before any deliverable is written.
+   */
+  stopOnError: z.boolean().default(false),
+});
+export type McpCall = z.infer<typeof McpCallSchema>;
 
 export const PlaybookEntrySchema = z.object({
   /** Front-matter data; merged into the artifact's YAML header. */
@@ -53,6 +81,16 @@ export const PlaybookEntrySchema = z.object({
    * unsolicited `config_option_update` (simulates an agent switching model by itself).
    */
   setConfig: z.object({ configId: z.string(), value: z.union([z.string(), z.boolean()]) }).optional(),
+  /**
+   * Tool calls over MCP over ACP made before this deliverable is written (`McpCallSchema`). A
+   * cancel during them leaves the entry unconsumed, like a cancel during `delayMs`.
+   *
+   * With a `stateFile`, deliverables are written under that file's cross-process lock, and these
+   * calls run inside it. Every agent sharing the state file waits for them, so a blocking call
+   * (`inbox_wait`) or one that depends on another agent's call deadlocks or stalls until the
+   * lock's timeout. Put such calls in `turnCalls`, which run outside the lock.
+   */
+  mcpCalls: z.array(McpCallSchema).optional(),
 });
 export type PlaybookEntry = z.infer<typeof PlaybookEntrySchema>;
 
@@ -68,6 +106,25 @@ export const PlaybookSchema = z.object({
    * gets its own copy; `session/set_config_option` updates that copy's `currentValue`.
    */
   configOptions: z.array(SessionConfigOptionSchema).optional(),
+  /**
+   * Advertise MCP over ACP (`mcpCapabilities.acp`) at `initialize`, so Orrery may hand the session
+   * its own servers (the peer tools, project memory) over the ACP connection (#704, #1398, #376).
+   */
+  mcpOverAcp: z.boolean().default(false),
+  /**
+   * Tool calls made at the start of each turn of a session, before any deliverable: the first
+   * list in the first turn, the second in the second, and none after the last (an inbox turn, a
+   * follow-up). Runs whether or not the prompt has a deliverables block.
+   */
+  turnCalls: z.array(z.array(McpCallSchema)).default([]),
+  /** Synthetic values for `{var:NAME}` placeholders in MCP call arguments. */
+  vars: z.record(z.string().regex(/^[A-Za-z_][A-Za-z0-9_]*$/), z.string()).default({}),
+  /**
+   * `metadata` (default): the prompt log keeps each call's server, tool, argument names, outcome
+   * and answer size. `full`: also its arguments and its answer's text, JSON or error, for tests
+   * whose values are all synthetic.
+   */
+  mcpTrace: z.enum(["metadata", "full"]).default("metadata"),
 });
 export type Playbook = z.infer<typeof PlaybookSchema>;
 /** What callers write (defaults optional). */
