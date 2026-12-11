@@ -7,7 +7,8 @@
  * reviews, review comments and issue comments, and creating an issue comment. Responses carry
  * the headers a client has to honour: `Link` paging, weak `ETag` with `304 Not Modified` on a
  * matching `If-None-Match` (which, as on GitHub, costs no rate budget), and `x-ratelimit-*`. A
- * renamed repository answers its old name with `301` to `/repositories/{id}`.
+ * renamed repository answers its old name with a redirect to `/repositories/{id}`: `301` for a
+ * read, `307` for a write, which keeps its method and body.
  *
  * Everything is deterministic: IDs come from per-kind counters, timestamps from a fake clock
  * that moves only when the test calls `advanceClock`, and nothing leaves the process. Faults are
@@ -15,7 +16,11 @@
  * response after the write took effect). Every request is kept in `requests` for assertions.
  *
  * It is a test double, not a model of GitHub: it implements what the feature reads and writes,
- * with GitHub's shapes and status codes for those, and nothing else (unknown routes are 404).
+ * with GitHub's shapes and status codes for those, and nothing else. It fails closed on the rest:
+ * an unknown route is 404, and a query parameter a route does not implement (`sort`, `since`, …)
+ * or a `state` it does not know is 422, so a client cannot pass against behaviour the fake lacks.
+ * Scripted mutations refuse states GitHub cannot reach (dismissing a review that is not an
+ * approval or a change request, a reply across pull requests).
  */
 import { createHash } from "node:crypto";
 import { createServer, type IncomingMessage, type ServerResponse } from "node:http";
@@ -121,7 +126,10 @@ export interface FaultSpec {
   afterEffect?: boolean;
   /** Seconds, sent as `retry-after`. */
   retryAfter?: number;
-  /** Send `x-ratelimit-remaining: 0` with the window's reset, as a primary rate limit does. */
+  /**
+   * A primary rate limit: spends the token's budget for the window, so this and every later
+   * request answer `x-ratelimit-remaining: 0` until the window resets (`advanceClock`).
+   */
   rateLimitExhausted?: boolean;
   message?: string;
   /** Defaults to 1. */
@@ -129,6 +137,7 @@ export interface FaultSpec {
 }
 
 export interface LoggedRequest {
+  /** From 1, unique for the server's life: `clearRequests` does not restart it. */
   seq: number;
   method: string;
   path: string;
@@ -159,6 +168,8 @@ export interface FakeGitHub {
   advanceClock(ms: number): void;
 
   addUser(login: string, options?: { type?: FakeUser["type"] }): FakeUser;
+  /** Give a user a new login; the old one is free for another user, as on GitHub. */
+  renameUser(userId: number, login: string): FakeUser;
   /** Accept `token` as `userId`. A token not added answers 401. */
   addToken(token: string, userId: number, options?: TokenOptions): void;
   revokeToken(token: string): void;
@@ -204,10 +215,14 @@ export interface FakeGitHub {
     },
   ): FakeReview;
   editReview(reviewId: number, body: string): FakeReview;
+  /** Only a submitted `APPROVED` or `CHANGES_REQUESTED` review can be dismissed. */
   dismissReview(reviewId: number): FakeReview;
   /** Remove a review and its comments. */
   deleteReview(reviewId: number): void;
-  /** A comment outside a review gets a `COMMENTED` review of its own, as on GitHub. */
+  /**
+   * A comment outside a review gets a `COMMENTED` review of its own, as on GitHub. `reviewId` and
+   * `inReplyToId` must be on the same pull request.
+   */
   addReviewComment(
     repositoryId: number,
     number: number,
@@ -297,6 +312,7 @@ export async function startFakeGitHub(options: FakeGitHubOptions = {}): Promise<
   const issueComments = new Map<number, FakeIssueComment>();
   const faults: (FaultSpec & { left: number })[] = [];
   const requests: LoggedRequest[] = [];
+  let requestSeq = 0;
   const iso = () => new Date(clock).toISOString();
 
   const allocate = (kind: Kind, taken: ReadonlyMap<number, unknown>, id?: number) => {
@@ -430,7 +446,9 @@ export async function startFakeGitHub(options: FakeGitHubOptions = {}): Promise<
       if (moved && (!req.token.repositories || req.token.repositories.has(moved.id))) {
         const rest = req.path.slice(prefix.length);
         const search = req.query.size ? `?${req.query.toString()}` : "";
-        throw new HttpError(301, "Moved Permanently", {
+        // A client following a 301 may turn a POST into a GET; GitHub answers writes with 307.
+        const [status, message] = req.method === "GET" ? [301, "Moved Permanently"] : [307, "Temporary Redirect"];
+        throw new HttpError(status, message, {
           location: `${server.url}/repositories/${moved.id}${rest}${search}`,
         });
       }
@@ -465,7 +483,15 @@ export async function startFakeGitHub(options: FakeGitHubOptions = {}): Promise<
   };
 
   const REPO = String.raw`(/repos/[^/]+/[^/]+|/repositories/\d+)`;
-  const routes: [string, RegExp, (req: Call, m: RegExpExecArray) => Answer][] = [
+  /** The query parameters a list route implements; any other is refused, never ignored. */
+  const PAGING = ["per_page", "page"] as const;
+  type Route = [
+    method: string,
+    pattern: RegExp,
+    route: (req: Call, m: RegExpExecArray) => Answer,
+    query?: readonly string[],
+  ];
+  const routes: Route[] = [
     ["GET", /^\/user$/, (req) => ({ status: 200, body: userJson(req.token.userId) })],
     [
       "GET",
@@ -483,11 +509,13 @@ export async function startFakeGitHub(options: FakeGitHubOptions = {}): Promise<
       (req, m) => {
         const repo = findRepo(req, m[1]!);
         const state = req.query.get("state") ?? "open";
+        if (!["open", "closed", "all"].includes(state)) throw new HttpError(422, "Validation Failed");
         const list = [...pulls.values()]
           .filter((pr) => pr.repositoryId === repo.id && (state === "all" || pr.state === state))
           .sort((a, b) => b.number - a.number);
         return page(req, list.map(pullJson));
       },
+      [...PAGING, "state"],
     ],
     [
       "GET",
@@ -508,6 +536,7 @@ export async function startFakeGitHub(options: FakeGitHubOptions = {}): Promise<
           ).map(reviewJson),
         );
       },
+      PAGING,
     ],
     [
       "GET",
@@ -524,6 +553,7 @@ export async function startFakeGitHub(options: FakeGitHubOptions = {}): Promise<
           ).map(reviewCommentJson),
         );
       },
+      PAGING,
     ],
     [
       "GET",
@@ -537,6 +567,7 @@ export async function startFakeGitHub(options: FakeGitHubOptions = {}): Promise<
           ),
         );
       },
+      PAGING,
     ],
     [
       "POST",
@@ -583,11 +614,14 @@ export async function startFakeGitHub(options: FakeGitHubOptions = {}): Promise<
     }
     const url = new URL(req.url ?? "/", server.url);
     const request: Call = { method: entry.method, path: url.pathname, query: url.searchParams, token, body };
-    for (const [method, pattern, route] of routes) {
+    for (const [method, pattern, route, query = []] of routes) {
       const m = method === request.method ? pattern.exec(request.path) : null;
       if (!m) continue;
       let answer: Answer;
       try {
+        const unsupported = [...request.query.keys()].filter((key) => !query.includes(key));
+        if (unsupported.length)
+          throw new HttpError(422, `Validation Failed: the fake does not implement ${unsupported.join(", ")}`);
         answer = route(request, m);
       } catch (error) {
         token.remaining--;
@@ -638,7 +672,7 @@ export async function startFakeGitHub(options: FakeGitHubOptions = {}): Promise<
       const token = tokenOf(req);
       const ifNoneMatch = req.headers["if-none-match"];
       const entry: LoggedRequest = {
-        seq: requests.length + 1,
+        seq: ++requestSeq,
         method: (req.method ?? "GET").toUpperCase(),
         path: url.pathname,
         query: Object.fromEntries(url.searchParams),
@@ -667,15 +701,13 @@ export async function startFakeGitHub(options: FakeGitHubOptions = {}): Promise<
           return;
         }
         const t = token === undefined ? undefined : tokens.get(token);
+        if (fault.rateLimitExhausted && t) t.remaining = 0;
         const status = fault.status ?? 500;
         answer = {
           status,
           body: { message: fault.message ?? faultMessage(status, fault.rateLimitExhausted === true) },
           headers: {
             ...(t ? rateHeaders(t) : {}),
-            ...(fault.rateLimitExhausted && t
-              ? { "x-ratelimit-remaining": "0", "x-ratelimit-used": String(t.limit) }
-              : {}),
             ...(fault.retryAfter === undefined ? {} : { "retry-after": String(fault.retryAfter) }),
           },
         };
@@ -706,6 +738,13 @@ export async function startFakeGitHub(options: FakeGitHubOptions = {}): Promise<
       const id = allocate("user", users);
       const user: FakeUser = { id, nodeId: `U_${id}`, login, type: opts.type ?? "User" };
       users.set(id, user);
+      return copy(user);
+    },
+    renameUser(userId, login) {
+      const user = need(users, userId, "user");
+      const holder = userByLogin(login);
+      if (holder && holder.id !== userId) throw new Error(`user ${login} already exists`);
+      user.login = login;
       return copy(user);
     },
     addToken(token, userId, opts = {}) {
@@ -841,6 +880,8 @@ export async function startFakeGitHub(options: FakeGitHubOptions = {}): Promise<
     },
     dismissReview(reviewId) {
       const review = need(reviews, reviewId, "review");
+      if (review.state !== "APPROVED" && review.state !== "CHANGES_REQUESTED")
+        throw new Error(`a ${review.state} review cannot be dismissed`);
       review.state = "DISMISSED";
       return copy(review);
     },
@@ -852,7 +893,13 @@ export async function startFakeGitHub(options: FakeGitHubOptions = {}): Promise<
     addReviewComment(repositoryId, number, opts) {
       const pr = pull(repositoryId, number);
       need(users, opts.userId, "user");
-      if (opts.inReplyToId !== undefined) need(reviewComments, opts.inReplyToId, "review comment");
+      const onThisPull = (what: string, item: { repositoryId: number; pullNumber: number }) => {
+        if (item.repositoryId !== repositoryId || item.pullNumber !== pr.number)
+          throw new Error(`${what} is on another pull request`);
+      };
+      if (opts.inReplyToId !== undefined)
+        onThisPull("the comment replied to", need(reviewComments, opts.inReplyToId, "review comment"));
+      if (opts.reviewId !== undefined) onThisPull("the review", need(reviews, opts.reviewId, "review"));
       const review =
         opts.reviewId === undefined
           ? fake.submitReview(repositoryId, number, { userId: opts.userId, state: "COMMENTED" })
