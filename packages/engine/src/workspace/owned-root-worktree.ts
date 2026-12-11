@@ -4,7 +4,7 @@ import { lstat, mkdir, open, readFile, realpath } from "node:fs/promises";
 import { basename, dirname, join, resolve } from "node:path";
 import { promisify } from "node:util";
 import { LocalHost } from "@orrery/agents";
-import { OrreryError, type Workspace } from "@orrery/core";
+import { OrreryError, type GitRefAllowance, type Workspace } from "@orrery/core";
 import { z } from "zod";
 import type { GitWorktreeProviderOptions } from "./git-worktree.js";
 import { GIT_REF, gitRefMoved, gitRefRefusal, type ProvisionInput, refAllowed } from "./provider.js";
@@ -193,14 +193,15 @@ export class OwnedRootWorktree {
    * Whether `ref` can give a run its own checkout (#883), without changing the repository:
    * fully qualified, allowed by the workspace's `allowedRefs`, and advertised by the fetch
    * remote under exactly that name. Run before admission; it fails closed when the remote
-   * cannot be checked.
+   * cannot be checked. An allowance (#1852) lets this look its ref up; the caller compares the
+   * answer with the allowance's object, and `fetchRef` takes the allowance only with that pin.
    */
-  async checkRef(ref: string, allowedGitRef?: string): Promise<string> {
+  async checkRef(ref: string, allowedGitRef?: GitRefAllowance): Promise<string> {
     await this.admissible(ref, allowedGitRef);
     return this.advertised(resolve(this.o.repo), ref);
   }
 
-  private async admissible(ref: string, allowedGitRef: string | undefined): Promise<void> {
+  private async admissible(ref: string, allowedGitRef: GitRefAllowance | undefined): Promise<void> {
     if (!GIT_REF.test(ref))
       throw gitRefRefusal(ref, "it is not a fully qualified branch or tag (refs/heads/… or refs/tags/…)");
     if (!this.o.isolateRoots || !(this.o.host instanceof LocalHost) || process.platform !== "linux")
@@ -240,7 +241,7 @@ export class OwnedRootWorktree {
     runId: string,
     ref: string,
     expected: string | undefined,
-    allowedGitRef: string | undefined,
+    allowedGitRef: GitRefAllowance | undefined,
   ): Promise<{
     object: string;
     commit: string;
@@ -249,6 +250,9 @@ export class OwnedRootWorktree {
     await this.admissible(ref, allowedGitRef);
     if (expected === undefined || !/^[a-f0-9]{40,64}$/.test(expected))
       throw gitRefRefusal(ref, "it was not checked before provisioning");
+    // A per-run allowance (#1852) is for its ref naming its object, never for another pin.
+    if (allowedGitRef !== undefined && (allowedGitRef.ref !== ref || allowedGitRef.object !== expected))
+      throw gitRefRefusal(ref, "the run's ref allowance is for another object");
     const local = `refs/orrery/fetched/${runId}`;
     try {
       await this.remoteGit(repo, ref, FETCH_MS, "fetching it from", [
