@@ -350,7 +350,11 @@ export class FakePeerService implements PeerService {
     this.sweep(scope);
     const maxMessages = Math.min(options.maxMessages ?? this.limits.maxBatchMessages, this.limits.maxBatchMessages);
     const maxBytes = Math.min(options.maxBytes ?? this.limits.maxBatchBytes, this.limits.maxBatchBytes);
-    const queue = this.claimable(scope, participant.participantId);
+    // A steer claim takes only the messages whose sender asked to steer (#1854), as the real
+    // service does: everything else waits for the checkpoint or the tools.
+    const queue = this.claimable(scope, participant.participantId).filter(
+      ({ message }) => options.via !== "steer" || message.envelope.intent === "steer",
+    );
     const now = this.clock();
     const claimId = newId("pcl", now);
     const deadline = new Date(now + this.limits.claimTtlMs).toISOString();

@@ -52,6 +52,7 @@ import {
 import { artifactFieldGet } from "./artifact-field.js";
 import { holdForUsage } from "./usage-hold.js";
 import { claimCheckpoint, inboxTurnPrompt, sendWithCheckpoint, type CheckpointClaim } from "../peers/checkpoint.js";
+import type { LiveAuditEntry } from "../peers/live-delivery.js";
 
 export interface AgentTurnSpec {
   agent: AgentSelector;
@@ -508,10 +509,14 @@ export async function runAgentTurn(ctx: StepContext, spec: AgentTurnSpec): Promi
         // Peer messages waiting for this participant go with the prompt (#376), claimed first and
         // confirmed once that prompt's turn completed. Never into a running turn.
         const peerClaim = peers ? await claimCheckpoint(peers) : undefined;
+        // An operator's guidance no turn could take goes first (#1854).
+        const guidance = ctx.live?.takeQueued() ?? [];
+        const sent = [...guidance, prompt, ...(peerClaim ? [peerClaim.block] : [])].join("\n\n");
+        const endLive = openLiveTurn(ctx, session);
         const turn = await sendWithCheckpoint(
           peerClaim,
           () =>
-            session.prompt(peerClaim ? `${prompt}\n\n${peerClaim.block}` : prompt, {
+            session.prompt(sent, {
               signal: ctx.signal,
               timeoutMs,
               turn: turnContext,
@@ -524,8 +529,12 @@ export async function runAgentTurn(ctx: StepContext, spec: AgentTurnSpec): Promi
             if (followUp === 0 && revisionHandoff) await ctx.revisionInput!.uncertain(revisionHandoff);
             throw error;
           })
-          // What the peer tools handed out in the turn and the agent never acknowledged (#376).
-          .finally(() => peers?.settleReceipts?.().catch(() => undefined));
+          // The live turn's end (a steer in flight settles first), then what the peer tools handed
+          // out in the turn and the agent never acknowledged (#376, #1854).
+          .finally(async () => {
+            await endLive();
+            await peers?.settleReceipts?.().catch(() => undefined);
+          });
         if (peerClaim?.settled() === "confirmed") await recordPeerDelivery(ctx, session.id, peerClaim, "prompt");
         if (followUp === 0 && revisionHandoff) await ctx.revisionInput!.confirm(revisionHandoff);
         stopReason = turn.stopReason;
@@ -582,17 +591,22 @@ export async function runAgentTurn(ctx: StepContext, spec: AgentTurnSpec): Promi
             ...(forkable ? { forkPoint: session.forkPoint ?? null } : {}),
           },
         });
+        const inboxGuidance = ctx.live?.takeQueued() ?? [];
+        const endInboxLive = openLiveTurn(ctx, session);
         // The step's turn context too: a route that reports deliverables by it (Codex) needs it.
         const inboxTurn = await sendWithCheckpoint(
           claim,
           () =>
-            session.prompt(inboxPrompt, {
+            session.prompt([...inboxGuidance, inboxPrompt].join("\n\n"), {
               signal: ctx.signal,
               timeoutMs,
               ...(lastTurnContext ? { turn: lastTurnContext } : {}),
             }),
           (result) => result.stopReason !== "cancelled",
-        ).finally(() => peers.settleReceipts?.().catch(() => undefined));
+        ).finally(async () => {
+          await endInboxLive();
+          await peers.settleReceipts?.().catch(() => undefined);
+        });
         if (claim.settled() === "confirmed") await recordPeerDelivery(ctx, session.id, claim, "inbox-turn");
         await recorder.flush();
         await ctx.emit({
@@ -1034,6 +1048,40 @@ export function firstAttemptOf(
     want--;
   }
   return first;
+}
+
+/**
+ * Opens live delivery (#1854) for the turn being sent, once the session reports it under way, so
+ * a steer never races the prompt. Returns the turn's end, which waits for a steer in flight.
+ */
+function openLiveTurn(ctx: StepContext, session: AgentSession): () => Promise<void> {
+  const live = ctx.live;
+  if (!live) return () => Promise.resolve();
+  const turnId = randomUUID();
+  let end: (() => Promise<void>) | undefined;
+  const steered = (entry: LiveAuditEntry) => {
+    if (!entry.participantId) return;
+    ctx
+      .emit({
+        type: "agent.peer.delivered",
+        payload: {
+          stepRunId: ctx.step.id,
+          sessionId: session.id,
+          participantId: entry.participantId,
+          mode: "steer",
+          messageIds: entry.messageIds.slice(0, 64),
+          redeliveries: entry.redeliveries ?? 0,
+        },
+      })
+      .catch(() => undefined);
+  };
+  const off = session.onUpdate(() => {
+    end ??= live.turn(session, turnId, steered);
+  });
+  return async () => {
+    off();
+    await end?.();
+  };
 }
 
 /** `agent.peer.delivered` (#376): what was handed to the step's agent, by id and count only. */
