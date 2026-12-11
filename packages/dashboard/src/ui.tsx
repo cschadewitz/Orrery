@@ -51,11 +51,13 @@ export function Link({
   className,
   current = false,
 }: {
-  to: string;
+  /** `undefined`: there is no page to go to (a run whose id cannot be a path); plain text. */
+  to: string | undefined;
   children: ReactNode;
   className?: string;
   current?: boolean;
 }): JSX.Element {
+  if (to === undefined) return <span className={className}>{children}</span>;
   const go = (event: MouseEvent<HTMLAnchorElement>) => {
     if (event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
     event.preventDefault();

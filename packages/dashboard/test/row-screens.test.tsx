@@ -229,9 +229,31 @@ describe("Agents", () => {
 describe("route", () => {
   it("round-trips a run's page and refuses a path that is not one id", () => {
     for (const runId of ["synthetic-run-waiting", "run_01M4M899VKJZRZSBHNDY5M579G", "a b/c?d#e%"])
-      expect(parseRoute(href({ screen: "run", runId }), "")).toEqual({ screen: "run", runId });
+      expect(parseRoute(href({ screen: "run", runId })!, "")).toEqual({ screen: "run", runId });
     expect(parseRoute("/dashboard/runs/a/b", "")).toEqual({ screen: "overview" });
     expect(parseRoute("/dashboard/runs/%E0%A4%A", "")).toEqual({ screen: "overview" });
     expect(parseRoute(`/dashboard/runs/${"x".repeat(513)}`, "")).toEqual({ screen: "overview" });
+  });
+
+  it("neither builds nor reads a run id of dots alone, which a browser would resolve away", () => {
+    for (const runId of [".", "..", "...", "....."]) {
+      expect(href({ screen: "run", runId })).toBeUndefined();
+      expect(parseRoute(`/dashboard/runs/${runId}`, "")).toEqual({ screen: "overview" });
+      expect(parseRoute(`/dashboard/runs/${runId}/`, "")).toEqual({ screen: "overview" });
+      const encoded = runId.replace(/\./g, "%2E");
+      expect(parseRoute(`/dashboard/runs/${encoded}`, "")).toEqual({ screen: "overview" });
+      expect(parseRoute(`/dashboard/runs/${encoded.toLowerCase()}`, "")).toEqual({ screen: "overview" });
+    }
+    // Dots beside anything else are an ordinary id.
+    for (const runId of [".a", "a..", "..a.."])
+      expect(parseRoute(href({ screen: "run", runId })!, "")).toEqual({ screen: "run", runId });
+  });
+
+  it("shows a run whose id cannot be a path without a link", () => {
+    const packet = structuredClone(PACKETS.run) as { data: { run: { value: { parentRunId?: string } } } };
+    packet.data.run.value.parentRunId = "..";
+    show("run", packet);
+    expect(screen.queryByRole("link", { name: /Parent run/ })).toBeNull();
+    expect(screen.getByRole("region", { name: "Summary" }).textContent).toContain("Parent run");
   });
 });

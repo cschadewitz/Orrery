@@ -249,3 +249,201 @@ describe("the row screens in the page", () => {
     expect(screen.getByRole("region", { name: "Configured agents" }).textContent).toContain("No access");
   });
 });
+
+/**
+ * A daemon whose grants the test narrows for the same principal (scope `owned`, one workflow):
+ * the run then answers `RUN_NOT_FOUND` and attention keeps only the failed run's item. While
+ * `hold` is on, every answer waits for `step`, which releases the ones asked so far.
+ */
+function narrowing() {
+  let narrowed = false;
+  let holding = false;
+  const held: (() => void)[] = [];
+  const calls: { method: string; params: Record<string, unknown> }[] = [];
+  let follower: Omit<EventsFollowerOptions, "fetcher" | "clock"> | undefined;
+  let signedIn = false;
+  const me: Answer<WhoAmI> = { ok: true, value: { principal: "synthetic-viewer-a" } };
+  const answer = (method: string): Answer<unknown> => {
+    const kind = KIND[method]!;
+    const packet = structuredClone(PACKETS[kind]) as Record<string, any>;
+    if (!narrowed) return { ok: true, value: packet };
+    if (kind === "run") return { ok: false, kind: "refused", code: "RUN_NOT_FOUND" };
+    packet.revision = `synthetic-${kind}-revision-2`;
+    if (kind === "session")
+      packet.data.scope = { runs: "owned", workflows: ["synthetic-workflow-a"], workflowsCompleteness: "complete" };
+    if (kind === "attention") {
+      const page = packet.data.attention.value;
+      page.items = page.items.filter((item: { source: string }) => item.source === "failure");
+      page.waiting = 0;
+    }
+    return { ok: true, value: packet };
+  };
+  const client: DashboardClient = {
+    whoAmI: async () => (signedIn ? me : { ok: false, kind: "signed-out" }),
+    signIn: async () => {
+      signedIn = true;
+      return me;
+    },
+    signOut: async () => {
+      signedIn = false;
+    },
+    call: async (method, params) => {
+      calls.push({ method, params });
+      // Answered under the grants of the moment it was asked, and delivered when let through.
+      const result = answer(method);
+      if (holding) await new Promise<void>((done) => held.push(done));
+      return result;
+    },
+    events: (options) => {
+      follower = options;
+      return { stop: () => undefined };
+    },
+  };
+  return {
+    client,
+    reads: (method: string) => calls.filter((c) => c.method === method),
+    narrow: () => void (narrowed = true),
+    hold: (value: boolean) => void (holding = value),
+    step: async () => {
+      for (const done of held.splice(0)) done();
+      await settle();
+    },
+    open: () => act(() => follower!.onReread()),
+    say: (params: DashboardInvalidatedParams) => act(() => follower!.onInvalidated(params)),
+  };
+}
+const main = () => (document.querySelector("main")!.textContent ?? "").replace(/\s/g, " ");
+async function back() {
+  await act(async () => {
+    history.back();
+    await vi.waitFor(() => expect(location.pathname).not.toBe("/dashboard/attention"));
+  });
+  await settle();
+}
+
+describe("when the session's grants change", () => {
+  it("drops every packet on a same-principal scope reduction, rereads without `since`, and shows nothing old on Back", async () => {
+    const daemon = narrowing();
+    render(<App client={daemon.client} source={dashboardSource(null)} host="h" />);
+    await settle();
+    await signIn();
+    await daemon.open();
+    await settle();
+    await go("/dashboard/runs/synthetic-run-waiting");
+    expect(screen.getByRole("heading", { level: 1 }).textContent).toContain("Synthetic waiting example");
+    await go("/dashboard/attention");
+    expect(main()).toContain("2 asks waiting");
+
+    // Every answer now waits until the test lets it through. A read of attention is asked, and
+    // answered under the grants of the moment, before they narrow for the same principal.
+    daemon.hold(true);
+    await daemon.say({ collection: "attention", reason: "changed" });
+    await settle();
+    const attention = daemon.reads("dashboard.attention").length;
+    daemon.narrow();
+    const sessions = daemon.reads("dashboard.session").length;
+    const overviews = daemon.reads("dashboard.overview").length;
+    await daemon.say({ collection: "session", reason: "grant-changed" });
+    await settle();
+    // Dropped at once: the screen reads again, and shows nothing read under the old grants.
+    expect(main()).toContain("Reading what waits.");
+    expect(main()).not.toContain("Synthetic waiting example");
+    await daemon.step(); // the answer asked before the change: not shown
+    expect(main()).toContain("Reading what waits.");
+    expect(main()).not.toContain("Synthetic waiting example");
+    expect(daemon.reads("dashboard.session")).toHaveLength(sessions + 1);
+    await daemon.step(); // the session
+    expect(main()).toContain("Reading what waits.");
+    while (daemon.reads("dashboard.attention").length === attention) await daemon.step();
+    await daemon.step(); // attention
+    // Read again without `since`: the overview (the banner's) and the page on show.
+    expect(
+      daemon
+        .reads("dashboard.overview")
+        .slice(overviews)
+        .map((c) => c.params),
+    ).toEqual([{}]);
+    expect(
+      daemon
+        .reads("dashboard.attention")
+        .slice(attention)
+        .map((c) => c.params),
+    ).toEqual([{}]);
+    expect(main()).toContain("0 asks waiting");
+    expect(main()).toContain("Synthetic failed example");
+    expect(main()).not.toContain("Synthetic waiting example");
+
+    // Back to the run's page: it waits for a fresh read, which the narrower grants refuse.
+    const runs = daemon.reads("dashboard.run").length;
+    await back();
+    expect(location.pathname).toBe("/dashboard/runs/synthetic-run-waiting");
+    expect(main()).toContain("Reading the run.");
+    expect(main()).not.toContain("Synthetic waiting example");
+    await daemon.step();
+    expect(
+      daemon
+        .reads("dashboard.run")
+        .slice(runs)
+        .map((c) => c.params),
+    ).toEqual([{ runId: "synthetic-run-waiting" }]);
+    expect(main()).toContain("This run is not on this daemon, or this session cannot see it.");
+    expect(main()).not.toContain("Synthetic waiting example");
+  });
+
+  it("checks the session when the stream opens again, and drops every packet if its grants differ", async () => {
+    const daemon = narrowing();
+    render(<App client={daemon.client} source={dashboardSource(null)} host="h" />);
+    await settle();
+    await signIn();
+    await daemon.open();
+    await settle();
+    await go("/dashboard/attention");
+    expect(main()).toContain("2 asks waiting");
+    // Opened again with the same session: what is shown stays, and is read with `since`.
+    const sessions = daemon.reads("dashboard.session").length;
+    await daemon.open();
+    await settle();
+    expect(daemon.reads("dashboard.session")).toHaveLength(sessions + 1);
+    expect(daemon.reads("dashboard.attention").at(-1)!.params).toEqual({ since: "synthetic-attention-revision-1" });
+    expect(main()).toContain("2 asks waiting");
+    // A `session` invalidation missed while the stream was down: the reopen finds the change.
+    daemon.narrow();
+    daemon.hold(true);
+    await daemon.open();
+    await settle();
+    await daemon.step(); // the session
+    expect(main()).toContain("Reading what waits.");
+    expect(main()).not.toContain("Synthetic waiting example");
+    while (main().includes("Reading what waits.")) await daemon.step();
+    expect(daemon.reads("dashboard.attention").at(-1)!.params).toEqual({});
+    expect(main()).toContain("0 asks waiting");
+  });
+
+  it("keeps no answer for a screen it has left, so Back reads it again", async () => {
+    const daemon = narrowing();
+    render(<App client={daemon.client} source={dashboardSource(null)} host="h" />);
+    await settle();
+    await signIn();
+    await daemon.open();
+    await settle();
+    daemon.hold(true);
+    await go("/dashboard/runs/synthetic-run-waiting");
+    while (daemon.reads("dashboard.run").length === 0) await daemon.step();
+    // The run's answer is still on its way when the page moves on.
+    await go("/dashboard/attention");
+    await daemon.step();
+    while (main().includes("Reading what waits.")) await daemon.step();
+    expect(main()).toContain("2 asks waiting");
+    const runs = daemon.reads("dashboard.run").length;
+    await back();
+    expect(main()).toContain("Reading the run.");
+    while (main().includes("Reading the run.")) await daemon.step();
+    expect(
+      daemon
+        .reads("dashboard.run")
+        .slice(runs)
+        .map((c) => c.params),
+    ).toEqual([{ runId: "synthetic-run-waiting" }]);
+    expect(screen.getByRole("heading", { level: 1 }).textContent).toContain("Synthetic waiting example");
+  });
+});

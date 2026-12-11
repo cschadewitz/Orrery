@@ -118,7 +118,8 @@ export function App({
   host: string;
 }): JSX.Element {
   const route = useRoute();
-  const where = href(route);
+  // A route read from the history always has a path; `BASE` only satisfies the type.
+  const where = href(route) ?? BASE;
   // The cursors of the pages before the ones shown, by list; a new screen starts at page one.
   const [paged, setPaged] = useState<{ where: string; pages: Record<string, string[]> }>({ where, pages: {} });
   const pages = paged.where === where ? paged.pages : {};

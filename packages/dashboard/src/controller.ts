@@ -18,8 +18,16 @@
  *   page says disconnected and keeps asking, less often.
  * - **Busy**: a part answered `unavailable: busy` keeps the value it had, marked as not current.
  * - **Ended**: a `401` ends the session. After a time without answers that means the daemon
- *   restarted (sessions live in its memory), and the page says so. A `session` invalidation
- *   rereads the session packet before anything else.
+ *   restarted (sessions live in its memory), and the page says so.
+ * - **The session changed.** A `session` invalidation rereads the session packet before anything
+ *   else, and so does the stream opening again (an invalidation may have been missed while it was
+ *   down). The grants may have narrowed for the same principal, which `sameIdentity` cannot see,
+ *   so after a `session` invalidation, or a reopen that finds the session's data changed, every
+ *   packet held is dropped (on an invalidation, at once) and every read shown is read again
+ *   without `since`. Until its fresh answer, a screen shows that it is reading, never a packet
+ *   read under the grants before.
+ * - **Only what is on show is held.** A read the screen no longer names is dropped, and an answer
+ *   that arrives for one is not kept, so going back to an earlier screen reads it again.
  *
  * A packet the reader refuses, or one produced for another daemon boot or principal, is never
  * shown: that read's packet is dropped and the reason (a fixed word) is shown instead.
@@ -229,6 +237,8 @@ export function useDashboard(client: DashboardClient, reads: readonly ReadSpec[]
   wanted.current = reads;
   /** Wakes the read loop: the reads changed, or an invalidation named one. */
   const wake = useRef<() => void>(() => undefined);
+  /** Tells the read loop to forget the reads the screen stopped naming: none is held for later. */
+  const forget = useRef<() => void>(() => undefined);
   const signature = reads.map(readKey).join("\n");
 
   const ended = useCallback((restarted: boolean) => {
@@ -306,6 +316,7 @@ export function useDashboard(client: DashboardClient, reads: readonly ReadSpec[]
       if (s.phase !== "signed-in" || Object.keys(s.reads).every((key) => keep.has(key))) return s;
       return { ...s, reads: Object.fromEntries(Object.entries(s.reads).filter(([key]) => keep.has(key))) };
     });
+    forget.current();
     wake.current();
   }, [signature]);
 
@@ -320,7 +331,26 @@ export function useDashboard(client: DashboardClient, reads: readonly ReadSpec[]
     const due = new Map<string, number>();
     /** Reads an invalidation named, or everything (`"*"`), to read before the timer says so. */
     const dirty = new Set<string>();
-    let sessionDirty = false;
+    /**
+     * The session packet to read again: `changed`, the stream said so (drop every packet held);
+     * `check`, the stream opened again (drop them if the session's data differs).
+     */
+    let session: "none" | "check" | "changed" = "none";
+    /**
+     * The reads that have shown a packet since the session was last found changed. Only these are
+     * read with `since`: the page's state may not have caught up with a drop yet.
+     */
+    const fresh = new Set<string>();
+    /** Bumped when the grants change: an answer to a read asked before is dropped, not shown. */
+    let grants = 0;
+    /** Whether `key` is still on show: the overview, or a read the screen names. */
+    const onShow = (key: string) => key === OVERVIEW_KEY || wanted.current.some((spec) => readKey(spec) === key);
+    /** A read no longer on show is forgotten, so coming back to it reads it at once, in full. */
+    const prune = () => {
+      for (const key of fresh) if (!onShow(key)) fresh.delete(key);
+      for (const key of due.keys()) if (!onShow(key)) due.delete(key);
+    };
+    forget.current = prune;
     /** While the stream is open the timer is a backstop; otherwise it is how changes are seen. */
     let streaming = false;
     let sleeping: { timer: ReturnType<typeof setTimeout>; done: () => void } | undefined;
@@ -366,8 +396,12 @@ export function useDashboard(client: DashboardClient, reads: readonly ReadSpec[]
       return false;
     };
 
-    /** Read the session packet again: the grants changed, or the daemon dropped the watch. */
-    const rereadSession = async (): Promise<boolean> => {
+    /**
+     * Read the session packet again: the grants changed (`changed`), or the stream opened again
+     * and they may have. A change drops every packet held, so each read is made again without
+     * `since` and only its fresh answer is shown.
+     */
+    const rereadSession = async (why: "check" | "changed"): Promise<boolean> => {
       const answer = await client.call(SESSION_METHOD, {});
       if (!live()) return true;
       if (!answer.ok) return refused(answer);
@@ -379,7 +413,13 @@ export function useDashboard(client: DashboardClient, reads: readonly ReadSpec[]
         ended(false);
         return true;
       }
-      update((x) => ({ ...x, session: read.value }));
+      const changed = why === "changed" || JSON.stringify(read.value.data) !== JSON.stringify(s.session.data);
+      if (changed) {
+        grants++;
+        fresh.clear();
+        due.clear();
+      }
+      update((x) => ({ ...x, session: read.value, ...(changed ? { reads: {} } : {}) }));
       dirty.add("*");
       return false;
     };
@@ -389,11 +429,26 @@ export function useDashboard(client: DashboardClient, reads: readonly ReadSpec[]
       const key = readKey(spec);
       const s = current.current;
       if (s.phase !== "signed-in") return true;
-      const since = s.reads[key]?.shown?.revision;
+      const since = fresh.has(key) ? s.reads[key]?.shown?.revision : undefined;
       const { method, kind, params } = request(spec);
+      const asked = grants;
       const answer = await client.call(method, since ? { ...params, since } : params);
       if (!live()) return true;
+      // Asked under the grants before a change: read it again under the new ones.
+      if (asked !== grants) {
+        dirty.add(key);
+        return false;
+      }
       due.set(key, Date.now() + interval());
+      // The screen moved on while this was read: hold nothing it no longer shows.
+      if (!onShow(key)) {
+        prune();
+        if (answer.ok || answer.kind === "refused") {
+          heard();
+          return false;
+        }
+        return refused(answer);
+      }
       if (!answer.ok) {
         if (answer.kind === "refused") {
           heard();
@@ -414,6 +469,9 @@ export function useDashboard(client: DashboardClient, reads: readonly ReadSpec[]
         setRead(key, () => ({ problem: "identity" }));
         return false;
       }
+      // `unchanged` answers only a `since`, which only a fresh read sends; one that answers
+      // anything else is not counted as fresh, so the next read asks for the whole packet.
+      if (packet.data || since) fresh.add(key);
       setRead(key, (r) => {
         if (packet.data)
           return { shown: mergeParts(r.shown as Shown<object> | undefined, packet.asOf, packet.revision, packet.data) };
@@ -441,17 +499,16 @@ export function useDashboard(client: DashboardClient, reads: readonly ReadSpec[]
 
     const loop = async () => {
       while (live()) {
-        if (sessionDirty) {
-          sessionDirty = false;
-          if (await rereadSession()) return;
+        if (session !== "none") {
+          const why = session;
+          session = "none";
+          if (await rereadSession(why)) return;
         }
+        prune();
         const specs = wanted.current;
-        const shown = current.current.phase === "signed-in" ? current.current.reads : {};
-        // The overview beside another screen is read once, for the banner.
+        // The overview beside another screen is read once, for the banner (again after a change).
         const all =
-          specs.some((spec) => spec.kind === "overview") || shown[OVERVIEW_KEY]?.shown
-            ? specs
-            : [OVERVIEW_READ, ...specs];
+          specs.some((spec) => spec.kind === "overview") || fresh.has(OVERVIEW_KEY) ? specs : [OVERVIEW_READ, ...specs];
         for (const spec of all) {
           const key = readKey(spec);
           const now = Date.now();
@@ -461,7 +518,7 @@ export function useDashboard(client: DashboardClient, reads: readonly ReadSpec[]
           if (!live()) return;
         }
         dirty.delete("*");
-        if (sessionDirty || dirty.size) continue;
+        if (session !== "none" || dirty.size) continue;
         const keys = wanted.current.map(readKey);
         const next = Math.min(...keys.map((key) => due.get(key) ?? 0));
         const wait = Math.max(0, next - Date.now());
@@ -481,11 +538,18 @@ export function useDashboard(client: DashboardClient, reads: readonly ReadSpec[]
     const stream = client.events?.({
       onReread: () => {
         streaming = true;
+        // A `session` invalidation may have been missed while the stream was down.
+        if (session === "none") session = "check";
         markAll();
       },
       onInvalidated: (params) => {
-        if (params.collection === "session") sessionDirty = true;
-        else {
+        if (params.collection === "session") {
+          // The grants changed: what was read under them goes now, before the session is reread.
+          session = "changed";
+          grants++;
+          fresh.clear();
+          update((x) => (Object.keys(x.reads).length ? { ...x, reads: {} } : x));
+        } else {
           const s = current.current;
           for (const spec of wanted.current) {
             const key = readKey(spec);
@@ -520,6 +584,7 @@ export function useDashboard(client: DashboardClient, reads: readonly ReadSpec[]
       stream?.stop();
       if (sleeping) clearTimeout(sleeping.timer);
       wake.current = () => undefined;
+      forget.current = () => undefined;
     };
   }, [signedIn, client, ended]);
 
