@@ -13,6 +13,7 @@
  * Node-free: re-exported by `@orrery/core/schemas`.
  */
 import { z } from "zod";
+import { PeerTimeSchema } from "./time.js";
 import { PeerGroupNameSchema, PeerMessageIdSchema, PeerParticipantIdSchema, PeerScopeIdSchema } from "./ids.js";
 import { PEER_LIMIT_CEILINGS } from "./limits.js";
 
@@ -88,9 +89,9 @@ export const PeerEnvelopeSchema = z
     priority: PeerPrioritySchema,
     intent: PeerIntentSchema,
     /** ISO 8601. */
-    createdAt: z.string().min(1),
+    createdAt: PeerTimeSchema,
     /** ISO 8601. After `createdAt`, by at most the TTL ceiling. */
-    expiresAt: z.string().min(1),
+    expiresAt: PeerTimeSchema,
     /** UTF-8, redacted with the run's secret values before it is stored. */
     body: z.string(),
     artifactRefs: z.array(PeerArtifactRefSchema).max(PEER_LIMIT_CEILINGS.maxArtifactRefs),

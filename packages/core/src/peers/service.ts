@@ -33,7 +33,13 @@ export interface PeerCaller {
   readonly generation: number;
 }
 
-/** What the engine registers when a step that joins a group opens its session. */
+/**
+ * What the engine registers when a step that joins a group opens its session.
+ *
+ * `scope` is checked, not trusted: for the `run` kind its `scopeId` must be
+ * `peerRunScopeId(rootRunId)` (address.ts; the service derives it, because the node-free reducer
+ * cannot hash), and a scope already open must be the same scope. Either mismatch is `PEER_INVALID`.
+ */
 export interface PeerRegistration {
   readonly scope: PeerScope;
   readonly binding: PeerBinding;
@@ -170,7 +176,14 @@ export interface PeerChange {
 
 export interface PeerService {
   // The engine's lifecycle calls, under the run's lease fence.
-  /** Register a participant, or return the one this binding already has if it is still open. */
+  /**
+   * Register a participant, or return the one this binding already has if it is still open.
+   * Returning the existing one is only for a registration that names the same groups, binding,
+   * role, label, owner, actions, steer opt-in, inbox turns and bridge origin; any other is refused
+   * with `PEER_INVALID` and changes nothing (it never replaces the record, least of all whose
+   * `peers.use` grant applies). A new attempt or delivery mode is `advanceGeneration`'s, not a
+   * mismatch. A closed participant is `PEER_CLOSED`.
+   */
   register(input: PeerRegistration): Promise<PeerParticipant>;
   /** A new attempt or replaced session: generation + 1; the old generation's claims lapse. */
   advanceGeneration(input: {
@@ -192,7 +205,11 @@ export interface PeerService {
     page?: { readonly cursor?: string; readonly limit?: number },
   ): Promise<PeerPage<PeerDirectoryEntry>>;
   send(caller: PeerCaller, input: PeerSendInput): Promise<PeerSendResult>;
-  /** Lease the lowest pending deliveries (high priority first within the queue), bounded by count and bytes. */
+  /**
+   * Lease the lowest pending deliveries (high priority first within the queue), bounded by count and
+   * bytes. A claim with anything claimable always hands over at least one message, even one larger
+   * than `maxBytes`, so a message under `maxBodyBytes` is never stranded by a smaller batch bound.
+   */
   claim(
     caller: PeerCaller,
     options: { readonly via: PeerDeliveredVia; readonly maxMessages?: number; readonly maxBytes?: number },
@@ -202,7 +219,12 @@ export interface PeerService {
   /** The batch did not reach the consumer, or may have: back to `pending`, marked when it may have. */
   release(caller: PeerCaller, claimId: string, options: { readonly mayHaveReached: boolean }): Promise<void>;
   acknowledge(caller: PeerCaller, messageIds: readonly string[]): Promise<PeerAckResult>;
-  /** Resolve when a delivery is claimable, the time passes, or `signal` aborts. */
+  /**
+   * Resolve when a delivery is claimable (`ready`), the time passes (`timeout`), or `signal` aborts
+   * (`cancelled`). The caller is checked again whenever the wait wakes: if a newer generation takes
+   * the participant mid-wait it rejects with `PEER_STALE`, and if the participant closes with
+   * `PEER_CLOSED`, at once rather than at its timeout. A superseded session is never told `ready`.
+   */
   wait(
     caller: PeerCaller,
     options: { readonly timeoutMs: number; readonly signal?: AbortSignal },
