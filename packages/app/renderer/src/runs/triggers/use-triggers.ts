@@ -153,21 +153,23 @@ export function useTriggers(active: boolean, selected: string | undefined): Trig
     };
   }, [readable, bridge, attempt, scope]);
 
+  // The detail is read under the binding of the list it is shown beside, and only once there is one.
+  const listBinding = list?.scope === scope && list.read.phase === "ready" ? list.read.value.binding : undefined;
   useEffect(() => {
-    if (!readable || selected === undefined) return;
+    if (!readable || selected === undefined || listBinding === undefined) return;
     let live = true;
     const settle = (read: TriggersRead<TriggersGetResult>) => {
       if (!live || current.current !== scope) return;
       setDetail({ scope, id: selected, read });
     };
-    bridge.get({ bindingId: selected }).then(
+    bridge.get({ bindingId: selected, binding: listBinding }).then(
       (result) => settle(result.ok ? { phase: "ready", value: result.result } : failure(result.error)),
       (error: unknown) => settle({ phase: "error", message: unreachable(error) }),
     );
     return () => {
       live = false;
     };
-  }, [readable, bridge, attempt, scope, selected]);
+  }, [readable, bridge, attempt, scope, selected, listBinding]);
 
   useEffect(() => (readable ? stream.on("triggers.changed", () => reload()) : undefined), [readable, stream, reload]);
 

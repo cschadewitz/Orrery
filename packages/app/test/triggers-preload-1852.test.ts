@@ -10,7 +10,7 @@ import { transformSync } from "esbuild";
 import { describe, expect, it, vi } from "vitest";
 import { TRIGGERS_GET_METHOD, TRIGGERS_LIST_METHOD, TRIGGERS_SET_ENABLED_METHOD } from "@orrery/protocol";
 import type { OrreryBridge } from "../src/bridge.js";
-import type { TriggersListResult, TriggersSetEnabledResult } from "@orrery/protocol";
+import type { TriggersGetResult, TriggersListResult, TriggersSetEnabledResult } from "@orrery/protocol";
 import { DaemonClient, DaemonClientError } from "../src/client/daemon-client.js";
 import { TRIGGERS_BINDING_STALE, triggersBindingHandlers } from "../src/main/triggers-binding.js";
 
@@ -47,8 +47,11 @@ it("sends each triggers method on its own channel, with the params unchanged", a
   expect(invoke.mock.calls.at(-1)?.slice(0, 2)).toEqual(["orrery:triggers.list", {}]);
   await triggers.list({ cursor: "fbd_1" });
   expect(invoke.mock.calls.at(-1)?.slice(0, 2)).toEqual(["orrery:triggers.list", { cursor: "fbd_1" }]);
-  await triggers.get({ bindingId: "fbd_1" });
-  expect(invoke.mock.calls.at(-1)?.slice(0, 2)).toEqual(["orrery:triggers.get", { bindingId: "fbd_1" }]);
+  await triggers.get({ bindingId: "fbd_1", binding: "opaque" });
+  expect(invoke.mock.calls.at(-1)?.slice(0, 2)).toEqual([
+    "orrery:triggers.get",
+    { bindingId: "fbd_1", binding: "opaque" },
+  ]);
   await triggers.setEnabled({ bindingId: "fbd_1", revision: 2, enabled: false, binding: "opaque" });
   expect(invoke.mock.calls.at(-1)?.slice(0, 2)).toEqual([
     "orrery:triggers.setEnabled",
@@ -121,10 +124,12 @@ describe("trigger acts bound to the connection they were shown under", () => {
     notCancelled: [],
   };
 
+  const detail = { trigger: { bindingId: "fbd_1" }, asOf } as unknown as TriggersGetResult;
+
   function fakeDaemon() {
     return {
       triggersList: vi.fn(() => Promise.resolve({ triggers: [], asOf } as TriggersListResult)),
-      triggersGet: vi.fn(() => Promise.reject(new Error("unused"))),
+      triggersGet: vi.fn(() => Promise.resolve(detail)),
       triggersSetEnabled: vi.fn(() => Promise.resolve(answer)),
     };
   }
@@ -219,5 +224,40 @@ describe("trigger acts bound to the connection they were shown under", () => {
       cancel: true,
     });
     expect(a.triggersSetEnabled).not.toHaveBeenCalled();
+  });
+  it("refuses a detail read with the list's binding once the connection moved between the list and the detail", async () => {
+    const { a, b, now, handlers } = fixture();
+    const shown = await handlers.list();
+    // Another daemon, then a new grant on the same one: the detail is refused before a client is chosen.
+    Object.assign(now, { epoch: 2, identity: B, client: b });
+    await expect(handlers.get({ bindingId: "fbd_1", binding: shown.binding })).rejects.toMatchObject({
+      error: { code: TRIGGERS_BINDING_STALE },
+    });
+    Object.assign(now, { epoch: 1, identity: A, client: a, authority: 2 });
+    await expect(handlers.get({ bindingId: "fbd_1", binding: shown.binding })).rejects.toMatchObject({
+      error: { code: TRIGGERS_BINDING_STALE },
+    });
+    await expect(handlers.get({ bindingId: "fbd_1", binding: "" })).rejects.toMatchObject({
+      error: { code: TRIGGERS_BINDING_STALE },
+    });
+    expect(a.triggersGet).not.toHaveBeenCalled();
+    expect(b.triggersGet).not.toHaveBeenCalled();
+  });
+
+  it("refuses a delayed detail answered after the connection moved, and passes one that was not", async () => {
+    const { a, b, now, handlers } = fixture();
+    const shown = await handlers.list();
+    let release!: (value: TriggersGetResult) => void;
+    a.triggersGet.mockImplementationOnce(() => new Promise((resolve) => (release = resolve)));
+    const read = handlers.get({ bindingId: "fbd_1", laneStates: ["held"], binding: shown.binding });
+    Object.assign(now, { epoch: 2, identity: B, client: b });
+    release(detail);
+    await expect(read).rejects.toMatchObject({ error: { code: TRIGGERS_BINDING_STALE } });
+    expect(a.triggersGet).toHaveBeenCalledWith({ bindingId: "fbd_1", laneStates: ["held"] });
+    // Under the current connection, a detail reaches only that daemon, without the binding.
+    const again = await handlers.list();
+    expect(await handlers.get({ bindingId: "fbd_1", binding: again.binding })).toEqual(detail);
+    expect(b.triggersGet).toHaveBeenCalledWith({ bindingId: "fbd_1" });
+    expect(a.triggersGet).toHaveBeenCalledTimes(1);
   });
 });

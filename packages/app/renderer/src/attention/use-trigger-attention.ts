@@ -14,12 +14,7 @@
  * of them again.
  */
 import { useCallback, useEffect, useRef, useState } from "react";
-import {
-  triggerAttention,
-  type TriggerDetailView,
-  type TriggerSummaryView,
-  type TriggersListResult,
-} from "@orrery/protocol";
+import { triggerAttention, type TriggerDetailView, type TriggerSummaryView } from "@orrery/protocol";
 import type { OrreryBridge } from "../../../src/bridge.js";
 import { useAuthority, useConnection, useSubscriptionGeneration } from "../chrome/use-connection.js";
 import { useNotifications } from "../notifications-context.js";
@@ -45,9 +40,11 @@ const LOADING: TriggerAttentionState = { phase: "loading" };
 async function attentionDetail(
   bridge: NonNullable<OrreryBridge["triggers"]>,
   bindingId: string,
+  binding: string,
 ): Promise<NonNullable<TriggerAttentionItem["detail"]>> {
   try {
-    const got = await bridge.get({ bindingId, laneStates: ["held", "uncertain"] });
+    // With the list's binding: the main process refuses a detail from another daemon or grant.
+    const got = await bridge.get({ bindingId, laneStates: ["held", "uncertain"], binding });
     return got.ok
       ? { ok: true, view: got.result.trigger }
       : { ok: false, message: `${got.error.code}: ${got.error.message}` };
@@ -90,14 +87,14 @@ export function useTriggerAttention(): { state: TriggerAttentionState; reload: (
         return settle({ phase: "error", message: unreachable(error) });
       }
       if (!listed.ok) return settle({ phase: "error", message: `${listed.error.code}: ${listed.error.message}` });
-      const { triggers, asOf }: TriggersListResult = listed.result;
+      const { triggers, asOf, binding } = listed.result;
       // Each detail settles on its own (`attentionDetail` never rejects), so one binding's failure
       // is that binding's alone.
       const items = await Promise.all(
         triggers.filter(asksForPerson).map(async (summary): Promise<TriggerAttentionItem> => {
           const { held, uncertain } = triggerAttention(summary);
           if (held + uncertain === 0) return { summary };
-          return { summary, detail: await attentionDetail(bridge, summary.bindingId) };
+          return { summary, detail: await attentionDetail(bridge, summary.bindingId, binding) };
         }),
       );
       settle({ phase: "ready", items, asOf });
