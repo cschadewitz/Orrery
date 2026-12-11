@@ -2,7 +2,7 @@
 // how a run ended and what it recorded, read from the run; unreadable is never "nothing to publish".
 import { describe, expect, it } from "vitest";
 import type { Artifact, FeedbackDispatchIntent, RunState, RunSummary } from "@orrery/core";
-import { FEEDBACK_CANDIDATE_KIND, FEEDBACK_REPORT_KIND } from "@orrery/engine";
+import { FEEDBACK_CANDIDATE_KIND, FEEDBACK_REPORT_KIND, FEEDBACK_VERIFY_KIND } from "@orrery/engine";
 import { triggerPublicationRuns } from "../src/index.js";
 
 const head = "a".repeat(40);
@@ -12,9 +12,11 @@ const batch = { batchId: `sha256:${"b".repeat(64)}`, headSha: head } as Paramete
 >[1];
 const intent = (runId?: string) =>
   ({ receipt: runId ? { operationId: "op_1", runId } : undefined }) as FeedbackDispatchIntent;
-const artifact = (id: string, kind: string, data: Record<string, unknown>) =>
+const tree = "d".repeat(40);
+const artifact = (id: string, kind: string, data: Record<string, unknown>, name: string = kind) =>
   ({
     id,
+    name,
     kind,
     data,
     producedBy: { runId: "run_1" },
@@ -56,9 +58,15 @@ describe("triggerPublicationRuns", () => {
         batchId: batch.batchId,
         headSha: head,
         items: [{ eventId: "fev_1", kind: "review", nativeId: 1, status: "addressed", note: "" }],
-        verify: [{ artifactId: "art_v", name: "test", exitCode: 0 }],
+        verify: [{ index: 0, artifactId: "art_v", name: "verify-1", exitCode: 0 }],
         verifyPassed: true,
       }),
+      artifact(
+        "art_v",
+        FEEDBACK_VERIFY_KIND,
+        { argv: ["pnpm", "test"], tree, treeAfter: tree, exitCode: 0, stdout: "", stderr: "" },
+        "verify-1",
+      ),
       artifact("art_c", FEEDBACK_CANDIDATE_KIND, {
         v: 1,
         batchId: batch.batchId,
@@ -67,7 +75,10 @@ describe("triggerPublicationRuns", () => {
         candidate: commit,
       }),
     ]);
-    expect(await r.evidence("run_1", batch)).toMatchObject({ candidate: { commit, parent: head } });
+    expect(await r.evidence("run_1", batch)).toMatchObject({
+      verify: [{ argv: ["pnpm", "test"], tree, exitCode: 0 }],
+      candidate: { commit, parent: head },
+    });
     await expect(r.evidence("gone", batch)).rejects.toThrow("not found");
   });
 });

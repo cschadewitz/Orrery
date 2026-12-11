@@ -10,17 +10,22 @@
  * - No candidate artifact, one for another batch, run or parent, or a report whose verification
  *   did not pass: no candidate. The reason the candidate node gave, when it gave one, is kept.
  *
- * - Verify receipts: each entry of the report's `verify` list maps to one receipt for the gates
- *   (`FeedbackVerifyReceipt`): the argv that ran and the tree it ran against, as the command step
- *   recorded them, and its exit code. An entry that does not carry its argv and tree maps to a
+ * - Verify receipts: each entry of the report's `verify` list names the `feedback-verify` artifact
+ *   the verify step recorded for that vector (B10's `FeedbackVerifyCheck`: the exact argv, the
+ *   tree the verify checkout held just before the command and once it exited, the exit code). It
+ *   maps to one receipt for the gates (`FeedbackVerifyReceipt`: `argv`, `tree`, `exitCode`) only
+ *   when that artifact is this run's, of that kind, named for the entry's vector, parses, gives the
+ *   report's exit code, and its tree did not change while the command ran. Anything else maps to a
  *   receipt that matches no approved check, so the gate holds the push (`verify-failed`): a check
- *   is never assumed to be the configured one, nor to have run on the candidate.
+ *   is never assumed to be the configured one, nor to have run on the candidate. This reads what
+ *   the run recorded; it does not by itself establish who produced it (the verify step's trusted
+ *   command grant does, B3/B10).
  *
  * A step that ran again records a new version of its artifact; the latest version counts.
  */
 import { z } from "zod";
 import { FeedbackEventKindSchema, type Artifact, type FeedbackBatch } from "@orrery/core";
-import { FEEDBACK_REPORT_KIND } from "../address-feedback.js";
+import { FEEDBACK_REPORT_KIND, FEEDBACK_VERIFY_KIND, feedbackVerifyReceiptName } from "../address-feedback.js";
 import { FEEDBACK_CANDIDATE_KIND } from "../address-feedback-candidate.js";
 import type { FeedbackRunEvidence } from "./publication.js";
 
@@ -38,16 +43,24 @@ const ReportSchema = z.object({
       note: z.string(),
     }),
   ),
+  /** One entry per verify vector that ran, in vector order: the receipt artifact it names. */
   verify: z.array(
     z.object({
+      index: z.number().int().nonnegative(),
+      artifactId: z.string().min(1),
       name: z.string(),
       exitCode: z.number().int(),
-      /** The argv the command step ran, and the tree of the checkout it ran against. */
-      argv: z.array(z.string()).optional(),
-      tree: ObjectId.optional(),
     }),
   ),
   verifyPassed: z.boolean(),
+});
+
+/** A verify receipt's data (`FeedbackVerifyCheck` in `address-feedback-candidate.ts`). */
+const VerifyCheckSchema = z.object({
+  argv: z.array(z.string()).min(1),
+  tree: ObjectId,
+  treeAfter: ObjectId.nullable(),
+  exitCode: z.number().int(),
 });
 
 const CandidateSchema = z.object({
@@ -59,7 +72,7 @@ const CandidateSchema = z.object({
   reason: z.enum(["no-candidate", "verify-failed", "candidate-mismatch"]).optional(),
 });
 
-type RunArtifact = Pick<Artifact, "kind" | "data" | "producedBy" | "version" | "createdAt">;
+type RunArtifact = Pick<Artifact, "id" | "name" | "kind" | "data" | "producedBy" | "version" | "createdAt">;
 
 /** This run's latest artifact of `kind`. */
 function latest(artifacts: Iterable<RunArtifact>, kind: string, runId: string): RunArtifact | undefined {
@@ -87,7 +100,22 @@ export function feedbackRunEvidence(
   if (!report.success || report.data.batchId !== batch.batchId || report.data.headSha !== batch.headSha)
     return undefined;
   const evidence: FeedbackRunEvidence = {
-    verify: report.data.verify.map((v) => ({ argv: v.argv ?? [], tree: v.tree ?? "", exitCode: v.exitCode })),
+    verify: report.data.verify.map((entry, position) => {
+      const unproven = { argv: [], tree: "", exitCode: entry.exitCode };
+      const artifact = all.find((a) => a.id === entry.artifactId);
+      if (
+        !artifact ||
+        entry.index !== position ||
+        artifact.kind !== FEEDBACK_VERIFY_KIND ||
+        artifact.name !== feedbackVerifyReceiptName(entry.index) ||
+        artifact.producedBy.runId !== runId
+      )
+        return unproven;
+      const check = VerifyCheckSchema.safeParse(artifact.data);
+      if (!check.success || check.data.exitCode !== entry.exitCode || check.data.treeAfter !== check.data.tree)
+        return unproven;
+      return { argv: check.data.argv, tree: check.data.tree, exitCode: check.data.exitCode };
+    }),
     verifyLabels: report.data.verify.map((v) => v.name),
     items: report.data.items.map((item) => ({
       kind: item.kind,
