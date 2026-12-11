@@ -353,10 +353,8 @@ describe("the coordinator thread reducer", () => {
         ...(decision === "approved" ? { executeBy: EXECUTE_BY } : {}),
       },
     });
-    expect(after(waiting, byMandate("approved"))().thread?.actions.act_1).toMatchObject({
-      status: "approved",
-      mandateId: "mdt_1",
-    });
+    // A mandate decides only what a granted mandate covers (#1894; coordinator-mandates-1894.test.ts).
+    expect(refusal(after(waiting, byMandate("approved")))).toMatch(/no mandate mdt_1/);
     expect(refusal(after(waiting, byMandate("denied")))).toMatch(/a mandate only approves/);
   });
 

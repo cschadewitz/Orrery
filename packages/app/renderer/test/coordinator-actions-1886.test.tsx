@@ -14,12 +14,21 @@ import {
   COORDINATOR_THREADS_LIST_METHOD,
   type CoordinatorActionDetailView,
   type CoordinatorActionView,
+  type CoordinatorMandateView,
   type CoordinatorThreadView,
 } from "@orrery/protocol";
 import type { ConnectionSnapshot } from "../../src/bridge.js";
 import type { DaemonTargetSnapshot } from "../../src/daemon-connection.js";
 import { coordinatorUrl } from "../src/route-table.js";
-import { actionAlertItems, actionOutcome, argRows, mirroredInput } from "../src/coordinator/actions-model.js";
+import {
+  actionAlertItems,
+  actionKindLabel,
+  actionOutcome,
+  actionQuestion,
+  argRows,
+  mirroredInput,
+} from "../src/coordinator/actions-model.js";
+import { mandatesLeft } from "../src/coordinator/coordinator-model.js";
 import { HELLO, INPUTS } from "./fixtures.js";
 import { harness, installBridge, renderChrome, stubMatchMedia } from "./harness.js";
 import { authoritativeDaemonTarget, type FakeBridge } from "./fake-bridge.js";
@@ -568,5 +577,87 @@ describe("a list read for the connection this view is drawn for", () => {
     act(() => target.deliver({ ...unidentified, identity: { workspaceId: "workspace", instanceId: "daemon" } }));
     await waitFor(() => expect(lists()).toBe(before + 1));
     await within(s).findByRole("alert");
+  });
+});
+
+describe("mandates on cards and in the thread header (#1894)", () => {
+  const MANDATE: CoordinatorMandateView = {
+    id: "mnd_1",
+    actionId: "act_9",
+    approver: "casey",
+    summary: "Start nightly and cancel it if it stalls.",
+    scope: { tools: ["start_workflow", "cancel_run"], workflows: ["nightly"], runs: [] },
+    startedRuns: [],
+    maxActions: 5,
+    used: 3,
+    remaining: 2,
+    grantedAt: AT,
+    expiresAt: EXPIRES,
+    state: "active",
+    actions: ["act_10", "act_11", "act_12"],
+  };
+
+  it("labels a mandate request, and says a covered call was made without a card", () => {
+    expect(actionKindLabel({ kind: "mandate" })).toBe("Coordinator mandate");
+    expect(actionKindLabel({})).toBe("Coordinator action");
+    expect(actionQuestion({ tool: "request_mandate" })).toBe("Grant a mandate for a series of actions");
+    const covered = { status: "executed" as const, decidedBy: "casey", mandateId: "mnd_1" };
+    expect(actionOutcome({ ...covered, outcome: "ok" })).toBe(
+      "Covered by a mandate from casey, without a card, and done",
+    );
+    expect(actionOutcome({ ...covered, outcome: "failed", attempted: false, code: "mandate-ended" })).toBe(
+      "Covered by a mandate from casey, without a card, but the call was refused before it was made; nothing was done",
+    );
+    expect(actionOutcome({ ...covered, outcome: "failed" })).toBe(
+      "Covered by a mandate from casey, without a card; the call failed",
+    );
+    expect(actionOutcome({ ...covered, outcome: "unknown" })).toBe(
+      "Covered by a mandate from casey, without a card; whether the call took effect is unknown",
+    );
+    expect(actionOutcome({ status: "approved", mandateId: "mnd_1" })).toBe("Covered by a mandate, without a card");
+  });
+
+  it("shows what is left of each active mandate, and nothing of one that covers no more calls", () => {
+    expect(mandatesLeft({})).toEqual([]);
+    expect(
+      mandatesLeft({
+        mandates: [
+          MANDATE,
+          { ...MANDATE, id: "mnd_2", maxActions: 1, used: 0, remaining: 1 },
+          { ...MANDATE, id: "mnd_3", remaining: 0 },
+          { ...MANDATE, id: "mnd_4", state: "revoked" },
+        ],
+      }),
+    ).toEqual([
+      { id: "mnd_1", summary: MANDATE.summary, left: "2 of 5 actions left", expiresAt: EXPIRES },
+      { id: "mnd_2", summary: MANDATE.summary, left: "1 of 1 action left", expiresAt: EXPIRES },
+    ]);
+  });
+
+  it("draws a mandate request's card with its kind, and the header with what is left", async () => {
+    const request = detail(
+      "act_1",
+      "call_1",
+      DIGEST_A,
+      { summary: "Nightly", tools: ["cancel_run"], runs: [RUN], maxActions: 2, expiresInMinutes: 60 },
+      { tool: "request_mandate", kind: "mandate", effect: "run" },
+    );
+    mount([request], {
+      ...THREAD_VIEW,
+      mandates: [MANDATE],
+      toolCalls: [{ ...THREAD_VIEW.toolCalls[0]!, tool: "request_mandate" }],
+      actions: [view("act_1", "call_1", DIGEST_A, { tool: "request_mandate", kind: "mandate", effect: "run" })],
+    });
+    await leaveAttention();
+    act(() => fake.link(coordinatorUrl(THREAD)));
+    const region = await panel();
+    const conversation = await within(region).findByRole("region", { name: "Conversation" });
+    const card = await within(conversation).findByRole("alert");
+    expect(within(card).getByText("Coordinator mandate")).toBeTruthy();
+    expect(within(card).getByText("Grant a mandate for a series of actions")).toBeTruthy();
+    expect(within(card).getByText(/never answers a permission ask/)).toBeTruthy();
+    const left = region.querySelector("[data-mandate-id='mnd_1']")!;
+    expect(left.textContent).toMatch(/^Mandate: 2 of 5 actions left, until /);
+    expect(left.getAttribute("title")).toBe(MANDATE.summary);
   });
 });

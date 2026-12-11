@@ -2,6 +2,11 @@
 import { describe, expect, it } from "vitest";
 import { z } from "zod";
 import {
+  COORDINATOR_MANDATE_NEVER_COVERS,
+  COORDINATOR_MANDATE_TOOLS,
+  COORDINATOR_REQUEST_MANDATE_TOOL,
+} from "@orrery/core/schemas";
+import {
   OPERATOR_OPERATIONS,
   OPERATOR_TOOL_APPROVALS,
   OPERATOR_TOOL_AUDIENCES,
@@ -383,5 +388,24 @@ describe("operator tool registry", () => {
         .map((t) => t.name)
         .sort(),
     ).toEqual([...DRAFT_TOOLS, "resume_run"].sort());
+  });
+});
+
+describe("the tools a coordinator mandate may cover (#1894)", () => {
+  it("are registered write tools that ask, outside any draft approval, and never include request_mandate", () => {
+    for (const name of COORDINATOR_MANDATE_TOOLS) {
+      const tool = OPERATOR_TOOLS.find((t) => t.name === name);
+      expect(tool, name).toBeDefined();
+      expect(tool!.approval).toBe("ask");
+      expect(tool!.effect).not.toBe("read");
+      expect(tool!.draftApproval).toBeUndefined();
+    }
+    // The mandate request is the coordinator's own tool: not in the registry, so never over MCP.
+    expect(OPERATOR_TOOLS.map((t) => t.name)).not.toContain(COORDINATOR_REQUEST_MANDATE_TOOL);
+    // What a mandate never covers stays out of what it may cover.
+    for (const name of COORDINATOR_MANDATE_NEVER_COVERS) expect(COORDINATOR_MANDATE_TOOLS).not.toContain(name);
+    expect(COORDINATOR_MANDATE_NEVER_COVERS).toEqual(
+      expect.arrayContaining(["respond_to_approval", "request_mandate"]),
+    );
   });
 });

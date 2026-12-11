@@ -274,3 +274,28 @@ export function hostName(facts: HostFacts): string {
   }
   return "The focused daemon";
 }
+
+/** One active mandate as the thread header shows it (#1894): what is left of it. */
+export interface MandateLeft {
+  id: string;
+  /** The agent's words for the series: shown inert, as the coordinator's. */
+  summary: string;
+  /** "2 of 5 actions left". */
+  left: string;
+  expiresAt: string;
+}
+
+/**
+ * The thread's mandates that still cover calls, with what is left of each, from the summary the
+ * daemon sends (absent before 2.88, and when there are none).
+ */
+export function mandatesLeft(thread: Pick<CoordinatorThreadSummaryView, "mandates">): MandateLeft[] {
+  return (thread.mandates ?? [])
+    .filter((m) => m.state === "active" && m.remaining > 0)
+    .map((m) => ({
+      id: m.id,
+      summary: m.summary,
+      left: `${m.remaining} of ${m.maxActions} ${m.maxActions === 1 ? "action" : "actions"} left`,
+      expiresAt: m.expiresAt,
+    }));
+}

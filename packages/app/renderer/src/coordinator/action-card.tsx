@@ -23,7 +23,14 @@
 import { useCallback, useId, useLayoutEffect, useRef, useState, type JSX } from "react";
 import { Button, Card, ObjectId, Text, Time, textClass } from "../ui/index.js";
 import { MachineText } from "../ui/object-id.js";
-import { ARG_ROWS_MAX, actionQuestion, argRows, mirroredInput, type BoundCoordinatorAction } from "./actions-model.js";
+import {
+  ARG_ROWS_MAX,
+  actionKindLabel,
+  actionQuestion,
+  argRows,
+  mirroredInput,
+  type BoundCoordinatorAction,
+} from "./actions-model.js";
 import type { CardFocus } from "./use-card-focus.js";
 
 export interface ActionCardProps {
@@ -108,7 +115,7 @@ export function ActionCard({
         className="orrery-coord-action__card"
         eyebrow={
           <>
-            <span>Coordinator action</span>
+            <span>{actionKindLabel(action)}</span>
             <Time at={new Date(action.proposedAt)} show="relative" />
           </>
         }
@@ -131,6 +138,12 @@ export function ActionCard({
             {" · expires "}
             <Time at={new Date(action.expiresAt)} show="relative" />
           </div>
+          {action.kind === "mandate" && (
+            <Text style="caption" as="p">
+              Approving lets the coordinator make the calls these arguments name without asking again, until its count
+              or time runs out or you revoke it. It never answers a permission ask.
+            </Text>
+          )}
           {input !== undefined && (
             <div className="orrery-card__refs">
               <Text style="caption">Answers the input</Text>

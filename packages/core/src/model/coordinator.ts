@@ -98,6 +98,11 @@ export const CoordinatorActionArgsSchema = z
 export const CoordinatorViaSchema = z.object({
   coordinator: CoordinatorThreadIdSchema,
   action: z.string().min(1).max(256),
+  /**
+   * Protocol 2.88 (#1894): the mandate that decided the action, when a mandate did rather than a
+   * person's card. The approver is still the actor: a mandate is that person's earlier approval.
+   */
+  mandate: z.string().min(1).max(256).optional(),
 });
 export type CoordinatorVia = z.infer<typeof CoordinatorViaSchema>;
 
@@ -160,6 +165,135 @@ export type CoordinatorActionStatus = z.infer<typeof CoordinatorActionStatusSche
  * did not fit the tool's contract); it is reconciled by its receipt, never repeated.
  */
 export const CoordinatorActionOutcomeSchema = z.enum(["ok", "failed", "unknown"]);
+
+// ------------------------------------------------------------------------------------- mandates
+
+/**
+ * Mandates (#1894, protocol 2.88): one approved card that covers a bounded, named series of
+ * actions. A mandate lists the tools it covers and the targets they may name (workflows by id, runs
+ * by id, and the runs its own covered calls started), a maximum number of actions and an expiry, all
+ * within `coordinator.mandates`. It is the approving person's standing approval for exactly that and
+ * nothing else; it is never a permission grant and never answers anything.
+ *
+ * Only these tools can ever be covered, and only for targets the mandate names. Everything else, and
+ * in particular publishing a workflow, answering or revising an input (every answer is the person's
+ * own choice; a permission ask is never answered by the coordinator at all), a workflow draft (which
+ * has its own one approval), another mandate request, a linked daemon, and every `ask-always` tool,
+ * is never covered: such a call is always an ordinary card.
+ */
+export const COORDINATOR_MANDATE_WORKFLOW_TOOLS = ["start_workflow", "submit_request"] as const;
+export const COORDINATOR_MANDATE_RUN_TOOLS = [
+  "cancel_run",
+  "resume_run",
+  "message_agent",
+  "set_session_control",
+] as const;
+export const COORDINATOR_MANDATE_TOOLS = [
+  ...COORDINATOR_MANDATE_WORKFLOW_TOOLS,
+  ...COORDINATOR_MANDATE_RUN_TOOLS,
+] as const;
+export type CoordinatorMandateTool = (typeof COORDINATOR_MANDATE_TOOLS)[number];
+
+/**
+ * Tools a mandate never covers, named so a reader (and a test) can see the rule. The allowlist above
+ * is what decides; this list is the part of the rule the issue and ADR 0014 name.
+ */
+export const COORDINATOR_MANDATE_NEVER_COVERS = [
+  "publish_workflow_draft",
+  "respond_to_approval",
+  "revise_input",
+  "continue_run",
+  "request_mandate",
+] as const;
+
+/** The coordinator-only tool that asks a person for a mandate. Always a card. */
+export const COORDINATOR_REQUEST_MANDATE_TOOL = "request_mandate";
+
+/** The most actions one mandate may ever cover, whatever `coordinator.mandates.maxActions` says. */
+export const COORDINATOR_MANDATE_ACTIONS_MAX = 200;
+/** The longest a mandate may ever run, whatever `coordinator.mandates.maxHours` says: 7 days. */
+export const COORDINATOR_MANDATE_MINUTES_MAX = 7 * 24 * 60;
+/** The most mandates one thread may hold active at once: what the thread header shows. */
+export const COORDINATOR_MANDATES_ACTIVE_MAX = 8;
+/** The most workflows and runs one mandate names. */
+export const COORDINATOR_MANDATE_WORKFLOWS_MAX = 20;
+export const COORDINATOR_MANDATE_RUNS_MAX = 50;
+
+/** A workflow or run id a mandate names: exact, one line. A name is never a pattern. */
+const MandateTarget = z
+  .string()
+  .min(1)
+  .max(256)
+  .regex(/^[^\s*?]+$/, "a mandate names exact ids, never a pattern");
+
+const distinct = (list: readonly string[]) => new Set(list).size === list.length;
+
+const SCOPE_FIELDS = {
+  tools: z
+    .array(z.enum(COORDINATOR_MANDATE_TOOLS))
+    .min(1)
+    .max(COORDINATOR_MANDATE_TOOLS.length)
+    .refine(distinct, "a tool is named once"),
+  /** Workflow ids `start_workflow` and `submit_request` may admit (the command's `workflowId`). */
+  workflows: z
+    .array(MandateTarget)
+    .max(COORDINATOR_MANDATE_WORKFLOWS_MAX)
+    .refine(distinct, "a workflow is named once")
+    .default([]),
+  /** Run ids the run tools may act on, besides the runs the mandate's own calls started. */
+  runs: z.array(MandateTarget).max(COORDINATOR_MANDATE_RUNS_MAX).refine(distinct, "a run is named once").default([]),
+};
+
+/** Whether a scope's targets fit its tools: each tool has something to act on, and nothing is named for no tool. */
+function checkScope(
+  scope: { tools: readonly string[]; workflows: readonly string[]; runs: readonly string[] },
+  ctx: z.RefinementCtx,
+): void {
+  const workflowTools = scope.tools.some((t) => (COORDINATOR_MANDATE_WORKFLOW_TOOLS as readonly string[]).includes(t));
+  const runTools = scope.tools.some((t) => (COORDINATOR_MANDATE_RUN_TOOLS as readonly string[]).includes(t));
+  if (workflowTools && scope.workflows.length === 0)
+    ctx.addIssue({ code: "custom", path: ["workflows"], message: "a workflow tool needs the workflows it may admit" });
+  // A run tool may act on the runs the mandate's own admissions start, so naming none is allowed then.
+  if (runTools && scope.runs.length === 0 && !workflowTools)
+    ctx.addIssue({ code: "custom", path: ["runs"], message: "a run tool needs the runs it may act on" });
+  if (!workflowTools && scope.workflows.length > 0)
+    ctx.addIssue({ code: "custom", path: ["workflows"], message: "workflows are named only for a workflow tool" });
+  if (!runTools && scope.runs.length > 0)
+    ctx.addIssue({ code: "custom", path: ["runs"], message: "runs are named only for a run tool" });
+}
+
+/** The tools and targets a mandate covers. */
+export const CoordinatorMandateScopeSchema = z.object(SCOPE_FIELDS).strict().superRefine(checkScope);
+export type CoordinatorMandateScope = z.infer<typeof CoordinatorMandateScopeSchema>;
+
+/**
+ * `request_mandate`'s arguments, as the agent gives them: what the person reads on the card and what
+ * a grant may narrow but never widen. `expiresInMinutes` counts from the grant.
+ */
+export const CoordinatorMandateRequestSchema = z
+  .object({
+    /** One or two sentences: the series the mandate is for. Agent text: shown inert. */
+    summary: z.string().trim().min(1).max(500),
+    ...SCOPE_FIELDS,
+    maxActions: z.number().int().min(1).max(COORDINATOR_MANDATE_ACTIONS_MAX),
+    expiresInMinutes: z.number().int().min(1).max(COORDINATOR_MANDATE_MINUTES_MAX),
+  })
+  .strict()
+  .superRefine(checkScope);
+export type CoordinatorMandateRequest = z.infer<typeof CoordinatorMandateRequestSchema>;
+
+/** Why a mandate ended before it would have by itself. */
+export const CoordinatorMandateEndReasonSchema = z.enum([
+  /** The person revoked it (`coordinator.mandates.revoke`). */
+  "revoked",
+  /** `coordinator.stop`: the person stopped their coordinator work. */
+  "stopped",
+  /** Its expiry passed (written by the daemon's sweep; coverage never waits for this record). */
+  "expired",
+  /** Its last action was used (written after that use; coverage never waits for this record). */
+  "exhausted",
+]);
+export type CoordinatorMandateEndReason = z.infer<typeof CoordinatorMandateEndReasonSchema>;
 
 const base = <T extends string, P extends z.ZodTypeAny>(type: T, payload: P) =>
   z.object({
@@ -347,6 +481,51 @@ export const CoordinatorEventSchema = z.discriminatedUnion("type", [
     }),
   ),
   /**
+   * A mandate granted (#1894): the daemon carrying out the owner's approval of a `request_mandate`
+   * action, after its `action.started` and before its `action.executed`. The scope, count and expiry
+   * are at most what the request asked for (the person may narrow them; nothing widens them).
+   * `approver` is the principal who approved the request, which must be the thread's owner, and
+   * `credentialId` the credential they approved it with: every use is checked against that
+   * credential as it stands at the use, so a revoked, rotated or narrowed credential covers nothing.
+   */
+  base(
+    "mandate.granted",
+    z.object({
+      mandateId: RefId,
+      /** The `request_mandate` action this carries out. */
+      actionId: RefId,
+      approver: z.string().min(1),
+      credentialId: RefId,
+      summary: z.string().min(1).max(500),
+      scope: CoordinatorMandateScopeSchema,
+      maxActions: z.number().int().min(1).max(COORDINATOR_MANDATE_ACTIONS_MAX),
+      /** Nothing is covered at or after this time. */
+      expiresAt: CoordinatorTimeSchema,
+    }),
+  ),
+  /**
+   * What one covered action came to, for the mandate (#1894): written by the daemon after the
+   * action's `action.executed`. The use itself is counted by the `action.decided` that names the
+   * mandate, so a use is never lost to a restart; this records the runs the call started, which the
+   * mandate's run tools may act on afterwards. At most one per action.
+   */
+  base(
+    "mandate.used",
+    z.object({
+      mandateId: RefId,
+      actionId: RefId,
+      /** The runs the covered call admitted (`start_workflow`, `submit_request`). */
+      runs: z.array(RefId).max(10).default([]),
+    }),
+  ),
+  /**
+   * A mandate ended (#1894): revoked or stopped by its owner, or recorded by the daemon once it
+   * expired or its last action was used. Coverage never waits for this record: an expired or used-up
+   * mandate covers nothing whether or not it was written. Nothing follows it for the mandate. A
+   * thread's close ends every mandate still active without one.
+   */
+  base("mandate.ended", z.object({ mandateId: RefId, reason: CoordinatorMandateEndReasonSchema })),
+  /**
    * A summary of the thread through `throughSeq`, written by the coordinator's model at the daemon's
    * request (#1906) and journaled by the daemon. `writtenBy: "model"` is the label every reader
    * carries forward: it is the model's account of the conversation, not a record of it, and may be
@@ -402,6 +581,9 @@ export const CoordinatorEventSchema = z.discriminatedUnion("type", [
           "action.decided",
           "action.started",
           "action.executed",
+          "mandate.granted",
+          "mandate.used",
+          "mandate.ended",
           "thread.summarized",
         ]),
         purgedAt: CoordinatorTimeSchema,
@@ -511,6 +693,77 @@ export interface CoordinatorAction {
   readonly attempted?: boolean;
 }
 
+/** A mandate as the journal folds it (#1894). */
+export interface CoordinatorMandate {
+  readonly id: string;
+  /** The `request_mandate` action it carries out. */
+  readonly actionId: string;
+  /** The principal whose approval it is: the thread's owner. */
+  readonly approver: string;
+  /** The credential the approval was given with; journal-only, never on a view. */
+  readonly credentialId: string;
+  readonly summary: string;
+  readonly scope: CoordinatorMandateScope;
+  readonly maxActions: number;
+  readonly grantedAt: string;
+  readonly expiresAt: string;
+  /** `ended` once a `mandate.ended` (or the thread's close) ended it. */
+  readonly status: "active" | "ended";
+  readonly endedAt?: string;
+  /** Why it ended; `thread-closed` when the thread's close did. */
+  readonly endReason?: CoordinatorMandateEndReason | "thread-closed";
+  /** The actions it decided, in order: their count is the uses. */
+  readonly actions: readonly string[];
+  /** The runs its covered admissions started (`mandate.used`), which its run tools may act on. */
+  readonly startedRuns: readonly string[];
+  /** The actions whose use was recorded (`mandate.used`). */
+  readonly recorded?: readonly string[];
+}
+
+/** Why a mandate does not cover an action; `undefined` from `coordinatorMandateCovers` when it does. */
+export type CoordinatorMandateMiss = "ended" | "expired" | "exhausted" | "tool" | "daemon" | "target" | "unreadable";
+
+/**
+ * Whether `mandate` covers `action` at `now` (journal times): the one rule the reducer, the daemon's
+ * decision and its execution all apply, so they cannot disagree. Covered only when the mandate is
+ * active, `now` is before its expiry, it has a use left, the tool is one a mandate can cover and one
+ * this mandate lists, the action runs on this daemon (a mandate names no linked daemon), and the
+ * target the arguments name is one the mandate names (a workflow for `start_workflow` and
+ * `submit_request`, a run, or a run its own admissions started, for the run tools). Anything that
+ * cannot be read is not covered.
+ */
+export function coordinatorMandateCovers(
+  mandate: CoordinatorMandate,
+  action: { readonly tool: string; readonly args?: Readonly<Record<string, unknown>>; readonly daemon?: string },
+  now: string,
+): CoordinatorMandateMiss | undefined {
+  if (mandate.status !== "active") return "ended";
+  if (coordinatorDeadlinePassed(mandate.expiresAt, now)) return "expired";
+  if (mandate.actions.length >= mandate.maxActions) return "exhausted";
+  if (action.daemon !== undefined) return "daemon";
+  const tool = action.tool;
+  if (
+    !(COORDINATOR_MANDATE_TOOLS as readonly string[]).includes(tool) ||
+    (COORDINATOR_MANDATE_NEVER_COVERS as readonly string[]).includes(tool) ||
+    !(mandate.scope.tools as readonly string[]).includes(tool)
+  )
+    return "tool";
+  const args = action.args;
+  if (!args) return "unreadable";
+  if ((COORDINATOR_MANDATE_WORKFLOW_TOOLS as readonly string[]).includes(tool)) {
+    const command = args.command;
+    const workflowId =
+      command && typeof command === "object" && !Array.isArray(command)
+        ? (command as { workflowId?: unknown }).workflowId
+        : undefined;
+    if (typeof workflowId !== "string") return "unreadable";
+    return mandate.scope.workflows.includes(workflowId) ? undefined : "target";
+  }
+  const runId = args.runId;
+  if (typeof runId !== "string") return "unreadable";
+  return mandate.scope.runs.includes(runId) || mandate.startedRuns.includes(runId) ? undefined : "target";
+}
+
 /** The latest summary of a thread (`thread.summarized`): model-written, never a record. */
 export interface CoordinatorThreadSummary {
   /** The journal sequence number of the `thread.summarized` event. */
@@ -542,6 +795,8 @@ export interface CoordinatorThread {
   readonly runningTurn?: string;
   readonly toolCalls: Readonly<Record<string, CoordinatorToolCall>>;
   readonly actions: Readonly<Record<string, CoordinatorAction>>;
+  /** Mandates by id (#1894), active and ended. */
+  readonly mandates: Readonly<Record<string, CoordinatorMandate>>;
   /** The latest model-written summary, if one was made. Never part of a purged thread. */
   readonly summary?: CoordinatorThreadSummary;
   /**

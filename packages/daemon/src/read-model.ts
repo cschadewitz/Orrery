@@ -28,9 +28,21 @@ import { isDeepStrictEqual } from "node:util";
 
 const sha256Hex = (bytes: Buffer): string => createHash("sha256").update(bytes).digest("hex");
 /** A verified actor as a run view shows it: the principal, and the coordinator route when there was one. */
-const actorView = (actor: { principalId: string; via?: { coordinator: string; action: string } | undefined }) => ({
+const actorView = (actor: {
+  principalId: string;
+  via?: { coordinator: string; action: string; mandate?: string | undefined } | undefined;
+}) => ({
   principalId: actor.principalId,
-  ...(actor.via ? { via: { coordinator: actor.via.coordinator, action: actor.via.action } } : {}),
+  ...(actor.via
+    ? {
+        via: {
+          coordinator: actor.via.coordinator,
+          action: actor.via.action,
+          // 2.88 (#1894): the mandate that decided the action, when one did rather than a card.
+          ...(actor.via.mandate !== undefined ? { mandate: actor.via.mandate } : {}),
+        },
+      }
+    : {}),
 });
 import {
   OrreryError,

@@ -78,11 +78,21 @@ const TOOL_WORDS: Readonly<Record<string, string>> = {
   continue_run: "Continue a run",
   reconcile_continuation: "Reconcile a continuation",
   revise_input: "Revise a waiting input",
+  // #1894: a bounded standing approval, never itself covered by one.
+  request_mandate: "Grant a mandate for a series of actions",
 };
 
 /** The card's question: what the action would do, in the app's words. */
 export function actionQuestion(action: Pick<CoordinatorActionView, "tool">): string {
   return TOOL_WORDS[action.tool] ?? `Call ${action.tool}`;
+}
+
+/**
+ * The card's eyebrow (#1894): a mandate request says so, because approving it lets later calls in
+ * its scope go ahead without a card.
+ */
+export function actionKindLabel(action: Pick<CoordinatorActionView, "kind">): string {
+  return action.kind === "mandate" ? "Coordinator mandate" : "Coordinator action";
 }
 
 /** One argument as a card shows it. */
@@ -168,9 +178,23 @@ export function explanationOf(thread: CoordinatorThreadView, callId: string): st
 
 /** What a decided or settled action came to, in words: the line that replaces its card. */
 export function actionOutcome(
-  action: Pick<CoordinatorActionView, "status" | "outcome" | "decidedBy" | "code" | "attempted">,
+  action: Pick<CoordinatorActionView, "status" | "outcome" | "decidedBy" | "code" | "attempted" | "mandateId">,
 ): string {
   const by = action.decidedBy !== undefined ? ` by ${action.decidedBy}` : "";
+  // #1894: decided by a mandate the person granted earlier, not by a card.
+  if (action.mandateId !== undefined) {
+    const from = action.decidedBy !== undefined ? ` from ${action.decidedBy}` : "";
+    const covered = `Covered by a mandate${from}, without a card`;
+    // A mandate only ever approves: the action is approved until its call is made, then executed.
+    if (action.status !== "executed") return covered;
+    return action.outcome === "ok"
+      ? `${covered}, and done`
+      : action.outcome === "failed"
+        ? action.attempted === false
+          ? `${covered}, but the call was refused before it was made; nothing was done`
+          : `${covered}; the call failed`
+        : `${covered}; whether the call took effect is unknown`;
+  }
   switch (action.status) {
     case "proposed":
       return "Waiting for a decision";

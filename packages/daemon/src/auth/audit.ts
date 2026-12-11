@@ -52,9 +52,10 @@ export interface AuditRecord {
   remote?: string | undefined;
   /**
    * The route of a call the daemon made for an approved coordinator action (#1885): the thread and
-   * the action. The actor is the person who approved it. Identifiers only, like the rest.
+   * the action, and the mandate that decided it when one did (#1894). The actor is the person who
+   * approved it (for a mandate, its approver). Identifiers only, like the rest.
    */
-  via?: { coordinator: string; action: string } | undefined;
+  via?: { coordinator: string; action: string; mandate?: string | undefined } | undefined;
 }
 
 export interface AuditSink {

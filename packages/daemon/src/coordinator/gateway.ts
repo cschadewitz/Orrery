@@ -77,10 +77,29 @@
  * `coordinator.approvals.read`; `memory_propose`, a private pending write for a person to accept
  * (ADR 0014's one exception to the action gate), is offered only while `coordinator.approvals.mutate`
  * is `ask`, and is off under `deny`.
+ *
+ * Mandates (#1894, protocol 2.88). `request_mandate` is the coordinator's own tool, offered while
+ * `coordinator.mandates.maxActions` is above 0 and the owner could approve at least one tool a
+ * mandate can cover. It is never made by the gateway: it answers `gated` like any change, so asking
+ * for a mandate is always a card. Its arguments must name only tools the owner could approve now, and
+ * stay within `coordinator.mandates`. Whether a granted mandate covers a later call is the service's
+ * to decide (it holds the journal); the gateway answers whether the mandate's approver may still
+ * make that call now (`mayUseMandate`: the approvals in force, their credential as it stands, its
+ * `coordinator.use` and the method's permission) and makes it through `execute`, exactly as an
+ * approved card's call, with `via.mandate` naming the mandate.
  */
 import { createHash } from "node:crypto";
 import { z } from "zod";
-import { isOrreryError, COORDINATOR_REFS_MAX, type CoordinatorVia, type MutationActor } from "@orrery/core";
+import {
+  isOrreryError,
+  COORDINATOR_MANDATE_TOOLS,
+  COORDINATOR_REFS_MAX,
+  COORDINATOR_REQUEST_MANDATE_TOOL,
+  CoordinatorMandateRequestSchema,
+  type CoordinatorMandateRequest,
+  type CoordinatorVia,
+  type MutationActor,
+} from "@orrery/core";
 import {
   discoveredOperations,
   isProtocolFault,
@@ -286,6 +305,41 @@ export interface CoordinatorApprovals {
  */
 export type CoordinatorAuthorityCheck = (actor: MutationActor, method: string) => boolean;
 
+/** `coordinator.mandates` (#1894): the most actions one mandate may cover and the longest it may last. */
+export interface CoordinatorMandateLimits {
+  maxActions: number;
+  maxHours: number;
+}
+
+/** What a mandate request exceeds, or undefined when it fits `limits`. */
+export function mandateOverLimits(
+  request: Pick<CoordinatorMandateRequest, "maxActions" | "expiresInMinutes">,
+  limits: CoordinatorMandateLimits | undefined,
+): string | undefined {
+  if (!limits || limits.maxActions <= 0) return "mandates are turned off on this daemon (coordinator.mandates)";
+  if (request.maxActions > limits.maxActions)
+    return `a mandate covers at most ${limits.maxActions} actions here (coordinator.mandates.maxActions)`;
+  if (request.expiresInMinutes > limits.maxHours * 60)
+    return `a mandate lasts at most ${limits.maxHours} hours here (coordinator.mandates.maxHours)`;
+  return undefined;
+}
+
+/** Why a mandate may not be asked for or granted as given. */
+export interface MandateRefusal {
+  /** `invalid`: not a request; `limits`: over `coordinator.mandates`; `authority`: a tool the person cannot approve now. */
+  reason: "invalid" | "limits" | "authority";
+  message: string;
+}
+
+const EFFECT_RANK = { message: 0, mutate: 1, run: 2 } as const;
+
+const REQUEST_MANDATE_DESCRIPTION =
+  "Ask the person for a mandate: one approval for a bounded, named series of actions, so the calls it covers run as them without a card each. " +
+  "Name the tools (only start_workflow, submit_request, cancel_run, resume_run, message_agent, set_session_control), the exact workflow ids the admissions may use, " +
+  "the exact run ids the run tools may act on (runs the mandate's own admissions start are covered too), the most actions and how long it lasts. " +
+  "Always a card; the person may narrow or refuse it. It never covers publishing, answering or revising an input, continue_run, drafts, another daemon, or anything it does not name. " +
+  "Ask only on explicit user instruction, and say what the series is in summary.";
+
 export interface CoordinatorGatewayOptions {
   invoke: CoordinatorInvoke;
   /** Asked again when each read completes. Absent: a result is never withheld for the credential. */
@@ -298,6 +352,8 @@ export interface CoordinatorGatewayOptions {
   mayAct?: CoordinatorActAuthority;
   /** Absent: no approved call can be made. */
   execute?: CoordinatorExecute;
+  /** `coordinator.mandates` in force (#1894). Absent or `maxActions: 0`: mandates are off. */
+  mandates?: () => CoordinatorMandateLimits | undefined;
 }
 
 /** A call the agent asked for that changes something: an action to journal, never made by `call`. */
@@ -605,6 +661,9 @@ export class CoordinatorGateway {
    * permission. Synchronous and read-only; the call itself checks everything again.
    */
   mayDecide(actor: MutationActor, toolName: string): boolean {
+    // A mandate request is decided by whoever may be offered it; its scope is checked against the
+    // request itself (`mandateRefusal`) at the decision and again at the grant.
+    if (toolName === COORDINATOR_REQUEST_MANDATE_TOOL) return this.mandatesOffered(actor);
     const tool = OPERATOR_TOOLS.find(
       (t) => t.name === toolName && t.effect !== "read" && (t.audience === "all" || t.audience === "coordinator"),
     );
@@ -655,7 +714,92 @@ export class CoordinatorGateway {
       effect: tool.effect,
       inputSchema: { ...z.toJSONSchema(modelInput(tool), { io: "input", unrepresentable: "any" }), type: "object" },
     }));
+    if (this.mandatesOffered(actor))
+      tools.push({
+        name: COORDINATOR_REQUEST_MANDATE_TOOL,
+        description: REQUEST_MANDATE_DESCRIPTION,
+        effect: "run",
+        inputSchema: {
+          ...z.toJSONSchema(CoordinatorMandateRequestSchema, { io: "input", unrepresentable: "any" }),
+          type: "object",
+        },
+      });
     return [...tools, ...(this.options.memory?.tools(actor, this.memoryPolicy()) ?? [])];
+  }
+
+  // ------------------------------------------------------------------------------- mandates
+
+  /** `coordinator.mandates` as it stands now; undefined when mandates are off. */
+  mandateLimits(): CoordinatorMandateLimits | undefined {
+    const limits = this.options.mandates?.();
+    return limits && limits.maxActions > 0 ? limits : undefined;
+  }
+
+  /**
+   * Whether `actor` is offered `request_mandate` now: mandates are on and at least one tool a mandate
+   * can cover is one they could approve as an action now.
+   */
+  mandatesOffered(actor: MutationActor): boolean {
+    return this.mandateLimits() !== undefined && COORDINATOR_MANDATE_TOOLS.some((tool) => this.mayDecide(actor, tool));
+  }
+
+  /**
+   * Whether `actor` may be granted (or may ask for) exactly `request` now: it parses, fits the limits
+   * in force, and names only tools `actor` could approve as actions now. The reason when not.
+   */
+  mandateRefusal(actor: MutationActor, request: unknown): MandateRefusal | undefined {
+    const parsed = CoordinatorMandateRequestSchema.safeParse(request);
+    if (!parsed.success)
+      return { reason: "invalid", message: "the mandate request does not fit request_mandate's input schema" };
+    const over = mandateOverLimits(parsed.data, this.mandateLimits());
+    if (over) return { reason: "limits", message: over };
+    const tool = parsed.data.tools.find((t) => !this.mayDecide(actor, t));
+    if (tool !== undefined)
+      return { reason: "authority", message: `the person cannot approve ${tool} through the coordinator now` };
+    return undefined;
+  }
+
+  /**
+   * Whether a mandate's `approver` may still have `tool` made now: mandates are on, and the tool is
+   * one they could approve as a card now (offered by the approvals in force, within the coordinator's
+   * actions, and their credential as it stands, still theirs, holds `coordinator.use` and the
+   * method's permission). Synchronous; the call itself checks everything again at its dispatch.
+   */
+  mayUseMandate(approver: MutationActor, tool: string): boolean {
+    return (
+      this.mandateLimits() !== undefined &&
+      (COORDINATOR_MANDATE_TOOLS as readonly string[]).includes(tool) &&
+      this.mayDecide(approver, tool)
+    );
+  }
+
+  /** A `request_mandate` call: checked, then gated as an action. Never made here. */
+  private requestMandate(actor: MutationActor, args: unknown): GatewayAnswer | GatedCall {
+    const refuse = (outcome: "error" | "denied", code: string, message: string): GatewayAnswer => ({
+      outcome,
+      code,
+      message,
+      refs: [],
+    });
+    if (!this.mandatesOffered(actor))
+      return refuse("denied", "NOT_SUPPORTED", `the coordinator offers no tool ${COORDINATOR_REQUEST_MANDATE_TOOL}`);
+    if (Buffer.byteLength(JSON.stringify(args ?? {})) > MAX_ARGS_BYTES)
+      return refuse("error", "PROTOCOL_MESSAGE", "the arguments exceed 64 KiB");
+    const parsed = CoordinatorMandateRequestSchema.safeParse(args ?? {});
+    if (!parsed.success)
+      return refuse("error", "PROTOCOL_MESSAGE", "invalid arguments; consult this tool's input schema");
+    const refusal = this.mandateRefusal(actor, args);
+    if (refusal) return refuse("denied", "AUTH_FORBIDDEN", refusal.message);
+    const effect = parsed.data.tools
+      .map((name) => OPERATOR_TOOLS.find((t) => t.name === name)?.effect)
+      .filter((e): e is "message" | "mutate" | "run" => e !== undefined && e !== "read")
+      .reduce<"message" | "mutate" | "run">((a, b) => (EFFECT_RANK[b] > EFFECT_RANK[a] ? b : a), "message");
+    return {
+      outcome: "gated",
+      tool: COORDINATOR_REQUEST_MANDATE_TOOL,
+      effect,
+      method: COORDINATOR_REQUEST_MANDATE_TOOL,
+    };
   }
 
   /** One memory tool call (#1905), with what the journal keeps of it. */
@@ -694,6 +838,7 @@ export class CoordinatorGateway {
     context?: CoordinatorMemoryCall,
   ): Promise<GatewayAnswer | GatedCall> {
     if (isCoordinatorMemoryTool(name)) return this.memoryCall(actor, name, args, context);
+    if (name === COORDINATOR_REQUEST_MANDATE_TOOL) return this.requestMandate(actor, args);
     const refuse = (outcome: "error" | "denied", code: string, message: string): GatewayAnswer => ({
       outcome,
       code,

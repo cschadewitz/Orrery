@@ -5,7 +5,7 @@ both ends validate at the boundary and the TypeScript types fall out of them. It
 `@orrery/core` for the domain types and on nothing else — a client that depends only on this
 package cannot reach the engine, the stores or the transports (ADR 0008).
 
-Everything below is exported from the package root. Current main speaks protocol **2.87**
+Everything below is exported from the package root. Current main speaks protocol **2.88**
 (`PROTOCOL_VERSION` in [`version.ts`](src/version.ts), which also holds the history of every
 minor), store epoch `operator-journals-v4`.
 Protocol 2.0 requires coordinated client/daemon upgrade: old closed capability/event
@@ -51,6 +51,7 @@ current handshake version. See [release history](../../CHANGELOG.md).
 | 2.85 | the coordinator's action gate, behind the `coordinator` flag: `coordinator.actions.list` and `coordinator.actions.decide` under `coordinator.use` (deciding also needs the action's own method permission), a coordinator tool that changes anything answering `waiting` with an `actionId`, and the optional `via: { coordinator, action }` on a verified actor and on `RunSummaryView.startedBy` and `cancelledBy` (#1885) |
 | 2.86 | the coordinator's messaging, behind the `coordinator` flag: `operator.liveSession` and `operator.controlSession` over the live session methods, `delivery` on the `runs.controlSession` result, `route` on `agent.session.controlled`, and the `get_agent_session`, `message_agent` and `set_session_control` tools (#1887) |
 | 2.87 | the coordinator's run tools and admit field, behind the `coordinator` flag: `start_workflow`, `submit_request`, `cancel_run`, `continue_run`, the reconcile tools and the coordinator-only `resume_run` (over `runs.resume`) as approved actions; an optional `coordinator: { workspaceId, threadId, actionId }` on `runs.admit`, listed as `coordinator` in `hello.admitFields`; recorded on `run.created` and `RunSummaryView.coordinator` with the daemon's `attribution` (`verified` for its own coordinator's approved action, from `via`, or `caller-reported` for a `runs.admit` caller's statement). The public `operator.admitRun` and `operator.submitRequest` commands (and the MCP tools over them) do not take it (#1893) |
+| 2.88 | mandates, behind the `coordinator` flag: `coordinator.mandates.list` and `coordinator.mandates.revoke` under `coordinator.use`; the coordinator-only `request_mandate` tool (always a card, `kind: "mandate"` on its action, approvable `narrow`ed, refusal reason `not-narrower`); the optional `mandates` on a thread summary, `mandateId` on a tool call's answer and `mandate` on `via` (verified actor, run views, audit). A covered call is decided by the mandate and made at once as its approver, rechecked at execution against the approver's current credential and the mandate's state; uncovered, expired, used-up, revoked or excluded calls are ordinary cards. Never publishing, answers, revisions, continuations, drafts or a linked daemon (#1894) |
 
 **A minor is not always an order.** 2.83 was numbered while 2.78–2.82 were held for another
 workstream, so a daemon at 2.83 does not by that alone have what those minors add (2.78–2.81 landed after it; ask `hello.admitFields` or `hello.methods`). The 2.30–2.41 block was numbered on a branch held apart
@@ -466,7 +467,7 @@ compatibility window is open. `PREVIOUS_PROTOCOL` is `undefined` for 2.x, so tod
 current major is served; 3.0 is the first major meant to ship with a window
 ([Updating](../../docs/UPDATING.md#protocol-compatibility-window)). Otherwise the daemon
 refuses with `NOT_SUPPORTED`, a message such as `client speaks protocol 1.10, daemon speaks
-2.87`, and `details: { client, fallback?, daemon, previous? }`, each `{ major, minor }`. It
+2.88`, and `details: { client, fallback?, daemon, previous? }`, each `{ major, minor }`. It
 never answers `PROTOCOL_VERSION`, which is a client-side code (see [Transport](#transport)).
 
 **`methods` is the check that matters, not `capabilities`.** `orrery serve --read-only` leaves
@@ -1194,6 +1195,33 @@ workspace is refused. A caller never sends `attribution`: the statement has only
 `threadId` and `actionId`, and one that carries more is refused. A client shows a `caller-reported`
 record as that caller's unverified report, never as a run started through the coordinator. With the
 flag off a daemon does not list it and refuses it. `requests.submit` never takes it.
+
+**Mandates (2.88, #1894).** A mandate is one approved card that covers a bounded, named series of
+actions: the agent asks with the coordinator-only `request_mandate` tool (`summary`, `tools`,
+`workflows`, `runs`, `maxActions`, `expiresInMinutes`), which is always an ordinary action card
+(`kind: "mandate"`). Only `start_workflow` and `submit_request` (on the exact workflow ids named),
+and `cancel_run`, `resume_run`, `message_agent` and `set_session_control` (on the exact run ids
+named, and the runs the mandate's own admissions started) can be covered; never
+`publish_workflow_draft`, `respond_to_approval`, `revise_input`, `continue_run`, a draft tool,
+another `request_mandate`, or a linked daemon (a mandate names none). Names are exact, never
+patterns. A request over `coordinator.mandates` (`maxActions`, `maxHours`; `maxActions: 0` turns
+mandates off) is refused. The owner approves it with `coordinator.actions.decide`, optionally
+`narrow: { maxActions?, expiresInMinutes? }` (each at most what was asked, else `not-narrower`); the
+daemon grants it as theirs, bound to the credential they approved with, after checking again that
+they may approve every tool it names. Afterwards each call that changes something is proposed as
+before and then checked, under the thread's action lock, against the active mandates (active,
+unexpired, a use left, a tool and an exact target it names, on this daemon) and against the
+approver's credential as it stands now (in force, still theirs, holding `coordinator.use` and the
+method's permission, with the tool's class still `ask`). A covered action is decided by the mandate
+(`mandateId`, `decidedBy` its approver; counted as a use in the same durable record) and made at once
+through the same path as an approved card, as the approver, with `via: { coordinator, action,
+mandate }` on the run's events, views and audit records; the tool call answers with the result and
+`mandateId`. Anything else is an ordinary card: a mandate fails closed. `coordinator.mandates.revoke`,
+`coordinator.stop` and closing the thread end mandates between calls, so a revocation takes effect
+at the next call. A thread summary carries its active mandates with `used` and `remaining`
+(`mandates`); `coordinator.mandates.list` reads every mandate with its `state` (`active`, `expired`,
+`exhausted`, `revoked`, `stopped`, `thread-closed`). A mandate is never a permission grant and never
+answers anything.
 
 ### `triggers.changed` — a feedback trigger moved
 
