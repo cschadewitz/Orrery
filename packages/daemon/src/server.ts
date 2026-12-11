@@ -75,6 +75,7 @@ import { judgeKeyStatus, judgeStatus } from "./judge-status.js";
 import { remotesModel, type RemotesSource } from "./delegation/remotes-model.js";
 import { memoryModel, type MemoryModelOptions } from "./memory-model.js";
 import { stubCoordinatorModel, type CoordinatorModel, type StubCoordinatorOptions } from "./coordinator-model.js";
+import { triggersModel, type TriggersReadSource } from "./triggers-model.js";
 import {
   CoordinatorGateway,
   CoordinatorHost,
@@ -142,6 +143,11 @@ export interface DaemonOptions extends MethodContext {
    * a model an embedder or a test supplies.
    */
   coordinatorSource?: StubCoordinatorOptions | { model: CoordinatorModel } | { service: CoordinatorServiceSource };
+  /**
+   * Feedback triggers' reads and `triggers.changed` (#1852): answered only while the
+   * `feedback-triggers` flag is on. Read-only by its type.
+   */
+  triggersSource?: TriggersReadSource;
   /** Installed protected evidence reader; never a callback that attaches execution. */
   admissionExecutionSource?: ((runId: string) => Promise<AdmissionExecutionView | undefined>) | undefined;
   /** Actual protected runtime and registered retry services; never a placeholder capability. */
@@ -863,6 +869,8 @@ export async function startDaemon(opts: DaemonOptions): Promise<DaemonHandle> {
       ctx.coordinator = coordinatorService;
     } else ctx.coordinator = "model" in source ? source.model : stubCoordinatorModel(source);
   }
+  if (opts.triggersSource && featureEnabled("feedback-triggers"))
+    ctx.triggers = triggersModel({ source: opts.triggersSource });
   if (opts.hostResourceSource && identity && auth.mode === "token") {
     const resources = new HostResourceReadModel(identity, opts.hostResourceSource);
     ctx.hostResourceRead = (params, invocation) => {

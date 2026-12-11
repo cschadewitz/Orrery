@@ -140,6 +140,7 @@ import {
 import type { RemotesModel } from "./delegation/remotes-model.js";
 import type { MemoryModel } from "./memory-model.js";
 import type { CoordinatorModel } from "./coordinator-model.js";
+import type { TriggersModel } from "./triggers-model.js";
 import {
   COORDINATOR_CANCEL_TURN_METHOD,
   COORDINATOR_SEND_METHOD,
@@ -159,6 +160,10 @@ import {
   CoordinatorThreadsOpenParamsSchema,
   CoordinatorToolsCallParamsSchema,
   CoordinatorToolsListParamsSchema,
+  TRIGGERS_GET_METHOD,
+  TRIGGERS_LIST_METHOD,
+  TriggersGetParamsSchema,
+  TriggersListParamsSchema,
 } from "@orrery/protocol";
 import {
   SECRETS_CHECK_METHOD,
@@ -390,6 +395,8 @@ export interface MethodContext {
    * bound to it, never one from the params.
    */
   coordinator?: CoordinatorModel | undefined;
+  /** Feedback triggers' reads (#1852), present only with `feedback-triggers` on and the stores wired. */
+  triggers?: TriggersModel | undefined;
   operatorMutations?: OperatorMutationComposition | undefined;
   /** Internal exact decision guard; never parsed from legacy RPC params. */
   operatorDecisionTarget?:
@@ -1291,6 +1298,17 @@ export function methodsFor(ctx: MethodContext): MethodTable {
           coordinator.toolsCall(p, call.mutationActor),
       };
     }
+  }
+  if (ctx.triggers) {
+    const triggers = ctx.triggers;
+    table[TRIGGERS_LIST_METHOD] = {
+      params: TriggersListParamsSchema,
+      handle: (p: z.infer<typeof TriggersListParamsSchema>) => triggers.list(p),
+    };
+    table[TRIGGERS_GET_METHOD] = {
+      params: TriggersGetParamsSchema,
+      handle: (p: z.infer<typeof TriggersGetParamsSchema>) => triggers.get(p),
+    };
   }
   if (ctx.hostResourceRead) {
     table["operator.hostResources"] = {
