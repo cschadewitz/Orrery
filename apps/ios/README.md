@@ -40,7 +40,7 @@ apps/ios/
     Tests/OrreryVaultTests/    SHA-256, pairing code and proof bytes against the daemon's vectors
     Tests/OrreryTransportTests/ stubbed RPC and socket: errors, origin, watch, cache, revocation
     Tests/OrreryPairingTests/  payload, claim, code, delivery and renewal against a stub daemon
-    Tests/OrreryPushTests/     the alert template, environment, register and unregister, strings
+    Tests/OrreryPushTests/     the alert template, environment, register and unregister, re-pairing races, strings
     Tests/Vectors/             pairing-vectors.json and the TypeScript that generates it
 ```
 

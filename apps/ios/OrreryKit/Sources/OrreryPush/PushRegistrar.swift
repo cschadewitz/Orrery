@@ -13,6 +13,11 @@
 // When it unregisters: before a new pairing replaces a working one. A revoked or expired
 // enrollment is only forgotten here: its credential can no longer call anything, and revoking
 // already deleted the address on the daemon.
+//
+// Unregistering or forgetting retires the enrollment, and retiring is final: no register for it is
+// sent afterwards, a register already on the wire is waited for before the unregister is sent (so
+// the daemon sees the unregister last), and such a register's answer is reported as `.stale` and
+// kept nowhere. `PushLifecycle` fences answers to the enrollment the app is using now.
 
 import Foundation
 import OrreryTransport
@@ -148,6 +153,9 @@ public enum PushRegistrationOutcome: Sendable, Hashable {
     case unsupported
     /// Not registered this time; the next token, renewal or launch tries again.
     case failed(retryable: Bool)
+    /// The enrollment was retired (unregistered, forgotten or replaced) before or while this ran.
+    /// Nothing was kept, and nothing about the current pairing follows from it.
+    case stale
 }
 
 public actor PushRegistrar {
@@ -160,6 +168,24 @@ public actor PushRegistrar {
     private let store: any PushStateStore
     private let wall: @Sendable () -> Double
     private let makeId: @Sendable () -> String
+    /// Enrollments unregistered or forgotten here. Never registered again.
+    private var retired: Set<EnrollmentKey> = []
+    /// Registers on the wire, by enrollment, so an unregister can wait for them.
+    private var inFlight: [EnrollmentKey: [Int: Task<Result<JSONValue, TransportFailure>, Never>]] = [:]
+    private var nextCall = 0
+
+    /// One enrollment on one daemon.
+    struct EnrollmentKey: Hashable {
+        var origin: String
+        var workspaceId: String
+        var enrollmentId: String
+
+        init(_ enrollment: StoredEnrollment) {
+            origin = enrollment.origin
+            workspaceId = enrollment.workspaceId
+            enrollmentId = enrollment.enrollmentId
+        }
+    }
 
     public init(
         http: any HTTPExchanging, store: any PushStateStore, wall: @escaping @Sendable () -> Double = { Date().timeIntervalSince1970 },
@@ -173,6 +199,8 @@ public actor PushRegistrar {
 
     /// Register `address` for `enrollment`, unless exactly that was registered recently.
     public func register(_ address: PushAddress, for enrollment: StoredEnrollment) async -> PushRegistrationOutcome {
+        let key = EnrollmentKey(enrollment)
+        guard !retired.contains(key) else { return .stale }
         guard let origin = PinnedOrigin(enrollment.origin) else { return .failed(retryable: false) }
         let now = wall()
         let registration = PushLocalState.Registration(
@@ -188,7 +216,16 @@ public actor PushRegistrar {
             return .unchanged
         }
         let rpc = RPCClient(origin: origin, http: http, makeId: makeId)
-        switch await rpc.call(Self.registerMethod, params: address.params, bearer: enrollment.token) {
+        let call = Task { await rpc.call(Self.registerMethod, params: address.params, bearer: enrollment.token) }
+        let callId = nextCall
+        nextCall += 1
+        inFlight[key, default: [:]][callId] = call
+        let answer = await call.value
+        inFlight[key]?[callId] = nil
+        if inFlight[key]?.isEmpty == true { inFlight[key] = nil }
+        // Retired while on the wire: the unregister waiting for this call removes the address.
+        guard !retired.contains(key) else { return .stale }
+        switch answer {
         case .success(let result):
             guard result[member: "registered"] == .bool(true) else { return .failed(retryable: false) }
             state = store.load()
@@ -200,11 +237,15 @@ public actor PushRegistrar {
         }
     }
 
-    /// Remove this enrollment's address while its credential still works. Best effort: the local
-    /// record is cleared whatever the daemon answers. Returns whether the daemon answered.
+    /// Remove this enrollment's address while its credential still works, and retire it: a register
+    /// already on the wire for it is waited for first, and none is sent afterwards. Best effort: the
+    /// local record is cleared whatever the daemon answers. Returns whether the daemon answered.
     @discardableResult
     public func unregister(_ enrollment: StoredEnrollment) async -> Bool {
-        forget()
+        let key = EnrollmentKey(enrollment)
+        retire(key)
+        // Whatever reached the daemon before this point is followed by the unregister.
+        for call in (inFlight[key] ?? [:]).sorted(by: { $0.key < $1.key }).map(\.value) { _ = await call.value }
         guard let origin = PinnedOrigin(enrollment.origin) else { return false }
         let rpc = RPCClient(origin: origin, http: http, makeId: makeId)
         switch await rpc.call(Self.unregisterMethod, params: .object([]), bearer: enrollment.token) {
@@ -217,9 +258,29 @@ public actor PushRegistrar {
     }
 
     /// Forget the last registration without calling anything: the enrollment was revoked or has
-    /// expired, and the daemon deleted its address itself.
-    public func forget() {
+    /// expired, and the daemon deleted its address itself. Given the enrollment, it is retired too.
+    public func forget(_ enrollment: StoredEnrollment? = nil) {
+        if let enrollment {
+            retire(EnrollmentKey(enrollment))
+        } else {
+            clearRecord(nil)
+        }
+    }
+
+    /// Whether `enrollment` was unregistered or forgotten here.
+    public func isRetired(_ enrollment: StoredEnrollment) -> Bool { retired.contains(EnrollmentKey(enrollment)) }
+
+    private func retire(_ key: EnrollmentKey) {
+        retired.insert(key)
+        clearRecord(key)
+    }
+
+    /// Clear the remembered registration: any, or only `key`'s, so a retirement that runs after
+    /// the next pairing registered does not drop the new pairing's record.
+    private func clearRecord(_ key: EnrollmentKey?) {
         var state = store.load()
+        guard let last = state.registration else { return }
+        if let key, last.enrollmentId != key.enrollmentId { return }
         state.registration = nil
         store.save(state)
     }

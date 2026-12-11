@@ -215,22 +215,34 @@ final class PushRegistrarTests: XCTestCase {
         XCTAssertTrue(store.load().askedForAlerts, "unpairing does not ask again")
 
         // A refused unregister still clears what the phone remembers.
-        _ = await registrar.register(address(), for: Self.enrollment)
+        let second = Self.pairing("synthetic-phone-c")
+        _ = await registrar.register(address(), for: second)
         http.answer { _, id in StubHTTP.error(id, "AUTH_INVALID") }
-        let refused = await registrar.unregister(Self.enrollment)
+        let refused = await registrar.unregister(second)
         XCTAssertFalse(refused)
         XCTAssertNil(store.load().registration)
 
-        // Revoked: nothing is called, the record is dropped.
+        // Revoked: nothing is called, the record is dropped and the enrollment retired.
         http.answer(StubHTTP.daemon)
-        _ = await registrar.register(address(), for: Self.enrollment)
+        let third = Self.pairing("synthetic-phone-d")
+        _ = await registrar.register(address(), for: third)
         let calls = http.methods.count
-        await registrar.forget()
+        await registrar.forget(third)
         XCTAssertEqual(http.methods.count, calls)
         XCTAssertNil(store.load().registration)
+        let revoked = await registrar.register(address(), for: third)
+        XCTAssertEqual(revoked, .stale)
+        XCTAssertEqual(http.methods.count, calls)
         // So the next pairing registers again.
-        let next = await registrar.register(address(), for: Self.enrollment)
+        let next = await registrar.register(address(), for: Self.pairing("synthetic-phone-e"))
         XCTAssertEqual(next, .registered)
+    }
+
+    /// Another pairing of the same phone: every pairing has its own enrollment id.
+    static func pairing(_ enrollmentId: String) -> StoredEnrollment {
+        var enrollment = Self.enrollment
+        enrollment.enrollmentId = enrollmentId
+        return enrollment
     }
 
     func testTheStateSurvivesInDefaults() throws {

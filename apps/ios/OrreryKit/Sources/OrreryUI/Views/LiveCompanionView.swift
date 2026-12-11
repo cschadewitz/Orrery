@@ -84,7 +84,8 @@ public final class LiveCompanionModel {
     private let lifecycle: CompanionLifecycle
     private var driver: SessionDriver?
     private var pairing: Task<Void, Never>?
-    private let registrar: PushRegistrar?
+    /// Push registration fenced to the enrollment in use now; nil without alerts.
+    private let pushLifecycle: PushLifecycle?
     private var pushAddress: PushAddress?
     private var badge: Int?
 
@@ -92,8 +93,8 @@ public final class LiveCompanionModel {
         self.dependencies = dependencies
         self.lifecycle = CompanionLifecycle(vault: dependencies.vault, keys: dependencies.keys, cache: dependencies.cache)
         let clock = dependencies.clock
-        self.registrar = dependencies.push.map {
-            PushRegistrar(http: dependencies.http, store: $0.store, wall: { clock.wall() })
+        self.pushLifecycle = dependencies.push.map {
+            PushLifecycle(registrar: PushRegistrar(http: dependencies.http, store: $0.store, wall: { clock.wall() }))
         }
     }
 
@@ -113,11 +114,9 @@ public final class LiveCompanionModel {
         case .success(let payload):
             pairing?.cancel()
             // A new pairing replaces this one: take its push address off the daemon first, with
-            // the credential that is about to be forgotten.
-            let previous = try? dependencies.vault.load()
-            if let previous, let registrar {
-                Task { await registrar.unregister(previous) }
-            }
+            // the credential that is about to be forgotten. The registrar waits for any register
+            // still on the wire for it and sends none after; late answers for it no longer count.
+            pushLifecycle?.replace(try? dependencies.vault.load())
             driver = nil
             lifecycle.forget()
             let flow = PairingFlow(
@@ -174,6 +173,7 @@ public final class LiveCompanionModel {
             return
         }
         self.driver = driver
+        pushLifecycle?.adopt(enrollment)
         screen = .session(CompanionSnapshot())
         Task {
             await driver.start()
@@ -198,7 +198,7 @@ public final class LiveCompanionModel {
             screen = .pairing(.start(reason))
             explainingAlerts = false
             // Revoking deleted the address on the daemon; an expired credential can call nothing.
-            if let registrar { Task { await registrar.forget() } }
+            pushLifecycle?.ended()
             badge = 0
             setBadge(0)
         }
@@ -251,9 +251,9 @@ public final class LiveCompanionModel {
     }
 
     private func registerPush() async {
-        guard let registrar, let address = pushAddress, let driver else { return }
-        let enrollment = await driver.enrollment
-        if await registrar.register(address, for: enrollment) == .revoked { sessionEnded(.revoked) }
+        guard let pushLifecycle, let address = pushAddress else { return }
+        // A refusal ends the session only if it answers the enrollment and credential still in use.
+        await pushLifecycle.register(address) { sessionEnded(.revoked) }
     }
 
     /// A tapped notification. Only the fixed attention template does anything.
@@ -304,8 +304,13 @@ public final class LiveCompanionModel {
         switch await renewer.renew(enrollment) {
         case .renewed(let next):
             await driver.replaceCredential(next)
+            guard self.driver === driver else { return }
+            pushLifecycle?.renewed(next)
             await registerPush()
-        case .revoked: sessionEnded(.revoked)
+        case .revoked:
+            // Only for the session this renewal was for, not one a new pairing started since.
+            guard self.driver === driver else { return }
+            sessionEnded(.revoked)
         case .notRenewed: break
         }
     }
