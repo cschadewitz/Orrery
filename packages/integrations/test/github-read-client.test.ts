@@ -301,6 +301,60 @@ describe("GitHub read client", () => {
     expect(gh.requests.map((r) => r.token)).toEqual(["t-source", "t-rotated"]);
   });
 
+  it("reads the token for each request it is about to send, paging links included", async () => {
+    const pr = gh.openPullRequest(repo.id, { head: { ref: "feature", sha: SHA_A } });
+    for (let i = 0; i < 4; i++) gh.submitReview(repo.id, pr.number, { userId: reviewer.id, state: "COMMENTED" });
+    const uses: { endpoint: string; url: string; method: string }[] = [];
+    const c = client({
+      perPage: 2,
+      token: async (use) => {
+        uses.push(use);
+        return "t-source";
+      },
+    });
+    await c.reviews(repo.id, pr.number);
+    expect(uses.map((u) => u.endpoint)).toEqual([gh.url, gh.url]);
+    expect(uses.map((u) => new URL(u.url).searchParams.get("page") ?? "1")).toEqual(["1", "2"]);
+    expect(uses.every((u) => u.method === "GET" && u.url.startsWith(`${gh.url}/repositories/${repo.id}/`))).toBe(true);
+  });
+
+  it("keeps a scoped transport's token inside its repository, links and redirects included", async () => {
+    const other = gh.addRepository("octo", "other");
+    const read: string[] = [];
+    const scoped = client({
+      scope: { repositoryId: repo.id },
+      token: async (use) => {
+        read.push(use.url);
+        return "t-source";
+      },
+    });
+    await scoped.authenticatedUser();
+    await scoped.repository(repo.id);
+    expect((await failure(scoped.repository(other.id))).kind).toBe("refused");
+    expect((await failure(scoped.user("reviewer"))).kind).toBe("refused");
+    expect(read.map((u) => new URL(u).pathname)).toEqual(["/user", `/repositories/${repo.id}`]);
+
+    const sent: string[] = [];
+    const hostile = (headers: Record<string, string>, status: number) => async (input: string | URL | Request) => {
+      sent.push(input instanceof Request ? input.url : input.toString());
+      return new Response(status === 200 ? "[]" : "", { status, headers });
+    };
+    const viaLink = new GitHubReadClient({
+      token: async () => "secret-token",
+      scope: { repositoryId: 1 },
+      fetch: hostile({ link: '<https://api.github.com/repositories/2/pulls?page=2>; rel="next"' }, 200),
+    });
+    expect((await failure(viaLink.openPullRequests(1))).kind).toBe("refused");
+    const viaRedirect = new GitHubReadClient({
+      token: async () => "secret-token",
+      scope: { repositoryId: 1 },
+      fetch: hostile({ location: "https://api.github.com/repositories/2" }, 301),
+    });
+    expect((await failure(viaRedirect.repository(1))).kind).toBe("refused");
+    expect(sent.map((u) => new URL(u).pathname)).toEqual(["/repositories/1/pulls", "/repositories/1"]);
+    expect(() => new GitHubTransport({ token: async () => "t", scope: { repositoryId: 0 } })).toThrow(TypeError);
+  });
+
   it("accepts only an https endpoint, or http on loopback", () => {
     const token = async () => "t";
     expect(() => new GitHubTransport({ token, baseUrl: "http://github.example" })).toThrow(/https/);
