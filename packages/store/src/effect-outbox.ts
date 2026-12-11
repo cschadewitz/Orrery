@@ -119,6 +119,11 @@ export class EffectOutbox<I extends EffectIntentShape, O extends EffectOutcomeSh
    * Record `outcome` for an effect whose intent is stored. A settled outcome is final; an
    * `uncertain` one is kept once, and refused after the effect settled (`REVISION_STALE`,
    * reason `effect-settled`). A replay returns the stored record (`fresh: false`).
+   *
+   * `options` hold for both: the fence is checked on a write and on a replay. A caller's
+   * `expectedSeq` on an `uncertain` record is kept as given: the write happens only at that
+   * revision, and a replay succeeds only when the stored marker was written at it or the outbox
+   * has not moved since (`REVISION_STALE`, reason `moved`, otherwise).
    */
   async recordOutcome(
     outboxId: string,
@@ -154,12 +159,27 @@ export class EffectOutbox<I extends EffectIntentShape, O extends EffectOutcomeSh
       );
       return { outcome: (item.body as { outcome: O }).outcome, fresh };
     }
-    // Checked and written at one `seq`, so a settled outcome cannot land in between.
-    for (let attempt = 0; attempt < UNCERTAIN_ATTEMPTS; attempt++) {
+    // Checked and written at one `seq`, so a settled outcome cannot land in between. A caller's
+    // own `expectedSeq` is its compare-and-swap: it is kept, never replaced by a later read, and
+    // a stale one is refused rather than retried at the outbox's new revision.
+    const callerSeq = options.expectedSeq;
+    for (let attempt = 0; attempt < (callerSeq === undefined ? UNCERTAIN_ATTEMPTS : 1); attempt++) {
       const records = await this.inbox.read(outboxId);
       const keyed = (key: string) => records.find((record) => record.type === "inbox.item" && record.key === key);
       const first = keyed(uncertainKey(outcome.effectId));
-      if (first?.type === "inbox.item") return { outcome: (first.body as { outcome: O }).outcome, fresh: false };
+      if (first?.type === "inbox.item") {
+        // A replay holds the caller's revision only if the marker is the write that revision
+        // described, or the outbox is still exactly where the caller saw it.
+        if (callerSeq !== undefined && first.seq !== callerSeq && records.length !== callerSeq)
+          throw movedSince(outboxId, callerSeq, records.length);
+        // Replayed through the inbox, so a stale or missing fence is refused as a write would be.
+        const { item } = await this.inbox.append(
+          outboxId,
+          { key: first.key, body: first.body, digest: first.digest },
+          { ...(options.fence ? { fence: options.fence } : {}) },
+        );
+        return { outcome: (item.body as { outcome: O }).outcome, fresh: false };
+      }
       if (keyed(outcomeKey(outcome.effectId)))
         throw new OrreryError("REVISION_STALE", `outbox ${outboxId}: effect ${outcome.effectId} is already settled`, {
           reason: "effect-settled",
@@ -170,12 +190,13 @@ export class EffectOutbox<I extends EffectIntentShape, O extends EffectOutcomeSh
         const { item, fresh } = await this.inbox.append(
           outboxId,
           { key: uncertainKey(outcome.effectId), body, digest },
-          { ...options, expectedSeq: records.length },
+          { ...options, expectedSeq: callerSeq ?? records.length },
         );
         return { outcome: (item.body as { outcome: O }).outcome, fresh };
       } catch (error) {
-        if (!(error instanceof OrreryError && error.code === "REVISION_STALE" && error.details?.reason === "moved"))
-          throw error;
+        const moved =
+          error instanceof OrreryError && error.code === "REVISION_STALE" && error.details?.reason === "moved";
+        if (!moved || callerSeq !== undefined) throw error;
       }
     }
     throw new OrreryError("RETRY_CONFLICT", `outbox ${outboxId} kept moving under this write; try again`, {
@@ -224,6 +245,15 @@ export class EffectOutbox<I extends EffectIntentShape, O extends EffectOutcomeSh
   outboxes(): Promise<string[]> {
     return this.inbox.list();
   }
+}
+
+function movedSince(outboxId: string, expectedSeq: number, nextSeq: number): OrreryError {
+  return new OrreryError("REVISION_STALE", `outbox ${outboxId} moved since the caller's check`, {
+    reason: "moved",
+    inboxId: outboxId,
+    expectedSeq,
+    nextSeq,
+  });
 }
 
 // ------------------------------------------------------------- feedback triggers
