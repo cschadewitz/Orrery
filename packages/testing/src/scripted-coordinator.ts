@@ -21,6 +21,11 @@ import {
 export type ScriptedCoordinatorStep =
   | { say: string }
   | { call: string; arguments?: Record<string, unknown> }
+  /**
+   * Say what `answer` makes of this prompt and every earlier prompt of the same session: an
+   * LLM-free stand-in for a model answering from what it was told (its context), and nothing else.
+   */
+  | { answer: (context: string) => string }
   /** Wait until the turn is cancelled or the session closes. */
   | { hang: true };
 
@@ -105,7 +110,10 @@ export function scriptedCoordinatorFactory(
         for (const [n, step] of steps.entries()) {
           if (cancelled()) break;
           if ("say" in step) emit({ sessionUpdate: "agent_message_chunk", content: { type: "text", text: step.say } });
-          else if ("call" in step) {
+          else if ("answer" in step) {
+            const said = step.answer(record.prompts.join("\n"));
+            if (said) emit({ sessionUpdate: "agent_message_chunk", content: { type: "text", text: said } });
+          } else if ("call" in step) {
             const server = options.localMcpServers?.find((s) => s.tools.some((t) => t.name === step.call));
             const toolCallId = `${id}-call-${n}`;
             emit({ sessionUpdate: "tool_call", toolCallId, title: step.call, kind: "other", status: "in_progress" });

@@ -1419,6 +1419,8 @@ async function serveDaemon(ctx: CommandContext, installedPluginRelease?: Install
                 slots: app.orchestrator.sessionSlots,
                 scratchRoot: join(storeDir, "private-execution", "coordinator-scratch"),
               },
+              // A `--read-only` daemon never purges a closed thread past retention (#1906).
+              retention: !readOnly,
               // Project memory for the coordinator (#1905): this daemon's own memory service, only
               // when the `project-memory` flag constructed it.
               ...(app.memory
