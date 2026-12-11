@@ -4,10 +4,14 @@
  * immutable batch when the debounce says so and every quota allows it. Design:
  * docs/feedback-triggers.md, "Lane and batch".
  *
- * - **Intake.** The batcher is a named consumer (`batcher`) of the intake journal. Accepted events
- *   join their lane's pending list (once: a replay finds them there); an `APPROVED` review from an
- *   enrolled reviewer resets the lane's round count. Lanes are written first, the cursor moved
- *   after, so a crash in between replays into lanes that already hold the events.
+ * - **Intake.** The batcher is a named consumer of the intake journal, one per workspace and
+ *   binding (`feedbackBatcherConsumer`), so a cursor never moves past entries it skipped as
+ *   another binding's, and a re-enrolled repository starts its own. Accepted events join their
+ *   lane's pending list (once: a replay finds them there); an `APPROVED` review from an enrolled
+ *   reviewer resets the lane's round count. Lanes are written first, the cursor moved after, so a
+ *   crash in between replays into lanes that already hold the events. The cursor moves only
+ *   inside the writer's lease guard, after the binding is re-read at the same revision and still
+ *   enabled: a worker that lost its lease, or works from a binding that changed, moves nothing.
  * - **Debounce.** A lane seals 60 seconds after its last pending event, and at most 5 minutes
  *   after its first, by the injected clock.
  * - **Quotas.** Before sealing, in order: the round limit (`round-limit`), the batches per pull
@@ -28,8 +32,10 @@
  *
  * Every lane write is a compare-and-swap under the dispatcher's fence (`FeedbackLaneStore`).
  */
+import { createHash } from "node:crypto";
 import {
   FEEDBACK_RECORD_VERSION,
+  OrreryError,
   type Clock,
   type FeedbackBatch,
   type FeedbackBatchEvent,
@@ -40,14 +46,28 @@ import {
   type FeedbackLaneState,
   type FeedbackReasonCode,
 } from "@orrery/core";
-import { feedbackBatchId, type FeedbackLaneStore, type FeedbackLaneWriter } from "@orrery/store";
+import {
+  feedbackBatchId,
+  type FeedbackBindingStore,
+  type FeedbackLaneStore,
+  type FeedbackLaneWriter,
+} from "@orrery/store";
 import { FEEDBACK_ROUTER_RULE_VERSION } from "./router.js";
 
 /** The agreed debounce (#1852). */
 export const FEEDBACK_BATCH_TIMING = { debounceMs: 60_000, maxWaitMs: 5 * 60_000 } as const;
 
-/** The intake journal's consumer name for the batcher. */
+/** The prefix of every batcher consumer name in the intake journal (`feedbackBatcherConsumer`). */
 export const FEEDBACK_BATCHER_CONSUMER = "batcher";
+
+/**
+ * The intake journal consumer for `binding`'s batcher: scoped to its workspace and binding id, so
+ * no two bindings (another workspace's, or one enrolled again) ever share a cursor.
+ */
+export function feedbackBatcherConsumer(binding: Pick<FeedbackBinding, "workspaceId" | "bindingId">): string {
+  const scope = createHash("sha256").update(`${binding.workspaceId}\0${binding.bindingId}`, "utf8").digest("hex");
+  return `${FEEDBACK_BATCHER_CONSUMER}:${scope.slice(0, 32)}`;
+}
 
 /** Lane states that hold a batch: each counts against the repository's active batches. */
 const ACTIVE_STATES: ReadonlySet<FeedbackLaneState> = new Set([
@@ -93,6 +113,8 @@ export type FeedbackRevalidation =
 export interface FeedbackBatcherDeps {
   lanes: FeedbackLaneStore;
   intake: FeedbackIntakeSource;
+  /** The bindings as they stand: the batcher re-reads its binding before it moves a cursor or seals. */
+  bindings: Pick<FeedbackBindingStore, "get">;
   clock: Clock;
   writer: FeedbackLaneWriter;
   /** Read the pull request and the pending events again, from the provider. */
@@ -185,9 +207,27 @@ export class FeedbackBatcher {
     );
   }
 
+  /** Whether `binding` is still the stored binding, at the same revision, and enabled. */
+  private async current(binding: FeedbackBinding): Promise<boolean> {
+    const now = await this.deps.bindings.get(binding.bindingId);
+    return (
+      now !== undefined &&
+      now.bindingId === binding.bindingId &&
+      now.revision === binding.revision &&
+      now.state === "enabled"
+    );
+  }
+
   /** Move the binding's new intake observations into lanes; returns the lanes touched. */
   async intake(binding: FeedbackBinding): Promise<FeedbackLaneKey[]> {
-    const entries = await this.deps.intake.pending(binding.repositoryId, FEEDBACK_BATCHER_CONSUMER);
+    const guard = this.deps.writer.guard;
+    // The cursor carries no fence of its own: only the lease guard can stop a worker that lost
+    // its lease from moving it, so without one nothing is consumed.
+    if (!guard)
+      throw new OrreryError("CONFIG_INVALID", "the batcher moves the intake cursor only under its lease guard");
+    if (!(await this.current(binding))) return [];
+    const consumer = feedbackBatcherConsumer(binding);
+    const entries = await this.deps.intake.pending(binding.repositoryId, consumer);
     if (!entries.length) return [];
     const at = this.deps.clock.isoNow();
     const touched = new Map<number, { accept: string[]; approved: boolean }>();
@@ -221,7 +261,15 @@ export class FeedbackBatcher {
       if (changed) await this.write(lane, { ...next, updatedAt: at });
       keys.push(key);
     }
-    await this.deps.intake.advance(binding.repositoryId, FEEDBACK_BATCHER_CONSUMER, entries.at(-1)!.seq);
+    // Under the lease guard, which refuses a worker that no longer holds the lease, and only
+    // while the binding is still the one these entries were read for.
+    await guard(async () => {
+      if (!(await this.current(binding)))
+        throw new OrreryError("REVISION_STALE", `binding ${binding.bindingId} changed; the intake cursor stays`, {
+          reason: "binding-not-current",
+        });
+      await this.deps.intake.advance(binding.repositoryId, consumer, entries.at(-1)!.seq);
+    });
     return keys;
   }
 
@@ -235,7 +283,7 @@ export class FeedbackBatcher {
   async seal(binding: FeedbackBinding, key: FeedbackLaneKey): Promise<FeedbackSealOutcome> {
     const { clock } = this.deps;
     const lane = await this.deps.lanes.get(key);
-    if (!lane || binding.state !== "enabled") return { kind: "waiting" };
+    if (!lane || binding.state !== "enabled" || !(await this.current(binding))) return { kind: "waiting" };
     const sealable =
       lane.activeBatchId === undefined &&
       (lane.state === "accumulating" ||
