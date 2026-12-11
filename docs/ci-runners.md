@@ -19,6 +19,15 @@ selects GitHub-hosted runners.
 | at least one runner is idle | `[self-hosted, linux, x64, tyler]` | 20 | none (see below) |
 | none is, or any failure | `ubuntu-24.04` | 2 | `setup-node` `cache: pnpm` |
 
+### Reserving a slot
+
+A bare idle count lets a burst of runs all see the same free slots, so `pick runner` asks the hub to hold a slot for the run:
+it POSTs `{"repo": ..., "reserve": "<run id>-<attempt>"}` with a GitHub OIDC token (`permissions: id-token: write`,
+audience `runner-hub`). The hub checks the token, then answers 1 if it reserved a slot (the job goes to the self-hosted
+runners) or 0 if the job would wait there longer than `HUB_RESERVE_MAX_WAIT_SECONDS` (it runs GitHub-hosted, which would
+have been no slower). The reservation is released when the `check` job reaches the queue. A request without a valid
+token still gets the idle count, from any address, as before. See the hub's `docs/SCHEDULING.md`.
+
 Every failure to ask counts as zero: no `CI_RUNNER_HEALTH_URL`, DNS, a curl timeout, a non-200 response,
 non-JSON, or a non-numeric count. The step runs under `bash` with `pipefail`
 and checks curl's own exit status, so a response that was partly written before
