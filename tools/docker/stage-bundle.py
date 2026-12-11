@@ -127,6 +127,19 @@ def build_arguments(out, trust):
     if len(versions) != 1:
         raise Refused(f"staged bundles disagree on version and commit: {sorted(versions)}")
     (version, revision), = versions
+    # What the bundle says it speaks and stores, from its signed manifest: the image's labels, so a
+    # registry listing says which images share a store format before anything is pulled (#1866).
+    compatibilities = set()
+    for platform, manifest in found.items():
+        compatibility = manifest.get("compatibility") or {}
+        protocol = compatibility.get("protocol") or {}
+        if not (isinstance(protocol.get("major"), int) and isinstance(protocol.get("minor"), int)
+                and isinstance(compatibility.get("storeEpoch"), str) and compatibility["storeEpoch"]):
+            raise Refused(f"the {platform} manifest does not record its protocol and store epoch (compatibility)")
+        compatibilities.add((f"{protocol['major']}.{protocol['minor']}", compatibility["storeEpoch"]))
+    if len(compatibilities) != 1:
+        raise Refused(f"staged bundles disagree on protocol and store epoch: {sorted(compatibilities)}")
+    (protocol, store_epoch), = compatibilities
     epochs = set()
     for manifest in found.values():
         with tarfile.open(out / manifest["archive"]["name"], "r:xz") as tar:
@@ -140,6 +153,8 @@ def build_arguments(out, trust):
         "SOURCE_DATE_EPOCH": str(epoch),
         "ORRERY_CREATED": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(epoch)),
         "ORRERY_BUNDLE_TRUST": trust,
+        "ORRERY_PROTOCOL": protocol,
+        "ORRERY_STORE_EPOCH": store_epoch,
         "ORRERY_PLATFORMS": ",".join(DOCKER_PLATFORMS[p] for p in sorted(found)),
     }
 

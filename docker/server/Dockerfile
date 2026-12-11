@@ -125,6 +125,10 @@ ARG ORRERY_VERSION=""
 ARG ORRERY_REVISION=""
 ARG ORRERY_CREATED=""
 ARG ORRERY_BUNDLE_TRUST=signed
+# The bundle's protocol (major.minor) and store epoch, from its signed manifest (#1866): images
+# with the same store epoch open each other's state volume; a different one needs a carryover.
+ARG ORRERY_PROTOCOL=""
+ARG ORRERY_STORE_EPOCH=""
 LABEL org.opencontainers.image.title="Orrery server" \
       org.opencontainers.image.description="The Orrery daemon, from the signed server bundle, as a sandbox for coding agents" \
       org.opencontainers.image.source="https://github.com/cschadewitz/Orrery" \
@@ -133,4 +137,6 @@ LABEL org.opencontainers.image.title="Orrery server" \
       org.opencontainers.image.version="$ORRERY_VERSION" \
       org.opencontainers.image.revision="$ORRERY_REVISION" \
       org.opencontainers.image.created="$ORRERY_CREATED" \
-      io.github.cschadewitz.orrery.bundle-trust="$ORRERY_BUNDLE_TRUST"
+      io.github.cschadewitz.orrery.bundle-trust="$ORRERY_BUNDLE_TRUST" \
+      io.github.cschadewitz.orrery.protocol="$ORRERY_PROTOCOL" \
+      io.github.cschadewitz.orrery.store-epoch="$ORRERY_STORE_EPOCH"

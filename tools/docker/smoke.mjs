@@ -3,12 +3,15 @@
  * Smoke test of a built Orrery server image (docker/server/Dockerfile, #1859, #1860, #1861), for CI (#1864) and
  * contributors. It needs only the docker CLI and Node:
  *
- *   node tools/docker/smoke.mjs --image orrery-server:X.Y.Z-dev [--skip name,name] [--keep] [--logs DIR]
+ *   node tools/docker/smoke.mjs --image orrery-server:X.Y.Z-dev [--skip name,name | --only name,name] [--keep]
+ *     [--logs DIR] [--upgrade-from IMAGE]
  *
  * Each check is named; `--skip` leaves out the ones a local variant cannot pass (say `tini` for
  * a build without it). Later issues add their checks to CHECKS. Every container and volume it
  * makes is named `orrery-smoke-<random>-…` and removed at the end unless `--keep`. `--logs DIR`
  * writes each container's log to DIR/<container>.log first, for CI to keep as an artifact (#1864).
+ * `--upgrade-from IMAGE` (#1866) runs the `upgrade` check: IMAGE (the previous minor's published
+ * image) on new volumes, then this image on the same volumes; without it that check is skipped.
  * Exit status 0 only when every check that ran passed.
  */
 import { spawnSync } from "node:child_process";
@@ -24,14 +27,19 @@ const { values } = parseArgs({
     skip: { type: "string", default: "" },
     keep: { type: "boolean", default: false },
     logs: { type: "string" },
+    only: { type: "string", default: "" },
+    "upgrade-from": { type: "string" },
   },
 });
-if (!values.image) {
-  console.error("usage: node tools/docker/smoke.mjs --image IMAGE [--skip name,name] [--keep] [--logs DIR]");
+if (!values.image || (values.skip && values.only)) {
+  console.error(
+    "usage: node tools/docker/smoke.mjs --image IMAGE [--skip name,name | --only name,name] [--keep] [--logs DIR] [--upgrade-from IMAGE]",
+  );
   process.exit(2);
 }
 const image = values.image;
 const skip = new Set(values.skip.split(",").filter(Boolean));
+const only = new Set(values.only.split(",").filter(Boolean));
 const prefix = `orrery-smoke-${randomBytes(4).toString("hex")}`;
 const made = { containers: [], volumes: [] };
 
@@ -57,6 +65,20 @@ function attemptWithin(seconds, ...args) {
     timeout: seconds ? seconds * 1000 : undefined,
   });
   return { status: result.status, out: `${result.stdout}${result.stderr}`.trim() };
+}
+
+/** A container run in the foreground that must end by itself (a refused start): ARGS, stopped after SECONDS. */
+function attemptRun(name, seconds, ...args) {
+  const id = `${prefix}-${name}`;
+  made.containers.push(id);
+  const result = spawnSync("docker", ["run", "--name", id, ...args], {
+    encoding: "utf8",
+    maxBuffer: 64 << 20,
+    timeout: seconds * 1000,
+  });
+  const out = `${result.stdout}${result.stderr}`.trim();
+  if (result.error) return { status: null, out: `still running after ${seconds}s: ${out}` };
+  return { status: result.status, out };
 }
 
 /** A new named volume, removed at the end. */
@@ -95,10 +117,30 @@ function asRoot(volumeName, script) {
 }
 
 function container(name, ...args) {
+  return containerOf(image, name, ...args);
+}
+
+/** A detached, named container of REF (another image than the one under test, for `upgrade`). */
+function containerOf(ref, name, ...args) {
   const id = `${prefix}-${name}`;
   made.containers.push(id);
-  docker("run", "-d", "--name", id, ...args, image);
+  docker("run", "-d", "--name", id, ...args, ref);
   return id;
+}
+
+/** Every entry under DIR in the container's /var/lib/orrery volume, with size and mtime: what a refused start must leave alone. */
+function listing(volumeName, dir = "/var/lib/orrery") {
+  return docker(
+    "run",
+    "--rm",
+    "--entrypoint",
+    "sh",
+    "-v",
+    `${volumeName}:/var/lib/orrery`,
+    image,
+    "-c",
+    `find ${dir} -printf '%p %y %s %T@\\n' | sort`,
+  );
 }
 
 const say = (line) => process.stdout.write(`${line}\n`);
@@ -114,6 +156,12 @@ async function waitHealthy(id, seconds) {
     await sleep(500);
   }
   throw new Error(`${id} is "${status}", not healthy within ${seconds}s:\n${logs(id)}`);
+}
+
+/** All of a container's log, over every start. */
+function allLogs(id) {
+  const result = spawnSync("docker", ["logs", id], { encoding: "utf8", maxBuffer: 64 << 20 });
+  return `${result.stdout}${result.stderr}`;
 }
 
 function logs(id) {
@@ -162,7 +210,18 @@ const CHECKS = {
   async labels() {
     for (const key of ["version", "revision", "created", "source", "licenses"])
       assert(labels[`org.opencontainers.image.${key}`], `label org.opencontainers.image.${key} is missing`);
-    return `${labels["io.github.cschadewitz.orrery.bundle-trust"]} bundle at ${labels["org.opencontainers.image.revision"]}`;
+    // #1866: the protocol and store epoch, as the bundle's own release-compatibility.json says.
+    const compatibility = JSON.parse(docker("run", "--rm", image, "cat", "/opt/orrery/release-compatibility.json"));
+    const protocol = `${compatibility.protocol.major}.${compatibility.protocol.minor}`;
+    assert(
+      labels["io.github.cschadewitz.orrery.protocol"] === protocol,
+      `label protocol is ${labels["io.github.cschadewitz.orrery.protocol"]}, the bundle says ${protocol}`,
+    );
+    assert(
+      labels["io.github.cschadewitz.orrery.store-epoch"] === compatibility.storeEpoch,
+      `label store-epoch is ${labels["io.github.cschadewitz.orrery.store-epoch"]}, the bundle says ${compatibility.storeEpoch}`,
+    );
+    return `${labels["io.github.cschadewitz.orrery.bundle-trust"]} bundle at ${labels["org.opencontainers.image.revision"]}, protocol ${protocol}, store ${compatibility.storeEpoch}`;
   },
 
   async tini() {
@@ -452,6 +511,129 @@ const CHECKS = {
     return `codex ${first.versions[0]} installed at first start, configured, kept across containers`;
   },
 
+  async storeFormat() {
+    // #1866: a store from an older Orrery (here an unmarked one with data, which this Orrery
+    // never adopts) is carried forward once, with a backup; ORRERY_DOCKER_CARRY_FORWARD=0 refuses
+    // instead. A store a newer Orrery wrote is refused before anything is written, and the
+    // restore command the refusal prints brings back the backup.
+    const volumes = stateVolumes("format");
+    const state = volumes[1].split(":")[0];
+    const store = "/var/lib/orrery/.orrery";
+    const sh = (script) => docker("run", "--rm", "--entrypoint", "sh", ...volumes, image, "-c", script);
+    sh(`mkdir -m 0700 -p ${store}/runs`);
+    const optOut = attempt("run", "--rm", ...volumes, "-e", "ORRERY_DOCKER_CARRY_FORWARD=0", image);
+    assert(
+      optOut.status === 78 &&
+        optOut.out.includes("ORRERY_DOCKER_CARRY_FORWARD=0") &&
+        optOut.out.includes("carry-forward"),
+      `with ORRERY_DOCKER_CARRY_FORWARD=0: ${optOut.out}`,
+    );
+    assert(sh(`ls -A ${store}`) === "runs", `the opted-out start wrote into the store: ${sh(`ls -A ${store}`)}`);
+
+    const id = container("format", ...volumes);
+    await waitHealthy(id, 60);
+    const backups = sh(`ls ${store}/format-backups`);
+    assert(/^\S+-from-unmarked$/.test(backups), `format-backups/ holds ${backups || "nothing"}`);
+    docker("restart", "-t", "30", id);
+    await waitHealthy(id, 60);
+    const carried = (allLogs(id).match(/carrying it forward once/g) ?? []).length;
+    assert(carried === 1, `carried forward ${carried} times over two starts:\n${logs(id)}`);
+    docker("stop", "-t", "30", id);
+
+    // What a newer Orrery leaves: its marker, in a format this one does not know.
+    sh(
+      `sed -i 's/"epoch": "[^"]*"/"epoch": "smoke-future-v99"/; s/"writtenBy": "[^"]*"/"writtenBy": "99.0.0"/' ${store}/store-format.json`,
+    );
+    const before = listing(state);
+    const newer = attemptRun("format-newer", 60, ...volumes, image);
+    assert(
+      newer.status === 78 &&
+        newer.out.includes("newer than this Orrery can open") &&
+        newer.out.includes(`${store}/format-backups/${backups}`),
+      `a store from a newer Orrery: ${newer.out}`,
+    );
+    assert(listing(state) === before, "the refused start changed the state volume");
+    const restore = newer.out.match(/--entrypoint sh orrery -c '([^']+)'/);
+    assert(restore, `the refusal prints no restore command:\n${newer.out}`);
+    sh(restore[1]);
+    const back = container("format-restored", ...volumes);
+    await waitHealthy(back, 60);
+    return `carried forward once (backup ${backups}), opt-out refused, a newer store refused unchanged and restored by the printed command`;
+  },
+
+  async upgrade() {
+    // #1866: the previous minor's published image, then this one, on the same volumes. The
+    // credential, the agent sign-in on orrery-home and the runs are kept; when the store epochs
+    // differ the store is carried forward exactly once with a backup, and the older image then
+    // refuses it without writing anything.
+    const from = values["upgrade-from"];
+    if (!from) return "skipped: no --upgrade-from image";
+    if (attempt("image", "inspect", from).status !== 0) docker("pull", from);
+    const fromLabels = JSON.parse(docker("image", "inspect", from))[0].Config.Labels ?? {};
+    const volumes = stateVolumes("upgrade");
+    const state = volumes[1].split(":")[0];
+    const old = containerOf(from, "upgrade-old", ...volumes);
+    await waitHealthy(old, 60);
+    const expires = new Date(Date.now() + 86_400_000).toISOString();
+    docker(
+      "exec",
+      old,
+      "sh",
+      "-c",
+      `umask 077; orrery auth issue smoke-upgrade --preset client --expires-at ${expires} | sed -n 2p > ~/.smoke-upgrade.token` +
+        " && mkdir -p ~/.codex && printf 'signed in before the upgrade\\n' > ~/.codex/auth.json",
+    );
+    const runs = docker("exec", old, "orrery", "runs");
+    const credentials = docker("exec", old, "orrery", "auth", "list");
+    docker("stop", "-t", "30", old);
+
+    const id = container("upgrade-new", ...volumes);
+    await waitHealthy(id, 60);
+    // Compared before the credential is used, which may record when it was last used.
+    assert(docker("exec", id, "orrery", "auth", "list") === credentials, "the credentials changed");
+    const cli = attempt(
+      "exec",
+      "-w",
+      "/",
+      "-e",
+      "ORRERY_DAEMON_TOKEN_FILE=/home/orrery/.smoke-upgrade.token",
+      id,
+      "orrery",
+      "agents",
+    );
+    assert(cli.status === 0, `the credential issued by ${from} does not authenticate: ${cli.out}`);
+    assert(docker("exec", id, "orrery", "runs") === runs, "the runs changed");
+    assert(
+      docker("exec", id, "cat", "/home/orrery/.codex/auth.json") === "signed in before the upgrade",
+      "the agent sign-in on orrery-home was not kept",
+    );
+    docker("restart", "-t", "30", id);
+    await waitHealthy(id, 60);
+    const carried = (allLogs(id).match(/carrying it forward once/g) ?? []).length;
+    const fromEpoch = fromLabels["io.github.cschadewitz.orrery.store-epoch"];
+    const epoch = labels["io.github.cschadewitz.orrery.store-epoch"];
+    if (fromEpoch && fromEpoch === epoch) {
+      assert(carried === 0, `the same store epoch (${epoch}) was carried forward:\n${logs(id)}`);
+      return `${from} -> this image, store ${epoch} opened in place; credential, runs and sign-in kept`;
+    }
+    if (!carried) {
+      assert(!fromEpoch, `store ${fromEpoch} -> ${epoch} was not carried forward:\n${logs(id)}`);
+      return `${from} (no store-epoch label) -> this image opened in place; credential, runs and sign-in kept`;
+    }
+    assert(carried === 1, `carried forward ${carried} times over two starts:\n${logs(id)}`);
+    const backup = allLogs(id).match(/backup in (\S+)/)?.[1];
+    assert(backup, `no backup named in the logs:\n${logs(id)}`);
+    docker("stop", "-t", "30", id);
+    const before = listing(state);
+    const back = attemptRun("upgrade-back", 60, ...volumes, from);
+    assert(
+      back.status !== 0 && back.out.includes("newer than this Orrery can open") && back.out.includes(backup),
+      `${from} on the carried store: ${back.out}`,
+    );
+    assert(listing(state) === before, `${from} changed the state volume while refusing it`);
+    return `${from} -> this image: store ${fromEpoch ?? "?"} -> ${epoch} carried forward once (backup ${backup}); credential, runs and sign-in kept; ${from} then refused it, unchanged`;
+  },
+
   async configRace() {
     // A config that appears between the entrypoint's missing-file check and its publication is
     // never replaced: a fixture `ln`, first on PATH, makes the entry the way an operator restoring
@@ -543,9 +725,14 @@ const CHECKS = {
 };
 
 let failed = 0;
+for (const name of [...skip, ...only])
+  if (!(name in CHECKS)) {
+    console.error(`smoke: no check named ${name}`);
+    process.exit(2);
+  }
 try {
   for (const [name, check] of Object.entries(CHECKS)) {
-    if (skip.has(name)) {
+    if (skip.has(name) || (only.size && !only.has(name))) {
       say(`- ${name}: skipped`);
       continue;
     }

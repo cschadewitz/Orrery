@@ -409,13 +409,33 @@ its signing job, both clean-runner jobs and that receipt job must have passed.
 
 **Tags.** A release candidate gets `X.Y.Z-rc.N` as soon as it is recorded. A final is pushed by
 digest only while it is a draft. When Release (publish final) publishes it, the tag job adds
-`X.Y.Z` to the recorded digest. Floating tags are #1866's. Version tags are never moved by this
-workflow: `registry.mjs tag` refuses a tag that already names other bytes and reads the tag back
-after writing it, and Release (server image) runs for one version one at a time. That is a
-check-then-PUT, not an atomic guarantee of the registry: GHCR has no tag lock this workflow
-sets, so another writer with write access to the package could still move a tag between the
-check and the PUT, or later. Treat a version tag as a convenience: the index digest in the
-release record is what the signature and attestations name, and what to pin and verify.
+`X.Y.Z` to the recorded digest. Version tags are never moved by this workflow: `registry.mjs tag`
+refuses a tag that already names other bytes and reads the tag back after writing it, and
+Release (server image) runs for one version one at a time. That is a check-then-PUT, not an
+atomic guarantee of the registry: GHCR has no tag lock this workflow sets, so another writer with
+write access to the package could still move a tag between the check and the PUT, or later.
+Treat a version tag as a convenience: the index digest in the release record is what the
+signature and attestations name, and what to pin and verify.
+
+**Floating tags (#1866)** follow the server rings. When Desktop feed (promote) takes the server
+channel's `stable` ring to 100% for a version, its `image-tags` job dispatches Release (image
+tags) (`release-image-tags.yml`, `packages: write`, from `main`) with its own run id as
+`promotion`. The dispatch authorizes nothing by itself: that workflow proves the promotion run
+(Desktop feed (promote) from `main`, run name `server RING VERSION 100%`, `promote` job
+successful), proves the published release's record with `release-image.sh check`, and then,
+at each registry write (after the registry reads that prepare it, immediately before the
+request that moves the tag, and again before any retry of that request), reads the live
+`rings.json` again with the feed's read-only key (`feed-reader` environment, as the watchdog
+does). It writes only while the server ring still offers exactly that version to everyone and
+the servers' stop switch is off, and refuses while the feed is paused. The check is just in
+time, not a transaction across the feed and the registry: a ring change that lands between the
+last read and the registry applying that one request is not seen, and the tag then stays until
+the ring's next promotion moves it forward. It moves `latest` and `X.Y` (finals only) to the
+recorded index; `preview` at 100% moves `preview`. `tools/docker/floating-tags.mjs` also
+refuses a move to an older version or to other bytes for the same version, so the run fails
+and no tag moves. A partial rollout, a halt, a ring that has moved on since the dispatch or the
+`internal` ring moves nothing. To retry a failed move, dispatch Release (image tags) with the
+ring, version and the same promotion run id (`dry_run` says what would move).
 
 **Optional while it incubates.** A release has the complete recorded image or none, like the
 Windows and linux-arm64 bundles. Release (publish final) publishes a final without an image

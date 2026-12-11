@@ -35,8 +35,8 @@
 #
 # After the build, the image itself is read back (its labels and
 # /usr/local/share/orrery-image/bundle.json, for each platform; a pushed image by its pushed
-# digest) and must say the trust, version, commit and platform the staged bundle says; only
-# then is the summary printed (and, under GitHub Actions, appended to the step summary).
+# digest) and must say the trust, version, commit, platform, protocol and store epoch the staged
+# bundle says; only then is the summary printed (and, under GitHub Actions, appended to the step summary).
 set -euo pipefail
 
 repo=$(cd "$(dirname "$0")/../.." && pwd)
@@ -190,7 +190,8 @@ build=(docker buildx build
   --tag "$tag"
   --iidfile "$scratch/iid"
   --metadata-file "$scratch/metadata.json")
-for name in ORRERY_VERSION ORRERY_REVISION SOURCE_DATE_EPOCH ORRERY_CREATED ORRERY_BUNDLE_TRUST; do
+for name in ORRERY_VERSION ORRERY_REVISION SOURCE_DATE_EPOCH ORRERY_CREATED ORRERY_BUNDLE_TRUST \
+    ORRERY_PROTOCOL ORRERY_STORE_EPOCH; do
   build+=(--build-arg "$name=$(value "$name")")
 done
 "${build[@]}" "${output[@]}" "${passed[@]}" "$repo" >&2
@@ -225,9 +226,10 @@ for wanted in ${platforms//,/ }; do
   probe=""
   case "$wanted" in linux/amd64) bundle_platform=linux-x64 ;; *) bundle_platform=linux-arm64 ;; esac
   python3 -I - "$scratch/bundle.json" "$scratch/labels.json" "$bundle_platform" \
-    "$(value ORRERY_BUNDLE_TRUST)" "$version" "$(value ORRERY_REVISION)" "$(value ORRERY_CREATED)" <<'PY' ||
+    "$(value ORRERY_BUNDLE_TRUST)" "$version" "$(value ORRERY_REVISION)" "$(value ORRERY_CREATED)" \
+    "$(value ORRERY_PROTOCOL)" "$(value ORRERY_STORE_EPOCH)" <<'PY' ||
 import json, sys
-record_path, labels_path, platform, trust, version, revision, created = sys.argv[1:]
+record_path, labels_path, platform, trust, version, revision, created, protocol, store_epoch = sys.argv[1:]
 record = json.load(open(record_path))
 labels = json.load(open(labels_path)) or {}
 expected = {
@@ -239,6 +241,8 @@ expected = {
     "label version": (labels.get("org.opencontainers.image.version"), version),
     "label revision": (labels.get("org.opencontainers.image.revision"), revision),
     "label created": (labels.get("org.opencontainers.image.created"), created),
+    "label protocol": (labels.get("io.github.cschadewitz.orrery.protocol"), protocol),
+    "label store-epoch": (labels.get("io.github.cschadewitz.orrery.store-epoch"), store_epoch),
 }
 wrong = [f"{name} is {found!r}, not {want!r}" for name, (found, want) in expected.items() if found != want]
 if wrong:

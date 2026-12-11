@@ -45,7 +45,11 @@ def sha256(data):
     return hashlib.sha256(data).hexdigest()
 
 
-def make_bundle(directory, platform="linux-x64", version=VERSION, sha=SHA, mtime=EPOCH, files=None):
+COMPATIBILITY = {"storeEpoch": "operator-journals-v4", "protocol": {"major": 2, "minor": 77}}
+
+
+def make_bundle(directory, platform="linux-x64", version=VERSION, sha=SHA, mtime=EPOCH, files=None,
+                compatibility=COMPATIBILITY):
     """An archive and manifest laid out as tools/deploy/server-bundle.py writes them."""
     stem = f"orrery-server-{version}-{platform}"
     files = files or {
@@ -68,6 +72,8 @@ def make_bundle(directory, platform="linux-x64", version=VERSION, sha=SHA, mtime
                 "platform": platform, "root": stem, "entry": "orrery-daemon.mjs",
                 "archive": {"name": archive.name, "sha256": sha256(archive.read_bytes()), "size": archive.stat().st_size},
                 "node": {"path": "runtime/bin/node", "version": "v24.22.3"}}
+    if compatibility is not None:
+        manifest["compatibility"] = compatibility
     (directory / f"{stem}.manifest.json").write_text(json.dumps(manifest, indent=2) + "\n")
     (directory / f"{stem}.manifest.json.sigstore.json").write_text("{}\n")
     return stem
@@ -219,7 +225,17 @@ class StageBundle(unittest.TestCase):
         self.assertEqual(stage.build_arguments(self.tmp, "signed"), {
             "ORRERY_VERSION": VERSION, "ORRERY_REVISION": SHA, "SOURCE_DATE_EPOCH": str(EPOCH),
             "ORRERY_CREATED": CREATED, "ORRERY_BUNDLE_TRUST": "signed",
+            "ORRERY_PROTOCOL": "2.77", "ORRERY_STORE_EPOCH": "operator-journals-v4",
             "ORRERY_PLATFORMS": "linux/arm64,linux/amd64"})
+
+    def test_the_protocol_and_store_epoch_labels_come_from_every_manifest(self):
+        make_bundle(self.tmp)
+        make_bundle(self.tmp, platform="linux-arm64", compatibility={**COMPATIBILITY, "storeEpoch": "other-v5"})
+        with self.assertRaisesRegex(stage.Refused, "disagree on protocol and store epoch"):
+            stage.build_arguments(self.tmp, "signed")
+        make_bundle(self.tmp, platform="linux-arm64", compatibility=None)
+        with self.assertRaisesRegex(stage.Refused, "linux-arm64 manifest does not record its protocol"):
+            stage.build_arguments(self.tmp, "signed")
 
     def test_bundles_that_disagree_are_refused(self):
         make_bundle(self.tmp)
@@ -545,7 +561,9 @@ class BuildImage(unittest.TestCase):
         self.record = {"trust": "unsigned-dev", "version": VERSION, "sourceSha": SHA, "platform": HOST[0]}
         self.labels = {"io.github.cschadewitz.orrery.bundle-trust": "unsigned-dev",
                        "org.opencontainers.image.version": VERSION, "org.opencontainers.image.revision": SHA,
-                       "org.opencontainers.image.created": CREATED}
+                       "org.opencontainers.image.created": CREATED,
+                       "io.github.cschadewitz.orrery.protocol": "2.77",
+                       "io.github.cschadewitz.orrery.store-epoch": "operator-journals-v4"}
         self.env = {**os.environ, "PATH": f"{bin_dir}{os.pathsep}{os.environ['PATH']}", "STUB_LOG": str(self.log),
                     "STUB_LOCAL": "1", "STUB_RECORD": str(self.tmp / "record.json"),
                     "STUB_LABELS": str(self.tmp / "labels.json")}
@@ -590,6 +608,8 @@ class BuildImage(unittest.TestCase):
         self.assertEqual(build[build.index("--file") + 1], str(REPO / "docker" / "server" / "Dockerfile"))
         self.assertEqual([build[i + 1] for i, a in enumerate(build) if a == "--platform"], [HOST[1]])
         self.assertIn("ORRERY_BUNDLE_TRUST=unsigned-dev", build)
+        self.assertIn("ORRERY_PROTOCOL=2.77", build)
+        self.assertIn("ORRERY_STORE_EPOCH=operator-journals-v4", build)
         self.assertEqual(build[-8:], ["--builder", "ci", "--no-cache", "-t", "extra:name", "--progress", "plain",
                                       str(REPO)])
         self.assertEqual([a for a in build if a == "--metadata-file"], ["--metadata-file"])
@@ -608,6 +628,11 @@ class BuildImage(unittest.TestCase):
         self.labels["io.github.cschadewitz.orrery.bundle-trust"] = "signed"
         result = self.build("--unsigned-dev", self.bundle)
         self.assertIn("label bundle-trust is 'signed'", result.stderr)
+        self.assertNotIn("Built", result.stdout)
+        self.labels["io.github.cschadewitz.orrery.bundle-trust"] = "unsigned-dev"
+        self.labels["io.github.cschadewitz.orrery.store-epoch"] = ""
+        result = self.build("--unsigned-dev", self.bundle)
+        self.assertIn("label store-epoch is ''", result.stderr)
         self.assertNotIn("Built", result.stdout)
 
     def test_a_pushed_image_is_read_back_by_its_pushed_digest(self):

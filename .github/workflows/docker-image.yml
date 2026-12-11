@@ -16,7 +16,8 @@
 #           compose file's checks (tools/docker/hardening-check.mjs), an SPDX SBOM with Syft and a
 #           Grype scan gated by tools/docker/scan-gate.mjs (fixable Critical or High in OS packages
 #           fails, unless docker/server/vulnerability-exceptions.json has an unexpired, reviewed
-#           exception), and a --no-cache rebuild that must give the same image id (the job fails
+#           exception), an upgrade from the previous minor's published image on the same volumes
+#           (#1866), and a --no-cache rebuild that must give the same image id (the job fails
 #           otherwise, after printing what differs). Container logs, the SBOM and
 #           the scan report are kept as run artifacts.
 #   published  weekly: the newest published image (ghcr.io/cschadewitz/orrery-server, #1865) is
@@ -361,7 +362,7 @@ jobs:
       fail-fast: false
       matrix: ${{ fromJSON(needs.plan.outputs.matrix) }}
     runs-on: ${{ matrix.runner }}
-    timeout-minutes: 30
+    timeout-minutes: 45
     env:
       TAG: ${{ inputs.image && format('{0}:build-{1}', inputs.image, matrix.arch) || 'orrery-server:ci' }}
       SIGNED: ${{ inputs.bundles != '' && inputs.bundles != null }}
@@ -445,6 +446,37 @@ jobs:
 
       - name: Smoke test
         run: node tools/docker/smoke.mjs --image "$TAG" --logs "$RUNNER_TEMP/logs/smoke"
+
+      # #1866: the newest published final of an earlier minor, then this image, on the same
+      # volumes (smoke.mjs's `upgrade` check). Read anonymously, as any user pulls it. Until such
+      # an image exists (the first is 0.10.0's, #1865) it says so and passes.
+      - name: Upgrade from the previous minor's published image
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          version=$(docker image inspect --format '{{ index .Config.Labels "org.opencontainers.image.version" }}' "$TAG")
+          line=$(echo "$version" | cut -d. -f1-2)
+          repository=${PUBLISHED_IMAGE#ghcr.io/}
+          token=$(curl -fsS "https://ghcr.io/token?scope=repository:$repository:pull" | jq -r .token) || token=""
+          from=""
+          for tag in $(gh api "repos/$REPO/releases?per_page=50" \
+            --jq '.[] | select((.draft or .prerelease) | not) | .tag_name' | sort -rV); do
+            earlier=$(echo "${tag#v}" | cut -d. -f1-2)
+            [ "$earlier" != "$line" ] && [ "$(printf '%s\n%s\n' "$earlier" "$line" | sort -V | head -n 1)" = "$earlier" ] || continue
+            status=$(curl -s -o /dev/null -w '%{http_code}' -I -H "Authorization: Bearer $token" \
+              -H 'Accept: application/vnd.oci.image.index.v1+json' \
+              "https://ghcr.io/v2/$repository/manifests/${tag#v}")
+            if [ "$status" = 200 ]; then from="$PUBLISHED_IMAGE:${tag#v}"; break; fi
+          done
+          if [ -z "$from" ]; then
+            echo "::notice::no published image of a minor before $line yet; the upgrade test starts with the first one"
+            echo "Upgrade test: no published image of a minor before $line yet; nothing to upgrade from." >> "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
+          docker pull --platform "linux/${{ matrix.arch }}" "$from"
+          node tools/docker/smoke.mjs --image "$TAG" --only upgrade --upgrade-from "$from" --logs "$RUNNER_TEMP/logs/upgrade"
 
       # GitHub's Ubuntu runners have AppArmor: the daemon runs under the shipped profile, as the
       # docs say to on such a host.
