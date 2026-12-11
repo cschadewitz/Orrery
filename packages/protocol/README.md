@@ -47,7 +47,7 @@ current handshake version. See [release history](../../CHANGELOG.md).
 | 2.153 | enrollment purposes on the remotes methods, behind the same flag: `purpose` (`delegation` or `dashboard`) and `expiresAt` on `remotes.enroll`, and a `purposes` record on `remotes.list` rows with each other purpose's enrollment state: credential id and expiry, never a token (#2011). No new method. Also the workspace proof, `POST /link/proof`: an uncredentialed request answered with a keyed value, so a daemon sends a credential it holds on another daemon only to the workspace that issued it |
 | 2.154 | the hub's fleet, behind the same flag: `dashboard.fleet` and its `fleet` packet (packet schema minor 2), answered only by a daemon whose configuration lists `dashboard.members`: each member's last overview, how fresh it is (`current`, `stale`, `never`, `refused`, `identity-changed`, `unsupported`, or `forbidden` for a restricted caller) and a fixed word saying why (#2012) |
 | 2.155 | the owner's dashboard methods, behind the same flag: `dashboard.status` and `dashboard.sessions.list` (`config.read`), and `dashboard.sessions.revoke` (`config.write`, absent on `--read-only`): the dashboard's listeners and URLs, its role and members, and the open browser sessions by a public id that is never the cookie. Not a browser session's. Landed after 2.158, so a client reads `hello.methods`, not the minor (#2017) |
-| 2.156 | approve-in-app sign-in, behind the same flag: `dashboard.signin.pending` (`config.read`), `dashboard.signin.approve` and `dashboard.signin.deny` (`config.write`, audited), and the browser's `POST /dashboard/api/signin` and `/dashboard/api/signin/wait` routes. A browser shows a short code; the owner approves it, and the daemon issues a read-only credential bound to that browser's session, never sending a token anywhere. Absent on `--read-only`; not a browser session's. Landed after 2.158, so a client reads `hello.methods`, not the minor (#2018) |
+| 2.156 | approve-in-app sign-in, behind the same flag: `dashboard.signin.pending` (`config.read`), `dashboard.signin.deny` (`config.write`, audited) and `dashboard.signin.approve` (`permissions.grant` and `config.write`, every grant it issues and an unrestricted scope, rechecked right before it issues; audited), and the browser's `POST /dashboard/api/signin` and `/dashboard/api/signin/wait` routes. A browser shows a short code; the owner approves it, and the daemon issues a read-only credential bound to that browser's session, never sending a token anywhere. Absent on `--read-only`; not a browser session's. Landed after 2.158, so a client reads `hello.methods`, not the minor (#2018) |
 | 2.157 | reserved in the dashboard's plan: a later write mode |
 | 2.158 | the rest of the hub, behind the same flag: an optional `daemon` on `dashboard.runs`, `dashboard.run`, `dashboard.attention` and `dashboard.agents`, which a hub answers by making that one read of that member, with `member` beside the packet (packet schema minor 3); and `fleet` invalidations with `daemon` on `dashboard.watch` (#2012) |
 
@@ -2028,7 +2028,7 @@ A person signs in to the dashboard without pasting a credential (#2018). The pag
 the code it gets; the daemon sets a pre-session cookie (`orrery-dash-pending`, or
 `__Host-orrery-dash-pending` on an https listener; `HttpOnly`, `SameSite=Strict`, 5 minutes) that
 names the request. The owner sees it with `dashboard.signin.pending` (`config.read`) or
-`orrery dashboard pending`, and approves it with `dashboard.signin.approve` (`config.write`) or
+`orrery dashboard pending`, and approves it with `dashboard.signin.approve` or
 `orrery dashboard approve <code>`. The page's next `signin/wait` gets a session cookie and who
 the session is.
 
@@ -2039,6 +2039,17 @@ the session is.
   and the audit record of the approval names the credential id only. The session made from it
   is a session like any other: `dashboard.sessions.list` lists it, `dashboard.sessions.revoke`
   ends it, and revoking the credential (`orrery auth revoke`) ends it and stops it signing in.
+- **Who may approve.** An approval hands a browser authority, so it is not an ordinary
+  configuration write. The approver needs `permissions.grant` (the grant that confers standing
+  authority, which only the owner preset holds) and `config.write`, an unrestricted scope, and
+  every grant of the preset it issues: an approval never hands out what the approver lacks. All
+  of it is read from the approver's credential as it is now, before the code is compared and
+  again right before the credential is minted; refused at either point (`AUTH_FORBIDDEN`, or
+  `AUTH_INVALID` for a credential revoked or expired meanwhile), nothing is issued, no wrong
+  answer is counted and the request keeps waiting. The issued credential ends no later than the
+  approver's own (the answer's `expiresAt` says when). A credential with `config.write` alone,
+  such as the zero-touch setup's, can see and deny requests but not approve one.
+  `dashboard.signin.deny` issues nothing and needs `config.write`.
 - **Only the browser that asked.** The code names the request to the owner; only the
   pre-session cookie claims it. A browser that learned the code and asks `signin/wait` without
   that cookie, or with its own, gets nothing of the approval.

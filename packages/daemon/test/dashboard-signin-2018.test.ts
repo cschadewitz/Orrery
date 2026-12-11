@@ -26,7 +26,17 @@ import {
   type DashboardSignInApproveResult,
 } from "@orrery/protocol";
 import { startDaemon, type DaemonHandle } from "@orrery/daemon";
-import { CredentialStore, MemoryAuditSink, OwnershipStore, type ResourceResolver } from "../src/auth/index.js";
+import {
+  CredentialStore,
+  MemoryAuditSink,
+  OwnershipStore,
+  PRESETS,
+  type Permission,
+  type Principal,
+  type ResourceResolver,
+  type ResourceScope,
+} from "../src/auth/index.js";
+import { dashboardSignInApprove, signInIssuer, type DashboardOwnerSource } from "../src/dashboard/owner.js";
 import { DASHBOARD_METHODS } from "../src/dashboard/methods.js";
 import { DashboardSignIns } from "../src/dashboard/signin.js";
 import { harness, type Harness } from "./security-harness.js";
@@ -493,6 +503,75 @@ describe("approve-in-app sign-in on a daemon that carries the dashboard and writ
     expect(DashboardSignInWaitSchema.parse((await wait(main, browser.cookie)).json).state).toBe("waiting");
     await send(main, "/dashboard/api/session", "DELETE", { ...pageHeaders(main), cookie });
   });
+
+  it("refuses a config writer that may not issue, minting nothing and leaving the request waiting", async () => {
+    const issue = async (principal: string, permissions: Permission[]) =>
+      (await h.credentials.issue({ principal, permissions, scope: { workflows: "*", runs: "all" } })).token;
+    const dashboardGrants = [...PRESETS.dashboard.permissions];
+    // The zero-touch setup's credential: config.read and config.write, nothing else.
+    const setup = await issue("setup", ["config.read", "config.write"]);
+    // Every grant the issued credential would hold, and config.write, but not permissions.grant.
+    const writer = await issue("writer", ["config.read", "config.write", ...dashboardGrants]);
+    // permissions.grant and config.write, but not host.telemetry.read, which `dashboard` grants.
+    const granter = await issue("granter", [
+      "permissions.grant",
+      "config.read",
+      "config.write",
+      ...dashboardGrants.filter((p) => p !== "host.telemetry.read"),
+    ]);
+    const browser = await asked(main);
+    const before = h.credentials.list().length;
+    const audited = h.audit.records.length;
+    for (const [token, who] of [
+      [setup, "setup"],
+      [writer, "writer"],
+      [granter, "granter"],
+    ] as const) {
+      const reply = await h.rpc(token, "dashboard.signin.approve", { code: browser.code });
+      expect(reply.body.error?.code, who).toBe("AUTH_FORBIDDEN");
+    }
+    // The first two fail the guard; the third the issuance rule, before the code is looked at.
+    const records = h.audit.records.slice(audited);
+    expect(records).toContainEqual(
+      expect.objectContaining({
+        event: "authz.denied",
+        operation: "dashboard.signin.approve",
+        reason: "missing-permission:permissions.grant",
+        actor: expect.objectContaining({ principal: "setup" }),
+      }),
+    );
+    expect(records).toContainEqual(
+      expect.objectContaining({
+        operation: "dashboard.signin.approve",
+        outcome: "failed",
+        actor: expect.objectContaining({ principal: "granter" }),
+      }),
+    );
+    // Nothing was minted, and the request still waits: no refusal counted as a wrong answer.
+    expect(h.credentials.list().length).toBe(before);
+    expect((await pending()).map((r) => r.code)).toContain(browser.code);
+    expect(DashboardSignInWaitSchema.parse((await wait(main, browser.cookie)).json).state).toBe("waiting");
+    // The granter may hand out what it holds itself: a `viewer` credential.
+    const viewer = DashboardSignInApproveResultSchema.parse(
+      await result(granter, "dashboard.signin.approve", { code: browser.code, preset: "viewer" }),
+    );
+    expect(viewer).toMatchObject({ approved: true, preset: "viewer" });
+    // The owner's approval of another browser succeeds, with the dashboard preset.
+    const other = await asked(main);
+    const approved = await approve(other.code);
+    expect(approved).toMatchObject({ approved: true, preset: "dashboard" });
+    expect(h.credentials.list().length).toBe(before + 2);
+  });
+
+  it("never issues a credential that outlives the approver's own", async () => {
+    const end = new Date(Date.now() + 2 * 24 * 3_600_000);
+    const brief = (await h.credentials.issue({ principal: "brief-owner", preset: "owner", expiresAt: end })).token;
+    const browser = await asked(main);
+    const approved = DashboardSignInApproveResultSchema.parse(
+      await result(brief, "dashboard.signin.approve", { code: browser.code }),
+    );
+    expect(approved).toMatchObject({ approved: true, expiresAt: end.toISOString() });
+  });
 });
 
 describe("where approve-in-app sign-in exists", () => {
@@ -546,6 +625,109 @@ describe("where approve-in-app sign-in exists", () => {
     expect((await call("dashboard.signin.pending")).result).toEqual({ requests: [] });
     expect((await call("dashboard.signin.approve", { code: "ABCD-EFGH" })).result).toEqual({ approved: false });
     expect((await call("dashboard.signin.deny", { code: "ABCD-EFGH" })).result).toEqual({ denied: false });
+  });
+});
+
+describe("who may approve a sign-in", () => {
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
+
+  /** A store that answers `principal` for every credential id. */
+  const holding = (principal: Partial<Principal>) =>
+    ({
+      credentials: {
+        current: (credentialId: string) => ({
+          ok: true,
+          principal: {
+            id: "approver",
+            kind: "credential",
+            credentialId,
+            permissions: new Set(PRESETS.owner.permissions),
+            scope: { workflows: "*", runs: "all" },
+            ...principal,
+          },
+        }),
+      },
+    }) as unknown as Pick<DashboardOwnerSource, "credentials">;
+  const approver = { principalId: "approver", credentialId: "c1" };
+
+  it("is the owner's grants: permissions.grant, config.write, an unrestricted scope and all it issues", () => {
+    expect(signInIssuer(holding({}), approver, "dashboard")).toEqual({});
+    const without = (p: Permission) => new Set(PRESETS.owner.permissions.filter((q) => q !== p));
+    for (const missing of ["permissions.grant", "config.write", "host.telemetry.read", "runs.read"] as const)
+      expect(() => signInIssuer(holding({ permissions: without(missing) }), approver, "dashboard"), missing).toThrow(
+        expect.objectContaining({ code: "AUTH_FORBIDDEN" }),
+      );
+    // host.telemetry.read is the dashboard preset's, not the viewer's.
+    expect(signInIssuer(holding({ permissions: without("host.telemetry.read") }), approver, "viewer")).toEqual({});
+    // A restricted scope holds no workspace grant, whatever its record says.
+    const restricted: ResourceScope[] = [
+      { workflows: ["one"], runs: "all" },
+      { workflows: "*", runs: "owned" },
+      { workflows: "*", runs: "all", plans: ["p"] },
+    ];
+    for (const scope of restricted)
+      expect(() => signInIssuer(holding({ scope }), approver, "viewer")).toThrow(
+        expect.objectContaining({ code: "AUTH_FORBIDDEN" }),
+      );
+    // Another principal's credential is not the approver's.
+    expect(() => signInIssuer(holding({ id: "someone-else" }), approver, "viewer")).toThrow(
+      expect.objectContaining({ code: "AUTH_FORBIDDEN" }),
+    );
+    expect(signInIssuer(holding({ expiresAt: "2027-01-01T00:00:00.000Z" }), approver, "viewer")).toEqual({
+      approverEnd: Date.parse("2027-01-01T00:00:00.000Z"),
+    });
+  });
+
+  it("is checked again right before the credential is minted, from the credential as it is then", async () => {
+    const credentials = new CredentialStore();
+    const owner = (await credentials.issue({ principal: "owner", preset: "owner" })).credential;
+    const table = new DashboardSignIns();
+    const started = table.start("main", undefined, undefined);
+    if (!started.ok) throw new Error("no request");
+    const source = { credentials, signIns: () => table } as unknown as DashboardOwnerSource;
+    const by = { principalId: "owner", credentialId: owner.id };
+
+    // Narrowed between the first check and the issue: refused, nothing minted, still waiting.
+    const real = credentials.current.bind(credentials);
+    let calls = 0;
+    const current = vi.spyOn(credentials, "current").mockImplementation((id) => {
+      const checked = real(id);
+      if (++calls < 2 || !checked.ok) return checked;
+      const permissions = new Set(checked.principal.permissions);
+      permissions.delete("permissions.grant");
+      return { ok: true, principal: { ...checked.principal, permissions } };
+    });
+    const issue = vi.spyOn(credentials, "issue");
+    await expect(dashboardSignInApprove(source, { code: started.request.code }, by)).rejects.toMatchObject({
+      code: "AUTH_FORBIDDEN",
+    });
+    expect(calls).toBe(2);
+    expect(issue).not.toHaveBeenCalled();
+    expect(table.waiting()).toEqual([started.request]);
+    expect(started.request).toMatchObject({ state: "waiting", wrong: 0 });
+    current.mockRestore();
+
+    // Revoked: refused before the code is looked at.
+    const answer = vi.spyOn(table, "answer");
+    await credentials.revoke(owner.id);
+    await expect(dashboardSignInApprove(source, { code: started.request.code }, by)).rejects.toMatchObject({
+      code: "AUTH_INVALID",
+    });
+    expect(answer).not.toHaveBeenCalled();
+    expect(issue).not.toHaveBeenCalled();
+
+    // An owner credential approves it.
+    const next = (await credentials.issue({ principal: "owner", preset: "owner" })).credential;
+    issue.mockClear();
+    const approved = await dashboardSignInApprove(
+      source,
+      { code: started.request.code },
+      { principalId: "owner", credentialId: next.id },
+    );
+    expect(approved).toMatchObject({ approved: true, preset: "dashboard" });
+    expect(issue).toHaveBeenCalledTimes(1);
   });
 });
 

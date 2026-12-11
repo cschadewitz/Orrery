@@ -9,9 +9,14 @@
  * is installed only on a daemon that writes (not `--read-only`), like every other write.
  *
  * Approve-in-app sign-in (#2018, protocol 2.156) adds `dashboard.signin.pending` (`config.read`),
- * and `dashboard.signin.approve` and `dashboard.signin.deny` (`config.write`, audited), over the
- * table of waiting browsers (`signin.ts`). All three exist only where the daemon writes, because
- * an approval issues a credential; none is in the browser allowlist.
+ * `dashboard.signin.deny` (`config.write`, audited) and `dashboard.signin.approve`
+ * (`permissions.grant` and `config.write`, audited), over the table of waiting browsers
+ * (`signin.ts`). All three exist only where the daemon writes, because an approval issues a
+ * credential; none is in the browser allowlist.
+ *
+ * An approval hands authority to a browser, so it is not an ordinary configuration write:
+ * `signInIssuer` decides who may make one, from the approver's credential as the file holds it
+ * now, before the code is looked at and again right before the credential is minted.
  *
  * What they show of a session is its public id (`DashboardSession.id`), never the cookie or its
  * hash: the table keys sessions by the hash, and the public id is drawn apart from both.
@@ -46,8 +51,10 @@ import {
   type DashboardStatusResult,
 } from "@orrery/protocol";
 import type { CredentialStore } from "../auth/credentials.js";
-import type { Authorizer, RequestMeta } from "../auth/guard.js";
-import type { MethodTable } from "../methods.js";
+import { authForbidden, authInvalid, authRequired } from "../auth/errors.js";
+import { principalOf, type Authorizer, type RequestMeta } from "../auth/guard.js";
+import { holds, isUnrestricted, PRESETS, type Permission } from "../auth/principal.js";
+import type { MethodContext, MethodTable } from "../methods.js";
 import type { DashboardEventStreams } from "./events.js";
 import { DASHBOARD_LISTENERS, type DashboardMount } from "./options.js";
 import type { DashboardSession, DashboardSessions } from "./sessions.js";
@@ -213,15 +220,75 @@ function browserPrincipal(listener: string): string {
     .replace(/[^A-Za-z0-9]/g, "x")}`;
 }
 
+/** Who is approving: the principal and the credential the call was authenticated with. */
+export interface SignInApprover {
+  readonly principalId: string;
+  readonly credentialId: string;
+}
+
+/**
+ * The grant an approval needs beyond `config.write`: `permissions.grant`, the grant that already
+ * confers standing authority (an `always` answer, a saved judged rule) and that only the owner
+ * preset holds. A credential issued with `--permission config.read --permission config.write`
+ * (the zero-touch setup's) or from any bounded preset lacks it.
+ */
+export const DASHBOARD_SIGNIN_ISSUER_PERMISSION: Permission = "permissions.grant";
+
+/**
+ * Whether `approver` may issue a `preset` credential now, read from its credential as the file
+ * holds it at this moment (so one revoked, expired or narrowed since the call began is refused),
+ * and the end the issued credential may not outlive. The rule:
+ *
+ * - it holds `permissions.grant` and `config.write`;
+ * - its scope is unrestricted (no workflow, run or plan restriction), since every preset an
+ *   approval issues is workspace-wide;
+ * - it holds every permission the issued preset grants: an approval never hands out a grant the
+ *   approver lacks;
+ * - the issued credential ends no later than the approver's own (`approverEnd`).
+ *
+ * Throws `AUTH_INVALID` when the credential no longer authenticates and `AUTH_FORBIDDEN` when it
+ * does not meet the rule.
+ */
+export function signInIssuer(
+  source: Pick<DashboardOwnerSource, "credentials">,
+  approver: SignInApprover,
+  preset: keyof typeof PRESETS,
+): { approverEnd?: number } {
+  const current = source.credentials.current(approver.credentialId);
+  if (!current.ok) throw authInvalid();
+  const principal = current.principal;
+  if (principal.id !== approver.principalId || principal.credentialId !== approver.credentialId) throw authForbidden();
+  const needed: readonly Permission[] = [
+    DASHBOARD_SIGNIN_ISSUER_PERMISSION,
+    "config.write",
+    ...PRESETS[preset].permissions,
+  ];
+  if (!isUnrestricted(principal.scope) || needed.some((permission) => !holds(principal, permission)))
+    throw authForbidden();
+  return principal.expiresAt !== undefined ? { approverEnd: Date.parse(principal.expiresAt) } : {};
+}
+
+/** The approver of a call, as the guard bound it. Only a credential may approve. */
+function approverOf(ctx: MethodContext): SignInApprover {
+  const principal = principalOf(ctx)?.principal;
+  if (!principal?.credentialId) throw authRequired();
+  return { principalId: principal.id, credentialId: principal.credentialId };
+}
+
 /**
  * Approve the waiting request `code` names (#2018): issue a fresh read-only credential for a
  * principal that names the browser, discard its token at once, and bind the credential to the
  * request, which the browser holding its pre-session cookie claims as a session. The answer and
  * the audit record carry the credential id only.
+ *
+ * `approver` must meet `signInIssuer` before the code is looked at (so a refused approver touches
+ * no request and learns nothing of the codes) and again right before the credential is minted;
+ * refused there, the request waits again and nothing is issued.
  */
 export async function dashboardSignInApprove(
   source: DashboardOwnerSource,
   params: DashboardSignInApproveParams,
+  approver: SignInApprover,
 ): Promise<DashboardSignInApproveResult> {
   const now = (source.now ?? Date.now)();
   // The end is checked before the code, so a mistyped date is not a wrong answer.
@@ -231,13 +298,17 @@ export async function dashboardSignInApprove(
     if (!(expiresAt > now + 60_000) || expiresAt > now + DASHBOARD_SIGNIN_CREDENTIAL_MAX_TTL_MS)
       throw new ProtocolFault("PROTOCOL_MESSAGE", "expiresAt must be at least a minute and at most 30 days away");
   }
+  const preset = params.preset ?? "dashboard";
+  signInIssuer(source, approver, preset);
   const table = source.signIns?.();
   const request = table?.answer(params.code, true);
   if (!table || !request) return { approved: false };
-  const preset = params.preset ?? "dashboard";
   let credentialId: string;
   let principal: string;
   try {
+    // Rechecked at issue, after the code matched: the approver's credential as it is now.
+    const { approverEnd } = signInIssuer(source, approver, preset);
+    if (approverEnd !== undefined && approverEnd < expiresAt) expiresAt = approverEnd;
     principal = browserPrincipal(request.listener);
     // The token is dropped here: nothing holds it after this statement.
     const { credential } = await source.credentials.issue({
@@ -294,7 +365,8 @@ export function dashboardOwnerMethods(source: DashboardOwnerSource, writes: bool
           },
           [DASHBOARD_SIGNIN_APPROVE_METHOD]: {
             params: DashboardSignInApproveParamsSchema,
-            handle: (params: DashboardSignInApproveParams) => dashboardSignInApprove(source, params),
+            handle: (params: DashboardSignInApproveParams, ctx: MethodContext) =>
+              dashboardSignInApprove(source, params, approverOf(ctx)),
           },
           [DASHBOARD_SIGNIN_DENY_METHOD]: {
             params: DashboardSignInDenyParamsSchema,

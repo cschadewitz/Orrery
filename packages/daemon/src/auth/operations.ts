@@ -116,8 +116,17 @@ export const OPERATIONS: Readonly<Record<string, OperationSpec>> = {
   // Approve-in-app sign-in (#2018): the waiting browsers, and approving (which issues a read-only
   // credential bound to that browser) or denying one. Never a browser session's; only on a
   // daemon that writes. The audit record of an approval names the credential id, never the code.
+  // An approval transfers authority, so it needs `permissions.grant` (the grant for conferring
+  // standing authority, which only the owner preset holds) as well as `config.write`; the handler
+  // also requires every grant it issues and rechecks all of it right before it mints
+  // (`signInIssuer` in dashboard/owner.ts). A denial issues nothing: `config.write` suffices.
   "dashboard.signin.pending": { permission: "config.read", resource: "none" },
-  "dashboard.signin.approve": { permission: "config.write", resource: "none", audit: "mutation" },
+  "dashboard.signin.approve": {
+    permission: "permissions.grant",
+    additionalPermissions: ["config.write"],
+    resource: "none",
+    audit: "mutation",
+  },
   "dashboard.signin.deny": { permission: "config.write", resource: "none", audit: "mutation" },
 
   // Authenticated production services retain current grant and exact-resource checks.

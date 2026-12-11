@@ -164,7 +164,7 @@ describe("orrery dashboard pending, approve and deny", () => {
     expect(lines).toEqual(["no browser is waiting to sign in"]);
   });
 
-  it("a local credential without config.write cannot approve", async () => {
+  it("a local credential without the owner's authority cannot approve", async () => {
     const { ask } = await serve("viewer");
     const browser = await ask();
     await expect(approveSignIn(ctx([]), browser.code)).rejects.toMatchObject({ code: "AUTH_FORBIDDEN" });
