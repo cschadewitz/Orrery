@@ -18,6 +18,7 @@ export {
   ORRERY_MEMORY_TOOLS,
 } from "./mcp-relay.js";
 export type { LocalMcpServer, LocalMcpTool, LocalMcpToolResult } from "./mcp-relay.js";
+export * from "./peer-tools.js";
 export * from "./owned-fs-gate.js";
 export * from "./secrets.js";
 export * from "./capability-use.js";

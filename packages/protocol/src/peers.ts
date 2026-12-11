@@ -1,0 +1,208 @@
+/**
+ * Peer collaboration on the wire (#1853, ADR 0013; incubating flag `peer-collaboration`): the views,
+ * method params and results, and the `peers.changed` notification the daemon will serve.
+ *
+ * **Not registered yet.** Pull request 0 fixes the shapes so the daemon (#377), the CLI and the app
+ * can be built against them; nothing here is in a method table, `NOTIFICATION_METHODS`,
+ * `hello.methods` or `PROTOCOL_VERSION`. Each method is registered by the pull request that serves
+ * it, with its protocol minor from the branch's reserved block (2.100 to 2.105, renumbered above
+ * `main` when the branch lands):
+ *
+ * - 2.100 (C1): `peers.participants.list`, `peers.messages.list`, `peers.messages.get` under
+ *   `runs.read` on the scope's root run, and `peers.changed`.
+ * - 2.101 (C4): `peers.messages.cancel` under `runs.control`, and the peer error codes on the wire.
+ * - 2.102 (B6, A6): the delegation bridge's methods and `peers.tool.call`, the shim's token-scoped
+ *   tool call (#1855).
+ * - 2.103 (B7): steer outcomes on views and events (#1854).
+ *
+ * Every method is answered only with the flag on; with it off they answer as unknown methods. A
+ * participant or message the caller may not see answers exactly as one that does not exist.
+ * Bodies appear only in `peers.messages.get`. A figure the daemon cannot know (a run driven by
+ * another process) is `null`, never 0.
+ */
+import { z } from "zod";
+// The node-free subpath, not the package root: the renderer bundles this package. See runs.ts.
+import {
+  PeerArtifactRefSchema,
+  PeerDeliveredViaSchema,
+  PeerDeliveryModeSchema,
+  PeerDeliveryStateSchema,
+  PeerCancelledBySchema,
+  PeerCloseReasonSchema,
+  PeerIntentSchema,
+  PeerMessageIdSchema,
+  PeerMessageKindSchema,
+  PeerParticipantIdSchema,
+  PeerParticipantStateSchema,
+  PeerPresenceSchema,
+  PeerPrioritySchema,
+  PeerToolNameSchema,
+  PeerUndeliverableReasonSchema,
+} from "@orrery/core/schemas";
+
+export const PEERS_PARTICIPANTS_LIST_METHOD = "peers.participants.list";
+export const PEERS_MESSAGES_LIST_METHOD = "peers.messages.list";
+export const PEERS_MESSAGES_GET_METHOD = "peers.messages.get";
+export const PEERS_MESSAGES_CANCEL_METHOD = "peers.messages.cancel";
+/** The shim's token-scoped tool call (#1855). Authenticated by a participant capability token only. */
+export const PEERS_TOOL_CALL_METHOD = "peers.tool.call";
+export const PEERS_CHANGED = "peers.changed";
+
+/** `runs.read` on the scope's root run. */
+export const PEER_READ_METHODS = [
+  PEERS_PARTICIPANTS_LIST_METHOD,
+  PEERS_MESSAGES_LIST_METHOD,
+  PEERS_MESSAGES_GET_METHOD,
+] as const;
+/** `runs.control` on the scope's root run; audited. */
+export const PEER_CONTROL_METHODS = [PEERS_MESSAGES_CANCEL_METHOD] as const;
+
+const RunId = z.string().trim().min(1).max(200);
+const Cursor = z.string().min(1).max(500);
+
+/** A participant as an operator sees it. No credentials, no message content, no agent session ids. */
+export const PeerParticipantViewSchema = z.object({
+  participantId: PeerParticipantIdSchema,
+  label: z.string(),
+  role: z.string().optional(),
+  groups: z.array(z.string()),
+  /** The run its step belongs to (the scope's root run or one under it), and its node. */
+  runId: z.string(),
+  nodeId: z.string(),
+  branchKey: z.string().optional(),
+  /** The current attempt's step run, for drill-down into step detail. */
+  stepRunId: z.string(),
+  generation: z.number().int().min(1),
+  deliveryMode: PeerDeliveryModeSchema,
+  presence: PeerPresenceSchema,
+  state: PeerParticipantStateSchema,
+  closeReason: PeerCloseReasonSchema.optional(),
+  /** Its node accepts steer messages (#1854). */
+  steer: z.boolean(),
+  /** Mirrored from a delegated remote run: the remote daemon's workspace. */
+  bridgedFrom: z.object({ workspaceId: z.string() }).optional(),
+  /** Live deliveries queued for it. `null`: this daemon cannot know. */
+  queueDepth: z.number().int().min(0).nullable(),
+  /** The oldest pending delivery's admission time. `null`: unknown; absent: none pending. */
+  oldestPendingAt: z.string().nullable().optional(),
+  lastReceivedAt: z.string().optional(),
+});
+export type PeerParticipantView = z.infer<typeof PeerParticipantViewSchema>;
+
+/** One recipient's delivery as an operator sees it. */
+export const PeerDeliveryViewSchema = z.object({
+  recipient: PeerParticipantIdSchema,
+  seq: z.number().int().min(0),
+  state: PeerDeliveryStateSchema,
+  attempts: z.number().int().min(0),
+  receivedVia: PeerDeliveredViaSchema.optional(),
+  redelivery: z.boolean().optional(),
+  undeliverableReason: PeerUndeliverableReasonSchema.optional(),
+  cancelledBy: PeerCancelledBySchema.optional(),
+  updatedAt: z.string(),
+});
+export type PeerDeliveryView = z.infer<typeof PeerDeliveryViewSchema>;
+
+/** A message's metadata and per-recipient state. Never its body. */
+export const PeerMessageSummaryViewSchema = z.object({
+  messageId: PeerMessageIdSchema,
+  sender: z.object({ participantId: PeerParticipantIdSchema, generation: z.number().int().min(1) }),
+  kind: PeerMessageKindSchema,
+  priority: PeerPrioritySchema,
+  intent: PeerIntentSchema,
+  inReplyTo: PeerMessageIdSchema.optional(),
+  threadId: PeerMessageIdSchema.optional(),
+  createdAt: z.string(),
+  expiresAt: z.string(),
+  bodyBytes: z.number().int().min(0),
+  artifactRefCount: z.number().int().min(0),
+  /** A remote sender's message not yet admitted at the scope's home (the delegation bridge). */
+  forwarding: z.boolean().optional(),
+  group: z.string(),
+  deliveries: z.array(PeerDeliveryViewSchema).min(1),
+});
+export type PeerMessageSummaryView = z.infer<typeof PeerMessageSummaryViewSchema>;
+
+/** One message with its body and only the artifact references the caller may read. */
+export const PeerMessageViewSchema = PeerMessageSummaryViewSchema.extend({
+  body: z.string(),
+  artifactRefs: z.array(PeerArtifactRefSchema),
+});
+export type PeerMessageView = z.infer<typeof PeerMessageViewSchema>;
+
+export const PeersParticipantsListParamsSchema = z.object({ runId: RunId }).strict();
+export const PeersParticipantsListResultSchema = z.object({
+  participants: z.array(PeerParticipantViewSchema),
+  /** When the daemon read them; presence is as of this moment. */
+  observedAt: z.string(),
+});
+
+export const PeersMessagesListParamsSchema = z
+  .object({
+    runId: RunId,
+    /** Messages it sent or is a recipient of. */
+    participantId: PeerParticipantIdSchema.optional(),
+    /** Messages with at least one delivery in this state. */
+    state: PeerDeliveryStateSchema.optional(),
+    cursor: Cursor.optional(),
+    limit: z.number().int().min(1).max(200).optional(),
+  })
+  .strict();
+export const PeersMessagesListResultSchema = z.object({
+  messages: z.array(PeerMessageSummaryViewSchema),
+  nextCursor: Cursor.optional(),
+});
+
+export const PeersMessagesGetParamsSchema = z.object({ runId: RunId, messageId: PeerMessageIdSchema }).strict();
+export const PeersMessagesGetResultSchema = z.object({ message: PeerMessageViewSchema });
+
+export const PeersMessagesCancelParamsSchema = z.object({ runId: RunId, messageId: PeerMessageIdSchema }).strict();
+export const PeersMessagesCancelResultSchema = z.object({
+  /** The message after the cancel: deliveries cancelled, or already past receipt. */
+  message: PeerMessageSummaryViewSchema,
+});
+
+/**
+ * `peers.tool.call` (#1855): one peer tool call from the `orrery peers-mcp` shim. Authenticated by
+ * the participant capability token alone, which the daemon refuses on every other method. The
+ * token names the participant; nothing in the params does.
+ */
+export const PeersToolCallParamsSchema = z
+  .object({
+    tool: PeerToolNameSchema,
+    /** The shim's id for the call: derives the idempotency key `peer_send` uses when none is given. */
+    callId: z.string().min(1).max(200),
+    /** Checked by the tool's own schema (`PEER_TOOL_ARGS`) at the daemon. */
+    arguments: z.record(z.string(), z.unknown()),
+  })
+  .strict();
+export const PeersToolCallResultSchema = z.object({
+  /** The tool result as JSON text, or the fixed refusal text. */
+  text: z.string(),
+  isError: z.boolean(),
+});
+
+/**
+ * `peers.changed`: a scoped invalidation, like `plan.changed`. Something about the run's peers
+ * changed; a holder re-reads. Sent only to a subscriber that can read the run. Names no participant
+ * or message.
+ */
+export const PeersChangedParamsSchema = z.object({
+  subscriptionId: z.string(),
+  /** The scope's root run. */
+  runId: z.string(),
+  /** The mailbox journal's sequence number behind this frame. Not a run cursor. */
+  seq: z.number().int().nonnegative(),
+});
+
+export type PeersParticipantsListParams = z.infer<typeof PeersParticipantsListParamsSchema>;
+export type PeersParticipantsListResult = z.infer<typeof PeersParticipantsListResultSchema>;
+export type PeersMessagesListParams = z.infer<typeof PeersMessagesListParamsSchema>;
+export type PeersMessagesListResult = z.infer<typeof PeersMessagesListResultSchema>;
+export type PeersMessagesGetParams = z.infer<typeof PeersMessagesGetParamsSchema>;
+export type PeersMessagesGetResult = z.infer<typeof PeersMessagesGetResultSchema>;
+export type PeersMessagesCancelParams = z.infer<typeof PeersMessagesCancelParamsSchema>;
+export type PeersMessagesCancelResult = z.infer<typeof PeersMessagesCancelResultSchema>;
+export type PeersToolCallParams = z.infer<typeof PeersToolCallParamsSchema>;
+export type PeersToolCallResult = z.infer<typeof PeersToolCallResultSchema>;
+export type PeersChangedParams = z.infer<typeof PeersChangedParamsSchema>;

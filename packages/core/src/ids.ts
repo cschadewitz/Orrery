@@ -49,7 +49,12 @@ export type IdPrefix =
   | "dec" // Decision
   | "pev" // Plan journal event
   | "mem" // Memory entry
-  | "mev"; // Memory journal event
+  | "mev" // Memory journal event
+  | "psc" // Peer collaboration scope (ADR 0013)
+  | "ppt" // Peer participant
+  | "msg" // Peer message
+  | "pcl" // Peer delivery claim
+  | "ptk"; // Peer participant capability token
 
 export function newId(prefix: IdPrefix, now?: number): string {
   return `${prefix}_${ulid(now)}`;
