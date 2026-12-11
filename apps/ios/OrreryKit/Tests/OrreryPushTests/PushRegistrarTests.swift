@@ -314,8 +314,9 @@ final class AlertsStepTests: XCTestCase {
     }
 
     /// iOS draws a remote alert from Localizable.strings, filling loc-args into `%@` only: it applies
-    /// no .stringsdict plural rules (a plural entry was drawn as "@things@"). So the key lives in
-    /// Localizable.strings, its words suit any count, and no .stringsdict shadows it.
+    /// no .stringsdict plural rules (a plural entry was drawn as "@things@"). So both keys live in
+    /// Localizable.strings, the waiting words suit any count, the failure words take no argument at
+    /// all (the daemon sends none), and no .stringsdict shadows either.
     func testTheAlertWordsArePlainAndTakeOnlyTheCount() throws {
         let root = URL(fileURLWithPath: #filePath)
             .deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
@@ -324,20 +325,28 @@ final class AlertsStepTests: XCTestCase {
             PropertyListSerialization.propertyList(
                 from: Data(contentsOf: lproj.appendingPathComponent("Localizable.strings")), options: [], format: nil)
                 as? [String: String])
-        XCTAssertEqual(Array(plist.keys), [AttentionAlertTemplate.locKey])
+        XCTAssertEqual(Set(plist.keys), Set(AttentionAlertTemplate.locKeys))
         let words = try XCTUnwrap(plist[AttentionAlertTemplate.locKey])
         XCTAssertEqual(words, "Waiting in Orrery: %@")
         XCTAssertEqual(words.components(separatedBy: "%").count, 2, "exactly one placeholder")
-        for count in ["0", "1", "3", "999999"] {
+        for count in ["1", "3", "999999"] {
             XCTAssertEqual(words.replacingOccurrences(of: "%@", with: count), "Waiting in Orrery: \(count)")
         }
         XCTAssertFalse(words.contains("!"))
+        let failed = try XCTUnwrap(plist[AttentionAlertTemplate.failedLocKey])
+        XCTAssertEqual(failed, "A run failed in Orrery")
+        XCTAssertFalse(failed.contains("%"), "the failure alert has no argument to fill")
+        XCTAssertFalse(failed.contains("@"))
+        XCTAssertFalse(failed.contains("!"))
+        XCTAssertFalse(failed.contains(where: \.isNumber), "a failure never announces a count")
         let stringsdicts = try FileManager.default.contentsOfDirectory(atPath: lproj.path).filter { $0.hasSuffix(".stringsdict") }
         for name in stringsdicts {
             let dict = try XCTUnwrap(
                 PropertyListSerialization.propertyList(
                     from: Data(contentsOf: lproj.appendingPathComponent(name)), options: [], format: nil) as? [String: Any])
-            XCTAssertNil(dict[AttentionAlertTemplate.locKey], "\(name) would shadow the alert words with rules iOS does not apply")
+            for key in AttentionAlertTemplate.locKeys {
+                XCTAssertNil(dict[key], "\(name) would shadow the \(key) words with rules iOS does not apply")
+            }
         }
     }
 }

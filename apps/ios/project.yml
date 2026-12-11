@@ -9,8 +9,8 @@
 # Push (#475): App/OrreryCompanion.entitlements grants `aps-environment` `development`. A
 # distribution profile (TestFlight, App Store) re-signs it as `production`; the app reads which one
 # it got from its embedded profile (OrreryPush/PushEnvironment.swift) and registers its token for
-# that environment. Push/attention-waiting.apns is the alert the simulator test sends with
-# `xcrun simctl push`.
+# that environment. Push/attention-waiting.apns and Push/attention-failed.apns are the alerts the
+# simulator tests send with `xcrun simctl push`.
 name: OrreryCompanion
 
 options:

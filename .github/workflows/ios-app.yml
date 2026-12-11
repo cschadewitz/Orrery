@@ -1,9 +1,9 @@
 # Builds the iPhone app (#473) from apps/ios/project.yml and runs its tests on a simulator: the
 # app's unit tests, then XCUITest opening every screen with the shared fixtures at the default
 # and the largest accessibility text size, with Xcode's accessibility audit on each. Every
-# screenshot is kept as an XCTest attachment. Then the attention alert (#475): `xcrun simctl push`
-# sends apps/ios/Push/attention-waiting.apns while XCUITest checks its words and that a tap opens
-# Attention.
+# screenshot is kept as an XCTest attachment. Then the attention alerts (#475): `xcrun simctl push`
+# sends apps/ios/Push/attention-waiting.apns, then attention-failed.apns, while XCUITest checks each
+# one's words and that a tap opens Attention.
 #
 # Every run checks the result bundle with scripts/xcresult-evidence.py (both text sizes and every
 # audit ran) and uploads that evidence. Run it by hand with `record` to export the screenshots as
@@ -98,10 +98,9 @@ jobs:
             -resultBundlePath "$RUNNER_TEMP/OrreryCompanion.xcresult" \
             CODE_SIGNING_ALLOWED=NO
 
-      - name: Attention alert on the simulator (simctl push)
+      - name: Attention alerts on the simulator (simctl push)
         env:
           BUNDLE_ID: com.schadewitz.orrery.companion
-          PAYLOAD: Push/attention-waiting.apns
         run: |
           set -o pipefail
           UDID=$(xcrun simctl list devices available --json | python3 -c '
@@ -114,21 +113,40 @@ jobs:
                           print(device["udid"]); sys.exit(0)
           sys.exit(1)')
           xcrun simctl boot "$UDID" 2>/dev/null || true
-          # Keep sending: an alert sent before the test allowed notifications is dropped.
-          ( for _ in $(seq 1 120); do
-              xcrun simctl push "$UDID" "$BUNDLE_ID" "$PAYLOAD" >/dev/null 2>&1 || true
-              sleep 2
-            done ) &
-          PUSHER=$!
-          trap 'kill "$PUSHER" 2>/dev/null || true' EXIT
-          TEST_RUNNER_ORRERY_SIMCTL_PUSH=1 xcodebuild test-without-building \
-            -project OrreryCompanion.xcodeproj \
-            -scheme "Orrery Companion" \
-            -destination "id=${UDID}" \
-            -derivedDataPath "$RUNNER_TEMP/DerivedData" \
-            -only-testing:OrreryCompanionUITests/PushNotificationTests \
-            -resultBundlePath "$RUNNER_TEMP/OrreryCompanionPush.xcresult" \
-            CODE_SIGNING_ALLOWED=NO
+          PUSHER=
+          trap 'if [ -n "$PUSHER" ]; then kill "$PUSHER" 2>/dev/null || true; fi' EXIT
+          # One payload at a time, each with the one test that waits for it (the other skips).
+          for PAYLOAD in attention-waiting attention-failed; do
+            case "$PAYLOAD" in
+              attention-waiting) TEST=testAttentionAlertIsLocalizedAndOpensAttention ;;
+              attention-failed) TEST=testFailureAlertIsLocalizedAndOpensAttention ;;
+            esac
+            # Keep sending: an alert sent before the test allowed notifications is dropped.
+            ( for _ in $(seq 1 120); do
+                xcrun simctl push "$UDID" "$BUNDLE_ID" "Push/$PAYLOAD.apns" >/dev/null 2>&1 || true
+                sleep 2
+              done ) &
+            PUSHER=$!
+            TEST_RUNNER_ORRERY_SIMCTL_PUSH="$PAYLOAD" xcodebuild test-without-building \
+              -project OrreryCompanion.xcodeproj \
+              -scheme "Orrery Companion" \
+              -destination "id=${UDID}" \
+              -derivedDataPath "$RUNNER_TEMP/DerivedData" \
+              -only-testing:"OrreryCompanionUITests/PushNotificationTests/$TEST" \
+              -resultBundlePath "$RUNNER_TEMP/OrreryCompanionPush-$PAYLOAD.xcresult" \
+              CODE_SIGNING_ALLOWED=NO
+            # A skipped test also exits 0: require that the one test ran and passed.
+            xcrun xcresulttool get test-results summary \
+              --path "$RUNNER_TEMP/OrreryCompanionPush-$PAYLOAD.xcresult" | python3 -c '
+          import json, sys
+          s = json.load(sys.stdin)
+          counts = {k: s.get(k) for k in ("passedTests", "failedTests", "skippedTests")}
+          print(counts)
+          sys.exit(0 if counts == {"passedTests": 1, "failedTests": 0, "skippedTests": 0} else 1)'
+            kill "$PUSHER" 2>/dev/null || true
+            wait "$PUSHER" 2>/dev/null || true
+            PUSHER=
+          done
 
       # Proof of what ran, from the result bundle: every test case with its result and counts,
       # each screen at both text sizes, and each screen's accessibility audit (the `audit-*`
@@ -180,5 +198,5 @@ jobs:
           name: ios-app-xcresult
           path: |
             ${{ runner.temp }}/OrreryCompanion.xcresult
-            ${{ runner.temp }}/OrreryCompanionPush.xcresult
+            ${{ runner.temp }}/OrreryCompanionPush-*.xcresult
           if-no-files-found: ignore

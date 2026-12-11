@@ -20,7 +20,7 @@ apps/ios/
   App/                         the app shell: picks a data source, hands snapshots to OrreryUI
   AppTests/                    unit tests hosted in the app (bundled fixtures, launch routing)
   AppUITests/                  XCUITest: every screen, two text sizes, accessibility audit, the alert
-  Push/attention-waiting.apns  the attention alert the simulator test sends with `simctl push`
+  Push/attention-*.apns       the attention alerts (waiting, failed) the simulator tests send with `simctl push`
   OrreryKit/
     Package.swift              swift-tools-version 6.0; iOS 18, macOS 15; builds on Linux
     Sources/OrreryWire/        Codable models mirroring mobile.ts, and the strict decoder
@@ -106,13 +106,14 @@ apps/ios/
   `CredentialRenewer` renews past half life with a signature over `orrery-mobile-renew-v1`.
   `CompanionLifecycle` decides Pairing or reading, and forgets the credential, the key and the
   cache when a session ends revoked or expired.
-- **OrreryPush** (#475) reads a notification against the one template the daemon sends
-  (`MobilePushPayloadSchema` in `packages/protocol/src/mobile-push.ts`): every member it names
+- **OrreryPush** (#475) reads a notification against the two templates the daemon sends
+  (`MobilePushPayloadSchema` in `packages/protocol/src/mobile-push.ts`): every member one names
   with exactly its value or shape, other members ignored, nothing from it shown. iOS words the
-  alert from `App/en.lproj/Localizable.strings` (`ATTENTION_WAITING`, the count as its `%@`; iOS
-  applies no `.stringsdict` plural rules to a remote alert, so the words suit any count). A tap is
-  untrusted: whatever its hint `h`, it opens Attention after at most one authenticated
-  `mobile.attention` read (`SessionDriver.attentionAlertTapped`), and none when a read is due,
+  alert from `App/en.lproj/Localizable.strings`: `ATTENTION_WAITING`, the count (one or more, and
+  the badge) as its `%@`, or the count-free `ATTENTION_FAILED` (no argument, badge 0) when a run
+  failed and nothing waits. iOS applies no `.stringsdict` plural rules to a remote alert, so the
+  words suit any count. A tap on either is untrusted: whatever its hint `h`, it opens Attention
+  after at most one authenticated `mobile.attention` read (`SessionDriver.attentionAlertTapped`), and none when a read is due,
   in flight or under two seconds old. The hint is never sent, shown or logged. The badge is the
   daemon's `waiting` count from that read, and 0 when unpaired. `PushRegistrar` sends
   `mobile.pushRegister { token, environment, topic }` after pairing once alerts are allowed, on a
@@ -190,10 +191,12 @@ XcodeGen, generates the project and runs `xcodebuild test` on a pinned simulator
   audit check. The default size runs every check but Dynamic Type: that check enlarges text in
   place and reports any text the larger layout pushes under the tab bar as unsupported, so it
   is proven by the largest-size launch instead.
-- Then the attention alert: a second step boots the same simulator, sends
-  `Push/attention-waiting.apns` with `xcrun simctl push` every two seconds, and runs
-  `PushNotificationTests` alone (skipped elsewhere): the alert reads "Waiting in Orrery: 3",
-  shows neither the key nor the hint, and a tap opens Attention from Runs.
+- Then the attention alerts: a second step boots the same simulator and, for each of
+  `Push/attention-waiting.apns` and `Push/attention-failed.apns`, sends it with
+  `xcrun simctl push` every two seconds and runs its one `PushNotificationTests` case alone
+  (skipped elsewhere), requiring that it ran and passed. The waiting alert reads
+  "Waiting in Orrery: 3", the failure alert "A run failed in Orrery"; neither shows its key or
+  hint, and a tap on either opens Attention from Runs.
 
 Run that workflow by hand with `record` checked to export every screenshot from the result
 bundle and upload them as the `ios-snapshots-…` artifact. The screenshots are references for
