@@ -178,7 +178,9 @@ if [[ -n "$previous" ]]; then
   say "upgrade: starting $image on the same volumes"
   if ! up "$new_dir" "$image"; then
     docker logs orrery 2>&1 | tail -n 40 >&2
-    docker logs orrery 2>&1 | grep -q CARRYOVER_REQUIRED || fail "the new image did not start on the previous image's volumes"
+    # Read whole before matching: under pipefail, `| grep -q` can fail the pipeline when grep
+    # exits at the first match and the writer gets SIGPIPE.
+    grep -qF CARRYOVER_REQUIRED <<<"$(docker logs orrery 2>&1)" || fail "the new image did not start on the previous image's volumes"
     # The guide's carryover, once.
     dc "$new_dir" "$image" stop orrery >&2
     dc "$new_dir" "$image" run --rm --no-deps orrery orrery store carry-forward >&2
@@ -195,7 +197,8 @@ if [[ -n "$previous" ]]; then
   first=$(head -n1 <<<"$before_runs" | awk '{print $1}')
   grep -qF "$first" <<<"$after_runs" || fail "the demo's run ($first) is not listed after the upgrade"
   greets "$before_token"
-  docker exec orrery orrery auth list | grep -q accept-before || fail "the credential issued before the upgrade is gone"
+  credentials=$(docker exec orrery orrery auth list) || fail "auth list failed after the upgrade"
+  grep -qF accept-before <<<"$credentials" || fail "the credential issued before the upgrade is gone"
   passed upgrade "from $previous: credential and demo run kept; carryover $carryover"
 else
   say "start: $image"
