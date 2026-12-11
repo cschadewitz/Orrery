@@ -165,6 +165,9 @@ describe("GitHub read client", () => {
     const primary = await failure(c.authenticatedUser());
     expect(primary.kind).toBe("rate-limited");
     expect(primary.retryAt).toBe(c.rate!.resetAt);
+    // The budget stays spent until its window resets; the next answered request starts a new one.
+    gh.advanceClock(c.rate!.resetAt - gh.now() + 1_000);
+    await c.authenticatedUser();
 
     gh.fail({ path: "/user", status: 429 });
     expect((await failure(c.authenticatedUser())).kind).toBe("rate-limited");
@@ -179,7 +182,7 @@ describe("GitHub read client", () => {
     const revoked = await failure(c.authenticatedUser());
     expect(revoked).toMatchObject({ kind: "unauthorized", retryable: false });
     expect(revoked.message).not.toContain("t-source");
-    expect(gh.requests.filter((r) => r.path === "/user")).toHaveLength(7);
+    expect(gh.requests.filter((r) => r.path === "/user")).toHaveLength(8);
   });
 
   it("records the rate budget the provider reports", async () => {
