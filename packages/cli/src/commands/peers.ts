@@ -234,7 +234,7 @@ export async function peersCommand(ctx: CommandContext, url: string): Promise<nu
       const call = await connect(ctx, url);
       const result = PeersParticipantsListResultSchema.parse(await call(PEERS_PARTICIPANTS_LIST_METHOD, { runId }));
       if (json) ctx.out(JSON.stringify(result, null, 2));
-      else if (!result.participants.length) ctx.out(`no peer participants in ${runId}'s run tree`);
+      else if (!result.participants.length) ctx.out(`no peer participants in ${terminalText(runId)}'s run tree`);
       else {
         ctx.out(`as of ${result.observedAt}:`);
         for (const participant of result.participants) ctx.out(participantLine(participant));
