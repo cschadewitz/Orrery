@@ -142,6 +142,7 @@ import {
 import type { RemotesModel } from "./delegation/remotes-model.js";
 import type { MemoryModel } from "./memory-model.js";
 import type { CoordinatorModel } from "./coordinator-model.js";
+import type { DraftInstance } from "./workflow-drafts.js";
 import type { TriggersModel } from "./triggers-model.js";
 import type { TriggersControl } from "./triggers-control.js";
 import type { IntakeModel } from "./intake-model.js";
@@ -378,6 +379,13 @@ export interface MethodContext {
    * `PROTOCOL_WINDOW`; a test sets it to stand a daemon one major ahead of its clients.
    */
   protocolWindow?: ProtocolWindow;
+  /**
+   * Set only by the daemon's coordinator execution path (`startDaemon`), never from a request: for a
+   * workflow draft call covered by a draft's approval (#1891), the check the draft service asks at
+   * the effect boundary, inside the draft's lock, with the caller's draft as it is then
+   * (`DraftCaller.instance`). It throws to refuse.
+   */
+  coordinatorDraftInstance?: ((draft: DraftInstance | undefined) => void) | undefined;
   /** Guard-owned current workspace authority, rechecked after reads and under the config writer lock. */
   configurationAuthority?: (write: boolean, read?: boolean, grant?: boolean) => Promise<void>;
   /** Internal authenticated mount; never a collector constructed by the method table. */

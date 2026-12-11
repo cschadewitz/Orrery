@@ -75,6 +75,19 @@
  * credential is not in the journal) and lapses at its `executeBy`; and a settled action whose call
  * still shows `waiting` gets its result. The coordinator never answers a permission ask.
  *
+ * Workflow drafts (#1891) take one approval per draft. An executed, ok `create_workflow_draft` or
+ * `open_workflow_draft` whose receipt names the approver's own draft (`draftReceipt`) covers that
+ * draft in this thread: the service reads it from the journal at each call (`draftGrant`, the
+ * latest such action for the workflow, decided by the thread's owner, with no later executed
+ * discard of it) and hands it to the gateway, which makes the call as the person with a check the
+ * draft service asks at the effect boundary, inside the draft's lock: the turn is still running
+ * (`withheld`), no draft action of the workflow has started since the approval was read (counted
+ * in `draftEpochs` before each such action's `action.started`), the person may still act, and the
+ * draft is still the approved one. Such a call is journaled like a read, with `coveredBy` on its
+ * `tool.result`; once it passed its check, it is journaled as it came out even if the turn ended
+ * meanwhile (the turn's end waits for it), and its delivery is checked against the person's
+ * authority to act (`CoordinatorGateway.holds` with `act`).
+ *
  * Summaries (#1906): once the messages a thread has not summarized hold `coordinator.summaryAfterChars`
  * characters, the turn that crossed it ends by asking the same session's model for a summary of the
  * conversation so far, after the answer is journaled and before `turn.finished`. Nothing is
@@ -125,6 +138,7 @@ import {
 } from "@orrery/core";
 import {
   COORDINATOR_THREAD_NOT_FOUND,
+  OPERATOR_TOOLS,
   type CoordinatorActionsDecideResult,
   type CoordinatorToolsCallResult,
   type CoordinatorUpdateItem,
@@ -145,6 +159,8 @@ import {
   coordinatorDigest,
   coordinatorIdempotencyKey,
   errorCode,
+  parseDraftReceipt,
+  type CoordinatorDraftGrant,
   type CoordinatorGateway,
   type GatedCall,
   type GatewayAnswer,
@@ -319,6 +335,11 @@ export class CoordinatorService implements CoordinatorModel {
   private readonly live = new Map<string, Live>();
   /** Serializes every action write of a thread: decisions, calls, expiry, close. */
   private readonly actionLocks = new Map<string, Promise<unknown>>();
+  /**
+   * How many draft actions (create, open, discard) have been started per thread and workflow
+   * (#1891): a covered call whose count changed since it read its approval is refused at its effect.
+   */
+  private readonly draftEpochs = new Map<string, number>();
   private sweeper: ReturnType<typeof setInterval> | undefined;
   private closed = false;
   private sweepTimer: ReturnType<typeof setInterval> | undefined;
@@ -934,15 +955,62 @@ export class CoordinatorService implements CoordinatorModel {
     });
     this.queue(live, turn, { kind: "tool", callId, tool });
     turn.outstanding.set(callId, {});
-    const answered: GatewayAnswer | GatedCall = await this.options.gateway.call(turn.actor, tool, args, {
-      threadId: live.threadId,
-      turnId: turn.id,
-      callId,
-      agentId: config?.agent,
-      live: () => this.withheld(live, turn, binding) === undefined,
-    });
+    // Why the call must not be made, or answered, now: its turn or session ended, or the turn's end
+    // took it. Synchronous; asked before the call is made and, for a covered draft call, again at its
+    // effect boundary.
+    const stopped = (): string | undefined =>
+      this.withheld(live, turn, binding) ?? (turn.outstanding.has(callId) ? undefined : "turn-ended");
+    // A covered draft call (#1891) once its last check passed: its result, whatever it is, is
+    // journaled as it came out, and the turn's end waits for that rather than calling it unanswered.
+    let effect: ((landed: boolean) => void) | undefined;
+    const begin = () => {
+      const entry = turn.outstanding.get(callId);
+      if (effect || !entry) return;
+      entry.journaled = new Promise<boolean>((resolve) => (effect = resolve));
+    };
+    // Checked before the call is made, not only once it answers.
+    const before = stopped();
+    let answered: GatewayAnswer | GatedCall;
+    if (before !== undefined) answered = { outcome: "denied", code: "RUN_STATE", message: before, refs: [] };
+    else {
+      // The draft approvals in force in this thread, as the journal has them now. Which draft actions
+      // had started is taken first: one started after it (a discard, or another create or open of the
+      // workflow) ends what this call read, and the call's effect-boundary check refuses then.
+      const epochs = new Map(this.draftEpochs);
+      const thread = (await this.options.journal.state(live.threadId)).thread;
+      const key = (workflowId: string) => draftEpochKey(live.threadId, workflowId);
+      answered = await this.options.gateway.call(
+        turn.actor,
+        tool,
+        args,
+        {
+          threadId: live.threadId,
+          draftGrant: (workflowId) =>
+            thread && thread.status !== "closed" ? draftGrant(thread, workflowId) : undefined,
+          inForce: (grant) =>
+            (this.draftEpochs.get(key(grant.workflowId)) ?? 0) === (epochs.get(key(grant.workflowId)) ?? 0),
+          ended: stopped,
+          begin,
+        },
+        {
+          threadId: live.threadId,
+          turnId: turn.id,
+          callId,
+          agentId: config?.agent,
+          live: () => this.withheld(live, turn, binding) === undefined,
+        },
+      );
+    }
     if (answered.outcome === "gated") return this.propose(live, turn, binding, callId, answered, args);
     const answer: GatewayAnswer = answered;
+    const payload = {
+      callId,
+      outcome: answer.outcome,
+      ...(answer.resultDigest ? { resultDigest: answer.resultDigest } : {}),
+      refs: answer.refs,
+      ...(answer.code ? { code: clip(answer.code, 64) } : {}),
+      ...(answer.coveredBy ? { coveredBy: answer.coveredBy } : {}),
+    };
     const late = (why: "turn-ended" | "session-ended" | "AUTH_INVALID"): CoordinatorToolsCallResult =>
       why === "AUTH_INVALID"
         ? {
@@ -966,47 +1034,51 @@ export class CoordinatorService implements CoordinatorModel {
     const entry = turn.outstanding.get(callId);
     // Rechecked now that the read is done: a turn or session that ended under it gets no result.
     const gone = this.withheld(live, turn, binding);
-    if (!entry || gone) {
-      turn.outstanding.delete(callId);
-      if (entry)
-        await this.append(live, {
-          type: "tool.result",
-          origin: { kind: "daemon" },
-          payload: { callId, outcome: "error", code: gone!, refs: [] },
-        });
-      return late(gone ?? "turn-ended");
+    const journal = (): Promise<boolean> =>
+      this.append(live, { type: "tool.result", origin: { kind: "daemon" }, payload }).then(
+        () => true,
+        (error: unknown) => {
+          this.options.logger?.warn("coordinator tool result could not be journaled", {
+            threadId: live.threadId,
+            error: String(error),
+          });
+          return false;
+        },
+      );
+    let journaled: Promise<boolean>;
+    if (effect) {
+      // The covered call passed its last check, so it may have changed something: what it came to is
+      // journaled whatever happened to the turn meanwhile (the turn's end waits for it), and only its
+      // delivery can be withheld.
+      const settle = effect;
+      const written = await journal();
+      settle(written);
+      journaled = Promise.resolve(written);
+    } else {
+      if (!entry || gone) {
+        turn.outstanding.delete(callId);
+        if (entry)
+          await this.append(live, {
+            type: "tool.result",
+            origin: { kind: "daemon" },
+            payload: { callId, outcome: "error", code: gone!, refs: [] },
+          });
+        return late(gone ?? "turn-ended");
+      }
+      // What was produced is journaled before delivery; the call stays outstanding until delivery settles.
+      journaled = journal();
+      entry.journaled = journaled;
     }
-    // What was produced is journaled before delivery; the call stays outstanding until delivery settles.
-    const journaled = this.append(live, {
-      type: "tool.result",
-      origin: { kind: "daemon" },
-      payload: {
-        callId,
-        outcome: answer.outcome,
-        ...(answer.resultDigest ? { resultDigest: answer.resultDigest } : {}),
-        refs: answer.refs,
-        ...(answer.code ? { code: clip(answer.code, 64) } : {}),
-      },
-    }).then(
-      () => true,
-      (error: unknown) => {
-        this.options.logger?.warn("coordinator tool result could not be journaled", {
-          threadId: live.threadId,
-          error: String(error),
-        });
-        return false;
-      },
-    );
-    entry.journaled = journaled;
     const landed = await journaled;
     // The turn's end took the call while its result was written: it recorded it withheld.
-    if (turn.outstanding.get(callId) !== entry) return late(this.withheld(live, turn, binding) ?? "turn-ended");
+    if (!entry || turn.outstanding.get(callId) !== entry)
+      return late(this.withheld(live, turn, binding) ?? "turn-ended");
     turn.outstanding.delete(callId);
     // Final delivery: the captured turn and session, and the owner's authority, checked once more now
     // that the journal has the result. Nothing is awaited between this check and the return.
     const ended =
       this.withheld(live, turn, binding) ??
-      (answer.method !== undefined && !this.options.gateway.holds(turn.actor, answer.method)
+      (answer.method !== undefined && !this.options.gateway.holds(turn.actor, answer.method, answer.authority)
         ? ("AUTH_INVALID" as const)
         : undefined);
     if (!landed) return late(ended ?? "turn-ended");
@@ -1440,6 +1512,13 @@ export class CoordinatorService implements CoordinatorModel {
         call.argsDigest !== coordinatorDigest(actionAgentArgs(action))
       )
         return;
+      // A draft action about to be made ends, for any covered call still in flight, the approval it
+      // read (#1891): told before the call can have any effect, synchronously.
+      const workflowId = (action.args as { workflowId?: unknown }).workflowId;
+      if (DRAFT_TOOLS.has(action.tool) && typeof workflowId === "string") {
+        const key = draftEpochKey(threadId, workflowId);
+        this.draftEpochs.set(key, (this.draftEpochs.get(key) ?? 0) + 1);
+      }
       const started = await this.durable(threadId, thread.owner, {
         type: "action.started",
         origin: { kind: "daemon" },
@@ -1556,23 +1635,27 @@ export class CoordinatorService implements CoordinatorModel {
               : `${head} expired with no decision; nothing was done. It is not a yes.`,
           );
           break;
-        case "executed":
+        case "executed": {
+          const draft = action.outcome === "ok" ? parseDraftReceipt(action.receipt) : undefined;
           lines.push(
-            action.outcome === "ok"
-              ? `${head} approved and made as the person: ok (receipt ${action.receipt ?? "none"}).${note}`
-              : action.outcome === "unknown"
-                ? action.code === "receipt-malformed"
-                  ? `${head} approved and made, but its answer did not fit the tool's contract: the outcome is unconfirmed and it may have taken effect. It was not repeated; reconcile it by key ${action.idempotencyKey ?? coordinatorIdempotencyKey(action.id)}.`
-                  : `${head} approved and started, but the daemon stopped before its answer: the outcome is unknown. It was not repeated; reconcile it by key ${action.idempotencyKey ?? coordinatorIdempotencyKey(action.id)}.`
-                : action.code !== undefined && NOT_APPLIED[action.code] !== undefined
-                  ? `${head} approved, but not applied: ${NOT_APPLIED[action.code]}; nothing was answered.${note}`
-                  : action.attempted === false && action.code === "lapsed"
-                    ? `${head} approved, but the approval lapsed before the call was dispatched; nothing was done.${note}`
-                    : action.attempted === false
-                      ? `${head} approved, but the call was refused before it was made: ${action.code ?? "failed"}; nothing was done.${note}`
-                      : `${head} approved, and the call was refused: ${action.code ?? "failed"}.${note}`,
+            draft && draftGrant(thread, draft.workflowId)?.actionId === action.id
+              ? `${head} approved and made as the person: their draft of workflow ${draft.workflowId} (created ${draft.createdAt}). Open, edit, review and dry-run of this draft now run as the person without asking again in this thread; call open_workflow_draft to read its current revision. Nothing is published.${note}`
+              : action.outcome === "ok"
+                ? `${head} approved and made as the person: ok (receipt ${action.receipt ?? "none"}).${note}`
+                : action.outcome === "unknown"
+                  ? action.code === "receipt-malformed"
+                    ? `${head} approved and made, but its answer did not fit the tool's contract: the outcome is unconfirmed and it may have taken effect. It was not repeated; reconcile it by key ${action.idempotencyKey ?? coordinatorIdempotencyKey(action.id)}.`
+                    : `${head} approved and started, but the daemon stopped before its answer: the outcome is unknown. It was not repeated; reconcile it by key ${action.idempotencyKey ?? coordinatorIdempotencyKey(action.id)}.`
+                  : action.code !== undefined && NOT_APPLIED[action.code] !== undefined
+                    ? `${head} approved, but not applied: ${NOT_APPLIED[action.code]}; nothing was answered.${note}`
+                    : action.attempted === false && action.code === "lapsed"
+                      ? `${head} approved, but the approval lapsed before the call was dispatched; nothing was done.${note}`
+                      : action.attempted === false
+                        ? `${head} approved, but the call was refused before it was made: ${action.code ?? "failed"}; nothing was done.${note}`
+                        : `${head} approved, and the call was refused: ${action.code ?? "failed"}.${note}`,
           );
           break;
+        }
         default:
           continue;
       }
@@ -1644,6 +1727,47 @@ export class CoordinatorService implements CoordinatorModel {
       at: this.clock.isoNow(),
     });
   }
+}
+
+/** The draft tools whose executed approval covers the draft they made or opened (#1891). */
+const DRAFT_GRANTING_TOOLS: ReadonlySet<string> = new Set(
+  OPERATOR_TOOLS.filter((t) => t.draftApproval === "grants").map((t) => t.name),
+);
+const DRAFT_DISCARD_TOOL = "discard_workflow_draft";
+/** Every workflow draft tool: a create, open or discard of one, made as an action, ends a read approval. */
+const DRAFT_TOOLS: ReadonlySet<string> = new Set(
+  OPERATOR_TOOLS.filter((t) => t.draftApproval !== undefined || t.name === DRAFT_DISCARD_TOOL).map((t) => t.name),
+);
+
+function draftEpochKey(threadId: string, workflowId: string): string {
+  return `${threadId}\u0000${workflowId}`;
+}
+
+/**
+ * The approval that covers `workflowId`'s draft in `thread` (#1891): the latest executed, ok create
+ * or open of it, decided by the thread's owner, whose receipt names the draft it made or opened, with
+ * no executed discard of it after. The gateway still checks it against the draft as it is now.
+ */
+export function draftGrant(thread: CoordinatorThread, workflowId: string): CoordinatorDraftGrant | undefined {
+  let grant: CoordinatorDraftGrant | undefined;
+  // In the order the calls were made (calls of a thread are made one at a time, under its action lock).
+  const executed = Object.values(thread.actions)
+    .filter(
+      (a) => a.status === "executed" && (a.args as { workflowId?: unknown } | undefined)?.workflowId === workflowId,
+    )
+    .sort((a, b) => (a.startedAt ?? "").localeCompare(b.startedAt ?? ""));
+  for (const action of executed) {
+    if (action.tool === DRAFT_DISCARD_TOOL) {
+      // A discard that may have been made ends the approval before it, whatever came after.
+      if (action.outcome !== "failed") grant = undefined;
+      continue;
+    }
+    if (!DRAFT_GRANTING_TOOLS.has(action.tool) || action.outcome !== "ok" || action.decidedBy !== thread.owner)
+      continue;
+    const draft = parseDraftReceipt(action.receipt);
+    if (draft?.workflowId === workflowId) grant = { actionId: action.id, workflowId, createdAt: draft.createdAt };
+  }
+  return grant;
 }
 
 /** What one retention sweep did: the threads it purged, and those past retention it kept, with why. */

@@ -651,6 +651,12 @@ export class ControlModel {
       authorize?: () => Promise<void>;
       /** Persist who owns the root before anything drives it, as `runs.start` does. */
       attributeStartedRun?: (runId: string) => void | Promise<void>;
+      /**
+       * Makes the simulation, authority check included, inside the source's own critical section
+       * (the draft's lock): `bind` is asked after the authority check, synchronously, the last thing
+       * before the run is made. Only the making is inside it; the simulation is driven after.
+       */
+      admit?: <T>(create: (bind: () => void) => Promise<T>) => Promise<T>;
     } = {},
   ): Promise<WorkflowDraftDryRunResult> {
     const release = this.orc.runtimeActivity?.enter("dispatch", true);
@@ -659,17 +665,22 @@ export class ControlModel {
       // wait for the startup list, or - when no sweep has started - settle it as empty, the safe side.
       this.interruptedDryRuns ??= Promise.resolve([]);
       await this.interruptedDryRuns.catch(() => undefined);
-      await bound.authorize?.();
       const attribute = bound.attributeStartedRun;
-      const handle = await startDryRun(this.orc, {
-        ...(attribute ? { beforeDrive: async (runId: string) => void (await attribute(runId)) } : {}),
-        definition,
-        draftRevision,
-        ...(params.vars ? { vars: params.vars } : {}),
-        ...(params.fixtures ? { fixtures: params.fixtures } : {}),
-        ...(params.maxSteps !== undefined ? { maxSteps: params.maxSteps } : {}),
-        ...(actor ? { actor } : {}),
-      });
+      const create = async (bind?: () => void) => {
+        await bound.authorize?.();
+        bind?.();
+        return startDryRun(this.orc, {
+          ...(attribute ? { beforeDrive: async (runId: string) => void (await attribute(runId)) } : {}),
+          definition,
+          draftRevision,
+          ...(params.vars ? { vars: params.vars } : {}),
+          ...(params.fixtures ? { fixtures: params.fixtures } : {}),
+          ...(params.maxSteps !== undefined ? { maxSteps: params.maxSteps } : {}),
+          ...(actor ? { actor } : {}),
+        });
+      };
+      // Made (and attributed) inside the admission; driven to the end outside it.
+      const handle = bound.admit ? await bound.admit(create) : await create();
       await handle.done;
       return {
         runId: handle.runId,

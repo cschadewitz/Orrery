@@ -84,6 +84,7 @@ import {
   CoordinatorHost,
   CoordinatorMemory,
   CoordinatorService,
+  COORDINATOR_DRAFT_BOUND_METHODS,
   COORDINATOR_READ_PERMISSIONS,
   inProcessToolTransport,
   type CoordinatorApprovals,
@@ -892,7 +893,8 @@ export async function startDaemon(opts: DaemonOptions): Promise<DaemonHandle> {
           approvals: () => svc.config()?.approvals,
           memory,
           mayAct: (actor, method) => coordinatorMayAct(actor, method),
-          execute: (approver, method, params, via, due) => coordinatorExecute(approver, method, params, via, due),
+          execute: (approver, method, params, via, due, draftInstance) =>
+            coordinatorExecute(approver, method, params, via, due, draftInstance),
         }),
         memory,
         ...(hostOptions
@@ -1303,7 +1305,7 @@ export async function startDaemon(opts: DaemonOptions): Promise<DaemonHandle> {
     // as the approver's current credential (not narrowed: the approval is the approver's own call),
     // through the guarded table, so every operation, scope, resource and ownership check applies and
     // a run it starts is the approver's. `via` rides on the bound actor and on every audit record.
-    coordinatorExecute = async (approver, name, params, via, due) => {
+    coordinatorExecute = async (approver, name, params, via, due, draftInstance) => {
       const meta: RequestMeta = { transport: "coordinator", via };
       if (auth.mode !== "token" || !approver.credentialId)
         throw new OrreryError("NOT_SUPPORTED", "the coordinator's actions need token authentication");
@@ -1320,11 +1322,21 @@ export async function startDaemon(opts: DaemonOptions): Promise<DaemonHandle> {
         authorizer.deny(latest.principal, meta, name, params, "AUTH_FORBIDDEN", "missing-permission:coordinator.use");
         throw authForbidden();
       }
+      // A covered draft call's effect-boundary check is honoured by the draft methods alone (#1891):
+      // any other method with one is refused, never made without it.
+      if (draftInstance && !COORDINATOR_DRAFT_BOUND_METHODS.includes(name)) {
+        authorizer.deny(latest.principal, meta, name, params, "AUTH_FORBIDDEN", "coordinator-draft-check-unbound");
+        throw authForbidden();
+      }
       const method = Object.hasOwn(methods, name) ? methods[name] : undefined;
       authorizer.checkOperation(latest.principal, name, method !== undefined, meta);
       if (!method) throw new OrreryError("NOT_SUPPORTED", `this daemon does not answer ${name}`);
       const parsed = method.params.parse(params);
-      const bound = bindPrincipal(ctx, latest.principal, meta);
+      const bound = bindPrincipal(
+        draftInstance ? { ...ctx, coordinatorDraftInstance: draftInstance } : ctx,
+        latest.principal,
+        meta,
+      );
       // The approval's deadline, asked last and synchronously: nothing runs between this and the
       // handler, so a call whose `executeBy` has passed never reaches it (no effect attempted).
       if (!due()) {

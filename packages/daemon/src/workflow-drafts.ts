@@ -138,11 +138,31 @@ export interface WorkflowDraftOptions {
   clock?: Clock;
 }
 
+/** Which draft a record is: its workflow, its owner and when it was made. */
+export interface DraftInstance {
+  workflowId: string;
+  owner: string;
+  createdAt: string;
+}
+
 /** Who is asking, and the two authority checks the guard hands every configuration method. */
 export interface DraftCaller {
   principalId: string;
   read(): Promise<void>;
   write(): Promise<void>;
+  /**
+   * Set only for a coordinator call covered by a draft's approval (#1891): asked synchronously at
+   * the effect boundary, inside the draft's lock and after the last await before the write (or,
+   * for a call that writes nothing, with the very record its answer is made from), with the
+   * caller's draft as it is then, or undefined when there is none. It throws to refuse, and then
+   * nothing is written. Create and open never make a draft under it: with no draft there is
+   * nothing it covers.
+   */
+  instance?: (draft: DraftInstance | undefined) => void;
+}
+
+function instanceOf(record: DraftRecord): DraftInstance {
+  return { workflowId: record.workflowId, owner: record.owner, createdAt: record.createdAt };
 }
 
 function refuse(message: string): never {
@@ -250,6 +270,8 @@ export class WorkflowDraftService {
     const source = await this.editable(workflowId);
     return this.locked(source, workflowId, async () => {
       const existing = await this.findDraft(source, workflowId);
+      // A covered open answers only with the draft its approval covers, and never makes one.
+      caller.instance?.(existing && instanceOf(existing));
       if (existing) return this.view(existing, source, caller.principalId);
       // A new workflow's draft is made by create; with it gone there is nothing to open.
       if (source.created) refuse("This draft no longer exists. Create the workflow again.");
@@ -316,21 +338,47 @@ export class WorkflowDraftService {
   /**
    * The exact definition this revision of the caller's own draft describes, for a dry run (#183).
    * Refused while validation finds an error, as publish is; nothing is written.
+   *
+   * `admit` makes the run from it under the draft's lock (#1891 review): it reads the caller's draft
+   * again there and refuses, before `create` is called, unless it is still at this revision with
+   * these exact bytes. Then `create` is handed `bind`, which asks a covered call's check with the
+   * draft as it is now; `create` asks it after its last await before the run is made. Every draft
+   * writer takes the same lock, so nothing can replace or edit the draft until the run exists.
+   * Nothing `create` does may take a draft lock.
    */
   async dryRunSource(
     params: { workflowId: string; expectedRevision: number },
     caller: DraftCaller,
-  ): Promise<{ definition: WorkflowDefinition; revision: number }> {
+  ): Promise<{
+    definition: WorkflowDefinition;
+    revision: number;
+    instance: DraftInstance;
+    admit: <T>(create: (bind: () => void) => Promise<T>) => Promise<T>;
+  }> {
     await caller.write();
     const source = await this.editable(params.workflowId);
-    const record = await this.locked(source, params.workflowId, () => this.ownDraft(source, params, caller));
+    const record = await this.locked(source, params.workflowId, async () => {
+      const own = await this.ownDraft(source, params, caller);
+      caller.instance?.(instanceOf(own));
+      return own;
+    });
     const errors = this.issues(record.text, record.workflowId, pendingTemplates(record)).filter(
       (issue) => issue.severity === "error",
     ).length;
     if (errors) invalid(`${plural(errors, "validation error")} to fix before a dry run.`);
     const definition = parseWorkflow(record.text, `${params.workflowId} (draft revision ${record.revision})`);
     if (definition.id !== params.workflowId) invalid("The draft's id is not the workflow's.");
-    return { definition, revision: record.revision };
+    const admit = <T>(create: (bind: () => void) => Promise<T>): Promise<T> =>
+      this.locked(source, params.workflowId, async () => {
+        const live = await this.ownDraft(source, params, caller);
+        const bind = () => caller.instance?.(instanceOf(live));
+        // A covered call hears first whether this is still the approved draft at all.
+        bind();
+        if (live.createdAt !== record.createdAt || live.text !== record.text)
+          refuse("The draft changed after the dry run read it. Reload it and run it again.");
+        return create(bind);
+      });
+    return { definition, revision: record.revision, instance: instanceOf(record), admit };
   }
 
   /** The exact bytes publish would write, and the token that binds a publish to them. */
@@ -343,6 +391,8 @@ export class WorkflowDraftService {
     const record = await this.ownDraft(source, params, caller);
     const review = this.prepareReview(record, source, await this.templatePlan(record, source));
     await caller.write();
+    // Writes nothing: bound to the very record the review was made from.
+    caller.instance?.(instanceOf(record));
     return review;
   }
 
@@ -485,6 +535,7 @@ export class WorkflowDraftService {
     return this.locked(source, params.workflowId, async () => {
       const record = await this.ownDraft(source, params, caller);
       await caller.write();
+      caller.instance?.(instanceOf(record));
       await unlink(this.draftPath(source, params.workflowId, record.owner));
       return { discarded: true as const };
     });
@@ -945,6 +996,8 @@ export class WorkflowDraftService {
     if (source.revision !== NEW_BASE_REVISION) invalid(fileExists(source.created!.path));
     return this.locked(source, workflowId, async () => {
       const existing = await this.findDraft(source, workflowId);
+      // A covered create never makes a draft: with one there it is refused below, as for anyone.
+      caller.instance?.(existing && instanceOf(existing));
       if (existing)
         invalid(
           existing.owner === caller.principalId
@@ -1021,7 +1074,10 @@ export class WorkflowDraftService {
     return this.locked(source, params.workflowId, async () => {
       const record = await this.ownDraft(source, params, caller);
       const next = change(record);
-      if (!next) return this.view(record, source, caller.principalId);
+      if (!next) {
+        caller.instance?.(instanceOf(record));
+        return this.view(record, source, caller.principalId);
+      }
       const updated: DraftRecord = {
         ...record,
         text: next.current.text,
@@ -1032,6 +1088,8 @@ export class WorkflowDraftService {
         updatedAt: this.clock.isoNow(),
       };
       await caller.write();
+      // The effect boundary: nothing is awaited between this check and the write.
+      caller.instance?.(instanceOf(record));
       await this.writeDraft(source, updated, false);
       return this.view(updated, source, caller.principalId);
     });
