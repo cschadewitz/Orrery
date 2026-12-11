@@ -5,7 +5,7 @@ both ends validate at the boundary and the TypeScript types fall out of them. It
 `@orrery/core` for the domain types and on nothing else — a client that depends only on this
 package cannot reach the engine, the stores or the transports (ADR 0008).
 
-Everything below is exported from the package root. Current main speaks protocol **2.83**
+Everything below is exported from the package root. Current main speaks protocol **2.84**
 (`PROTOCOL_VERSION` in [`version.ts`](src/version.ts), which also holds the history of every
 minor), store epoch `operator-journals-v4`.
 Protocol 2.0 requires coordinated client/daemon upgrade: old closed capability/event
@@ -46,6 +46,7 @@ current handshake version. See [release history](../../CHANGELOG.md).
 | 2.80 | the intake journal, behind the `feedback-triggers` flag: `intake.list` and `intake.get`, the feedback text only with `artifacts.read` as well (#1852); from the feedback-triggers block, landing after 2.83 |
 | 2.81–2.82 | reserved for the feedback-triggers workstream, which may land after 2.83 |
 | 2.83 | the coordinator, behind the `coordinator` flag: the `coordinator.threads.*`, `coordinator.send`, `coordinator.cancelTurn`, `coordinator.stop` and `coordinator.tools.*` methods under `coordinator.use`, and the `coordinator.changed` and `coordinator.update` notifications (#1880) |
+| 2.84 | the coordinator's operator reads, behind the `coordinator` flag: a `status` filter on the `operator.page` runs collection, inputs across every visible run, the `agents`, `plans`, `planItems` and `schedule` collections with their `planId` and `itemId` filters and `OperatorRow` fields, and the `list_daemons`, `get_workflow_draft` and `get_dry_run_report` tools over existing methods (#1882) |
 
 **A minor is not always an order.** 2.83 was numbered while 2.78–2.82 were held for another
 workstream, so a daemon at 2.83 does not by that alone have what those minors add (2.78 landed after it; ask `hello.admitFields` or `hello.methods`). The 2.30–2.41 block was numbered on a branch held apart
@@ -457,7 +458,7 @@ compatibility window is open. `PREVIOUS_PROTOCOL` is `undefined` for 2.x, so tod
 current major is served; 3.0 is the first major meant to ship with a window
 ([Updating](../../docs/UPDATING.md#protocol-compatibility-window)). Otherwise the daemon
 refuses with `NOT_SUPPORTED`, a message such as `client speaks protocol 1.10, daemon speaks
-2.83`, and `details: { client, fallback?, daemon, previous? }`, each `{ major, minor }`. It
+2.84`, and `details: { client, fallback?, daemon, previous? }`, each `{ major, minor }`. It
 never answers `PROTOCOL_VERSION`, which is a client-side code (see [Transport](#transport)).
 
 **`methods` is the check that matters, not `capabilities`.** `orrery serve --read-only` leaves
@@ -1581,7 +1582,8 @@ operator.discover    params: {}
                                scope: { runs; workflows; permissions }; operations: string[];
                                collections: string[]; asOf }
 operator.page        params: { target; collection; runId?; workflowId?; workflowVersion?; stepRunId?;
-                               requestId?; cursor?; limit = 50 }              // limit at most 100
+                               requestId?; status?; planId?; itemId?; cursor?;
+                               limit = 50 }                                   // limit at most 100
                      result: { target; items: OperatorRow[]; asOf; revision; nextCursor?;
                                truncated: boolean; restartRequired: boolean }
 operator.config      params: { target }
@@ -1619,6 +1621,17 @@ advisory host read in [host resources](../../docs/host-resources.md). A token-mo
 | `workflows`, `graph` | `workflows.read` | no, but a caller with a restricted workflow scope names `workflowId` or `runId` |
 | `requests`, `items` | `plan.read` | no |
 | `choices` | `config.read` | no |
+| `agents` ¹ | `agents.read` | no |
+| `plans` ¹ | `plan.read` | no; `planId` names one plan |
+| `planItems`, `schedule` ¹ | `plan.read` | no, but `planId` is required; `schedule` takes `itemId` |
+
+¹ Protocol 2.84 (#1882), paged only with the incubating `coordinator` flag on; with it off the
+daemon refuses them, and discovery lists none of them. With the flag on, `inputs` also takes no
+`runId` and then reads every run the caller can see, and `runs` takes `status`, a list of display
+statuses. A 2.84 filter given to any other collection is `PROTOCOL_MESSAGE`. `agents` rows carry
+health, host and session counts, then one `session-slots` row; `planItems` rows are a plan's
+work items in schedule order, then its open decisions and open risks; `schedule` rows are what
+the scheduler has ready, waiting, held or unschedulable, with its `reasons`.
 
 A page stops at `limit` rows, or earlier when its JSON would pass
 `(OPERATOR_MAX_RESULT_BYTES − 4096) / 3` bytes, `OPERATOR_MAX_RESULT_BYTES` being 256 KiB;
