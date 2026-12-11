@@ -14,10 +14,33 @@ describe("release-image-tags.yml", () => {
   it("runs only on dispatch, from main, one move at a time", () => {
     expect(Object.keys(wf.on)).toEqual(["workflow_dispatch"]);
     expect(wf.on.workflow_dispatch.inputs.ring.options).toEqual(["stable", "preview"]);
-    expect(wf.jobs.move.if).toBe("github.ref == 'refs/heads/main'");
+    expect(wf.jobs.move.if).toBe(
+      "github.ref == 'refs/heads/main' && (vars.ORRERY_FEED_BUCKET || vars.ORCA_FEED_BUCKET) != ''",
+    );
     expect(wf.concurrency).toEqual({ group: "release-image-tags", "cancel-in-progress": false });
     expect(wf.permissions).toEqual({ contents: "read" });
-    expect(wf.jobs.move.permissions).toEqual({ contents: "read", packages: "write" });
+    expect(wf.jobs.move.permissions).toEqual({ contents: "read", packages: "write", actions: "read" });
+  });
+
+  it("is authorized by a proven promotion and the live ring state, not by its inputs", () => {
+    const steps = wf.jobs.move.steps;
+    expect(wf.on.workflow_dispatch.inputs.promotion.required).toBe(true);
+    expect(steps[0].name).toBe("Refuse while the feed is paused");
+    const promotion = steps.find((s) => s.name === "The promotion this move belongs to").run;
+    expect(promotion).toContain(".github/workflows/feed-promote.yml workflow_dispatch main");
+    expect(promotion).toContain('"Desktop feed (promote) server $RING $VERSION 100%"');
+    expect(promotion).toContain("promote server $VERSION in $RING");
+    // The run name it checks is the one feed-promote.yml gives its runs.
+    expect(promote["run-name"]).toBe(
+      "Desktop feed (promote) ${{ inputs.channel }} ${{ inputs.ring }} ${{ inputs.version }} ${{ inputs.percent }}%",
+    );
+    expect(promote.jobs.promote.name).toBe("promote ${{ inputs.channel }} ${{ inputs.version }} in ${{ inputs.ring }}");
+    // The live rings.json, read-only, in the same step as the registry write.
+    expect(wf.jobs.move.environment).toBe("feed-reader");
+    const move = steps.find((s) => s.name === "Move the tags");
+    expect(move.env.AWS_ACCESS_KEY_ID).toBe("${{ secrets.ORCA_FEED_READER_ACCESS_KEY_ID }}");
+    expect(JSON.stringify(wf)).not.toMatch(/ORCA_FEED_ACCESS_KEY_ID|desktop-feed/);
+    expect(steps.indexOf(move)).toBe(steps.length - 1);
   });
 
   it("moves tags only to the release's recorded and proven image index", () => {
@@ -42,5 +65,6 @@ describe("feed-promote.yml hands the server rings to the image tags", () => {
     expect(job.permissions).toEqual({ actions: "write" });
     expect(job.steps.at(-1).run).toContain("gh workflow run release-image-tags.yml");
     expect(job.steps.at(-1).run).toContain("--ref main");
+    expect(job.steps.at(-1).run).toContain('-f promotion="$GITHUB_RUN_ID"');
   });
 });

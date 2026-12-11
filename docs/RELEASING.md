@@ -408,12 +408,19 @@ job adds the immutable `X.Y.Z` to the recorded digest.
 
 **Floating tags (#1866)** follow the server rings. When Desktop feed (promote) takes the server
 channel's `stable` ring to 100% for a version, its `image-tags` job dispatches Release (image
-tags) (`release-image-tags.yml`, `packages: write`, from `main`). That workflow proves the
-published release's record with `release-image.sh check` and moves `latest` and `X.Y` (finals
-only) to the recorded index. `preview` at 100% moves `preview`. `tools/docker/floating-tags.mjs`
-refuses a move to an older version or to other bytes for the same version, so the run fails and
-no tag moves. A partial rollout, a halt or the `internal` ring moves nothing. To retry a failed
-move, dispatch Release (image tags) with the ring and version (`dry_run` says what would move).
+tags) (`release-image-tags.yml`, `packages: write`, from `main`) with its own run id as
+`promotion`. The dispatch authorizes nothing by itself: that workflow proves the promotion run
+(Desktop feed (promote) from `main`, run name `server RING VERSION 100%`, `promote` job
+successful), proves the published release's record with `release-image.sh check`, and then,
+immediately before every registry write, reads the live `rings.json` again with the feed's
+read-only key (`feed-reader` environment, as the watchdog does). It writes only while the
+server ring still offers exactly that version to everyone and the servers' stop switch is off,
+and refuses while the feed is paused. It moves `latest` and `X.Y` (finals only) to the
+recorded index; `preview` at 100% moves `preview`. `tools/docker/floating-tags.mjs` also
+refuses a move to an older version or to other bytes for the same version, so the run fails
+and no tag moves. A partial rollout, a halt, a ring that has moved on since the dispatch or the
+`internal` ring moves nothing. To retry a failed move, dispatch Release (image tags) with the
+ring, version and the same promotion run id (`dry_run` says what would move).
 
 **Optional while it incubates.** A release has the complete recorded image or none, like the
 Windows and linux-arm64 bundles. Release (publish final) publishes a final without an image
