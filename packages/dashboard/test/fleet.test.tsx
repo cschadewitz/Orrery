@@ -25,7 +25,9 @@ import { CASES, casePacket, PACKETS } from "./fixtures.js";
 const shown = <D,>(kind: "fleet" | "overview", packet: unknown): ReadState<D> => {
   const read = readPacket(packet, kind);
   if (!read.ok || !read.value.data) throw new Error(`not a full ${kind} packet`);
-  return { shown: mergeParts(undefined, read.value.asOf, read.value.revision, read.value.data as D & object) };
+  return {
+    shown: mergeParts(undefined, read.value.asOf, read.value.revision, read.value.data as unknown as D & object),
+  };
 };
 const OVERVIEW = shown<OverviewData>("overview", PACKETS.overview);
 

@@ -302,6 +302,17 @@ test("on a hub, a sign-in lands on the Fleet, which works at phone width and by 
     await page.keyboard.press("Enter");
     await expect(main).toBeFocused({ timeout: 2000 });
   }).toPass({ timeout: 20000 });
+  // The same from the hub's root with the saved session: the page's own move to the Fleet is
+  // part of loading it, so it takes no focus and the first Tab still reaches the skip link.
+  await expect(async () => {
+    await page.goto(`${hubUrl}/dashboard/`);
+    await expect(page).toHaveURL(/\/dashboard\/fleet$/);
+    await expect(page.getByRole("heading", { level: 1 })).toHaveText("Fleet");
+    await expect.poll(() => page.evaluate(() => document.hasFocus())).toBe(true);
+    expect(await page.evaluate(() => document.activeElement === document.body)).toBe(true);
+    await page.keyboard.press("Tab");
+    await expect(page.getByRole("link", { name: "Skip to content" })).toBeFocused({ timeout: 2000 });
+  }).toPass({ timeout: 20000 });
   expect(await sideways()).toBeLessThanOrEqual(0);
   expect(
     console_.slice(before).filter((line) => /csp-violation|Refused to|Content Security Policy/i.test(line)),

@@ -203,14 +203,25 @@ export function App({
 
   // A move to another screen takes focus to the new screen's content, as a page load would.
   // Another daemon's screen is another screen too; a status filter is not. A sign-in counts (the
-  // form it leaves is gone), but a session restored as the page loads does not: focus stays where
-  // the browser put it, so the first Tab still reaches the skip link.
+  // form it leaves is gone), but a session restored as the page loads does not, nor does the hub's
+  // own move from the root to the Fleet that follows it: focus stays where the browser put it, so
+  // the first Tab still reaches the skip link.
   const key = `${state.phase}:${where.split("?")[0]}`;
+  /** Set while the page is still loading: a restored session and the hub's landing move. */
+  const loading = useRef(false);
   useEffect(() => {
     const before = main.current;
-    if (before !== undefined && !before.startsWith("starting:") && before !== key && state.phase === "signed-in")
-      document.getElementById("main")?.focus();
     main.current = key;
+    if (before === undefined || before === key || state.phase !== "signed-in") return;
+    if (before.startsWith("starting:")) {
+      loading.current = true;
+      return;
+    }
+    if (loading.current) {
+      loading.current = false;
+      return;
+    }
+    document.getElementById("main")?.focus();
   }, [key, state.phase]);
 
   // A hub's landing page is the Fleet (#2013): a sign-in that arrives at the root goes there once.
@@ -224,6 +235,8 @@ export function App({
     if (landed.current) return;
     landed.current = true;
     if (hub && route.screen === "overview" && location.pathname === BASE) navigate(href({ screen: "fleet" }), true);
+    // No landing move: whatever the user does next is theirs, and takes focus as usual.
+    else loading.current = false;
   }, [state.phase, hub, route.screen]);
 
   if (state.phase !== "signed-in")
