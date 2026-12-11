@@ -99,6 +99,7 @@ import {
   type WorkflowGraph,
   type Workspace,
   type SecretRef,
+  type GitRefAllowance,
 } from "@orrery/core";
 import {
   featureEnabled,
@@ -150,7 +151,13 @@ import { RunContext } from "./run-context.js";
 import type { LiveHumanInput, LiveInputBinding, ExecutionResumeAuthority, ExecutionActivity } from "./live-input.js";
 import { protectExecutionInputs } from "./execution-inputs.js";
 import { checkpointSeed, resumeBlocked } from "./checkpoint-attempt.js";
-import { gitRefMoved, gitRefRefusal, LocalWorkspaceProvider, type WorkspaceProvider } from "./workspace/provider.js";
+import {
+  gitRefAllowanceValid,
+  gitRefMoved,
+  gitRefRefusal,
+  LocalWorkspaceProvider,
+  type WorkspaceProvider,
+} from "./workspace/provider.js";
 import {
   agentInstructions,
   capabilityRefusal,
@@ -385,10 +392,11 @@ export interface StartRunOptions {
    */
   gitRefObject?: string;
   /**
-   * `gitRef` again when trusted composition allows it for this one run beyond the workspace's
-   * `allowedRefs` (#1852): the direct admission's `gitRefAllowance`, never a caller's field.
+   * `gitRef` and the object it must name, when trusted composition allows it for this one run
+   * beyond the workspace's `allowedRefs` (#1852): the direct admission's `gitRefAllowance`, never
+   * a caller's field. A run is created from it only with `gitRefObject` equal to its object.
    */
-  allowedGitRef?: string;
+  allowedGitRef?: GitRefAllowance;
   /**
    * Launch vars to protect as if the workflow declared them `sensitive` (#363): a delegating
    * daemon names its prompt variable when the task holds a value its own run protects.
@@ -859,8 +867,13 @@ export class Orchestrator {
     );
     if (opts.gitRefObject !== undefined && (opts.gitRef === undefined || !/^[a-f0-9]{40,64}$/.test(opts.gitRefObject)))
       throw new OrreryError("RUN_STATE", "a pinned git ref object needs its ref");
-    if (opts.allowedGitRef !== undefined && opts.allowedGitRef !== opts.gitRef)
-      throw new OrreryError("RUN_STATE", "a git ref allowance covers only the run's own ref");
+    if (
+      opts.allowedGitRef !== undefined &&
+      (!gitRefAllowanceValid(opts.allowedGitRef) ||
+        opts.allowedGitRef.ref !== opts.gitRef ||
+        (opts.gitRefObject !== undefined && opts.gitRefObject !== opts.allowedGitRef.object))
+    )
+      throw new OrreryError("RUN_STATE", "a git ref allowance covers only the run's own ref and the object it names");
     if (opts.gitRef !== undefined) {
       // Only a root run with no inherited or supplied workspace gets a checkout of its own.
       if (opts.workspace || opts.parentRunId || opts.workItemId || opts.requestId || opts.inline || opts.checkpoint)

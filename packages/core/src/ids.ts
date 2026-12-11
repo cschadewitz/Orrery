@@ -49,7 +49,11 @@ export type IdPrefix =
   | "dec" // Decision
   | "pev" // Plan journal event
   | "mem" // Memory entry
-  | "mev"; // Memory journal event
+  | "mev" // Memory journal event
+  | "thr" // Coordinator thread
+  | "cev" // Coordinator journal event
+  | "turn" // Coordinator turn
+  | "act"; // Coordinator action
 
 export function newId(prefix: IdPrefix, now?: number): string {
   return `${prefix}_${ulid(now)}`;
