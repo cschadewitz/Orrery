@@ -1,0 +1,1215 @@
+[
+  {
+    "id": "empty-runs",
+    "base": "runs",
+    "changes": [
+      {
+        "path": "/data/items",
+        "value": []
+      }
+    ],
+    "decode": "accept",
+    "expectation": "Successful empty scope, not denied."
+  },
+  {
+    "id": "empty-attention",
+    "base": "attention",
+    "changes": [
+      {
+        "path": "/data/items",
+        "value": []
+      }
+    ],
+    "decode": "accept",
+    "expectation": "No pending decisions in authorized scope."
+  },
+  {
+    "id": "partial-page",
+    "base": "runs",
+    "changes": [
+      {
+        "path": "/data/nextCursor",
+        "value": "synthetic-page-2"
+      },
+      {
+        "path": "/data/truncated",
+        "value": true
+      }
+    ],
+    "decode": "accept",
+    "expectation": "Loaded count only; page remains incomplete."
+  },
+  {
+    "id": "restart-page",
+    "base": "runs",
+    "changes": [
+      {
+        "path": "/data/restartRequired",
+        "value": true
+      }
+    ],
+    "decode": "accept",
+    "expectation": "Discard page cursors and reread page one."
+  },
+  {
+    "id": "unknown-field",
+    "base": "runs",
+    "changes": [
+      {
+        "path": "/data/futureHint",
+        "value": "synthetic-ignored"
+      }
+    ],
+    "decode": "accept",
+    "expectation": "Decode additive field but never display, persist or log it."
+  },
+  {
+    "id": "new-minor",
+    "base": "session",
+    "changes": [
+      {
+        "path": "/schema/minor",
+        "value": 1
+      },
+      {
+        "path": "/data/protocol/minor",
+        "value": 1
+      }
+    ],
+    "decode": "accept",
+    "expectation": "Same major and required read capabilities remain compatible."
+  },
+  {
+    "id": "incompatible-schema",
+    "base": "session",
+    "changes": [
+      {
+        "path": "/schema/major",
+        "value": 2
+      }
+    ],
+    "decode": "reject",
+    "expectation": "Block incompatible reads.",
+    "reason": "schema-major"
+  },
+  {
+    "id": "incompatible-protocol",
+    "base": "session",
+    "changes": [
+      {
+        "path": "/data/protocol/major",
+        "value": 3
+      }
+    ],
+    "decode": "reject",
+    "expectation": "Version mismatch, no RPC fallback.",
+    "reason": "protocol-major"
+  },
+  {
+    "id": "unknown-status",
+    "base": "runs",
+    "changes": [
+      {
+        "path": "/data/items/0/status",
+        "value": "future-status"
+      }
+    ],
+    "decode": "reject",
+    "expectation": "Do not invent a ninth status.",
+    "reason": "invalid"
+  },
+  {
+    "id": "fractional-seq",
+    "base": "runs",
+    "changes": [
+      {
+        "path": "/data/items/0/observedSeq",
+        "value": 1.5
+      }
+    ],
+    "decode": "reject",
+    "expectation": "Exact portable integers required.",
+    "reason": "invalid"
+  },
+  {
+    "id": "unsafe-seq",
+    "base": "runs",
+    "changes": [
+      {
+        "path": "/data/items/0/observedSeq",
+        "value": 9007199254740992
+      }
+    ],
+    "decode": "reject",
+    "expectation": "Reject precision loss.",
+    "reason": "invalid"
+  },
+  {
+    "id": "null-items",
+    "base": "runs",
+    "changes": [
+      {
+        "path": "/data/items",
+        "value": null
+      }
+    ],
+    "decode": "reject",
+    "expectation": "Null is not empty.",
+    "reason": "invalid"
+  },
+  {
+    "id": "write-mode",
+    "base": "session",
+    "changes": [
+      {
+        "path": "/data/mode",
+        "value": "read-write"
+      }
+    ],
+    "decode": "reject",
+    "expectation": "Pilot does not become writable.",
+    "reason": "invalid"
+  },
+  {
+    "id": "missing-capability",
+    "base": "session",
+    "changes": [
+      {
+        "path": "/data/capabilities",
+        "value": ["runs"]
+      }
+    ],
+    "decode": "accept",
+    "expectation": "Attention and artifacts unavailable; do not call unsupported methods."
+  },
+  {
+    "id": "write-looking-capability",
+    "base": "session",
+    "changes": [
+      {
+        "path": "/data/capabilities",
+        "value": ["runs", "runs.control"]
+      }
+    ],
+    "decode": "accept",
+    "expectation": "Unknown capability ignored; no write path can activate."
+  },
+  {
+    "id": "wrong-host",
+    "base": "runs",
+    "changes": [
+      {
+        "path": "/context/workspaceId",
+        "value": "33333333-3333-4333-8333-333333333333"
+      }
+    ],
+    "decode": "accept",
+    "expectation": "Structurally valid; session must reject before display."
+  },
+  {
+    "id": "wrong-principal",
+    "base": "attention",
+    "changes": [
+      {
+        "path": "/context/principalId",
+        "value": "synthetic-human-b"
+      }
+    ],
+    "decode": "accept",
+    "expectation": "Structurally valid; isolate cache and block display."
+  },
+  {
+    "id": "wrong-enrollment",
+    "base": "runs",
+    "changes": [
+      {
+        "path": "/context/enrollmentId",
+        "value": "synthetic-phone-b"
+      }
+    ],
+    "decode": "accept",
+    "expectation": "Structurally valid; cannot reuse another device session."
+  },
+  {
+    "id": "new-boot",
+    "base": "session",
+    "changes": [
+      {
+        "path": "/context/instanceId",
+        "value": "44444444-4444-4444-8444-444444444444"
+      }
+    ],
+    "decode": "accept",
+    "expectation": "Same workspace; rediscover and reset cursors/live asks."
+  },
+  {
+    "id": "new-policy",
+    "base": "session",
+    "changes": [
+      {
+        "path": "/context/policyRevision",
+        "value": "synthetic-policy-2"
+      }
+    ],
+    "decode": "accept",
+    "expectation": "Purge old policy cache; refresh authorized scope."
+  },
+  {
+    "id": "gap",
+    "base": "changed",
+    "changes": [
+      {
+        "path": "/params/seq",
+        "value": 20
+      }
+    ],
+    "decode": "accept",
+    "expectation": "Fresh run plus approval reads; no global cursor."
+  },
+  {
+    "id": "duplicate",
+    "base": "changed",
+    "changes": [
+      {
+        "path": "/params/seq",
+        "value": 11
+      }
+    ],
+    "decode": "accept",
+    "expectation": "Covered by snapshot for this run; ignore duplicate hint."
+  },
+  {
+    "id": "other-run",
+    "base": "changed",
+    "changes": [
+      {
+        "path": "/params/runId",
+        "value": "synthetic-run-running"
+      },
+      {
+        "path": "/params/seq",
+        "value": 11
+      }
+    ],
+    "decode": "accept",
+    "expectation": "Independent cursor; do not compare with waiting run."
+  },
+  {
+    "id": "newer-run",
+    "base": "runs",
+    "changes": [
+      {
+        "path": "/data/items/1/observedSeq",
+        "value": 20
+      },
+      {
+        "path": "/data/items/1/status",
+        "value": "succeeded"
+      },
+      {
+        "path": "/revision",
+        "value": "synthetic-revision-2"
+      }
+    ],
+    "decode": "accept",
+    "expectation": "New snapshot wins over old ticket even if old response arrives last."
+  },
+  {
+    "id": "expired-live",
+    "base": "attention",
+    "changes": [
+      {
+        "path": "/data/items/1/state",
+        "value": "expired"
+      },
+      {
+        "path": "/data/items/1/owner",
+        "value": "unavailable"
+      }
+    ],
+    "decode": "accept",
+    "expectation": "No pending/live claim from expired callback."
+  },
+  {
+    "id": "omitted-evidence",
+    "base": "attention",
+    "changes": [
+      {
+        "path": "/data/items/0/evidence/completeness",
+        "value": "omitted"
+      },
+      {
+        "path": "/data/items/0/evidence/artifactIds",
+        "value": []
+      }
+    ],
+    "decode": "accept",
+    "expectation": "Evidence not included is explicit; no assurance of safety."
+  },
+  {
+    "id": "truncated-evidence",
+    "base": "attention",
+    "changes": [
+      {
+        "path": "/data/items/0/evidence/completeness",
+        "value": "truncated"
+      }
+    ],
+    "decode": "accept",
+    "expectation": "Partial context remains explicit."
+  },
+  {
+    "id": "artifact-redacted",
+    "base": "artifact",
+    "changes": [
+      {
+        "path": "/data/state",
+        "value": "redacted"
+      },
+      {
+        "path": "/data/text",
+        "remove": true
+      }
+    ],
+    "decode": "accept",
+    "expectation": "Omission is explicit; no text is supplied or rendered."
+  },
+  {
+    "id": "artifact-missing",
+    "base": "artifact",
+    "changes": [
+      {
+        "path": "/data/state",
+        "value": "missing"
+      },
+      {
+        "path": "/data/text",
+        "remove": true
+      }
+    ],
+    "decode": "accept",
+    "expectation": "Omission is explicit; no text is supplied or rendered."
+  },
+  {
+    "id": "artifact-binary",
+    "base": "artifact",
+    "changes": [
+      {
+        "path": "/data/state",
+        "value": "binary"
+      },
+      {
+        "path": "/data/text",
+        "remove": true
+      },
+      {
+        "path": "/data/mediaType",
+        "value": "application/octet-stream"
+      }
+    ],
+    "decode": "accept",
+    "expectation": "Omission is explicit; no text is supplied or rendered."
+  },
+  {
+    "id": "artifact-tooLarge",
+    "base": "artifact",
+    "changes": [
+      {
+        "path": "/data/state",
+        "value": "tooLarge"
+      },
+      {
+        "path": "/data/text",
+        "remove": true
+      }
+    ],
+    "decode": "accept",
+    "expectation": "Omission is explicit; no text is supplied or rendered."
+  },
+  {
+    "id": "artifact-truncated",
+    "base": "artifact",
+    "changes": [
+      {
+        "path": "/data/truncated",
+        "value": true
+      }
+    ],
+    "decode": "accept",
+    "expectation": "Display truncation; never imply complete evidence."
+  },
+  {
+    "id": "artifact-substitution",
+    "base": "artifact",
+    "changes": [
+      {
+        "path": "/data/runId",
+        "value": "synthetic-run-failed"
+      }
+    ],
+    "decode": "accept",
+    "expectation": "Reject requested run/artifact mismatch before render."
+  },
+  {
+    "id": "denied",
+    "base": "revoked",
+    "changes": [
+      {
+        "path": "/data/code",
+        "value": "DENIED"
+      }
+    ],
+    "decode": "accept",
+    "expectation": "Clear eligible content; do not reveal resource existence."
+  },
+  {
+    "id": "malformed-error",
+    "base": "unavailable",
+    "changes": [
+      {
+        "path": "/data/code",
+        "value": "MALFORMED"
+      },
+      {
+        "path": "/data/retryable",
+        "value": false
+      }
+    ],
+    "decode": "accept",
+    "expectation": "Sanitized decoder failure, never raw payload."
+  },
+  {
+    "id": "no-cache",
+    "base": "offline-empty",
+    "changes": [],
+    "decode": "accept",
+    "expectation": "Offline with no saved data; never show an empty success."
+  },
+  {
+    "id": "mismatch-state",
+    "base": "offline-empty",
+    "changes": [
+      {
+        "path": "/data/state",
+        "value": "mismatch"
+      },
+      {
+        "path": "/data/reason",
+        "value": "protocol"
+      }
+    ],
+    "decode": "accept",
+    "expectation": "Version mismatch blocks fresh reads; no fallback to file mode."
+  },
+  {
+    "id": "nested-steps-truncated",
+    "base": "runs",
+    "changes": [
+      {
+        "path": "/data/items/1/detailCompleteness/steps",
+        "value": "truncated"
+      }
+    ],
+    "decode": "accept",
+    "expectation": "Outer page remains complete; steps are truncated. Show incomplete/not included notice with no invented total."
+  },
+  {
+    "id": "nested-steps-omitted",
+    "base": "runs",
+    "changes": [
+      {
+        "path": "/data/items/1/detailCompleteness/steps",
+        "value": "omitted"
+      },
+      {
+        "path": "/data/items/1/steps",
+        "value": []
+      }
+    ],
+    "decode": "accept",
+    "expectation": "Outer page remains complete; steps are omitted. Show incomplete/not included notice with no invented total."
+  },
+  {
+    "id": "nested-steps-omitted-with-rows",
+    "base": "runs",
+    "changes": [
+      {
+        "path": "/data/items/1/detailCompleteness/steps",
+        "value": "omitted"
+      }
+    ],
+    "decode": "reject",
+    "expectation": "An omitted nested collection must be empty.",
+    "reason": "invalid"
+  },
+  {
+    "id": "nested-artifacts-truncated",
+    "base": "runs",
+    "changes": [
+      {
+        "path": "/data/items/1/detailCompleteness/artifacts",
+        "value": "truncated"
+      }
+    ],
+    "decode": "accept",
+    "expectation": "Outer page remains complete; artifacts are truncated. Show incomplete/not included notice with no invented total."
+  },
+  {
+    "id": "nested-artifacts-omitted",
+    "base": "runs",
+    "changes": [
+      {
+        "path": "/data/items/1/detailCompleteness/artifacts",
+        "value": "omitted"
+      },
+      {
+        "path": "/data/items/1/artifacts",
+        "value": []
+      }
+    ],
+    "decode": "accept",
+    "expectation": "Outer page remains complete; artifacts are omitted. Show incomplete/not included notice with no invented total."
+  },
+  {
+    "id": "nested-artifacts-omitted-with-rows",
+    "base": "runs",
+    "changes": [
+      {
+        "path": "/data/items/1/detailCompleteness/artifacts",
+        "value": "omitted"
+      }
+    ],
+    "decode": "reject",
+    "expectation": "An omitted nested collection must be empty.",
+    "reason": "invalid"
+  },
+  {
+    "id": "missing-detail-completeness",
+    "base": "runs",
+    "changes": [
+      {
+        "path": "/data/items/1/detailCompleteness",
+        "remove": true
+      }
+    ],
+    "decode": "reject",
+    "expectation": "Completeness cannot be inferred from outer page metadata or row count.",
+    "reason": "invalid"
+  },
+  {
+    "id": "missing-artifact-completeness",
+    "base": "runs",
+    "changes": [
+      {
+        "path": "/data/items/1/detailCompleteness/artifacts",
+        "remove": true
+      }
+    ],
+    "decode": "reject",
+    "expectation": "Both nested collections require explicit completeness.",
+    "reason": "invalid"
+  },
+  {
+    "id": "schema-minor-max",
+    "base": "session",
+    "changes": [
+      {
+        "path": "/schema/minor",
+        "value": 9007199254740991
+      }
+    ],
+    "decode": "accept",
+    "expectation": "Version minor is a nonnegative portable integer no larger than 9007199254740991."
+  },
+  {
+    "id": "schema-minor-unsafe",
+    "base": "session",
+    "changes": [
+      {
+        "path": "/schema/minor",
+        "value": 9007199254740992
+      }
+    ],
+    "decode": "reject",
+    "expectation": "Version minor is a nonnegative portable integer no larger than 9007199254740991.",
+    "reason": "invalid"
+  },
+  {
+    "id": "schema-minor-huge",
+    "base": "session",
+    "changes": [
+      {
+        "path": "/schema/minor",
+        "value": 10000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000
+      }
+    ],
+    "decode": "reject",
+    "expectation": "Version minor is a nonnegative portable integer no larger than 9007199254740991.",
+    "reason": "invalid"
+  },
+  {
+    "id": "protocol-minor-max",
+    "base": "session",
+    "changes": [
+      {
+        "path": "/data/protocol/minor",
+        "value": 9007199254740991
+      }
+    ],
+    "decode": "accept",
+    "expectation": "Version minor is a nonnegative portable integer no larger than 9007199254740991."
+  },
+  {
+    "id": "protocol-minor-unsafe",
+    "base": "session",
+    "changes": [
+      {
+        "path": "/data/protocol/minor",
+        "value": 9007199254740992
+      }
+    ],
+    "decode": "reject",
+    "expectation": "Version minor is a nonnegative portable integer no larger than 9007199254740991.",
+    "reason": "invalid"
+  },
+  {
+    "id": "protocol-minor-huge",
+    "base": "session",
+    "changes": [
+      {
+        "path": "/data/protocol/minor",
+        "value": 10000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000
+      }
+    ],
+    "decode": "reject",
+    "expectation": "Version minor is a nonnegative portable integer no larger than 9007199254740991.",
+    "reason": "invalid"
+  },
+  {
+    "id": "commands-mode",
+    "base": "session",
+    "changes": [
+      {
+        "path": "/data/mode",
+        "value": "commands"
+      }
+    ],
+    "decode": "reject",
+    "expectation": "Schema major 1 is read only; the command phase adds its own mode and capability.",
+    "reason": "invalid"
+  },
+  {
+    "id": "all-workflows",
+    "base": "session",
+    "changes": [
+      {
+        "path": "/data/visibility",
+        "value": {
+          "runs": "all",
+          "workflows": "*"
+        }
+      }
+    ],
+    "decode": "accept",
+    "expectation": "Every workflow in scope; still only what the daemon projects."
+  },
+  {
+    "id": "wrong-limits",
+    "base": "session",
+    "changes": [
+      {
+        "path": "/data/limits/maxPageSize",
+        "value": 500
+      }
+    ],
+    "decode": "reject",
+    "expectation": "The v1 limits are fixed; a session cannot raise them.",
+    "reason": "invalid"
+  },
+  {
+    "id": "unknown-kind",
+    "base": "runs",
+    "changes": [
+      {
+        "path": "/kind",
+        "value": "future-kind"
+      }
+    ],
+    "decode": "reject",
+    "expectation": "A new surface arrives with a capability; an unknown kind is never guessed at.",
+    "reason": "unknown-kind"
+  },
+  {
+    "id": "unknown-source",
+    "base": "attention",
+    "changes": [
+      {
+        "path": "/data/items/1/source",
+        "value": "coordinator-question"
+      }
+    ],
+    "decode": "accept",
+    "expectation": "That one item becomes a generic open-on-desktop row; the other rows and the count are unchanged."
+  },
+  {
+    "id": "unknown-source-new-shape",
+    "base": "attention",
+    "changes": [
+      {
+        "path": "/data/items/1",
+        "value": {
+          "source": "peer-mention",
+          "runId": "synthetic-run-running",
+          "lifetime": "live",
+          "state": "pending",
+          "openedAt": "2026-10-04T09:59:30Z",
+          "thread": {
+            "future": true
+          }
+        }
+      }
+    ],
+    "decode": "accept",
+    "expectation": "A later source may carry other fields; only source, run, lifetime, state and time survive in the generic row."
+  },
+  {
+    "id": "null-source",
+    "base": "attention",
+    "changes": [
+      {
+        "path": "/data/items/1/source",
+        "value": null
+      }
+    ],
+    "decode": "reject",
+    "expectation": "An item with no source cannot be shown, even generically.",
+    "reason": "invalid"
+  },
+  {
+    "id": "known-source-malformed",
+    "base": "attention",
+    "changes": [
+      {
+        "path": "/data/items/0/lifetime",
+        "remove": true
+      }
+    ],
+    "decode": "reject",
+    "expectation": "A known source is held to its full shape; it never degrades to a generic row.",
+    "reason": "invalid"
+  },
+  {
+    "id": "fractional-waiting",
+    "base": "attention",
+    "changes": [
+      {
+        "path": "/data/waiting",
+        "value": 1.5
+      }
+    ],
+    "decode": "reject",
+    "expectation": "The waiting count is an exact nonnegative integer.",
+    "reason": "invalid"
+  },
+  {
+    "id": "omitted-evidence-with-rows",
+    "base": "attention",
+    "changes": [
+      {
+        "path": "/data/items/0/evidence/completeness",
+        "value": "omitted"
+      }
+    ],
+    "decode": "reject",
+    "expectation": "Omitted evidence must list no artifacts.",
+    "reason": "invalid"
+  },
+  {
+    "id": "artifact-available-without-text",
+    "base": "artifact",
+    "changes": [
+      {
+        "path": "/data/text",
+        "remove": true
+      }
+    ],
+    "decode": "reject",
+    "expectation": "Available requires text.",
+    "reason": "invalid"
+  },
+  {
+    "id": "artifact-redacted-with-text",
+    "base": "artifact",
+    "changes": [
+      {
+        "path": "/data/state",
+        "value": "redacted"
+      }
+    ],
+    "decode": "reject",
+    "expectation": "Every state but available prohibits text.",
+    "reason": "invalid"
+  },
+  {
+    "id": "invalidation-session",
+    "base": "changed",
+    "changes": [
+      {
+        "path": "/params",
+        "value": {
+          "collection": "session",
+          "reason": "policy"
+        }
+      }
+    ],
+    "decode": "accept",
+    "expectation": "Reread the session; an invalidation never carries content."
+  },
+  {
+    "id": "invalidation-unknown-collection",
+    "base": "changed",
+    "changes": [
+      {
+        "path": "/params/collection",
+        "value": "future-collection"
+      }
+    ],
+    "decode": "reject",
+    "expectation": "Unknown collection: reread everything rather than guess.",
+    "reason": "invalid"
+  },
+  {
+    "id": "invalidation-null-seq",
+    "base": "changed",
+    "changes": [
+      {
+        "path": "/params/seq",
+        "value": null
+      }
+    ],
+    "decode": "reject",
+    "expectation": "Absent members are left out; null is not absent.",
+    "reason": "invalid"
+  },
+  {
+    "id": "unknown-source-answered",
+    "base": "attention",
+    "changes": [
+      {
+        "path": "/data/items/1/source",
+        "value": "coordinator-question"
+      },
+      {
+        "path": "/data/items/1/state",
+        "value": "answered"
+      }
+    ],
+    "decode": "accept",
+    "expectation": "A generic row keeps its state: an answered item from an unknown source never reads as waiting."
+  },
+  {
+    "id": "unknown-source-without-state",
+    "base": "attention",
+    "changes": [
+      {
+        "path": "/data/items/1",
+        "value": {
+          "source": "peer-mention",
+          "runId": "synthetic-run-running",
+          "lifetime": "live",
+          "openedAt": "2026-10-04T09:59:30Z"
+        }
+      }
+    ],
+    "decode": "reject",
+    "expectation": "State is common to every source, so a generic row needs it.",
+    "reason": "invalid"
+  },
+  {
+    "id": "unknown-source-unknown-state",
+    "base": "attention",
+    "changes": [
+      {
+        "path": "/data/items/1/source",
+        "value": "coordinator-question"
+      },
+      {
+        "path": "/data/items/1/state",
+        "value": "future-state"
+      }
+    ],
+    "decode": "reject",
+    "expectation": "A generic row holds state to the same three values.",
+    "reason": "invalid"
+  },
+  {
+    "id": "seq-integer-with-fraction",
+    "base": "runs",
+    "changes": [
+      {
+        "path": "/data/items/0/observedSeq",
+        "raw": "13.0"
+      }
+    ],
+    "decode": "reject",
+    "expectation": "Integer fields take the integer lexical form only: 13.0 is refused.",
+    "reason": "invalid"
+  },
+  {
+    "id": "seq-integer-with-exponent",
+    "base": "runs",
+    "changes": [
+      {
+        "path": "/data/items/0/observedSeq",
+        "raw": "1e2"
+      }
+    ],
+    "decode": "reject",
+    "expectation": "An exponent is refused in an integer field even when the value is whole.",
+    "reason": "invalid"
+  },
+  {
+    "id": "seq-rounds-to-integer",
+    "base": "runs",
+    "changes": [
+      {
+        "path": "/data/items/0/observedSeq",
+        "raw": "4503599627370497.5"
+      }
+    ],
+    "decode": "reject",
+    "expectation": "2^52 + 0.5 rounds to a whole double; the lexical rule refuses it before any rounding.",
+    "reason": "invalid"
+  },
+  {
+    "id": "seq-underflow",
+    "base": "runs",
+    "changes": [
+      {
+        "path": "/data/items/0/observedSeq",
+        "raw": "1e-400"
+      }
+    ],
+    "decode": "reject",
+    "expectation": "Underflows to zero as a double; refused as a non-integer token, not read as 0.",
+    "reason": "invalid"
+  },
+  {
+    "id": "seq-negative-zero",
+    "base": "runs",
+    "changes": [
+      {
+        "path": "/data/items/0/observedSeq",
+        "raw": "-0"
+      }
+    ],
+    "decode": "accept",
+    "expectation": "-0 is the integer lexical form of zero and reads as 0."
+  },
+  {
+    "id": "schema-minor-with-fraction",
+    "base": "session",
+    "changes": [
+      {
+        "path": "/schema/minor",
+        "raw": "0.0"
+      }
+    ],
+    "decode": "reject",
+    "expectation": "Version components are integers written as integers.",
+    "reason": "invalid"
+  },
+  {
+    "id": "decimal-in-unknown-field",
+    "base": "session",
+    "changes": [
+      {
+        "path": "/futureField",
+        "raw": "[1.5,1e2,1e-400]"
+      }
+    ],
+    "decode": "accept",
+    "expectation": "A fraction or exponent in a field this build does not know decodes and is dropped."
+  },
+  {
+    "id": "asof-milliseconds",
+    "base": "runs",
+    "changes": [
+      {
+        "path": "/asOf",
+        "value": "2026-10-04T10:00:00.000Z"
+      },
+      {
+        "path": "/data/items/0/updatedAt",
+        "value": "2026-10-04T09:59:59.123Z"
+      }
+    ],
+    "decode": "accept",
+    "expectation": "Timestamps take whole seconds or exactly three fraction digits."
+  },
+  {
+    "id": "asof-microseconds",
+    "base": "runs",
+    "changes": [
+      {
+        "path": "/asOf",
+        "value": "2026-10-04T10:00:00.000000Z"
+      }
+    ],
+    "decode": "reject",
+    "expectation": "Fraction precision other than milliseconds is refused.",
+    "reason": "invalid"
+  },
+  {
+    "id": "asof-offset",
+    "base": "runs",
+    "changes": [
+      {
+        "path": "/asOf",
+        "value": "2026-10-04T12:00:00+02:00"
+      }
+    ],
+    "decode": "reject",
+    "expectation": "UTC only, written with Z.",
+    "reason": "invalid"
+  },
+  {
+    "id": "title-500-code-points",
+    "base": "runs",
+    "changes": [
+      {
+        "path": "/data/items/0/title",
+        "value": "🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰"
+      }
+    ],
+    "decode": "accept",
+    "expectation": "Limits count Unicode code points: 500 non-BMP characters (1000 UTF-16 units) fit the 500 cap."
+  },
+  {
+    "id": "title-501-code-points",
+    "base": "runs",
+    "changes": [
+      {
+        "path": "/data/items/0/title",
+        "value": "🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰"
+      }
+    ],
+    "decode": "reject",
+    "expectation": "501 code points exceed the 500 cap.",
+    "reason": "invalid"
+  },
+  {
+    "id": "lone-surrogate",
+    "base": "runs",
+    "changes": [
+      {
+        "path": "/data/items/0/title",
+        "raw": "\"\\ud800\""
+      }
+    ],
+    "decode": "reject",
+    "expectation": "An unpaired surrogate escape is not Unicode text; refused before any field is read.",
+    "reason": "invalid-json"
+  },
+  {
+    "id": "lone-surrogate-key",
+    "base": "session",
+    "changes": [
+      {
+        "path": "/futureField",
+        "raw": "{\"\\udc00\":1}"
+      }
+    ],
+    "decode": "reject",
+    "expectation": "A lone surrogate is refused in a member name too, in an unknown field too.",
+    "reason": "invalid-json"
+  },
+  {
+    "id": "paired-surrogate-escape",
+    "base": "runs",
+    "changes": [
+      {
+        "path": "/data/items/0/title",
+        "raw": "\"\\ud83d\\udef0\""
+      }
+    ],
+    "decode": "accept",
+    "expectation": "A surrogate pair written as escapes is one code point and decodes."
+  },
+  {
+    "id": "byte-order-mark",
+    "base": "session",
+    "changes": [],
+    "decode": "reject",
+    "expectation": "A body that starts with a UTF-8 byte order mark is refused.",
+    "reason": "invalid-json",
+    "bytePrefix": "efbbbf"
+  },
+  {
+    "id": "depth-16-empty-container",
+    "base": "session",
+    "changes": [
+      {
+        "path": "/futureField",
+        "value": [[[[[[[[[[[[[[[[]]]]]]]]]]]]]]]]
+      }
+    ],
+    "decode": "accept",
+    "expectation": "The packet is depth 0 and futureField depth 1, so the innermost empty array sits at depth 16, the limit."
+  },
+  {
+    "id": "depth-17-empty-container",
+    "base": "session",
+    "changes": [
+      {
+        "path": "/futureField",
+        "value": [[[[[[[[[[[[[[[[[]]]]]]]]]]]]]]]]]
+      }
+    ],
+    "decode": "reject",
+    "expectation": "One level more: an empty container at depth 17 is refused.",
+    "reason": "too-deep"
+  },
+  {
+    "id": "invalidation-seq-without-run",
+    "base": "changed",
+    "changes": [
+      {
+        "path": "/params/runId",
+        "remove": true
+      }
+    ],
+    "decode": "reject",
+    "expectation": "seq is one run's event position; without the run there is nothing to compare it with.",
+    "reason": "invalid"
+  },
+  {
+    "id": "invalidation-session-with-run",
+    "base": "changed",
+    "changes": [
+      {
+        "path": "/params/collection",
+        "value": "session"
+      },
+      {
+        "path": "/params/seq",
+        "remove": true
+      }
+    ],
+    "decode": "reject",
+    "expectation": "Only runs and attention narrow to one run.",
+    "reason": "invalid"
+  },
+  {
+    "id": "invalidation-attention-run-seq",
+    "base": "live-expired",
+    "changes": [
+      {
+        "path": "/params/seq",
+        "value": 4
+      }
+    ],
+    "decode": "accept",
+    "expectation": "An attention invalidation may name a run and its position."
+  }
+]
