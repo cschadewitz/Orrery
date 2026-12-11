@@ -775,6 +775,7 @@ handle("orrery:peers.messages", (params: Parameters<DaemonClient["peersMessages"
   client().peersMessages(params),
 );
 handle("orrery:peers.message", (params: Parameters<DaemonClient["peersMessage"]>[0]) => client().peersMessage(params));
+handle("orrery:peers.cancel", (params: Parameters<DaemonClient["peersCancel"]>[0]) => client().peersCancel(params));
 handle("orrery:runs.cancel", (params: Parameters<DaemonClient["runsCancel"]>[0]) => client().runsCancel(params));
 handle("orrery:runs.resume", (params: Parameters<DaemonClient["runsResume"]>[0]) => client().runsResume(params));
 handle("orrery:runs.start", (params: Parameters<DaemonClient["runsStart"]>[0]) => client().runsStart(params));

@@ -567,6 +567,11 @@ export class Authorizer {
         const access = spec.permission === "runs.read" || spec.permission === "artifacts.read" ? "read" : "act";
         if (restricted && !(await this.runs.allows(principal, runId, access)))
           throw new Denied(runNotFound(runId), "run-not-visible");
+        // A peer cancel changes the whole tree's mailbox, not the run named (#377 review): it
+        // needs control of the root itself, so a grant over one run never reaches its parent's or
+        // siblings' messages. Judged at the root today anyway; this keeps it so if grants narrow.
+        if (restricted && name === "peers.messages.cancel" && !(await this.controlsRoot(principal, runId)))
+          throw new Denied(runNotFound(runId), "peer-root-not-controlled");
         const result = await (restricted
           ? rethrowAs(original(params), "RUN_NOT_FOUND", () => runNotFound(runId))
           : original(params));
@@ -937,6 +942,11 @@ export class Authorizer {
     // The count stays the message's own, as `peers.messages.list` shows it to the same caller: a
     // reader learns that references were withheld, never which.
     return { message: { ...message, artifactRefs: refs } };
+  }
+
+  private async controlsRoot(principal: Principal, runId: string): Promise<boolean> {
+    const root = await this.runs.root(runId);
+    return root !== undefined && (await this.runs.allows(principal, root.rootRunId, "act"));
   }
 
   private async peerRefVisible(principal: Principal, ref: { artifactId: string; runId?: string | undefined }) {

@@ -496,7 +496,16 @@ export type ProtocolVersion = z.infer<typeof ProtocolVersionSchema>;
  * The rest of the block: 2.101 cancel and the peer error codes, 2.102 the delegation bridge and
  * `peers.tool.call`, 2.103 peer steering, 2.104 and 2.105 spare.
  */
-export const PROTOCOL_VERSION: ProtocolVersion = { major: 2, minor: 100 };
+/**
+ * 2.101 (#377, the same held block and flag) adds `peers.messages.cancel`: an operator cancels
+ * every delivery of a message not yet received, under `runs.control` on the run and audited as a
+ * mutation; receipt wins a race, and the answer is the message's metadata after the cancel. And it
+ * makes peer collaboration's refusals part of the wire: `PEER_WIRE_ERROR_CODES` (peers.ts) is the
+ * list a client branches on, each arriving as `error.code` with the message and details the
+ * daemon raised. The codes already travelled as engine codes; naming them here is what a client
+ * may rely on. A new method name and a documented list: additions.
+ */
+export const PROTOCOL_VERSION: ProtocolVersion = { major: 2, minor: 101 };
 
 /**
  * The previous major this build still speaks, as its last minor, or `undefined` when there is

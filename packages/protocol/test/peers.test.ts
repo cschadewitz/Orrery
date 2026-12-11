@@ -1,6 +1,7 @@
 // Peer collaboration's wire shapes (#1853, ADR 0013): parse, bound and stay unregistered until the
 // pull request that serves each method (the reads and `peers.changed` at 2.100, #377).
 import { describe, expect, it } from "vitest";
+import { PEER_ERROR_CODES } from "@orrery/core";
 import {
   EVENT_TYPES_SINCE,
   eventTypeReadable,
@@ -9,6 +10,8 @@ import {
   PEERS_CHANGED,
   PEER_CONTROL_METHODS,
   PEER_READ_METHODS,
+  PEER_WIRE_ERROR_CODES,
+  isPeerWireError,
   PeerMessageSummaryViewSchema,
   PeerMessageViewSchema,
   PeerParticipantViewSchema,
@@ -98,5 +101,16 @@ describe("registration", () => {
       undefined,
     );
     expect([...PEER_READ_METHODS, ...PEER_CONTROL_METHODS].every((method) => method.startsWith("peers."))).toBe(true);
+  });
+});
+
+describe("peer refusals on the wire (2.101)", () => {
+  it("are core's peer codes, and only those", () => {
+    expect(PEER_WIRE_ERROR_CODES).toEqual(PEER_ERROR_CODES);
+    expect(PEER_WIRE_ERROR_CODES).toContain("PEER_NOT_FOUND");
+    expect(PEER_WIRE_ERROR_CODES).toContain("PEER_STATE");
+    expect(isPeerWireError({ code: "PEER_STATE" })).toBe(true);
+    expect(isPeerWireError({ code: "RUN_NOT_FOUND" })).toBe(false);
+    expect(isPeerWireError({ code: "AUTH_FORBIDDEN" })).toBe(false);
   });
 });

@@ -37,6 +37,8 @@ import type {
   PeerParticipantView,
   PeersMessagesGetParams,
   PeersMessagesGetResult,
+  PeersMessagesCancelParams,
+  PeersMessagesCancelResult,
   PeersMessagesListParams,
   PeersMessagesListResult,
   PeersParticipantsListParams,
@@ -81,6 +83,13 @@ export interface PeersModel {
   participants(params: PeersParticipantsListParams): Promise<PeersParticipantsListResult>;
   messages(params: PeersMessagesListParams): Promise<PeersMessagesListResult>;
   message(params: PeersMessagesGetParams): Promise<PeersMessagesGetResult>;
+  /**
+   * `peers.messages.cancel` (#377, 2.101): cancel every delivery of the message not yet received,
+   * as an operator. `PEER_STATE` when every delivery is already received or ended; a message
+   * outside the run's scope is `PEER_NOT_FOUND`. Receipt wins a race: a delivery received first
+   * stays received, and the answer shows it.
+   */
+  cancel(params: PeersMessagesCancelParams, principalId: string): Promise<PeersMessagesCancelResult>;
   /** The scope of the run's root, or `RUN_NOT_FOUND`. For the control methods beside these reads. */
   scopeOf(runId: string): Promise<{ rootRunId: string; scopeId: string }>;
   /** The service's change seam with each scope named by its root run. Unresolvable ones are reported (`warn`). */
@@ -249,6 +258,13 @@ export function peersModel(options: PeersModelOptions): PeersModel {
       const record = await service.message(scopeId, params.messageId);
       if (!record) throw peerNotFound();
       return { message: messageView(record) };
+    },
+    async cancel(params, principalId) {
+      const { scopeId } = await scopeOf(params.runId);
+      await service.cancel(scopeId, params.messageId, { kind: "operator", principalId });
+      const record = await service.message(scopeId, params.messageId);
+      if (!record) throw peerNotFound();
+      return { message: messageSummary(record, peerBodyBytes(record.envelope.body)) };
     },
     changes: {
       rootOf: (runId) => rootOf(runId).catch(() => undefined),

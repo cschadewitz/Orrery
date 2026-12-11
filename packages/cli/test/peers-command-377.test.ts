@@ -12,7 +12,7 @@ import {
   PeersMessagesListResultSchema,
   PeersParticipantsListResultSchema,
 } from "@orrery/protocol";
-import { ReadModel, startDaemon } from "@orrery/daemon";
+import { ControlModel, ReadModel, startDaemon } from "@orrery/daemon";
 import { FakePeerService } from "@orrery/testing";
 import { CredentialStore, OwnershipStore, orchestratorResolver } from "../../daemon/src/auth/index.js";
 import { emptyFixture } from "../../daemon/test/fixture.js";
@@ -40,7 +40,7 @@ function context(positionals: string[], flags: CommandContext["flags"] = {}) {
   return { ctx, out };
 }
 
-async function daemon(options: { peers?: boolean; runIds?: string[] } = {}) {
+async function daemon(options: { peers?: boolean; control?: boolean; runIds?: string[] } = {}) {
   const { orchestrator: orc, stores } = emptyFixture();
   for (const runId of ["run-root", "run-other", ...(options.runIds ?? [])])
     await stores.events.append({
@@ -73,11 +73,13 @@ async function daemon(options: { peers?: boolean; runIds?: string[] } = {}) {
     });
     return { scopeId: scope.scopeId, participantId: p.participantId, generation: p.generation };
   };
+  const reads = new ReadModel({ orchestrator: orc });
   const handle = await startDaemon({
-    capabilities: ["runs.read"],
+    capabilities: options.control ? ["runs.read", "runs.control"] : ["runs.read"],
     orreryVersion: "test",
-    reads: new ReadModel({ orchestrator: orc }),
+    reads,
     source: orc,
+    ...(options.control ? { control: new ControlModel({ orchestrator: orc, reads }) } : {}),
     ...(options.peers === false ? {} : { peersSource: { service } }),
     auth: { mode: "token", credentials, ownership, resolver: orchestratorResolver(orc) },
   });
@@ -364,5 +366,56 @@ describe("orrery peers", () => {
     await expect(peersCommand(context(["show", "msg_x"]).ctx, url)).rejects.toThrow(/--run <runId>/);
     await expect(peersCommand(context(["list"]).ctx, url)).rejects.toThrow(/a run id/);
     await expect(peersCommand(context(["nope"]).ctx, url)).rejects.toThrow(/unknown peers command/);
+  });
+});
+
+describe("orrery peers cancel (2.101)", () => {
+  it("cancels the deliveries not yet received and says how many", async () => {
+    const { url, service, join } = await daemon({ control: true });
+    const a = await join("a");
+    const b = await join("b");
+    const c = await join("c");
+    const sent = await service.send(a, {
+      to: [b.participantId, c.participantId],
+      body: "stop the build",
+      idempotencyKey: derivedPeerIdempotencyKey(a.participantId, 1, "c1"),
+    });
+    const batch = await service.claim(b, { via: "tools" });
+    await service.confirm(b, batch.claimId!);
+
+    const cancel = context(["cancel", sent.messageId], { run: "run-root" });
+    expect(await peersCommand(cancel.ctx, url)).toBe(0);
+    expect(cancel.out[0]).toBe(`cancelled 1 delivery of ${sent.messageId}; 1 already received or ended`);
+    expect(cancel.out[1]).toContain(`c ${c.participantId.slice(-6)}: cancelled (by operator`);
+    expect(cancel.out[1]).toContain(`b ${b.participantId.slice(-6)}: received`);
+
+    // Nothing left to cancel: the daemon's typed refusal, in its words.
+    await expect(peersCommand(context(["cancel", sent.messageId], { run: "run-root" }).ctx, url)).rejects.toThrow(
+      /already received or ended/,
+    );
+  });
+
+  it("prints JSON, needs its arguments, and says when the daemon cannot cancel", async () => {
+    const live = await daemon({ control: true });
+    const a = await live.join("a");
+    const b = await live.join("b");
+    const sent = await live.service.send(a, {
+      to: [b.participantId],
+      body: "x",
+      idempotencyKey: derivedPeerIdempotencyKey(a.participantId, 1, "c1"),
+    });
+    const asJson = context(["cancel", sent.messageId], { run: "run-root", json: true });
+    await peersCommand(asJson.ctx, live.url);
+    expect(JSON.parse(asJson.out.join("\n")).deliveries[0]).toMatchObject({
+      state: "cancelled",
+      cancelledBy: "operator",
+    });
+    await expect(peersCommand(context(["cancel"]).ctx, live.url)).rejects.toThrow(/needs a message id/);
+    await expect(peersCommand(context(["cancel", sent.messageId]).ctx, live.url)).rejects.toThrow(/needs --run/);
+
+    const readOnly = await daemon();
+    await expect(
+      peersCommand(context(["cancel", sent.messageId], { run: "run-root" }).ctx, readOnly.url),
+    ).rejects.toThrow(/does not offer 'peers.messages.cancel'/);
   });
 });

@@ -62,6 +62,7 @@ function useFollowedRead<S extends { loading: boolean; error?: ProtocolError }>(
   key: string | undefined,
   initial: S,
   read: () => Promise<(current: S) => S>,
+  refresh = 0,
 ): S {
   const stream = useNotifications();
   const generation = useSubscriptionGeneration();
@@ -99,7 +100,8 @@ function useFollowedRead<S extends { loading: boolean; error?: ProtocolError }>(
       off();
     };
     // `read` and `initial` are rebuilt each render from what `key` is made of; `identity` is the identity.
-  }, [stream, identity]);
+    // A `refresh` reads again and keeps what is held, since it is the same identity.
+  }, [stream, identity, refresh]);
 
   return held !== undefined && identity !== undefined && held.identity === identity ? held.value : initial;
 }
@@ -148,8 +150,11 @@ export interface PeerMessageState {
   error?: ProtocolError;
 }
 
-/** One message with its body. A message is immutable apart from its deliveries, which follow changes. */
-export function usePeerMessage(runId: string, messageId: string | undefined): PeerMessageState {
+/**
+ * One message with its body. A message is immutable apart from its deliveries, which follow
+ * changes; `refresh` reads again now, after a write of this app's own.
+ */
+export function usePeerMessage(runId: string, messageId: string | undefined, refresh = 0): PeerMessageState {
   return useFollowedRead<PeerMessageState>(
     messageId === undefined ? undefined : `${runId}\u0000${messageId}`,
     { loading: true },
@@ -160,5 +165,6 @@ export function usePeerMessage(runId: string, messageId: string | undefined): Pe
           ? { loading: false, message: answer.result.message }
           : { ...current, loading: false, error: answer.error };
     },
+    refresh,
   );
 }

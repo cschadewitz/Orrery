@@ -350,6 +350,9 @@ export const OPERATIONS: Readonly<Record<string, OperationSpec>> = {
   "peers.participants.list": { permission: "runs.read", resource: "run" },
   "peers.messages.list": { permission: "runs.read", resource: "run" },
   "peers.messages.get": { permission: "runs.read", resource: "run" },
+  // 2.101: an operator cancels a message's deliveries not yet received. A control of the run, so
+  // `runs.control` on it, audited like `runs.cancel`.
+  "peers.messages.cancel": { permission: "runs.control", resource: "run", audit: "mutation" },
 
   // Store-wide subscriptions are open to any principal: each notification is gated on its own
   // (guard.ts `notificationGate`). A run-scoped one needs `runs.read` and the run.

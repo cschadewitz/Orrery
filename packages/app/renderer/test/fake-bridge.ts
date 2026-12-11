@@ -192,7 +192,8 @@ export type MethodName =
   | "memory.declinePin"
   | "peers.participants.list"
   | "peers.messages.list"
-  | "peers.messages.get";
+  | "peers.messages.get"
+  | "peers.messages.cancel";
 
 type Answer<T> = BridgeResult<T> | Promise<BridgeResult<T>>;
 
@@ -270,6 +271,9 @@ export interface Handlers {
   "peers.messages.get": (
     params: import("@orrery/protocol").PeersMessagesGetParams,
   ) => Answer<import("@orrery/protocol").PeersMessagesGetResult>;
+  "peers.messages.cancel": (
+    params: import("@orrery/protocol").PeersMessagesCancelParams,
+  ) => Answer<import("@orrery/protocol").PeersMessagesCancelResult>;
 }
 
 export interface BridgeCall {
@@ -859,6 +863,7 @@ const defaults: Handlers = {
   "peers.participants.list": () => ok({ participants: [], observedAt: AS_OF }),
   "peers.messages.list": () => ok({ messages: [] }),
   "peers.messages.get": () => err("PEER_NOT_FOUND", "no such peer or message"),
+  "peers.messages.cancel": () => err("PEER_NOT_FOUND", "no such peer or message"),
 };
 
 /** A fake `window.orrery`. Nothing is installed until `install()` is called. */
@@ -982,6 +987,10 @@ export function fakeBridge(options: FakeBridgeOptions = {}): FakeBridge {
         >,
       message: (params) =>
         call("peers.messages.get", params) as Promise<BridgeResult<import("@orrery/protocol").PeersMessagesGetResult>>,
+      cancel: (params) =>
+        call("peers.messages.cancel", params) as Promise<
+          BridgeResult<import("@orrery/protocol").PeersMessagesCancelResult>
+        >,
     },
     claims: {
       list: (params = {}) => call("claims.list", params) as Promise<BridgeResult<ClaimsListResult>>,

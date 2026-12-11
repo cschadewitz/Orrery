@@ -475,6 +475,7 @@ const bridge: OrreryBridge = {
     participants: (params) => call("orrery:peers.participants", params),
     messages: (params) => call("orrery:peers.messages", params),
     message: (params) => call("orrery:peers.message", params),
+    cancel: (params) => call("orrery:peers.cancel", params),
   },
   claims: {
     list: (params = {}) => call("orrery:claims.list", params),

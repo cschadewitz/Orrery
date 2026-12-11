@@ -5,6 +5,7 @@
  */
 import { describe, expect, it, vi } from "vitest";
 import {
+  PEERS_MESSAGES_CANCEL_METHOD,
   PEERS_MESSAGES_GET_METHOD,
   PEERS_MESSAGES_LIST_METHOD,
   PEERS_PARTICIPANTS_LIST_METHOD,
@@ -12,8 +13,9 @@ import {
 import { DaemonClient } from "../src/client/daemon-client.js";
 
 const at = "2026-12-03T09:00:00.000Z";
+const MSG = "msg_01JBVQ0B0A0000000000000001";
 const summary = {
-  messageId: "msg_01JBVQ0B0A0000000000000001",
+  messageId: MSG,
   sender: { participantId: "ppt_01JBVQ0B0A0000000000000002", generation: 1 },
   kind: "question",
   priority: "normal",
@@ -33,6 +35,7 @@ describe("the peer reads", () => {
       [PEERS_PARTICIPANTS_LIST_METHOD]: { participants: [], observedAt: at },
       [PEERS_MESSAGES_LIST_METHOD]: { messages: [summary] },
       [PEERS_MESSAGES_GET_METHOD]: { message: { ...summary, body: "hello", artifactRefs: [] } },
+      [PEERS_MESSAGES_CANCEL_METHOD]: { message: summary },
     };
     const seen: { method: string; params: unknown }[] = [];
     const call = vi
@@ -43,13 +46,13 @@ describe("the peer reads", () => {
       });
     expect((await client.peersParticipants({ runId: "run_1" })).observedAt).toBe(at);
     expect((await client.peersMessages({ runId: "run_1", state: "pending" })).messages).toHaveLength(1);
-    expect(
-      (await client.peersMessage({ runId: "run_1", messageId: "msg_01JBVQ0B0A0000000000000001" })).message.body,
-    ).toBe("hello");
+    expect((await client.peersMessage({ runId: "run_1", messageId: MSG })).message.body).toBe("hello");
+    expect((await client.peersCancel({ runId: "run_1", messageId: MSG })).message.messageId).toBe(MSG);
     expect(seen).toEqual([
       { method: PEERS_PARTICIPANTS_LIST_METHOD, params: { runId: "run_1" } },
       { method: PEERS_MESSAGES_LIST_METHOD, params: { runId: "run_1", state: "pending" } },
-      { method: PEERS_MESSAGES_GET_METHOD, params: { runId: "run_1", messageId: "msg_01JBVQ0B0A0000000000000001" } },
+      { method: PEERS_MESSAGES_GET_METHOD, params: { runId: "run_1", messageId: MSG } },
+      { method: PEERS_MESSAGES_CANCEL_METHOD, params: { runId: "run_1", messageId: MSG } },
     ]);
     answers[PEERS_MESSAGES_LIST_METHOD] = { messages: "no" };
     await expect(client.peersMessages({ runId: "run_1" })).rejects.toThrow();

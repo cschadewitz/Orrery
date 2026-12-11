@@ -4,6 +4,8 @@
  */
 import { describe, expect, it } from "vitest";
 import {
+  cancelFailure,
+  cancellable,
   deliveryReason,
   kindText,
   labeller,
@@ -140,5 +142,20 @@ describe("peers model", () => {
       expect(readFailure({ code, message: "x" }).title).toBe("Not allowed to read peer messages");
     expect(readFailure({ code: "PEER_NOT_FOUND", message: "x" }).title).toBe("That message is not there");
     expect(readFailure({ code: "INTERNAL", message: "boom" }).body).toBe("INTERNAL: boom");
+  });
+});
+
+describe("cancel words", () => {
+  it("offers a cancel only while a delivery is not yet received", () => {
+    expect(cancellable(QUESTION)).toBe(false);
+    expect(cancellable({ ...QUESTION, deliveries: [{ ...QUESTION.deliveries[0]!, state: "claimed" }] })).toBe(true);
+  });
+
+  it("says each refusal in words", () => {
+    expect(cancelFailure({ code: "PEER_STATE", message: "x" })).toMatch(/^Nothing to cancel/);
+    expect(cancelFailure({ code: "AUTH_FORBIDDEN", message: "x" })).toMatch(/^Not allowed to cancel/);
+    expect(cancelFailure({ code: "PEER_NOT_FOUND", message: "x" })).toMatch(/not there any more/);
+    expect(cancelFailure({ code: "RUN_NOT_FOUND", message: "x" })).toMatch(/not there any more/);
+    expect(cancelFailure({ code: "INTERNAL", message: "boom" })).toBe("Could not cancel: INTERNAL: boom");
   });
 });

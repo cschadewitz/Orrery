@@ -41,7 +41,7 @@ current handshake version. See [release history](../../CHANGELOG.md).
 | 2.75 | the configuration branch's 2.30–2.41 block landing on main. No message changes |
 | 2.76 | the rename to Orrery: `orreryVersion` on `hello` and `operator.discover`, with the names from before the rename still sent and read until 0.10 |
 | 2.77 | the `RETRY_EXPIRED` error code for a compacted idempotency key (#399) |
-| 2.100–2.105 | peer collaboration, numbered on the held `feature/peer-collaboration` branch behind the `peer-collaboration` flag: the reads `peers.participants.list`, `peers.messages.list`, `peers.messages.get`, the `peers.changed` notification and the `agent.peer.delivered` event (2.100, #377); 2.101 to 2.105 reserved for cancel and the peer error codes, the delegation bridge and `peers.tool.call`, and steering; 2.104 and 2.105 spare |
+| 2.100–2.105 | peer collaboration, numbered on the held `feature/peer-collaboration` branch behind the `peer-collaboration` flag: the reads `peers.participants.list`, `peers.messages.list`, `peers.messages.get`, the `peers.changed` notification and the `agent.peer.delivered` event (2.100, #377); `peers.messages.cancel` and the peer error codes `PEER_WIRE_ERROR_CODES` (2.101, #377); 2.102 and 2.103 reserved for the delegation bridge and `peers.tool.call`, and steering; 2.104 and 2.105 spare |
 
 **A minor is not always an order.** The 2.30–2.41 block was numbered on a branch held apart
 from main, which went on to 2.74 without it. A daemon at 2.42–2.74 is main from before the
@@ -350,6 +350,7 @@ The conditions use these words:
 | `memory.list`, `memory.get`, `memory.digest` | `memory.read` | a memory source, which `orrery serve` builds only with flag `project-memory` |
 | `memory.add`, `memory.supersede`, `memory.pin`, `memory.unpin`, `memory.forget`, `memory.accept`, `memory.reject`, `memory.undo`, `memory.declinePin` | `memory.write` | writable, a memory source (flag `project-memory`) |
 | `peers.participants.list`, `peers.messages.list`, `peers.messages.get` | `runs.read` | a peer source, flag `peer-collaboration`; `runId` names any run of the scope, access is its root run's |
+| `peers.messages.cancel` | `runs.control` | as the reads; cancels as an operator every delivery not yet received, audited; `PEER_STATE` when none is (2.101) |
 | `operator.discover` | any authenticated principal | operator, or a host-resource source alone |
 | `operator.page` | any authenticated principal; each collection checks its own grant | operator |
 | `operator.config` | `config.read` | operator, a configuration status source |
@@ -1128,6 +1129,16 @@ run visible. A store-wide subscription hears every scope, each named by its root
 run-scoped subscription hears the scope of the tree its run is in, even when it subscribed to a
 child run, and the frame names the run it subscribed to, never the root. A client re-reads `peers.participants.list` and `peers.messages.list`. A 2.99 client drops it as
 a method it does not know.
+
+### Peer refusals — `PEER_WIRE_ERROR_CODES`
+
+Added in **2.101** (#377). A peer method that refuses answers `error.code` from
+`PEER_WIRE_ERROR_CODES` (`peers.ts`; the list is core's `PEER_ERROR_CODES`) with the daemon's
+message and details, and `isPeerWireError` tells one apart. A client branches on the code, never
+the message. `PEER_NOT_FOUND` is a participant or message that does not exist *or* that the
+caller may not see, with the same message and details either way. `PEER_STATE` is a request the
+message is past, such as `peers.messages.cancel` after every delivery was received;
+`details.states` lists each delivery's state. A run the caller cannot read stays `RUN_NOT_FOUND`.
 
 ## The control methods
 

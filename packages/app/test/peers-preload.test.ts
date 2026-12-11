@@ -50,4 +50,9 @@ it("sends each peer read on its own channel, with the params unchanged", async (
     "orrery:peers.message",
     { runId: "run_1", messageId: "msg_1" },
   ]);
+  await peers.cancel({ runId: "run_1", messageId: "msg_1" });
+  expect(invoke.mock.calls.at(-1)?.slice(0, 2)).toEqual([
+    "orrery:peers.cancel",
+    { runId: "run_1", messageId: "msg_1" },
+  ]);
 });

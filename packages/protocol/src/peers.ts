@@ -9,7 +9,8 @@
  * - 2.100 (C1, registered): `peers.participants.list`, `peers.messages.list`, `peers.messages.get`
  *   under `runs.read` on the scope's root run, `peers.changed` in `NOTIFICATION_METHODS`, and the
  *   `agent.peer.delivered` step event in `EVENT_TYPES_SINCE`.
- * - 2.101 (C4): `peers.messages.cancel` under `runs.control`, and the peer error codes on the wire.
+ * - 2.101 (C4, registered): `peers.messages.cancel` under `runs.control`, audited, and the peer
+ *   error codes on the wire (`PEER_WIRE_ERROR_CODES`).
  * - 2.102 (B6, A6): the delegation bridge's methods and `peers.tool.call`, the shim's token-scoped
  *   tool call (#1855).
  * - 2.103 (B7): steer outcomes on views and events (#1854).
@@ -22,6 +23,7 @@
 import { z } from "zod";
 // The node-free subpath, not the package root: the renderer bundles this package. See runs.ts.
 import {
+  PEER_ERROR_CODES,
   PeerArtifactRefSchema,
   PeerDeliveredViaSchema,
   PeerDeliveryModeSchema,
@@ -55,6 +57,26 @@ export const PEER_READ_METHODS = [
 ] as const;
 /** `runs.control` on the scope's root run; audited. */
 export const PEER_CONTROL_METHODS = [PEERS_MESSAGES_CANCEL_METHOD] as const;
+
+/**
+ * Peer collaboration's refusals as a client sees them (2.101): `error.code` on a failed response
+ * from a peer method, with the daemon's message and details. A client branches on these and never
+ * on the message. Two of them a client meets most:
+ *
+ * - `PEER_NOT_FOUND`: no such participant or message, or one the caller may not see. The same
+ *   code, message and details either way, so a guess learns nothing.
+ * - `PEER_STATE`: the message is past the point the request needs, such as a cancel after every
+ *   delivery was received. `details.states` lists where each delivery is.
+ *
+ * A run the caller may not read is `RUN_NOT_FOUND`, the run reads' own answer, not a peer code.
+ */
+export const PEER_WIRE_ERROR_CODES = PEER_ERROR_CODES;
+export type PeerWireErrorCode = (typeof PEER_WIRE_ERROR_CODES)[number];
+
+/** Whether a wire error is one of peer collaboration's refusals. */
+export function isPeerWireError(error: { code: string }): error is { code: PeerWireErrorCode } {
+  return (PEER_WIRE_ERROR_CODES as readonly string[]).includes(error.code);
+}
 
 const RunId = z.string().trim().min(1).max(200);
 const Cursor = z.string().min(1).max(500);

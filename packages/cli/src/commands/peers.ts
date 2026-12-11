@@ -6,10 +6,11 @@
  *   peers messages <runId> [--participant id] [--state s] [--limit n] [--cursor c] [--json]
  *                                                       messages and each recipient's delivery state
  *   peers show <messageId> --run <runId> [--json]       one message with its body
+ *   peers cancel <messageId> --run <runId> [--json]     cancel its deliveries not yet received
  *
  * Every command reads through the running daemon (`orrery serve`), the mailbox's one home, as the
  * credential this CLI presents. `runId` names any run of the tree; the daemon answers for its root
- * run's scope, under `runs.read`. A run, participant or message the credential may not see answers
+ * run's scope, under `runs.read` (`cancel`: `runs.control`, audited, protocol 2.101). A run, participant or message the credential may not see answers
  * exactly as one that does not exist. Nothing here reads the store itself.
  *
  * A figure the daemon cannot know (a run another process drives) prints as `unknown`, never `0`.
@@ -20,9 +21,11 @@ import { featureEnabled, OrreryError, PEER_COLLABORATION_FLAG, PeerDeliveryState
 import {
   HELLO_METHOD,
   helloOffer,
+  PEERS_MESSAGES_CANCEL_METHOD,
   PEERS_MESSAGES_GET_METHOD,
   PEERS_MESSAGES_LIST_METHOD,
   PEERS_PARTICIPANTS_LIST_METHOD,
+  PeersMessagesCancelResultSchema,
   PeersMessagesGetResultSchema,
   PeersMessagesListResultSchema,
   PeersParticipantsListResultSchema,
@@ -38,14 +41,17 @@ import { ORRERY_VERSION, type CommandContext } from "./index.js";
 const MAX_LIMIT = 200;
 
 export const PEERS_HELP =
-  "peers <list|messages|show> ...  Peer collaboration (incubating, flag peer-collaboration): who collaborates in a run, and where each message went. Through the running daemon.";
+  "peers <list|messages|show|cancel> ...  Peer collaboration (incubating, flag peer-collaboration): who collaborates in a run, and where each message went. Through the running daemon.";
 
 export const PEERS_USAGE = `Incubating: needs ORRERY_INCUBATING=peer-collaboration here and on the daemon.
 
   peers list <runId> [--json]
   peers messages <runId> [--participant <participantId>] [--state <state>] [--limit n] [--cursor c] [--json]
   peers show <messageId> --run <runId> [--json]
+  peers cancel <messageId> --run <runId> [--json]
 
+cancel stops every delivery of the message not yet received, as an operator (runs.control on the
+run; audited). A delivery already received stays received: cancel never takes a message back.
 <runId> may be any run of the tree: the daemon answers for its root run.
 --limit is 1 to ${MAX_LIMIT} messages a page (default 50); --cursor continues where "more:" says.
 States: ${PeerDeliveryStateSchema.options.join(", ")}.
@@ -270,6 +276,28 @@ export async function peersCommand(ctx: CommandContext, url: string): Promise<nu
       // The whole result, as `list` and `messages` print theirs: nothing beside `message` is lost.
       if (json) ctx.out(JSON.stringify(result, null, 2));
       else for (const line of messageDetail(result.message, await names(call, runId))) ctx.out(line);
+      return 0;
+    }
+    case "cancel": {
+      const messageId = need(args[0], "a message id");
+      const runId = need(str(ctx, "run"), "--run <runId>");
+      const call = await connect(ctx, url);
+      const { message } = PeersMessagesCancelResultSchema.parse(
+        await call(PEERS_MESSAGES_CANCEL_METHOD, { runId, messageId }),
+      );
+      if (json) {
+        ctx.out(JSON.stringify(message, null, 2));
+        return 0;
+      }
+      const cancelled = message.deliveries.filter(
+        (d) => d.state === "cancelled" && d.cancelledBy === "operator",
+      ).length;
+      const rest = message.deliveries.length - cancelled;
+      ctx.out(
+        `cancelled ${cancelled} deliver${cancelled === 1 ? "y" : "ies"} of ${message.messageId}` +
+          (rest ? `; ${rest} already received or ended` : ""),
+      );
+      ctx.out(messageLine(message, await names(call, runId)));
       return 0;
     }
     default:
