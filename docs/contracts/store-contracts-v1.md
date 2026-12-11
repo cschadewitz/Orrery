@@ -164,8 +164,12 @@ Types in `packages/store/src/intake-journal.ts`; conformance in
 Nothing writes it while the flag is off.
 
 - **Identity:** one log per source repository (`github-<repositoryId>`). An observation is
-  unique on `(repositoryId, kind, nativeId, contentDigest)`. Its `eventId` is derived from that
-  identity (`intakeEventId`), so it is the same on every backend and never reused. The record is
+  unique on `(repositoryId, bindingId, kind, nativeId, contentDigest)`. Its `eventId` is derived
+  from that identity (`intakeEventId`), so it is the same on every backend and never reused. The
+  binding is part of it because an observation's state and baseline membership are that
+  binding's: two bindings of one repository in one store (two workspaces) each keep their own
+  observations, tombstones and baseline, and share only the log, its checkpoint generations and
+  the content-addressed payloads. `history(…, bindingId)` reads one binding's. The record is
   the feedback event envelope (`packages/core/src/model/feedback-triggers.ts`) less `eventId`,
   `observationSeq` and `observedAt`, which the journal assigns.
 - **Append-unique:** the same identity again is a no-op that returns the stored observation
@@ -175,7 +179,7 @@ Nothing writes it while the flag is off.
   event's observations; the last is its current one.
 - **States written:** `baseline`, `accepted` (needs `payloadRef`) and `suppressed` (needs a
   reason), checked against the envelope schema before any I/O (`INBOX_INVALID`). `tombstone()`
-  records that an event is gone at the provider as a tombstone of its last observation, without
+  records that an event is gone at the provider as a tombstone of the binding's last observation, without
   its payload reference. That observation is chosen from the same read of the log that the
   append's compare-and-swap is made against, on every attempt, so an edit that lands first is the
   one tombstoned. Nothing is observed of a tombstoned event afterwards (`RETRY_CONFLICT`,
@@ -192,6 +196,15 @@ Nothing writes it while the flag is off.
   each. A writer names the generation it read; another checkpoint written since is
   `RETRY_CONFLICT` (`checkpoint-moved`, or `key-conflict` for a race on the same generation), and
   a replay of the stored one returns it. The writer writes one only after a complete scan.
+- **Baseline:** one write-once record per binding (stream `baseline`, `writeBaseline`): the open
+  pull requests whose feedback was journaled as `baseline` in full, and the highest pull request
+  number of any state at enrollment. The writer writes it after those observations. The same
+  baseline again, whenever it completed, returns the stored one; another is `RETRY_CONFLICT`.
+  `adopt` records, idempotently and after its observations, a pull request at or below that
+  number and not in the baseline whose feedback was baselined on its first full read. It is
+  refused without a baseline (`no-baseline`) and for any other pull request (`not-adoptable`).
+  `baseline(repositoryId, bindingId)` returns the record with what was adopted; none means the
+  binding is enrolling.
 - **Consumers and fencing:** the base's. `pending(repositoryId, consumer)` and `advance` see
   observations only. After `acquireFence`, every write needs the current fence.
 - **Another writer's unsettled tail:** a write the base refuses as `tail-unsettled` settles that
