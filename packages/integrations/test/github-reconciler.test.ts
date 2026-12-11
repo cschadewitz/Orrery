@@ -11,7 +11,14 @@ import {
   type IntakeJournal,
   type IntakePayloadStore,
 } from "@orrery/store";
-import { GitHubReadClient, reconcileRepository, type ReconcileBinding } from "@orrery/integrations/github";
+import {
+  GitHubReadClient,
+  reconcileRepository,
+  type IntakeRoute,
+  type IntakeRouteInput,
+  type IntakeRouter,
+  type ReconcileBinding,
+} from "@orrery/integrations/github";
 
 const SHA_A = "a".repeat(40);
 const SHA_B = "b".repeat(40);
@@ -24,6 +31,25 @@ let repo: FakeRepository;
 let journal: IntakeJournal;
 let payloads: IntakePayloadStore;
 let binding: ReconcileBinding;
+/** What the synthetic router below knows: the binding's state and Orrery's own comment ids. */
+let routing: { state: "enrolling" | "enabled"; ownCommentIds: Set<number> };
+let routed: IntakeRouteInput[];
+
+/**
+ * A synthetic router with the checks the reconciler must not pre-empt: the binding, Orrery's own
+ * comments by id, and the review state (an inline comment's by its review's). Fails closed.
+ */
+const syntheticRouter: IntakeRouter = (input): IntakeRoute => {
+  routed.push(input);
+  const { observation } = input;
+  if (observation.kind !== "review" && routing.ownCommentIds.has(observation.nativeId))
+    return { decision: "suppress", reason: "own-effect" };
+  if (routing.state !== "enabled") return { decision: "suppress", reason: "binding-disabled" };
+  const state = observation.kind === "review" ? observation.reviewState : input.parentReviewState;
+  if (observation.kind !== "issue_comment" && state !== "CHANGES_REQUESTED" && state !== "COMMENTED")
+    return { decision: "suppress", reason: "review-state-unsupported" };
+  return { decision: "accept" };
+};
 
 beforeEach(async () => {
   gh = await startFakeGitHub();
@@ -40,6 +66,8 @@ beforeEach(async () => {
     repositoryName: "octo/widgets",
     reviewerIds: new Set([reviewer.id]),
   };
+  routing = { state: "enabled", ownCommentIds: new Set() };
+  routed = [];
 });
 afterEach(async () => {
   await gh.close();
@@ -53,7 +81,7 @@ const reader = (perPage?: number) =>
     ...(perPage ? { perPage } : {}),
   });
 const scan = (options: Parameters<typeof reconcileRepository>[2] = {}, perPage?: number) =>
-  reconcileRepository({ reader: reader(perPage), journal, payloads }, binding, {
+  reconcileRepository({ reader: reader(perPage), journal, payloads, route: syntheticRouter }, binding, {
     now: () => new Date(gh.now()),
     ...options,
   });
@@ -79,7 +107,7 @@ describe("reconcileRepository", () => {
       { kind: "review", nativeId: review.id, reviewState: "CHANGES_REQUESTED", state: "accepted", headSha: SHA_A },
       { kind: "review_comment", reviewId: review.id, state: "accepted", actor: { id: reviewer.id } },
     ]);
-    expect(await payloads.get(events[0]!.payloadRef!)).toEqual({
+    expect(await payloads.get(events[0]!)).toEqual({
       kind: "review",
       nativeId: review.id,
       state: "CHANGES_REQUESTED",
@@ -213,6 +241,110 @@ describe("reconcileRepository", () => {
     await scan();
     expect(gh.requests.some((r) => r.path.includes("/issues/"))).toBe(false);
     expect((await journal.history(repo.id, "issue_comment", note.id)).map((e) => e.state)).toEqual(["accepted"]);
+  });
+
+  it("routes before the append: on a first enrollment nothing is journaled as accepted", async () => {
+    routing.state = "enrolling";
+    const pr = gh.openPullRequest(repo.id, { head: { ref: "feature", sha: SHA_A } });
+    gh.submitReview(repo.id, pr.number, {
+      userId: reviewer.id,
+      state: "CHANGES_REQUESTED",
+      body: "fix",
+      comments: [{ path: "a.ts", line: 1, body: "here" }],
+    });
+    const outcome = await scan();
+    expect(outcome).toMatchObject({ status: "complete", counts: { observed: 2, suppressed: 2 } });
+    const events = (await journal.events(repo.id)).map((e) => e.event);
+    expect(events.map((e) => [e.state, e.reason])).toEqual([
+      ["suppressed", "binding-disabled"],
+      ["suppressed", "binding-disabled"],
+    ]);
+    // A consumer of the journal (the batcher) finds nothing admission-ready, and no payload exists.
+    expect((await journal.pending(repo.id, "batcher")).filter((e) => e.event.state === "accepted")).toEqual([]);
+    expect(events.every((e) => e.payloadRef === undefined)).toBe(true);
+    // The verdict is part of the record: the same content again changes nothing once enabled.
+    routing.state = "enabled";
+    expect(await scan()).toMatchObject({ counts: { observed: 0, unchanged: 2 } });
+  });
+
+  it("never accepts an inline comment of a dismissed, pending or unread review", async () => {
+    const pr = gh.openPullRequest(repo.id, { head: { ref: "feature", sha: SHA_A } });
+    const review = gh.submitReview(repo.id, pr.number, {
+      userId: reviewer.id,
+      state: "CHANGES_REQUESTED",
+      body: "fix",
+      comments: [{ path: "a.ts", line: 1, body: "here" }],
+    });
+    gh.dismissReview(review.id);
+    gh.submitReview(repo.id, pr.number, {
+      userId: owner.id,
+      state: "PENDING",
+      comments: [{ path: "b.ts", line: 2, body: "draft note" }],
+    });
+    const outcome = await scan();
+    expect(outcome).toMatchObject({ status: "complete", counts: { skipped: 2 } });
+    expect(await current()).toEqual([
+      ["review", review.id, "suppressed", "review-dismissed"],
+      ["review_comment", expect.any(Number), "suppressed", "review-dismissed"],
+    ]);
+    // A dismissal is decided before the router, which never saw these two.
+    expect(routed).toEqual([]);
+  });
+
+  it("suppresses Orrery's own comment as the router says, whoever posted it", async () => {
+    const pr = gh.openPullRequest(repo.id, { head: { ref: "feature", sha: SHA_A } });
+    const own = gh.addIssueComment(repo.id, pr.number, { userId: reviewer.id, body: "summary <!-- tag -->" });
+    const theirs = gh.addIssueComment(repo.id, pr.number, { userId: reviewer.id, body: "real feedback" });
+    routing.ownCommentIds.add(own.id);
+    await scan({ issueComments: true });
+    expect(await current()).toEqual([
+      ["issue_comment", own.id, "suppressed", "own-effect"],
+      ["issue_comment", theirs.id, "accepted", null],
+    ]);
+    // The router saw the text only to recognise a tag; the journal holds none of it.
+    expect(routed.map((r) => r.body)).toEqual(["summary <!-- tag -->", "real feedback"]);
+    expect(JSON.stringify(await journal.events(repo.id))).not.toContain("summary");
+  });
+
+  it("does not journal what the router drops", async () => {
+    const pr = gh.openPullRequest(repo.id, { head: { ref: "feature", sha: SHA_A } });
+    gh.submitReview(repo.id, pr.number, { userId: reviewer.id, state: "COMMENTED", body: "x" });
+    const outcome = await reconcileRepository(
+      { reader: reader(), journal, payloads, route: () => ({ decision: "drop", reason: "actor-not-enrolled" }) },
+      binding,
+    );
+    expect(outcome).toMatchObject({ status: "complete", counts: { dropped: 1, observed: 0 } });
+    expect(await journal.events(repo.id)).toEqual([]);
+  });
+
+  it("refuses the checkpoint of a scan that another scan overtook", async () => {
+    const pr = gh.openPullRequest(repo.id, { head: { ref: "feature", sha: SHA_A } });
+    gh.submitReview(repo.id, pr.number, { userId: reviewer.id, state: "COMMENTED", body: "a" });
+    // The older scan stops after reading its lists; a newer scan runs to completion meanwhile.
+    let release!: () => void;
+    const paused = new Promise<void>((resolve) => (release = resolve));
+    let reached!: () => void;
+    const atPause = new Promise<void>((resolve) => (reached = resolve));
+    const slow = reader();
+    const slowReader = Object.assign(Object.create(slow) as GitHubReadClient, {
+      reviewComments: async (...args: Parameters<GitHubReadClient["reviewComments"]>) => {
+        const list = await slow.reviewComments(...args);
+        reached();
+        await paused;
+        return list;
+      },
+    });
+    const older = reconcileRepository({ reader: slowReader, journal, payloads, route: syntheticRouter }, binding, {
+      now: () => new Date(gh.now()),
+    });
+    await atPause;
+    gh.moveHead(repo.id, pr.number, SHA_B);
+    const newer = await scan();
+    expect(newer).toMatchObject({ status: "complete", checkpoint: { generation: 1, prs: [{ headSha: SHA_B }] } });
+    release();
+    // Same generation, other content: the journal's compare-and-swap refuses it.
+    await expect(older).rejects.toMatchObject({ code: "RETRY_CONFLICT", details: { reason: "key-conflict" } });
+    expect(await journal.checkpoint(repo.id)).toMatchObject({ generation: 1, prs: [{ headSha: SHA_B }] });
   });
 
   it("writes under the caller's fence and is refused once another holder took it", async () => {

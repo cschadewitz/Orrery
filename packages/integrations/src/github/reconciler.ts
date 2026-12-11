@@ -10,13 +10,23 @@
  * 2. List the open pull requests. Only those whose head is in this repository are scanned; a fork's
  *    is skipped (its head repository id differs).
  * 3. For each, list its reviews, review comments and (when asked) conversation comments, and
- *    normalize each one from an enrolled reviewer into an observation, journaled with its payload
- *    (payload first). Anything from another account is counted and dropped, never journaled.
+ *    normalize each one from an enrolled reviewer into an observation. Anything from another
+ *    account is counted and dropped, never journaled.
+ * 3a. **Route before the append.** An observation is journaled `accepted` (admission-ready, with
+ *    its payload first) only when the injected router accepts it: the binding, the pull request's
+ *    eligibility, the author, the kind and review state, the parent review of an inline comment,
+ *    and Orrery's own effects. Otherwise it is journaled `suppressed` with the router's reason, or
+ *    dropped. A consumer of `accepted` rows (the batcher) therefore never sees one whose routing
+ *    decision is not already durable in the same record. The verdict is recorded once per
+ *    observation: the same content seen again is the same record.
  * 4. Compare with what the journal holds for that pull request: an edit is a new observation (a new
  *    content digest), a dismissal a new observation suppressed as `review-dismissed`, and an item
  *    that is gone from a list read in full is tombstoned (`event-deleted`). A list that was not
  *    read in full (over its bound, or failed) never implies that anything is gone.
- * 5. Only when every step succeeded and nothing was over a bound: write the checkpoint, last.
+ * 5. Only when every step succeeded and nothing was over a bound: write the checkpoint, last, as
+ *    the successor of the generation read **before** the scan began. A scan that another scan
+ *    overtook is refused (`RETRY_CONFLICT`: `key-conflict` or `checkpoint-moved`, thrown), so an older scan never writes over
+ *    a newer checkpoint.
  *
  * Time never decides whether something is new; identity and content digests do.
  */
@@ -25,6 +35,7 @@ import {
   type FeedbackEvent,
   type FeedbackEventKind,
   type FeedbackReasonCode,
+  type FeedbackReviewState,
   OrreryError,
 } from "@orrery/core";
 import {
@@ -92,6 +103,34 @@ export interface ReconcileBinding {
   reviewerIds: ReadonlySet<number>;
 }
 
+/** The router's verdict on one observation, decided before it is journaled. */
+export type IntakeRoute =
+  | { decision: "accept" }
+  | { decision: "suppress"; reason: FeedbackReasonCode }
+  | { decision: "drop"; reason: FeedbackReasonCode };
+
+/** What the router decides on: the observation and the provider's facts from the same scan. */
+export interface IntakeRouteInput {
+  /** The observation as it would be journaled, less its digest, payload and state. */
+  observation: Omit<IntakeObservation, "contentDigest" | "payloadRef" | "state" | "reason">;
+  repository: GitHubRepository;
+  pr: GitHubPullRequest;
+  /** For an inline comment: the state of its review as this scan read it. */
+  parentReviewState?: FeedbackReviewState;
+  /**
+   * The item's text as read now, only to recognise Orrery's own comments by their effect tag.
+   * Never journaled and never a reason to accept.
+   */
+  body: string;
+}
+
+/**
+ * Decides whether an observation is admission-ready (`accept`), kept but never dispatched
+ * (`suppress`) or not journaled (`drop`). The engine's `routeFeedbackEvent` is one, adapted by the
+ * poller; it must fail closed. Required: without one nothing could be accepted safely.
+ */
+export type IntakeRouter = (input: IntakeRouteInput) => IntakeRoute | Promise<IntakeRoute>;
+
 export interface ReconcileOptions {
   /** Read conversation comments too. Off by default: they do not trigger in v1. */
   issueComments?: boolean;
@@ -117,8 +156,13 @@ export interface ReconcileCounts {
   dropped: number;
   /** Items over the payload bound: journaled as `suppressed` without a payload. */
   tooLarge: number;
-  /** Pending reviews and inline comments that name no review: not feedback yet. */
+  /**
+   * Pending reviews, inline comments that name no review, and inline comments whose review this
+   * scan did not read as submitted: not feedback yet.
+   */
   skipped: number;
+  /** Observations the router suppressed (kept, never dispatched), dismissals and size included. */
+  suppressed: number;
   /** Items seen again after their tombstone: refused by the journal, counted here. */
   afterTombstone: number;
 }
@@ -145,10 +189,16 @@ function actorOf(account: GitHubAccount): FeedbackActor {
   return { id: account.id, login: account.login, type: account.type };
 }
 
-/** One normalized item: its observation (less digest and payload ref) and its payload. */
+/**
+ * One normalized item: its observation (less digest, payload ref and state) and its payload, with
+ * a state already decided (a dismissal) or left to the router.
+ */
 interface Normalized {
-  observation: Omit<IntakeObservation, "contentDigest" | "payloadRef">;
+  observation: Omit<IntakeObservation, "contentDigest" | "payloadRef" | "state" | "reason">;
   payload: FeedbackPayload;
+  decided?: { state: "suppressed"; reason: FeedbackReasonCode };
+  parentReviewState?: FeedbackReviewState;
+  body: string;
 }
 
 const tooLarge = (payload: FeedbackPayload) => Buffer.byteLength(JSON.stringify(payload)) > INTAKE_PAYLOAD_MAX_BYTES;
@@ -158,7 +208,7 @@ const tooLarge = (payload: FeedbackPayload) => Buffer.byteLength(JSON.stringify(
  * the scan as failed); provider failures come back as a `partial` outcome with the error.
  */
 export async function reconcileRepository(
-  deps: { reader: FeedbackSourceReader; journal: IntakeJournal; payloads: IntakePayloadStore },
+  deps: { reader: FeedbackSourceReader; journal: IntakeJournal; payloads: IntakePayloadStore; route: IntakeRouter },
   binding: ReconcileBinding,
   options: ReconcileOptions = {},
 ): Promise<ReconcileOutcome> {
@@ -174,6 +224,7 @@ export async function reconcileRepository(
     dropped: 0,
     tooLarge: 0,
     skipped: 0,
+    suppressed: 0,
     afterTombstone: 0,
   };
   const saturated = { pullRequests: false, prNumbers: [] as number[] };
@@ -186,9 +237,13 @@ export async function reconcileRepository(
     ...(error ? { error } : {}),
   });
 
+  // The generation this scan follows, read before anything else: a checkpoint written by another
+  // scan meanwhile refuses this one's, instead of this one writing over it.
+  const generation = (await journal.checkpoint(repositoryId))?.generation ?? 0;
   let pulls: GitHubList<GitHubPullRequest>;
+  let repository: GitHubRepository;
   try {
-    const repository = await reader.repository(repositoryId, signal);
+    repository = await reader.repository(repositoryId, signal);
     if (repository.id !== repositoryId || repository.fullName.toLowerCase() !== binding.repositoryName.toLowerCase())
       return { status: "mismatch", reason: "repository-mismatch", counts };
     pulls = await reader.openPullRequests(repositoryId, {
@@ -209,15 +264,39 @@ export async function reconcileRepository(
     current.set(event.subject.prNumber, byPr);
   }
 
-  const record = async (item: Normalized) => {
-    const { observation, payload } = item;
+  const record = async (item: Normalized, pr: GitHubPullRequest) => {
+    const { payload } = item;
+    let decided: { state: "accepted" } | { state: "suppressed"; reason: FeedbackReasonCode };
+    if (item.decided) decided = item.decided;
+    else {
+      const route = await deps.route({
+        observation: item.observation,
+        repository,
+        pr,
+        ...(item.parentReviewState === undefined ? {} : { parentReviewState: item.parentReviewState }),
+        body: item.body,
+      });
+      if (route.decision === "drop") {
+        counts.dropped++;
+        return;
+      }
+      if (route.decision === "suppress") decided = { state: "suppressed", reason: route.reason };
+      else if (tooLarge(payload)) {
+        counts.tooLarge++;
+        decided = { state: "suppressed", reason: "batch-too-large" };
+      } else decided = { state: "accepted" };
+    }
+    const observation = { ...item.observation, ...decided };
     try {
       const result =
         observation.state === "accepted"
           ? await observeWithPayload(deps, observation, payload, write)
           : await journal.observe({ ...observation, contentDigest: feedbackContentDigest(payload) }, write);
-      if (result.fresh) counts.observed++;
-      else counts.unchanged++;
+      if (!result.fresh) counts.unchanged++;
+      else {
+        counts.observed++;
+        if (observation.state === "suppressed") counts.suppressed++;
+      }
     } catch (error) {
       if (error instanceof OrreryError && error.code === "RETRY_CONFLICT" && error.details?.reason === "tombstoned") {
         counts.afterTombstone++;
@@ -258,7 +337,7 @@ export async function reconcileRepository(
     }
     counts.scanned++;
     const items = normalize(binding, pr, lists, counts);
-    for (const item of items) await record(item);
+    for (const item of items) await record(item, pr);
 
     // Deletions, only from lists read in full: an event the journal holds that is gone now.
     const complete = {
@@ -286,7 +365,6 @@ export async function reconcileRepository(
   }
 
   if (failure || saturated.pullRequests || saturated.prNumbers.length > 0) return partial(failure);
-  const generation = (await journal.checkpoint(repositoryId))?.generation ?? 0;
   const checkpoint = await journal.writeCheckpoint(
     {
       repositoryId,
@@ -326,15 +404,9 @@ function normalize(
     counts.dropped++;
     return false;
   };
-  /** Accepted with its payload, or suppressed: dismissed, or over the payload bound. */
-  const state = (payload: FeedbackPayload, dismissed: boolean) => {
-    if (dismissed) return { state: "suppressed" as const, reason: "review-dismissed" as const };
-    if (tooLarge(payload)) {
-      counts.tooLarge++;
-      return { state: "suppressed" as const, reason: "batch-too-large" as const };
-    }
-    return { state: "accepted" as const };
-  };
+  const dismissed = { state: "suppressed" as const, reason: "review-dismissed" as const };
+  // Each review's state as this scan read it, by id: an inline comment is judged by its review's.
+  const reviewStates = new Map(lists.reviews.items.map((r) => [r.id, r.state]));
 
   for (const review of lists.reviews.items) {
     if (review.state === "PENDING") {
@@ -344,16 +416,17 @@ function normalize(
     if (!enrolled(review.author)) continue;
     const payload: FeedbackPayload = { kind: "review", nativeId: review.id, state: review.state, body: review.body };
     out.push({
-      observation: {
-        ...base("review", review.id, review.author),
-        reviewState: review.state,
-        ...state(payload, review.state === "DISMISSED"),
-      },
+      observation: { ...base("review", review.id, review.author), reviewState: review.state },
       payload,
+      ...(review.state === "DISMISSED" ? { decided: dismissed } : {}),
+      body: review.body,
     });
   }
   for (const comment of lists.comments.items) {
-    if (comment.reviewId === null) {
+    const parent = comment.reviewId === null ? undefined : reviewStates.get(comment.reviewId);
+    // No review, a review not read as submitted (still pending, or not in this read): not
+    // feedback yet. Nothing is recorded, so nothing is decided before the review can be seen.
+    if (comment.reviewId === null || parent === undefined || parent === "PENDING") {
       counts.skipped++;
       continue;
     }
@@ -368,21 +441,17 @@ function normalize(
       body: comment.body,
     };
     out.push({
-      observation: {
-        ...base("review_comment", comment.id, comment.author),
-        reviewId: comment.reviewId,
-        ...state(payload, false),
-      },
+      observation: { ...base("review_comment", comment.id, comment.author), reviewId: comment.reviewId },
       payload,
+      ...(parent === "DISMISSED" ? { decided: dismissed } : {}),
+      parentReviewState: parent,
+      body: comment.body,
     });
   }
   for (const comment of lists.issueComments?.items ?? []) {
     if (!enrolled(comment.author)) continue;
     const payload: FeedbackPayload = { kind: "issue_comment", nativeId: comment.id, body: comment.body };
-    out.push({
-      observation: { ...base("issue_comment", comment.id, comment.author), ...state(payload, false) },
-      payload,
-    });
+    out.push({ observation: base("issue_comment", comment.id, comment.author), payload, body: comment.body });
   }
   return out;
 }
