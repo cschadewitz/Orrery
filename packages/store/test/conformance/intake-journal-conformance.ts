@@ -5,7 +5,7 @@
  * every backend. `store-conformance.test.ts` calls it for memory, file and SQLite. Two journal
  * handles on one durable root stand in for two processes.
  */
-import { readdir } from "node:fs/promises";
+import { readFile, readdir, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import {
@@ -377,6 +377,118 @@ export function runIntakeJournalConformance(backend: ConformanceBackend): void {
         code: "REVISION_STALE",
       });
       expect((await journalOf(b).observe(reviewObservation(2), { fence: second })).fresh).toBe(true);
+    });
+
+    // Another writer wrote its whole record and lost the newline (and its acknowledgement). The
+    // inbox refuses to append behind it (`tail-unsettled`); the journal settles it under the
+    // caller's own fence and guard and decides the write again against it.
+    const fileOf = (b: BackendInstance) => join(b.dir!, INTAKE_JOURNAL_DIR, `github-${REPO}.jsonl`);
+    const unsettledTail = async (b: BackendInstance) => {
+      const text = await readFile(fileOf(b), "utf8");
+      await writeFile(fileOf(b), text.slice(0, -1));
+    };
+
+    it.runIf(durable)(
+      "settles another writer's unterminated baseline, then replays it and adopts behind it",
+      async () => {
+        const b = await create();
+        const input = {
+          repositoryId: REPO,
+          bindingId: "b1",
+          maxPrNumber: 9,
+          prNumbers: [5],
+          completedAt: b.clock.isoNow(),
+        };
+        await journalOf(b).observe(reviewObservation(1, 1, { state: "baseline" }));
+        const first = await journalOf(b).writeBaseline(input);
+        await unsettledTail(b);
+        // Not committed: readers do not see it yet.
+        expect(await journalOf(b).baseline(REPO, "b1")).toBeUndefined();
+        expect(await journalOf(b).writeBaseline(input)).toEqual({ fresh: false, baseline: first.baseline });
+        // Another writer's unterminated observation: an adoption settles it and is appended after it.
+        await journalOf(b).observe(reviewObservation(2, 1, { state: "baseline" }));
+        await unsettledTail(b);
+        expect(await journalOf(b).adopt({ repositoryId: REPO, bindingId: "b1", prNumber: 3 })).toEqual({ fresh: true });
+        expect(await journalOf(b).baseline(REPO, "b1")).toEqual({ ...first.baseline, adopted: [3] });
+        expect(await journalOf(b).events(REPO)).toHaveLength(2);
+      },
+    );
+
+    it.runIf(durable)(
+      "settles another writer's unterminated observation, then replays or writes behind it",
+      async () => {
+        const b = await create();
+        await journalOf(b).observe(reviewObservation(1));
+        await journalOf(b).observe(reviewObservation(2));
+        await unsettledTail(b);
+        // Not committed: readers do not see it yet.
+        expect(await journalOf(b).events(REPO)).toHaveLength(1);
+        expect((await journalOf(b).observe(reviewObservation(2))).fresh).toBe(false);
+        expect((await readFile(fileOf(b), "utf8")).endsWith("\n")).toBe(true);
+        expect(await journalOf(b).events(REPO)).toHaveLength(2);
+
+        await unsettledTail(b);
+        expect((await journalOf(b).observe(reviewObservation(3))).fresh).toBe(true);
+        expect((await journalOf(b).events(REPO)).map((entry) => entry.event.nativeId)).toEqual([1, 2, 3]);
+
+        await unsettledTail(b);
+        await journalOf(b).advance(REPO, "router", 0);
+        expect(await journalOf(b).pending(REPO, "router")).toHaveLength(2);
+      },
+    );
+
+    it.runIf(durable)("at the caller's revision, settles the unterminated tail and then refuses as moved", async () => {
+      const b = await create();
+      const fence = await journalOf(b).acquireFence(REPO, "daemon-a");
+      await journalOf(b).observe(reviewObservation(1), { fence });
+      const read = (await journalOf(b).state(REPO)).nextSeq;
+      await journalOf(b).observe(reviewObservation(2), { fence });
+      await unsettledTail(b);
+      expect((await journalOf(b).state(REPO)).nextSeq).toBe(read);
+      await expect(
+        journalOf(b).writeCheckpoint(
+          { repositoryId: REPO, bindingId: "b1", completedAt: b.clock.isoNow(), prs: [] },
+          0,
+          {
+            fence,
+            expectedSeq: read,
+          },
+        ),
+      ).rejects.toMatchObject({ code: "REVISION_STALE", details: { reason: "moved" } });
+      // Settled under the caller's fence; the checkpoint was not written.
+      expect(await journalOf(b).state(REPO)).toMatchObject({ observations: 2, generation: 0, nextSeq: read + 1 });
+    });
+
+    it.runIf(durable)("settles an unterminated tail only under the current fence or a takeover guard", async () => {
+      const b = await create();
+      const first = await journalOf(b).acquireFence(REPO, "daemon-a");
+      await journalOf(b).observe(reviewObservation(1), { fence: first });
+      await journalOf(b).observe(reviewObservation(2), { fence: first });
+      await unsettledTail(b);
+      // A new holder with no guard cannot publish the old holder's tail, so it cannot take over.
+      await expect(journalOf(b).acquireFence(REPO, "daemon-b")).rejects.toMatchObject({
+        code: "REVISION_STALE",
+        details: { reason: "fence-required" },
+      });
+      // A guard that refuses settles nothing.
+      const refused = new Error("lease lost");
+      await expect(
+        journalOf(b).acquireFence(REPO, "daemon-b", {
+          guard: () => {
+            throw refused;
+          },
+        }),
+      ).rejects.toBe(refused);
+      expect(await journalOf(b).events(REPO)).toHaveLength(1);
+      // A takeover guard that passes settles the tail, then fences the old holder out.
+      const second = await journalOf(b).acquireFence(REPO, "daemon-b", { guard: () => {} });
+      expect(await journalOf(b).events(REPO)).toHaveLength(2);
+      await expect(journalOf(b).observe(reviewObservation(3), { fence: first })).rejects.toMatchObject({
+        code: "REVISION_STALE",
+        details: { reason: "fence-stale" },
+      });
+      expect((await journalOf(b).observe(reviewObservation(3), { fence: second })).fresh).toBe(true);
+      expect((await journalOf(b).events(REPO)).map((entry) => entry.event.nativeId)).toEqual([1, 2, 3]);
     });
 
     it("keeps sources apart and lists them", async () => {

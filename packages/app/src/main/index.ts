@@ -129,6 +129,7 @@ import { StoreSwitchRestart, takeStoreSwitchRequest, writeStoreSwitchRequest } f
 import { storeRoot, Workspace } from "./workspace.js";
 import { Fleet, alertScope, labelAlerts, type FleetTarget, type FocusedMachine } from "./fleet.js";
 import { shownBindings, TailnetPresenceWatch } from "./tailnet-presence.js";
+import { triggersBindingHandlers } from "./triggers-binding.js";
 import { serverTemplateDigests } from "@orrery/protocol/server-workflows";
 import { HostWorkflows } from "./host-workflows.js";
 import { enrollFromTailnet } from "./remote-tailnet-enroll.js";
@@ -766,6 +767,47 @@ handle("orrery:memory.pin", (params: Parameters<DaemonClient["memoryPin"]>[0]) =
 handle("orrery:memory.declinePin", (params: Parameters<DaemonClient["memoryDeclinePin"]>[0]) =>
   client().memoryDeclinePin(params),
 );
+// The coordinator (#1883, incubating flag `coordinator`): the focused daemon's threads, offered
+// by the renderer only while `hello.methods` lists them. `client()` is the focused daemon, so a
+// thread is always read from the daemon it belongs to; the renderer fences what it holds by epoch.
+handle("orrery:coordinator.threads.list", (params: Parameters<DaemonClient["coordinatorThreadsList"]>[0]) =>
+  client().coordinatorThreadsList(params),
+);
+handle("orrery:coordinator.threads.get", (params: Parameters<DaemonClient["coordinatorThreadsGet"]>[0]) =>
+  client().coordinatorThreadsGet(params),
+);
+handle("orrery:coordinator.threads.open", (params: Parameters<DaemonClient["coordinatorThreadsOpen"]>[0]) =>
+  client().coordinatorThreadsOpen(params),
+);
+handle("orrery:coordinator.threads.close", (params: Parameters<DaemonClient["coordinatorThreadsClose"]>[0]) =>
+  client().coordinatorThreadsClose(params),
+);
+handle("orrery:coordinator.send", (params: Parameters<DaemonClient["coordinatorSend"]>[0]) =>
+  client().coordinatorSend(params),
+);
+handle("orrery:coordinator.cancelTurn", (params: Parameters<DaemonClient["coordinatorCancelTurn"]>[0]) =>
+  client().coordinatorCancelTurn(params),
+);
+// Feedback triggers (#1852): offered by the renderer only while `hello.methods` lists each. The
+// list answers with the binding it was read under, and pause, resume and pause-and-cancel are
+// refused before any client is touched unless they carry that binding and it is still current: an
+// act from a screen read under another daemon or an earlier grant never lands on this one.
+const triggersBound = triggersBindingHandlers({
+  connection: () => {
+    const target = workspace.connectionTarget;
+    return {
+      epoch: target.epoch,
+      authority: connection.authority,
+      ...(target.identity ? { identity: target.identity } : {}),
+    };
+  },
+  client: () => client(),
+});
+handle("orrery:triggers.list", (params: Parameters<typeof triggersBound.list>[0]) => triggersBound.list(params));
+handle("orrery:triggers.get", (params: Parameters<typeof triggersBound.get>[0]) => triggersBound.get(params));
+handle("orrery:triggers.setEnabled", (params: Parameters<typeof triggersBound.setEnabled>[0]) =>
+  triggersBound.setEnabled(params),
+);
 handle("orrery:runs.cancel", (params: Parameters<DaemonClient["runsCancel"]>[0]) => client().runsCancel(params));
 handle("orrery:runs.resume", (params: Parameters<DaemonClient["runsResume"]>[0]) => client().runsResume(params));
 handle("orrery:runs.start", (params: Parameters<DaemonClient["runsStart"]>[0]) => client().runsStart(params));
@@ -1205,11 +1247,14 @@ const workspace = new Workspace({
     daemonClient.subscribe({
       params: {},
       onNotification: (n) => {
+        // A replaced daemon's stream is not the focused one's: `send` tags each frame with the
+        // target's epoch now, so a late frame from the stream that was closed on a swap would
+        // otherwise reach the new daemon's screens under the new daemon's name.
+        if (workspace.client !== daemonClient) return;
         // The existing stream already validated this closed failure verdict.
-        if (workspace.client === daemonClient && n.method === "run.changed" && n.params.event === "run.failed")
-          observeDiagnostic("run", "run_failed");
+        if (n.method === "run.changed" && n.params.event === "run.failed") observeDiagnostic("run", "run_failed");
         broadcast({ kind: "notification", method: n.method, params: n.params });
-        if (fleetStarted && workspace.client === daemonClient) fleet.focusedChanged(n);
+        if (fleetStarted) fleet.focusedChanged(n);
         // The cursor the stream would resume from. A sequence number is per-run, so this
         // store-wide subscription has none and the status bar shows no event number — see
         // the note on `ConnectionMachine.sawCursor`.

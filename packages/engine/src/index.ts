@@ -19,6 +19,9 @@ export * from "./memory/consolidation.js";
 export * from "./memory/consolidation-run.js";
 export * from "./triggers/router.js";
 export * from "./triggers/enrollment.js";
+export * from "./triggers/profile.js";
+export * from "./triggers/batcher.js";
+export * from "./triggers/trusted-command.js";
 
 export * from "./configuration-generation.js";
 export * from "./configuration-provenance.js";
@@ -59,3 +62,5 @@ export * from "./checkpoint-admission.js";
 export * from "./dry-run.js";
 export * from "./hook-telemetry-ingest.js";
 export * from "./live-sessions.js";
+export * from "./triggers/address-feedback.js";
+export * from "./triggers/publish/index.js";

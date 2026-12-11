@@ -94,6 +94,9 @@ const OPTIONS = {
   place: { type: "string" },
   shareable: { type: "boolean" },
   reason: { type: "string" },
+  title: { type: "string" },
+  message: { type: "string" },
+  limit: { type: "string" },
   yes: { type: "boolean" },
   force: { type: "boolean" },
   quiet: { type: "boolean" },
@@ -110,6 +113,7 @@ const OPTIONS = {
   prepare: { type: "string" },
   "protected-branch": { type: "string", multiple: true },
   "opt-out-label": { type: "string" },
+  update: { type: "boolean" },
   help: { type: "boolean" },
   version: { type: "boolean" },
 } as const;
