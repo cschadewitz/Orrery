@@ -52,6 +52,9 @@ import {
   daemonExecutionRuntime,
   bootstrapLocalOwner,
   openAuthDirectory,
+  DeviceRegistry,
+  DEVICES_FILE,
+  DEVICE_PUSH_FILE,
   orchestratorResolver,
   credentialCapabilityUse,
   credentialSecretUse,
@@ -95,6 +98,7 @@ import {
   type OrreryConfig,
   type RunState,
   consoleLogger,
+  featureEnabled,
 } from "@orrery/core";
 import { readFile } from "node:fs/promises";
 import { stringify as stringifyYaml } from "yaml";
@@ -137,6 +141,7 @@ import { storeCommand } from "./store.js";
 import { judgeCommand } from "./judge.js";
 import { planCommand } from "./plan.js";
 import { MEMORY_HELP, MEMORY_USAGE, memoryCommand } from "./memory.js";
+import { DEVICES_HELP, DEVICES_USAGE, devicesCommand } from "./devices.js";
 import { requireTemplatePack, selectionOverrides } from "./selection.js";
 
 import { readOrreryVersion } from "../version.js";
@@ -626,6 +631,12 @@ export const commands: Record<string, Command> = {
     help: MEMORY_HELP,
     usage: MEMORY_USAGE,
     run: (ctx) => memoryCommand(ctx, daemonAddress(ctx)),
+  },
+
+  devices: {
+    help: DEVICES_HELP,
+    usage: DEVICES_USAGE,
+    run: devicesCommand,
   },
 
   plan: {
@@ -1370,6 +1381,16 @@ async function serveDaemon(ctx: CommandContext, installedPluginRelease?: Install
             admitted: () => app.firstRunWriter?.check() ?? true,
           },
         }),
+    // Device pairing, inventory and revocation (#472), only with the `mobile-companion` flag on
+    // and only on a token daemon: a pairing is a credential.
+    ...(authDir && featureEnabled("mobile-companion")
+      ? {
+          devicesSource: {
+            registry: new DeviceRegistry({ file: resolvePath(authDir.dir, DEVICES_FILE) }),
+            pushFile: resolvePath(authDir.dir, DEVICE_PUSH_FILE),
+          },
+        }
+      : {}),
     // Project memory's methods (#1397), only when the flag constructed its service. The repo is
     // the one the owner's configuration names; writes are redacted with the configured secrets.
     ...(app.memory

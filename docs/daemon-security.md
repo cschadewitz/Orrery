@@ -105,6 +105,8 @@ holds:
 | `ownership.json`     | Root run id to the principal that started it.           |
 | `audit.jsonl`        | The security audit trail (below).                       |
 | `local-client.token` | This start's local owner token. The only secret here.   |
+| `devices.json`       | Enrolled mobile devices and pairings in progress (below). Only with the `mobile-companion` flag. |
+| `device-push.json`   | Push addresses by enrollment. An address grants nothing. Only with the `mobile-companion` flag. |
 
 ### Agents and the auth directory
 
@@ -156,6 +158,7 @@ entries naming the catalog MCP servers and skills its principal's runs may be gi
 | `secrets.read`       | Secret reference metadata (`secrets.list`, `secrets.check`), never a value. Workspace-wide. |
 | `memory.read`        | Project memory reads: `memory.list`, `memory.get`, `memory.digest`, `memory.changed` (#1395, #1397, #1403; incubating flag `project-memory`). Workspace-wide; given with the owner preset only while the flag is on, and stored in the record's separate `memoryPermissions` so a release from before it reads the file and grants no memory access. |
 | `memory.write`       | Project memory writes: `memory.add`, `memory.supersede`, `memory.pin`, `memory.unpin`, `memory.forget`, `memory.accept`, `memory.reject`, `memory.undo`, `memory.declinePin` (#1395, #1397, #1403, #1404; incubating). Workspace-wide; given with the owner preset only while the flag is on, and stored in the record's separate `memoryPermissions` so a release from before it reads the file and grants no memory access. |
+| `devices.manage`     | Pair, list, rename, revoke and set the policy of mobile devices: `devices.pairBegin`, `devices.pairConfirm`, `devices.list`, `devices.rename`, `devices.revoke`, `devices.setPolicy` (#472; incubating flag `mobile-companion`). Workspace-wide; given with the owner preset only while the flag is on, and stored in the record's separate `devicePermissions` so a release from before it reads the file and grants no device administration. |
 
 `config.read` authorizes legacy unredacted editor bytes. Every `config.set` form,
 including empty patch/structured edits and `validateOnly`, returns those bytes and
@@ -238,6 +241,126 @@ Starting with `requestId` additionally requires `plan.read`; `workItemId` requir
 `plan.read` and `plan.write`, because execution reads these documents and can settle a plan
 item. Restricted callers therefore cannot attach either link. Existing and guessed IDs
 receive the same `AUTH_FORBIDDEN` before admission or document access.
+
+## Device credentials
+
+Incubating, behind the `mobile-companion` flag (#472). With the flag off no `devices.*` method
+is registered and the owner preset does not include `devices.manage`. The fence described here
+is not behind the flag: a device credential left in the file is fenced by any build that knows
+the record fields.
+
+A paired phone holds an ordinary credential with two extra record fields:
+
+- `device: { enrollmentId, audience: "mobile" }` binds it to one enrollment.
+- `mobilePermissions` lists its mobile grants: `mobile.pair` (the pairing credential only),
+  `mobile.read`, and `mobile.command` (reserved). `permissions` is empty.
+
+Mobile grants are not permissions. No preset, no `--permission` flag and no method outside the
+mobile table can name one, and a credential without `device` cannot hold one. A device
+credential always expires, and holds no secret, capability or disclosure grant.
+
+**The audience fence.** `MOBILE_OPERATIONS` in `auth/operations.ts` lists every method a device
+credential may call and the mobile grant each needs. Today that is `devices.pairClaim` and
+`devices.pairStatus`, both under `mobile.pair`. The check runs first, before parameters are
+read, on `/rpc`, on `/socket` and on the tailnet ingress listener:
+
+- A device credential that names any other method gets `AUTH_FORBIDDEN`. That includes `hello`,
+  `subscribe`, `agents.ping`, every `operator.*` method, and a method nothing answers.
+- A credential that is not a device's gets `AUTH_FORBIDDEN` for a method in the mobile table.
+- A device credential is sent no notification, and holds no permission in any check that asks
+  for one, whatever its record lists.
+- A device's credential is never counted among its principal's credentials when the daemon
+  looks for a grant that principal holds (a secret, a capability, a disclosure).
+
+`auth-device-fence.test.ts` walks every entry of the operation inventory with a device
+credential over all three listeners and checks each denial.
+
+**Rollback.** A daemon from before these fields drops `device`, `mobilePermissions` and
+`devicePermissions` when it reads the file. It then sees a credential with no permissions,
+which may call nothing that needs a grant, and an owner credential that cannot manage devices.
+It never refuses the whole file over them. This is the `planPermissions` and
+`memoryPermissions` precedent.
+
+**The registry.** `auth/devices.json` records each enrollment: its id, the principal the device
+acts as, the credential that speaks for it, the device's P-256 public key, label, platform,
+app version, scope, policy and policy revision, and when it was created, last seen, expires and
+was revoked. It also records pairings that have not finished. It holds no secret, and it grants
+nothing: the credential is the authority, and revoking the credential ends the device's access
+even if the registry cannot be written. The file is mode `0600`, replaced atomically, and
+changed only under a cross-process lock, always taken before the credential store's.
+
+Push addresses are kept apart in `auth/device-push.json`, so an address can never create or
+restore an enrollment. Revoking a device deletes its entry.
+
+**Pairing.** All five steps are authenticated calls; there is no route that skips the
+credential check.
+
+1. A desktop holding `devices.manage` calls `devices.pairBegin` with a label, the `https`
+   origin the phone will use, and optionally a narrower scope. The daemon issues a pairing
+   credential whose only grant is `mobile.pair`, valid for ten minutes at most, and returns the
+   payload the desktop shows as a QR code. At most five pairings are open at once.
+2. The phone creates a P-256 key and calls `devices.pairClaim` with the pairing token, its
+   public key (SubjectPublicKeyInfo, DER) and a proof: an ECDSA P-256 SHA-256 signature over
+   the pairing id, the workspace id and the endpoint. The daemon verifies it with `node:crypto`
+   and accepts only the canonical encoding of a P-256 key. The claim is decided under the
+   registry lock. A second claim (also a concurrent one), a claim for another workspace or a
+   claim after expiry voids the pairing. Three claims with a bad key or proof void it too.
+3. Both screens show six digits derived from SHA-256 over the key bytes, `|` and the pairing
+   id. The desktop reads the code from `devices.list` and sends it in `devices.pairConfirm`.
+   Someone who photographed the QR code and claimed with their own key produces a different
+   code than the owner's phone shows. Three wrong codes void the pairing.
+4. The phone polls `devices.pairStatus`. After confirmation the answer is `confirmed` and
+   carries a challenge: a 256-bit nonce the daemon made, stored with the pairing, valid for
+   sixty seconds and never past the pairing's expiry. No credential is in it.
+5. The phone signs the delivery message with the key it claimed with and calls
+   `devices.pairStatus` again with that `proof`. Exactly one such call issues and returns the
+   device credential (`mobile.read`, thirty days) and revokes the pairing credential. No device
+   credential exists before the owner confirms and the confirmed key answers.
+
+**Delivery is bound to the confirmed key.** The pairing token is a bearer secret that was on a
+screen, so holding it and the pairing id earns nothing by itself. The delivery proof is an
+ECDSA P-256 SHA-256 signature over five lines: `orrery-pairing-delivery-v1`, the pairing id,
+the enrollment id, the workspace id and the nonce. The daemon builds that text from its own
+record of the pairing, never from what the caller sends, and verifies it against the key the
+owner confirmed. So:
+
+- A call with no proof is a poll. It gets the live challenge and never a credential. While a
+  challenge is live (not expired, not spent) every poll returns that same nonce with its
+  original expiry, so overlapping polls do not invalidate a proof the device is preparing. A
+  poll makes a new nonce only when none is live. Polling is not counted as a failure.
+- A proof by another key, a claim's signature, or a proof over another pairing, enrollment,
+  workspace or nonce does not verify.
+- A nonce is answered once. The first proof that arrives spends it, whether or not it holds,
+  so a failed proof rotates the nonce: the next poll makes a new one. A replayed proof, a
+  proof for a spent or expired nonce, and a proof sent before the owner confirmed all find
+  nothing to answer. Repeating a poll never extends a nonce's sixty seconds.
+- Each of these failures is counted and audited. The third voids the pairing: its credential
+  is revoked and the owner begins a new one. The count is separate from the claim's and the
+  confirmation's.
+- A valid proof ends the pairing in the same registry transaction that issues the credential,
+  so of two concurrent calls with the same proof one is refused.
+
+The nonce is kept in `devices.json`. It is not a secret: it is sent to whoever holds the
+pairing token, and only a signature by the confirmed key over it counts.
+
+A voided or expired pairing is removed, its credential is revoked, and the owner begins a new
+one. A phone is told only that the pairing was refused; the reason goes to the audit log.
+
+**Revocation.** `devices.revoke`, or `orrery devices revoke <enrollmentId>` from the command
+line, marks the enrollment, revokes its credential and deletes its push address. The command
+needs no flag: with `mobile-companion` off it still revokes a device and cancels a pairing,
+so access given while the flag was on can always be taken away. The next
+request with that credential is refused, and its open sockets close with `4401` within the
+revalidation interval, as for any revoked credential. The command works on the auth directory
+itself, so a lost phone can be revoked while the daemon is stopped. `orrery auth revoke <id>`
+on a device's credential has the same effect on access; the registry catches up the next time
+it is read. `orrery devices list` shows every enrollment and pairing.
+
+The registry and the credential store are two files, so each `devices.*` call first brings them
+back in step: an expired pairing is removed, a device whose credential was revoked elsewhere is
+marked revoked, and a live device credential that no enrollment or pairing names is revoked.
+The last case is what a crash between issuing a credential and recording it leaves. Rotating a
+device credential with `orrery auth rotate` also ends in it: the phone pairs again.
 
 ## Permission matrix
 
@@ -365,6 +488,14 @@ that the two match. A method that is missing from the table is refused with
 | `memory.reject` | `memory.write` | as `memory.accept`, over a proposal; forgotten and purged as `memory.forget` (#1403) | mutation |
 | `memory.undo` | `memory.write` | flag on; absent on `--read-only`; the daemon owner only, over their own note the admission policy made active and nobody has changed since; forgotten and purged as `memory.forget` (#1403) | mutation |
 | `memory.declinePin` | `memory.write` | flag on; absent on `--read-only`; the daemon owner only, over an active unpinned note that is theirs or shared; kept beside the journal with the read counters, so no entry changes; the policy neither suggests nor pins the note again until later work confirms it (#1404) | mutation |
+| `devices.pairBegin` | `devices.manage` | workspace-wide; only with the `mobile-companion` flag on, on a token daemon; at most five pairings open at once; issues a pairing credential that expires within ten minutes; the device will act as the caller's principal; the audit target names no token (#472) | mutation |
+| `devices.pairConfirm` | `devices.manage` | flag on; only the principal that began the pairing; the code must be the one derived from the key that claimed; three wrong codes void the pairing; the audit target is the `pairingId` (#472) | decision |
+| `devices.list` | `devices.manage` | flag on; every enrollment and every pairing in progress, a device key as its fingerprint only, never a token (#472) | — |
+| `devices.rename` | `devices.manage` | flag on; the audit target is the `enrollmentId` (#472) | mutation |
+| `devices.revoke` | `devices.manage` | flag on; revokes the enrollment's credential and deletes its push address, or voids a pairing in progress; the audit target is the `enrollmentId` (#472) | mutation |
+| `devices.setPolicy` | `devices.manage` | flag on; `read-only` is the only policy served; changes the enrollment's `policyRevision`; the audit target is the `enrollmentId` (#472) | mutation |
+| `devices.pairClaim` | `mobile.pair` | a device's pairing credential only, never a `Permission`; the pairing is the one that credential belongs to; a second claim, another workspace or an expired pairing voids it, and so do three failed proofs (#472) | mutation |
+| `devices.pairStatus` | `mobile.pair` | a device's pairing credential only; without `proof` a poll, which after confirmation returns a single-use, sixty-second nonce and never a credential; with `proof`, the confirmed device key's signature over the pairing, enrollment, workspace and nonce, delivers the device credential once and revokes the pairing credential; three failed proofs void the pairing; delivery and each failed proof are audited by the model (#472) | — |
 | `subscribe` | any authenticated principal | a run-scoped stream needs `runs.read` and the run; each notification is checked separately | — |
 | `unsubscribe` | any authenticated principal | only the caller's own connection's subscriptions | — |
 | `maintenance` | `daemon.maintenance` | workspace-wide | mutation |
@@ -414,6 +545,8 @@ that moment, before it is written to the socket:
 | `workflows.changed`                                                                            | `workflows.read`, and the workflow in scope            |
 | `memory.changed`                                                                               | `memory.read`, and the change touched a shared entry or the caller's own (only with the `project-memory` flag on) |
 | anything else                                                                                  | withheld                                               |
+
+A device credential (below) is sent none of these, whatever the table says.
 
 ## Resource isolation
 
