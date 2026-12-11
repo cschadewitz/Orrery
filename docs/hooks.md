@@ -249,6 +249,88 @@ written by the tool gates (#1939, below); the lifecycle bus carries the rule's `
 `permission.decided`. Trust changes made by `orrery hooks trust` in another process do not send
 `hooks.changed`; those made through the daemon (2.132) do.
 
+**The completion and memory gates (#1941).** `HookCompletionGates`
+(`packages/engine/src/hooks/gate-hooks-completion.ts`, exported from `@orrery/engine`) runs
+configured command hooks as the gates of `step.completing` and `memory.admitting`, case for case
+as the admission gates of #1940 run theirs: a `LifecycleGateRunner` whose every answer goes through
+`runGates`, so it only makes a decision stricter; trust asked afresh, only the pinned copy, writable
+roots checked, only `buildHookEnvelope`'s bytes, a fresh delivery id per ask, and a hook's answer
+read only through `requireVerifiedCompletion`. A hook fails when it is untrusted or its trust check
+throws, is refused at launch, is an `http` hook (no handler until #1942), did not start, exited
+other than 0 or 2, timed out, answered something its event does not take, or ran to an end the
+runner could not verify (`observed`, `unknown`); a failure counts as `fail` at `step.completing`
+and `hold` at `memory.admitting`, recorded as `HOOK_GATE_THREW` against the hook's id, unless the
+hook sets `onFailure: continue`. A failure never counts as `retry`. Hooks that cannot be found count
+as the strongest decision (`gateId: hooks`). A hook's `continue` is no objection, so it never reads
+as weaker than another hook's `retry`. `step.completing`'s `artifactKind` matcher takes the event
+when any collected artifact's kind matches, never when none was collected. It refuses to be
+constructed with the flag off, and **nothing in `orrery serve` constructs it**. The decision points
+(`packages/engine/src/lifecycle/completion-gates.ts`) ask whatever gate runner they are given, so
+with the flag on they ask plugins' gates (`api.lifecycle.gate`) too:
+
+- **`step.completing`** is asked in `runAgentTurn` once the deliverables are collected and pass
+  Orrery's own checks (a typed result is checked and recorded first), before the step completes,
+  only when a gate is registered there. Missing or invalid deliverables are followed up as before,
+  without asking. The payload is the artifacts' ids, kinds and sizes and the follow-ups left, never
+  their content.
+  - `retry` (a `reason` is required) sends one more turn, as the next follow-up: it uses one of the
+    step's `completion.maxFollowUps` and can never add one, since the loop's bound is the step's own.
+    The prompt is a fixed sentence and each retrying gate's reason in its own
+    `<orrery-hook id="<gate>" event="step.completing">` block, redacted by the run's redaction, cut
+    to 2,000 characters and defused so it cannot close its block, then the deliverables block. That
+    turn's `agent.turn.started` keeps its `promptHash` and has `promptPreview: "[REDACTED]"`, so the
+    reason reaches the agent and nothing else; the daemon log says a gate asked for a retry, by gate
+    id and follow-up only. With no follow-up left the step fails `HOOK_BLOCKED`: `step.completing gate
+    <id> asked for another try, but the step has no follow-ups left (completion.maxFollowUps: <n>)`,
+    not retried as a new attempt (which would bring new follow-ups).
+  - `fail`, or a failure that counts as one, fails the step `HOOK_BLOCKED`, not retried:
+    `step.completing gate <id> failed the step`, or `... failed (<code>), which counts as a
+    failure`, with `details: { gate, failed, failure?, reason?, followUp, decision }`, the reason
+    only for a gate that opted in, redacted and bounded.
+  - Only agent turns (`runAgentTurn`) are asked: code review and command steps, other node types
+    and a delegated step's remote daemon (#1947) are not.
+- **`memory.admitting`** is asked in `MemoryService.admit` (#1403) about a note only once the
+  owner's `memory.admission: auto` method has said it may become active, just before its activation:
+  under `ask` nothing becomes active, so nothing is asked, and no answer can make a note active. The
+  consolidation run passes the gate when its `MemoryConsolidationSource` has `admissionGates` and a
+  gate is registered there; `orrery serve` does not set `admissionGates` yet. The payload is the
+  note's id, kind, owner and place kinds and level, and its length and digest (its text only with
+  `payload: full`). A `hold` (or a failure that counts as one, or a gate runner that throws) keeps
+  the note `proposed`, waiting for a person, and is appended to the memory journal itself as a
+  `memory.held` record: the gate's id, whether it failed and its fixed code, never a reason. The
+  hold is a fact of the note from then on. `admit` honours it before the method or any gate, with
+  or without a gate wired, and the journal refuses any activation of a held note but a person's
+  (`memory.activated` with `origin.kind: person`), so a replay, a restart with the hooks flag off
+  or a lost file beside the journal cannot admit it. Nothing is kept beside the journal: a hold does
+  not depend on the usage file. A hold that cannot be written stops admission there, so nothing
+  after it is admitted. `memory.digest` lists it in `held` (by entry, for the notes the reader is
+  shown waiting), and the consolidation's admission result in `held` and in the note's waiting
+  reason (`held by memory.admitting gate <id>; a person decides`). A note already held is never
+  asked about again. A person accepting or rejecting the note decides as before, and accepting it
+  ends the hold. The lifecycle bus maps the record to `memory.changed` with `change: held`.
+  `memory.digest`'s `held` is an optional field carried with 2.134; a client from before it
+  ignores it (`memory-digest-held-1941.test.ts` decodes it with the 2.134-pre result schema).
+  - **Older daemons (the fence).** A daemon from before `memory.held` does not know the record, and
+    its journal read refuses a line it cannot parse rather than skip it: it refuses that whole
+    workspace journal (its memory reads, briefs and writes fail, and are logged; runs go on
+    without a brief) and writes nothing to it, so it can neither admit a held note nor rewrite the
+    hold away. Only a journal that holds a hold is affected; one without is as an older daemon
+    wrote it, and with the flag off none is ever written. Going back to an older Orrery after a
+    hold therefore costs that workspace's project memory until you upgrade again; nothing is lost.
+
+`packages/engine/test/hooks-gates-1941.test.ts` covers both gates' decisions and every closed path
+with synthetic hooks and a stub runner, `onFailure: continue`, never loosening, matching, and, through
+a real orchestrator and a scripted agent, a retry within the bound, a hook that cannot add
+follow-ups, a fail not retried, hook text absent from every event and public projection, and nothing
+asked with the flag off. `memory-admitting-1941.test.ts` drives consolidation with `auto`: a hold
+seen in the digest with the gate's id, no objection, `ask` never asking, a throwing runner, a replay
+with and without a gate, a reader not shown the note, a command hook whose text is in no record, and no
+gate. `memory-held-durable-1941.test.ts` holds a note on a file-backed journal and shows it stays
+proposed with no gate wired, after a restart with the usage directory deleted, and that a person can
+still admit it while a policy cannot. `packages/core/test/memory-held-1941.test.ts` covers the
+record's replay, and `packages/store/test/memory-held-fence-1941.test.ts` an older reader refusing
+the journal and writing nothing.
+
 **The owner's acts (#1944, 2.132-2.134)** are in `hooksModel` beside the reads, given
 (`HooksModelOptions.acts`) only to a daemon with `control`, never `--read-only`, and only with the
 flag on (with it off each answers `PROTOCOL_METHOD`). `hooks.trust`, `hooks.revoke`, `hooks.test`

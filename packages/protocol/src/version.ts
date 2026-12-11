@@ -529,7 +529,9 @@ export type ProtocolVersion = z.infer<typeof ProtocolVersionSchema>;
  * 2.134 (#1944) adds `hooks.deliveries.list` (`config.read`, a run's deliveries only to a caller
  * that may read the run) and `hooks.deliveries.retry` (`hooks.trust`): a `failed` delivery with an
  * attempt left goes back to `pending` under the same `deliveryId`. The acts of 2.132-2.134 are
- * absent from a `--read-only` daemon. New methods: additions.
+ * absent from a `--read-only` daemon. New methods: additions. On the same branch block it also
+ * carries an optional `held` on the `memory.digest` result (#1941: the proposals a
+ * `memory.admitting` gate held, by gate id and fixed codes only), which an older client strips.
  */
 export const PROTOCOL_VERSION: ProtocolVersion = { major: 2, minor: 134 };
 

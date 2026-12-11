@@ -12,6 +12,7 @@
  * | `memory.added` | `proposed` for a proposal, `added` for an entry added active |
  * | `memory.consolidated` | `proposed` per proposal, then `confirmed` per entry it confirmed |
  * | `memory.activated`, `memory.confirmed`, `memory.marked-stale`, `memory.superseded`, `memory.level-moved`, `memory.forgotten` | the type without its `memory.` prefix |
+ * | `memory.held` | `held` (#1941: a `memory.admitting` gate held the proposal for a person) |
  * | `memory.redacted` | none: a purge rewrote an earlier record; it is no new change |
  *
  * A purge removes the place of a forgotten entry's add from the journal. Replaying a purged
@@ -60,6 +61,7 @@ export function mapMemoryEvent(fold: MemoryLifecycleFold, event: MemoryEvent): L
     case "memory.superseded":
     case "memory.level-moved":
     case "memory.forgotten":
+    case "memory.held":
       return changed(event.payload.entryId, event.type.slice("memory.".length));
     case "memory.redacted": {
       const payload = event.payload;
