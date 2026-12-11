@@ -267,8 +267,10 @@ jobs:
         tools/deploy/test_server_bundle.py
         tools/deploy/test_auto_update.py
     steps:
+      # The pull request's head commit itself, not the merge with its base: the summary names it.
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
           persist-credentials: false
 
       # Must precede setup-node: `cache: pnpm` needs the pnpm binary on PATH. Version comes from
@@ -290,6 +292,9 @@ jobs:
         run: |
           set -euo pipefail
           read -ra patterns <<<"$HELPER_TESTS"
+          COMMIT=$(git rev-parse HEAD)
+          export COMMIT
+          echo "commit: $COMMIT"
           mapfile -t files < <(git ls-files -- "${patterns[@]}")
           if [ "${#files[@]}" -eq 0 ]; then echo "::error::no helper test matches $HELPER_TESTS"; exit 1; fi
           printf 'helper test: %s\n' "${files[@]}"
@@ -316,7 +321,7 @@ jobs:
             rows.push(`| \`${file}\` | ${passed} | ${failed} | ${skipped} |`);
           }
           appendFileSync(process.env.GITHUB_STEP_SUMMARY, [
-            `### Docker workflow helper tests (Vitest) at ${process.env.GITHUB_SHA}`, '',
+            `### Docker workflow helper tests (Vitest) at ${process.env.COMMIT}`, '',
             '| File | Passed | Failed | Skipped |', '| --- | --- | --- | --- |', ...rows, '',
             `Total: ${report.numPassedTests} passed, ${report.numFailedTests} failed, ` +
               `${report.numPendingTests + report.numTodoTests} skipped, in ${expected.length} files.`, '',
@@ -330,7 +335,7 @@ jobs:
           set -euo pipefail
           read -ra suites <<<"$HELPER_PYTHON"
           {
-            echo "### Docker workflow helper tests (Python) at $GITHUB_SHA"
+            echo "### Docker workflow helper tests (Python) at $(git rev-parse HEAD)"
             echo
             echo "| File | Result |"
             echo "| --- | --- |"
