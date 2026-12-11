@@ -212,6 +212,67 @@ describe("intake.get", () => {
       ).toMatchObject({ ok: false, error: { code: "REVISION_STALE" } });
     });
 
+    /**
+     * Read the text, then hold the final disclosure snapshot (the read after the payload) and
+     * change something while it is pending: the change lands after every earlier check passed.
+     */
+    async function racingFinal(change: (ctx: Awaited<ReturnType<typeof setup>>) => Promise<unknown> | unknown) {
+      const ctx = await setup();
+      const payload = ctx.fake.hold("payload");
+      const answer = ctx.call(ctx.coordinator.token, "intake.get", params);
+      await payload.entered;
+      const final = ctx.fake.hold("current");
+      payload.release();
+      await final.entered;
+      // The text is in hand and the observation was read; only the final snapshot is pending.
+      expect(ctx.fake.calls).toEqual(["current", "payload", "current"]);
+      await change(ctx);
+      final.release();
+      const settled = await answer;
+      expect(JSON.stringify(settled)).not.toContain(TEXT);
+      return settled;
+    }
+
+    it("sends nothing when the binding changes while the final snapshot is pending", async () => {
+      // Unenrolled, or bound to another repository.
+      expect(await racingFinal(({ fake }) => fake.unbind("fb_widgets"))).toMatchObject({
+        ok: false,
+        error: { code: "TRIGGER_NOT_FOUND" },
+      });
+      expect(await racingFinal(({ fake }) => fake.rebind("fb_widgets", 7999))).toMatchObject({
+        ok: false,
+        error: { code: "TRIGGER_NOT_FOUND" },
+      });
+      // Removed and enrolled again under the same id and repository: another binding.
+      expect(await racingFinal(({ fake }) => fake.rebind("fb_widgets", 7001))).toMatchObject({
+        ok: false,
+        error: { code: "REVISION_STALE" },
+      });
+      // Any other change to it, such as a pause.
+      expect(await racingFinal(({ fake }) => fake.change("fb_widgets"))).toMatchObject({
+        ok: false,
+        error: { code: "REVISION_STALE" },
+      });
+    });
+
+    it("sends nothing when the observation or the credential changes while the final snapshot is pending", async () => {
+      expect(
+        await racingFinal(({ fake }) =>
+          fake.replace(observation(1, { state: "tombstoned", reason: "event-deleted", payloadRef: undefined })),
+        ),
+      ).toMatchObject({ ok: false, error: { code: "REVISION_STALE" } });
+      expect(
+        await racingFinal(({ credentials, coordinator }) => credentials.revoke(coordinator.credential.id)),
+      ).toMatchObject({ ok: false, error: { code: "AUTH_FORBIDDEN" } });
+    });
+
+    it("sends nothing once the binding is re-enrolled under the same id during the read", async () => {
+      expect(await racing(({ fake }) => fake.rebind("fb_widgets", 7001))).toMatchObject({
+        ok: false,
+        error: { code: "REVISION_STALE" },
+      });
+    });
+
     it("answers the text when nothing moved, and envelopes never wait on protected storage", async () => {
       const { call, fake, coordinator } = await setup();
       const gate = fake.hold();

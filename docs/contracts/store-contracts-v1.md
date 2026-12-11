@@ -169,19 +169,28 @@ yet. Types and backends are in `packages/store/src/durable-inbox.ts`;
   one lock and one gap-free `seq` order all of them. A stored log always replays (a read of one
   that does not is `INBOX_INVALID`, never skipped). A refused write can leave an empty log file,
   which reads as an empty inbox and is not listed.
-- **How a write is decided,** under the lock, against the whole log:
-  1. *Authorize:* the fence check (below), then the caller's `guard`, awaited. A write refused
-     here changes no byte of the log, whatever path it was on: a new record, a replay, or a tail
-     left by another writer.
-  2. *Settle* a complete record another writer left without its newline (it wrote the bytes and
-     lost its acknowledgement). It is folded like a committed record, so authorizing and deciding
-     already see it; an authorized writer finishes its newline and syncs it, even when step 3
-     then refuses its own write. Every writer adopts such a record the same way, so none is
-     wedged behind it (a positional key, `seq:<n>`, moves on to the next position). A record
-     there that could not follow the log is `INBOX_INVALID` and nothing changes. A torn
-     (incomplete) tail is not a record: the next append cuts it off.
-  3. *Decide:* the record the write replays, the record to append, or a refusal that appends
-     nothing of its own.
+- **Committed** means newline-terminated, for readers and writers alike.
+- **How a write is decided,** under the lock, against the committed log:
+  1. *Authorize:* the fence check (below), then the caller's `guard`, awaited.
+  2. *Decide:* the record the write replays, the record to append, or a refusal.
+  3. *Append* only when the log ends at a committed record. A complete record another writer
+     left without its newline (it wrote the bytes and lost its acknowledgement) is not committed,
+     and no write publishes it: a write that would append is `REVISION_STALE`
+     (`reason: "tail-unsettled"`, `seq` the record's position). A replay of a committed record
+     is still answered. A torn (incomplete) tail is not a record: the next append cuts it off.
+
+  A refused write changes no byte of the log and nothing a reader sees, whatever path it was on.
+- **Settling a tail (`settleTail`):** the only operation that makes such a record committed. It
+  is authorized under the lock before any byte changes: a presented fence must be the current
+  committed one, and the `guard` is awaited. With no fence presented on a fenced inbox the guard
+  alone authorizes it, as it does `acquireFence`, so a caller taking the inbox over is not wedged;
+  the record was authorized against this same committed log by the writer that wrote it, and
+  settling adds nothing of the settler's. A record there that could not follow the log is
+  `INBOX_INVALID`. Its outcome is `{ settled }`: the record it made committed (newline written and
+  synced), or `undefined` when there was none and nothing changed. A refused settle changes
+  nothing. A writer refused with `tail-unsettled` settles and retries: a replay of its own lost
+  write then returns the stored item, and a positional key (`seq:<n>`) moves on to the next
+  position, so no writer is wedged behind another's tail.
 - **Append-unique:** the same key with the same content digest and the same `stream` returns the
   stored item with `fresh: false`, synced again, and appends nothing. The digest is by default
   SHA-256 of the canonical JSON of the body as given; the caller may supply its own. The same key
@@ -208,8 +217,8 @@ yet. Types and backends are in `packages/store/src/durable-inbox.ts`;
   `moved`; not applied to a replay).
 - **Durability:** a write resolves after the file is synced, and its directories too except on
   Windows, where only the file is (as `JsonlLogDir` does everywhere). A complete record whose
-  acknowledgement was lost is returned on replay, not written twice. Reads take no lock and
-  never write: they see newline-terminated records only.
+  acknowledgement was lost is returned on replay once settled, not written twice. Reads take no
+  lock and never write: they see newline-terminated records only.
 - **Storage:** `<dir>/<inboxId>.jsonl`, the directory chosen by the seam, on the file and the
   SQLite backend alike: no table, migration or format epoch. The memory backend keeps the same
   lines in the process and makes no durability promise.

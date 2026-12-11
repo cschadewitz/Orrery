@@ -69,6 +69,7 @@ import type { JudgeBudgetInspection } from "./judge-budget.js";
 import { judgeKeyStatus, judgeStatus } from "./judge-status.js";
 import { remotesModel, type RemotesSource } from "./delegation/remotes-model.js";
 import { memoryModel, type MemoryModelOptions } from "./memory-model.js";
+import { stubCoordinatorModel, type CoordinatorModel, type StubCoordinatorOptions } from "./coordinator-model.js";
 import { triggersModel, type TriggersReadSource } from "./triggers-model.js";
 import { intakeModel, type IntakeReadSource } from "./intake-model.js";
 import { triggersControl, type TriggersControlSource } from "./triggers-control.js";
@@ -119,6 +120,12 @@ export interface DaemonOptions extends MethodContext {
    * `project-memory` flag is on (the CLI passes it only when it constructed the memory service).
    */
   memorySource?: MemoryModelOptions;
+  /**
+   * The coordinator's methods and notifications (#1880): mounted only while the `coordinator`
+   * flag is on: the stub service over the thread journal until the host session lands (#1881), or
+   * a model an embedder or a test supplies.
+   */
+  coordinatorSource?: StubCoordinatorOptions | { model: CoordinatorModel };
   /**
    * Feedback triggers' reads and `triggers.changed` (#1852): answered only while the
    * `feedback-triggers` flag is on. Read-only by its type.
@@ -797,6 +804,9 @@ export async function startDaemon(opts: DaemonOptions): Promise<DaemonHandle> {
   }
   if (opts.remotesSource) ctx.remotes = remotesModel(opts.remotesSource);
   if (opts.memorySource) ctx.memory = memoryModel(opts.memorySource);
+  if (opts.coordinatorSource && featureEnabled("coordinator"))
+    ctx.coordinator =
+      "model" in opts.coordinatorSource ? opts.coordinatorSource.model : stubCoordinatorModel(opts.coordinatorSource);
   if (opts.triggersSource && featureEnabled("feedback-triggers"))
     ctx.triggers = triggersModel({ source: opts.triggersSource });
   if (opts.triggersControlSource && featureEnabled("feedback-triggers"))
