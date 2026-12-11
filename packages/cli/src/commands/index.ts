@@ -654,7 +654,12 @@ export const commands: Record<string, Command> = {
   hooks: {
     help: HOOKS_HELP,
     usage: HOOKS_USAGE,
-    run: hooksCommand,
+    run: (ctx) =>
+      hooksCommand(ctx, {
+        url: daemonAddress(ctx),
+        explicit:
+          ctx.flags.host !== undefined || ctx.flags.port !== undefined || process.env.ORRERY_DAEMON_URL !== undefined,
+      }),
   },
 
   plan: {

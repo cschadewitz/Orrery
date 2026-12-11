@@ -67,12 +67,14 @@ export function isAuthenticationFailure(error: unknown): error is ProtocolFault 
  * A daemon response, or undefined when no compatible daemon answers. Authentication denials
  * always propagate: they must never turn a refused daemon operation into an in-process one.
  * Re-read a local token once on AUTH_INVALID to recover from a daemon's startup rotation.
+ * `timeoutMs` (default 2 s) is for a method that may take longer, such as `hooks.test`.
  */
 export async function daemonCall(
   ctx: Pick<CommandContext, "cwd" | "configPath">,
   url: string,
   method: string,
   params: unknown,
+  options: { timeoutMs?: number } = {},
 ): Promise<unknown | undefined> {
   const target = endpoint(url);
   for (let attempt = 0; attempt < 2; attempt++) {
@@ -85,7 +87,7 @@ export async function daemonCall(
         method: "POST",
         headers: { "content-type": "application/json", ...(token ? { authorization: `Bearer ${token}` } : {}) },
         body: JSON.stringify({ kind: "request", id: 1, method, params }),
-        signal: AbortSignal.timeout(2000),
+        signal: AbortSignal.timeout(options.timeoutMs ?? 2000),
         redirect: "manual",
       });
     } catch {
