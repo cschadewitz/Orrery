@@ -261,6 +261,7 @@ that the two match. A method that is missing from the table is refused with
 | `dashboard.agents` | any authenticated principal | Only with the `daemon-dashboard` flag on, token daemons. Configured agents need `agents.read` (the caller's own guarded `agents.list`: kind, host, roles, health, session use; never a command, an environment or error text); steps in progress on an agent need `runs.read` (the caller's own `runs.list` and `runs.get`); session slots are what `hello` tells every caller (#2005). | — |
 | `dashboard.watch` | any authenticated principal | Only with the `daemon-dashboard` flag on, token daemons, and only on `/socket` (`/rpc` answers `NOT_SUPPORTED`). Starts the connection's one stream of `dashboard.invalidated` notifications, each derived from a run, step, ask or agent notification that passed the notification check below for this caller at that moment. At most 16 watches a credential and 128 a daemon; past either the answer is the retryable `WATCH_LIMITED` refusal (#2007). | — |
 | `dashboard.fleet` | any authenticated principal | Only with the `daemon-dashboard` flag on, token daemons, and only on a hub (`dashboard.members` configured). Answered from what the hub holds in memory; no member is reached by the call. A caller whose scope on the hub is not unrestricted gets `forbidden` for every member; an unrestricted caller gets each part of a member's overview only under the grant that part needs on the hub. A member's `context`, the error behind its state, host names, addresses and credential ids are never in the answer. Not in the browser session's method list (#2012). | — |
+| `dashboard.runs` / `run` / `attention` / `agents` with `daemon` | any authenticated principal | Only on a hub, from a bearer caller on `/rpc` or `/socket`; `daemon` from a browser session, on a standalone daemon or naming a member the hub does not read is `NOT_SUPPORTED`. The hub makes that one read of that member by its fixed name over the enrolled link (the same proof and authority checks as its polls), with only the params it parsed. A caller whose scope on the hub is restricted gets every part `forbidden` for any id, and nothing is asked of a member. Otherwise each part only under its grant on the hub, a run's or live session's host only with `agents.read` there, the hub's context, a revision over what this caller sees, and cursors re-sealed to this caller, member and filter. A member's failure is a fixed word. At most 4 relayed reads at once (2.158, #2012). | — |
 | `operator.submitRequest` | `runs.start` | Also requires `plan.write` before validation; current target, workspace Request admission and authorized workflow. | mutation |
 | `operator.admitRun` | `runs.start` | Current target, authorized workflow and linked Request/work-item grants. | mutation |
 | `operator.admission` | `runs.start` | Current target and own operation in this workspace; original grants/resources, including `plan.write` for Request receipts. | — |
@@ -870,8 +871,12 @@ ssh starts otherwise. Everything else is per purpose, so:
 
 - **What the hub reads with it (#2012).** A daemon whose configuration lists `dashboard.members`
   reads each member with that credential, only through `enrolledLink` and `withLinkedDaemon`, so
-  every read makes the checks above on its own connection. It asks the member one method by
-  fixed name, `dashboard.overview`, and relays nothing a caller sends. What it keeps is the last
+  every read makes the checks above on its own connection. On its own schedule it asks the member
+  one method by fixed name, `dashboard.overview`. A caller's row read that names the member
+  (`daemon`, 2.158) makes one more read, again by fixed name from a table of four
+  (`dashboard.runs`, `dashboard.run`, `dashboard.attention`, `dashboard.agents`) with only the
+  params the hub parsed: a method name a caller sends is never passed on, and the strict params
+  refuse anything else before a member is reached. A browser session cannot name a member. What it keeps is the last
   overview, in memory, bound to the workspace and credential the link verified, without the
   member's `context`. A refused credential, a widened one, a different workspace or principal,
   and a member without the dashboard drop it at once; a member that stops answering keeps it,
@@ -880,8 +885,13 @@ ssh starts otherwise. Everything else is per purpose, so:
   caller whose scope on the hub is unrestricted, and each part of a member's overview only under
   the grant that part needs on the hub, because the member credential sees all of the member.
   Reads are bounded: four members at once, a 5 second deadline per call, every 5 seconds while
-  someone reads the fleet and every 60 otherwise, backing off from 2 to 60 seconds after a
-  failure.
+  a `dashboard.watch` that can hear the fleet is open and every 60 otherwise, backing off from 2
+  to 60 seconds after a failure. A relayed read applies the same clamps as the fleet (restricted
+  scope sees no member; each part under its grant on the hub; hosts only with `agents.read`), and
+  its revision is over what that caller sees. A `fleet` invalidation reaches a watcher only when
+  what it sees of the member moved, compared under the grants its watch was opened with, so a
+  change confined to a part it may not read sends it nothing, and a restricted watcher or a
+  browser session is never sent one.
 
 A further purpose is one more entry in the same table (`PURPOSES` in
 `packages/daemon/src/delegation/purposes.ts`); the coordinator workstream plans `coordinator`

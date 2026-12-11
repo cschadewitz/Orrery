@@ -20,7 +20,9 @@
  * name is `unknown-kind`, as there; a kind it names that is not in `READ_KINDS` would be refused
  * as `unsupported` (`unexpected-kind`), so a kind added to the contract is never read by rules
  * written for another. Reading a new kind means adding its rules here and its fixtures to the
- * parity test.
+ * parity test. A row packet a hub relayed from a member (one that carries `member`, protocol
+ * 2.158, #2012) is refused the same way: a browser session is never sent one, and the page has no
+ * rules for it yet.
  *
  * A row keeps what a screen may show: status and structure. Artifact references are checked and
  * dropped (the contract always sends them `omitted`), and so is an attention item's evidence.
@@ -523,6 +525,8 @@ export function readPacket<K extends ReadKind>(value: unknown, expected: K): Rea
   if (!includes(PACKET_KINDS, kind)) return no("unknown-kind");
   if (!includes(READ_KINDS, kind)) return unsupported;
   if (kind !== expected) return no("unexpected-kind");
+  // A member's rows relayed by a hub: not read until the page reads members.
+  if (member(value, "member") !== undefined) return unsupported;
   const data = member(value, "data");
   // The session and the overview say which protocol the daemon speaks; a row packet does not.
   const reported =

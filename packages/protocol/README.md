@@ -5,7 +5,7 @@ both ends validate at the boundary and the TypeScript types fall out of them. It
 `@orrery/core` for the domain types and on nothing else — a client that depends only on this
 package cannot reach the engine, the stores or the transports (ADR 0008).
 
-Everything below is exported from the package root. Current main speaks protocol **2.154**
+Everything below is exported from the package root. Current main speaks protocol **2.158**
 (`PROTOCOL_VERSION` in [`version.ts`](src/version.ts), which also holds the history of every
 minor), store epoch `operator-journals-v4`.
 Protocol 2.0 requires coordinated client/daemon upgrade: old closed capability/event
@@ -46,6 +46,8 @@ current handshake version. See [release history](../../CHANGELOG.md).
 | 2.152 | the dashboard's invalidations, behind the same flag: `dashboard.watch` on the socket, the `dashboard.invalidated` notification and the `WATCH_LIMITED` refusal (#2007) |
 | 2.153 | enrollment purposes on the remotes methods, behind the same flag: `purpose` (`delegation` or `dashboard`) and `expiresAt` on `remotes.enroll`, and a `purposes` record on `remotes.list` rows with each other purpose's enrollment state: credential id and expiry, never a token (#2011). No new method. Also the workspace proof, `POST /link/proof`: an uncredentialed request answered with a keyed value, so a daemon sends a credential it holds on another daemon only to the workspace that issued it |
 | 2.154 | the hub's fleet, behind the same flag: `dashboard.fleet` and its `fleet` packet (packet schema minor 2), answered only by a daemon whose configuration lists `dashboard.members`: each member's last overview, how fresh it is (`current`, `stale`, `never`, `refused`, `identity-changed`, `unsupported`, or `forbidden` for a restricted caller) and a fixed word saying why (#2012) |
+| 2.155–2.157 | reserved in the dashboard's plan: session management (#2017), approve-in-app sign-in (#2018), a later write mode |
+| 2.158 | the rest of the hub, behind the same flag: an optional `daemon` on `dashboard.runs`, `dashboard.run`, `dashboard.attention` and `dashboard.agents`, which a hub answers by making that one read of that member, with `member` beside the packet (packet schema minor 3); and `fleet` invalidations with `daemon` on `dashboard.watch` (#2012) |
 
 **A minor is not always an order.** The 2.30–2.41 block was numbered on a branch held apart
 from main, which went on to 2.74 without it. A daemon at 2.42–2.74 is main from before the
@@ -1636,7 +1638,7 @@ Where they differ from the methods they adapt:
 - **`operator.admission`, `reconcileAdmission`, `continuation` and
   `reconcileContinuation`** take `{ target, operationId }` or `{ target, continuationId }`.
 
-## The dashboard reads (2.150 to 2.154)
+## The dashboard reads (2.150 to 2.158)
 
 Two reads for the daemon dashboard, behind the incubating flag `daemon-dashboard` and only
 on a token-mode daemon with a workspace identity. With the flag off neither is installed, so
@@ -1924,6 +1926,43 @@ covers. The read counts against the caller's 120 `dashboard.*` reads a minute. W
 reads the fleet, members are read every 5 seconds; otherwise every 60, with a 5 second deadline
 per call and a backoff from 2 to 60 seconds after a failure. `dashboard.fleet` is not among the
 methods a browser session may call.
+
+"While someone watches" is counted, not guessed (2.158): it is while at least one `dashboard.watch`
+is open on the hub that can hear `fleet` (a credential with an unrestricted scope, on the socket).
+Reading the fleet without watching it does not speed the reads up.
+
+### Reading one member's rows through a hub: `daemon` (2.158)
+
+```
+dashboard.runs       params: { status?; cursor?; limit?; since?; daemon? }
+dashboard.run        params: { runId; since?; daemon? }
+dashboard.attention  params: { cursor?; limit?; since?; daemon? }
+dashboard.agents     params: { since?; daemon? }
+                     result: the same packet, and with `daemon`:
+                       member: { id; state: "current" | "unavailable" | "forbidden"; reason?; asOf? }
+```
+
+With `daemon` naming one of its members, a hub makes that read of that member, at once, over the
+member's enrolled link, and only that read: it asks for the method the caller called, by its fixed
+name, with the params it read from the request (`status`, `cursor`, `limit`, `runId`) and nothing
+else. The answer is the hub's packet: the hub's `context` for this caller, the member's rows, and
+`member` with the member's own `asOf`.
+
+- **Who sees it.** As for `dashboard.fleet`: a caller whose scope on the hub is restricted gets
+  every part `forbidden` and `member.state: "forbidden"` for any id, and nothing is asked of the
+  member. Any other caller sees each part only under its grant on the hub, and a run's or a live
+  session's host only with `agents.read` there.
+- **The revision is the hub's**, per caller, over what that caller sees; `since` works as on the
+  hub's own reads. A page's `nextCursor` is the hub's, sealed to this caller, this member and this
+  filter; a cursor from another caller, member, filter or hub boot answers `restartRequired`.
+- **When the member does not answer**, every part is `unavailable` and `member.state` is
+  `unavailable` with the fleet's fixed word for why. A run the member does not have, or does not
+  show the hub, is `RUN_NOT_FOUND` as on any daemon.
+- **Refused**: `daemon` on a daemon that reads no members, naming a member this hub does not read,
+  or from a browser session is `NOT_SUPPORTED`. A daemon before 2.158 refuses the unknown param.
+- It counts against the caller's 120 `dashboard.*` reads a minute, and a hub makes at most 4
+  relayed reads at once (more answer `unavailable`/`busy`). Writes are never relayed, and a hub
+  never relays to another hub's members.
 
 ## Template authoring — `templates.*`
 

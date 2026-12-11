@@ -59,10 +59,19 @@
  *   invalidation: a timer here only ever releases a change that was already held.
  * - **One listener on each source**, attached while there is a watcher and detached with the
  *   last one. A daemon nobody watches does no work per event.
+ * - **A hub's members (`fleet`, #2012) are announced by what each watcher sees of them.** A hub
+ *   tells this module a member's id when anything about it moved ({@link WatchFleetSource}). Each
+ *   watcher that can reread `fleet` compares what it sees of that member, under the grants its
+ *   watch was opened with and without times, with what it saw before, and is sent
+ *   `{ collection: "fleet", daemon }` only when that moved: a change confined to a part it may not
+ *   read sends it nothing, and a caller whose scope is restricted, who sees no member, is never
+ *   sent one. The same watchers are what the hub counts as someone watching the fleet.
  */
 import type { OrreryEvent } from "@orrery/core";
 import {
   AGENT_CHANGED,
+  DASHBOARD_COLLECTIONS,
+  DASHBOARD_FLEET_MAX_MEMBERS,
   DASHBOARD_INVALIDATION_INTERVAL_MS,
   DASHBOARD_RUN_COLLECTIONS,
   DashboardInvalidatedParamsSchema,
@@ -78,7 +87,7 @@ import {
   type DashboardWatchResult,
   type LiveDecisionTarget,
 } from "@orrery/protocol";
-import type { Principal } from "../auth/principal.js";
+import { isUnrestricted, type Principal } from "../auth/principal.js";
 import { notificationsFor } from "../notifications.js";
 import { ChangeCoalescer } from "../read-projections.js";
 
@@ -98,7 +107,7 @@ export const DASHBOARD_INVALIDATION_SOURCES = {
 } as const satisfies Record<string, readonly DashboardCollection[]>;
 type SourceMethod = keyof typeof DASHBOARD_INVALIDATION_SOURCES;
 
-/** The collections a daemon that reads no member announces: every one but `fleet`. */
+/** The collections a daemon that reads no member announces: every one but `fleet`, which a hub adds. */
 export const DASHBOARD_ANNOUNCED_COLLECTIONS = [
   "overview",
   "runs",
@@ -173,6 +182,22 @@ export interface WatchAgentSource {
 export interface WatchLiveInputSource {
   onInvalidated(listener: (target: LiveDecisionTarget) => void): () => void;
 }
+/** A hub's members, structurally: `DashboardHub` with the facade's view of a member (`server.ts`). */
+export interface WatchFleetSource {
+  /** Hear the id of a member that changed in any way. Nothing of the change is read here. */
+  onChange(listener: (id: string) => void): () => void;
+  /** The members' ids. */
+  ids(): readonly string[];
+  /**
+   * What `principal` sees of member `id` that a reread could show changed, as a value compared for
+   * equality only: its state, why, its release and the parts of its overview it holds the grants
+   * for, without times. Never sent anywhere.
+   */
+  seen(principal: Principal, id: string): string;
+  /** Count one watch of the fleet, so members are read at the watched interval. Answers its release. */
+  watch(): () => void;
+}
+
 /** The per-notification check: `Authorizer.allowsNotification`. */
 export interface WatchAuthorizer {
   allowsNotification(principal: Principal, method: string, params: Record<string, unknown>): Promise<boolean>;
@@ -183,6 +208,8 @@ export interface DashboardInvalidationsOptions {
   source?: WatchEventSource | undefined;
   agents?: WatchAgentSource | undefined;
   liveInputs?: WatchLiveInputSource | undefined;
+  /** A hub's members. Present only on a hub: a standalone daemon never announces `fleet`. */
+  fleet?: WatchFleetSource | undefined;
   authorizer: WatchAuthorizer;
   clock?: WatchClock | undefined;
   limits?: Partial<DashboardWatchLimits> | undefined;
@@ -267,6 +294,12 @@ class Watcher implements DashboardWatch {
   private readonly reads: ReadonlySet<DashboardCollection> | undefined;
   /** Whether the caller can reread any collection by run. Without one, nothing is held by run. */
   private readonly byRun: boolean;
+  /** Members whose change this caller may hear, held to their own interval. */
+  private readonly members: ChangeCoalescer<true>;
+  /** What this caller saw of each member when it last moved, under the grants the watch was opened with. */
+  private readonly seen = new Map<string, string>();
+  /** The release of this watch's count on the hub, when it hears the fleet. */
+  private unwatchFleet: (() => void) | undefined;
   private pumping = false;
   private timer: unknown;
 
@@ -278,6 +311,7 @@ class Watcher implements DashboardWatch {
     private readonly clock: WatchClock,
     limits: DashboardWatchLimits,
     private readonly onClose: (watcher: Watcher) => void,
+    private readonly fleet?: WatchFleetSource | undefined,
   ) {
     this.grants = grantsOf(opened);
     // Read once: what a watch may be sent does not move while it is open.
@@ -291,6 +325,36 @@ class Watcher implements DashboardWatch {
       return held;
     });
     this.whole = new ChangeCoalescer<true>(limits.intervalMs, DASHBOARD_ANNOUNCED_COLLECTIONS.length, () => true);
+    this.members = new ChangeCoalescer<true>(limits.intervalMs, DASHBOARD_FLEET_MAX_MEMBERS, () => true);
+    // Only a caller that can reread the fleet and sees members at all: a restricted scope sees every
+    // member as `forbidden`, always, so nothing about one could be news to it.
+    if (fleet && this.sends("fleet") && isUnrestricted(opened.scope)) {
+      for (const id of fleet.ids()) this.seen.set(id, this.look(fleet, id));
+      this.unwatchFleet = fleet.watch();
+    }
+  }
+
+  /** What this caller sees of member `id`, under the grants the watch was opened with. */
+  private look(fleet: WatchFleetSource, id: string): string {
+    try {
+      return fleet.seen(this.opened, id);
+    } catch {
+      return "";
+    }
+  }
+
+  /**
+   * Member `id` changed. Held for this caller only when what it sees of the member moved; the
+   * caller is read, as before any frame, only when the frame is due.
+   */
+  admitMember(id: string): void {
+    if (this.closed || !this.fleet || this.unwatchFleet === undefined) return;
+    const now = this.look(this.fleet, id);
+    if (this.seen.get(id) === now) return;
+    this.seen.set(id, now);
+    // One entry a member, and at most as many members as a hub reads: never full.
+    this.members.offer(id, true, this.clock.now());
+    void this.pump();
   }
 
   get credentialId(): string {
@@ -366,6 +430,9 @@ class Watcher implements DashboardWatch {
     this.timer = undefined;
     this.changes.clear();
     this.whole.clear();
+    this.members.clear();
+    this.unwatchFleet?.();
+    this.unwatchFleet = undefined;
     this.onClose(this);
   }
 
@@ -452,10 +519,15 @@ class Watcher implements DashboardWatch {
           }
         }
         const whole = this.whole.take(this.clock.now());
-        if (whole.length && !this.standing()) return;
+        const members = this.members.take(this.clock.now());
+        if ((whole.length || members.length) && !this.standing()) return;
         for (const [collection] of whole)
           this.write({ collection: collection as DashboardCollection, reason: "changed" });
-        if (!due.length && !whole.length) break;
+        for (const [daemon] of members) {
+          if (this.closed) return;
+          this.write({ collection: "fleet", daemon, reason: "changed" });
+        }
+        if (!due.length && !whole.length && !members.length) break;
       }
     } finally {
       this.pumping = false;
@@ -498,7 +570,9 @@ class Watcher implements DashboardWatch {
     if (this.closed) return;
     if (this.timer !== undefined) this.clock.clearTimeout(this.timer);
     this.timer = undefined;
-    const dues = [this.changes.nextDue(), this.whole.nextDue()].filter((due) => due !== undefined);
+    const dues = [this.changes.nextDue(), this.whole.nextDue(), this.members.nextDue()].filter(
+      (due) => due !== undefined,
+    );
     if (!dues.length) return;
     this.timer = this.clock.setTimeout(
       () => {
@@ -543,7 +617,12 @@ export class DashboardInvalidations {
 
   /** What `dashboard.watch` answers: what this daemon announces, and how often at most. */
   describe(): DashboardWatchResult {
-    return { collections: [...DASHBOARD_ANNOUNCED_COLLECTIONS], intervalMs: this.limits.intervalMs };
+    const announced: readonly DashboardCollection[] = DASHBOARD_ANNOUNCED_COLLECTIONS;
+    // A hub announces its members too, in the contract's order.
+    const collections = DASHBOARD_COLLECTIONS.filter(
+      (collection) => announced.includes(collection) || (collection === "fleet" && this.opts.fleet !== undefined),
+    );
+    return { collections, intervalMs: this.limits.intervalMs };
   }
 
   /**
@@ -558,10 +637,18 @@ export class DashboardInvalidations {
     let mine = 0;
     for (const watcher of this.watchers) if (watcher.credentialId === subscriber.credentialId) mine += 1;
     if (mine >= this.limits.maxPerCredential) return { ok: false, limit: "credential" };
-    const watcher = new Watcher(subscriber, opened, this.opts.authorizer, this.clock, this.limits, (closed) => {
-      this.watchers.delete(closed);
-      if (!this.watchers.size) this.detachSources();
-    });
+    const watcher = new Watcher(
+      subscriber,
+      opened,
+      this.opts.authorizer,
+      this.clock,
+      this.limits,
+      (closed) => {
+        this.watchers.delete(closed);
+        if (!this.watchers.size) this.detachSources();
+      },
+      this.opts.fleet,
+    );
     this.watchers.add(watcher);
     if (this.watchers.size === 1) this.attachSources();
     return { ok: true, watch: watcher };
@@ -574,7 +661,13 @@ export class DashboardInvalidations {
   }
 
   private attachSources(): void {
-    const { source, agents, liveInputs } = this.opts;
+    const { source, agents, liveInputs, fleet } = this.opts;
+    if (fleet)
+      this.detach.push(
+        fleet.onChange((id) => {
+          for (const watcher of [...this.watchers]) watcher.admitMember(id);
+        }),
+      );
     if (source)
       this.detach.push(
         source.subscribe((event) => {

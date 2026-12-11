@@ -2494,5 +2494,212 @@
     "decode": "reject",
     "reason": "invalid",
     "expectation": "A member overview on another protocol major is never held by a hub, so a packet that carries one is refused."
+  },
+  {
+    "id": "runs-relayed-current",
+    "base": "runs",
+    "changes": [
+      {
+        "path": "/member",
+        "value": {
+          "id": "member-a",
+          "state": "current",
+          "asOf": "2026-10-04T11:58:00Z"
+        }
+      }
+    ],
+    "decode": "accept",
+    "expectation": "A hub's answer for member-a (protocol 2.158): the rows are the member's, under the caller's grants on the hub; the context and revision are the hub's; asOf beside member is the member's own."
+  },
+  {
+    "id": "run-relayed-unavailable",
+    "base": "run",
+    "changes": [
+      {
+        "path": "/member",
+        "value": {
+          "id": "member-a",
+          "state": "unavailable",
+          "reason": "unreachable"
+        }
+      },
+      {
+        "path": "/data/run",
+        "value": {
+          "state": "unavailable",
+          "reason": "failed"
+        }
+      },
+      {
+        "path": "/data/attention",
+        "value": {
+          "state": "unavailable",
+          "reason": "failed"
+        }
+      }
+    ],
+    "decode": "accept",
+    "expectation": "The member did not answer: every part is unavailable, and member says why with a fixed word. Show that, not an empty run."
+  },
+  {
+    "id": "agents-relayed-forbidden",
+    "base": "agents",
+    "changes": [
+      {
+        "path": "/member",
+        "value": {
+          "id": "member-a",
+          "state": "forbidden",
+          "reason": "scope-restricted"
+        }
+      },
+      {
+        "path": "/data/agents",
+        "value": {
+          "state": "forbidden"
+        }
+      },
+      {
+        "path": "/data/sessions",
+        "value": {
+          "state": "forbidden"
+        }
+      },
+      {
+        "path": "/data/liveSessions",
+        "value": {
+          "state": "forbidden"
+        }
+      }
+    ],
+    "decode": "accept",
+    "expectation": "The caller's scope on the hub is restricted: it sees no member, and every part is forbidden."
+  },
+  {
+    "id": "attention-relayed-unchanged",
+    "base": "attention",
+    "changes": [
+      {
+        "path": "/data",
+        "value": {
+          "unchanged": true
+        }
+      },
+      {
+        "path": "/member",
+        "value": {
+          "id": "member-a",
+          "state": "current",
+          "asOf": "2026-10-04T11:58:00Z"
+        }
+      }
+    ],
+    "decode": "accept",
+    "expectation": "since at the hub's revision for this caller and member: nothing to reread."
+  },
+  {
+    "id": "runs-relayed-unavailable-with-rows",
+    "base": "runs",
+    "changes": [
+      {
+        "path": "/member",
+        "value": {
+          "id": "member-a",
+          "state": "unavailable",
+          "reason": "timed-out"
+        }
+      }
+    ],
+    "decode": "reject",
+    "reason": "invalid",
+    "expectation": "A member that did not answer has no rows to show; a packet that says otherwise is refused whole."
+  },
+  {
+    "id": "runs-relayed-current-with-reason",
+    "base": "runs",
+    "changes": [
+      {
+        "path": "/member",
+        "value": {
+          "id": "member-a",
+          "state": "current",
+          "reason": "late",
+          "asOf": "2026-10-04T11:58:00Z"
+        }
+      }
+    ],
+    "decode": "reject",
+    "reason": "invalid",
+    "expectation": "A reason is only for a member that did not answer."
+  },
+  {
+    "id": "runs-relayed-forbidden-wrong-reason",
+    "base": "runs",
+    "changes": [
+      {
+        "path": "/member",
+        "value": {
+          "id": "member-a",
+          "state": "forbidden",
+          "reason": "failed"
+        }
+      },
+      {
+        "path": "/data/runs",
+        "value": {
+          "state": "forbidden"
+        }
+      }
+    ],
+    "decode": "reject",
+    "reason": "invalid",
+    "expectation": "Forbidden is about the caller's scope and says so."
+  },
+  {
+    "id": "runs-relayed-free-text-reason",
+    "base": "runs",
+    "changes": [
+      {
+        "path": "/member",
+        "value": {
+          "id": "member-a",
+          "state": "unavailable",
+          "reason": "ssh: connect to host build-box port 22: Connection refused"
+        }
+      },
+      {
+        "path": "/data/runs",
+        "value": {
+          "state": "unavailable",
+          "reason": "failed"
+        }
+      }
+    ],
+    "decode": "reject",
+    "reason": "invalid",
+    "expectation": "A reason is a fixed word, never the transport's text."
+  },
+  {
+    "id": "agents-relayed-unavailable-unchanged",
+    "base": "agents",
+    "changes": [
+      {
+        "path": "/data",
+        "value": {
+          "unchanged": true
+        }
+      },
+      {
+        "path": "/member",
+        "value": {
+          "id": "member-a",
+          "state": "unavailable",
+          "reason": "unreachable"
+        }
+      }
+    ],
+    "decode": "reject",
+    "reason": "invalid",
+    "expectation": "Only a member that answered can be unchanged."
   }
 ]

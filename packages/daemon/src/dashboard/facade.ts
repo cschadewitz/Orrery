@@ -93,6 +93,7 @@ import {
   HOST_RESOURCE_LIMITS,
   INPUTS_LIST_METHOD,
   OPERATOR_HOST_RESOURCES_METHOD,
+  PROJECTION_CURSOR_LENGTH,
   PROJECTION_LIMITS,
   PROJECTION_MAX_PAGE_SIZE,
   PROJECTION_PACKET_BYTES,
@@ -122,8 +123,10 @@ import {
   type DashboardOverviewData,
   type DashboardOverviewPacket,
   type DashboardOverviewParams,
+  type DashboardMemberReason,
   type DashboardPacketKind,
   type DashboardRateLimitDetails,
+  type DashboardRelayedMember,
   type DashboardRun,
   type DashboardRunPacket,
   type DashboardRunParams,
@@ -159,6 +162,8 @@ import {
   runRow,
   type AgentHosts,
 } from "../read-projections.js";
+import type { HubRelayedKind, HubRelayOutcome } from "./hub.js";
+import type { WatchFleetSource } from "./invalidations.js";
 import { ReadLimiter } from "./rate-limit.js";
 
 /**
@@ -219,8 +224,95 @@ export interface DashboardFacadeSource {
 /** What a hub gives the facade (`hub.ts`): every member as it stands, for no caller in particular. */
 export interface DashboardFleetSource {
   fleet(): DashboardFleetMember[];
-  /** Someone read the fleet: read members at the watched interval for a while. */
-  watched?(): void;
+  /** Whether `id` is a member this hub reads. */
+  has(id: string): boolean;
+  /** One read of member `id` now, by the fixed method `kind` names (`DashboardHub.relay`). */
+  relay<K extends HubRelayedKind>(id: string, kind: K, params: Record<string, unknown>): Promise<HubRelayOutcome<K>>;
+  /**
+   * Whether this call may name a member at all. A browser session may not: reaching members
+   * from a page is for its own change, so its reads with `daemon` are refused like any other.
+   */
+  relays(invocation: MethodContext): boolean;
+}
+
+/** Whether `principal` holds the grant the contract names for overview part `name`. */
+const grantedSection = (principal: Principal, name: DashboardSectionName): boolean => {
+  const grant = DASHBOARD_SECTION_GRANTS[name] as Permission | null;
+  return grant === null || holds(principal, grant);
+};
+
+/**
+ * One member as `principal` may see it, still carrying the hub's copy of the member's revision,
+ * which no caller is shown (`dashboardMethods` replaces it). Members are read with the hub's own
+ * credential on each, which sees everything there, so only a caller whose scope here is
+ * unrestricted sees any of it, and then each part of a member's overview only under the grant
+ * that part needs here.
+ */
+export function memberAsSeen(principal: Principal, member: DashboardFleetMember): DashboardFleetMember {
+  if (!isUnrestricted(principal.scope))
+    return { id: member.id, link: member.link, state: "forbidden", reason: "scope-restricted" };
+  if (!member.overview) return member;
+  const data = { ...member.overview.data };
+  for (const name of DASHBOARD_SECTIONS) if (!grantedSection(principal, name)) data[name] = section("forbidden");
+  return { ...member, overview: { ...member.overview, data } };
+}
+
+/**
+ * What a caller would see change of a member it sees as `seen` ({@link memberAsSeen}): its state,
+ * why, its release, and each part of its overview and that part's state, counted as
+ * `dashboard.overview` counts its own (a host snapshot by its standing). No times and no revision
+ * of the member's own. The fleet revision and the fleet invalidations both count this, so neither
+ * moves for a part the caller may not read.
+ */
+export function memberStanding(seen: DashboardFleetMember): unknown {
+  const data = seen.overview?.data;
+  return [
+    seen.id,
+    seen.state,
+    seen.reason ?? null,
+    seen.release ?? null,
+    data ? { ...data, host: data.host.state === "ok" ? hostStanding(data.host.value) : data.host } : null,
+  ];
+}
+
+/**
+ * A hub as the invalidations read it (`invalidations.ts`): what a watcher sees of a member is
+ * {@link memberStanding} of {@link memberAsSeen}, the same value the fleet revision counts.
+ */
+export function fleetWatchSource(hub: {
+  readonly ids: readonly string[];
+  fleet(): DashboardFleetMember[];
+  onChange(listener: (id: string) => void): () => void;
+  watch(): () => void;
+}): WatchFleetSource {
+  return {
+    ids: () => hub.ids,
+    onChange: (listener) => hub.onChange(listener),
+    watch: () => hub.watch(),
+    seen: (principal, id) => {
+      const member = hub.fleet().find((candidate) => candidate.id === id);
+      return member === undefined ? "" : JSON.stringify(memberStanding(memberAsSeen(principal, member)));
+    },
+  };
+}
+
+/** `daemon` on a daemon that relays no such read: one refusal, whatever the reason. */
+const notRelayed = () =>
+  new OrreryError("NOT_SUPPORTED", "This daemon does not read that member for this caller", {
+    reason: "not-relayed",
+  });
+
+/** Every `hostId` beside an `agentId` in `value`, left out: a host is told only with `agents.read`. */
+function withoutHosts<T>(value: T): T {
+  if (Array.isArray(value)) return value.map((item: unknown) => withoutHosts(item)) as T;
+  if (value === null || typeof value !== "object") return value;
+  const out: Record<string, unknown> = {};
+  const isAgent = "agentId" in value;
+  for (const [key, inner] of Object.entries(value)) {
+    if (isAgent && key === "hostId") continue;
+    out[key] = withoutHosts(inner);
+  }
+  return out as T;
 }
 
 /** What is kept of `hello`: which daemon this is, and the session slots it tells every caller. */
@@ -680,8 +772,154 @@ export function dashboardMethods(source: DashboardFacadeSource): MethodTable {
       : sealed({ ...envelope, data } as F, full);
   };
 
+  // ------------------------------------------------------------------------------------------
+  // Relayed rows (#2012, protocol 2.158): one row read of one member, made by the hub now.
+
+  /** A member's part as `principal` may see it: its grant here, then what of it this caller is told. */
+  type Parts = Record<string, DashboardSection<unknown>>;
+  /** The member's reason as the state of a part it could not supply. */
+  const partUnavailable = (reason: DashboardMemberReason): DashboardSection<never> =>
+    unavailable(reason === "busy" ? "busy" : "failed");
+
+  /**
+   * One relayed read. The hub asks member `id` for the read `kind` names, by its fixed name, with
+   * `sent` and nothing else; `view` makes the member's parts this caller's (its grants here, the
+   * hosts it may be told, the hub's own cursors). The packet is the hub's: its context, its
+   * revision over what this caller sees, and `member` beside it.
+   */
+  const relayed = async <F, U>(
+    kind: HubRelayedKind,
+    principal: Principal,
+    invocation: MethodContext,
+    request: {
+      id: string;
+      asked: unknown;
+      since: string | undefined;
+      sent: Record<string, unknown>;
+      runId?: string | undefined;
+      parts: readonly string[];
+      view: (data: Parts) => Parts;
+    },
+    full: z.ZodType<F>,
+    same: z.ZodType<U>,
+  ): Promise<F | U> => {
+    const reader = source.fleet;
+    // A browser session, or a daemon that reads no members, names none: one refusal for both.
+    if (!reader || !reader.relays(invocation)) throw notRelayed();
+    let member: DashboardRelayedMember;
+    let data: Parts;
+    const every = (state: DashboardSection<never>): Parts =>
+      Object.fromEntries(request.parts.map((part) => [part, state]));
+    if (!isUnrestricted(principal.scope)) {
+      // Whatever the id: a restricted caller learns nothing of members, not even which exist.
+      member = { id: request.id, state: "forbidden", reason: "scope-restricted" };
+      data = every(section("forbidden"));
+    } else {
+      if (!reader.has(request.id)) throw notRelayed();
+      const outcome = await reader.relay(request.id, kind, request.sent);
+      if (outcome.kind === "not-found") throw runNotFound(request.runId ?? "");
+      if (outcome.kind === "failed") {
+        member = { id: request.id, state: "unavailable", reason: outcome.reason };
+        data = every(partUnavailable(outcome.reason));
+      } else {
+        member = { id: request.id, state: "current", asOf: outcome.packet.asOf };
+        // Each part under its grant here, whatever the member answered for it.
+        const grants = DASHBOARD_PART_GRANTS[kind] as Record<string, Permission | null>;
+        const answered = outcome.packet.data as Parts;
+        data = Object.fromEntries(
+          request.parts.map((part) => {
+            const grant = grants[part] ?? null;
+            const value = answered[part];
+            if (grant !== null && !holds(principal, grant)) return [part, section("forbidden")];
+            return [part, value ?? unavailable("failed")];
+          }),
+        );
+        data = request.view(data);
+      }
+    }
+    const context = contextOf(principal);
+    // Over what this caller sees: the member, its state and why, and its parts. Not the member's
+    // own revision, and no time.
+    const revision = revisionOf(`${kind}@member`, context, [
+      request.id,
+      request.asked,
+      member.state,
+      member.reason ?? null,
+      data,
+    ]);
+    unchanged(invocation, principal);
+    const envelope = {
+      schema: { major: DASHBOARD_SCHEMA_MAJOR, minor: DASHBOARD_SCHEMA_MINOR },
+      kind,
+      context,
+      asOf: now().toISOString(),
+      revision,
+      member,
+    };
+    return request.since === revision && member.state === "current"
+      ? sealed({ ...envelope, data: { unchanged: true as const } } as U, same)
+      : sealed({ ...envelope, data } as F, full);
+  };
+
+  /** A member's page, with its cursor sealed again as the hub's, for this caller, member and filter. */
+  const pageOf = <P extends { nextCursor: string | null }>(
+    part: DashboardSection<unknown> | undefined,
+    binding: string,
+    restart: P | undefined,
+  ): DashboardSection<unknown> => {
+    if (!part || part.state !== "ok") return part ?? unavailable("failed");
+    if (restart) return { state: "ok", value: restart };
+    const page = part.value as P;
+    if (page.nextCursor === null) return part;
+    const cursor = seal(binding, page.nextCursor);
+    // A member's cursor too long to carry sealed again: the page cannot say where it goes on.
+    if (cursor.length > PROJECTION_CURSOR_LENGTH) return unavailable("failed");
+    return { state: "ok", value: { ...page, nextCursor: cursor } };
+  };
+  /** The hosts this caller may be told: with `agents.read` here, what the member said; otherwise none. */
+  const hostsFor = (principal: Principal, part: DashboardSection<unknown> | undefined) =>
+    part && part.state === "ok" && !holds(principal, "agents.read")
+      ? { state: "ok" as const, value: withoutHosts(part.value) }
+      : part;
+  /** Where a relayed page goes on: the member's cursor, if `cursor` is one this hub sealed for it. */
+  const memberCursor = (binding: string, cursor: string | undefined): { cursor?: string; restart: boolean } => {
+    if (cursor === undefined) return { restart: false };
+    const opened = open(binding, cursor);
+    return opened && typeof opened.place === "string" ? { cursor: opened.place, restart: false } : { restart: true };
+  };
+
   const runs = async (params: DashboardRunsParams, invocation: MethodContext): Promise<DashboardRunsPacket> => {
     const principal = admitted(invocation);
+    if (params.daemon !== undefined) {
+      const filter = params.status === undefined ? null : [...new Set(params.status)].sort();
+      const binding = bindingOf("runs", principal, ["member", params.daemon, filter]);
+      const place = memberCursor(binding, params.cursor);
+      return relayed(
+        "runs",
+        principal,
+        invocation,
+        {
+          id: params.daemon,
+          asked: [filter, params.cursor ?? null, params.limit],
+          since: params.since,
+          sent: {
+            ...(filter === null ? {} : { status: filter }),
+            ...(place.cursor === undefined ? {} : { cursor: place.cursor }),
+            limit: params.limit,
+          },
+          parts: ["runs"],
+          view: (data) => ({
+            runs: pageOf(
+              hostsFor(principal, data.runs),
+              binding,
+              place.restart ? { items: [], nextCursor: null, truncated: false, restartRequired: true } : undefined,
+            ),
+          }),
+        },
+        DashboardRunsFullPacketSchema,
+        DashboardRunsUnchangedPacketSchema,
+      );
+    }
     const filter = params.status === undefined ? null : [...new Set(params.status)].sort();
     const binding = bindingOf("runs", principal, filter);
     const page = await guarded(
@@ -749,6 +987,24 @@ export function dashboardMethods(source: DashboardFacadeSource): MethodTable {
 
   const run = async (params: DashboardRunParams, invocation: MethodContext): Promise<DashboardRunPacket> => {
     const principal = admitted(invocation);
+    if (params.daemon !== undefined)
+      return relayed(
+        "run",
+        principal,
+        invocation,
+        {
+          id: params.daemon,
+          asked: params.runId,
+          since: params.since,
+          sent: { runId: params.runId },
+          runId: params.runId,
+          parts: ["run", "attention"],
+          // An attention row's host is the ask's own, which a caller with the grant is told.
+          view: (data) => ({ run: hostsFor(principal, data.run)!, attention: data.attention! }),
+        },
+        DashboardRunFullPacketSchema,
+        DashboardRunUnchangedPacketSchema,
+      );
     const budget = new RowBudget();
     const hosts = holds(principal, DASHBOARD_PART_GRANTS.run.run) ? await hostsOf(principal, invocation) : new Map();
     const detail = async (): Promise<DashboardSection<DashboardRun>> => {
@@ -806,6 +1062,37 @@ export function dashboardMethods(source: DashboardFacadeSource): MethodTable {
     invocation: MethodContext,
   ): Promise<DashboardAttentionPacket> => {
     const principal = admitted(invocation);
+    if (params.daemon !== undefined) {
+      const binding = bindingOf("attention", principal, ["member", params.daemon]);
+      const place = memberCursor(binding, params.cursor);
+      return relayed(
+        "attention",
+        principal,
+        invocation,
+        {
+          id: params.daemon,
+          asked: [params.cursor ?? null, params.limit],
+          since: params.since,
+          sent: { ...(place.cursor === undefined ? {} : { cursor: place.cursor }), limit: params.limit },
+          parts: ["attention"],
+          view: (data) => {
+            const part = data.attention;
+            const waiting = part?.state === "ok" ? (part.value as { waiting: number }).waiting : 0;
+            return {
+              attention: pageOf(
+                part,
+                binding,
+                place.restart
+                  ? { items: [], waiting, nextCursor: null, truncated: false, restartRequired: true }
+                  : undefined,
+              ),
+            };
+          },
+        },
+        DashboardAttentionFullPacketSchema,
+        DashboardAttentionUnchangedPacketSchema,
+      );
+    }
     const binding = bindingOf("attention", principal, null);
     const page = await guarded(
       principal,
@@ -893,6 +1180,26 @@ export function dashboardMethods(source: DashboardFacadeSource): MethodTable {
 
   const agents = async (params: DashboardAgentsParams, invocation: MethodContext): Promise<DashboardAgentsPacket> => {
     const principal = admitted(invocation);
+    if (params.daemon !== undefined)
+      return relayed(
+        "agents",
+        principal,
+        invocation,
+        {
+          id: params.daemon,
+          asked: null,
+          since: params.since,
+          sent: {},
+          parts: ["agents", "sessions", "liveSessions"],
+          view: (data) => ({
+            agents: data.agents!,
+            sessions: data.sessions!,
+            liveSessions: hostsFor(principal, data.liveSessions)!,
+          }),
+        },
+        DashboardAgentsFullPacketSchema,
+        DashboardAgentsUnchangedPacketSchema,
+      );
     const budget = new RowBudget();
     // One `agents.list` serves the agents part and the hosts the live sessions name.
     let hosts: AgentHosts = new Map();
@@ -965,33 +1272,26 @@ export function dashboardMethods(source: DashboardFacadeSource): MethodTable {
   // ------------------------------------------------------------------------------------------
   // The fleet (#2012): what this hub last read of each member, as this caller may see it.
 
-  /**
-   * One member as `principal` may see it. Members are read with the hub's own credential on each,
-   * which sees everything there, so only a caller whose scope here is unrestricted sees any of
-   * it, and then each part of a member's overview only under the grant that part needs here.
-   */
+  /** One member as `principal` may see it ({@link memberAsSeen}), with a revision of its own. */
   const memberFor = (
     principal: Principal,
     context: DashboardContext,
     member: DashboardFleetMember,
   ): DashboardFleetMember => {
-    if (!isUnrestricted(principal.scope))
-      return { id: member.id, link: member.link, state: "forbidden", reason: "scope-restricted" };
-    if (!member.overview) return member;
-    const data = { ...member.overview.data };
-    for (const name of DASHBOARD_SECTIONS) if (!granted(principal, name)) data[name] = section("forbidden");
+    const seen = memberAsSeen(principal, member);
+    if (!seen.overview) return seen;
     // The member's own revision covers parts this caller may not read, so it is not passed on:
     // this one is over what the caller sees, counted as `dashboard.overview` counts its own (each
     // part and its state, a host snapshot by its standing, no ages or clocks).
+    const data = seen.overview.data;
     const counted = { ...data, host: data.host.state === "ok" ? hostStanding(data.host.value) : data.host };
     const revision = revisionOf("fleet-member", context, [member.id, counted]);
-    return { ...member, overview: { ...member.overview, revision, data } };
+    return { ...seen, overview: { ...seen.overview, revision } };
   };
 
   const fleet = async (invocation: MethodContext): Promise<DashboardFleetPacket> => {
     const principal = admitted(invocation);
     const reader = source.fleet!;
-    reader.watched?.();
     const context = contextOf(principal);
     const data = { members: reader.fleet().map((member) => memberFor(principal, context, member)) };
     // Each member's state, why, its release, its overview's revision as this caller sees it (never

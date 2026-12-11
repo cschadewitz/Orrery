@@ -31,8 +31,10 @@ describe("readPacket", () => {
     for (const kind of ROW_KINDS) expect(CASES.filter((c) => c.base === kind).length, kind).toBeGreaterThan(10);
   });
 
-  const READ_CASES = CASES.filter((c) => includes(READ_KINDS, c.base));
-  const UNREAD_CASES = CASES.filter((c) => !includes(READ_KINDS, c.base));
+  /** A row packet a hub relayed from a member (`member`, 2.158): the page reads none yet. */
+  const relayed = (c: (typeof CASES)[number]): boolean => c.changes.some((change) => change.path === "/member");
+  const READ_CASES = CASES.filter((c) => includes(READ_KINDS, c.base) && !relayed(c));
+  const UNREAD_CASES = CASES.filter((c) => !includes(READ_KINDS, c.base) || relayed(c));
 
   it.each(READ_CASES.map((c) => [c.id, c] as const))("agrees with the contract decoder on %s", (id, fixture) => {
     const packet = casePacket(id);
@@ -56,6 +58,11 @@ describe("readPacket", () => {
       expect(read).toMatchObject({ ok: false, reason: "unexpected-kind", unsupported: true });
     },
   );
+
+  it("has relayed cases of each row kind, which the contract decides and the page refuses", () => {
+    expect(new Set(CASES.filter(relayed).map((c) => c.base))).toEqual(new Set(ROW_KINDS));
+    expect(CASES.filter(relayed).some((c) => c.decode === "accept")).toBe(true);
+  });
 
   it.each(CASES.map((c) => [c.id, c] as const))("refuses %s when another kind is asked for", (id, fixture) => {
     const packet = casePacket(id);
