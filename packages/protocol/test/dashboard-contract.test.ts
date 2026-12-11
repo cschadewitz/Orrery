@@ -1,7 +1,7 @@
 /**
- * The dashboard read contract (#2004): every fixture parses or is refused exactly as its
- * expectation says, the byte-level rules JSON cannot hold in a fixture, and the neutral module
- * the contract shares with the mobile one.
+ * The dashboard read contract (#2004, and the row reads of #2005): every fixture parses or is
+ * refused exactly as its expectation says, the byte-level rules JSON cannot hold in a fixture, and
+ * the neutral module the contract shares with the mobile one.
  */
 import { readFile } from "node:fs/promises";
 import { describe, expect, it } from "vitest";
@@ -9,18 +9,31 @@ import {
   AGENT_HEALTH_STATES,
   DASHBOARD_METHODS,
   DASHBOARD_PACKET_KINDS,
+  DASHBOARD_PART_GRANTS,
   DASHBOARD_PROTOCOL_MAJOR,
+  DASHBOARD_RATE_LIMITED,
+  DASHBOARD_RATE_WINDOW_MS,
+  DASHBOARD_READS_PER_MINUTE,
   DASHBOARD_SCHEMA_MAJOR,
+  DASHBOARD_SCHEMA_MINOR,
   DASHBOARD_SECTION_GRANTS,
   DASHBOARD_SECTION_STATES,
   DASHBOARD_SECTIONS,
   DASHBOARD_UNAVAILABLE_REASONS,
+  DASHBOARD_ERROR_CODES,
+  DashboardAgentsParamsSchema,
+  DashboardAttentionParamsSchema,
   DashboardOverviewParamsSchema,
+  DashboardRateLimitDetailsSchema,
+  DashboardRunParamsSchema,
+  DashboardRunsPageSchema,
+  DashboardRunsParamsSchema,
   DashboardSessionParamsSchema,
   decodeDashboardPacket,
   decodeProjectionJson,
   DISCOVERY_ADDED_AFTER_2_36,
   DISPLAY_STATUSES,
+  isDashboardAttentionItem,
   isDashboardUnchanged,
   isKnownAttentionItem,
   OPERATOR_CONTENT_BYTES,
@@ -58,6 +71,9 @@ interface Case {
   path?: string;
   expectation: string;
 }
+
+/** The kinds that carry rows (#2005), each with its own parts. */
+const ROW_KINDS = ["runs", "run", "attention", "agents"] as const;
 
 const packets: Record<string, Json> = await fixture("packets");
 const cases: Case[] = await fixture("cases");
@@ -118,6 +134,51 @@ describe("dashboard read contract v1: canonical packets", () => {
     expect(packets.session!.schema.major).toBe(DASHBOARD_SCHEMA_MAJOR);
     expect(packets.session!.data.protocol).toEqual({ major: 2, minor: 150 });
     expect(packets.overview!.data.daemon.protocol).toEqual({ major: 2, minor: 150 });
+    // The row packets came with schema minor 1, in protocol 2.151.
+    expect(PROTOCOL_VERSION.minor).toBeGreaterThanOrEqual(151);
+    expect(DASHBOARD_SCHEMA_MINOR).toBe(1);
+    for (const kind of ROW_KINDS) expect(packets[kind]!.schema, kind).toEqual({ major: 1, minor: 1 });
+  });
+
+  it("states every part of each row packet, and names the grant each needs", () => {
+    expect(Object.keys(DASHBOARD_PART_GRANTS)).toEqual([...ROW_KINDS]);
+    for (const kind of ROW_KINDS) {
+      expect(Object.keys(packets[kind]!.data), kind).toEqual(Object.keys(DASHBOARD_PART_GRANTS[kind]));
+      for (const part of Object.values(packets[kind]!.data as Json)) expect(part.state, kind).toBe("ok");
+      // Every row packet is the same caller's, from the same daemon, as the overview beside it.
+      expect(packets[kind]!.context, kind).toEqual(packets.overview!.context);
+    }
+    // Only the daemon-wide session slots, which hello tells every caller, need no grant.
+    const open = ROW_KINDS.flatMap((kind) =>
+      Object.entries(DASHBOARD_PART_GRANTS[kind])
+        .filter(([, grant]) => grant === null)
+        .map(([part]) => `${kind}.${part}`),
+    );
+    expect(open).toEqual(["agents.sessions"]);
+  });
+
+  it("carries rows of status and structure: every status in a list is one of the eight", () => {
+    const rows = packets.runs!.data.runs.value.items as Json[];
+    for (const row of rows) {
+      expect(DISPLAY_STATUSES, row.runId).toContain(row.status);
+      // A list row never lists steps or artifacts, and says so.
+      expect([row.steps, row.artifacts, row.detailCompleteness], row.runId).toEqual([
+        [],
+        [],
+        { steps: "omitted", artifacts: "omitted" },
+      ]);
+    }
+    const detail = packets.run!.data.run.value;
+    expect(detail.detailCompleteness).toEqual({ steps: "complete", artifacts: "omitted" });
+    expect(detail.currentStep.stepRunId).toBe(detail.steps.at(-1).stepRunId);
+    // The attention page counts what waits on a person; a failure is listed and not counted.
+    const page = packets.attention!.data.attention.value;
+    expect(page.waiting).toBe(page.items.filter((item: Json) => item.source !== "failure").length);
+    expect(page.items.map((item: Json) => item.source)).toEqual([...PROJECTION_ATTENTION_SOURCES]);
+    for (const item of page.items) expect(item.evidence).toEqual({ completeness: "omitted", artifactIds: [] });
+    expect(packets.agents!.data.agents.value.items.map((agent: Json) => agent.health).sort()).toEqual(
+      [...AGENT_HEALTH_STATES].sort(),
+    );
   });
 
   it("carries a host snapshot operator.hostResources would answer, without workstream counts", () => {
@@ -171,7 +232,7 @@ describe("dashboard read contract v1: cases.json", () => {
     },
   );
 
-  it("covers both outcomes, both kinds, and every part in every state", () => {
+  it("covers both outcomes, every kind, and every part in every state", () => {
     expect(cases.filter((entry) => entry.decode === "reject").length).toBeGreaterThan(20);
     for (const kind of DASHBOARD_PACKET_KINDS) expect(cases.some((entry) => entry.base === kind)).toBe(true);
     const seen = new Set<string>(DASHBOARD_SECTIONS.map((section) => `${section}:ok`));
@@ -193,6 +254,109 @@ describe("dashboard read contract v1: cases.json", () => {
     for (const entry of cases.filter((candidate) => candidate.decode === "accept" && candidate.base === "session"))
       for (const state of Object.values(materialize(entry).data.sections)) sessionStates.add(state as string);
     expect([...sessionStates].sort()).toEqual(["forbidden", "ok", "unavailable"]);
+  });
+
+  it("holds every part of every row packet in every state", () => {
+    const rowReasons = new Set<string>();
+    for (const kind of ROW_KINDS) {
+      const parts = Object.keys(DASHBOARD_PART_GRANTS[kind]);
+      const seen = new Set<string>(parts.map((part) => `${part}:ok`));
+      for (const entry of cases.filter((candidate) => candidate.decode === "accept" && candidate.base === kind)) {
+        const result = decode(entry);
+        if (!result.ok || isDashboardUnchanged(result.value)) continue;
+        expect(result.value.kind, entry.id).toBe(kind);
+        for (const part of parts) {
+          const stands = (result.value.data as Json)[part];
+          seen.add(`${part}:${stands.state}`);
+          if (stands.state === "unavailable") rowReasons.add(stands.reason);
+        }
+      }
+      for (const part of parts)
+        for (const state of DASHBOARD_SECTION_STATES)
+          expect(seen, `${kind}.${part}:${state}`).toContain(`${part}:${state}`);
+      expect(
+        cases.some((entry) => entry.base === kind && entry.decode === "reject"),
+        kind,
+      ).toBe(true);
+    }
+    expect([...rowReasons].sort()).toEqual([...DASHBOARD_UNAVAILABLE_REASONS].sort());
+  });
+
+  it.each(ROW_KINDS)("answers unchanged for %s with the envelope and nothing else", (kind) => {
+    const result = decode(named(`${kind}-unchanged`));
+    if (!result.ok) throw new Error("refused");
+    expect(result.value.kind).toBe(kind);
+    expect(isDashboardUnchanged(result.value)).toBe(true);
+    expect(result.value).toEqual({ ...packets[kind], data: { unchanged: true } });
+    const full = parseDashboardPacket(packets[kind], kind);
+    expect(full.ok && isDashboardUnchanged(full.value)).toBe(false);
+  });
+
+  it("drops what a row does not name: variables, a question, options, a command, error text", () => {
+    for (const [id, kind] of [
+      ["runs-row-unknown-field", "runs"],
+      ["run-step-unknown-field", "run"],
+      ["attention-item-unknown-field", "attention"],
+      ["agents-unknown-field", "agents"],
+    ] as const) {
+      const parsed = decode(named(id));
+      expect(parsed, id).toEqual({ ok: true, value: packets[kind] });
+      expect(JSON.stringify(parsed), id).not.toContain("synthetic-ignored");
+    }
+  });
+
+  it("degrades an attention item from an unknown source to the generic row, and never a known one", () => {
+    const parsed = decode(named("attention-unknown-source"));
+    if (!parsed.ok || parsed.value.kind !== "attention" || isDashboardUnchanged(parsed.value)) throw new Error("kind");
+    const page = parsed.value.data.attention;
+    if (page.state !== "ok") throw new Error("state");
+    const original = packets.attention!.data.attention.value.items[0];
+    expect(page.value.items[0]).toEqual({
+      source: "coordinator-question",
+      runId: original.runId,
+      openedAt: original.openedAt,
+    });
+    expect(page.value.items.map(isDashboardAttentionItem)).toEqual([false, true, true]);
+    expect(JSON.stringify(parsed)).not.toContain("synthetic-ignored");
+    expect(decode(named("attention-known-source-without-owner"))).toEqual(refused("invalid"));
+  });
+
+  it("tells a cursor that is no longer good from an empty list", () => {
+    for (const [id, kind] of [
+      ["runs-restart-required", "runs"],
+      ["attention-restart-required", "attention"],
+    ] as const) {
+      const parsed = decode(named(id));
+      if (!parsed.ok || isDashboardUnchanged(parsed.value)) throw new Error(id);
+      const page = (parsed.value.data as Json)[kind].value;
+      expect(page).toMatchObject({ items: [], nextCursor: null, restartRequired: true });
+    }
+    const empty = decode(named("runs-page-empty"));
+    if (!empty.ok || empty.value.kind !== "runs" || isDashboardUnchanged(empty.value)) throw new Error("runs");
+    expect(empty.value.data.runs).toMatchObject({ state: "ok", value: { items: [], restartRequired: false } });
+  });
+
+  it("never carries error text for a failure, wherever a failure sits", () => {
+    for (const id of ["runs-failure-text", "run-step-failure-text", "agents-failure-text"]) {
+      const parsed = decode(named(id));
+      expect(parsed, id).toEqual(refused("invalid"));
+      expect(JSON.stringify(parsed), id).not.toMatch(/build failed|timed out|ENOENT/);
+    }
+  });
+
+  it("bounds a page of dashboard runs at 100 rows", () => {
+    const row = packets.runs!.data.runs.value.items[0];
+    const page = (size: number) => ({
+      items: Array.from({ length: size }, (_, index) => ({ ...row, runId: `synthetic-row-${index}` })),
+      nextCursor: null,
+      truncated: false,
+      restartRequired: false,
+    });
+    expect(DashboardRunsPageSchema.safeParse(page(PROJECTION_MAX_PAGE_SIZE)).success).toBe(true);
+    expect(DashboardRunsPageSchema.safeParse(page(PROJECTION_MAX_PAGE_SIZE + 1)).success).toBe(false);
+    const value = packet("runs");
+    value.data.runs.value.items = page(PROJECTION_MAX_PAGE_SIZE + 1).items;
+    expect(parseDashboardPacket(value)).toEqual(refused("invalid"));
   });
 
   it("answers unchanged with the envelope and nothing else", () => {
@@ -303,6 +467,49 @@ describe("dashboard read contract v1: bytes before meaning", () => {
     expect(DashboardOverviewParamsSchema.safeParse({ since: "synthetic-overview-revision-1" }).success).toBe(true);
     for (const params of [{ since: "" }, { since: "x".repeat(513) }, { since: 1 }, { daemon: "member" }])
       expect(DashboardOverviewParamsSchema.safeParse(params).success, JSON.stringify(params).slice(0, 20)).toBe(false);
+  });
+
+  it("takes a page size up to 100, a status filter of the eight, and nothing that names another caller", () => {
+    expect(DashboardRunsParamsSchema.parse({})).toEqual({ limit: PROJECTION_PAGE_SIZE });
+    expect(DashboardAttentionParamsSchema.parse({})).toEqual({ limit: PROJECTION_PAGE_SIZE });
+    expect(DashboardAgentsParamsSchema.parse({})).toEqual({});
+    expect(DashboardRunParamsSchema.parse({ runId: "synthetic-run-waiting" })).toEqual({
+      runId: "synthetic-run-waiting",
+    });
+    const all = { status: [...DISPLAY_STATUSES], cursor: "synthetic-cursor-1", limit: 100, since: "r1" };
+    expect(DashboardRunsParamsSchema.parse(all)).toEqual(all);
+    for (const params of [
+      { limit: 0 },
+      { limit: PROJECTION_MAX_PAGE_SIZE + 1 },
+      { limit: 1.5 },
+      { status: [] },
+      { status: ["paused"] },
+      { status: "running" },
+      { cursor: "" },
+      { cursor: "x".repeat(2049) },
+      { principalId: "someone-else" },
+      { workflowId: "synthetic-workflow" },
+      { dryRuns: "include" },
+    ])
+      expect(DashboardRunsParamsSchema.safeParse(params).success, JSON.stringify(params).slice(0, 30)).toBe(false);
+    for (const params of [{ status: ["failed"] }, { limit: 101 }, { runId: "synthetic-run-waiting" }])
+      expect(DashboardAttentionParamsSchema.safeParse(params).success).toBe(false);
+    for (const params of [{}, { runId: "" }, { runId: "x".repeat(513) }, { runId: "r", operations: true }])
+      expect(DashboardRunParamsSchema.safeParse(params).success).toBe(false);
+    expect(DashboardAgentsParamsSchema.safeParse({ hostId: "synthetic-host-a" }).success).toBe(false);
+  });
+
+  it("names the refusal past the read limit, and what it tells a caller", () => {
+    expect([DASHBOARD_READS_PER_MINUTE, DASHBOARD_RATE_WINDOW_MS]).toEqual([120, 60_000]);
+    expect(DASHBOARD_ERROR_CODES).toEqual([DASHBOARD_RATE_LIMITED]);
+    const details = { retryable: true, retryAfterMs: 500, limit: 120, windowMs: 60_000 };
+    expect(DashboardRateLimitDetailsSchema.parse(details)).toEqual(details);
+    for (const wrong of [
+      { ...details, retryable: false },
+      { ...details, retryAfterMs: -1 },
+      { ...details, limit: 60 },
+    ])
+      expect(DashboardRateLimitDetailsSchema.safeParse(wrong).success).toBe(false);
   });
 });
 

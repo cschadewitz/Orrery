@@ -365,9 +365,9 @@ export interface MethodContext {
    */
   memory?: MemoryModel | undefined;
   /**
-   * The daemon dashboard's read facade (#2004), present only while the incubating
-   * `daemon-dashboard` flag is on: `dashboard.session` and `dashboard.overview`, each built from
-   * the caller's own guarded reads. Absent means neither method is in the table or `hello.methods`.
+   * The daemon dashboard's read facade (#2004, #2005), present only while the incubating
+   * `daemon-dashboard` flag is on: every `dashboard.*` method, each built from the caller's own
+   * guarded reads. Absent means none of them is in the table or `hello.methods`.
    */
   dashboardReads?: DashboardFacadeSource | undefined;
   operatorMutations?: OperatorMutationComposition | undefined;
