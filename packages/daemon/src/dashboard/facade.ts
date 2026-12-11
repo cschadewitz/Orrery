@@ -1,7 +1,8 @@
 /**
- * The dashboard's read facade (#2004, docs/adr/0015-daemon-dashboard.md): the handlers behind
- * `dashboard.session` and `dashboard.overview`, which answer one packet of
- * `@orrery/protocol`'s dashboard contract each.
+ * The dashboard's read facade (#2004, #2005, docs/adr/0015-daemon-dashboard.md): the handlers
+ * behind `dashboard.session`, `dashboard.overview`, `dashboard.runs`, `dashboard.run`,
+ * `dashboard.attention` and `dashboard.agents`, which answer one packet of `@orrery/protocol`'s
+ * dashboard contract each.
  *
  * The facade owns no data and makes no authorization decision about a run. Every part of a packet
  * comes from one of the caller's own guarded reads ({@link DASHBOARD_FACADE_READS}), called again
@@ -11,25 +12,39 @@
  *
  * What the facade adds:
  *
- * - **Per-part grants.** Both methods are `permission: null` in the operation inventory, like
+ * - **Per-part grants.** Every method is `permission: null` in the operation inventory, like
  *   `operator.page`. Each part checks its own grant here, before its read is attempted: a caller
  *   without it gets `forbidden` for that part and the other parts as they are, and no denial is
  *   written to the audit log for a read that was never made.
  * - **An allowlist.** From each read it keeps only the fields named here (a total, a count, a
  *   health state), and the packet is validated with the contract's own schema before it leaves.
  *   Nothing a run carries (a variable, a prompt, output, an artifact, an error's text) is read
- *   into a packet, and a failed read becomes a fixed word.
+ *   into a packet, and a failed read becomes a fixed word. Rows are not built here: the facade
+ *   makes the reads and `read-projections.ts` turns what they returned into rows, with its own
+ *   allowlist of what it reads of each.
+ * - **Pages.** A page is the caller's own `runs.list` page, in that read's order and under its
+ *   cursor. The cursor a caller holds is that one sealed with a key made at boot and bound to
+ *   the caller's authority and the page's filter, so a cursor from before a restart, from
+ *   another caller or for another filter answers `restartRequired` and no row. A page stops at
+ *   `limit` rows or at the packet's byte limit, whichever comes first, and says `truncated`.
+ * - **One not-found.** `dashboard.run` reads the run through the caller's own `runs.get`. A run
+ *   the guard hides, a run that does not exist and a dry run answer the same `RUN_NOT_FOUND`.
+ * - **A read limit.** Each credential (or browser session, once one is bound) may make 120
+ *   reads a minute across these methods; past it the call is the typed, retryable
+ *   `RATE_LIMITED` refusal, decided before any read is made (rate-limit.ts).
  * - **A revision.** Opaque, keyed per boot, over the values a packet counts and every discrete
  *   state it carries: each part's state, and for the host part each metric's status and reason
  *   ({@link hostStanding}). `since` equal to it answers `{ unchanged: true }`, so a held host
  *   sample that ages across a freshness boundary moves it with no new sample. Ages and clocks
- *   are left out: they move on every read.
+ *   are left out: they move on every read. A row packet's revision is over its rows and part
+ *   states and nothing else: a row holds statuses and instants, never an age, so a status the
+ *   clock alone changes (`stale`, `expired`) moves it and the clock otherwise does not.
  *
  * The methods are mounted only while the incubating `daemon-dashboard` flag is on (`server.ts`
  * installs {@link DashboardFacadeSource} then, and `methodsFor` mounts what it finds), and only
  * on a daemon that authenticates callers by credential and knows its own identity.
  */
-import { createHmac, randomBytes } from "node:crypto";
+import { createHmac, randomBytes, timingSafeEqual } from "node:crypto";
 import { performance } from "node:perf_hooks";
 import { z } from "zod";
 import { OrreryError, isOrreryError } from "@orrery/core";
@@ -38,15 +53,35 @@ import {
   AGENTS_LIST_METHOD,
   AgentHealthStateSchema,
   composeResourceSnapshot,
+  DASHBOARD_AGENTS_METHOD,
+  DASHBOARD_ATTENTION_METHOD,
   DASHBOARD_OVERVIEW_METHOD,
+  DASHBOARD_PART_GRANTS,
+  DASHBOARD_RATE_LIMITED,
+  DASHBOARD_RATE_WINDOW_MS,
+  DASHBOARD_READS_PER_MINUTE,
+  DASHBOARD_RUN_METHOD,
+  DASHBOARD_RUNS_METHOD,
   DASHBOARD_SCHEMA_MAJOR,
   DASHBOARD_SCHEMA_MINOR,
   DASHBOARD_SECTION_GRANTS,
   DASHBOARD_SESSION_METHOD,
+  DashboardAgentsFullPacketSchema,
+  DashboardAgentsParamsSchema,
+  DashboardAgentsUnchangedPacketSchema,
+  DashboardAttentionFullPacketSchema,
+  DashboardAttentionParamsSchema,
+  DashboardAttentionUnchangedPacketSchema,
   DashboardHostSchema,
   DashboardOverviewFullPacketSchema,
   DashboardOverviewParamsSchema,
   DashboardOverviewUnchangedPacketSchema,
+  DashboardRunFullPacketSchema,
+  DashboardRunParamsSchema,
+  DashboardRunsFullPacketSchema,
+  DashboardRunsParamsSchema,
+  DashboardRunsUnchangedPacketSchema,
+  DashboardRunUnchangedPacketSchema,
   DashboardSessionPacketSchema,
   DashboardSessionParamsSchema,
   DISPLAY_STATUSES,
@@ -59,27 +94,66 @@ import {
   PROJECTION_PACKET_BYTES,
   ProjectionCountSchema,
   PROTOCOL_VERSION,
+  ProtocolFault,
   ProtocolVersionSchema,
+  RUNS_GET_METHOD,
   RUNS_LIST_METHOD,
+  runsListCursor,
   SessionSlotsSummarySchema,
   type AgentHealthState,
+  type DashboardAgent,
+  type DashboardAgentsData,
+  type DashboardAgentsPacket,
+  type DashboardAgentsParams,
+  type DashboardAttentionList,
+  type DashboardAttentionPacket,
+  type DashboardAttentionPage,
+  type DashboardAttentionParams,
+  type DashboardAttentionRow,
   type DashboardContext,
   type DashboardHost,
+  type DashboardLiveSession,
   type DashboardOverviewData,
   type DashboardOverviewPacket,
   type DashboardOverviewParams,
+  type DashboardPacketKind,
+  type DashboardRateLimitDetails,
+  type DashboardRun,
+  type DashboardRunPacket,
+  type DashboardRunParams,
+  type DashboardRunsPacket,
+  type DashboardRunsPage,
+  type DashboardRunsParams,
   type DashboardSection,
   type DashboardSectionName,
   type DashboardSectionState,
   type DashboardSessionData,
   type DashboardSessionPacket,
+  type DashboardSessionSlots,
   type DashboardUnavailableReason,
   type DisplayStatus,
   type ResourceMetric,
 } from "@orrery/protocol";
-import { authForbidden, authRequired } from "../auth/errors.js";
+import { authForbidden, authRequired, runNotFound } from "../auth/errors.js";
 import { holds, type Permission, type Principal } from "../auth/principal.js";
 import type { MethodContext, MethodTable } from "../methods.js";
+import {
+  AgentFacts,
+  AgentSlotFacts,
+  agentRow,
+  attentionFailure,
+  attentionInput,
+  compareInputs,
+  InputFacts,
+  liveSessions,
+  RowBudget,
+  RunDetailFacts,
+  RunFacts,
+  runDetail,
+  runRow,
+  type AgentHosts,
+} from "../read-projections.js";
+import { ReadLimiter } from "./rate-limit.js";
 
 /**
  * The reads the facade makes as the caller, and the only ones: the seam refuses any other name,
@@ -88,6 +162,7 @@ import type { MethodContext, MethodTable } from "../methods.js";
 export const DASHBOARD_FACADE_READS = [
   HELLO_METHOD,
   RUNS_LIST_METHOD,
+  RUNS_GET_METHOD,
   INPUTS_LIST_METHOD,
   AGENTS_LIST_METHOD,
   OPERATOR_HOST_RESOURCES_METHOD,
@@ -120,8 +195,14 @@ export interface DashboardFacadeSource {
   read(method: DashboardFacadeRead, params: unknown, invocation: MethodContext): Promise<unknown>;
   /** The wall clock, for `asOf`. */
   now?: (() => Date) | undefined;
-  /** A monotonic clock in milliseconds, for how old a held host snapshot is. */
+  /** A monotonic clock in milliseconds, for how old a held host snapshot is and for the read limit. */
   monotonicMs?: (() => number) | undefined;
+  /**
+   * Whose read limit a call counts against, when that is not the credential itself: a browser
+   * session names itself here, so two sessions made from one credential each have their own.
+   * Absent or `undefined`: the credential's.
+   */
+  limitKey?: ((invocation: MethodContext) => string | undefined) | undefined;
 }
 
 /** What is kept of `hello`: which daemon this is, and the session slots it tells every caller. */
@@ -136,6 +217,30 @@ const RunsTotal = z.object({ total: ProjectionCountSchema });
 const InputsWaiting = z.object({ waiting: ProjectionCountSchema });
 /** What is kept of `agents.list`: each agent's health state, and nothing that names it. */
 const AgentStates = z.object({ agents: z.array(z.object({ state: AgentHealthStateSchema })) });
+/** What is kept of `runs.list` for rows: each row's facts, and where the read's next page starts. */
+const RunsListed = z.object({ runs: z.array(RunFacts), nextCursor: z.string().optional() });
+/** What is kept of `inputs.list` for rows: where each open ask is, and the one waiting count. */
+const InputsListed = z.object({ inputs: z.array(InputFacts), waiting: ProjectionCountSchema });
+/** What is kept of `agents.list` for rows: each agent's facts, and session use by agent. */
+const AgentsListed = z.object({ agents: z.array(AgentFacts), sessionSlots: AgentSlotFacts.optional() });
+
+/** Running and waiting runs `dashboard.agents` lists to look for steps in progress on an agent. */
+const LIVE_RUNS_LISTED = PROJECTION_MAX_PAGE_SIZE;
+/**
+ * Of those, how many it reads whole. Each is one `runs.get`, a replay of that run's log, so the
+ * part is bounded by this and says `truncated` past it rather than replaying a busy store.
+ */
+const LIVE_RUNS_READ = 25;
+
+/** Where an attention page continues: after an open ask, or in the failed runs after a `runs.list` cursor. */
+type AttentionPlace = { w: [requestedAt: string, id: string] } | { f: string | null };
+function attentionPlace(value: unknown): AttentionPlace | undefined {
+  if (value === null || typeof value !== "object") return undefined;
+  const { w, f } = value as { w?: unknown; f?: unknown };
+  if (Array.isArray(w) && w.length === 2 && typeof w[0] === "string" && typeof w[1] === "string")
+    return { w: [w[0], w[1]] };
+  return typeof f === "string" || f === null ? { f } : undefined;
+}
 
 const section = (state: Exclude<DashboardSectionState, "ok" | "unavailable">): DashboardSection<never> => ({ state });
 const unavailable = (reason: DashboardUnavailableReason): DashboardSection<never> => ({ state: "unavailable", reason });
@@ -248,6 +353,16 @@ function withoutWorkstreamCounts(raw: unknown): DashboardHost {
 }
 const isValued = (metric: unknown): boolean => metric !== null && typeof metric === "object" && "value" in metric;
 
+/** The daemon-wide session slots as a part: open, queued, and the cap when one is configured. */
+const slotsOf = (slots: z.infer<typeof SessionSlotsSummarySchema>): DashboardSection<DashboardSessionSlots> => ({
+  state: "ok",
+  value: {
+    inUse: slots.inUse,
+    ...(slots.maxAgentSessions === undefined ? {} : { cap: slots.maxAgentSessions }),
+    queued: slots.queued,
+  },
+});
+
 /**
  * What the revision holds of a host snapshot: which sample it is, and every discrete state a
  * reader renders from it. That is each metric's status and reason (`available` turning `stale` is
@@ -278,11 +393,13 @@ function hostStanding(host: DashboardHost): unknown {
   ];
 }
 
-/** `dashboard.session` and `dashboard.overview`, over `source`. */
+/** Every `dashboard.*` method, over `source`. */
 export function dashboardMethods(source: DashboardFacadeSource): MethodTable {
   const key = randomBytes(32);
   const now = source.now ?? (() => new Date());
-  const host = new HostPart(source, source.monotonicMs ?? (() => performance.now()));
+  const monotonicMs = source.monotonicMs ?? (() => performance.now());
+  const host = new HostPart(source, monotonicMs);
+  const limiter = new ReadLimiter(monotonicMs);
   /** Opaque and per boot: equal revisions mean equal counted values, and nothing else can be read from one. */
   const revisionOf = (kind: string, context: DashboardContext, counted: unknown): string =>
     createHmac("sha256", key)
@@ -294,6 +411,19 @@ export function dashboardMethods(source: DashboardFacadeSource): MethodTable {
     const principal = source.current(invocation);
     if (principal.kind !== "credential" || !principal.credentialId) throw authRequired();
     return principal;
+  };
+  /** The caller, with one read spent from its limit; past the limit, the typed refusal and no read. */
+  const admitted = (invocation: MethodContext): Principal => {
+    const principal = caller(invocation);
+    const retryAfterMs = limiter.take(source.limitKey?.(invocation) ?? `credential:${principal.credentialId}`);
+    if (retryAfterMs === undefined) return principal;
+    const details: DashboardRateLimitDetails = {
+      retryable: true,
+      retryAfterMs,
+      limit: DASHBOARD_READS_PER_MINUTE,
+      windowMs: DASHBOARD_RATE_WINDOW_MS,
+    };
+    throw new ProtocolFault(DASHBOARD_RATE_LIMITED, "too many dashboard reads; try again shortly", details);
   };
   const contextOf = (principal: Principal): DashboardContext => ({
     workspaceId: source.identity.workspaceId,
@@ -312,21 +442,29 @@ export function dashboardMethods(source: DashboardFacadeSource): MethodTable {
     HelloFacts.parse(
       await source.read(HELLO_METHOD, { client: "orrery-dashboard", protocol: PROTOCOL_VERSION }, invocation),
     );
-  /** One part: its grant first, then whether anything answers its read, then the read. */
-  const part = async <T>(
+  /** One part: its grant first, then whether anything answers its reads, then the reads. */
+  const guarded = async <T>(
     principal: Principal,
-    name: DashboardSectionName,
-    method: DashboardFacadeRead,
+    grant: Permission | null,
+    methods: readonly DashboardFacadeRead[],
     read: () => Promise<T>,
   ): Promise<DashboardSection<T>> => {
-    if (!granted(principal, name)) return section("forbidden");
-    if (!source.answers(method)) return unavailable("no-source");
+    if (grant !== null && !holds(principal, grant)) return section("forbidden");
+    if (!methods.every((method) => source.answers(method))) return unavailable("no-source");
     try {
       return { state: "ok", value: await read() };
     } catch (error) {
       return failed(error);
     }
   };
+  /** One part of the overview, under the grant the contract names for it. */
+  const part = <T>(
+    principal: Principal,
+    name: DashboardSectionName,
+    method: DashboardFacadeRead,
+    read: () => Promise<T>,
+  ): Promise<DashboardSection<T>> =>
+    guarded(principal, DASHBOARD_SECTION_GRANTS[name] as Permission | null, [method], read);
   const sealed = <T>(packet: T, schema: z.ZodType<T>): T => {
     const parsed = schema.safeParse(packet);
     if (!parsed.success || Buffer.byteLength(JSON.stringify(parsed.data)) > PROJECTION_PACKET_BYTES) throw broken();
@@ -334,7 +472,7 @@ export function dashboardMethods(source: DashboardFacadeSource): MethodTable {
   };
 
   const session = async (invocation: MethodContext): Promise<DashboardSessionPacket> => {
-    const principal = caller(invocation);
+    const principal = admitted(invocation);
     const facts = await hello(invocation);
     const stands = (name: DashboardSectionName, supplied: boolean): DashboardSectionState =>
       !granted(principal, name) ? "forbidden" : supplied ? "ok" : "unavailable";
@@ -380,7 +518,7 @@ export function dashboardMethods(source: DashboardFacadeSource): MethodTable {
     params: DashboardOverviewParams,
     invocation: MethodContext,
   ): Promise<DashboardOverviewPacket> => {
-    const principal = caller(invocation);
+    const principal = admitted(invocation);
     const facts = await hello(invocation);
     const [runs, attention, agents, machine] = await Promise.all([
       part(principal, "runs", RUNS_LIST_METHOD, async () => {
@@ -430,17 +568,7 @@ export function dashboardMethods(source: DashboardFacadeSource): MethodTable {
       },
       runs,
       attention,
-      sessions:
-        slots === undefined
-          ? unavailable("no-source")
-          : {
-              state: "ok",
-              value: {
-                inUse: slots.inUse,
-                ...(slots.maxAgentSessions === undefined ? {} : { cap: slots.maxAgentSessions }),
-                queued: slots.queued,
-              },
-            },
+      sessions: slots === undefined ? unavailable("no-source") : slotsOf(slots),
       agents,
       host: machine,
     };
@@ -462,11 +590,381 @@ export function dashboardMethods(source: DashboardFacadeSource): MethodTable {
       : sealed({ ...envelope, data }, DashboardOverviewFullPacketSchema);
   };
 
+  // ------------------------------------------------------------------------------------------
+  // Rows (#2005): runs, one run, what waits on a person, agents.
+
+  const sign = (text: string): string => createHmac("sha256", key).update(text).digest("base64url");
+  /**
+   * What a cursor is good for: one kind of page, one caller with the authority it has now, one
+   * filter. Keyed per boot, so no cursor outlives the daemon that handed it out.
+   */
+  const bindingOf = (kind: DashboardPacketKind, principal: Principal, filter: unknown): string =>
+    sign(JSON.stringify(["cursor", kind, authority(principal), filter]));
+  /** The read's own place in its order, sealed: opaque to the caller and of no use to another. */
+  const seal = (binding: string, place: unknown): string => {
+    const body = Buffer.from(JSON.stringify([binding, place])).toString("base64url");
+    return `${body}.${sign(`cursor.${body}`)}`;
+  };
+  /** The place a cursor names, or `undefined` for one this boot did not seal for this binding. */
+  const open = (binding: string, cursor: string): { place: unknown } | undefined => {
+    const [body, signature, ...rest] = cursor.split(".");
+    if (body === undefined || signature === undefined || rest.length > 0) return undefined;
+    const expected = Buffer.from(sign(`cursor.${body}`));
+    const given = Buffer.from(signature);
+    if (expected.length !== given.length || !timingSafeEqual(expected, given)) return undefined;
+    try {
+      const [bound, place] = JSON.parse(Buffer.from(body, "base64url").toString("utf8")) as [unknown, unknown];
+      return bound === binding ? { place } : undefined;
+    } catch {
+      return undefined;
+    }
+  };
+
+  /**
+   * Which host each agent runs on, from the caller's own `agents.list`, for a caller who may
+   * read it. Any other caller's rows name the agent and no host.
+   */
+  const hostsOf = async (principal: Principal, invocation: MethodContext): Promise<AgentHosts> => {
+    if (!holds(principal, "agents.read") || !source.answers(AGENTS_LIST_METHOD)) return new Map();
+    try {
+      const listed = AgentsListed.parse(await source.read(AGENTS_LIST_METHOD, {}, invocation));
+      return new Map(listed.agents.map((agent) => [agent.id, agent.hostId]));
+    } catch (error) {
+      // A credential that stopped being one fails the call; anything else costs only the hosts.
+      failed(error);
+      return new Map();
+    }
+  };
+
+  /** One packet of `kind`: the revision over `data` and what it was asked for, then the last check of the caller. */
+  const answer = <F, U>(
+    kind: DashboardPacketKind,
+    principal: Principal,
+    invocation: MethodContext,
+    asked: unknown,
+    data: unknown,
+    since: string | undefined,
+    full: z.ZodType<F>,
+    same: z.ZodType<U>,
+  ): F | U => {
+    const context = contextOf(principal);
+    const revision = revisionOf(kind, context, [asked, data]);
+    unchanged(invocation, principal);
+    const envelope = {
+      schema: { major: DASHBOARD_SCHEMA_MAJOR, minor: DASHBOARD_SCHEMA_MINOR },
+      kind,
+      context,
+      asOf: now().toISOString(),
+      revision,
+    };
+    return since === revision
+      ? sealed({ ...envelope, data: { unchanged: true as const } } as U, same)
+      : sealed({ ...envelope, data } as F, full);
+  };
+
+  const runs = async (params: DashboardRunsParams, invocation: MethodContext): Promise<DashboardRunsPacket> => {
+    const principal = admitted(invocation);
+    const filter = params.status === undefined ? null : [...new Set(params.status)].sort();
+    const binding = bindingOf("runs", principal, filter);
+    const page = await guarded(
+      principal,
+      DASHBOARD_PART_GRANTS.runs.runs,
+      [RUNS_LIST_METHOD],
+      async (): Promise<DashboardRunsPage> => {
+        let after: string | undefined;
+        if (params.cursor !== undefined) {
+          const opened = open(binding, params.cursor);
+          if (opened === undefined || typeof opened.place !== "string")
+            return { items: [], nextCursor: null, truncated: false, restartRequired: true };
+          after = opened.place;
+        }
+        const hosts = await hostsOf(principal, invocation);
+        // The caller's own list: the guard's scope filter, this read's order, and this read's
+        // cursor. `operations` adds each row's last event, which is its last activity.
+        const listed = RunsListed.parse(
+          await source.read(
+            RUNS_LIST_METHOD,
+            {
+              ...(filter === null ? {} : { status: filter }),
+              ...(after === undefined ? {} : { cursor: after }),
+              limit: params.limit,
+              operations: true,
+            },
+            invocation,
+          ),
+        );
+        const budget = new RowBudget();
+        const items: DashboardRun[] = [];
+        let next = listed.nextCursor;
+        for (const [index, run] of listed.runs.entries()) {
+          // A row without its last event left the filter while the page was read: left out.
+          const row = runRow(run, hosts);
+          if (row === undefined) continue;
+          if (!budget.take(row)) {
+            // The byte limit came first: the next page starts after the last row this one passed.
+            const last = listed.runs[index - 1];
+            if (last === undefined) throw broken();
+            next = runsListCursor(last);
+            break;
+          }
+          items.push(row);
+        }
+        return {
+          items,
+          nextCursor: next === undefined ? null : seal(binding, next),
+          truncated: next !== undefined,
+          restartRequired: false,
+        };
+      },
+    );
+    return answer(
+      "runs",
+      principal,
+      invocation,
+      [filter, params.cursor ?? null, params.limit],
+      { runs: page },
+      params.since,
+      DashboardRunsFullPacketSchema,
+      DashboardRunsUnchangedPacketSchema,
+    );
+  };
+
+  const run = async (params: DashboardRunParams, invocation: MethodContext): Promise<DashboardRunPacket> => {
+    const principal = admitted(invocation);
+    const budget = new RowBudget();
+    const hosts = holds(principal, DASHBOARD_PART_GRANTS.run.run) ? await hostsOf(principal, invocation) : new Map();
+    const detail = async (): Promise<DashboardSection<DashboardRun>> => {
+      // Its grant first: without it the answer is the same for every id, and no read is made.
+      if (!holds(principal, DASHBOARD_PART_GRANTS.run.run)) return section("forbidden");
+      if (!source.answers(RUNS_GET_METHOD)) return unavailable("no-source");
+      try {
+        const read = RunDetailFacts.parse(
+          await source.read(RUNS_GET_METHOD, { runId: params.runId, operations: true }, invocation),
+        );
+        // A simulation is never work, and no list here shows one.
+        if (read.run.dryRun !== undefined) throw runNotFound(params.runId);
+        const row = runDetail(read, hosts, budget);
+        // An event landed while the run was read: its position is not known. Asking again answers.
+        if (row === undefined) return unavailable("busy");
+        return { state: "ok", value: row };
+      } catch (error) {
+        // One not-found, built here: the guard's for a hidden run and the store's for a missing
+        // one differ in their details, and the caller must not be able to tell which it was.
+        if (codeOf(error) === "RUN_NOT_FOUND") throw runNotFound(params.runId);
+        return failed(error);
+      }
+    };
+    const value = await detail();
+    const waits = await guarded(
+      principal,
+      DASHBOARD_PART_GRANTS.run.attention,
+      [INPUTS_LIST_METHOD],
+      async (): Promise<DashboardAttentionList> => {
+        const listed = InputsListed.parse(await source.read(INPUTS_LIST_METHOD, { runId: params.runId }, invocation));
+        const items: DashboardAttentionRow[] = [];
+        for (const input of listed.inputs.toSorted(compareInputs)) {
+          const row = attentionInput(input);
+          if (items.length === PROJECTION_MAX_PAGE_SIZE || !budget.take(row))
+            return { items, completeness: "truncated" };
+          items.push(row);
+        }
+        return { items, completeness: "complete" };
+      },
+    );
+    return answer(
+      "run",
+      principal,
+      invocation,
+      params.runId,
+      { run: value, attention: waits },
+      params.since,
+      DashboardRunFullPacketSchema,
+      DashboardRunUnchangedPacketSchema,
+    );
+  };
+
+  const attention = async (
+    params: DashboardAttentionParams,
+    invocation: MethodContext,
+  ): Promise<DashboardAttentionPacket> => {
+    const principal = admitted(invocation);
+    const binding = bindingOf("attention", principal, null);
+    const page = await guarded(
+      principal,
+      DASHBOARD_PART_GRANTS.attention.attention,
+      [INPUTS_LIST_METHOD, RUNS_LIST_METHOD],
+      async (): Promise<DashboardAttentionPage> => {
+        // Every page reads the open asks: `waiting` is the daemon's count, on each of them.
+        const listed = InputsListed.parse(await source.read(INPUTS_LIST_METHOD, {}, invocation));
+        let place: AttentionPlace | undefined;
+        if (params.cursor !== undefined) {
+          const opened = open(binding, params.cursor);
+          place = opened && attentionPlace(opened.place);
+          if (place === undefined)
+            return { items: [], waiting: listed.waiting, nextCursor: null, truncated: false, restartRequired: true };
+        }
+        const budget = new RowBudget();
+        const items: DashboardAttentionRow[] = [];
+        let next: AttentionPlace | undefined;
+        if (place === undefined || "w" in place) {
+          // Open asks, longest waiting first. A place in that order survives an ask being
+          // answered or opened between two pages, which an offset would not.
+          const from = place === undefined ? undefined : { requestedAt: place.w[0], id: place.w[1] };
+          const waits = listed.inputs
+            .toSorted(compareInputs)
+            .filter((input) => from === undefined || compareInputs(from, input) < 0);
+          for (const [index, input] of waits.entries()) {
+            const row = attentionInput(input);
+            if (items.length === params.limit || !budget.take(row)) {
+              const last = waits[index - 1];
+              if (last === undefined) throw broken();
+              next = { w: [last.requestedAt, last.id] };
+              break;
+            }
+            items.push(row);
+          }
+        }
+        if (next === undefined) {
+          // Then failed runs, in the caller's own `runs.list` order and under its cursor.
+          const after = place !== undefined && "f" in place ? place.f : null;
+          const room = params.limit - items.length;
+          const failures = RunsListed.parse(
+            await source.read(
+              RUNS_LIST_METHOD,
+              { status: ["failed"], limit: Math.max(room, 1), ...(after === null ? {} : { cursor: after }) },
+              invocation,
+            ),
+          );
+          if (room === 0) {
+            // The asks filled the page. Whether a failure follows is all this read was for.
+            if (failures.runs.length > 0) next = { f: after };
+          } else {
+            if (failures.nextCursor !== undefined) next = { f: failures.nextCursor };
+            for (const [index, failure] of failures.runs.entries()) {
+              const row = attentionFailure(failure);
+              if (!budget.take(row)) {
+                const last = failures.runs[index - 1];
+                if (last === undefined && items.length === 0) throw broken();
+                next = { f: last === undefined ? after : runsListCursor(last) };
+                break;
+              }
+              items.push(row);
+            }
+          }
+        }
+        return {
+          items,
+          waiting: listed.waiting,
+          nextCursor: next === undefined ? null : seal(binding, next),
+          truncated: next !== undefined,
+          restartRequired: false,
+        };
+      },
+    );
+    return answer(
+      "attention",
+      principal,
+      invocation,
+      [params.cursor ?? null, params.limit],
+      { attention: page },
+      params.since,
+      DashboardAttentionFullPacketSchema,
+      DashboardAttentionUnchangedPacketSchema,
+    );
+  };
+
+  const agents = async (params: DashboardAgentsParams, invocation: MethodContext): Promise<DashboardAgentsPacket> => {
+    const principal = admitted(invocation);
+    const budget = new RowBudget();
+    // One `agents.list` serves the agents part and the hosts the live sessions name.
+    let hosts: AgentHosts = new Map();
+    const configured = await guarded(principal, DASHBOARD_PART_GRANTS.agents.agents, [AGENTS_LIST_METHOD], async () => {
+      const listed = AgentsListed.parse(await source.read(AGENTS_LIST_METHOD, {}, invocation));
+      hosts = new Map(listed.agents.map((agent) => [agent.id, agent.hostId]));
+      const items: DashboardAgent[] = [];
+      for (const agent of listed.agents) {
+        const row = agentRow(agent, listed.sessionSlots);
+        if (items.length === PROJECTION_MAX_PAGE_SIZE || !budget.take(row))
+          return { items, completeness: "truncated" as const };
+        items.push(row);
+      }
+      return { items, completeness: "complete" as const };
+    });
+    // The daemon-wide slots `hello` tells every caller: the overview's `sessions`, read again.
+    const slots: DashboardSection<DashboardSessionSlots> = !source.answers(HELLO_METHOD)
+      ? unavailable("no-source")
+      : await hello(invocation).then(
+          (facts) => (facts.sessionSlots === undefined ? unavailable("no-source") : slotsOf(facts.sessionSlots)),
+          (error: unknown) => failed(error),
+        );
+    const live = await guarded(
+      principal,
+      DASHBOARD_PART_GRANTS.agents.liveSessions,
+      [RUNS_LIST_METHOD, RUNS_GET_METHOD],
+      async () => {
+        // The caller's own running and waiting runs. Only a run that opened an agent session can
+        // have a step in progress on one, so only those are read whole, and at most
+        // LIVE_RUNS_READ of them.
+        const active = RunsListed.parse(
+          await source.read(RUNS_LIST_METHOD, { status: ["running", "waiting"], limit: LIVE_RUNS_LISTED }, invocation),
+        );
+        const candidates = active.runs.filter((candidate) => candidate.agentId !== undefined);
+        const items: DashboardLiveSession[] = [];
+        let truncated = active.nextCursor !== undefined || candidates.length > LIVE_RUNS_READ;
+        reading: for (const candidate of candidates.slice(0, LIVE_RUNS_READ)) {
+          let detail: RunDetailFacts;
+          try {
+            detail = RunDetailFacts.parse(await source.read(RUNS_GET_METHOD, { runId: candidate.id }, invocation));
+          } catch (error) {
+            // Gone, or no longer the caller's, since it was listed: it serves nothing now.
+            if (codeOf(error) === "RUN_NOT_FOUND") continue;
+            throw error;
+          }
+          for (const row of liveSessions(detail, hosts)) {
+            if (items.length === PROJECTION_MAX_PAGE_SIZE || !budget.take(row)) {
+              truncated = true;
+              break reading;
+            }
+            items.push(row);
+          }
+        }
+        return { items, completeness: truncated ? ("truncated" as const) : ("complete" as const) };
+      },
+    );
+    const data: DashboardAgentsData = { agents: configured, sessions: slots, liveSessions: live };
+    return answer(
+      "agents",
+      principal,
+      invocation,
+      null,
+      data,
+      params.since,
+      DashboardAgentsFullPacketSchema,
+      DashboardAgentsUnchangedPacketSchema,
+    );
+  };
+
   return {
     [DASHBOARD_SESSION_METHOD]: { params: DashboardSessionParamsSchema, handle: (_params, call) => session(call) },
     [DASHBOARD_OVERVIEW_METHOD]: {
       params: DashboardOverviewParamsSchema,
       handle: (params: DashboardOverviewParams, call) => overview(params, call),
+    },
+    [DASHBOARD_RUNS_METHOD]: {
+      params: DashboardRunsParamsSchema,
+      handle: (params: DashboardRunsParams, call) => runs(params, call),
+    },
+    [DASHBOARD_RUN_METHOD]: {
+      params: DashboardRunParamsSchema,
+      handle: (params: DashboardRunParams, call) => run(params, call),
+    },
+    [DASHBOARD_ATTENTION_METHOD]: {
+      params: DashboardAttentionParamsSchema,
+      handle: (params: DashboardAttentionParams, call) => attention(params, call),
+    },
+    [DASHBOARD_AGENTS_METHOD]: {
+      params: DashboardAgentsParamsSchema,
+      handle: (params: DashboardAgentsParams, call) => agents(params, call),
     },
   };
 }
