@@ -219,7 +219,9 @@ runs on memory, file and SQLite. Nothing is wired to it yet, and it is not yet i
   effect, and it is refused once the effect is settled (`REVISION_STALE`, `effect-settled`). An
   intent with no outcome reads as `pending`: after a crash nobody knows whether the write
   happened, so the caller reconciles a pending effect exactly as an uncertain one, by reading the
-  provider, before any retry.
+  provider, before any retry. A caller's `expectedSeq` is honoured on an uncertain record as on
+  any write, never replaced by a later revision; a replay of the stored marker checks the
+  caller's fence, and its `expectedSeq` unless the marker was written at that revision.
 - **Fencing, durability, storage, bounds:** the inbox's. Writes take its fence and guard;
   `<dir>/<outboxId>.jsonl` under `effects/` on every durable backend. Reads never write.
 - **Retention:** nothing is removed.
