@@ -3,6 +3,7 @@ import { spawnSync } from "node:child_process";
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { fileURLToPath } from "node:url";
 import { afterAll, describe, expect, it } from "vitest";
 import { CREATION_BUDGET, RELEASE_BODY_LIMIT, fitReleaseNotes } from "../release-notes-fit.js";
 
@@ -52,7 +53,11 @@ describe("the command line the workflow runs", () => {
     writeFileSync(join(dir, "generated.md"), generated);
     const out = spawnSync(
       process.execPath,
-      [new URL("../release-notes-fit.js", import.meta.url).pathname, join(dir, "notes.md"), join(dir, "generated.md")],
+      [
+        fileURLToPath(new URL("../release-notes-fit.js", import.meta.url)),
+        join(dir, "notes.md"),
+        join(dir, "generated.md"),
+      ],
       { encoding: "utf8", env: { ...process.env, REPO: "owner/repo", VERSION: "0.9.0" } },
     );
     return { ...out, notes: readFileSync(join(dir, "notes.md"), "utf8") };
