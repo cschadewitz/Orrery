@@ -39,6 +39,7 @@
     "electron": "^45.6.1",
     "electron-builder": "^26.18.0",
     "esbuild": "^0.28.2",
+    "qr": "0.7.2",
     "vite": "^8.4.1"
   }
 }

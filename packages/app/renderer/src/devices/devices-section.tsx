@@ -15,6 +15,11 @@
  *    code, which is the point of comparing.
  * 4. The phone collects its credential and the pairing becomes a device in the list.
  *
+ * Everything here belongs to one daemon under one grant. A list read, or a `devices.pairBegin`,
+ * that answers after the daemon target or the app's authority on it has moved is dropped, and
+ * a move, or a refusal, clears the pairing form and every held payload: a QR code begun under
+ * one grant is never drawn under another.
+ *
  * The daemon pushes nothing about devices, so while a pairing is open the section reads
  * `devices.list` again every few seconds, and only then: a claim happens on the phone, and this
  * screen has no other way to learn of it. With no pairing open nothing is polled.
@@ -28,6 +33,7 @@
 import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState, type JSX } from "react";
 import { CHROME_GLYPHS } from "@orrery/design";
 import {
+  AUTH_ERROR_CODES,
   DEVICES_LIST_METHOD,
   type DevicesListResult,
   type DevicesPairBeginResult,
@@ -59,6 +65,17 @@ export const PAIRING_POLL_MS = 2_000;
 const sameTarget = (a: ReturnType<typeof currentEditorTarget>, b: ReturnType<typeof currentEditorTarget>) =>
   (a === undefined && b === undefined) || sameEditorTarget(a, b);
 
+/** The daemon and the grant on it that a request is made under. Its answer counts only under the same. */
+interface Binding {
+  target: ReturnType<typeof currentEditorTarget>;
+  authority: number | undefined;
+}
+const bindingNow = (): Binding => ({
+  target: currentEditorTarget(window.orrery),
+  authority: window.orrery.connection.read().authority,
+});
+const sameBinding = (a: Binding, b: Binding) => a.authority === b.authority && sameTarget(a.target, b.target);
+
 /** What the section knows: the list, or why it has none. */
 type Shown = { list?: DevicesListResult; refused?: "forbidden" | "failed"; message?: string };
 
@@ -82,35 +99,45 @@ export function DevicesSection(): JSX.Element | null {
     if (!offered || !read) return;
     let current = true;
     let asked = 0;
-    let observed = currentEditorTarget(window.orrery);
+    let observed = bindingNow();
     const load = () => {
       const ask = ++asked;
-      const target = currentEditorTarget(window.orrery);
+      const binding = bindingNow();
       void read().then((result) => {
         if (!current || ask !== asked) return;
-        if (!sameTarget(target, currentEditorTarget(window.orrery))) return;
-        if (result.ok) setShown({ list: result.result });
-        else
-          setShown({
-            refused: result.error.code === "AUTH_FORBIDDEN" ? "forbidden" : "failed",
-            message: result.error.message,
-          });
+        if (!sameBinding(binding, bindingNow())) return;
+        if (result.ok) {
+          setShown({ list: result.result });
+          return;
+        }
+        // Refused: what was begun under the grant that is gone is not drawn again under the next.
+        if ((AUTH_ERROR_CODES as readonly string[]).includes(result.error.code)) {
+          setPayloads(new Map());
+          setPairing(false);
+        }
+        setShown({
+          refused: result.error.code === "AUTH_FORBIDDEN" ? "forbidden" : "failed",
+          message: result.error.message,
+        });
       });
     };
     load();
-    // Another daemon or authority: nothing shown, and no payload, belongs to it.
-    const unsubscribe = window.orrery.daemonConnection?.subscribe(() => {
-      const target = currentEditorTarget(window.orrery);
-      if (sameTarget(target, observed)) return;
-      observed = target;
+    // Another daemon or another grant (or none): nothing shown, and no payload, belongs to it.
+    const moved = () => {
+      const now = bindingNow();
+      if (sameBinding(now, observed)) return;
+      observed = now;
       setShown({});
       setPayloads(new Map());
       setPairing(false);
       load();
-    });
+    };
+    const unsubscribeTarget = window.orrery.daemonConnection?.subscribe(moved);
+    const unsubscribeAuthority = window.orrery.connection.subscribe(moved);
     return () => {
       current = false;
-      unsubscribe?.();
+      unsubscribeTarget?.();
+      unsubscribeAuthority();
     };
   }, [offered, bridge, reload]);
 
@@ -146,7 +173,7 @@ export function DevicesSection(): JSX.Element | null {
         </Button>
       </div>
       <Text style="caption">
-        Phones paired with this daemon. A paired phone reads runs and what is waiting on you over your tailnet, with its
+        Phones paired with this daemon. A paired phone reads runs and what needs attention over your tailnet, with its
         own credential, and can be revoked here at any time.
       </Text>
       {forbidden ? (
@@ -195,7 +222,8 @@ export function DevicesSection(): JSX.Element | null {
           )}
           {list.devices.length === 0 ? (
             <Text style="caption" className="orrery-config__none">
-              No phone is paired yet. Pair one to see runs and answer what is waiting on you from it.
+              No phone is paired yet. Pair one to see runs and what needs attention on the phone. The phone only reads:
+              answer on the desktop.
             </Text>
           ) : (
             <ul className="orrery-devices__list" aria-label="Paired devices">
@@ -258,7 +286,11 @@ function PairForm({
     if (!begin || reason !== undefined) return;
     setBusy(true);
     setError(undefined);
+    const binding = bindingNow();
     void begin({ label: label.trim(), endpoint: endpoint.trim(), scope: { workflows: "*", runs } }).then((result) => {
+      // Begun on a daemon or under a grant this window has since left: its code is not this one's
+      // to draw, and the form it came from is already gone. The pairing lapses at its expiry.
+      if (!sameBinding(binding, bindingNow())) return;
       setBusy(false);
       if (!result.ok) {
         setError(result.error.message);

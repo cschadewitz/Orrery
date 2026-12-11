@@ -3,17 +3,27 @@
  * Settings › Devices (#472): the model's address, scope and QR arithmetic, and the section over
  * a fake `devices.*` bridge. Offered only by a daemon that lists `devices.list`; a credential
  * without `devices.manage` is told why; pairing shows a QR code without ever printing the
- * token, then the claimed code, and confirms with it; revoking asks on its own row.
+ * token, then the claimed code, and confirms with it; revoking asks on its own row. A pairing that
+ * answers after the daemon or the grant moved is dropped, a lost grant clears every held code,
+ * and the code drawn for the largest payload the protocol allows decodes back to that payload.
  */
 import { afterEach, describe, expect, it } from "vitest";
+import decodeQR from "qr/decode.js";
+import { readFileSync } from "node:fs";
+import { dirname, join } from "node:path";
+import { fileURLToPath } from "node:url";
 import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import {
   DEVICES_LIST_METHOD,
   DevicesListResultSchema,
   type DevicesListResult,
+  PairingPayloadSchema,
   type DevicesPairBeginParams,
+  type DevicesPairBeginResult,
   type DeviceView,
+  type PairingPayload,
 } from "@orrery/protocol";
+import type { DaemonTargetSnapshot } from "../../src/daemon-connection.js";
 import type { BridgeResult } from "../../src/bridge.js";
 import { DevicesSection } from "../src/devices/devices-section.js";
 import {
@@ -25,7 +35,15 @@ import {
   suggestedEndpoint,
 } from "../src/devices/devices-model.js";
 import { AS_OF, HELLO } from "./fixtures.js";
+import { authoritativeDaemonTarget } from "./fake-bridge.js";
 import { harness, installBridge } from "./harness.js";
+
+// `node:path` rather than `new URL(relative, import.meta.url)`, the happy-dom trap `type-notes.ts` documents.
+const tokensJson = JSON.parse(
+  readFileSync(join(dirname(fileURLToPath(import.meta.url)), "..", "..", "..", "design", "tokens.json"), "utf8"),
+) as { size: { tokens: { name: string; value: string }[] } };
+/** The QR code's edge on screen, in CSS pixels: `--scan-code`. */
+const SCAN_CODE_PX = Number.parseFloat(tokensJson.size.tokens.find((token) => token.name === "scan-code")!.value);
 
 const FINGERPRINT = `sha256:${"ab".repeat(32)}`;
 const TOKEN = "pairing-token-that-must-never-be-printed";
@@ -128,7 +146,13 @@ describe("#472 devices section", () => {
   }
 
   function show(
-    options: { methods?: string[]; list?: () => BridgeResult<DevicesListResult>; initial?: DevicesListResult } = {},
+    options: {
+      methods?: string[];
+      list?: () => BridgeResult<DevicesListResult>;
+      initial?: DevicesListResult;
+      /** What `devices.pairBegin` answers; the default answers at once with a small payload. */
+      begin?: (params: DevicesPairBeginParams) => Promise<BridgeResult<DevicesPairBeginResult>>;
+    } = {},
   ) {
     const fake = installBridge({
       connection: {
@@ -137,16 +161,34 @@ describe("#472 devices section", () => {
         orreryVersion: HELLO.orreryVersion,
         capabilities: HELLO.capabilities,
         methods: options.methods ?? [...(HELLO.methods ?? []), DEVICES_LIST_METHOD],
+        authority: 1,
       },
       daemonTarget: true,
     });
     restores.push(fake.install());
+    // A daemon target the test can move, the way the preload reports a switch or a reconnect.
+    const base = authoritativeDaemonTarget();
+    let target: DaemonTargetSnapshot = base.read();
+    const watchers = new Set<(target: DaemonTargetSnapshot) => void>();
+    fake.bridge.daemonConnection = {
+      ...base,
+      read: () => target,
+      subscribe: (listener: (target: DaemonTargetSnapshot) => void) => {
+        watchers.add(listener);
+        return () => void watchers.delete(listener);
+      },
+    };
+    const moveTarget = (next: DaemonTargetSnapshot) => {
+      target = next;
+      for (const watcher of [...watchers]) watcher(target);
+    };
     const calls: Calls = { begin: [], confirm: [], revoke: [], rename: [] };
     const state = { list: options.initial ?? listOf() };
     (fake.bridge as { devices?: unknown }).devices = {
       list: async () => options.list?.() ?? { ok: true, result: state.list },
       pairBegin: async (params: DevicesPairBeginParams) => {
         calls.begin.push(params);
+        if (options.begin) return options.begin(params);
         return {
           ok: true,
           result: {
@@ -183,7 +225,48 @@ describe("#472 devices section", () => {
         <DevicesSection />
       </Providers>,
     );
-    return { calls, state };
+    return { calls, state, fake, moveTarget };
+  }
+
+  const OPEN = {
+    pairingId: "pair_0123456789abcdef",
+    enrollmentId: "enr_0123456789abcdef",
+    label: "Casey's phone",
+    state: "open" as const,
+    createdAt: AS_OF,
+    expiresAt: "2026-12-10T10:10:00.000Z",
+  };
+
+  const begun = (payload: Partial<PairingPayload> = {}): DevicesPairBeginResult => ({
+    pairingId: OPEN.pairingId,
+    enrollmentId: OPEN.enrollmentId,
+    expiresAt: OPEN.expiresAt,
+    payload: {
+      v: 1,
+      endpoint: "https://box.tail1234.ts.net",
+      workspaceId: "workspace",
+      pairingId: OPEN.pairingId,
+      pairingToken: TOKEN,
+      expiresAt: OPEN.expiresAt,
+      ...payload,
+    },
+  });
+
+  /** Fill in the pairing form and press Show pairing code. */
+  async function beginPairing() {
+    await waitFor(() => expect(screen.getByText(/No phone is paired yet/)).toBeTruthy());
+    fireEvent.click(screen.getByText("Pair a phone"));
+    fireEvent.change(screen.getByLabelText("Name"), { target: { value: "Casey's phone" } });
+    fireEvent.change(screen.getByLabelText("Address the phone uses"), {
+      target: { value: "https://box.tail1234.ts.net" },
+    });
+    await act(async () => fireEvent.click(screen.getByText("Show pairing code")));
+  }
+
+  function deferred<T>() {
+    let resolve!: (value: T) => void;
+    const promise = new Promise<T>((done) => (resolve = done));
+    return { promise, resolve };
   }
 
   it("is not offered by a daemon that does not list devices.list", () => {
@@ -256,6 +339,137 @@ describe("#472 devices section", () => {
     expect(document.querySelector("[data-devices-qr]")).toBeNull();
     await act(async () => fireEvent.click(screen.getByText("Codes match, pair it")));
     expect(calls.confirm).toEqual([{ pairingId: "pair_0123456789abcdef", code: "042917" }]);
+  });
+
+  it("tells the phone apart from the desktop when nothing is paired: it reads, answers stay here", async () => {
+    show();
+    await waitFor(() => expect(screen.getByText(/No phone is paired yet/)).toBeTruthy());
+    const empty = screen.getByText(/No phone is paired yet/).textContent ?? "";
+    expect(empty).toContain("what needs attention");
+    expect(empty).toContain("answer on the desktop");
+    expect(empty).not.toMatch(/answer what is waiting/);
+  });
+
+  it.each([
+    ["the daemon target moves to another daemon", "target"],
+    ["the grant on the same daemon moves", "authority"],
+  ] as const)("drops a pairing that answers after %s, and never draws its code", async (_, move) => {
+    const pending = deferred<BridgeResult<DevicesPairBeginResult>>();
+    const { state, fake, moveTarget } = show({ begin: () => pending.promise });
+    await beginPairing();
+    expect(screen.getByText("Starting pairing")).toBeTruthy();
+
+    // While the request is out, the window moves. The next daemon lists a pairing with the same
+    // id, so a payload put back by the late answer would be drawn as its code.
+    state.list = listOf({ pairings: [OPEN] });
+    await act(async () => {
+      if (move === "target")
+        moveTarget({
+          epoch: 2,
+          url: "http://localhost:7332",
+          source: "saved",
+          environmentOverride: false,
+          identity: { workspaceId: "workspace-b", instanceId: "daemon-b" },
+        });
+      else fake.connect({ ...fake.connection, authority: 2 });
+    });
+    await waitFor(() => expect(screen.getByText(/Started in another window/)).toBeTruthy());
+    expect(screen.queryByRole("form", { name: "Pair a phone" })).toBeNull();
+
+    await act(async () => pending.resolve({ ok: true, result: begun() }));
+    await act(async () => fireEvent.click(screen.getByText("Refresh")));
+    await waitFor(() => expect(screen.getByText(/Started in another window/)).toBeTruthy());
+    expect(document.querySelector("[data-devices-qr]")).toBeNull();
+    expect(document.body.innerHTML).not.toContain(TOKEN);
+  });
+
+  it("clears a held code when the grant is lost, and does not draw it again under the next one", async () => {
+    const { state, fake } = show();
+    state.list = listOf({ pairings: [OPEN] });
+    await beginPairing();
+    await waitFor(() => expect(document.querySelector("[data-devices-qr]")).toBeTruthy());
+
+    // Refused: no grant at all, then a fresh hello grants a new one.
+    const { authority: _granted, ...refused } = fake.connection;
+    await act(async () => fake.connect(refused));
+    expect(document.querySelector("[data-devices-qr]")).toBeNull();
+    await act(async () => fake.connect({ ...fake.connection, authority: 2 }));
+    await waitFor(() => expect(screen.getByText(/Started in another window/)).toBeTruthy());
+    expect(document.querySelector("[data-devices-qr]")).toBeNull();
+  });
+
+  it("clears a held code when a list read is refused for authorization", async () => {
+    let refuse = false;
+    let listed = listOf();
+    show({
+      list: () =>
+        refuse
+          ? { ok: false, error: { code: "AUTH_INVALID", message: "credential revoked" } }
+          : { ok: true, result: listed },
+    });
+    await waitFor(() => expect(screen.getByText(/No phone is paired yet/)).toBeTruthy());
+    listed = listOf({ pairings: [OPEN] });
+    await beginPairing();
+    await waitFor(() => expect(document.querySelector("[data-devices-qr]")).toBeTruthy());
+
+    refuse = true;
+    await act(async () => fireEvent.click(screen.getByText("Refresh")));
+    await waitFor(() => expect(screen.getByText(/could not be read: credential revoked/)).toBeTruthy());
+    refuse = false;
+    await act(async () => fireEvent.click(screen.getByText("Refresh")));
+    await waitFor(() => expect(screen.getByText(/Started in another window/)).toBeTruthy());
+    expect(document.querySelector("[data-devices-qr]")).toBeNull();
+  });
+
+  it("draws the largest payload the protocol allows as a code that decodes back to it at its on-screen size", async () => {
+    // Every field at its schema maximum, with a synthetic token: a 300-character https origin,
+    // a 200-character workspace and token, a 64-character pairing id.
+    const host = Array.from({ length: 5 }, (_, i) => String.fromCharCode(97 + i).repeat(i < 4 ? 57 : 54)).join(".");
+    const endpoint = `https://${host}:65535`;
+    const payload = PairingPayloadSchema.parse({
+      v: 1,
+      endpoint,
+      workspaceId: "w".repeat(200),
+      pairingId: `p${"q".repeat(63)}`,
+      pairingToken: `synthetic-token.${"t".repeat(184)}`,
+      expiresAt: "2026-12-10T10:10:00.000Z",
+    });
+    expect(endpoint).toHaveLength(300);
+    expect(payload.pairingToken).toHaveLength(200);
+    const text = JSON.stringify(payload);
+
+    const { state } = show({
+      begin: async () => ({ ok: true, result: { ...begun(), pairingId: payload.pairingId, payload } }),
+    });
+    state.list = listOf({ pairings: [{ ...OPEN, pairingId: payload.pairingId }] });
+    await beginPairing();
+    await waitFor(() => expect(document.querySelector("[data-devices-qr]")).toBeTruthy());
+
+    // Read the code back from what was rendered, not from the model.
+    const svg = document.querySelector("[data-devices-qr]")!;
+    const edge = Number(svg.getAttribute("viewBox")!.split(" ")[2]);
+    const path = svg.querySelector("path")!.getAttribute("d")!;
+    const dark = new Set<string>();
+    for (const [, x, y] of path.matchAll(/M(\d+) (\d+)h1v1h-1z/g)) dark.add(`${x},${y}`);
+    expect(path.replace(/M\d+ \d+h1v1h-1z/g, "")).toBe("");
+    // A valid QR version (1 to 40) inside the quiet zone.
+    const version = (edge - QUIET_ZONE * 2 - 17) / 4;
+    expect(Number.isInteger(version)).toBe(true);
+    expect(version).toBeGreaterThanOrEqual(1);
+    expect(version).toBeLessThanOrEqual(40);
+
+    // Rasterize it to RGBA the way crispEdges draws it: at the box it is given on screen, and at 2x.
+    expect(SCAN_CODE_PX).toBeGreaterThan(0);
+    for (const pixels of [SCAN_CODE_PX, SCAN_CODE_PX * 2]) {
+      const data = new Uint8ClampedArray(pixels * pixels * 4).fill(255);
+      for (let y = 0; y < pixels; y++)
+        for (let x = 0; x < pixels; x++) {
+          const module = `${Math.floor(((x + 0.5) * edge) / pixels)},${Math.floor(((y + 0.5) * edge) / pixels)}`;
+          if (dark.has(module)) data.fill(0, (y * pixels + x) * 4, (y * pixels + x) * 4 + 3);
+        }
+      expect(decodeQR({ width: pixels, height: pixels, data }, { timeLimit: 10_000 })).toBe(text);
+    }
+    expect(document.body.innerHTML).not.toContain(payload.pairingToken);
   });
 
   it("cancels a pairing without asking, by its enrollment id", async () => {
