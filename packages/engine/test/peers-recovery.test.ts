@@ -13,6 +13,7 @@ import {
   peerParticipantId,
   peerRunScopeId,
   type PeerCaller,
+  type PeerChange,
   type PeerRegistration,
   type PeerScope,
 } from "@orrery/core";
@@ -361,6 +362,122 @@ describe("restart recovery and the sweeper", () => {
     await sweeper.recover();
     expect(sweeper.failures(scope.scopeId)).toBe(1);
     expect(errors).toEqual([{ scopeId: scope.scopeId, attempts: 1 }]);
+  });
+  it("defers change notifications for a scope waiting on a retry: no read before the deadline, and it does not move", async () => {
+    // The timer never fires on its own here: the test drives every tick.
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    const inner = new InMemoryMailboxJournal();
+    const otherScope: PeerScope = { kind: "run", scopeId: peerRunScopeId("run_OTHER"), rootRunId: "run_OTHER" };
+    let broken = false;
+    const reads = new Map<string, number>();
+    const fail = (scopeId: string) => {
+      if (broken && scopeId === scope.scopeId) throw new Error("journal unreadable");
+    };
+    // Every touch of a scope's journal, reads and writes alike.
+    const counted = (scopeId: string) => (reads.set(scopeId, (reads.get(scopeId) ?? 0) + 1), fail(scopeId));
+    const journal: MailboxJournal = {
+      durable: inner.durable,
+      append: async (scopeId, decide, options) => (counted(scopeId), inner.append(scopeId, decide, options)),
+      read: async (scopeId) => (counted(scopeId), inner.read(scopeId)),
+      state: async (scopeId) => (counted(scopeId), inner.state(scopeId)),
+      list: () => inner.list(),
+    };
+    const h = harness(journal, { limits: { claimTtlMs: 1_000 } });
+    const a = await h.join("api");
+    const b = await h.join("web");
+    await h.service.send(a, { to: [b.participantId], body: "x", idempotencyKey: "k" });
+    await h.service.claim(b, { via: "tools" });
+    const other = (name: string) =>
+      registration(name, {
+        scope: otherScope,
+        binding: { kind: "step", runId: "run_OTHER", delegationId: `step_${name}`, nodeId: name },
+      });
+    const oa = await h.service.register(other("api"));
+    const ob = await h.service.register(other("web"));
+    const ca = { scopeId: otherScope.scopeId, participantId: oa.participantId, generation: oa.generation };
+    const cb = { scopeId: otherScope.scopeId, participantId: ob.participantId, generation: ob.generation };
+
+    // The sweeper hears the service's real changes, and the test can send it more.
+    const listeners = new Set<(change: PeerChange) => void>();
+    const service = Object.assign(Object.create(h.service) as JournalPeerService, {
+      onChange: (listener: (change: PeerChange) => void) => {
+        listeners.add(listener);
+        const off = h.service.onChange(listener);
+        return () => (listeners.delete(listener), off());
+      },
+    });
+    const notify = (scopeId: string) => {
+      for (const listener of listeners) listener({ scopeId, seq: 0 });
+    };
+    const settle = async () => {
+      for (let i = 0; i < 20; i++) await Promise.resolve();
+    };
+    const errors: number[] = [];
+    const sweeper = new PeerSweeper({
+      service,
+      journal,
+      clock: h.clock,
+      retryBaseMs: 4_000,
+      retryMaxMs: 60_000,
+      maxSleepMs: 600_000,
+      onError: (_error, _scopeId, attempts) => errors.push(attempts ?? 0),
+    });
+    await sweeper.start();
+    broken = true;
+    h.advance(1_000);
+    expect(await sweeper.tick()).toBe(0);
+    expect(sweeper.failures(scope.scopeId)).toBe(1);
+    const deadline = sweeper.retryAt(scope.scopeId)!;
+    expect(deadline).toBe(h.clock() + 4_000);
+    const readsAtFailure = reads.get(scope.scopeId);
+
+    // A burst of changes before the deadline reads nothing, counts nothing and moves nothing.
+    for (let i = 0; i < 50; i++) {
+      notify(scope.scopeId);
+      if (i % 10 === 0) h.advance(500);
+    }
+    await settle();
+    expect(reads.get(scope.scopeId)).toBe(readsAtFailure);
+    expect(sweeper.failures(scope.scopeId)).toBe(1);
+    expect(sweeper.retryAt(scope.scopeId)).toBe(deadline);
+    expect(errors).toEqual([1]);
+
+    // A healthy scope keeps progressing meanwhile, its burst coalesced into few reads.
+    await h.service.send(ca, { to: [cb.participantId], body: "y", idempotencyKey: "k" });
+    await h.service.claim(cb, { via: "tools" });
+    const before = reads.get(otherScope.scopeId) ?? 0;
+    for (let i = 0; i < 50; i++) notify(otherScope.scopeId);
+    await settle();
+    expect((reads.get(otherScope.scopeId) ?? 0) - before).toBeLessThanOrEqual(4);
+    h.advance(1_000);
+    expect(await sweeper.tick()).toBe(1);
+    expect(
+      Object.values((await inner.state(otherScope.scopeId)).messages)[0]!.deliveries[cb.participantId],
+    ).toMatchObject({ state: "pending", redelivery: true });
+    expect(reads.get(scope.scopeId)).toBe(readsAtFailure);
+
+    // At the deadline the timer's retry is the read; it fails again and backs off once.
+    h.set(deadline);
+    expect(await sweeper.tick()).toBe(0);
+    expect(sweeper.failures(scope.scopeId)).toBe(2);
+    expect(sweeper.retryAt(scope.scopeId)).toBe(deadline + 8_000);
+    const readsAtRetry = reads.get(scope.scopeId)!;
+    expect(readsAtRetry).toBeGreaterThan(readsAtFailure!);
+    for (let i = 0; i < 20; i++) notify(scope.scopeId);
+    await settle();
+    expect(reads.get(scope.scopeId)).toBe(readsAtRetry);
+    expect(sweeper.retryAt(scope.scopeId)).toBe(deadline + 8_000);
+
+    // Healed: the next retry sweeps the lapsed claim, and notifications are read again.
+    broken = false;
+    h.set(deadline + 8_000);
+    expect(await sweeper.tick()).toBe(1);
+    expect(sweeper.failures(scope.scopeId)).toBe(0);
+    expect(sweeper.retryAt(scope.scopeId)).toBeUndefined();
+    notify(scope.scopeId);
+    await settle();
+    expect(reads.get(scope.scopeId)).toBeGreaterThan(readsAtRetry + 1);
+    await sweeper.stop();
   });
 });
 
