@@ -44,6 +44,28 @@ describe("the primitive preview", () => {
     expect(markup).toContain('aria-label="Release Database schema?"');
   });
 
+  it("shows the view primitives in each theme at both densities: empty, one row, full and cut", () => {
+    /* One frame per density per theme, and only the compact one rebinds the row height. */
+    expect(markup.match(/class="orrery-viewframe"/g)).toHaveLength(THEMES.length * 2);
+    expect(markup.match(/class="orrery-surface preview__density" data-density="compact"/g)).toHaveLength(THEMES.length);
+    const frames = THEMES.length * 2;
+    /* Stat: a count, a count out of a total, and a number the daemon did not give. */
+    expect(markup.match(/class="orrery-stat"/g)).toHaveLength(frames * 2);
+    expect(markup.match(/class="orrery-stat orrery-stat--unknown"/g)).toHaveLength(frames);
+    /* StatusCounts: every status, one status, none. */
+    for (const status of RUN_STATUSES) {
+      expect(markup.match(new RegExp(`orrery-chip--${status}`, "g"))!.length, status).toBeGreaterThanOrEqual(frames);
+    }
+    expect(markup.match(/orrery-statuscounts__bar--empty/g)).toHaveLength(frames);
+    /* BarList and DataTable: full (a hundred rows, one label past its measure), one row, none. */
+    expect(markup.match(/class="orrery-barlist"/g)).toHaveLength(frames * 2);
+    expect(markup.match(/No workflow has an active run\./g)).toHaveLength(frames);
+    expect(markup.match(/class="orrery-datatable__row"/g)).toHaveLength(frames * 101);
+    expect(markup.match(/Nothing is running\./g)).toHaveLength(frames);
+    expect(markup).toContain('title="nightly-dependency-refresh-and-security-audit-of-every-package"');
+    expect(markup.match(/role="note"/g)).toHaveLength(frames);
+  });
+
   it("shows text that does not fit: a one-line save bar whose sentence gives way, and counts as units", () => {
     expect(markup.match(/aria-label="Unsaved configuration changes"/g)).toHaveLength(THEMES.length);
     expect(markup).toContain("orrery-truncate");
