@@ -4,7 +4,7 @@
  * skip link to the content, and exactly one polite live region. Every string is text.
  */
 import { afterEach, describe, expect, it } from "vitest";
-import { cleanup, render, screen } from "@testing-library/react";
+import { cleanup, render, screen } from "@testing-library/preact";
 import { Shell } from "../src/Shell.js";
 import { dashboardSource } from "../src/source.js";
 import { Connection } from "../src/ui.js";

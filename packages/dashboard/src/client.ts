@@ -6,6 +6,7 @@
  * - `GET /dashboard/api/session` says who the session is; `401` means there is none.
  * - `DELETE /dashboard/api/session` signs out.
  * - `POST /dashboard/api/rpc` carries one request envelope for a `dashboard.*` read.
+ * - `GET /dashboard/api/events` is the event stream (#2007), followed by `events.ts`.
  *
  * Every request is same-origin, carries `X-Orrery-Dashboard: 1` and, with a body, a JSON content
  * type, as the daemon's cross-site checks require. Nothing is ever put in a URL.
@@ -15,6 +16,7 @@
  */
 import type { DashboardMethod } from "@orrery/protocol";
 import { LIMITS } from "./contract.js";
+import { followDashboardEvents, type EventsFollowerOptions } from "./events.js";
 
 /** Who the session is, as the daemon's sign-in and `GET` answer it. The page reads nothing else. */
 export interface WhoAmI {
@@ -36,6 +38,11 @@ export interface DashboardClient {
   signIn(credential: string): Promise<Answer<WhoAmI>>;
   signOut(): Promise<void>;
   call(method: DashboardMethod, params: Record<string, unknown>): Promise<Answer<unknown>>;
+  /**
+   * Follow the event stream (#2007, `events.ts`) until `stop()`. Absent where there is none
+   * (fixture playback): the page then reads on its timer alone.
+   */
+  events?(options: Omit<EventsFollowerOptions, "fetcher" | "clock">): { stop(): void };
 }
 
 const API = "/dashboard/api/";
@@ -111,6 +118,7 @@ export function daemonClient(fetcher: Fetch = (input, init) => fetch(input, init
     async signOut() {
       await send("session", "DELETE");
     },
+    events: (options) => followDashboardEvents({ ...options, fetcher }),
     async call(method, params) {
       const response = await send("rpc", "POST", { kind: "request", id: ++id, method, params });
       if (!response) return offline;

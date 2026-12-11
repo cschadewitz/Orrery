@@ -6,7 +6,7 @@
  * daemon or one the reader refuses, and after sign-out show no data, back navigation included.
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { act, cleanup, fireEvent, render, screen, within } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, within } from "@testing-library/preact";
 import { App } from "../src/App.js";
 import type { Answer, DashboardClient, WhoAmI } from "../src/client.js";
 import { POLL_MS } from "../src/controller.js";
@@ -61,7 +61,10 @@ const withCounts = (counts: Partial<Record<string, number>>, revision: string) =
   return { ok: true as const, value: packet };
 };
 
-const tick = (ms: number) => act(() => vi.advanceTimersByTimeAsync(ms));
+const tick = (ms: number) =>
+  act(async () => {
+    await vi.advanceTimersByTimeAsync(ms);
+  });
 const settle = () => tick(0);
 const runs = () => within(screen.getByRole("region", { name: "Runs" }));
 

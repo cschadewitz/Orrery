@@ -1,7 +1,8 @@
 /**
  * The dashboard's entry point (#2008, #2009): the design system's stylesheets in cascade order
- * (tokens, then the component layer, then the page's own), then React. This module is the page's
- * only script; the served Content-Security-Policy allows no other.
+ * (tokens, then the component layer, then the page's own), then the UI: Preact, reached through
+ * React's names (`preact/compat`, vite.config.ts). This module is the page's only script; the
+ * served Content-Security-Policy allows no other.
  */
 import { StrictMode } from "react";
 import { createRoot } from "react-dom/client";

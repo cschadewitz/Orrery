@@ -8,6 +8,16 @@
   says when that was, and a daemon restart returns it to sign-in saying so. Sign-out leaves no data
   behind, back navigation included. Every packet goes through a reader that agrees with the
   contract's decoder on every fixture case and is compared with the signed-in daemon and
-  principal before it is shown. The runs, attention and agents lists have routes and links but
-  arrive with the 2.151 reads. `pnpm --filter @orrery/dashboard dev:fixtures` plays back the
+  principal before it is shown. `pnpm --filter @orrery/dashboard dev:fixtures` plays back the
   contract's fixtures, one case at a time with `?case=<id>`.
+- **dashboard:** The runs, run, attention and agents screens (#2009). Runs lists what is active,
+  then what finished, each filtered by the daemon and paged by its cursor, with each run's status,
+  workflow, agent, host, what it waits on, last activity and how long it ran; a run lists its step
+  attempts in order and what it waits on; attention lists what waits on a person, with the
+  daemon's own count and where to answer (the Orrery app); agents lists kind, host, roles,
+  handshake health and live sessions with their run and step. Status and structure only. The
+  page follows the session's event stream and rereads what an invalidation names at once, and
+  still rereads what it shows every 10 s (every 1.5 s while the stream is down), because an
+  invalidation is a hint. The page now runs on Preact instead of React DOM, which takes the
+  embedded module from 576.0 KiB to 346.5 KiB with the new screens included; the budget is
+  unchanged.

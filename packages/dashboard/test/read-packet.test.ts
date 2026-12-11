@@ -1,11 +1,10 @@
 /**
  * #2009: the page's packet reader (`src/read-packet.ts`) agrees with the contract's own decoder,
- * `parseDashboardPacket`, on every packet and case in `fixtures/dashboard-v1` of a kind the page
- * reads (`READ_KINDS`): the same verdict, the same reason, and for an `invalid` case with a fixed
- * path, the same path. Every packet and case of any other kind is refused as unsupported, with the
- * reason the decoder gives when asked for a kind the page reads, so a method added to the contract
- * is never read by another kind's rules. The identity check refuses the `wrong-daemon` and
- * `wrong-principal` cases the decoder accepts.
+ * `parseDashboardPacket`, on every packet and case in `fixtures/dashboard-v1`, for every kind the
+ * page reads (`READ_KINDS`: the session, the overview and the four row packets): the same verdict,
+ * the same reason, and for an `invalid` case with a fixed path, the same path. A kind the page does
+ * not read, or one the contract does not name, is refused. The identity check refuses the
+ * `wrong-daemon` and `wrong-principal` cases the decoder accepts.
  */
 import { describe, expect, it } from "vitest";
 import { parseDashboardPacket } from "@orrery/protocol";
@@ -13,29 +12,28 @@ import { PACKET_KINDS, READ_KINDS, type ReadKind } from "../src/contract.js";
 import { readPacket, sameIdentity, type OverviewPacket, type SessionPacket } from "../src/read-packet.js";
 import { CASES, casePacket, PACKETS } from "./fixtures.js";
 
-const isRead = (kind: string): kind is ReadKind => (READ_KINDS as readonly string[]).includes(kind);
-const READ_CASES = CASES.filter((c) => isRead(c.base));
-const OTHER_CASES = CASES.filter((c) => !isRead(c.base));
 const ALL_PACKETS = PACKETS as Record<string, unknown>;
-const OTHER_PACKETS = Object.keys(ALL_PACKETS).filter((kind) => !isRead(kind));
+const ROW_KINDS = ["runs", "run", "attention", "agents"] as const;
 
 describe("readPacket", () => {
-  it.each(["session", "overview"] as const)("reads the canonical %s packet", (kind) => {
-    const read = readPacket(PACKETS[kind], kind as "session");
+  it.each([...READ_KINDS])("reads the canonical %s packet as the contract does", (kind) => {
+    const read = readPacket(ALL_PACKETS[kind], kind);
     expect(read.ok).toBe(true);
+    expect(parseDashboardPacket(ALL_PACKETS[kind], kind).ok).toBe(true);
   });
 
-  it("has fixtures of every kind, read or not", () => {
+  it("reads every kind the contract names, and has fixtures of each", () => {
+    expect([...READ_KINDS]).toEqual([...PACKET_KINDS]);
     expect(new Set(CASES.map((c) => c.base))).toEqual(new Set(PACKET_KINDS));
     expect(new Set(Object.keys(ALL_PACKETS))).toEqual(new Set(PACKET_KINDS));
-    expect(OTHER_CASES.length).toBeGreaterThan(0);
+    for (const kind of ROW_KINDS) expect(CASES.filter((c) => c.base === kind).length, kind).toBeGreaterThan(10);
   });
 
-  it.each(READ_CASES.map((c) => [c.id, c] as const))("agrees with the contract decoder on %s", (id, fixture) => {
+  it.each(CASES.map((c) => [c.id, c] as const))("agrees with the contract decoder on %s", (id, fixture) => {
     const packet = casePacket(id);
     const kind = fixture.base as ReadKind;
     const contract = parseDashboardPacket(packet, kind);
-    const page = kind === "session" ? readPacket(packet, "session") : readPacket(packet, "overview");
+    const page = readPacket(packet, kind);
     expect(contract.ok, "the fixture says").toBe(fixture.decode === "accept");
     expect(page.ok).toBe(contract.ok);
     if (!page.ok && !contract.ok) {
@@ -46,21 +44,10 @@ describe("readPacket", () => {
     }
   });
 
-  it.each(OTHER_PACKETS)("refuses the canonical %s packet as unsupported", (kind) => {
-    for (const expected of READ_KINDS) {
-      expect(readPacket(ALL_PACKETS[kind], expected as "session")).toEqual({
-        ok: false,
-        reason: "unexpected-kind",
-        unsupported: true,
-      });
-      expect(parseDashboardPacket(ALL_PACKETS[kind], expected)).toMatchObject({ ok: false, reason: "unexpected-kind" });
-    }
-  });
-
-  it.each(OTHER_CASES.map((c) => [c.id, c] as const))("refuses %s, a kind it does not read", (id) => {
+  it.each(CASES.map((c) => [c.id, c] as const))("refuses %s when another kind is asked for", (id, fixture) => {
     const packet = casePacket(id);
-    for (const expected of READ_KINDS) {
-      const page = readPacket(packet, expected as "session");
+    for (const expected of READ_KINDS.filter((kind) => kind !== fixture.base)) {
+      const page = readPacket(packet, expected);
       const contract = parseDashboardPacket(packet, expected);
       expect(page.ok, expected).toBe(false);
       expect(contract.ok, expected).toBe(false);
@@ -68,12 +55,11 @@ describe("readPacket", () => {
     }
   });
 
-  it("refuses a request for a kind it does not read", () => {
-    expect(readPacket(ALL_PACKETS.runs, "runs" as "session")).toEqual({
-      ok: false,
-      reason: "unexpected-kind",
-      unsupported: true,
-    });
+  it("refuses a kind the contract does not name, and a kind the page does not read", () => {
+    const fleet = { ...(ALL_PACKETS.runs as object), kind: "fleet" };
+    expect(readPacket(fleet, "runs")).toEqual({ ok: false, reason: "unknown-kind" });
+    expect(parseDashboardPacket(fleet, "runs")).toMatchObject({ ok: false, reason: "unknown-kind" });
+    expect(readPacket(ALL_PACKETS.runs, "fleet" as ReadKind)).toMatchObject({ ok: false, reason: "unexpected-kind" });
   });
 
   it("drops what the contract does not name", () => {
@@ -84,10 +70,40 @@ describe("readPacket", () => {
       expect(text, id).not.toMatch(/futureHint|synthetic-ignored|paused/);
       if (id === "forbidden-with-value") expect(read.value.data?.agents).toEqual({ state: "forbidden" });
     }
+    for (const [id, kind] of [
+      ["runs-row-unknown-field", "runs"],
+      ["run-step-unknown-field", "run"],
+      ["attention-unknown-source", "attention"],
+      ["attention-item-unknown-field", "attention"],
+      ["agents-unknown-field", "agents"],
+    ] as const) {
+      const read = readPacket(casePacket(id), kind);
+      if (!read.ok) throw new Error(id);
+      expect(JSON.stringify(read.value), id).not.toMatch(/synthetic-ignored|"vars"|"prompt"|"command"|"message"/);
+    }
   });
 
-  it("reads `unchanged` as no data", () => {
-    const read = readPacket(casePacket("overview-unchanged"), "overview");
+  it("keeps status and structure of a row, and no artifact reference or evidence", () => {
+    const run = readPacket(ALL_PACKETS.run, "run");
+    if (!run.ok || !run.value.data || run.value.data.run.state !== "ok") throw new Error("run");
+    expect(run.value.data.run.value).not.toHaveProperty("artifacts");
+    expect(run.value.data.run.value.steps.map((s) => s.status)).toEqual([
+      "succeeded",
+      "failed",
+      "succeeded",
+      "waiting",
+    ]);
+    const attention = readPacket(ALL_PACKETS.attention, "attention");
+    if (!attention.ok || attention.value.data?.attention.state !== "ok") throw new Error("attention");
+    for (const item of attention.value.data.attention.value.items) expect(item).not.toHaveProperty("evidence");
+    // An unknown source keeps only that something waits, where, and since when.
+    const generic = readPacket(casePacket("attention-unknown-source"), "attention");
+    if (!generic.ok || generic.value.data?.attention.state !== "ok") throw new Error("generic");
+    expect(Object.keys(generic.value.data.attention.value.items[0]!).sort()).toEqual(["openedAt", "runId", "source"]);
+  });
+
+  it.each(["overview", ...ROW_KINDS] as const)("reads the %s `unchanged` answer as no data", (kind) => {
+    const read = readPacket(casePacket(`${kind}-unchanged`), kind);
     expect(read.ok && read.value.data).toBeUndefined();
   });
 
@@ -106,5 +122,11 @@ describe("sameIdentity", () => {
       expect(read.ok, id).toBe(true);
       expect(sameIdentity(read.value, session.value), id).toBe(false);
     }
+  });
+
+  it.each(ROW_KINDS)("accepts the canonical %s packet as this sign-in's", (kind) => {
+    const read = readPacket(ALL_PACKETS[kind], kind);
+    if (!read.ok) throw new Error(kind);
+    expect(sameIdentity(read.value, session.value)).toBe(true);
   });
 });
