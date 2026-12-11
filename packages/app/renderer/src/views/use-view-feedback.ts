@@ -14,11 +14,19 @@
  * render and read again; a read's or a write's answer that lands after the move is dropped,
  * never folded into the comments now on screen.
  *
+ * **The read names the connection it is for.** It carries the scope as the binding it
+ * `expected`; the main process refuses it before asking any daemon unless that is the connection
+ * of the moment, and an answer read on another is not shown (`use-views.ts`). So the comments on
+ * screen were read on this window's own connection, whatever the main process has moved to
+ * since.
+ *
  * **A write is bound to the connection it was shown under.** The read answers with the opaque
  * connection `binding` it ran under (`main/ui-binding.ts`). A new comment sends the binding its
  * draft was begun under, with the revision it was written on; Resolve sends the binding of the
  * read its row came from. The main process refuses either before dispatch if the daemon or the
  * grant has changed since, and a write with nothing shown under this connection is not sent.
+ * Neither is a write under any binding but this window's own scope: a draft never takes up a
+ * grant this window has not heard of and cleared its screen for.
  *
  * **A write answers with the comment after it**, which is folded in at once. A refusal changes
  * nothing held, is said against the panel, and is announced through the app's one announcer.
@@ -29,7 +37,7 @@ import type { ProtocolError, UiFeedbackAddParams, UiViewFeedbackItem } from "@or
 import { useAnnounce } from "../a11y/announce-context.js";
 import { readConnectionScope, useConnectionScope } from "../chrome/use-connection-scope.js";
 import { commentRefusal } from "./feedback-model.js";
-import { CONNECTION_STALE, accessLost } from "./use-views.js";
+import { CONNECTION_STALE, accessLost, readOn } from "./use-views.js";
 
 export type FeedbackState =
   | { phase: "loading" }
@@ -123,9 +131,11 @@ export function useViewFeedback(
       return undefined;
     }
     let wanted = true;
-    void list({ viewId }).then((result) => {
+    void list({ viewId, expected: scope }).then((answer) => {
       /* Answered for another view, or across a move of daemon or grant: not this panel's to show. */
       if (!wanted || !still(scope)) return;
+      /* Read on another connection than the one named: not this panel's either. */
+      const result = readOn(answer, scope);
       if (result.ok) {
         const { feedback, asOf, binding } = result.result;
         setHeld({ scope, viewId, state: { phase: "ready", feedback, asOf, binding } });
@@ -176,7 +186,8 @@ export function useViewFeedback(
       const result =
         call === undefined
           ? ({ ok: false, error: NO_BRIDGE } as const)
-          : binding === undefined
+          : /* A draft of no connection, or of another than this window is on: never sent. */
+            binding === undefined || binding !== at
             ? ({ ok: false, error: NOT_SHOWN } as const)
             : await call({ ...params, binding });
       if (!mounted.current) return false;
@@ -213,7 +224,8 @@ export function useViewFeedback(
       const result =
         call === undefined
           ? ({ ok: false, error: NO_BRIDGE } as const)
-          : binding === undefined
+          : /* Comments of no connection, or of another than this window is on: nothing is sent. */
+            binding === undefined || binding !== at
             ? ({ ok: false, error: NOT_SHOWN } as const)
             : await call({ viewId, feedbackId, binding });
       if (!mounted.current) return false;

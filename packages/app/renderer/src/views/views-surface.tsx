@@ -39,7 +39,11 @@
  *   asked under; the main process refuses one whose daemon or grant has changed since. A
  *   question still open when the connection moves is withdrawn, not carried over. A comment is
  *   the same: its draft belongs to the connection it was begun under, is sent under that
- *   binding with the revision it was written on, and is let go when the connection moves.
+ *   binding with the revision it was written on, and is let go when the connection moves. That
+ *   connection is this window's own scope when the first character was typed, and a draft can
+ *   only begin on a revision read under it. So a draft never takes up a new grant: the main
+ *   process on another daemon or grant refuses it, and when this window hears of the move the
+ *   draft is discarded with the rest of the screen, even on the same daemon.
  *
  * A view's name is drawn in the list, the header and the frame, and is offered to the palette.
  * It is never put in the title bar, the waiting count, Attention or an OS notification.
@@ -219,9 +223,10 @@ export function ViewsSurface({ connection, open, onOpen, onHeader, onPanel }: Vi
   /* Comment (#1972): on or off for the surface, and where the next comment goes on this view. */
   const [commenting, setCommenting] = useState(false);
   const [anchor, setAnchor] = useState<string | undefined>(undefined);
-  /* What is typed and not yet sent, with the connection it was begun under: the scope it is
-     shown in, and the binding of the revision on screen when the first character was typed. */
-  const [draftOf, setDraftOf] = useState<{ scope: string; binding: string; text: string } | undefined>(undefined);
+  /* What is typed and not yet sent, with the connection it was begun under: this window's scope
+     when the first character was typed, which is the binding it is sent under and the only
+     scope it is shown in. It has no other binding to take up later. */
+  const [draftOf, setDraftOf] = useState<{ scope: string; text: string } | undefined>(undefined);
   const draft = draftOf !== undefined && draftOf.scope === scope ? draftOf.text : "";
   const [problem, setProblem] = useState<string | undefined>(undefined);
   const [focusRequest, setFocusRequest] = useState(0);
@@ -324,20 +329,21 @@ export function ViewsSurface({ connection, open, onOpen, onHeader, onPanel }: Vi
 
   const { add } = feedback;
   const viewId = view?.id;
-  /* The connection the revision on screen was read under: what a draft begun now is bound to. */
-  const shownBinding = result?.binding;
+  /* A draft can begin only on a revision read under this window's own connection: the binding
+     the revision came with is the scope, or there is nothing here to write a comment on. */
+  const writable = result !== undefined && result.binding === scope;
   const writeDraft = useCallback(
     (text: string) => {
-      setDraftOf((before) => {
-        /* A draft keeps the binding it was begun under; an emptied one begins again. */
-        const begun = before !== undefined && before.scope === scope ? before.binding : shownBinding;
-        return text === "" || begun === undefined ? undefined : { scope, binding: begun, text };
-      });
+      /* Bound to the scope it is typed under, and to no other: one begun under another scope
+         was let go when the scope moved, and one emptied begins again under this same one. */
+      setDraftOf(text === "" || !writable ? undefined : { scope, text });
       setProblem(undefined);
     },
-    [scope, shownBinding],
+    [scope, writable],
   );
-  const draftBinding = draftOf !== undefined && draftOf.scope === scope ? draftOf.binding : undefined;
+  /* The binding a draft is sent under is the scope it was begun under, while that is still this
+     window's scope: never the binding of whatever was read since. */
+  const draftBinding = draftOf !== undefined && draftOf.scope === scope ? draftOf.scope : undefined;
   const submitComment = useCallback(() => {
     if (viewId === undefined || shownNumber === undefined) return;
     const checked = checkComment(draft);

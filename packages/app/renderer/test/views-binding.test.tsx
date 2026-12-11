@@ -1,9 +1,11 @@
 // @vitest-environment happy-dom
 /**
  * The Views surface across a switch of daemon or grant (#1971 review), through the chrome that
- * mounts it and against the fake bridge, which keeps the main process's half of the fence
- * (`main/ui-binding.ts`): a read answers with the connection binding it ran under, and a choice
- * is refused before any handler runs unless it carries the current one.
+ * mounts it and against the fake bridge, which runs the main process's half of the fence, the
+ * real module (`main/ui-binding.ts`): a read names the connection its screen is drawn for and is
+ * refused before any handler runs unless the main process is on that one, it answers with the
+ * connection binding it ran under, and a choice is refused before any handler runs unless it
+ * carries the current one.
  *
  * What is held: everything on the surface was read under one daemon and one grant, and is
  * hidden in the render either moves; a late answer, a read's or a write's, is dropped rather
@@ -11,14 +13,27 @@
  * carries the binding of what it was shown from, so one made on a screen from before is refused
  * with nothing written; and an open question (rename, confirm delete) is withdrawn, not carried
  * across.
+ *
+ * And the gap between the main process moving and this window hearing of it: a read started in
+ * between names the last connection, reaches no daemon and shows nothing of the next one; an
+ * answer the main process read on another connection than the one named is not shown either.
  */
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { act, cleanup, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import type { UiViewsDeleteResult, UiViewsListResult } from "@orrery/protocol";
 import type { BridgeResult } from "../../src/bridge.js";
 import type { DaemonTargetSnapshot } from "../../src/daemon-connection.js";
-import { FAKE_UI_BINDING, authoritativeDaemonTarget, type FakeBridge } from "./fake-bridge.js";
-import { ACTIVE_ID, VIEWS_AS_OF, installViews, seedViews, type ViewStore } from "./fixtures-views.js";
+import { connectionScopeOf } from "../src/chrome/use-connection-scope.js";
+import { authoritativeDaemonTarget, type FakeBridge } from "./fake-bridge.js";
+import {
+  ACTIVE_ID,
+  DRAFT_ID,
+  PLAN_ID,
+  VIEWS_AS_OF,
+  installViews,
+  seedViews,
+  type ViewStore,
+} from "./fixtures-views.js";
 import { harness, installBridge, renderChrome, stubMatchMedia, type Harness } from "./harness.js";
 
 const teardown: (() => void)[] = [];
@@ -27,8 +42,15 @@ let store: ViewStore;
 let h: Harness;
 /** The daemon target the window is on, moved by the test the way a switch moves it. */
 let target: { move: (epoch: number) => void };
+/** The grant the main process is on: it moves first, and the window hears of it after. */
+let mainGrant = 1;
+/** The daemon the mounted target says it is (`authoritativeDaemonTarget`). */
+const DAEMON = { workspaceId: "workspace", instanceId: "daemon" };
+/** The connection a screen was read under, as the binding its reads name and its choices carry. */
+const under = (authority: number, epoch = 1): string => connectionScopeOf(epoch, authority, DAEMON);
 
 function mount(): void {
+  mainGrant = 1;
   fake = installBridge();
   teardown.push(fake.install());
   store = installViews(fake);
@@ -94,9 +116,13 @@ async function armDelete(): Promise<HTMLElement> {
   return within(list()).findByRole("group", { name: "Confirm deleting Active work" });
 }
 
-/** A new grant on the same daemon. `main` is the main process moving, `heard` the window hearing of it. */
+/**
+ * A new grant on the same daemon. `main` is the main process moving, `heard` the window hearing
+ * of it. The main process stays on the grant it was last moved to, whatever the window is told.
+ */
 function regrant(authority: number, { main = true, heard = true }: { main?: boolean; heard?: boolean } = {}): void {
-  if (main) fake.rebind(`grant-${authority}`);
+  if (main) mainGrant = authority;
+  fake.rebind({ authority: mainGrant });
   if (heard) act(() => fake.connect({ ...fake.connection, authority }));
 }
 
@@ -126,7 +152,7 @@ describe("another daemon", () => {
     const releaseGet = fake.hold("ui.views.get");
     act(() => {
       /* The main process is on daemon B, which keeps one view; then the window hears. */
-      fake.rebind("daemon-b");
+      fake.rebind({ epoch: 2, authority: 2 });
       store = installViews(fake, [seedViews()[2]!]);
       target.move(2);
       fake.connect({ ...fake.connection, authority: 2 });
@@ -156,18 +182,22 @@ describe("a new grant on the same daemon", () => {
     act(() => store.propose(ACTIVE_ID, seedViews()[0]!.revisions[0]!.spec));
     await waitFor(() => expect(pending).toHaveLength(1));
 
-    regrant(2, { main: false });
+    regrant(2);
     expect(rows()).toEqual([]);
     expect(screen.getByText("Loading your views")).toBeTruthy();
     await waitFor(() => expect(pending).toHaveLength(2));
 
+    /* As if the main process had handed the old grant's answer over: this window drops it itself. */
+    fake.rebind({ authority: 1 });
     await act(async () => {
       pending[0]!(listOf("From the old grant"));
+      await Promise.resolve();
       await Promise.resolve();
     });
     expect(rows()).toEqual([]);
     expect(screen.queryByText("From the old grant")).toBeNull();
 
+    fake.rebind({ authority: 2 });
     await act(async () => {
       pending[1]!(listOf("From this grant"));
       await Promise.resolve();
@@ -203,7 +233,7 @@ describe("a new grant on the same daemon", () => {
       ),
     );
     /* It left the window with the binding it was shown under, which is why it was refused. */
-    expect(calls("ui.views.delete")).toEqual([{ viewId: ACTIVE_ID, binding: FAKE_UI_BINDING }]);
+    expect(calls("ui.views.delete")).toEqual([{ viewId: ACTIVE_ID, binding: under(1) }]);
     expect(store.views).toHaveLength(3);
     expect(rows()).toContain("Active work");
 
@@ -212,7 +242,7 @@ describe("a new grant on the same daemon", () => {
     await waitFor(() => expect(action("Unpin").getAttribute("aria-disabled")).toBeNull());
     fireEvent.click(action("Unpin"));
     await waitFor(() => expect(calls("ui.views.unpin")).toHaveLength(1));
-    expect(calls("ui.views.unpin")).toEqual([{ viewId: ACTIVE_ID, binding: FAKE_UI_BINDING }]);
+    expect(calls("ui.views.unpin")).toEqual([{ viewId: ACTIVE_ID, binding: under(1) }]);
     await waitFor(() => expect(refusal()).toContain("Could not unpin the view"));
     expect(store.find(ACTIVE_ID)!.summary.pinned).toBe(true);
 
@@ -222,7 +252,7 @@ describe("a new grant on the same daemon", () => {
     await waitFor(() => expect(action("Unpin").getAttribute("aria-disabled")).toBeNull());
     fireEvent.click(action("Unpin"));
     await waitFor(() => expect(queryAction("Pin")).not.toBeNull());
-    expect(calls("ui.views.unpin").at(-1)).toEqual({ viewId: ACTIVE_ID, binding: "grant-2" });
+    expect(calls("ui.views.unpin").at(-1)).toEqual({ viewId: ACTIVE_ID, binding: under(2) });
     expect(store.find(ACTIVE_ID)!.summary.pinned).toBe(false);
   });
 
@@ -236,9 +266,7 @@ describe("a new grant on the same daemon", () => {
     fireEvent.change(within(form).getByLabelText("Name"), { target: { value: "What is running" } });
     fireEvent.submit(form);
     await waitFor(() => expect(refusal()).toContain("Could not rename the view: the connection to the daemon changed"));
-    expect(calls("ui.views.rename")).toEqual([
-      { viewId: ACTIVE_ID, title: "What is running", binding: FAKE_UI_BINDING },
-    ]);
+    expect(calls("ui.views.rename")).toEqual([{ viewId: ACTIVE_ID, title: "What is running", binding: under(1) }]);
     expect(store.find(ACTIVE_ID)!.summary.title).toBe("Active work");
     /* What was typed stays while the refusal is read; the question goes when the grant is this window's. */
     expect(screen.queryByRole("form", { name: "Rename this view" })).not.toBeNull();
@@ -306,9 +334,8 @@ describe("a new grant on the same daemon", () => {
     await waitFor(() => expect(screen.queryByRole("dialog", { name: "Command palette" })).toBeNull());
 
     /* Under the new grant nothing is pinned. No `ui.changed` says so: the scope moving is enough. */
-    fake.rebind("grant-2");
     store = installViews(fake, [seedViews()[2]!]);
-    act(() => fake.connect({ ...fake.connection, authority: 2 }));
+    regrant(2);
     fireEvent.keyDown(window, { key: "k", code: "KeyK", metaKey: true });
     const again = await screen.findByRole("dialog", { name: "Command palette" });
     await within(again).findByRole("option", { name: /Go to Views/ });
@@ -316,6 +343,110 @@ describe("a new grant on the same daemon", () => {
       expect(calls("ui.views.list").filter((params) => (params as { pinned?: boolean }).pinned)).toHaveLength(2),
     );
     expect(within(again).queryByRole("option", { name: /Active work/ })).toBeNull();
+  });
+});
+
+/**
+ * This window hears of a switch, or of a new grant, by a pushed update. For a moment the main
+ * process is on the next connection while everything here still says the last.
+ */
+describe("the main process has moved and this window has not heard", () => {
+  const reads = (): number[] => ["ui.views.list", "ui.views.get", "ui.data.query"].map((m) => calls(m).length);
+  const flush = async (): Promise<void> => {
+    for (let turn = 0; turn < 5; turn++) await Promise.resolve();
+  };
+  const viewRow = (title: string): HTMLElement =>
+    [...list().querySelectorAll<HTMLElement>("[data-view-row]")].find((row) => row.textContent?.includes(title))!;
+
+  it.each([
+    ["another daemon", { epoch: 2, authority: 2 }],
+    ["a new grant on the same daemon", { authority: 2 }],
+  ] as const)("on %s: a read started in between reaches no daemon and shows nothing of it", async (_name, moved) => {
+    mount();
+    await openViews();
+    await frame("Active work");
+    await waitFor(() => expect(calls("ui.data.query").length).toBeGreaterThan(0));
+    const shown = rows();
+    expect(shown).toEqual(["Active work", "A note", "Plan board"]);
+
+    /* Main moves, to where one view is kept, under another name. Nothing reaches the window. */
+    fake.rebind(moved);
+    const next = seedViews()[2]!;
+    next.summary = { ...next.summary, title: "Only the next connection's" };
+    store = installViews(fake, [next]);
+    const before = reads();
+    const list = vi.spyOn(fake.bridge.ui!.views, "list");
+    const get = vi.spyOn(fake.bridge.ui!.views, "get");
+
+    /* A change is pushed: the list is read again, and another view is opened, in that interval. */
+    await act(async () => {
+      store.propose(PLAN_ID, seedViews()[2]!.revisions[0]!.spec);
+      await flush();
+    });
+    fireEvent.click(viewRow("A note"));
+    await waitFor(() => expect(get).toHaveBeenCalled());
+    await act(flush);
+    /* Each read named the connection this screen is drawn for, and was refused before any daemon. */
+    expect(list).toHaveBeenCalledWith({ expected: under(1) });
+    expect(get).toHaveBeenCalledWith(expect.objectContaining({ viewId: DRAFT_ID, expected: under(1) }));
+    expect(reads()).toEqual(before);
+    /* What is on screen is still the last connection's list; nothing of the next one's. */
+    expect(rows()).toEqual(shown);
+    expect(screen.queryByText("Only the next connection's")).toBeNull();
+    expect(screen.queryByRole("article", { name: "A note" })).toBeNull();
+    expect(writes()).toEqual([]);
+
+    /* The update arrives: the last connection's screen goes at once, and the next is read. */
+    act(() => {
+      if ("epoch" in moved) target.move(moved.epoch);
+      fake.connect({ ...fake.connection, authority: moved.authority });
+    });
+    expect(rows()).toEqual([]);
+    await waitFor(() => expect(rows()).toEqual(["Only the next connection's"]));
+    expect(list).toHaveBeenLastCalledWith({ expected: under(moved.authority, "epoch" in moved ? moved.epoch : 1) });
+  });
+
+  it("does not show an answer the main process read on another connection than the one named", async () => {
+    mount();
+    await openViews();
+    await frame("Active work");
+    const shown = rows();
+    /* A main process that hands over what it read on the next daemon, whatever the read named. */
+    const views = fake.bridge.ui!.views;
+    const { list: readList, get: readGet } = views;
+    const elsewhere = under(2, 2);
+    views.list = async (params) => {
+      const answer = await readList(params);
+      return answer.ok ? { ok: true, result: { ...answer.result, binding: elsewhere } } : answer;
+    };
+    views.get = async (params) => {
+      const answer = await readGet(params);
+      return answer.ok ? { ok: true, result: { ...answer.result, binding: elsewhere } } : answer;
+    };
+    const next = seedViews()[2]!;
+    next.summary = { ...next.summary, title: "Only the next connection's" };
+    store = installViews(fake, [seedViews()[1]!, next]);
+    const got = calls("ui.views.get").length;
+
+    await act(async () => {
+      store.propose(PLAN_ID, seedViews()[2]!.revisions[0]!.spec);
+      await flush();
+    });
+    await waitFor(() => expect(calls("ui.views.list").length).toBeGreaterThan(1));
+    fireEvent.click(viewRow("A note"));
+    await waitFor(() => expect(calls("ui.views.get").length).toBeGreaterThan(got));
+    await act(flush);
+    /* Valid answers, from a daemon: and not this screen's. The list held stays; the view does not open. */
+    expect(rows()).toEqual(shown);
+    expect(screen.queryByText("Only the next connection's")).toBeNull();
+    expect(screen.queryByRole("article", { name: "A note" })).toBeNull();
+
+    /* Nor do they become rows of the palette. */
+    fireEvent.keyDown(window, { key: "k", code: "KeyK", metaKey: true });
+    const palette = await screen.findByRole("dialog", { name: "Command palette" });
+    await within(palette).findByRole("option", { name: /Go to Views/ });
+    await act(flush);
+    expect(within(palette).queryByRole("option", { name: /Only the next connection's|A note/ })).toBeNull();
   });
 });
 
@@ -327,7 +458,7 @@ describe("no grant", () => {
     regrant(1);
     await frame("Active work");
     /* The daemon refuses the app: the main process has no grant, and the window hears. */
-    fake.rebind(undefined);
+    fake.rebind({ authority: undefined });
     act(() => {
       const { authority: _gone, ...rest } = { ...fake.connection, authority: 1 };
       fake.connect(rest);

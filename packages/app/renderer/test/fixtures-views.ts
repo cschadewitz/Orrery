@@ -222,9 +222,13 @@ const refuse = (reason: string, message: string): BridgeResult<never> => ({
 
 const stillOpen = (item: UiViewFeedbackItem): boolean => item.resolvedAt === undefined;
 
-/** A live connection whose daemon lists the `ui.*` methods: the flag is on. */
+/**
+ * A live connection whose daemon lists the `ui.*` methods: the flag is on. Under a grant, as a
+ * daemon that answers always is (the first, unless the snapshot already names one): a view's
+ * read names the connection it is for, and without a grant there is none to name.
+ */
 export function connectionWithViews(fake: FakeBridge, methods: readonly string[] = UI_METHODS): ConnectionSnapshot {
-  return { ...fake.connection, methods: [...(fake.connection.methods ?? []), ...methods] };
+  return { authority: 1, ...fake.connection, methods: [...(fake.connection.methods ?? []), ...methods] };
 }
 
 /** Script `fake` to keep `seed`, and list the `ui.*` methods on its connection. */

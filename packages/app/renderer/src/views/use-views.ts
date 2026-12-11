@@ -17,6 +17,15 @@
  * again. An answer that lands after the move, a read's or a write's, is dropped: it is never
  * folded into the list now on screen.
  *
+ * **A read names the connection it is for, and is shown only if it was read on that one.** This
+ * window hears of a switch, or of a new grant, by a pushed update, so the main process can
+ * already be on the next connection when a read leaves here. Each read therefore carries the
+ * scope as the binding it `expected`, and the main process refuses it before asking any daemon
+ * unless that is the connection of the moment (`main/ui-binding.ts`). An answer whose own
+ * `binding` is not the scope it was asked under is not this screen's, whatever it holds: it is
+ * treated as that refusal. Neither is retried: the scope's own move, when it is heard, reads
+ * again.
+ *
  * **A choice is bound to the connection it was shown under.** Each read answers with the opaque
  * connection `binding` it ran under (`main/ui-binding.ts`). A choice (use a revision, keep, pin,
  * unpin, rename, delete) sends back the binding of the read its control, or its confirmation,
@@ -103,6 +112,19 @@ const NOT_SHOWN: ProtocolError = {
   message:
     "The connection changed since this was shown. Nothing was changed; look again and repeat it if it still applies.",
 };
+/** An answer read on another connection than the one its read named: no answer for this screen. */
+const READ_ELSEWHERE: ProtocolError = {
+  code: CONNECTION_STALE,
+  message: "The connection changed since this was shown. It is read again from the daemon in front now.",
+};
+
+/**
+ * A read's answer, for the screen that asked under `expected`: an answer the main process read
+ * on any other connection, or on one it did not name, is the refusal it should have been.
+ */
+export function readOn<T extends { binding: string }>(result: BridgeResult<T>, expected: string): BridgeResult<T> {
+  return result.ok && result.result.binding !== expected ? { ok: false, error: READ_ELSEWHERE } : result;
+}
 const LOADING: ViewsState = { phase: "loading" };
 const NONE_BUSY: ReadonlySet<string> = new Set();
 
@@ -146,7 +168,7 @@ export function useViews(live: boolean): ViewsFeed {
     setReportOf((before) => (before?.scope === scope ? before : undefined));
   }, [scope]);
 
-  const read = useCallback((retried = false): void => {
+  const read = useCallback((): void => {
     if (!liveRef.current) return;
     const at = current.current;
     if (reading.current === at) {
@@ -160,17 +182,16 @@ export function useViews(live: boolean): ViewsFeed {
     }
     reading.current = at;
     again.current = false;
-    void list().then((result) => {
+    void list({ expected: at }).then((answer) => {
       if (reading.current === at) reading.current = undefined;
       /* Answered across a move of daemon or grant: not this connection's to show. */
       if (!mounted.current || !still(current, at)) return;
+      /* Read on another connection than the one named (the main process had moved and this
+         window has not heard): not this screen's, and a refusal like the one below. */
+      const result = readOn(answer, at);
       if (result.ok) {
         const { views, quotas, asOf, binding } = result.result;
         setHeld({ scope: at, state: { phase: "ready", views, quotas, asOf, binding } });
-      } else if (result.error.code === CONNECTION_STALE && !retried) {
-        /* The main process saw the connection move under the read and this window has not: once more. */
-        read(true);
-        return;
       } else {
         const { error } = result;
         /* A failed re-read keeps what is held: the list a person is looking at is worth more
@@ -357,8 +378,10 @@ export function useViewRevision(
       return undefined;
     }
     let current = true;
-    void get({ viewId, ...(revision === undefined ? {} : { revision }) }).then((result) => {
+    void get({ viewId, ...(revision === undefined ? {} : { revision }), expected: scope }).then((answer) => {
       if (!current || !still(now, scope)) return;
+      /* Read on another connection than the one named: not this screen's to show. */
+      const result = readOn(answer, scope);
       if (result.ok) {
         setHeld({ scope, key, state: { phase: "ready", result: result.result } });
         return;
