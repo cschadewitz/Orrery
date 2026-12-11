@@ -20,20 +20,34 @@
  *   `agent.changed`. Each is put to `Authorizer.allowsNotification` as this watcher, so a change
  *   to a run reaches only a caller whose own reads show that run, and an agent's only one that
  *   holds `agents.read`. {@link DASHBOARD_INVALIDATION_SOURCES} says which collections each names.
+ * - **Checked before it is held, and again before it is sent.** A change is put to the check
+ *   under the grants its watch was opened with before the watcher holds anything of it
+ *   (`Watcher.admit`), and a change that check refuses leaves nothing behind for that
+ *   watcher: no entry, no count toward a limit, no timer, no read of its credential, no frame. So
+ *   what a watcher holds, and what can end its watch, is only ever work its own reads show. The
+ *   same check is made again when a frame is due, for the caller as it then stands, so it is
+ *   still the last thing before the frame.
  * - **The caller is read again before every frame.** Its credential, then its grants: a
  *   credential that is revoked or expired sends nothing more (the transport closes), and one
  *   whose permissions or scope changed, narrower or wider, gets one `session` invalidation and
- *   the watch ends. The authorization check itself is made when a frame is due, not when the
- *   event arrives, so it is the last thing before the frame. A transport asks the same of an
- *   idle watch on its revalidation interval ({@link DashboardWatch.check}).
- * - **Coalesced, and bounded.** One run's changes are released at most once a second
- *   ({@link ChangeCoalescer}), so a burst costs two checks and two frames for that run. A
+ *   the watch ends. A transport asks the same of an idle watch on its revalidation interval
+ *   ({@link DashboardWatch.check}); a change the watcher may not hear is never a reason to read
+ *   its caller.
+ * - **Coalesced, and bounded by what the caller may see.** One run's changes are released at most
+ *   once a second ({@link ChangeCoalescer}), so a burst costs two frames for that run. A
  *   collection that takes no run (`overview`, `agents`) is sent at most once a second however
- *   many runs caused it. A watcher holds changes for at most `maxPendingRuns` runs; past that it
- *   gets one `session` invalidation with `overflow` and the watch ends, because a dropped change
- *   cannot be told from one the caller may not see. A watcher whose connection has stopped
- *   reading ends the same way, so its frames do not pile up in memory. Watchers are counted, per
- *   credential and in all, and one past either limit is refused.
+ *   many runs caused it. A watcher holds admitted changes for at most `maxPendingRuns` runs; past
+ *   that it gets one `session` invalidation with `overflow` and the watch ends, because a dropped
+ *   change the caller may see cannot be made up for. Changes it may not see are never counted. A
+ *   watcher whose connection has stopped reading ends the same way, so its frames do not pile up
+ *   in memory. Watchers are counted, per credential and in all, and one past either limit is
+ *   refused.
+ * - **What nobody has been asked about yet is held once, for the daemon.** A change waits in one
+ *   intake, by run, until every watcher has been put to the check for it. The intake belongs to
+ *   no watcher and is bounded on its own (`maxIntakeRuns`). A run past that bound is put to
+ *   nobody: no watcher is sent a frame for it and no watch ends, so no watch shows that the
+ *   intake filled or how busy the rest of the daemon is. What that costs is the change itself,
+ *   for every watcher alike; {@link DashboardInvalidations.unheard} counts them.
  * - **Nothing is replayed and nothing ticks.** A watcher hears what happens while it watches.
  *   A state only the clock changes (a lapsed lease, a stale host metric) is no event, so it is no
  *   invalidation: a timer here only ever releases a change that was already held.
@@ -92,20 +106,31 @@ export interface DashboardWatchLimits {
   readonly maxWatchers: number;
   /** Watchers made from one credential, over every transport. */
   readonly maxPerCredential: number;
-  /** Runs whose changes one watcher holds, or remembers having announced, inside one interval. */
+  /**
+   * Runs whose admitted changes one watcher holds, or remembers having announced, inside one
+   * interval. Only changes that passed this watcher's check are counted.
+   */
   readonly maxPendingRuns: number;
+  /**
+   * Runs whose changes wait, for the whole daemon, to be put to the watchers' checks. A run past
+   * it is put to nobody; no watch is told and none ends.
+   */
+  readonly maxIntakeRuns: number;
   /** At most one invalidation for one collection and one run in this long. */
   readonly intervalMs: number;
 }
 
 /**
- * 128 watchers a daemon (32 browser sessions of 4 streams each is 128), 16 a credential, and
- * changes for 256 runs held per watcher.
+ * 128 watchers a daemon (32 browser sessions of 4 streams each is 128), 16 a credential,
+ * admitted changes for 256 runs held per watcher, and 4096 runs waiting to be checked: 16 times
+ * what one watcher holds. A check after a run's first is answered from memory, so the intake
+ * holds the runs that changed inside one turn of the loop or one read of a run's log.
  */
 export const DASHBOARD_WATCH_LIMITS: DashboardWatchLimits = {
   maxWatchers: 128,
   maxPerCredential: 16,
   maxPendingRuns: 256,
+  maxIntakeRuns: 4096,
   intervalMs: DASHBOARD_INVALIDATION_INTERVAL_MS,
 };
 
@@ -203,7 +228,7 @@ export type WatchRefusal = Exclude<DashboardWatchLimitDetails["limit"], "session
 const grantsOf = (principal: Principal): string =>
   JSON.stringify([principal.id, principal.credentialId, principal.scope, [...principal.permissions].sort()]);
 
-/** One source's changes held for one watcher: which notifications, and the run's latest position for each. */
+/** One source's changes, held: which notifications, and the run's latest position for each. */
 interface Held {
   /** The run the notifications are about. Absent for the agent registry. */
   readonly runId?: string;
@@ -216,7 +241,10 @@ const runKey = (runId: string): string => `run:${runId}`;
 
 class Watcher implements DashboardWatch {
   closed = false;
-  /** Changes not yet authorized, by source: one entry a run, one for the agent registry. */
+  /**
+   * Changes that passed this caller's check, by source: one entry a run, one for the agent
+   * registry. They are checked again when they are due.
+   */
   private readonly changes: ChangeCoalescer<Held>;
   /** Authorized invalidations of a collection that takes no run, held to their own interval. */
   private readonly whole: ChangeCoalescer<true>;
@@ -226,13 +254,14 @@ class Watcher implements DashboardWatch {
 
   constructor(
     private readonly subscriber: WatchSubscriber,
-    initial: Principal,
+    /** The caller as the watch was opened: the grants the watch is held to until it ends. */
+    private readonly opened: Principal,
     private readonly authorizer: WatchAuthorizer,
     private readonly clock: WatchClock,
     limits: DashboardWatchLimits,
     private readonly onClose: (watcher: Watcher) => void,
   ) {
-    this.grants = grantsOf(initial);
+    this.grants = grantsOf(opened);
     this.changes = new ChangeCoalescer<Held>(limits.intervalMs, limits.maxPendingRuns, (held, next) => {
       for (const [method, seq] of next.methods) {
         const had = held.methods.get(method);
@@ -247,13 +276,39 @@ class Watcher implements DashboardWatch {
     return this.subscriber.credentialId;
   }
 
-  /** Hold one source notification about `runId`, or about the agent registry when there is none. */
-  offer(method: SourceMethod, runId: string | undefined, seq: number | undefined): void {
-    if (this.closed) return;
-    const held: Held = { ...(runId === undefined ? {} : { runId }), methods: new Map([[method, seq]]) };
-    if (!this.changes.offer(runId === undefined ? AGENTS_KEY : runKey(runId), held, this.clock.now()))
-      return this.end("overflow");
-    void this.pump();
+  /**
+   * Put one source's changes to this caller, and hold the ones it may hear.
+   *
+   * Each notification is checked under the grants the watch was opened with, which are the only
+   * grants it ever sends under: a caller whose grants have moved since is ended before its next
+   * frame. Nothing is read of the caller here, so a change it may not hear costs it one check and
+   * leaves no trace: nothing is held, counted, timed or sent. Only a change that passed takes
+   * room, so only those can fill the watcher and end it with `overflow`.
+   */
+  async admit(source: Held): Promise<void> {
+    const key = source.runId === undefined ? AGENTS_KEY : runKey(source.runId);
+    let admitted = false;
+    for (const [method, seq] of source.methods) {
+      if (this.closed) return;
+      // Held already inside this interval, so it passed: more of the same takes no room, and the
+      // check before its frame is still to come.
+      if (!this.changes.get(key)?.methods.has(method)) {
+        const allowed = await this.allows(this.opened, method, source.runId);
+        if (this.closed) return;
+        if (!allowed) continue;
+      }
+      const held: Held = {
+        ...(source.runId === undefined ? {} : { runId: source.runId }),
+        methods: new Map([[method, seq]]),
+      };
+      if (!this.changes.offer(key, held, this.clock.now())) {
+        // The caller is read before this frame as before any other.
+        if (this.standing()) this.end("overflow");
+        return;
+      }
+      admitted = true;
+    }
+    if (admitted) void this.pump();
   }
 
   check(): boolean {
@@ -373,17 +428,7 @@ class Watcher implements DashboardWatch {
     for (const [method, seq] of held.methods) {
       const principal = this.standing();
       if (!principal) return undefined;
-      let allowed: boolean;
-      try {
-        allowed = await this.authorizer.allowsNotification(
-          principal,
-          method,
-          held.runId === undefined ? {} : { runId: held.runId },
-        );
-      } catch {
-        // A check that fails is a refusal.
-        allowed = false;
-      }
+      const allowed = await this.allows(principal, method, held.runId);
       if (!this.standing()) return undefined;
       if (!allowed) continue;
       for (const collection of DASHBOARD_INVALIDATION_SOURCES[method]) {
@@ -392,6 +437,15 @@ class Watcher implements DashboardWatch {
       }
     }
     return collections;
+  }
+
+  /** The per-notification check, for `principal`. A check that fails is a refusal. */
+  private async allows(principal: Principal, method: SourceMethod, runId: string | undefined): Promise<boolean> {
+    try {
+      return await this.authorizer.allowsNotification(principal, method, runId === undefined ? {} : { runId });
+    } catch {
+      return false;
+    }
   }
 
   /** One timer, for the earliest held entry. */
@@ -416,6 +470,14 @@ export class DashboardInvalidations {
   private readonly watchers = new Set<Watcher>();
   private readonly limits: DashboardWatchLimits;
   private readonly clock: WatchClock;
+  /**
+   * Changes no watcher has been put to the check for yet, by source: one entry a run, one for
+   * the agent registry. It is the daemon's, not a watcher's: what it holds and how full it is
+   * decide no frame and end no watch.
+   */
+  private readonly intake = new Map<string, Held>();
+  private sorting = false;
+  private passedOver = 0;
   private detach: (() => void)[] = [];
   private stopped = false;
 
@@ -427,6 +489,11 @@ export class DashboardInvalidations {
   /** Watchers open now. */
   get size(): number {
     return this.watchers.size;
+  }
+
+  /** Changes put to nobody because the intake was full, since this daemon started. For diagnostics. */
+  get unheard(): number {
+    return this.passedOver;
   }
 
   /** What `dashboard.watch` answers: what this daemon announces, and how often at most. */
@@ -482,9 +549,49 @@ export class DashboardInvalidations {
 
   private detachSources(): void {
     for (const detach of this.detach.splice(0)) detach();
+    this.intake.clear();
   }
 
+  /**
+   * Take one source notification into the intake. Nothing is decided for any watcher here: a run
+   * the intake has no room for is put to nobody, so a watch never shows that the intake filled.
+   * The agent registry is one fixed entry and always has room.
+   */
   private offer(method: SourceMethod, runId: string | undefined, seq: number | undefined): void {
-    for (const watcher of [...this.watchers]) watcher.offer(method, runId, seq);
+    const key = runId === undefined ? AGENTS_KEY : runKey(runId);
+    const held = this.intake.get(key);
+    if (held) {
+      const had = held.methods.get(method);
+      held.methods.set(method, seq === undefined ? had : had === undefined ? seq : Math.max(had, seq));
+    } else {
+      if (runId !== undefined && this.intake.size >= this.limits.maxIntakeRuns) {
+        this.passedOver += 1;
+        return;
+      }
+      this.intake.set(key, { ...(runId === undefined ? {} : { runId }), methods: new Map([[method, seq]]) });
+    }
+    void this.sort();
+  }
+
+  /**
+   * Put what the intake holds to each watcher, oldest first. One pass runs at a time and one
+   * watcher is asked at a time, so changes reach a watcher in the order they were taken and a
+   * check that waits on a read is not made by every watcher at once.
+   */
+  private async sort(): Promise<void> {
+    if (this.sorting) return;
+    this.sorting = true;
+    try {
+      for (;;) {
+        const next = this.intake.entries().next();
+        if (next.done) break;
+        const [key, held] = next.value;
+        // Out of the intake before anyone is asked: a later change of this run is a new entry.
+        this.intake.delete(key);
+        for (const watcher of [...this.watchers]) await watcher.admit(held);
+      }
+    } finally {
+      this.sorting = false;
+    }
   }
 }

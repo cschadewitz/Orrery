@@ -1802,10 +1802,12 @@ run at that position or later rereads nothing. `reason` is `changed`, or on `ses
 **Who is sent one.** The daemon derives invalidations from the notifications a `subscribe`
 sends (`run.changed`, `step.changed`, `input.opened`, `input.answered`, `input.invalidated`,
 `agent.changed`), and puts each to the same per-notification check as that subscriber would
-get, for this caller, immediately before the frame is written. So a change to a run reaches
-only a caller whose own reads show that run, and that includes the `overview` and `agents`
-invalidations the run caused; an agent's health reaches only a caller with `agents.read`. The
-caller's credential is read again before every frame.
+get, for this caller, before the watch holds anything of it and again immediately before the
+frame is written. So a change to a run reaches only a caller whose own reads show that run,
+and that includes the `overview` and `agents` invalidations the run caused; an agent's health
+reaches only a caller with `agents.read`. The caller's credential is read again before every
+frame. A change the caller may not see changes nothing about its watch: it is not held or
+counted for that caller, it sends no frame, and it cannot end the watch.
 
 **How often.** At most one invalidation for one collection and one run in a second. A burst of
 changes to one run is two: the first at once, the rest together when the second ends, carrying
@@ -1816,10 +1818,10 @@ caused them.
 does for any socket. A credential whose permissions or scope changed, narrower or wider, gets
 one `{ collection: "session", reason: "grant-changed" }` and nothing more, at its next frame or
 on the connection's revalidation interval, whichever comes first. A watcher for which
-more than 256 runs changed inside a second gets `{ collection: "session", reason: "overflow"
-}` and nothing more, and so does one whose connection has stopped reading what it is sent.
-After either, the caller rereads `dashboard.session` and what it shows, and
-calls `dashboard.watch` again.
+more than 256 runs that it may see changed inside a second gets `{ collection: "session",
+reason: "overflow" }` and nothing more, and so does one whose connection has stopped reading
+what it is sent. Runs the caller may not see are never counted toward that. After either, the
+caller rereads `dashboard.session` and what it shows, and calls `dashboard.watch` again.
 
 **What it does not do.** Nothing is replayed: a caller that connects, reconnects or watches
 again rereads. Nothing is sent because time passed: a run whose lease lapsed, a live ask whose
@@ -1831,6 +1833,11 @@ decode an invalidation rereads everything.
 the answer is the error `WATCH_LIMITED` with `details: { retryable: true, limit: "credential" |
 "daemon" }` and no watch is started. A browser session's event stream counts against both, and
 has a limit of its own, `"session"`: 4 streams.
+Before any caller is asked about a change, the daemon
+holds it once for all of them, for at most 4096 runs at a time. A run that changes while that
+is full is announced to nobody: no frame is sent for it and no watch ends, so no watch shows
+that it happened. So a caller does not treat the stream as its only reason to reread: it
+rereads on its own schedule too, as it does for what only the clock changes.
 
 **A browser session reads the same thing as an event stream.** A page signed in with the
 dashboard's cookie cannot open the socket, so the daemon offers it `GET /dashboard/api/events`

@@ -193,6 +193,11 @@ export class ChangeCoalescer<T> {
     return this.held.size;
   }
 
+  /** What is held under `key` and not yet released, if anything. */
+  get(key: string): T | undefined {
+    return this.held.get(key)?.value;
+  }
+
   /** Hold `value` under `key`. `false`: the coalescer is full and the change was not taken. */
   offer(key: string, value: T, now: number): boolean {
     const entry = this.held.get(key);

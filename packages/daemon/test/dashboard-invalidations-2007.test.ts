@@ -3,8 +3,8 @@
  *
  * What the hub itself decides: which collections a change names, that the watcher's own
  * authorization check and credential are read again before every frame, that a frame holds names
- * and ids only, how a burst is coalesced, what is bounded, and that nothing is sent because time
- * passed.
+ * and ids only, how a burst is coalesced, what is bounded, that a change a caller may not see
+ * changes nothing about its watch, and that nothing is sent because time passed.
  */
 import { describe, expect, it } from "vitest";
 import type { OrreryEvent } from "@orrery/core";
@@ -117,14 +117,24 @@ function setup(limits: Partial<typeof DASHBOARD_WATCH_LIMITS> = {}) {
     clock,
     limits,
   });
+  /** Settle until the hub has put everything it took to every watcher, however much that was. */
+  const quiesce = async () => {
+    for (;;) {
+      const asked = checks.length;
+      await settle();
+      if (checks.length === asked) return;
+    }
+  };
   const emit = async (...events: OrreryEvent[]) => {
     for (const one of events) for (const listener of [...listeners.events]) listener(one);
-    await settle();
+    await quiesce();
   };
   /** One watcher: what it was sent, and a credential the test can change or take away. */
   const watcher = (initial: Principal) => {
     const state = { principal: initial as Principal | undefined, reads: 0, congested: false };
     const frames: DashboardInvalidatedParams[] = [];
+    /** The daemon's clock at each frame, beside `frames`. */
+    const sentAt: number[] = [];
     const ended: string[] = [];
     const opened = hub.watch(
       {
@@ -133,13 +143,16 @@ function setup(limits: Partial<typeof DASHBOARD_WATCH_LIMITS> = {}) {
           state.reads += 1;
           return state.principal;
         },
-        send: (params) => void frames.push(params),
+        send: (params) => {
+          frames.push(params);
+          sentAt.push(clock.now());
+        },
         congested: () => state.congested,
         ended: (reason) => void ended.push(reason),
       },
       initial,
     );
-    return { state, frames, ended, opened, watch: (opened as { watch?: DashboardWatch }).watch! };
+    return { state, frames, sentAt, ended, opened, watch: (opened as { watch?: DashboardWatch }).watch! };
   };
   return {
     clock,
@@ -152,12 +165,12 @@ function setup(limits: Partial<typeof DASHBOARD_WATCH_LIMITS> = {}) {
     failAuthorization: () => void (failing = true),
     agentChanged: async () => {
       for (const listener of [...listeners.agents]) listener({ agent: { id: "builder", note: CANARY }, at: "now" });
-      await settle();
+      await quiesce();
     },
     liveLapsed: async (runId: string) => {
       for (const listener of [...listeners.live])
         listener({ runId, requestId: `${runId}-ask`, note: CANARY } as unknown as LiveDecisionTarget);
-      await settle();
+      await quiesce();
     },
   };
 }
@@ -331,8 +344,9 @@ describe("coalescing", () => {
     }
     // The last frame of the run says where the run got to.
     expect(of(owner.frames, "runs", "run-a").at(-1)!.seq).toBe(burst.at(-1)!.seq);
-    // And the check ran for what was sent, not once a change: two releases of two notifications.
-    expect(h.checks.length).toBeLessThanOrEqual(4);
+    // And the check ran for what was held and sent, not once a change: two releases of two
+    // notifications, each checked when it was first held and again before its frame.
+    expect(h.checks.length).toBeLessThanOrEqual(8);
   });
 
   it("sends the same two when the 100 changes arrive in one turn of the loop", async () => {
@@ -490,18 +504,30 @@ describe("what is bounded", () => {
   it("ends a watch that would hold changes for more runs than it may, and says so", async () => {
     const h = setup({ maxPendingRuns: 8 });
     const owner = h.watcher(who("owner", PRESETS.owner.permissions));
-    const hidden = h.watcher(who("hidden", ["runs.read"], { workflows: "*", runs: "owned" }));
-    h.visible.set("hidden", new Set());
     await h.emit(...Array.from({ length: 9 }, (_, index) => runStarted(`run-${index}`)));
     await h.clock.advance(5000);
-    for (const watcher of [owner, hidden]) {
-      expect(watcher.frames.at(-1)).toEqual({ collection: "session", reason: "overflow" });
-      expect(watcher.ended).toEqual(["overflow"]);
-      expect(watcher.watch.closed).toBe(true);
-    }
-    // A caller that could see none of the runs is told that the watch ended and nothing else.
-    expect(hidden.frames).toEqual([{ collection: "session", reason: "overflow" }]);
+    expect(owner.frames.at(-1)).toEqual({ collection: "session", reason: "overflow" });
+    expect(owner.frames.filter((frame) => frame.collection === "session")).toHaveLength(1);
+    expect(owner.ended).toEqual(["overflow"]);
+    expect(owner.watch.closed).toBe(true);
     expect(h.hub.size).toBe(0);
+  });
+
+  it("reads the caller before the overflow frame, as before any other", async () => {
+    const h = setup({ maxPendingRuns: 2 });
+    const gone = h.watcher(who("gone", PRESETS.owner.permissions));
+    const narrowed = h.watcher(who("narrowed", PRESETS.owner.permissions));
+    await h.emit(runStarted("run-0"), runStarted("run-1"));
+    gone.frames.length = 0;
+    narrowed.frames.length = 0;
+    gone.state.principal = undefined;
+    narrowed.state.principal = who("narrowed", ["runs.read"]);
+    await h.emit(runStarted("run-2"));
+    // Neither is told that it overflowed: one is no longer a caller, the other's grants moved.
+    expect(gone.frames).toEqual([]);
+    expect(gone.ended).toEqual([]);
+    expect(narrowed.frames).toEqual([{ collection: "session", reason: "grant-changed" }]);
+    expect(narrowed.ended).toEqual(["grant-changed"]);
   });
 
   it("holds as many runs as its limit across an interval, and frees them when it passes", async () => {
@@ -549,12 +575,204 @@ describe("what is bounded", () => {
       maxWatchers: 128,
       maxPerCredential: 16,
       maxPendingRuns: 256,
+      maxIntakeRuns: 4096,
       intervalMs: 1000,
     });
     expect(setup().hub.describe()).toEqual({
       collections: ["overview", "runs", "attention", "agents", "session"],
       intervalMs: 1000,
     });
+  });
+});
+
+/**
+ * A synthetic daemon with two tenants. `alice` reads her own runs (`alice-*`); every other run,
+ * the agent registry and every lapsed ask are outside what her reads show. What happens out there
+ * must not change one frame of her watch, when it is sent, or whether the watch goes on.
+ */
+describe("a change the caller may not see changes nothing about its watch", () => {
+  const restricted = () => who("alice", ["runs.read"], { workflows: "*", runs: "owned" });
+  /** Alice's own work over three seconds: two runs, a burst, a held frame, a quiet stretch. */
+  const own: [at: number, change: () => OrreryEvent][] = [
+    [0, () => runStarted("alice-1")],
+    [40, () => stepStarted("alice-1")],
+    [300, () => runStarted("alice-2")],
+    [320, () => event("run.resumed", "alice-1")],
+    [1500, () => stepStarted("alice-2")],
+    [2600, () => runStarted("alice-1")],
+  ];
+  /**
+   * Play Alice's work, with `between` run before each of her changes and after the last. The
+   * event positions are the same in every play, so two plays can be compared frame for frame.
+   */
+  async function play(h: ReturnType<typeof setup>, between: (step: number) => Promise<void>) {
+    h.visible.set("alice", new Set(["alice-1", "alice-2"]));
+    const alice = h.watcher(restricted());
+    let at = 0;
+    for (const [index, [when, change]] of own.entries()) {
+      await between(index);
+      await h.clock.advance(when - at);
+      at = when;
+      seq = 1000 + index;
+      await h.emit(change());
+    }
+    await between(own.length);
+    await h.clock.advance(10_000);
+    return alice;
+  }
+  const trace = (watcher: ReturnType<ReturnType<typeof setup>["watcher"]>) => ({
+    frames: watcher.frames.map((frame, index) => [watcher.sentAt[index], frame]),
+    ended: watcher.ended,
+    closed: watcher.watch.closed,
+    credentialReads: watcher.state.reads,
+  });
+
+  it("sends the same frames at the same times, and reads the caller as often, whatever else the daemon does", async () => {
+    const quiet = setup();
+    const alone = await play(quiet, async () => {});
+
+    // The same daemon, busy: before each of Alice's changes, and after the last, other runs change
+    // at once, twice as many as the daemon's intake holds and 32 times what one watcher may; the
+    // agent registry moves; and asks lapse on runs she cannot see.
+    const busy = setup();
+    const withOthers = await play(busy, async (step) => {
+      const hidden = Array.from({ length: 2 * DASHBOARD_WATCH_LIMITS.maxIntakeRuns }, (_, index) =>
+        index % 2 ? runStarted(`other-${step}-${index}`) : stepStarted(`other-${step}-${index}`),
+      );
+      await busy.emit(...hidden);
+      await busy.agentChanged();
+      await busy.liveLapsed(`other-${step}-0`);
+    });
+    // The intake did fill, each time.
+    expect(busy.hub.unheard).toBeGreaterThanOrEqual(own.length * DASHBOARD_WATCH_LIMITS.maxIntakeRuns);
+
+    expect(trace(alone).frames.length).toBeGreaterThan(6);
+    expect(trace(withOthers)).toEqual(trace(alone));
+    expect(withOthers.watch.closed).toBe(false);
+    expect(withOthers.ended).toEqual([]);
+    // No frame names anything of the other tenant's, and none says the watch was under pressure.
+    const sent = JSON.stringify(withOthers.frames);
+    expect(sent).not.toContain("other-");
+    expect(sent).not.toContain("session");
+    expect(sent).not.toContain("overflow");
+    expect(of(withOthers.frames, "agents").length).toBe(of(alone.frames, "agents").length);
+    // The busy daemon did put the hidden changes it held to her check: that is all they cost her.
+    expect(busy.checks.filter((check) => check.principal === "alice").length).toBeGreaterThan(
+      own.length * DASHBOARD_WATCH_LIMITS.maxIntakeRuns,
+    );
+    // And it left no timer behind for work she was never sent.
+    expect(busy.clock.timers.size).toBe(0);
+  });
+
+  it("leaves a watch that may see none of it untouched: no frame, no end, no read of its caller, no timer", async () => {
+    const h = setup({ maxPendingRuns: 8 });
+    h.visible.set("alice", new Set());
+    const alice = h.watcher(restricted());
+    const config = h.watcher(who("config", ["config.read"]));
+    for (let round = 0; round < 3; round += 1) {
+      await h.emit(...Array.from({ length: 100 }, (_, index) => runStarted(`other-${round}-${index}`)));
+      await h.agentChanged();
+      await h.liveLapsed(`other-${round}-0`);
+      expect(h.clock.timers.size).toBe(0);
+      await h.clock.advance(400);
+    }
+    await h.clock.advance(60_000);
+    for (const watcher of [alice, config]) {
+      expect(watcher.frames).toEqual([]);
+      expect(watcher.ended).toEqual([]);
+      expect(watcher.watch.closed).toBe(false);
+      expect(watcher.state.reads).toBe(0);
+    }
+    expect(h.hub.size).toBe(2);
+    // Each was asked, as itself, and that is all.
+    expect(h.checks.some((check) => check.principal === "alice")).toBe(true);
+    expect(h.checks.some((check) => check.principal === "config")).toBe(true);
+  });
+
+  it("does not let hidden changes take room: a full interval of the caller's own runs still fits after them", async () => {
+    const h = setup({ maxPendingRuns: 8 });
+    const mine = Array.from({ length: 8 }, (_, index) => `alice-${index}`);
+    h.visible.set("alice", new Set(mine));
+    const alice = h.watcher(restricted());
+    await h.emit(...Array.from({ length: 200 }, (_, index) => runStarted(`other-${index}`)));
+    await h.emit(...mine.map((runId) => runStarted(runId)));
+    await h.emit(...Array.from({ length: 200 }, (_, index) => stepStarted(`other-${index}`)));
+    await h.clock.advance(5000);
+    expect(alice.watch.closed).toBe(false);
+    expect(alice.ended).toEqual([]);
+    expect(of(alice.frames, "runs").map((frame) => frame.runId)).toEqual(mine);
+    expect(of(alice.frames, "session")).toEqual([]);
+  });
+
+  it("still bounds what the caller may see: one more of its own runs than it may hold ends its watch, and only its", async () => {
+    const h = setup({ maxPendingRuns: 8 });
+    const mine = Array.from({ length: 9 }, (_, index) => `alice-${index}`);
+    h.visible.set("alice", new Set(mine));
+    h.visible.set("bob", new Set(["bob-1"]));
+    const alice = h.watcher(restricted());
+    const bob = h.watcher(who("bob", ["runs.read"], { workflows: "*", runs: "owned" }));
+    await h.emit(...Array.from({ length: 200 }, (_, index) => runStarted(`other-${index}`)));
+    expect(alice.watch.closed).toBe(false);
+    await h.emit(...mine.map((runId) => runStarted(runId)));
+    await h.clock.advance(5000);
+    // Eight of her runs were held and announced; the ninth had no room.
+    expect(of(alice.frames, "runs").map((frame) => frame.runId)).toEqual(mine.slice(0, 8));
+    expect(alice.frames.at(-1)).toEqual({ collection: "session", reason: "overflow" });
+    expect(of(alice.frames, "session")).toHaveLength(1);
+    expect(alice.ended).toEqual(["overflow"]);
+    expect(alice.watch.closed).toBe(true);
+    // Her overflow is hers alone: the tenant beside her saw nothing of it.
+    expect(bob.frames).toEqual([]);
+    expect(bob.ended).toEqual([]);
+    expect(bob.watch.closed).toBe(false);
+    await h.emit(runStarted("bob-1"));
+    expect(of(bob.frames, "runs", "bob-1")).toHaveLength(1);
+  });
+
+  it("is held to the grants it was opened with: a hidden change is no reason to read a caller whose grants have moved", async () => {
+    const h = setup();
+    const config = h.watcher(who("config", ["config.read"]));
+    // Widened since: the next thing that reads the caller ends the watch. A run it could not
+    // hear of when it opened is not that thing.
+    config.state.principal = who("config", ["config.read", "runs.read"]);
+    await h.emit(runStarted("run-a"));
+    await h.clock.advance(5000);
+    expect(config.frames).toEqual([]);
+    expect(config.state.reads).toBe(0);
+    expect(config.watch.closed).toBe(false);
+    // The transport's own revalidation is.
+    expect(config.watch.check()).toBe(false);
+    expect(config.frames).toEqual([{ collection: "session", reason: "grant-changed" }]);
+  });
+
+  it("puts a run the daemon's intake has no room for to nobody, whoever may see it: no frame, no overflow, no watch ended", async () => {
+    const h = setup({ maxIntakeRuns: 4 });
+    h.visible.set("alice", new Set(["alice-1"]));
+    const alice = h.watcher(restricted());
+    const owner = h.watcher(who("owner", PRESETS.owner.permissions));
+    // Ten runs in one turn: the first is being checked, four wait, and five find no room. The
+    // last of the five is one Alice may see, and it is passed over like the rest.
+    const runs = [...Array.from({ length: 9 }, (_, index) => `other-${index}`), "alice-1"];
+    await h.emit(...runs.map((runId) => runStarted(runId)));
+    await h.clock.advance(5000);
+    expect(h.hub.unheard).toBe(5);
+    expect(of(owner.frames, "runs").map((frame) => frame.runId)).toEqual(runs.slice(0, 5));
+    for (const watcher of [alice, owner]) {
+      expect(of(watcher.frames, "session")).toEqual([]);
+      expect(watcher.ended).toEqual([]);
+      expect(watcher.watch.closed).toBe(false);
+    }
+    expect(alice.frames).toEqual([]);
+    expect(alice.state.reads).toBe(0);
+    // The agent registry is one entry and is never the one without room.
+    for (const listener of [...h.listeners.events]) for (const runId of runs) listener(stepStarted(runId));
+    await h.agentChanged();
+    await h.clock.advance(5000);
+    expect(of(owner.frames, "agents").length).toBeGreaterThan(0);
+    // And what comes after the intake has emptied is announced as ever.
+    await h.emit(runStarted("alice-1"));
+    expect(of(alice.frames, "runs", "alice-1")).toHaveLength(1);
+    expect(of(owner.frames, "runs", "alice-1")).toHaveLength(1);
   });
 });
 
