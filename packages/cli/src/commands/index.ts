@@ -139,6 +139,7 @@ import { storeCommand } from "./store.js";
 import { judgeCommand } from "./judge.js";
 import { planCommand } from "./plan.js";
 import { MEMORY_HELP, MEMORY_USAGE, memoryCommand } from "./memory.js";
+import { COORDINATOR_HELP, COORDINATOR_USAGE, coordinatorCommand } from "./coordinator.js";
 import { requireTemplatePack, selectionOverrides } from "./selection.js";
 
 import { readOrreryVersion } from "../version.js";
@@ -634,6 +635,13 @@ export const commands: Record<string, Command> = {
     help: MEMORY_HELP,
     usage: MEMORY_USAGE,
     run: (ctx) => memoryCommand(ctx, daemonAddress(ctx)),
+  },
+
+  coordinator: {
+    help: COORDINATOR_HELP,
+    usage: COORDINATOR_USAGE,
+    run: (ctx) =>
+      coordinatorCommand(ctx, typeof ctx.flags.endpoint === "string" ? ctx.flags.endpoint : daemonAddress(ctx)),
   },
 
   plan: {
@@ -1432,6 +1440,10 @@ async function serveDaemon(ctx: CommandContext, installedPluginRelease?: Install
         items: app.orchestrator.stores.workItems,
       },
       definitionFor: (id, version, stored) => app.orchestrator.definitionFor(id, version, stored),
+      // The workspace reads a coordinator needs (#1882); the daemon pages them only with the
+      // incubating `coordinator` flag on.
+      agents,
+      ...(reads.plans ? { plans: reads.plans } : {}),
       configStatus: () => config.operatorStatus(),
       artifactRun: async (id) => (await app.orchestrator.stores.artifacts.get(id))?.producedBy.runId,
       artifact: (_runId, artifactId, maxBytes) => reads.artifactsGet({ artifactId, maxBytes }),
