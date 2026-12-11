@@ -107,7 +107,9 @@ describe("triggers.list and triggers.get", () => {
     const answer = await call(tokens.owner, "triggers.list");
     expect(answer.ok, JSON.stringify(answer.error)).toBe(true);
     const { triggers } = TriggersListResultSchema.parse(answer.result);
-    expect(triggers.map((t) => t.repositoryName)).toEqual(["acme/gadgets", "acme/widgets"]);
+    // By binding id, whose place never moves; a client sorts by name to show them.
+    expect(triggers.map((t) => t.bindingId)).toEqual(["fb_gadgets", "fb_widgets"]);
+    expect(TriggersListResultSchema.parse(answer.result).nextCursor).toBeUndefined();
     const [gadgets, widgets] = triggers;
     expect(gadgets).toMatchObject({ state: "suspended", reason: "profile-changed", source: { state: "unknown" } });
     expect(triggerAttention(gadgets!)).toEqual({ suspended: true, held: 0, uncertain: 0 });
@@ -116,6 +118,7 @@ describe("triggers.list and triggers.get", () => {
       repositoryId: 7001,
       state: "enabled",
       reviewers: [{ id: 5001, login: "reviewer-one" }],
+      omittedReviewers: 0,
       source: { state: "saturated", reason: "scan-saturated", dropped: 3, saturatedPrs: 1, lastCompleteScanAt: AT },
       events: { baseline: 10, accepted: 4, suppressed: 2, superseded: 1, tombstoned: 0 },
       lanes: { idle: 1, running: 1, held: 1, accumulating: 1, uncertain: 1 },
@@ -133,17 +136,22 @@ describe("triggers.list and triggers.get", () => {
       protectedBranches: ["main", "release/*"],
       limits: { runsPerPr: 1, runsPerRepository: 2, batchesPerPrPerDay: 6, rounds: 3 },
       baseline: { maxPrNumber: 40 },
-      omittedLanes: 0,
+      omittedProtectedBranches: 0,
+      lanesTotal: 5,
     });
-    // Lanes that are not idle come first; the idle one last.
-    expect(trigger.laneViews.map((l) => l.prNumber)).toEqual([42, 43, 44, 45, 41]);
-    const [running, held, accumulating] = trigger.laneViews;
+    expect(trigger.nextLaneCursor).toBeUndefined();
+    // By pull request number, highest first: a lane's place never moves.
+    expect(trigger.laneViews.map((l) => l.prNumber)).toEqual([45, 44, 43, 42, 41]);
+    const [, accumulating, held, running] = trigger.laneViews;
     expect(running!.batches.map((b) => [b.sequence, b.dispatch?.runId])).toEqual([
       [2, "run-2"],
       [1, "run-1"],
     ]);
+    expect(running!.olderBatches).toBe(false);
     expect(running!.batches[0]).toMatchObject({
       events: [{ eventId: "fev_1", kind: "review", nativeId: 900002 }],
+      omittedEvents: 0,
+      omittedEffects: 0,
       dispatch: { operationId: "op-2", admissionId: "adm-2", runId: "run-2" },
     });
     expect(held).toMatchObject({ state: "held", reason: "protected-path" });
@@ -168,6 +176,29 @@ describe("triggers.list and triggers.get", () => {
       await call(tokens.owner, "triggers.get", { bindingId: "fb_widgets" }),
     ]);
     for (const word of NEVER_SHOWN) expect(text).not.toContain(word);
+  });
+
+  it("pages only the lanes asked for: held and uncertain ones, say", async () => {
+    const { call, tokens } = await setup();
+    const answer = await call(tokens.owner, "triggers.get", {
+      bindingId: "fb_widgets",
+      laneStates: ["held", "uncertain"],
+      laneLimit: 1,
+    });
+    const first = TriggersGetResultSchema.parse(answer.result).trigger;
+    expect(first.laneViews.map((l) => [l.prNumber, l.state])).toEqual([[45, "uncertain"]]);
+    expect(first).toMatchObject({ lanesTotal: 2, nextLaneCursor: 45, lanes: { idle: 1, running: 1 } });
+    const rest = TriggersGetResultSchema.parse(
+      (
+        await call(tokens.owner, "triggers.get", {
+          bindingId: "fb_widgets",
+          laneStates: ["held", "uncertain"],
+          laneCursor: first.nextLaneCursor,
+        })
+      ).result,
+    ).trigger;
+    expect(rest.laneViews.map((l) => [l.prNumber, l.state])).toEqual([[43, "held"]]);
+    expect(rest.nextLaneCursor).toBeUndefined();
   });
 
   it("answers an unknown binding as not found", async () => {

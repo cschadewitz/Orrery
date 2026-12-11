@@ -8,6 +8,9 @@ import {
   TriggerEffectViewSchema,
   TriggersGetParamsSchema,
   TriggersSetEnabledParamsSchema,
+  TriggersListParamsSchema,
+  TRIGGER_LANES_MAX,
+  TRIGGERS_LIST_LIMIT_MAX,
   parseNotification,
   triggerAttention,
 } from "../src/index.js";
@@ -22,6 +25,7 @@ const summary = {
   workflowId: "address-feedback",
   agentId: "codex",
   reviewers: [{ id: 5001, login: "reviewer-one" }],
+  omittedReviewers: 0,
   source: { state: "unknown", dropped: 0, saturatedPrs: 0 },
   events: { baseline: 0, accepted: 0, suppressed: 0, superseded: 0, tombstoned: 0 },
   lanes: { idle: 2, held: 1 },
@@ -72,6 +76,26 @@ describe("feedback trigger views", () => {
   it("names a binding by id, strictly", () => {
     expect(TriggersGetParamsSchema.safeParse({ bindingId: "" }).success).toBe(false);
     expect(TriggersGetParamsSchema.safeParse({ bindingId: "fb_1", extra: 1 }).success).toBe(false);
+  });
+
+  it("bounds every page a caller may ask for", () => {
+    expect(TriggersListParamsSchema.safeParse({ limit: TRIGGERS_LIST_LIMIT_MAX }).success).toBe(true);
+    expect(TriggersListParamsSchema.safeParse({ limit: TRIGGERS_LIST_LIMIT_MAX + 1 }).success).toBe(false);
+    expect(TriggersListParamsSchema.safeParse({ cursor: "" }).success).toBe(false);
+    expect(TriggersGetParamsSchema.safeParse({ bindingId: "fb_1", laneLimit: TRIGGER_LANES_MAX + 1 }).success).toBe(
+      false,
+    );
+    expect(TriggersGetParamsSchema.safeParse({ bindingId: "fb_1", laneCursor: 0 }).success).toBe(false);
+    expect(TriggersGetParamsSchema.safeParse({ bindingId: "fb_1", laneStates: [] }).success).toBe(false);
+    expect(TriggersGetParamsSchema.safeParse({ bindingId: "fb_1", laneStates: ["stale"] }).success).toBe(false);
+    expect(
+      TriggersGetParamsSchema.parse({ bindingId: "fb_1", laneStates: ["held", "uncertain"], laneCursor: 42 }),
+    ).toEqual({ bindingId: "fb_1", laneStates: ["held", "uncertain"], laneCursor: 42 });
+  });
+
+  it("says what a view leaves out: a summary without its omitted count does not parse", () => {
+    const { omittedReviewers: _omitted, ...older } = summary;
+    expect(TriggerSummaryViewSchema.safeParse(older).success).toBe(false);
   });
 });
 

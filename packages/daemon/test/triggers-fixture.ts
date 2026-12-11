@@ -315,34 +315,66 @@ export function observation(seq: number, overrides: Partial<FeedbackEvent> = {})
   });
 }
 
-/** An intake source over frozen observations and payloads, with its calls counted. */
+/**
+ * An intake source over frozen observations and payloads, with its calls counted. `hold()` makes
+ * the next payload read wait until released, so a test can revoke a credential, unenroll the
+ * binding or change the observation while the text is being read.
+ */
 export function fakeIntakeSource(input: {
-  bindings: string[];
+  /** Binding id to the repository it watches. */
+  bindings: Record<string, number>;
   events: FeedbackEvent[];
-  payloads: Record<string, IntakePayload>;
+  payloads: Record<string, Omit<IntakePayload, "contentDigest"> & { contentDigest?: string }>;
 }) {
   const records = frozen(structuredClone(input));
+  const bindings = new Map(Object.entries(records.bindings));
+  let events = [...records.events];
   const calls: string[] = [];
+  let held: { entered: () => void; release: Promise<void> } | undefined;
   const source: IntakeReadSource = {
-    async hasBinding(bindingId) {
-      calls.push("hasBinding");
-      return records.bindings.includes(bindingId);
+    async bindingRepository(bindingId) {
+      calls.push("bindingRepository");
+      return bindings.get(bindingId);
     },
     async events(bindingId, page) {
       calls.push("events");
-      return records.events
+      return events
         .filter((e) => e.source.bindingId === bindingId && (page.after === undefined || e.observationSeq > page.after))
         .sort((a, b) => a.observationSeq - b.observationSeq)
         .slice(0, page.limit);
     },
     async event(bindingId, eventId) {
       calls.push("event");
-      return records.events.find((e) => e.source.bindingId === bindingId && e.eventId === eventId);
+      return events.find((e) => e.source.bindingId === bindingId && e.eventId === eventId);
     },
     async payload(event) {
       calls.push("payload");
-      return event.payloadRef === undefined ? undefined : records.payloads[event.payloadRef];
+      const gate = held;
+      held = undefined;
+      if (gate) {
+        gate.entered();
+        await gate.release;
+      }
+      const stored = event.payloadRef === undefined ? undefined : records.payloads[event.payloadRef];
+      return stored ? { contentDigest: event.contentDigest, ...stored } : undefined;
     },
   };
-  return { source, calls };
+  return {
+    source,
+    calls,
+    /** The next payload read waits: `entered` resolves when it starts, `release()` lets it finish. */
+    hold() {
+      let release!: () => void;
+      let entered!: () => void;
+      const started = new Promise<void>((resolve) => (entered = resolve));
+      held = { entered, release: new Promise<void>((resolve) => (release = resolve)) };
+      return { entered: started, release: () => release() };
+    },
+    unbind: (bindingId: string) => bindings.delete(bindingId),
+    rebind: (bindingId: string, repositoryId: number) => bindings.set(bindingId, repositoryId),
+    /** Replace an observation by id, as compaction or a later scan would. */
+    replace: (event: FeedbackEvent) => {
+      events = events.map((e) => (e.eventId === event.eventId ? frozen(structuredClone(event)) : e));
+    },
+  };
 }

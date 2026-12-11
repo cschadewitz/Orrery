@@ -804,15 +804,17 @@ export async function startDaemon(opts: DaemonOptions): Promise<DaemonHandle> {
   if (opts.intakeSource && featureEnabled("feedback-triggers"))
     ctx.intake = intakeModel({
       source: opts.intakeSource,
-      // Feedback text needs `artifacts.read` too, as the caller's credential stands now.
+      // Feedback text needs `triggers.read` and `artifacts.read`, as the caller's credential stands
+      // now: asked before anything is read and again just before the text is answered.
       mayReadPayload: (invocation) => {
         const bound = principalOf(invocation);
         if (!bound) return false;
-        if (auth.mode !== "token") return holds(bound.principal, "artifacts.read");
+        const both = (p: Principal) => holds(p, "triggers.read") && holds(p, "artifacts.read");
+        if (auth.mode !== "token") return both(bound.principal);
         const latest = bound.principal.credentialId
           ? auth.credentials.current(bound.principal.credentialId)
           : undefined;
-        return !!latest?.ok && latest.principal.id === bound.principal.id && holds(latest.principal, "artifacts.read");
+        return !!latest?.ok && latest.principal.id === bound.principal.id && both(latest.principal);
       },
     });
   if (opts.hostResourceSource && identity && auth.mode === "token") {
