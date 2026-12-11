@@ -40,7 +40,12 @@ async function boundaryFor(file: string) {
 }
 
 describe("the dashboard's import boundary", () => {
-  for (const file of ["packages/dashboard/src/Shell.tsx", "packages/dashboard/test/shell.test.tsx"]) {
+  for (const file of [
+    "packages/dashboard/src/Shell.tsx",
+    "packages/dashboard/src/read-packet.ts",
+    "packages/dashboard/src/screens/overview.tsx",
+    "packages/dashboard/test/shell.test.tsx",
+  ]) {
     it(`refuses every other workspace package in ${file}`, async () => {
       const lint = await boundaryFor(file);
       for (const specifier of FORBIDDEN)

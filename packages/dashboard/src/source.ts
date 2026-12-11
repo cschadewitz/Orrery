@@ -1,7 +1,7 @@
 /**
  * Where the dashboard's data comes from (#2008): the daemon that served the page, or, in the dev
  * server's `fixtures` mode, the canned packets in `packages/protocol/fixtures/dashboard-v1/`.
- * The screens (#2009) read through this; the shell only says which it is.
+ * `main.tsx` turns it into the `DashboardClient` the screens (#2009) read through.
  */
 export type DashboardSource =
   { readonly kind: "daemon" } | { readonly kind: "fixtures"; readonly packets: Readonly<Record<string, unknown>> };

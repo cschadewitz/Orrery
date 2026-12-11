@@ -1,0 +1,132 @@
+/**
+ * How the page talks to the daemon that served it (#2009), in the route shape of #2006:
+ *
+ * - `POST /dashboard/api/session` with `{ "credential": "…" }` signs in, once. The daemon answers
+ *   with who the session is and sets an HttpOnly cookie; the page never sees or keeps a token.
+ * - `GET /dashboard/api/session` says who the session is; `401` means there is none.
+ * - `DELETE /dashboard/api/session` signs out.
+ * - `POST /dashboard/api/rpc` carries one request envelope for a `dashboard.*` read.
+ *
+ * Every request is same-origin, carries `X-Orrery-Dashboard: 1` and, with a body, a JSON content
+ * type, as the daemon's cross-site checks require. Nothing is ever put in a URL.
+ *
+ * The answer is a small union the controller acts on, never an exception and never error text
+ * from the daemon: a refusal carries its code only.
+ */
+import type { DashboardMethod } from "@orrery/protocol";
+import { LIMITS } from "./contract.js";
+
+/** Who the session is, as the daemon's sign-in and `GET` answer it. The page reads nothing else. */
+export interface WhoAmI {
+  readonly principal: string;
+}
+
+export type Answer<T> =
+  | { readonly ok: true; readonly value: T }
+  /** No session, or it ended (sign-out, revocation, expiry, a daemon restart). */
+  | { readonly ok: false; readonly kind: "signed-out" }
+  /** The daemon refused this request; `code` is the protocol's fixed word. */
+  | { readonly ok: false; readonly kind: "refused"; readonly code: string }
+  | { readonly ok: false; readonly kind: "rate-limited"; readonly retryAfterMs?: number | undefined }
+  /** The daemon did not answer, or answered with something that is not the dashboard's. */
+  | { readonly ok: false; readonly kind: "offline" };
+
+export interface DashboardClient {
+  whoAmI(): Promise<Answer<WhoAmI>>;
+  signIn(credential: string): Promise<Answer<WhoAmI>>;
+  signOut(): Promise<void>;
+  call(method: DashboardMethod, params: Record<string, unknown>): Promise<Answer<unknown>>;
+}
+
+const API = "/dashboard/api/";
+/** A reply larger than the contract's packet bound, plus room for its envelope, is not read. */
+const MAX_REPLY_BYTES = LIMITS.packetBytes + 1024;
+
+type Fetch = (input: string, init: RequestInit) => Promise<Response>;
+
+const offline = { ok: false, kind: "offline" } as const;
+const signedOut = { ok: false, kind: "signed-out" } as const;
+
+async function body(response: Response): Promise<unknown> {
+  const text = await response.text();
+  if (text.length > MAX_REPLY_BYTES) return undefined;
+  try {
+    return JSON.parse(text) as unknown;
+  } catch {
+    return undefined;
+  }
+}
+
+function who(value: unknown): Answer<WhoAmI> {
+  const principal = (value as { principal?: unknown } | null)?.principal;
+  return typeof principal === "string" && principal ? { ok: true, value: { principal } } : offline;
+}
+
+function retryAfter(response: Response): number | undefined {
+  const seconds = Number(response.headers.get("retry-after"));
+  return Number.isFinite(seconds) && seconds > 0 ? seconds * 1000 : undefined;
+}
+
+/** The client for the daemon that served this page. `fetcher` is for tests. */
+export function daemonClient(fetcher: Fetch = (input, init) => fetch(input, init)): DashboardClient {
+  let id = 0;
+  const send = async (path: string, method: string, payload?: unknown): Promise<Response | undefined> => {
+    try {
+      return await fetcher(`${API}${path}`, {
+        method,
+        credentials: "same-origin",
+        cache: "no-store",
+        redirect: "error",
+        referrerPolicy: "no-referrer",
+        headers: {
+          "x-orrery-dashboard": "1",
+          ...(payload === undefined ? {} : { "content-type": "application/json" }),
+        },
+        ...(payload === undefined ? {} : { body: JSON.stringify(payload) }),
+      });
+    } catch {
+      return undefined;
+    }
+  };
+  const refusal = (response: Response): Answer<never> => {
+    if (response.status === 401) return signedOut;
+    if (response.status === 429) return { ok: false, kind: "rate-limited", retryAfterMs: retryAfter(response) };
+    if (response.status === 403) return { ok: false, kind: "refused", code: "AUTH_FORBIDDEN" };
+    return offline;
+  };
+
+  return {
+    async whoAmI() {
+      const response = await send("session", "GET");
+      if (!response) return offline;
+      return response.ok ? who(await body(response)) : refusal(response);
+    },
+    async signIn(credential) {
+      const response = await send("session", "POST", { credential });
+      if (!response) return offline;
+      if (response.ok) return who(await body(response));
+      // A refused credential is a refusal, not a session that ended.
+      return response.status === 401 ? { ok: false, kind: "refused", code: "AUTH_INVALID" } : refusal(response);
+    },
+    async signOut() {
+      await send("session", "DELETE");
+    },
+    async call(method, params) {
+      const response = await send("rpc", "POST", { kind: "request", id: ++id, method, params });
+      if (!response) return offline;
+      if (!response.ok) return refusal(response);
+      const envelope = (await body(response)) as {
+        kind?: unknown;
+        ok?: unknown;
+        result?: unknown;
+        error?: { code?: unknown };
+      } | null;
+      if (envelope?.kind !== "response") return offline;
+      if (envelope.ok === true) return { ok: true, value: envelope.result };
+      const code = typeof envelope.error?.code === "string" ? envelope.error.code : "UNKNOWN";
+      if (code === "RATE_LIMITED") return { ok: false, kind: "rate-limited" };
+      if (code === "AUTH_REQUIRED" || code === "AUTH_INVALID") return signedOut;
+      return { ok: false, kind: "refused", code };
+    },
+  };
+}
