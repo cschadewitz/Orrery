@@ -608,12 +608,12 @@ export async function seedCoordinatorThread(
   const seededId = `thr_01${Array.from({ length: 24 }, () => crockford[Math.floor(Math.random() * 32)]).join("")}`;
   const title = "Why did the nightly regression fail?";
   const person = { kind: "person", principal: opened.thread.owner };
-  const agent = { kind: "agent" };
+  const agent = { kind: "agent", sessionId: "ses_smoke" };
   const digest = `sha256:${"0".repeat(64)}`;
   const events = [
     { type: "thread.opened", origin: person, payload: { threadId: seededId, owner: opened.thread.owner, title } },
     { type: "message.user", origin: person, payload: { text: "Why did the nightly regression suite fail?" } },
-    { type: "turn.started", origin: { kind: "daemon" }, payload: { turnId: "turn_smoke", cause: "message" } },
+    { type: "turn.started", origin: { kind: "daemon" }, payload: { turnId: "turn_smoke", cause: "message", sessionId: "ses_smoke" } },
     {
       type: "tool.called",
       origin: agent,
