@@ -13,24 +13,36 @@
  * A person's own views (2.141):
  * - `ui.views.list` and `ui.views.get` (`ui.read`): the caller's views, and one revision's spec
  *   with the view's history.
- * - `ui.views.save` (`ui.write`): a new view, or a new revision of one. A save never changes
+ * - `ui.views.save` (`ui.propose`): a new view, or a new revision of one. A save never changes
  *   which revision the person sees.
  * - `ui.views.activate`, `ui.views.pin`, `ui.views.unpin`, `ui.views.rename`, `ui.views.delete`
- *   (`ui.write`): the person's own choices.
+ *   (`ui.manage`): the person's own choices.
+ *
+ * Proposing and keeping are different grants (`UI_METHOD_GRANTS`, ADR 0016 "Authority"). A
+ * caller that holds `ui.read` and `ui.propose` and not `ui.manage` can add a draft or a revision
+ * and can do nothing else to a view: the daemon's guard refuses the rest. The daemon records a
+ * revision as a `person`'s only when the call it verified holds `ui.manage` and came from the
+ * person's own client, and as an `agent`'s otherwise. No params say who wrote a revision or how
+ * it arrived, and the strict params refuse a key that tries.
  *
  * A view belongs to the principal whose credential saved it. No params name an owner, and a view
  * that is another principal's answers exactly as one that does not exist: `UI_VIEW_INVALID`
  * with `details.reason: "missing"`.
  *
  * A view's data (2.142, #1968):
- * - `ui.data.query` (`ui.read`): the bindings of one stored revision of the caller's own view,
- *   each read as the caller. Declared in agent-ui-data.ts beside the shapes it answers.
+ * - `ui.data.query` (`ui.data.read`): the bindings of one stored revision of the caller's own
+ *   view, each read as the caller. Declared in agent-ui-data.ts beside the shapes it answers.
+ *   The grant is the viewer's and not the designer's: a caller that holds `ui.read` (the
+ *   catalog, the validator, specs) without it is refused the method itself, so a proposer's
+ *   credential never has a view resolved for it.
  *
  * A person's comments on a view (2.143, #1972):
  * - `ui.feedback.list` (`ui.read`): the comments on one of the caller's own views, each anchored
  *   to the revision it was written on and optionally to one of that revision's components.
- * - `ui.feedback.add` and `ui.feedback.resolve` (`ui.write`): the person's own acts. A comment is
- *   always recorded as the person's; no tool surface writes or resolves one.
+ * - `ui.feedback.add` and `ui.feedback.resolve` (`ui.manage`): the person's own acts, under the
+ *   same grant as their decisions about a view. The daemon refuses both to a caller that may
+ *   only propose, at its guard and again in the service, so a comment is a person's because of
+ *   the call it came through: a proposer reads the comments and can write or resolve none.
  * - `ui.views.save` may name the open comments a revision addresses (`addresses`). That marks
  *   each "addressed in revision n" and resolves nothing: the person resolves a comment, or leaves
  *   it open.
@@ -113,18 +125,22 @@ export const UI_DATA_QUERY_REFUSALS = ["missing", "revision-missing", "spec", "b
 export type UiDataQueryRefusalReason = (typeof UI_DATA_QUERY_REFUSALS)[number];
 /** Reading the comments on a view (2.143, #1972): listed by a daemon that keeps views. */
 export const UI_FEEDBACK_READ_METHODS = [UI_FEEDBACK_LIST_METHOD] as const;
-/** Writing and resolving a comment (2.143, #1972): the person's own acts. */
+/** Writing and resolving a comment (2.143, #1972): the person's own acts, never a proposer's. */
 export const UI_FEEDBACK_WRITE_METHODS = [UI_FEEDBACK_ADD_METHOD, UI_FEEDBACK_RESOLVE_METHOD] as const;
-/** Every `ui.*` method that needs `ui.read`. */
+/** Every `ui.*` method that writes nothing: what a `--read-only` daemon lists. */
 export const UI_READ_METHODS = [
   ...UI_CATALOG_METHODS,
   ...UI_VIEW_READ_METHODS,
   ...UI_DATA_METHODS,
   ...UI_FEEDBACK_READ_METHODS,
 ] as const;
-/** Every `ui.*` method that needs `ui.write` (2.141, 2.143). A `--read-only` daemon lists none. */
-export const UI_WRITE_METHODS = [
-  UI_VIEWS_SAVE_METHOD,
+/** The one way a draft or a revision is added (2.141): what a proposer may call. */
+export const UI_PROPOSE_METHODS = [UI_VIEWS_SAVE_METHOD] as const;
+/**
+ * The person's own decisions about a view (2.141) and their own words on it (2.143): never a
+ * proposer's to call.
+ */
+export const UI_MANAGE_METHODS = [
   UI_VIEWS_ACTIVATE_METHOD,
   UI_VIEWS_PIN_METHOD,
   UI_VIEWS_UNPIN_METHOD,
@@ -132,8 +148,39 @@ export const UI_WRITE_METHODS = [
   UI_VIEWS_DELETE_METHOD,
   ...UI_FEEDBACK_WRITE_METHODS,
 ] as const;
+/** Every `ui.*` method that writes (2.141, 2.143). A `--read-only` daemon lists none. */
+export const UI_WRITE_METHODS = [...UI_PROPOSE_METHODS, ...UI_MANAGE_METHODS] as const;
 /** Every `ui.*` method this protocol version declares. */
 export const UI_METHODS = [...UI_READ_METHODS, ...UI_WRITE_METHODS] as const;
+
+/**
+ * The grant each `ui.*` method needs, which the daemon's guard checks on every call (ADR 0016,
+ * "Authority"). The line between proposing and keeping is this table, not a tool list:
+ * - `ui.read`: the registries, the validator and the caller's own views as specs and history,
+ *   with the person's comments on them (2.143). Never a row of data.
+ * - `ui.propose`: add a draft or a revision, which may name the open comments it addresses.
+ * - `ui.manage`: which revision the person sees, what is kept, renamed and deleted, and the
+ *   person's own comments: writing one and resolving one (2.143).
+ * - `ui.data.read` (2.142): have a stored revision's bindings resolved. The viewer's grant; each
+ *   binding is then checked again under its own source's grant and scope.
+ *
+ * The daemon's operation inventory is held equal to this by a test.
+ */
+export const UI_METHOD_GRANTS = {
+  "ui.read": [...UI_CATALOG_METHODS, ...UI_VIEW_READ_METHODS, ...UI_FEEDBACK_READ_METHODS],
+  "ui.propose": UI_PROPOSE_METHODS,
+  "ui.manage": UI_MANAGE_METHODS,
+  "ui.data.read": UI_DATA_METHODS,
+} as const satisfies Record<string, readonly string[]>;
+export type UiGrant = keyof typeof UI_METHOD_GRANTS;
+/** Every grant of agent-designed UI. The owner preset holds them all while the flag is on. */
+export const UI_GRANTS = Object.keys(UI_METHOD_GRANTS) as UiGrant[];
+/**
+ * What a proposer holds, and all it holds of these grants: an outside agent's credential, or
+ * the coordinator's gateway. It reaches no `ui.manage` method and no `ui.data.read` method
+ * through any route: it can read a view's spec and never what the view shows.
+ */
+export const UI_PROPOSER_GRANTS = ["ui.read", "ui.propose"] as const satisfies readonly UiGrant[];
 
 /** A view spec as it travels: a JSON object the receiver validates before use. */
 export const UiSpecJsonSchema = z.record(z.string(), z.unknown());
@@ -395,8 +442,10 @@ export const UiViewRevisionInfoSchema = z.object({
   /** `sha256:` and the hex digest of the spec's canonical JSON. Two revisions with one digest are one spec. */
   digest: UiSpecDigestSchema,
   /**
-   * Who saved it, as the daemon recorded it from the authenticated call: `person` for a person's
-   * own client, `agent` for a tool surface acting for them.
+   * Who saved it, as the daemon recorded it from the call it verified, never from the request:
+   * `person` when the credential holds `ui.manage` and the call came from the person's own
+   * client, `agent` for every other save (a proposer's credential, the coordinator's gateway).
+   * `credentialId` names the credential the save came through.
    */
   author: UiViewAuthorSchema,
   at: z.string(),
@@ -490,6 +539,10 @@ export type UiViewsGetResult = z.infer<typeof UiViewsGetResultSchema>;
  * From 2.143 a new revision may name the open comments it addresses (`addresses`). Each is then
  * marked `addressedIn` this revision and stays open: only the person resolves a comment. One
  * that is not an open comment of this view refuses the whole save (`feedback-missing`).
+ *
+ * Nothing here says who is saving or by what route. The daemon reads that from the call it
+ * verified (the credential, its grants, the transport), and these strict params refuse any key
+ * that would claim it.
  */
 export const UiViewsSaveParamsSchema = z
   .strictObject({
@@ -505,12 +558,6 @@ export const UiViewsSaveParamsSchema = z
       .max(UI_VIEW_QUOTAS.addresses)
       .refine((ids) => new Set(ids).size === ids.length, { message: "a revision addresses a comment once" })
       .optional(),
-    /**
-     * Set to `tool` by a tool surface (an agent's tool call made for the person): the revision
-     * is recorded as agent-authored. A tool surface's own adapter sets it, never the model. It
-     * can only lower what the record claims: absent, the revision is recorded as the person's.
-     */
-    surface: z.literal("tool").optional(),
   })
   .refine((params) => (params.viewId === undefined) === (params.expectedRevision === undefined), {
     message: "give viewId and expectedRevision together to add a revision, or neither to create a view",
@@ -591,7 +638,10 @@ export const UiViewFeedbackItemSchema = z.object({
   /** The component it points at, by node id in that revision's spec; the whole view when absent. */
   nodeId: z.string().optional(),
   text: z.string(),
-  /** Who wrote it, as the daemon recorded it from the authenticated call: always a `person`. */
+  /**
+   * Who wrote it, as the daemon recorded it from the call it verified: always a `person`, with
+   * the credential id, because only a call with the person's own authority writes one.
+   */
   author: UiViewAuthorSchema,
   at: z.string(),
   /** The latest revision that said it addresses this comment. It is still open. */

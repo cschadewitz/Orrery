@@ -16,6 +16,7 @@ import {
   reduceUiView,
   sealUiSpec,
   UI_VIEW_LIMITS,
+  UiViewAuthorSchema,
   UiViewEventSchema,
   UiViewIdSchema,
   uiSpecDigest,
@@ -168,6 +169,22 @@ describe("reduceUiView", () => {
     expect(journal.view.revisions).toHaveLength(1);
     expect(journal.view.revisions[0]).toMatchObject({ number: 1, author: agent, addresses: [] });
     expect(journal.view.createdAt).toBe(journal.events[0]!.at);
+  });
+
+  it("keeps the credential an event came through, and it changes nothing an author may do", () => {
+    const proposer: UiViewAuthor = { kind: "agent", principal: "casey", credentialId: "cred_proposer1" };
+    const owner: UiViewAuthor = { kind: "person", principal: "casey", credentialId: "cred_owner001" };
+    const journal = new Journal().create(proposer);
+    journal.revise(proposer);
+    journal.add({ type: "view.activated", author: owner, payload: { revision: 2 } });
+    expect(journal.view.revisions.map((revision) => revision.author)).toEqual([proposer, proposer]);
+    expect(reduceUiView(journal.events)).toEqual(journal.state);
+    // An agent's event is an agent's whichever credential it names: it still cannot keep.
+    expect(() =>
+      journal.add({ type: "view.pinned", author: { ...proposer, credentialId: "cred_owner001" }, payload: {} }),
+    ).toThrow();
+    // An id is one bounded token, like every other id the journal holds.
+    expect(UiViewAuthorSchema.safeParse({ ...owner, credentialId: "two words" }).success).toBe(false);
   });
 
   it("replays to the state it had, whole or in batches, and never changes a state it was given", () => {
