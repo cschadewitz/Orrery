@@ -36,7 +36,7 @@ import { ReadModel } from "../src/read-model.js";
 import { ControlModel } from "../src/control.js";
 import { daemonExecutionRuntime } from "../src/execution-runtime.js";
 import { startDaemon } from "../src/server.js";
-import { CoordinatorGateway } from "../src/coordinator/gateway.js";
+import { CoordinatorDispatchLapsed, CoordinatorGateway } from "../src/coordinator/gateway.js";
 import { coordinatorToRecord } from "../src/coordinator/admit-field.js";
 import { OperatorReadModel } from "../src/operator-read-model.js";
 
@@ -456,7 +456,9 @@ describe("the admit field's checks (#1893)", () => {
       },
       approvals: () => ({ read: "allow", run: "ask" }),
       mayAct: () => true,
-      execute: async (_approver, method, params) => {
+      execute: async (_approver, method, params, _via, due) => {
+        // As the guarded table does (#1885): the approval's deadline is asked before the handler.
+        if (!due()) throw new CoordinatorDispatchLapsed();
         made.push({ method, params });
         return {
           state: "resolved",
@@ -474,12 +476,13 @@ describe("the admit field's checks (#1893)", () => {
       expectedConfigGeneration: "gen",
       vars: {},
     };
-    const first = await gateway.execute(approver, "start_workflow", { command }, via);
+    const due = () => true;
+    const first = await gateway.execute(approver, "start_workflow", { command }, via, due);
     expect(first.made, JSON.stringify(first)).toBe(true);
     expect(made[0]!.params).toEqual({ target, command, retry: { idempotencyKey: "coordinator:act_1" } });
     fields = ["origin", "coordinator"];
-    await gateway.execute(approver, "start_workflow", { command }, via);
-    await gateway.execute(approver, "start_workflow", { command }, via);
+    await gateway.execute(approver, "start_workflow", { command }, via, due);
+    await gateway.execute(approver, "start_workflow", { command }, via, due);
     expect(made[1]!.params).toEqual({
       target,
       command: { ...command, coordinator: own },
@@ -487,5 +490,18 @@ describe("the admit field's checks (#1893)", () => {
     });
     // A retry of the same action sends exactly the same call, so admission replays it.
     expect(made[2]!.params).toEqual(made[1]!.params);
+    // An approval that lapsed before the dispatch admits nothing (#1885).
+    expect(await gateway.execute(approver, "start_workflow", { command }, via, () => false)).toMatchObject({
+      outcome: "failed",
+      made: false,
+      code: "lapsed",
+    });
+    let asked = 0;
+    expect(await gateway.execute(approver, "start_workflow", { command }, via, () => ++asked < 2)).toMatchObject({
+      outcome: "failed",
+      made: false,
+      code: "lapsed",
+    });
+    expect(made).toHaveLength(3);
   });
 });
