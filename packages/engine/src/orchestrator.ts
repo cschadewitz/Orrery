@@ -610,6 +610,31 @@ export interface StepFork {
 /** A memory tool's opt-in was turned off while its write waited: nothing was written. */
 class MemoryToolOff extends Error {}
 
+/**
+ * What a caller of `Orchestrator.answer` adds under the run's lease (#474): a check that runs
+ * after the engine's own and before `human.answered` is appended, and the retry journal
+ * operation recorded on that event so a retried command can find its own answer.
+ */
+export interface AnswerGuard {
+  commandId?: string | undefined;
+  beforeAnswer?: ((request: HumanInputRequest, state: RunState) => Promise<void>) | undefined;
+}
+
+/**
+ * What a caller of `Orchestrator.cancel` adds (#474): a check of its current authority at the
+ * mutation boundary, and the retry journal operation recorded on the run's `run.cancelled` so
+ * a retried command can find its own cancellation. Applies to the named run only, never to the
+ * children a cancel reaches.
+ */
+export interface CancelGuard {
+  commandId?: string | undefined;
+  /**
+   * Runs immediately before the cancellation takes effect: under the run's lease before
+   * `run.cancelled` is appended for a parked run, and before the abort of a run driven here.
+   */
+  beforeCancel?: (() => Promise<void>) | undefined;
+}
+
 export class Orchestrator {
   runtimeActivity?: ExecutionActivity;
   get attachedExecutionCount(): number {
@@ -1071,7 +1096,13 @@ export class Orchestrator {
     if (!rc) return this.getState(runId);
     if (!rc.abort.signal.aborted || rc.leaseLost || isTerminal(rc.state)) return rc.publicState();
     try {
-      await this.cancel(runId, String(rc.abort.signal.reason ?? "cancelled"), rc.cancelActor);
+      // The winning cancel's own check already ran before its abort; only its correlation goes on.
+      await this.cancel(
+        runId,
+        String(rc.abort.signal.reason ?? "cancelled"),
+        rc.cancelActor,
+        rc.cancelCommandId ? { commandId: rc.cancelCommandId } : undefined,
+      );
     } catch (e) {
       // Taken by another interpreter in between: it is that one's run to close now.
       rc.logger.warn("could not close a run cancelled while it was parking", { error: describeError(e) });
@@ -1257,12 +1288,18 @@ export class Orchestrator {
     }
   }
 
-  async cancel(runId: string, reason?: string, actor?: MutationActor): Promise<void> {
+  async cancel(runId: string, reason?: string, actor?: MutationActor, guard?: CancelGuard): Promise<void> {
     const rc = this.live.get(runId);
     if (rc) {
       // AbortController keeps the first reason; retain the same winning actor as well.
       if (rc.abort.signal.aborted) return;
+      if (guard?.beforeCancel) {
+        await guard.beforeCancel();
+        // The context may have moved on while the check was awaited: start again from it.
+        if (this.live.get(runId) !== rc || rc.abort.signal.aborted) return this.cancel(runId, reason, actor, guard);
+      }
       rc.cancelActor = actor;
+      rc.cancelCommandId = guard?.commandId;
       rc.abort.abort(reason ?? "cancelled");
       for (const s of Object.values(rc.state.steps)) for (const c of s.childRunIds) await this.cancel(c, reason, actor);
     } else {
@@ -1291,12 +1328,18 @@ export class Orchestrator {
           const events = await executionEvents(await this.stores.events.read(runId), this.stores.execution);
           const fresh = reduceRun(events);
           if (isTerminal(fresh)) return;
+          // The caller's last word under the run's lease, before anything of this run is written.
+          await guard?.beforeCancel?.();
           for (const s of openSteps(fresh))
             await this.stores.events.append({ type: "step.cancelled", runId, payload: { stepRunId: s.id } });
           await this.stores.events.append({
             type: "run.cancelled",
             runId,
-            payload: { ...(reason ? { reason } : {}), ...(actor ? { actor } : {}) },
+            payload: {
+              ...(reason ? { reason } : {}),
+              ...(actor ? { actor } : {}),
+              ...(guard?.commandId ? { commandId: guard.commandId } : {}),
+            },
           });
         });
       } finally {
@@ -1432,6 +1475,7 @@ export class Orchestrator {
     note?: string,
     afterAnswer?: (request: HumanInputRequest, state: RunState) => Promise<void>,
     actor?: MutationActor,
+    guard?: AnswerGuard,
   ): Promise<HumanInputRequest> {
     const candidate = (runId ? pendingHumanInputs(await this.getState(runId)) : await this.pendingInputs()).find(
       (h) => h.id === requestId,
@@ -1443,7 +1487,7 @@ export class Orchestrator {
     if (!ownsLease(lease, holder)) throw new OrreryError("RUN_LEASED", `run ${candidate.runId} is being modified`);
     try {
       return await this.stores.leases.withOwnership(lease, () =>
-        this.answerOwned(requestId, answer, candidate.runId, note, afterAnswer, actor),
+        this.answerOwned(requestId, answer, candidate.runId, note, afterAnswer, actor, guard),
       );
     } finally {
       await this.stores.leases.release(lease);
@@ -1457,6 +1501,7 @@ export class Orchestrator {
     note?: string,
     afterAnswer?: (request: HumanInputRequest, state: RunState) => Promise<void>,
     actor?: MutationActor,
+    guard?: AnswerGuard,
   ): Promise<HumanInputRequest> {
     // Read the durable log under ownership; a cached paused context may precede another answer.
     const events = await executionEvents(await this.stores.events.read(runId), this.stores.execution);
@@ -1503,6 +1548,9 @@ export class Orchestrator {
         },
       );
     }
+    // Under the run's lease, after every check of its own and before the append: the caller's
+    // last word on the exact request it showed and its current authority (#474).
+    await guard?.beforeAnswer?.(request, state);
     await this.stores.events.append({
       type: "human.answered",
       runId: request.runId,
@@ -1514,6 +1562,7 @@ export class Orchestrator {
         answer,
         ...(note ? { note } : {}),
         ...(actor ? { actor } : {}),
+        ...(guard?.commandId ? { commandId: guard.commandId } : {}),
       },
     });
     const accepted = { ...request, answer };
@@ -2497,7 +2546,11 @@ export class Orchestrator {
         for (const s of openSteps(rc.state)) await rc.emit({ type: "step.cancelled", payload: { stepRunId: s.id } });
         await rc.emit({
           type: "run.cancelled",
-          payload: { reason: err.message, ...(rc.cancelActor ? { actor: rc.cancelActor } : {}) },
+          payload: {
+            reason: err.message,
+            ...(rc.cancelActor ? { actor: rc.cancelActor } : {}),
+            ...(rc.cancelCommandId ? { commandId: rc.cancelCommandId } : {}),
+          },
         });
       } else {
         log.error("run failed", { error: err });
