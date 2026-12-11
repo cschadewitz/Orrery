@@ -247,16 +247,13 @@ export class GitHubReadClient {
     return pullRequest(await this.one(path, PullRequestWire, signal));
   }
 
-  /** Open pull requests, newest first. */
+  /**
+   * Open pull requests, newest first: GitHub's default order for this list (created, descending),
+   * so no `sort` or `direction` is sent.
+   */
   openPullRequests(repositoryId: number, options?: GitHubListOptions): Promise<GitHubList<GitHubPullRequest>> {
     const path = `/repositories/${this.id(repositoryId)}/pulls`;
-    return this.list(
-      path,
-      { state: "open", sort: "created", direction: "desc" },
-      PullRequestWire,
-      pullRequest,
-      options,
-    );
+    return this.list(path, { state: "open" }, PullRequestWire, pullRequest, options);
   }
 
   /**
@@ -281,14 +278,14 @@ export class GitHubReadClient {
     return this.list(path, {}, ReviewWire, review, options);
   }
 
-  /** Inline review comments, oldest first. */
+  /** Inline review comments, oldest first: GitHub's default order for this list. */
   reviewComments(
     repositoryId: number,
     number: number,
     options?: GitHubListOptions,
   ): Promise<GitHubList<GitHubReviewComment>> {
     const path = `/repositories/${this.id(repositoryId)}/pulls/${this.id(number)}/comments`;
-    return this.list(path, { sort: "created", direction: "asc" }, ReviewCommentWire, reviewComment, options);
+    return this.list(path, {}, ReviewCommentWire, reviewComment, options);
   }
 
   /** Conversation comments on the pull request, oldest first. */
