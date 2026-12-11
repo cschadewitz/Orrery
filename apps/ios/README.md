@@ -109,7 +109,8 @@ apps/ios/
 - **OrreryPush** (#475) reads a notification against the one template the daemon sends
   (`MobilePushPayloadSchema` in `packages/protocol/src/mobile-push.ts`): every member it names
   with exactly its value or shape, other members ignored, nothing from it shown. iOS words the
-  alert from `App/en.lproj/Localizable.stringsdict` (`ATTENTION_WAITING`, plural). A tap is
+  alert from `App/en.lproj/Localizable.strings` (`ATTENTION_WAITING`, the count as its `%@`; iOS
+  applies no `.stringsdict` plural rules to a remote alert, so the words suit any count). A tap is
   untrusted: whatever its hint `h`, it opens Attention after at most one authenticated
   `mobile.attention` read (`SessionDriver.attentionAlertTapped`), and none when a read is due,
   in flight or under two seconds old. The hint is never sent, shown or logged. The badge is the
@@ -191,8 +192,8 @@ XcodeGen, generates the project and runs `xcodebuild test` on a pinned simulator
   is proven by the largest-size launch instead.
 - Then the attention alert: a second step boots the same simulator, sends
   `Push/attention-waiting.apns` with `xcrun simctl push` every two seconds, and runs
-  `PushNotificationTests` alone (skipped elsewhere): the alert reads "3 things wait for you in
-  Orrery", shows no hint, and a tap opens Attention from Runs.
+  `PushNotificationTests` alone (skipped elsewhere): the alert reads "Waiting in Orrery: 3",
+  shows neither the key nor the hint, and a tap opens Attention from Runs.
 
 Run that workflow by hand with `record` checked to export every screenshot from the result
 bundle and upload them as the `ios-snapshots-…` artifact. The screenshots are references for

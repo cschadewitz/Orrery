@@ -9,7 +9,8 @@
 // Every member the template names must be there with exactly its value or shape; members it does
 // not name (a `sound`, an APNs `mutable-content`, a key a newer daemon adds) are ignored. Nothing
 // read here is ever shown: iOS draws the alert from the app's own strings (ATTENTION_WAITING in
-// Localizable.stringsdict), and the app shows only what an authenticated `mobile.attention` read
+// Localizable.strings, never a .stringsdict, whose plural rules iOS does not apply to a remote
+// alert), and the app shows only what an authenticated `mobile.attention` read
 // returns. The hint is an opaque id that selects nothing on its own.
 
 import Foundation

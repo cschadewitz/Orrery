@@ -313,24 +313,31 @@ final class AlertsStepTests: XCTestCase {
         XCTAssertEqual(AlertsStep.next(.refused, askedBefore: false), .nothing)
     }
 
-    /// iOS draws the alert from this entry: one key, plural words, the count and nothing else.
-    func testTheAlertWordsArePluralAndPlain() throws {
+    /// iOS draws a remote alert from Localizable.strings, filling loc-args into `%@` only: it applies
+    /// no .stringsdict plural rules (a plural entry was drawn as "@things@"). So the key lives in
+    /// Localizable.strings, its words suit any count, and no .stringsdict shadows it.
+    func testTheAlertWordsArePlainAndTakeOnlyTheCount() throws {
         let root = URL(fileURLWithPath: #filePath)
             .deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
-        let url = root.appendingPathComponent("App/en.lproj/Localizable.stringsdict")
+        let lproj = root.appendingPathComponent("App/en.lproj")
         let plist = try XCTUnwrap(
-            PropertyListSerialization.propertyList(from: Data(contentsOf: url), options: [], format: nil) as? [String: Any])
+            PropertyListSerialization.propertyList(
+                from: Data(contentsOf: lproj.appendingPathComponent("Localizable.strings")), options: [], format: nil)
+                as? [String: String])
         XCTAssertEqual(Array(plist.keys), [AttentionAlertTemplate.locKey])
-        let entry = try XCTUnwrap(plist[AttentionAlertTemplate.locKey] as? [String: Any])
-        XCTAssertEqual(entry["NSStringLocalizedFormatKey"] as? String, "%#@things@")
-        let things = try XCTUnwrap(entry["things"] as? [String: String])
-        XCTAssertEqual(things["NSStringFormatSpecTypeKey"], "NSStringPluralRuleType")
-        XCTAssertEqual(String(format: things["one"]!, 1), "1 thing waits for you in Orrery")
-        XCTAssertEqual(String(format: things["other"]!, 3), "3 things wait for you in Orrery")
-        for words in [things["zero"], things["one"], things["other"]].compactMap({ $0 }) {
-            XCTAssertFalse(words.contains("!"))
+        let words = try XCTUnwrap(plist[AttentionAlertTemplate.locKey])
+        XCTAssertEqual(words, "Waiting in Orrery: %@")
+        XCTAssertEqual(words.components(separatedBy: "%").count, 2, "exactly one placeholder")
+        for count in ["0", "1", "3", "999999"] {
+            XCTAssertEqual(words.replacingOccurrences(of: "%@", with: count), "Waiting in Orrery: \(count)")
         }
-        let strings = try String(contentsOf: root.appendingPathComponent("App/en.lproj/Localizable.strings"), encoding: .utf8)
-        XCTAssertTrue(strings.contains("\"ATTENTION_WAITING\" = \"Waiting in Orrery: %@\";"))
+        XCTAssertFalse(words.contains("!"))
+        let stringsdicts = try FileManager.default.contentsOfDirectory(atPath: lproj.path).filter { $0.hasSuffix(".stringsdict") }
+        for name in stringsdicts {
+            let dict = try XCTUnwrap(
+                PropertyListSerialization.propertyList(
+                    from: Data(contentsOf: lproj.appendingPathComponent(name)), options: [], format: nil) as? [String: Any])
+            XCTAssertNil(dict[AttentionAlertTemplate.locKey], "\(name) would shadow the alert words with rules iOS does not apply")
+        }
     }
 }

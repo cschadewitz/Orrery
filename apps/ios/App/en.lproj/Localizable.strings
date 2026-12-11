@@ -1,2 +1,2 @@
-/* The attention alert when the plural rules in Localizable.stringsdict are not applied. The argument is the waiting count. */
+/* The words of the one attention alert (#475). The daemon sends only the key ATTENTION_WAITING and the waiting count as its one argument (packages/protocol/src/mobile-push.ts); iOS draws the alert from this entry, so no text from the payload but the count is ever shown. iOS fills a remote alert's loc-args into %@ only and does not apply .stringsdict plural rules to it (a plural entry was drawn as "@things@"), so the words read the same for any count and there is deliberately no ATTENTION_WAITING entry in a Localizable.stringsdict, which would shadow this one. */
 "ATTENTION_WAITING" = "Waiting in Orrery: %@";

@@ -3,15 +3,16 @@
 // and sets ORRERY_SIMCTL_PUSH (as TEST_RUNNER_ORRERY_SIMCTL_PUSH); without it the test is skipped,
 // so the ordinary test step never waits for an alert nobody sends.
 //
-// It checks that the alert is drawn from the app's own strings (the plural entry for 3 in
-// Localizable.stringsdict), that nothing from the payload but the count shows, and that tapping it
-// opens Attention from another tab.
+// It checks that the alert is drawn from the app's own strings (ATTENTION_WAITING in
+// Localizable.strings with the count 3), that nothing from the payload but the count shows, and
+// that tapping it opens Attention from another tab. iOS applies no .stringsdict plural rules to a
+// remote alert: a plural entry was drawn as "@things@", which this test caught.
 
 import XCTest
 
 @MainActor
 final class PushNotificationTests: XCTestCase {
-    static let words = "3 things wait for you in Orrery"
+    static let words = "Waiting in Orrery: 3"
     /// The payload's hint id, which must never be shown.
     static let hint = "c3ludGhldGljLWhpbnQtMQ"
 
@@ -37,6 +38,7 @@ final class PushNotificationTests: XCTestCase {
         XCTAssertTrue(banner.waitForExistence(timeout: 90), "no alert with the localized words appeared")
         XCTAssertFalse(banner.label.contains(Self.hint), "the hint id was shown")
         XCTAssertFalse(banner.label.contains("ATTENTION_WAITING"), "the key was shown instead of its words")
+        XCTAssertFalse(banner.label.contains("@"), "a format placeholder was shown instead of the count")
 
         banner.tap()
         XCTAssertTrue(app.wait(for: .runningForeground, timeout: 15))
