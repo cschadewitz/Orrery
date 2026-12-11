@@ -171,7 +171,7 @@ export function applyUiViewEvent(state: UiViewState, event: UiViewEvent): UiView
     return { ...state, nextSeq };
   }
 
-  /** The owner's own event, by a person or through a tool surface. */
+  /** The owner's own event, written for the person or for an agent that proposes for them. */
   const ownedBy = (owner: string, kinds: readonly UiViewAuthor["kind"][], what: string) => {
     if (!kinds.includes(author.kind)) refuse("author", `only ${what}`);
     if (author.kind !== "system" && author.principal !== owner)

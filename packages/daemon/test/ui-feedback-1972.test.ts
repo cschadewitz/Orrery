@@ -17,6 +17,8 @@ import {
   UI_FEEDBACK_READ_METHODS,
   UI_FEEDBACK_REFUSALS,
   UI_FEEDBACK_WRITE_METHODS,
+  UI_METHOD_GRANTS,
+  UI_PROPOSER_GRANTS,
   UI_VIEW_QUOTAS,
   UiFeedbackListResultSchema,
   UiFeedbackResultSchema,
@@ -32,8 +34,11 @@ import {
   MemoryAuditSink,
   OPERATIONS,
   OwnershipStore,
+  UI_PROPOSER_PERMISSIONS,
   orchestratorResolver,
+  type Permission,
 } from "../src/auth/index.js";
+import type { UiCaller } from "../src/ui/index.js";
 import { emptyFixture } from "./fixture.js";
 
 type Answer = {
@@ -55,6 +60,8 @@ const NOTE = {
 };
 const NEVER_VIEW = "view_01HZZZZZZZZZZZZZZZZZZZZZZZ";
 const NEVER_FEEDBACK = "vev_01HZZZZZZZZZZZZZZZZZZZZZZZ";
+/** The public id of the credential a token names: what the daemon records an author with. */
+const credentialOf = (token: string) => token.split(".")[1]!;
 
 const closers: (() => Promise<void> | void)[] = [];
 afterEach(async () => {
@@ -84,12 +91,14 @@ async function setup(options: SetupOptions = {}) {
   const reads = new ReadModel({ orchestrator: orc });
   const credentials = options.credentials ?? new CredentialStore();
   const audit = new MemoryAuditSink();
-  const issue = async (principal: string, permissions: ("ui.read" | "ui.write" | "runs.read")[]) =>
+  const issue = async (principal: string, permissions: Permission[]) =>
     (await credentials.issue({ principal, permissions, scope: { workflows: "*", runs: "all" } })).token;
   const tokens = {
     owner: (await credentials.issue({ principal: "casey", preset: "owner" })).token,
-    // A second person with both grants: everything the first may do, over their own views.
-    other: await issue("robin", ["ui.read", "ui.write"]),
+    // The first person's agent: their own principal, and a proposer's two grants and no more.
+    proposer: await issue("casey", [...UI_PROPOSER_PERMISSIONS]),
+    // A second person with every view grant: everything the first may do, over their own views.
+    other: await issue("robin", ["ui.read", "ui.propose", "ui.manage"]),
     // Reads views and may not change one.
     reader: await issue("reader", ["ui.read"]),
     viewer: (await credentials.issue({ principal: "viewer", preset: "viewer" })).token,
@@ -189,12 +198,18 @@ const refused = (answer: Answer, reason: (typeof UI_FEEDBACK_REFUSALS)[number]) 
 };
 
 describe("the feedback methods", () => {
-  it("are declared at 2.143: one read under ui.read, two audited writes under ui.write", () => {
+  it("are declared at 2.143: one read under ui.read, two audited writes under ui.manage", () => {
     expect(PROTOCOL_VERSION.major).toBe(2);
     expect(PROTOCOL_VERSION.minor).toBeGreaterThanOrEqual(143);
     expect(OPERATIONS["ui.feedback.list"]).toEqual({ permission: "ui.read", resource: "none" });
     for (const method of UI_FEEDBACK_WRITE_METHODS)
-      expect(OPERATIONS[method], method).toEqual({ permission: "ui.write", resource: "none", audit: "mutation" });
+      expect(OPERATIONS[method], method).toEqual({ permission: "ui.manage", resource: "none", audit: "mutation" });
+    // A proposer's grants reach the read and neither write.
+    expect(UI_METHOD_GRANTS["ui.read"]).toContain("ui.feedback.list");
+    for (const method of UI_FEEDBACK_WRITE_METHODS) {
+      expect(UI_METHOD_GRANTS["ui.manage"]).toContain(method);
+      for (const grant of UI_PROPOSER_GRANTS) expect(UI_METHOD_GRANTS[grant]).not.toContain(method);
+    }
     for (const method of FEEDBACK_METHODS) expect(DISCOVERY_ADDED_AFTER_2_36, method).toContain(method);
     expect(UI_VIEW_QUOTAS).toMatchObject({
       feedbackChars: UI_VIEW_LIMITS.feedbackChars,
@@ -245,8 +260,8 @@ describe("a comment", () => {
       revision: 2,
       nodeId: "active-table",
       text: "Too wide.\nDrop the workflow column.",
-      // Recorded from the credential: the person, never an agent.
-      author: { kind: "person", principal: "casey" },
+      // Recorded from the credential the call came through: the person, never an agent.
+      author: { kind: "person", principal: "casey", credentialId: credentialOf(owner) },
       at: expect.any(String),
     });
     expect(added.view).toMatchObject({ id: viewId, openFeedback: 1, latestRevision: 2, currentRevision: 1 });
@@ -271,21 +286,33 @@ describe("a comment", () => {
       onThree.feedback[0]!.nodeId,
     );
 
-    // Revision 4, through a tool surface, names it: addressed, and still open.
-    const fourth = await second.save(owner, {
+    // Revision 4, saved by the person's agent on a proposer credential, names it: addressed, and
+    // still open. The agent read the comment first: `ui.read` is enough for that.
+    const proposer = second.tokens.proposer;
+    expect((await second.list(proposer, viewId, true)).feedback).toEqual([added.feedback]);
+    const fourth = await second.save(proposer, {
       viewId,
       expectedRevision: 3,
       spec: titled("Fourth"),
       note: "Drops the workflow column.",
       addresses: [feedbackId],
-      surface: "tool",
     });
     expect(fourth.view).toMatchObject({ latestRevision: 4, currentRevision: 1, openFeedback: 1 });
     const addressed = await second.list(owner, viewId, true);
     expect(addressed.feedback).toEqual([{ ...added.feedback, addressedIn: 4 }]);
     const history = (await second.get(owner, viewId)).history;
     expect(history.map((revision) => revision.addresses)).toEqual([undefined, undefined, undefined, [feedbackId]]);
-    expect(history[3]!.author).toEqual({ kind: "agent", principal: "casey" });
+    expect(history[3]!.author).toEqual({
+      kind: "agent",
+      principal: "casey",
+      credentialId: credentialOf(proposer),
+      via: { route: "credential" },
+    });
+    // Naming a comment is all the agent can do about it: it cannot resolve what it says it fixed.
+    expect((await second.call(proposer, "ui.feedback.resolve", { viewId, feedbackId })).error!.code).toBe(
+      "AUTH_FORBIDDEN",
+    );
+    expect((await second.list(owner, viewId, true)).feedback).toEqual([{ ...added.feedback, addressedIn: 4 }]);
 
     // The person resolves it: no longer open, and the count drops.
     const resolved = await second.resolve(owner, viewId, feedbackId);
@@ -482,7 +509,7 @@ describe("ownership and grants", () => {
     expect(mine.view).toMatchObject({ openFeedback: 1, seq: 1 });
   });
 
-  it("refuses the writes without ui.write and every method to a bounded preset, auditing each denial", async () => {
+  it("refuses the writes without ui.manage and every method to a bounded preset, auditing each denial", async () => {
     const { call, save, add, methodsOf, tokens, audit } = await setup();
     const viewId = (await save(tokens.owner, { spec: EXAMPLE })).view.id;
     const feedbackId = (await add(tokens.owner, { viewId, revision: 1, text: "Mine." })).feedback.id;
@@ -496,7 +523,7 @@ describe("ownership and grants", () => {
       expect(audit.records.slice(before).find((record) => record.event === "authz.denied")).toMatchObject({
         operation: method,
         outcome: "denied",
-        reason: "missing-permission:ui.write",
+        reason: "missing-permission:ui.manage",
         actor: { principal: "reader" },
       });
     }
@@ -506,6 +533,103 @@ describe("ownership and grants", () => {
       for (const method of FEEDBACK_METHODS)
         expect((await call(token, method, { viewId, feedbackId })).error!.code, method).toBe("AUTH_FORBIDDEN");
     expect((await call(undefined, "ui.feedback.list", { viewId })).ok).toBe(false);
+  });
+
+  it("lets a proposer read the comments and nominate, and refuses it every word and every resolution", async () => {
+    const { call, save, add, list, get, methodsOf, tokens, audit } = await setup();
+    const { owner, proposer } = tokens;
+    const viewId = (await save(owner, { spec: EXAMPLE })).view.id;
+    const feedbackId = (await add(owner, { viewId, revision: 1, nodeId: "active-table", text: "Too wide." })).feedback
+      .id;
+
+    // What it is told it may call: the read, and neither write.
+    const methods = await methodsOf(proposer);
+    expect(methods).toEqual(expect.arrayContaining(["ui.feedback.list", "ui.views.save"]));
+    for (const method of UI_FEEDBACK_WRITE_METHODS) expect(methods).not.toContain(method);
+
+    // It reads the person's comments on the person's view: the same principal's.
+    expect((await list(proposer, viewId)).feedback).toEqual([
+      expect.objectContaining({
+        id: feedbackId,
+        text: "Too wide.",
+        author: expect.objectContaining({ kind: "person" }),
+      }),
+    ]);
+
+    // It may not write one or resolve one, on that view, its own draft, or a view that never
+    // existed: the same refusal, before the view is looked for, and each is audited.
+    const draft = (await save(proposer, { spec: titled("Proposed") })).view.id;
+    const before = await list(owner, viewId);
+    const attempts: [string, (id: string) => Record<string, unknown>][] = [
+      ["ui.feedback.add", (id) => ({ viewId: id, revision: 1, text: "Looks done to me." })],
+      ["ui.feedback.add", (id) => ({ viewId: id, revision: 1, nodeId: "active-table", text: "Resolved." })],
+      ["ui.feedback.resolve", (id) => ({ viewId: id, feedbackId })],
+      ["ui.feedback.resolve", (id) => ({ viewId: id, feedbackId: NEVER_FEEDBACK })],
+    ];
+    for (const [method, params] of attempts)
+      for (const id of [viewId, draft, NEVER_VIEW]) {
+        const from = audit.records.length;
+        const answer = await call(proposer, method, params(id));
+        expect(answer.error, `${method} ${id}`).toMatchObject({ code: "AUTH_FORBIDDEN" });
+        expect(JSON.stringify(answer.error)).not.toContain(id);
+        expect(audit.records.slice(from)).toEqual([
+          expect.objectContaining({
+            event: "authz.denied",
+            operation: method,
+            reason: "missing-permission:ui.manage",
+            actor: expect.objectContaining({ principal: "casey", credential: credentialOf(proposer) }),
+          }),
+        ]);
+      }
+    // No request field makes its call the person's.
+    for (const extra of [{ author: { kind: "person", principal: "casey" } }, { surface: "app" }, { via: "person" }])
+      expect(
+        (await call(proposer, "ui.feedback.add", { viewId, revision: 1, text: "Mine.", ...extra })).error!.code,
+      ).toMatch(/^(AUTH_FORBIDDEN|PROTOCOL_MESSAGE)$/);
+    expect(await list(owner, viewId)).toEqual({ ...before, asOf: expect.any(String) });
+    expect((await list(owner, draft)).feedback).toEqual([]);
+
+    // It nominates: the revision it saves names the comment, which is marked and stays open.
+    const saved = await save(proposer, {
+      viewId,
+      expectedRevision: 1,
+      spec: titled("Narrower"),
+      addresses: [feedbackId],
+    });
+    expect(saved.view).toMatchObject({ latestRevision: 2, currentRevision: 1, openFeedback: 1 });
+    expect((await get(owner, viewId, 2)).revision).toMatchObject({
+      author: { kind: "agent", principal: "casey", credentialId: credentialOf(proposer) },
+      addresses: [feedbackId],
+    });
+    const open = (await list(owner, viewId, true)).feedback;
+    expect(open).toEqual([expect.objectContaining({ id: feedbackId, addressedIn: 2 })]);
+    expect(open[0]).not.toHaveProperty("resolvedAt");
+    // Only the person's own call resolves it.
+    expect((await call(owner, "ui.feedback.resolve", { viewId, feedbackId })).ok).toBe(true);
+  });
+
+  it("refuses again in the service: no comment is written or resolved without owner authority", async () => {
+    const journal = new InMemoryUiViewJournal();
+    const views = new UiViewService({ journal });
+    const person: UiCaller = { actor: { principalId: "casey" }, authority: "owner" };
+    const proposer: UiCaller = { actor: { principalId: "casey", credentialId: "cred_agent" }, authority: "proposer" };
+    const viewId = (await views.save({ spec: EXAMPLE }, person)).view.id;
+    const feedbackId = (await views.feedbackAdd({ viewId, revision: 1, text: "Mine." }, person)).feedback.id;
+    const seq = (await views.get({ viewId }, person.actor)).view.seq;
+    for (const attempt of [
+      () => views.feedbackAdd({ viewId, revision: 1, text: "An agent's." }, proposer),
+      () => views.feedbackAdd({ viewId: NEVER_VIEW, revision: 1, text: "An agent's." }, proposer),
+      () => views.feedbackResolve({ viewId, feedbackId }, proposer),
+      () => views.feedbackResolve({ viewId: NEVER_VIEW, feedbackId }, proposer),
+    ])
+      await expect(attempt()).rejects.toMatchObject({ code: "AUTH_FORBIDDEN" });
+    // Nothing was appended, and every comment the journal holds is a person's.
+    expect((await views.get({ viewId }, person.actor)).view.seq).toBe(seq);
+    const listed = await views.feedbackList({ viewId }, proposer.actor);
+    expect(listed.feedback).toEqual([
+      expect.objectContaining({ id: feedbackId, author: { kind: "person", principal: "casey" } }),
+    ]);
+    expect(listed.feedback[0]).not.toHaveProperty("resolvedAt");
   });
 
   it("audits add and resolve as mutations, naming the view and the comment and never the words", async () => {
@@ -582,7 +706,9 @@ describe("ui.changed", () => {
 });
 
 describe("bounds", () => {
-  const actor = { principalId: "casey" };
+  const actor: UiCaller = { actor: { principalId: "casey" }, authority: "owner" };
+  const proposer: UiCaller = { actor: { principalId: "casey" }, authority: "proposer" };
+  const reader = { principalId: "casey" };
 
   it("holds a view to two hundred comments: the oldest resolved one makes room, and all open refuses", async () => {
     const views = new UiViewService({ journal: new InMemoryUiViewJournal() });
@@ -594,13 +720,13 @@ describe("bounds", () => {
       code: "UI_VIEW_INVALID",
       details: { reason: "quota", quota: "feedback", limit: UI_VIEW_LIMITS.feedback, viewId },
     });
-    expect((await views.feedbackList({ viewId }, actor)).feedback).toHaveLength(UI_VIEW_LIMITS.feedback);
+    expect((await views.feedbackList({ viewId }, reader)).feedback).toHaveLength(UI_VIEW_LIMITS.feedback);
 
     // Resolving one makes room: the next comment takes the place of the resolved one.
     await views.feedbackResolve({ viewId, feedbackId: ids[7]! }, actor);
     const next = await views.feedbackAdd({ viewId, revision: 1, text: "Now it fits." }, actor);
     expect(next.view.openFeedback).toBe(UI_VIEW_LIMITS.feedback);
-    const all = (await views.feedbackList({ viewId }, actor)).feedback;
+    const all = (await views.feedbackList({ viewId }, reader)).feedback;
     expect(all).toHaveLength(UI_VIEW_LIMITS.feedback);
     expect(all.map((item: UiViewFeedbackItem) => item.id)).not.toContain(ids[7]);
     expect(all.at(-1)).toEqual(next.feedback);
@@ -616,14 +742,11 @@ describe("bounds", () => {
     const ids: string[] = [];
     for (let n = 0; n < UI_VIEW_LIMITS.addresses; n++)
       ids.push((await views.feedbackAdd({ viewId, revision: 1, text: `Comment ${n}.` }, actor)).feedback.id);
-    const saved = await views.save(
-      { viewId, expectedRevision: 1, spec: titled("Second"), addresses: ids, surface: "tool" },
-      actor,
-    );
+    const saved = await views.save({ viewId, expectedRevision: 1, spec: titled("Second"), addresses: ids }, proposer);
     expect(saved.view).toMatchObject({ latestRevision: 2, currentRevision: 1, openFeedback: UI_VIEW_LIMITS.addresses });
-    const open = (await views.feedbackList({ viewId, open: true }, actor)).feedback;
+    const open = (await views.feedbackList({ viewId, open: true }, reader)).feedback;
     expect(open.every((item: UiViewFeedbackItem) => item.addressedIn === 2)).toBe(true);
-    expect((await views.get({ viewId, revision: 2 }, actor)).revision.addresses).toEqual(ids);
+    expect((await views.get({ viewId, revision: 2 }, reader)).revision.addresses).toEqual(ids);
   });
 
   it("needs an authenticated caller, as every view method does", async () => {

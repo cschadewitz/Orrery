@@ -5,5 +5,5 @@
   accept a command of 72 KiB, so the largest spec the validator accepts can be proposed over
   MCP on stdio (an HTTP request body stays at 64 KiB). The claims of the security model are held by tests over hostile fixtures
   (`packages/protocol/fixtures/agent-ui-v1/hostile/`): injection, spoofing, hostile specs,
-  load and the access matrix; `docs/AGENT-UI-SECURITY.md` says what each proves and what is not
+  load, the access matrix, and what a credential that may only propose is refused at the daemon; `docs/AGENT-UI-SECURITY.md` says what each proves and what is not
   covered.

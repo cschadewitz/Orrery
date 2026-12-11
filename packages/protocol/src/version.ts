@@ -528,34 +528,40 @@ export type ProtocolVersion = z.infer<typeof ProtocolVersionSchema>;
  */
 /**
  * 2.141 (#1967) adds a person's own views, behind the same flag: `ui.views.list` and
- * `ui.views.get` under `ui.read`, and `ui.views.save`, `ui.views.activate`, `ui.views.pin`,
- * `ui.views.unpin`, `ui.views.rename` and `ui.views.delete` under the new permission `ui.write`,
- * with the notification `ui.changed`. A view belongs to the principal whose credential saved it;
- * no params name an owner. A 2.140 client calls none of the methods and drops the notification
- * as a method it does not know.
+ * `ui.views.get` under `ui.read`; `ui.views.save` under the new permission `ui.propose`; and
+ * `ui.views.activate`, `ui.views.pin`, `ui.views.unpin`, `ui.views.rename` and `ui.views.delete`
+ * under the new permission `ui.manage`, with the notification `ui.changed`. A view belongs to
+ * the principal whose credential saved it; no params name an owner, an author or a route, and a
+ * caller that holds `ui.propose` without `ui.manage` can add a draft or a revision and nothing
+ * else. A 2.140 client calls none of the methods and drops the notification as a method it does
+ * not know.
  *
- * 2.142 (#1968) adds `ui.data.query` under `ui.read`: the bindings of one stored revision of the
- * caller's own view, each read by the daemon as the caller through that source's own method, so
- * a view shows what its viewer may read and nothing a spec says can widen that. The answer's
+ * 2.142 (#1968) adds `ui.data.query` under the new permission `ui.data.read`, the viewer's own
+ * and separate from `ui.read`: the bindings of one stored revision of the caller's own view,
+ * each read by the daemon as the caller through that source's own method, so a view shows what
+ * its viewer may read and nothing a spec says can widen that. A credential that may read specs
+ * and propose (`ui.read`, `ui.propose`) is refused the method. The answer's
  * shapes were declared in 2.140 (agent-ui-data.ts). New error code `UI_RATE_LIMITED`, a
  * retryable refusal past 60 calls a minute a principal. A 2.141 client never calls the method.
  *
  * 2.143 (#1972) adds a person's comments on a view: `ui.feedback.list` under `ui.read`, and
- * `ui.feedback.add` and `ui.feedback.resolve` under `ui.write`. A comment is anchored to the
+ * `ui.feedback.add` and `ui.feedback.resolve` under `ui.manage`, the person's own grant, so a
+ * proposer reads comments and writes or resolves none. A comment is anchored to the
  * revision it was written on and optionally to one of its components by node id. Optional
  * `addresses` on `ui.views.save` (the open comments a new revision addresses) and on a revision
  * in `ui.views.get`, and optional `openFeedback` on a view summary. New refusal reasons
  * `feedback-missing` and `node-missing` under the existing code `UI_VIEW_INVALID`. A 2.142 client
  * calls none of the methods and strips the fields.
  *
- * 2.144 (#1973) lets an agent's tool surface propose a view. No new method: the shared operator
- * tool registry (#1912) gains five tools over the existing `ui.*` methods, and `propose_ui_view`
- * is `ui.views.save` with `surface: "tool"` fixed by the registry. Optional `via` on
- * `ui.views.save` (how a tool surface's save arrived: a route of a closed list, and a thread and
- * an action id; refused without `surface`), optional `threadId` on a view summary (the thread
- * its newest agent revision came from) and an optional `threadId` filter on `ui.views.list`. A
- * 2.143 client sends none of them and strips the field; a 2.143 daemon refuses `via` and the
- * filter as keys it does not know, so the MCP adapter sends `via` only to a daemon at 2.144.
+ * 2.144 (#1973) lets an agent's tool surface propose a view. No new method and no new param on
+ * a save: the shared operator tool registry (#1912) gains five tools over the existing `ui.*`
+ * methods, and `propose_ui_view` is `ui.views.save` as any caller sends it, offered only to a
+ * credential that may propose and not manage. Output only: an agent author's `via` now carries
+ * the `route` the daemon verified (`credential`, or `coordinator` with the thread its own
+ * gateway bound), and a view summary an optional `threadId` (the thread its newest gateway-saved
+ * revision came from). One optional input: a `threadId` filter on `ui.views.list`. A 2.143
+ * client sends no filter and strips the fields; a 2.143 daemon refuses the filter as a key it
+ * does not know.
  *
  * 2.145 (#1976) is view spec 1.1, an addition inside the spec the `ui.*` methods already carry.
  * No method, param or permission is added. Four data sources (`runs.countByTime`,

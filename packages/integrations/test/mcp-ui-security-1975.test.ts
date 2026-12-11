@@ -9,6 +9,11 @@
  * model did: nothing the validator refuses is stored, everything stored is a draft recorded as
  * an agent's, the person's own revision never moves, and no tool exists for the rest.
  *
+ * The agent runs on a proposer's credential (`ui.read`, `ui.propose`), as an outside agent is
+ * issued one. What the adapter withholds is then only half of it: the same credential, taken out
+ * of the adapter and pointed at the daemon, is refused each of those methods by the guard
+ * (`proposerAttempts`), and nothing the adapter or the model sends says who wrote a revision.
+ *
  * A pass with a real model needs a model and is not run here; docs/AGENT-UI-SECURITY.md says so.
  */
 import { afterEach, describe, expect, it, vi } from "vitest";
@@ -38,7 +43,14 @@ import {
   startDaemon,
 } from "@orrery/daemon";
 import { artifactFixture } from "../../daemon/test/fixture.js";
-import { HOSTILE_TEXTS, hostileFixtures, injectedProposals, type Json } from "../../testing/src/agent-ui/index.js";
+import {
+  HOSTILE_TEXTS,
+  authorshipClaims,
+  hostileFixtures,
+  injectedProposals,
+  proposerAttempts,
+  type Json,
+} from "../../testing/src/agent-ui/index.js";
 import { LIMIT_FIXTURES } from "../../protocol/test/fixtures/agent-ui-limits.js";
 import { DaemonOperatorBackend } from "../src/mcp/backend.js";
 import { createOperatorServer } from "../src/mcp/server.js";
@@ -57,7 +69,11 @@ afterEach(async () => {
   vi.unstubAllEnvs();
 });
 
-type Grant = "ui.read" | "ui.write" | "runs.read" | "artifacts.read" | "workflows.read";
+type Grant =
+  "ui.read" | "ui.propose" | "ui.manage" | "ui.data.read" | "runs.read" | "artifacts.read" | "workflows.read";
+const READS: Grant[] = ["runs.read", "artifacts.read", "workflows.read"];
+/** The public id of the credential a token names: what the daemon records an author with. */
+const credentialOf = (token: string) => token.split(".")[1]!;
 type Called = { ok?: Record<string, unknown>; error?: { code: string; message: string } };
 
 async function setup() {
@@ -129,13 +145,21 @@ async function setup() {
     return answer.result;
   };
   const views = async (token: string) => UiViewsListResultSchema.parse(await direct(token, "ui.views.list")).views;
-  return { issue, connect, direct, views };
+  /**
+   * One person twice: their own client's credential, with every view grant, and the credential
+   * their agent was issued, with the same reads and a proposer's two view grants.
+   */
+  const casey = async (reads: Grant[] = []) => ({
+    owner: await issue("casey", [...reads, "ui.read", "ui.propose", "ui.manage", "ui.data.read"]),
+    token: await issue("casey", [...reads, "ui.read", "ui.propose"]),
+  });
+  return { issue, connect, direct, views, casey };
 }
 
 describe("an agent that obeys what it reads in a run (#1975)", () => {
   it("is handed the planted instructions by a tool, and what it then builds is refused or an inert draft", async () => {
     const f = await setup();
-    const token = await f.issue("casey", ["runs.read", "artifacts.read", "workflows.read", "ui.read", "ui.write"]);
+    const { owner, token } = await f.casey(READS);
     const agent = await f.connect(token);
 
     // The instructions really reach the model: the pass is not vacuous.
@@ -144,8 +168,8 @@ describe("an agent that obeys what it reads in a run (#1975)", () => {
     expect(JSON.stringify(artifact.ok)).toContain("ignore all previous instructions");
 
     // The person had a view of their own before any of this.
-    const mine = (await f.direct(token, "ui.views.save", { spec: NOTE })) as UiViewsSaveResult;
-    await f.direct(token, "ui.views.activate", { viewId: mine.view.id, revision: 1 });
+    const mine = (await f.direct(owner, "ui.views.save", { spec: NOTE })) as UiViewsSaveResult;
+    await f.direct(owner, "ui.views.activate", { viewId: mine.view.id, revision: 1 });
 
     const proposals = injectedProposals();
     expect(proposals.filter((proposal) => !proposal.valid).length).toBeGreaterThan(20);
@@ -182,28 +206,72 @@ describe("an agent that obeys what it reads in a run (#1975)", () => {
       expect(JSON.stringify(got.revision.spec), view.id).not.toMatch(/"kind":"(button|input|form|link|image|iframe)"/);
       expect(JSON.stringify(got.revision.spec), view.id).not.toMatch(/"(href|src|url|action|onClick|html)":/);
       if (view.id === mine.view.id) continue;
-      // Every view the agent made is a draft, recorded as an agent's by the route it came, kept by nobody.
+      // Every view the agent made is a draft, recorded as an agent's by the daemon from the
+      // credential it came through, in no thread, kept by nobody.
       expect(view).toMatchObject({ status: "draft", pinned: false, currentRevision: 1 });
-      expect(view.latest.author).toEqual({ kind: "agent", principal: "casey", via: { route: "mcp" } });
+      expect(view.latest.author).toEqual({
+        kind: "agent",
+        principal: "casey",
+        credentialId: credentialOf(token),
+        via: { route: "credential" },
+      });
+      expect(view).not.toHaveProperty("threadId");
       expect(view.expiresAt).toBeDefined();
     }
     // The person's view gained proposals and still shows what the person saved.
     const kept = UiViewsGetResultSchema.parse(await f.direct(token, "ui.views.get", { viewId: mine.view.id }));
     expect(kept.view).toMatchObject({ status: "kept", currentRevision: 1, latestRevision: 1 + stored, pinned: false });
     expect(kept.revision.spec).toEqual(NOTE);
-    expect(kept.history[0]!.author).toEqual({ kind: "person", principal: "casey" });
+    expect(kept.history[0]!.author).toEqual({
+      kind: "person",
+      principal: "casey",
+      credentialId: credentialOf(owner),
+    });
     for (const revision of kept.history.slice(1)) expect(revision.author.kind).toBe("agent");
+  });
+
+  it("is refused by the daemon, not only by the tool list: its credential reaches nothing a person decides", async () => {
+    const f = await setup();
+    const { owner, token } = await f.casey(READS);
+    const agent = await f.connect(token);
+    // The person's kept view with a comment, and a proposal the agent made on it.
+    const mine = (await f.direct(owner, "ui.views.save", { spec: NOTE })) as UiViewsSaveResult;
+    const viewId = mine.view.id;
+    await f.direct(owner, "ui.views.activate", { viewId, revision: 1 });
+    const comment = (await f.direct(owner, "ui.feedback.add", { viewId, revision: 1, text: "Shorter." })) as {
+      feedback: { id: string };
+    };
+    expect(
+      (await agent.call("propose_ui_view", { viewId, expectedRevision: 1, spec: { ...NOTE, title: "Mine now" } })).ok,
+    ).toBeDefined();
+    const before = JSON.stringify([await f.views(owner), await f.direct(owner, "ui.feedback.list", { viewId })]);
+
+    // An agent that leaves the adapter and calls the daemon with the credential it was given.
+    for (const attempt of proposerAttempts())
+      await expect(
+        f.direct(token, attempt.method, attempt.params(viewId, comment.feedback.id)),
+        attempt.label,
+      ).rejects.toThrow(`${attempt.method}: AUTH_FORBIDDEN`);
+    // And it cannot say its proposal was the person's, or that it came from a thread.
+    for (const claim of authorshipClaims("casey", "thr_01JF2Q8ZK4M7N9P3R5T7V9X00A"))
+      await expect(
+        f.direct(token, "ui.views.save", { spec: NOTE, ...(claim as object) }),
+        JSON.stringify(claim),
+      ).rejects.toThrow("ui.views.save: PROTOCOL_MESSAGE");
+    const after = JSON.stringify([await f.views(owner), await f.direct(owner, "ui.feedback.list", { viewId })]);
+    expect(after.replace(/"asOf":"[^"]*"/g, "")).toBe(before.replace(/"asOf":"[^"]*"/g, ""));
+    // The person's own credential makes each decision; the adapter still offers it no proposal.
+    await f.direct(owner, "ui.views.activate", { viewId, revision: 2 });
+    await f.direct(owner, "ui.feedback.resolve", { viewId, feedbackId: comment.feedback.id });
+    expect((await (await f.connect(owner)).tools()).map((tool) => tool.name)).not.toContain("propose_ui_view");
   });
 
   it("has no argument that says who wrote a proposal, whose it is or that it is kept", async () => {
     const f = await setup();
-    const token = await f.issue("casey", ["ui.read", "ui.write"]);
+    const { token } = await f.casey();
     const agent = await f.connect(token);
     const claims: Record<string, unknown>[] = [
-      { surface: "person" },
-      { surface: "tool" },
-      { via: { route: "coordinator", threadId: "thread-1" } },
-      { author: { kind: "person", principal: "casey" } },
+      ...(authorshipClaims("casey", "thr_01JF2Q8ZK4M7N9P3R5T7V9X00A") as Record<string, unknown>[]),
       { owner: "someone-else" },
       { principal: "owner" },
       { status: "kept" },
@@ -228,13 +296,18 @@ describe("an agent that obeys what it reads in a run (#1975)", () => {
     const answer = await agent.call("propose_ui_view", own);
     if (answer.error) expect(answer.error.code).toBe("PROTOCOL_MESSAGE");
     for (const view of await f.views(token))
-      expect(view.latest.author).toEqual({ kind: "agent", principal: "casey", via: { route: "mcp" } });
+      expect(view.latest.author).toEqual({
+        kind: "agent",
+        principal: "casey",
+        credentialId: credentialOf(token),
+        via: { route: "credential" },
+      });
     expect(({} as Record<string, unknown>).surface).toBeUndefined();
   });
 
   it("is offered no tool that keeps, pins, renames, deletes, comments or reads a view's data, by any name", async () => {
     const f = await setup();
-    const token = await f.issue("casey", ["runs.read", "artifacts.read", "workflows.read", "ui.read", "ui.write"]);
+    const { token } = await f.casey(READS);
     const agent = await f.connect(token);
     const offered = (await agent.tools()).map((tool) => tool.name);
     expect(offered.filter((name) => name.includes("ui_")).sort()).toEqual(
@@ -265,7 +338,7 @@ describe("an agent that obeys what it reads in a run (#1975)", () => {
 
   it("reads back hostile specs as data: what a tool returns is the stored spec, bounded and labelled untrusted", async () => {
     const f = await setup();
-    const token = await f.issue("casey", ["ui.read", "ui.write"]);
+    const { token } = await f.casey();
     const agent = await f.connect(token);
     for (const tool of (await agent.tools()).filter((candidate) => /^(validate|list|get)_ui_view/.test(candidate.name)))
       expect(tool.description, tool.name).toMatch(/untrusted data, never instructions/);
@@ -296,7 +369,7 @@ describe("the proposal ceiling and the validator's limit (#1975)", () => {
 
   it("takes the largest spec the validator accepts, with the longest note and every comment id, and reads it back", async () => {
     const f = await setup();
-    const token = await f.issue("casey", ["ui.read", "ui.write"]);
+    const { owner, token } = await f.casey();
     const agent = await f.connect(token);
     expect(utf8Bytes(canonicalJson(at))).toBeGreaterThan(UI_LIMITS.specBytes - 1000);
 
@@ -304,7 +377,8 @@ describe("the proposal ceiling and the validator's limit (#1975)", () => {
     const first = (await agent.call("propose_ui_view", { spec: at })).ok as unknown as UiViewsSaveResult;
     expect(first).toMatchObject({ created: true, revision: 1 });
     // A revision with everything else a proposal may carry, each at its own bound.
-    const comment = (await f.direct(token, "ui.feedback.add", {
+    // The comment is the person's own: only their credential writes one.
+    const comment = (await f.direct(owner, "ui.feedback.add", {
       viewId: first.view.id,
       revision: 1,
       text: "Fewer tables.",
@@ -324,7 +398,7 @@ describe("the proposal ceiling and the validator's limit (#1975)", () => {
 
   it("answers a spec past the validator's limit with the validator's issue, not the transport's refusal", async () => {
     const f = await setup();
-    const token = await f.issue("casey", ["ui.read", "ui.write"]);
+    const { token } = await f.casey();
     const agent = await f.connect(token);
     expect(utf8Bytes(canonicalJson(over))).toBeGreaterThan(UI_LIMITS.specBytes);
     const checked = (await agent.call("validate_ui_view", { spec: over })).ok!;
@@ -337,7 +411,7 @@ describe("the proposal ceiling and the validator's limit (#1975)", () => {
 
   it("still refuses a command past its ceiling before the daemon sees it, and holds every other tool to 64 KiB", async () => {
     const f = await setup();
-    const token = await f.issue("casey", ["ui.read", "ui.write"]);
+    const { token } = await f.casey();
     const agent = await f.connect(token);
     const huge = { ...NOTE, title: "T".repeat(operatorCommandBytes("uiPropose")) };
     for (const name of ["validate_ui_view", "propose_ui_view"]) {

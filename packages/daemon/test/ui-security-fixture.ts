@@ -3,6 +3,10 @@
  * hostile text planted wherever a person, an agent or a repository names something a view can
  * show, optionally a store large enough to meet every bound, and one credential for each
  * preset and each kind of restricted scope, all of which may hold views.
+ *
+ * Every viewer is a person: their credential holds all four view grants. Each also has an
+ * agent: a second credential for the same principal with the same reads and scope and, of the
+ * view grants, only a proposer's (`ui.read`, `ui.propose`).
  */
 import { readFileSync, readdirSync } from "node:fs";
 import { join } from "node:path";
@@ -18,7 +22,14 @@ import {
 } from "@orrery/protocol";
 import { InMemoryUiViewJournal } from "@orrery/store";
 import { startDaemon } from "@orrery/daemon";
-import { CredentialStore, PRESETS, type Permission, type ResourceScope } from "../src/auth/index.js";
+import {
+  CredentialStore,
+  PRESETS,
+  UI_PERMISSIONS,
+  UI_PROPOSER_PERMISSIONS,
+  type Permission,
+  type ResourceScope,
+} from "../src/auth/index.js";
 import { HOSTILE_TEXTS } from "../../testing/src/agent-ui/index.js";
 import { uiDataFixture, type UiDataFixture } from "./ui-data-fixture.js";
 
@@ -37,7 +48,8 @@ export type Answer = {
 };
 
 const PLANNER: PlanOrigin = { kind: "decomposition", actor: "planner" };
-const VIEWS = ["ui.read", "ui.write"] as const;
+/** A person's own view grants: read, propose, manage, and have a view's data resolved. */
+const VIEWS = UI_PERMISSIONS;
 /** What a credential with a restricted scope may be issued of the viewer preset: no workspace-wide grant. */
 const SCOPED_READS = ["runs.read", "artifacts.read", "workflows.read"] as const;
 
@@ -191,9 +203,19 @@ export async function securityDaemon(closers: (() => Promise<void> | void)[], op
 
   const credentials = new CredentialStore();
   const tokens = {} as Record<ViewerName, string>;
+  /** Each viewer's agent: the same principal, reads and scope, and only a proposer's view grants. */
+  const agents = {} as Record<ViewerName, string>;
   for (const [name, viewer] of Object.entries(VIEWERS)) {
-    const permissions = [...new Set([...viewer.permissions, ...VIEWS])] as Permission[];
+    const reads = viewer.permissions.filter((permission) => !permission.startsWith("ui."));
+    const permissions = [...new Set([...reads, ...VIEWS])] as Permission[];
     tokens[name] = (await credentials.issue({ principal: viewer.principal, permissions, scope: viewer.scope })).token;
+    agents[name] = (
+      await credentials.issue({
+        principal: viewer.principal,
+        permissions: [...new Set([...reads, ...UI_PROPOSER_PERMISSIONS])] as Permission[],
+        scope: viewer.scope,
+      })
+    ).token;
   }
   const daemon = await startDaemon({
     capabilities: ["runs.read", "plan.read"],
@@ -206,15 +228,25 @@ export async function securityDaemon(closers: (() => Promise<void> | void)[], op
   });
   closers.push(() => daemon.close());
 
-  /** A raw request body as `who`: what any client on the network can send. */
-  const post = (who: ViewerName, body: string): Promise<Response> =>
+  const send = (token: string, body: string): Promise<Response> =>
     fetch(`${daemon.url}/rpc`, {
       method: "POST",
-      headers: { "content-type": "application/json", authorization: `Bearer ${tokens[who]}` },
+      headers: { "content-type": "application/json", authorization: `Bearer ${token}` },
       body,
     });
+  /** A raw request body as `who`: what any client on the network can send. */
+  const post = (who: ViewerName, body: string): Promise<Response> => send(tokens[who]!, body);
   const call = async (who: ViewerName, method: string, params: unknown = {}): Promise<Answer> =>
     (await (await post(who, JSON.stringify({ kind: "request", id: 1, method, params }))).json()) as Answer;
+  /** The same call on `who`'s agent credential: a caller that may only propose. */
+  const agent = async (who: ViewerName, method: string, params: unknown = {}): Promise<Answer> =>
+    (await (await send(agents[who]!, JSON.stringify({ kind: "request", id: 1, method, params }))).json()) as Answer;
+  /** A view `who`'s agent proposed, whose first revision is `spec`. */
+  const propose = async (who: ViewerName, spec: unknown, extra: Record<string, unknown> = {}): Promise<string> => {
+    const answer = await agent(who, UI_VIEWS_SAVE_METHOD, { spec, ...extra });
+    expect(answer.error).toBeUndefined();
+    return (answer.result!["view"] as { id: string }).id;
+  };
   /** A view `who` saved themselves, whose first revision is `spec`. */
   const save = async (who: ViewerName, spec: unknown, extra: Record<string, unknown> = {}): Promise<string> => {
     const answer = await call(who, UI_VIEWS_SAVE_METHOD, { spec, ...extra });
@@ -236,5 +268,22 @@ export async function securityDaemon(closers: (() => Promise<void> | void)[], op
     await remove(who, viewId);
     return result;
   };
-  return { f, planted, journal, credentials, tokens, daemon, stored, post, call, save, remove, query, shown };
+  return {
+    f,
+    planted,
+    journal,
+    credentials,
+    tokens,
+    agents,
+    daemon,
+    stored,
+    post,
+    call,
+    agent,
+    propose,
+    save,
+    remove,
+    query,
+    shown,
+  };
 }

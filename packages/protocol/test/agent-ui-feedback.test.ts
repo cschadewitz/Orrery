@@ -18,6 +18,9 @@ import {
   UI_FEEDBACK_RESOLVE_METHOD,
   UI_FEEDBACK_WRITE_METHODS,
   UI_LIMITS,
+  UI_MANAGE_METHODS,
+  UI_METHOD_GRANTS,
+  UI_PROPOSER_GRANTS,
   UI_READ_METHODS,
   UI_VIEW_QUOTAS,
   UI_VIEW_REFUSALS,
@@ -44,7 +47,7 @@ const accepts = (schema: { safeParse(value: unknown): { success: boolean } }, va
   schema.safeParse(value).success;
 
 describe("the feedback methods", () => {
-  it("are one read under ui.read and two writes under ui.write, all discovered by name", () => {
+  it("are one read under ui.read and two writes under ui.manage, all discovered by name", () => {
     expect([UI_FEEDBACK_LIST_METHOD, UI_FEEDBACK_ADD_METHOD, UI_FEEDBACK_RESOLVE_METHOD]).toEqual([
       "ui.feedback.list",
       "ui.feedback.add",
@@ -52,6 +55,13 @@ describe("the feedback methods", () => {
     ]);
     for (const method of UI_FEEDBACK_READ_METHODS) expect(UI_READ_METHODS).toContain(method);
     for (const method of UI_FEEDBACK_WRITE_METHODS) expect(UI_WRITE_METHODS).toContain(method);
+    // The grants: a proposer (`ui.read`, `ui.propose`) reads the comments and writes none.
+    expect(UI_METHOD_GRANTS["ui.read"]).toContain(UI_FEEDBACK_LIST_METHOD);
+    for (const method of UI_FEEDBACK_WRITE_METHODS) {
+      expect(UI_MANAGE_METHODS).toContain(method);
+      expect(UI_METHOD_GRANTS["ui.manage"]).toContain(method);
+      for (const grant of UI_PROPOSER_GRANTS) expect(UI_METHOD_GRANTS[grant]).not.toContain(method);
+    }
     for (const method of [...UI_FEEDBACK_READ_METHODS, ...UI_FEEDBACK_WRITE_METHODS])
       expect(DISCOVERY_ADDED_AFTER_2_36).toContain(method);
     expect(legacyOperations([...UI_FEEDBACK_READ_METHODS, ...UI_FEEDBACK_WRITE_METHODS])).toEqual([]);
@@ -180,7 +190,9 @@ describe("what 2.143 adds to the view methods", () => {
     const spec = UI_EXAMPLE_SPEC;
     const revision = { viewId: VIEW, expectedRevision: 2, spec };
     expect(accepts(UiViewsSaveParamsSchema, { ...revision, addresses: [FEEDBACK] })).toBe(true);
-    expect(accepts(UiViewsSaveParamsSchema, { ...revision, addresses: [FEEDBACK, OTHER], surface: "tool" })).toBe(true);
+    expect(accepts(UiViewsSaveParamsSchema, { ...revision, addresses: [FEEDBACK, OTHER] })).toBe(true);
+    // Who nominates is read from the verified call: no field rides along to say.
+    expect(accepts(UiViewsSaveParamsSchema, { ...revision, addresses: [FEEDBACK], surface: "tool" })).toBe(false);
     expect(accepts(UiViewsSaveParamsSchema, { ...revision, addresses: [] })).toBe(false);
     expect(accepts(UiViewsSaveParamsSchema, { ...revision, addresses: [FEEDBACK, FEEDBACK] })).toBe(false);
     expect(accepts(UiViewsSaveParamsSchema, { ...revision, addresses: ["active-table"] })).toBe(false);

@@ -1,10 +1,11 @@
 /**
  * #1973: the agent-designed UI tools through the MCP operator adapter, against a real daemon
- * with the `agent-ui` flag on. What a credential is published follows its grants (nothing new
- * without `ui.read`, the four reads with it, the proposal with `ui.write`); a scripted agent
- * reads the catalog, gets the validator's issues for a bad spec, fixes it and proposes a draft
- * its owner can open; a proposal never moves the revision a person sees; and no tool reads the
- * data a view shows.
+ * with the `agent-ui` flag on. What a credential is published follows its grants: nothing new
+ * without `ui.read`, the four reads with it, and the proposal on a proposer's credential
+ * (`ui.read` and `ui.propose`, no `ui.manage`) and on no other. A scripted agent reads the
+ * catalog, gets the validator's issues for a bad spec, fixes it and proposes a draft its owner
+ * can open; a proposal never moves the revision a person sees; the daemon, not the adapter, says
+ * who wrote it; and no tool reads the data a view shows.
  */
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { Client } from "@modelcontextprotocol/client";
@@ -46,7 +47,11 @@ afterEach(async () => {
   vi.unstubAllEnvs();
 });
 
-type Grant = "ui.read" | "ui.write" | "runs.read" | "workflows.read";
+type Grant = "ui.read" | "ui.propose" | "ui.manage" | "ui.data.read" | "runs.read" | "workflows.read";
+/** What an outside agent is issued for a person: their principal, and a proposer's two grants. */
+const PROPOSER: Grant[] = ["ui.read", "ui.propose"];
+/** The public id of the credential a token names: what the daemon records an author with. */
+const credentialOf = (token: string) => token.split(".")[1]!;
 
 async function setup(options: { flag?: boolean } = {}) {
   // The flag decides what an owner credential is issued with, so it is set before any is.
@@ -111,11 +116,16 @@ async function setup(options: { flag?: boolean } = {}) {
     if (!answer.ok) throw new Error(`${method}: ${answer.error?.code}`);
     return answer.result;
   };
-  return { credentials, issue, connect, direct };
+  /** The same person twice: their own client's credential, and the one their agent was issued. */
+  const casey = async () => ({
+    owner: (await credentials.issue({ principal: "casey", preset: "owner" })).token,
+    agent: await issue("casey", PROPOSER),
+  });
+  return { credentials, issue, connect, direct, casey };
 }
 
 describe("what tools/list publishes (#1973)", () => {
-  it("is unchanged without ui.read, gains the four reads with it and the proposal with ui.write", async () => {
+  it("is unchanged without ui.read, gains the four reads with it and the proposal on a proposer's credential", async () => {
     const f = await setup();
     const published = async (permissions: Grant[]) => {
       const tools = await (await f.connect(await f.issue(`p-${permissions.join("-")}`, permissions))).tools();
@@ -123,7 +133,7 @@ describe("what tools/list publishes (#1973)", () => {
     };
     const without = await published(["runs.read", "workflows.read"]);
     const reader = await published(["runs.read", "workflows.read", "ui.read"]);
-    const writer = await published(["runs.read", "workflows.read", "ui.read", "ui.write"]);
+    const writer = await published(["runs.read", "workflows.read", ...PROPOSER]);
     expect(without.names.filter((name) => name.includes("ui_"))).toEqual([]);
     expect(reader.names).toEqual([...without.names, ...UI_READS]);
     expect(writer.names).toEqual([...without.names, ...UI_READS, "propose_ui_view"]);
@@ -131,9 +141,9 @@ describe("what tools/list publishes (#1973)", () => {
     expect(reader.bytes.startsWith(without.bytes.slice(0, -1))).toBe(true);
     expect(writer.bytes.startsWith(reader.bytes.slice(0, -1))).toBe(true);
     // The write alone is not offered the reads' data, and each tool says what it is.
-    const writeOnly = await (await f.connect(await f.issue("write-only", ["ui.write"]))).tools();
+    const writeOnly = await (await f.connect(await f.issue("write-only", ["ui.propose"]))).tools();
     expect(writeOnly.map((tool) => tool.name)).toEqual(["discover_orrery", "propose_ui_view"]);
-    const tools = await (await f.connect(await f.issue("annotated", ["ui.read", "ui.write"]))).tools();
+    const tools = await (await f.connect(await f.issue("annotated", PROPOSER))).tools();
     for (const tool of tools.filter((candidate) => UI_READS.includes(candidate.name)))
       expect(tool.annotations).toMatchObject({ readOnlyHint: true, destructiveHint: false, openWorldHint: false });
     const propose = tools.find((tool) => tool.name === "propose_ui_view")!;
@@ -142,6 +152,28 @@ describe("what tools/list publishes (#1973)", () => {
     const properties = Object.keys((propose.inputSchema as { properties: object }).properties);
     expect(properties.sort()).toEqual(["addresses", "expectedRevision", "note", "spec", "viewId"]);
     expect((propose.inputSchema as { additionalProperties?: boolean }).additionalProperties).toBe(false);
+  });
+
+  it("offers no proposal on a credential that holds the person's own authority over views", async () => {
+    const f = await setup();
+    // With `ui.manage` a save is the person's own: the daemon would record it so. No tool makes one.
+    const { owner } = await f.casey();
+    const manager = await f.issue("robin", [...PROPOSER, "ui.manage"]);
+    for (const token of [owner, manager]) {
+      const agent = await f.connect(token);
+      const names = (await agent.tools()).map((tool) => tool.name);
+      expect(names).toEqual(expect.arrayContaining(UI_READS));
+      expect(names).not.toContain("propose_ui_view");
+      expect((await agent.call("propose_ui_view", { spec: NOTE })).error?.code).toBe("NOT_SUPPORTED");
+      expect(UiViewsListResultSchema.parse((await agent.call("list_ui_views")).ok).views).toEqual([]);
+    }
+    // The viewer's data grant is not that authority, and adds no tool either.
+    const looker = await f.connect(await f.issue("lee", [...PROPOSER, "ui.data.read"]));
+    expect((await looker.tools()).map((tool) => tool.name)).toEqual([
+      "discover_orrery",
+      ...UI_READS,
+      "propose_ui_view",
+    ]);
   });
 
   it("publishes no ui tool with the flag off, to any credential", async () => {
@@ -159,7 +191,7 @@ describe("what tools/list publishes (#1973)", () => {
 describe("a scripted agent designs a view (#1973)", () => {
   it("reads the catalog, fixes what the validator refuses, and proposes a draft its owner can open", async () => {
     const f = await setup();
-    const token = await f.issue("casey", ["ui.read", "ui.write"]);
+    const { owner, agent: token } = await f.casey();
     const agent = await f.connect(token);
 
     const catalog = (await agent.call("get_ui_catalog")).ok!;
@@ -185,14 +217,22 @@ describe("a scripted agent designs a view (#1973)", () => {
     const proposed = (await agent.call("propose_ui_view", { spec: EXAMPLE })).ok as unknown as UiViewsSaveResult;
     expect(proposed).toMatchObject({ created: true, revision: 1 });
     expect(proposed.view).toMatchObject({ status: "draft", currentRevision: 1, latestRevision: 1 });
-    // Recorded as an agent's, by the route it came: the adapter said so, not the model.
-    expect(proposed.view.latest.author).toEqual({ kind: "agent", principal: "casey", via: { route: "mcp" } });
+    // Recorded as an agent's by the daemon, from the credential the call came through: neither
+    // the adapter nor the model said so.
+    const byAgent = {
+      kind: "agent",
+      principal: "casey",
+      credentialId: credentialOf(token),
+      via: { route: "credential" },
+    };
+    expect(proposed.view.latest.author).toEqual(byAgent);
+    expect(proposed.view).not.toHaveProperty("threadId");
 
     // The owner opens it from their own client: a draft, agent-authored, the spec as proposed.
-    const opened = UiViewsGetResultSchema.parse(await f.direct(token, "ui.views.get", { viewId: proposed.view.id }));
+    const opened = UiViewsGetResultSchema.parse(await f.direct(owner, "ui.views.get", { viewId: proposed.view.id }));
     expect(opened.view.status).toBe("draft");
     expect(opened.revision.spec).toEqual(EXAMPLE);
-    expect(opened.revision.author).toEqual({ kind: "agent", principal: "casey", via: { route: "mcp" } });
+    expect(opened.revision.author).toEqual(byAgent);
     // And the agent reads back the same view, by list and by id.
     const listed = UiViewsListResultSchema.parse((await agent.call("list_ui_views", { status: "draft" })).ok);
     expect(listed.views.map((view) => view.id)).toEqual([proposed.view.id]);
@@ -203,11 +243,11 @@ describe("a scripted agent designs a view (#1973)", () => {
 
   it("proposes a revision of a kept view without moving the revision the person sees", async () => {
     const f = await setup();
-    const token = await f.issue("casey", ["ui.read", "ui.write"]);
+    const { owner, agent: token } = await f.casey();
     const agent = await f.connect(token);
     // The person's own view: saved and kept from their own client.
-    const mine = (await f.direct(token, "ui.views.save", { spec: NOTE })) as UiViewsSaveResult;
-    await f.direct(token, "ui.views.activate", { viewId: mine.view.id, revision: 1 });
+    const mine = (await f.direct(owner, "ui.views.save", { spec: NOTE })) as UiViewsSaveResult;
+    await f.direct(owner, "ui.views.activate", { viewId: mine.view.id, revision: 1 });
 
     const proposal = await agent.call("propose_ui_view", {
       viewId: mine.view.id,
@@ -216,13 +256,17 @@ describe("a scripted agent designs a view (#1973)", () => {
       note: "Shows active work.",
     });
     expect(proposal.ok).toMatchObject({ created: false, revision: 2 });
-    const after = UiViewsGetResultSchema.parse(await f.direct(token, "ui.views.get", { viewId: mine.view.id }));
+    const after = UiViewsGetResultSchema.parse(await f.direct(owner, "ui.views.get", { viewId: mine.view.id }));
     expect(after.view).toMatchObject({ status: "kept", currentRevision: 1, latestRevision: 2 });
-    expect(after.revision).toMatchObject({ number: 1, spec: NOTE, author: { kind: "person", principal: "casey" } });
+    expect(after.revision).toMatchObject({
+      number: 1,
+      spec: NOTE,
+      author: { kind: "person", principal: "casey", credentialId: credentialOf(owner) },
+    });
     expect(after.history[1]).toMatchObject({
       number: 2,
       note: "Shows active work.",
-      author: { kind: "agent", principal: "casey", via: { route: "mcp" } },
+      author: { kind: "agent", principal: "casey", credentialId: credentialOf(token), via: { route: "credential" } },
     });
     // A proposal over a revision the agent did not read is refused, and nothing else is a tool.
     expect(
@@ -230,14 +274,23 @@ describe("a scripted agent designs a view (#1973)", () => {
     ).toBe("UI_VIEW_INVALID");
     for (const name of ["activate_ui_view", "keep_ui_view", "pin_ui_view", "rename_ui_view", "delete_ui_view"])
       expect((await agent.call(name, { viewId: mine.view.id, revision: 2 })).error?.code, name).toBe("NOT_SUPPORTED");
+    // The missing tools are not the boundary: the agent's credential, used without the adapter,
+    // is refused each decision by the daemon itself.
+    for (const [method, params] of [
+      ["ui.views.activate", { viewId: mine.view.id, revision: 2 }],
+      ["ui.views.pin", { viewId: mine.view.id }],
+      ["ui.views.rename", { viewId: mine.view.id, title: "Mine now" }],
+      ["ui.views.delete", { viewId: mine.view.id }],
+    ] as const)
+      await expect(f.direct(token, method, params), method).rejects.toThrow(`${method}: AUTH_FORBIDDEN`);
     expect(
-      UiViewsGetResultSchema.parse(await f.direct(token, "ui.views.get", { viewId: mine.view.id })).view,
+      UiViewsGetResultSchema.parse(await f.direct(owner, "ui.views.get", { viewId: mine.view.id })).view,
     ).toMatchObject({ currentRevision: 1, pinned: false });
   });
 
   it("cannot say who wrote a proposal: no argument sets the surface, the route or a thread", async () => {
     const f = await setup();
-    const token = await f.issue("casey", ["ui.read", "ui.write"]);
+    const { agent: token } = await f.casey();
     const agent = await f.connect(token);
     for (const forged of [
       { surface: "person" },
@@ -251,7 +304,7 @@ describe("a scripted agent designs a view (#1973)", () => {
       );
     expect(UiViewsListResultSchema.parse((await agent.call("list_ui_views")).ok).views).toEqual([]);
     // Another principal's view is not there for the agent, by list or by id.
-    const robin = await f.issue("robin", ["ui.read", "ui.write"]);
+    const robin = await f.issue("robin", ["ui.read", "ui.propose", "ui.manage"]);
     const theirs = (await f.direct(robin, "ui.views.save", { spec: NOTE })) as UiViewsSaveResult;
     expect(UiViewsListResultSchema.parse((await agent.call("list_ui_views")).ok).views).toEqual([]);
     expect((await agent.call("get_ui_view", { viewId: theirs.view.id })).error?.code).toBe("UI_VIEW_INVALID");
@@ -260,47 +313,85 @@ describe("a scripted agent designs a view (#1973)", () => {
     ).toBe("UI_VIEW_INVALID");
   });
 
-  it("marks every proposal as a tool surface's, and says the route only to a daemon that reads it", async () => {
+  it("sends the daemon the arguments and nothing more: no marker, route or thread of the adapter's own", async () => {
     const f = await setup();
-    const token = await f.issue("casey", ["ui.read", "ui.write"]);
-    /** What the adapter hands its backend, with discovery answering as a daemon at `minor`. */
-    const recording = (minor: number, sent: unknown[]) => (inner: AuthenticatedOperatorBackend) => ({
+    const { agent: token } = await f.casey();
+    /** What the adapter hands its backend. */
+    const sent: unknown[] = [];
+    const recording = (inner: AuthenticatedOperatorBackend) => ({
       call: async <K extends McpOperation>(operation: K, input: McpInput<K>): Promise<McpOutput<K>> => {
         if (operation === "uiPropose") sent.push(input);
-        const output = await inner.call(operation, input);
-        return operation === "discover" ? { ...output, protocol: { major: 2, minor } } : output;
+        return inner.call(operation, input);
       },
     });
-    const now: unknown[] = [];
-    const current = await f.connect(token, recording(144, now));
-    expect((await current.call("propose_ui_view", { spec: NOTE })).ok).toBeDefined();
-    expect(now).toEqual([{ spec: NOTE, surface: "tool", via: { route: "mcp" } }]);
-    // A 2.143 daemon refuses a key it does not know, so the route stays home and the marker goes.
-    const before: unknown[] = [];
-    const earlier = await f.connect(token, recording(143, before));
-    expect((await earlier.call("propose_ui_view", { spec: EXAMPLE })).ok).toBeDefined();
-    expect(before).toEqual([{ spec: EXAMPLE, surface: "tool" }]);
+    const agent = await f.connect(token, recording);
+    const proposed = (await agent.call("propose_ui_view", { spec: NOTE })).ok as unknown as UiViewsSaveResult;
+    expect(sent).toEqual([{ spec: NOTE }]);
+    // The record is the daemon's: the credential it authenticated and the route it saw.
+    expect(proposed.view.latest.author).toEqual({
+      kind: "agent",
+      principal: "casey",
+      credentialId: credentialOf(token),
+      via: { route: "credential" },
+    });
+  });
+
+  it("stops offering the proposal when the credential comes to hold the person's own authority", async () => {
+    const f = await setup();
+    const { agent: token } = await f.casey();
+    // Discovery as a credential that may manage would answer it: the adapter asks before each call.
+    let manages = false;
+    const widening = (inner: AuthenticatedOperatorBackend) => ({
+      call: async <K extends McpOperation>(operation: K, input: McpInput<K>): Promise<McpOutput<K>> => {
+        const output = await inner.call(operation, input);
+        if (operation !== "discover" || !manages) return output;
+        const discovery = output as McpOutput<"discover">;
+        return {
+          ...discovery,
+          ...(discovery.allOperations
+            ? { allOperations: [...discovery.allOperations, "ui.views.activate"] }
+            : { operations: [...discovery.operations, "ui.views.activate"] }),
+        } as McpOutput<K>;
+      },
+    });
+    const agent = await f.connect(token, widening);
+    expect((await agent.tools()).map((tool) => tool.name)).toContain("propose_ui_view");
+    manages = true;
+    expect((await agent.tools()).map((tool) => tool.name)).not.toContain("propose_ui_view");
+    expect((await agent.call("propose_ui_view", { spec: NOTE })).error?.code).toBe("NOT_SUPPORTED");
+    expect(UiViewsListResultSchema.parse((await agent.call("list_ui_views")).ok).views).toEqual([]);
   });
 
   it("reads no resolved data through any tool, whatever the credential holds", async () => {
     const f = await setup();
-    // Everything a view could show, and the grant to query it directly.
+    // The person's own credential holds everything a view could show and the grant to query it.
     const owner = (await f.credentials.issue({ principal: "casey", preset: "owner" })).token;
-    const agent = await f.connect(owner);
+    // Their agent's reads everything a view could show too, and of the view grants only a proposer's.
+    const token = await f.issue("casey", ["runs.read", "workflows.read", ...PROPOSER]);
+    const agent = await f.connect(token);
     const proposed = (await agent.call("propose_ui_view", { spec: EXAMPLE })).ok as unknown as UiViewsSaveResult;
     // The person's own client can query the view's data: the method is there, for them.
     const data = (await f.direct(owner, "ui.data.query", { viewId: proposed.view.id, revision: 1 })) as {
       bindings: Record<string, { state: string }>;
     };
     expect(Object.keys(data.bindings).length).toBeGreaterThan(0);
-    // No published tool calls it, or any other method a person keeps for themselves.
-    const published = (await agent.tools()).map((tool) => tool.name);
-    const methods = new Set(OPERATOR_TOOLS.filter((tool) => published.includes(tool.name)).map((tool) => tool.method));
-    for (const method of UI_METHODS_WITHOUT_A_TOOL) expect(methods.has(method), method).toBe(false);
-    for (const name of ["query_ui_data", "get_ui_data", "ui.data.query", "get_ui_feedback", "add_ui_feedback"])
-      expect((await agent.call(name, { viewId: proposed.view.id, revision: 1 })).error?.code, name).toBe(
-        "NOT_SUPPORTED",
+    // The agent's credential cannot, with the adapter or without it: the daemon refuses the method.
+    await expect(f.direct(token, "ui.data.query", { viewId: proposed.view.id, revision: 1 })).rejects.toThrow(
+      "ui.data.query: AUTH_FORBIDDEN",
+    );
+    // No published tool calls it, or any other method a person keeps for themselves, on either
+    // credential.
+    for (const connected of [agent, await f.connect(owner)]) {
+      const published = (await connected.tools()).map((tool) => tool.name);
+      const methods = new Set(
+        OPERATOR_TOOLS.filter((tool) => published.includes(tool.name)).map((tool) => tool.method),
       );
+      for (const method of UI_METHODS_WITHOUT_A_TOOL) expect(methods.has(method), method).toBe(false);
+      for (const name of ["query_ui_data", "get_ui_data", "ui.data.query", "get_ui_feedback", "add_ui_feedback"])
+        expect((await connected.call(name, { viewId: proposed.view.id, revision: 1 })).error?.code, name).toBe(
+          "NOT_SUPPORTED",
+        );
+    }
     // What a ui tool answers holds a spec's bindings as written, never an answer to one.
     const got = JSON.stringify((await agent.call("get_ui_view", { viewId: proposed.view.id })).ok);
     expect(got).not.toMatch(/"(?:rows|record|groups|refreshOn)":/);
