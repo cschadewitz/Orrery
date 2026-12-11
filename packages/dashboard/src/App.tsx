@@ -202,10 +202,13 @@ export function App({
   );
 
   // A move to another screen takes focus to the new screen's content, as a page load would.
-  // Another daemon's screen is another screen too; a status filter is not.
+  // Another daemon's screen is another screen too; a status filter is not. A sign-in counts (the
+  // form it leaves is gone), but a session restored as the page loads does not: focus stays where
+  // the browser put it, so the first Tab still reaches the skip link.
   const key = `${state.phase}:${where.split("?")[0]}`;
   useEffect(() => {
-    if (main.current !== undefined && main.current !== key && state.phase === "signed-in")
+    const before = main.current;
+    if (before !== undefined && !before.startsWith("starting:") && before !== key && state.phase === "signed-in")
       document.getElementById("main")?.focus();
     main.current = key;
   }, [key, state.phase]);
