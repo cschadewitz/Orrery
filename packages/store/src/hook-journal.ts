@@ -707,7 +707,7 @@ export class JsonlHookJournal extends BaseHookJournal {
   ): Promise<{ records: readonly HookJournalRecord[]; fresh: boolean }> {
     const prev = this.chains.get(journalId) ?? Promise.resolve();
     const next = prev.then(async () => {
-      const created = await mkdir(this.dir, { recursive: true });
+      await mkdir(this.dir, { recursive: true });
       const file = this.file(journalId);
       return withFileLock(`${file}.lock`, async (stillHeld) => {
         // Authorize first: before reading for a decision, and before any byte can change.
@@ -719,6 +719,7 @@ export class JsonlHookJournal extends BaseHookJournal {
         if ("existing" in decision) {
           // A change written once and not acknowledged: make sure it is durable before saying so.
           if (bytes) await this.sync(file);
+          await this.ensureDirectoryDurable();
           return { records, fresh: false };
         }
         const built = this.build(decision, records.length);
@@ -734,10 +735,8 @@ export class JsonlHookJournal extends BaseHookJournal {
         } finally {
           await handle.close();
         }
-        if (!bytes) {
-          await syncDirectory(this.dir);
-          if (created !== undefined) await syncDirectory(dirname(this.dir));
-        }
+        if (!bytes) await this.syncDir(this.dir);
+        await this.ensureDirectoryDurable();
         return { records: [...records, built], fresh: true };
       });
     });
@@ -782,7 +781,25 @@ export class JsonlHookJournal extends BaseHookJournal {
     } finally {
       await handle.close();
     }
-    await syncDirectory(this.dir);
+    await this.syncDir(this.dir);
+  }
+
+  /**
+   * The journal directory's own entry in the store directory. An earlier call, here or in another
+   * process, may have created it and then been refused or interrupted before syncing, so every
+   * acknowledgement makes sure of it once per journal instance, not only the call that created it.
+   */
+  private dirDurable = false;
+  private async ensureDirectoryDurable(): Promise<void> {
+    if (this.dirDurable) return;
+    await this.syncDir(this.dir);
+    await this.syncDir(dirname(this.dir));
+    this.dirDurable = true;
+  }
+
+  /** One directory sync. A seam for fault-injection tests; production syncs as is. */
+  protected async syncDir(path: string): Promise<void> {
+    await syncDirectory(path);
   }
 
   protected async readRecords(journalId: string): Promise<HookJournalRecord[]> {

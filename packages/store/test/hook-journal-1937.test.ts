@@ -244,3 +244,66 @@ describe("a short write to the hook journal (#1937)", () => {
     }
   });
 });
+
+/** Records directory syncs; can fail the store directory's sync a set number of times. */
+class SyncRecordingJournal extends JsonlHookJournal {
+  readonly synced: string[] = [];
+  constructor(
+    private readonly storeDir: string,
+    clock: FakeClock,
+    private failParentSyncs = 0,
+  ) {
+    super(storeDir, clock);
+  }
+  protected override async syncDir(path: string): Promise<void> {
+    if (path === this.storeDir && this.failParentSyncs > 0) {
+      this.failParentSyncs -= 1;
+      throw new Error("injected directory sync failure");
+    }
+    this.synced.push(path);
+    await super.syncDir(path);
+  }
+}
+
+describe("the hook journal directory on first use (#1937)", () => {
+  const clock = () => new FakeClock(Date.UTC(2026, 11, 10, 21));
+  const refuse = () => {
+    throw new Error("lease lost");
+  };
+
+  it("syncs the store directory's entry on acknowledgement after an earlier refused first call created it", async () => {
+    const dir = await mkdtemp(join(tmpdir(), "orrery-hook-journal-first-"));
+    try {
+      const c = clock();
+      const refused = new SyncRecordingJournal(dir, c);
+      await expect(refused.open(JOURNAL, opening(1), { guard: refuse })).rejects.toThrow("lease lost");
+      // The directory now exists, but nothing was acknowledged and nothing synced it.
+      expect(refused.synced).toEqual([]);
+
+      const first = new SyncRecordingJournal(dir, c);
+      expect((await first.open(JOURNAL, opening(1))).fresh).toBe(true);
+      expect(first.synced).toContain(dir);
+
+      // An idempotent replay in a new instance acknowledges too, so it covers the entry as well.
+      const replay = new SyncRecordingJournal(dir, c);
+      expect((await replay.open(JOURNAL, opening(1))).fresh).toBe(false);
+      expect(replay.synced).toContain(dir);
+    } finally {
+      await rm(dir, { recursive: true, force: true });
+    }
+  });
+
+  it("does not acknowledge when the store directory's sync fails, and retries it on the next call", async () => {
+    const dir = await mkdtemp(join(tmpdir(), "orrery-hook-journal-dirsync-"));
+    try {
+      const journal = new SyncRecordingJournal(dir, clock(), 1);
+      await expect(journal.open(JOURNAL, opening(1))).rejects.toThrow("injected directory sync failure");
+      expect(journal.synced).not.toContain(dir);
+      // The record's line is written but was never acknowledged; the replay now acknowledges it durably.
+      expect((await journal.open(JOURNAL, opening(1))).fresh).toBe(false);
+      expect(journal.synced).toContain(dir);
+    } finally {
+      await rm(dir, { recursive: true, force: true });
+    }
+  });
+});
