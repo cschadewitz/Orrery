@@ -1,4 +1,4 @@
-// The app's root: three tabs, each a navigation stack, with the view-only notice under every
+// The app's root: three tabs, each a navigation stack, with the view-only notice leading every
 // screen. It draws whatever snapshot it is given; where the snapshot comes from (the fixtures, or
 // a live session through LiveCompanionView) is the app shell's business.
 
@@ -7,6 +7,10 @@ import OrreryDesign
 import OrrerySession
 import OrreryWire
 import SwiftUI
+
+#if canImport(UIKit)
+import UIKit
+#endif
 
 public struct CompanionRootView: View {
     private let load: (@MainActor () -> CompanionSnapshot)?
@@ -38,6 +42,7 @@ public struct CompanionRootView: View {
         self.external = nil
         self.attentionRequests = attentionRequests
         self.alertsStatus = nil
+        Self.styleSystemBars()
         _local = State(initialValue: snapshot)
         _tab = State(initialValue: initial.tab)
         _attentionPath = State(initialValue: initial.tab == .attention ? initial.path : [])
@@ -59,6 +64,7 @@ public struct CompanionRootView: View {
         self.external = snapshot
         self.attentionRequests = attentionRequests
         self.alertsStatus = alertsStatus
+        Self.styleSystemBars()
         _local = State(initialValue: snapshot)
         _tab = State(initialValue: .attention)
         _attentionPath = State(initialValue: [])
@@ -73,7 +79,6 @@ public struct CompanionRootView: View {
                 AttentionScreen(snapshot: snapshot, onRetry: { retry() })
                     .navigationDestination(for: CompanionRoute.self) { destination($0) }
             }
-            .safeAreaInset(edge: .bottom, spacing: 0) { ViewOnlyNotice(synthetic: snapshot.isSynthetic) }
             .tabItem { Label(CompanionTab.attention.title, systemImage: "diamond") }
             .badge(AttentionModel.waiting(snapshot) ?? 0)
             .tag(CompanionTab.attention)
@@ -82,14 +87,12 @@ public struct CompanionRootView: View {
                 RunsScreen(snapshot: snapshot, onRetry: { retry() })
                     .navigationDestination(for: CompanionRoute.self) { destination($0) }
             }
-            .safeAreaInset(edge: .bottom, spacing: 0) { ViewOnlyNotice(synthetic: snapshot.isSynthetic) }
             .tabItem { Label(CompanionTab.runs.title, systemImage: "list.bullet") }
             .tag(CompanionTab.runs)
 
             NavigationStack {
                 ConnectionScreen(snapshot: snapshot, alertsStatus: alertsStatus, onRetry: { retry() })
             }
-            .safeAreaInset(edge: .bottom, spacing: 0) { ViewOnlyNotice(synthetic: snapshot.isSynthetic) }
             .tabItem { Label(CompanionTab.connection.title, systemImage: "antenna.radiowaves.left.and.right") }
             .tag(CompanionTab.connection)
         }
@@ -98,6 +101,32 @@ public struct CompanionRootView: View {
             tab = .attention
             attentionPath = []
         }
+        // Every screen leads with the view-only notice (ScreenColumn draws it).
+        .environment(\.viewOnlyNotice, ViewOnlyNoticeContext(synthetic: snapshot.isSynthetic))
+    }
+
+    /// The tab bar in the tokens: the screen's ground, ink for the tabs not chosen, the accent
+    /// for the chosen one, and the waiting count on status-waiting (rule 6). The system's grey
+    /// unselected tabs and red badge fall short of contrast on this ground.
+    private static func styleSystemBars() {
+        #if canImport(UIKit)
+        let bar = UITabBarAppearance()
+        bar.configureWithOpaqueBackground()
+        bar.backgroundColor = OrreryColorToken.surfaceBase.uiColor
+        bar.shadowColor = OrreryColorToken.borderHairline.uiColor
+        for item in [bar.stackedLayoutAppearance, bar.inlineLayoutAppearance, bar.compactInlineLayoutAppearance] {
+            item.normal.iconColor = OrreryColorToken.inkSecondary.uiColor
+            item.normal.titleTextAttributes = [.foregroundColor: OrreryColorToken.inkSecondary.uiColor]
+            item.selected.iconColor = OrreryColorToken.accent.uiColor
+            item.selected.titleTextAttributes = [.foregroundColor: OrreryColorToken.accent.uiColor]
+            for state in [item.normal, item.selected] {
+                state.badgeBackgroundColor = OrreryColorToken.statusWaiting.uiColor
+                state.badgeTextAttributes = [.foregroundColor: OrreryColorToken.inkInverse.uiColor]
+            }
+        }
+        UITabBar.appearance().standardAppearance = bar
+        UITabBar.appearance().scrollEdgeAppearance = bar
+        #endif
     }
 
     private func retry() {

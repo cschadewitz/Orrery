@@ -12,23 +12,26 @@ struct AlertsExplanationSheet: View {
 
     var body: some View {
         NavigationStack {
-            List {
-                Section {
+            ScreenColumn {
+                CardSection {
                     ForEach(AlertsModel.explanation, id: \.self) { paragraph in
                         Text(paragraph)
                             .orreryText(.body)
                             .foregroundStyle(Color.orrery(.inkPrimary))
+                            .wrapsFully()
                     }
                 }
-                Section {
+                CardSection {
                     Button(AlertsModel.allow) { onAllow() }
-                        .tint(Color.orrery(.accent))
+                        .orreryButton()
                         .accessibilityIdentifier("alerts.allow")
                     Button(AlertsModel.notNow, role: .cancel) { onNotNow() }
+                        .orreryButton()
                         .accessibilityIdentifier("alerts.not-now")
                 }
             }
-            .orreryScreenBackground()
+            // A sheet about alerts, not a screen of the workspace: no view-only notice.
+            .environment(\.viewOnlyNotice, nil)
             .navigationTitle(AlertsModel.explanationTitle)
             #if os(iOS)
             .navigationBarTitleDisplayMode(.inline)
