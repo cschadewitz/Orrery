@@ -189,29 +189,51 @@ struct EmptyStateRow: View {
 }
 
 /// One key and value. Lays out side by side at ordinary sizes and stacked at accessibility
-/// sizes: the declared compact and large variants, never a clipped row.
+/// sizes: the declared compact and large variants, never a clipped row. At ordinary sizes a
+/// value too long to stand on one line beside its key (a workspace id) goes under the key,
+/// left-aligned on a line of its own, rather than wrapping into a ragged right-aligned block:
+/// wrapped that way, the audit failed the id's contrast though its ink and ground hold AA.
 struct FactRowView: View {
     let fact: FactRow
     @Environment(\.dynamicTypeSize) var dynamicTypeSize
 
     var body: some View {
-        let layout =
-            dynamicTypeSize.isAccessibilitySize
-            ? AnyLayout(VStackLayout(alignment: .leading, spacing: OrrerySpacing.space1))
-            : AnyLayout(HStackLayout(alignment: .firstTextBaseline, spacing: OrrerySpacing.space3))
-        layout {
-            Text(fact.label)
-                .orreryText(.label)
-                .foregroundStyle(Color.orrery(.inkSecondary))
-                .wrapsFully()
-            if !dynamicTypeSize.isAccessibilitySize { Spacer(minLength: OrrerySpacing.space2) }
-            Text(verbatim: fact.value)
-                .orreryText(fact.machine ? .monoId : .body)
-                .foregroundStyle(Color.orrery(.inkPrimary))
-                .multilineTextAlignment(dynamicTypeSize.isAccessibilitySize ? .leading : .trailing)
-                .wrapsFully()
+        Group {
+            if dynamicTypeSize.isAccessibilitySize {
+                stacked
+            } else {
+                ViewThatFits(in: .horizontal) {
+                    HStack(alignment: .firstTextBaseline, spacing: OrrerySpacing.space3) {
+                        label
+                        Spacer(minLength: OrrerySpacing.space2)
+                        value.multilineTextAlignment(.trailing)
+                    }
+                    stacked
+                }
+            }
         }
         .accessibilityElement(children: .combine)
+    }
+
+    private var stacked: some View {
+        VStack(alignment: .leading, spacing: OrrerySpacing.space1) {
+            label
+            value.multilineTextAlignment(.leading)
+        }
+    }
+
+    private var label: some View {
+        Text(fact.label)
+            .orreryText(.label)
+            .foregroundStyle(Color.orrery(.inkSecondary))
+            .wrapsFully()
+    }
+
+    private var value: some View {
+        Text(verbatim: fact.value)
+            .orreryText(fact.machine ? .monoId : .body)
+            .foregroundStyle(Color.orrery(.inkPrimary))
+            .wrapsFully()
     }
 }
 
@@ -263,13 +285,15 @@ struct SectionCaption: View {
 /// accessibility audit found text in list cells that did not follow a Dynamic Type change. The
 /// notice scrolls with the screen rather than standing over it: pinned over the content, it hid
 /// rows the audit then measured behind it, and at the largest sizes it took half the screen.
+/// A plain stack, not a lazy one: a lazy stack unloads the rows that scroll out of view, and the
+/// audit then could not find text it had listed a moment before ("element not resolvable").
 struct ScreenColumn<Content: View>: View {
     @ViewBuilder let content: () -> Content
     @Environment(\.viewOnlyNotice) private var viewOnlyNotice
 
     var body: some View {
         ScrollView {
-            LazyVStack(alignment: .leading, spacing: OrrerySpacing.space6) {
+            VStack(alignment: .leading, spacing: OrrerySpacing.space6) {
                 if let viewOnlyNotice {
                     ViewOnlyNotice(synthetic: viewOnlyNotice.synthetic)
                 }

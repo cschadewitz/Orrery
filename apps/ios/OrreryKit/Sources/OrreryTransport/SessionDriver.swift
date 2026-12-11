@@ -89,6 +89,11 @@ public actor SessionDriver {
     /// quarantined the cache, and no live session read has verified the enrollment and policy
     /// since. Lifted only once the purge is confirmed and the marker is cleared.
     private var fence: CacheFence?
+    /// What the protected cache held at launch, kept back until a live session read verifies
+    /// the enrollment and policy. Never shown before that: a revocation or policy denial whose
+    /// marker and purge both failed leaves summaries on disk that look like any other cache, so
+    /// nothing on disk alone can prove a cache safe to show across a relaunch.
+    private var heldCache: StoredSummaries?
     private var packets = HeldPackets()
     private var lastSuccessAsOf: String?
     /// Reads asked for by the person (next page, an artifact), beyond what the reducer needs.
@@ -134,19 +139,31 @@ public actor SessionDriver {
 
     // MARK: - Lifecycle
 
-    /// Show what the protected cache still holds for this enrollment and policy, then connect.
-    /// Under a quarantine marker nothing is restored: the purge is tried again, and the cache
-    /// stays fenced until a live session read verifies the enrollment and policy.
+    /// Connect, holding back what the protected cache still has for this enrollment: it is shown
+    /// only once a live session read verifies the enrollment and policy (`restoreHeldCache`),
+    /// never offline and never before. Under a quarantine marker nothing is held: the purge is
+    /// tried again, and the cache stays fenced until a live session read verifies the session.
     public func start() async {
         if cache.quarantineMarker() != nil {
             fence = CacheFence(purged: (try? cache.purge()) != nil)
         } else if let stored = cache.load() {
-            if !state.restore(stored.summaries, ageSeconds: stored.age(now: clock.wall())) {
-                // Another enrollment, another policy, too old, or the clock went back: not kept.
+            if Self.mayRestore(stored, for: state.enrollment, policy: state.policy, now: clock.wall()) {
+                heldCache = stored
+            } else {
+                // Another enrollment, too old, or the clock went back: not kept.
                 try? cache.purge()
             }
         }
         await foreground()
+    }
+
+    /// Whether a cache could be restored for this enrollment at this age. The policy revision is
+    /// checked against the live session when it is restored.
+    private static func mayRestore(_ stored: StoredSummaries, for enrollment: Enrollment, policy: CachePolicy, now: Double) -> Bool {
+        guard let age = stored.age(now: now), age <= policy.ttlSeconds else { return false }
+        let key = stored.summaries.key
+        return key.workspaceId == enrollment.workspaceId && key.principalId == enrollment.principalId
+            && key.enrollmentId == enrollment.enrollmentId
     }
 
     /// The app came to the front: rediscover and reread everything, after the watch is attached.
@@ -413,13 +430,31 @@ public actor SessionDriver {
             return
         }
         if verifiedSession { liftFence() }
-        guard fence == nil, afterPacket, let snapshot = state.cacheSnapshot() else { return }
+        // Not saved on the read that restored it: the summaries keep the age they were cached at.
+        let restored = verifiedSession && restoreHeldCache()
+        guard fence == nil, afterPacket, !restored, let snapshot = state.cacheSnapshot() else { return }
         try? cache.save(snapshot, savedAt: clock.wall(), maxBytes: state.policy.maxBytes)
+    }
+
+    /// The live session just verified the enrollment and policy: show the cache held back at
+    /// launch, if it is still young enough, under the policy the session named, and nothing
+    /// live has replaced it. Refused, it is purged. Returns whether it was restored.
+    private func restoreHeldCache() -> Bool {
+        guard let held = heldCache else { return false }
+        heldCache = nil
+        guard fence == nil, state.runs == nil, state.attention == nil else { return false }
+        guard state.restore(held.summaries, ageSeconds: held.age(now: clock.wall())) else {
+            // A new policy, or too old by now: not kept.
+            try? cache.purge()
+            return false
+        }
+        return true
     }
 
     /// Fence, then purge (`SummaryCacheStore.quarantine`). A purge that fails leaves the fence up
     /// in this driver and the marker on disk for the next launch.
     private func quarantineCache(_ reason: CacheQuarantine.Reason) {
+        heldCache = nil
         fence = CacheFence(purged: cache.quarantine(reason, at: clock.wall()))
     }
 
