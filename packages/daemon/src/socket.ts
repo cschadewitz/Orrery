@@ -234,6 +234,18 @@ export function attachSocket(server: Server, opts: SocketOptions): () => Promise
                   }),
                 }
               : {}),
+            // The coordinator's seam (#1880), present only with the flag on, and only this
+            // caller's own threads: read as each change lands, so a revoked credential hears nothing.
+            ...(opts.ctx.coordinator
+              ? {
+                  coordinator: opts.ctx.coordinator.changesFor(() => {
+                    const now = current();
+                    return now
+                      ? { principalId: now.id, ...(now.credentialId ? { credentialId: now.credentialId } : {}) }
+                      : undefined;
+                  }),
+                }
+              : {}),
             // A person's own views (#1967), present only with the `agent-ui` flag on: only
             // changes to views this caller owns, read as each lands.
             ...(opts.ctx.ui ? { ui: opts.ctx.ui.changesFor(() => current()?.id) } : {}),

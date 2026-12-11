@@ -54,6 +54,8 @@ import {
   connectAgentUrl,
   gateUrl,
   resolveRoute,
+  resolveCoordinatorLink,
+  coordinatorUrl,
   runUrl,
   urlForCrumb,
   counterpartUrl,
@@ -61,6 +63,8 @@ import {
 } from "./route-table.js";
 import { Button, ObjectHeader, ObjectId, StateView, Text, textClass, type Crumb } from "./ui/index.js";
 import { onSurfaceRequest } from "./surface-requests.js";
+import { CoordinatorPanel } from "./coordinator/coordinator-panel.js";
+import { PaletteCoordinator } from "./coordinator/palette-coordinator.js";
 
 // Attention is always first: the app's default landing surface (docs/design/10-information-architecture.md).
 // The data-driven half of the landing rule — Attention showing running runs when nothing is
@@ -105,6 +109,13 @@ export function App(): JSX.Element {
      on Workflows the route is what puts the viewer on screen rather than the list. */
   const [notice, setNotice] = useState<LinkProblem | undefined>(undefined);
   const [panelOpen, setPanelOpen] = useState(false);
+  /* What the dock shows (#1883): what a surface or an artifact put there, or the coordinator.
+     The coordinator stands beside any surface, so it is the dock's mode rather than a route:
+     opening an artifact or selecting a Plan row takes the dock back, and `orrery://coordinator`
+     or the palette brings the coordinator back to it. The thread is held here, above the panel,
+     so a link can choose it and closing the dock does not forget it. */
+  const [dock, setDock] = useState<"default" | "coordinator">("default");
+  const [coordinatorThread, setCoordinatorThread] = useState<string | undefined>(undefined);
   /* The object header is the chrome's, on every screen that has an object
      (docs/design/10-information-architecture.md): one breadcrumb in the app, drawn in one
      place. A surface hands up the crumbs for whatever it has selected and the chrome draws
@@ -157,7 +168,12 @@ export function App(): JSX.Element {
   const [viewsPanel, setViewsPanel] = useState<ViewsPanel | null>(null);
   const showViewsPanel = useCallback((content: ViewsPanel | null, options: { open: boolean }) => {
     setViewsPanel(content);
-    if (content !== null && options.open) setPanelOpen(true);
+    /* Asking for the comments takes the dock back from the coordinator, as selecting a Plan row
+       does (#1883). */
+    if (content !== null && options.open) {
+      setPanelOpen(true);
+      setDock("default");
+    }
   }, []);
   /* What Plan has put in the dock. Held here because the docked panel is above every
      surface, exactly as the artifact it otherwise shows is. */
@@ -177,7 +193,10 @@ export function App(): JSX.Element {
      (#171) — the dock's head says which rather than calling everything a work item. */
   const showInspector = useCallback((content: PlanPanel | null, options: { open: boolean }) => {
     setPlanInspector(content);
-    if (content !== null && options.open) setPanelOpen(true);
+    if (content !== null && options.open) {
+      setPanelOpen(true);
+      setDock("default");
+    }
   }, []);
 
   /* Read by `navigate`, which stays one function: where a person was when they opened Launch
@@ -245,6 +264,15 @@ export function App(): JSX.Element {
    * nothing to report. A link that did not work says why.
    */
   const navigate = useCallback((url: string) => {
+    /* The coordinator names no surface (#1883): it opens the dock beside the one on screen. */
+    const coordinator = resolveCoordinatorLink(url);
+    if (coordinator) {
+      setDock("coordinator");
+      setCoordinatorThread(coordinator.threadId);
+      setPanelOpen(true);
+      setNotice(undefined);
+      return;
+    }
     const next = resolveRoute(url);
     if (!next) {
       setNotice({ kind: "unresolved", url });
@@ -305,6 +333,15 @@ export function App(): JSX.Element {
   // The connection dialog's next steps (#1233) open a surface from outside this tree.
   useEffect(() => onSurfaceRequest(selectSurface), [selectSurface]);
   const togglePanel = useCallback(() => setPanelOpen((open) => !open), []);
+  /* "New coordinator thread" from the palette: opened on the focused daemon, then shown. */
+  const newCoordinatorThread = useCallback(() => {
+    const bridge = window.orrery.coordinator;
+    if (!bridge) return;
+    void bridge.open({}).then((answer) => {
+      if (answer.ok) navigate(coordinatorUrl(answer.result.thread.id));
+      else setNotice({ kind: "unavailable", text: `No coordinator thread was opened: ${answer.error.message}.` });
+    });
+  }, [navigate]);
 
   useChromeShortcuts({ onSurface: selectSurface, onTogglePanel: togglePanel, surfaces });
   /* A notification was clicked, or a permission ask took the attention of a window that
@@ -541,11 +578,22 @@ export function App(): JSX.Element {
           <DockedPanel
             onClose={togglePanel}
             content={
-              active === "plan" && planInspector !== null
-                ? planInspector
-                : active === "views" && viewsPanel !== null
-                  ? viewsPanel
-                  : undefined
+              dock === "coordinator"
+                ? {
+                    label: "Coordinator",
+                    body: (
+                      <CoordinatorPanel
+                        threadId={coordinatorThread}
+                        onSelect={setCoordinatorThread}
+                        onOpen={navigate}
+                      />
+                    ),
+                  }
+                : active === "plan" && planInspector !== null
+                  ? planInspector
+                  : active === "views" && viewsPanel !== null
+                    ? viewsPanel
+                    : undefined
             }
           />
         ) : null}
@@ -568,6 +616,7 @@ export function App(): JSX.Element {
       <PaletteNewWorkflow onOpen={navigate} />
       <PalettePrompts onOpen={navigate} />
       <PaletteNewPrompt onOpen={navigate} />
+      <PaletteCoordinator onOpen={navigate} onNewThread={newCoordinatorThread} />
       {/* A person's pinned views (#1971), only while this daemon offers views. */}
       {surfaces.some((surface) => surface.id === "views") && <PaletteViews onOpen={navigate} />}
       {/* Last, so it is over the panel in paint order as well as in z-index. */}
@@ -591,7 +640,12 @@ export function App(): JSX.Element {
      Config surface and the Agents surface's policy panel — read the one model
      (`config/config-context.tsx`). */
   return (
-    <ArtifactPanelProvider onOpen={() => setPanelOpen(true)}>
+    <ArtifactPanelProvider
+      onOpen={() => {
+        setPanelOpen(true);
+        setDock("default");
+      }}
+    >
       <ConfigProvider>
         <GuidedLaunchProvider
           active={active === "runs" && route?.kind === "launch"}

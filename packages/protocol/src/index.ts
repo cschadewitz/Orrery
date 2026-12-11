@@ -25,6 +25,7 @@ export * from "./secrets.js";
 export * from "./judge.js";
 export * from "./remotes.js";
 export * from "./memory.js";
+export * from "./coordinator.js";
 export * from "./agent-ui-limits.js";
 export * from "./agent-ui-catalog.js";
 export * from "./agent-ui-data.js";
@@ -54,6 +55,8 @@ export * from "./operator-reads.js";
 export * from "./continuation-admission.js";
 export * from "./operator-mutations.js";
 export * from "./operator-boundary-projection.js";
+export * from "./operator-tools.js";
+export * from "./linked-daemons.js";
 
 export * from "./host-resources.js";
 export * from "./host-resource-fixtures.js";
