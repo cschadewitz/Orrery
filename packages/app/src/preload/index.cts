@@ -478,6 +478,8 @@ const bridge: OrreryBridge = {
     close: (params) => call("orrery:coordinator.threads.close", params),
     send: (params) => call("orrery:coordinator.send", params),
     cancelTurn: (params) => call("orrery:coordinator.cancelTurn", params),
+    actionsList: (params = {}) => call("orrery:coordinator.actions.list", params),
+    actionsDecide: (params) => call("orrery:coordinator.actions.decide", params),
   },
   claims: {
     list: (params = {}) => call("orrery:claims.list", params),

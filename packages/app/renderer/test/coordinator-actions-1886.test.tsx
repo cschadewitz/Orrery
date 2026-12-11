@@ -1,0 +1,398 @@
+// @vitest-environment happy-dom
+/**
+ * The coordinator's approval cards (#1886, incubating flag `coordinator`, over protocol 2.85's
+ * action gate): inline in the panel where the coordinator proposed the action, in their own
+ * Attention section, in the waiting badge and the alerts report. Mounted through the chrome, like
+ * `coordinator-panel-1883.test.tsx`, because the dock, Attention and the count are the app's.
+ */
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { act, cleanup, fireEvent, screen, waitFor, within } from "@testing-library/react";
+import {
+  COORDINATOR_ACTIONS_DECIDE_METHOD,
+  COORDINATOR_ACTIONS_LIST_METHOD,
+  COORDINATOR_THREADS_GET_METHOD,
+  COORDINATOR_THREADS_LIST_METHOD,
+  type CoordinatorActionDetailView,
+  type CoordinatorActionView,
+  type CoordinatorThreadView,
+} from "@orrery/protocol";
+import type { ConnectionSnapshot } from "../../src/bridge.js";
+import { coordinatorUrl } from "../src/route-table.js";
+import { actionAlertItems, argRows, mirroredInput } from "../src/coordinator/actions-model.js";
+import { HELLO, INPUTS } from "./fixtures.js";
+import { harness, installBridge, renderChrome, stubMatchMedia } from "./harness.js";
+import type { FakeBridge } from "./fake-bridge.js";
+
+const AT = "2026-12-10T09:00:00.000Z";
+const LATER = "2026-12-10T09:00:05.000Z";
+const EXPIRES = "2026-12-11T09:00:00.000Z";
+const THREAD = "thr_01M4MA2C7QZ8Y5D3N0K6WXR4TB";
+const RUN = "run_01M4M8A1WDAQMMX98Q6KJH7X8P";
+const DIGEST_A = `sha256:${"a".repeat(64)}`;
+const DIGEST_B = `sha256:${"b".repeat(64)}`;
+const METHODS = [
+  COORDINATOR_THREADS_LIST_METHOD,
+  COORDINATOR_THREADS_GET_METHOD,
+  COORDINATOR_ACTIONS_LIST_METHOD,
+  COORDINATOR_ACTIONS_DECIDE_METHOD,
+];
+
+/** The exact text an agent would be sent: markup and spacing are data, and must arrive as is. */
+const VERBATIM = "Cancel it  <b>now</b>\n  and tell nobody";
+
+const view = (id: string, callId: string, digest: string, extra: Partial<CoordinatorActionView> = {}) => ({
+  id,
+  changedSeq: 4,
+  callId,
+  tool: "cancel_run",
+  effect: "mutate" as const,
+  argsDigest: digest,
+  expiresAt: EXPIRES,
+  status: "proposed" as const,
+  proposedAt: AT,
+  ...extra,
+});
+
+const detail = (
+  id: string,
+  callId: string,
+  digest: string,
+  args: Record<string, unknown> | undefined,
+  extra: Partial<CoordinatorActionDetailView> = {},
+): CoordinatorActionDetailView => ({
+  ...view(id, callId, digest),
+  threadId: THREAD,
+  ...(args !== undefined ? { args } : {}),
+  ...extra,
+});
+
+const ACT_1 = detail("act_1", "call_1", DIGEST_A, { runId: RUN, reason: VERBATIM });
+const ACT_2 = detail("act_2", "call_2", DIGEST_B, { runId: RUN, reason: "second" });
+
+const THREAD_VIEW: CoordinatorThreadView = {
+  id: THREAD,
+  owner: "casey",
+  title: "Clean up",
+  status: "open",
+  openedAt: AT,
+  updatedAt: AT,
+  messageCount: 2,
+  pendingActions: 1,
+  lastSeq: 6,
+  messages: [
+    { seq: 1, at: AT, role: "user", text: "Cancel the stuck run." },
+    // What the model says about the action: never the card's content.
+    { seq: 5, at: LATER, role: "agent", text: "This only restarts a harmless cache.", turnId: "turn_1" },
+  ],
+  turns: [{ id: "turn_1", changedSeq: 6, cause: "message", status: "completed", startedAt: AT, endedAt: LATER }],
+  toolCalls: [
+    {
+      id: "call_1",
+      changedSeq: 3,
+      turnId: "turn_1",
+      tool: "cancel_run",
+      argsDigest: DIGEST_A,
+      refs: [RUN],
+      calledAt: "2026-12-10T09:00:02.000Z",
+      result: { outcome: "waiting", refs: [], at: "2026-12-10T09:00:03.000Z" },
+    },
+  ],
+  actions: [view("act_1", "call_1", DIGEST_A)],
+};
+
+const connection = (methods: readonly string[], extra: Partial<ConnectionSnapshot> = {}): ConnectionSnapshot => ({
+  state: "live",
+  since: AT,
+  orreryVersion: HELLO.orreryVersion,
+  capabilities: HELLO.capabilities,
+  methods: [...(HELLO.methods ?? []), ...methods],
+  ...extra,
+});
+
+const teardown: (() => void)[] = [];
+let fake: FakeBridge;
+let pendingActions: CoordinatorActionDetailView[];
+
+function mount(
+  actions: CoordinatorActionDetailView[] = [ACT_1],
+  thread: CoordinatorThreadView = THREAD_VIEW,
+  methods: readonly string[] = METHODS,
+): void {
+  stubMatchMedia(1440);
+  pendingActions = [...actions];
+  fake = installBridge({ connection: connection(methods) });
+  teardown.push(fake.install());
+  fake.script({
+    // Nothing else waits, so any count on screen beyond zero is the actions'.
+    "inputs.list": () => ({ ok: true, result: { inputs: [], waiting: 0, asOf: AT } }),
+    "coordinator.threads.list": () => ({ ok: true, result: { threads: [], total: 0, asOf: AT } }),
+    "coordinator.threads.get": () => ({ ok: true, result: { thread, nextCursor: "6", complete: true, asOf: AT } }),
+    "coordinator.actions.list": () => ({
+      ok: true,
+      result: { actions: pendingActions, total: pendingActions.length, asOf: AT },
+    }),
+    "coordinator.actions.decide": (params) => {
+      const was = pendingActions.find((a) => a.id === params.actionId)!;
+      pendingActions = pendingActions.filter((a) => a.id !== params.actionId);
+      return {
+        ok: true,
+        result: {
+          action: { ...was, status: params.decision === "approve" ? "approved" : "denied", decidedBy: "casey" },
+          asOf: LATER,
+        },
+      };
+    },
+  });
+  const h = harness();
+  teardown.push(h.dispose);
+  renderChrome(h);
+}
+
+const section = (): Promise<HTMLElement> => screen.findByRole("region", { name: "Coordinator actions" });
+const panel = (): Promise<HTMLElement> => screen.findByRole("region", { name: "Coordinator" });
+/** Leave Attention for Plan, so the panel is the one place the card is drawn and announced. */
+async function leaveAttention(): Promise<void> {
+  await screen.findByTestId("attention");
+  const nav = screen.getByRole("navigation");
+  fireEvent.click(within(nav).getByRole("button", { name: /^Plan/ }));
+  await waitFor(() => expect(screen.queryByTestId("attention")).toBeNull());
+}
+const decides = () => fake.calls.filter((c) => c.method === "coordinator.actions.decide").map((c) => c.params);
+const changed = () =>
+  fake.notify({
+    kind: "notification",
+    method: "coordinator.changed",
+    params: { subscriptionId: "s", threadId: THREAD, seq: 7, status: "open", at: LATER },
+  });
+
+afterEach(() => {
+  cleanup();
+  while (teardown.length) teardown.pop()?.();
+  vi.restoreAllMocks();
+});
+
+describe("the card's arithmetic", () => {
+  it("keeps each argument's text exactly, and finds the input an answer mirrors", () => {
+    expect(argRows({ runId: RUN, reason: VERBATIM, retry: { n: 2, on: true }, tags: [] })).toEqual([
+      { path: "runId", value: RUN, text: true },
+      { path: "reason", value: VERBATIM, text: true },
+      { path: "retry.n", value: "2", text: false },
+      { path: "retry.on", value: "true", text: false },
+      { path: "tags", value: "[]", text: false },
+    ]);
+    expect(mirroredInput({ args: { decision: { lifetime: "durable", runId: RUN, requestId: "in_1" } } })).toEqual({
+      runId: RUN,
+      inputId: "in_1",
+    });
+    expect(
+      mirroredInput({ args: { decision: { lifetime: "live", live: { runId: RUN, requestId: "in_2" } } } }),
+    ).toEqual({ runId: RUN, inputId: "in_2" });
+    expect(mirroredInput({ args: { runId: RUN } })).toBeUndefined();
+    // A notification speaks in the app's words, never the agent's.
+    const [alert] = actionAlertItems([ACT_1]);
+    expect(alert).toMatchObject({ tier: "action", body: "Cancel a run", coordinator: { threadId: THREAD } });
+    expect(JSON.stringify(alert)).not.toContain("tell nobody");
+  });
+});
+
+describe("approval cards in the panel", () => {
+  it("draws the card from the structured arguments, with the model's words beside it and labelled", async () => {
+    mount();
+    await leaveAttention();
+    act(() => fake.link(coordinatorUrl(THREAD)));
+    const conversation = await within(await panel()).findByRole("region", { name: "Conversation" });
+    const card = await within(conversation).findByRole("alert");
+    // Assertive, as a gate is (rule 11).
+    expect(card.getAttribute("aria-live")).toBe("assertive");
+    expect(within(card).getByText("Cancel a run")).toBeTruthy();
+    // The exact text, markup and whitespace included, as a text node.
+    const value = within(card).getAllByText((_, el) => el?.tagName === "DD" && el.textContent === VERBATIM);
+    expect(value).toHaveLength(1);
+    expect(card.querySelector("b")).toBeNull();
+    // What the model said is not in the card; it stands beside it, as the coordinator's words.
+    expect(within(card).queryByText(/harmless cache/)).toBeNull();
+    const words = within(conversation).getByRole("figure", { name: "The coordinator's words" });
+    expect(within(words).getByText("This only restarts a harmless cache.")).toBeTruthy();
+    expect(within(words).getByText(/not part of the action/)).toBeTruthy();
+  });
+
+  it("approves with the digest the card drew, and denies with the person's note", async () => {
+    mount([ACT_1, ACT_2], {
+      ...THREAD_VIEW,
+      toolCalls: [
+        ...THREAD_VIEW.toolCalls,
+        { ...THREAD_VIEW.toolCalls[0]!, id: "call_2", argsDigest: DIGEST_B, calledAt: "2026-12-10T09:00:04.000Z" },
+      ],
+      actions: [view("act_1", "call_1", DIGEST_A), view("act_2", "call_2", DIGEST_B)],
+    });
+    await leaveAttention();
+    act(() => fake.link(coordinatorUrl(THREAD)));
+    const [card] = await within(await panel()).findAllByRole("alert");
+    fireEvent.click(within(card!).getByRole("button", { name: "Approve" }));
+    await waitFor(() => expect(decides()).toHaveLength(1));
+    expect(decides()[0]).toEqual({ threadId: THREAD, actionId: "act_1", decision: "approve", argsDigest: DIGEST_A });
+    // Out of the panel at once; the line says what it came to.
+    expect(await within(await panel()).findByText("Approved by casey")).toBeTruthy();
+
+    const card2 = await within(await panel()).findByRole("alert");
+    expect(within(card2).getByText("second")).toBeTruthy();
+    const second = card2;
+    fireEvent.change(within(second).getByLabelText(/Note/), { target: { value: "  not this one  " } });
+    fireEvent.click(within(second).getByRole("button", { name: "Deny" }));
+    await waitFor(() => expect(decides()).toHaveLength(2));
+    expect(decides()[1]).toEqual({ threadId: THREAD, actionId: "act_2", decision: "deny", note: "not this one" });
+  });
+
+  it("offers no approval when the thread and the list disagree about the arguments", async () => {
+    mount([detail("act_1", "call_1", DIGEST_B, { runId: RUN })]);
+    await leaveAttention();
+    act(() => fake.link(coordinatorUrl(THREAD)));
+    const card = await within(await panel()).findByRole("alert");
+    expect(within(card).getByRole("button", { name: "Approve" }).getAttribute("aria-disabled")).toBe("true");
+    expect(within(card).getByRole("button", { name: "Deny" }).getAttribute("aria-disabled")).toBeNull();
+    expect(within(card).getByText(/disagree about this action/)).toBeTruthy();
+    fireEvent.click(within(card).getByRole("button", { name: "Approve" }));
+    expect(decides()).toHaveLength(0);
+  });
+
+  it("does not announce in the panel while Attention, which announces the same card, is on screen", async () => {
+    mount();
+    // Attention is the surface on screen in the harness.
+    await section();
+    act(() => fake.link(coordinatorUrl(THREAD)));
+    const conversation = await within(await panel()).findByRole("region", { name: "Conversation" });
+    await within(conversation).findByText("Cancel a run");
+    expect(conversation.querySelector("[aria-live]")).toBeNull();
+    expect(within(await section()).getAllByRole("alert")).toHaveLength(1);
+  });
+});
+
+describe("the coordinator in Attention", () => {
+  it("is absent, and reads nothing, on a daemon that does not list the action gate", async () => {
+    mount([ACT_1], THREAD_VIEW, [COORDINATOR_THREADS_LIST_METHOD, COORDINATOR_THREADS_GET_METHOD]);
+    await screen.findByTestId("attention");
+    expect(screen.queryByRole("region", { name: "Coordinator actions" })).toBeNull();
+    expect(fake.calls.some((c) => c.method === "coordinator.actions.list")).toBe(false);
+    expect(screen.queryByRole("button", { name: /^Attention \d/ })).toBeNull();
+  });
+
+  it("lists each pending action, counts it toward the badge and states it to the alerts", async () => {
+    mount([ACT_1, ACT_2]);
+    const s = await section();
+    expect(await within(s).findByText("2 actions waiting for your decision")).toBeTruthy();
+    expect(within(s).getAllByRole("alert")).toHaveLength(2);
+    expect(await screen.findByRole("button", { name: "Attention 2" })).toBeTruthy();
+    await waitFor(() => expect(fake.alerts.at(-1)?.waiting).toBe(2));
+    const actions = fake.alerts.at(-1)?.items.filter((i) => i.tier === "action");
+    expect(actions?.map((i) => i.coordinator?.actionId)).toEqual(["act_1", "act_2"]);
+  });
+
+  it("moves focus to the neighbour card after a decision, and to the section after the last", async () => {
+    mount([ACT_1, ACT_2]);
+    const s = await section();
+    const [first] = await within(s).findAllByRole("alert");
+    const approve = within(first!).getByRole("button", { name: "Approve" });
+    approve.focus();
+    fireEvent.click(approve);
+    await waitFor(() => expect(within(s).getAllByRole("alert")).toHaveLength(1));
+    await waitFor(() =>
+      expect(document.activeElement?.getAttribute("aria-label")).toBe("coordinator action, Cancel a run"),
+    );
+    expect(within(s).getByRole("alert").contains(document.activeElement)).toBe(true);
+    const deny = within(s).getByRole("button", { name: "Deny" });
+    deny.focus();
+    fireEvent.click(deny);
+    await waitFor(() => expect(within(s).queryAllByRole("alert")).toHaveLength(0));
+    await waitFor(() => expect(document.activeElement).toBe(s));
+    expect(await screen.findByText("No coordinator actions waiting for you")).toBeTruthy();
+  });
+
+  it("links an action that answers a run input to that input's card", async () => {
+    const answer = detail(
+      "act_3",
+      "call_3",
+      DIGEST_A,
+      {
+        decision: {
+          lifetime: "durable",
+          runId: RUN,
+          stepRunId: "sr_1",
+          requestId: "hi-1",
+          optionId: "ship",
+          resume: false,
+        },
+      },
+      { tool: "respond_to_approval" },
+    );
+    mount([answer]);
+    const s = await section();
+    const card = await within(s).findByRole("alert");
+    const link = within(card).getByRole("button", { name: "Open the input's card, hi-1" });
+    // The input's own question belongs to its own card: not repeated here.
+    expect(within(card).queryByText(INPUTS[0]!.question)).toBeNull();
+    // The proposed answer is, exactly.
+    expect(within(card).getByText("decision.optionId")).toBeTruthy();
+    fireEvent.click(link);
+    expect(screen.getByTestId("attention")).toBeTruthy();
+  });
+
+  it("drops every action held when the daemon refuses this caller, and lands no decision made before", async () => {
+    mount([ACT_1, ACT_2]);
+    const s = await section();
+    await within(s).findByText("2 actions waiting for your decision");
+    // A decision is in flight when the refusal lands on a read of the same grant.
+    const release = fake.hold("coordinator.actions.decide");
+    fireEvent.click(within(s).getAllByRole("button", { name: "Approve" })[0]!);
+    fake.script({
+      "coordinator.actions.list": () => ({ ok: false, error: { code: "AUTH_FORBIDDEN", message: "grant withdrawn" } }),
+    });
+    act(() => changed());
+    expect(await within(s).findByText(/AUTH_FORBIDDEN: grant withdrawn/)).toBeTruthy();
+    expect(within(s).queryAllByRole("alert")).toHaveLength(0);
+    await waitFor(() => expect(screen.queryByRole("button", { name: /^Attention \d/ })).toBeNull());
+    await act(async () => {
+      release();
+      await new Promise((resolve) => setTimeout(resolve, 0));
+    });
+    // The decision's answer, admitted before the refusal, says nothing now.
+    expect(within(s).queryByText(/Approved\./)).toBeNull();
+    expect(within(s).queryAllByRole("alert")).toHaveLength(0);
+  });
+
+  it("clears on a refused decision, and a read started after it brings back what is still this caller's", async () => {
+    mount([ACT_1]);
+    const s = await section();
+    const card = await within(s).findByRole("alert");
+    const release = fake.hold("coordinator.actions.list");
+    fake.script({
+      "coordinator.actions.decide": () => ({
+        ok: false,
+        error: { code: "AUTH_FORBIDDEN", message: "this credential may not cancel runs" },
+      }),
+    });
+    fireEvent.click(within(card).getByRole("button", { name: "Approve" }));
+    // Nothing read before the refusal is shown while the fresh read runs.
+    await waitFor(() => expect(within(s).queryAllByRole("alert")).toHaveLength(0));
+    expect(within(s).getByText(/Not decided: this credential may not cancel runs/)).toBeTruthy();
+    await act(async () => {
+      release();
+      await new Promise((resolve) => setTimeout(resolve, 0));
+    });
+    const back = await within(s).findByRole("alert");
+    expect(within(back).getByText(/Not decided: this credential may not cancel runs/)).toBeTruthy();
+  });
+
+  it("forgets the actions of a grant that moved, before the new grant's read answers", async () => {
+    mount([ACT_1]);
+    const s = await section();
+    await within(s).findByRole("alert");
+    const release = fake.hold("coordinator.actions.list");
+    act(() => fake.connect({ ...connection(METHODS), authority: 9, generation: 3 }));
+    await waitFor(() => expect(within(s).queryAllByRole("alert")).toHaveLength(0));
+    expect(within(s).getByText(/Reading the coordinator/)).toBeTruthy();
+    await act(async () => {
+      release();
+      await new Promise((resolve) => setTimeout(resolve, 0));
+    });
+  });
+});

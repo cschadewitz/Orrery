@@ -269,11 +269,14 @@ export interface WorkspaceSnapshot {
 export interface AlertItem {
   /** The input's id, or the run's for a failure: what a repeat of the same alert is keyed by. */
   id: string;
-  tier: "permission" | "gate" | "failure";
+  tier: "permission" | "gate" | "failure" | "action";
   /** What the notification says, in one line. Already sentence case. */
   title: string;
   body: string;
-  runId: string;
+  /** The run it is about; absent for a coordinator action that names none. */
+  runId?: string;
+  /** A coordinator action waiting for a decision (#1886): the thread its card is in. */
+  coordinator?: { threadId: string; actionId: string };
   /** Set for the two waiting tiers; a failure is the run itself. */
   inputId?: string;
   /** ISO 8601: when the ask was made. The gate delay is measured from it, not from arrival. */
@@ -518,6 +521,17 @@ export interface OrreryBridge {
     cancelTurn: (
       params: import("@orrery/protocol").CoordinatorCancelTurnParams,
     ) => Promise<BridgeResult<import("@orrery/protocol").CoordinatorCancelTurnResult>>;
+    /**
+     * The caller's actions with their exact arguments (#1886, protocol 2.85). Arguments are the
+     * agent's data: the renderer draws them inert, as text.
+     */
+    actionsList: (
+      params?: Partial<import("@orrery/protocol").CoordinatorActionsListParams>,
+    ) => Promise<BridgeResult<import("@orrery/protocol").CoordinatorActionsListResult>>;
+    /** Approve (naming the digest the card showed) or deny one action. */
+    actionsDecide: (
+      params: import("@orrery/protocol").CoordinatorActionsDecideParams,
+    ) => Promise<BridgeResult<import("@orrery/protocol").CoordinatorActionsDecideResult>>;
   };
   inputs: {
     revise?: (

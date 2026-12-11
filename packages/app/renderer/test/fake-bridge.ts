@@ -195,7 +195,9 @@ export type MethodName =
   | "coordinator.threads.open"
   | "coordinator.threads.close"
   | "coordinator.send"
-  | "coordinator.cancelTurn";
+  | "coordinator.cancelTurn"
+  | "coordinator.actions.list"
+  | "coordinator.actions.decide";
 
 type Answer<T> = BridgeResult<T> | Promise<BridgeResult<T>>;
 
@@ -282,6 +284,12 @@ export interface Handlers {
   "coordinator.cancelTurn": (
     params: import("@orrery/protocol").CoordinatorCancelTurnParams,
   ) => Answer<import("@orrery/protocol").CoordinatorCancelTurnResult>;
+  "coordinator.actions.list": (
+    params: Partial<import("@orrery/protocol").CoordinatorActionsListParams>,
+  ) => Answer<import("@orrery/protocol").CoordinatorActionsListResult>;
+  "coordinator.actions.decide": (
+    params: import("@orrery/protocol").CoordinatorActionsDecideParams,
+  ) => Answer<import("@orrery/protocol").CoordinatorActionsDecideResult>;
 }
 
 export interface BridgeCall {
@@ -882,6 +890,9 @@ const defaults: Handlers = {
   "coordinator.threads.close": ({ threadId }) => err("COORDINATOR_INVALID", `no coordinator thread ${threadId}`),
   "coordinator.send": ({ threadId }) => err("COORDINATOR_INVALID", `no coordinator thread ${threadId}`),
   "coordinator.cancelTurn": ({ threadId }) => err("COORDINATOR_INVALID", `no coordinator thread ${threadId}`),
+  // The action gate (#1886): nothing proposed. Not in `HELLO.methods` either.
+  "coordinator.actions.list": () => ok({ actions: [], total: 0, asOf: AS_OF }),
+  "coordinator.actions.decide": ({ threadId }) => err("COORDINATOR_INVALID", `no coordinator thread ${threadId}`),
 };
 
 /** A fake `window.orrery`. Nothing is installed until `install()` is called. */
@@ -1016,6 +1027,14 @@ export function fakeBridge(options: FakeBridgeOptions = {}): FakeBridge {
       cancelTurn: (params) =>
         call("coordinator.cancelTurn", params) as Promise<
           BridgeResult<import("@orrery/protocol").CoordinatorCancelTurnResult>
+        >,
+      actionsList: (params = {}) =>
+        call("coordinator.actions.list", params) as Promise<
+          BridgeResult<import("@orrery/protocol").CoordinatorActionsListResult>
+        >,
+      actionsDecide: (params) =>
+        call("coordinator.actions.decide", params) as Promise<
+          BridgeResult<import("@orrery/protocol").CoordinatorActionsDecideResult>
         >,
     },
     claims: {

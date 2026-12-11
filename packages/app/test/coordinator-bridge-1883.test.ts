@@ -136,3 +136,23 @@ it("DaemonClient sends each method as given and parses the answer", async () => 
   ]);
   expect(seen[0]!.params).toEqual({ limit: 5 });
 });
+
+it("sends the action gate's two methods on their own channels, and main handles both (#1886)", async () => {
+  const { bridge, invoke } = preload();
+  const coordinator = bridge.coordinator!;
+  invoke.mockResolvedValue({ ok: true, result: {} });
+  const last = () => invoke.mock.calls.at(-1)?.slice(0, 2);
+  await coordinator.actionsList({ status: ["proposed"] });
+  expect(last()).toEqual(["orrery:coordinator.actions.list", { status: ["proposed"] }]);
+  const decide = {
+    threadId: THREAD,
+    actionId: "act_1",
+    decision: "approve" as const,
+    argsDigest: `sha256:${"a".repeat(64)}`,
+  };
+  await coordinator.actionsDecide(decide);
+  expect(last()).toEqual(["orrery:coordinator.actions.decide", decide]);
+  const main = readFileSync(new URL("../src/main/index.ts", import.meta.url), "utf8");
+  expect(main).toContain(`handle("orrery:coordinator.actions.list"`);
+  expect(main).toContain(`handle("orrery:coordinator.actions.decide"`);
+});

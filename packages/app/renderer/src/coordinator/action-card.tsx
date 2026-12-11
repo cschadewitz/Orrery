@@ -1,0 +1,230 @@
+/**
+ * One coordinator approval card (#1886; incubating flag `coordinator`, protocol 2.85's action
+ * gate): what the coordinator asks to do, drawn from the action's structured arguments, with
+ * Approve, Deny and an optional note.
+ *
+ * Four rules it keeps:
+ *
+ * - **The card's content is the arguments.** The question is the app's words for the tool; every
+ *   argument is a row with its exact text (`argRows`), drawn as text in mono: what the agent asked
+ *   for is data it produced (rule 8), never markup. Nothing the model wrote about the action is
+ *   inside the card.
+ * - **The model's explanation stands beside it, labelled.** When the panel has the turn that
+ *   proposed it, what the agent said there is drawn after the card, under "The coordinator's
+ *   words", outside the card's announced region: the explanation is the coordinator's claim
+ *   about the action, not the action.
+ * - **Approve sends the digest this card drew.** `onDecide` is handed the very detail the rows
+ *   came from, and the hook sends its `argsDigest`; a card whose detail is not the thread's
+ *   action (`mismatch`) or that has no arguments offers Deny only.
+ * - **It announces assertively while it is asking**, as a gate does (rule 11): `Card` with
+ *   `interrupt`. A caller that already announces the same action elsewhere passes `announce`
+ *   false, so one action is never said twice at once.
+ */
+import { useCallback, useId, useLayoutEffect, useRef, useState, type JSX } from "react";
+import type { CoordinatorActionDetailView } from "@orrery/protocol";
+import { Button, Card, ObjectId, Text, Time, textClass } from "../ui/index.js";
+import { MachineText } from "../ui/object-id.js";
+import { ARG_ROWS_MAX, actionQuestion, argRows, mirroredInput } from "./actions-model.js";
+import type { CardFocus } from "./use-card-focus.js";
+
+export interface ActionCardProps {
+  action: CoordinatorActionDetailView;
+  /** Announce assertively on arrival. */
+  announce: boolean;
+  /** What the agent said in the turn that proposed it, when known. Drawn beside, labelled. */
+  explanation?: string | undefined;
+  /** The thread's view of this action disagrees with the detail: approval is not offered. */
+  mismatch?: boolean;
+  /** Why no decision can be made from this app now (read-only, not writable). */
+  cannotDecide?: string | undefined;
+  /** A decision on it is in flight. */
+  pending: boolean;
+  /** What the last decision on it came to, when it failed and the card is still here. */
+  outcome?: string | undefined;
+  onDecide: (action: CoordinatorActionDetailView, decision: "approve" | "deny", note?: string) => void;
+  /** Open the input this action answers (Attention links to that card rather than repeating it). */
+  onOpenInput?: ((inputId: string) => void) | undefined;
+  /** Open the thread the action was proposed in. */
+  onOpenThread?: ((threadId: string) => void) | undefined;
+  /** The list's focus keeper: where focus goes once this card leaves holding it. */
+  focus?: CardFocus | undefined;
+}
+
+export function ActionCard({
+  action,
+  announce,
+  explanation,
+  mismatch = false,
+  cannotDecide,
+  pending,
+  outcome,
+  onDecide,
+  onOpenInput,
+  onOpenThread,
+  focus,
+}: ActionCardProps): JSX.Element {
+  const id = action.id;
+  const card = useRef<HTMLElement | null>(null);
+  const register = focus?.register;
+  const cardRef = useCallback(
+    (element: HTMLElement | null) => {
+      card.current = element;
+      register?.(id, element);
+    },
+    [register, id],
+  );
+  const leaving = focus?.leaving;
+  /* The last moment the card can tell whether it holds focus: a layout effect's cleanup runs
+     before React takes it out of the document (as Attention's `Wait` does). */
+  useLayoutEffect(() => {
+    const element = card.current;
+    return () => {
+      if (element?.contains(document.activeElement)) leaving?.(id);
+    };
+  }, [id, leaving]);
+  const [note, setNote] = useState("");
+  const noteId = useId();
+  const rows = action.args ? argRows(action.args) : [];
+  const shown = rows.slice(0, ARG_ROWS_MAX);
+  const input = mirroredInput(action);
+  const question = actionQuestion(action);
+  const cannotApprove =
+    cannotDecide ??
+    (action.args === undefined
+      ? "Proposed without its arguments: it cannot run. Deny it, or let it expire."
+      : mismatch
+        ? "The thread and the action list disagree about this action. Read it again before approving."
+        : undefined);
+  const decide = (decision: "approve" | "deny") => {
+    focus?.deciding(id);
+    onDecide(action, decision, note);
+  };
+
+  return (
+    <div className="orrery-coord-action" data-action-id={action.id}>
+      <Card
+        tone="gate"
+        interrupt={announce}
+        className="orrery-coord-action__card"
+        eyebrow={
+          <>
+            <span>Coordinator action</span>
+            <Time at={new Date(action.proposedAt)} show="relative" />
+          </>
+        }
+      >
+        <section
+          ref={cardRef}
+          tabIndex={-1}
+          aria-label={`coordinator action, ${question}`}
+          className="orrery-coord-action__body"
+        >
+          <p className={`orrery-card__q ${textClass("body-strong")}`}>{question}</p>
+          <div className={`orrery-card__sub ${textClass("caption")}`}>
+            <span className={textClass("mono-id")}>{action.tool}</span>
+            {action.daemon !== undefined && (
+              <>
+                {" on "}
+                <MachineText text={action.daemon} />
+              </>
+            )}
+            {" · expires "}
+            <Time at={new Date(action.expiresAt)} show="relative" />
+          </div>
+          {input !== undefined && (
+            <div className="orrery-card__refs">
+              <Text style="caption">Answers the input</Text>
+              {onOpenInput ? (
+                <button
+                  type="button"
+                  className={`orrery-bare orrery-coord__ref orrery-coord__ref--link ${textClass("mono-id")}`}
+                  onClick={() => onOpenInput(input.inputId)}
+                  aria-label={`Open the input's card, ${input.inputId}`}
+                >
+                  <ObjectId id={input.inputId} />
+                </button>
+              ) : (
+                <ObjectId id={input.inputId} />
+              )}
+            </div>
+          )}
+          {action.args === undefined ? (
+            <Text style="caption" as="p">
+              The daemon has no arguments for this action.
+            </Text>
+          ) : (
+            <dl className="orrery-kv orrery-coord-action__args" aria-label="What it would do, exactly">
+              {shown.map((row) => (
+                <div className="orrery-kv__item" key={row.path}>
+                  <dt className={`orrery-kv__name ${textClass("mono-id")}`}>{row.path || "(value)"}</dt>
+                  {/* A text node, exactly as written: whitespace kept, never markup. */}
+                  <dd
+                    className={`orrery-kv__value orrery-kv__value--line orrery-coord-action__value ${textClass("mono-body")}`}
+                  >
+                    {row.value}
+                  </dd>
+                </div>
+              ))}
+              {rows.length > shown.length && (
+                <Text style="caption" as="p">
+                  {`${rows.length - shown.length} more arguments are not drawn here.`}
+                </Text>
+              )}
+            </dl>
+          )}
+          <p className={`orrery-coord-action__digest ${textClass("caption")}`}>
+            {"Approving binds exactly these arguments: "}
+            <span className={`orrery-coord-action__hash ${textClass("mono-id")}`}>{action.argsDigest}</span>
+          </p>
+          <label className="orrery-coord-action__note" htmlFor={noteId}>
+            <Text style="caption">Note (optional; the coordinator hears it with your decision)</Text>
+          </label>
+          <input
+            id={noteId}
+            className={`orrery-input ${textClass("body")}`}
+            value={note}
+            maxLength={4096}
+            onChange={(event) => setNote(event.target.value)}
+          />
+          <div className="orrery-card__options">
+            <Button
+              size="sm"
+              tone="primary"
+              disabled={pending || cannotApprove !== undefined}
+              {...(cannotApprove !== undefined ? { disabledReason: cannotApprove } : {})}
+              onClick={() => decide("approve")}
+            >
+              Approve
+            </Button>
+            <Button
+              size="sm"
+              disabled={pending || cannotDecide !== undefined}
+              {...(cannotDecide !== undefined ? { disabledReason: cannotDecide } : {})}
+              onClick={() => decide("deny")}
+            >
+              Deny
+            </Button>
+            {onOpenThread && (
+              <Button size="sm" tone="ghost" onClick={() => onOpenThread(action.threadId)}>
+                Open the thread
+              </Button>
+            )}
+          </div>
+          {cannotApprove !== undefined && cannotDecide === undefined && (
+            <p className={`orrery-card__hint ${textClass("caption")}`}>{cannotApprove}</p>
+          )}
+          {outcome !== undefined && <p className={`orrery-card__hint ${textClass("caption")}`}>{outcome}</p>}
+        </section>
+      </Card>
+      {explanation !== undefined && (
+        <figure className="orrery-coord-action__words" aria-label="The coordinator's words">
+          <figcaption className={textClass("caption")}>The coordinator&apos;s words, not part of the action</figcaption>
+          {/* A text node: the agent's prose is data. */}
+          <blockquote className={`orrery-well orrery-coord-action__quote ${textClass("body")}`}>
+            {explanation}
+          </blockquote>
+        </figure>
+      )}
+    </div>
+  );
+}

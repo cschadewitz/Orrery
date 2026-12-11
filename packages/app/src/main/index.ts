@@ -787,6 +787,13 @@ handle("orrery:coordinator.send", (params: Parameters<DaemonClient["coordinatorS
 handle("orrery:coordinator.cancelTurn", (params: Parameters<DaemonClient["coordinatorCancelTurn"]>[0]) =>
   client().coordinatorCancelTurn(params),
 );
+// The action gate's cards (#1886): read with their exact arguments, decided by the person.
+handle("orrery:coordinator.actions.list", (params: Parameters<DaemonClient["coordinatorActionsList"]>[0]) =>
+  client().coordinatorActionsList(params),
+);
+handle("orrery:coordinator.actions.decide", (params: Parameters<DaemonClient["coordinatorActionsDecide"]>[0]) =>
+  client().coordinatorActionsDecide(params),
+);
 handle("orrery:runs.cancel", (params: Parameters<DaemonClient["runsCancel"]>[0]) => client().runsCancel(params));
 handle("orrery:runs.resume", (params: Parameters<DaemonClient["runsResume"]>[0]) => client().runsResume(params));
 handle("orrery:runs.start", (params: Parameters<DaemonClient["runsStart"]>[0]) => client().runsStart(params));

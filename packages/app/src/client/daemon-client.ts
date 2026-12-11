@@ -47,16 +47,22 @@ import {
 } from "@orrery/protocol";
 import { MaintenanceResultSchema, type MaintenanceParams, type MaintenanceResult } from "@orrery/protocol";
 import {
+  COORDINATOR_ACTIONS_DECIDE_METHOD,
+  COORDINATOR_ACTIONS_LIST_METHOD,
   COORDINATOR_CANCEL_TURN_METHOD,
   COORDINATOR_SEND_METHOD,
   COORDINATOR_THREADS_CLOSE_METHOD,
   COORDINATOR_THREADS_GET_METHOD,
   COORDINATOR_THREADS_LIST_METHOD,
   COORDINATOR_THREADS_OPEN_METHOD,
+  CoordinatorActionsDecideResultSchema,
+  CoordinatorActionsListResultSchema,
   CoordinatorCancelTurnResultSchema,
   CoordinatorSendResultSchema,
   CoordinatorThreadResultSchema,
   CoordinatorThreadsListResultSchema,
+  type CoordinatorActionsDecideParams,
+  type CoordinatorActionsListParams,
   type CoordinatorCancelTurnParams,
   type CoordinatorSendParams,
   type CoordinatorThreadsCloseParams,
@@ -506,6 +512,16 @@ export class DaemonClient {
   }
   coordinatorCancelTurn(params: CoordinatorCancelTurnParams) {
     return this.call(COORDINATOR_CANCEL_TURN_METHOD, params, CoordinatorCancelTurnResultSchema);
+  }
+  /**
+   * The coordinator's action gate (#1886 over protocol 2.85, #1885): the caller's actions with
+   * their exact arguments, and a person's decision on one, bound to the digest they read.
+   */
+  coordinatorActionsList(params: Partial<CoordinatorActionsListParams> = {}) {
+    return this.call(COORDINATOR_ACTIONS_LIST_METHOD, params, CoordinatorActionsListResultSchema);
+  }
+  coordinatorActionsDecide(params: CoordinatorActionsDecideParams) {
+    return this.call(COORDINATOR_ACTIONS_DECIDE_METHOD, params, CoordinatorActionsDecideResultSchema);
   }
   /** Project memory's digest and answers (#1403): only while `hello.methods` lists them. */
   memoryDigest(params: MemoryDigestParams = {}) {
