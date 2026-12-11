@@ -98,6 +98,14 @@ const PAIRS = [
     ["graph-edge-active", g, MARK, "traversed graph edge"],
   ]),
 
+  /* A view's data marks (#1969). The neutral bar on every pane, and each status colour as a
+     segment of the status-counts bar on every pane a view can sit on: the two the status
+     text pairs above do not already hold. */
+  ...PANES.map((g) => ["data-bar", g, MARK, "data bar"]),
+  ...STATUS.flatMap((s) =>
+    ["surface-raised", "surface-sunken"].map((g) => [`status-${s}`, g, MARK, `${s} segment of a status bar`]),
+  ),
+
   ...["risk-low", "risk-moderate", "risk-high", "risk-severe", "diff-add-bg", "diff-remove-bg"].flatMap((g) => [
     ["ink-primary", g, TEXT, "text on a data ground"],
     ["ink-secondary", g, TEXT, "secondary text on a data ground"],
