@@ -14,7 +14,7 @@ const read = (name: string): unknown => JSON.parse(readFileSync(join(dir, name),
 
 export const FIXTURES = { "packets.json": read("packets.json"), "cases.json": read("cases.json") };
 export const PACKETS = FIXTURES["packets.json"] as Record<
-  "session" | "overview" | "runs" | "run" | "attention" | "agents",
+  "session" | "overview" | "runs" | "run" | "attention" | "agents" | "fleet",
   Record<string, unknown>
 >;
 export const CASES = FIXTURES["cases.json"] as FixtureCase[];

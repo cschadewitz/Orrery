@@ -12,8 +12,7 @@ import type { JSX } from "react";
 import { PART_GRANTS } from "../contract.js";
 import type { ReadState } from "../controller.js";
 import { isAttentionItem, type AttentionData, type AttentionRow } from "../read-packet.js";
-import { href } from "../route.js";
-import { AsOf, Link, ObjectId, Pager, Part, Pending, ScreenTitle, Time } from "../ui.js";
+import { AsOf, Link, ObjectId, Pager, Part, Pending, ScreenTitle, Time, useRunHref } from "../ui.js";
 import { counted } from "../words.js";
 import { Restart, type Paging } from "./paging.js";
 
@@ -38,8 +37,9 @@ function where(item: AttentionRow): string {
 }
 
 export function AttentionLine({ item }: { item: AttentionRow }): JSX.Element {
+  const runHref = useRunHref();
   const run = (
-    <Link to={href({ screen: "run", runId: item.runId })} className="orrery-dash-row__name orrery-text-label-strong">
+    <Link to={runHref(item.runId)} className="orrery-dash-row__name orrery-text-label-strong">
       <ObjectId id={item.runId} kind="run" name={isAttentionItem(item) && item.summary ? item.summary : "Run"} />
     </Link>
   );

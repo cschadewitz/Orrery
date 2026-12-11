@@ -201,3 +201,43 @@ body {
 .orrery-dash-screen-title .orrery-objid-named {
   display: inline-flex;
 }
+
+/* The Fleet screen and the daemon switcher (#2013). Cards are list items; facts and links wrap
+   rather than push a phone sideways. */
+.orrery-dash-cards {
+  padding: 0;
+  list-style: none;
+}
+.orrery-dash-facts {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-1) var(--space-3);
+  margin: 0 0 var(--space-2);
+  padding: 0;
+  list-style: none;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.orrery-dash-glyph {
+  margin-inline-end: var(--space-1);
+}
+/* type: mono-id */
+.orrery-dash-member-id {
+  overflow-wrap: anywhere;
+}
+.orrery-dash-card h2 {
+  overflow-wrap: anywhere;
+}
+/* type: label */
+.orrery-dash-daemon {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: var(--space-1) var(--space-3);
+  margin: 0 0 var(--space-3);
+  padding: var(--space-2) var(--space-3);
+  background: var(--surface-raised);
+  border-radius: var(--radius-sm);
+  min-width: 0;
+  overflow-wrap: anywhere;
+}

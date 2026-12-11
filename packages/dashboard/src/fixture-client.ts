@@ -9,6 +9,9 @@
  * `/dashboard/?case=runs-forbidden&case=session-scoped`, or on the row screens
  * `/dashboard/runs?case=runs-page-truncated`, `/dashboard/agents?case=agents-list-forbidden`.
  *
+ * The Fleet screen shows with `?case=session-hub`, and its member states with the `fleet-*` cases;
+ * a read that names a member answers the canonical packet with that member beside it.
+ *
  * `dashboard.runs` keeps the rows of the canonical page whose status the `status` filter names,
  * as the daemon applies it; every other parameter (a cursor, a run id) is not looked at, so a run
  * page always shows the canonical run. There is no event stream: the page reads on its timer.
@@ -17,6 +20,7 @@ import type { Answer, DashboardClient, WhoAmI } from "./client.js";
 import {
   AGENTS_METHOD,
   ATTENTION_METHOD,
+  FLEET_METHOD,
   OVERVIEW_METHOD,
   RUN_METHOD,
   RUNS_METHOD,
@@ -31,6 +35,7 @@ const KINDS: Readonly<Record<string, string>> = {
   [RUN_METHOD]: "run",
   [ATTENTION_METHOD]: "attention",
   [AGENTS_METHOD]: "agents",
+  [FLEET_METHOD]: "fleet",
 };
 
 export interface FixtureCase {
@@ -88,7 +93,13 @@ export function fixtureClient(
       if (!signedIn) return { ok: false, kind: "signed-out" };
       const kind = KINDS[method];
       if (!kind) return { ok: false, kind: "refused", code: "METHOD_NOT_FOUND" };
-      const value = packet(kind) as { data?: { runs?: { state?: string; value?: { items?: { status: string }[] } } } };
+      const value = packet(kind) as {
+        data?: { runs?: { state?: string; value?: { items?: { status: string }[] } } };
+        member?: unknown;
+      };
+      // A member's rows, as a hub relays them: the canonical packet, said to be that member's.
+      if (typeof params.daemon === "string" && value.member === undefined)
+        value.member = { id: params.daemon, state: "current", asOf: (value as { asOf?: string }).asOf };
       const status = params.status as readonly string[] | undefined;
       const page = kind === "runs" ? value.data?.runs : undefined;
       if (status && page?.state === "ok" && page.value?.items)

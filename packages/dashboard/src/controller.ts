@@ -3,8 +3,10 @@
  * packet of each read the page is showing, and how current they are.
  *
  * - **What is read.** The screen on show names its reads (`ReadSpec`: the overview, a page of
- *   runs, one run, a page of attention, the agents). Each is read with `since`, so an `unchanged`
- *   answer costs the daemon nothing. The overview is read once beside any other screen, for the
+ *   runs, one run, a page of attention, the agents, and on a hub the fleet). A row read may name
+ *   one of the hub's members (`daemon`, #2013); its answer must say it is that member's, and a
+ *   read of this daemon's own must not carry a member. Each is read with `since` (the fleet has
+ *   none), so an `unchanged` answer costs the daemon nothing. The overview is read once beside any other screen, for the
  *   daemon's name in the banner. A read the page stops showing is dropped.
  * - **When.** The event stream (#2007, `events.ts`) says what changed, and the reads it names are
  *   read again at once. An invalidation is a hint, not a guarantee (nothing is replayed, and the
@@ -42,13 +44,22 @@ import type { DashboardClient, WhoAmI } from "./client.js";
 import {
   AGENTS_METHOD,
   ATTENTION_METHOD,
+  FLEET_METHOD,
   OVERVIEW_METHOD,
   RUN_METHOD,
   RUNS_METHOD,
   SESSION_METHOD,
   type ReadKind,
 } from "./contract.js";
-import { readPacket, sameIdentity, type OverviewData, type RowData, type SessionPacket } from "./read-packet.js";
+import {
+  readPacket,
+  sameIdentity,
+  type FleetData,
+  type OverviewData,
+  type RelayedMember,
+  type RowData,
+  type SessionPacket,
+} from "./read-packet.js";
 
 export const POLL_MS = 1_500;
 /** How often a shown read is read again while the event stream is open: the stream is a hint. */
@@ -62,40 +73,57 @@ export type Notice = "signed-out" | "ended" | "restarted";
 export type SignInError = "refused" | "offline" | "rate-limited";
 /**
  * Why a read shows nothing, in fixed words only: the reader's reason (`invalid`, `schema-major`,
- * …), the daemon's refusal code (`RUN_NOT_FOUND`, …), or `identity` for a packet produced for
- * another sign-in.
+ * …), the daemon's refusal code (`RUN_NOT_FOUND`, …), `identity` for a packet produced for
+ * another sign-in, or `member` for one about another daemon than the read named.
  */
 export type Problem = string;
 
-/** One read the page shows. A page of a list names its cursor; the first page has none. */
+/**
+ * One read the page shows. A page of a list names its cursor; the first page has none. A row read
+ * with `daemon` is of that member of the hub (#2013); without, of the daemon the page is on.
+ */
 export type ReadSpec =
   | { readonly kind: "overview" }
-  | { readonly kind: "runs"; readonly status?: readonly RunStatus[] | undefined; readonly cursor?: string | undefined }
-  | { readonly kind: "run"; readonly runId: string }
-  | { readonly kind: "attention"; readonly cursor?: string | undefined }
-  | { readonly kind: "agents" };
+  | { readonly kind: "fleet" }
+  | {
+      readonly kind: "runs";
+      readonly status?: readonly RunStatus[] | undefined;
+      readonly cursor?: string | undefined;
+      readonly daemon?: string | undefined;
+    }
+  | { readonly kind: "run"; readonly runId: string; readonly daemon?: string | undefined }
+  | { readonly kind: "attention"; readonly cursor?: string | undefined; readonly daemon?: string | undefined }
+  | { readonly kind: "agents"; readonly daemon?: string | undefined };
+
+/** The member a read names, if any. */
+const daemonOf = (spec: ReadSpec): string | undefined => ("daemon" in spec ? spec.daemon : undefined);
 
 /** The key a read is held under: equal keys are the same read. Never shown, never put in a URL. */
 export function readKey(spec: ReadSpec): string {
+  const on = daemonOf(spec) ?? null;
   switch (spec.kind) {
     case "runs":
-      return JSON.stringify(["runs", spec.status ?? null, spec.cursor ?? null]);
+      return JSON.stringify(["runs", spec.status ?? null, spec.cursor ?? null, on]);
     case "run":
-      return JSON.stringify(["run", spec.runId]);
+      return JSON.stringify(["run", spec.runId, on]);
     case "attention":
-      return JSON.stringify(["attention", spec.cursor ?? null]);
+      return JSON.stringify(["attention", spec.cursor ?? null, on]);
+    case "agents":
+      return JSON.stringify(["agents", on]);
     default:
       return JSON.stringify([spec.kind]);
   }
 }
-export const OVERVIEW_READ: ReadSpec = { kind: "overview" };
+export const OVERVIEW_READ: Extract<ReadSpec, { kind: "overview" }> = { kind: "overview" };
 const OVERVIEW_KEY = readKey(OVERVIEW_READ);
 
 type DataOf<K extends ReadSpec["kind"]> = K extends "overview"
   ? OverviewData
-  : K extends keyof RowData
-    ? RowData[K]
-    : never;
+  : K extends "fleet"
+    ? FleetData
+    : K extends keyof RowData
+      ? RowData[K]
+      : never;
 
 /** The packet shown for one read. */
 export interface Shown<D> {
@@ -104,6 +132,8 @@ export interface Shown<D> {
   readonly data: D;
   /** Parts kept from an earlier packet because the daemon was busy, with when they were read. */
   readonly held: Partial<Record<string, string | undefined>>;
+  /** The hub's member that answered a relayed read, and how. */
+  readonly member?: RelayedMember | undefined;
 }
 export type ShownOverview = Shown<OverviewData>;
 
@@ -176,9 +206,13 @@ export const mergeOverview = (
 
 /** The method and params of a read, `since` aside. */
 function request(spec: ReadSpec): { method: DashboardMethod; kind: ReadKind; params: Record<string, unknown> } {
+  const daemon = daemonOf(spec);
+  const on = daemon === undefined ? {} : { daemon };
   switch (spec.kind) {
     case "overview":
       return { method: OVERVIEW_METHOD, kind: "overview", params: {} };
+    case "fleet":
+      return { method: FLEET_METHOD, kind: "fleet", params: {} };
     case "runs":
       return {
         method: RUNS_METHOD,
@@ -186,19 +220,31 @@ function request(spec: ReadSpec): { method: DashboardMethod; kind: ReadKind; par
         params: {
           ...(spec.status ? { status: [...spec.status] } : {}),
           ...(spec.cursor ? { cursor: spec.cursor } : {}),
+          ...on,
         },
       };
     case "run":
-      return { method: RUN_METHOD, kind: "run", params: { runId: spec.runId } };
+      return { method: RUN_METHOD, kind: "run", params: { runId: spec.runId, ...on } };
     case "attention":
-      return { method: ATTENTION_METHOD, kind: "attention", params: spec.cursor ? { cursor: spec.cursor } : {} };
+      return {
+        method: ATTENTION_METHOD,
+        kind: "attention",
+        params: { ...(spec.cursor ? { cursor: spec.cursor } : {}), ...on },
+      };
     case "agents":
-      return { method: AGENTS_METHOD, kind: "agents", params: {} };
+      return { method: AGENTS_METHOD, kind: "agents", params: { ...on } };
   }
 }
 
-/** Whether an invalidation names something `spec` shows. `seq` at or before what is shown names nothing. */
+/**
+ * Whether an invalidation names something `spec` shows. `seq` at or before what is shown names
+ * nothing. A `fleet` invalidation names the fleet and the rows of the member it names; the hub's
+ * own collections name nothing of a member's, which the timer reads again.
+ */
 export function invalidates(params: DashboardInvalidatedParams, spec: ReadSpec, shownSeq?: number): boolean {
+  if (params.collection === "fleet")
+    return spec.kind === "fleet" || (params.daemon !== undefined && daemonOf(spec) === params.daemon);
+  if (daemonOf(spec) !== undefined) return false;
   switch (params.collection) {
     case "overview":
       return spec.kind === "overview";
@@ -212,7 +258,7 @@ export function invalidates(params: DashboardInvalidatedParams, spec: ReadSpec, 
       if (params.runId !== spec.runId) return false;
       return params.seq === undefined || shownSeq === undefined || params.seq > shownSeq;
     default:
-      // `fleet` is a hub's; `session` is handled before any read.
+      // `session` is handled before any read.
       return false;
   }
 }
@@ -429,7 +475,8 @@ export function useDashboard(client: DashboardClient, reads: readonly ReadSpec[]
       const key = readKey(spec);
       const s = current.current;
       if (s.phase !== "signed-in") return true;
-      const since = fresh.has(key) ? s.reads[key]?.shown?.revision : undefined;
+      // `dashboard.fleet` takes no `since`: it is answered from what the hub holds, in full.
+      const since = spec.kind !== "fleet" && fresh.has(key) ? s.reads[key]?.shown?.revision : undefined;
       const { method, kind, params } = request(spec);
       const asked = grants;
       const answer = await client.call(method, since ? { ...params, since } : params);
@@ -469,14 +516,26 @@ export function useDashboard(client: DashboardClient, reads: readonly ReadSpec[]
         setRead(key, () => ({ problem: "identity" }));
         return false;
       }
+      // About the daemon the read named, and no other: the member asked for, or this daemon.
+      const member = "member" in packet ? packet.member : undefined;
+      if (member?.id !== daemonOf(spec)) {
+        setRead(key, () => ({ problem: "member" }));
+        return false;
+      }
       // `unchanged` answers only a `since`, which only a fresh read sends; one that answers
       // anything else is not counted as fresh, so the next read asks for the whole packet.
       if (packet.data || since) fresh.add(key);
+      const about = member ? { member } : {};
       setRead(key, (r) => {
         if (packet.data)
-          return { shown: mergeParts(r.shown as Shown<object> | undefined, packet.asOf, packet.revision, packet.data) };
+          return {
+            shown: {
+              ...mergeParts(r.shown as Shown<object> | undefined, packet.asOf, packet.revision, packet.data),
+              ...about,
+            },
+          };
         // Unchanged: every count and state still holds; only the time it is as of moves.
-        return r.shown ? { shown: { ...r.shown, asOf: packet.asOf } } : r;
+        return r.shown ? { shown: { ...r.shown, asOf: packet.asOf, ...about } } : r;
       });
       return false;
     };
@@ -497,6 +556,13 @@ export function useDashboard(client: DashboardClient, reads: readonly ReadSpec[]
       done();
     };
 
+    /** The reads on show that this daemon is asked: one that reads no members is asked nothing about one (#2013). */
+    const asked = () => {
+      const s = current.current;
+      const hub = s.phase === "signed-in" && s.session.data.role === "hub";
+      return wanted.current.filter((spec) => hub || (spec.kind !== "fleet" && daemonOf(spec) === undefined));
+    };
+
     const loop = async () => {
       while (live()) {
         if (session !== "none") {
@@ -505,7 +571,7 @@ export function useDashboard(client: DashboardClient, reads: readonly ReadSpec[]
           if (await rereadSession(why)) return;
         }
         prune();
-        const specs = wanted.current;
+        const specs = asked();
         // The overview beside another screen is read once, for the banner (again after a change).
         const all =
           specs.some((spec) => spec.kind === "overview") || fresh.has(OVERVIEW_KEY) ? specs : [OVERVIEW_READ, ...specs];
@@ -519,7 +585,7 @@ export function useDashboard(client: DashboardClient, reads: readonly ReadSpec[]
         }
         dirty.delete("*");
         if (session !== "none" || dirty.size) continue;
-        const keys = wanted.current.map(readKey);
+        const keys = asked().map(readKey);
         const next = Math.min(...keys.map((key) => due.get(key) ?? 0));
         const wait = Math.max(0, next - Date.now());
         if (wait > 0 || keys.length === 0) await sleep(keys.length === 0 ? interval() : wait);

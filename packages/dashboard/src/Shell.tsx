@@ -10,6 +10,7 @@ import { BASE, href, type Route } from "./route.js";
 import type { DashboardSource } from "./source.js";
 import { Link } from "./ui.js";
 
+const FLEET: { route: Route; word: string } = { route: { screen: "fleet" }, word: "Fleet" };
 const NAV: readonly { route: Route; word: string }[] = [
   { route: { screen: "overview" }, word: "Overview" },
   { route: { screen: "runs" }, word: "Runs" },
@@ -22,7 +23,14 @@ export interface ShellProps {
   /** The live region's latest sentence. */
   announcement?: string;
   /** Present once signed in: the navigation and the connection show. */
-  signedIn?: { route: Route; daemonName?: string | undefined; connection: ReactNode; onSignOut: () => void };
+  signedIn?: {
+    route: Route;
+    /** The daemon reads members (#2013): the Fleet leads the navigation. */
+    hub?: boolean;
+    daemonName?: string | undefined;
+    connection: ReactNode;
+    onSignOut: () => void;
+  };
   children?: ReactNode;
 }
 
@@ -55,13 +63,16 @@ export function Shell({ source, announcement = "", signedIn, children }: ShellPr
         {signedIn && (
           <nav className="orrery-dashboard__nav" aria-label="Dashboard">
             <ul>
-              {NAV.map(({ route, word }) => {
-                // A run is one of the runs.
-                const current = route.screen === (signedIn.route.screen === "run" ? "runs" : signedIn.route.screen);
+              {(signedIn.hub ? [FLEET, ...NAV] : NAV).map(({ route, word }) => {
+                // A run is one of the runs; a member's screens are under the Fleet.
+                const on = signedIn.route;
+                const screen =
+                  "daemon" in on && on.daemon !== undefined ? "fleet" : on.screen === "run" ? "runs" : on.screen;
+                const current = route.screen === screen;
                 return (
                   <li key={word}>
                     <Link
-                      to={href(route)}
+                      to={href(route) ?? BASE}
                       current={current}
                       className={`orrery-nav orrery-text-label${current ? " orrery-nav--active" : ""}`}
                     >
