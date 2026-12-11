@@ -42,6 +42,14 @@ import { z } from "zod";
 // The node-free subpath, not the package root: the renderer bundles this package. See runs.ts.
 import { AgentUpdateSummarySchema, GateOptionSchema, OrreryEventSchema, RunOutcomeSchema } from "@orrery/core/schemas";
 import { AgentViewSchema } from "./agents.js";
+import {
+  COORDINATOR_CHANGED,
+  COORDINATOR_UPDATE,
+  CoordinatorChangedParamsSchema,
+  CoordinatorUpdateParamsSchema,
+  type CoordinatorChangedParams,
+  type CoordinatorUpdateParams,
+} from "./coordinator.js";
 import { ConfigDocumentSchema } from "./config.js";
 import { ProtocolVersionSchema } from "./version.js";
 import { InputAgentSchema, InputKindSchema } from "./inputs.js";
@@ -78,6 +86,8 @@ export const NOTIFICATION_METHODS = [
   "config.changed",
   "plan.changed",
   "memory.changed",
+  "coordinator.changed",
+  "coordinator.update",
 ] as const;
 export const NotificationMethodSchema = z.enum(NOTIFICATION_METHODS);
 export type NotificationMethod = z.infer<typeof NotificationMethodSchema>;
@@ -94,6 +104,7 @@ export const WORKFLOWS_CHANGED = "workflows.changed";
 export const CONFIG_CHANGED = "config.changed";
 export const PLAN_CHANGED = "plan.changed";
 export const MEMORY_CHANGED = "memory.changed";
+// `COORDINATOR_CHANGED` and `COORDINATOR_UPDATE` are in coordinator.ts, with their schemas (#1880).
 
 /**
  * What every *run* notification carries: which subscription asked for it, which run it is
@@ -422,6 +433,8 @@ export const NOTIFICATION_PARAMS = {
   [CONFIG_CHANGED]: ConfigChangedParamsSchema,
   [PLAN_CHANGED]: PlanChangedParamsSchema,
   [MEMORY_CHANGED]: MemoryChangedParamsSchema,
+  [COORDINATOR_CHANGED]: CoordinatorChangedParamsSchema,
+  [COORDINATOR_UPDATE]: CoordinatorUpdateParamsSchema,
 } as const satisfies Record<NotificationMethod, z.ZodType>;
 
 /** Method name to params type, for a client that switches on the method. */
@@ -438,6 +451,8 @@ export interface NotificationParamsByMethod {
   "config.changed": ConfigChangedParams;
   "plan.changed": PlanChangedParams;
   "memory.changed": MemoryChangedParams;
+  "coordinator.changed": CoordinatorChangedParams;
+  "coordinator.update": CoordinatorUpdateParams;
 }
 
 /** A parsed notification: a discriminated union, so `switch (n.method)` narrows `n.params`. */
