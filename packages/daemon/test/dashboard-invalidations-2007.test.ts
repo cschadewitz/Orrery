@@ -459,6 +459,24 @@ describe("the caller is read again before every frame", () => {
     expect(owner.frames).toEqual([{ collection: "session", reason: "grant-changed" }]);
   });
 
+  it("ends an idle watch when its transport asks, with no change to send", async () => {
+    const h = setup();
+    const owner = h.watcher(who("owner", PRESETS.owner.permissions));
+    expect(owner.watch.check()).toBe(true);
+    expect(owner.frames).toEqual([]);
+    owner.state.principal = who("owner", ["runs.read"]);
+    expect(owner.watch.check()).toBe(false);
+    expect(owner.frames).toEqual([{ collection: "session", reason: "grant-changed" }]);
+    expect(owner.ended).toEqual(["grant-changed"]);
+    expect(owner.watch.check()).toBe(false);
+
+    const gone = h.watcher(who("viewer", ["runs.read"]));
+    gone.state.principal = undefined;
+    expect(gone.watch.check()).toBe(false);
+    expect(gone.frames).toEqual([]);
+    expect(gone.watch.closed).toBe(true);
+  });
+
   it("ends the watch when another principal answers for the credential", async () => {
     const h = setup();
     const owner = h.watcher(who("owner", PRESETS.owner.permissions));

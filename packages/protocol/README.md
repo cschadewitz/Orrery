@@ -1814,7 +1814,8 @@ caused them.
 
 **What ends a watch.** A revoked or expired credential closes the connection (`4401`), as it
 does for any socket. A credential whose permissions or scope changed, narrower or wider, gets
-one `{ collection: "session", reason: "grant-changed" }` and nothing more. A watcher for which
+one `{ collection: "session", reason: "grant-changed" }` and nothing more, at its next frame or
+on the connection's revalidation interval, whichever comes first. A watcher for which
 more than 256 runs changed inside a second gets `{ collection: "session", reason: "overflow"
 }` and nothing more, and so does one whose connection has stopped reading what it is sent.
 After either, the caller rereads `dashboard.session` and what it shows, and

@@ -320,6 +320,28 @@ describe("the credential behind a watch", () => {
   });
 });
 
+describe("an idle watch", () => {
+  it("ends on the revalidation interval when its grant changes, with no run changing", async () => {
+    flag(true);
+    const dir = await mkdtemp(join(tmpdir(), "orrery-watch-"));
+    dirs.push(dir);
+    const file = join(dir, "credentials.json");
+    const credentials = new CredentialStore({ file });
+    await start({ credentials, revalidateMs: 20 });
+    const issued = await credentials.issue({ principal: "narrowed", preset: "viewer" });
+    const client = await watching(issued.token);
+    const stored = JSON.parse(await readFile(file, "utf8")) as { credentials: { id: string; permissions: string[] }[] };
+    const record = stored.credentials.find((entry) => entry.id === issued.credential.id)!;
+    record.permissions = record.permissions.filter((permission) => permission !== "agents.read");
+    await writeFile(file, JSON.stringify(stored));
+    expect(await client.waitFor((params) => params.collection === "session")).toEqual({
+      collection: "session",
+      reason: "grant-changed",
+    });
+    expect(client.invalidations()).toHaveLength(1);
+  });
+});
+
 describe("how many may watch", () => {
   it("refuses one credential's watch past its limit with a retryable refusal, and frees a place on close", async () => {
     flag(true);

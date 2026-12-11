@@ -24,7 +24,8 @@
  *   credential that is revoked or expired sends nothing more (the transport closes), and one
  *   whose permissions or scope changed, narrower or wider, gets one `session` invalidation and
  *   the watch ends. The authorization check itself is made when a frame is due, not when the
- *   event arrives, so it is the last thing before the frame.
+ *   event arrives, so it is the last thing before the frame. A transport asks the same of an
+ *   idle watch on its revalidation interval ({@link DashboardWatch.check}).
  * - **Coalesced, and bounded.** One run's changes are released at most once a second
  *   ({@link ChangeCoalescer}), so a burst costs two checks and two frames for that run. A
  *   collection that takes no run (`overview`, `agents`) is sent at most once a second however
@@ -185,6 +186,12 @@ export interface WatchSubscriber {
 /** A watcher's handle: the transport closes it when its connection ends. */
 export interface DashboardWatch {
   readonly closed: boolean;
+  /**
+   * Read the caller now, as before a frame, though none is due: `false` once the watch has ended
+   * because the credential is gone or its grants changed. A transport calls it on its own
+   * revalidation interval, so an idle watch does not outlive the grants it was opened under.
+   */
+  check(): boolean;
   /** Stop. Nothing more is sent, and nothing held is flushed. Safe to call twice. */
   close(): void;
 }
@@ -247,6 +254,10 @@ class Watcher implements DashboardWatch {
     if (!this.changes.offer(runId === undefined ? AGENTS_KEY : runKey(runId), held, this.clock.now()))
       return this.end("overflow");
     void this.pump();
+  }
+
+  check(): boolean {
+    return this.standing() !== undefined;
   }
 
   close(): void {

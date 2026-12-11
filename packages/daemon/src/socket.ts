@@ -161,7 +161,11 @@ export function attachSocket(server: Server, opts: SocketOptions): () => Promise
       ws.close(CLOSE_AUTH_INVALID, "AUTH_INVALID");
       return undefined;
     };
-    const timer = setInterval(() => void current(), opts.gate.revalidateMs);
+    // An idle connection is re-checked on the interval, and so is its dashboard watch: one whose
+    // grants changed ends then, not at its next frame.
+    const timer = setInterval(() => {
+      if (current()) watch?.check();
+    }, opts.gate.revalidateMs);
     timer.unref?.();
 
     ws.on("message", (data: unknown) => {
