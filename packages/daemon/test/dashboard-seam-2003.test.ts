@@ -192,7 +192,9 @@ describe("dashboardMount", () => {
     expect(listed(BOTH, loopback)).toEqual(["main"]);
     for (const host of ["127.0.0.1", "::1", "localhost"])
       expect(listed(["main"], { ...loopback, main: { host, trustedProxies: [] } })).toEqual(["main"]);
-    expect(() => listed(["lan" as never], loopback)).toThrow(/dashboard listener "lan"/);
+    expect(() => listed(["public" as never], loopback)).toThrow(/dashboard listener "public"/);
+    // The local network listener (#2015) is listed by name and needs its own settings too.
+    expect(() => listed(["lan"], loopback)).toThrow(/local network listener opens only when/);
   });
 
   it("refuses `main` when it cannot be shown to be loopback-only, whatever its name says", () => {
