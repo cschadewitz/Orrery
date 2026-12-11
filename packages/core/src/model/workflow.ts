@@ -12,7 +12,9 @@
  */
 import { z } from "zod";
 import { RevisionCapabilitySchema } from "./revision-input.js";
-import { AgentSelectorSchema, CapabilityScopeSchema, type CapabilityScope } from "./agent.js";
+import { AgentSelectorSchema, CapabilityScopeSchema } from "./agent.js";
+import { workflowHookIssues } from "../hooks/older-releases.js";
+import type { HookDefinition } from "../hooks/definition.js";
 import {
   ArtifactRefSchema,
   ArtifactSpecSchema,
@@ -30,6 +32,15 @@ export { checkInputValue, validateWorkflowInputs, type WorkflowInputsResult } fr
 export const ConditionSchema = z.string().min(1);
 export type Condition = z.infer<typeof ConditionSchema>;
 
+/**
+ * A `hooks:` list in a workflow file (#1933): any array here, checked per scope by the workflow's
+ * own refinement (`hookListSchema` through `workflowHookIssues`), so an issue keeps its full path
+ * instead of disappearing into the node union's "invalid input".
+ */
+const hookListField = z
+  .custom<HookDefinition[]>((value) => Array.isArray(value), { error: "hooks is a list" })
+  .optional();
+
 const NodeBaseSchema = z.object({
   name: z.string().optional(),
   description: z.string().optional(),
@@ -42,6 +53,12 @@ const NodeBaseSchema = z.object({
   maxAttempts: z.number().int().positive().optional(),
   /** Free-form extension data for plugins/UIs (position, colour, owner...). */
   meta: z.record(z.string(), z.unknown()).optional(),
+  /**
+   * This node's hooks (#1933, incubating flag `hooks`; docs/hooks.md): they see only this node's
+   * steps. Allowed on a workflow's top-level nodes; the workflow then carries
+   * `capabilities: { hooks: true }` (`hooks/older-releases.ts`).
+   */
+  hooks: hookListField,
 });
 
 export const StartNodeSchema = NodeBaseSchema.extend({ type: z.literal("start") });
@@ -456,7 +473,13 @@ export interface WorkflowDefinition extends WorkflowGraph {
    * The workflow scope (#335) for every agent step in this file, nested graphs included.
    * A subworkflow reference runs under its own workflow's scope.
    */
-  capabilities?: CapabilityScope | undefined;
+  capabilities?: WorkflowCapabilityScope | undefined;
+  /**
+   * This workflow's hooks (#1933, incubating flag `hooks`; docs/hooks.md): they see only this
+   * workflow's runs. A workflow with hooks, here or on a node, carries `capabilities: { hooks:
+   * true }` so releases without hooks refuse it (`hooks/older-releases.ts`).
+   */
+  hooks?: HookDefinition[] | undefined;
   /**
    * Hold an agent step before it starts while a usage window of its agent's login has less than
    * `holdBelowPercentLeft` percent left (#1179): the person is asked, and the step starts on their
@@ -466,27 +489,44 @@ export interface WorkflowDefinition extends WorkflowGraph {
   meta?: Record<string, unknown>;
 }
 
+/**
+ * A workflow's capability scope (#335), plus the hooks marker (#1933): `hooks: true` says the
+ * workflow declares hooks. It is here because this object is strict in every release since 0.8.0,
+ * so a release without hooks refuses the workflow instead of dropping its hooks; capability
+ * resolution never reads it (`hooks/older-releases.ts`).
+ */
+export const WorkflowCapabilityScopeSchema = CapabilityScopeSchema.extend({
+  hooks: z.literal(true).optional(),
+}).strict();
+export type WorkflowCapabilityScope = z.infer<typeof WorkflowCapabilityScopeSchema>;
+
 export const WorkflowUsageLimitsSchema = z.object({
   holdBelowPercentLeft: z.number().gt(0).max(100),
 });
 export type WorkflowUsageLimits = z.infer<typeof WorkflowUsageLimitsSchema>;
 
 export const WorkflowDefinitionSchema: z.ZodType<WorkflowDefinition> = z.lazy(() =>
-  z.object({
-    id: z.string().regex(/^[a-z0-9][a-z0-9-]*$/),
-    name: z.string().min(1),
-    version: z.string().default("1"),
-    description: z.string().optional(),
-    vars: z.record(z.string(), z.unknown()).default({}),
-    inputs: z.record(z.string(), z.string()).default({}),
-    inputSchema: WorkflowInputSchemaSchema.optional(),
-    capabilities: CapabilityScopeSchema.optional(),
-    usageLimits: WorkflowUsageLimitsSchema.optional(),
-    meta: z.record(z.string(), z.unknown()).optional(),
-    start: z.string().min(1),
-    nodes: z.record(z.string().regex(/^[A-Za-z0-9_-]+$/), NodeDefSchema),
-    edges: z.array(EdgeSchema).default([]),
-  }),
+  z
+    .object({
+      id: z.string().regex(/^[a-z0-9][a-z0-9-]*$/),
+      name: z.string().min(1),
+      version: z.string().default("1"),
+      description: z.string().optional(),
+      vars: z.record(z.string(), z.unknown()).default({}),
+      inputs: z.record(z.string(), z.string()).default({}),
+      inputSchema: WorkflowInputSchemaSchema.optional(),
+      capabilities: WorkflowCapabilityScopeSchema.optional(),
+      hooks: hookListField,
+      usageLimits: WorkflowUsageLimitsSchema.optional(),
+      meta: z.record(z.string(), z.unknown()).optional(),
+      start: z.string().min(1),
+      nodes: z.record(z.string().regex(/^[A-Za-z0-9_-]+$/), NodeDefSchema),
+      edges: z.array(EdgeSchema).default([]),
+    })
+    .superRefine((def, ctx) => {
+      for (const issue of workflowHookIssues(def as WorkflowDefinition))
+        ctx.addIssue({ code: "custom", path: [...issue.path], message: issue.message });
+    }),
 ) as unknown as z.ZodType<WorkflowDefinition>;
 
 /**

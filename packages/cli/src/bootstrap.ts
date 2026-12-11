@@ -16,6 +16,7 @@ import { enterClosedFirstRunInspection } from "@orrery/protocol/update-window";
 import {
   admissionRetryFaults,
   CONFIG_FILENAMES,
+  formatValidationIssues,
   LEGACY_CONFIG_FILENAMES,
   releaseAssets,
   setProcessOptIns,
@@ -303,7 +304,11 @@ export async function loadConfig(
   try {
     parsed = parseOrreryConfig(raw);
   } catch (e) {
-    throw new OrreryError("CONFIG_INVALID", `${file}: ${(e as Error).message}`, {}, { cause: e });
+    // Each issue by its path and message (`orrery validate` prints them, #1933); zod reports no input values.
+    const issues = formatValidationIssues(e);
+    throw new OrreryError("CONFIG_INVALID", `${file}: ${(e as Error).message}`, issues ? { issues } : {}, {
+      cause: e,
+    });
   }
   // The path travels with the parsed config: `config.get`/`config.set` serve the file
   // itself, and rediscovering it in the daemon could find a different one (#174).

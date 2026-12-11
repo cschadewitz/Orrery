@@ -8,12 +8,13 @@ observe. At a few points, the **gates**, a hook may make Orrery's decision stric
 looser.
 
 **Status.** Incubating behind the flag `hooks` (tracking issue #1950), off by default. **Nothing
-runs a hook yet.** What exists is the contract the rest of the work builds on and the lifecycle
-bus (see [What exists today](#what-exists-today)). Turning the flag on with
-`ORRERY_INCUBATING=hooks` starts the bus and gives plugins `api.lifecycle`; it changes no run
-unless a plugin registers a gate. Everything else on this page is the design: behaviour it
-describes is not built yet, except where it names a schema in `packages/core/src/hooks/` or a file
-in `packages/engine/src/lifecycle/`. The work lands in small pull requests on the `feature/hooks` branch and reaches `main` with
+runs a hook yet.** What exists is the contract the rest of the work builds on, the lifecycle
+bus and hook configuration (see [What exists today](#what-exists-today)). Turning the flag on
+with `ORRERY_INCUBATING=hooks` starts the bus, gives plugins `api.lifecycle`, and makes Orrery
+accept and validate hook declarations; it changes no run unless a plugin registers a gate.
+Everything else on this page is the design: behaviour it describes is not built yet, except where
+it names a schema in `packages/core/src/hooks/` or a file in `packages/engine/src/lifecycle/`.
+The work lands in small pull requests on the `feature/hooks` branch and reaches `main` with
 the flag still off ([Workstreams](WORKSTREAMS.md)).
 
 ## What exists today
@@ -90,6 +91,31 @@ One golden envelope per event is in `packages/core/test/fixtures/hooks/`, and
 canonical bytes for two of them (`.bytes`);
 `packages/core/test/hooks-delivery-1931.test.ts` checks them, and the byte bounds at and one byte
 over each limit.
+
+**Configuration (#1933).** Hooks can be declared and are validated and pinned, but nothing runs
+them. `OrreryConfigSchema` takes `hooks:` and `version: 3`; `WorkflowDefinitionSchema` takes
+`hooks:` on a workflow and on its top-level nodes, and the marker `capabilities: { hooks: true }`.
+The configuration generation holds them (`hooks` is reloadable), and `orrery validate` reports
+them.
+
+| File | Holds |
+| --- | --- |
+| `scope.ts` | The scopes (`HOOK_SCOPES`), which events each sees (`hookScopeSeesEvent`) and each scope's list (`hookListSchema`). |
+| `config.ts` | The `hooks:` section (`HooksConfigSchema`) and its defaults (`HOOK_CONFIG_DEFAULTS`). |
+| `older-releases.ts` | How a file with hooks is refused by a release that does not run them, the flag check, and the workflow-level checks (`workflowHookIssues`). |
+| `secret-refs.ts` | Secret references a hook may use (`hookSecretIssues`). |
+| `ref.ts` | A hook's origin and reference (`daemon/<id>`, `workflow/<workflowId>/<id>`, `node/<workflowId>/<nodeId>/<id>`). |
+| `run-hooks.ts` | The hooks a run uses (`runHooks`). |
+| `variables.ts` | `${ORRERY_CONFIG_DIR}`, `${ORRERY_HOOKS_DIR}` and their expansion. |
+| `issue-path.ts` | Issue paths as `hooks.list[2].match.tool`. |
+| `canonical.ts` | Canonical JSON (`canonicalHookJson`). |
+| `trust-hash.ts`* | The trust hash (`hookTrustHash`) and program digests (`hookDigest`). |
+| `real-path.ts`* | Real paths and containment per platform (`hookRealPath`, `hookPathContains`). |
+| `program-location.ts`* | The directories agents can write (`hookRefusedRoots`) and the program check (`hookProgramLocationIssues`). |
+| `loaded-issues.ts`* | The checks that need more than one file or the file system (`hookLoadIssues`). |
+
+\* Exported from `@orrery/core` only: they read the file system or hash, so they are not in the
+node-free `@orrery/core/schemas`.
 
 The command runner (#1935) is in `packages/agents/src/hook-runner/`, exported from
 `@orrery/agents`. Nothing calls it yet but its tests; the dispatcher (#1937) will.
@@ -545,8 +571,19 @@ definitions are loaded (#1933). Defaults are left unapplied, so a definition sta
 There is no `async` field: observe hooks are always delivered asynchronously and gate hooks
 always run synchronously.
 
+**Scopes (#1933).** A workflow's hooks see only that workflow's runs, so they may name only events
+that happen inside a run (not `plan.changed`, `memory.changed`, `config.applied`,
+`daemon.started` or `daemon.stopping`); a node's hooks see only that node's steps, so they may
+name only events that happen inside a step. A workflow or node hook may not match on `workflow`,
+and a node hook not on `node`: the scope decides them. Hooks on a node inside an inline graph (a
+loop's or parallel branch's `graph`) are refused for now. `hooks.sources` takes `daemon`,
+`workflow` and `node`; `repo` is refused until repository hook files exist. Secret references (in
+`env`, `http.headers`, `http.signingKey`) must name a secret bound to a local host and not pinned
+to a destination.
+
 **`command`:** `program` is an absolute path or one under `${ORRERY_HOOKS_DIR}` or
-`${ORRERY_CONFIG_DIR}`. `interpreter` runs it as its script and is an absolute path or a bare name
+`${ORRERY_CONFIG_DIR}`: the directory of the configuration file, and its `hooks` subdirectory.
+Both are still refused when that directory lies inside a workspace root. `interpreter` runs it as its script and is an absolute path or a bare name
 looked up on `PATH` when the hook is trusted. `shell` (`sh`, `bash`, `pwsh`, `powershell`, `cmd`)
 names the shell that runs `program` as its script, instead of an interpreter: a `.cmd` or `.bat`
 program needs `shell: cmd`, and a `.ps1` program `pwsh` or `powershell`. `args` are literal
@@ -559,8 +596,11 @@ secret references. `Orrery-*` header names are Orrery's and are refused.
 
 **Older releases.** A config with `hooks:` must declare `version: 3`, as command rules required
 `version: 2`, so a release that does not know hooks refuses the file instead of silently
-dropping a gate. With the flag off, a release that knows hooks refuses it too and names the
-flag.
+dropping a gate. A workflow with hooks (on itself or a node) carries `capabilities: { hooks: true
+}`: releases without hooks drop unknown keys at the top of a workflow, and `capabilities` is the
+one object there they parse strictly (since 0.8.0) whose presence changes nothing else, so they
+refuse the marker as an unknown key. With the flag off, this release refuses `hooks:`,
+`version: 3` and the marker, and names the flag.
 
 **Generations.** Hooks are part of the configuration generation
 ([Configuration generations](configuration-generations.md)). A run uses the hooks of the
@@ -570,8 +610,9 @@ to every run.
 ## Trust
 
 - **Trust hash:** SHA-256 of the canonical JSON (sorted keys, no insignificant whitespace) of the
-  hook's scope, source, event, matcher, handler, timeout, failure setting, payload setting, env
-  names and secret ids, the program's digest and the interpreter's absolute path. Codex trusts a
+  hook's scope, source, its whole definition as written (literal `env` values and headers
+  included: a hook given a different value is a different hook), the program's digest and the
+  interpreter's absolute path (`hookTrustHash`, #1933). Codex trusts a
   hash of the definition; Orrery adds the program's digest, because a definition's hash does not
   cover the script it runs.
 - **Where:** `<store>/hooks/trust.json`, written durably. The store is one of Orrery's own files:
@@ -585,7 +626,11 @@ to every run.
   untrusted but cannot change what runs.
 - **Refused locations:** a program or interpreter whose real path lies inside a workspace root, a
   git worktree root, an agent's `writePaths` or `additionalDirectories` is refused, so an agent
-  cannot edit a hook it is subject to.
+  cannot edit a hook it is subject to. Real paths resolve links and junctions through the
+  operating system; on POSIX `..` after a link is read as the kernel reads it, on Windows the
+  Win32 rules fold it first; containment is by whole path component, without case on Windows and
+  macOS. A Windows path must name its drive or share. A path that cannot be resolved is refused.
+  An interpreter named by a bare name is checked when it is resolved, at trust.
 - **Limit:** only the named file is pinned. A script that imports other files reads them at run
   time. Keep hooks single-file, or in a directory no agent can write.
 
