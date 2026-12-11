@@ -19,6 +19,7 @@ export {
   PlaybookEntrySchema,
   McpCallSchema,
   type McpCall,
+  type McpCallInput,
   type Playbook,
   type PlaybookEntry,
   type PlaybookInput,

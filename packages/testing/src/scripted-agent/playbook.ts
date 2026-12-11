@@ -19,6 +19,7 @@ import { z } from "zod";
  * Placeholders in string arguments:
  * - `{peer:<label>}`: the id of the peer with that label in the last `peers_list` answer;
  * - `"{received}"` as a whole array item or value: the message ids of the last `inbox_read` answer;
+ * - `"{receipt}"` as a whole value: the last `inbox_read` answer's receipt, for `inbox_ack`;
  * - `{var:NAME}`: the playbook's own `vars.NAME`: synthetic test values, never the process's
  *   environment, so a fixture beside credential-bearing sessions cannot read or log them.
  */
@@ -34,6 +35,8 @@ export const McpCallSchema = z.object({
   stopOnError: z.boolean().default(false),
 });
 export type McpCall = z.infer<typeof McpCallSchema>;
+/** What a playbook writes for one call (defaults optional). */
+export type McpCallInput = z.input<typeof McpCallSchema>;
 
 export const PlaybookEntrySchema = z.object({
   /** Front-matter data; merged into the artifact's YAML header. */
