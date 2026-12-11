@@ -184,6 +184,18 @@ describe("target", () => {
       [release("0.10.0", {}, { image: `<!-- orrery-image-run: 9 ${INDEX} -->` })],
       "already records its image",
     ],
+    [
+      "a final published without its image (drop_image, #1869)",
+      "0.10.0",
+      [
+        release(
+          "0.10.0",
+          { draft: false },
+          { image: `<!-- orrery-image-run: 9 ${INDEX} -->\n\n<!-- orrery-image-dropped -->` },
+        ),
+      ],
+      "published without its image (drop_image",
+    ],
   ])("does nothing for %s", (_label, version, releases, message, noDockerfile = false) => {
     const f = setup(releases, { noDockerfile, tags: { "v0.10.0": SHA } });
     const result = f.run("target", version, SHA);
@@ -367,6 +379,11 @@ describe("reconcile", () => {
       release("0.10.5", { id: 6 }, { image }),
       release("0.9.9", { id: 9 }),
       release("0.10.6", { id: 10, draft: false, published_at: recent }),
+      release(
+        "0.10.7",
+        { id: 11, draft: false, published_at: recent },
+        { image: `${image}\n\n<!-- orrery-image-dropped -->` },
+      ),
     ]);
     const result = f.run("reconcile");
     expect(result.status, result.stderr).toBe(0);
