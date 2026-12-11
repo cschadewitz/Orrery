@@ -44,7 +44,7 @@ current handshake version. See [release history](../../CHANGELOG.md).
 | 2.78 | `runs.admit` `expectedGitRefObject`, listed in `hello.admitFields` (#1852) |
 | 2.79 | feedback triggers, behind the `feedback-triggers` flag: `triggers.list` and `triggers.get`, paged and bounded to 256 KiB an answer, and the `triggers.changed` notification, with the `triggers.read` and `triggers.manage` permissions (#1852) |
 | 2.80 | the intake journal, behind the `feedback-triggers` flag: `intake.list` and `intake.get`, the feedback text only with `artifacts.read` as well (#1852) |
-| 2.81 | feedback triggers, behind the `feedback-triggers` flag: `triggers.setEnabled` (pause, resume, optional cancel) under `triggers.manage`, and the optional `trigger` provenance on `RunSummaryView` (#1852) |
+| 2.81 | feedback triggers, behind the `feedback-triggers` flag: `triggers.setEnabled` (pause, resume, optional cancel, at the revision the caller read) under `triggers.manage`, and the optional `trigger` provenance on `RunSummaryView` (#1852) |
 
 **A minor is not always an order.** The 2.30–2.41 block was numbered on a branch held apart
 from main, which went on to 2.74 without it. A daemon at 2.42–2.74 is main from before the

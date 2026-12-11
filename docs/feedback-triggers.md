@@ -99,7 +99,7 @@ Over the daemon (protocol 2.79 to 2.81, incubating):
 | `triggers.changed` | `triggers.read` | A notification that a binding, its source, a lane or an effect changed. It carries ids only. |
 | `intake.list` | `triggers.read` | One binding's intake observations in journal order, paged by `observationSeq`. Envelopes only: ids, actor, observed head, content digest, state and reason. |
 | `intake.get` | `triggers.read` | One observation. With `payload: true` it also returns the feedback text, which needs `artifacts.read` as well, on the credential as it stands when the text is answered. The text is untrusted data. |
-| `triggers.setEnabled` | `triggers.manage` | Pause a binding (intake and new admissions stop; with `cancel`, the runs its lanes hold are cancelled after the pause is durable) or resume it, on the same rules as `orrery triggers disable` and `enable`. Not on a `--read-only` daemon. |
+| `triggers.setEnabled` | `triggers.manage` | Pause a binding (intake and new admissions stop) or resume it, at the revision the caller read and on the same rules as `orrery triggers disable` and `enable`. A suspended binding is refused either way, so its suspension and remediation stay. With `cancel`, the runs its lanes held when it was paused are read once and exactly those are cancelled, and only if it is still paused at that revision; a later resume's runs are never touched. Not on a `--read-only` daemon. |
 
 Both answers are bounded on the wire: each encodes to at most 256 KiB of JSON, whatever the
 stores hold. `triggers.list` pages bindings by id (`cursor`, `limit`, `nextCursor`), and

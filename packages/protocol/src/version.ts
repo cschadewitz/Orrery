@@ -509,7 +509,8 @@ export type ProtocolVersion = z.infer<typeof ProtocolVersionSchema>;
  */
 /**
  * 2.81 (#1852) adds `triggers.setEnabled` under `triggers.manage`, behind `feedback-triggers`: pause a
- * binding (optionally cancelling the runs its lanes hold) or resume it; absent on `--read-only`.
+ * binding (optionally cancelling the runs its lanes held when it was paused) or resume it, at the
+ * binding revision the caller read; absent on `--read-only`.
  * And the optional `trigger` on `RunSummaryView` (binding, repository, pull request and batch ids)
  * for a run a trigger admitted, sent only with the flag on: a 2.80 client strips it.
  */

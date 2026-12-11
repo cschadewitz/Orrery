@@ -10,7 +10,8 @@
  * - `triggers.changed` (subscriptions.ts): a binding, its source, a lane or an effect changed; a
  *   client re-reads `triggers.get`.
  * - 2.81: `triggers.setEnabled` (`triggers.manage`): pause a binding (intake and new admissions
- *   stop; with `cancel`, its lanes' running runs are cancelled too) or resume it. Absent on a
+ *   stop; with `cancel`, the runs its lanes held when it was paused are cancelled too) or resume
+ *   it, at the revision the caller read. A suspended binding is refused either way. Absent on a
  *   `--read-only` daemon. Runs a trigger admitted carry `trigger` on their summary (runs.ts).
  *
  * Both answers are bounded on the wire (`TRIGGERS_RESULT_MAX_BYTES` as encoded JSON), whatever the
@@ -293,8 +294,16 @@ export function triggerAttention(view: Pick<TriggerSummaryView, "state" | "lanes
 export const TriggersSetEnabledParamsSchema = z
   .object({
     bindingId: Id,
+    /**
+     * The binding's revision as the caller last read it. The change applies only from it: a binding
+     * that has moved since is refused with `REVISION_STALE`, and nothing is written or cancelled.
+     */
+    revision: z.number().int().positive(),
     enabled: z.boolean(),
-    /** With `enabled: false` only: also cancel the runs the binding's lanes hold now. */
+    /**
+     * With `enabled: false` only: also cancel the runs the binding's lanes hold once it is paused,
+     * of batches sealed at or before `revision`, and only while it is still paused.
+     */
     cancel: z.boolean().optional(),
   })
   .strict()
