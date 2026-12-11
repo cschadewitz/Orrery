@@ -18,3 +18,4 @@ export {
 } from "./git-publisher.js";
 export * from "./comment-publisher.js";
 export * from "./own-effects.js";
+export * from "./gates.js";
