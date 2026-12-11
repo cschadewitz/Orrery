@@ -501,7 +501,12 @@ export type ProtocolVersion = z.infer<typeof ProtocolVersionSchema>;
  * (`EVENT_TYPES_SINCE`), keeping cursors; an optional `hooks` on `agent.permission`'s `rule` (the
  * hooks that made the decision stricter, by reference, id and `ask` or `deny`), which an older
  * client strips; and an optional `context.hook` on a permission ask (`HookAskNoteSchema`), in the
- * free `context` record an older client ignores. The rest of the block: 2.132 `hooks.trust`,
+ * free `context` record an older client ignores. It also carries, on the same branch block, an
+ * optional `hookContext` on `agent.turn.started` (#1940: the gate ids and byte counts of context
+ * `prompt.pre` gates appended to the turn's prompt, never the text), which an older client strips;
+ * a step's `HOOK_BLOCKED` error and a launch's `HOOK_REFUSED` refusal are strings in the existing
+ * error fields, sent only with the flag on, and are declared with the rest of the hook error codes
+ * in 2.132. The rest of the block: 2.132 `hooks.trust`,
  * `hooks.revoke` and the hook error codes, 2.133 `hooks.test`, 2.134 deliveries, 2.135 a `hook`
  * `via`, 2.136 the internal relay, 2.137-2.139 spare.
  */

@@ -85,6 +85,22 @@ export interface StepContext {
    */
   readonly memoryBrief?: (() => Promise<import("@orrery/core").MemoryBrief | undefined>) | undefined;
   /**
+   * The `prompt.pre` gate (#1940, incubating flag `hooks`; docs/hooks.md): asked before each prompt
+   * an agent turn sends, first (`followUp` 0) and follow-ups. Set only when a gate is registered
+   * there; unset, prompts are sent as before. `blocked` fails the step with its error, not retried;
+   * otherwise `prompt` is what to send (the original, with any context gates added appended in
+   * labelled blocks) and `blocks` names each block for the turn's record.
+   */
+  readonly promptGate?:
+    | ((input: {
+        followUp: number;
+        prompt: string;
+      }) => Promise<
+        | { blocked: { code: string; message: string; details: Record<string, unknown> } }
+        | import("../lifecycle/gate-outcomes.js").PromptHookContext
+      >)
+    | undefined;
+  /**
    * The `memory` configuration this run was admitted under (the generation it was pinned to), or
    * `undefined` for a run outside any generation. For a node that must not act wider than its
    * admission, alongside the live configuration (consolidation, #1402).

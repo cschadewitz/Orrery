@@ -70,4 +70,5 @@ export * from "./hooks/delivery-id.js";
 export * from "./hooks/launch.js";
 export * from "./hooks/dispatcher.js";
 export * from "./hooks/ran.js";
+export * from "./hooks/gate-hooks.js";
 export * from "./hooks/test-run.js";

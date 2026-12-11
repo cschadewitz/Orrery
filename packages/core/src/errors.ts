@@ -135,13 +135,18 @@ export type OrreryErrorCode =
    */
   | "HOOK_UNTRUSTED"
   /**
-   * Hooks (#1944, 2.132): a hook was refused, by fixed code in `details.reason`: a `run.admit` hook
-   * blocked the run, or `hooks.test` will not run this hook here (disabled, no handler of its kind,
-   * a program inside a directory agents can write, no containment on this host, the event or its
-   * context unavailable). Nothing ran.
+   * Hooks (#1940, #1944, 2.132): a hook or gate refused, and nothing ran. Either a `run.admit` gate
+   * refused the run (#1940): a hook or a plugin's gate answered `block`, or failed where its failure
+   * counts as one; nothing of the run was written (no `run.created`, no inputs record, no
+   * workspace); `details` names the gate (`gate`), whether it failed (`failed`, with the fixed
+   * `failure` code), and its reason only when it opted in to keep one, redacted and bounded. Or
+   * `hooks.test` will not run this hook here, by fixed code in `details.reason` (disabled, no
+   * handler of its kind, a program inside a directory agents can write, no containment on this
+   * host, the event or its context unavailable, no authoritative writable roots). Not retryable as
+   * it stands. Raised only with the flag on.
    */
   | "HOOK_REFUSED"
-  /** Hooks (2.132): a `step.pre` gate blocked the step before it did anything. Not retried. */
+  /** Hooks (2.132): a `step.pre` or `prompt.pre` gate blocked the step before it did anything. Not retried. */
   | "HOOK_BLOCKED"
   | "INTERNAL";
 
