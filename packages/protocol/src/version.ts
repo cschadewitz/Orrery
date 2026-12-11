@@ -484,24 +484,25 @@ export type ProtocolVersion = z.infer<typeof ProtocolVersionSchema>;
  * store an operator compacted ever sends it, so a 2.76 peer sees it only from such a store.
  */
 /**
- * 2.78 adds the optional `runs.admit` field `expectedGitRefObject` (#1852), listed in
+ * 2.78 (#1852, the first of the 2.78-2.82 block reserved for feedback triggers, landing after 2.83
+ * was numbered) adds the optional `runs.admit` field `expectedGitRefObject`, listed in
  * `hello.admitFields`: the object a named `gitRef` must name, or the admission ends with the
  * final refusal `GIT_REF_MOVED` it already sends for a ref that moved before creation. An
- * addition by this file's rule. A 2.77 daemon refuses the field (the params are strict) rather
- * than admitting without the check, and a client asks `admitFields`, not the minor, before
- * sending it. Nothing sent before is sent differently.
+ * addition by this file's rule. A daemon without it (2.77, or a 2.83 from before it landed)
+ * refuses the field (the params are strict) rather than admitting without the check, so a client
+ * asks `admitFields`, never the minor, before sending it. Nothing sent before is sent differently.
  */
 /**
- * 2.79 (#1852, from the 2.78-2.82 block reserved for feedback triggers, which lands after 2.83,
- * so the minor is not an order: a client finds these by `hello.methods`, never the minor alone)
- * adds the feedback-trigger reads, behind the incubating flag `feedback-triggers`:
- * `triggers.list` and `triggers.get` under the new permission `triggers.read`, and the
- * `triggers.changed` notification. A second new permission, `triggers.manage`, is minted for the
- * trigger mutations that follow; nothing answers under it yet. Both are stored in a credential's
- * separate `triggerPermissions`, as `memoryPermissions` are, so a release from before them reads
- * the file and grants neither. The methods are listed in `hello.methods` only with the flag on
- * and the trigger stores wired, so a 2.78 client sees nothing new and drops `triggers.changed` as
- * a method it does not know.
+ * 2.79 (#1852, the second of the 2.78-2.82 block reserved for feedback triggers, landing after
+ * 2.83 was numbered) adds the feedback-trigger reads, behind the incubating flag
+ * `feedback-triggers`: `triggers.list` and `triggers.get` under the new permission
+ * `triggers.read`, and the `triggers.changed` notification. A second new permission,
+ * `triggers.manage`, is minted for the trigger mutations that follow; nothing answers under it
+ * yet. Both are stored in a credential's separate `triggerPermissions`, as `memoryPermissions`
+ * are, so a release from before them reads the file and grants neither. The methods are listed
+ * in `hello.methods` only with the flag on and the trigger stores wired, so an older client (2.78,
+ * or a 2.83 from before this landed) sees nothing new and drops `triggers.changed` as a method it
+ * does not know, and a client finds them by `hello.methods`, never by the minor.
  */
 /**
  * 2.83 (#1880, the coordinator agent's first minor; tracking #1875) adds the coordinator's thread
@@ -512,8 +513,9 @@ export type ProtocolVersion = z.infer<typeof ProtocolVersionSchema>;
  * All behind the incubating flag `coordinator`: with it off a daemon lists none of them and answers
  * them as unknown methods, so an older client sees nothing new, and a client offers the coordinator
  * only to a daemon whose `hello.methods` lists them. An older client drops the two notifications as
- * methods it does not know. 2.78-2.82 are reserved for another workstream (feedback triggers)
- * still in flight, so a daemon at 2.83 does not by that alone have them.
+ * methods it does not know. 2.78-2.82 were reserved for another workstream (feedback triggers)
+ * and land after it (2.78 and 2.79 above; 2.80-2.82 still in flight), so a daemon at 2.83 does not by that
+ * alone have them.
  */
 export const PROTOCOL_VERSION: ProtocolVersion = { major: 2, minor: 83 };
 
