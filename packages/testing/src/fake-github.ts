@@ -2,7 +2,7 @@
  * A fake GitHub REST API for tests of the feedback-trigger reader and publisher (part of #1852).
  *
  * `startFakeGitHub` serves the subset the feature uses on `127.0.0.1` at an ephemeral port, from
- * in-memory state the test scripts: the authenticated user, repositories by ID and by name, open
+ * in-memory state the test scripts: the authenticated user, users by login, repositories by ID and by name, open
  * pull requests (head SHA, head repository ID for fork detection, draft, labels, base ref), their
  * reviews, review comments and issue comments, and creating an issue comment. Responses carry
  * the headers a client has to honour: `Link` paging, weak `ETag` with `304 Not Modified` on a
@@ -493,6 +493,15 @@ export async function startFakeGitHub(options: FakeGitHubOptions = {}): Promise<
   ];
   const routes: Route[] = [
     ["GET", /^\/user$/, (req) => ({ status: 200, body: userJson(req.token.userId) })],
+    [
+      "GET",
+      /^\/users\/([^/]+)$/,
+      (_req, m) => {
+        const user = userByLogin(decodeURIComponent(m[1]!));
+        if (!user) throw new HttpError(404, "Not Found");
+        return { status: 200, body: userJson(user.id) };
+      },
+    ],
     ["GET", new RegExp(`^${REPO}$`), (req, m) => ({ status: 200, body: repoJson(findRepo(req, m[1]!)) })],
     [
       "GET",

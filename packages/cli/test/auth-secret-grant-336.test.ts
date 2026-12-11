@@ -25,6 +25,7 @@ beforeEach(async () => {
       "  github-token: { host: build-box, provider: file, path: /etc/orrery/gh }",
       "  npm: { host: local, provider: env, name: NPM_TOKEN }",
       "  judge-key: { host: local, provider: env, name: JUDGE_KEY, destination: 'https://judge.invalid/v0' }",
+      "  gh-read: { host: local, provider: env, name: GH_READ, destination: 'https://api.github.com', purpose: feedback-source }",
       "",
     ].join("\n"),
     "utf8",
@@ -78,6 +79,15 @@ describe("auth issue --secret", () => {
         source: secretSourceBinding({ provider: "env", name: "JUDGE_KEY" }),
       },
     ]);
+  });
+
+  it("refuses a feedback trigger's token: only that trigger's own principal is granted it (#1852)", async () => {
+    await expect(issue("someone", { secret: ["gh-read@local"] })).rejects.toMatchObject({
+      code: "CONFIG_INVALID",
+      message:
+        "--secret 'gh-read' is pinned for feedback-source: only a feedback trigger's own principal is granted it",
+    });
+    expect(stored("someone")).toBeUndefined();
   });
 
   it("grants every reference with '*', and none without the flag", async () => {

@@ -83,6 +83,8 @@ conversation comments, pushes and check results do not trigger a run.
 | Enrollment | One binding per repository per workspace. Enrollment resolves ids, checks both tokens, verifies the execution profile, records its digest, and issues a restricted trigger principal. It takes a baseline before it enables the binding. |
 | Baseline | Reviews that exist at enrollment are recorded as `baseline` and never dispatched. There is no backfill. A binding with a partial baseline stays `enrolling`; if enrollment stops (a token revoked, the baseline cannot complete), it is `suspended` with the reason and no baseline, and a person can disable it before its baseline completes. Only an `enabled` binding needs a complete baseline. |
 | Profile digest | The digest covers the workflow, agent, driver, sandbox, permission rules, workspace settings and the prepare and verify vectors. It is checked again at sealing and before admission. If it changed, the binding suspends with `profile-changed` until `orrery triggers enroll --update` accepts the new digest. |
+| GitHub client | `@orrery/integrations/github`: a transport and a read-only client that only sends `GET`. It reads repositories, pull requests, reviews and comments by numeric id (`/repositories/{id}/…`); names are resolved to ids once, at enrollment. It reads the token at each request and never sends it off the configured endpoint, including through a paging link or a redirect. It does not retry. A failure has a kind and, for a rate limit, the provider's `retryAt`. Lists stop at a bound and report `complete: false` past it. An answer that does not match the API fails the call. |
+| Tokens | The read and publish tokens are `secrets:` entries with `provider: env` on a local host, pinned to a `destination` with `purpose: feedback-source` or `feedback-publisher` ([secret-use-authority.md](secret-use-authority.md)). They are read for one principal only, and only when one of its current credentials has a `feedbackSecrets` entry for exactly that use. Each read checks the grant and the catalog again. That read is an eligibility check; the destination is enforced where the value is handed to the network: `GitHubTransport` reads the token per request (paging links and redirects included) only for a URL on its endpoint and, when scoped, inside one repository, and `feedbackSecretToken` checks that endpoint against the pin. A pin is a canonical endpoint URL (`https://api.github.com`). Agents never receive them, and a judge refuses them. Incubating; not a certified guard. |
 | Intake journal | A new store seam. The payload is synced first, then the record, then the checkpoint. A record is unique on `(repositoryId, kind, nativeId, contentDigest)`. Reviewer text lives only in protected storage. Reader paths never write. |
 | Router | A pure function with a rule version. It returns accept, suppress or drop, each with a reason code. |
 | Lane and batch | One lane per `(workspaceId, repositoryId, prNumber)`. A lane is written only by compare-and-swap under the dispatcher lease's fence. A sealed batch cannot change, and its id is the digest of its content. Feedback that arrives during a run goes to the next batch. If the head moves before admission, the batch is superseded. |
@@ -93,6 +95,35 @@ conversation comments, pushes and check results do not trigger a run.
 Record shapes are in `packages/core/src/model/feedback-triggers.ts`. Those include the event
 envelope, batch, lane, binding, dispatch intent, effect intent and outcome, and the stable
 `FEEDBACK_REASON_CODES`.
+
+## Operator visibility
+
+Reads over the daemon (protocol 2.79 and 2.80, incubating):
+
+| Method | Permission | What it answers |
+| --- | --- | --- |
+| `triggers.list` | `triggers.read` | Each binding: state and reason, source health (last complete scan, dropped and saturated counts), intake counts by state, and how many lanes are in each state. |
+| `triggers.get` | `triggers.read` | One binding with its lanes. Each lane shows its most recent batches, the events in each by id, the dispatch receipt (operation, admission, run) and each effect with its outcome. |
+| `triggers.changed` | `triggers.read` | A notification that a binding, its source, a lane or an effect changed. It carries ids only. |
+| `intake.list` | `triggers.read` | One binding's intake observations in journal order, paged by `observationSeq`. Envelopes only: ids, actor, observed head, content digest, state and reason. |
+| `intake.get` | `triggers.read` | One observation. With `payload: true` it also returns the feedback text, which needs `artifacts.read` as well, on the credential as it stands when the text is answered. The text is untrusted data. |
+
+Both answers are bounded on the wire: each encodes to at most 256 KiB of JSON, whatever the
+stores hold. `triggers.list` pages bindings by id (`cursor`, `limit`, `nextCursor`), and
+`triggers.get` pages lanes by pull request number, highest first (`laneCursor`, `laneLimit`,
+`nextLaneCursor`, `lanesTotal`), optionally only lanes in some states (`laneStates`). Every list
+inside a view is capped by count and bytes, and what it leaves out is counted beside it:
+`omittedReviewers`, `omittedProtectedBranches`, `olderBatches`, `omittedEvents` and
+`omittedEffects`. Nothing is dropped without saying so.
+
+The reads are answered from the stores and never write. They carry ids, logins for display,
+object ids, digests, counts and reason codes. They never carry tokens, secret ids or command
+lines, and only `intake.get` with `payload` carries reviewer text. A read moves no consumer
+cursor. `triggers.read` and `triggers.manage` are workspace-wide grants. The
+owner preset gets them only while the flag is on. They are stored apart from the other
+permissions (`triggerPermissions`), so a release from before them grants neither. Nothing
+answers under `triggers.manage` yet. The stores that back these reads are still being built,
+so no daemon serves them yet.
 
 ## Promotion
 
