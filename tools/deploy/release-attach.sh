@@ -62,7 +62,10 @@
 #                                       release vVERSION the bundle belongs to: SHA on its
 #                                       protected line release/X.Y, a
 #                                       final still a draft or a prerelease already published,
-#                                       targeting SHA; fail otherwise
+#                                       targeting SHA; fail otherwise. Then build-PLATFORM=true
+#                                       or false for each bundle the workflow builds: true when
+#                                       it applies to VERSION and the release has no well-formed
+#                                       record of it yet
 #   release-attach.sh server-attach ID SHA VERSION RUN_ID DIR
 #                                       upload DIR's three bundle files to release ID, then record
 #                                       RUN_ID and their digests in its notes; re-validates the
@@ -75,7 +78,8 @@
 #                                       to ID, VERSION, SHA and those digests)
 #   release-attach.sh server-reconcile  dispatch release-server-bundle.yml for every release on a
 #                                       version line newer than Latest (final drafts, published
-#                                       prereleases) that has no server record
+#                                       prereleases) that has no server record, or no record of
+#                                       a bundle that workflow also builds (linux-arm64); once
 #
 # With SERVER_PLATFORM=win-x64 the four server commands work on the Windows x64 server bundle
 # (#1238, incubating) instead: its files, its record (orrery-server-win-x64-run), its receipt
@@ -83,10 +87,18 @@
 # from the 0.9 line (WIN_SERVER_FROM). publish accepts a final without it, or with all of it and
 # its receipt; never with part of it.
 #
+# With SERVER_PLATFORM=linux-arm64 they work on the Linux arm64 server bundle (#1858,
+# incubating) the same way: its files, its record (orrery-server-linux-arm64-run) and its
+# receipt (bound to the platform), from the 0.10 line (ARM64_SERVER_FROM). It is built by the
+# same Release (server bundle) run and signed by the same identity as linux-x64, in jobs of its
+# own; publish treats it as it treats the Windows bundle: optional, all of it or none.
+#
 # Every write is preceded by a fresh read of the exact draft: still a draft, the same target
-# and name, only the expected assets, and no other record. The records are written before the
-# uploads, so an interrupted attach is resumed with the same run, never a newer one. The
-# attach, accept and publish workflows share one concurrency group, so they never interleave.
+# and name, only the expected assets, and no other record. The signed installers' records
+# (attach) are written before their uploads, so an interrupted attach is resumed with the same
+# run, never a newer one; a server bundle's record (server-attach) is written after its uploads,
+# because the record is what says the set is complete. The attach, accept and publish workflows
+# share one concurrency group, so they never interleave.
 # Environment: GH_TOKEN, REPO.
 set -euo pipefail
 fail() { echo "::error::$*" >&2; exit 1; }
@@ -106,23 +118,60 @@ SERVER_FROM=0.8.0
 # release-server-bundle-windows.yml, with its own record and receipt. It is optional on a
 # release: a final publishes without it, but never with only part of it or without its receipt.
 WIN_SERVER_FROM=0.9.0
-# Which bundle the server commands work on: SERVER_PLATFORM=linux-x64 (the default) or win-x64.
-# Each one's record token is not a substring of the other's, so neither is ever mistaken for it.
+# The Linux arm64 server bundle (#1858, incubating) starts with the 0.10 line at the earliest.
+# Release (server bundle) builds it natively on an arm64 runner beside linux-x64, signs it with
+# the same identity, checks it on a clean arm64 host and attaches it with its own record and
+# receipt. Optional on a release, exactly like the Windows bundle. The line alone does not
+# decide: a release commit is built for it only when its own server-bundle.py assembles it
+# (server_buildable), so a line cut before this change reached it is neither built nor
+# reconciled for arm64, whenever that happens.
+ARM64_SERVER_FROM=0.10.0
+# Which bundle the server commands work on: SERVER_PLATFORM=linux-x64 (the default),
+# linux-arm64 or win-x64. No record token is a substring of another's, so none is ever mistaken
+# for another.
 SP=${SERVER_PLATFORM:-linux-x64}
-case "$SP" in linux-x64 | win-x64) ;; *) fail "SERVER_PLATFORM must be linux-x64 or win-x64" ;; esac
-server_token() { if [[ "$SP" == win-x64 ]]; then echo orrery-server-win-x64-run; else echo orrery-server-run; fi; }
+case "$SP" in linux-x64 | linux-arm64 | win-x64) ;; *) fail "SERVER_PLATFORM must be linux-x64, linux-arm64 or win-x64" ;; esac
+# The bundles a final may carry or not, each all of it or none, while they incubate.
+OPTIONAL_SERVERS="win-x64 linux-arm64"
+server_token() { if [[ "$SP" == linux-x64 ]]; then echo orrery-server-run; else echo "orrery-server-$SP-run"; fi; }
 server_re() { echo "<!-- $(server_token): [0-9]+ sha256:[0-9a-f]{64} sha256:[0-9a-f]{64} sha256:[0-9a-f]{64} -->"; }
-server_from() { if [[ "$SP" == win-x64 ]]; then echo "$WIN_SERVER_FROM"; else echo "$SERVER_FROM"; fi; }
-server_label() { if [[ "$SP" == win-x64 ]]; then echo "Windows server bundle"; else echo "server bundle"; fi; }
+server_from() {
+  case "$SP" in win-x64) echo "$WIN_SERVER_FROM" ;; linux-arm64) echo "$ARM64_SERVER_FROM" ;; *) echo "$SERVER_FROM" ;; esac
+}
+server_label() {
+  case "$SP" in win-x64) echo "Windows server bundle" ;; linux-arm64) echo "linux-arm64 server bundle" ;; *) echo "server bundle" ;; esac
+}
 server_workflow() { if [[ "$SP" == win-x64 ]]; then echo release-server-bundle-windows.yml; else echo release-server-bundle.yml; fi; }
 server_title() { if [[ "$SP" == win-x64 ]]; then echo "Release (Windows server bundle)"; else echo "Release (server bundle)"; fi; }
+# The bundles one run of server_workflow builds: linux-arm64 rides along with linux-x64.
+server_family() { if [[ "$SP" == win-x64 ]]; then echo win-x64; else echo "linux-x64 linux-arm64"; fi; }
 # The jobs a bundle's run must have passed, besides its receipt job: signing and the clean host.
-server_check_job() { if [[ "$SP" == win-x64 ]]; then echo "verify on a clean Windows host"; else echo "stage --bundle on a clean host"; fi; }
+server_sign_job() {
+  if [[ "$SP" == linux-arm64 ]]; then echo "sign the linux-arm64 manifest (keyless, GitHub OIDC)"
+  else echo "sign the manifest (keyless, GitHub OIDC)"; fi
+}
+server_check_job() {
+  case "$SP" in
+    win-x64) echo "verify on a clean Windows host" ;;
+    linux-arm64) echo "stage --bundle on a clean linux-arm64 host" ;;
+    *) echo "stage --bundle on a clean host" ;;
+  esac
+}
 # server_applies VERSION: true from the bundle's first line on, release candidates included.
 server_applies() {
   local base=${1%%-*} from
   from=$(server_from)
   [[ "$(printf '%s\n%s\n' "$from" "$base" | sort -V | head -n1)" == "$from" ]]
+}
+# server_buildable SHA: whether the release commit SHA can assemble this bundle. Only
+# linux-arm64 asks: its commit's tools/deploy/server-bundle.py must list the platform, read
+# through the API (nothing from the commit runs). Fails when the file cannot be read.
+server_buildable() {
+  [[ "$SP" == linux-arm64 ]] || return 0
+  local source
+  source=$(gh api "repos/$REPO/contents/tools/deploy/server-bundle.py?ref=$1" --jq '.content' | base64 -d) ||
+    fail "cannot read tools/deploy/server-bundle.py at $1"
+  grep -qE '^ *"linux-arm64": \{' <<<"$source"
 }
 # The three server bundle files, in record order: archive, manifest, signature.
 server_names() {
@@ -228,11 +277,13 @@ validate() {
   [[ "$(jq -r '.prerelease' <<<"$json")" == false ]] || fail "release $id is a prerelease"
   [[ "$(jq -r '.target_commitish' <<<"$json")" == "$sha" ]] || fail "release $id no longer targets $sha"
   [[ "$(jq -r '.name' <<<"$json")" == "v$version" ]] || fail "release $id is no longer named v$version"
-  # From the 0.8 line the server bundle's files may be there too, and from the 0.9 line the
-  # Windows server bundle's (any of them, mid-attach).
-  local server=""
+  # From the 0.8 line the server bundle's files may be there too, from the 0.9 line the
+  # Windows server bundle's and from the 0.10 line the linux-arm64 one's (any of them, mid-attach).
+  local server="" p
   if SP=linux-x64 server_applies "$version"; then server=$(SP=linux-x64 server_names "$version"); fi
-  if SP=win-x64 server_applies "$version"; then server="$server $(SP=win-x64 server_names "$version")"; fi
+  for p in $OPTIONAL_SERVERS; do
+    if SP=$p server_applies "$version"; then server="$server $(SP=$p server_names "$version")"; fi
+  done
   names=$(jq -r --arg s "$server" '($s | split(" ")) as $server
     | [.assets[].name | select(. as $n | $server | index($n) | not)] | sort | join(" ")' <<<"$json")
   case "$names" in
@@ -287,7 +338,7 @@ server_state() {
 # receipt_hash ID VERSION SHA "ARCHIVE MANIFEST SIGNATURE": the canonical receipt's digest.
 receipt_hash() {
   local platform=""
-  [[ "$SP" != win-x64 ]] || platform=" platform=$SP"
+  [[ "$SP" == linux-x64 ]] || platform=" platform=$SP"
   printf 'orrery-server-receipt/1%s release=%s version=%s sha=%s files=%s' "$platform" "$1" "$2" "$3" "$4" |
     sha256sum | awk '{print "sha256:" $1}'
 }
@@ -295,6 +346,7 @@ receipt_hash() {
 server_receipt_job() {
   local prefix="server bundle receipt"
   [[ "$SP" != win-x64 ]] || prefix="windows server bundle receipt"
+  [[ "$SP" != linux-arm64 ]] || prefix="linux-arm64 server bundle receipt"
   echo "$prefix: release $1 v$2 $3 $(receipt_hash "$1" "$2" "$3" "$4")"
 }
 # server_record BODY: the one record's "RUN archive manifest signature".
@@ -357,7 +409,7 @@ server_receipt() {
     fail "release $id's $(server_label) run $run is not a successful $(server_title) dispatch from main for v$version at $sha"
   jobs=$(jq -r '[.jobs[] | select(.conclusion == "success") | .name] | sort | join("|")' <<<"$facts")
   receipt=$(server_receipt_job "$id" "$version" "$sha" "$want")
-  for job in "sign the manifest (keyless, GitHub OIDC)" "$(server_check_job)" "$receipt"; do
+  for job in "$(server_sign_job)" "$(server_check_job)" "$receipt"; do
     [[ "|$jobs|" == *"|$job|"* ]] || fail "release $id's $(server_label) run $run has no successful '$job' job"
   done
 }
@@ -387,8 +439,21 @@ case "${1:-}" in
     [[ "$count" -eq 1 ]] || fail "$count releases are named v$version, not one; nothing built"
     kind=final
     case "$version" in *-*) kind=prerelease ;; esac
-    release_for_server "$ids" "$sha" "$version" "$kind" >/dev/null
+    json=$(release_for_server "$ids" "$sha" "$version" "$kind")
     printf 'id=%s\nkind=%s\n' "$ids" "$kind"
+    # Which of the workflow's bundles this run builds: each that applies and is not recorded yet
+    # (a malformed record is still built, so its attach stops on it as before).
+    for p in $(server_family); do
+      build=false
+      if SP=$p server_applies "$version" && [[ "$(SP=$p server_state "$(jq -r '.body // ""' <<<"$json")")" != one ]]; then
+        if SP=$p server_buildable "$sha"; then
+          build=true
+        else
+          note "v$version's commit $sha does not assemble the $(SP=$p server_label) (its server-bundle.py has no $p); not applicable, nothing built."
+        fi
+      fi
+      printf 'build-%s=%s\n' "$p" "$build"
+    done
     ;;
   server-attach)
     [[ $# -eq 6 && "$2" =~ ^[0-9]+$ && "$3" =~ ^[0-9a-f]{40}$ && "$5" =~ ^[0-9]+$ ]] ||
@@ -459,13 +524,25 @@ case "${1:-}" in
       # Only a version line newer than Latest: older releases (and the release candidates of
       # Latest itself) predate the bundle or are done.
       [[ "$(printf '%s\n%s\n' "${latest#v}" "$base" | sort -V | tail -n1)" == "$base" && "$base" != "${latest#v}" ]] || continue
-      server_applies "$version" || continue
-      case "$(server_state "$(gh api "repos/$REPO/releases/$id" --jq '.body // ""')")" in
-        one) continue ;;
-        bad) note "$name (release $id): more than one or a malformed $(server_label) record; fix by hand."; continue ;;
-      esac
+      body=$(gh api "repos/$REPO/releases/$id" --jq '.body // ""')
+      # One dispatch builds every bundle of the workflow that is missing (server-target picks
+      # them). A malformed record is left for a fix by hand; one of the workflow's first bundle
+      # (linux-x64, or the Windows one) holds the whole release, as it always has.
+      missing="" held="" first=""
+      for p in $(server_family); do
+        first=${first:-$p}
+        SP=$p server_applies "$version" || continue
+        case "$(SP=$p server_state "$body")" in
+          none) if SP=$p server_buildable "$sha"; then missing="$missing $p"; fi ;;
+          bad)
+            note "$name (release $id): more than one or a malformed $(SP=$p server_label) record; fix by hand."
+            [[ "$p" != "$first" ]] || held=yes
+            ;;
+        esac
+      done
+      [[ -n "$missing" && -z "$held" ]] || continue
       gh workflow run "$(server_workflow)" --repo "$REPO" --ref main -f version="$version" -f source_sha="$sha"
-      note "$name (release $id): dispatched the $(server_label) for $sha."
+      note "$name (release $id): dispatched $(server_title) for $sha (missing:$missing)."
     done <<<"$candidates"
     ;;
   run-with-jobs)
@@ -827,48 +904,56 @@ case "${1:-}" in
       arm_records=$(head -n1 <<<"$arm_records")
     fi
     json=$(validate "$id" "$sha" "$version" "$records" "$arm_records" >/dev/null && gh api "repos/$REPO/releases/$id") || exit 1
-    # An interrupted Windows server bundle attach (#1238): some or all of its files and no record
-    # at all. Nothing has vouched for them, and the attach and this publish share one queue, so
-    # nothing is still writing them. Only those files are removed, each after a fresh read that
-    # the draft is unchanged and still has no Windows record, and the final publishes without
-    # the optional Windows bundle. A recorded one is never removed: it must be complete and
-    # proven by its receipt below, or the publish stops.
-    if SP=win-x64 server_applies "$version" &&
-      [[ "$(SP=win-x64 server_state "$(jq -r '.body // ""' <<<"$json")")" == none ]]; then
-      for name in $(SP=win-x64 server_names "$version"); do
+    # An interrupted attach of an optional server bundle (the Windows one, #1238, or linux-arm64,
+    # #1858): some or all of its files and no record at all. Nothing has vouched for them, and
+    # the attach and this publish share one queue, so nothing is still writing them. Only those
+    # files are removed, each after a fresh read that the draft is unchanged and still has no
+    # record of that bundle, and the final publishes without it. A recorded one is never
+    # removed: it must be complete and proven by its receipt below, or the publish stops.
+    for p in $OPTIONAL_SERVERS; do
+      SP=$p server_applies "$version" &&
+        [[ "$(SP=$p server_state "$(jq -r '.body // ""' <<<"$json")")" == none ]] || continue
+      label=$(SP=$p server_label) removed=""
+      for name in $(SP=$p server_names "$version"); do
         stale=$(jq -r --arg n "$name" '[.assets[] | select(.name == $n) | .id] | .[0] // ""' <<<"$json")
         [[ -n "$stale" ]] || continue
         # One snapshot, read right before the delete, carries every check: still this unpublished
-        # final draft, still no Windows record, still the same asset under the same name.
+        # final draft, still no record of this bundle, still the same asset under the same name.
         fresh=$(gh api "repos/$REPO/releases/$id") || fail "release $id is gone; nothing removed"
         [[ "$(jq -r '[.draft, .prerelease, .target_commitish, .name] | map(tostring) | join(" ")' <<<"$fresh")" == "true false $sha v$version" ]] ||
           fail "release $id is no longer the final draft v$version at $sha; nothing removed"
-        [[ "$(SP=win-x64 server_state "$(jq -r '.body // ""' <<<"$fresh")")" == none ]] ||
-          fail "release $id gained a Windows server bundle record; nothing removed"
+        [[ "$(SP=$p server_state "$(jq -r '.body // ""' <<<"$fresh")")" == none ]] ||
+          fail "release $id gained a $label record; nothing removed"
         # The same asset, still under that name, and the only one with it: anything else changed
         # the draft since the first read, so nothing is removed.
         [[ "$(jq -r --arg n "$name" '[.assets[] | select(.name == $n) | .id | tostring] | join(" ")' <<<"$fresh")" == "$stale" &&
           "$(jq -r --arg i "$stale" '[.assets[] | select((.id | tostring) == $i) | .name] | join(" ")' <<<"$fresh")" == "$name" ]] ||
           fail "release $id's $name changed since it was read; nothing removed"
         gh api -X DELETE "repos/$REPO/releases/assets/$stale" >/dev/null
-        note "Removed $name, left by an interrupted Windows server bundle attach with no record, from release $id; it publishes without the Windows bundle."
+        removed=yes
+        note "Removed $name, left by an interrupted $label attach with no record, from release $id; it publishes without the $label."
       done
-      json=$(validate "$id" "$sha" "$version" "$records" "$arm_records" >/dev/null && gh api "repos/$REPO/releases/$id") || exit 1
-    fi
+      if [[ -n "$removed" ]]; then
+        json=$(validate "$id" "$sha" "$version" "$records" "$arm_records" >/dev/null && gh api "repos/$REPO/releases/$id") || exit 1
+      fi
+    done
     digests() { jq -r --arg d "$deb_name" --arg e "$exe_name" --arg a "$arm_name" '[(.assets | length), ([.assets[] | select(.name == $d) | .digest] | .[0] // ""), ([.assets[] | select(.name == $e) | .digest] | .[0] // ""), ([.assets[] | select(.name == $a) | .digest] | .[0] // "")] | map(tostring) | join(" ")'; }
     # The installers, plus from the 0.8 line the server bundle's three files and its receipt.
-    count=$([[ -n "$arm" ]] && echo 3 || echo 2) server="" with="" win=""
+    count=$([[ -n "$arm" ]] && echo 3 || echo 2) server="" with="" optional=""
     if SP=linux-x64 server_applies "$version"; then
       count=$((count + 3)) with=" and the server bundle"
     fi
-    # From the 0.9 line the Windows server bundle is optional (#1238, incubating): none of its
-    # files and no record, or all three with a receipt that proves them. Never a part of it.
-    if SP=win-x64 server_applies "$version" &&
-      [[ "$(SP=win-x64 server_state "$(jq -r '.body // ""' <<<"$json")")" != none ||
-        -n "$(SP=win-x64 server_digests "$version" <<<"$json" | tr -d ' ')" ]]; then
-      count=$((count + 3)) with="$with and the Windows server bundle"
-      win=yes
-    fi
+    # From the 0.9 line the Windows server bundle, and from the 0.10 line the linux-arm64 one,
+    # is optional (#1238, #1858, incubating): none of its files and no record, or all three with
+    # a receipt that proves them. Never a part of it.
+    for p in $OPTIONAL_SERVERS; do
+      if SP=$p server_applies "$version" &&
+        [[ "$(SP=$p server_state "$(jq -r '.body // ""' <<<"$json")")" != none ||
+          -n "$(SP=$p server_digests "$version" <<<"$json" | tr -d ' ')" ]]; then
+        count=$((count + 3)) with="$with and the $(SP=$p server_label)"
+        optional="$optional $p"
+      fi
+    done
     expected="$count $deb $exe $arm"
     [[ "$(digests <<<"$json")" == "$expected" ]] ||
       fail "release $id's assets ($(digests <<<"$json")) are not exactly the accepted $deb_name $deb and $exe_name $exe${arm:+ and $arm_name $arm}$with"
@@ -876,17 +961,21 @@ case "${1:-}" in
       SP=linux-x64 server_receipt "$id" "$version" "$sha" "$json"
       server=$(SP=linux-x64 server_digests "$version" <<<"$json")
     fi
-    if [[ -n "$win" ]]; then
-      SP=win-x64 server_receipt "$id" "$version" "$sha" "$json"
-      win=$(SP=win-x64 server_digests "$version" <<<"$json")
-    fi
+    declare -A kept=()
+    for p in $optional; do
+      SP=$p server_receipt "$id" "$version" "$sha" "$json"
+      kept[$p]=$(SP=$p server_digests "$version" <<<"$json")
+    done
     gh api -X PATCH "repos/$REPO/releases/$id" -f tag_name="v$version" -f target_commitish="$sha" \
       -F draft=false -f make_latest=true >/dev/null
     after=$(gh api "repos/$REPO/releases/$id")
     [[ "$(jq -r '.draft' <<<"$after")" == false && "$(digests <<<"$after")" == "$expected" &&
-      ( -z "$server" || "$(SP=linux-x64 server_digests "$version" <<<"$after")" == "$server" ) &&
-      ( -z "$win" || "$(SP=win-x64 server_digests "$version" <<<"$after")" == "$win" ) ]] ||
+      ( -z "$server" || "$(SP=linux-x64 server_digests "$version" <<<"$after")" == "$server" ) ]] ||
       fail "release $id does not read back published with the accepted assets"
+    for p in $optional; do
+      [[ "$(SP=$p server_digests "$version" <<<"$after")" == "${kept[$p]}" ]] ||
+        fail "release $id does not read back published with the accepted assets"
+    done
     [[ "$(gh api "repos/$REPO/git/ref/tags/v$version" --jq .object.sha)" == "$sha" ]] || fail "tag v$version does not point at $sha"
     [[ "$(gh api "repos/$REPO/releases/latest" --jq .id)" == "$id" ]] || fail "release $id is not latest"
     note "Published v$version (release \`$id\`, \`$sha\`): $deb_name \`$deb\`, $exe_name \`$exe\`${arm:+, $arm_name \`$arm\` (natively accepted)}."

@@ -106,6 +106,7 @@ it("keeps every waiting member of the shared draft-writes queue (none replaces a
     "release-publish-final.yml (workflow)",
     "release-server-bundle-windows.yml attach",
     "release-server-bundle.yml attach",
+    "release-server-bundle.yml attach-arm64",
     "release-upgrade-check.yml record",
   ]);
   for (const [, , c] of members)
