@@ -3,8 +3,9 @@
  * (`tools/deploy/push-relay`), which holds the APNs key and signs for the daemon. The daemon
  * holds only its relay credential, a bearer token the operator puts in a file.
  *
- * The request names a fixed template by id and carries its numbers, never text:
- * `{ token, environment, template, count, badge, collapseKey, expiresAt, hint }`. The Worker
+ * The request names a fixed template by id (`attention-waiting` or `attention-failed`) and carries
+ * its numbers, never text: `{ token, environment, template, count, badge, collapseKey, expiresAt,
+ * hint }`. The Worker
  * renders the same fixed payload the daemon would and refuses anything else. Its answer is an
  * HTTP status the provider maps as `pushResultForStatus` does: 2xx accepted, 410 unregistered,
  * 429 rate limited, anything else a server error to retry.
@@ -19,8 +20,10 @@ import {
 
 /** The relay's one path. */
 export const RELAY_PUSH_PATH = "/v1/push";
-/** The template id the relay renders: `aps.alert` with `ATTENTION_WAITING` and the count. */
+/** The template id the relay renders as `ATTENTION_WAITING` with the count. */
 export const RELAY_TEMPLATE_ATTENTION = "attention-waiting";
+/** The template id the relay renders as `ATTENTION_FAILED`, with no count and a badge of 0. */
+export const RELAY_TEMPLATE_FAILED = "attention-failed";
 /** A relay credential: what the Worker's token index accepts. */
 export const RELAY_CREDENTIAL = /^[A-Za-z0-9_-]{32,256}$/;
 const REQUEST_TIMEOUT_MS = 15_000;
@@ -29,7 +32,8 @@ const REQUEST_TIMEOUT_MS = 15_000;
 export interface RelayPushRequest {
   token: string;
   environment: PushSend["address"]["environment"];
-  template: typeof RELAY_TEMPLATE_ATTENTION;
+  template: typeof RELAY_TEMPLATE_ATTENTION | typeof RELAY_TEMPLATE_FAILED;
+  /** The waiting count; 0 for `attention-failed`. */
   count: number;
   badge: number;
   collapseKey: string;
@@ -57,8 +61,8 @@ export function relayPushRequest(request: PushSend): RelayPushRequest {
   return {
     token: request.address.token,
     environment: request.address.environment,
-    template: RELAY_TEMPLATE_ATTENTION,
-    count: Number(payload.aps.alert["loc-args"][0]),
+    template: "loc-args" in payload.aps.alert ? RELAY_TEMPLATE_ATTENTION : RELAY_TEMPLATE_FAILED,
+    count: "loc-args" in payload.aps.alert ? Number(payload.aps.alert["loc-args"][0]) : 0,
     badge: payload.aps.badge,
     collapseKey: request.collapseKey,
     expiresAt: request.expiresAt,

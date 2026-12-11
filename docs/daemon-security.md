@@ -464,15 +464,34 @@ revision is when the item opened. An item is alerted once per revision. An item 
 moved out of scope, or whose device was revoked before its alert left is withdrawn and never
 sent. An alert that cannot be sent within an hour expires.
 
-**What an alert holds.** Only the fixed template (`MobilePushPayloadSchema` in
-`packages/protocol/src/mobile-push.ts`):
+**Rechecked at handoff.** Recording an alert as `sending`, and sending earlier devices' alerts
+in the same pass, takes time. So right before the provider is called the outbox reads
+everything again. The enrollment must still be live with exactly the same authority: the same
+credential, principal, scope, policy revision and grants. The address must be exactly the one
+planned, with the same token, environment, topic and registration time. Each item must still
+be pending, visible to the device's current principal, due and not expired. Anything that fails
+is withdrawn or expired and is never sent. The count and badge come from this fresh read, not
+from the plan. If the sources cannot be read at that moment, nothing is sent and the alert waits
+for the next pass.
+
+**What an alert holds.** Only one of two fixed templates (`MobilePushPayloadSchema` in
+`packages/protocol/src/mobile-push.ts`). When anything waits on an answer:
 
 ```json
 { "aps": { "alert": { "loc-key": "ATTENTION_WAITING", "loc-args": ["2"] }, "badge": 2,
   "thread-id": "attention", "category": "ORRERY_ATTENTION" }, "h": "<random hint id>" }
 ```
 
-The number is the device's waiting count, the same one `mobile.attention` reports. `h` is 128
+When the alert is only for a failed run and nothing waits on an answer, it carries no count,
+so a failure never announces "0 waiting", and its badge of zero clears the app icon:
+
+```json
+{ "aps": { "alert": { "loc-key": "ATTENTION_FAILED" }, "badge": 0,
+  "thread-id": "attention", "category": "ORRERY_ATTENTION" }, "h": "<random hint id>" }
+```
+
+The number is the device's waiting count, the same one `mobile.attention` reports, and is
+never zero. With nothing waiting and no failure to announce, no alert is sent. `h` is 128
 random bits with no meaning outside the daemon. No run, workflow, host, question, option,
 artifact or error text is ever in an alert. The payload is checked against the strict schema
 before any provider sees it. The category has no actions, so nothing on a lock screen or a Watch
@@ -535,12 +554,14 @@ phone), and `lastErrorClass` (`rate-limited`, `server`, `network` or `unregister
 `lastErrorAt`. No token is listed.
 
 `mobile-outbox.test.ts` holds the outbox: a restart at each boundary of a pass, duplicates,
-saturation, expiry, retry, 429 and 5xx, unregistered, and planted secrets that must not appear
-in any payload. `mobile-push.test.ts` holds the methods over a real daemon.
+saturation, expiry, retry, 429 and 5xx, unregistered, planted secrets that must not appear
+in any payload, items resolved, hidden or expired between the durable enqueue and the provider
+handoff (including during another device's send), authority and address changes at handoff,
+and the two templates. `mobile-push.test.ts` holds the methods over a real daemon.
 `push-adapters.test.ts` holds both providers, `apns` against a local HTTP/2 server with a
 certificate made in the test and `relay` against a local relay, and the `mobile.push` config;
-`tools/test/push-relay.test.js` holds the Worker: template refusal, auth, rate limit and the
-provider token's shape and signature.
+`tools/test/push-relay.test.js` holds the Worker: template refusal, auth, the body limit,
+rate limit and the provider token's shape and signature.
 
 ## Permission matrix
 

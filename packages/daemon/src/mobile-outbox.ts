@@ -20,10 +20,19 @@
  * scope, the device revoked) is withdrawn and never sent. One that cannot be sent within
  * {@link OUTBOX_ENTRY_TTL_MS} expires.
  *
- * **What is sent.** One alert per enrollment per pass, covering every entry due for it: the
- * fixed template with the enrollment's waiting count, a badge of the same number and a random
- * hint id. Nothing from an entry is in it. Every alert shares one collapse key, so on the phone
- * a newer alert replaces an older one.
+ * **Rechecked before it leaves.** After the entries are recorded as `sending`, and so after any
+ * earlier device's send in the same pass, everything is read again before the provider is
+ * called: the enrollment must still be live with the exact same authority (credential,
+ * principal, scope, policy revision, grants) and the exact same address, and each entry must
+ * still be due through the device's current principal and not expired. What fails is withdrawn
+ * or expired, and the count and badge come from that fresh read, never from the plan.
+ *
+ * **What is sent.** One alert per enrollment per pass, covering every entry still due for it,
+ * as one of two fixed templates: `attention-waiting` with the enrollment's current waiting count
+ * and a badge of the same number when anything waits on an answer, or `attention-failed`, with no
+ * count and a badge of zero, when only a failed run is being announced. Each carries a random hint
+ * id. Nothing from an entry is in it. Every alert shares one collapse key, so on the phone a newer
+ * alert replaces an older one.
  *
  * **Persist, then send.** The journal (`mobile-outbox.json` in the auth directory, beside the
  * registry; written by the daemon alone, replaced atomically, mode 0600) records an entry as
@@ -51,7 +60,7 @@ import { holdsMobile, type Principal } from "./auth/principal.js";
 import type { MobileAttentionProjection, MobileSourceAttention } from "./mobile-facade.js";
 import { PushAddressBook, type PushAddressRecord } from "./push/addresses.js";
 import { pushBackoffMs } from "./push/backoff.js";
-import type { PushProvider, PushSendResult } from "./push/provider.js";
+import type { AttentionTemplate, PushProvider, PushSendResult } from "./push/provider.js";
 
 export const MOBILE_OUTBOX_FILE = "mobile-outbox.json";
 /** A gate is alerted once it has waited this long. */
@@ -174,6 +183,8 @@ export interface MobileOutboxOptions {
 interface Target {
   enrollmentId: string;
   credentialId: string;
+  /** The enrollment's authority when this was read: registry record and credential grants. */
+  authority: string;
   address: PushAddressRecord;
   waiting: number;
   due: Map<string, Omit<OutboxEntry, "state" | "createdAt" | "expiresAt" | "attempts">>;
@@ -304,10 +315,10 @@ export class MobileOutbox {
     this.write(journal);
 
     // 3. One alert per enrollment that has entries waiting and is not backing off.
-    for (const target of targets.values()) {
-      const group = journal.entries.filter((e) => e.enrollmentId === target.enrollmentId && isOpen(e));
+    for (const planned of targets.values()) {
+      const group = journal.entries.filter((e) => e.enrollmentId === planned.enrollmentId && isOpen(e));
       if (group.length === 0) continue;
-      const health = (journal.health[target.enrollmentId] ??= { failures: 0 });
+      const health = (journal.health[planned.enrollmentId] ??= { failures: 0 });
       if (health.backoffUntil && Date.parse(health.backoffUntil) > at) continue;
       const hint = randomBytes(16).toString("base64url");
       for (const entry of group) {
@@ -319,14 +330,46 @@ export class MobileOutbox {
       this.write(journal);
       await this.opts.boundary?.("persisted");
 
-      // Who the alert is for, once more, right before it leaves: a revocation or a new address
-      // since the pass began ends these entries instead.
-      if (!this.stillTarget(target)) {
-        for (const entry of group) end(entry, "withdrawn");
+      // Everything once more, right before the alert leaves: the journal write and the sends to
+      // earlier devices took time, in which an item may have been answered, moved out of scope or
+      // expired, and the enrollment may have been revoked, narrowed or given a new address.
+      const check = await this.recheck(planned);
+      if (check === "unknown") {
+        // The sources could not be read: send nothing, decide again next pass.
+        for (const entry of group) {
+          entry.state = "queued";
+          entry.attempts -= 1;
+        }
         this.write(journal);
         continue;
       }
-      const expiresAt = group.map((e) => e.expiresAt).sort()[0]!;
+      const sendAt = this.now().getTime();
+      const sending: OutboxEntry[] = [];
+      for (const entry of group) {
+        if (!check) end(entry, "withdrawn");
+        else if (Date.parse(entry.expiresAt) <= sendAt) end(entry, "expired");
+        else if (!check.due.has(entry.key)) end(entry, "withdrawn");
+        else sending.push(entry);
+      }
+      // The badge and the count are the current authorized ones, never the planned ones. With
+      // nothing waiting on an answer only a failure is announced, and without a count.
+      const template: AttentionTemplate | undefined =
+        sending.length === 0
+          ? undefined
+          : check && check.waiting > 0
+            ? { kind: "attention-waiting", waiting: check.waiting, hint }
+            : sending.some((e) => e.tier === "failure")
+              ? { kind: "attention-failed", hint }
+              : undefined;
+      if (!check || !template) {
+        for (const entry of sending) end(entry, "withdrawn");
+        this.write(journal);
+        continue;
+      }
+      const target = check;
+      // What was withdrawn or expired here is on disk before the provider sees anything.
+      this.write(journal);
+      const expiresAt = sending.map((e) => e.expiresAt).sort()[0]!;
       let result: PushSendResult;
       try {
         result = await this.opts.provider.send({
@@ -335,8 +378,8 @@ export class MobileOutbox {
             environment: target.address.environment,
             topic: target.address.topic,
           },
-          template: { kind: "attention-waiting", waiting: target.waiting, hint },
-          badge: target.waiting,
+          template,
+          badge: template.kind === "attention-waiting" ? template.waiting : 0,
           collapseKey: MOBILE_PUSH_COLLAPSE_KEY,
           expiresAt,
         });
@@ -347,13 +390,13 @@ export class MobileOutbox {
 
       const answeredAt = this.now();
       if (result.outcome === "accepted") {
-        for (const entry of group) end(entry, "sent");
+        for (const entry of sending) end(entry, "sent");
         // The last error stays: health says what last went wrong, and when it last went right.
         health.lastAcceptedAt = answeredAt.toISOString();
         health.failures = 0;
         delete health.backoffUntil;
       } else if (result.outcome === "retry") {
-        for (const entry of group) entry.state = "queued";
+        for (const entry of sending) entry.state = "queued";
         health.failures += 1;
         health.lastErrorClass = result.errorClass;
         health.lastErrorAt = answeredAt.toISOString();
@@ -361,7 +404,7 @@ export class MobileOutbox {
           answeredAt.getTime() + pushBackoffMs(health.failures, result.retryAfterMs),
         ).toISOString();
       } else {
-        for (const entry of group) end(entry, "unregistered");
+        for (const entry of sending) end(entry, "unregistered");
         health.failures = 0;
         delete health.backoffUntil;
         health.lastErrorClass = "unregistered";
@@ -404,6 +447,7 @@ export class MobileOutbox {
     const target: Target = {
       enrollmentId: device.enrollmentId,
       credentialId: device.credentialId,
+      authority: authorityOf(device, principal),
       address,
       waiting,
       due: new Map(),
@@ -420,12 +464,25 @@ export class MobileOutbox {
     return target;
   }
 
-  /** Whether `target` is still live, with the same credential and the same address. */
-  private stillTarget(target: Target): boolean {
-    const device = this.opts.registry.read().devices.find((d) => d.enrollmentId === target.enrollmentId);
-    if (!device || device.credentialId !== target.credentialId || !this.live(device, this.now().getTime()))
-      return false;
-    return this.opts.addresses.read().get(target.enrollmentId)?.token === target.address.token;
+  /**
+   * `planned` read again from current data: the enrollment must still be live with exactly the
+   * same authority (credential, principal, scope, policy revision, grants) and exactly the same
+   * address, else `undefined`. The items, the due set and the waiting count are read afresh
+   * through the device's current principal. `"unknown"` when the sources cannot be read.
+   */
+  private async recheck(planned: Target): Promise<Target | undefined | "unknown"> {
+    const at = this.now().getTime();
+    const device = this.opts.registry.read().devices.find((d) => d.enrollmentId === planned.enrollmentId);
+    if (!device || device.credentialId !== planned.credentialId) return undefined;
+    const principal = this.live(device, at);
+    if (!principal || authorityOf(device, principal) !== planned.authority) return undefined;
+    const address = this.opts.addresses.read().get(planned.enrollmentId);
+    if (!address || !sameAddress(address, planned.address)) return undefined;
+    try {
+      return await this.target(device, principal, address, at);
+    } catch {
+      return "unknown";
+    }
   }
 
   /** Keep the journal to what dedupes, and to its caps. */
@@ -453,6 +510,28 @@ export class MobileOutbox {
   private write(journal: OutboxJournal): void {
     writePrivateFile(this.opts.file, `${JSON.stringify(JournalSchema.parse(journal))}\n`);
   }
+}
+
+/** What an enrollment may read, as one comparable string: its registry record and its grants. */
+function authorityOf(device: DeviceRecord, principal: Principal): string {
+  return JSON.stringify([
+    device.enrollmentId,
+    device.principal,
+    device.credentialId,
+    device.policyRevision,
+    device.policy,
+    device.scope,
+    principal.id,
+    principal.credentialId ?? null,
+    principal.scope,
+    [...(principal.mobilePermissions ?? [])].sort(),
+  ]);
+}
+
+function sameAddress(a: PushAddressRecord, b: PushAddressRecord): boolean {
+  return (
+    a.token === b.token && a.environment === b.environment && a.topic === b.topic && a.registeredAt === b.registeredAt
+  );
 }
 
 function isOpen(entry: OutboxEntry): boolean {

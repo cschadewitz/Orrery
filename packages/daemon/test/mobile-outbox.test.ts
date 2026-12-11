@@ -5,15 +5,22 @@
  *
  * Held here: the tiers (a permission ask at once, a gate after sixty seconds, a failure once);
  * dedupe across passes and across restarts; a restart at each boundary of a pass; withdrawal of
- * what was answered or revoked before it left; expiry; retry with backoff on 429, 5xx and network
- * failures; `unregistered` deleting only the address that was sent to; saturation; and that no
+ * what was answered or revoked before it left; the recheck between the durable enqueue and the
+ * provider handoff (an item resolved, moved out of view or expired, the enrollment's authority or
+ * address changed, during the journal write or another device's send); the count-free failure
+ * template; expiry; retry with backoff on 429, 5xx and network failures; `unregistered` deleting only the address that was sent to; saturation; and that no
  * secret planted in what waits ever appears in a payload.
  */
 import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { MOBILE_PUSH_COLLAPSE_KEY, MobilePushPayloadSchema, type DevicePushHealth } from "@orrery/protocol";
+import {
+  MOBILE_PUSH_COLLAPSE_KEY,
+  MobilePushPayloadSchema,
+  type DevicePushHealth,
+  type MobilePushPayload,
+} from "@orrery/protocol";
 import {
   FAILURE_ALERT_WINDOW_MS,
   FakePushProvider,
@@ -25,10 +32,13 @@ import {
   PushAddressBook,
   pushBackoffMs,
   readPushHealth,
+  renderPushPayload,
+  type PushSend,
+  type PushSendResult,
   type MobileSourceAttention,
   type OutboxBoundary,
 } from "@orrery/daemon";
-import { CredentialStore, DeviceRegistry, type Principal } from "../src/auth/index.js";
+import { CredentialStore, DeviceRegistry, type DeviceRecord, type Principal } from "../src/auth/index.js";
 
 const TOKEN_A = "a".repeat(64);
 const TOKEN_B = "b".repeat(64);
@@ -312,6 +322,222 @@ describe("who is alerted", () => {
   });
 });
 
+describe("recheck before the provider", () => {
+  /** A fake provider that runs `during` while a send is with it, as a slow provider would. */
+  class SlowProvider extends FakePushProvider {
+    constructor(private readonly during: (request: PushSend) => Promise<void>) {
+      super();
+    }
+    override async send(request: PushSend): Promise<PushSendResult> {
+      const result = await super.send(request);
+      await this.during(request);
+      return result;
+    }
+  }
+  const once = (point: OutboxBoundary, act: () => void | Promise<void>) => {
+    let done = false;
+    return async (at: OutboxBoundary) => {
+      if (at === point && !done) {
+        done = true;
+        await act();
+      }
+    };
+  };
+
+  it("never sends an item resolved between the durable enqueue and the provider handoff", async () => {
+    const device = await enroll();
+    set(device.enrollmentId, [ask()]);
+    let onDisk: unknown;
+    const box = outbox(
+      once("persisted", async () => {
+        onDisk = JSON.parse(await readFile(journalFile(), "utf8"));
+        set(device.enrollmentId, []);
+      }),
+    );
+    await box.reconcile();
+    // It was durably enqueued as sending, then answered before the provider saw it.
+    expect(onDisk).toMatchObject({ entries: [{ state: "sending", attempts: 1 }] });
+    expect(provider.sent).toEqual([]);
+    expect(box.journal().entries).toMatchObject([{ state: "withdrawn" }]);
+    await box.reconcile();
+    expect(provider.sent).toEqual([]);
+  });
+
+  it("sends only what is still due, with the count and badge read at handoff", async () => {
+    const device = await enroll();
+    set(device.enrollmentId, [ask({ requestId: "ask-1" }), ask({ requestId: "ask-2" }), ask({ requestId: "ask-3" })]);
+    const box = outbox(once("persisted", () => set(device.enrollmentId, [ask({ requestId: "ask-2" })])));
+    await box.reconcile();
+    expect(provider.sent).toHaveLength(1);
+    expect(provider.sent[0]!.request.badge).toBe(1);
+    expect(provider.sent[0]!.payload.aps).toMatchObject({ alert: { "loc-args": ["1"] }, badge: 1 });
+    const states = Object.fromEntries(box.journal().entries.map((e) => [e.subject, e.state]));
+    expect(states).toEqual({ "ask-1": "withdrawn", "ask-2": "sent", "ask-3": "withdrawn" });
+  });
+
+  it("drops an item resolved while an earlier device's send is with the provider", async () => {
+    const one = await enroll(TOKEN_A);
+    const two = await enroll(TOKEN_B);
+    set(one.enrollmentId, [ask({ requestId: "a-1" })]);
+    set(two.enrollmentId, [ask({ requestId: "b-1" }), ask({ requestId: "b-2" })]);
+    const slow = new SlowProvider(async (request) => {
+      if (request.address.token === TOKEN_A) set(two.enrollmentId, [ask({ requestId: "b-2" })]);
+    });
+    await outbox(undefined, slow).reconcile();
+    expect(slow.sent.map((s) => [s.request.address.token, s.request.badge])).toEqual([
+      [TOKEN_A, 1],
+      [TOKEN_B, 1],
+    ]);
+    // And when everything of the second device resolves during the first send, nothing goes to it.
+    const three = await enroll(TOKEN_A.replace(/a/g, "c"));
+    const four = await enroll(TOKEN_B.replace(/b/g, "d"));
+    set(one.enrollmentId, []);
+    set(two.enrollmentId, []);
+    set(three.enrollmentId, [ask({ requestId: "c-1" })]);
+    set(four.enrollmentId, [ask({ requestId: "d-1" })]);
+    const slower = new SlowProvider(async () => set(four.enrollmentId, []));
+    await outbox(undefined, slower).reconcile();
+    expect(slower.sent.map((s) => s.request.address.token)).toEqual(["c".repeat(64)]);
+  });
+
+  it("withdraws an item that moved out of the device's view before handoff", async () => {
+    const device = await enroll();
+    set(device.enrollmentId, [ask()]);
+    const box = outbox(once("persisted", () => void hidden.add("run-0001")));
+    await box.reconcile();
+    expect(provider.sent).toEqual([]);
+    expect(box.journal().entries).toMatchObject([{ state: "withdrawn" }]);
+  });
+
+  it("expires an item whose time ran out before handoff, and never sends it late", async () => {
+    const device = await enroll();
+    set(device.enrollmentId, [ask()]);
+    const box = outbox(
+      once("persisted", () => {
+        clock += OUTBOX_ENTRY_TTL_MS;
+      }),
+    );
+    await box.reconcile();
+    expect(provider.sent).toEqual([]);
+    expect(box.journal().entries).toMatchObject([{ state: "expired" }]);
+  });
+
+  const changes: [string, (d: DeviceRecord) => void][] = [
+    ["its policy revision", (d) => void (d.policyRevision = "policy-0002")],
+    ["its scope", (d) => void (d.scope = { workflows: ["one"], runs: "all" })],
+  ];
+  for (const [name, change] of changes)
+    it(`withdraws when the enrollment's ${name} changed before handoff`, async () => {
+      const device = await enroll();
+      set(device.enrollmentId, [ask()]);
+      const box = outbox(
+        once("persisted", () =>
+          registry.transaction((draft) => {
+            change(draft.devices.find((d) => d.enrollmentId === device.enrollmentId)!);
+          }),
+        ),
+      );
+      await box.reconcile();
+      expect(provider.sent).toEqual([]);
+      expect(box.journal().entries).toMatchObject([{ state: "withdrawn" }]);
+    });
+
+  it("withdraws when the address was replaced, even with the same token", async () => {
+    const device = await enroll();
+    set(device.enrollmentId, [ask()]);
+    const box = outbox(
+      once("persisted", () =>
+        addresses.register(
+          device.enrollmentId,
+          { token: TOKEN_A, environment: "production", topic: "com.example.orrery" },
+          new Date(clock),
+          () => undefined,
+        ),
+      ),
+    );
+    await box.reconcile();
+    expect(provider.sent).toEqual([]);
+    expect(box.journal().entries).toMatchObject([{ state: "withdrawn" }]);
+  });
+
+  it("holds the alert, unsent, when the sources cannot be read at handoff", async () => {
+    const device = await enroll();
+    set(device.enrollmentId, [ask()]);
+    const box = outbox(
+      once("persisted", () => {
+        failSource = true;
+      }),
+    );
+    await box.reconcile();
+    expect(provider.sent).toEqual([]);
+    expect(box.journal().entries).toMatchObject([{ state: "queued", attempts: 0 }]);
+    failSource = false;
+    await box.reconcile();
+    expect(provider.sent).toHaveLength(1);
+  });
+});
+
+describe("failure-only alerts", () => {
+  const failed = (hint: string): MobilePushPayload => ({
+    aps: { alert: { "loc-key": "ATTENTION_FAILED" }, badge: 0, "thread-id": "attention", category: "ORRERY_ATTENTION" },
+    h: hint,
+  });
+
+  it("announce a failed run with the count-free template and a cleared badge", async () => {
+    const device = await enroll();
+    clock += 1_000;
+    set(device.enrollmentId, [failure({ openedAt: iso(clock) })], 0);
+    await outbox().reconcile();
+    expect(provider.sent).toHaveLength(1);
+    const [sent] = provider.sent;
+    expect(sent!.request.template).toEqual({ kind: "attention-failed", hint: sent!.request.template.hint });
+    expect(sent!.request.badge).toBe(0);
+    expect(sent!.payload).toEqual(failed(sent!.request.template.hint));
+    expect(JSON.stringify(sent!.payload)).not.toContain("loc-args");
+  });
+
+  it("use the count template when something also waits on an answer", async () => {
+    const device = await enroll();
+    clock += 1_000;
+    set(device.enrollmentId, [ask(), failure({ openedAt: iso(clock) })], 1);
+    await outbox().reconcile();
+    expect(provider.sent[0]!.payload.aps).toMatchObject({
+      alert: { "loc-key": "ATTENTION_WAITING", "loc-args": ["1"] },
+      badge: 1,
+    });
+  });
+
+  it("fall back to the failure template when the waiting item resolved before handoff", async () => {
+    const device = await enroll();
+    clock += 1_000;
+    const fail = failure({ openedAt: iso(clock) });
+    set(device.enrollmentId, [ask(), fail], 1);
+    const box = outbox(async (point) => {
+      if (point === "persisted") set(device.enrollmentId, [fail], 0);
+    });
+    await box.reconcile();
+    expect(provider.sent).toHaveLength(1);
+    expect(provider.sent[0]!.payload).toEqual(failed(provider.sent[0]!.request.template.hint));
+  });
+
+  it("never announce zero waiting: with nothing waiting and no failure, nothing is sent", async () => {
+    const device = await enroll();
+    // A source that lists an ask but counts nothing waiting: there is nothing true to announce.
+    set(device.enrollmentId, [ask()], 0);
+    const box = outbox();
+    await box.reconcile();
+    expect(provider.sent).toEqual([]);
+    expect(box.journal().entries).toMatchObject([{ state: "withdrawn" }]);
+  });
+
+  it("refuse a badge that does not match the template", () => {
+    const hint = "A".repeat(22);
+    expect(() => renderPushPayload({ template: { kind: "attention-failed", hint }, badge: 2 })).toThrow();
+    expect(() => renderPushPayload({ template: { kind: "attention-waiting", waiting: 2, hint }, badge: 0 })).toThrow();
+    expect(() => renderPushPayload({ template: { kind: "attention-waiting", waiting: 0, hint }, badge: 0 })).toThrow();
+  });
+});
+
 describe("restart", () => {
   class Crash extends Error {}
   const crashAt = (at: OutboxBoundary) => (point: OutboxBoundary) => {
@@ -585,13 +811,28 @@ describe("what never leaves", () => {
       },
       h: "A".repeat(22),
     };
+    const failedGood = {
+      aps: {
+        alert: { "loc-key": "ATTENTION_FAILED" },
+        badge: 0,
+        "thread-id": "attention",
+        category: "ORRERY_ATTENTION",
+      },
+      h: "A".repeat(22),
+    };
     expect(MobilePushPayloadSchema.safeParse(good).success).toBe(true);
+    expect(MobilePushPayloadSchema.safeParse(failedGood).success).toBe(true);
     for (const bad of [
       { ...good, run: "x" },
       { ...good, aps: { ...good.aps, alert: { ...good.aps.alert, body: "Ship it?" } } },
       { ...good, aps: { ...good.aps, alert: { ...good.aps.alert, "loc-args": ["Ship it?"] } } },
       { ...good, aps: { ...good.aps, category: "OTHER" } },
       { ...good, h: "not a hint" },
+      // A count of zero is never announced; a failure alert carries no count and no badge.
+      { ...good, aps: { ...good.aps, alert: { ...good.aps.alert, "loc-args": ["0"] }, badge: 0 } },
+      { ...failedGood, aps: { ...failedGood.aps, alert: { "loc-key": "ATTENTION_FAILED", "loc-args": ["1"] } } },
+      { ...failedGood, aps: { ...failedGood.aps, badge: 1 } },
+      { ...failedGood, aps: { ...failedGood.aps, alert: { "loc-key": "ATTENTION_WAITING" } } },
     ])
       expect(MobilePushPayloadSchema.safeParse(bad).success).toBe(false);
   });
