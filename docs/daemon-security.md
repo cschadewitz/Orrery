@@ -420,7 +420,7 @@ that moment, before it is written to the socket:
 | `plan.changed`                                                                                 | `plan.read`, and the plan in the plan scope            |
 | `workflows.changed`                                                                            | `workflows.read`, and the workflow in scope            |
 | `memory.changed`                                                                               | `memory.read`, and the change touched a shared entry or the caller's own (only with the `project-memory` flag on) |
-| `dashboard.invalidated`                                                                        | Sent only after `dashboard.watch` (or on a dashboard session's event stream), never by `subscribe`. Each one stands for a notification above and needs what that one needs: `runs.read` and the run visible, or `agents.read` (only with the `daemon-dashboard` flag on) |
+| `dashboard.invalidated`                                                                        | Sent only after `dashboard.watch`, never by `subscribe`. Each one stands for a notification above and needs what that one needs: `runs.read` and the run visible, or `agents.read` (only with the `daemon-dashboard` flag on) |
 | anything else                                                                                  | withheld                                               |
 
 `dashboard.invalidated` (incubating `daemon-dashboard` flag, #2007) is the one notification a
