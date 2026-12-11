@@ -10,6 +10,24 @@ export interface ViewContext extends CellContext {
   readonly data: ViewData;
   /** Who designed the revision shown, as the daemon recorded it: "the coordinator". */
   readonly author: string;
+  /**
+   * The most rows a node may draw by the spec's own bindings: the number the render budget
+   * counted for it when the spec was saved (`uiNodeDrawnRows`). `RenderView` always gives it;
+   * without it a node draws to its kind's limit.
+   */
+  readonly drawn?: ((node: UiNode) => number) | undefined;
+}
+
+/**
+ * The most rows `node` draws: its kind's `limit`, and never more than the spec asked for.
+ *
+ * The daemon is asked for a binding's `limit` and the spec's rows are budgeted by it, but the
+ * app does not take the daemon's word that the answer is that long. An answer with more rows
+ * than were asked for is cut here, so a view cannot draw past the budget it was saved under.
+ */
+export function drawnCap(view: ViewContext, node: UiNode, limit: number): number {
+  const asked = view.drawn?.(node);
+  return asked === undefined || !Number.isFinite(asked) ? limit : Math.max(0, Math.min(limit, asked));
 }
 
 export interface KindProps<N extends UiNode = UiNode> {

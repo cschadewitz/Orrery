@@ -598,6 +598,127 @@ describe("the walk's own budget", () => {
   });
 });
 
+describe("the rows a spec asked for", () => {
+  type Ok = Extract<UiBindingResult, { state: "ok" }>;
+  /** An answer of `source` with `count` rows or groups, however many were asked for: a daemon that sends too many. */
+  function sent(source: string, count: number, total = count): BindingState {
+    const answer = sampleAnswer(source, 1) as Ok;
+    const more = <T,>(items: readonly T[]): T[] => Array.from({ length: count }, () => items[0]!);
+    return readAnswer({
+      ...answer,
+      ...(answer.rows === undefined ? {} : { rows: { ...answer.rows, items: more(answer.rows.items), total } }),
+      ...(answer.groups === undefined ? {} : { groups: { ...answer.groups, items: more(answer.groups.items) } }),
+    }).state;
+  }
+  const SPEC = {
+    spec: { major: 1, minor: 0 },
+    title: "Asked for",
+    data: {
+      few: { source: "runs.list", limit: 3 },
+      plain: { source: "runs.list" },
+      statuses: { source: "runs.countByStatus" },
+    },
+    root: {
+      id: "root",
+      kind: "stack",
+      children: [
+        { id: "t", kind: "table", data: "few", columns: [{ field: "run", label: "Run" }] },
+        { id: "l", kind: "list", data: "few", primary: { field: "run" } },
+        { id: "d", kind: "list", data: "plain", primary: { field: "run" } },
+        { id: "b", kind: "bar-list", data: "statuses", label: { field: "status" }, value: { field: "count" } },
+        { id: "s", kind: "status-counts", data: "statuses" },
+      ],
+    },
+  };
+  const shown = (block: HTMLElement): string | undefined =>
+    block.querySelector(".orrery-agentui__shown")?.textContent ?? undefined;
+
+  it("is a spec the validator takes, and the budget counts what it asked for", () => {
+    const spec = read(SPEC);
+    const drawn = Object.fromEntries([...uiNodes(spec)].map(({ node }) => [node.id, uiNodeDrawnRows(node, spec.data)]));
+    expect(drawn).toEqual({ root: 0, t: 3, l: 3, d: 50, b: 8, s: 8 });
+  });
+
+  it("draws no more rows than the binding asked for, whatever the daemon sent, and says it is not all of them", () => {
+    /* The daemon says nothing was left out and counts no more than it should: only the rows give it away. */
+    const data = {
+      few: sent("runs.list", 40, 3),
+      plain: sent("runs.list", 90, 0),
+      statuses: sent("runs.countByStatus", 14),
+    };
+    const { container } = render(view(SPEC, data));
+    /* Forty rows came for a binding that asked for three. */
+    expect(within(node(container, "t")).getAllByRole("row")).toHaveLength(1 + 3);
+    expect(shown(node(container, "t"))).toMatch(/^Showing the first 3.rows\.$/);
+    expect(within(node(container, "l")).getAllByRole("listitem")).toHaveLength(3);
+    expect(shown(node(container, "l"))).toMatch(/^Showing the first 3.rows\.$/);
+    /* A binding that names no limit asked for the source's default, not for the most a block can hold. */
+    expect(within(node(container, "d")).getAllByRole("listitem")).toHaveLength(50);
+    expect(shown(node(container, "d"))).toMatch(/^Showing the first 50.rows\.$/);
+    /* A source that answers eight groups at most draws eight. */
+    expect(node(container, "b").querySelectorAll(".orrery-barlist__row")).toHaveLength(8);
+    expect(shown(node(container, "b"))).toMatch(/^Showing the first 8.rows\.$/);
+  });
+
+  it("counts a status from no group past the source's most", () => {
+    const one = sampleAnswer("runs.countByStatus", 1) as Ok;
+    const first = one.groups!.items[0]!;
+    const status = first["status"];
+    if (typeof status !== "string") throw new Error("the sample's first group has no status");
+    const groups = (count: number): BindingState =>
+      readAnswer({
+        ...one,
+        groups: { ...one.groups!, items: Array.from({ length: count }, () => ({ ...first, count: 1 })) },
+      }).state;
+    const counted = (data: ViewData): string | null | undefined => {
+      const { container, unmount } = render(view(SPEC, data));
+      const item = [...node(container, "s").querySelectorAll(".orrery-statuscounts__item")].find(
+        (one) => one.textContent?.includes(status) === true,
+      );
+      const count = item?.querySelector(".orrery-statuscounts__count")?.textContent;
+      unmount();
+      return count;
+    };
+    const rest = { few: sent("runs.list", 1), plain: sent("runs.list", 1) };
+    expect(counted({ ...rest, statuses: groups(8) })).toBe("8");
+    expect(counted({ ...rest, statuses: groups(UI_LIMITS.rows) })).toBe("8");
+  });
+
+  it("says how many of how many when the daemon counted them", () => {
+    const data = {
+      few: sent("runs.list", 40, 40),
+      plain: sent("runs.list", 2, 2),
+      statuses: sent("runs.countByStatus", 2),
+    };
+    const { container } = render(view(SPEC, data));
+    expect(shown(node(container, "t"))).toBe("Showing 3\u00a0of\u00a040\u00a0rows.");
+    /* An answer inside what was asked for is drawn whole, and nothing says otherwise. */
+    expect(within(node(container, "d")).getAllByRole("listitem")).toHaveLength(2);
+    expect(shown(node(container, "d"))).toBeUndefined();
+    expect(shown(node(container, "b"))).toBeUndefined();
+  });
+
+  it("holds a node to its kind's own limit when the walk is given no spec to count by", () => {
+    const list = { id: "l", kind: "list", data: "few", primary: { field: "run" } } as UiNode;
+    const context = { data: { few: sent("runs.list", 40) }, author: AUTHOR, timeShow: "absolute" } as const;
+    const whole = render(<ViewTree root={list} view={context} />);
+    expect(within(whole.container).getAllByRole("listitem")).toHaveLength(40);
+    whole.unmount();
+    /* A count that is not a number of rows is no cap, and one below nothing draws nothing. */
+    for (const [asked, drawn] of [
+      [Number.NaN, 40],
+      [Number.POSITIVE_INFINITY, 40],
+      [7, 7],
+    ] as const) {
+      const cut = render(<ViewTree root={list} view={{ ...context, drawn: () => asked }} />);
+      expect(within(cut.container).getAllByRole("listitem")).toHaveLength(drawn);
+      cut.unmount();
+    }
+    const none = render(<ViewTree root={list} view={{ ...context, drawn: () => -4 }} />);
+    expect(within(none.container).queryAllByRole("listitem")).toHaveLength(0);
+  });
+});
+
 describe("a block that throws", () => {
   /** Data whose `week` binding throws when a component reads it. */
   function broken(): ViewData {

@@ -5,4 +5,7 @@
   viewer's and the Plan graph's drawings, read-only, in a window that pans and zooms: one tab
   stop with the canvases' own keys, the selected node printed under it, every node available
   as a table, and a dependency node opening its work item. A view draws at most four graphs
-  and a timeline at most thirty buckets.
+  and a timeline at most thirty buckets. Every block that draws rows now draws no more of them
+  than its spec asked the daemon for (the binding's limit, or the source's default), whatever
+  the daemon answered, and says so when rows were left out: a view cannot draw past the row
+  budget it was saved under.

@@ -9,7 +9,7 @@ import { DataTable, type DataCell, type DataTableColumn, type DataTableRow } fro
 import { Bound, EmptyBlock, Shown } from "../bound.js";
 import { VIEW_BUDGET } from "../budget.js";
 import { isNumeric, toCell } from "../cells.js";
-import type { KindProps } from "../kind.js";
+import { drawnCap, type KindProps } from "../kind.js";
 
 export function TableKind({ node, view }: KindProps<UiTableNode>): JSX.Element {
   const columns = node.columns.slice(0, VIEW_BUDGET.columns);
@@ -27,7 +27,7 @@ export function TableKind({ node, view }: KindProps<UiTableNode>): JSX.Element {
           label: column.label,
           ...(isNumeric(data.fields[column.field]) ? { numeric: true } : {}),
         }));
-        const rows: DataTableRow[] = data.items.slice(0, VIEW_BUDGET.rows).map((row, index) => {
+        const rows: DataTableRow[] = data.items.slice(0, drawnCap(view, node, VIEW_BUDGET.rows)).map((row, index) => {
           const cells: Record<string, DataCell> = {};
           columns.forEach((column, at) => {
             cells[String(at)] = toCell(data.fields[column.field], row[column.field], view);
@@ -37,7 +37,11 @@ export function TableKind({ node, view }: KindProps<UiTableNode>): JSX.Element {
         return (
           <>
             <DataTable label={label} columns={heads} rows={rows} />
-            <Shown shown={rows.length} total={data.total} truncated={data.truncated} />
+            <Shown
+              shown={rows.length}
+              total={data.total}
+              truncated={data.truncated || data.items.length > rows.length}
+            />
           </>
         );
       }}

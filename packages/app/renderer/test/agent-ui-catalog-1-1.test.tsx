@@ -19,7 +19,14 @@ import { readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { THEMES } from "@orrery/design";
-import { UI_LIMITS, type UiBindingResult, type UiNode } from "@orrery/protocol";
+import {
+  UI_LIMITS,
+  uiNodeDrawnRows,
+  uiNodes,
+  validateUiSpec,
+  type UiBindingResult,
+  type UiNode,
+} from "@orrery/protocol";
 import { describeNode } from "../src/agent-ui/outline.js";
 import { RenderView, ViewTree } from "../src/agent-ui/render-view.js";
 import { readAnswer, type BindingState, type ViewData } from "../src/agent-ui/view-data.js";
@@ -770,6 +777,84 @@ describe("the walk, with graphs in it", () => {
     expect(describeNode(week!, 3)).toMatchObject({ kind: "timeline", word: "timeline", label: "Created each day" });
     expect(describeNode(flow!, 3)).toMatchObject({ word: "workflow graph", label: "Release workflow" });
     expect(describeNode(plan!, 3)).toMatchObject({ word: "dependency graph", label: "What blocks what" });
+  });
+});
+
+describe("the rows a spec asked for, in the 1.1 kinds", () => {
+  /** The fixture's spec with a limit on each binding its timeline and its graphs read. */
+  const asking = (limits: Readonly<Record<string, number>>): unknown => {
+    const spec = structuredClone(SPEC) as { data: Record<string, { limit?: number }> };
+    for (const [id, limit] of Object.entries(limits)) spec.data[id]!.limit = limit;
+    return spec;
+  };
+  const LIMITED = asking({ week: 5, nodes: 4, edges: 3, items: 3, deps: 2 });
+  const limited = (data: ViewData): JSX.Element => (
+    <RenderView spec={LIMITED} data={data} author="the coordinator" timeShow="absolute" />
+  );
+  const shown = (block: HTMLElement): string | undefined =>
+    block.querySelector(".orrery-agentui__shown")?.textContent ?? undefined;
+  const canvas = (block: HTMLElement): string => within(block).getByRole("listbox").getAttribute("aria-label") ?? "";
+
+  it("is a spec the validator takes, and the budget counts a graph's nodes and edges together", () => {
+    const validation = validateUiSpec(LIMITED);
+    if (!validation.ok) throw new Error(JSON.stringify(validation.issues));
+    const { spec } = validation;
+    const drawn = Object.fromEntries([...uiNodes(spec)].map(({ node }) => [node.id, uiNodeDrawnRows(node, spec.data)]));
+    expect(drawn).toMatchObject({ "week-bars": 5, "week-table": 5, "release-flow": 7, "plan-graph": 5 });
+  });
+
+  it("draws no more buckets than the binding asked for, and says it is not all of them", () => {
+    /* The fixture's answer holds seven days for a binding that now asks for five. */
+    const { container } = render(limited(LIVE));
+    expect(within(node(container, "week-bars")).getAllByRole("option")).toHaveLength(5);
+    expect(shown(node(container, "week-bars"))).toMatch(/^Showing the first 5.rows\.$/);
+    expect(within(node(container, "week-table")).getAllByRole("row")).toHaveLength(1 + 5);
+    expect(shown(node(container, "week-table"))).toMatch(/^Showing 5.of.7.rows\.$/);
+  });
+
+  it("draws a graph's nodes first and of its edges what the budget has left, and says so", () => {
+    /* Six nodes and six edges came where four and three were asked for: seven rows, and no more. */
+    const { container } = render(limited(LIVE));
+    expect(canvas(node(container, "release-flow"))).toMatch(/^Release workflow, 6.nodes · 1.edge$/);
+    expect(node(container, "release-flow").querySelectorAll("path.orrery-edge")).toHaveLength(1);
+    expect(shown(node(container, "release-flow"))).toMatch(/^Showing the first 6.rows\.$/);
+    /* Four items and four dependencies where three and two were asked for: five rows. */
+    const plan = node(container, "plan-graph");
+    expect(within(plan).getAllByRole("option")).toHaveLength(4);
+    fireEvent.click(within(plan).getByRole("button", { name: "Show as a table" }));
+    const waits = within(within(plan).getByRole("table"))
+      .getAllByRole("row")
+      .slice(1)
+      .map((row) => within(row).getAllByRole("cell")[2]!.textContent);
+    expect(waits.filter((cell) => cell?.includes("none") !== true)).toHaveLength(1);
+    expect(shown(plan)).toMatch(/^Showing the first 4.rows\.$/);
+  });
+
+  it("stops at the nodes when they alone are more than the graph asked for", () => {
+    const wire = structuredClone(WIRE);
+    const one = wire["nodes"]!.rows!.items[1]!;
+    wire["nodes"]!.rows!.items = Array.from({ length: 40 }, (_, at) => ({ ...one, node: `n${at}` }));
+    wire["nodes"]!.rows!.total = 40;
+    const { container } = render(limited(answered(wire)));
+    expect(canvas(node(container, "release-flow"))).toMatch(/^Release workflow, 7.nodes · 0.edges$/);
+    expect(shown(node(container, "release-flow"))).toMatch(/^Showing 7.of.40.rows\.$/);
+  });
+
+  it("draws an answer inside what was asked for whole, and says nothing of it", () => {
+    const wire = structuredClone(WIRE);
+    for (const [id, most] of Object.entries({ week: 5, nodes: 4, edges: 3, items: 3, deps: 2 })) {
+      const rows = wire[id]!.rows!;
+      rows.items = rows.items.slice(0, most);
+      rows.total = rows.items.length;
+    }
+    const { container } = render(limited(answered(wire)));
+    expect(within(node(container, "week-bars")).getAllByRole("option")).toHaveLength(5);
+    expect(within(node(container, "release-flow")).getAllByRole("option")).toHaveLength(4);
+    expect(node(container, "release-flow").querySelectorAll("path.orrery-edge")).toHaveLength(3);
+    expect(within(node(container, "plan-graph")).getAllByRole("option")).toHaveLength(3);
+    for (const id of ["week-bars", "week-table", "release-flow", "plan-graph"]) {
+      expect(shown(node(container, id)), id).toBeUndefined();
+    }
   });
 });
 

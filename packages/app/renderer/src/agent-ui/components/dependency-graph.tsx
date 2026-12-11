@@ -41,7 +41,7 @@ import {
 import { BoundAll, EmptyBlock, Shown } from "../bound.js";
 import { VIEW_BUDGET } from "../budget.js";
 import { idOf, machineOf, openerOf, type CellContext } from "../cells.js";
-import type { KindProps } from "../kind.js";
+import { drawnCap, type KindProps } from "../kind.js";
 
 /** The daemon's live evaluation of a dependency, as its `state` field spells it. */
 type Evaluation = "satisfied" | "waiting" | "failed" | "waived";
@@ -73,9 +73,9 @@ interface ItemNode extends GraphFigureNode {
   state: DependencyState | undefined;
 }
 
-function dependenciesOf(rows: UiRowsData): Dependency[] {
+function dependenciesOf(rows: UiRowsData, most: number): Dependency[] {
   const read: Dependency[] = [];
-  for (const row of rows.items.slice(0, VIEW_BUDGET.rows)) {
+  for (const row of rows.items.slice(0, most)) {
     const from = idOf(rows.fields["from"], row["from"]);
     if (from === undefined || from.idKind !== ITEM) continue;
     const to = idOf(rows.fields["to"], row["to"]);
@@ -105,7 +105,7 @@ function fold(evaluations: readonly Evaluation[]): DependencyState | undefined {
 const edgeState = (evaluation: Evaluation | undefined): DependencyState | undefined =>
   evaluation === "waiting" ? "open" : evaluation;
 
-function nodesOf(items: UiRowsData, dependencies: readonly Dependency[]): ItemNode[] {
+function nodesOf(items: UiRowsData, dependencies: readonly Dependency[], most: number): ItemNode[] {
   const stateOf = (id: string): DependencyState | undefined =>
     fold(dependencies.flatMap((one) => (one.from === id && one.evaluation !== undefined ? [one.evaluation] : [])));
   const nodes = new Map<string, ItemNode>();
@@ -114,7 +114,7 @@ function nodesOf(items: UiRowsData, dependencies: readonly Dependency[]): ItemNo
     const state = stateOf(id);
     nodes.set(id, { id, name, title, state, ...(state === undefined ? {} : { tone: DEPENDENCY_TONE[state] }) });
   };
-  for (const row of items.items.slice(0, VIEW_BUDGET.rows)) {
+  for (const row of items.items.slice(0, most)) {
     const item = idOf(items.fields["item"], row["item"]);
     if (item === undefined || item.idKind !== ITEM) continue;
     const slug = machineOf(items.fields["slug"], row["slug"]);
@@ -201,9 +201,18 @@ export function DependencyGraphKind({ node, view }: KindProps<UiDependencyGraphN
     <BoundAll bindings={[view.data[node.items], view.data[node.edges]]} timeShow={view.timeShow}>
       {([itemRows, edgeRows]) => {
         const items = itemRows?.result.rows;
-        const dependencies = edgeRows?.result.rows === undefined ? [] : dependenciesOf(edgeRows.result.rows);
-        const nodes = items === undefined ? [] : nodesOf(items, dependencies);
+        /*
+         * The graph's rows are its items and its dependencies together, as the render budget
+         * counted them: the items come first, and the dependencies get what the items left.
+         */
+        const most = drawnCap(view, node, 2 * VIEW_BUDGET.rows);
+        const mostItems = Math.min(most, VIEW_BUDGET.rows);
+        const mostEdges = Math.min(most - Math.min(items?.items.length ?? 0, mostItems), VIEW_BUDGET.rows);
+        const links = edgeRows?.result.rows;
+        const dependencies = links === undefined ? [] : dependenciesOf(links, mostEdges);
+        const nodes = items === undefined ? [] : nodesOf(items, dependencies, mostItems);
         if (items === undefined || nodes.length === 0) return <EmptyBlock line={node.empty} />;
+        const cut = items.items.length > mostItems || (links !== undefined && links.items.length > mostEdges);
         const elsewhere = dependencies.filter((one) => one.to === undefined).length;
         return (
           <>
@@ -239,7 +248,7 @@ export function DependencyGraphKind({ node, view }: KindProps<UiDependencyGraphN
                   })}
               table={tableOf(nodes, dependencies, view)}
             />
-            <Shown shown={nodes.length} total={items.total} truncated={items.truncated} />
+            <Shown shown={nodes.length} total={items.total} truncated={items.truncated || cut} />
           </>
         );
       }}

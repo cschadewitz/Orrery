@@ -36,7 +36,7 @@ import {
 import { BoundAll, EmptyBlock, Shown } from "../bound.js";
 import { VIEW_BUDGET } from "../budget.js";
 import { countOf, machineOf } from "../cells.js";
-import type { KindProps } from "../kind.js";
+import { drawnCap, type KindProps } from "../kind.js";
 
 interface Visit {
   status: RunStatus;
@@ -66,11 +66,11 @@ function visitsOf(steps: UiRowsData): Map<string, Visit> {
   return visits;
 }
 
-function nodesOf(rows: UiRowsData, steps: UiRowsData | undefined): FlowNode[] {
+function nodesOf(rows: UiRowsData, steps: UiRowsData | undefined, most: number): FlowNode[] {
   const visits = steps === undefined ? undefined : visitsOf(steps);
   const whole = steps !== undefined && !steps.truncated && steps.items.length <= VIEW_BUDGET.rows;
   const nodes: FlowNode[] = [];
-  for (const row of rows.items.slice(0, VIEW_BUDGET.rows)) {
+  for (const row of rows.items.slice(0, most)) {
     const id = machineOf(rows.fields["node"], row["node"]);
     if (id === undefined) continue;
     const name = readUiCell(rows.fields["name"], row["name"]);
@@ -87,9 +87,9 @@ function nodesOf(rows: UiRowsData, steps: UiRowsData | undefined): FlowNode[] {
   return nodes;
 }
 
-function edgesOf(rows: UiRowsData): GraphFigureEdge[] {
+function edgesOf(rows: UiRowsData, most: number): GraphFigureEdge[] {
   const edges: GraphFigureEdge[] = [];
-  for (const row of rows.items.slice(0, VIEW_BUDGET.rows)) {
+  for (const row of rows.items.slice(0, most)) {
     const from = machineOf(rows.fields["from"], row["from"]);
     const to = machineOf(rows.fields["to"], row["to"]);
     if (from !== undefined && to !== undefined) edges.push({ from, to });
@@ -138,9 +138,18 @@ export function WorkflowGraphKind({ node, view }: KindProps<UiWorkflowGraphNode>
       {([nodeRows, edgeRows, stepRows]) => {
         const rows = nodeRows?.result.rows;
         const steps = stepRows?.result.rows;
-        const nodes = rows === undefined ? [] : nodesOf(rows, steps);
+        /*
+         * The graph's rows are its nodes and its edges together, as the render budget counted
+         * them: the nodes are read first, and the edges get what the nodes left.
+         */
+        const most = drawnCap(view, node, 2 * VIEW_BUDGET.rows);
+        const mostNodes = Math.min(most, VIEW_BUDGET.rows);
+        const mostEdges = Math.min(most - Math.min(rows?.items.length ?? 0, mostNodes), VIEW_BUDGET.rows);
+        const nodes = rows === undefined ? [] : nodesOf(rows, steps, mostNodes);
         if (rows === undefined || nodes.length === 0) return <EmptyBlock line={node.empty} />;
-        const edges = edgeRows?.result.rows === undefined ? [] : edgesOf(edgeRows.result.rows);
+        const links = edgeRows?.result.rows;
+        const edges = links === undefined ? [] : edgesOf(links, mostEdges);
+        const cut = rows.items.length > mostNodes || (links !== undefined && links.items.length > mostEdges);
         const start = nodes.find((one) => one.type === "start");
         return (
           <>
@@ -189,7 +198,7 @@ export function WorkflowGraphKind({ node, view }: KindProps<UiWorkflowGraphNode>
               )}
               table={tableOf(nodes, edges, steps !== undefined)}
             />
-            <Shown shown={nodes.length} total={rows.total} truncated={rows.truncated} />
+            <Shown shown={nodes.length} total={rows.total} truncated={rows.truncated || cut} />
           </>
         );
       }}
