@@ -261,7 +261,8 @@ credential always expires, and holds no secret, capability or disclosure grant.
 
 **The audience fence.** `MOBILE_OPERATIONS` in `auth/operations.ts` lists every method a device
 credential may call and the mobile grant each needs. Today that is `devices.pairClaim` and
-`devices.pairStatus`, both under `mobile.pair`. The check runs first, before parameters are
+`devices.pairStatus` under `mobile.pair`, and the five reads of the mobile read facade (below)
+under `mobile.read`. The check runs first, before parameters are
 read, on `/rpc`, on `/socket` and on the tailnet ingress listener:
 
 - A device credential that names any other method gets `AUTH_FORBIDDEN`. That includes `hello`,
@@ -361,6 +362,76 @@ back in step: an expired pairing is removed, a device whose credential was revok
 marked revoked, and a live device credential that no enrollment or pairing names is revoked.
 The last case is what a crash between issuing a credential and recording it leaves. Rotating a
 device credential with `orrery auth rotate` also ends in it: the phone pairs again.
+
+## Mobile read facade
+
+Incubating, behind the `mobile-companion` flag (#472, protocol 2.121). An enrolled phone reads
+the daemon through five methods and nothing else: `mobile.session`, `mobile.runs`, `mobile.run`,
+`mobile.attention` and `mobile.artifact`. Each answers one packet of the mobile read contract
+(`packages/protocol/src/mobile.ts`). They are registered only when `orrery serve` runs with the
+flag on, on a token daemon that has the operator read sources.
+
+**Who may call.** Only a device credential holding `mobile.read`. The facade then re-reads the
+credential and the device registry: the credential must be live, and its enrollment must be on
+record, not revoked, and name that credential. A device credential that no enrollment names
+gets `AUTH_FORBIDDEN`. This is decided before the parameters are read.
+
+**What it may see.** The credential's own resource scope, by the same root rule as every other
+check. A run outside the scope answers `RUN_NOT_FOUND`, exactly as a run that does not exist.
+An artifact is served only under the run it belongs to: an artifact of another run, in scope or
+not, answers `ARTIFACT_MISSING`, exactly as an artifact that does not exist.
+
+**Rechecks.** Authority is checked again after each await and once more before the reply is
+sent. If the credential or the enrollment was revoked, or the scope or policy changed, while a
+read was in progress, the whole reply is refused.
+
+**What a packet holds.** The facade is a field allowlist, not a proxy. It builds each packet
+from identifiers, statuses and times, and then validates it with the contract's own schema,
+which drops any field the contract does not name. A phone is never sent:
+
+- launch variables, prompts, configuration or secrets;
+- agent output, tool arguments or tool results;
+- paths, host names or agent ids;
+- a gate's question, options, context or answer;
+- work item and request titles (a run's title is its workflow id);
+- error text. A failed step or run is a status.
+
+An attention item's summary is one fixed sentence per source. `waiting` is the same count
+`inputs.list` gives a desktop with the same scope. A failed root run is listed as a `failure`
+item and is not counted. An agent's question is listed under the source `question`, which a
+phone shows as a row that says to open the desktop.
+
+**Artifact text.** A body is sent only for `text/plain`, `text/markdown` and `text/x-markdown`
+artifacts that a step produced, read through the same protected reader as `artifacts.get`, and
+cut to 16 KiB at a character boundary with `truncated: true`. Everything else is a state with
+no text: `binary` for a type that is not text, `redacted` for other text types and for a body in
+which the reader replaced a protected value, and `tooLarge` past the reader's limit.
+
+**Errors.** A read fails with a fixed code, one fixed message per code, and `details` of
+exactly `{ retryable }`. Nothing thrown inside the daemon is forwarded.
+
+| Code | Retryable | Meaning | A phone holds it as |
+| --- | --- | --- | --- |
+| `AUTH_REQUIRED`, `AUTH_INVALID` | no | the credential is missing, unknown, revoked or expired | `REVOKED` |
+| `AUTH_FORBIDDEN` | no | this credential may not make this read | `DENIED` |
+| `PROTOCOL_MESSAGE` | no | the parameters were refused; none are echoed | malformed request |
+| `RUN_NOT_FOUND` | no | no such run, or one outside the scope | not found |
+| `ARTIFACT_MISSING` | no | no such artifact under that run, or outside the scope | not found |
+| `MOBILE_UNAVAILABLE` | yes | the read could not be answered now | `UNAVAILABLE` |
+
+The three `AUTH_*` errors carry no `details`, so they are the same bytes the transport and the
+guard send. Two refusals come from around the facade and keep their own words: a frame that is
+not a protocol message, and `RUN_STATE` while the daemon shuts down.
+
+**Last seen.** A successful read moves the enrollment's `lastSeenAt`, at most once a minute. A
+revoked enrollment is never written. Reads are not audited one by one; every denial is.
+
+**Not served yet.** `mobile.invalidated`, rate limits, credential renewal and commands. A
+session reports `mode: "read-only"` and lists `runs`, `attention` and `artifact` only.
+
+`mobile-facade.test.ts` holds this: packets against the shared fixtures, planted secrets that
+must not appear in any reply, artifact substitution, revocation during a read, and a device
+holding `mobile.read` walked over every operation on `/rpc`, `/socket` and the ingress listener.
 
 ## Permission matrix
 
@@ -497,6 +568,11 @@ that the two match. A method that is missing from the table is refused with
 | `devices.setPolicy` | `devices.manage` | flag on; `read-only` is the only policy served; changes the enrollment's `policyRevision`; the audit target is the `enrollmentId` (#472) | mutation |
 | `devices.pairClaim` | `mobile.pair` | a device's pairing credential only, never a `Permission`; the pairing is the one that credential belongs to; a second claim, another workspace or an expired pairing voids it, and so do three failed proofs (#472) | mutation |
 | `devices.pairStatus` | `mobile.pair` | a device's pairing credential only; without `proof` a poll, which after confirmation returns a single-use, sixty-second nonce and never a credential; with `proof`, the confirmed device key's signature over the pairing, enrollment, workspace and nonce, delivers the device credential once and revokes the pairing credential; three failed proofs void the pairing; delivery and each failed proof are audited by the model (#472) | — |
+| `mobile.session` | `mobile.read` | an enrolled device's credential only, never a `Permission`; flag on; who the packet is for, the device's scope and what this daemon serves (#472) | — |
+| `mobile.runs` | `mobile.read` | an enrolled device only; runs within the device's scope, newest first, as ids, statuses and times (#472) | — |
+| `mobile.run` | `mobile.read` | an enrolled device only; one run within the scope with its steps and artifact references; a run outside the scope is `RUN_NOT_FOUND` (#472) | — |
+| `mobile.attention` | `mobile.read` | an enrolled device only; what waits within the scope and the `inputs.list` count of it, never a question, an option or an answer (#472) | — |
+| `mobile.artifact` | `mobile.read` | an enrolled device only; the artifact must belong to the run named and the run must be in scope, else `ARTIFACT_MISSING`; text only for allowlisted types (#472) | — |
 | `subscribe` | any authenticated principal | a run-scoped stream needs `runs.read` and the run; each notification is checked separately | — |
 | `unsubscribe` | any authenticated principal | only the caller's own connection's subscriptions | — |
 | `maintenance` | `daemon.maintenance` | workspace-wide | mutation |

@@ -503,6 +503,20 @@ export type ProtocolVersion = z.infer<typeof ProtocolVersionSchema>;
  * included, with `AUTH_FORBIDDEN`.
  */
 /**
+ * 2.121 (#472, held feature/mobile-companion, protocol block 2.120-2.129) adds the mobile read
+ * facade: `mobile.session`, `mobile.runs`, `mobile.run`, `mobile.attention` and
+ * `mobile.artifact`, each answering one packet of the v1 mobile read contract (`mobile.ts`).
+ * Only a device credential holding the mobile grant `mobile.read` may call them, within that
+ * device's resource scope; every other credential is refused them with `AUTH_FORBIDDEN`, and a
+ * device is still refused every method outside the mobile table. It also adds the error code
+ * `MOBILE_UNAVAILABLE`, whose `details` is `{ retryable: true }`. All behind the incubating flag
+ * `mobile-companion`: with it off a daemon registers none of the methods, so a 2.120 client
+ * sees nothing new. `mobile.invalidated` is still not sent. It also adds the optional
+ * `artifactBodies` (`none` | `allowlisted`) to `DevicePolicy`: artifact body text leaves for a
+ * phone only for an enrollment its owner set to `allowlisted` with `devices.setPolicy`. Absent is
+ * `none`, so every other device gets artifact metadata and no `artifact` capability.
+ */
+/**
  * 2.125 (#474, from the 2.120-2.129 block) hardens the shared answer and cancel commands. It is
  * not mobile-specific: the desktop and any coordinator use it. `operator.answer` and
  * `operator.cancel` take an optional `retry` (the admission retry key): a resubmit with the same

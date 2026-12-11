@@ -588,3 +588,22 @@ describe("mobile read contract v1: scenarios.json", () => {
     }
   });
 });
+
+describe("mobile read contract v1: methods and errors (protocol 2.121)", () => {
+  it("names the five read methods, and gives every error code one message and a retry answer", async () => {
+    const mobile = await import("../src/mobile.js");
+    expect(mobile.MOBILE_READ_METHODS).toEqual([
+      "mobile.session",
+      "mobile.runs",
+      "mobile.run",
+      "mobile.attention",
+      "mobile.artifact",
+    ]);
+    expect(Object.keys(mobile.MOBILE_ERROR_MESSAGES).sort()).toEqual(Object.keys(mobile.MOBILE_ERROR_RETRYABLE).sort());
+    // Only "try again later" is retryable: a refusal of who is asking or what was asked is not.
+    expect(Object.entries(mobile.MOBILE_ERROR_RETRYABLE).filter(([, retry]) => retry)).toEqual([
+      ["MOBILE_UNAVAILABLE", true],
+    ]);
+    for (const message of Object.values(mobile.MOBILE_ERROR_MESSAGES)) expect(message).toMatch(/^[a-z ;]+$/);
+  });
+});

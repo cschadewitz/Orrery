@@ -4,7 +4,13 @@
  * This covers schema-defined artifact links, not arbitrary strings in user-authored data.
  */
 import type { OrreryEvent, PlanOrigin } from "@orrery/core";
-import type { JournalListResult, PlanJournalEntryView, RunsGetResult } from "@orrery/protocol";
+import {
+  isTextMediaType,
+  type ArtifactsGetResult,
+  type JournalListResult,
+  type PlanJournalEntryView,
+  type RunsGetResult,
+} from "@orrery/protocol";
 
 /** Events whose whole purpose is artifact data, metadata or references are withheld. */
 export function artifactEvent(type: string): boolean {
@@ -112,4 +118,44 @@ export function journalWithoutArtifacts(page: JournalListResult): JournalListRes
     ...page,
     entries: page.entries.filter((entry) => entry.type !== "signals.rejected").map(journalEntryWithoutArtifacts),
   };
+}
+
+/**
+ * The media types whose bodies a phone may be sent (#472): prose a person reads, shown as inert
+ * text. Structured text (JSON, YAML, a diff, source code) is machine output or configuration as
+ * often as it is a report, so it is not here, and neither is anything that is not text.
+ */
+export const MOBILE_ARTIFACT_TEXT_TYPES: ReadonlySet<string> = new Set([
+  "text/plain",
+  "text/markdown",
+  "text/x-markdown",
+]);
+
+export type MobileArtifactBody =
+  { state: "available"; text: string; truncated: boolean } | { state: "redacted" | "binary" | "tooLarge" };
+
+/**
+ * What of an artifact read may leave for a phone. A body is sent only for an allowlisted text
+ * type, only when the shared reader returned it whole and unredacted, and cut to `maxBytes` of
+ * UTF-8 at a character boundary, saying so. Everything else is a state and no text:
+ *
+ * - a media type outside the allowlist is `binary`, or `redacted` when it is some other text;
+ * - a body the reader declined is `binary` or `tooLarge`, as the reader said;
+ * - a body in which the reader replaced a protected value is `redacted`: the phone is told
+ *   something was withheld, and is not sent the rest with holes in it.
+ */
+export function mobileArtifactBody(
+  result: Pick<ArtifactsGetResult, "artifact" | "text" | "redacted" | "omitted">,
+  maxBytes: number,
+): MobileArtifactBody {
+  const type = (result.artifact.mediaType.split(";")[0] ?? "").trim().toLowerCase();
+  if (!MOBILE_ARTIFACT_TEXT_TYPES.has(type)) return { state: isTextMediaType(type) ? "redacted" : "binary" };
+  if (result.omitted) return { state: result.omitted.reason };
+  if (result.redacted || result.text === undefined) return { state: "redacted" };
+  const bytes = Buffer.from(result.text, "utf8");
+  if (bytes.length <= maxBytes) return { state: "available", text: result.text, truncated: false };
+  // Back off to the start of the character the cut would split: 10xxxxxx bytes continue one.
+  let end = maxBytes;
+  while (end > 0 && (bytes[end]! & 0xc0) === 0x80) end--;
+  return { state: "available", text: bytes.subarray(0, end).toString("utf8"), truncated: true };
 }

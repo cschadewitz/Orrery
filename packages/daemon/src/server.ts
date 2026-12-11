@@ -70,6 +70,7 @@ import { judgeKeyStatus, judgeStatus } from "./judge-status.js";
 import { remotesModel, type RemotesSource } from "./delegation/remotes-model.js";
 import { memoryModel, type MemoryModelOptions } from "./memory-model.js";
 import { DevicesModel } from "./devices-model.js";
+import { MobileFacade, mobileDeviceAuthority, operatorMobileSource } from "./mobile-facade.js";
 import type { DeviceRegistry } from "./auth/devices.js";
 import type { JudgeKeyState } from "@orrery/protocol";
 import {
@@ -862,6 +863,34 @@ export async function startDaemon(opts: DaemonOptions): Promise<DaemonHandle> {
         const principal = recheck();
         return { credentialId: principal.credentialId!, recheck: () => void recheck() };
       },
+    };
+  }
+  // The mobile read facade (#472): with the devices source (so only with the flag on), and only
+  // when this daemon has what the facade reads: the operator read sources with a lease store,
+  // and the read model behind `inputs.list`.
+  const mobileReads = ctx.reads;
+  const mobileLeases = opts.operatorSources?.leases;
+  if (opts.devicesSource && opts.operatorSources && mobileLeases && mobileReads && identity && auth.mode === "token") {
+    const sources = opts.operatorSources;
+    // To read, never to act: a run that borrows its readers is visible, and nothing more.
+    const allowsRun = (principal: Principal, runId: string) => authorizer.runs.allows(principal, runId, "read");
+    const authority = mobileDeviceAuthority({ credentials: auth.credentials, registry: opts.devicesSource.registry });
+    ctx.mobile = {
+      facade: new MobileFacade({
+        identity,
+        protocol: PROTOCOL_VERSION,
+        allowsRun,
+        source: operatorMobileSource({
+          target: identity,
+          events: sources.events,
+          leases: mobileLeases,
+          allowsRun,
+          inputs: (scope) => mobileReads.inputsList({}, scope),
+          artifactRun: sources.artifactRun,
+          artifact: sources.artifact,
+        }),
+      }),
+      authority: (invocation) => authority.for(principalOf(invocation)?.principal),
     };
   }
   if (opts.hostResourceSource && identity && auth.mode === "token") {
