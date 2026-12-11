@@ -1,0 +1,90 @@
+# The Linux arm64 server bundle (#1858), proven on arm64 before any release uses it.
+#
+# On a GitHub-hosted arm64 machine (native, no emulation) this builds the checkout and assembles
+# orrery-server-X.Y.Z-linux-arm64.tar.xz with tools/deploy/server-bundle.py twice, from the same
+# inputs: the two archives must be the same bytes. `runtime/bin/node` must be an AArch64 program
+# (the runner's own Node 24, the one the build was tested with). Then the archive is unpacked as
+# a host does and run with tools/deploy/server-bundle-smoke.mjs: the bundle's own node runs the
+# CLI's version, the scripted demo, `validate` of the shipped workflows and a temporary daemon
+# whose hello must carry the release's version, protocol and capabilities. Nothing is signed or
+# published here; Release (server bundle), release-server-bundle.yml, signs and attaches it.
+name: Linux arm64 server bundle
+
+on:
+  pull_request:
+    paths:
+      - tools/deploy/server-bundle.py
+      - tools/deploy/server-bundle-smoke.mjs
+      - tools/deploy/orrery-release.py
+      - packages/app/scripts/build-daemon.js
+      - release-compatibility.json
+      - pnpm-lock.yaml
+      - .github/workflows/release-server-bundle.yml
+      - .github/workflows/linux-arm64-server-bundle.yml
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: linux-arm64-server-bundle-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  bundle:
+    name: assemble and run the linux-arm64 server bundle
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+        env:
+          ELECTRON_SKIP_BINARY_DOWNLOAD: "1"
+      - name: Build
+        run: pnpm exec tsc -b tsconfig.build.json
+
+      - name: Assemble the bundle twice from the same inputs
+        run: |
+          set -euo pipefail
+          [ "$(uname -m)" = aarch64 ] && [ "$(node -p process.arch)" = arm64 ] ||
+            { echo "::error::not a native arm64 machine and Node ($(uname -m), $(node -p process.arch))"; exit 1; }
+          node packages/app/scripts/build-daemon.js --outfile "$RUNNER_TEMP/daemon/orrery-daemon.mjs" --server
+          version=$(node -p 'require("./package.json").version')
+          export SOURCE_DATE_EPOCH=$(git log -1 --format=%ct HEAD)
+          for out in bundle again; do
+            python3 tools/deploy/server-bundle.py assemble --platform linux-arm64 \
+              --version "$version" --sha "$(git rev-parse HEAD)" \
+              --node "$(command -v node)" --node-version "$(node --version)" \
+              --daemon-dir "$RUNNER_TEMP/daemon" --out "$RUNNER_TEMP/$out"
+          done
+          cmp "$RUNNER_TEMP/bundle/orrery-server-$version-linux-arm64.tar.xz" \
+            "$RUNNER_TEMP/again/orrery-server-$version-linux-arm64.tar.xz"
+          cmp "$RUNNER_TEMP/bundle/orrery-server-$version-linux-arm64.manifest.json" \
+            "$RUNNER_TEMP/again/orrery-server-$version-linux-arm64.manifest.json"
+          ls -l "$RUNNER_TEMP/bundle"
+
+      - name: Unpack it as a host would and run it
+        run: |
+          set -euo pipefail
+          bundle="$RUNNER_TEMP/bundle"
+          manifest=$(ls "$bundle"/*.manifest.json)
+          archive="$bundle/$(jq -r .archive.name "$manifest")"
+          root=$(jq -r .root "$manifest")
+          jq -e '.platform == "linux-arm64" and .node.path == "runtime/bin/node"' "$manifest" > /dev/null
+          [ "$(sha256sum "$archive" | cut -d' ' -f1)" = "$(jq -r .archive.sha256 "$manifest")" ] ||
+            { echo "::error::the archive does not match its manifest"; exit 1; }
+          mkdir "$RUNNER_TEMP/unpacked"
+          tar -xJf "$archive" -C "$RUNNER_TEMP/unpacked"
+          # An ELF program for AArch64 (e_machine 183), whatever the Node running this step is.
+          python3 -I -c 'import struct, sys
+          head = open(sys.argv[1], "rb").read(20)
+          sys.exit(0 if head[:4] == b"\x7fELF" and struct.unpack("<H", head[18:20])[0] == 183 else "runtime/bin/node is not an AArch64 program")' \
+            "$RUNNER_TEMP/unpacked/$root/runtime/bin/node"
+          node tools/deploy/server-bundle-smoke.mjs "$RUNNER_TEMP/unpacked/$root"
