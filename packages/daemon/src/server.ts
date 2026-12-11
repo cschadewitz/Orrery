@@ -64,11 +64,13 @@ import { attachSocket } from "./socket.js";
 import { Authorizer, bindPrincipal, principalOf } from "./auth/guard.js";
 import { SecretsReadModel, type SecretsSource } from "./secrets-model.js";
 import { directAdmissionAuthority } from "./admission-retry.js";
-import { holds, type Principal } from "./auth/principal.js";
+import { holds, holdsMobile, type Principal } from "./auth/principal.js";
 import type { JudgeBudgetInspection } from "./judge-budget.js";
 import { judgeKeyStatus, judgeStatus } from "./judge-status.js";
 import { remotesModel, type RemotesSource } from "./delegation/remotes-model.js";
 import { memoryModel, type MemoryModelOptions } from "./memory-model.js";
+import { DevicesModel } from "./devices-model.js";
+import type { DeviceRegistry } from "./auth/devices.js";
 import type { JudgeKeyState } from "@orrery/protocol";
 import {
   HostResourceReadModel,
@@ -116,6 +118,16 @@ export interface DaemonOptions extends MethodContext {
    * `project-memory` flag is on (the CLI passes it only when it constructed the memory service).
    */
   memorySource?: MemoryModelOptions;
+  /**
+   * Device pairing, inventory and revocation (#472): given only while the `mobile-companion`
+   * flag is on (the CLI passes it only then), and served only by a token daemon that knows its
+   * workspace, since a pairing is a credential bound to one.
+   */
+  devicesSource?: {
+    registry: DeviceRegistry;
+    /** The push address file an enrollment's entry is deleted from when it is revoked. */
+    pushFile?: string | undefined;
+  };
   /** Installed protected evidence reader; never a callback that attaches execution. */
   admissionExecutionSource?: ((runId: string) => Promise<AdmissionExecutionView | undefined>) | undefined;
   /** Actual protected runtime and registered retry services; never a placeholder capability. */
@@ -785,6 +797,47 @@ export async function startDaemon(opts: DaemonOptions): Promise<DaemonHandle> {
   }
   if (opts.remotesSource) ctx.remotes = remotesModel(opts.remotesSource);
   if (opts.memorySource) ctx.memory = memoryModel(opts.memorySource);
+  if (opts.devicesSource && identity && auth.mode === "token") {
+    const credentials = auth.credentials;
+    // The caller as it is now, re-read at each check: a credential revoked or narrowed while a
+    // call waited for the registry lock changes nothing.
+    const latest = (invocation: MethodContext): Principal => {
+      const bound = principalOf(invocation);
+      const credentialId = bound?.principal.credentialId;
+      if (!bound || !credentialId) throw authRequired();
+      const check = credentials.current(credentialId);
+      if (!check.ok) throw authInvalid();
+      if (check.principal.id !== bound.principal.id) throw authForbidden();
+      return check.principal;
+    };
+    ctx.devices = {
+      model: new DevicesModel({
+        registry: opts.devicesSource.registry,
+        credentials,
+        workspaceId: identity.workspaceId,
+        pushFile: opts.devicesSource.pushFile,
+        audit: auth.audit,
+      }),
+      admin: (invocation) => {
+        const recheck = (): Principal => {
+          const principal = latest(invocation);
+          if (!holds(principal, "devices.manage")) throw authForbidden();
+          return principal;
+        };
+        const principal = recheck();
+        return { principalId: principal.id, credentialId: principal.credentialId, recheck: () => void recheck() };
+      },
+      pairing: (invocation) => {
+        const recheck = (): Principal => {
+          const principal = latest(invocation);
+          if (!holdsMobile(principal, "mobile.pair")) throw authForbidden();
+          return principal;
+        };
+        const principal = recheck();
+        return { credentialId: principal.credentialId!, recheck: () => void recheck() };
+      },
+    };
+  }
   if (opts.hostResourceSource && identity && auth.mode === "token") {
     const resources = new HostResourceReadModel(identity, opts.hostResourceSource);
     ctx.hostResourceRead = (params, invocation) => {
