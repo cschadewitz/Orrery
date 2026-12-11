@@ -13,6 +13,12 @@ export { CHILD_BUNDLE_DIR_ENV, childBundle, type ChildBundleOptions } from "./ch
 
 export { ScriptedAgent, type ScriptedAgentOptions } from "./scripted-agent/agent.js";
 export {
+  scriptedCoordinatorFactory,
+  type ScriptedCoordinatorOptions,
+  type ScriptedCoordinatorRecord,
+  type ScriptedCoordinatorStep,
+} from "./scripted-coordinator.js";
+export {
   parsePlaybook,
   PlaybookSchema,
   PlaybookEntrySchema,

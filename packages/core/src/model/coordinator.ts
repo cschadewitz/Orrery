@@ -76,6 +76,15 @@ export type CoordinatorTurnStatus = z.infer<typeof CoordinatorTurnStatusSchema>;
 /** What a tool call came to: an answer, an error, a refusal, or "waiting for approval" (an action). */
 export const CoordinatorToolOutcomeSchema = z.enum(["ok", "error", "denied", "waiting"]);
 
+/**
+ * Whether the daemon handed a call's answer back (`tool.delivered`): `delivered`, the last check
+ * passed and the body was returned to the session's tool adapter; `withheld`, the last check found
+ * the turn, the session or the owner's credential ended and it was not; `unknown`, recovery found no
+ * record (the daemon went away in between). `delivered` is not proof that the provider or the model
+ * received or read the body: it records the daemon's side of the hand-off only.
+ */
+export const CoordinatorToolDeliverySchema = z.enum(["delivered", "withheld", "unknown"]);
+
 /** The side-effect class of a gated tool (the shared operator tool registry's `effect`, minus `read`). */
 export const CoordinatorActionEffectSchema = z.enum(["message", "mutate", "run"]);
 export const CoordinatorActionDecisionSchema = z.enum(["approved", "denied", "expired"]);
@@ -140,6 +149,15 @@ export const CoordinatorEventSchema = z.discriminatedUnion("type", [
       code: Code.optional(),
     }),
   ),
+  /**
+   * Whether the answer `tool.result` recorded was handed back to the session's tool adapter (not
+   * proof that the provider or the model received it). `tool.result` is what the
+   * gateway produced, written before the daemon checks the turn, the session and the owner's
+   * credential a last time; this is what that check came to. A result the daemon wrote with nothing
+   * produced (an error such as `turn-ended`, `session-ended` or `interrupted`) has none, since there
+   * was no body to deliver. At most one per call, after its result.
+   */
+  base("tool.delivered", z.object({ callId: RefId, delivery: CoordinatorToolDeliverySchema, code: Code.optional() })),
   /** Reserved for the action gate: a change a tool call asked for, waiting on a person. */
   base(
     "action.proposed",
@@ -217,6 +235,7 @@ export const CoordinatorEventSchema = z.discriminatedUnion("type", [
           "turn.interrupted",
           "tool.called",
           "tool.result",
+          "tool.delivered",
           "action.proposed",
           "action.decided",
           "action.executed",
@@ -281,6 +300,12 @@ export interface CoordinatorToolCall {
     readonly outcome: z.infer<typeof CoordinatorToolOutcomeSchema>;
     readonly resultDigest?: string;
     readonly refs: readonly string[];
+    readonly code?: string;
+    readonly at: string;
+  };
+  /** Whether that result reached the agent (`tool.delivered`); absent until it is recorded. */
+  readonly delivery?: {
+    readonly outcome: z.infer<typeof CoordinatorToolDeliverySchema>;
     readonly code?: string;
     readonly at: string;
   };

@@ -1,0 +1,154 @@
+/**
+ * What the Runs surface's Triggers view (#1852, incubating flag `feedback-triggers`) says about a
+ * binding, in a plain module with a plain test.
+ *
+ * Every sentence is built from what `triggers.list` sent: states, reason codes, counts and times.
+ * Nothing is estimated (rule 12): a source with no complete scan says so.
+ */
+import type { TriggerLaneView, TriggerSummaryView } from "@orrery/protocol";
+import {
+  TRIGGERS_GET_METHOD,
+  TRIGGERS_LIST_METHOD,
+  TRIGGERS_SET_ENABLED_METHOD,
+  triggerAttention,
+} from "@orrery/protocol";
+import { counted } from "../../ui/index.js";
+
+/** Whether the daemon offers the reads, and whether it takes pause and resume. */
+export function triggersSupport(methods: readonly string[]): { read: boolean; manage: boolean } {
+  const read = methods.includes(TRIGGERS_LIST_METHOD) && methods.includes(TRIGGERS_GET_METHOD);
+  return { read, manage: read && methods.includes(TRIGGERS_SET_ENABLED_METHOD) };
+}
+
+/** Reason codes as words. A code this build does not know is shown as the daemon sent it. */
+const REASON_WORDS: Readonly<Record<string, string>> = {
+  "binding-disabled": "paused",
+  "binding-suspended": "suspended",
+  "scan-saturated": "over a scan bound",
+  "repository-run-limit": "repository run limit reached",
+  "daily-batch-limit": "daily batch limit reached",
+  "round-limit": "round limit reached",
+  "profile-changed": "execution profile changed",
+  "profile-unsupported": "execution profile not accepted",
+  "repository-mismatch": "repository no longer matches the fetch remote",
+  "source-secret-unavailable": "source token unavailable",
+  "publisher-secret-unavailable": "publish token unavailable",
+  "principal-revoked": "trigger credential revoked",
+  "baseline-incomplete": "baseline not complete",
+  "head-moved": "pull request head moved",
+  "admission-refused": "admission refused",
+  "admission-uncertain": "admission outcome unknown",
+  "retry-conflict": "admission conflict",
+  "run-interrupted": "run interrupted",
+  "no-candidate": "no commit to publish",
+  "verify-failed": "verification failed",
+  "candidate-mismatch": "commit is not the one verified",
+  "protected-path": "touches a protected path",
+  "protected-ref": "targets a protected branch",
+  "diff-too-large": "change over the size bound",
+  "secret-in-diff": "change holds a secret value",
+  "binding-not-current": "binding changed since the run",
+  "effect-uncertain": "publication outcome unknown",
+  "provider-refused": "GitHub refused it",
+};
+
+/** A reason code as words, with the code itself kept for a person who searches for it. */
+export function reasonText(reason: string): string {
+  const words = REASON_WORDS[reason];
+  return words ? `${words} (${reason})` : reason;
+}
+
+const BINDING_WORDS: Readonly<Record<TriggerSummaryView["state"], string>> = {
+  enrolling: "Enrolling",
+  enabled: "On",
+  disabled: "Paused",
+  suspended: "Suspended",
+};
+
+export function bindingStateText(view: Pick<TriggerSummaryView, "state" | "reason">): string {
+  const word = BINDING_WORDS[view.state];
+  return view.reason ? `${word}: ${reasonText(view.reason)}` : word;
+}
+
+const SOURCE_WORDS: Readonly<Record<TriggerSummaryView["source"]["state"], string>> = {
+  unknown: "Not polled yet",
+  healthy: "Polling",
+  backoff: "Backing off",
+  saturated: "Saturated",
+  failing: "Failing",
+};
+
+export function sourceText(source: TriggerSummaryView["source"]): string {
+  const word = SOURCE_WORDS[source.state];
+  return source.reason ? `${word}: ${reasonText(source.reason)}` : word;
+}
+
+/** The intake counts as one line of counts. */
+export function eventCountsText(events: TriggerSummaryView["events"]): string {
+  return [
+    counted(events.accepted, "accepted event"),
+    `${events.suppressed} suppressed`,
+    `${events.baseline} baseline`,
+  ].join(" · ");
+}
+
+/** The source's drops and saturation, or nothing when there is neither. */
+export function sourceCountsText(source: TriggerSummaryView["source"]): string | undefined {
+  const parts = [
+    ...(source.dropped ? [`${counted(source.dropped, "review")} from accounts not enrolled`] : []),
+    ...(source.saturatedPrs ? [`${counted(source.saturatedPrs, "pull request")} over a scan bound`] : []),
+  ];
+  return parts.length ? parts.join(" · ") : undefined;
+}
+
+const LANE_ORDER: readonly TriggerLaneView["state"][] = [
+  "uncertain",
+  "held",
+  "running",
+  "publishing",
+  "dispatched",
+  "sealed",
+  "accumulating",
+  "idle",
+];
+
+export const LANE_WORDS: Readonly<Record<TriggerLaneView["state"], string>> = {
+  idle: "Idle",
+  accumulating: "Collecting feedback",
+  sealed: "Batch sealed",
+  dispatched: "Admitting",
+  running: "Running",
+  publishing: "Publishing",
+  held: "Held",
+  uncertain: "Uncertain",
+};
+
+/** The lanes by state as one line of counts, the ones that ask for a person first. */
+export function laneCountsText(lanes: TriggerSummaryView["lanes"]): string {
+  const parts = LANE_ORDER.filter((state) => lanes[state]).map(
+    (state) => `${lanes[state]} ${LANE_WORDS[state].toLowerCase()}`,
+  );
+  return parts.length ? parts.join(" · ") : "No pull requests yet";
+}
+
+/** What asks for a person in a binding, or nothing. */
+export function attentionText(view: Pick<TriggerSummaryView, "state" | "lanes">): string | undefined {
+  const { suspended, held, uncertain } = triggerAttention(view);
+  const parts = [
+    ...(suspended ? ["suspended until you act"] : []),
+    ...(held ? [`${counted(held, "lane")} held`] : []),
+    ...(uncertain ? [`${counted(uncertain, "lane")} uncertain`] : []),
+  ];
+  return parts.length ? parts.join(" · ") : undefined;
+}
+
+/**
+ * Whether a binding can be paused, resumed, or neither, as a person sees it. A suspended binding is
+ * neither: it waits on its remediation, which a pause would erase and a resume would skip, so the
+ * daemon refuses both (#1994). An enrolling one is neither until its baseline is taken.
+ */
+export function pauseAction(view: Pick<TriggerSummaryView, "state">): "pause" | "resume" | undefined {
+  if (view.state === "enabled") return "pause";
+  if (view.state === "disabled") return "resume";
+  return undefined;
+}

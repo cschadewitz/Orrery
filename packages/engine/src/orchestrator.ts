@@ -99,6 +99,7 @@ import {
   type WorkflowGraph,
   type Workspace,
   type SecretRef,
+  type GitRefAllowance,
 } from "@orrery/core";
 import {
   featureEnabled,
@@ -150,7 +151,13 @@ import { RunContext } from "./run-context.js";
 import type { LiveHumanInput, LiveInputBinding, ExecutionResumeAuthority, ExecutionActivity } from "./live-input.js";
 import { protectExecutionInputs } from "./execution-inputs.js";
 import { checkpointSeed, resumeBlocked } from "./checkpoint-attempt.js";
-import { gitRefMoved, gitRefRefusal, LocalWorkspaceProvider, type WorkspaceProvider } from "./workspace/provider.js";
+import {
+  gitRefAllowanceValid,
+  gitRefMoved,
+  gitRefRefusal,
+  LocalWorkspaceProvider,
+  type WorkspaceProvider,
+} from "./workspace/provider.js";
 import {
   agentInstructions,
   capabilityRefusal,
@@ -384,6 +391,12 @@ export interface StartRunOptions {
    * provisioning fetches exactly it. Absent, the check made here is the pin.
    */
   gitRefObject?: string;
+  /**
+   * `gitRef` and the object it must name, when trusted composition allows it for this one run
+   * beyond the workspace's `allowedRefs` (#1852): the direct admission's `gitRefAllowance`, never
+   * a caller's field. A run is created from it only with `gitRefObject` equal to its object.
+   */
+  allowedGitRef?: GitRefAllowance;
   /**
    * Launch vars to protect as if the workflow declared them `sensitive` (#363): a delegating
    * daemon names its prompt variable when the task holds a value its own run protects.
@@ -854,6 +867,13 @@ export class Orchestrator {
     );
     if (opts.gitRefObject !== undefined && (opts.gitRef === undefined || !/^[a-f0-9]{40,64}$/.test(opts.gitRefObject)))
       throw new OrreryError("RUN_STATE", "a pinned git ref object needs its ref");
+    if (
+      opts.allowedGitRef !== undefined &&
+      (!gitRefAllowanceValid(opts.allowedGitRef) ||
+        opts.allowedGitRef.ref !== opts.gitRef ||
+        (opts.gitRefObject !== undefined && opts.gitRefObject !== opts.allowedGitRef.object))
+    )
+      throw new OrreryError("RUN_STATE", "a git ref allowance covers only the run's own ref and the object it names");
     if (opts.gitRef !== undefined) {
       // Only a root run with no inherited or supplied workspace gets a checkout of its own.
       if (opts.workspace || opts.parentRunId || opts.workItemId || opts.requestId || opts.inline || opts.checkpoint)
@@ -864,7 +884,7 @@ export class Orchestrator {
           : this.workspaceProvider;
       if (!provider.checkRef)
         throw gitRefRefusal(opts.gitRef, `the '${provider.name}' workspace does not give runs a checkout of a ref`);
-      const gitRefObject = await provider.checkRef(opts.gitRef);
+      const gitRefObject = await provider.checkRef(opts.gitRef, opts.allowedGitRef);
       if (opts.gitRefObject !== undefined && gitRefObject !== opts.gitRefObject)
         throw gitRefMoved(opts.gitRef, "it moved after the run was admitted; admit the run again");
       return { definition: def, vars: inputs.vars, ...(generation ? { generation } : {}), gitRefObject };
@@ -983,6 +1003,7 @@ export class Orchestrator {
         workItem,
         parent: opts.parentRunId ? (await this.executionState(opts.parentRunId)).run.workspace : undefined,
         ...(opts.gitRef !== undefined ? { gitRef: opts.gitRef, gitRefObject } : {}),
+        ...(opts.allowedGitRef !== undefined ? { allowedGitRef: opts.allowedGitRef } : {}),
       }));
     // A provider that ignored the ref, or the pin, must not leave the run on some other checkout.
     if (
@@ -3808,8 +3829,10 @@ export class Orchestrator {
     // A code review step's session cannot write (#1176): it is opened for the step alone, so
     // no pooled writable session runs the review, and the read-only one serves no later step.
     const readOnly = options.readOnly === true;
+    // So is a step that runs in a checkout other than the run's (#1852): its own cwd and sandbox.
     const pooling =
       agent.sessionMode === "per-run" &&
+      !options.workspace &&
       !secretEnv &&
       !fork &&
       !outputSchema &&
