@@ -19,27 +19,29 @@ struct PairingScreen: View {
 
     var body: some View {
         NavigationStack {
-            List {
-                Section {
+            ScreenColumn {
+                CardSection {
                     Text(step.instructions)
                         .orreryText(.body)
                         .foregroundStyle(Color.orrery(.inkPrimary))
+                        .wrapsFully()
                     if case .scan(let notice?) = step {
                         Text(notice)
                             .orreryText(.bodyStrong)
                             .foregroundStyle(Color.orrery(.statusWaiting))
+                            .wrapsFully()
                     }
                 }
                 switch step {
                 case .scan, .failed:
                     entry
                 case .working:
-                    Section {
+                    CardSection {
                         ProgressView()
                             .accessibilityLabel(step.instructions)
                     }
                 case .confirm(let code):
-                    Section {
+                    CardSection {
                         Text(PairingCodeText.grouped(code))
                             .orreryText(.display)
                             .monospacedDigit()
@@ -51,11 +53,12 @@ struct PairingScreen: View {
                         Text("Waiting for confirmation on your desktop.")
                             .orreryText(.label)
                             .foregroundStyle(Color.orrery(.inkSecondary))
+                            .wrapsFully()
                         Button("Cancel pairing", role: .cancel) { onRestart() }
+                            .orreryButton()
                     }
                 }
             }
-            .orreryScreenBackground()
             .navigationTitle(step.title)
             .accessibilityIdentifier("screen.pairing")
         }
@@ -65,32 +68,36 @@ struct PairingScreen: View {
     @ViewBuilder
     private var entry: some View {
         if case .failed = step {
-            Section {
+            CardSection {
                 Button("Start again") { onRestart() }
-                    .tint(Color.orrery(.accent))
+                    .orreryButton()
             }
         }
         if QRScanner.isAvailable {
-            Section {
+            CardSection {
                 Button("Scan pairing code") { scanning = true }
-                    .tint(Color.orrery(.accent))
+                    .orreryButton()
                     .accessibilityIdentifier("pairing.scan")
             }
         }
-        Section {
-            TextField("Pairing text", text: $pasted, axis: .vertical)
-                .orreryText(.monoBody)
-                .plainTextEntry()
-                .lineLimit(3...6)
-                .accessibilityIdentifier("pairing.text")
+        CardSection(header: "Or paste the pairing text") {
+            TextField(
+                "Pairing text", text: $pasted,
+                prompt: Text("Pairing text").foregroundStyle(Color.orrery(.inkSecondary)),
+                axis: .vertical
+            )
+            .orreryText(.monoBody)
+            .foregroundStyle(Color.orrery(.inkPrimary))
+            .plainTextEntry()
+            .lineLimit(3...6)
+            .accessibilityIdentifier("pairing.text")
             PasteButton(payloadType: String.self) { strings in
                 if let first = strings.first { pasted = first }
             }
+            .controlSize(.large)
             Button("Pair") { onCode(pasted) }
                 .disabled(pasted.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
-                .tint(Color.orrery(.accent))
-        } header: {
-            Text("Or paste the pairing text").accessibilityAddTraits(.isHeader)
+                .orreryButton()
         }
     }
 
