@@ -22,7 +22,7 @@ import {
   OwnershipStore,
   type ResourceResolver,
 } from "../src/auth/index.js";
-import { DASHBOARD_METHODS as CONTRACT_METHODS } from "@orrery/protocol";
+import { DASHBOARD_METHODS as CONTRACT_METHODS, DASHBOARD_READS_PER_MINUTE } from "@orrery/protocol";
 import { assertContractSubset, DASHBOARD_METHODS, isDashboardMethod } from "../src/dashboard/methods.js";
 import { DashboardSessions, SignInLimiter, SIGN_IN_LIMITS } from "../src/dashboard/sessions.js";
 import { DASHBOARD_CSP } from "../src/dashboard/headers.js";
@@ -154,10 +154,17 @@ afterAll(() => {
 });
 
 describe("the browser RPC allowlist", () => {
-  it("is exactly dashboard.session and dashboard.overview, not whatever the protocol lists", () => {
+  it("is exactly the six dashboard reads, not whatever the protocol lists", () => {
     // A method added to the protocol's DASHBOARD_METHODS must not reach a browser session
-    // without its own reviewed change to this list.
-    expect([...DASHBOARD_METHODS].sort()).toEqual(["dashboard.overview", "dashboard.session"]);
+    // without its own reviewed change to this list (#2006 opened two reads, #2009 four more).
+    expect([...DASHBOARD_METHODS].sort()).toEqual([
+      "dashboard.agents",
+      "dashboard.attention",
+      "dashboard.overview",
+      "dashboard.run",
+      "dashboard.runs",
+      "dashboard.session",
+    ]);
     expect(Object.isFrozen(DASHBOARD_METHODS)).toBe(true);
   });
 
@@ -168,7 +175,13 @@ describe("the browser RPC allowlist", () => {
   it("does not follow a widened contract", () => {
     expect(isDashboardMethod("dashboard.session")).toBe(true);
     expect(isDashboardMethod("dashboard.overview")).toBe(true);
-    expect(isDashboardMethod("dashboard.runs")).toBe(false);
+    for (const method of ["dashboard.runs", "dashboard.run", "dashboard.attention", "dashboard.agents"])
+      expect(isDashboardMethod(method)).toBe(true);
+    // Not the bearer-only watch, a hub's fleet read, or the general reads the dashboard reads are built on.
+    expect(isDashboardMethod("dashboard.watch")).toBe(false);
+    expect(isDashboardMethod("dashboard.fleet")).toBe(false);
+    expect(isDashboardMethod("runs.list")).toBe(false);
+    expect(isDashboardMethod("agents.list")).toBe(false);
     expect(isDashboardMethod("run.start")).toBe(false);
   });
 
@@ -613,12 +626,42 @@ describe("a daemon carrying the dashboard", () => {
     for (const target of targets) {
       const cookie = cookieOf(await signIn(target, h.tokens.viewer));
       for (const method of DASHBOARD_METHODS) {
-        const reply = await rpc(target, cookie, method);
+        const reply = await rpc(target, cookie, method, method === "dashboard.run" ? { runId: h.runs.alice } : {});
         expect([reply.status, reply.json?.ok], `${target.listener} ${method}`).toEqual([200, true]);
         const packet = (reply.json as { result: { kind: string; context: { principalId: string } } }).result;
         expect(packet.kind).toBe(method.slice("dashboard.".length));
         expect(packet.context.principalId).toBe("viewer");
       }
+    }
+  });
+
+  it("holds the reads opened for the screens (#2009) to the same read limit as the rest", async () => {
+    const issued = await h.credentials.issue({ principal: "limited-reader", preset: "viewer" });
+    const target = targets[0]!;
+    const cookie = cookieOf(await signIn(target, issued.token));
+    const reads: [string, unknown][] = [
+      ["dashboard.runs", { limit: 1 }],
+      ["dashboard.run", { runId: h.runs.alice }],
+      ["dashboard.attention", {}],
+      ["dashboard.agents", {}],
+    ];
+    // A full bucket, earned back at one read every half second while the loop spends it.
+    let answered = 0;
+    for (;;) {
+      const [method, params] = reads[answered % reads.length]!;
+      const reply = await rpc(target, cookie, method, params);
+      if (reply.json?.ok !== true) {
+        expect([reply.status, reply.json?.error?.code], method).toEqual([200, "RATE_LIMITED"]);
+        break;
+      }
+      answered += 1;
+      expect(answered).toBeLessThan(DASHBOARD_READS_PER_MINUTE * 2);
+    }
+    expect(answered).toBeGreaterThanOrEqual(DASHBOARD_READS_PER_MINUTE);
+    // Spent: each of the four is refused, with no read made.
+    for (const [method, params] of reads) {
+      const reply = await rpc(target, cookie, method, params);
+      expect([reply.status, reply.json?.ok, reply.json?.error?.code], method).toEqual([200, false, "RATE_LIMITED"]);
     }
   });
 

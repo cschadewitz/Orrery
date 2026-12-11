@@ -6,9 +6,11 @@
  * no option widens it. Every other entry of `OPERATIONS` is refused with `AUTH_FORBIDDEN` before
  * its params are read, and the refusal is audited.
  *
- * It is an explicit subset of `@orrery/protocol`'s `DASHBOARD_METHODS` (#2004, protocol 2.150):
- * `dashboard.session` and `dashboard.overview`, the read facade's methods (`facade.ts`). It is
- * written out here, not copied from the contract, so adding a method to the protocol does not
+ * It is an explicit subset of `@orrery/protocol`'s `DASHBOARD_METHODS`: `dashboard.session` and
+ * `dashboard.overview` (#2004, protocol 2.150), and `dashboard.runs`, `dashboard.run`,
+ * `dashboard.attention` and `dashboard.agents` (#2005, protocol 2.151, opened to a browser for the
+ * screens of #2009), the read facade's methods (`facade.ts`). Each is a read made as the
+ * session's principal under its own grants and the per-session read limit. It is written out here, not copied from the contract, so adding a method to the protocol does not
  * expose it to a browser session: that takes a separately reviewed change to this list. Each
  * entry must be a contract method, checked by the type and again when this module loads. With
  * the `daemon-dashboard` flag off the facade is not mounted, and the guard refuses them like any
@@ -32,10 +34,14 @@ export function assertContractSubset(methods: readonly string[], contract: reado
   }
 }
 
-/** The methods a dashboard session may call: these two contract reads, and no other. */
+/** The methods a dashboard session may call: these six contract reads, and no other. */
 export const DASHBOARD_METHODS: readonly DashboardMethod[] = Object.freeze([
   "dashboard.session",
   "dashboard.overview",
+  "dashboard.runs",
+  "dashboard.run",
+  "dashboard.attention",
+  "dashboard.agents",
 ] as const satisfies readonly DashboardMethod[]);
 
 assertContractSubset(DASHBOARD_METHODS, CONTRACT_METHODS);
@@ -66,10 +72,10 @@ export function collectionsReadBy(methods: readonly string[]): readonly Dashboar
 
 /**
  * The collections a dashboard session's event stream names (#2007): the ones the session can
- * reread through the list above, so `session` and `overview`. It is derived from that list and
- * from nothing else. An invalidation is a disclosure of its own, even of a name or an id, so a
- * collection whose read a browser cannot call is not announced to one: opening `runs`,
- * `attention` or `agents` to the stream takes the same separately reviewed change to
- * `DASHBOARD_METHODS` that opens its read.
+ * reread through the list above: `session`, `overview`, `runs`, `attention` and `agents`. It is
+ * derived from that list and from nothing else. An invalidation is a disclosure of its own, even
+ * of a name or an id, so a collection whose read a browser cannot call is not announced to one:
+ * a collection reaches the stream only through the same separately reviewed change to
+ * `DASHBOARD_METHODS` that opens its read. `fleet` is never one.
  */
 export const DASHBOARD_SESSION_COLLECTIONS: readonly DashboardCollection[] = collectionsReadBy(DASHBOARD_METHODS);

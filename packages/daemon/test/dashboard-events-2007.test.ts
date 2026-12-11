@@ -25,6 +25,7 @@ import {
 import { createDaemonIdentity } from "@orrery/daemon";
 import { CredentialStore } from "../src/auth/index.js";
 import { harness, type Harness } from "./security-harness.js";
+import { DASHBOARD_SESSION_COLLECTIONS } from "../src/dashboard/methods.js";
 
 const linux = process.platform === "linux";
 const INGRESS_ORIGIN = "https://daemon.example.ts.net";
@@ -295,14 +296,20 @@ describe("the event stream on each listener", () => {
       expect(opened.chunks[0]).toBe(": open\n\n");
       expect(opened.events()).toEqual([]);
 
-      await h.append(paused(h.runs.alice));
+      const seq = await h.append(paused(h.runs.alice));
       await opened.waitFor((params) => params.collection === "overview");
-      // The one collection a session can reread. The run, its position, `runs` and `attention`
-      // are not on the wire: the rpc allowlist reads none of them.
-      expect(opened.events()).toEqual([{ collection: "overview", reason: "changed" }]);
-      expect(opened.text).not.toContain(h.runs.alice);
-      // The event was its own write and reached this end as one: nothing held it on the way.
-      expect(opened.chunks.slice(1)).toHaveLength(1);
+      await opened.waitFor((params) => params.collection === "attention");
+      // The collections a session can reread (#2009): the overview, and the run by its id and
+      // position in `runs` and `attention`.
+      expect(opened.events()).toEqual(
+        expect.arrayContaining([
+          { collection: "overview", reason: "changed" },
+          { collection: "runs", runId: h.runs.alice, seq, reason: "changed" },
+          { collection: "attention", runId: h.runs.alice, seq, reason: "changed" },
+        ]),
+      );
+      for (const params of opened.events()) expect(DASHBOARD_SESSION_COLLECTIONS).toContain(params.collection);
+      // Each event was its own write and reached this end whole: nothing held one back to join another.
       for (const chunk of opened.chunks.slice(1)) expect(chunk).toMatch(/^event: [^\n]+\ndata: [^\n]+\n\n$/);
       opened.destroy();
       // The next listener's run change must not be held back by this one's interval.
@@ -321,13 +328,19 @@ describe("the event stream on each listener", () => {
     expect(bob.events()).toEqual([]);
     await h.append(paused(h.runs.bob));
     await bob.waitFor((params) => params.collection === "overview");
-    expect(bob.events()).toEqual([{ collection: "overview", reason: "changed" }]);
-    expect(alice.events()).toEqual([{ collection: "overview", reason: "changed" }]);
-    // Neither stream names a run, its own included.
-    for (const one of [alice, bob]) for (const runId of Object.values(h.runs)) expect(one.text).not.toContain(runId);
+    await new Promise((resolve) => setTimeout(resolve, 1300));
+    // Each names its own run and the overview, and nothing of the other's run.
+    expect(alice.text).toContain(h.runs.alice);
+    expect(bob.text).toContain(h.runs.bob);
+    expect(alice.text).not.toContain(h.runs.bob);
+    expect(bob.text).not.toContain(h.runs.alice);
+    for (const one of [alice, bob]) {
+      expect(one.events().some((params) => params.collection === "overview")).toBe(true);
+      for (const params of one.events()) expect(DASHBOARD_SESSION_COLLECTIONS).toContain(params.collection);
+    }
   });
 
-  it("names only what the rpc allowlist reads, while the same credential's socket watch names every collection", async () => {
+  it("names what the rpc allowlist reads, as the same credential's socket watch does, and never `fleet`", async () => {
     const main = await start();
     const page = await stream(main, await signIn(main, h.tokens.owner));
     const ws = new WebSocket(`${main.url.replace("http", "ws")}/socket`, {
@@ -359,12 +372,14 @@ describe("the event stream on each listener", () => {
       expect(heard).toContainEqual({ collection: "runs", runId: h.runs.alice, seq, reason: "changed" });
       expect(heard).toContainEqual({ collection: "attention", runId: h.runs.alice, seq, reason: "changed" });
       expect(heard.some((params) => params.collection === "agents")).toBe(true);
-      // The page, which reads the session and the overview: the overview, and not one other name.
+      // The page, which now reads runs, a run, attention and agents too (#2009): the same names.
       const events = page.events();
-      expect(events.length).toBeGreaterThan(0);
-      expect(events.every((params) => params.collection === "overview")).toBe(true);
-      for (const word of ["runs", "attention", "agents", "runId", "seq", ...Object.values(h.runs)])
-        expect(page.text).not.toContain(word);
+      expect(events).toContainEqual({ collection: "runs", runId: h.runs.alice, seq, reason: "changed" });
+      expect(events).toContainEqual({ collection: "attention", runId: h.runs.alice, seq, reason: "changed" });
+      expect(events.some((params) => params.collection === "agents")).toBe(true);
+      expect(events.some((params) => params.collection === "overview")).toBe(true);
+      for (const params of events) expect(DASHBOARD_SESSION_COLLECTIONS).toContain(params.collection);
+      expect(page.text).not.toContain("fleet");
     } finally {
       ws.terminate();
     }

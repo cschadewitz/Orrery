@@ -186,8 +186,9 @@ describe("the flag decides whether the watch and its notification exist", () => 
     });
   });
 
-  it("leaves the browser's allowlist as it was: a session cannot watch through the rpc route", () => {
-    expect([...BROWSER_METHODS].sort()).toEqual(["dashboard.overview", "dashboard.session"]);
+  it("keeps the watch off the browser's allowlist: a session cannot watch through the rpc route", () => {
+    const methods: readonly string[] = BROWSER_METHODS;
+    for (const method of [DASHBOARD_WATCH_METHOD, "subscribe", "unsubscribe"]) expect(methods).not.toContain(method);
   });
 });
 

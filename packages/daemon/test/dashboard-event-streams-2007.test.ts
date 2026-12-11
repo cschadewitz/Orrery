@@ -224,10 +224,13 @@ describe("the event stream's wire", () => {
     const h = setup();
     const viewer = h.open(who("viewer"));
     await h.emit(runStarted("run-a"));
+    // One write per event, each the contract's params on one `data:` line.
     expect(viewer.written.slice(1)).toEqual([
+      `event: dashboard.invalidated\ndata: {"collection":"runs","runId":"run-a","seq":${seq},"reason":"changed"}\n\n`,
+      `event: dashboard.invalidated\ndata: {"collection":"attention","runId":"run-a","seq":${seq},"reason":"changed"}\n\n`,
       `event: dashboard.invalidated\ndata: {"collection":"overview","reason":"changed"}\n\n`,
     ]);
-    expect(events(viewer.written)).toHaveLength(1);
+    expect(events(viewer.written)).toHaveLength(3);
   });
 
   it("sends a heartbeat every 15 seconds: a comment that names nothing", async () => {
@@ -257,14 +260,24 @@ describe("the event stream's wire", () => {
 
 /**
  * A synthetic daemon, one credential, two ways in. The browser session's rpc allowlist reads
- * `dashboard.session` and `dashboard.overview`, so its stream names `session` and `overview`.
- * The bearer connection beside it reaches every read and is told of every collection.
+ * `dashboard.session`, `dashboard.overview`, `dashboard.runs`, `dashboard.run`,
+ * `dashboard.attention` and `dashboard.agents` (#2009), so its stream names `session`,
+ * `overview`, `runs`, `attention` and `agents`, and never a hub's `fleet`. The bearer connection
+ * beside it reaches every read and is told of every collection.
  */
 describe("a stream names only what its session can reread", () => {
   it("derives the collections from the rpc allowlist, and from nothing else", () => {
-    expect([...DASHBOARD_METHODS].sort()).toEqual(["dashboard.overview", "dashboard.session"]);
-    expect(DASHBOARD_SESSION_COLLECTIONS).toEqual(["session", "overview"]);
+    expect([...DASHBOARD_METHODS].sort()).toEqual([
+      "dashboard.agents",
+      "dashboard.attention",
+      "dashboard.overview",
+      "dashboard.run",
+      "dashboard.runs",
+      "dashboard.session",
+    ]);
+    expect(DASHBOARD_SESSION_COLLECTIONS).toEqual(["session", "overview", "runs", "attention", "agents"]);
     expect(DASHBOARD_SESSION_COLLECTIONS).toEqual(collectionsReadBy(DASHBOARD_METHODS));
+    expect(DASHBOARD_SESSION_COLLECTIONS).not.toContain("fleet");
     expect(Object.isFrozen(DASHBOARD_SESSION_COLLECTIONS)).toBe(true);
     expect(Object.isFrozen(DASHBOARD_COLLECTION_READS)).toBe(true);
     // Each collection is opened by its own read and by no other, and by nothing off the list.
@@ -272,6 +285,7 @@ describe("a stream names only what its session can reread", () => {
     expect(collectionsReadBy(["runs.list", "subscribe", "dashboard.watch", "dashboard.run"])).toEqual([]);
     expect(collectionsReadBy(["dashboard.runs"])).toEqual(["runs"]);
     expect(collectionsReadBy(["dashboard.overview", "dashboard.attention"])).toEqual(["overview", "attention"]);
+    expect(collectionsReadBy(["dashboard.session", "dashboard.overview"])).toEqual(["session", "overview"]);
     // The table is the contract's: every collection but a hub's `fleet`, each read by a contract method.
     expect(Object.keys(DASHBOARD_COLLECTION_READS).sort()).toEqual(
       DASHBOARD_COLLECTIONS.filter((collection) => collection !== "fleet").sort(),
@@ -280,7 +294,7 @@ describe("a stream names only what its session can reread", () => {
     expect(collectionsReadBy(CONTRACT_METHODS)).not.toContain("fleet");
   });
 
-  it("invalidates the overview as ever, and writes no other collection, run id or position", async () => {
+  it("invalidates runs, attention and agents, newly read, as the socket does, beside the overview", async () => {
     const h = setup({ revalidateMs: 3_600_000 });
     const principal = who("owner", PRESETS.owner.permissions);
     const page = h.open(principal);
@@ -288,29 +302,28 @@ describe("a stream names only what its session can reread", () => {
     await h.emit(runStarted("synthetic-run-a"), stepStarted("synthetic-run-a"));
     await h.agentChanged();
     await h.askLapsed("synthetic-run-b");
-    // The first change is announced at once, the rest of the second together: twice, no more.
-    expect(events(page.written)).toEqual([{ collection: "overview", reason: "changed" }]);
-    await h.clock.advance(1000);
-    expect(events(page.written)).toEqual([
-      { collection: "overview", reason: "changed" },
-      { collection: "overview", reason: "changed" },
-    ]);
-    await h.clock.advance(DASHBOARD_EVENTS_HEARTBEAT_MS - 1001);
-    // The same changes, to the same principal over the socket, named every collection and both runs.
-    expect(new Set(socket.frames.map((frame) => frame.collection))).toEqual(
+    await h.clock.advance(DASHBOARD_EVENTS_HEARTBEAT_MS - 1);
+    const heard = events(page.written);
+    // Every collection the page can now reread, and only those.
+    expect(new Set(heard.map((event) => event.collection))).toEqual(
       new Set(["overview", "runs", "attention", "agents"]),
     );
-    expect(socket.frames.some((frame) => frame.runId === "synthetic-run-a" && frame.seq !== undefined)).toBe(true);
-    expect(socket.frames.some((frame) => frame.runId === "synthetic-run-b")).toBe(true);
-    // The page got none of that: not as an event, and not as a byte.
-    const wire = page.written.join("");
-    for (const word of ["runs", "attention", "agents", "fleet", "runId", "seq", "synthetic-run", "synthetic-agent"])
-      expect(wire).not.toContain(word);
-    expect(page.written).toHaveLength(3);
+    for (const event of heard) expect(DASHBOARD_SESSION_COLLECTIONS).toContain(event.collection);
+    // A run is named with its position, so the run screen rereads only when it is behind.
+    expect(
+      heard.some(
+        (event) => event.collection === "runs" && event.runId === "synthetic-run-a" && event.seq !== undefined,
+      ),
+    ).toBe(true);
+    expect(heard.some((event) => event.collection === "attention" && event.runId === "synthetic-run-b")).toBe(true);
+    // The same changes, to the same principal, as the socket was told them.
+    const key = (event: DashboardInvalidatedParams) => JSON.stringify(event);
+    expect(new Set(heard.map(key))).toEqual(new Set(socket.frames.map(key)));
+    expect(page.written.join("")).not.toContain("fleet");
     expect(page.state.ended).toBe(0);
   });
 
-  it("is not filled by runs it would never name: a thousand change in a second and the stream goes on", async () => {
+  it("holds changes by run now that it reads runs: a burst past the limit ends it with overflow, as a socket", async () => {
     const h = setup({ revalidateMs: 3_600_000 });
     const principal = who("owner", PRESETS.owner.permissions);
     const page = h.open(principal);
@@ -318,40 +331,37 @@ describe("a stream names only what its session can reread", () => {
     const runs = Array.from({ length: 1000 }, (_, index) => `synthetic-run-${index}`);
     expect(runs.length).toBeGreaterThan(DASHBOARD_WATCH_LIMITS.maxPendingRuns);
     await h.emit(...runs.map((runId) => runStarted(runId)));
-    await h.agentChanged();
     await h.clock.advance(5000);
-    // The socket's watch holds changes by run, so it filled and ended, as it should.
-    expect(socket.frames.at(-1)).toEqual({ collection: "session", reason: "overflow" });
     expect(socket.ended).toEqual(["overflow"]);
-    // The page's stream holds one entry a collection: two overview events, no overflow, still open.
-    expect(events(page.written)).toEqual([
-      { collection: "overview", reason: "changed" },
-      { collection: "overview", reason: "changed" },
-    ]);
-    expect(page.state.ended).toBe(0);
-    expect(h.streams.size).toBe(1);
-    // And it hears the next change as ever.
+    // The page is told to reread everything and the response ends: it reconnects and rereads.
+    expect(events(page.written).at(-1)).toEqual({ collection: "session", reason: "overflow" });
+    expect(page.state.ended).toBe(1);
+    expect(h.streams.size).toBe(0);
+    // A fresh stream on the same session hears the next change as ever.
+    const again = h.open(principal, page.session);
     await h.emit(runStarted("synthetic-run-next"));
-    expect(events(page.written)).toHaveLength(3);
-    expect(events(page.written).every((event) => event.collection === "overview")).toBe(true);
+    expect(events(again.written).map((event) => event.collection)).toContain("runs");
   });
 
-  it("says nothing at all of a change that moves only collections it cannot reread, or runs its session cannot see", async () => {
+  it("says nothing at all of runs its session cannot see, and names its own", async () => {
     const h = setup({ revalidateMs: 3_600_000 });
     h.visible.set("alice", new Set(["synthetic-run-alice"]));
     const alice = h.open(who("alice", ["runs.read"]));
-    const before = alice.state.reads;
     // Another tenant's runs, far past what a watch holds: nothing of them, not even the overview.
     await h.emit(...Array.from({ length: 1000 }, (_, index) => runStarted(`synthetic-run-other-${index}`)));
     await h.agentChanged();
     await h.clock.advance(5000);
     expect(alice.written).toEqual([EVENT_STREAM_OPEN]);
-    expect(alice.state.reads).toBe(before);
     expect(alice.state.ended).toBe(0);
-    // Her own run: the overview, and nothing that names the run.
+    // Her own run: the overview and the run, by its id; no agents, which she cannot read.
     await h.emit(runStarted("synthetic-run-alice"));
-    expect(events(alice.written)).toEqual([{ collection: "overview", reason: "changed" }]);
-    expect(alice.written.join("")).not.toContain("synthetic-run");
+    await h.clock.advance(5000);
+    const heard = events(alice.written);
+    expect(heard.some((event) => event.collection === "overview")).toBe(true);
+    expect(heard.some((event) => event.collection === "runs" && event.runId === "synthetic-run-alice")).toBe(true);
+    expect(heard.some((event) => event.collection === "agents")).toBe(false);
+    expect(alice.written.join("")).not.toContain("synthetic-run-other");
+    expect(alice.written.join("")).not.toContain("synthetic-agent");
   });
 
   it("keeps the session frames: they end the stream and name nothing else", async () => {
@@ -361,9 +371,7 @@ describe("a stream names only what its session can reread", () => {
     await h.clock.advance(5000);
     expect(events(moved.written)).toEqual([{ collection: "session", reason: "grant-changed" }]);
     expect(moved.state.ended).toBe(1);
-    // Every collection a stream ever wrote here is one the allowlist reads.
     expect(DASHBOARD_SESSION_COLLECTIONS).toContain("session");
-    expect(DASHBOARD_SESSION_COLLECTIONS).toContain("overview");
   });
 });
 
