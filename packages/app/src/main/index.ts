@@ -73,6 +73,7 @@ import { basename, dirname, join } from "node:path";
 import { existsSync, readFileSync, statSync } from "node:fs";
 import { windowIcon } from "./window-icon.js";
 import { carryLegacyUserData } from "./legacy-user-data.js";
+import { windowsPrivateChild, windowsWrite } from "@orrery/protocol/first-run-fence";
 import { removeLegacyUpdaterCache } from "./legacy-updater-cache.js";
 import { revealWarning, revealWhenReady } from "./window-reveal.js";
 import { fileURLToPath } from "node:url";
@@ -140,7 +141,18 @@ import { MAX_WATCHED_PROFILES } from "../preferences/schema.js";
 // A failure leaves the new folder as it is and the app starts with defaults.
 if (app.isPackaged) {
   try {
-    carryLegacyUserData(app.getPath("userData"));
+    carryLegacyUserData(
+      app.getPath("userData"),
+      process.platform === "win32"
+        ? {
+            // First-run setup trusts the receipt on Windows only when it is private to this user.
+            writeReceipt: (target, text) => {
+              windowsPrivateChild(dirname(target));
+              windowsWrite(target, text);
+            },
+          }
+        : {},
+    );
   } catch (error) {
     console.error(`settings from the previous app name were not copied: ${(error as Error).message}`);
   }

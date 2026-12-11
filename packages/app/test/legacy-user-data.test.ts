@@ -76,3 +76,62 @@ test("copies whichever of the items the old folder has", () => {
   expect(existsSync(join(userData, "preferences.json"))).toBe(true);
   expect(existsSync(join(userData, "remote-daemons"))).toBe(false);
 });
+
+// rename-keep-start: the 0.8 releases' package-named settings folder
+// A packaged 0.8 release kept its settings in `<appData>/@orca/app`, named after the app's package,
+// and a 0.9 one keeps them in `<appData>/@orrery/app` (#2134: the Windows upgrade check found 0.9
+// looking only beside its own folder).
+const package08 = () => join(appData, "@orca", "app");
+// rename-keep-end
+test("finds a 0.8 release's package-named folder from a package-named new folder", () => {
+  const packaged = join(appData, "@orrery", "app");
+  const old = package08();
+  mkdirSync(join(old, "first-run"), { recursive: true });
+  writeFileSync(join(old, "preferences.json"), '{"theme":"dark"}\n');
+  writeFileSync(join(old, "first-run", "selection.json"), '{"version":1}\n');
+  rmSync(legacy, { recursive: true });
+  expect(carryLegacyUserData(packaged)).toBe("copied");
+  expect(read(packaged, "preferences.json")).toBe('{"theme":"dark"}\n');
+  expect(read(packaged, "first-run", "selection.json")).toBe('{"version":1}\n');
+  expect(JSON.parse(read(packaged, CARRY_MARKER)).from).toBe(old);
+  expect(existsSync(join(old, "preferences.json"))).toBe(true);
+});
+
+test("tries the 0.8 package-named folder before the product-named one", () => {
+  const packaged = join(appData, "@orrery", "app");
+  mkdirSync(package08(), { recursive: true });
+  writeFileSync(join(package08(), "preferences.json"), '{"theme":"light"}\n');
+  expect(carryLegacyUserData(packaged)).toBe("copied");
+  expect(read(packaged, "preferences.json")).toBe('{"theme":"light"}\n');
+  expect(existsSync(join(packaged, "remote-daemons"))).toBe(false);
+});
+
+test("hands the first-run receipt to writeReceipt instead of copying the folder", () => {
+  writeFileSync(join(legacy, "first-run", "other.json"), "not carried");
+  const written: [string, string][] = [];
+  const result = carryLegacyUserData(userData, {
+    from: [legacy],
+    writeReceipt: (target, text) => {
+      written.push([target, text]);
+      mkdirSync(join(userData, "first-run"));
+      writeFileSync(target, text);
+    },
+  });
+  expect(result).toBe("copied");
+  expect(written).toEqual([[join(userData, "first-run", "selection.json"), '{"version":1}\n']]);
+  expect(existsSync(join(userData, "first-run", "other.json"))).toBe(false);
+  expect(read(userData, "remote-daemons", "profiles.json")).toBe('{"version":1,"profiles":[]}\n');
+});
+
+test("writes the receipt first: a failing receipt write copies nothing and leaves no carry marker", () => {
+  expect(() =>
+    carryLegacyUserData(userData, {
+      from: [legacy],
+      writeReceipt: () => {
+        throw new Error("not private");
+      },
+    }),
+  ).toThrow("not private");
+  expect(existsSync(join(userData, CARRY_MARKER))).toBe(false);
+  expect(existsSync(join(userData, "preferences.json"))).toBe(false);
+});
