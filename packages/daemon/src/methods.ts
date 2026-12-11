@@ -139,6 +139,37 @@ import {
 } from "@orrery/protocol";
 import type { RemotesModel } from "./delegation/remotes-model.js";
 import type { MemoryModel } from "./memory-model.js";
+import type { CoordinatorModel } from "./coordinator-model.js";
+import type { TriggersModel } from "./triggers-model.js";
+import type { IntakeModel } from "./intake-model.js";
+import {
+  COORDINATOR_CANCEL_TURN_METHOD,
+  COORDINATOR_SEND_METHOD,
+  COORDINATOR_STOP_METHOD,
+  COORDINATOR_THREADS_CLOSE_METHOD,
+  COORDINATOR_THREADS_GET_METHOD,
+  COORDINATOR_THREADS_LIST_METHOD,
+  COORDINATOR_THREADS_OPEN_METHOD,
+  COORDINATOR_TOOLS_CALL_METHOD,
+  COORDINATOR_TOOLS_LIST_METHOD,
+  CoordinatorCancelTurnParamsSchema,
+  CoordinatorSendParamsSchema,
+  CoordinatorStopParamsSchema,
+  CoordinatorThreadsCloseParamsSchema,
+  CoordinatorThreadsGetParamsSchema,
+  CoordinatorThreadsListParamsSchema,
+  CoordinatorThreadsOpenParamsSchema,
+  CoordinatorToolsCallParamsSchema,
+  CoordinatorToolsListParamsSchema,
+  INTAKE_GET_METHOD,
+  INTAKE_LIST_METHOD,
+  IntakeGetParamsSchema,
+  IntakeListParamsSchema,
+  TRIGGERS_GET_METHOD,
+  TRIGGERS_LIST_METHOD,
+  TriggersGetParamsSchema,
+  TriggersListParamsSchema,
+} from "@orrery/protocol";
 import {
   SECRETS_CHECK_METHOD,
   JUDGE_STATUS_METHOD,
@@ -363,6 +394,16 @@ export interface MethodContext {
    * the guard bound to it, never one from the params.
    */
   memory?: MemoryModel | undefined;
+  /**
+   * The coordinator (#1880), present only while the `coordinator` flag is on: its reads always,
+   * its writes only beside `control` (never `--read-only`). Each call names the actor the guard
+   * bound to it, never one from the params.
+   */
+  coordinator?: CoordinatorModel | undefined;
+  /** Feedback triggers' reads (#1852), present only with `feedback-triggers` on and the stores wired. */
+  triggers?: TriggersModel | undefined;
+  /** The intake journal's reads (#1852), present only with `feedback-triggers` on and the journal wired. */
+  intake?: IntakeModel | undefined;
   operatorMutations?: OperatorMutationComposition | undefined;
   /** Internal exact decision guard; never parsed from legacy RPC params. */
   operatorDecisionTarget?:
@@ -593,7 +634,7 @@ export const hello: Method<HelloParams, HelloResult> = {
 };
 
 /** The optional `runs.admit` fields this daemon takes (`hello.admitFields`). */
-export const ADMIT_FIELDS = ["origin", "gitRef", "sensitiveVars", "protectedValues"] as const;
+export const ADMIT_FIELDS = ["origin", "gitRef", "sensitiveVars", "protectedValues", "expectedGitRefObject"] as const;
 
 /** `runs.list`: the run list, newest first. */
 export const runsList: Method<Parameters<ReadModel["runsList"]>[0], RunsListResult> = {
@@ -1218,6 +1259,74 @@ export function methodsFor(ctx: MethodContext): MethodTable {
         handle: (p: z.infer<typeof MemoryDeclinePinParamsSchema>, call) => memory.declinePin(p, call.mutationActor),
       };
     }
+  }
+  if (ctx.coordinator) {
+    const coordinator = ctx.coordinator;
+    table[COORDINATOR_THREADS_LIST_METHOD] = {
+      params: CoordinatorThreadsListParamsSchema,
+      handle: (p: z.infer<typeof CoordinatorThreadsListParamsSchema>, call) => coordinator.list(p, call.mutationActor),
+    };
+    table[COORDINATOR_THREADS_GET_METHOD] = {
+      params: CoordinatorThreadsGetParamsSchema,
+      handle: (p: z.infer<typeof CoordinatorThreadsGetParamsSchema>, call) => coordinator.get(p, call.mutationActor),
+    };
+    table[COORDINATOR_TOOLS_LIST_METHOD] = {
+      params: CoordinatorToolsListParamsSchema,
+      handle: (p: z.infer<typeof CoordinatorToolsListParamsSchema>, call) =>
+        coordinator.toolsList(p, call.mutationActor),
+    };
+    if (ctx.control) {
+      table[COORDINATOR_THREADS_OPEN_METHOD] = {
+        params: CoordinatorThreadsOpenParamsSchema,
+        handle: (p: z.infer<typeof CoordinatorThreadsOpenParamsSchema>, call) =>
+          coordinator.open(p, call.mutationActor),
+      };
+      table[COORDINATOR_THREADS_CLOSE_METHOD] = {
+        params: CoordinatorThreadsCloseParamsSchema,
+        handle: (p: z.infer<typeof CoordinatorThreadsCloseParamsSchema>, call) =>
+          coordinator.close(p, call.mutationActor),
+      };
+      table[COORDINATOR_SEND_METHOD] = {
+        params: CoordinatorSendParamsSchema,
+        handle: (p: z.infer<typeof CoordinatorSendParamsSchema>, call) => coordinator.send(p, call.mutationActor),
+      };
+      table[COORDINATOR_CANCEL_TURN_METHOD] = {
+        params: CoordinatorCancelTurnParamsSchema,
+        handle: (p: z.infer<typeof CoordinatorCancelTurnParamsSchema>, call) =>
+          coordinator.cancelTurn(p, call.mutationActor),
+      };
+      table[COORDINATOR_STOP_METHOD] = {
+        params: CoordinatorStopParamsSchema,
+        handle: (_p, call) => coordinator.stop(call.mutationActor),
+      };
+      table[COORDINATOR_TOOLS_CALL_METHOD] = {
+        params: CoordinatorToolsCallParamsSchema,
+        handle: (p: z.infer<typeof CoordinatorToolsCallParamsSchema>, call) =>
+          coordinator.toolsCall(p, call.mutationActor),
+      };
+    }
+  }
+  if (ctx.triggers) {
+    const triggers = ctx.triggers;
+    table[TRIGGERS_LIST_METHOD] = {
+      params: TriggersListParamsSchema,
+      handle: (p: z.infer<typeof TriggersListParamsSchema>) => triggers.list(p),
+    };
+    table[TRIGGERS_GET_METHOD] = {
+      params: TriggersGetParamsSchema,
+      handle: (p: z.infer<typeof TriggersGetParamsSchema>) => triggers.get(p),
+    };
+  }
+  if (ctx.intake) {
+    const intake = ctx.intake;
+    table[INTAKE_LIST_METHOD] = {
+      params: IntakeListParamsSchema,
+      handle: (p: z.infer<typeof IntakeListParamsSchema>) => intake.list(p),
+    };
+    table[INTAKE_GET_METHOD] = {
+      params: IntakeGetParamsSchema,
+      handle: (p: z.infer<typeof IntakeGetParamsSchema>, call) => intake.get(p, call),
+    };
   }
   if (ctx.hostResourceRead) {
     table["operator.hostResources"] = {

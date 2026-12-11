@@ -483,7 +483,59 @@ export type ProtocolVersion = z.infer<typeof ProtocolVersionSchema>;
  * nothing new is admitted. A different command under the key is still `RETRY_CONFLICT`. Only a
  * store an operator compacted ever sends it, so a 2.76 peer sees it only from such a store.
  */
-export const PROTOCOL_VERSION: ProtocolVersion = { major: 2, minor: 77 };
+/**
+ * 2.78 (#1852, the first of the 2.78-2.82 block reserved for feedback triggers, landing after 2.83
+ * was numbered) adds the optional `runs.admit` field `expectedGitRefObject`, listed in
+ * `hello.admitFields`: the object a named `gitRef` must name, or the admission ends with the
+ * final refusal `GIT_REF_MOVED` it already sends for a ref that moved before creation. An
+ * addition by this file's rule. A daemon without it (2.77, or a 2.83 from before it landed)
+ * refuses the field (the params are strict) rather than admitting without the check, so a client
+ * asks `admitFields`, never the minor, before sending it. Nothing sent before is sent differently.
+ */
+/**
+ * 2.79 (#1852, the second of the 2.78-2.82 block reserved for feedback triggers, landing after
+ * 2.83 was numbered) adds the feedback-trigger reads, behind the incubating flag
+ * `feedback-triggers`: `triggers.list` and `triggers.get` under the new permission
+ * `triggers.read`, and the `triggers.changed` notification. A second new permission,
+ * `triggers.manage`, is minted for the trigger mutations that follow; nothing answers under it
+ * yet. Both are stored in a credential's separate `triggerPermissions`, as `memoryPermissions`
+ * are, so a release from before them reads the file and grants neither. The methods are listed
+ * in `hello.methods` only with the flag on and the trigger stores wired, so an older client (2.78,
+ * or a 2.83 from before this landed) sees nothing new and drops `triggers.changed` as a method it
+ * does not know, and a client finds them by `hello.methods`, never by the minor.
+ */
+/**
+ * 2.80 (#1852, the third of the 2.78-2.82 block reserved for feedback triggers, landing after 2.83
+ * was numbered) adds the intake journal's reads, behind `feedback-triggers` like 2.79's:
+ * `intake.list` (one binding's observations, paged by `observationSeq`, envelopes only) and
+ * `intake.get` (one observation; its feedback text only with `payload: true` and `artifacts.read`
+ * as well), both under `triggers.read`. Listed in `hello.methods` only with the flag on and the
+ * journal wired; a client finds them there, never by the minor.
+ */
+/**
+ * 2.83 (#1880, the coordinator agent's first minor; tracking #1875) adds the coordinator's thread
+ * methods: `coordinator.threads.list`, `coordinator.threads.get` and `coordinator.tools.list`
+ * (reads), and `coordinator.threads.open`, `coordinator.threads.close`, `coordinator.send`,
+ * `coordinator.cancelTurn`, `coordinator.stop` and `coordinator.tools.call`, all under the new
+ * `coordinator.use` grant; and the `coordinator.changed` and `coordinator.update` notifications.
+ * All behind the incubating flag `coordinator`: with it off a daemon lists none of them and answers
+ * them as unknown methods, so an older client sees nothing new, and a client offers the coordinator
+ * only to a daemon whose `hello.methods` lists them. An older client drops the two notifications as
+ * methods it does not know. 2.78-2.82 were reserved for another workstream (feedback triggers)
+ * and land after it (2.78-2.80 above; 2.81-2.82 still in flight), so a daemon at 2.83 does not by
+ * that alone have them.
+ */
+/**
+ * 2.84 (#1882, the coordinator workstream #1875) adds the operator reads a coordinator needs,
+ * all behind the incubating `coordinator` flag: an optional `status` filter on the `operator.page` runs collection; the
+ * inputs collection without `runId`, across every run the caller can see; the collections
+ * `agents`, `plans`, `planItems` and `schedule` with their `planId` and `itemId` filters; and
+ * optional fields on `OperatorRow` for their rows. With the flag off a daemon refuses all of it,
+ * as a 2.83 daemon does, and lists none of the collections in discovery. No method is added:
+ * the new operator tools (`list_daemons`, `get_workflow_draft`, `get_dry_run_report`) call
+ * methods that exist. A 2.83 client strips the row fields and never sends the filters.
+ */
+export const PROTOCOL_VERSION: ProtocolVersion = { major: 2, minor: 84 };
 
 /**
  * The previous major this build still speaks, as its last minor, or `undefined` when there is

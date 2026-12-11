@@ -8,7 +8,7 @@
  * and answers `claim_session`, so no account and no model are involved.
  */
 import { chmod, mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
-import { readFileSync, realpathSync } from "node:fs";
+import { realpathSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -26,6 +26,7 @@ import {
   type ClaudeSdkHostLevel,
   type ClaudeSdkSessionOptions,
 } from "../src/index.js";
+import { alive } from "./process-alive.js";
 
 const STAND_IN = fileURLToPath(new URL("./fixtures/claude-sdk-stand-in.mjs", import.meta.url));
 const CLAIMED_ID = "0b7e1f7a-8a4e-4b7c-9d55-2f5d5c1e9a01";
@@ -97,21 +98,6 @@ async function lines(): Promise<Line[]> {
 const starts = async () => (await lines()).filter((l) => Array.isArray(l.argv));
 const parkedStarts = async () => (await starts()).filter((l) => (l.argv as string[]).includes("--await-claim"));
 const claims = async () => (await lines()).filter((l) => l.claim);
-
-/** Running, not a zombie waiting for a parent that does not reap (a container's init). */
-function alive(pid: number): boolean {
-  try {
-    process.kill(pid, 0);
-  } catch {
-    return false;
-  }
-  try {
-    const stat = readFileSync(`/proc/${pid}/stat`, "utf8");
-    return stat.slice(stat.lastIndexOf(")") + 2, stat.lastIndexOf(")") + 3) !== "Z";
-  } catch {
-    return true;
-  }
-}
 
 async function until(check: () => boolean | Promise<boolean>, ms = 8_000): Promise<void> {
   const end = Date.now() + ms;
@@ -583,7 +569,12 @@ describe.runIf(process.platform !== "win32")("a session on a prewarmed Claude Co
       await p.close();
       await until(() => !alive(parked) && !alive(parkedChild));
     } finally {
-      if (alive(takenChild)) process.kill(takenChild, "SIGKILL");
+      // Cleanup must not throw: it would replace the failure it runs after.
+      try {
+        process.kill(takenChild, "SIGKILL");
+      } catch {
+        // Already gone.
+      }
     }
   });
 

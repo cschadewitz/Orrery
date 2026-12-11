@@ -39,10 +39,11 @@ import { FileFeedbackBindingStore, workspaceIdentity, type FeedbackBindingStore 
 import { join, resolve } from "node:path";
 import { loadConfig } from "../bootstrap.js";
 import { workspaceProfileCheck } from "../feedback-profile.js";
-import type { CommandContext } from "./index.js";
+import { daemonAddress, type CommandContext } from "./index.js";
+import { triggersStatusCommand } from "./triggers-status.js";
 
 export const TRIGGERS_HELP =
-  "triggers <enroll|list|disable|enable|unenroll> ...  Feedback triggers (incubating, flag feedback-triggers): enroll a GitHub repository so reviews on its pull requests start address-feedback runs.";
+  "triggers <enroll|list|status|disable|enable|unenroll> ...  Feedback triggers (incubating, flag feedback-triggers): enroll a GitHub repository so reviews on its pull requests start address-feedback runs.";
 
 export const TRIGGERS_USAGE = `Incubating: needs ORRERY_INCUBATING=feedback-triggers. Not a certified execution guard.
 
@@ -52,6 +53,7 @@ export const TRIGGERS_USAGE = `Incubating: needs ORRERY_INCUBATING=feedback-trig
       [--workflow address-feedback] [--protected-branch <pattern>...] [--opt-out-label <name>]
   triggers enroll --update <bindingId>   re-verify the execution profile and accept its digest
   triggers list [--json]
+  triggers status [<bindingId>] [--json]   where each binding stands, from the running daemon
   triggers disable <bindingId>     stop intake and new runs; a started run's commands are refused
   triggers enable <bindingId>
   triggers unenroll <bindingId>    remove a disabled binding
@@ -134,6 +136,8 @@ export async function triggersCommand(
       "feedback triggers are incubating; run with ORRERY_INCUBATING=feedback-triggers to use them",
     );
   const [sub, ...args] = ctx.positionals;
+  // Through the running daemon, read-only (#1852, C7): no config or store opened here.
+  if (sub === "status") return triggersStatusCommand(ctx, args, daemonAddress(ctx));
   const { config, configDir } = await loadConfig(ctx.cwd, ctx.configPath);
   const store = deps.store?.(configDir) ?? FileFeedbackBindingStore.forConfigDir(configDir);
   const principals = () => deps.principals?.(configDir) ?? workspaceTriggerPrincipals(configDir);
