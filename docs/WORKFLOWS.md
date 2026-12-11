@@ -852,7 +852,10 @@ permission rules decide the command first, as they would the agent's own command
 you wrote in the config or recorded in the permission sidecar, or a person's one-time allow. A
 deny always wins. When the rules say ask, or the only allow is the policy's `default`, a
 built-in default rule or a judge's recommendation, a person is asked; with nobody to ask, the
-command does not run. Orrery records
+command does not run. (The one other way, used only by the incubating `feedback-triggers` nodes
+that run a binding's own `prepare` and `verify` commands, is a grant from Orrery's own code for
+exactly that argv in that one run, re-checked against the binding just before it runs; a deny
+still wins, and a workflow cannot ask for one.) Orrery records
 `{ exitCode, stdout, stderr }` as an `application/json` artifact of `command.kind` (default
 `command`) named `command.name` (default: the node id), which the next step reads as
 `inputs.<name>.data.exitCode` and so on.
