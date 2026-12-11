@@ -1,6 +1,6 @@
 // Repository enrollment for feedback triggers (#449; incubating `feedback-triggers`, #1852):
 // names are resolved to ids once, and every later decision binds to those ids.
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { OrreryError } from "@orrery/core";
 import { InMemoryFeedbackBindingStore } from "@orrery/store";
 import {
@@ -49,20 +49,38 @@ const request: FeedbackEnrollmentRequest = {
   verify: [["pnpm", "test"]],
 };
 
-/** A credential store stand-in that records what was issued and revoked. */
+/**
+ * A credential store stand-in that records what was issued and revoked. `loseNextIssue` stores
+ * the next credential and then throws, as an issue whose answer was lost.
+ */
 function principals() {
   const issued: string[] = [];
   const revoked: string[] = [];
+  const credentials: { bindingId: string; credentialId: string; revoked: boolean }[] = [];
+  let lose = false;
   return {
     issued,
     revoked,
+    live: () => credentials.filter((c) => !c.revoked).map((c) => c.credentialId),
+    loseNextIssue: () => {
+      lose = true;
+    },
     issue: async (binding: { bindingId: string }) => {
       issued.push(binding.bindingId);
-      return { id: `feedback-trigger.${binding.bindingId}`, credentialId: `cred${issued.length}` };
+      const credentialId = `cred${issued.length}`;
+      credentials.push({ bindingId: binding.bindingId, credentialId, revoked: false });
+      if (lose) {
+        lose = false;
+        throw new Error("the answer was lost");
+      }
+      return { id: `feedback-trigger.${binding.bindingId}`, credentialId };
     },
-    revoke: async (principal: { credentialId: string }) => {
-      revoked.push(principal.credentialId);
-      return true;
+    revokeForBinding: async (binding: { bindingId: string }) => {
+      for (const c of credentials)
+        if (c.bindingId === binding.bindingId && !c.revoked) {
+          c.revoked = true;
+          revoked.push(c.credentialId);
+        }
     },
   };
 }
@@ -86,7 +104,8 @@ describe("enrollFeedbackRepository", () => {
     );
     expect(binding).toMatchObject({
       bindingId: "fb-0000000000000001",
-      revision: 1,
+      // Stored at 1 naming no principal, then 2 once the principal is recorded.
+      revision: 2,
       state: "enrolling",
       repositoryId: 7001,
       repositoryName: "acme/widgets",
@@ -147,13 +166,77 @@ describe("enrollFeedbackRepository", () => {
     expect([...refused.principals.issued, ...offline.principals.issued]).toEqual([]);
   });
 
-  it("revokes the principal it issued when the binding cannot be stored", async () => {
+  it("stores the binding naming no principal before issuing one, then records it", async () => {
+    const store = new InMemoryFeedbackBindingStore();
+    const d = deps(store);
+    const writes: string[] = [];
+    const create = store.create.bind(store);
+    const update = store.update.bind(store);
+    d.store.create = (binding) => (writes.push(`create:${binding.principal?.credentialId}`), create(binding));
+    d.store.update = (id, revision, change) => (
+      writes.push(`update:${d.principals.issued.length}`),
+      update(id, revision, change)
+    );
+    const binding = await enrollFeedbackRepository(request, d);
+    expect(writes).toEqual(["create:undefined", "update:1"]);
+    expect(binding).toMatchObject({ revision: 2, principal: { credentialId: "cred1" } });
+  });
+
+  it("issues nothing when the binding cannot be stored, and removes one whose answer was lost", async () => {
     const store = new InMemoryFeedbackBindingStore();
     const failing = deps(store);
     failing.store.create = () => Promise.reject(new Error("disk full"));
     await expect(enrollFeedbackRepository(request, failing)).rejects.toThrow("disk full");
-    expect(failing.principals.issued).toEqual(["fb-0000000000000001"]);
-    expect(failing.principals.revoked).toEqual(["cred1"]);
+    expect(failing.principals.issued).toEqual([]);
+
+    // Durable, but the acknowledgment was lost: the pending binding is removed, nothing issued.
+    const other = new InMemoryFeedbackBindingStore();
+    const lost = deps(other);
+    const create = other.create.bind(other);
+    lost.store.create = async (binding) => {
+      await create(binding);
+      throw new Error("fsync answer lost");
+    };
+    await expect(enrollFeedbackRepository(request, lost)).rejects.toThrow("fsync answer lost");
+    expect(await other.list()).toEqual([]);
+    expect(lost.principals.issued).toEqual([]);
+  });
+
+  it("revokes every credential and removes the binding when issuing or recording fails", async () => {
+    // The credential was issued but its answer lost: revoked by binding, not by an id it never got.
+    const store = new InMemoryFeedbackBindingStore();
+    const lostIssue = deps(store);
+    lostIssue.principals.loseNextIssue();
+    await expect(enrollFeedbackRepository(request, lostIssue)).rejects.toThrow("the answer was lost");
+    expect(lostIssue.principals.issued).toHaveLength(1);
+    expect(lostIssue.principals.live()).toEqual([]);
+    expect(await store.list()).toEqual([]);
+
+    // Recording the principal in the binding fails.
+    const unrecorded = deps(store);
+    unrecorded.store.update = () => Promise.reject(new Error("disk full"));
+    await expect(enrollFeedbackRepository(request, unrecorded)).rejects.toThrow("disk full");
+    expect(unrecorded.principals.revoked).toEqual(["cred1"]);
+    expect(unrecorded.principals.live()).toEqual([]);
+    expect(await store.list()).toEqual([]);
+  });
+
+  it("an exit after issuing, before recording, leaves a pending binding that unenroll clears (partial state 1)", async () => {
+    const store = new InMemoryFeedbackBindingStore();
+    const d = deps(store);
+    // The process exits while the principal is being recorded: the write never comes back.
+    d.store.update = () => new Promise(() => {});
+    void enrollFeedbackRepository(request, d);
+    await vi.waitFor(() => expect(d.principals.issued).toHaveLength(1));
+    const [pending] = await store.list();
+    // Durable and closed: the binding names no credential, so nothing is admitted as it.
+    expect(pending).toMatchObject({ state: "enrolling", revision: 1 });
+    expect(pending!.principal).toBeUndefined();
+    expect(d.principals.live()).toEqual(["cred1"]);
+    // Unenrolling revokes the credential it never recorded, then removes the binding.
+    await unenrollFeedbackBinding(store, d.principals, pending!.bindingId);
+    expect(d.principals.live()).toEqual([]);
+    expect(await store.list()).toEqual([]);
   });
 });
 
@@ -163,21 +246,22 @@ describe("enable, disable and unenroll", () => {
     reason?: "profile-changed" | "profile-unsupported" | "principal-revoked",
   ) {
     const store = new InMemoryFeedbackBindingStore();
-    const binding = await enrollFeedbackRepository(request, deps(store));
-    await store.update(binding.bindingId, 1, (b) => ({
+    const d = deps(store);
+    const binding = await enrollFeedbackRepository(request, d);
+    await store.update(binding.bindingId, binding.revision, (b) => ({
       ...b,
       state,
       ...(reason ? { reason } : {}),
       baseline: { maxPrNumber: 40, completedAt: "2026-12-10T12:00:00Z" },
     }));
-    return { store, id: binding.bindingId };
+    return { store, id: binding.bindingId, principals: d.principals };
   }
 
   it("disables and enables an enrolled binding, a revision each", async () => {
     const { store, id } = await enrolled();
-    expect(await setFeedbackBindingEnabled(store, id, false)).toMatchObject({ state: "disabled", revision: 3 });
-    expect(await setFeedbackBindingEnabled(store, id, false)).toMatchObject({ revision: 3 });
-    expect(await setFeedbackBindingEnabled(store, id, true)).toMatchObject({ state: "enabled", revision: 4 });
+    expect(await setFeedbackBindingEnabled(store, id, false)).toMatchObject({ state: "disabled", revision: 4 });
+    expect(await setFeedbackBindingEnabled(store, id, false)).toMatchObject({ revision: 4 });
+    expect(await setFeedbackBindingEnabled(store, id, true)).toMatchObject({ state: "enabled", revision: 5 });
   });
 
   it("will not enable a binding that is still enrolling", async () => {
@@ -216,7 +300,7 @@ describe("enable, disable and unenroll", () => {
     await expect(setFeedbackBindingEnabled(revoked.store, revoked.id, false)).rejects.toThrow(/drop the reason/);
     expect(await revoked.store.get(revoked.id)).toMatchObject({ state: "suspended", reason: "principal-revoked" });
     // It can still be removed.
-    await unenrollFeedbackBinding(revoked.store, principals(), revoked.id);
+    await unenrollFeedbackBinding(revoked.store, revoked.principals, revoked.id);
     expect(await revoked.store.list()).toEqual([]);
   });
 
@@ -236,8 +320,7 @@ describe("enable, disable and unenroll", () => {
   });
 
   it("unenrolls only a binding that is not enabled, and revokes its principal", async () => {
-    const { store, id } = await enrolled();
-    const p = principals();
+    const { store, id, principals: p } = await enrolled();
     await expect(unenrollFeedbackBinding(store, p, id)).rejects.toThrow(/disable it first/);
     expect(p.revoked).toEqual([]);
     await setFeedbackBindingEnabled(store, id, false);
@@ -245,5 +328,19 @@ describe("enable, disable and unenroll", () => {
     expect(await store.list()).toEqual([]);
     expect(p.revoked).toEqual(["cred1"]);
     await expect(unenrollFeedbackBinding(store, p, id)).rejects.toThrow(/no feedback binding/);
+  });
+
+  it("revokes before removing: an exit in between leaves a binding that admits nothing (partial state 2)", async () => {
+    const { store, id, principals: p } = await enrolled();
+    await setFeedbackBindingEnabled(store, id, false);
+    const remove = store.remove.bind(store);
+    store.remove = () => Promise.reject(new Error("exit"));
+    await expect(unenrollFeedbackBinding(store, p, id)).rejects.toThrow("exit");
+    // The binding is still there; the credential it names is revoked.
+    expect((await store.get(id))?.principal?.credentialId).toBe("cred1");
+    expect(p.live()).toEqual([]);
+    store.remove = remove;
+    await unenrollFeedbackBinding(store, p, id);
+    expect(await store.list()).toEqual([]);
   });
 });
