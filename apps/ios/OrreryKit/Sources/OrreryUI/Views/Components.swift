@@ -260,8 +260,8 @@ struct SectionCaption: View {
 }
 
 /// A screen's scrolling column of sections. Not a `List`: the accessibility audit found text in
-/// list cells that did not follow a Dynamic Type change, and a lazy stack lays out only what is
-/// on screen, so no row waits half-hidden behind the notice or the tab bar.
+/// list cells that did not follow a Dynamic Type change. The stack is lazy, so rows far below
+/// the screen are not built until scrolled to.
 struct ScreenColumn<Content: View>: View {
     @ViewBuilder let content: () -> Content
 

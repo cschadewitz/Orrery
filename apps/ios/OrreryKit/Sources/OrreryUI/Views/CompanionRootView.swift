@@ -1,5 +1,5 @@
-// The app's root: three tabs, each a navigation stack, with the view-only notice stacked under
-// every screen. It draws whatever snapshot it is given; where the snapshot comes from (fixtures today,
+// The app's root: three tabs, each a navigation stack, with the view-only notice under every
+// screen. It draws whatever snapshot it is given; where the snapshot comes from (fixtures today,
 // the transport later) is the app shell's business.
 
 #if canImport(SwiftUI)
@@ -67,14 +67,14 @@ public struct CompanionRootView: View {
         .tint(Color.orrery(.accent))
     }
 
-    /// A tab's navigation stack with the view-only notice under it. The notice is stacked below
-    /// the screen, not inset over it: content never scrolls beneath the notice, so no text sits
-    /// half-hidden behind it at the largest text sizes.
+    /// A tab's navigation stack with the view-only notice inset at its foot. The screen scrolls
+    /// on under the notice rather than being cut off above it: the notice is opaque, on the
+    /// screen's own ground, and a row that runs under it keeps its whole frame. (Stacked above
+    /// the notice, the scroll view clipped the row at its edge, and the accessibility audit
+    /// measured the cut-off half.)
     private func withNotice<Content: View>(@ViewBuilder _ content: () -> Content) -> some View {
-        VStack(spacing: 0) {
-            content()
-            ViewOnlyNotice(synthetic: snapshot.isSynthetic)
-        }
+        content()
+            .safeAreaInset(edge: .bottom, spacing: 0) { ViewOnlyNotice(synthetic: snapshot.isSynthetic) }
     }
 
     /// The tab bar in the tokens: the screen's ground, ink for the tabs not chosen, the accent

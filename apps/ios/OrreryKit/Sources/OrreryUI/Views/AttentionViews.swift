@@ -93,7 +93,7 @@ struct ApprovalSummaryScreen: View {
                 BlockedStateView(notice: .readFailed(retryable: false), onRetry: {})
             }
         }
-        .navigationTitle("Approval summary")
+        .navigationTitle("Approval")
         .accessibilityIdentifier("screen.approval")
     }
 
