@@ -1431,8 +1431,20 @@ async function serveDaemon(ctx: CommandContext, installedPluginRelease?: Install
           },
         }
       : {}),
-    // The hook reads (#1938), only when the flag constructed the trust store.
-    ...(hookTrust ? { hooksSource: hookTrust.hooksSource() } : {}),
+    // The hook reads (#1938), only when the flag constructed the trust store; the owner's acts
+    // (#1944) beside them, which the daemon keeps only when it has `control` (never --read-only).
+    ...(hookTrust
+      ? {
+          hooksSource: hookTrust.hooksSource({
+            daemon: {
+              instanceId: identity.instanceId,
+              workspaceId,
+              orreryVersion: ORRERY_VERSION,
+              protocol: `${PROTOCOL_VERSION.major}.${PROTOCOL_VERSION.minor}`,
+            },
+          }),
+        }
+      : {}),
     admissionExecutionSource: async (runId) => {
       const status = await readAdmissionExecutionStatus(app.orchestrator.stores, runId);
       switch (status.state) {

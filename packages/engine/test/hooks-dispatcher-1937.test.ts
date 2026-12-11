@@ -225,6 +225,7 @@ function cuttable(journal: HookJournal) {
     start: async (...args) => (guard("start"), journal.start(...args)),
     retry: async (...args) => (guard("retry"), journal.retry(...args)),
     settle: async (...args) => (guard("settle"), journal.settle(...args)),
+    reopen: (...args) => journal.reopen(...args),
     read: (id) => journal.read(id),
     deliveries: (id) => journal.deliveries(id),
     list: () => journal.list(),
@@ -718,6 +719,7 @@ describe("an attempt is launched only when this dispatcher newly claimed it (#19
     const claimed: { records?: string } = {};
     const journal: HookJournal = {
       open: (...args) => inner.open(...args),
+      reopen: (...args) => inner.reopen(...args),
       start: async (journalId, deliveryId, attempt, options) => {
         if (replayStart) {
           // Another owner claimed this attempt and is still running it.

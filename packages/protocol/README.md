@@ -41,7 +41,7 @@ current handshake version. See [release history](../../CHANGELOG.md).
 | 2.75 | the configuration branch's 2.30–2.41 block landing on main. No message changes |
 | 2.76 | the rename to Orrery: `orreryVersion` on `hello` and `operator.discover`, with the names from before the rename still sent and read until 0.10 |
 | 2.77 | the `RETRY_EXPIRED` error code for a compacted idempotency key (#399) |
-| 2.130–2.131 | hooks, numbered on the held `feature/hooks` branch behind the `hooks` flag (block 2.130–2.139, renumbered above main when it lands): the reads `hooks.list` and `hooks.get` with `HookView`, and the `hooks.changed` notification (2.130, #1938); the `hook.ran` event, `hooks` on an `agent.permission` rule and `context.hook` on a permission ask (2.131, #1938). 2.132–2.136 are reserved for trust, test, deliveries, `via` and the relay; 2.137–2.139 spare |
+| 2.130–2.134 | hooks, numbered on the held `feature/hooks` branch behind the `hooks` flag (block 2.130–2.139, renumbered above main when it lands): the reads `hooks.list` and `hooks.get` with `HookView`, and the `hooks.changed` notification (2.130, #1938); the `hook.ran` event, `hooks` on an `agent.permission` rule and `context.hook` on a permission ask (2.131, #1938); `hooks.trust`, `hooks.revoke` and the codes `HOOK_UNTRUSTED`, `HOOK_REFUSED`, `HOOK_BLOCKED` (2.132, #1944); `hooks.test` (2.133, #1944); `hooks.deliveries.list` and `hooks.deliveries.retry` (2.134, #1944). 2.135–2.136 are reserved for `via` and the relay; 2.137–2.139 spare |
 
 **A minor is not always an order.** The 2.30–2.41 block was numbered on a branch held apart
 from main, which went on to 2.74 without it. A daemon at 2.42–2.74 is main from before the
@@ -1121,8 +1121,10 @@ params: { subscriptionId; at }
 Added in **2.130** (#1938), behind the incubating `hooks` flag: only a daemon with the flag on
 sends it, only on store-wide subscriptions, and only to a subscriber holding `config.read`. It
 names no hook and has no cursor; `at` is the daemon's clock. `orrery serve` sends it when it
-activates a configuration generation; trust and deliveries join when their writers run in the
-daemon (#1944, and the dispatcher's wiring). A client re-reads `hooks.list`. A 2.129 client drops
+activates a configuration generation, and since 2.132 when `hooks.trust`, `hooks.revoke` or
+`hooks.deliveries.retry` changes something through the daemon. Trust changed by `orrery hooks
+trust` in another process, and deliveries the dispatcher ends, do not send it yet (the dispatcher
+is not wired into `orrery serve`). A client re-reads `hooks.list`. A 2.129 client drops
 it as a method it does not know.
 
 ## Hooks — `hooks.list`, `hooks.get`
@@ -1157,6 +1159,65 @@ in 2.130 or earlier, keeping cursors) with `hookRef`, `hookId`, `event`, `delive
 `agent.permission` rule may carry `hooks: [{ hookRef, hookId, decision }]` (`ask` or `deny`), the
 hooks that made it stricter, which an older client strips; a permission ask's `context.hook`
 (`HookAskNoteSchema`) names the hooks whose `ask` made it an ask, by reference and id only.
+
+## Hooks — trust, revoke, test and deliveries
+
+Added in **2.132–2.134** (#1944), behind the incubating `hooks` flag: with it off none is in
+`hello.methods` and each answers `PROTOCOL_METHOD`, so an older client sees nothing new. The acts
+(`hooks.trust`, `hooks.revoke`, `hooks.test`, `hooks.deliveries.retry`) need the `hooks.trust`
+permission, which only the owner preset holds and only with the flag on, and are absent from a
+`--read-only` daemon. `hooks.deliveries.list` is a read under `config.read`.
+
+```ts
+hooks.trust             params: { hookRef; reviewed?: { definitionDigest; programDigest?; interpreterPath? } }
+                        result: { trusted: false; review; asOf } | { trusted: true; hookRef; trustHash; programDigest?; trustedAt; asOf }
+hooks.revoke            params: { hookRef }                      result: { hookRef; revoked; asOf }
+hooks.test              params: { hookRef; fixture?: { event; run?; step? }; recorded?: { runId; seq; index? } }
+                        result: { hookRef; deliveryId; event; matched; outcome; decision?; reasonCode?; completion; containment?; exitCode; durationMs; asOf }
+hooks.deliveries.list   params: { hookRef?; runId?; state?; limit? }  result: { deliveries: HookDeliveryView[]; truncated; asOf }
+hooks.deliveries.retry  params: { deliveryId }                   result: { delivery: HookDeliveryView; asOf }
+```
+
+**2.132.** Trust is two steps, as `orrery hooks trust` is. `hooks.trust` without `reviewed`
+trusts nothing and answers the review: the hook's definition digest, its program's real path and
+digest, and its interpreter's path. Sent back as `reviewed`, the store reads the program again
+and trusts exactly that, or refuses `REVISION_STALE` (`details.stale` names what differs) if the
+definition, the program's bytes or the interpreter changed since. A reference the active
+generation does not declare is `HOOK_REFUSED` (`not-declared`). Saving or applying a
+configuration never trusts anything. `hooks.revoke` ends trust at once for every run; `revoked:
+false` means it was not trusted. Both are audited as `operation` records naming the reference and
+digests only; a caller without `hooks.trust` is `AUTH_FORBIDDEN`, audited as a denial. Both send
+`hooks.changed`. Error codes: `HOOK_UNTRUSTED` (`details.hookRef`, `details.reason`, the trust
+store's reason), `HOOK_REFUSED` (`details.reason`, one of `HOOK_REFUSAL_REASONS`) and
+`HOOK_BLOCKED` (a `step.pre` gate blocked the step).
+
+**2.133.** `hooks.test` runs one hook once against a fixture (a version 1 lifecycle event; with
+the run and step context its envelope needs when it names them) or a recorded event of a run the
+caller may read, and reports its decision. It never loosens anything: an untrusted hook is
+`HOOK_UNTRUSTED` and does not run; a disabled hook, one with no command, an event it does not
+name, a program inside a directory agents can write, or a host with no containment (Windows,
+macOS, a Linux host with neither route) is `HOOK_REFUSED` before anything starts. It goes through
+the delivery's own launch checks, runner and containment, with an envelope under a fresh delivery
+id of its own. `decision` is given only from a verified end (the pid-namespace route); elsewhere
+`outcome` is `failed` with `reasonCode: completion-unverified`. Nothing is recorded or applied:
+no journal, run log, trust or gate changes. The answer is fixed codes, ids, completion, exit code
+and duration, never stdout, stderr or anything the hook wrote. `orrery serve` does not yet
+resolve recorded events (it has no run context for an envelope), so `recorded` is `HOOK_REFUSED`
+(`event-unavailable`) there.
+
+**2.134.** `hooks.deliveries.list` lists the hook journal's deliveries, most recently changed
+first, as `HookDeliveryView`s: `deliveryId`, `hookRef`, `hookId`, `event`, `source` (`run`,
+`plan`, `memory`, `daemon`), `state`, `reasonCode?`, `attempts`, `reopened?`, `runId?`,
+`stepRunId?`, `openedAt`, `updatedAt`, `notBefore?`, `completion?`, `exitCode?` and
+`durationMs?`. Never an envelope, a daemon event's payload, a log's key, stdout or stderr. A
+delivery in a run is listed only to a caller that may read that run (`runs.read` and its scope),
+and a plan's or memory journal's only to one that may read every run, as `hooks.list`'s last
+outcome; the daemon's own deliveries need only `config.read`. A `runId` the caller cannot read
+lists nothing. `hooks.deliveries.retry` puts a `failed` delivery with an attempt left (of five)
+back to `pending` under the same `deliveryId`; it goes on from the attempt it failed on, and its
+next attempt is a redelivery. Anything else is `REVISION_STALE`; an unknown delivery, or one in a
+run the caller cannot read, is `HOOK_REFUSED` (`delivery-unknown`). The dispatcher delivers it
+when it next recovers; it is not wired into `orrery serve` yet.
 
 ## The control methods
 

@@ -139,8 +139,23 @@ import {
 } from "@orrery/protocol";
 import type { RemotesModel } from "./delegation/remotes-model.js";
 import type { MemoryModel } from "./memory-model.js";
-import type { HooksModel } from "./hooks-model.js";
-import { HOOKS_GET_METHOD, HOOKS_LIST_METHOD, HooksGetParamsSchema, HooksListParamsSchema } from "@orrery/protocol";
+import type { HookActor, HooksModel } from "./hooks-model.js";
+import {
+  HOOKS_DELIVERIES_LIST_METHOD,
+  HOOKS_DELIVERIES_RETRY_METHOD,
+  HOOKS_GET_METHOD,
+  HOOKS_LIST_METHOD,
+  HOOKS_REVOKE_METHOD,
+  HOOKS_TEST_METHOD,
+  HOOKS_TRUST_METHOD,
+  HooksDeliveriesListParamsSchema,
+  HooksDeliveriesRetryParamsSchema,
+  HooksGetParamsSchema,
+  HooksListParamsSchema,
+  HooksRevokeParamsSchema,
+  HooksTestParamsSchema,
+  HooksTrustParamsSchema,
+} from "@orrery/protocol";
 import {
   SECRETS_CHECK_METHOD,
   JUDGE_STATUS_METHOD,
@@ -370,6 +385,11 @@ export interface MethodContext {
    * reads under `config.read`, so a `--read-only` daemon answers them too.
    */
   hooks?: HooksModel | undefined;
+  /**
+   * Who is acting on hooks (#1944), as the guard bound the call: the principal as it is now, and
+   * where its audit line goes. Installed by the server beside `hooks` when it can act.
+   */
+  hookActor?: ((invocation: MethodContext) => HookActor) | undefined;
   operatorMutations?: OperatorMutationComposition | undefined;
   /** Internal exact decision guard; never parsed from legacy RPC params. */
   operatorDecisionTarget?:
@@ -1184,6 +1204,37 @@ export function methodsFor(ctx: MethodContext): MethodTable {
       params: HooksGetParamsSchema,
       handle: (p: z.infer<typeof HooksGetParamsSchema>, call) => hooks.get(p, call.planRunVisible),
     };
+    // 2.134: a read; a run's deliveries only from a run the caller may read, as a last outcome.
+    table[HOOKS_DELIVERIES_LIST_METHOD] = {
+      params: HooksDeliveriesListParamsSchema,
+      handle: (p: z.infer<typeof HooksDeliveriesListParamsSchema>, call) => hooks.deliveries(p, call.planRunVisible),
+    };
+    // 2.132-2.134: the owner's acts, never on a --read-only daemon (no `control`).
+    if (ctx.control && hooks.acting && ctx.hookActor) {
+      const actor = ctx.hookActor;
+      table[HOOKS_TRUST_METHOD] = {
+        params: HooksTrustParamsSchema,
+        handle: (p: z.infer<typeof HooksTrustParamsSchema>, call) => hooks.trust(p, actor(call)),
+      };
+      table[HOOKS_REVOKE_METHOD] = {
+        params: HooksRevokeParamsSchema,
+        handle: (p: z.infer<typeof HooksRevokeParamsSchema>, call) => hooks.revoke(p, actor(call)),
+      };
+      table[HOOKS_TEST_METHOD] = {
+        params: HooksTestParamsSchema,
+        handle: (p: z.infer<typeof HooksTestParamsSchema>, call) => {
+          actor(call);
+          return hooks.test(p, call.planRunVisible);
+        },
+      };
+      table[HOOKS_DELIVERIES_RETRY_METHOD] = {
+        params: HooksDeliveriesRetryParamsSchema,
+        handle: (p: z.infer<typeof HooksDeliveriesRetryParamsSchema>, call) => {
+          actor(call);
+          return hooks.retry(p, call.planRunVisible);
+        },
+      };
+    }
   }
   if (ctx.memory) {
     const memory = ctx.memory;

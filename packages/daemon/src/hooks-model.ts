@@ -9,8 +9,16 @@
  * arguments or environment or an `http` handler's address, headers or key, and from the journal
  * only ids, states, attempt numbers and fixed reason codes, which is all the journal holds.
  *
- * Nothing here writes, and nothing here can make a hook run. Constructed only with the flag on, so
- * with it off the methods are not in the table and answer as unknown methods do.
+ * The reads write nothing and can make no hook run. Constructed only with the flag on, so with it
+ * off the methods are not in the table and answer as unknown methods do.
+ *
+ * The owner's acts (#1944, protocol 2.132-2.134) are here too, present only when the daemon gives
+ * `acts` (never on `--read-only`): `trust` and `revoke` through `trustHookAs` and `revokeHookAs`
+ * (owner-only `hooks.trust`, audited by reference and digests, never trusting more than was
+ * reviewed), `test` through `testHook` (`@orrery/engine`: the delivery's own launch checks, runner
+ * and containment, nothing recorded or applied), and `retry`, which reopens a `failed` delivery in
+ * the journal under its own id. `deliveries` is a read, filtered by the caller's run visibility
+ * exactly as a last outcome is. Each act that changes something says `changed`.
  */
 import {
   daemonHooks,
@@ -21,8 +29,21 @@ import {
   type OrreryConfig,
   type WorkflowDefinition,
 } from "@orrery/core";
-import type { HookDelivery, HookJournal, HookTrustStore } from "@orrery/store";
+import { OrreryError } from "@orrery/core";
+import { HOOK_DELIVERY_ATTEMPTS, type HookDelivery, type HookJournal, type HookTrustStore } from "@orrery/store";
+import { testHook, type HookTestEvent, type HookTestOptions } from "@orrery/engine";
 import type {
+  HookDeliveryView,
+  HooksDeliveriesListParams,
+  HooksDeliveriesListResult,
+  HooksDeliveriesRetryParams,
+  HooksDeliveriesRetryResult,
+  HooksRevokeParams,
+  HooksRevokeResult,
+  HooksTestParams,
+  HooksTestResult,
+  HooksTrustParams,
+  HooksTrustResult,
   HookLastOutcome,
   HookTrustView,
   HookView,
@@ -31,7 +52,8 @@ import type {
   HooksListParams,
   HooksListResult,
 } from "@orrery/protocol";
-import { hookTrustContext } from "./hook-trust.js";
+import { hookTrustContext, revokeHookAs, trustHookAs, type HookTrustActs } from "./hook-trust.js";
+import type { Principal } from "./auth/principal.js";
 
 /** Tells a subscriber the hooks a client would read may have changed. */
 export interface HooksChangeSource {
@@ -46,7 +68,47 @@ export interface HooksModelOptions {
   trust: Pick<HookTrustStore, "check">;
   /** The hook journal; absent, no view has a last outcome. */
   journal?: Pick<HookJournal, "list" | "deliveries"> | undefined;
+  /**
+   * The owner's acts (#1944): absent, `trust`, `revoke`, `test` and `retry` refuse and the daemon
+   * does not list them. Never given to a `--read-only` daemon.
+   */
+  acts?: HooksActsSource | undefined;
   now?: () => string;
+}
+
+/** What the owner's acts need beyond the reads. */
+export interface HooksActsSource {
+  /** The trust store itself: `inspect` for the review, `trust` and `revoke` for the acts. */
+  readonly store: Pick<HookTrustStore, "check" | "inspect" | "trust" | "revoke">;
+  /** The journal `retry` reopens a delivery in; absent, `retry` refuses. */
+  readonly journal?: Pick<HookJournal, "list" | "deliveries" | "reopen"> | undefined;
+  /** What `hooks.test` runs with; absent, `test` refuses. */
+  readonly test?: HooksTestSource | undefined;
+}
+
+/** What `hooks.test` runs with: the daemon's own slots, identity and (later) recorded events. */
+export interface HooksTestSource extends Pick<
+  HookTestOptions,
+  "slots" | "daemon" | "secrets" | "containment" | "runner" | "rules" | "realPathOf"
+> {
+  /** The workspace root for the envelope; the configuration's, else its directory. */
+  readonly workspaceRoot?: string | undefined;
+  /** Every directory agents can write now; the configuration's roots when absent. */
+  readonly roots?: HookTestOptions["roots"] | undefined;
+  /**
+   * The lifecycle event at `seq` (`index`) of `runId`'s log and its run context, or `undefined`.
+   * Absent: a recorded event is refused `event-unavailable` (what `orrery serve` does for now).
+   */
+  readonly recorded?: ((runId: string, seq: number, index: number) => Promise<HookTestEvent | undefined>) | undefined;
+  /** Stops a test run (the daemon stopping). */
+  readonly signal?: AbortSignal | undefined;
+}
+
+/** Who acts, and where the audit line goes. */
+export interface HookActor {
+  readonly principal: Principal;
+  readonly audit: HookTrustActs["audit"];
+  readonly transport: HookTrustActs["transport"];
 }
 
 /**
@@ -60,6 +122,18 @@ export type HookRunVisibility = (runId: string) => Promise<boolean>;
 export interface HooksModel {
   list(params: HooksListParams, runVisible?: HookRunVisibility): Promise<HooksListResult>;
   get(params: HooksGetParams, runVisible?: HookRunVisibility): Promise<HooksGetResult>;
+  /** `hooks.deliveries.list` (2.134): a read, filtered by run visibility as a last outcome is. */
+  deliveries(params: HooksDeliveriesListParams, runVisible?: HookRunVisibility): Promise<HooksDeliveriesListResult>;
+  /** Whether the owner's acts are here (`HooksModelOptions.acts`). */
+  readonly acting: boolean;
+  /** `hooks.trust` (2.132): the review without `reviewed`; exactly that trust with it. */
+  trust(params: HooksTrustParams, actor: HookActor): Promise<HooksTrustResult>;
+  /** `hooks.revoke` (2.132). */
+  revoke(params: HooksRevokeParams, actor: HookActor): Promise<HooksRevokeResult>;
+  /** `hooks.test` (2.133): run once, report, apply nothing. */
+  test(params: HooksTestParams, runVisible?: HookRunVisibility): Promise<HooksTestResult>;
+  /** `hooks.deliveries.retry` (2.134): a failed delivery back to pending under its own id. */
+  retry(params: HooksDeliveriesRetryParams, runVisible?: HookRunVisibility): Promise<HooksDeliveriesRetryResult>;
   /** The seam `hooks.changed` is sent from. */
   readonly changes: HooksChangeSource;
   /** Say that the hooks may have changed: a generation activated, trust changed, a delivery moved. */
@@ -114,6 +188,67 @@ async function lastDeliveries(
     }
   }
   return last;
+}
+
+function viewOf(delivery: HookDelivery): HookDeliveryView {
+  const outcome = delivery.outcome;
+  return {
+    deliveryId: delivery.deliveryId,
+    hookRef: delivery.hook.ref,
+    hookId: delivery.hook.id,
+    event: delivery.event,
+    source: delivery.cursor.source,
+    state: delivery.state,
+    ...(delivery.reason === undefined ? {} : { reasonCode: delivery.reason }),
+    attempts: delivery.attempts,
+    ...(delivery.reopened ? { reopened: delivery.reopened } : {}),
+    ...(delivery.runId === undefined ? {} : { runId: delivery.runId }),
+    ...(delivery.stepRunId === undefined ? {} : { stepRunId: delivery.stepRunId }),
+    openedAt: delivery.openedAt,
+    updatedAt: delivery.updatedAt,
+    ...(delivery.notBefore === undefined ? {} : { notBefore: delivery.notBefore }),
+    ...(outcome?.completion === undefined ? {} : { completion: outcome.completion }),
+    ...(outcome?.exitCode === undefined ? {} : { exitCode: outcome.exitCode }),
+    ...(outcome?.durationMs === undefined ? {} : { durationMs: outcome.durationMs }),
+  };
+}
+
+function refused(reason: string, details: Record<string, string> = {}): OrreryError {
+  return new OrreryError("HOOK_REFUSED", `refused (${reason}); nothing was changed or run`, { reason, ...details });
+}
+
+/** Every delivery in `journal` the caller may see (all of them for `runVisible` absent). */
+async function visibleDeliveries(
+  journal: Pick<HookJournal, "list" | "deliveries">,
+  runVisible: HookRunVisibility | undefined,
+): Promise<HookDelivery[]> {
+  const seen = new Map<string, boolean>();
+  const out: HookDelivery[] = [];
+  for (const journalId of await journal.list()) {
+    let deliveries: HookDelivery[];
+    try {
+      deliveries = await journal.deliveries(journalId);
+    } catch {
+      continue;
+    }
+    for (const delivery of deliveries) {
+      if (runVisible) {
+        const key = delivery.runId ?? `\u0000${delivery.cursor.source}`;
+        let answer = seen.get(key);
+        if (answer === undefined) {
+          try {
+            answer = await deliveryVisible(delivery, runVisible);
+          } catch {
+            answer = false;
+          }
+          seen.set(key, answer);
+        }
+        if (!answer) continue;
+      }
+      out.push(delivery);
+    }
+  }
+  return out;
 }
 
 function outcomeOf(delivery: HookDelivery): HookLastOutcome {
@@ -174,7 +309,182 @@ export function hooksModel(options: HooksModelOptions): HooksModel {
     return out;
   }
 
+  const acts = options.acts;
+  const declared = (ref: string): { hook: DeclaredHook; config: OrreryConfig } => {
+    const { config, workflows } = options.generation();
+    const hook = declaredHooks(config, workflows).find((candidate) => candidate.ref === ref);
+    if (!hook) throw refused("not-declared", { hookRef: ref });
+    return { hook, config };
+  };
+  const acting = () => {
+    if (!acts) throw new OrreryError("NOT_SUPPORTED", "this daemon does not act on hooks");
+    return acts;
+  };
+  const changed = (at = now()) => {
+    for (const listener of [...listeners])
+      try {
+        listener({ at });
+      } catch {
+        // A subscriber's failure is its own.
+      }
+  };
+
   return {
+    acting: acts !== undefined,
+    async deliveries(params, runVisible) {
+      const asOf = now();
+      const limit = params.limit ?? 100;
+      if (!options.journal) return { deliveries: [], truncated: false, asOf };
+      // A run the caller cannot read lists nothing, as if it had no deliveries.
+      if (params.runId !== undefined && runVisible && !(await runVisible(params.runId).catch(() => false)))
+        return { deliveries: [], truncated: false, asOf };
+      const found = (await visibleDeliveries(options.journal, runVisible))
+        .filter(
+          (delivery) =>
+            (params.hookRef === undefined || delivery.hook.ref === params.hookRef) &&
+            (params.runId === undefined || delivery.runId === params.runId) &&
+            (params.state === undefined || delivery.state === params.state),
+        )
+        .sort((a, b) =>
+          a.updatedAt === b.updatedAt ? a.deliveryId.localeCompare(b.deliveryId) : a.updatedAt < b.updatedAt ? 1 : -1,
+        );
+      return { deliveries: found.slice(0, limit).map(viewOf), truncated: found.length > limit, asOf };
+    },
+    async trust(params, actor) {
+      const { store } = acting();
+      const { hook, config } = declared(params.hookRef);
+      const context = hookTrustContext(config, options.configDir);
+      if (!params.reviewed) {
+        // Step one: what trusting it would record. Trusts nothing, writes nothing.
+        const review = await store.inspect({ hook, ...context });
+        return {
+          trusted: false,
+          review: {
+            hookRef: review.ref,
+            definitionDigest: review.definitionDigest,
+            ...(review.programPath === undefined ? {} : { programPath: review.programPath }),
+            ...(review.programDigest === undefined ? {} : { programDigest: review.programDigest }),
+            ...(review.interpreterPath === undefined ? {} : { interpreterPath: review.interpreterPath }),
+          },
+          asOf: now(),
+        };
+      }
+      const reviewed = params.reviewed;
+      const record = await trustHookAs(
+        actor.principal,
+        {
+          hook,
+          ...context,
+          reviewed: {
+            ref: hook.ref,
+            definitionDigest: reviewed.definitionDigest,
+            ...(reviewed.programDigest === undefined ? {} : { programDigest: reviewed.programDigest }),
+            ...(reviewed.interpreterPath === undefined ? {} : { interpreterPath: reviewed.interpreterPath }),
+          },
+        },
+        { store: store as HookTrustStore, audit: actor.audit, transport: actor.transport },
+      );
+      const asOf = now();
+      changed(asOf);
+      return {
+        trusted: true,
+        hookRef: record.ref,
+        trustHash: record.trustHash,
+        ...(record.programDigest === undefined ? {} : { programDigest: record.programDigest }),
+        trustedAt: record.trustedAt,
+        asOf,
+      };
+    },
+    async revoke(params, actor) {
+      const { store } = acting();
+      // A hook no longer declared may still be revoked: its record is what ends.
+      const revoked = await revokeHookAs(actor.principal, params.hookRef, {
+        store: store as HookTrustStore,
+        audit: actor.audit,
+        transport: actor.transport,
+      });
+      const asOf = now();
+      if (revoked) changed(asOf);
+      return { hookRef: params.hookRef, revoked, asOf };
+    },
+    async test(params, runVisible) {
+      const { store, test } = acting();
+      if (!test) throw new OrreryError("NOT_SUPPORTED", "this daemon cannot run hook tests");
+      const { hook, config } = declared(params.hookRef);
+      let input: HookTestEvent | undefined;
+      if (params.fixture) {
+        const { event, run, step } = params.fixture;
+        // The fixture's text is the caller's own: nothing of a run's is in it to redact.
+        input = {
+          event,
+          ...(run
+            ? { run: { run, ...(step ? { step } : {}), secrets: { redactSecrets: <T>(value: T): T => value } } }
+            : {}),
+        };
+      } else if (params.recorded) {
+        const { runId, seq, index } = params.recorded;
+        // A run the caller cannot read is answered as one with no such event.
+        const visible = runVisible ? await runVisible(runId).catch(() => false) : true;
+        input = visible && test.recorded ? await test.recorded(runId, seq, index ?? 0) : undefined;
+        if (!input) throw refused("event-unavailable", { hookRef: hook.ref });
+      }
+      if (!input) throw refused("event-invalid", { hookRef: hook.ref });
+      const context = hookTrustContext(config, options.configDir);
+      const workspace = config.workspace as { root?: string | undefined };
+      const result = await testHook(hook, input, {
+        trust: store,
+        variables: context.variables,
+        roots: test.roots ?? (() => Promise.resolve(context.roots)),
+        daemon: test.daemon,
+        workspaceRoot: test.workspaceRoot ?? workspace.root ?? options.configDir,
+        slots: test.slots,
+        secrets: test.secrets,
+        signal: test.signal,
+        containment: test.containment,
+        runner: test.runner,
+        rules: test.rules,
+        realPathOf: test.realPathOf,
+      });
+      return {
+        hookRef: result.hookRef,
+        deliveryId: result.deliveryId,
+        event: result.event,
+        matched: result.matched,
+        outcome: result.outcome,
+        ...(result.decision === undefined ? {} : { decision: result.decision as HooksTestResult["decision"] }),
+        ...(result.reasonCode === undefined ? {} : { reasonCode: result.reasonCode }),
+        completion: result.completion,
+        ...(result.containment === undefined ? {} : { containment: result.containment }),
+        exitCode: result.exitCode,
+        durationMs: result.durationMs,
+        asOf: now(),
+      };
+    },
+    async retry(params, runVisible) {
+      const { journal } = acting();
+      if (!journal) throw new OrreryError("NOT_SUPPORTED", "this daemon has no hook journal");
+      const delivery = (await visibleDeliveries(journal, runVisible)).find(
+        (candidate) => candidate.deliveryId === params.deliveryId,
+      );
+      if (!delivery) throw refused("delivery-unknown", { deliveryId: params.deliveryId });
+      if (delivery.state !== "failed")
+        throw new OrreryError("REVISION_STALE", `delivery ${delivery.deliveryId} is ${delivery.state}, not failed`, {
+          deliveryId: delivery.deliveryId,
+          state: delivery.state,
+        });
+      if (delivery.attempts >= HOOK_DELIVERY_ATTEMPTS)
+        throw new OrreryError("REVISION_STALE", `delivery ${delivery.deliveryId} has no attempt left`, {
+          deliveryId: delivery.deliveryId,
+          attempts: delivery.attempts,
+        });
+      const written = await journal.reopen(delivery.journalId, delivery.deliveryId, {
+        round: (delivery.reopened ?? 0) + 1,
+        attempts: delivery.attempts,
+      });
+      const asOf = now();
+      if (written.fresh) changed(asOf);
+      return { delivery: viewOf(written.delivery), asOf };
+    },
     async list(params, runVisible) {
       const asOf = now();
       const hooks = await views(
@@ -199,12 +509,7 @@ export function hooksModel(options: HooksModelOptions): HooksModel {
       },
     },
     changed(at = now()) {
-      for (const listener of [...listeners])
-        try {
-          listener({ at });
-        } catch {
-          // A subscriber's failure is its own.
-        }
+      changed(at);
     },
   };
 }

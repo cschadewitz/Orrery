@@ -169,16 +169,20 @@ The record of every observe hook delivery (`packages/store/src/hook-journal.ts`;
   memory log, so a key of any spelling names one portable file.
 - **Changes and keys:** a delivery is opened (`pending`, or already `skipped`), started
   (`running`, attempt `n`), retried (`running` -> `pending`) and settled (`succeeded`, `failed`
-  or `skipped`). Each change has a key (`opened:<id>`, `started:<id>:<n>`, `retried:<id>:<n>`,
-  `settled:<id>`) that is unique in the journal. Proposing a key the journal holds returns that
+  or `skipped`). A `failed` delivery with an attempt left may be reopened (`failed` -> `pending`,
+  #1944, `hooks.deliveries.retry`): round `r` of the same delivery id, going on from the attempt
+  it failed on; a settle then ends that round. Each change has a key (`opened:<id>`,
+  `started:<id>:<n>`, `retried:<id>:<n>`, `settled:<id>`, and after a reopen
+  `reopened:<id>:<r>` and `settled:<id>:<r>`) that is unique in the journal. Proposing a key the journal holds returns that
   record, synced again, with `fresh: false`; an open is the same change whatever state the
   delivery has reached since, any other change only when it says the same. Different content
   under one key is `RETRY_CONFLICT`.
 - **Validity:** every change is checked against the journal's fold before it is written: one
   open per delivery, attempts numbered from 1 with none skipped and at most
   `HOOK_DELIVERY_ATTEMPTS` (5), `succeeded` only from `running`, a reason with every failure and
-  skip and only with those. A change the fold does not allow is `REVISION_STALE`. So a delivery
-  has exactly one final state, and nothing follows it. A malformed change (an unknown reason, a
+  skip and only with those, a reopen only from `failed` in the round before with an attempt left.
+  A change the fold does not allow is `REVISION_STALE`. So each round of a delivery has exactly one
+  final state, and nothing follows it but an explicit reopen. A malformed change (an unknown reason, a
   gate event, a bad id) is `INTERNAL`, refused before any I/O.
 - **What a record holds:** ids, the hook's reference and id, the event's name and cursor, the run
   and step ids, attempt numbers, fixed reason codes, and an attempt's completion, exit code and

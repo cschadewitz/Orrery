@@ -11,8 +11,23 @@
  *
  * The hook reads (#1938) are built over the same store: `hooksSource` gives `orrery serve` what the
  * daemon's `hooks.list` and `hooks.get` read, read-only like everything else here.
+ *
+ * The owner's acts (#1944, protocol 2.132-2.134) are offered beside them: `hooks.trust` and
+ * `hooks.revoke` on this same store, `hooks.deliveries.retry` on the store's hook journal, and
+ * `hooks.test` with process slots of `hooks.limits.maxConcurrent`, this host's containment and no
+ * recorded events (no run context for an envelope is served yet). The daemon keeps them only when
+ * it has `control`, never `--read-only`. Nothing here starts the dispatcher: live hook dispatch
+ * stays off in `orrery serve`.
  */
-import { featureEnabled, type OrreryConfig, type WorkflowDefinition, type Logger } from "@orrery/core";
+import {
+  featureEnabled,
+  HOOK_CONFIG_DEFAULTS,
+  type OrreryConfig,
+  type WorkflowDefinition,
+  type Logger,
+} from "@orrery/core";
+import { hookProcessSlots } from "@orrery/agents";
+import type { HookEnvelopeDaemon } from "@orrery/engine";
 import { HookTrustAttention, type HooksModel, type HooksModelOptions } from "@orrery/daemon";
 import { openHookJournal, openHookTrustStore, type HookTrustStore } from "@orrery/store";
 import { storePrivacy } from "./store-privacy.js";
@@ -38,7 +53,7 @@ export interface DaemonHookTrust {
    * The hook reads (#1938, protocol 2.130) over the active generation, this trust store and the
    * store's hook journal. `hooks.changed` is said for each generation the daemon activates.
    */
-  hooksSource(): HooksModelOptions & { onModel: (model: HooksModel) => void };
+  hooksSource(options: { daemon: HookEnvelopeDaemon }): HooksModelOptions & { onModel: (model: HooksModel) => void };
 }
 
 /** The daemon's hook trust for the store at `storeDir`, or `undefined` with the flag off. */
@@ -62,7 +77,9 @@ export function daemonHookTrust(app: ServedApp, storeDir: string): DaemonHookTru
       review();
       app.generations.onChange(review);
     },
-    hooksSource() {
+    hooksSource({ daemon }) {
+      const journal = openHookJournal(storeDir);
+      const limits = app.generations.current.snapshot.config.hooks?.limits;
       return {
         generation: () => {
           const { snapshot, workflows } = app.generations.current;
@@ -70,9 +87,19 @@ export function daemonHookTrust(app: ServedApp, storeDir: string): DaemonHookTru
         },
         configDir: app.configDir,
         trust: store,
-        journal: openHookJournal(storeDir),
+        journal,
+        acts: {
+          store,
+          journal,
+          test: {
+            slots: hookProcessSlots(limits?.maxConcurrent ?? HOOK_CONFIG_DEFAULTS.limits.maxConcurrent),
+            daemon,
+          },
+        },
         onModel: (model) => {
           app.generations.onChange(() => model.changed());
+          // A trust or revoke through the daemon (#1944) settles or raises attention items now.
+          model.changes.onChange(review);
         },
       };
     },
