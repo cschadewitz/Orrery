@@ -218,6 +218,7 @@ function signedIn(
       request.ingress.meta,
       listener,
       `credential-${check.reason}`,
+      session.id,
     );
     refuseAuth(request, 401, "AUTH_INVALID", check.reason, session.credentialId, {
       "set-cookie": clearedCookie(listener),
@@ -300,13 +301,15 @@ function signInWith(request: DashboardRequest, body: string | undefined): boolea
       ingress.meta,
       listener,
       "replaced",
+      previous.id,
     );
   const principal = check.principal;
   const { value, session } = runtime.sessions.open(
     { id: principal.id, credentialId: principal.credentialId!, expiresAt: principal.expiresAt },
     listener,
+    ingress.meta.remote,
   );
-  runtime.authorizer.dashboardSession("session.opened", principal, ingress.meta, listener);
+  runtime.authorizer.dashboardSession("session.opened", principal, ingress.meta, listener, undefined, session.id);
   sendDashboardJson(res, 200, whoAmI(request, principal, session), {
     "set-cookie": sessionCookie(listener, value, (session.expiresAt - session.createdAt) / 1000),
   });
@@ -338,6 +341,7 @@ const signOut: DashboardRoute = {
         ingress.meta,
         listener,
         "signed-out",
+        ended.id,
       );
     res.writeHead(204, { ...DASHBOARD_HEADERS, "set-cookie": clearedCookie(listener) });
     res.end();
@@ -427,6 +431,7 @@ const events: DashboardRoute = {
             meta,
             listener,
             `credential-${check.reason}`,
+            session.id,
           );
         return undefined;
       },

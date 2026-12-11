@@ -70,6 +70,7 @@ const who = (id: string, permissions: readonly Permission[] = PRESETS.viewer.per
   scope: PRESETS.viewer.scope,
 });
 const sessionOf = (principal: Principal): DashboardSession => ({
+  id: "ds_AAAAAAAAAAAAAAAA",
   principal: principal.id,
   credentialId: principal.credentialId!,
   listener: "main",

@@ -15,6 +15,7 @@
  * files) are not here; see `routes.ts`.
  */
 import { featureEnabled, OrreryError, type FeatureContext } from "@orrery/core";
+import { DASHBOARD_MAX_SESSIONS } from "@orrery/protocol";
 import { DaemonSecurityError, isLoopbackAddress } from "../auth/transport.js";
 
 /** The incubating flag everything about the dashboard is behind (packages/core/src/features.ts). */
@@ -144,6 +145,12 @@ function sessionLimits(given: Partial<DashboardSessionLimits> = {}): DashboardSe
       throw new OrreryError("CONFIG_INVALID", `dashboard session limit ${key} must be a positive whole number`);
     limits[key] = value;
   }
+  // The owner lists every session in one answer (#2017), which holds at most this many.
+  if (limits.maxSessions > DASHBOARD_MAX_SESSIONS)
+    throw new OrreryError(
+      "CONFIG_INVALID",
+      `dashboard session limit maxSessions must not exceed ${DASHBOARD_MAX_SESSIONS}`,
+    );
   if (limits.idleMs > limits.absoluteMs)
     throw new OrreryError("CONFIG_INVALID", "dashboard session limit idleMs must not exceed absoluteMs");
   return limits;

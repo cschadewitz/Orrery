@@ -818,8 +818,9 @@ export const commands: Record<string, Command> = {
   },
 
   dashboard: {
-    help: "dashboard status [--json]  Say whether a daemon in this workspace serves the dashboard, where, and in what role. Prints no credential.",
-    usage: "Turn the dashboard on with 'orrery serve --dashboard' (incubating flag 'daemon-dashboard').\n",
+    help: "dashboard status|sessions [revoke <id>] [--json]  Say whether a daemon in this workspace serves the dashboard, where, and in what role; list or revoke its browser sessions. Prints no credential.",
+    usage:
+      "Turn the dashboard on with 'orrery serve --dashboard' (incubating flag 'daemon-dashboard').\nsessions lists the open browser sessions by public id (needs config.read); sessions revoke <id> ends one (needs config.write) and leaves its credential working: revoke the credential with 'orrery auth revoke' to stop new sign-ins too.\n",
     run: (ctx) => dashboardCommand(ctx),
   },
 

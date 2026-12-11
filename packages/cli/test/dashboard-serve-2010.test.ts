@@ -212,7 +212,8 @@ describe("the dashboard preset and dashboard status", () => {
         { listener: "tailnet-ingress", url: "https://box.tail1234.ts.net/dashboard/" },
       ],
     });
-    expect(asked).toEqual(["http://127.0.0.1:9 dashboard.session"]);
+    // `dashboard.status` first (#2017); this answer is not one, so the role comes from the session read.
+    expect(asked).toEqual(["http://127.0.0.1:9 dashboard.status", "http://127.0.0.1:9 dashboard.session"]);
     // The command itself, in both forms: the file holds no credential and neither output prints one.
     lines.length = 0;
     expect(await dashboardCommand(ctx(["status"]))).toBe(0);

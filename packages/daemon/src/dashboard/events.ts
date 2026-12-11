@@ -100,6 +100,8 @@ const SYSTEM_CLOCK: WatchClock = {
 export class DashboardEventStreams {
   private readonly open = new Map<DashboardSession, number>();
   private readonly streams = new Set<EventStream>();
+  /** How to end each session's streams from outside (#2017): a revoked session's close at once. */
+  private readonly finishers = new Map<DashboardSession, Set<() => void>>();
   private readonly heartbeatMs: number;
   private readonly maxPerSession: number;
   private readonly clock: WatchClock;
@@ -140,6 +142,9 @@ export class DashboardEventStreams {
       if (left > 0) this.open.set(session, left);
       else this.open.delete(session);
       this.streams.delete(stream);
+      const finishers = this.finishers.get(session);
+      finishers?.delete(finish);
+      if (finishers?.size === 0) this.finishers.delete(session);
     };
     const stream: EventStream = { close };
     /** Close and end the response: the daemon's own decision that the stream is over. */
@@ -184,6 +189,9 @@ export class DashboardEventStreams {
     held.watch = opened.watch;
     this.open.set(session, (this.open.get(session) ?? 0) + 1);
     this.streams.add(stream);
+    const finishers = this.finishers.get(session) ?? new Set<() => void>();
+    finishers.add(finish);
+    this.finishers.set(session, finishers);
 
     sink.begin();
     write(EVENT_STREAM_OPEN);
@@ -208,6 +216,16 @@ export class DashboardEventStreams {
     };
     heartbeat = this.clock.setTimeout(everyHeartbeat, this.heartbeatMs);
     return { ok: true, stream };
+  }
+
+  /**
+   * End every stream `session` holds now, responses included, without a frame: what revoking a
+   * session does (#2017), so its streams do not wait for the next revalidation. Answers how many.
+   */
+  endSession(session: DashboardSession): number {
+    const finishers = [...(this.finishers.get(session) ?? [])];
+    for (const finish of finishers) finish();
+    return finishers.length;
   }
 
   /** How many streams `session` holds open. */
