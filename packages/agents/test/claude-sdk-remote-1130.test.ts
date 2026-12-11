@@ -29,6 +29,7 @@ import {
   openClaudeSdkSession,
   type AgentSession,
 } from "../src/index.js";
+import { alive } from "./process-alive.js";
 
 const STAND_IN = fileURLToPath(new URL("./fixtures/claude-sdk-stand-in.mjs", import.meta.url));
 
@@ -791,20 +792,4 @@ function groupAlive(pgid: number): boolean {
     }
   }
   return false;
-}
-
-/** Running, not a zombie waiting for a parent that does not reap (a container's init). */
-function alive(pid: number): boolean {
-  try {
-    process.kill(pid, 0);
-  } catch {
-    return false;
-  }
-  try {
-    const stat = readFileSync(`/proc/${pid}/stat`, "utf8");
-    return stat.slice(stat.lastIndexOf(")") + 2, stat.lastIndexOf(")") + 3) !== "Z";
-  } catch (error) {
-    // Reaped between the two checks: gone. Only a read that failed for another reason says nothing.
-    return (error as NodeJS.ErrnoException).code !== "ENOENT";
-  }
 }

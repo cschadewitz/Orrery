@@ -8,7 +8,7 @@
  * acceptance workflow sets it).
  */
 import { chmod, mkdtemp, readFile, readdir, rm, writeFile } from "node:fs/promises";
-import { readFileSync, realpathSync } from "node:fs";
+import { realpathSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -23,6 +23,7 @@ import {
   openClaudeSdkSession,
   type AgentSession,
 } from "../src/index.js";
+import { alive } from "./process-alive.js";
 
 const STAND_IN = fileURLToPath(new URL("./fixtures/claude-sdk-stand-in.mjs", import.meta.url));
 const SECRET = "native-claude-sdk-value-7a3f";
@@ -301,21 +302,5 @@ async function until(check: () => Promise<boolean>, ms = 10_000): Promise<void> 
   while (!(await check())) {
     if (Date.now() > end) throw new Error("condition not reached");
     await new Promise((r) => setTimeout(r, 25));
-  }
-}
-
-/** Running, not a zombie waiting for a parent that does not reap (a container's init). */
-function alive(pid: number): boolean {
-  try {
-    process.kill(pid, 0);
-  } catch {
-    return false;
-  }
-  try {
-    const stat = readFileSync(`/proc/${pid}/stat`, "utf8");
-    return stat.slice(stat.lastIndexOf(")") + 2, stat.lastIndexOf(")") + 3) !== "Z";
-  } catch (error) {
-    // Reaped between the two checks: gone. Only a read that failed for another reason says nothing.
-    return (error as NodeJS.ErrnoException).code !== "ENOENT";
   }
 }
