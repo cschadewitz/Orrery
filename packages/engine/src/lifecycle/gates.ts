@@ -20,9 +20,10 @@
  * (`GATE_FAILURE_CODES`) and a fixed message (`gateFailureMessage`): never a thrown error's
  * message, a schema issue's text or anything else the gate wrote, which could hold a secret. A
  * gate's `reason` is free text, so it is kept in the verdict (`decidedBy.reason`) only for a gate
- * that opted in (`Gate.retainReason`), cut to `HOOK_LIMITS.reasonChars`; a decision point that
- * records it passes it through `retainedGateReason` with the run's redaction first. `answers` are
- * the decision point's raw input, in process only, and never recorded.
+ * that opted in (`Gate.retainReason`), as the schema bounded it; a decision point that records it
+ * passes it through `retainedGateReason`, which redacts first and only then cuts to
+ * `HOOK_LIMITS.reasonChars`. `answers` are the decision point's raw input, in process only, and
+ * never recorded.
  *
  * Plugins' gates (`plugin-lifecycle.ts`) and the hook dispatcher (#1937, #1939-#1941) are gates
  * of this kind; the dispatcher folds its hooks' answers with `strictest()` and answers with that.
@@ -146,7 +147,8 @@ export interface GateVerdict<E extends HookGateEvent, C extends HookEventDecisio
   /**
    * The gate whose answer or failure last raised the decision, when one changed it. `failure` is
    * the failure's code when it failed; `reason` is the gate's own reason, present only when the
-   * gate opted in (`retainReason`), cut to `HOOK_LIMITS.reasonChars` and not yet redacted.
+   * gate opted in (`retainReason`), as the schema bounded it and not yet redacted; it is cut to
+   * `HOOK_LIMITS.reasonChars` only after redaction, when it is recorded.
    */
   readonly decidedBy?: {
     readonly gateId: string;
@@ -218,8 +220,7 @@ export async function runGates<E extends HookGateEvent, C extends HookEventDecis
   };
   const accept = (gate: Gate<E>, to: HookEventDecision<E>, reason: string | undefined) => {
     const next = strictest(name, decision, to);
-    const kept =
-      gate.retainReason === true && reason !== undefined ? reason.slice(0, HOOK_LIMITS.reasonChars) : undefined;
+    const kept = gate.retainReason === true ? reason : undefined;
     if (next !== decision)
       decidedBy = { gateId: gate.id, failed: false, ...(kept === undefined ? {} : { reason: kept }) };
     decision = next;
