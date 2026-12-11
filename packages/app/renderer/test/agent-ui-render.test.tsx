@@ -31,6 +31,8 @@ import { fileURLToPath } from "node:url";
 import { THEMES } from "@orrery/design";
 import {
   UI_LIMITS,
+  uiDrawnRows,
+  uiNodeDrawnRows,
   uiNodes,
   validateUiSpec,
   type UiBindingResult,
@@ -1247,12 +1249,40 @@ describe("render load", () => {
   };
   const RUN_FIELDS = ["run", "status", "workflowId", "waitingOn", "startedAt", "durationMs", "agentId", "errorCode"];
 
-  /** A random valid spec at the limits: `nodes` nodes, as deep as the limit, strings as long as allowed. */
+  /** One of each bound kind, as the generator ends every spec with them. */
+  const closing = (id: string): Record<string, unknown>[] => [
+    { id, kind: "stat", label: "A", value: { data: "slots", field: "inUse" } },
+    { id, kind: "status-counts", data: "week" },
+    { id, kind: "bar-list", data: "byWorkflow", label: { field: "workflowId" }, value: { field: "count" } },
+    { id, kind: "table", data: "runs", columns: [{ field: "run", label: "Run" }] },
+    { id, kind: "list", data: "agents", primary: { field: "agent" } },
+  ];
+  /** The rows the render budget (#1975) counts for one generated node. */
+  const draws = (made: Record<string, unknown>): number => uiNodeDrawnRows(made as unknown as UiNode, DATA);
+
+  /**
+   * A random valid spec at the limits: `nodes` nodes, as deep as the limit, strings as long as allowed, and as many
+   * drawn rows as the render budget allows. The dice spend `UI_LIMITS.drawnRows`; a leaf that would take the view past
+   * what the nodes still to come need (one row each, as stats, and the closing five) is a stat instead.
+   */
   function generate(next: () => number, nodes: number): unknown {
     let made = 0;
     let notes = 0;
+    let rows = closing("closing").reduce((sum, one) => sum + draws(one), 0);
     const label = (): string => "L".repeat(1 + Math.floor(next() * UI_LIMITS.labelChars));
     const leaf = (): Record<string, unknown> => {
+      const rolled = roll();
+      const cost = draws(rolled);
+      /* The generator finishes the containers it is in, so a few more leaves than `nodes` can follow. */
+      const kept = Math.max(nodes - made, 0) + UI_LIMITS.depth + 1;
+      if (rows + cost + kept <= UI_LIMITS.drawnRows) {
+        rows += cost;
+        return rolled;
+      }
+      rows += 1;
+      return { id: rolled["id"], kind: "stat", label: label(), value: { data: "runs", field: "$count" } };
+    };
+    const roll = (): Record<string, unknown> => {
       const id = `n${(made += 1)}`;
       switch (Math.floor(next() * 6)) {
         case 0:
@@ -1316,24 +1346,14 @@ describe("render load", () => {
     const children = root["children"] as unknown[];
     while (made < nodes) children.push(container(2));
     /* One of each bound kind at the root, so every binding is used whatever the dice said. */
-    for (const kind of [0, 1, 2, 3, 4]) {
-      const id = `n${(made += 1)}`;
-      children.push(
-        [
-          { id, kind: "stat", label: "A", value: { data: "slots", field: "inUse" } },
-          { id, kind: "status-counts", data: "week" },
-          { id, kind: "bar-list", data: "byWorkflow", label: { field: "workflowId" }, value: { field: "count" } },
-          { id, kind: "table", data: "runs", columns: [{ field: "run", label: "Run" }] },
-          { id, kind: "list", data: "agents", primary: { field: "agent" } },
-        ][kind],
-      );
-    }
+    for (const kind of [0, 1, 2, 3, 4]) children.push(closing(`n${(made += 1)}`)[kind]);
     return { spec: { major: 1, minor: 0 }, title: "Generated", data: DATA, root };
   }
 
   it("draws random valid specs at the limits, each inside a time budget", () => {
     const next = random(1970);
     let largest = 0;
+    let fullest = 0;
     for (let round = 0; round < 12; round++) {
       /* The generator finishes the container it is in, so it is asked for a few fewer than the limit. */
       const spec = generate(next, 40 + Math.floor(next() * (UI_LIMITS.nodes - 60)));
@@ -1342,6 +1362,7 @@ describe("render load", () => {
         throw new Error(`the generator made an invalid spec: ${JSON.stringify(validation.issues.slice(0, 3))}`);
       const count = [...uiNodes(validation.spec)].length;
       largest = Math.max(largest, count);
+      fullest = Math.max(fullest, uiDrawnRows(validation.spec));
       const data = sampled(spec, 20);
       const started = performance.now();
       const markup = renderToStaticMarkup(view(spec, data));
@@ -1350,6 +1371,9 @@ describe("render load", () => {
       expect(markup).not.toContain("data-placeholder");
     }
     expect(largest).toBeGreaterThan(UI_LIMITS.nodes / 2);
+    /* The render budget is one of the limits these specs sit at. */
+    expect(fullest).toBeGreaterThan(UI_LIMITS.drawnRows * 0.9);
+    expect(fullest).toBeLessThanOrEqual(UI_LIMITS.drawnRows);
     expect(errors).not.toHaveBeenCalled();
   });
 
