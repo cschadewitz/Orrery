@@ -6,6 +6,7 @@
  * derivations that need `node:crypto` are `address.ts`, exported from the package root only.
  */
 export * from "./ids.js";
+export * from "./time.js";
 export * from "./scope.js";
 export * from "./participant.js";
 export * from "./limits.js";

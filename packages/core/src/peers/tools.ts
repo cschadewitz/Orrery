@@ -36,7 +36,8 @@ export const PeersListArgsSchema = z
 export const PeerSendArgsSchema = z
   .object({
     to: z.array(PeerParticipantIdSchema).min(1).max(PEER_LIMIT_CEILINGS.maxFanOut),
-    body: z.string().min(1),
+    /** Characters, bounded at the byte ceiling (a character is at least one byte); the service checks bytes. */
+    body: z.string().min(1).max(PEER_LIMIT_CEILINGS.maxBodyBytes),
     kind: PeerMessageKindSchema.optional(),
     in_reply_to: PeerMessageIdSchema.optional(),
     thread_id: PeerMessageIdSchema.optional(),
@@ -44,7 +45,7 @@ export const PeerSendArgsSchema = z
     /** Ask for delivery into the recipient's running turn where it opted in (#1854). */
     steer: z.boolean().optional(),
     artifact_refs: z.array(z.string().min(1).max(200)).max(PEER_LIMIT_CEILINGS.maxArtifactRefs).optional(),
-    /** Absent: derived from participant, generation and tool-call id, so a repeated call cannot double-send. */
+    /** Absent: derived from participant, generation, turn and tool-call id, so a repeated call cannot double-send. */
     idempotency_key: PeerIdempotencyKeySchema.optional(),
   })
   .strict();
