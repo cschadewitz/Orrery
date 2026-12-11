@@ -9,7 +9,9 @@
  *   `model`, `effort` or `stop-task`. Never `permission-mode` and never the MCP kinds: those stay
  *   with a person in the app, so the schema here does not carry them. A message that could not be
  *   delivered is an answer (`applied: false`, `delivery.outcome: "not-deliverable"` with the
- *   reason), not an error; a control the route refused while applying it is an error.
+ *   reason), not an error; a control the route refused while applying it is an error. A grant
+ *   changed after the control was dispatched answers the auth error with
+ *   `details: { dispatched: true, outcome: "unknown" }`: the control may have taken effect.
  *
  * Both check the operator target, then call the guarded run methods as the caller, so the caller's
  * current grant and its sight of the exact run decide, as for every operator method. `delivery`

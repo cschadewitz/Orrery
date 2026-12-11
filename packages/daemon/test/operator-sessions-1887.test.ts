@@ -42,7 +42,13 @@ import {
   type ScriptedCoordinatorStep,
 } from "@orrery/testing";
 import { ControlModel, ReadModel, startDaemon } from "@orrery/daemon";
-import { CredentialStore, MemoryAuditSink, OwnershipStore, orchestratorResolver } from "../src/auth/index.js";
+import {
+  CredentialStore,
+  MemoryAuditSink,
+  OwnershipStore,
+  orchestratorResolver,
+  type Principal,
+} from "../src/auth/index.js";
 import { CoordinatorGateway } from "../src/coordinator/index.js";
 
 const WORKFLOWS = [
@@ -99,6 +105,8 @@ async function setup(opts: { kinds?: LiveSessionControl["kind"][] } = {}) {
   let endTurn: () => void = () => undefined;
   let started: () => void = () => undefined;
   let turnStarted = new Promise<void>((r) => (started = r));
+  /** Called inside the stand-in route's asynchronous diagnostics read and its apply. */
+  const hooks: { onDiagnostics?: () => void; onApply?: () => void } = {};
   const factory = async (o: { agent: { id: string }; host: { id: string }; cwd: string }): Promise<AgentSession> => ({
     id: "sess_codex",
     agentId: o.agent.id,
@@ -118,9 +126,13 @@ async function setup(opts: { kinds?: LiveSessionControl["kind"][] } = {}) {
     close: async () => {},
     liveControls: {
       kinds: opts.kinds ?? ["model", "effort", "steer"],
-      diagnostics: async () => DIAGNOSTICS,
+      diagnostics: async () => {
+        hooks.onDiagnostics?.();
+        return DIAGNOSTICS;
+      },
       apply: async (control: LiveSessionControl) => {
         applied.push(control);
+        hooks.onApply?.();
         if (control.kind === "steer") return steerAnswer;
         return { record: `${control.kind} switched from the next turn` };
       },
@@ -220,6 +232,9 @@ async function setup(opts: { kinds?: LiveSessionControl["kind"][] } = {}) {
     call,
     target,
     tokens: { owner: owner.token, viewer: viewer.token, client: client.token },
+    credentials,
+    ownerCredentialId: owner.credential.id,
+    hooks,
     applied,
     audit,
     journal,
@@ -430,6 +445,79 @@ describe("operator.liveSession and operator.controlSession (#1887)", () => {
       error: { code: "RUN_STATE" },
     });
     expect(s.applied).toEqual([]);
+  });
+});
+
+describe("a grant changed while operator.controlSession runs (#1887)", () => {
+  /**
+   * Replaces the owner's credential, from the next check on, with what `change` makes of it: a
+   * synthetic grant change at an exact point of the call (the stand-in route's diagnostics read or
+   * its apply), with the credential otherwise as issued.
+   */
+  const grantChange = (s: Awaited<ReturnType<typeof setup>>, change: (p: Principal) => Principal) => {
+    const original = s.credentials.current.bind(s.credentials);
+    let changed = false;
+    vi.spyOn(s.credentials, "current").mockImplementation((id) => {
+      const check = original(id);
+      return changed && check.ok && id === s.ownerCredentialId
+        ? { ok: true, principal: change(check.principal) }
+        : check;
+    });
+    return () => (changed = true);
+  };
+  /** Still sees the run (`work`), but no longer the same resource scope. */
+  const narrowedScope = (p: Principal): Principal => ({ ...p, scope: { workflows: ["work"], runs: "all" } });
+  const withoutRead = (p: Principal): Principal => ({
+    ...p,
+    permissions: new Set([...p.permissions].filter((x) => x !== "runs.read")),
+  });
+
+  for (const [label, change] of [
+    ["resource scope", narrowedScope],
+    ["permissions", withoutRead],
+  ] as const)
+    it(`refuses before dispatch when the ${label} changed during the live-session read`, async () => {
+      const s = await setup();
+      const { runId, stepRunId } = await s.running();
+      s.hooks.onDiagnostics = grantChange(s, change);
+      const refused = await s.call("operator.controlSession", { target: s.target, runId, stepRunId, text: "hi" });
+      expect(refused).toMatchObject({ ok: false, error: { code: "AUTH_FORBIDDEN" } });
+      // A refusal before dispatch: nothing says it was sent, and nothing was.
+      expect(JSON.stringify(refused.error)).not.toContain("dispatched");
+      expect(s.applied).toEqual([]);
+      expect(await s.controlled(runId)).toEqual([]);
+    });
+
+  it("says the control was dispatched when the grant changed after it reached the session", async () => {
+    const s = await setup();
+    const { runId, stepRunId } = await s.running();
+    s.hooks.onApply = grantChange(s, narrowedScope);
+    const after = await s.call("operator.controlSession", { target: s.target, runId, stepRunId, text: "use staging" });
+    expect(after).toMatchObject({
+      ok: false,
+      error: { code: "AUTH_FORBIDDEN", details: { dispatched: true, outcome: "unknown" } },
+    });
+    expect(after.error!.message).toContain("may have taken effect");
+    // The result (record, delivery) is withheld; the steer did happen and the run's log says so.
+    expect(JSON.stringify(after)).not.toContain("guidance sent into the running turn");
+    expect(s.applied.map((c) => c.kind)).toEqual(["steer"]);
+    expect((await s.controlled(runId)).map((e) => e.payload)).toEqual([
+      expect.objectContaining({ control: "steer", actor: { principalId: "casey" }, route: "operator" }),
+    ]);
+  });
+
+  it("says the control was dispatched when the credential was revoked while it applied", async () => {
+    const s = await setup();
+    const { runId, stepRunId } = await s.running();
+    s.hooks.onApply = () => void s.credentials.revoke(s.ownerCredentialId);
+    const after = await s.call("operator.controlSession", {
+      target: s.target,
+      runId,
+      stepRunId,
+      control: { kind: "model", model: "gpt-5" },
+    });
+    expect(after).toMatchObject({ ok: false, error: { code: "AUTH_INVALID", details: { dispatched: true } } });
+    expect(s.applied).toEqual([{ kind: "model", model: "gpt-5" }]);
   });
 });
 

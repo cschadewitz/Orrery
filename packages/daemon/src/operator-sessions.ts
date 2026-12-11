@@ -12,6 +12,11 @@
  * reason and what does work instead; a steer is `steered` only when the route confirmed it; a
  * route that did not say is `unknown`. The run's log records the control with the approver (the
  * verified actor) and the route, never the words (engine `LiveSessions`).
+ *
+ * Authority: the guarded run methods run with the scope and permissions the call was bound with;
+ * a grant changed before dispatch (say, during the live-session read) is refused there, before the
+ * session is touched. A grant changed after dispatch withholds the result with `details.dispatched`
+ * (`dispatchedThenRefused`): the control may have reached the session, so it is not a refusal.
  */
 import { featureEnabled, OrreryError } from "@orrery/core";
 import {
@@ -23,11 +28,31 @@ import {
   RunsLiveSessionResultSchema,
   type LiveSessionControlParam,
   type OperatorTarget,
+  isProtocolFault,
+  ProtocolFault,
   type SessionNotDeliverable,
 } from "@orrery/protocol";
 import type { MethodContext, MethodTable } from "./methods.js";
 import { bindPrincipal, principalOf } from "./auth/guard.js";
-import { authRequired } from "./auth/errors.js";
+import { authRequired, type AuthFailureCode } from "./auth/errors.js";
+
+const AUTHORITY_CODES: ReadonlySet<string> = new Set<AuthFailureCode>([
+  "AUTH_REQUIRED",
+  "AUTH_INVALID",
+  "AUTH_FORBIDDEN",
+]);
+
+/**
+ * The caller's authority changed after its control was handed to the session: the outcome is
+ * withheld, and the answer says the control was dispatched and may have taken effect, so it
+ * cannot be read as "nothing happened" (a refusal before dispatch is the plain auth error).
+ */
+export const dispatchedThenRefused = (code: AuthFailureCode): ProtocolFault =>
+  new ProtocolFault(
+    code,
+    "the control was dispatched to the step's session before the caller's authority changed; it may have taken effect, and its outcome is withheld",
+    { dispatched: true, outcome: "unknown" },
+  );
 
 export function createOperatorSessionMethods(ctx: MethodContext): MethodTable {
   const composition = ctx.operatorMutations;
@@ -116,7 +141,15 @@ export function createOperatorSessionMethods(ctx: MethodContext): MethodTable {
           bindPrincipal({ ...call, liveControlRoute: route }, binding.principal, binding.meta),
         ),
       );
-      await composition.current(invocation, "operator.controlSession");
+      // The control has been dispatched. A grant changed while it ran withholds its result, but
+      // must not read as a refusal: the steer or setting may already have reached the session.
+      try {
+        await composition.current(invocation, "operator.controlSession");
+      } catch (error) {
+        if (isProtocolFault(error) && AUTHORITY_CODES.has(error.code))
+          throw dispatchedThenRefused(error.code as AuthFailureCode);
+        throw error;
+      }
       return OperatorControlSessionResultSchema.parse({
         runId: params.runId,
         stepRunId: params.stepRunId,
