@@ -60,6 +60,9 @@ const wide = (id: string, labelChars: number): Json => ({
   columns: RUN_FIELDS.slice(0, UI_LIMITS.columns).map((field) => ({ field, label: "L".repeat(labelChars) })),
 });
 
+/** Rows each table of the byte-limit specs draws: a hundred such tables are within the render budget. */
+const BYTES_ROWS = Math.floor(UI_LIMITS.drawnRows / 100);
+
 /** The longest strings and widest table a spec may hold, each exactly at its limit. */
 function strings(): Json {
   return {
@@ -103,12 +106,16 @@ function strings(): Json {
   };
 }
 
-/** Wide tables until the spec is the largest that fits (`over: false`) or the first that does not. */
+/**
+ * Wide tables until the spec is the largest that fits (`over: false`) or the first that does not.
+ * The binding asks for few rows, so that many tables stay within the render budget
+ * (`UI_LIMITS.drawnRows`, #1975) and bytes are the only limit in play.
+ */
 function bytes(over: boolean): Json {
   const build = (tables: number, pad: number): Json =>
     view(
       over ? "One table too many" : "As large as a spec gets",
-      { runs: { source: "runs.list" } },
+      { runs: { source: "runs.list", limit: BYTES_ROWS } },
       {
         id: "root",
         kind: "stack",

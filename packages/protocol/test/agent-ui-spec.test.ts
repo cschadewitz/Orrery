@@ -47,6 +47,10 @@ interface Manifest {
     placeholderCodes?: string[];
   }[];
   data: { file: string; spec: string; conforms: boolean }[];
+  /** Canned `ui.feedback.list` results (#1972); checked in agent-ui-feedback.test.ts. */
+  feedback: { file: string }[];
+  /** Hostile specs (#1975); checked in agent-ui-hostile-1975.test.ts. */
+  hostile: { file: string }[];
 }
 const manifest = read("manifest.json") as Manifest;
 
@@ -70,6 +74,8 @@ describe("the agent-ui-v1 fixtures", () => {
       ...manifest.limits,
       ...manifest.newer,
       ...manifest.data,
+      ...manifest.feedback,
+      ...manifest.hostile,
     ].map((entry) => entry.file);
     const onDisk = filesUnder("").filter((file) => file.endsWith(".json") && file !== "manifest.json");
     expect([...listed].sort()).toEqual(onDisk.sort());
@@ -136,6 +142,7 @@ describe("the limits", () => {
       bindings: 16,
       columns: 8,
       rows: 100,
+      drawnRows: 1000,
       titleChars: 80,
       summaryChars: 200,
       labelChars: 80,

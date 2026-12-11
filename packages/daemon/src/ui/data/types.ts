@@ -1,5 +1,5 @@
 /**
- * Agent-designed UI, the data half (#1968, incubating flag `agent-ui`; ADR 0014): what a data
+ * Agent-designed UI, the data half (#1968, incubating flag `agent-ui`; ADR 0016): what a data
  * source's resolver is given and what it answers.
  *
  * A resolver never reads a store or a read model. The only way it reaches data is `invoke`: a

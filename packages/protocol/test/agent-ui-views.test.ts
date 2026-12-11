@@ -13,6 +13,8 @@ import {
   UI_DATA_METHODS,
   UI_CHANGED,
   UI_EXAMPLE_SPEC,
+  UI_FEEDBACK_READ_METHODS,
+  UI_FEEDBACK_WRITE_METHODS,
   UI_METHODS,
   UI_READ_METHODS,
   UI_VIEW_QUOTAS,
@@ -39,11 +41,18 @@ const accepts = (schema: { safeParse(value: unknown): { success: boolean } }, va
   schema.safeParse(value).success;
 
 describe("the view methods", () => {
-  it("are ten ui methods at 2.141, four reads and six writes, with the data query of 2.142 beside them", () => {
-    expect(PROTOCOL_VERSION).toEqual({ major: 2, minor: 142 });
+  it("are ten ui methods at 2.141, with the data query of 2.142 and the feedback methods of 2.143 beside them", () => {
+    expect(PROTOCOL_VERSION).toEqual({ major: 2, minor: 145 });
     expect(UI_VIEW_READ_METHODS).toEqual(["ui.views.list", "ui.views.get"]);
     expect(UI_DATA_METHODS).toEqual(["ui.data.query"]);
-    expect(UI_READ_METHODS).toEqual([...UI_CATALOG_METHODS, ...UI_VIEW_READ_METHODS, ...UI_DATA_METHODS]);
+    expect(UI_FEEDBACK_READ_METHODS).toEqual(["ui.feedback.list"]);
+    expect(UI_FEEDBACK_WRITE_METHODS).toEqual(["ui.feedback.add", "ui.feedback.resolve"]);
+    expect(UI_READ_METHODS).toEqual([
+      ...UI_CATALOG_METHODS,
+      ...UI_VIEW_READ_METHODS,
+      ...UI_DATA_METHODS,
+      ...UI_FEEDBACK_READ_METHODS,
+    ]);
     expect(UI_WRITE_METHODS).toEqual([
       "ui.views.save",
       "ui.views.activate",
@@ -51,9 +60,11 @@ describe("the view methods", () => {
       "ui.views.unpin",
       "ui.views.rename",
       "ui.views.delete",
+      "ui.feedback.add",
+      "ui.feedback.resolve",
     ]);
     expect(UI_METHODS).toEqual([...UI_READ_METHODS, ...UI_WRITE_METHODS]);
-    expect(new Set(UI_METHODS).size).toBe(11);
+    expect(new Set(UI_METHODS).size).toBe(14);
     // None is in the list a client from before 2.37 is given.
     expect(legacyOperations([...UI_METHODS])).toEqual([]);
     for (const method of UI_METHODS) expect(DISCOVERY_ADDED_AFTER_2_36).toContain(method);
@@ -144,8 +155,25 @@ describe("the view methods", () => {
   });
 
   it("bound what a person keeps, and name every refusal", () => {
-    expect(UI_VIEW_QUOTAS).toEqual({ views: 100, drafts: 20, revisions: 50, draftDays: 14, noteChars: 500 });
-    expect(UI_VIEW_REFUSALS).toEqual(["missing", "spec", "revision-stale", "revision-missing", "quota", "unchanged"]);
+    expect(UI_VIEW_QUOTAS).toEqual({
+      views: 100,
+      drafts: 20,
+      revisions: 50,
+      draftDays: 14,
+      noteChars: 500,
+      feedbackChars: 1000,
+      feedback: 200,
+      addresses: 50,
+    });
+    expect(UI_VIEW_REFUSALS).toEqual([
+      "missing",
+      "spec",
+      "revision-stale",
+      "revision-missing",
+      "quota",
+      "unchanged",
+      "feedback-missing",
+    ]);
   });
 });
 

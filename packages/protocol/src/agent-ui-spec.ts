@@ -1,6 +1,6 @@
 /**
  * Agent-designed UI: view spec v1 and its validator (#1965, protocol 2.140; incubating flag
- * `agent-ui`, ADR 0014).
+ * `agent-ui`, ADR 0016).
  *
  * A view spec is one JSON object: `spec` (its version), `title`, an optional `summary`, `data`
  * (binding id to `{ source, params?, limit? }`) and `root`, a tree of nodes. A node is
@@ -214,6 +214,8 @@ export const UI_SPEC_ISSUE_CODES = [
   "too-many-nodes",
   "too-many-bindings",
   "too-many-notes",
+  /** More rows than `UI_LIMITS.drawnRows` over all the components that draw data. */
+  "too-many-rows",
   /** A `spec.major` this build does not read, or a `spec.minor` newer than it writes. */
   "spec-version",
   /** A value of the wrong type, a missing key, a value outside its enumeration or range. */
@@ -253,17 +255,38 @@ export const UI_SPEC_ISSUE_CODES = [
   "emoji",
   "sentence-case",
 ] as const;
+/** The codes this build's validator writes: closed, so a switch over them is exhaustive. */
 export const UiSpecIssueCodeSchema = z.enum(UI_SPEC_ISSUE_CODES);
 export type UiSpecIssueCode = z.infer<typeof UiSpecIssueCodeSchema>;
 
+/** What an issue code looks like, known or not: a lower-case word with hyphens. */
+export const UI_SPEC_ISSUE_CODE_PATTERN = /^[a-z][a-z0-9-]{0,39}$/;
+
+/**
+ * An issue as a reader takes it from the wire. While the feature incubates `code` is open on
+ * purpose (#1975): a later minor may add a code, and a reader that held the list closed would
+ * refuse the whole answer for one word it does not know. A reader keeps such an issue, with
+ * its path and message, as a generic one (`uiSpecIssueCode` answers `undefined` for it). The
+ * validator itself only ever writes a code from `UI_SPEC_ISSUE_CODES` (`UiSpecIssue`).
+ */
 export const UiSpecIssueSchema = z.object({
   /** Where: `root.children[2].columns[0].as`, `data.active.params.status`, or empty for the whole spec. */
   path: z.string().max(400),
-  code: UiSpecIssueCodeSchema,
+  code: z.string().regex(UI_SPEC_ISSUE_CODE_PATTERN, "an issue code: a lower-case word with hyphens"),
   /** One plain sentence. Anything echoed from the spec is cut and made inert first. */
   message: z.string().max(400),
 });
-export type UiSpecIssue = z.infer<typeof UiSpecIssueSchema>;
+/** An issue read from the wire: its code may be one this build does not know. */
+export type UiSpecIssueRead = z.infer<typeof UiSpecIssueSchema>;
+/** An issue as this build's validator writes it: its code is one of `UI_SPEC_ISSUE_CODES`. */
+export interface UiSpecIssue extends UiSpecIssueRead {
+  code: UiSpecIssueCode;
+}
+
+/** `code` as one of this build's codes, or `undefined` for a code a newer build wrote. */
+export function uiSpecIssueCode(code: string): UiSpecIssueCode | undefined {
+  return (UI_SPEC_ISSUE_CODES as readonly string[]).includes(code) ? (code as UiSpecIssueCode) : undefined;
+}
 
 export type UiSpecValidation =
   { ok: true; spec: UiViewSpec; warnings: UiSpecIssue[] } | { ok: false; issues: UiSpecIssue[] };
@@ -685,6 +708,58 @@ function checkNode(node: KnownNode, path: string, checks: DataChecks): void {
   }
 }
 
+/**
+ * The most rows `node` can draw from the bindings in `data`: what the render budget
+ * (`UI_LIMITS.drawnRows`) sums. A `table` or `list` draws its binding's `limit`, or the
+ * source's default when it names none; a `bar-list` or `status-counts` the most groups the
+ * source answers; a `key-value` its pairs; a `stat` one. Of spec 1.1 (#1976), a `timeline`
+ * draws a row a bucket, and a `workflow-graph` or `dependency-graph` draws its nodes and its
+ * edges, counted like a table's rows; a step overlay marks nodes already counted. Layout, prose
+ * and a `$placeholder` draw none. A binding whose source this build does not know (a newer minor) counts as the
+ * most any source may answer. A renderer caps what it draws for a node at this number, so a
+ * daemon that answers more rows than the spec asked for cannot spend more than the budget.
+ */
+export function uiNodeDrawnRows(node: UiNode, data: UiViewSpec["data"]): number {
+  const binding = (id: string): UiBinding | undefined => (Object.hasOwn(data, id) ? data[id] : undefined);
+  /** The rows one `rows` binding may answer: its `limit`, or the source's default, never past the source's most. */
+  const rowsOf = (id: string): number => {
+    const bound = binding(id);
+    if (!bound) return 0;
+    const rows = uiDataSource(bound.source)?.shapes.rows;
+    const max = rows?.max ?? UI_LIMITS.rows;
+    return Math.min(bound.limit ?? rows?.default ?? max, max);
+  };
+  switch (node.kind) {
+    case "table":
+    case "list":
+    case "timeline":
+      return rowsOf(node.data);
+    case "workflow-graph":
+      return rowsOf(node.nodes) + rowsOf(node.edges);
+    case "dependency-graph":
+      return rowsOf(node.items) + rowsOf(node.edges);
+    case "bar-list":
+    case "status-counts": {
+      const bound = binding(node.data);
+      if (!bound) return 0;
+      return Math.min(uiDataSource(bound.source)?.shapes.groups?.max ?? UI_LIMITS.groups, UI_LIMITS.groups);
+    }
+    case "key-value":
+      return node.pairs.length;
+    case "stat":
+      return 1;
+    default:
+      return 0;
+  }
+}
+
+/** The rows a whole view can draw: `uiNodeDrawnRows` over every node. At most `UI_LIMITS.drawnRows` in a valid spec. */
+export function uiDrawnRows(spec: Pick<UiViewSpec, "root" | "data">): number {
+  let rows = 0;
+  for (const { node } of uiNodes(spec)) rows += uiNodeDrawnRows(node, spec.data);
+  return rows;
+}
+
 /** Every node of a spec with its path, parents first. */
 export function* uiNodes(spec: Pick<UiViewSpec, "root">): Generator<{ node: UiNode; path: string; depth: number }> {
   const stack: { node: UiNode; path: string; depth: number }[] = [{ node: spec.root, path: "root", depth: 1 }];
@@ -707,6 +782,7 @@ function checkTree(spec: UiViewSpec, bound: Map<string, Bound>, issues: Issues):
   let notes = 0;
   let graphs = 0;
   let placeholders = 0;
+  let drawn = 0;
   const walk = (node: UiNode, path: string, grids: number): void => {
     if (seen.has(node.id))
       issues.add(`${path}.id`, "duplicate-id", `the id ${show(node.id)} is used by an earlier node`);
@@ -736,9 +812,16 @@ function checkTree(spec: UiViewSpec, bound: Map<string, Bound>, issues: Issues):
     if (node.kind === "grid" && inGrids > UI_LIMITS.gridNesting)
       issues.add(path, "grid-nesting", `a grid may hold a grid, and no deeper than ${UI_LIMITS.gridNesting}`);
     checkNode(node, path, checks);
+    drawn += uiNodeDrawnRows(node, spec.data);
     if ("children" in node) node.children.forEach((child, index) => walk(child, `${path}.children[${index}]`, inGrids));
   };
   walk(spec.root, "root", 0);
+  if (drawn > UI_LIMITS.drawnRows)
+    issues.add(
+      "root",
+      "too-many-rows",
+      `a view draws at most ${UI_LIMITS.drawnRows} rows over all its components, and this one may draw ${drawn}; give its bindings a lower limit or use fewer tables and lists`,
+    );
   // A node this build cannot read may be what uses a binding, so nothing can be called unused.
   if (placeholders > 0) return;
   for (const [id, binding] of bound)

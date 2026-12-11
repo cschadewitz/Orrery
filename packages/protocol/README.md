@@ -5,7 +5,7 @@ both ends validate at the boundary and the TypeScript types fall out of them. It
 `@orrery/core` for the domain types and on nothing else — a client that depends only on this
 package cannot reach the engine, the stores or the transports (ADR 0008).
 
-Everything below is exported from the package root. Current main speaks protocol **2.142**
+Everything below is exported from the package root. Current main speaks protocol **2.145**
 (`PROTOCOL_VERSION` in [`version.ts`](src/version.ts), which also holds the history of every
 minor), store epoch `operator-journals-v4`.
 Protocol 2.0 requires coordinated client/daemon upgrade: old closed capability/event
@@ -41,9 +41,14 @@ current handshake version. See [release history](../../CHANGELOG.md).
 | 2.75 | the configuration branch's 2.30–2.41 block landing on main. No message changes |
 | 2.76 | the rename to Orrery: `orreryVersion` on `hello` and `operator.discover`, with the names from before the rename still sent and read until 0.10 |
 | 2.77 | the `RETRY_EXPIRED` error code for a compacted idempotency key (#399) |
-| 2.140 | agent-designed UI, behind the `agent-ui` flag, numbered in its own block (2.140–2.149, #1963): view spec v1 with its component and data-source catalogs, `ui.catalog`, `ui.views.validate` and the permission `ui.read` (2.140, #1965); a person's own views, `ui.views.list`, `get`, `save`, `activate`, `pin`, `unpin`, `rename` and `delete`, the notification `ui.changed` and the permission `ui.write` (2.141, #1967); `ui.data.query`, a view's data read as its viewer, and the error code `UI_RATE_LIMITED` (2.142, #1968) |
+| 2.78 | `runs.admit` `expectedGitRefObject`, listed in `hello.admitFields` (#1852); from the feedback-triggers block, landing after 2.83 |
+| 2.79–2.82 | reserved for the feedback-triggers workstream, which may land after 2.83 |
+| 2.83 | the coordinator, behind the `coordinator` flag: the `coordinator.threads.*`, `coordinator.send`, `coordinator.cancelTurn`, `coordinator.stop` and `coordinator.tools.*` methods under `coordinator.use`, and the `coordinator.changed` and `coordinator.update` notifications (#1880) |
+| 2.84 | the coordinator's operator reads, behind the `coordinator` flag: a `status` filter on the `operator.page` runs collection, inputs across every visible run, the `agents`, `plans`, `planItems` and `schedule` collections with their `planId` and `itemId` filters and `OperatorRow` fields, and the `list_daemons`, `get_workflow_draft` and `get_dry_run_report` tools over existing methods (#1882) |
+| 2.140 | agent-designed UI, behind the `agent-ui` flag, numbered in its own block (2.140–2.149, #1963): view spec v1 with its component and data-source catalogs, `ui.catalog`, `ui.views.validate` and the permission `ui.read` (2.140, #1965); a person's own views, `ui.views.list`, `get`, `save`, `activate`, `pin`, `unpin`, `rename` and `delete`, the notification `ui.changed` and the permission `ui.write` (2.141, #1967); `ui.data.query`, a view's data read as its viewer, and the error code `UI_RATE_LIMITED` (2.142, #1968); a person's comments on a view, `ui.feedback.list`, `add` and `resolve`, `addresses` on a save and `openFeedback` on a view summary (2.143, #1972); an agent's tools over the same methods in the shared operator registry, with `via` on a tool surface's save, `threadId` on a view summary and as a `ui.views.list` filter (2.144, #1973); view spec 1.1 inside the same methods, with the `timeline`, `workflow-graph` and `dependency-graph` kinds and the sources `runs.countByTime`, `plan.dependencies`, `workflow.nodes` and `workflow.edges` (2.145, #1976) |
 
-**A minor is not always an order.** The 2.30–2.41 block was numbered on a branch held apart
+**A minor is not always an order.** 2.83 was numbered while 2.78–2.82 were held for another
+workstream, so a daemon at 2.83 does not by that alone have what those minors add (2.78 landed after it; ask `hello.admitFields` or `hello.methods`). The 2.30–2.41 block was numbered on a branch held apart
 from main, which went on to 2.74 without it. A daemon at 2.42–2.74 is main from before the
 landing and has none of that block; a client that gates a block feature on the version asks
 for 2.75.
@@ -304,7 +309,7 @@ The conditions use these words:
   needs.
 - **operator**: token, identity and the operator projection sources, which `orrery serve`
   supplies.
-- **flag**: an incubating or experimental feature flag (`project-memory`, `tailnet-hosts`)
+- **flag**: an incubating or experimental feature flag (`project-memory`, `coordinator`, `tailnet-hosts`)
   is on. With it off the method is not installed.
 
 | Methods | Operation grant | Installed when |
@@ -349,10 +354,13 @@ The conditions use these words:
 | `remotes.enroll` | `config.write` and `config.read` | a remotes source, which `orrery serve` supplies only when writable |
 | `memory.list`, `memory.get`, `memory.digest` | `memory.read` | a memory source, which `orrery serve` builds only with flag `project-memory` |
 | `memory.add`, `memory.supersede`, `memory.pin`, `memory.unpin`, `memory.forget`, `memory.accept`, `memory.reject`, `memory.undo`, `memory.declinePin` | `memory.write` | writable, a memory source (flag `project-memory`) |
+| `coordinator.threads.list`, `coordinator.threads.get`, `coordinator.tools.list` | `coordinator.use` | a coordinator source, which `orrery serve` builds only with flag `coordinator` |
+| `coordinator.threads.open`, `coordinator.threads.close`, `coordinator.send`, `coordinator.cancelTurn`, `coordinator.stop`, `coordinator.tools.call` | `coordinator.use` | writable, a coordinator source (flag `coordinator`) |
 | `ui.catalog`, `ui.views.validate` | `ui.read` | store, flag `agent-ui` |
 | `ui.views.list`, `ui.views.get` | `ui.read` | store, token, flag `agent-ui` |
 | `ui.data.query` | `ui.read` | store, token, flag `agent-ui` |
-| `ui.views.save`, `ui.views.activate`, `ui.views.pin`, `ui.views.unpin`, `ui.views.rename`, `ui.views.delete` | `ui.write` | writable, store, token, flag `agent-ui` |
+| `ui.feedback.list` | `ui.read` | store, token, flag `agent-ui` |
+| `ui.views.save`, `ui.views.activate`, `ui.views.pin`, `ui.views.unpin`, `ui.views.rename`, `ui.views.delete`, `ui.feedback.add`, `ui.feedback.resolve` | `ui.write` | writable, store, token, flag `agent-ui` |
 | `operator.discover` | any authenticated principal | operator, or a host-resource source alone |
 | `operator.page` | any authenticated principal; each collection checks its own grant | operator |
 | `operator.config` | `config.read` | operator, a configuration status source |
@@ -452,7 +460,7 @@ compatibility window is open. `PREVIOUS_PROTOCOL` is `undefined` for 2.x, so tod
 current major is served; 3.0 is the first major meant to ship with a window
 ([Updating](../../docs/UPDATING.md#protocol-compatibility-window)). Otherwise the daemon
 refuses with `NOT_SUPPORTED`, a message such as `client speaks protocol 1.10, daemon speaks
-2.142`, and `details: { client, fallback?, daemon, previous? }`, each `{ major, minor }`. It
+2.143`, and `details: { client, fallback?, daemon, previous? }`, each `{ major, minor }`. It
 never answers `PROTOCOL_VERSION`, which is a client-side code (see [Transport](#transport)).
 
 **`methods` is the check that matters, not `capabilities`.** `orrery serve --read-only` leaves
@@ -930,7 +938,7 @@ result: { stopped }
 ```
 
 `runId` absent means every authorized run in the store. `methods` absent or empty
-means all thirteen notification methods, subject to current per-notification authority.
+means all fifteen notification methods, subject to current per-notification authority.
 `since` is a resume cursor and **requires `runId`** — see below. `stopped: false` means the
 id was not live; unsubscribing twice is not an error, and closing the socket ends every
 subscription on it.
@@ -939,20 +947,22 @@ Over `/rpc` these answer `NOT_SUPPORTED` — there is nowhere to push to. When t
 subscription source is installed, they join the method table; authenticated discovery
 and each call still apply current authority. The coarse capability is `runs.subscribe`.
 
-### The thirteen notifications
+### The fifteen notifications
 
 Six are derived from a run log. Each carries `subscriptionId` (one connection may hold several),
 `runId`, `seq` — the sequence number, within that run, of the event behind it, and therefore
 **the cursor** — and `at`, the event's own timestamp rather than the moment the frame was
 sent. The seventh run-scoped method, `input.invalidated`, is ephemeral: it carries
 `runId` but no `seq`, is never replayed and never advances a run cursor. The other
-six are not about a run and carry no `runId`: `agent.changed`,
+eight are not about a run and carry no `runId`: `agent.changed`,
 `workflows.changed` and `config.changed` are about the process and about the workspace's
 files and have no cursor at all, `plan.changed` is about a plan and carries the *plan
 journal's* sequence number, which is not something `subscribe({ since })` takes, and
-`memory.changed` is about project memory and is sent only with that feature on, and
-`ui.changed` is about one of the subscriber's own agent-designed views and is likewise sent
-only with that feature on. Each has its own section below.
+`memory.changed` is about project memory and is sent only with that feature on,
+`coordinator.changed` and `coordinator.update` are about the caller's own coordinator threads
+and are sent only with the coordinator on, and `ui.changed` is about one of the subscriber's
+own agent-designed views and is likewise sent only with that feature on. Each has its own
+section below.
 
 - **`run.changed`** — `status`, the `run.*` `event`, and `outcome?` / `reason?` / `error?`.
 - **`step.changed`** — `stepRunId`, `status`, `event`, plus `nodeId`/`nodeType`/`attempt` on
@@ -1115,6 +1125,36 @@ only for a change that can alter what that subscriber sees: one touching a share
 their own person's. Like `plan.changed` it hears this process's writes. A client re-reads
 `memory.list`. A 2.14 client drops it as a method it does not know.
 
+### `coordinator.changed` and `coordinator.update` — a coordinator thread moved
+
+```ts
+"coordinator.changed": { subscriptionId; threadId; seq; status: "open" | "closed"; at }
+"coordinator.update": { subscriptionId; threadId; turnId; updates: ({ kind: "text"; text } | { kind: "tool"; callId; tool })[]; at }
+```
+
+Added in **2.83** (#1880), behind the incubating `coordinator` flag: only a daemon with the
+flag on sends them, only on store-wide subscriptions, only to a subscriber holding
+`coordinator.use`, and only about that subscriber's own threads; another principal's thread is
+not heard of at all. `coordinator.changed` says a thread's journal reached `seq`; a client
+re-reads `coordinator.threads.get` from the `nextCursor` of its last complete page.
+
+`coordinator.threads.get` (and the thread `coordinator.threads.open` and `.close` answer with)
+is one bounded page: the messages, turns, tool calls and actions changed after its `cursor` (or
+`afterSeq`; neither means from the beginning), ordered by `changedSeq` (a message's `seq`), at
+most `limit` items (default 200, at most 500) and at most `COORDINATOR_THREAD_PAGE_BYTES`
+(512 KiB) of them, always at least one when any is left. `nextCursor` continues it; `complete`
+says the page reached `thread.lastSeq`. A client upserts turns, calls and actions by id, reads
+on until `complete`, and counts itself current through `lastSeq` only then.
+`coordinator.cancelTurn` names the `turnId` it cancels and ends only that turn while it runs;
+otherwise it answers `cancelled: false` with `reason` `ended` or `unknown`. `coordinator.stop`
+stops only the caller's own work (the live sessions of the caller's threads, their running
+turns and the mandates the caller granted) and counts only that. `coordinator.threads.list`
+pages newest first by `cursor` and answers `nextCursor` while more threads match.
+`coordinator.tools.call` is the agent's tool server's door, answered only for a coordinator
+session's own tool credential; the stub refuses every call. `coordinator.update` streams a running
+turn's output, coalesced like `agent.update`, and is never replayed: once said, it is in the
+journal. Agent text is data: render it inert. An older client drops both as methods it does not
+
 ### `ui.changed` — one of your views changed
 
 ```ts
@@ -1125,7 +1165,8 @@ Added in **2.141** (#1967), behind the incubating `agent-ui` flag: only a daemon
 on sends it, only on store-wide subscriptions, and only to a subscriber holding `ui.read` who
 owns the view. A change to another principal's view is not told to them at all. It names the
 view and the last sequence number of its journal (`seq` on the view's summary in
-`ui.views.list`), and carries no title, spec or note. `seq` is not a resume cursor and there is
+`ui.views.list`), and carries no title, spec, note or comment. From 2.143 a comment added or
+resolved is such a change too (`ui.feedback.list` has it). `seq` is not a resume cursor and there is
 no replay: a client re-reads `ui.views.list`, where a deleted view is simply absent. Like
 `plan.changed` it hears this process's writes. A 2.140 client drops it as a method it does not
 know.
@@ -1302,6 +1343,13 @@ params schema itself holds `idempotencyKey` to 1–128 UTF-8 bytes, so a bad key
 `expectedScope`, when it is given, must name the caller's own verified principal and the
 daemon's workspace, or the call is `AUTH_FORBIDDEN` before anything is admitted. The
 resource guard applies `runs.start`'s `requestId` / `workItemId` grants.
+
+Since 2.78 (#1852), `expectedGitRefObject` goes with `gitRef`: the full lowercase hex id of the
+object the ref must name (for an annotated tag, the tag object). The daemon still checks the ref
+as for `gitRef` alone, then ends the admission with the final refusal `GIT_REF_MOVED` unless the
+ref names exactly that object. Like any `GIT_REF_MOVED`, it is final for the idempotency key, even
+if the ref moves back. Without `gitRef` it is `WORKFLOW_INPUT_INVALID`. Ask `hello.admitFields`
+for `expectedGitRefObject` before sending it; an older daemon refuses the field.
 
 `admissions.get` inspects and `admissions.reconcile` recovers a retained operation by
 `operationId`. Only the caller's own operations in this workspace are found; anything else
@@ -1540,7 +1588,8 @@ operator.discover    params: {}
                                scope: { runs; workflows; permissions }; operations: string[];
                                collections: string[]; asOf }
 operator.page        params: { target; collection; runId?; workflowId?; workflowVersion?; stepRunId?;
-                               requestId?; cursor?; limit = 50 }              // limit at most 100
+                               requestId?; status?; planId?; itemId?; cursor?;
+                               limit = 50 }                                   // limit at most 100
                      result: { target; items: OperatorRow[]; asOf; revision; nextCursor?;
                                truncated: boolean; restartRequired: boolean }
 operator.config      params: { target }
@@ -1578,6 +1627,17 @@ advisory host read in [host resources](../../docs/host-resources.md). A token-mo
 | `workflows`, `graph` | `workflows.read` | no, but a caller with a restricted workflow scope names `workflowId` or `runId` |
 | `requests`, `items` | `plan.read` | no |
 | `choices` | `config.read` | no |
+| `agents` ¹ | `agents.read` | no |
+| `plans` ¹ | `plan.read` | no; `planId` names one plan |
+| `planItems`, `schedule` ¹ | `plan.read` | no, but `planId` is required; `schedule` takes `itemId` |
+
+¹ Protocol 2.84 (#1882), paged only with the incubating `coordinator` flag on; with it off the
+daemon refuses them, and discovery lists none of them. With the flag on, `inputs` also takes no
+`runId` and then reads every run the caller can see, and `runs` takes `status`, a list of display
+statuses. A 2.84 filter given to any other collection is `PROTOCOL_MESSAGE`. `agents` rows carry
+health, host and session counts, then one `session-slots` row; `planItems` rows are a plan's
+work items in schedule order, then its open decisions and open risks; `schedule` rows are what
+the scheduler has ready, waiting, held or unschedulable, with its `reasons`.
 
 A page stops at `limit` rows, or earlier when its JSON would pass
 `(OPERATOR_MAX_RESULT_BYTES − 4096) / 3` bytes, `OPERATOR_MAX_RESULT_BYTES` being 256 KiB;
@@ -1838,7 +1898,7 @@ store recorded.
 ## Agent-designed UI — `ui.*`
 
 Behind the incubating flag `agent-ui` (#1963,
-[ADR 0014](../../docs/adr/0014-agent-designed-ui.md)): a daemon with the flag off lists none of
+[ADR 0016](../../docs/adr/0016-agent-designed-ui.md)): a daemon with the flag off lists none of
 these methods. An agent designs a view as a **view spec**: plain JSON that names components
 from a fixed catalog and binds them to a fixed catalog of data sources. A spec carries no
 code, markup, style, URL or image, and it is untrusted wherever it came from: every reader
@@ -1846,14 +1906,14 @@ runs `validateUiSpec` on it before using it.
 
 | Module | What it holds |
 | --- | --- |
-| [`agent-ui-limits.ts`](src/agent-ui-limits.ts) | `UI_SPEC_VERSION` (1.1), `UI_LIMITS` (64 KiB, 200 nodes, depth 8, 16 bindings and the rest), the windows a count over time may cover with the bucket each is cut into (`UI_TIME_BUCKETS`), the text rules (`uiTextProblem`: NFC, trimmed, no control, bidirectional, zero-width or private-use characters) and `uiInertText` for drawing a string the rules were never applied to |
+| [`agent-ui-limits.ts`](src/agent-ui-limits.ts) | `UI_SPEC_VERSION` (1.1), `UI_LIMITS` (64 KiB, 200 nodes, depth 8, 16 bindings, 1000 drawn rows and the rest), the windows a count over time may cover with the bucket each is cut into (`UI_TIME_BUCKETS`), the text rules (`uiTextProblem`: NFC, trimmed, no control, bidirectional, zero-width or private-use characters) and `uiInertText` for drawing a string the rules were never applied to |
 | [`agent-ui-catalog.ts`](src/agent-ui-catalog.ts) | `UI_COMPONENTS`: thirteen kinds (ten of spec 1.0, three of 1.1), each with strict props, whether it takes children and the data shapes it draws. `UI_DATA_SOURCES`: sixteen sources (twelve of 1.0, four of 1.1), each naming the read method and permission it goes through, strict params, and an allowlist of fields with their types |
-| [`agent-ui-spec.ts`](src/agent-ui-spec.ts) | `UiViewSpecSchema` and `validateUiSpec(input, options?)`, which is pure, never throws, and answers `{ ok: true, spec, warnings }` or `{ ok: false, issues }`, each issue `{ path, code, message }` with a code from `UI_SPEC_ISSUE_CODES` |
+| [`agent-ui-spec.ts`](src/agent-ui-spec.ts) | `UiViewSpecSchema` and `validateUiSpec(input, options?)`, which is pure, never throws, and answers `{ ok: true, spec, warnings }` or `{ ok: false, issues }`, each issue `{ path, code, message }` with a code from `UI_SPEC_ISSUE_CODES`. A reader takes any well-formed code from the wire (`UiSpecIssueSchema`; `uiSpecIssueCode` says whether this build knows it), so a later minor can add one. `uiDrawnRows` and `uiNodeDrawnRows` are the render budget: the rows a view, or one node, may draw |
 | [`agent-ui-data.ts`](src/agent-ui-data.ts) | the shapes a binding's data arrives in (`rows`, `record`, `groups`) and the four states it can be in (`ok`, `forbidden`, `not-found`, `unavailable`), and the params and result of `ui.data.query` |
 | [`agent-ui.ts`](src/agent-ui.ts) | the methods below |
-| [`fixtures/agent-ui-v1/`](fixtures/agent-ui-v1/manifest.json) | valid, invalid, limit and newer-minor specs with the issue codes each must answer, and canned data results; a second implementation of the validator or a renderer is tested against these |
+| [`fixtures/agent-ui-v1/`](fixtures/agent-ui-v1/manifest.json) | valid, invalid, limit, newer-minor and hostile (`hostile/`: spoofing, parser and load) specs with the issue codes each must answer, canned data results (one over a store of hostile names), and a canned `ui.feedback.list` result (`feedback/`, with the comments whose anchor is gone from the spec named in the manifest); a second implementation of the validator or a renderer is tested against these |
 
-**Spec 1.1** (#1976) added the kinds `timeline`, `workflow-graph` and `dependency-graph` and
+**Spec 1.1** (#1976, protocol 2.145) added the kinds `timeline`, `workflow-graph` and `dependency-graph` and
 the sources `runs.countByTime`, `plan.dependencies`, `workflow.nodes` and `workflow.edges`,
 each marked `since: 1` in its catalog entry and listed in `UI_SPEC_MINORS`. A spec may use one
 only when it says `spec.minor` 1: a spec that says 1.0 and names one is refused with
@@ -1908,7 +1968,10 @@ result: { valid: true; spec; warnings; asOf } | { valid: false; issues; asOf }
 
 Added in **2.140** (#1965), under `ui.read`. Runs the validator a save runs and writes
 nothing. An invalid spec is an answer, not an error: `issues` holds up to 50,
-and `warnings` is advice (sentence case, no emoji) that refuses nothing.
+and `warnings` is advice (sentence case, no emoji) that refuses nothing. An issue's
+`code` is one of `UI_SPEC_ISSUE_CODES` from this build; read it as an open word, because
+a later minor may add one (a view that may draw more than 1000 rows is `too-many-rows`,
+at `root`).
 
 ### `ui.views.*` — a person's own views
 
@@ -1919,10 +1982,10 @@ method. Present only on a token daemon, where a caller is a principal.
 
 ```ts
 // ui.read
-"ui.views.list"     params: { status?; pinned? }           result: { views: UiViewSummary[]; quotas; asOf }
-"ui.views.get"      params: { viewId; revision? }          result: { view; revision: { number; digest; author; at; note?; spec; issues? }; history; asOf }
+"ui.views.list"     params: { status?; pinned?; threadId? } result: { views: UiViewSummary[]; quotas; asOf }
+"ui.views.get"      params: { viewId; revision? }          result: { view; revision: { number; digest; author; at; note?; addresses?; spec; issues? }; history; asOf }
 // ui.write; absent on --read-only
-"ui.views.save"     params: { viewId?; expectedRevision?; spec; note?; surface? }
+"ui.views.save"     params: { viewId?; expectedRevision?; spec; note?; addresses?; surface?; via? }
                     result: { view; revision; created; warnings; asOf }
 "ui.views.activate" params: { viewId; revision }           result: { view; asOf }
 "ui.views.pin"      params: { viewId }                     result: { view; asOf }
@@ -1931,7 +1994,7 @@ method. Present only on a token daemon, where a caller is a principal.
 "ui.views.delete"   params: { viewId }                     result: { viewId; purged; remains; asOf }
 
 UiViewSummary: { id; title; status: "draft" | "kept"; pinned; currentRevision; latestRevision;
-                 latest: { author; at }; seq; createdAt; updatedAt; expiresAt? }
+                 latest: { author; at }; seq; createdAt; updatedAt; expiresAt?; openFeedback?; threadId? }
 ```
 
 - **A view is a `draft` until its owner keeps it**, by activating a revision or pinning. A
@@ -1947,8 +2010,25 @@ UiViewSummary: { id; title; status: "draft" | "kept"; pinned; currentRevision; l
 - **`get` answers the current revision's spec**, or the one `revision` names, with every
   revision the view still holds in `history` (no specs). The spec is validated again on the
   way out: `issues` is present when this daemon's validator no longer accepts it.
-- **`delete` empties the view's journal** of its title, specs and notes, and says where copies
-  may remain (`backups`, `exported-copies`).
+- **`delete` empties the view's journal** of its title, specs, notes and comments, and says
+  where copies may remain (`backups`, `exported-copies`).
+- **A revision may say which comments it addresses** (2.143): `addresses` on a save that adds a
+  revision, feedback ids of open comments on that view. See `ui.feedback.*` below.
+- **A tool surface's save may say how it arrived** (2.144, #1973): `via`, a `route` from
+  `UI_VIEW_ROUTES` (`mcp`, `coordinator`) with an optional `threadId` and `actionId`, recorded
+  with the revision's agent author. It is refused without `surface: "tool"`, and it is the tool
+  surface's own account of the call, not authority: it names no owner and widens nothing. A
+  view whose newest agent-authored revision came from a thread carries that `threadId` on its
+  summary, and `ui.views.list` takes `threadId` to answer only those, still only the caller's
+  own.
+- **An agent proposes through the operator tool registry** (2.144):
+  [`operator-tools.ts`](src/operator-tools.ts) holds `get_ui_catalog`, `validate_ui_view`,
+  `list_ui_views`, `get_ui_view` and `propose_ui_view` over the methods here. The last is
+  `ui.views.save` with `surface: "tool"` fixed by the registry (`UI_PROPOSAL_FIXED`), and its
+  input, `UiProposeViewParamsSchema`, has neither `surface` nor `via`. No tool calls the other
+  `ui.*` methods (`UI_METHODS_WITHOUT_A_TOOL`): keeping, activating, pinning, renaming and
+  deleting a view, commenting, and reading what a view shows stay a person's. See
+  [docs/mcp-operator.md](../../docs/mcp-operator.md#agent-designed-ui-tools-1973).
 - **Bounds** (`UI_VIEW_QUOTAS`): 100 views and 20 drafts an owner, 50 revisions a view (past
   it the oldest that is neither current nor latest is dropped).
 
@@ -1962,6 +2042,64 @@ A refusal is the error `UI_VIEW_INVALID` with `details.reason` (`UI_VIEW_REFUSAL
 | `revision-missing` | the view holds no such revision | `viewId`, `revision` |
 | `quota` | the owner already holds 100 views or 20 drafts | `quota` (`views` or `drafts`), `limit` |
 | `unchanged` | the call would change nothing | `viewId` |
+| `feedback-missing` | 2.143: a save's `addresses` names a comment that is not an open comment of this view; nothing was written | `viewId`, `feedbackId` |
+
+### `ui.feedback.*` — a person's comments on a view
+
+```ts
+// ui.read
+"ui.feedback.list"    params: { viewId; open? }                     result: { view; feedback: UiViewFeedbackItem[]; asOf }
+// ui.write; absent on --read-only
+"ui.feedback.add"     params: { viewId; revision; nodeId?; text }   result: { feedback; view; asOf }
+"ui.feedback.resolve" params: { viewId; feedbackId }                result: { feedback; view; asOf }
+
+UiViewFeedbackItem: { id; revision; nodeId?; text; author; at; addressedIn?; resolvedAt? }
+```
+
+Added in **2.143** (#1972), on a daemon that keeps views. A comment is the person's own words
+about one of their own views, kept in that view's journal. Another principal's view answers
+`missing` on all three, as on every view method.
+
+- **A comment is anchored** to the revision it was written on (`revision`, which the view must
+  hold) and optionally to one component of it (`nodeId`, a node id of that revision's spec; an
+  id that names none is refused with `node-missing`). Without `nodeId` it is about the whole
+  view. The daemon stores the anchor as written and never moves it: a client drawing another
+  revision shows the comment on the node with the same id when that revision has one, and on
+  the view as a whole when it does not. The revision a comment was written on may since have
+  been dropped by the quota; the comment stays.
+- **`text`** is 1 to 1000 characters under the spec's text rules (`uiText`): NFC, trimmed, at
+  most eight lines broken with `\n`, and no control, bidirectional, zero-width or other
+  invisible character (a variation selector included), so what an agent later reads is what
+  the person saw. A client normalizes and trims before it sends; text that breaks a rule is
+  refused as `PROTOCOL_MESSAGE` and nothing is written.
+- **The author is the person.** The daemon records it from the authenticated call; no params
+  say who wrote a comment and there is no tool surface for writing or resolving one.
+- **`id`** is minted by the daemon (`vev_…`, the id of the journal event that recorded the
+  comment). It is what `resolve` and a save's `addresses` name.
+- **Open, addressed, resolved.** A comment is open until its owner calls `resolve`
+  (`resolvedAt`). A revision that names it in `addresses` marks it `addressedIn` that revision
+  (the latest one that named it) and leaves it open: the person looks at the revision and
+  resolves the comment, or leaves it open for the next one. Nothing reopens a resolved comment.
+- **`list`** answers oldest first: every comment the view holds, only the open ones
+  (`open: true`), or only the resolved ones (`open: false`). `view` is the view's summary, so
+  one call says where the view stands (`currentRevision`, `latestRevision`, `openFeedback`).
+- **`openFeedback`** on every `UiViewSummary` counts the comments nobody resolved, addressed
+  ones included. A daemon from 2.143 on always sends it.
+- **`ui.changed`** is sent for a comment added or resolved, as for any change to the view.
+- **Bounds** (`UI_VIEW_QUOTAS`): 200 comments a view, open and resolved together. Past it the
+  oldest resolved one is dropped to make room, and when all 200 are open a new one is refused
+  (`quota`). A revision addresses at most 50.
+
+A refusal is `UI_VIEW_INVALID` with `details.reason` from `UI_FEEDBACK_REFUSALS`:
+
+| `reason` | When | Also in `details` |
+| --- | --- | --- |
+| `missing` | no such view for this caller | `viewId` |
+| `revision-missing` | `add`: the view holds no such revision | `viewId`, `revision` |
+| `node-missing` | `add`: that revision's spec has no node with this id | `viewId`, `revision`, `nodeId` |
+| `feedback-missing` | `resolve`: the view holds no such comment | `viewId`, `feedbackId` |
+| `quota` | `add`: the view already holds 200 open comments | `viewId`, `quota: "feedback"`, `limit` |
+| `unchanged` | `resolve`: the comment is already resolved | `viewId` |
 
 ### `ui.data.query` — what a view shows, for the person looking
 

@@ -1,6 +1,6 @@
 /**
  * Agent-designed UI: the limits and text rules of view spec v1 (#1965, protocol 2.140;
- * incubating flag `agent-ui`, ADR 0014).
+ * incubating flag `agent-ui`, ADR 0016).
  *
  * A view spec is untrusted input, whoever wrote it. Everything here is a bound the validator
  * (`validateUiSpec`, agent-ui-spec.ts) enforces before a spec is stored and again before it is
@@ -31,6 +31,14 @@ export const UI_LIMITS = {
   rows: 100,
   /** Rows a binding answers when it names no `limit`. */
   rowsDefault: 50,
+  /**
+   * The render budget (#1975): rows a whole view may draw, summed over every component that
+   * draws data. A `table` or `list` counts its binding's `limit` (or the source's default), a
+   * `bar-list` or `status-counts` the most groups its source answers, a `key-value` its pairs
+   * and a `stat` one; of spec 1.1, a `timeline` its buckets and a graph its nodes and its edges. Many components on one binding each count: the binding is read once and
+   * drawn once a component.
+   */
+  drawnRows: 1000,
   /** Groups a `groups` binding answers, and rows a `bar-list` draws. */
   groups: 20,
   /** Pairs of a `key-value`. */

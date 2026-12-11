@@ -1,0 +1,113 @@
+{
+  "spec": { "major": 1, "minor": 0 },
+  "title": "Every binding full",
+  "data": {
+    "runs1": { "source": "runs.list", "limit": 100 },
+    "runs2": { "source": "runs.list", "limit": 100 },
+    "runs3": { "source": "runs.list", "limit": 100 },
+    "runs4": { "source": "runs.list", "limit": 100 },
+    "runs5": { "source": "runs.list", "limit": 100 },
+    "runs6": { "source": "runs.list", "limit": 100 },
+    "runs7": { "source": "runs.list", "limit": 100 },
+    "runs8": { "source": "runs.list", "limit": 100 },
+    "runs9": { "source": "runs.list", "limit": 100 },
+    "count1": { "source": "runs.list", "limit": 1 },
+    "count2": { "source": "runs.list", "limit": 1 },
+    "count3": { "source": "runs.list", "limit": 1 },
+    "count4": { "source": "runs.list", "limit": 1 },
+    "count5": { "source": "runs.list", "limit": 1 },
+    "byStatus": { "source": "runs.countByStatus" },
+    "byWorkflow": { "source": "runs.countByWorkflow" }
+  },
+  "root": {
+    "id": "root",
+    "kind": "stack",
+    "children": [
+      {
+        "id": "list-runs1",
+        "kind": "list",
+        "data": "runs1",
+        "primary": { "field": "run" },
+        "status": { "field": "status" },
+        "meta": { "field": "createdAt" }
+      },
+      {
+        "id": "list-runs2",
+        "kind": "list",
+        "data": "runs2",
+        "primary": { "field": "run" },
+        "status": { "field": "status" },
+        "meta": { "field": "createdAt" }
+      },
+      {
+        "id": "list-runs3",
+        "kind": "list",
+        "data": "runs3",
+        "primary": { "field": "run" },
+        "status": { "field": "status" },
+        "meta": { "field": "createdAt" }
+      },
+      {
+        "id": "list-runs4",
+        "kind": "list",
+        "data": "runs4",
+        "primary": { "field": "run" },
+        "status": { "field": "status" },
+        "meta": { "field": "createdAt" }
+      },
+      {
+        "id": "list-runs5",
+        "kind": "list",
+        "data": "runs5",
+        "primary": { "field": "run" },
+        "status": { "field": "status" },
+        "meta": { "field": "createdAt" }
+      },
+      {
+        "id": "list-runs6",
+        "kind": "list",
+        "data": "runs6",
+        "primary": { "field": "run" },
+        "status": { "field": "status" },
+        "meta": { "field": "createdAt" }
+      },
+      {
+        "id": "list-runs7",
+        "kind": "list",
+        "data": "runs7",
+        "primary": { "field": "run" },
+        "status": { "field": "status" },
+        "meta": { "field": "createdAt" }
+      },
+      {
+        "id": "list-runs8",
+        "kind": "list",
+        "data": "runs8",
+        "primary": { "field": "run" },
+        "status": { "field": "status" },
+        "meta": { "field": "createdAt" }
+      },
+      {
+        "id": "list-runs9",
+        "kind": "list",
+        "data": "runs9",
+        "primary": { "field": "run" },
+        "status": { "field": "status" },
+        "meta": { "field": "createdAt" }
+      },
+      { "id": "stat-count1", "kind": "stat", "label": "Runs", "value": { "data": "count1", "field": "$count" } },
+      { "id": "stat-count2", "kind": "stat", "label": "Runs", "value": { "data": "count2", "field": "$count" } },
+      { "id": "stat-count3", "kind": "stat", "label": "Runs", "value": { "data": "count3", "field": "$count" } },
+      { "id": "stat-count4", "kind": "stat", "label": "Runs", "value": { "data": "count4", "field": "$count" } },
+      { "id": "stat-count5", "kind": "stat", "label": "Runs", "value": { "data": "count5", "field": "$count" } },
+      { "id": "statuses", "kind": "status-counts", "data": "byStatus" },
+      {
+        "id": "workflows",
+        "kind": "bar-list",
+        "data": "byWorkflow",
+        "label": { "field": "workflowId" },
+        "value": { "field": "count" }
+      }
+    ]
+  }
+}

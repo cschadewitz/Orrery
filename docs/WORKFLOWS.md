@@ -1121,6 +1121,10 @@ workspace:
   fails with `DELEGATION_REFUSED`, reason `git-ref`; a retry admits again under a new key. The
   refusal is stored with the reserved run's write-once record, so an older worker never creates
   that run. If the worker cannot record it, it answers a reconcilable failure instead.
+- **An expected object (#1852).** A caller that knows which commit it means sends it as
+  `expectedGitRefObject` with the ref (protocol 2.78, listed in `hello.admitFields`). Admission
+  then ends with `GIT_REF_MOVED` unless the ref names exactly that object when it is checked,
+  final for the key like any moved ref. Without it, admission pins whatever the ref names then.
 - **A quiet fetch.** No remote-tracking refs, pruning, `FETCH_HEAD`, tags, submodules or automatic
   maintenance. No prompts (no terminal, askpass or credential manager; batch-mode SSH unless
   `core.sshCommand` is set). Deadlines: 30 seconds to list, 2 minutes to fetch.

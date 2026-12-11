@@ -484,9 +484,41 @@ export type ProtocolVersion = z.infer<typeof ProtocolVersionSchema>;
  * store an operator compacted ever sends it, so a 2.76 peer sees it only from such a store.
  */
 /**
- * 2.140 opens the block agent-designed UI numbers its minors in (2.140-2.149; #1963, ADR 0014),
+ * 2.78 (#1852, the first of the 2.78-2.82 block reserved for feedback triggers, landing after 2.83
+ * was numbered) adds the optional `runs.admit` field `expectedGitRefObject`, listed in
+ * `hello.admitFields`: the object a named `gitRef` must name, or the admission ends with the
+ * final refusal `GIT_REF_MOVED` it already sends for a ref that moved before creation. An
+ * addition by this file's rule. A daemon without it (2.77, or a 2.83 from before it landed)
+ * refuses the field (the params are strict) rather than admitting without the check, so a client
+ * asks `admitFields`, never the minor, before sending it. Nothing sent before is sent differently.
+ */
+/**
+ * 2.83 (#1880, the coordinator agent's first minor; tracking #1875) adds the coordinator's thread
+ * methods: `coordinator.threads.list`, `coordinator.threads.get` and `coordinator.tools.list`
+ * (reads), and `coordinator.threads.open`, `coordinator.threads.close`, `coordinator.send`,
+ * `coordinator.cancelTurn`, `coordinator.stop` and `coordinator.tools.call`, all under the new
+ * `coordinator.use` grant; and the `coordinator.changed` and `coordinator.update` notifications.
+ * All behind the incubating flag `coordinator`: with it off a daemon lists none of them and answers
+ * them as unknown methods, so an older client sees nothing new, and a client offers the coordinator
+ * only to a daemon whose `hello.methods` lists them. An older client drops the two notifications as
+ * methods it does not know. 2.78-2.82 were reserved for another workstream (feedback triggers)
+ * and land after it (2.78 above; 2.79-2.82 still in flight), so a daemon at 2.83 does not by that
+ * alone have them.
+ */
+/**
+ * 2.84 (#1882, the coordinator workstream #1875) adds the operator reads a coordinator needs,
+ * all behind the incubating `coordinator` flag: an optional `status` filter on the `operator.page` runs collection; the
+ * inputs collection without `runId`, across every run the caller can see; the collections
+ * `agents`, `plans`, `planItems` and `schedule` with their `planId` and `itemId` filters; and
+ * optional fields on `OperatorRow` for their rows. With the flag off a daemon refuses all of it,
+ * as a 2.83 daemon does, and lists none of the collections in discovery. No method is added:
+ * the new operator tools (`list_daemons`, `get_workflow_draft`, `get_dry_run_report`) call
+ * methods that exist. A 2.83 client strips the row fields and never sends the filters.
+ */
+/**
+ * 2.140 opens the block agent-designed UI numbers its minors in (2.140-2.149; #1963, ADR 0016),
  * behind the incubating flag `agent-ui`. The gap below it is other workstreams' blocks, numbered
- * on branches held apart from main like 2.30-2.41 above; nothing is implied about 2.78-2.139, and
+ * on branches held apart from main like 2.30-2.41 above; nothing is implied about 2.85-2.139, and
  * a client finds a feature by its method in `hello.methods`, never by the minor.
  *
  * 2.140 itself (#1965) adds view spec v1 with its component and data-source catalogs
@@ -507,8 +539,35 @@ export type ProtocolVersion = z.infer<typeof ProtocolVersionSchema>;
  * a view shows what its viewer may read and nothing a spec says can widen that. The answer's
  * shapes were declared in 2.140 (agent-ui-data.ts). New error code `UI_RATE_LIMITED`, a
  * retryable refusal past 60 calls a minute a principal. A 2.141 client never calls the method.
+ *
+ * 2.143 (#1972) adds a person's comments on a view: `ui.feedback.list` under `ui.read`, and
+ * `ui.feedback.add` and `ui.feedback.resolve` under `ui.write`. A comment is anchored to the
+ * revision it was written on and optionally to one of its components by node id. Optional
+ * `addresses` on `ui.views.save` (the open comments a new revision addresses) and on a revision
+ * in `ui.views.get`, and optional `openFeedback` on a view summary. New refusal reasons
+ * `feedback-missing` and `node-missing` under the existing code `UI_VIEW_INVALID`. A 2.142 client
+ * calls none of the methods and strips the fields.
+ *
+ * 2.144 (#1973) lets an agent's tool surface propose a view. No new method: the shared operator
+ * tool registry (#1912) gains five tools over the existing `ui.*` methods, and `propose_ui_view`
+ * is `ui.views.save` with `surface: "tool"` fixed by the registry. Optional `via` on
+ * `ui.views.save` (how a tool surface's save arrived: a route of a closed list, and a thread and
+ * an action id; refused without `surface`), optional `threadId` on a view summary (the thread
+ * its newest agent revision came from) and an optional `threadId` filter on `ui.views.list`. A
+ * 2.143 client sends none of them and strips the field; a 2.143 daemon refuses `via` and the
+ * filter as keys it does not know, so the MCP adapter sends `via` only to a daemon at 2.144.
+ *
+ * 2.145 (#1976) is view spec 1.1, an addition inside the spec the `ui.*` methods already carry.
+ * No method, param or permission is added. Four data sources (`runs.countByTime`,
+ * `plan.dependencies`, `workflow.nodes`, `workflow.edges`) and three component kinds
+ * (`timeline`, `workflow-graph`, `dependency-graph`) join the catalogs, each marked `since: 1`,
+ * and `ui.catalog` answers spec version 1.1. A spec uses one only when it says `spec.minor` 1; a
+ * spec that says 1.0 and names one is refused with `spec-version`. A 2.144 daemon refuses a spec
+ * that says 1.1, as a writer refuses any version past its own, and a 2.144 reader draws a
+ * placeholder for a 1.1 kind. A client learns what a daemon accepts from `ui.catalog`, never from
+ * the minor.
  */
-export const PROTOCOL_VERSION: ProtocolVersion = { major: 2, minor: 142 };
+export const PROTOCOL_VERSION: ProtocolVersion = { major: 2, minor: 145 };
 
 /**
  * The previous major this build still speaks, as its last minor, or `undefined` when there is

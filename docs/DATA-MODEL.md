@@ -77,17 +77,53 @@ Incubating behind the `project-memory` flag (#1387); see [PROJECT-MEMORY.md](PRO
 `reduceMemory` (`memory/reduce.ts`) folds it into the entries, and `memoryInScope` /
 `selectMemory` (`memory/scope.ts`) decide what a session may read.
 
+## Coordinator thread and journal (`model/coordinator.ts`)
+
+Incubating behind the `coordinator` flag; the design is [ADR 0014](adr/0014-coordinator-agent.md).
+A thread (`thr_…`) is one conversation between a person and the daemon's coordinator agent,
+owned by the principal who opened it. Its journal (`cev_…`, gap-free `seq` from 0) is the source
+of truth: `thread.opened/renamed/closed`, `message.user/agent`, `turn.started/finished/interrupted`,
+`tool.called/result` (arguments and results as `sha256:` digests and the ids they named, never
+bodies) and the reserved `action.proposed/decided/executed`. `reduceCoordinatorThread`
+(`coordinator/reduce.ts`) folds it into the thread and refuses an event that does not follow.
+An action names the exact call it gates: the same tool and `argsDigest` as the recorded
+`tool.called`. Both deadlines are checked against event time: an approval at or after the
+proposal's `expiresAt` is refused, the approval sets an execution deadline `executeBy`, and an
+`action.executed` whose `startedAt` is at or after it is refused; the daemon may expire a proposed
+action from `expiresAt` and lapse an unexecuted approval from `executeBy`, never earlier. Every
+time is an ISO 8601 instant with an offset. A gated call's final `tool.result` follows its action
+(`denied` after a denial, expiry or withdrawal; `ok` or `error` after its execution), and a thread
+does not close while an approved action has neither run nor lapsed. The journal's appends are
+plain, not durable or keyed, so the `action.*` events are reserved only: durable, idempotent
+journaling of an action (a flushed append keyed by the action id before the call, an idempotency
+key derived from it, reconciliation after a restart) is a prerequisite for any live effect, and
+the action gate executes nothing until it has it. `turn.started` names the agent
+session it was started for, and only that session writes the turn's messages and calls. Stored as
+`coordinator/<threadId>.jsonl` through `JsonlLogDir` (`packages/store/src/coordinator-store.ts`);
+reads see only newline-terminated events, refuse a journal that opens another thread, and never
+create the directory. A purge rewrites a closed thread's events to `thread.redacted` at the same
+`seq`: the opening keeps the thread's id and owner, and every other event keeps only its id, `seq`,
+time and former type, written by the daemon. No content, principal or session is left; the number,
+types and times of the events are.
+
+The coordinator's host session (#1881) keeps one empty working directory per thread under
+`private-execution/coordinator-scratch/<threadId>`; nothing is written there by Orrery and no
+store format reads it. Which earlier agent session a thread resumes is held in memory only: after
+a restart a fresh session is primed from the journal.
+
 ## View and journal (`model/ui-view.ts`)
 
 Incubating behind the `agent-ui` flag (#1963); the design is
-[ADR 0014](adr/0014-agent-designed-ui.md). A `UiView` (`view_…`) is a screen somebody asked for,
+[ADR 0016](adr/0016-agent-designed-ui.md). A `UiView` (`view_…`) is a screen somebody asked for,
 kept as data: `owner` (the principal whose credential saved it; another principal's view answers
 as one that does not exist), `title`, `status` (`draft` until its owner keeps it, then `kept`),
 `pinned`, `currentRevision` (what the owner sees; only their own call moves it),
 `latestRevision`, `revisions` and `feedback`. A revision has a `number` from 1, the `spec` as
 canonical JSON text with its `digest` (`sha256:…`), the `author` the daemon recorded
 (`{kind: person, principal}`, `{kind: agent, principal, via?}` for a tool surface, or
-`{kind: system}`), `at` and an optional `note`. Core treats the spec as opaque sealed JSON
+`{kind: system}`), `at` and an optional `note`. `via` is the tool surface's own account of how
+the proposal arrived (#1973): a `route` (a short lowercase name such as `mcp`), a `threadId` and
+an `actionId`, each optional; it names no owner and grants nothing. Core treats the spec as opaque sealed JSON
 (`ui-view/spec.ts`): its schema is `@orrery/protocol`'s view spec, which the daemon validates
 before every append and again on read.
 
@@ -103,6 +139,15 @@ compaction of the revisions the quota dropped. The daemon's view service
 (`packages/daemon/src/ui/view-service.ts`) is the journal's one writer and holds the per-owner
 bounds: 100 views, 20 drafts, and a draft removed 14 days after it last changed. A view holds
 50 revisions.
+
+A comment in `feedback` (#1972) is the owner's own: its `id` is the id of the
+`view.feedback.added` event that recorded it, and it has the `revision` it was written on, an
+optional `nodeId` (a node of that revision's spec, which the service checks; the whole view when
+absent), `text` of at most 1000 characters, `author` (always a person), `at`, `addressedIn`
+(the latest revision whose `view.revised` named it in `addresses`) and `resolvedAt`. It is open
+until its owner resolves it; a revision that addresses it leaves it open. A view holds 200
+comments: past that the oldest resolved one is dropped, and a new one is refused while all are
+open.
 
 ## Artifact (`model/artifact.ts`)
 

@@ -1,5 +1,5 @@
 /**
- * Agent-designed UI: the worked example `ui.catalog` hands a designer (#1965, ADR 0014). It is
+ * Agent-designed UI: the worked example `ui.catalog` hands a designer (#1965, ADR 0016). It is
  * the "Active work" dashboard of the design, and the same document as the fixture
  * `fixtures/agent-ui-v1/valid/active-work.json` (a test holds the two equal). It lives in a
  * module because the catalog is served by code that reads no file.

@@ -105,14 +105,32 @@ A client that cannot present this credential mode needs a separately reviewed id
 
 ## Tools, schemas and shared services
 
-`MCP_OPERATIONS` in `contracts.ts` contains executable strict input schemas and allowlisted
-output schemas. MCP `tools/list` publishes those JSON schemas, descriptions and read/write
-annotations. Tools appear only when the current verified backend advertises their exact
-operation, and page tools additionally require their collection to be implemented. The
-low-level SDK call handler checks authority before argument validation. Discovery is repeated
-at invocation and after results, so cached tool availability never substitutes for authority.
+Tool definitions live in `@orrery/protocol`, in
+[`operator-tools.ts`](../packages/protocol/src/operator-tools.ts), so the daemon can publish the
+same tools without depending on `@orrery/integrations`. `OPERATOR_OPERATIONS` there holds each
+operation's daemon method, executable strict input schema and allowlisted output schema
+(`MCP_OPERATIONS` in `contracts.ts` is the same table). `OPERATOR_TOOLS` holds each tool's
+name, description, operation and three more fields: `effect` (`read`, `message`, `mutate` or
+`run`), `approval` and `audience`. `approval` records whether a person is asked before a
+coordinator calls the tool: `auto` (never asked; every read), `ask` (asked unless a mandate
+covers it) or `ask-always` (asked on every call; no mandate covers it). Answering an input
+(`respond_to_approval`, and `continue_run`, which can carry an answer) and revising one
+(`revise_input`) are `ask-always`; the other writes are `ask`. Nothing enforces `approval` yet.
+`audience` is `all`, `coordinator` or `agent-peer`; the last two are reserved, and the adapter
+lists and calls only `all` tools. Dispatch, authority checks and result bounds stay in
+[`server.ts`](../packages/integrations/src/mcp/server.ts).
 
-All calls except discovery require `target: {workspaceId, instanceId}` copied from discovery.
+MCP `tools/list` publishes those JSON schemas, descriptions and read/write annotations. The
+annotations derive from `effect`: only a `read` tool is read-only, idempotent and
+non-destructive. `mcp-operator-tools-list.test.ts` pins the published list for the owner,
+operator, viewer and client presets. Tools appear only when the current verified backend
+advertises their exact operation, and page tools additionally require their collection to be
+implemented. The low-level SDK call handler checks authority before argument validation.
+Discovery is repeated at invocation and after results, so cached tool availability never
+substitutes for authority.
+
+All calls except discovery and the agent-designed UI tools below require
+`target: {workspaceId, instanceId}` copied from discovery.
 There are no generic RPC, config-edit, shell, file-read, credential, grant or lease-break tools.
 
 | MCP tool | Private daemon operation / shared service | Parameters beyond target |
@@ -124,6 +142,12 @@ There are no generic RPC, config-edit, shell, file-read, credential, grant or le
 | `list_workflows`, `get_workflow_graph` | `operator.page`, workflows/graph | workflowId/version, or runId for the pinned graph |
 | `list_requests`, `list_work_items` | `operator.page`, requests/items | optional runId/requestId, cursor, limit |
 | `get_run_provenance`, `list_launch_choices` | `operator.page`, provenance/choices | runId for provenance; cursor, limit |
+| `list_daemons` ¹ | `operator.discover`, projected by the adapter (`linkedDaemonsOf`) | none (also no target) |
+| `list_agents` ¹ | `operator.page`, agents | cursor, limit |
+| `get_plan` ¹ | `operator.page`, plans, or planItems with planId | optional planId (id or key), cursor, limit |
+| `get_schedule` ¹ | `operator.page`, schedule | planId, optional itemId (id or slug), cursor, limit |
+| `get_workflow_draft` ¹ | `workflowDrafts.get` (target checked, then left out) | workflowId |
+| `get_dry_run_report` ¹ | `runs.dryRunReport` (target checked, then left out) | runId |
 | `get_configuration_status` | `operator.config` | none |
 | `preflight_launch` | `operator.preflight`, #330 validator + #332 capture | purpose (`request`/`workflow`), optional workflowId/version, vars |
 | `get_artifact` | `operator.artifact`, existing protected artifact read | exact runId + artifactId, maxBytes |
@@ -135,6 +159,58 @@ There are no generic RPC, config-edit, shell, file-read, credential, grant or le
 | `continue_run` | `operator.continueRun` → parent ContinuationService.admit | production ContinuationCommand, retry |
 | `get_continuation`, `reconcile_continuation` | `operator.continuation/reconcileContinuation` | continuationId |
 | `revise_input` | `operator.revise` → #356 RevisionInputService.submit | production RevisionCommand, retry |
+| `get_ui_catalog`, `validate_ui_view` | `ui.catalog`, `ui.views.validate` | none; spec |
+| `list_ui_views`, `get_ui_view` | `ui.views.list`, `ui.views.get` | optional status/pinned/threadId; viewId, optional revision |
+| `propose_ui_view` | `ui.views.save` with `surface: "tool"` fixed | spec, optional viewId + expectedRevision, note, addresses |
+
+### Agent-designed UI tools (#1973)
+
+The last five rows exist only on a daemon with the incubating `agent-ui` flag on (protocol
+2.144, [ADR 0016](adr/0016-agent-designed-ui.md)); with the flag off discovery lists none of
+their methods and `tools/list` is what it was. They call the `ui.*` methods themselves, as the
+caller: a view belongs to the principal whose credential saved it, so the tools take no
+`target` and reach only the caller's own views. The reads need `ui.read` and the proposal
+`ui.write`, which is absent on a `--read-only` daemon.
+
+- **A proposal is not a decision.** `propose_ui_view` saves a draft, or a revision that waits
+  as the view's latest. It never changes the revision a person sees, and the registry fixes
+  `surface: "tool"` on the call (`fixed` on the tool definition, applied after the arguments),
+  so the revision is recorded as agent-authored whatever the arguments say. This adapter adds
+  `via: { route: "mcp" }` beside it for a daemon at 2.144. The tool's input schema has neither
+  key.
+- **What is deliberately absent.** No tool keeps, activates, pins, unpins, renames or deletes a
+  view, writes or resolves a comment, or reads the data a view shows
+  (`UI_METHODS_WITHOUT_A_TOOL`, held by a test). Those are the person's own acts, and a
+  view's data goes to the person looking at it, never back to a model.
+- **Without an agent.** `orrery ui catalog | validate <file> | list | show <id> | save <file> |
+  delete <id>` calls the same methods from a terminal as the person (`orrery ui --help`). A
+  save from there is recorded as the person's own, and `validate` and `save` exit 1 with one
+  line an issue (`path: code: message`) when the spec does not validate.
+- **What comes back is untrusted data.** A spec, title or note read through these tools was
+  written by an agent or a person, and the tool descriptions say so. The validator's text
+  rules bound what a string can hold; they do not make it an instruction.
+- **Bounds.** A spec is at most 64 KiB by the validator. The two tools that carry a spec,
+  `validate_ui_view` and `propose_ui_view`, take a command of 72 KiB: the spec and 8 KiB beside
+  it for the view id, the note, the comment ids and the envelope (`operatorCommandBytes`). So the
+  largest spec a person can save can also be checked and proposed here, and a spec past the
+  limit is answered with the validator's `too-large` issue instead of a transport refusal.
+  Every other tool keeps the 64 KiB ceiling below. The Streamable HTTP entry point still holds
+  a whole request body to 64 KiB and answers 413 past it, so over HTTP a spec and its envelope
+  must fit in that; the room beside the spec is for stdio and in-process callers.
+
+¹ Protocol 2.84 (#1882), behind the incubating `coordinator` flag. The adapter publishes these
+tools, and `list_runs`'s optional `status` filter (display statuses), only while the flag is on
+in its own process (`operatorToolsWith`); with it off, `tools/list` takes the same arguments as
+before. The daemon pages the `agents`, `plans`, `planItems` and `schedule` collections, takes the
+`status`, `planId` and `itemId` filters, and reads `list_approvals` without a `runId` (across every
+run the caller can see: a client credential, its own runs) only while the flag is on in the
+daemon; otherwise it refuses them as a 2.83 daemon does and discovery lists none of the
+collections. A tool still appears only when discovery advertises its method and every collection
+it reads to the credential: the agents collection needs `agents.read`, the plan collections
+`plan.read`, `get_workflow_draft` `config.read`. A credential whose scope names its plans (#366)
+reads the plan collections for those plans only, as the plan methods do: `plans` lists only
+them, and any other plan, by id or key, is the not-found a missing plan gets. `list_daemons`
+reports this daemon alone, id `here`, for now; linked daemons join it with #1898.
 
 Current `orrery serve` registers the five read/preflight operations when their sources are
 available and conditionally registers all ten mutation/receipt aliases when their production
@@ -172,7 +248,8 @@ valid stored version may remain launchable through admission while unavailable t
 ## Bounds, freshness and non-secret projections
 
 Page default: **50**, maximum **100**. Each MCP tool result, including text and structured
-content, is capped at **256 KiB**. Commands are capped at **64 KiB**. Artifact text is limited
+content, is capped at **256 KiB**. Commands are capped at **64 KiB** (72 KiB for the two
+agent-ui tools that carry a view spec; an HTTP request body stays at 64 KiB). Artifact text is limited
 to **16 KiB**, with existing binary/sensitivity rules; no range or arbitrary-file escape hatch.
 Oversized rows become `{id, kind, runId?, omitted:["oversized-item"]}`. The ID is preserved,
 although this first version does not offer arbitrary byte-range expansion of an omitted row.

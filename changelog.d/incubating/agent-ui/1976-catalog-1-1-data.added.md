@@ -1,5 +1,5 @@
 - **daemon:** With the `agent-ui` flag on, a view spec may say spec minor 1.1 and use four more
-  data sources (#1976): `runs.countByTime` (runs per hour over a day, or per day over a week
+  data sources (#1976, protocol 2.145): `runs.countByTime` (runs per hour over a day, or per day over a week
   or thirty days, by status), `plan.dependencies` (the edges of a plan's dependency graph) and
   `workflow.nodes` with `workflow.edges` (one workflow's top-level graph), and three more
   component kinds to draw them: `timeline`, `workflow-graph` and `dependency-graph`. Each

@@ -73,6 +73,7 @@ function everyAnsweredMethod(): string[] {
     },
     remotes: present,
     memory: present,
+    coordinator: present,
     // A view service that may write: `uiViewMethods` asks it before it mounts the writes.
     ui: { writable: true } as never,
     uiData: present,
