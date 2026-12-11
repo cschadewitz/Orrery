@@ -264,6 +264,9 @@ that the two match. A method that is missing from the table is refused with
 | `dashboard.status` | `config.read` | Only with the `daemon-dashboard` flag on, token daemons. Whether the dashboard is served, each listener that carries it with its URL (and the local network listener's certificate fingerprint, when there is one), the role, how many browser sessions are open against the limit, and on a hub each member's state and fixed reason. No credential, cookie or address of a client. Not in the browser session's method list (2.155, #2017). | — |
 | `dashboard.sessions.list` | `config.read` | Only with the `daemon-dashboard` flag on, token daemons. The open browser sessions: a public id drawn apart from the cookie, the credential id and principal, the listener, the client address it signed in from, created, last seen, idle end, end, and open event streams. Never a cookie, a token or a hash of either. Each session's credential is read again first, and one that lapsed ends then (`session.closed`). Not in the browser session's method list (2.155, #2017). | — |
 | `dashboard.sessions.revoke` | `config.write` | Only with the `daemon-dashboard` flag on, token daemons; absent on `--read-only`. Ends one browser session by its public id (`revoked: false` when none is open with it): its next request is refused, a read it has in flight is withheld, and its event streams end at once. The credential is untouched and still signs in. The audit target is the public `id` only, and a `session.closed` record with `reason: "revoked"` follows. Not in the browser session's method list (2.155, #2017). | mutation |
+| `dashboard.signin.pending` | `config.read` | Only with the `daemon-dashboard` flag on, token daemons, and a daemon that writes (absent on `--read-only`). The browsers waiting for approve-in-app sign-in: each request's code, the listener it arrived on, the client address the listener saw, when it was made and when it ends. At most 5. Never a cookie or a token. Not in the browser session's method list (2.156, #2018). | — |
+| `dashboard.signin.approve` | `config.write` | On the same terms. Approves the waiting request a code names, compared in constant time with every waiting code: issues a fresh credential from a read-only preset (`dashboard`, or `viewer`) for a principal that names the browser, ending in 7 days unless `expiresAt` (at most 30) says otherwise, and binds it to that request. Its token is discarded as it is issued; only the browser holding the request's pre-session cookie claims a session from it. A code that matches no waiting request answers `approved: false` and counts a wrong answer against every waiting request; the third voids one. The audit target is the issued `credentialId` only, never the code. Not in the browser session's method list (2.156, #2018). | mutation |
+| `dashboard.signin.deny` | `config.write` | On the same terms. Ends the waiting request a code names (`denied: false` when none, which counts as a wrong answer too). Its browser's next wait is refused. No target in the audit record. Not in the browser session's method list (2.156, #2018). | mutation |
 | `dashboard.runs` / `run` / `attention` / `agents` with `daemon` | any authenticated principal | Only on a hub, from a bearer caller on `/rpc` or `/socket` or a browser session through `POST /dashboard/api/rpc` (#2013); `daemon` on a standalone daemon or naming a member the hub does not read is `NOT_SUPPORTED`. The hub makes that one read of that member by its fixed name over the enrolled link (the same proof and authority checks as its polls), with only the params it parsed. A caller whose scope on the hub is restricted gets every part `forbidden` for any id, and nothing is asked of a member. Otherwise each part only under its grant on the hub, a run's or live session's host only with `agents.read` there, the hub's context, a revision over what this caller sees, and cursors re-sealed to this caller, member and filter. A member's failure is a fixed word. At most 4 relayed reads at once (2.158, #2012). | — |
 | `operator.submitRequest` | `runs.start` | Also requires `plan.write` before validation; current target, workspace Request admission and authorized workflow. | mutation |
 | `operator.admitRun` | `runs.start` | Current target, authorized workflow and linked Request/work-item grants. | mutation |
@@ -926,6 +929,27 @@ audit record that names it cannot be replayed as a session. A browser session ca
 either method, whatever its credential holds: neither is in the dashboard's allowlist. Sessions
 are still memory only, and a restart still ends them all.
 
+**Approve-in-app sign-in (#2018).** A browser can ask to be signed in instead of pasting a
+credential. `POST /dashboard/api/signin` (the dashboard's `Host`, `Origin`, custom header and
+JSON content-type checks, like every data route) first takes a slot in its own limiter, 3 a
+minute per client address and 12 per daemon, before anything else is read; the body is never
+read. It makes a waiting request, at most 5 per daemon, living 5 minutes, and answers an
+8-character code (31 characters with no `0`, `O`, `1`, `I` or `L`, about 2^39.6 codes) with a
+pre-session cookie: 256 random bits, `HttpOnly`, `SameSite=Strict`, `__Host-` and `Secure` on an
+https listener, of which the daemon keeps only the SHA-256. The owner lists waiting requests with
+`orrery dashboard pending` and approves one with `orrery dashboard approve <code>` (or denies it).
+The approval issues a read-only credential for that browser and discards its token; the page's
+`POST /dashboard/api/signin/wait`, carrying the pre-session cookie and nothing else the daemon
+reads, then makes a session from that credential exactly as a pasted credential's (same table,
+same rechecks, same revocation), once. Before approval the wait route answers `waiting` and the
+request's end and nothing more; a request denied, voided after three wrong codes, expired,
+claimed or unknown gets the refusal every failed sign-in gets, and its cookie is cleared. A code
+alone claims nothing: another browser that learned it has no cookie for the request. An approval
+no browser claims within the request's 5 minutes has its credential revoked. None of this exists
+on `--read-only` or with the flag off. Audit: `signin.requested` and `signin.ended` (listener and
+client address; never the code), the owner's `operation` record naming the issued credential id,
+and `session.opened` with reason `approved`.
+
 **Not yet qualified on a live tailnet.** The tailnet route is tested with a synthetic listener
 harness that speaks as `tailscale serve` over the Unix socket, not against a live tailnet. Live
 tailnet qualification is tracked separately in #2016. Orrery never runs `tailscale serve` or
@@ -1033,6 +1057,8 @@ line has this shape:
 | `authn.denied`      | A transport refusal: missing, malformed, unknown, mismatch, expired, revoked, origin, host, proxy. |
 | `connection.closed` | A socket closed because its credential lapsed.                            |
 | `session.opened`    | A dashboard browser session made from a credential (incubating, #2006).   |
+| `signin.requested`  | A browser asked to be signed in with the owner's approval (incubating, #2018). |
+| `signin.ended`      | Such a request ended unclaimed: denied, voided, expired, replaced; `-unclaimed` when approved first. |
 | `session.closed`    | A dashboard session ended: signed out, replaced, evicted, idle, expired, revoked by the owner (#2017), or its credential lapsed. |
 
 Dashboard records (incubating `daemon-dashboard` flag) use `"transport": "dashboard"` and name

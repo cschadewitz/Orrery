@@ -102,6 +102,11 @@ export const DISCOVERY_ADDED_AFTER_2_36: readonly string[] = [
   "dashboard.status",
   "dashboard.sessions.list",
   "dashboard.sessions.revoke",
+  // Approve-in-app sign-in (2.156, #2018), on the same terms and only on a daemon that writes:
+  // the waiting requests, and approving or denying one. Never a browser session's.
+  "dashboard.signin.pending",
+  "dashboard.signin.approve",
+  "dashboard.signin.deny",
 ];
 /** The legacy `operations` field: the permitted methods an earlier client knows. */
 export function legacyOperations(all: readonly string[]): string[] {

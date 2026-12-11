@@ -31,6 +31,11 @@ describe("the restated contract", () => {
     expect(contract.PART_GRANTS).toEqual(protocol.DASHBOARD_PART_GRANTS);
     expect(contract.ATTENTION_SOURCES).toEqual(protocol.PROJECTION_ATTENTION_SOURCES);
     expect(contract.EVENTS_PATH).toBe(protocol.DASHBOARD_EVENTS_PATH);
+    expect(contract.SIGNIN_PATH).toBe(protocol.DASHBOARD_SIGNIN_PATH);
+    expect(contract.SIGNIN_WAIT_PATH).toBe(protocol.DASHBOARD_SIGNIN_WAIT_PATH);
+    expect(contract.SIGNIN_CODE_ALPHABET).toBe(protocol.DASHBOARD_SIGNIN_CODE_ALPHABET);
+    expect(contract.SIGNIN_CODE_LENGTH).toBe(protocol.DASHBOARD_SIGNIN_CODE_LENGTH);
+    expect(contract.SIGNIN_POLL_MS).toBe(protocol.DASHBOARD_SIGNIN_LIMITS.pollMs);
     expect(contract.EVENTS_HEARTBEAT_MS).toBe(protocol.DASHBOARD_EVENTS_HEARTBEAT_MS);
     expect(contract.EVENT_LENGTH).toBe(protocol.DASHBOARD_EVENT_LENGTH);
     expect(contract.INVALIDATED).toBe(protocol.DASHBOARD_INVALIDATED);

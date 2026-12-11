@@ -8,10 +8,30 @@
  * (`methods.ts`), so a browser session cannot call them whatever its credential holds. The revoke
  * is installed only on a daemon that writes (not `--read-only`), like every other write.
  *
+ * Approve-in-app sign-in (#2018, protocol 2.156) adds `dashboard.signin.pending` (`config.read`),
+ * and `dashboard.signin.approve` and `dashboard.signin.deny` (`config.write`, audited), over the
+ * table of waiting browsers (`signin.ts`). All three exist only where the daemon writes, because
+ * an approval issues a credential; none is in the browser allowlist.
+ *
  * What they show of a session is its public id (`DashboardSession.id`), never the cookie or its
  * hash: the table keys sessions by the hash, and the public id is drawn apart from both.
  */
+import { randomBytes } from "node:crypto";
 import {
+  DASHBOARD_SIGNIN_APPROVE_METHOD,
+  DASHBOARD_SIGNIN_CREDENTIAL_MAX_TTL_MS,
+  DASHBOARD_SIGNIN_CREDENTIAL_TTL_MS,
+  DASHBOARD_SIGNIN_DENY_METHOD,
+  DASHBOARD_SIGNIN_PENDING_METHOD,
+  DashboardSignInApproveParamsSchema,
+  DashboardSignInDenyParamsSchema,
+  DashboardSignInPendingParamsSchema,
+  formatSignInCode,
+  ProtocolFault,
+  type DashboardSignInApproveParams,
+  type DashboardSignInApproveResult,
+  type DashboardSignInDenyResult,
+  type DashboardSignInPendingResult,
   DashboardSessionsListParamsSchema,
   DashboardSessionsRevokeParamsSchema,
   DashboardStatusParamsSchema,
@@ -31,6 +51,7 @@ import type { MethodTable } from "../methods.js";
 import type { DashboardEventStreams } from "./events.js";
 import { DASHBOARD_LISTENERS, type DashboardMount } from "./options.js";
 import type { DashboardSession, DashboardSessions } from "./sessions.js";
+import type { DashboardSignIns } from "./signin.js";
 
 /** What the owner methods read of the daemon they run in. */
 export interface DashboardOwnerSource {
@@ -48,6 +69,13 @@ export interface DashboardOwnerSource {
   readonly authorizer: Authorizer;
   /** The most sessions the daemon holds. */
   readonly maxSessions: number;
+  /**
+   * The browsers waiting for approval (#2018), where a listener carries the dashboard and the
+   * daemon writes. Absent or `undefined`: nothing waits, and nothing can be approved.
+   */
+  readonly signIns?: (() => DashboardSignIns | undefined) | undefined;
+  /** The clock an approval's credential expiry is measured on. */
+  readonly now?: (() => number) | undefined;
 }
 
 const iso = (ms: number): string => new Date(ms).toISOString();
@@ -164,6 +192,83 @@ export function dashboardSessionsRevoke(source: DashboardOwnerSource, id: string
   return { id, revoked: true };
 }
 
+/** The waiting sign-in requests (#2018): code, listener, client address, times. */
+export function dashboardSignInPending(source: DashboardOwnerSource): DashboardSignInPendingResult {
+  const table = source.signIns?.();
+  return {
+    requests: (table?.waiting() ?? []).map((request) => ({
+      code: formatSignInCode(request.code),
+      listener: request.listener,
+      ...(request.remote ? { remote: request.remote } : {}),
+      createdAt: iso(request.createdAt),
+      expiresAt: iso(request.expiresAt),
+    })),
+  };
+}
+
+/** A principal that names one browser: its listener and 48 random bits. Never the code. */
+function browserPrincipal(listener: string): string {
+  return `browser-${listener}-${randomBytes(6)
+    .toString("base64url")
+    .replace(/[^A-Za-z0-9]/g, "x")}`;
+}
+
+/**
+ * Approve the waiting request `code` names (#2018): issue a fresh read-only credential for a
+ * principal that names the browser, discard its token at once, and bind the credential to the
+ * request, which the browser holding its pre-session cookie claims as a session. The answer and
+ * the audit record carry the credential id only.
+ */
+export async function dashboardSignInApprove(
+  source: DashboardOwnerSource,
+  params: DashboardSignInApproveParams,
+): Promise<DashboardSignInApproveResult> {
+  const now = (source.now ?? Date.now)();
+  // The end is checked before the code, so a mistyped date is not a wrong answer.
+  let expiresAt = now + DASHBOARD_SIGNIN_CREDENTIAL_TTL_MS;
+  if (params.expiresAt !== undefined) {
+    expiresAt = Date.parse(params.expiresAt);
+    if (!(expiresAt > now + 60_000) || expiresAt > now + DASHBOARD_SIGNIN_CREDENTIAL_MAX_TTL_MS)
+      throw new ProtocolFault("PROTOCOL_MESSAGE", "expiresAt must be at least a minute and at most 30 days away");
+  }
+  const table = source.signIns?.();
+  const request = table?.answer(params.code, true);
+  if (!table || !request) return { approved: false };
+  const preset = params.preset ?? "dashboard";
+  let credentialId: string;
+  let principal: string;
+  try {
+    principal = browserPrincipal(request.listener);
+    // The token is dropped here: nothing holds it after this statement.
+    const { credential } = await source.credentials.issue({
+      principal,
+      label:
+        `dashboard sign-in approved for a browser on ${request.listener}${request.remote ? ` from ${request.remote}` : ""}`.slice(
+          0,
+          200,
+        ),
+      preset,
+      expiresAt: new Date(expiresAt),
+    });
+    credentialId = credential.id;
+  } catch (e) {
+    table.failed(request);
+    throw e;
+  }
+  if (!table.approved(request, credentialId)) {
+    // The request ended while the credential was issued: nothing may hold it.
+    await source.credentials.revoke(credentialId);
+    return { approved: false };
+  }
+  return { approved: true, credentialId, principal, preset, expiresAt: iso(expiresAt) };
+}
+
+/** Deny the waiting request `code` names (#2018): its browser's next wait is refused. */
+export function dashboardSignInDeny(source: DashboardOwnerSource, code: string): DashboardSignInDenyResult {
+  const table = source.signIns?.();
+  return { denied: Boolean(table?.answer(code, false)) };
+}
+
 /** The three methods over `source`; the revoke only where the daemon writes. */
 export function dashboardOwnerMethods(source: DashboardOwnerSource, writes: boolean): MethodTable {
   return {
@@ -180,6 +285,20 @@ export function dashboardOwnerMethods(source: DashboardOwnerSource, writes: bool
           [DASHBOARD_SESSIONS_REVOKE_METHOD]: {
             params: DashboardSessionsRevokeParamsSchema,
             handle: (params: { id: string }) => dashboardSessionsRevoke(source, params.id),
+          },
+          // Approve-in-app sign-in (#2018): an approval issues a credential, so all three exist
+          // only where the daemon writes.
+          [DASHBOARD_SIGNIN_PENDING_METHOD]: {
+            params: DashboardSignInPendingParamsSchema,
+            handle: () => dashboardSignInPending(source),
+          },
+          [DASHBOARD_SIGNIN_APPROVE_METHOD]: {
+            params: DashboardSignInApproveParamsSchema,
+            handle: (params: DashboardSignInApproveParams) => dashboardSignInApprove(source, params),
+          },
+          [DASHBOARD_SIGNIN_DENY_METHOD]: {
+            params: DashboardSignInDenyParamsSchema,
+            handle: (params: { code: string }) => dashboardSignInDeny(source, params.code),
           },
         }
       : {}),
