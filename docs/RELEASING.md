@@ -453,6 +453,12 @@ written here until they are.
   With those present, `mac.identity` and `mac.notarize` in `packages/app/electron-builder.yml`
   come off `null`/`false` and the workflow gains a keychain step.
 
+- **iPhone (TestFlight)**: the companion app is not part of a release. `ios-testflight.yml`
+  signs and uploads it to TestFlight for internal testers with the same four names
+  (**`APPLE_TEAM_ID`**, **`APPLE_API_KEY_ID`**, **`APPLE_API_ISSUER`**, **`APPLE_API_KEY`**),
+  held as secrets of the `ios-testflight` environment and not of the repository. The one-time
+  owner steps are in [apps/ios/README.md](../apps/ios/README.md#testflight).
+
 - **Windows**: the NSIS installers the ordinary release job and `desktop.yml` build are
   unsigned CI output and are never a final's download. The supported installer for a final
   is the one `windows-signed.yml` signs for the release commit, attached to the draft before
@@ -806,6 +812,10 @@ merge the result, and `gh release create vX.Y.Z --notes-file <(node tools/releas
   variables `WINDOWS_SIGNING_ENDPOINT`, `WINDOWS_SIGNING_ACCOUNT`, `WINDOWS_SIGNING_PROFILE`
   and `WINDOWS_SIGNING_PUBLISHER_CN`. The repository variables `ORRERY_RELEASE_AUTO_SIGN` and
   `ORRERY_FEED_PUBLISHER_CN` drive the attach ([Publishing a final](#publishing-a-final)).
+- **iPhone TestFlight** uploads run in the `ios-testflight` environment (deployment branches
+  `main` and `feature/mobile-companion`, no reviewers), which holds `APPLE_TEAM_ID`,
+  `APPLE_API_KEY_ID`, `APPLE_API_ISSUER` and `APPLE_API_KEY`
+  ([apps/ios/README.md](../apps/ios/README.md#testflight)). Without them the workflow skips.
 - **macOS signing** is still pending: the secret names are in
   [Signing and notarisation](#signing-and-notarisation) above. `desktop.yml` is called by
   `release-publish.yml`, so a reusable-workflow `secrets:` block is where they will have to be

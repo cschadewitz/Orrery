@@ -17,6 +17,8 @@ TypeScript build or the Node CI.
 ```
 apps/ios/
   project.yml                  XcodeGen: the app, its unit tests and its UI tests (iOS 18)
+  VERSION                      the version TestFlight shows (MARKETING_VERSION of an upload)
+  ExportOptions.plist          how ios-testflight.yml exports: upload, internal testing only
   App/                         the app shell: picks a data source, hands snapshots to OrreryUI
   AppTests/                    unit tests hosted in the app (bundled fixtures, launch routing)
   AppUITests/                  XCUITest: every screen, two text sizes, accessibility audit
@@ -121,8 +123,8 @@ screen:
 -orrery-connection connected|offline|reconnecting|offline-empty|revoked|unavailable
 ```
 
-Signing is off in `project.yml`; the simulator needs none. The bundle id
-`com.schadewitz.orrery.companion` is a placeholder until the app record exists.
+Signing is off in `project.yml`; the simulator needs none. Only the TestFlight workflow signs
+([TestFlight](#testflight)). The bundle id is `com.schadewitz.orrery.companion`.
 
 ## Testing
 
@@ -162,7 +164,93 @@ the workflow's `env`, so bump both together and record again.
 Locally, with Xcode 16 or later: `cd apps/ios/OrreryKit && swift test`, or generate the project
 and run the "Orrery Companion" scheme's tests.
 
+## TestFlight
+
+`.github/workflows/ios-testflight.yml` (#477) archives the app on a `macos-15` hosted runner and
+uploads it to TestFlight. It runs on every push to `main` or `feature/mobile-companion` that
+touches `apps/ios/`, on the 3rd of each month (a TestFlight build expires 90 days after upload)
+and by hand. No run needs a person, and the workflow has no approval step.
+
+Signing is cloud-managed. `xcodebuild archive -allowProvisioningUpdates` with the App Store
+Connect API key lets Xcode create and renew the certificates and profiles itself, so the
+repository holds no certificate and no provisioning profile. `xcodebuild -exportArchive` with
+[`ExportOptions.plist`](ExportOptions.plist) (`method` app-store-connect, `destination` upload)
+re-signs for distribution and uploads in one step. The key is written to the runner's temporary
+directory with mode 0600 and deleted when the job ends, whatever the outcome.
+
+- **Version.** `MARKETING_VERSION` is the content of [`VERSION`](VERSION). Raise it there and
+  in `project.yml` together.
+- **Build number.** `CURRENT_PROJECT_VERSION` is `<run number>.<run attempt>` of the workflow,
+  so it rises with every run and re-run. Renaming the workflow file restarts the run number;
+  raise `VERSION` in the same change.
+- **Push environment.** `App/OrreryCompanion.entitlements` says `aps-environment` development,
+  which is what the archive's development profile allows. The App Store export re-signs with
+  `production`; the workflow reads Xcode's distribution summary afterwards and warns if not.
+- **Export compliance.** `ITSAppUsesNonExemptEncryption` is `false` in `App/Info.plist`, so a
+  build needs no answer in App Store Connect before testers get it.
+- **Internal only.** `testFlightInternalTestingOnly` in `ExportOptions.plist` makes App Store
+  Connect refuse the build for external testers and for App Store review.
+- **Skips.** Until all four secrets exist, or on a ref without `apps/ios/project.yml`, the run
+  prints a "TestFlight upload skipped" notice and ends green.
+
+The schedule and the manual trigger exist only once the workflow file is on `main`. Before
+that, pushes to `feature/mobile-companion` are what start it. The monthly run builds
+`feature/mobile-companion` while that branch exists and `main` afterwards.
+
+### One-time owner steps
+
+Each is done once. Nothing recurs per build.
+
+1. **Team.** Apple Developer Program membership for the team in
+   [docs/RELEASING.md](../../docs/RELEASING.md#signing-and-notarisation), with its current
+   agreements accepted in App Store Connect.
+2. **App record.** In App Store Connect, Apps > New App: platform iOS, bundle id
+   `com.schadewitz.orrery.companion` (register it under Certificates, Identifiers & Profiles
+   first if the list does not offer it; turn Push Notifications on), any SKU, primary language
+   English. The API cannot create an app record.
+3. **API key.** Users and Access > Integrations > App Store Connect API > Team Keys: generate
+   a key with the **Admin** role and download the `.p8` (offered once). Cloud-managed signing
+   needs Admin; an individual key or a lower role cannot create the distribution certificate.
+4. **GitHub environment.** Settings > Environments > New environment `ios-testflight`.
+   Deployment branches: selected branches, `main` and `feature/mobile-companion`. No required
+   reviewers and no wait timer. Add four environment secrets:
+
+   | Secret | Value |
+   | --- | --- |
+   | `APPLE_TEAM_ID` | the ten-character team id |
+   | `APPLE_API_KEY_ID` | the key id shown beside the key |
+   | `APPLE_API_ISSUER` | the issuer id shown above the list of keys |
+   | `APPLE_API_KEY` | the whole `.p8` file as text (base64 of it also works) |
+
+5. **Internal testers.** In the app's TestFlight tab, create an internal group, add the testers
+   (they must be users of the App Store Connect team) and turn on automatic distribution, so
+   every processed build reaches them without a click. Add no external group.
+6. **A device, if the first archive asks for one.** Xcode builds a development profile for the
+   archive, and Apple may refuse to create one for a team with no registered device ("no
+   devices from which to generate a provisioning profile"). Registering the pilot iPhone under
+   Certificates, Identifiers & Profiles > Devices settles it for good.
+
+### If the export cannot upload
+
+The fallback is to export a file and send it with `altool`: change `destination` to `export` in
+`ExportOptions.plist`, then
+
+```sh
+mkdir -p ~/.appstoreconnect/private_keys
+cp AuthKey.p8 ~/.appstoreconnect/private_keys/AuthKey_<key id>.p8
+xcrun altool --upload-app --type ios -f "export/Orrery Companion.ipa" \
+  --apiKey <key id> --apiIssuer <issuer id>
+```
+
+`notarytool` is for Developer ID software on the Mac and has no part in an iOS upload.
+
+### Not yet run
+
+The workflow was written and linted on Linux (`actionlint`) and has never run on a Mac: the
+first run with the secrets in place is its first test. It builds with Xcode 26.3, because App
+Store Connect accepts only the current SDK, while `ios-app.yml` tests on Xcode 16.4.
+
 ## What comes next
 
 1. A device run against a paired daemon, and Pairing in the simulator tests' screen audit.
-2. Push registration and hint routing; then the signed TestFlight workflow.
+2. Push registration and hint routing.
