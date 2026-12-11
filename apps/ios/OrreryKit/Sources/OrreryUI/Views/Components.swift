@@ -19,16 +19,17 @@ public struct StatusLabel: View {
 
     public var body: some View {
         HStack(spacing: OrrerySpacing.space1) {
-            Text(orreryGlyph(status.glyph)).accessibilityHidden(true)
+            OrreryGlyph(status.glyph, style: .labelStrong, color: status.foreground)
             Text(status.word)
                 .strikethrough(status == .cancelled)
+                .lineLimit(1)
         }
         .orreryText(.labelStrong)
         .foregroundStyle(Color.orrery(status.foreground))
         .padding(.horizontal, OrrerySpacing.space1_5)
         .padding(.vertical, OrrerySpacing.space0_5)
         .background(Color.orrery(status.background), in: RoundedRectangle(cornerRadius: OrreryRadius.radiusXs))
-        .fixedSize()
+        .layoutPriority(1)
         .accessibilityElement(children: .combine)
         .accessibilityLabel("Status \(status.word)")
     }
@@ -44,8 +45,8 @@ public struct ConnectionLabel: View {
 
     public var body: some View {
         HStack(spacing: OrrerySpacing.space1) {
-            Text(orreryGlyph(state.glyph)).accessibilityHidden(true)
-            Text(state.word)
+            OrreryGlyph(state.glyph, style: .bodyStrong, color: state.foreground)
+            Text(state.word).wrapsFully()
         }
         .orreryText(.bodyStrong)
         .foregroundStyle(Color.orrery(state.foreground))
@@ -54,7 +55,17 @@ public struct ConnectionLabel: View {
     }
 }
 
-/// The permanent explanation that the phone acts on nothing. Shown under every screen.
+/// Whether the screens below show the view-only notice, and whether it says the data is synthetic.
+/// CompanionRootView sets it for every tab; ScreenColumn reads it.
+struct ViewOnlyNoticeContext: Equatable {
+    var synthetic: Bool
+}
+
+extension EnvironmentValues {
+    @Entry var viewOnlyNotice: ViewOnlyNoticeContext? = nil
+}
+
+/// The permanent explanation that the phone acts on nothing. The first thing on every screen.
 public struct ViewOnlyNotice: View {
     let synthetic: Bool
     @State private var expanded = false
@@ -71,21 +82,24 @@ public struct ViewOnlyNotice: View {
                 Text(Words.viewOnly)
                     .orreryText(.labelStrong)
                     .foregroundStyle(Color.orrery(.inkPrimary))
+                    .wrapsFully()
                 if synthetic {
                     Text(Words.syntheticPreview + ". Nothing here came from a daemon.")
                         .orreryText(.caption)
                         .foregroundStyle(Color.orrery(.inkSecondary))
+                        .wrapsFully()
                 }
                 if expanded {
                     Text(Words.viewOnlyDetail)
                         .orreryText(.caption)
                         .foregroundStyle(Color.orrery(.inkSecondary))
+                        .wrapsFully()
                 }
             }
             .frame(maxWidth: .infinity, alignment: .leading)
             .padding(.horizontal, OrrerySpacing.space4)
-            .padding(.vertical, OrrerySpacing.space2)
-            .background(Color.orrery(.surfaceSunken))
+            .padding(.vertical, OrrerySpacing.space3)
+            .background(Color.orrery(.surfaceSunken), in: RoundedRectangle(cornerRadius: OrreryRadius.radiusLg))
         }
         .buttonStyle(.plain)
         .accessibilityIdentifier("view-only-notice")
@@ -103,10 +117,10 @@ struct FreshnessNoticeView: View {
             Text(notice.text)
                 .orreryText(.label)
                 .foregroundStyle(Color.orrery(.inkPrimary))
+                .wrapsFully()
             if notice.offersRetry {
                 Button("Retry") { onRetry() }
-                    .orreryText(.labelStrong)
-                    .tint(Color.orrery(.accent))
+                    .orreryButton()
             }
         }
         .accessibilityElement(children: .contain)
@@ -120,13 +134,13 @@ struct BlockedStateView: View {
     let onRetry: @MainActor () -> Void
 
     var body: some View {
-        ScrollView {
+        ScreenColumn {
             VStack(alignment: .leading, spacing: OrrerySpacing.space3) {
                 HStack(spacing: OrrerySpacing.space2) {
                     if let glyph = notice.stateView.glyph {
-                        Text(orreryGlyph(glyph)).accessibilityHidden(true)
+                        OrreryGlyph(glyph, style: .heading, color: notice.stateView.foreground)
                     }
-                    Text(notice.title)
+                    Text(notice.title).wrapsFully()
                 }
                 .orreryText(.heading)
                 .foregroundStyle(Color.orrery(notice.stateView.foreground))
@@ -134,13 +148,13 @@ struct BlockedStateView: View {
                 Text(notice.detail)
                     .orreryText(.body)
                     .foregroundStyle(Color.orrery(.inkPrimary))
+                    .wrapsFully()
                 if notice.offersRetry {
                     Button("Retry") { onRetry() }
-                        .tint(Color.orrery(.accent))
+                        .orreryButton()
                 }
             }
             .frame(maxWidth: .infinity, alignment: .leading)
-            .padding(OrrerySpacing.space4)
         }
         .accessibilityIdentifier("blocked-state")
     }
@@ -149,9 +163,11 @@ struct BlockedStateView: View {
 /// The named loading state. Never "no runs" before a read has answered.
 struct LoadingStateView: View {
     var body: some View {
-        ProgressView("Loading")
-            .orreryText(.body)
-            .frame(maxWidth: .infinity, maxHeight: .infinity)
+        ScreenColumn {
+            ProgressView("Loading")
+                .orreryText(.body)
+                .frame(maxWidth: .infinity)
+        }
     }
 }
 
@@ -161,11 +177,11 @@ struct EmptyStateRow: View {
     let text: String
 
     var body: some View {
-        HStack(alignment: .firstTextBaseline, spacing: OrrerySpacing.space2) {
+        HStack(alignment: .top, spacing: OrrerySpacing.space2) {
             if let glyph = kind.glyph {
-                Text(orreryGlyph(glyph)).accessibilityHidden(true)
+                OrreryGlyph(glyph, style: .body, color: kind.foreground)
             }
-            Text(text)
+            Text(text).wrapsFully()
         }
         .orreryText(.body)
         .foregroundStyle(Color.orrery(kind.foreground))
@@ -187,11 +203,13 @@ struct FactRowView: View {
             Text(fact.label)
                 .orreryText(.label)
                 .foregroundStyle(Color.orrery(.inkSecondary))
+                .wrapsFully()
             if !dynamicTypeSize.isAccessibilitySize { Spacer(minLength: OrrerySpacing.space2) }
             Text(verbatim: fact.value)
                 .orreryText(fact.machine ? .monoId : .body)
                 .foregroundStyle(Color.orrery(.inkPrimary))
                 .multilineTextAlignment(dynamicTypeSize.isAccessibilitySize ? .leading : .trailing)
+                .wrapsFully()
         }
         .accessibilityElement(children: .combine)
     }
@@ -220,11 +238,132 @@ struct AdaptiveStatusRow<Leading: View>: View {
     }
 }
 
+/// A section's header or footer in the screen's own type and ink. The system's grey header text
+/// does not meet contrast on surface-base, so no section uses it.
+struct SectionCaption: View {
+    let text: String
+    var isHeader = false
+
+    init(_ text: String, isHeader: Bool = false) {
+        self.text = text
+        self.isHeader = isHeader
+    }
+
+    var body: some View {
+        Text(text)
+            .orreryText(isHeader ? .labelStrong : .caption)
+            .foregroundStyle(Color.orrery(.inkSecondary))
+            .textCase(nil)
+            .wrapsFully()
+            .accessibilityAddTraits(isHeader ? .isHeader : [])
+    }
+}
+
+/// A screen's scrolling column of sections, led by the view-only notice. Not a `List`: the
+/// accessibility audit found text in list cells that did not follow a Dynamic Type change. The
+/// notice scrolls with the screen rather than standing over it: pinned over the content, it hid
+/// rows the audit then measured behind it, and at the largest sizes it took half the screen.
+struct ScreenColumn<Content: View>: View {
+    @ViewBuilder let content: () -> Content
+    @Environment(\.viewOnlyNotice) private var viewOnlyNotice
+
+    var body: some View {
+        ScrollView {
+            LazyVStack(alignment: .leading, spacing: OrrerySpacing.space6) {
+                if let viewOnlyNotice {
+                    ViewOnlyNotice(synthetic: viewOnlyNotice.synthetic)
+                }
+                content()
+            }
+            .padding(OrrerySpacing.space4)
+        }
+        .background(Color.orrery(.surfaceBase))
+    }
+}
+
+/// A group of rows on a raised card, with an optional header above and footer below. Each row
+/// is padded and divided from the next by a hairline; an empty group draws no card.
+struct CardSection<Content: View>: View {
+    let header: String?
+    let footer: String?
+    @ViewBuilder let content: () -> Content
+
+    init(header: String? = nil, footer: String? = nil, @ViewBuilder content: @escaping () -> Content) {
+        self.header = header
+        self.footer = footer
+        self.content = content
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: OrrerySpacing.space2) {
+            if let header {
+                SectionCaption(header, isHeader: true)
+                    .padding(.horizontal, OrrerySpacing.space4)
+            }
+            Group(subviews: content()) { rows in
+                if !rows.isEmpty {
+                    VStack(alignment: .leading, spacing: 0) {
+                        ForEach(rows) { row in
+                            if row.id != rows.first?.id {
+                                Rectangle()
+                                    .fill(Color.orrery(.borderHairline))
+                                    .frame(height: 1)
+                                    .padding(.leading, OrrerySpacing.space4)
+                                    .accessibilityHidden(true)
+                            }
+                            row
+                                .frame(maxWidth: .infinity, alignment: .leading)
+                                .padding(.horizontal, OrrerySpacing.space4)
+                                .padding(.vertical, OrrerySpacing.space3)
+                        }
+                    }
+                    .background(
+                        Color.orrery(.surfaceRaised), in: RoundedRectangle(cornerRadius: OrreryRadius.radiusLg))
+                }
+            }
+            if let footer {
+                SectionCaption(footer)
+                    .padding(.horizontal, OrrerySpacing.space4)
+            }
+        }
+    }
+}
+
+/// A row that opens a destination: the row, then a chevron that VoiceOver skips.
+struct LinkRow<Label: View>: View {
+    let route: CompanionRoute
+    @ViewBuilder let label: () -> Label
+
+    var body: some View {
+        NavigationLink(value: route) {
+            HStack(spacing: OrrerySpacing.space2) {
+                label()
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                Image(systemName: "chevron.right")
+                    .orreryText(.label)
+                    .foregroundStyle(Color.orrery(.inkSecondary))
+                    .accessibilityHidden(true)
+            }
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+    }
+}
+
 extension View {
-    /// The ground every screen stands on.
-    func orreryScreenBackground() -> some View {
-        scrollContentBackground(.hidden)
-            .background(Color.orrery(.surfaceBase))
+    /// Text that wraps onto as many lines as it needs, never cut at a line limit: the answer at
+    /// the largest Dynamic Type sizes. Not pinned to its ideal height with `fixedSize`: the
+    /// accessibility audit read text pinned that way as not following a Dynamic Type change.
+    func wrapsFully() -> some View {
+        lineLimit(nil)
+    }
+
+    /// A button in the accent, large enough to hit at every text size.
+    func orreryButton() -> some View {
+        buttonStyle(.bordered)
+            .controlSize(.large)
+            .orreryText(.labelStrong)
+            .tint(Color.orrery(.accent))
     }
 }
 #endif

@@ -13,8 +13,8 @@ struct ConnectionScreen: View {
     let onRetry: @MainActor () -> Void
 
     var body: some View {
-        List {
-            Section {
+        ScreenColumn {
+            CardSection {
                 if let connection = snapshot.connection {
                     ConnectionLabel(connection.state)
                 }
@@ -22,29 +22,27 @@ struct ConnectionScreen: View {
                     Text(Words.syntheticPreview)
                         .orreryText(.label)
                         .foregroundStyle(Color.orrery(.inkSecondary))
+                        .wrapsFully()
                 }
                 ForEach(ConnectionModel.connectionFacts(snapshot)) { FactRowView(fact: $0) }
                 Button("Retry") { onRetry() }
-                    .tint(Color.orrery(.accent))
+                    .orreryButton()
             }
             switch snapshot.availability {
             case .blocked(let notice):
-                Section {
-                    Text(notice.title).orreryText(.bodyStrong)
-                    Text(notice.detail).orreryText(.body)
+                CardSection {
+                    Text(notice.title).orreryText(.bodyStrong).wrapsFully()
+                    Text(notice.detail).orreryText(.body).wrapsFully()
                 }
             default:
                 let facts = ConnectionModel.sessionFacts(snapshot)
                 if !facts.isEmpty {
-                    Section {
+                    CardSection(header: "Session") {
                         ForEach(facts) { FactRowView(fact: $0) }
-                    } header: {
-                        Text("Session").accessibilityAddTraits(.isHeader)
                     }
                 }
             }
         }
-        .orreryScreenBackground()
         .navigationTitle(CompanionTab.connection.title)
         .accessibilityIdentifier("screen.connection")
     }
