@@ -4,7 +4,7 @@
  * backend, as the memory journal), then what only the files can show: a refused write changes no
  * byte, an unterminated last line included, and a healthy write cuts that line off.
  */
-import { appendFile, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { appendFile, mkdtemp, readFile, rm, writeFile, type FileHandle } from "node:fs/promises";
 import { DatabaseSync } from "node:sqlite";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -13,6 +13,7 @@ import { FakeClock } from "@orrery/core";
 import {
   fileStores,
   InMemoryHookJournal,
+  JsonlHookJournal,
   openHookJournal,
   SQLITE_METADATA_FILE,
   sqliteStores,
@@ -172,6 +173,74 @@ describe("the hook journal's files (#1937)", () => {
       expect((await journal.read(JOURNAL)).map((r) => r.seq)).toEqual([0, 1, 2, 3, 4, 5]);
     } finally {
       await dispose();
+    }
+  });
+});
+
+/** Writes only part of each asked range, then stops writing at all once `budget` writes are spent. */
+class ShortWriteJournal extends JsonlHookJournal {
+  constructor(
+    dir: string,
+    clock: FakeClock,
+    private readonly behaviour: { cut: number; stallAfter: number },
+  ) {
+    super(dir, clock);
+  }
+  writes = 0;
+  protected override async writeAt(
+    handle: FileHandle,
+    buffer: Buffer,
+    offset: number,
+    length: number,
+    position: number,
+  ): Promise<number> {
+    this.writes += 1;
+    if (this.writes > this.behaviour.stallAfter) return 0;
+    const take = Math.min(length, this.behaviour.cut);
+    const { bytesWritten } = await handle.write(buffer, offset, take, position);
+    return bytesWritten;
+  }
+}
+
+describe("a short write to the hook journal (#1937)", () => {
+  const clock = () => new FakeClock(Date.UTC(2026, 11, 10, 21));
+
+  it("never acknowledges a record whose line was only partly written", async () => {
+    const dir = await mkdtemp(join(tmpdir(), "orrery-hook-journal-short-"));
+    try {
+      const c = clock();
+      await openHookJournal(dir, c).open(JOURNAL, opening(1));
+      const short = new ShortWriteJournal(dir, c, { cut: 7, stallAfter: 1 });
+      await expect(short.open(JOURNAL, opening(2))).rejects.toThrow(/not acknowledged/);
+      expect(short.writes).toBe(2);
+      // The partial bytes are on disk, but never readable as a record.
+      const bytes = await readFile(short.file(JOURNAL), "utf8");
+      expect(bytes.endsWith("\n")).toBe(false);
+      const fresh = openHookJournal(dir, c);
+      expect((await fresh.read(JOURNAL)).map((r) => r.deliveryId)).toEqual([deliveryIdOf(1)]);
+      // The next write cuts the torn tail and goes ahead.
+      const again = await fresh.open(JOURNAL, opening(2));
+      expect(again.fresh).toBe(true);
+      expect((await fresh.read(JOURNAL)).map((r) => [r.seq, r.deliveryId])).toEqual([
+        [0, deliveryIdOf(1)],
+        [1, deliveryIdOf(2)],
+      ]);
+    } finally {
+      await rm(dir, { recursive: true, force: true });
+    }
+  });
+
+  it("finishes a line written in several short pieces before acknowledging it", async () => {
+    const dir = await mkdtemp(join(tmpdir(), "orrery-hook-journal-pieces-"));
+    try {
+      const short = new ShortWriteJournal(dir, clock(), { cut: 5, stallAfter: Number.POSITIVE_INFINITY });
+      const written = await short.open(JOURNAL, opening(1));
+      expect(written.fresh).toBe(true);
+      expect(short.writes).toBeGreaterThan(1);
+      expect((await readFile(short.file(JOURNAL), "utf8")).endsWith("\n")).toBe(true);
+      expect((await openHookJournal(dir, clock()).read(JOURNAL)).map((r) => r.deliveryId)).toEqual([deliveryIdOf(1)]);
+    } finally {
+      await rm(dir, { recursive: true, force: true });
     }
   });
 });

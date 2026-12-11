@@ -36,7 +36,7 @@
  * Readers take no lock and never write. Nothing opens it unless the flag is on.
  */
 import { createHash } from "node:crypto";
-import { mkdir, open, readdir, readFile } from "node:fs/promises";
+import { mkdir, open, readdir, readFile, type FileHandle } from "node:fs/promises";
 import { isUtf8 } from "node:buffer";
 import { dirname, join } from "node:path";
 import { z } from "zod";
@@ -728,7 +728,8 @@ export class JsonlHookJournal extends BaseHookJournal {
         const handle = await open(file, bytes ? "r+" : "wx");
         try {
           if (bytes && end !== bytes.length) await handle.truncate(end);
-          await handle.write(line, 0, line.length, end);
+          // A short write must never be acknowledged: replay reads only newline-ended lines.
+          await this.writeFully(handle, line, end);
           await handle.sync();
         } finally {
           await handle.close();
@@ -745,6 +746,33 @@ export class JsonlHookJournal extends BaseHookJournal {
       next.catch(() => undefined),
     );
     return next;
+  }
+
+  /** Writes every byte of `line` at `position`, or throws; never returns after a partial line. */
+  private async writeFully(handle: FileHandle, line: Buffer, position: number): Promise<void> {
+    let done = 0;
+    while (done < line.length) {
+      const bytesWritten = await this.writeAt(handle, line, done, line.length - done, position + done);
+      if (!Number.isInteger(bytesWritten) || bytesWritten <= 0 || bytesWritten > line.length - done) {
+        throw new OrreryError(
+          "INTERNAL",
+          `hook journal write stopped after ${done} of ${line.length} bytes; the record was not acknowledged`,
+        );
+      }
+      done += bytesWritten;
+    }
+  }
+
+  /** One positioned write. A seam for tests that need a short write; production uses the handle as is. */
+  protected async writeAt(
+    handle: FileHandle,
+    buffer: Buffer,
+    offset: number,
+    length: number,
+    position: number,
+  ): Promise<number> {
+    const { bytesWritten } = await handle.write(buffer, offset, length, position);
+    return bytesWritten;
   }
 
   private async sync(file: string): Promise<void> {
