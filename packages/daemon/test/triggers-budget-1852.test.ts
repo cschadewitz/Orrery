@@ -104,6 +104,7 @@ function bigSource(): TriggersReadSource {
           candidate: sha("f"),
         }),
       })),
+    runTriggers: async () => new Map(),
     health: async () => undefined,
     eventCounts: async () => ({ baseline: 0, accepted: 0, suppressed: 0, superseded: 0, tombstoned: 0 }),
   };

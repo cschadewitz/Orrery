@@ -513,6 +513,15 @@ export type ProtocolVersion = z.infer<typeof ProtocolVersionSchema>;
  * journal wired; a client finds them there, never by the minor.
  */
 /**
+ * 2.81 (#1852, the fourth of the 2.78-2.82 block reserved for feedback triggers, landing after
+ * 2.83 was numbered) adds `triggers.setEnabled` under `triggers.manage`, behind
+ * `feedback-triggers`: pause a binding (optionally cancelling the runs its lanes held when it was
+ * paused) or resume it, at the binding revision the caller read; absent on `--read-only`; a client
+ * finds it in `hello.methods`, never by the minor.
+ * And the optional `trigger` on `RunSummaryView` (binding, repository, pull request and batch ids)
+ * for a run a trigger admitted, sent only with the flag on: an older client strips it.
+ */
+/**
  * 2.83 (#1880, the coordinator agent's first minor; tracking #1875) adds the coordinator's thread
  * methods: `coordinator.threads.list`, `coordinator.threads.get` and `coordinator.tools.list`
  * (reads), and `coordinator.threads.open`, `coordinator.threads.close`, `coordinator.send`,
@@ -522,8 +531,8 @@ export type ProtocolVersion = z.infer<typeof ProtocolVersionSchema>;
  * them as unknown methods, so an older client sees nothing new, and a client offers the coordinator
  * only to a daemon whose `hello.methods` lists them. An older client drops the two notifications as
  * methods it does not know. 2.78-2.82 were reserved for another workstream (feedback triggers)
- * and land after it (2.78-2.80 above; 2.81-2.82 still in flight), so a daemon at 2.83 does not by
- * that alone have them.
+ * and land after it (2.78-2.81 above; 2.82 still reserved), so a daemon at 2.83 does not by that
+ * alone have them.
  */
 /**
  * 2.84 (#1882, the coordinator workstream #1875) adds the operator reads a coordinator needs,

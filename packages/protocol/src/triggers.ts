@@ -9,6 +9,10 @@
  *   batches it sealed most recently with their dispatch receipt and their effects.
  * - `triggers.changed` (subscriptions.ts): a binding, its source, a lane or an effect changed; a
  *   client re-reads `triggers.get`.
+ * - 2.81: `triggers.setEnabled` (`triggers.manage`): pause a binding (intake and new admissions
+ *   stop; with `cancel`, the runs its lanes held when it was paused are cancelled too) or resume
+ *   it, at the revision the caller read. A suspended binding is refused either way. Absent on a
+ *   `--read-only` daemon. Runs a trigger admitted carry `trigger` on their summary (runs.ts).
  *
  * Both answers are bounded on the wire (`TRIGGERS_RESULT_MAX_BYTES` as encoded JSON), whatever the
  * stores hold: `triggers.list` pages bindings by id (`cursor`, `nextCursor`), `triggers.get` pages
@@ -45,6 +49,8 @@ import {
 export const TRIGGERS_LIST_METHOD = "triggers.list";
 export const TRIGGERS_GET_METHOD = "triggers.get";
 export const TRIGGERS_READ_METHODS = [TRIGGERS_LIST_METHOD, TRIGGERS_GET_METHOD] as const;
+/** 2.81: pause or resume a binding (`triggers.manage`). */
+export const TRIGGERS_SET_ENABLED_METHOD = "triggers.setEnabled";
 
 /**
  * The most a `triggers.list` or `triggers.get` result encodes to, as UTF-8 JSON. The daemon fills a
@@ -284,3 +290,34 @@ export interface TriggerAttention {
 export function triggerAttention(view: Pick<TriggerSummaryView, "state" | "lanes">): TriggerAttention {
   return { suspended: view.state === "suspended", held: view.lanes.held ?? 0, uncertain: view.lanes.uncertain ?? 0 };
 }
+
+export const TriggersSetEnabledParamsSchema = z
+  .object({
+    bindingId: Id,
+    /**
+     * The binding's revision as the caller last read it. The change applies only from it: a binding
+     * that has moved since is refused with `REVISION_STALE`, and nothing is written or cancelled.
+     */
+    revision: z.number().int().positive(),
+    enabled: z.boolean(),
+    /**
+     * With `enabled: false` only: also cancel the runs the binding's lanes hold once it is paused,
+     * of batches sealed at or before `revision`, and only while it is still paused.
+     */
+    cancel: z.boolean().optional(),
+  })
+  .strict()
+  .refine((p) => !(p.enabled && p.cancel), { message: "cancel goes with enabled: false", path: ["cancel"] });
+export type TriggersSetEnabledParams = z.infer<typeof TriggersSetEnabledParamsSchema>;
+
+export const TriggersSetEnabledResultSchema = z.object({
+  bindingId: Id,
+  revision: z.number().int().positive(),
+  state: FeedbackBindingStateSchema,
+  reason: Reason.optional(),
+  /** The runs a cancel asked to stop, by id; empty without `cancel`. */
+  cancelled: z.array(Id),
+  /** Runs a cancel could not stop, with why (they are still running). */
+  notCancelled: z.array(z.object({ runId: Id, reason: z.string().min(1) }).strict()),
+});
+export type TriggersSetEnabledResult = z.infer<typeof TriggersSetEnabledResultSchema>;
