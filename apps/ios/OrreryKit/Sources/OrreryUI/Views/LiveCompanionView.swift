@@ -2,11 +2,17 @@
 // ends with AUTH_INVALID or an expiry forgets the credential, the device key and the cache and
 // comes back here. Foregrounding renews the credential past half its life and rereads everything;
 // backgrounding closes the socket and drops artifact bodies. No background sockets, no polling.
+//
+// Attention alerts (#475): once paired, the app explains alerts and asks iOS for them, registers
+// the device token with `mobile.pushRegister` (again on a new token and after renewal), and
+// unregisters before a new pairing replaces this one. A tapped alert opens Attention after at
+// most one `mobile.attention` read; its hint is never used. The app badge is the daemon's count.
 
 #if canImport(SwiftUI)
 import Foundation
 import Observation
 import OrreryPairing
+import OrreryPush
 import OrrerySession
 import OrreryTransport
 import OrreryVault
@@ -22,10 +28,13 @@ public struct LiveDependencies: Sendable {
     public var sockets: (any SocketConnecting)?
     public var device: DeviceDescription
     public var clock: TransportClock
+    /// Attention alerts, or nil where there are none (previews).
+    public var push: PushDependencies?
 
     public init(
         vault: any CredentialVault, keys: any DeviceKeyStore, cache: any SummaryCacheStore, http: any HTTPExchanging,
-        sockets: (any SocketConnecting)?, device: DeviceDescription, clock: TransportClock = .system
+        sockets: (any SocketConnecting)?, device: DeviceDescription, clock: TransportClock = .system,
+        push: PushDependencies? = nil
     ) {
         self.vault = vault
         self.keys = keys
@@ -34,6 +43,24 @@ public struct LiveDependencies: Sendable {
         self.sockets = sockets
         self.device = device
         self.clock = clock
+        self.push = push
+    }
+}
+
+/// What alerts need from the platform and the build.
+public struct PushDependencies: Sendable {
+    public var platform: any AlertPlatform
+    public var store: any PushStateStore
+    /// From the signed `aps-environment` (PushEnvironment.resolve); nil registers nothing.
+    public var environment: PushEnvironment?
+    /// The bundle id.
+    public var topic: String
+
+    public init(platform: any AlertPlatform, store: any PushStateStore, environment: PushEnvironment?, topic: String) {
+        self.platform = platform
+        self.store = store
+        self.environment = environment
+        self.topic = topic
     }
 }
 
@@ -46,15 +73,28 @@ public final class LiveCompanionModel {
     }
 
     public private(set) var screen: Screen = .pairing(.start(nil))
+    /// iOS's alert authorization, for the Connection screen.
+    public private(set) var alerts: AlertAuthorization = .undecided
+    /// The explanation before iOS's prompt is showing.
+    public private(set) var explainingAlerts = false
+    /// Bumped by each tapped alert: the root opens Attention.
+    public private(set) var attentionRequests = 0
 
     private let dependencies: LiveDependencies
     private let lifecycle: CompanionLifecycle
     private var driver: SessionDriver?
     private var pairing: Task<Void, Never>?
+    private let registrar: PushRegistrar?
+    private var pushAddress: PushAddress?
+    private var badge: Int?
 
     public init(dependencies: LiveDependencies) {
         self.dependencies = dependencies
         self.lifecycle = CompanionLifecycle(vault: dependencies.vault, keys: dependencies.keys, cache: dependencies.cache)
+        let clock = dependencies.clock
+        self.registrar = dependencies.push.map {
+            PushRegistrar(http: dependencies.http, store: $0.store, wall: { clock.wall() })
+        }
     }
 
     public func launch() {
@@ -72,6 +112,13 @@ public final class LiveCompanionModel {
             screen = .pairing(.scan(notice: error.message))
         case .success(let payload):
             pairing?.cancel()
+            // A new pairing replaces this one: take its push address off the daemon first, with
+            // the credential that is about to be forgotten.
+            let previous = try? dependencies.vault.load()
+            if let previous, let registrar {
+                Task { await registrar.unregister(previous) }
+            }
+            driver = nil
             lifecycle.forget()
             let flow = PairingFlow(
                 payload: payload, http: dependencies.http, keys: dependencies.keys, vault: dependencies.vault,
@@ -131,18 +178,94 @@ public final class LiveCompanionModel {
         Task {
             await driver.start()
             await self.renewIfDue()
+            await self.prepareAlerts()
         }
     }
 
     private func showSession(_ snapshot: CompanionSnapshot) {
         guard driver != nil else { return }
         screen = .session(snapshot)
+        if let count = AlertsModel.badge(snapshot), count != badge {
+            badge = count
+            setBadge(count)
+        }
     }
 
     private func sessionEnded(_ terminal: SessionTerminal) {
         guard let phase = lifecycle.phase(after: terminal) else { return }
         driver = nil
-        if case .needsPairing(let reason) = phase { screen = .pairing(.start(reason)) }
+        if case .needsPairing(let reason) = phase {
+            screen = .pairing(.start(reason))
+            explainingAlerts = false
+            // Revoking deleted the address on the daemon; an expired credential can call nothing.
+            if let registrar { Task { await registrar.forget() } }
+            badge = 0
+            setBadge(0)
+        }
+    }
+
+    // MARK: Alerts
+
+    private func prepareAlerts() async {
+        guard let push = dependencies.push, driver != nil else { return }
+        alerts = await push.platform.authorization()
+        switch AlertsStep.next(alerts, askedBefore: push.store.load().askedForAlerts) {
+        case .explain: explainingAlerts = true
+        case .register: await push.platform.registerForRemoteNotifications()
+        case .nothing: break
+        }
+    }
+
+    /// The explanation's Allow button: now iOS asks.
+    public func allowAlerts() {
+        guard let push = dependencies.push else { return }
+        explainingAlerts = false
+        markAsked(push.store)
+        Task {
+            alerts = await push.platform.requestAuthorization()
+            if AlertsStep.next(alerts, askedBefore: true) == .register {
+                await push.platform.registerForRemoteNotifications()
+            }
+        }
+    }
+
+    public func declineAlerts() {
+        guard let push = dependencies.push else { return }
+        explainingAlerts = false
+        markAsked(push.store)
+    }
+
+    private func markAsked(_ store: any PushStateStore) {
+        var state = store.load()
+        state.askedForAlerts = true
+        store.save(state)
+    }
+
+    /// iOS handed over a device token (the app delegate's `didRegisterForRemoteNotifications`).
+    public func pushTokenArrived(_ token: [UInt8]) {
+        guard let push = dependencies.push, let environment = push.environment,
+            let address = PushAddress(deviceToken: token, environment: environment, topic: push.topic)
+        else { return }
+        pushAddress = address
+        Task { await registerPush() }
+    }
+
+    private func registerPush() async {
+        guard let registrar, let address = pushAddress, let driver else { return }
+        let enrollment = await driver.enrollment
+        if await registrar.register(address, for: enrollment) == .revoked { sessionEnded(.revoked) }
+    }
+
+    /// A tapped notification. Only the fixed attention template does anything.
+    public func notificationTapped(_ tap: NotificationTap) {
+        guard tap == .attention, let driver else { return }
+        attentionRequests += 1
+        Task { await driver.attentionAlertTapped() }
+    }
+
+    private func setBadge(_ count: Int) {
+        guard let platform = dependencies.push?.platform else { return }
+        Task { await platform.setBadge(count) }
     }
 
     public func retry() {
@@ -179,7 +302,9 @@ public final class LiveCompanionModel {
             origin: origin, http: dependencies.http, keys: dependencies.keys, vault: dependencies.vault,
             clock: dependencies.clock)
         switch await renewer.renew(enrollment) {
-        case .renewed(let next): await driver.replaceCredential(next)
+        case .renewed(let next):
+            await driver.replaceCredential(next)
+            await registerPush()
         case .revoked: sessionEnded(.revoked)
         case .notRenewed: break
         }
@@ -203,7 +328,12 @@ public struct LiveCompanionView: View {
             case .session(let snapshot):
                 CompanionRootView(
                     live: snapshot, onRetry: { model.retry() },
-                    onOpenArtifact: { model.openArtifact(runId: $0, artifactId: $1) })
+                    onOpenArtifact: { model.openArtifact(runId: $0, artifactId: $1) },
+                    attentionRequests: model.attentionRequests,
+                    alertsStatus: AlertsModel.status(model.alerts))
+                .sheet(isPresented: Binding(get: { model.explainingAlerts }, set: { if !$0 { model.declineAlerts() } })) {
+                    AlertsExplanationSheet(onAllow: { model.allowAlerts() }, onNotNow: { model.declineAlerts() })
+                }
             }
         }
         .task { model.launch() }

@@ -14,6 +14,10 @@ public struct CompanionRootView: View {
     private let onOpenArtifact: (@MainActor (String, String) -> Void)?
     /// A live session's snapshot, owned by the caller and redrawn whenever it changes.
     private let external: CompanionSnapshot?
+    /// Bumped by each tapped attention alert: Attention opens at its root.
+    private let attentionRequests: Int
+    /// The Connection screen's line about alerts, when the app has alerts.
+    private let alertsStatus: String?
     @State private var local: CompanionSnapshot
     @State private var tab: CompanionTab
     @State private var attentionPath: [CompanionRoute]
@@ -25,12 +29,15 @@ public struct CompanionRootView: View {
     public init(
         snapshot: CompanionSnapshot,
         initial: (tab: CompanionTab, path: [CompanionRoute]) = (.attention, []),
-        load: @escaping @MainActor () -> CompanionSnapshot
+        load: @escaping @MainActor () -> CompanionSnapshot,
+        attentionRequests: Int = 0
     ) {
         self.load = load
         self.onRetry = nil
         self.onOpenArtifact = nil
         self.external = nil
+        self.attentionRequests = attentionRequests
+        self.alertsStatus = nil
         _local = State(initialValue: snapshot)
         _tab = State(initialValue: initial.tab)
         _attentionPath = State(initialValue: initial.tab == .attention ? initial.path : [])
@@ -42,12 +49,16 @@ public struct CompanionRootView: View {
     public init(
         live snapshot: CompanionSnapshot,
         onRetry: @escaping @MainActor () -> Void,
-        onOpenArtifact: @escaping @MainActor (String, String) -> Void
+        onOpenArtifact: @escaping @MainActor (String, String) -> Void,
+        attentionRequests: Int = 0,
+        alertsStatus: String? = nil
     ) {
         self.load = nil
         self.onRetry = onRetry
         self.onOpenArtifact = onOpenArtifact
         self.external = snapshot
+        self.attentionRequests = attentionRequests
+        self.alertsStatus = alertsStatus
         _local = State(initialValue: snapshot)
         _tab = State(initialValue: .attention)
         _attentionPath = State(initialValue: [])
@@ -76,13 +87,17 @@ public struct CompanionRootView: View {
             .tag(CompanionTab.runs)
 
             NavigationStack {
-                ConnectionScreen(snapshot: snapshot, onRetry: { retry() })
+                ConnectionScreen(snapshot: snapshot, alertsStatus: alertsStatus, onRetry: { retry() })
             }
             .safeAreaInset(edge: .bottom, spacing: 0) { ViewOnlyNotice(synthetic: snapshot.isSynthetic) }
             .tabItem { Label(CompanionTab.connection.title, systemImage: "antenna.radiowaves.left.and.right") }
             .tag(CompanionTab.connection)
         }
         .tint(Color.orrery(.accent))
+        .onChange(of: attentionRequests) {
+            tab = .attention
+            attentionPath = []
+        }
     }
 
     private func retry() {

@@ -1,0 +1,29 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<!--
+  The words of the one attention alert (#475). The daemon sends only the key ATTENTION_WAITING and
+  the waiting count as its one argument (packages/protocol/src/mobile-push.ts); iOS draws the alert
+  from this entry, so no text from the payload is ever shown.
+-->
+<plist version="1.0">
+<dict>
+	<key>ATTENTION_WAITING</key>
+	<dict>
+		<key>NSStringLocalizedFormatKey</key>
+		<string>%#@things@</string>
+		<key>things</key>
+		<dict>
+			<key>NSStringFormatSpecTypeKey</key>
+			<string>NSStringPluralRuleType</string>
+			<key>NSStringFormatValueTypeKey</key>
+			<string>d</string>
+			<key>zero</key>
+			<string>Nothing waits for you in Orrery</string>
+			<key>one</key>
+			<string>%d thing waits for you in Orrery</string>
+			<key>other</key>
+			<string>%d things wait for you in Orrery</string>
+		</dict>
+	</dict>
+</dict>
+</plist>

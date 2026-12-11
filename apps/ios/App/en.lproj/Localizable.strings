@@ -1,0 +1,2 @@
+/* The attention alert when the plural rules in Localizable.stringsdict are not applied. The argument is the waiting count. */
+"ATTENTION_WAITING" = "Waiting in Orrery: %@";

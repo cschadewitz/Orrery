@@ -1,7 +1,9 @@
 # Builds the iPhone app (#473) from apps/ios/project.yml and runs its tests on a simulator: the
 # app's unit tests, then XCUITest opening every screen with the shared fixtures at the default
 # and the largest accessibility text size, with Xcode's accessibility audit on each. Every
-# screenshot is kept as an XCTest attachment.
+# screenshot is kept as an XCTest attachment. Then the attention alert (#475): `xcrun simctl push`
+# sends apps/ios/Push/attention-waiting.apns while XCUITest checks its words and that a tap opens
+# Attention.
 #
 # Run it by hand with `record` to export those screenshots as the reference set and upload them
 # as an artifact. References are tied to the pinned Xcode and simulator below; when the runner
@@ -89,7 +91,40 @@ jobs:
             -project OrreryCompanion.xcodeproj \
             -scheme "Orrery Companion" \
             -destination "platform=iOS Simulator,name=${SIMULATOR_NAME},OS=${SIMULATOR_OS}" \
+            -derivedDataPath "$RUNNER_TEMP/DerivedData" \
             -resultBundlePath "$RUNNER_TEMP/OrreryCompanion.xcresult" \
+            CODE_SIGNING_ALLOWED=NO
+
+      - name: Attention alert on the simulator (simctl push)
+        env:
+          BUNDLE_ID: com.schadewitz.orrery.companion
+          PAYLOAD: Push/attention-waiting.apns
+        run: |
+          set -o pipefail
+          UDID=$(xcrun simctl list devices available --json | python3 -c '
+          import json, os, sys
+          runtime = "iOS-" + os.environ["SIMULATOR_OS"].replace(".", "-")
+          for key, devices in json.load(sys.stdin)["devices"].items():
+              if key.endswith(runtime):
+                  for device in devices:
+                      if device["name"] == os.environ["SIMULATOR_NAME"]:
+                          print(device["udid"]); sys.exit(0)
+          sys.exit(1)')
+          xcrun simctl boot "$UDID" 2>/dev/null || true
+          # Keep sending: an alert sent before the test allowed notifications is dropped.
+          ( for _ in $(seq 1 120); do
+              xcrun simctl push "$UDID" "$BUNDLE_ID" "$PAYLOAD" >/dev/null 2>&1 || true
+              sleep 2
+            done ) &
+          PUSHER=$!
+          trap 'kill "$PUSHER" 2>/dev/null || true' EXIT
+          TEST_RUNNER_ORRERY_SIMCTL_PUSH=1 xcodebuild test-without-building \
+            -project OrreryCompanion.xcodeproj \
+            -scheme "Orrery Companion" \
+            -destination "id=${UDID}" \
+            -derivedDataPath "$RUNNER_TEMP/DerivedData" \
+            -only-testing:OrreryCompanionUITests/PushNotificationTests \
+            -resultBundlePath "$RUNNER_TEMP/OrreryCompanionPush.xcresult" \
             CODE_SIGNING_ALLOWED=NO
 
       - name: Export screenshots
@@ -114,5 +149,7 @@ jobs:
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: ios-app-xcresult
-          path: ${{ runner.temp }}/OrreryCompanion.xcresult
+          path: |
+            ${{ runner.temp }}/OrreryCompanion.xcresult
+            ${{ runner.temp }}/OrreryCompanionPush.xcresult
           if-no-files-found: ignore

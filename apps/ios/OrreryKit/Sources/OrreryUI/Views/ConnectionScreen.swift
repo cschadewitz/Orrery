@@ -10,6 +10,7 @@ import SwiftUI
 
 struct ConnectionScreen: View {
     let snapshot: CompanionSnapshot
+    var alertsStatus: String? = nil
     let onRetry: @MainActor () -> Void
 
     var body: some View {
@@ -26,6 +27,16 @@ struct ConnectionScreen: View {
                 ForEach(ConnectionModel.connectionFacts(snapshot)) { FactRowView(fact: $0) }
                 Button("Retry") { onRetry() }
                     .tint(Color.orrery(.accent))
+            }
+            if let alertsStatus {
+                Section {
+                    Text(alertsStatus)
+                        .orreryText(.body)
+                        .foregroundStyle(Color.orrery(.inkPrimary))
+                        .accessibilityIdentifier("connection.alerts")
+                } header: {
+                    Text("Alerts").accessibilityAddTraits(.isHeader)
+                }
             }
             switch snapshot.availability {
             case .blocked(let notice):
