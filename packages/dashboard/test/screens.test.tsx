@@ -208,6 +208,25 @@ describe("SignIn", () => {
   });
 });
 
+describe("SignIn focus", () => {
+  it("leaves focus alone on arrival, so the first Tab reaches the skip link", () => {
+    render(<SignIn host="h" busy={false} onSignIn={() => {}} />);
+    expect(document.activeElement).not.toBe(screen.getByLabelText("Credential"));
+  });
+
+  it("returns focus to the field after a failed attempt", () => {
+    const { rerender } = render(<SignIn host="h" busy={false} onSignIn={() => {}} />);
+    rerender(<SignIn host="h" busy onSignIn={() => {}} />);
+    rerender(<SignIn host="h" error="refused" busy={false} onSignIn={() => {}} />);
+    expect(document.activeElement).toBe(screen.getByLabelText("Credential"));
+  });
+
+  it("puts focus on the field when it arrives with a refusal to fix", () => {
+    render(<SignIn host="h" error="refused" busy={false} onSignIn={() => {}} />);
+    expect(document.activeElement).toBe(screen.getByLabelText("Credential"));
+  });
+});
+
 describe("the row screens' seam", () => {
   it("names the filter and says the list is not here yet", () => {
     render(<NotYet route={{ screen: "runs", status: "failed" }} />);

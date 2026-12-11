@@ -43,8 +43,12 @@ export function SignIn({
   const problem = `${id}-error`;
   const message = error ? errorText(error) : undefined;
 
+  // On arrival focus stays where the browser puts it, so the first Tab reaches "Skip to
+  // content". Only after an attempt (one that failed or ended) is focus returned to the field.
+  const tried = useRef(false);
   useEffect(() => {
-    if (!busy) field.current?.focus();
+    if (busy) tried.current = true;
+    else if (tried.current || error) field.current?.focus();
   }, [busy, error]);
 
   const submit = (event: FormEvent) => {
@@ -59,7 +63,7 @@ export function SignIn({
     <div className="orrery-dash-signin">
       <ScreenTitle>Sign in</ScreenTitle>
       <p className="orrery-text-body">
-        The Orrery daemon at <span className="orrery-mono">{host}</span>. Read only: nothing here changes a run.
+        The Orrery daemon at <span className="orrery-mono">{host}</span>. Read only.
       </p>
       {notice && <p className="orrery-text-label-strong">{NOTICES[notice]}</p>}
       <form className="orrery-dash-signin__form" onSubmit={submit}>
@@ -80,7 +84,7 @@ export function SignIn({
         />
         <p id={help} className="orrery-field__help orrery-text-caption">
           From <span className="orrery-mono">orrery auth issue</span>; a viewer credential is enough. Sent once, never
-          kept by this page.
+          kept.
         </p>
         {message && (
           <p id={problem} className="orrery-field__error orrery-text-caption">

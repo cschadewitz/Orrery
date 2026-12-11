@@ -131,20 +131,12 @@ test("at phone width the page does not scroll sideways, and the field is reached
     () => document.documentElement.scrollWidth - document.documentElement.clientWidth,
   );
   expect(overflow).toBeLessThanOrEqual(0);
-  // The sign-in field takes focus on load; start from the top of the page, as a keyboard user
-  // arriving fresh would, so the first Tab lands on the skip link.
   // The window is hidden, so the OS may never give it focus (CI reports the page as inactive);
-  // emulate a focused page so Tab moves focus as it does in a visible window.
+  // emulate a focused page so Tab moves focus as it does in a visible window. Focus is left
+  // where the page put it on arrival: the first Tab must reach the skip link on its own.
   const cdp = await page.context().newCDPSession(page);
   await cdp.send("Emulation.setFocusEmulationEnabled", { enabled: true });
-  // Sign-in renders after the session check and then focuses its field; wait for that, or it
-  // can steal focus back after the reset below.
-  await page.waitForFunction(() => document.activeElement instanceof HTMLInputElement);
-  await page.evaluate(() => {
-    document.body.tabIndex = -1;
-    document.body.focus();
-    document.body.removeAttribute("tabindex");
-  });
+  await expect(page.getByRole("heading", { name: "Sign in" })).toBeVisible();
   await page.keyboard.press("Tab");
   await expect(page.getByRole("link", { name: "Skip to content" })).toBeFocused();
 });
