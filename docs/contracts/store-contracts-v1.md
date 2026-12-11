@@ -182,10 +182,12 @@ yet. Types and backends are in `packages/store/src/durable-inbox.ts`;
   A refused write changes no byte of the log and nothing a reader sees, whatever path it was on.
 - **Settling a tail (`settleTail`):** the only operation that makes such a record committed. It
   is authorized under the lock before any byte changes: a presented fence must be the current
-  committed one, and the `guard` is awaited. With no fence presented on a fenced inbox the guard
-  alone authorizes it, as it does `acquireFence`, so a caller taking the inbox over is not wedged;
-  the record was authorized against this same committed log by the writer that wrote it, and
-  settling adds nothing of the settler's. A record there that could not follow the log is
+  committed one, and the `guard` is awaited. On a fenced inbox a caller presenting no fence must
+  present a `guard`, and only its success authorizes the settle (a takeover, as for
+  `acquireFence`), so a caller taking the inbox over is not wedged; the record was authorized
+  against this same committed log by the writer that wrote it, and settling adds nothing of the
+  settler's. Neither a fence nor a guard on a fenced inbox is `REVISION_STALE`
+  (`reason: "fence-required"`), changing nothing; an unfenced inbox needs neither. A record there that could not follow the log is
   `INBOX_INVALID`. Its outcome is `{ settled }`: the record it made committed (newline written and
   synced), or `undefined` when there was none and nothing changed. A refused settle changes
   nothing. A writer refused with `tail-unsettled` settles and retries: a replay of its own lost

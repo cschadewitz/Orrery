@@ -9,7 +9,7 @@
  * The rules a journal keeps: it starts with `thread.opened` by the person who owns it; only the
  * owner writes the person's messages; the agent writes its messages and tool calls inside the one
  * running turn, as the session that turn was started for; the daemon starts, ends and interrupts
- * turns and answers calls; a call is answered once, unless its answer was `waiting`, and a call
+ * turns, answers calls and records whether each answer reached the agent; a call is answered once, unless its answer was `waiting`, and a call
  * with an action is answered for good only once the action is settled (`denied` after a denial,
  * expiry or withdrawal; `ok` or `error` after its execution); an action goes proposed, decided,
  * executed (approved only); and nothing follows `thread.closed`, which withdraws the actions still
@@ -248,8 +248,10 @@ function apply(state: Draft, event: CoordinatorEvent): void {
             actionId: gated.id,
           });
       }
+      // A later answer to a `waiting` call is delivered (or not) on its own: no earlier record carries over.
+      const { delivery: _earlier, ...answered } = call;
       thread.toolCalls[callId] = {
-        ...call,
+        ...answered,
         result: {
           outcome,
           ...(resultDigest !== undefined ? { resultDigest } : {}),
@@ -257,6 +259,18 @@ function apply(state: Draft, event: CoordinatorEvent): void {
           ...(code !== undefined ? { code } : {}),
           at,
         },
+      };
+      break;
+    }
+    case "tool.delivered": {
+      by("daemon");
+      const { callId, delivery, code } = event.payload;
+      const call = thread.toolCalls[callId] ?? refuse(`no call ${callId}`, { callId });
+      if (!call.result) refuse(`call ${callId} has no result to deliver`, { callId });
+      if (call.delivery) refuse(`call ${callId}'s delivery was already recorded`, { callId });
+      thread.toolCalls[callId] = {
+        ...call,
+        delivery: { outcome: delivery, ...(code !== undefined ? { code } : {}), at },
       };
       break;
     }

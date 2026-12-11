@@ -53,6 +53,7 @@ export type IdPrefix =
   | "thr" // Coordinator thread
   | "cev" // Coordinator journal event
   | "turn" // Coordinator turn
+  | "call" // Coordinator tool call
   | "act"; // Coordinator action
 
 export function newId(prefix: IdPrefix, now?: number): string {

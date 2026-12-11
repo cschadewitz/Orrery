@@ -23,7 +23,8 @@
  *
  * A refused write changes no byte and nothing a reader sees, on every path. Only `settleTail`
  * makes an unterminated record committed: an operation of its own, authorized like a write (the
- * fence and the guard), whose outcome names the record it published. A writer refused with
+ * fence and the guard; on a fenced inbox, the current fence or a takeover guard that passes),
+ * whose outcome names the record it published. A writer refused with
  * `tail-unsettled` settles and retries; a positional key (`seq:<n>`) then moves on to the next
  * position, so no writer is wedged behind another's tail.
  *
@@ -207,12 +208,14 @@ export interface DurableInbox<T> {
   /**
    * Make committed a complete record another writer left without its newline, the one way such a
    * record becomes visible (see the module comment). Authorized under the lock before any byte
-   * changes: a presented `fence` must be the current committed one, the `guard` is awaited. With
-   * no fence presented on a fenced inbox the guard alone authorizes it, as it does
-   * `acquireFence`, so a caller taking the inbox over is not wedged: the record was authorized
-   * against this same committed log by the writer that wrote it, and settling adds nothing of the
-   * settler's. A record that could not follow the log is `INBOX_INVALID`; a refused settle
-   * changes nothing. A torn tail is left for the next append to cut off.
+   * changes: a presented `fence` must be the current committed one, the `guard` is awaited. On a
+   * fenced inbox a caller presenting no fence must present a `guard` instead, and only its
+   * success authorizes the settle (a takeover, as for `acquireFence`), so a caller taking the
+   * inbox over is not wedged: the record was authorized against this same committed log by the
+   * writer that wrote it, and settling adds nothing of the settler's. Neither a fence nor a guard
+   * there is `REVISION_STALE` (`fence-required`); an unfenced inbox needs neither. A record that
+   * could not follow the log is `INBOX_INVALID`; a refused settle changes nothing. A torn tail is
+   * left for the next append to cut off.
    */
   settleTail(inboxId: string, options?: InboxSettleOptions): Promise<InboxSettlement<T>>;
   get(inboxId: string, key: string): Promise<InboxItem<T> | undefined>;
@@ -295,9 +298,11 @@ type Op =
 type Decision<T> = { existing: InboxRecord<T> } | { record: InboxRecord<unknown> };
 
 /**
- * May this caller write at all: the fence check (not for `acquireFence`, which writes the next
- * fence, nor for a settle that presents none), then its guard. Runs under the lock before any
- * byte changes, on every path.
+ * May this caller write at all: the fence check, then its guard. Runs under the lock before any
+ * byte changes, on every path. `acquireFence` skips the fence check (it writes the next fence).
+ * So does a settle that presents no fence but a guard: a takeover, which that guard must pass. A
+ * settle that presents neither gets the fence check, so it passes only on an unfenced inbox (no
+ * fence to present there) and is `fence-required` on a fenced one.
  */
 async function authorize(
   inboxId: string,
@@ -305,7 +310,8 @@ async function authorize(
   op: Op | { kind: "settle" },
   options: InboxWriteOptions,
 ): Promise<void> {
-  if (op.kind !== "fence" && (op.kind !== "settle" || options.fence)) checkFence(inboxId, fold, options.fence);
+  const takeover = op.kind === "settle" && !options.fence && options.guard !== undefined;
+  if (op.kind !== "fence" && !takeover) checkFence(inboxId, fold, options.fence);
   await options.guard?.();
 }
 

@@ -7,6 +7,10 @@
  * parse of it. The whole result is about 700 KB across the four presets, so the snapshot keeps its
  * digest and length, and per tool the readable parts (name, description, annotations) with a
  * digest of each schema: a change anywhere fails the digest, and the per-tool lines say where.
+ *
+ * Each preset is pinned twice: with the incubating `coordinator` flag off, which is what a
+ * release publishes, and on (#1882), in both the daemon and the adapter. The flag is passed in
+ * rather than read from the environment, so the incubating CI job checks the same bytes.
  */
 import { createHash } from "node:crypto";
 import { expect, it } from "vitest";
@@ -49,7 +53,7 @@ interface PublishedTool {
   outputSchema: unknown;
 }
 
-async function publishedToolsList(preset: PresetName): Promise<{ tools: PublishedTool[] }> {
+async function publishedToolsList(preset: PresetName, coordinator: boolean): Promise<{ tools: PublishedTool[] }> {
   const credentials = new CredentialStore();
   const issued = await credentials.issue({ principal: `${preset}-caller`, preset });
   const checked = credentials.current(issued.credential.id);
@@ -64,6 +68,7 @@ async function publishedToolsList(preset: PresetName): Promise<{ tools: Publishe
     collections,
     operations: (principal) => authorizer.permittedMethods(principal, methods),
     now: () => new Date("2026-12-01T00:00:00.000Z"),
+    coordinatorReads: coordinator,
   });
   const backend: AuthenticatedOperatorBackend = {
     call: async (operation) => {
@@ -71,7 +76,7 @@ async function publishedToolsList(preset: PresetName): Promise<{ tools: Publishe
       return (await model.discover()) as never;
     },
   };
-  const server = createOperatorServer(backend);
+  const server = createOperatorServer(backend, { features: () => coordinator });
   const client = new Client({ name: "snapshot", version: "1" });
   const [serverSide, clientSide] = InMemoryTransport.createLinkedPair();
   const written: unknown[] = [];
@@ -96,20 +101,24 @@ async function publishedToolsList(preset: PresetName): Promise<{ tools: Publishe
   return response.result;
 }
 
-for (const preset of ["owner", "operator", "viewer", "client"] as const satisfies readonly PresetName[]) {
-  it(`publishes the same tools/list for the ${preset} preset`, async () => {
-    const result = await publishedToolsList(preset);
-    const bytes = JSON.stringify(result);
-    expect({
-      bytes: Buffer.byteLength(bytes),
-      sha256: sha256(bytes),
-      tools: result.tools.map((tool) => ({
-        name: tool.name,
-        description: tool.description,
-        annotations: tool.annotations,
-        inputSchema: sha256(JSON.stringify(tool.inputSchema)),
-        outputSchema: sha256(JSON.stringify(tool.outputSchema)),
-      })),
-    }).toMatchSnapshot();
-  });
-}
+for (const [coordinator, flag] of [
+  [false, ""],
+  [true, " with the coordinator flag on"],
+] as const)
+  for (const preset of ["owner", "operator", "viewer", "client"] as const satisfies readonly PresetName[]) {
+    it(`publishes the same tools/list for the ${preset} preset${flag}`, async () => {
+      const result = await publishedToolsList(preset, coordinator);
+      const bytes = JSON.stringify(result);
+      expect({
+        bytes: Buffer.byteLength(bytes),
+        sha256: sha256(bytes),
+        tools: result.tools.map((tool) => ({
+          name: tool.name,
+          description: tool.description,
+          annotations: tool.annotations,
+          inputSchema: sha256(JSON.stringify(tool.inputSchema)),
+          outputSchema: sha256(JSON.stringify(tool.outputSchema)),
+        })),
+      }).toMatchSnapshot();
+    });
+  }
