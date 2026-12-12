@@ -781,6 +781,7 @@ trying a release that reads only the old format.
 - The message for a workflow that stops the local daemon from starting now says to run
   `orrery validate` from the app workspace, so it reads that workspace's configuration (#1840).
 - upgrading from 0.8 now carries your preferences, remote daemon profiles and workspace selection across. 0.9 looked for 0.8's settings in the wrong folder, so after the upgrade setup asked for a fresh workspace. On Windows, the carried selection is also written privately, as setup requires. Your 0.8 workspace itself was never changed. A carry that is interrupted finishes on the next start and never replaces settings saved since. If you already started a 0.9 release candidate, it kept its own new settings and will not carry. To carry from 0.8 anyway: quit Orrery, move `preferences.json`, `remote-daemons` and `first-run` from the new settings folder into a backup folder (do not delete them), then start it again (#2134).
+- An app workspace set up by 0.8 connects again after the upgrade to 0.9.0: the app starts its daemon on the workspace's own pre-rename config file and store instead of looking for `orrery.config.yaml`, which such a workspace does not have (#2192).
 
 #### cli
 
