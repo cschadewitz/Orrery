@@ -53,7 +53,13 @@ import {
 } from "./types.js";
 import { artifactFieldGet } from "./artifact-field.js";
 import { holdForUsage } from "./usage-hold.js";
-import { claimCheckpoint, inboxTurnPrompt, sendWithCheckpoint, type CheckpointClaim } from "../peers/checkpoint.js";
+import {
+  claimCheckpoint,
+  inboxTurnPrompt,
+  peerBlockPlaceholder,
+  sendWithCheckpoint,
+  type CheckpointClaim,
+} from "../peers/checkpoint.js";
 import type { LiveAuditEntry } from "../peers/live-delivery.js";
 
 export interface AgentTurnSpec {
@@ -329,6 +335,46 @@ export function watchForArtifacts(
   };
 }
 
+/** A peer part of a prompt: what is sent, and what a `prompt.pre` gate sees in its place. */
+interface PeerPromptPart {
+  readonly send: string;
+  readonly view: string;
+}
+
+/** A claimed checkpoint block as a prompt part (#376): the block, and a count in its place for a gate. */
+function peerPart(claim: CheckpointClaim): PeerPromptPart {
+  return { send: claim.block, view: peerBlockPlaceholder(claim) };
+}
+
+/**
+ * The text one turn sends (#1940, #376, #1854): `head` (an operator's queued guidance, then the
+ * prompt, when there is one), then the peer part, joined by blank lines, then any context the
+ * `prompt.pre` gate added. The gate is asked once, on exactly that composition, except that the
+ * peer part is its `view`: a count of the messages, never their text, so no hook payload carries
+ * a peer message body. Unset, nothing is asked and nothing is added. The gate only appends: a
+ * prompt it gave back that does not start with what it was asked about is refused (fails closed).
+ */
+async function gateTurnPrompt(
+  ctx: StepContext,
+  followUp: number,
+  head: readonly string[],
+  peer: PeerPromptPart | undefined,
+): Promise<
+  | { blocked: { code: string; message: string; details: Record<string, unknown> } }
+  | { sent: string; hookContext: readonly { gate: string; bytes: number }[] }
+> {
+  const sent = [...head, ...(peer ? [peer.send] : [])].join("\n\n");
+  if (!ctx.promptGate) return { sent, hookContext: [] };
+  const view = [...head, ...(peer ? [peer.view] : [])].join("\n\n");
+  const gated = await ctx.promptGate({ followUp, prompt: view });
+  if ("blocked" in gated) return gated;
+  if (!gated.prompt.startsWith(view))
+    throw new OrreryError("INTERNAL", "the prompt.pre gate changed the prompt instead of appending to it", {
+      followUp,
+    });
+  return { sent: sent + gated.prompt.slice(view.length), hookContext: gated.blocks };
+}
+
 /** Run one agent step (prompt -> artifacts) inside an existing StepContext. Shared by agent and decision nodes. */
 export async function runAgentTurn(ctx: StepContext, spec: AgentTurnSpec): Promise<AgentTurnOutcome> {
   // A workflow's usage hold comes first (#1179): a held step has claimed and rendered nothing.
@@ -427,6 +473,9 @@ export async function runAgentTurn(ctx: StepContext, spec: AgentTurnSpec): Promi
         },
       };
     let prompt = basePrompt;
+    // Whether `prompt` is a `step.completing` gate's retry (#1941): its text is the gate's, so it is
+    // never previewed in the turn's record.
+    let hookRetry = false;
     // The step's peer participant for checkpoint delivery (#376). Not for a delegated step: its
     // session sends the step's task to the other daemon, never the prompt a block is appended to.
     const peers = delegated ? undefined : ctx.peers;
@@ -436,38 +485,78 @@ export async function runAgentTurn(ctx: StepContext, spec: AgentTurnSpec): Promi
     let lastTurnContext: TurnContext | undefined;
     for (let followUp = 0; followUp <= spec.completion.maxFollowUps; followUp++) {
       if (ctx.signal.aborted) throw new OrreryError("CANCELLED", "cancelled");
+      // Peer messages waiting for this participant go with the prompt (#376), claimed first and
+      // confirmed once that prompt's turn completed. Never into a running turn. An operator's
+      // guidance no turn could take goes first (#1854). Both are taken before the `prompt.pre`
+      // gate is asked, so the gate is asked about the prompt as composed (`gateTurnPrompt`).
+      const peerClaim = peers ? await claimCheckpoint(peers) : undefined;
+      // Whether this turn's prompt went to the session: until it did, a failure gives the claim
+      // back untouched (`release(false)`: not sent); from then on `sendWithCheckpoint` settles it.
+      let handedOver = false;
+      const giveBack = async () => {
+        if (!handedOver) await peerClaim?.release(false).catch(() => undefined);
+      };
+      const guidance = ctx.live?.takeQueued() ?? [];
+      // The `prompt.pre` gate (#1940): a block fails the step, not retried, and sends nothing;
+      // added context is appended in labelled blocks to what this turn sends, never written back
+      // into `prompt`.
+      let composed: Awaited<ReturnType<typeof gateTurnPrompt>>;
+      try {
+        composed = await gateTurnPrompt(ctx, followUp, [...guidance, prompt], peerClaim && peerPart(peerClaim));
+      } catch (error) {
+        await giveBack();
+        throw error;
+      }
+      if ("blocked" in composed) {
+        await giveBack();
+        return { kind: "failed", error: composed.blocked, retryable: false };
+      }
+      const { sent, hookContext } = composed;
       // Claude Code's file checkpoint for this turn (#1139): its message's id, recorded before
       // the prompt is sent, so a review can wind the step's edits back even after a crash.
       const fileCheckpoint = session.fileCheckpoints
         ? { id: randomUUID(), session: session.fileCheckpoints.sessionId }
         : undefined;
-      await ctx.emit({
-        type: "agent.turn.started",
-        payload: {
-          stepRunId: ctx.step.id,
-          sessionId: session.id,
-          // The prompt as rendered. A peer checkpoint block (#376) is appended after this is
-          // recorded and is not covered; `agent.peer.delivered` names the messages it carried.
-          promptHash: sha256(prompt),
-          // A prompt rendered with a brief is withheld whole: the brief's text, or any part of it a
-          // template transformed, stays out of every public projection.
-          promptPreview: revisionHandoff || brief ? "[REDACTED]" : prompt.slice(0, 400),
-          followUp,
-          ...(forkable ? { forkPoint: session.forkPoint ?? null } : {}),
-          ...(fileCheckpoint ? { fileCheckpoint } : {}),
-          // What this turn was actually sent: a receipt only when these bytes hold the brief
-          // (a follow-up prompt does not), never the text; its size in UTF-8 bytes is a count.
-          ...(brief && prompt.includes(brief.text)
-            ? {
-                memory: {
-                  entries: [...brief.entries],
-                  hash: brief.hash,
-                  bytes: Buffer.byteLength(brief.text, "utf8"),
-                },
-              }
-            : {}),
-        },
-      });
+      await ctx
+        .emit({
+          type: "agent.turn.started",
+          payload: {
+            stepRunId: ctx.step.id,
+            sessionId: session.id,
+            // The exact text this turn sends: an operator's queued guidance (#1854), the prompt, a
+            // peer checkpoint block (#376) and any `prompt.pre` context (#1940). `agent.peer.delivered`
+            // names the messages the block carried.
+            promptHash: sha256(sent),
+            // A prompt rendered with a brief is withheld whole: the brief's text, or any part of it a
+            // template transformed, stays out of every public projection.
+            // The preview is of the prompt before any `prompt.pre` context: hook text never reaches the
+            // journal or a public projection, only its gate id and size below (#1940).
+            promptPreview: revisionHandoff || brief ? "[REDACTED]" : prompt.slice(0, 400),
+            followUp,
+            // A gate's retry prompt (#1941) is withheld whole, like a brief: hook text never reaches
+            // the journal or a public projection. Only its hash is recorded.
+            ...(hookRetry ? { promptPreview: "[REDACTED]" } : {}),
+            ...(forkable ? { forkPoint: session.forkPoint ?? null } : {}),
+            ...(fileCheckpoint ? { fileCheckpoint } : {}),
+            // What this turn was actually sent: a receipt only when these bytes hold the brief
+            // (a follow-up prompt does not), never the text; its size in UTF-8 bytes is a count.
+            ...(brief && prompt.includes(brief.text)
+              ? {
+                  memory: {
+                    entries: [...brief.entries],
+                    hash: brief.hash,
+                    bytes: Buffer.byteLength(brief.text, "utf8"),
+                  },
+                }
+              : {}),
+            // Context `prompt.pre` gates added, by gate id and size: hook-provided, never its text.
+            ...(hookContext.length ? { hookContext: hookContext.map((block) => ({ ...block })) } : {}),
+          },
+        })
+        .catch(async (error: unknown) => {
+          await giveBack();
+          throw error;
+        });
 
       // artifact-present mode: watch the host while the turn runs and cancel once every *required*
       // deliverable exists. With nothing required there is nothing to wait for (`[].every` is
@@ -498,7 +587,7 @@ export async function runAgentTurn(ctx: StepContext, spec: AgentTurnSpec): Promi
           // A revision handoff's prompt is its own (and may be redacted): a delegating session
           // gets the whole prompt then, never a task rendered without the revision.
           task,
-          ...(protectedValues.length || ctx.run.holdsProtectedValue(prompt) ? { sensitive: true } : {}),
+          ...(protectedValues.length || ctx.run.holdsProtectedValue(sent) ? { sensitive: true } : {}),
           ...(protectedValues.length ? { protectedValues } : {}),
           deliverables: deliverables.map((d) => ({
             kind: d.kind,
@@ -508,13 +597,8 @@ export async function runAgentTurn(ctx: StepContext, spec: AgentTurnSpec): Promi
           })),
         };
         lastTurnContext = turnContext;
-        // Peer messages waiting for this participant go with the prompt (#376), claimed first and
-        // confirmed once that prompt's turn completed. Never into a running turn.
-        const peerClaim = peers ? await claimCheckpoint(peers) : undefined;
-        // An operator's guidance no turn could take goes first (#1854).
-        const guidance = ctx.live?.takeQueued() ?? [];
-        const sent = [...guidance, prompt, ...(peerClaim ? [peerClaim.block] : [])].join("\n\n");
         const endLive = openLiveTurn(ctx, session);
+        handedOver = true;
         const turn = await sendWithCheckpoint(
           peerClaim,
           () =>
@@ -552,6 +636,9 @@ export async function runAgentTurn(ctx: StepContext, spec: AgentTurnSpec): Promi
             ...(forkable && turn.forkPoint !== undefined ? { forkPoint: turn.forkPoint } : {}),
           },
         });
+      } catch (error) {
+        await giveBack();
+        throw error;
       } finally {
         stopWatching?.();
         await recorder.flush();
@@ -580,26 +667,45 @@ export async function runAgentTurn(ctx: StepContext, spec: AgentTurnSpec): Promi
         const claim = await claimCheckpoint(peers);
         if (!claim) break;
         inboxTurnsTaken++;
-        const inboxPrompt = inboxTurnPrompt(claim);
-        await ctx.emit({
-          type: "agent.turn.started",
-          payload: {
-            stepRunId: ctx.step.id,
-            sessionId: session.id,
-            promptHash: sha256(inboxPrompt),
-            promptPreview: "[peer messages]",
-            followUp,
-            // Where it starts, so a fork of the step "at end" still finds where its last turn ended.
-            ...(forkable ? { forkPoint: session.forkPoint ?? null } : {}),
-          },
-        });
         const inboxGuidance = ctx.live?.takeQueued() ?? [];
+        // The same `prompt.pre` gate as every prompt (#1940), asked with this follow-up's index, on
+        // the prompt as composed; a block sends nothing, gives the claim back untouched and fails
+        // the step, not retried. Until the prompt is handed over, any failure gives it back too.
+        let inbox: Awaited<ReturnType<typeof gateTurnPrompt>>;
+        try {
+          inbox = await gateTurnPrompt(ctx, followUp, inboxGuidance, {
+            send: inboxTurnPrompt(claim),
+            view: inboxTurnPrompt(claim, peerBlockPlaceholder(claim)),
+          });
+          if ("blocked" in inbox) {
+            await claim.release(false).catch(() => undefined);
+            return { kind: "failed", error: inbox.blocked, retryable: false };
+          }
+          await ctx.emit({
+            type: "agent.turn.started",
+            payload: {
+              stepRunId: ctx.step.id,
+              sessionId: session.id,
+              // The exact text this turn sends, as for a main turn.
+              promptHash: sha256(inbox.sent),
+              promptPreview: "[peer messages]",
+              followUp,
+              // Where it starts, so a fork of the step "at end" still finds where its last turn ended.
+              ...(forkable ? { forkPoint: session.forkPoint ?? null } : {}),
+              ...(inbox.hookContext.length ? { hookContext: inbox.hookContext.map((block) => ({ ...block })) } : {}),
+            },
+          });
+        } catch (error) {
+          await claim.release(false).catch(() => undefined);
+          throw error;
+        }
+        const inboxSent = inbox.sent;
         const endInboxLive = openLiveTurn(ctx, session);
         // The step's turn context too: a route that reports deliverables by it (Codex) needs it.
         const inboxTurn = await sendWithCheckpoint(
           claim,
           () =>
-            session.prompt([...inboxGuidance, inboxPrompt].join("\n\n"), {
+            session.prompt(inboxSent, {
               signal: ctx.signal,
               timeoutMs,
               ...(lastTurnContext ? { turn: lastTurnContext } : {}),
@@ -640,8 +746,39 @@ export async function runAgentTurn(ctx: StepContext, spec: AgentTurnSpec): Promi
         };
 
       const { artifacts, problems } = await collect(ctx, deliverables, inputs, session);
+      // The `step.completing` gate (#1941): asked once Orrery's own checks pass, before the step
+      // completes. A retry is the next follow-up within `maxFollowUps` (the gate fails the step when
+      // none is left); a fail fails the step, not retried. `undefined`: go round again.
+      const completing = async (done: Artifact[]): Promise<AgentTurnOutcome | undefined> => {
+        if (!ctx.completionGate) return { kind: "completed", artifacts: done, stopReason };
+        const gated = await ctx.completionGate({
+          followUp,
+          maxFollowUps: spec.completion.maxFollowUps,
+          artifacts: done,
+        });
+        if (gated.kind === "continue") return { kind: "completed", artifacts: done, stopReason };
+        if (gated.kind === "failed") return { kind: "failed", error: gated.error, retryable: false };
+        // Never past the step's own bound, whatever the gate said: no follow-up left fails the step.
+        if (followUp >= spec.completion.maxFollowUps)
+          return {
+            kind: "failed",
+            error: {
+              code: "HOOK_BLOCKED",
+              message: `step.completing asked for another try, but the step has no follow-ups left (completion.maxFollowUps: ${spec.completion.maxFollowUps})`,
+              details: { gates: [...gated.gates], followUp, maxFollowUps: spec.completion.maxFollowUps },
+            },
+            retryable: false,
+          };
+        prompt = deliverables.length ? `${gated.prompt}\n\n${renderDeliverablesBlock(deliverables)}` : gated.prompt;
+        hookRetry = true;
+        return undefined;
+      };
       if (problems.length === 0) {
-        if (!spec.output) return { kind: "completed", artifacts, stopReason };
+        if (!spec.output) {
+          const settled = await completing(artifacts);
+          if (settled) return settled;
+          continue;
+        }
         // The typed result (#1172). The driver asked for the shape; this checks what came back,
         // and an answer of another shape fails the step rather than being asked for again.
         const checked = checkStepOutput(spec.output.schema, finalAnswer);
@@ -689,7 +826,9 @@ export async function runAgentTurn(ctx: StepContext, spec: AgentTurnSpec): Promi
             error: { code: "ARTIFACT_INVALID", message: error.message, details: { nodeId: ctx.nodeId, stopReason } },
           };
         }
-        return { kind: "completed", artifacts: [...artifacts, recorded], stopReason };
+        const settled = await completing([...artifacts, recorded]);
+        if (settled) return settled;
+        continue;
       }
       if (followUp === spec.completion.maxFollowUps) {
         return {
@@ -701,6 +840,7 @@ export async function runAgentTurn(ctx: StepContext, spec: AgentTurnSpec): Promi
           },
         };
       }
+      hookRetry = false;
       prompt = `Your previous turn ended (${stopReason}) but the following deliverables are missing or invalid:\n\n${problems.map((p) => `- ${p}`).join("\n")}\n\nPlease fix them now. Do not start unrelated work.\n\n${renderDeliverablesBlock(deliverables)}`;
     }
     throw new OrreryError("INTERNAL", "unreachable");

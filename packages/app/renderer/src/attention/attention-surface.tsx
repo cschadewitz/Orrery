@@ -69,6 +69,7 @@ import { MemorySection } from "./memory-section.js";
 import { CoordinatorNoticesSection, CoordinatorSection } from "./coordinator-section.js";
 import type { CoordinatorActions } from "../coordinator/use-coordinator-actions.js";
 import type { CoordinatorNotices } from "../coordinator/use-coordinator-notices.js";
+import { HooksAttention } from "../hooks/hooks-attention.js";
 import { useMemoryReview } from "./use-memory-review.js";
 import { TriggersSection } from "./triggers-section.js";
 import { useTriggerAttention } from "./use-trigger-attention.js";
@@ -321,6 +322,8 @@ export function AttentionSurface({
 
       <MemorySection review={memory} />
       <TriggersSection state={triggers.state} reload={triggers.reload} onOpenRun={onOpenRun} />
+
+      <HooksAttention onOpenConfig={onOpenConfig} />
 
       {failures.length > 0 && (
         <section className="orrery-attn__section orrery-attn__failures" aria-label="Failed runs">

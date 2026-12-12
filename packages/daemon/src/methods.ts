@@ -105,7 +105,7 @@ import {
 import type { RequestSubmissionModel } from "./request-submission.js";
 import type { LiveAnswerAuthority, ExecutionResumeAuthority } from "@orrery/engine";
 import type { Maintenance } from "./maintenance.js";
-import { featureEnabled, OrreryError, type MutationActor } from "@orrery/core";
+import { featureEnabled, isHookVia, OrreryError, type MutationActor } from "@orrery/core";
 import { coordinatorToRecord, takesCoordinatorField } from "./coordinator/admit-field.js";
 import {
   REMOTES_ENROLL_METHOD,
@@ -189,6 +189,7 @@ import type { DraftInstance } from "./workflow-drafts.js";
 import type { TriggersModel } from "./triggers-model.js";
 import type { TriggersControl } from "./triggers-control.js";
 import type { IntakeModel } from "./intake-model.js";
+import type { HookActor, HooksModel } from "./hooks-model.js";
 import {
   COORDINATOR_CANCEL_TURN_METHOD,
   COORDINATOR_SEND_METHOD,
@@ -234,6 +235,20 @@ import {
   TriggersSetEnabledParamsSchema,
   TriggersGetParamsSchema,
   TriggersListParamsSchema,
+  HOOKS_DELIVERIES_LIST_METHOD,
+  HOOKS_DELIVERIES_RETRY_METHOD,
+  HOOKS_GET_METHOD,
+  HOOKS_LIST_METHOD,
+  HOOKS_REVOKE_METHOD,
+  HOOKS_TEST_METHOD,
+  HOOKS_TRUST_METHOD,
+  HooksDeliveriesListParamsSchema,
+  HooksDeliveriesRetryParamsSchema,
+  HooksGetParamsSchema,
+  HooksListParamsSchema,
+  HooksRevokeParamsSchema,
+  HooksTestParamsSchema,
+  HooksTrustParamsSchema,
 } from "@orrery/protocol";
 import {
   SECRETS_CHECK_METHOD,
@@ -533,6 +548,16 @@ export interface MethodContext {
   intake?: IntakeModel | undefined;
   /** `triggers.setEnabled` (#1852, 2.81): flag on, a control source given, and never `--read-only`. */
   triggersControl?: TriggersControl | undefined;
+  /**
+   * The hook reads (#1938, protocol 2.130), present only while the `hooks` flag is on. Both are
+   * reads under `config.read`, so a `--read-only` daemon answers them too.
+   */
+  hooks?: HooksModel | undefined;
+  /**
+   * Who is acting on hooks (#1944), as the guard bound the call: the principal as it is now, and
+   * where its audit line goes. Installed by the server beside `hooks` when it can act.
+   */
+  hookActor?: ((invocation: MethodContext) => HookActor) | undefined;
   operatorMutations?: OperatorMutationComposition | undefined;
   /** Internal exact decision guard; never parsed from legacy RPC params. */
   operatorDecisionTarget?:
@@ -1357,6 +1382,51 @@ export function methodsFor(ctx: MethodContext): MethodTable {
         remotes.enroll(p, call.mutationActor?.principalId),
     };
   }
+  if (ctx.hooks) {
+    const hooks = ctx.hooks;
+    table[HOOKS_LIST_METHOD] = {
+      params: HooksListParamsSchema,
+      // Definitions are configuration; a last outcome only from a run the caller may read.
+      handle: (p: z.infer<typeof HooksListParamsSchema>, call) => hooks.list(p, call.planRunVisible),
+    };
+    table[HOOKS_GET_METHOD] = {
+      params: HooksGetParamsSchema,
+      handle: (p: z.infer<typeof HooksGetParamsSchema>, call) => hooks.get(p, call.planRunVisible),
+    };
+    // 2.134: a read; a run's deliveries only from a run the caller may read, as a last outcome.
+    table[HOOKS_DELIVERIES_LIST_METHOD] = {
+      params: HooksDeliveriesListParamsSchema,
+      handle: (p: z.infer<typeof HooksDeliveriesListParamsSchema>, call) => hooks.deliveries(p, call.planRunVisible),
+    };
+    // 2.132-2.134: the owner's acts, never on a --read-only daemon (no `control`).
+    if (ctx.control && hooks.acting && ctx.hookActor) {
+      const actor = ctx.hookActor;
+      table[HOOKS_TRUST_METHOD] = {
+        params: HooksTrustParamsSchema,
+        handle: (p: z.infer<typeof HooksTrustParamsSchema>, call) => hooks.trust(p, actor(call)),
+      };
+      table[HOOKS_REVOKE_METHOD] = {
+        params: HooksRevokeParamsSchema,
+        handle: (p: z.infer<typeof HooksRevokeParamsSchema>, call) => hooks.revoke(p, actor(call)),
+      };
+      // A test runs the real program: only where an authoritative writable-roots check is wired.
+      if (hooks.testing)
+        table[HOOKS_TEST_METHOD] = {
+          params: HooksTestParamsSchema,
+          handle: (p: z.infer<typeof HooksTestParamsSchema>, call) => {
+            actor(call);
+            return hooks.test(p, call.planRunVisible);
+          },
+        };
+      table[HOOKS_DELIVERIES_RETRY_METHOD] = {
+        params: HooksDeliveriesRetryParamsSchema,
+        handle: (p: z.infer<typeof HooksDeliveriesRetryParamsSchema>, call) => {
+          actor(call);
+          return hooks.retry(p, call.planRunVisible);
+        },
+      };
+    }
+  }
   if (ctx.memory) {
     const memory = ctx.memory;
     table[MEMORY_LIST_METHOD] = {
@@ -1450,7 +1520,8 @@ export function methodsFor(ctx: MethodContext): MethodTable {
         const principals = ctx.principalPeers;
         const caller = (call: MethodContext): PrincipalPeersCaller => ({
           principalId: call.mutationActor?.principalId,
-          via: call.mutationActor?.via,
+          // A hook's `via` (2.135) is never a coordinator thread's: it names no participant.
+          via: isHookVia(call.mutationActor?.via) ? undefined : call.mutationActor?.via,
           thread: call.coordinatorThread,
         });
         table[PEERS_JOIN_METHOD] = {

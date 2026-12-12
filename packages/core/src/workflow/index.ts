@@ -9,5 +9,5 @@ export {
   type CapabilityCheck,
   type CollaborationCheck,
 } from "./validate.js";
-export { parseWorkflow, loadWorkflowFile, loadWorkflows, WorkflowRegistry } from "./load.js";
+export { parseWorkflow, parseWorkflowDocument, loadWorkflowFile, loadWorkflows, WorkflowRegistry } from "./load.js";
 export { evaluateVars, varExpression } from "./vars.js";

@@ -45,6 +45,9 @@ import { daemonMemoryHome } from "../memory-home.js";
 import { startFeedbackTriggers } from "../feedback-pipeline.js";
 import { feedbackReads } from "../feedback-reads.js";
 import { workspaceProfileCheck } from "../feedback-profile.js";
+import { daemonHookTrust } from "../hook-trust-serve.js";
+import { serveHookDispatch } from "../hook-dispatch-serve.js";
+import { publishDaemonLifecycle } from "../hook-daemon-records.js";
 import {
   localSubmissionAuthority,
   localDirectAdmissionAuthority,
@@ -95,6 +98,7 @@ import {
   loopbackCapabilityUse,
   loopbackSecretUse,
   LOCAL_PRINCIPAL,
+  LOCAL_OWNER,
   validateDeployment,
   WorkflowInputsModel,
   orchestratorDefinitionResolver,
@@ -121,6 +125,7 @@ import {
   succeeded,
   toMermaid,
   validateWorkflow,
+  hookLoadIssues,
   parseWorkflow,
   loadTemplates,
   loadWorkflows,
@@ -178,6 +183,7 @@ import { planCommand } from "./plan.js";
 import { MEMORY_HELP, MEMORY_USAGE, memoryCommand } from "./memory.js";
 import { PEERS_HELP, PEERS_USAGE, peersCommand } from "./peers.js";
 import { COORDINATOR_HELP, COORDINATOR_USAGE, coordinatorCommand } from "./coordinator.js";
+import { HOOKS_HELP, HOOKS_USAGE, hooksCommand } from "./hooks.js";
 import { requireTemplatePack, selectionOverrides } from "./selection.js";
 
 import { readOrreryVersion } from "../version.js";
@@ -358,7 +364,19 @@ export const commands: Record<string, Command> = {
   validate: {
     help: "validate [files...] [--template-pack name]  Validate workflow definitions (defaults to those in orrery.config.yaml); with a template pack, report which templates it overrides and which it inherits.",
     async run(ctx) {
-      const { config, configDir } = await loadConfig(ctx.cwd, ctx.configPath);
+      let loaded: Awaited<ReturnType<typeof loadConfig>>;
+      try {
+        loaded = await loadConfig(ctx.cwd, ctx.configPath);
+      } catch (error) {
+        // An invalid configuration is reported issue by issue, each by its path (#1933).
+        const issues = (error as OrreryError).details?.issues;
+        if (!(error instanceof OrreryError) || error.code !== "CONFIG_INVALID" || !Array.isArray(issues)) throw error;
+        ctx.out("FAIL configuration");
+        for (const issue of issues as { path: string; message: string }[])
+          ctx.out(`     error   ${issue.path}: ${issue.message}`);
+        return 1;
+      }
+      const { config, configDir } = loaded;
       const assets = await releaseAssets(config);
       const templates = await loadTemplates(assets.templates, configDir);
       const files = ctx.positionals;
@@ -412,6 +430,13 @@ export const commands: Record<string, Command> = {
         for (const w of r.warnings) ctx.out(`     warning ${w.path}: ${w.message}`);
         if (!r.ok) failed++;
         if (ctx.flags.mermaid) ctx.out("\n" + toMermaid(def, def.name) + "\n");
+      }
+      // Hooks (#1933): secret references across files and program locations.
+      const hookIssues = await hookLoadIssues({ config, workflows: definitions, configDir: resolvePath(configDir) });
+      if (hookIssues.length) {
+        ctx.out("FAIL hooks");
+        for (const issue of hookIssues) ctx.out(`     error   ${issue.path}: ${issue.message}`);
+        failed++;
       }
       if (files.length && definitions.some(usesAgent))
         ctx.err(
@@ -698,6 +723,17 @@ export const commands: Record<string, Command> = {
     usage: COORDINATOR_USAGE,
     run: (ctx) =>
       coordinatorCommand(ctx, typeof ctx.flags.endpoint === "string" ? ctx.flags.endpoint : daemonAddress(ctx)),
+  },
+
+  hooks: {
+    help: HOOKS_HELP,
+    usage: HOOKS_USAGE,
+    run: (ctx) =>
+      hooksCommand(ctx, {
+        url: daemonAddress(ctx),
+        explicit:
+          ctx.flags.host !== undefined || ctx.flags.port !== undefined || process.env.ORRERY_DAEMON_URL !== undefined,
+      }),
   },
 
   plan: {
@@ -1180,6 +1216,8 @@ async function serveDaemon(ctx: CommandContext, installedPluginRelease?: Install
   });
   // The two configuration documents, `--read-only` or not: `config.get` is a read, and
   // `config.set` is kept out by being in the control half of the table (#174, #266).
+  // Hooks (#1934, incubating flag `hooks`): untrusted-hook attention. Applying never trusts.
+  const hookTrust = daemonHookTrust(app, storeDir);
   const config = new ConfigModel({
     generations: app.generations,
     configDir: app.configDir,
@@ -1226,6 +1264,7 @@ async function serveDaemon(ctx: CommandContext, installedPluginRelease?: Install
         mode: "loopback-unauthenticated" as const,
         allowedOrigins: ctx.flags["allow-origin"] as string[] | undefined,
       };
+  hookTrust?.start();
   // Refuse an unsafe bind before rotating the credential local clients already use.
   validateDeployment(auth, (ctx.flags.host as string | undefined) ?? "127.0.0.1");
   // The tailnet ingress (#1645): refused here, before anything starts, unless it may be enabled.
@@ -1274,6 +1313,18 @@ async function serveDaemon(ctx: CommandContext, installedPluginRelease?: Install
     people: memoryPeople(authDir?.credentials),
     ...(memoryHome ? { home: memoryHome } : {}),
   });
+  // The lifecycle bus (#1932, incubating flag `hooks`) reads project memory's journals when memory
+  // says one changed; both exist only with their flags on.
+  const memoryJournal = app.orchestrator.stores.memory;
+  const changes = app.memory;
+  if (app.lifecycle && changes && memoryJournal)
+    void app.lifecycle
+      .attachMemory({ journal: memoryJournal, onChange: (listener) => changes.onChange(() => listener()) })
+      .catch((error: unknown) =>
+        app.logger.warn("lifecycle bus: project memory not attached", {
+          error: error instanceof Error ? error.message : String(error),
+        }),
+      );
   // Each agent step's brief (#1396): the workspace identity, and the repo only as the owner
   // configured it, never the checkout's remote; scoped by the run's admitted settings and the
   // live ones together.
@@ -1400,6 +1451,32 @@ async function serveDaemon(ctx: CommandContext, installedPluginRelease?: Install
       (info) => app.logger.warn("plain-language rules are not judged in this session", info),
     );
   const identity = createDaemonIdentity(workspaceId);
+  // Hooks (#1950, incubating flag `hooks`): live dispatch and the hook gates, over the trust store
+  // and journal above, only with the flag on and only where this daemon drives runs (never
+  // --read-only). Constructed after the judge's wrapper, so every session it opens is registered for
+  // the writable-roots check; the dispatcher takes live events once `start` has recovered the journal.
+  const hookDispatch =
+    hookTrust && !readOnly
+      ? serveHookDispatch({
+          app,
+          storeDir,
+          trust: hookTrust.store,
+          journal: hookTrust.journal,
+          daemon: {
+            instanceId: identity.instanceId,
+            workspaceId,
+            orreryVersion: ORRERY_VERSION,
+            protocol: formatProtocolVersion(PROTOCOL_VERSION),
+          },
+          owner: authDir
+            ? {
+                id: LOCAL_OWNER,
+                principals: (id) => authDir.credentials.currentForPrincipal(id),
+                audit: authDir.audit,
+              }
+            : { id: LOCAL_PRINCIPAL.id, principals: () => [LOCAL_PRINCIPAL] },
+        })
+      : undefined;
   // Advisory daemon-machine resources (#490): sampled only when a credential holding
   // `host.telemetry.read` asks, never on a timer. Token daemons only; the read refuses others.
   const hostResources = authDir
@@ -1639,6 +1716,10 @@ async function serveDaemon(ctx: CommandContext, installedPluginRelease?: Install
           },
         }
       : {}),
+    // The hook reads (#1938), only when the flag constructed the trust store; the owner's acts
+    // (#1944) beside them, which the daemon keeps only when it has `control` (never --read-only).
+    // No `hooks.test` here: serve has no authoritative writable-roots resolver yet.
+    ...(hookTrust ? { hooksSource: hookTrust.hooksSource() } : {}),
     admissionExecutionSource: async (runId) => {
       const status = await readAdmissionExecutionStatus(app.orchestrator.stores, runId);
       switch (status.state) {
@@ -1787,6 +1868,8 @@ async function serveDaemon(ctx: CommandContext, installedPluginRelease?: Install
           // The live configuration, and for a running consolidation the one it was admitted under too.
           place: (admitted) => consolidationPlace(workspaceId, app.generations.effectiveConfig().memory, admitted),
           settings: (admitted) => consolidationSettings(app.generations.effectiveConfig().memory, admitted),
+          // `memory.admitting` (#1941): the hook gates, only where live hook dispatch is wired.
+          ...(hookDispatch ? { admissionGates: () => hookDispatch.admissionGates } : {}),
           // A run nobody started by hand, admitted under the active configuration like `runs.start`.
           launch: async ({ workflowId, vars, overrides }) => {
             const release = app.orchestrator.runtimeActivity?.enter("dispatch", true);
@@ -1851,6 +1934,12 @@ async function serveDaemon(ctx: CommandContext, installedPluginRelease?: Install
             )?.profileDigest,
         })
       : undefined;
+  // Hooks (#1937, incubating flag `hooks`): the daemon's own records on the lifecycle bus, which
+  // exists only with the flag on.
+  // Live dispatch subscribes before `daemon.started` is published, and delivers nothing live until
+  // the journal's recovery is done.
+  void hookDispatch?.start();
+  const daemonRecords = publishDaemonLifecycle(app);
   ctx.out(
     `orrery daemon ${ORRERY_VERSION} listening on ${daemon.url} (protocol ${formatProtocolVersion(PROTOCOL_VERSION)})`,
   );
@@ -1929,6 +2018,9 @@ async function serveDaemon(ctx: CommandContext, installedPluginRelease?: Install
     process.once("SIGINT", stop);
     process.once("SIGTERM", stop);
   });
+  daemonRecords?.stopping();
+  // Let running deliveries finish (bounded), then stop: what is pending stays in the journal.
+  await hookDispatch?.close();
   clearDashboardStatus?.();
   if (continuationTimer) clearInterval(continuationTimer);
   await feedbackTriggers?.close();

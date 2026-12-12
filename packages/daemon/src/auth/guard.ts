@@ -22,7 +22,7 @@
  * owner sees exactly the daemon it always saw.
  */
 import type { ScopedRuleGrantAuthority } from "@orrery/agents";
-import { OrreryError, isOrreryError, type CoordinatorVia } from "@orrery/core";
+import { featureEnabled, OrreryError, isOrreryError, type ActorVia } from "@orrery/core";
 import {
   AGENT_CHANGED,
   AGENT_UPDATE,
@@ -37,6 +37,7 @@ import {
   COORDINATOR_CHANGED,
   COORDINATOR_UPDATE,
   TRIGGERS_CHANGED,
+  HOOKS_CHANGED,
   DASHBOARD_SIGNIN_CHANGED,
   RUN_CHANGED,
   STEP_CHANGED,
@@ -104,7 +105,7 @@ export interface RequestMeta {
    * coordinator's gateway, reading on behalf of a thread's owner (#1881), or the daemon making an
    * approved coordinator action's call as its approver (#1885, with `via`).
    */
-  transport: "http" | "socket" | "dashboard" | "coordinator";
+  transport: "http" | "socket" | "dashboard" | "coordinator" | "hook";
   /** The peer address, or the client address a trusted proxy forwarded. */
   remote?: string | undefined;
   /**
@@ -112,7 +113,17 @@ export interface RequestMeta {
    * thread and action an approved call is made for. It rides on the bound actor (`mutationActor`)
    * into the events the call writes, and on every audit record of the call.
    */
-  via?: CoordinatorVia | undefined;
+  via?: ActorVia | undefined;
+  /**
+   * Set only by the daemon's hook execution path (`hookOperatorExecute`, #1943), never from a
+   * request: a synchronous check the guard calls as the very last step before the operation's
+   * inner handler, after every resource, ownership and credential await of its own, with no await
+   * in between. Anything but `true`, or a throw, and the handler is not called: the call is refused
+   * `HOOK_UNTRUSTED` and audited as `authz.denied` (reason `hook-trust-changed`, with `via`). It
+   * rides on the binding, so a guarded method the handler dispatches to (`invokeLegacy`) asks it
+   * again before its own handler. Absent, the guard behaves exactly as without it.
+   */
+  beforeHandle?: (() => boolean) | undefined;
 }
 
 interface Binding {
@@ -272,6 +283,10 @@ export class Authorizer {
       (permission) => permission !== null && !grants(principal, spec, permission),
     );
     if (missing) {
+      // The hook acts (#1944) with the `hooks` flag off: no daemon answers them and no credential
+      // issued then holds their grant, so they answer as any unknown method does
+      // (`PROTOCOL_METHOD`) rather than naming a grant nobody can hold.
+      if (!exists && missing === "hooks.trust" && !featureEnabled("hooks")) return;
       this.deny(principal, meta, method, undefined, "AUTH_FORBIDDEN", `missing-permission:${missing}`);
       throw authForbidden();
     }
@@ -478,9 +493,32 @@ export class Authorizer {
             principal,
             meta,
           );
-          const original = (p: Params) => method.handle(p, invocation);
+          // The caller's last-moment check (`beforeHandle`), synchronously and immediately before
+          // each call of the inner handler: every await of the guard is behind it.
+          const confirm = meta.beforeHandle;
+          const gate = confirm
+            ? () => {
+                let current: unknown;
+                try {
+                  current = confirm();
+                } catch {
+                  current = false;
+                }
+                if (current !== true)
+                  throw new Denied(
+                    new OrreryError("HOOK_UNTRUSTED", "The caller's binding is no longer current; nothing was called"),
+                    "hook-trust-changed",
+                  );
+              }
+            : undefined;
+          const original = gate
+            ? (p: Params) => {
+                gate();
+                return method.handle(p, invocation);
+              }
+            : (p: Params) => method.handle(p, invocation);
           try {
-            const result = await this.authorized(name, spec, principal, params, original, table, ctx, listScope);
+            const result = await this.authorized(name, spec, principal, params, original, table, ctx, listScope, gate);
             if (spec.audit) this.operation(principal, meta, name, params, "succeeded", undefined, result);
             return result;
           } catch (e) {
@@ -509,6 +547,7 @@ export class Authorizer {
     table: MethodTable,
     ctx: MethodContext,
     listScope?: GuardListScope,
+    gate?: () => void,
   ): Promise<unknown> {
     // Restricted in its runs: a plan list alone narrows plans, which `plan` below checks.
     const restricted = !runsUnrestricted(principal.scope);
@@ -649,7 +688,7 @@ export class Authorizer {
           const result = await scoped();
           if (result !== undefined) return result;
         }
-        return this.artifactsList(principal, params, original, table, ctx);
+        return this.artifactsList(principal, params, original, table, ctx, gate);
 
       case "artifact": {
         if (!restricted) return original(params);
@@ -906,6 +945,7 @@ export class Authorizer {
     original: (p: Params) => unknown,
     table: MethodTable,
     ctx: MethodContext,
+    gate?: () => void,
   ): Promise<unknown> {
     type Page = { artifacts: ArtifactView[]; total: number; asOf: string };
     const all = async (runId: string): Promise<Page & { rows: ArtifactView[] }> => {
@@ -931,9 +971,10 @@ export class Authorizer {
     const runsList = table["runs.list"];
     const asOf = this.now().toISOString();
     if (!runsList) return { artifacts: [], total: 0, asOf };
-    const listed = (await this.runsList(principal, { offset: 0, limit: Number.MAX_SAFE_INTEGER }, (p) =>
-      runsList.handle(p, ctx),
-    )) as { runs: RunSummaryView[] };
+    const listed = (await this.runsList(principal, { offset: 0, limit: Number.MAX_SAFE_INTEGER }, (p) => {
+      gate?.();
+      return runsList.handle(p, ctx);
+    })) as { runs: RunSummaryView[] };
     const rows: ArtifactView[] = [];
     let stamp = asOf;
     for (const run of listed.runs) {
@@ -1024,8 +1065,10 @@ export class Authorizer {
       // Ids only (#1852); every binding in the workspace is visible to a holder of the grant.
       case TRIGGERS_CHANGED:
         return holds(principal, "triggers.read");
-      // What `dashboard.signin.pending` needs (#2018, 2.106). The frame names no request, but
+      // Names no hook: the daemon's hooks may have changed (#1938). Read as `hooks.list` is. And
+      // what `dashboard.signin.pending` needs (#2018, 2.106): that frame names no request, but
       // that one exists at all is the read's to tell.
+      case HOOKS_CHANGED:
       case DASHBOARD_SIGNIN_CHANGED:
         return holds(principal, "config.read");
       default:

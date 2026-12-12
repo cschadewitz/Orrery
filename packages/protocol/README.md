@@ -65,6 +65,7 @@ current handshake version. See [release history](../../CHANGELOG.md).
 | 2.99 | approve-in-app sign-in, behind the same flag: `dashboard.signin.pending` (`config.read`), `dashboard.signin.deny` (`config.write`, audited) and `dashboard.signin.approve` (`permissions.grant` and `config.write`, every grant it issues and an unrestricted scope, rechecked inside the issuing transaction, under the credentials lock; audited), and the browser's `POST /dashboard/api/signin` and `/dashboard/api/signin/wait` routes. A browser shows a short code; the owner approves it, and the daemon issues a read-only credential bound to that browser's session, never sending a token anywhere. Absent on `--read-only`; not a browser session's. A client reads `hello.methods`, not the minor (#2018) |
 | 2.100–2.105 | peer collaboration, numbered on the `feature/peer-collaboration` branch, landing after 2.106, behind the `peer-collaboration` flag: the reads `peers.participants.list`, `peers.messages.list`, `peers.messages.get`, the `peers.changed` notification and the `agent.peer.delivered` event (2.100, #377); `peers.messages.cancel` and the peer error codes `PEER_WIRE_ERROR_CODES` (2.101, #377); the delegation bridge's `peers.bridge.*` methods, the `collaboration` admit field and `peers.tool.call` on `/session-rpc` only (2.102, #376, #1855); `peers.steer`, an operator's guidance into a step's running turn (2.103, #1854); 2.104 reserved for the coordinator-agent thread; 2.105 spare |
 | 2.106 | the `dashboard.signin.changed` notification, behind the same flag: the waiting approve-in-app sign-ins changed, so re-read `dashboard.signin.pending`. Store-wide subscriptions, `config.read`, only where `pending` is answered; no code, listener or address. Numbered after 2.100–2.105, which were reserved for peer collaboration and landed after it (#2018) |
+| 2.130–2.135 | hooks, numbered on the held `feature/hooks` branch behind the `hooks` flag (block 2.130–2.139, renumbered above main when it lands): the reads `hooks.list` and `hooks.get` with `HookView`, and the `hooks.changed` notification (2.130, #1938); the `hook.ran` event, `hooks` on an `agent.permission` rule and `context.hook` on a permission ask (2.131, #1938); `hooks.trust`, `hooks.revoke` and the codes `HOOK_UNTRUSTED`, `HOOK_REFUSED`, `HOOK_BLOCKED` (2.132, #1944); `hooks.test` (2.133, #1944; runs the real program, offered only with an authoritative writable-roots check, not by `orrery serve` yet); `hooks.deliveries.list` and `hooks.deliveries.retry` (2.134, #1944); the `hook` variant of `via` (`{ hook, delivery }`) on the verified actor of run events and on `startedBy`/`cancelledBy`, withheld from older readers (`actorForReader`), and `mcp`/`orrery` handler kinds (2.135, #1943). 2.136 is reserved for the relay; 2.137–2.139 spare |
 
 **A minor is not always an order.** 2.83 was numbered while 2.78–2.82 were held for another
 workstream, so a daemon at 2.83 does not by that alone have what those minors add (2.78–2.81 landed after it; ask `hello.admitFields` or `hello.methods`). Likewise the dashboard block (2.92–2.99) landed while 2.89–2.91 were still held for the coordinator, so a daemon at 2.92 or above does not by that alone have them (2.89, 2.90 and 2.91 landed after it; ask `hello.methods`, or for 2.91's fields, the thread view), and 2.106 was numbered while 2.100–2.105 were held for peer collaboration. The 2.30–2.41 block was numbered on a branch held apart
@@ -385,6 +386,7 @@ The conditions use these words:
 | `remotes.tailnetBinding` | `config.read` | a remotes source, flag `tailnet-hosts` |
 | `remotes.enroll` | `config.write` and `config.read` | a remotes source, which `orrery serve` supplies only when writable |
 | `memory.list`, `memory.get`, `memory.digest` | `memory.read` | a memory source, which `orrery serve` builds only with flag `project-memory` |
+| `hooks.list`, `hooks.get` | `config.read` | a hooks source, which `orrery serve` builds only with flag `hooks`; reads, so also on `--read-only` |
 | `memory.add`, `memory.supersede`, `memory.pin`, `memory.unpin`, `memory.forget`, `memory.accept`, `memory.reject`, `memory.undo`, `memory.declinePin` | `memory.write` | writable, a memory source (flag `project-memory`) |
 | `peers.participants.list`, `peers.messages.list`, `peers.messages.get` | `runs.read` | a peer source, flag `peer-collaboration`; `runId` names any run of the scope, access is its root run's |
 | `peers.messages.cancel` | `runs.control` | as the reads; cancels as an operator every delivery not yet received, audited; `PEER_STATE` when none is (2.101) |
@@ -977,7 +979,8 @@ result: { stopped }
 ```
 
 `runId` absent means every authorized run in the store. `methods` absent or empty
-means all sixteen notification methods, subject to current per-notification authority.
+means every notification method `subscribe` produces, subject to current per-notification
+authority: eighteen of the nineteen, all but `dashboard.invalidated`, which only `dashboard.watch` sends.
 `since` is a resume cursor and **requires `runId`** — see below. `stopped: false` means the
 id was not live; unsubscribing twice is not an error, and closing the socket ends every
 subscription on it.
@@ -986,7 +989,7 @@ Over `/rpc` these answer `NOT_SUPPORTED` — there is nowhere to push to. When t
 subscription source is installed, they join the method table; authenticated discovery
 and each call still apply current authority. The coarse capability is `runs.subscribe`.
 
-### The sixteen notifications
+### The nineteen notifications
 
 Six are derived from a run log. Each carries `subscriptionId` (one connection may hold several),
 `runId`, `seq` — the sequence number, within that run, of the event behind it, and therefore
@@ -1000,10 +1003,13 @@ journal's* sequence number, which is not something `subscribe({ since })` takes,
 `memory.changed` is about project memory and is sent only with that feature on,
 `coordinator.changed` and `coordinator.update` are about the caller's own coordinator threads
 and are sent only with the coordinator on, `triggers.changed` is about feedback triggers
-and is sent only with that feature on, and `dashboard.signin.changed` is about browsers waiting to
-sign in to the daemon dashboard and is sent only with that feature on. `peers.changed` (2.100, behind `peer-collaboration`)
+and is sent only with that feature on, `dashboard.signin.changed` is about browsers waiting to
+sign in to the daemon dashboard and is sent only with that feature on, and `hooks.changed` (2.130)
+is about the daemon's hooks and is sent only with the `hooks` flag on. `peers.changed` (2.100, behind `peer-collaboration`)
 names a run but carries no `seq`: its `mailboxSeq` is the mailbox journal's, not a run cursor.
-Each has its own section below.
+Each has its own section below. The nineteenth, `dashboard.invalidated` (2.94), is never produced
+by `subscribe`: only `dashboard.watch` sends it, with the `daemon-dashboard` flag on (see the
+dashboard reads below).
 
 - **`run.changed`** — `status`, the `run.*` `event`, and `outcome?` / `reason?` / `error?`.
 - **`step.changed`** — `stepRunId`, `status`, `event`, plus `nodeId`/`nodeType`/`attempt` on
@@ -1363,6 +1369,118 @@ It fires when a request is made, approved, denied, voided or replaced, or ends, 
 expiry, which the daemon times itself. It names no request: the code stays behind the read. A
 client re-reads `dashboard.signin.pending`. A browser session never receives it. An earlier client
 drops it as a method it does not know.
+
+### `hooks.changed` — the daemon's hooks may differ
+
+```ts
+params: { subscriptionId; at }
+```
+
+Added in **2.130** (#1938), behind the incubating `hooks` flag: only a daemon with the flag on
+sends it, only on store-wide subscriptions, and only to a subscriber holding `config.read`. It
+names no hook and has no cursor; `at` is the daemon's clock. `orrery serve` sends it when it
+activates a configuration generation, and since 2.132 when `hooks.trust`, `hooks.revoke` or
+`hooks.deliveries.retry` changes something through the daemon. Trust changed by `orrery hooks
+trust` in another process, and deliveries the dispatcher ends, do not send it yet (the dispatcher
+is not wired into `orrery serve`). A client re-reads `hooks.list`. A 2.129 client drops
+it as a method it does not know.
+
+## Hooks — `hooks.list`, `hooks.get`
+
+Added in **2.130** (#1938), behind the incubating `hooks` flag (`docs/hooks.md`). Both are reads
+under `config.read`, listed in `hello.methods` only while the flag is on; with it off they answer
+`PROTOCOL_METHOD`. A `--read-only` daemon lists them too.
+
+```ts
+hooks.list  params: { scope?; event?; workflowId? }  result: { hooks: HookView[]; asOf }
+hooks.get   params: { hookRef }                      result: { hook: HookView | null; asOf }
+```
+
+A `HookView` is one hook the active configuration generation declares: `hookRef` (its unique
+reference, `daemon/<id>`, `workflow/<wf>/<id>` or `node/<wf>/<node>/<id>`), `hookId`, `scope`,
+`source`, `workflowId?`, `nodeId?`, `events`, `match?`, `handler` (`command` or `http`, the kind
+only), `enabled`, `counted` (whether `hooks.sources` counts its scope), `trust` (`trusted`,
+`untrusted` with the trust store's reason, or `unknown`) and `lastOutcome?`, the hook journal's
+latest delivery of it: `deliveryId`, `event`, `state`, `reasonCode?`, `attempts`, `runId?`,
+`stepRunId?`, `at`. Definitions need only `config.read`, but a last outcome is run activity: a
+caller that cannot read every run sees the latest delivery it may see, from a run it may read
+(`runs.read` and that run's scope) or from the daemon's own journal, never one from another run,
+a plan or memory journal. A view never carries a command's program, arguments or environment, an
+`http` handler's address, headers or key, or anything a hook wrote. `hook: null` means no hook by
+that reference in the active generation.
+
+**2.131** adds the run log's side. `hook.ran` is an event (withheld from a client reading events
+in 2.130 or earlier, keeping cursors) with `hookRef`, `hookId`, `event`, `deliveryId`,
+`stepRunId?`, `handler?`, `outcome` (`ok`, `blocked`, `failed`, `timeout`, `skipped`),
+`decision?` (gates), `reasonCode?` (a fixed code), `attempts`, `redelivery?`, `completion?`,
+`exitCode?` and `durationMs?`: never stdout, stderr, a hook's reason or an error's message. An
+`agent.permission` rule may carry `hooks: [{ hookRef, hookId, decision }]` (`ask` or `deny`), the
+hooks that made it stricter, which an older client strips; a permission ask's `context.hook`
+(`HookAskNoteSchema`) names the hooks whose `ask` made it an ask, by reference and id only.
+
+## Hooks — trust, revoke, test and deliveries
+
+Added in **2.132–2.134** (#1944), behind the incubating `hooks` flag: with it off none is in
+`hello.methods` and each answers `PROTOCOL_METHOD`, so an older client sees nothing new. The acts
+(`hooks.trust`, `hooks.revoke`, `hooks.test`, `hooks.deliveries.retry`) need the `hooks.trust`
+permission, which only the owner preset holds and only with the flag on, and are absent from a
+`--read-only` daemon. `hooks.deliveries.list` is a read under `config.read`.
+
+```ts
+hooks.trust             params: { hookRef; reviewed?: { definitionDigest; programDigest?; interpreterPath? } }
+                        result: { trusted: false; review; asOf } | { trusted: true; hookRef; trustHash; programDigest?; trustedAt; asOf }
+hooks.revoke            params: { hookRef }                      result: { hookRef; revoked; asOf }
+hooks.test              params: { hookRef; fixture?: { event; run?; step? }; recorded?: { runId; seq; index? } }
+                        result: { hookRef; deliveryId; event; matched; outcome; decision?; reasonCode?; completion; containment?; exitCode; durationMs; asOf }
+hooks.deliveries.list   params: { hookRef?; runId?; state?; limit? }  result: { deliveries: HookDeliveryView[]; truncated; asOf }
+hooks.deliveries.retry  params: { deliveryId }                   result: { delivery: HookDeliveryView; asOf }
+```
+
+**2.132.** Trust is two steps, as `orrery hooks trust` is. `hooks.trust` without `reviewed`
+trusts nothing and answers the review: the hook's definition digest, its program's real path and
+digest, and its interpreter's path. Sent back as `reviewed`, the store reads the program again
+and trusts exactly that, or refuses `REVISION_STALE` (`details.stale` names what differs) if the
+definition, the program's bytes or the interpreter changed since. A reference the active
+generation does not declare is `HOOK_REFUSED` (`not-declared`). Saving or applying a
+configuration never trusts anything. `hooks.revoke` ends trust at once for every run; `revoked:
+false` means it was not trusted. Both are audited as `operation` records naming the reference and
+digests only; a caller without `hooks.trust` is `AUTH_FORBIDDEN`, audited as a denial. Both send
+`hooks.changed`. Error codes: `HOOK_UNTRUSTED` (`details.hookRef`, `details.reason`, the trust
+store's reason), `HOOK_REFUSED` (`details.reason`, one of `HOOK_REFUSAL_REASONS`) and
+`HOOK_BLOCKED` (a `step.pre` gate blocked the step).
+
+**2.133.** `hooks.test` runs one hook once against a fixture (a version 1 lifecycle event; with
+the run and step context its envelope needs when it names them) or a recorded event of a run the
+caller may read, and reports its decision. A test runs the real program and may have external
+effects: that it records nothing and changes no gate does not make it an effect-free preview. It
+runs only after the daemon's authoritative writable-roots check (every directory agents can write
+now, live sessions' included); a daemon that cannot make that check does not offer `hooks.test`
+(it is not in `hello.methods` and answers `PROTOCOL_METHOD`), and a check that is missing or
+fails is `HOOK_REFUSED` (`writable-roots-unavailable`) before anything starts. `orrery serve`
+does not offer it yet. It never loosens anything: an untrusted hook is
+`HOOK_UNTRUSTED` and does not run; a disabled hook, one with no command, an event it does not
+name, a program inside a directory agents can write, or a host with no containment (Windows,
+macOS, a Linux host with neither route) is `HOOK_REFUSED` before anything starts. It goes through
+the delivery's own launch checks, runner and containment, with an envelope under a fresh delivery
+id of its own. `decision` is given only from a verified end (the pid-namespace route); elsewhere
+`outcome` is `failed` with `reasonCode: completion-unverified`. Nothing is recorded or applied:
+no journal, run log, trust or gate changes. The answer is fixed codes, ids, completion, exit code
+and duration, never stdout, stderr or anything the hook wrote. A daemon with the check but no
+source of run context for an envelope answers `recorded` with `HOOK_REFUSED` (`event-unavailable`).
+
+**2.134.** `hooks.deliveries.list` lists the hook journal's deliveries, most recently changed
+first, as `HookDeliveryView`s: `deliveryId`, `hookRef`, `hookId`, `event`, `source` (`run`,
+`plan`, `memory`, `daemon`), `state`, `reasonCode?`, `attempts`, `reopened?`, `runId?`,
+`stepRunId?`, `openedAt`, `updatedAt`, `notBefore?`, `completion?`, `exitCode?` and
+`durationMs?`. Never an envelope, a daemon event's payload, a log's key, stdout or stderr. A
+delivery in a run is listed only to a caller that may read that run (`runs.read` and its scope),
+and a plan's or memory journal's only to one that may read every run, as `hooks.list`'s last
+outcome; the daemon's own deliveries need only `config.read`. A `runId` the caller cannot read
+lists nothing. `hooks.deliveries.retry` puts a `failed` delivery with an attempt left (of five)
+back to `pending` under the same `deliveryId`; it goes on from the attempt it failed on, and its
+next attempt is a redelivery. Anything else is `REVISION_STALE`; an unknown delivery, or one in a
+run the caller cannot read, is `HOOK_REFUSED` (`delivery-unknown`). The dispatcher delivers it
+when it next recovers; it is not wired into `orrery serve` yet.
 
 ## The control methods
 

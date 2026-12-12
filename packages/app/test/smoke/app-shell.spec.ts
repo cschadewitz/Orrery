@@ -283,6 +283,12 @@ test("the window comes up on the built renderer with a bridge in it", async () =
     "firstRun",
     "guidedLaunch",
     "hello",
+    // #1946's Settings › Hooks (incubating `hooks`): list the daemon's hooks, trust and revoke one
+    // by its digests, and retry a delivery. Each call is offered only while the daemon lists the
+    // method (hooks.trust needs the `hooks.trust` permission) and carries the connection binding
+    // (epoch, grant, daemon id) so a stale one is refused; no hook body, secret or token crosses it.
+    // Added with feature/hooks (#1950) and recorded at its landing.
+    "hooks",
     // #492's Machines "Resources" panel: one read of the focused daemon's advisory host snapshot
     // through `operator.hostResources`. It takes only the daemon's own read parameters, carries
     // no credential, and the daemon lists it only for a credential holding `host.telemetry.read`.
