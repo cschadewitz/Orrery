@@ -54,5 +54,8 @@
     "vitest.renderer.config.ts",
     "vitest.global-setup.ts",
     "packages/app/vite.config.ts"
-  ]
+  ],
+  // The dashboard's web bundle is its own project (DOM lib, bundler resolution), as the
+  // desktop renderer is; `pnpm run typecheck` runs packages/dashboard/tsconfig.json beside this.
+  "exclude": ["packages/dashboard/**"]
 }

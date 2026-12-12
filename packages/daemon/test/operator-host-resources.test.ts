@@ -114,13 +114,14 @@ describe("host telemetry policy (proposal)", () => {
     expect(hello.capabilities).not.toContain("operator.hostResources");
   });
 
-  it("is in the owner and client presets; operator and viewer need an explicit grant", async () => {
+  it("is in the owner, client and dashboard presets; operator and viewer need an explicit grant", async () => {
     const store = new CredentialStore();
     for (const preset of Object.keys(PRESETS) as (keyof typeof PRESETS)[]) {
       const issued = await store.issue({ principal: preset, preset });
       const current = store.current(issued.credential.id);
       expect(current.ok && current.principal.permissions.has("host.telemetry.read")).toBe(
-        preset === "owner" || preset === "client",
+        // The dashboard preset (#2010) shows the host panel, so it carries the read too.
+        preset === "owner" || preset === "client" || preset === "dashboard",
       );
     }
     // Loopback compatibility mirrors the owner, but a loopback daemon never mounts the read.

@@ -1,10 +1,11 @@
 /**
- * Versioned contracts for the eight store seams (#338).
+ * Versioned contracts for the nine store seams (#338).
  *
- * Orrery persists through eight interfaces: the run event log (`EventStore`), artifacts
+ * Orrery persists through nine interfaces: the run event log (`EventStore`), artifacts
  * (`ArtifactStore`), keyed document collections (`DocumentStore<T>`), work-item claims
  * (`ClaimStore`), run leases (`LeaseStore`), the plan journal (`PlanJournal`), pinned
- * workflow versions (`WorkflowVersionStore`) and the memory journal (`MemoryJournal`, incubating).
+ * workflow versions (`WorkflowVersionStore`), the memory journal (`MemoryJournal`, incubating) and the
+ * intake journal (`IntakeJournal`, incubating).
  * The memory and file backends were the only ones, so what callers relied on was whatever those two happened to do. This module names the
  * guarantees instead, so a new backend (SQLite, #339) can be held to them by the conformance
  * suite in `packages/store/test/conformance/` rather than by rereading the file store.
@@ -49,6 +50,7 @@ export const STORE_CONTRACT_VERSIONS = {
   journal: 1,
   workflowVersion: 1,
   memoryJournal: 1,
+  intakeJournal: 1,
 } as const;
 
 export type StoreSeam = keyof typeof STORE_CONTRACT_VERSIONS;

@@ -143,6 +143,7 @@ const NEVER_DISPLAYED: Readonly<Record<string, string>> = {
   act: "No screen shows a coordinator action yet; the approval cards (#1886) decide how one is named.",
   view: "No screen shows an agent-designed view yet; the Views surface (#1971) gives it a kind and leaves this list.",
   vev: "A view journal entry is shown by its sequence number and what it recorded.",
+  mnd: "A coordinator mandate is shown by its summary, scope and remaining uses, never by its id (#1894).",
 };
 
 /** The members of `IdPrefix`, read out of core's source: `| "req" // Request`. */

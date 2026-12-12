@@ -426,3 +426,22 @@ it("refuses an orphaned tool approval even if an old log describes it as a parke
     await f.close();
   }
 });
+
+it("refuses a permission answer carried for a coordinator action, at the receiving side (#1885)", async () => {
+  const f = await fixture();
+  try {
+    expect(f.input.kind).toBe("permission");
+    const via = { coordinator: "thr_01M4MA2C7QZ8Y5D3N0K6WXR4TB", action: "act_1" };
+    const actor = { ...f.authority.actor, via };
+    await expect(f.control.answerInput(f.params, actor, { ...f.authority, actor })).rejects.toMatchObject({
+      code: "AUTH_FORBIDDEN",
+    });
+    expect(f.answers).toEqual([]);
+    expect((await f.orc.events(f.runId)).filter((e) => e.type === "human.answered")).toHaveLength(0);
+    // The same answer from the person directly still goes through.
+    await f.control.answerInput(f.params, f.authority.actor, f.authority);
+    expect((await f.done).run.status).toBe("completed");
+  } finally {
+    await f.close();
+  }
+});

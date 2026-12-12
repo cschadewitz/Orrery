@@ -286,8 +286,18 @@ const said = (error: { code: string; message: string }): string => `${error.code
  */
 export function summarise(event: OrreryEvent, subject: string): string {
   switch (event.type) {
-    case "run.created":
-      return `Run created from ${event.payload.workflowId} v${event.payload.workflowVersion}`;
+    case "run.created": {
+      const created = `Run created from ${event.payload.workflowId} v${event.payload.workflowVersion}`;
+      const c = event.payload.coordinator;
+      if (!c) return created;
+      // Started through this daemon's coordinator (#1893): its own execution path made the call for the
+      // approved action, so the daemon verified the thread and action it names.
+      if (c.attribution === "verified")
+        return `${created}, through the coordinator, thread ${c.threadId}, action ${c.actionId}`;
+      // Anything else is what the admitting caller (a linked daemon's coordinator) said, and nothing has
+      // verified it: shown as that caller's report, never as a run started through the coordinator.
+      return `${created}; the caller reported coordinator thread ${c.threadId}, action ${c.actionId}, workspace ${c.workspaceId} (not verified)`;
+    }
     case "run.started":
       return "Run started";
     case "run.paused":

@@ -92,6 +92,9 @@ set -euo pipefail
 fail() { echo "::error::$*" >&2; exit 1; }
 # Notes go to stderr and the summary: `select`'s stdout is the step's GITHUB_OUTPUT.
 note() { echo "$*" | tee -a "${GITHUB_STEP_SUMMARY:-/dev/null}" >&2; }
+# A release body read from stdin as a PATCH payload. Never `jq --arg`: a final's notes run to
+# ~90,000 characters, past Windows' 32,767-character command line ("Argument list too long").
+body_json() { jq -Rs '{body: .}'; }
 MARK_RE='<!-- orrery-signed-run: [0-9]+ sha256:[0-9a-f]{64} -->'
 ARM_RE='<!-- orrery-signed-run-arm64: [0-9]+ sha256:[0-9a-f]{64} -->'
 ACCEPT_RE='<!-- orrery-arm64-accepted: [0-9]+ sha256:[0-9a-f]{64} -->'
@@ -436,7 +439,7 @@ case "${1:-}" in
     [[ "$(server_digests "$version" <<<"$json")" == "$want" ]] || fail "release $id does not read back with this run's server files"
     [[ "$(server_state "$(jq -r '.body // ""' <<<"$json")")" == none ]] || fail "release $id gained a server record; not recorded"
     # The record last: it is what says the set is complete.
-    jq -n --arg body "$(jq -r '.body // ""' <<<"$json")"$'\n\n'"$marker" '{body: $body}' |
+    printf '%s\n\n%s' "$(jq -r '.body // ""' <<<"$json")" "$marker" | body_json |
       gh api -X PATCH "repos/$REPO/releases/$id" --input - >/dev/null
     json=$(release_for_server "$id" "$sha" "$version" "$kind")
     body=$(jq -r '.body // ""' <<<"$json")
@@ -522,7 +525,7 @@ case "${1:-}" in
       [[ -z "$m" ]] || grep -qF "$m" <<<"$body" || add+=$'\n\n'"$m"
     done
     if [[ -n "$add" ]]; then
-      jq -n --arg body "$body$add" '{body: $body}' |
+      printf '%s' "$body$add" | body_json |
         gh api -X PATCH "repos/$REPO/releases/$id" --input - >/dev/null
     fi
     validate "$id" "$sha" "$version" "$marker" "$arm_marker" >/dev/null
@@ -642,7 +645,7 @@ case "${1:-}" in
       note "v$version (release \`$id\`): arm64 acceptance of \`$digest\` was already recorded."
       exit 0
     fi
-    jq -n --arg body "$body"$'\n\n'"$marker" '{body: $body}' |
+    printf '%s\n\n%s' "$body" "$marker" | body_json |
       gh api -X PATCH "repos/$REPO/releases/$id" --input - >/dev/null
     [[ "$(gh api "repos/$REPO/releases/$id" --jq "[.draft, ((.body // \"\") | contains(\"$marker\"))] | map(tostring) | join(\" \")")" == "true true" ]] ||
       fail "draft $id does not read back with its arm64 acceptance record"
@@ -655,7 +658,7 @@ case "${1:-}" in
     # The decision first, so a concurrent attach or reconcile honors it before the asset goes.
     body=$(validate "$id" "$sha" "$version" "" "")
     if ! grep -qF "$X64_ONLY" <<<"$body"; then
-      jq -n --arg body "$body"$'\n\n'"$X64_ONLY" '{body: $body}' |
+      printf '%s\n\n%s' "$body" "$X64_ONLY" | body_json |
         gh api -X PATCH "repos/$REPO/releases/$id" --input - >/dev/null
     fi
     validate "$id" "$sha" "$version" "" "" >/dev/null
@@ -702,7 +705,7 @@ case "${1:-}" in
     marker="<!-- orrery-upgrade-check: $run $exe from v$from -->"
     # One upgrade record: the newest pass replaces any earlier one.
     body=$(grep -vE "^$UPGRADE_RE\$" <<<"$body" || true)
-    jq -n --arg body "$body"$'\n\n'"$marker" '{body: $body}' |
+    printf '%s\n\n%s' "$body" "$marker" | body_json |
       gh api -X PATCH "repos/$REPO/releases/$id" --input - >/dev/null
     check=$(gh api "repos/$REPO/releases/$id" --jq "[.draft, ((.body // \"\") | contains(\"$marker\"))] | map(tostring) | join(\" \")")
     [[ "$check" == "true true" ]] || fail "draft $id does not read back with its upgrade record ($check)"
