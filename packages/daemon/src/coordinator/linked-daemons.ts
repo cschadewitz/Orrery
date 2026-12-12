@@ -147,8 +147,12 @@ export interface LinkedDaemonSession {
    * when it changed nothing is sent and this throws `LinkedSessionFailure` with `sent: false`. Throws
    * `RemoteFault` when the daemon answered with a refusal and `RemoteUnreachable` when it did not
    * answer (the call may have been made).
+   *
+   * `beforeSend`, when given, is asked after every other check, synchronously, with nothing awaited
+   * between it and the send: the caller's own authority as it stands just before the call goes out.
+   * When it throws, nothing is sent and the call throws what it threw.
    */
-  call(method: string, params: unknown): Promise<unknown>;
+  call(method: string, params: unknown, beforeSend?: () => void): Promise<unknown>;
   /**
    * An app relay's only (#1903): ask the person, in the app, to start a workflow on that computer
    * (`COORDINATOR_RELAY_START`). Answers the app's `CoordinatorRelayStartAnswer` unparsed; throws as
@@ -334,7 +338,10 @@ interface Verified {
   tools: string[];
 }
 
-/** A routed call's own call on the verified connection; `onSend` is told just before it is sent. */
+/**
+ * A routed call's own call on the verified connection; `onSend` is told just before it is sent, with
+ * nothing awaited between, and nothing is sent when it throws.
+ */
 type SessionCall = (method: string, params: unknown, onSend: () => void) => Promise<unknown>;
 
 export class LinkedDaemons {
@@ -423,9 +430,10 @@ export class LinkedDaemons {
             methods: found.methods,
             discovery: found.discovery,
             tools: found.tools,
-            call: async (method, params) => {
+            call: async (method, params, beforeSend) => {
               // `call` checks the binding before it sends; past it, the call is on the wire.
               return call(method, params, () => {
+                beforeSend?.();
                 sent = true;
               });
             },

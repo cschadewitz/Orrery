@@ -1276,8 +1276,11 @@ inert, and an id-only link. A thread summary says how many watches are armed (`w
 the last notification came (`lastNotification`). `coordinator.watches.cancel` (`coordinator.use`,
 absent on `--read-only`) is the owner's cancel of one watch by its id, durable and idempotent; the
 agent has no such tool. A watch's and a fire's id is on the wire only to be named back: a screen
-shows a watch by its run and conditions. Each field is absent when there is nothing to carry, and
-from a daemon before 2.91.
+shows a watch by its run and conditions. A watch on a linked daemon (#1900) also carries `daemon`
+(the linked daemon its run is on, as the thread names it) and, while its polls do not reach that
+daemon, `link` (`unreachable`, `since`, `lastHeardAt`); it may end `unreachable` (state `ended`, never
+that the run finished), `link-changed` or `relay-ended` (state `withheld`), and a cancel stops its
+polls. Each field is absent when there is nothing to carry, and from a daemon before 2.91.
 
 **Linked daemons (2.89, #1898).** `coordinator.daemons.list` (`coordinator.use`) answers the
 daemons this daemon's coordinator can reach, and is what the coordinator's own `list_daemons` tool

@@ -294,14 +294,22 @@ export function watchState(watch: CoordinatorWatch, now: string): CoordinatorWat
   switch (watch.endReason) {
     case "expired":
       return "expired";
+    // On a linked daemon (#1900), a link that no longer held as it was set, or an app relay that
+    // ended: what it found is kept from the agent, as for a credential that no longer held.
     case "authority":
     case "unreadable":
+    case "link-changed":
+    case "relay-ended":
       return "withheld";
+    // Its linked daemon (#1900) was not reached for long enough: ended, never that the run finished.
+    case "unreachable":
+      return "ended";
     case "run-finished":
     case "exhausted":
       return watch.fires.length > 0 ? "fired" : "ended";
     default:
-      // Turned off by the agent, cancelled by the owner, stopped, or ended by the thread's close.
+      // Turned off by the agent, cancelled by the owner (a linked daemon's watch too), stopped, or
+      // ended by the thread's close.
       return "cancelled";
   }
 }
@@ -340,6 +348,17 @@ export function watchView(watch: CoordinatorWatch, now: string): CoordinatorWatc
       state: fireState(watch, fire),
       ...(fire.withheld !== undefined ? { withheld: fire.withheld } : {}),
     })),
+    // A watch on a linked daemon (#1900): the daemon's label, and whether its polls last reached it.
+    ...(watch.daemon !== undefined ? { daemon: watch.daemon } : {}),
+    ...(watch.daemon !== undefined && watch.link?.state === "unreachable"
+      ? {
+          link: {
+            state: "unreachable" as const,
+            since: watch.link.since,
+            ...(watch.link.lastHeardAt !== undefined ? { lastHeardAt: watch.link.lastHeardAt } : {}),
+          },
+        }
+      : {}),
   };
 }
 

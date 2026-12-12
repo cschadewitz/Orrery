@@ -347,6 +347,13 @@ export interface WatchRow {
   fires?: string;
   /** Whether a person may cancel it now. */
   cancellable: boolean;
+  /**
+   * The linked daemon its run is on (#1900), as the thread names it; absent for a run of this
+   * daemon. Its run is then drawn without a link: the route table opens runs of this daemon only.
+   */
+  daemon?: string;
+  /** A linked daemon's watch whose polls last found it unreachable: since when, and when last heard. */
+  unreachable?: { since: string; lastHeardAt?: string };
 }
 
 function whyEnded(watch: CoordinatorWatchView): string | undefined {
@@ -367,6 +374,12 @@ function whyEnded(watch: CoordinatorWatchView): string | undefined {
       return `Ended after firing its most times (${watch.maxFires}).`;
     case "run-finished":
       return watch.state === "ended" ? "The run finished without meeting what it waited for." : undefined;
+    case "unreachable":
+      return `Ended because ${watch.daemon ?? "its daemon"} could not be reached; nothing is known of the run since.`;
+    case "link-changed":
+      return `Ended because the link to ${watch.daemon ?? "its daemon"} changed; what it found was kept from the coordinator.`;
+    case "relay-ended":
+      return "Ended because the app relay it watched through ended; what it found was kept from the coordinator.";
     default:
       return undefined;
   }
@@ -384,7 +397,8 @@ export function watchRows(thread: Pick<CoordinatorThreadView, "watches" | "statu
     return {
       key: watch.id,
       watchId: watch.id,
-      run: toolRefs([watch.runId])[0]!,
+      // A run on a linked daemon (#1900) is named, never opened here: this daemon has no such run.
+      run: linkedRun(watch),
       until: untilWords(watch.until),
       state: watch.state,
       word: STATE_WORDS[watch.state],
@@ -399,8 +413,25 @@ export function watchRows(thread: Pick<CoordinatorThreadView, "watches" | "statu
           }
         : {}),
       cancellable: canCancel && armed && thread.status === "open",
+      ...(watch.daemon !== undefined ? { daemon: watch.daemon } : {}),
+      ...(watch.link !== undefined
+        ? {
+            unreachable: {
+              since: watch.link.since,
+              ...(watch.link.lastHeardAt !== undefined ? { lastHeardAt: watch.link.lastHeardAt } : {}),
+            },
+          }
+        : {}),
     };
   });
+}
+
+/** A watch's run as a ref: on a linked daemon (#1900) with its kind but no route. */
+function linkedRun(watch: CoordinatorWatchView): ToolRef {
+  const ref = toolRefs([watch.runId])[0]!;
+  if (watch.daemon === undefined) return ref;
+  const { url: _url, ...named } = ref;
+  return named;
 }
 
 /* ------------------------------------------------------------------ the host */

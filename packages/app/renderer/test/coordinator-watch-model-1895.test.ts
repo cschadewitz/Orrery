@@ -145,6 +145,43 @@ describe("a watch, as the thread view draws it", () => {
   });
 });
 
+describe("a watch on a linked daemon (#1900), as the thread view draws it", () => {
+  it("is labelled with its daemon, names its run without opening it here, and says when it went unreachable", () => {
+    const [linked] = watchRows(
+      thread({ watches: [watch({ daemon: "box", link: { state: "unreachable", since: LATER, lastHeardAt: AT } })] }),
+      true,
+    );
+    expect(linked).toMatchObject({
+      daemon: "box",
+      run: { id: RUN, kind: "run" },
+      cancellable: true,
+      unreachable: { since: LATER, lastHeardAt: AT },
+    });
+    // The run is on box: this daemon's route table would open another run, or none.
+    expect(linked!.run.url).toBeUndefined();
+    const [reachable] = watchRows(thread({ watches: [watch({ daemon: "box" })] }), true);
+    expect(reachable!.unreachable).toBeUndefined();
+    const [local] = watchRows(thread({ watches: [watch()] }), true);
+    expect(local!.daemon).toBeUndefined();
+    expect(local!.run.url).toEqual(expect.stringContaining(RUN));
+  });
+
+  it("says why it ended for its link, never that the run finished", () => {
+    const ended = (over: Partial<CoordinatorWatchView>) =>
+      watchRows(thread({ watches: [watch({ daemon: "box", endedAt: LATER, ...over })] }), true)[0]!;
+    expect(ended({ state: "ended", endReason: "unreachable" }).why).toBe(
+      "Ended because box could not be reached; nothing is known of the run since.",
+    );
+    expect(ended({ state: "withheld", endReason: "link-changed" }).why).toMatch(/link to box changed/);
+    expect(ended({ state: "withheld", endReason: "relay-ended" }).why).toMatch(/app relay/);
+    expect(ended({ state: "cancelled", endReason: "cancelled" })).toMatchObject({
+      why: "You cancelled it.",
+      daemon: "box",
+      cancellable: false,
+    });
+  });
+});
+
 describe("a notification in the conversation", () => {
   it("is placed by when it was sent, after a message of the same instant, with its link", () => {
     const entries = transcript(
