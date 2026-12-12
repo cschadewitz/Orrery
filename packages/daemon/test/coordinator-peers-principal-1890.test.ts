@@ -16,7 +16,7 @@ import {
 import { JournalPeerService } from "@orrery/engine";
 import { InMemoryMailboxJournal } from "@orrery/store";
 import { PEER_PRINCIPAL_CONTENT_NOTICE, operatorToolsWith } from "@orrery/protocol";
-import { CoordinatorGateway } from "../src/coordinator/index.js";
+import { CoordinatorGateway, readHandoff } from "../src/coordinator/index.js";
 import { OperatorReadModel } from "../src/operator-read-model.js";
 import { peersModel } from "../src/peers-model.js";
 import { principalPeersModel, principalSendKey, type PrincipalPeersCaller } from "../src/peers-principal.js";
@@ -55,8 +55,26 @@ function person(id: string, permissions: string[]): Principal {
   };
 }
 
+/** Faults a test turns on to fail a read after its claim (#1890 review): each fires once, then clears. */
+interface ReadFaults {
+  /** The peer directory fails to load. */
+  directory?: boolean;
+  /** The claimed batch comes back malformed, so the gateway's result validation refuses it. */
+  malformed?: boolean;
+  /** The confirmation (`received`) fails. */
+  confirm?: boolean;
+  /** The owner's credential is revoked or replaced while the read runs (and restored after). */
+  authority?: boolean;
+}
+
 async function setup(options: { granted?: () => boolean } = {}) {
   const granted = options.granted ?? (() => true);
+  const faults: ReadFaults = {};
+  const fire = (name: keyof ReadFaults) => {
+    const on = faults[name] === true;
+    faults[name] = false;
+    return on;
+  };
   const service = new JournalPeerService({
     journal: new InMemoryMailboxJournal(),
     // The daemon's live grant, as auth/peer-authority.ts asks it: the principal's own credential.
@@ -93,8 +111,30 @@ async function setup(options: { granted?: () => boolean } = {}) {
     service,
     run: async (runId) => (runId === ROOT ? {} : runId === "run_child" ? { parentRunId: ROOT } : undefined),
   });
+  // The one peer service, with the faults a test arms between the claim and the handoff.
+  const faulty: Parameters<typeof principalPeersModel>[0]["service"] = {
+    register: (input) => service.register(input),
+    participants: (scopeId) => service.participants(scopeId),
+    send: (caller, input) => service.send(caller, input),
+    acknowledge: (caller, ids) => service.acknowledge(caller, ids),
+    release: (caller, claimId, opts) => service.release(caller, claimId, opts),
+    discover: async (caller, page) => {
+      if (fire("directory")) throw new Error("the directory could not be loaded");
+      return service.discover(caller, page);
+    },
+    claim: async (caller, opts) => {
+      const batch = await service.claim(caller, opts);
+      if (batch.messages.length && fire("malformed"))
+        return { ...batch, messages: batch.messages.map((m) => ({ ...m, priority: "urgent" as never })) };
+      return batch;
+    },
+    confirm: async (caller, claimId) => {
+      if (fire("confirm")) throw new OrreryError("INTERNAL", "the journal refused the write");
+      return service.confirm(caller, claimId);
+    },
+  };
   const model = principalPeersModel({
-    service,
+    service: faulty,
     scopeOf: (runId) => peers.scopeOf(runId),
     threadOwner: async (threadId) => owners[threadId],
   });
@@ -112,15 +152,27 @@ async function setup(options: { granted?: () => boolean } = {}) {
     return rest;
   };
   const executed: { method: string; via: CoordinatorVia }[] = [];
+  let revoked = false;
   // `startDaemon`'s two paths: the read it makes for a thread (`coordinatorThread`), and an approved
   // action's call as the approver with `via`. Each binds the caller; nothing in the params does.
   const gateway = new CoordinatorGateway({
-    invoke: async (actor, method, params, thread) => {
+    invoke: async (actor, method, params, thread, handoff) => {
       if (method === "operator.discover") return reads.discover();
-      const caller: PrincipalPeersCaller = { principalId: actor.principalId, thread };
-      if (method === "peers.inbox") return model.inbox(strip(params) as never, caller);
+      const caller: PrincipalPeersCaller = { principalId: actor.principalId, thread, handoff };
+      if (method === "peers.inbox") {
+        const answer = await model.inbox(strip(params) as never, caller);
+        // Revoked while the read ran: the claim is made and the answer built, and only then withheld.
+        if (fire("authority")) revoked = true;
+        return answer;
+      }
       if (method === "peers.ack") return model.ack(strip(params) as never, caller);
       throw new OrreryError("NOT_SUPPORTED", method);
+    },
+    // The final authority check after the read ran (`startDaemon`'s `coordinatorCurrent`).
+    current: () => {
+      const now = !revoked;
+      revoked = false;
+      return now;
     },
     approvals: () => ({ read: "allow", message: "ask", mutate: "ask", run: "ask" }),
     mayAct: () => true,
@@ -134,7 +186,7 @@ async function setup(options: { granted?: () => boolean } = {}) {
   });
   const scope = { threadId: THREAD, draftGrant: () => undefined };
   const self = principalPeerParticipantId(SCOPE, "casey", THREAD);
-  return { service, model, peers, gateway, executed, api, web, scope, self, owners };
+  return { service, model, peers, gateway, executed, api, web, scope, self, owners, faults };
 }
 
 async function code(promise: Promise<unknown>): Promise<string> {
@@ -314,6 +366,140 @@ describe("a coordinator thread as a principal participant (#1890)", () => {
     granted = true;
     expect(await code(model.inbox({ runId: ROOT }, { principalId: "casey", thread: THREAD }))).toBe("PEER_CLOSED");
     expect(await code(model.join({ runId: ROOT, groups: ["build-team"] }, caller))).toBe("PEER_CLOSED");
+  });
+});
+
+describe("an inbox read hands a batch over exactly once (#1890)", () => {
+  type Inbox = { messages: { messageId: string; body: string; redelivery: boolean }[]; remaining: number };
+
+  async function joined() {
+    const ctx = await setup();
+    await ctx.gateway.execute(
+      OWNER,
+      "join_peer_collaboration",
+      { runId: ROOT, groups: ["build-team"] },
+      via("act_1"),
+      () => true,
+    );
+    const read = (args: Record<string, unknown> = {}) =>
+      ctx.gateway.call(OWNER, "read_peer_inbox", { runId: ROOT, ...args }, ctx.scope);
+    const ack = (messageIds: string[]) =>
+      ctx.gateway.call(OWNER, "ack_peer_messages", { runId: ROOT, messageIds }, ctx.scope);
+    const state = async (id: string) => (await ctx.service.message(SCOPE, id))!.deliveries[ctx.self]!;
+    return { ...ctx, read, ack, state };
+  }
+
+  it.each([
+    ["the peer directory fails after the claim", "directory", { outcome: "error" }],
+    ["the owner's authority changes while the read runs", "authority", { outcome: "denied", code: "AUTH_INVALID" }],
+    ["the result fails the gateway's validation", "malformed", { outcome: "error", code: "PROTOCOL_MESSAGE" }],
+    ["the confirmation itself fails", "confirm", { outcome: "error" }],
+  ] as const)("leaves the batch returnable and ack-able when %s", async (_why, fault, refused) => {
+    const { service, api, faults, read, ack, state } = await joined();
+    const first = await service.send(api, {
+      to: [principalPeerParticipantId(SCOPE, "casey", THREAD)],
+      body: "first",
+      idempotencyKey: "a1",
+    });
+    const second = await service.send(api, {
+      to: [principalPeerParticipantId(SCOPE, "casey", THREAD)],
+      body: "second",
+      idempotencyKey: "a2",
+    });
+    const ids = [first.messageId, second.messageId];
+
+    faults[fault] = true;
+    expect(await read()).toMatchObject(refused);
+    expect(faults[fault]).toBe(false);
+    // Withheld, so not received: given back unused, unmarked, and claimable again at once.
+    for (const id of ids) {
+      const delivery = await state(id);
+      expect(delivery.state).toBe("pending");
+      expect(delivery.redelivery).toBeUndefined();
+      expect(delivery.notBefore === undefined || Date.parse(delivery.notBefore) <= Date.now()).toBe(true);
+    }
+    // Nothing the coordinator never got can be acknowledged.
+    expect(await ack(ids)).toMatchObject({ outcome: "ok", result: { acknowledged: [], notAcknowledged: ids } });
+
+    // The next read hands the same batch over, as new; then it is received and may be acknowledged.
+    const again = await read();
+    expect(again.outcome).toBe("ok");
+    const inbox = (again as { result: Inbox }).result;
+    expect(inbox.messages.map((m) => [m.messageId, m.body, m.redelivery])).toEqual([
+      [first.messageId, "first", false],
+      [second.messageId, "second", false],
+    ]);
+    for (const id of ids) expect((await state(id)).state).toBe("received");
+    expect(await ack(ids)).toMatchObject({ outcome: "ok", result: { acknowledged: ids, notAcknowledged: [] } });
+
+    // Handed over once: no later read hands it over again.
+    expect(await read()).toMatchObject({ outcome: "ok", result: { messages: [], remaining: 0 } });
+    for (const id of ids) expect((await state(id)).state).toBe("acknowledged");
+  });
+
+  it("leaves a batch the gateway's size bound refuses returnable, in smaller reads", async () => {
+    const { service, api, self, read, ack, state } = await joined();
+    // Within the batch's body bytes, but past the result bound once JSON escapes every character.
+    // Five bodies of 10,000 control characters: 50 KB of body bytes, within one batch, ~300 KB as JSON.
+    const body = (n: number) => String.fromCharCode(n).repeat(10_000);
+    const sent: string[] = [];
+    for (const n of [1, 2, 3, 4, 5])
+      sent.push((await service.send(api, { to: [self], body: body(n), idempotencyKey: `big${n}` })).messageId);
+
+    expect(await read()).toMatchObject({ outcome: "error", code: "PROTOCOL_MESSAGE" });
+    for (const id of sent) expect(await state(id)).toMatchObject({ state: "pending" });
+    expect(await ack(sent)).toMatchObject({ result: { acknowledged: [], notAcknowledged: sent } });
+
+    const firstFour = await read({ maxMessages: 4 });
+    expect(firstFour.outcome).toBe("ok");
+    expect((firstFour as { result: Inbox }).result.messages.map((m) => [m.messageId, m.redelivery])).toEqual(
+      sent.slice(0, 4).map((id) => [id, false]),
+    );
+    const last = await read({ maxMessages: 4 });
+    expect((last as { result: Inbox }).result.messages.map((m) => m.messageId)).toEqual([sent[4]]);
+    expect(await ack(sent)).toMatchObject({ result: { acknowledged: sent, notAcknowledged: [] } });
+    expect(await read()).toMatchObject({ outcome: "ok", result: { messages: [] } });
+  });
+
+  it("is received only when the gateway hands it over, never by the read alone", async () => {
+    const { model, service, api, self, state } = await joined();
+    const { messageId } = await service.send(api, { to: [self], body: "hello", idempotencyKey: "h1" });
+    const handoff = readHandoff();
+    const answer = await model.inbox({ runId: ROOT }, { principalId: "casey", thread: THREAD, handoff });
+    expect(answer.messages.map((m) => m.messageId)).toEqual([messageId]);
+    // Built, peers included, but still only claimed.
+    expect(answer.peers.map((p) => p.label).sort()).toEqual(["api", "web"]);
+    expect((await state(messageId)).state).toBe("claimed");
+    await handoff.commit();
+    expect((await state(messageId)).state).toBe("received");
+    // A second commit, or an abort after it, changes nothing.
+    await handoff.abort();
+    expect((await state(messageId)).state).toBe("received");
+  });
+});
+
+describe("a coordinator read's handoff", () => {
+  it("commits in order, aborts the rest when one fails, and gives back what is deferred after it settled", async () => {
+    const log: string[] = [];
+    const settlement = (name: string, fails = false) => ({
+      commit: async () => {
+        log.push(`commit ${name}`);
+        if (fails) throw new Error(name);
+      },
+      abort: async () => {
+        log.push(`abort ${name}`);
+      },
+    });
+    const handoff = readHandoff();
+    handoff.defer(settlement("a"));
+    handoff.defer(settlement("b", true));
+    handoff.defer(settlement("c"));
+    await expect(handoff.commit()).rejects.toThrow("b");
+    expect(log).toEqual(["commit a", "commit b", "abort c"]);
+    await handoff.abort();
+    handoff.defer(settlement("late"));
+    await Promise.resolve();
+    expect(log).toEqual(["commit a", "commit b", "abort c", "abort late"]);
   });
 });
 

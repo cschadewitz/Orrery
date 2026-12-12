@@ -187,6 +187,7 @@ import { agentPublishArgs, publishCheck, publishesDraft, publishReceipt, reviewe
 import { OPERATOR_COLLECTION_PERMISSIONS } from "../operator-read-model.js";
 import { RemoteFault, RemoteUnreachable } from "../delegation/remote-client.js";
 import { LinkedSessionFailure, type LinkedDaemonSession } from "./linked-daemons.js";
+import { readHandoff, type ReadHandoff } from "./read-handoff.js";
 import {
   isCoordinatorMemoryTool,
   type CoordinatorMemory,
@@ -384,6 +385,11 @@ export type CoordinatorInvoke = (
   params: unknown,
   /** The thread the read is made for (#1890): a principal participant's inbox is that thread's. */
   thread?: string,
+  /**
+   * Where the read defers what it settles only once its answer is handed over (#1890): the gateway
+   * commits it after the final authority, schema and size checks, and aborts it on any refusal.
+   */
+  handoff?: ReadHandoff,
 ) => Promise<unknown>;
 
 export interface CoordinatorApprovals {
@@ -1726,6 +1732,7 @@ export class CoordinatorGateway {
         args = rest;
       }
     }
+    let handoff: ReturnType<typeof readHandoff> | undefined;
     try {
       const discovery = await this.discover(actor);
       const tool = this.offered(discovery, actor).find((t) => t.name === name);
@@ -1787,12 +1794,16 @@ export class CoordinatorGateway {
         ...(tool.collection ? { collection: tool.collection } : {}),
         ...(takesTarget(tool) ? { target: discovery.target } : {}),
       };
+      // What the read settles only once its answer is handed over (#1890: a principal participant's
+      // inbox claim): committed below after every check that could still withhold the answer, and
+      // aborted on any refusal or failure (`finally`), so the read can be made again and answer the same.
+      handoff = readHandoff();
       const raw =
         tool.operation === "discover"
           ? discovery
           : tool.operation === "daemons"
             ? await this.daemonsFrom(actor, discovery)
-            : await this.options.invoke(actor, tool.method, input, scope?.threadId);
+            : await this.options.invoke(actor, tool.method, input, scope?.threadId, handoff);
       // The credential may have been revoked or replaced while the read ran: its result is not used.
       if (this.options.current && !this.options.current(actor, tool.method))
         return refuse(
@@ -1804,6 +1815,11 @@ export class CoordinatorGateway {
       if (!safe.success) return refuse("error", "PROTOCOL_MESSAGE", "the daemon returned an invalid result");
       if (Buffer.byteLength(JSON.stringify(safe.data)) > OPERATOR_MAX_RESULT_BYTES)
         return refuse("error", "PROTOCOL_MESSAGE", "the result exceeds the bounded result contract; read by id");
+      // Handed over: nothing between here and the answer awaits, so what is committed is what is returned.
+      // A settlement that cannot be committed was given back; the answer is then withheld too.
+      const settling = handoff;
+      handoff = undefined;
+      await settling.commit();
       return {
         outcome: "ok",
         result: safe.data,
@@ -1816,6 +1832,9 @@ export class CoordinatorGateway {
       return DENIALS.has(code)
         ? refuse("denied", code, "Orrery refused the read for the thread's owner")
         : refuse("error", code, "Orrery could not answer the read; refresh and retry");
+    } finally {
+      // Not handed over (refused, withheld or failed): give back whatever the read leased.
+      await handoff?.abort();
     }
   }
 

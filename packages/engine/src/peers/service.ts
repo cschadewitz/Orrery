@@ -621,9 +621,14 @@ export class JournalPeerService implements PeerService {
     );
   }
 
-  async release(caller: PeerCaller, claimId: string, options: { mayHaveReached: boolean }): Promise<void> {
+  async release(
+    caller: PeerCaller,
+    claimId: string,
+    options: { mayHaveReached: boolean; unused?: boolean },
+  ): Promise<void> {
     const { participant } = await this.caller(caller, "confirm");
-    const backoff = this.options.backoffMs ?? 1_000;
+    // A batch that never left Orrery (#1890) is claimable again at once; anything else backs off.
+    const backoff = options.unused && !options.mayHaveReached ? 0 : (this.options.backoffMs ?? 1_000);
     await this.append(
       caller.scopeId,
       (state) => {

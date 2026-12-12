@@ -184,6 +184,7 @@ import {
 } from "@orrery/protocol";
 import type { CoordinatorModel } from "./coordinator-model.js";
 import type { PrincipalPeersCaller, PrincipalPeersModel } from "./peers-principal.js";
+import type { ReadHandoff } from "./coordinator/read-handoff.js";
 import type { DraftInstance } from "./workflow-drafts.js";
 import type { TriggersModel } from "./triggers-model.js";
 import type { TriggersControl } from "./triggers-control.js";
@@ -445,6 +446,11 @@ export interface MethodContext {
    * acknowledge act as. The thread's owner must be the caller, checked again by the model.
    */
   coordinatorThread?: string | undefined;
+  /**
+   * Set only by the daemon's coordinator read path, never from a request: where a read defers what
+   * it settles once the gateway hands its answer over (#1890, a principal participant's inbox claim).
+   */
+  coordinatorReadHandoff?: ReadHandoff | undefined;
   /** Guard-owned current workspace authority, rechecked after reads and under the config writer lock. */
   configurationAuthority?: (write: boolean, read?: boolean, grant?: boolean) => Promise<void>;
   /** Internal authenticated mount; never a collector constructed by the method table. */
@@ -1440,6 +1446,7 @@ export function methodsFor(ctx: MethodContext): MethodTable {
           principalId: call.mutationActor?.principalId,
           via: call.mutationActor?.via,
           thread: call.coordinatorThread,
+          handoff: call.coordinatorReadHandoff,
         });
         table[PEERS_JOIN_METHOD] = {
           params: PeersJoinParamsSchema,

@@ -517,6 +517,20 @@ describe("JournalPeerService", () => {
     expect((await service.message(scope.scopeId, messageId))?.deliveries[b.participantId]?.state).toBe("failed");
   });
 
+  it("gives back a batch that never left Orrery claimable at once and unmarked, unlike a failed handoff (#1890)", async () => {
+    const { service, join, send } = setup({ backoffMs: 1_000 });
+    const a = await join("api");
+    const b = await join("web");
+    const { messageId } = await send(a, [b], "built, then withheld");
+    const first = await service.claim(b, { via: "checkpoint" });
+    await service.release(b, first.claimId!, { mayHaveReached: false, unused: true });
+    const second = await service.claim(b, { via: "checkpoint" });
+    expect(second.messages).toEqual([expect.objectContaining({ messageId, redelivery: false })]);
+    // `unused` never skips the backoff of a batch that may have reached its consumer.
+    await service.release(b, second.claimId!, { mayHaveReached: true, unused: true });
+    expect((await service.claim(b, { via: "checkpoint" })).messages).toHaveLength(0);
+  });
+
   it("audits ids, codes and reasons only, never a body", async () => {
     const { service, join, send, audit } = setup({ limits: { maxBodyBytes: 16 } });
     const a = await join("api");

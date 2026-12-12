@@ -21,6 +21,13 @@
  * A call with no thread (a person's own client) answers `PEER_UNSUPPORTED`: a principal
  * participating with no coordinator thread stays reserved.
  *
+ * An inbox read hands a batch over exactly once. The batch is claimed, its whole answer built (the
+ * peer directory included), and it is confirmed (`received`) only when the gateway commits the read's
+ * handoff, after the final authority check and the result's schema and size checks. Any failure or
+ * withheld answer before that releases the claim unused: the same messages, unmarked, answer the next
+ * read, and only a batch that was handed over can be acknowledged. A claim the daemon loses track of
+ * (a crash mid-read) lapses at its deadline as possibly seen, as every claim does.
+ *
  * What it reads is data. Its inbox carries the verified sender and the fixed notice
  * (`PEER_PRINCIPAL_CONTENT_NOTICE`); nothing a peer writes reaches the coordinator except as a read's
  * answer, and every change the coordinator makes from it is still an action a person decides.
@@ -47,6 +54,7 @@ import {
   type PeersSendResult,
 } from "@orrery/protocol";
 import { peerNotFound, principalParticipantView } from "./peers-model.js";
+import type { ReadHandoff } from "./coordinator/read-handoff.js";
 
 /** The label every principal participant shows its peers. Which person or thread is never shown to agents. */
 export const PRINCIPAL_PARTICIPANT_LABEL = "Coordinator";
@@ -73,6 +81,11 @@ export interface PrincipalPeersCaller {
   readonly via?: CoordinatorVia | undefined;
   /** The thread a coordinator read is made for; set only by the daemon's coordinator read path. */
   readonly thread?: string | undefined;
+  /**
+   * The coordinator read's handoff (`coordinator/read-handoff.ts`), set only by the daemon's
+   * coordinator read path: an inbox batch is received only when the gateway commits it.
+   */
+  readonly handoff?: ReadHandoff | undefined;
 }
 
 export interface PrincipalPeersModel {
@@ -198,34 +211,53 @@ export function principalPeersModel(options: PrincipalPeersOptions): PrincipalPe
         via: "tools",
         ...(params.maxMessages !== undefined ? { maxMessages: params.maxMessages } : {}),
       });
-      if (batch.claimId !== undefined) {
+      const claimId = batch.claimId;
+      // The batch stays claimed, not received, until its answer is handed over: a failure anywhere
+      // before that (the directory here; the gateway's final authority, schema and size checks)
+      // gives it back unused, claimable again at once and unmarked, since nobody saw it.
+      const giveBack = async () => {
+        if (claimId !== undefined)
+          await service.release(self, claimId, { mayHaveReached: false, unused: true }).catch(() => undefined);
+      };
+      const receive = async () => {
+        if (claimId === undefined) return;
         try {
-          await service.confirm(self, batch.claimId);
+          await service.confirm(self, claimId);
         } catch (error) {
-          // Not received: back to pending, possibly seen, so a later read hands them over again.
-          await service.release(self, batch.claimId, { mayHaveReached: true }).catch(() => undefined);
+          await giveBack();
           throw error;
         }
-      }
-      return {
-        notice: PEER_PRINCIPAL_CONTENT_NOTICE,
-        messages: batch.messages.map((m) => ({
-          messageId: m.messageId,
-          sender: { ...m.sender },
-          kind: m.kind,
-          priority: m.priority,
-          intent: m.intent,
-          createdAt: m.createdAt,
-          ...(m.inReplyTo !== undefined ? { inReplyTo: m.inReplyTo } : {}),
-          ...(m.threadId !== undefined ? { threadId: m.threadId } : {}),
-          body: m.body,
-          artifactRefs: m.artifactRefs.map((ref) => ({ ...ref })),
-          droppedRefs: m.droppedRefs,
-          redelivery: m.redelivery,
-        })),
-        remaining: batch.remaining,
-        peers: await directory(self),
       };
+      let result: PeersInboxResult;
+      try {
+        result = {
+          notice: PEER_PRINCIPAL_CONTENT_NOTICE,
+          messages: batch.messages.map((m) => ({
+            messageId: m.messageId,
+            sender: { ...m.sender },
+            kind: m.kind,
+            priority: m.priority,
+            intent: m.intent,
+            createdAt: m.createdAt,
+            ...(m.inReplyTo !== undefined ? { inReplyTo: m.inReplyTo } : {}),
+            ...(m.threadId !== undefined ? { threadId: m.threadId } : {}),
+            body: m.body,
+            artifactRefs: m.artifactRefs.map((ref) => ({ ...ref })),
+            droppedRefs: m.droppedRefs,
+            redelivery: m.redelivery,
+          })),
+          remaining: batch.remaining,
+          peers: await directory(self),
+        };
+      } catch (error) {
+        await giveBack();
+        throw error;
+      }
+      // The gateway's read path commits it only once the answer passed its last check; a call with no
+      // handoff (none is made today) is handed over when it returns.
+      if (caller.handoff) caller.handoff.defer({ commit: receive, abort: giveBack });
+      else await receive();
+      return result;
     },
 
     async ack(params, caller) {
