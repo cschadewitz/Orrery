@@ -152,6 +152,11 @@ the release id from the job summary, `SHA` the commit and `V` the version:
    that records `<!-- orrery-x64-only -->` in the draft and removes its arm64 installer, and
    attach, reconcile, acceptance, publication and the feed all keep to that decision.
 
+   A recorded server image is accepted **automatically** too, on both architectures, by
+   **Release (accept image)** ([Acceptance of the server image](#acceptance-of-the-server-image-incubating-1869)).
+   If it fails and the release must not wait, dispatch it with `drop_image` and the
+   `release_id` while the image is optional.
+
    The Windows upgrade part runs by itself. Once the installer is attached, step 3's
    workflow dispatches **Release (upgrade check)** (`release-upgrade-check.yml`) for the
    draft. On a GitHub-hosted Windows runner it verifies the signatures of the current
@@ -258,7 +263,76 @@ yet". Check with
 `gh release view vX.Y.Z-rc.N --json body,assets --jq '[(.body | test("orrery-server-run")), [.assets[].name | select(startswith("orrery-server-"))]]'`.
 
 Dry runs build no server bundle: a rehearsed ref is untrusted and is never signed.
-linux-arm64 is deferred; the bundle is linux-x64 only.
+
+#### The linux-arm64 server bundle (incubating, #1858)
+
+From the 0.10 release line at the earliest (`ARM64_SERVER_FROM=0.10.0` in
+`tools/deploy/release-attach.sh`), and only for a release commit whose own
+`tools/deploy/server-bundle.py` assembles it, a release may also carry the headless server
+for Linux arm64 hosts: `orrery-server-X.Y.Z-linux-arm64.tar.xz` (exactly the linux-x64 layout,
+deterministic the same way, with `runtime/bin/node` the AArch64 build of Node 24 that
+`actions/setup-node` installs on the arm64 runner), its `.manifest.json` (`platform:
+linux-arm64`) and its `.manifest.json.sigstore.json`. The Docker images build their linux/arm64
+variant from it.
+
+The same **Release (server bundle)** run produces it, in jobs of its own beside the linux-x64
+ones: `build-arm64` builds the release commit natively on a GitHub-hosted `ubuntu-24.04-arm`
+runner (no emulation), `sign-arm64` signs the manifest with **the same identity** as linux-x64
+(this workflow on `refs/heads/main`, so `BUNDLE_SIGNER` is unchanged and existing servers verify
+both the same way), `verify-arm64` stages it with `orrery-release.py stage --bundle` in the
+same clean `python:3.12-slim-bookworm` container, pinned by its multi-architecture index digest,
+on an arm64 runner (so with the pinned arm64 cosign),
+and `attach-arm64` attaches it. Its record is
+`<!-- orrery-server-linux-arm64-run: RUN archive manifest signature -->`, and its receipt job is
+named `linux-arm64 server bundle receipt: release ID vX.Y.Z SHA sha256:R`, where `R` is the
+SHA-256 of `orrery-server-receipt/1 platform=linux-arm64 release=ID version=X.Y.Z sha=SHA files=A M S`;
+its signing and clean-host jobs are `sign the linux-arm64 manifest (keyless, GitHub OIDC)` and
+`stage --bundle on a clean linux-arm64 host`. The server commands of `release-attach.sh` work
+on it with `SERVER_PLATFORM=linux-arm64`.
+
+While arm64 hosts incubate the arm64 bundle is **optional** on a release, exactly like the
+Windows one: a final is published without it, or with all three files, their record and its
+receipt, never with only part of it; files an interrupted attach left with no record are
+removed at publishing; a recorded set whose files or receipt do not match stops publishing. So
+that an arm64 failure never holds up linux-x64, the arm64 jobs continue on error (the run that
+linux-x64's receipt names still succeeds), and `attach-arm64` writes only after linux-x64's
+attach passed in the same run or was not needed, so a recorded arm64 bundle always names a
+successful run. `server-target` tells the run which bundles a release still lacks
+(`build-linux-x64=`, `build-linux-arm64=`), so the 6-hourly reconcile, which dispatches once
+for a release missing either, rebuilds only what is missing and never touches a recorded
+linux-x64 bundle. A malformed linux-arm64 record is left for a fix by hand and does not hold up
+linux-x64. The boundary is the release commit's capability, not only its line: `server-target`
+reads the commit's `tools/deploy/server-bundle.py` through the API, and a commit that does not
+list `linux-arm64` (a 0.10 line cut before this change reached it) gets `build-linux-arm64=false`
+and is never reconciled for it.
+
+Because the receipt of linux-x64's record names the whole run, and holds only once that run has
+completed successfully, linux-x64's `attach` waits for the arm64 legs up to `verify-arm64`
+(whatever they concluded; each arm64 job has a timeout, 45 minutes at most), so only the short
+`attach-arm64` and `arm64-outcome` run after linux-x64's record. A run stopped before linux-x64's
+`attach` recorded nothing, and the reconcile dispatches the release again. **Never cancel a
+Release (server bundle) run after its linux-x64 `attach` has started**: the record then names a
+run that concluded `cancelled`, which `publish` refuses, and the reconcile does not dispatch a
+release whose linux-x64 bundle is recorded. To recover, remove that
+`<!-- orrery-server-run: … -->` line from the release's notes by hand: the next reconcile (or a
+dispatch of **Release (server bundle)** for the version and commit) builds the bundle again, and
+its attach replaces the files an unrecorded attach left. A run in which an arm64 bundle was asked for and none
+was recorded ends with a warning from `arm64-outcome` (`linux-arm64 server bundle not
+recorded`) and a note in its summary; the release stays without it and the reconcile tries
+again every 6 hours, so the same warning run after run is a persistent arm64 failure to look
+at.
+
+On a server, `orrery-release.py stage --bundle` and `fetch-bundle` take the bundle for the
+machine they run on (`x86_64` is linux-x64, `aarch64` linux-arm64); `fetch-bundle --platform`
+names one explicitly, for an image build that packs another architecture. Each reads only its
+own platform's record. The update feed's server channel and **Add a machine** still offer
+linux-x64 only.
+
+The **Linux arm64 server bundle** check (`linux-arm64-server-bundle.yml`) proves it on every pull
+request that changes how it is built: on an arm64 runner it assembles the bundle twice from
+the same inputs (the archives must be identical), checks that the runtime is an AArch64
+program, and runs the unpacked bundle with `tools/deploy/server-bundle-smoke.mjs` (version,
+demo, `validate`, a temporary daemon's hello).
 
 #### The Windows server bundle (incubating, #1238)
 
@@ -296,6 +370,216 @@ bundle. A
 Windows bundle that arrives after the final is published is not attached (a final is only
 written while it is a draft); the next release carries one.
 
+### The server image (incubating, #1865)
+
+From the 0.10 release line (`IMAGE_FROM=0.10.0` in `tools/deploy/release-image.sh`), and only
+for a release commit that has `docker/server/Dockerfile`, a release may also have a signed
+multi-architecture image of the headless server: **`ghcr.io/cschadewitz/orrery-server`**,
+`linux/amd64` and `linux/arm64`. It is built from the release's own signed linux-x64 and
+linux-arm64 bundles, so it needs both bundles recorded first.
+
+**Release (server image)** (`release-image.yml`) produces it, dispatched from `main`:
+
+- by Release (server bundle)'s last job, `dispatch the server image`, once both attach jobs
+  have finished (that job continues on error, so it never changes the bundle run's conclusion);
+- by Release (publish final) after it publishes a final, to add the final's tag;
+- by its own reconcile every 6 hours, for any release that still lacks its image and for any
+  release published in the last 7 days, whose tag it then adds if missing.
+
+Its jobs:
+
+| Job | Permissions | What it does |
+| --- | --- | --- |
+| `resolve` | `contents: write` (to read drafts) | `release-image.sh target`: `build`, `tag` or nothing. For a build, `fetch` downloads the six recorded bundle files, each checked against its record. |
+| `build` | `contents: read` | Calls `docker-image.yml` (#1864) at the release commit. It builds each architecture on its own runner from the signed bundles. The Dockerfile's verify stage checks each bundle's signature against `BUNDLE_SIGNER`. The job then runs the smoke test, the hardened compose checks, the SBOM and the gated scan, and keeps the image as an OCI archive. |
+| `push` | `packages: write` | `tools/docker/registry.mjs` pushes both images, then their index, by digest only, with no tag. The same images always give the same index bytes. |
+| `sign the image index (keyless, GitHub OIDC)` | `id-token: write`, `packages: write` | The pinned cosign (`COSIGN_VERSION`/`COSIGN_SHA256`, as `orrery-release.py`) signs the index digest. It runs nothing from the release commit. `packages: write` stores the signature beside the image. |
+| `attest` | `id-token`, `attestations`, `packages: write` | `actions/attest-build-provenance` and `actions/attest-sbom` (one SPDX SBOM per architecture), all on the index digest, pushed to the registry. |
+| `verify on a clean runner (linux/ARCH)` | `contents: read`, `attestations: read` | On an amd64 and an arm64 runner with no registry credentials: pulls by digest anonymously and checks the signature against the pinned identity. It also checks that the identities of a pull request, `docker-image.yml` and `release-server-bundle.yml` are refused. It verifies both attestations, checks with `tools/docker/check-image-bundle.py` that `/opt/orrery` is exactly the release's signed bundle, and runs the release commit's smoke test. |
+| record | `contents: write` | In the `release-draft-writes` queue. Writes `<!-- orrery-image-run: RUN sha256:INDEX -->` into the notes. Never replaces another record. |
+| `tag the image VERSION` | `packages: write` | Points the tag `VERSION` at the recorded index, but only for a published release. An existing tag at other bytes is refused, never moved by this workflow (see **Tags** for the limit). |
+
+The record job's name is the image's **receipt**:
+`server image receipt: release ID vX.Y.Z SHA sha256:R`, where `R` is the SHA-256 of
+`orrery-image-receipt/1 release=ID version=X.Y.Z sha=SHA index=sha256:INDEX bundles=sha256:M64 sha256:MARM`,
+and `M64` and `MARM` are the recorded linux-x64 and linux-arm64 manifests' digests.
+`release-image.sh check` proves a record before anything trusts it. The recorded run must be a
+successful Release (server image) dispatch from `main` for exactly that version and commit, and
+its signing job, both clean-runner jobs and that receipt job must have passed.
+
+**Tags.** A release candidate gets `X.Y.Z-rc.N` as soon as it is recorded. A final is pushed by
+digest only while it is a draft. When Release (publish final) publishes it, the tag job adds
+`X.Y.Z` to the recorded digest. Version tags are never moved by this workflow: `registry.mjs tag`
+refuses a tag that already names other bytes and reads the tag back after writing it, and
+Release (server image) runs for one version one at a time. That is a check-then-PUT, not an
+atomic guarantee of the registry: GHCR has no tag lock this workflow sets, so another writer with
+write access to the package could still move a tag between the check and the PUT, or later.
+Treat a version tag as a convenience: the index digest in the release record is what the
+signature and attestations name, and what to pin and verify.
+
+**Floating tags (#1866)** follow the server rings. When Desktop feed (promote) takes the server
+channel's `stable` ring to 100% for a version, its `image-tags` job dispatches Release (image
+tags) (`release-image-tags.yml`, `packages: write`, from `main`) with its own run id as
+`promotion`. The dispatch authorizes nothing by itself: that workflow proves the promotion run
+(Desktop feed (promote) from `main`, run name `server RING VERSION 100%`, `promote` job
+successful), proves the published release's record with `release-image.sh check`, and then,
+at each registry write (after the registry reads that prepare it, immediately before the
+request that moves the tag, and again before any retry of that request), reads the live
+`rings.json` again with the feed's read-only key (`feed-reader` environment, as the watchdog
+does). It writes only while the server ring still offers exactly that version to everyone and
+the servers' stop switch is off, and refuses while the feed is paused. The check is just in
+time, not a transaction across the feed and the registry: a ring change that lands between the
+last read and the registry applying that one request is not seen, and the tag then stays until
+the ring's next promotion moves it forward. It moves `latest` and `X.Y` (finals only) to the
+recorded index; `preview` at 100% moves `preview`. `tools/docker/floating-tags.mjs` also
+refuses a move to an older version or to other bytes for the same version, so the run fails
+and no tag moves. A partial rollout, a halt, a ring that has moved on since the dispatch or the
+`internal` ring moves nothing. To retry a failed move, dispatch Release (image tags) with the
+ring, version and the same promotion run id (`dry_run` says what would move).
+
+**Optional while it incubates.** A release has the complete recorded image or none, like the
+Windows and linux-arm64 bundles. Release (publish final) publishes a final without an image
+record. It refuses a final whose record is malformed, duplicated or not proven by its receipt
+(`release-attach.sh publish` runs `release-image.sh check`), and a final whose recorded image
+has not passed [acceptance](#acceptance-of-the-server-image-incubating-1869) on both
+architectures. It becomes required for finals once acceptance has passed on two consecutive
+releases (the graduation rule below). A record is written only
+while a final is a draft. An image that arrives after the final is published is not recorded,
+and the next release carries one.
+
+**Recovery.** A run stopped before its record leaves untagged images and nothing recorded. The
+reconcile dispatches it again; the rebuild from the same signed bundles is reproducible, and
+the new run records its own index. A rerun of a recorded release changes nothing: `target`
+answers `tag` or nothing. Dry runs (`dry_run: true`) build and test but push, sign and record
+nothing.
+
+**Retention (#1867).** GHCR retention (`ghcr-retention.yml`) plans weekly from `main` and
+reports; it never deletes on a schedule. Deleting is an explicitly approved maintenance action: a
+maintainer reads the latest plan in the run summary (or its `ghcr-retention-plan` artifact) and
+dispatches GHCR retention from `main` with `delete` set. A dispatch without `delete` only plans,
+like the scheduled run. Its `plan` job reads every package version, each version's manifest and
+every release's image record, drafts included. `tools/docker/ghcr-retention.mjs` then chooses:
+
+- untagged images older than 14 days that no record names (stopped runs, reruns);
+- an rc's image once release `vX.Y.Z` has been published for 30 days, except the line's last rc.
+
+It never chooses a final, a floating tag's target, any other tag, or anything a record names
+(other than those rcs). An image is deleted with its per-architecture manifests, signatures and
+attestations: referrers first, never one alone, and never anything a kept image uses. The listing
+and the plan are kept as an artifact, and the summary lists the plan. The `delete` job (the only
+one with `packages: write`) runs only on that dispatch (its `if` and a guard in its step both
+require `workflow_dispatch` with `delete`), and waits in the `release-draft-writes` queue.
+
+What the queue covers: it is a GitHub Actions concurrency group, so it serializes only the jobs
+in this repository that name it. Those are the image record writer (Release (server image)
+`record`), the image's acceptance writers (Release (accept image) `record` and `drop-image`,
+#1869), the image tag writers (Release (server image) `tag`, Release (image tags) `move`) and the
+other jobs that rewrite a release's notes (`tools/test/release-upgrade-check.test.js` lists every member);
+none of them runs during the delete window. What it does not cover: Release (server image)
+`push`, `sign` and `attest`, which push images, signatures and attestations by digest outside
+the queue; any other workflow or repository; a person or token writing to the package or to a
+release's notes through the web UI or the API; and GitHub itself. That is why deleting stays a
+dispatched maintenance action until every such writer is inside one enforced boundary.
+
+Inside the queue, before deleting anything, the job reads the package, every manifest and every
+release again and plans afresh once: if any planned version would no longer be deleted (a new
+draft's record, a new kept index or signature holding it, a new tag), it deletes nothing and
+fails; the next run plans from the new state. It then re-reads each version immediately before
+its delete, stops at the first change or failure, and lists what it deleted. That per-version
+re-read sees the version's own tags only, not a new reference elsewhere in the graph after the
+whole-plan recheck (a writer outside the queue, above). The record job checks, in the same queue, that the index it records is
+still in the registry, so a rerun whose bytes retention deleted fails before recording and the
+reconcile builds it again. A report-only run chooses exactly what a deleting run would for the
+same listing.
+
+**Verifying an image.** The signer identity is pinned in `tools/deploy/orrery-release.py`
+(`IMAGE_SIGNER`, beside `BUNDLE_SIGNER`) and here:
+
+```sh
+cosign verify ghcr.io/cschadewitz/orrery-server@sha256:… \
+  --certificate-identity https://github.com/cschadewitz/Orrery/.github/workflows/release-image.yml@refs/heads/main \
+  --certificate-oidc-issuer https://token.actions.githubusercontent.com
+gh attestation verify oci://ghcr.io/cschadewitz/orrery-server@sha256:… --repo cschadewitz/Orrery
+gh attestation verify oci://ghcr.io/cschadewitz/orrery-server@sha256:… --repo cschadewitz/Orrery \
+  --predicate-type https://spdx.dev/Document/v2.3
+```
+
+Renaming `release-image.yml` changes the identity. Make it a reviewed change to the workflow,
+`IMAGE_SIGNER` and this page together.
+
+### Acceptance of the server image (incubating, #1869)
+
+A final's recorded image is accepted on its exact recorded digest before the final is
+published, the way its arm64 installer is (`release-accept-arm64.yml`), with nobody involved.
+
+**Release (accept image)** (`release-accept-image.yml`) is dispatched from `main` by Release
+(server image)'s `accept` job right after it records a final draft's image, and runs every 6
+hours on its own schedule, so a missed or failed dispatch is retried. It picks the oldest final
+draft whose recorded image has no acceptance record and no drop decision
+(`tools/deploy/release-image-accept.sh select`), and the **upgrade baseline**: the newest
+published final older than it that has an image, whose own acceptance must verify (when no older
+final has an image the acceptance is a fresh one; a baseline that does not verify stops the run
+rather than falling back to fresh). Then, on fresh GitHub-hosted `ubuntu-24.04` and
+`ubuntu-24.04-arm` runners, each with no registry credential:
+
+1. it pulls the image anonymously by the recorded index digest (and the baseline's), and runs
+   the documented `cosign verify` and both `gh attestation verify` commands above on each;
+2. `tools/docker/accept-image.sh` runs the user guide's commands (Orrery-Docs, "Run Orrery in
+   Docker") with the release commit's own `docker/server` compose files: the hardened
+   `compose.yaml` with the Caddy sidecar (a throwaway test CA for `orrery.test` on a local port)
+   and, on these AppArmor hosts, `compose.apparmor.yaml`. The container must be healthy and
+   publish no port; `orrery demo` (the scripted agent) must run; a client credential issued with
+   `docker exec orrery orrery auth issue … | tail -n 1` must get `hello` and `runs.list` through
+   the HTTPS route, and no credential a 401;
+3. with a baseline, it first runs the baseline's image with the baseline's own compose files on
+   fresh volumes, issues a credential and keeps a demo workspace, then starts the new image on
+   the same volumes. If the daemon refuses with `CARRYOVER_REQUIRED`, it runs the guide's
+   `orrery store carry-forward` once, which must leave a backup in `format-backups/`. The
+   earlier credential must still answer through the HTTPS route and the demo's run must still be
+   listed;
+4. it checks the older image against the newer store: when the store format changed, the
+   baseline's `orrery store format` must refuse it and its daemon must not start, with the
+   store's files unchanged; when the format is the same, it must open it in place.
+
+Only then does the `record` job keep the evidence, `image-acceptance-evidence` (release id,
+version, commit, image and index digest, each architecture's manifest digest and what it
+checked, and the baseline's version, commit and digest; 90 days, the longest GitHub keeps an
+artifact of this repository), and write `<!-- orrery-image-accepted: RUN sha256:INDEX from
+BASELINE -->` into the draft's notes through the `release-draft-writes` queue. BASELINE is the
+upgrade baseline the run exercised, `vX.Y.Z SHA sha256:DIGEST`, or `fresh` when no earlier final
+had an image; the job first checks it is still the current baseline and writes nothing if not.
+Its job name is the **receipt**: `image acceptance receipt: release ID vX.Y.Z SHA sha256:R`,
+R the SHA-256 of `orrery-image-acceptance/1 release=ID version=X.Y.Z sha=SHA
+index=sha256:INDEX baseline=BASELINE`.
+
+**Release (publish final)** (`release-attach.sh publish`) then requires, for a final with an
+image record, either that receipt (`release-image-accept.sh check`: one acceptance record for
+exactly the recorded index, pointing at a successful Release (accept image) run on `main` of
+this repository whose receipt job names this release, version, commit, digest and baseline), or
+the drop decision. The baseline must also still be the current one: if a prior final became
+eligible after the acceptance ran (its image was recorded and accepted later), the acceptance is
+stale and the gate refuses it. That is retryable, never a silent pass: `select` picks the draft
+again, so the next scheduled Release (accept image) run (or a dispatch with the `release_id`)
+accepts it as an upgrade from the new baseline and replaces the stale record; then publish
+again. A failed acceptance holds the final as a draft. To go on, fix the cause, let a
+new image be recorded (or the same one accepted on a rerun: dispatch Release (accept image) with
+the `release_id`), or dispatch it with `drop_image` and the `release_id`. That writes
+`<!-- orrery-image-dropped -->` into the draft's notes and removes nothing else: the final
+publishes without an image, and Release (server image) never tags it. `drop_image` exists only
+while the image is optional.
+
+**Graduation.** Once two consecutive finals have published with an accepted image, one pull
+request makes the image required for finals (publish refuses a final from the image's line
+without an accepted image, and `drop_image` goes) and adds "Release (accept image) passed" to
+the checklist in [Publishing a final](#publishing-a-final).
+
+On pull requests that change it, and on pushes to the combined tree (`feature/docker-images`,
+`claude/docker-integration-*`), the workflow's `self-test` job builds an image from the checkout
+(unsigned, never pushed) and runs `accept-image.sh` against it as an upgrade from itself, natively
+on linux/amd64 and linux/arm64. On a pull request stacked on a branch without the proxy socket
+(#1863) it says so and skips; on the combined tree it fails without it, so a green run there is
+the integrated evidence that the guide's Compose and HTTPS path works on both architectures.
+
 ## The artifacts
 
 Two from `desktop.yml`, both from the merge commit that gets tagged, so their protocol
@@ -307,10 +591,11 @@ versions agree by construction rather than by anyone checking:
 | **desktop** | The Electron app, with that same daemon build inside it. | `.deb`, `.AppImage`, `.tar.gz`, `.dmg`, `.zip`, `.exe` |
 
 A release from the 0.8 line on also carries the headless server bundles:
-`orrery-server-X.Y.Z-linux-x64.tar.xz` and, from 0.9 and optional while it incubates,
-`orrery-server-X.Y.Z-win-x64.zip`, each with its manifest and signature. Separate workflows
-build and attach them (`release-server-bundle.yml`, `release-server-bundle-windows.yml`); see
-[The server bundle](#the-server-bundle).
+`orrery-server-X.Y.Z-linux-x64.tar.xz`, from 0.9 and optional while it incubates
+`orrery-server-X.Y.Z-win-x64.zip`, and from 0.10 and optional while it incubates
+`orrery-server-X.Y.Z-linux-arm64.tar.xz`, each with its manifest and signature. Separate
+workflows build and attach them (`release-server-bundle.yml` both Linux bundles,
+`release-server-bundle-windows.yml`); see [The server bundle](#the-server-bundle).
 
 `.github/workflows/desktop.yml` builds the daemon and desktop artifacts on `macos-latest`,
 `windows-latest` and a Linux runner that `tools/linux-runner.js` picks: GitHub-hosted
@@ -808,6 +1093,18 @@ merge the result, and `gh release create vX.Y.Z --notes-file <(node tools/releas
   variables `WINDOWS_SIGNING_ENDPOINT`, `WINDOWS_SIGNING_ACCOUNT`, `WINDOWS_SIGNING_PROFILE`
   and `WINDOWS_SIGNING_PUBLISHER_CN`. The repository variables `ORRERY_RELEASE_AUTO_SIGN` and
   `ORRERY_FEED_PUBLISHER_CN` drive the attach ([Publishing a final](#publishing-a-final)).
+- **The server image's package** (#1865), once, after Release (server image) first pushes
+  `ghcr.io/cschadewitz/orrery-server`: in the package's settings (Packages →
+  `orrery-server` → Package settings), set **Danger Zone → Change visibility** to *Public*, so
+  that the verify jobs, the weekly scan and users can pull it anonymously. Under **Manage
+  Actions access**, give this repository the *Admin* role. A package first pushed by this
+  repository's workflow is linked to it with *Write*, which is enough to push, sign and tag.
+  GHCR retention (#1867) deletes versions when dispatched with `delete`, and `GITHUB_TOKEN` may
+  do that only with *Admin*; until then its delete job fails with an error naming this step and
+  deletes nothing. Its scheduled runs only report and need no Admin. Until the
+  package is public, the verify jobs stop with an error naming this step, and nothing is
+  recorded. After the change, the next reconcile completes the release with no further action.
+  Nothing in a run needs a person.
 - **macOS signing** is still pending: the secret names are in
   [Signing and notarisation](#signing-and-notarisation) above. `desktop.yml` is called by
   `release-publish.yml`, so a reusable-workflow `secrets:` block is where they will have to be

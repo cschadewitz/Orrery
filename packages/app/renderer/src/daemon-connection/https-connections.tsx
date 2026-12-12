@@ -19,12 +19,15 @@ export function HttpsConnections({
   https,
   current,
   busy,
+  startAdding,
   connect,
 }: {
   https: HttpsConnectionsBridge;
   /** The URL the app is connected to now through a saved URL, if any. */
   current: string | undefined;
   busy: boolean;
+  /** Open the form for a new connection, focused: Add a machine's Docker path (#1863). */
+  startAdding?: boolean | undefined;
   connect(this: void, url: string): void;
 }): JSX.Element {
   const [list, setList] = useState<HttpsConnectionView[]>([]);
@@ -33,7 +36,16 @@ export function HttpsConnections({
   const [error, setError] = useState<string>();
   const [working, setWorking] = useState(false);
   const live = useRef(true);
+  const nameInput = useRef<HTMLInputElement>(null);
   const disabled = busy || working;
+  useEffect(() => {
+    if (!startAdding) return;
+    setEditing((current) => current ?? { name: "", url: "" });
+  }, [startAdding]);
+  useEffect(() => {
+    if (startAdding && editing && !editing.id) nameInput.current?.focus();
+    // Only when the Docker path opens the form, not on every keystroke.
+  }, [startAdding, editing === undefined]);
 
   const refresh = async () => {
     const next = await https.list();
@@ -169,6 +181,7 @@ export function HttpsConnections({
             {(control) => (
               <input
                 {...control}
+                ref={nameInput}
                 className="orrery-input"
                 value={editing.name}
                 disabled={disabled}

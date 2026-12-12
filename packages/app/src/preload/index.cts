@@ -67,6 +67,13 @@ const { contextBridge, ipcRenderer } = electron;
 let targetEpoch = (ipcRenderer.sendSync("orrery:daemon.read") as DaemonTargetSnapshot).epoch;
 /** The experimental `tailnet-hosts` flag (#1225), as main reads it: agents on a server are offered only with it on. */
 const tailnetHosts = ipcRenderer.sendSync("orrery:profiles.tailnetHosts") === true;
+/**
+ * Saved HTTPS connections (#1646): with `tailnet-hosts`, or the incubating `docker-images` flag
+ * for a containerized daemon behind a TLS sidecar (#1863).
+ */
+const httpsConnections = ipcRenderer.sendSync("orrery:https.enabled") === true;
+/** Add a machine's Docker path (#1863): the incubating `docker-images` flag alone, as main reads it. */
+const dockerMachines = httpsConnections && ipcRenderer.sendSync("orrery:docker.enabled") === true;
 
 const call = <T,>(channel: string, params?: unknown): Promise<BridgeResult<T>> =>
   ipcRenderer.invoke(channel, params, targetEpoch) as Promise<BridgeResult<T>>;
@@ -299,7 +306,7 @@ const bridge: OrreryBridge = {
         { ok: true } | { ok: false; message: string }
       >,
     cancel: () => ipcRenderer.send("orrery:daemon.cancel"),
-    ...(tailnetHosts
+    ...(httpsConnections
       ? {
           https: {
             list: () => ipcRenderer.invoke("orrery:https.list") as Promise<HttpsConnectionView[]>,
@@ -315,6 +322,7 @@ const bridge: OrreryBridge = {
           },
         }
       : {}),
+    ...(dockerMachines ? { dockerMachines: true as const } : {}),
     profiles: {
       list: () => ipcRenderer.invoke("orrery:profiles.list") as Promise<RemoteProfileView[]>,
       save: (input) => ipcRenderer.invoke("orrery:profiles.save", input) as Promise<ProfileResult<RemoteProfileView>>,

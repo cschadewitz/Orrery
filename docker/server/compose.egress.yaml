@@ -1,0 +1,49 @@
+# An example egress policy (#1862): the daemon and its agents reach the network only through an
+# allow-list HTTPS proxy. The image itself enforces no egress policy; this is one way to add one.
+#
+#   ORRERY_IMAGE=… docker compose -f compose.yaml -f compose.egress.yaml up -d
+#
+# The daemon is moved to an internal network with no route out. The proxy is on that network
+# and the default one, and allows only HTTPS (CONNECT to port 443) to the hosts in
+# egress/allowed-domains.txt: the agent providers, the npm registry and GitHub. Edit that list
+# for your agents and repositories. Programs that ignore HTTPS_PROXY get no network at all.
+# Combine with a sidecar overlay as usual; the sidecars reach the daemon through its socket,
+# not the network.
+services:
+  orrery:
+    networks: [orrery-internal]
+    environment:
+      HTTPS_PROXY: http://egress:3128
+      https_proxy: http://egress:3128
+      HTTP_PROXY: http://egress:3128
+      http_proxy: http://egress:3128
+      NO_PROXY: localhost,127.0.0.1,::1
+      no_proxy: localhost,127.0.0.1,::1
+      # Node's own fetch uses the proxy variables only when told to.
+      NODE_USE_ENV_PROXY: "1"
+    depends_on:
+      egress:
+        condition: service_started
+
+  egress:
+    build:
+      context: ./egress
+    image: orrery-egress:local
+    user: "10001:10001"
+    read_only: true
+    cap_drop: [ALL]
+    security_opt:
+      - no-new-privileges:true
+    pids_limit: 256
+    mem_limit: 256m
+    tmpfs:
+      - /tmp:uid=10001,gid=10001,mode=0700
+    volumes:
+      - ./egress/squid.conf:/etc/squid/squid.conf:ro
+      - ./egress/allowed-domains.txt:/etc/squid/allowed-domains.txt:ro
+    networks: [orrery-internal, default]
+    restart: unless-stopped
+
+networks:
+  orrery-internal:
+    internal: true
