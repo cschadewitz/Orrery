@@ -1,9 +1,9 @@
 # Running Orrery across machines
 
-Orrery can use more than one machine in four ways. They differ in where the daemon runs, where
+Orrery can use more than one machine in five ways. They differ in where the daemon runs, where
 the agents run, and which machine owns the run history. Pick the smallest one that does
 the job. They also combine: a parent daemon can delegate to one machine and run SSH-hosted
-agents on another, and the app can watch all of them.
+agents on another, and the app or a hub's web page can watch all of them.
 
 | Setup | Daemons | Agents run on | Run history lives on | Reach |
 | --- | --- | --- | --- | --- |
@@ -11,6 +11,7 @@ agents on another, and the app can watch all of them.
 | [2. Remote agents over SSH](#2-local-daemon-remote-agents-over-ssh) | one, on this machine | other machines over `ssh` | this machine | sshd and the agent binary there |
 | [3. App watching several daemons](#3-the-app-watching-several-daemons) | one per machine, independent | each daemon's own machine | each machine | the app's SSH profiles |
 | [4. Parent delegating to remote daemons](#4-a-parent-daemon-delegating-to-remote-daemons) | a parent and one or more workers | each worker | the worker owns the work; the parent records the step | sshd on each worker, enrolled |
+| [5. A hub (incubating)](#5-a-hub-one-dashboard-for-several-daemons-incubating) | a hub and its members, each independent | each member's own machine | each member | sshd on each member, enrolled for the dashboard; a browser reaches the hub |
 
 Commands below are written as `orrery …`, the command line the Windows and Ubuntu desktop
 installs put on `PATH` (#1207): on Windows the installer adds `resources\bin` under the install
@@ -196,6 +197,52 @@ fetch. Windows parents do not issue credentials during enrollment, so save one b
 | a whole Orrery workflow on a machine with no daemon, for the length of one session | `orrery acp` on an SSH host (setup 2) |
 | work that survives a dropped connection, a worker that enforces its own caps for every parent, and history on the worker | daemon delegation (setup 4) |
 | to see several machines' own work side by side | the app's Machines surface (setup 3) |
+| to see several machines' work in a browser, without the app | a hub's dashboard (setup 5, incubating) |
+
+## 5. A hub: one dashboard for several daemons (incubating)
+
+Behind the incubating `daemon-dashboard` flag, each daemon can serve a read-only web page, the
+[daemon dashboard](daemon-dashboard.md). One daemon can be made the **hub**: it reads the other
+daemons, its members, so a browser that signs in to the hub sees how each of them stands without
+the desktop app open. The daemons still own their own runs, as in setup 3. A hub only reads; it
+starts, answers and changes nothing on a member.
+
+On each member, run the daemon with `ORRERY_INCUBATING=daemon-dashboard` (its CLI on the ssh
+login's `PATH` needs the flag too). On the hub, add the member to `remotes:` as in setup 4, and
+list it under `dashboard.members`:
+
+```yaml
+# the hub: orrery.config.yaml
+remotes:
+  - id: build-box
+    destination: ci@build-box.example
+    identityFile: /home/me/.ssh/id_ed25519
+    serverCommand: orrery
+dashboard:
+  members: [build-box]   # ids from remotes:, at most 16; read when the daemon starts
+```
+
+Then, on the hub:
+
+```sh
+export ORRERY_INCUBATING=daemon-dashboard
+orrery remote enroll build-box --dashboard --host-key SHA256:...
+orrery serve --dashboard          # add --tailnet-ingress or --dashboard-lan to reach it from other devices
+orrery dashboard status           # role: hub, and each member's state
+```
+
+Enrolling for the dashboard has the member issue the hub a separate, read-only credential that
+expires; delegation's credential is not touched (details below, in
+[Enrolling a member for a hub's dashboard](#enrolling-a-member-for-a-hubs-dashboard-incubating)).
+The hub reads each member every 5 seconds while someone watches and every 60 seconds otherwise.
+A member that stops answering keeps its last answer, marked with when it was last heard; one not
+read yet says so. Neither counts as zero work.
+
+Limits: one level only, so a hub never shows another hub's members, and a member never pushes.
+A member's change shows after the hub's next read. The page's Fleet screen (#2013) is in review;
+until it lands, the hub's members show in `orrery dashboard status` and through `dashboard.fleet`.
+Not yet run with two daemons on real hardware. The [dashboard guide](daemon-dashboard.md#make-a-daemon-the-hub)
+has the full steps.
 
 ## Using your own tailnet (experimental, #1225)
 
