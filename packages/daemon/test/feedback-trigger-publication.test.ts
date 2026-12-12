@@ -1,7 +1,7 @@
 // The daemon side of feedback publication (#453, #454; incubating `feedback-triggers`, #1852):
 // how a run ended and what it recorded, read from the run; unreadable is never "nothing to publish".
 import { describe, expect, it } from "vitest";
-import type { Artifact, FeedbackDispatchIntent, RunState, RunSummary } from "@orrery/core";
+import type { Artifact, FeedbackDispatchIntent, RunState, RunSummary, StepRun } from "@orrery/core";
 import { FEEDBACK_CANDIDATE_KIND, FEEDBACK_REPORT_KIND, FEEDBACK_VERIFY_KIND } from "@orrery/engine";
 import { triggerPublicationRuns } from "../src/index.js";
 
@@ -24,7 +24,7 @@ const artifact = (id: string, kind: string, data: Record<string, unknown>, name:
     createdAt: "2026-12-10T00:00:00Z",
   }) as unknown as Artifact;
 
-function runs(statuses: Record<string, string>, artifacts: Artifact[] = []) {
+function runs(statuses: Record<string, string>, artifacts: Artifact[] = [], steps: StepRun[] = []) {
   return triggerPublicationRuns({
     getSummary: async (runId: string) => {
       if (!(runId in statuses)) throw new Error("not found");
@@ -32,7 +32,10 @@ function runs(statuses: Record<string, string>, artifacts: Artifact[] = []) {
     },
     getState: async (runId: string) => {
       if (!(runId in statuses)) throw new Error("not found");
-      return { artifacts: Object.fromEntries(artifacts.map((a) => [a.id, a])) } as unknown as RunState;
+      return {
+        artifacts: Object.fromEntries(artifacts.map((a) => [a.id, a])),
+        steps: Object.fromEntries(steps.map((s) => [s.id, s])),
+      } as unknown as RunState;
     },
   });
 }

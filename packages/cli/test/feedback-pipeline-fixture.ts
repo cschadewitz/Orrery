@@ -623,7 +623,12 @@ function inputBound(evidence: FeedbackRunEvidence): FeedbackRunEvidence {
   return {
     ...evidence,
     inputsBound: true,
-    verify: evidence.verify.map((v) => ({ ...v, assurance: FEEDBACK_PUBLISHABLE_VERIFY_ASSURANCE })),
+    // One inputs digest across the receipts, as the gate requires of input-bound receipts (#2150).
+    verify: evidence.verify.map((v) => ({
+      ...v,
+      assurance: FEEDBACK_PUBLISHABLE_VERIFY_ASSURANCE,
+      inputs: `sha256:${"0".repeat(64)}`,
+    })),
   };
 }
 
