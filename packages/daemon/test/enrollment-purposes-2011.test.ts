@@ -402,6 +402,51 @@ describe("the purposes", () => {
     const odd = issuingPrincipal("dashboard", { workspaceId: HUB_WORKSPACE, machineName: "Büro PC (2)" });
     expect(odd).toMatch(/^[A-Za-z0-9._:/-]{1,64}$/);
   });
+
+  it("trims a machine name's dashes in linear time, as the regexes it replaced did (CodeQL 79)", () => {
+    // What the principal was before the hand trim, kept here as the oracle for short names.
+    const before = (machineName: string): string => {
+      const room = 64 - "dashboard".length - HUB_WORKSPACE.length - 2;
+      const name = machineName
+        .split(".")[0]!
+        .replace(/[^A-Za-z0-9-]+/g, "-")
+        .replace(/^-+|-+$/g, "")
+        .slice(0, Math.max(room, 0))
+        .replace(/-+$/, "");
+      return name ? `dashboard-${name}-${HUB_WORKSPACE}` : `dashboard-${HUB_WORKSPACE}`;
+    };
+    const principal = (machineName: string) =>
+      issuingPrincipal("dashboard", { workspaceId: HUB_WORKSPACE, machineName });
+    for (const name of [
+      "hub-box",
+      "-hub-box-",
+      "---",
+      "",
+      ".lan",
+      "a-b--c",
+      "--a--.lan",
+      "!!hub!!",
+      "a-------------------------------b",
+      "abcdefghijklmnop-qrstu",
+      "abcdefghijklmnopq-rstu",
+      "Büro PC (2)",
+      "-".repeat(40),
+      `x${"-".repeat(40)}y`,
+    ])
+      expect(principal(name), name).toBe(before(name));
+
+    // A long run of dashes (and of what turns into dashes) is the adversarial case: each must
+    // come back at once, with the answer the regexes gave.
+    const run = "-".repeat(200_000);
+    const started = performance.now();
+    expect(principal(run)).toBe(`dashboard-${HUB_WORKSPACE}`);
+    expect(principal(`${run}x`)).toBe(`dashboard-x-${HUB_WORKSPACE}`);
+    expect(principal(`a${run}b`)).toBe(`dashboard-a-${HUB_WORKSPACE}`);
+    expect(principal(`a${run}!`)).toBe(`dashboard-a-${HUB_WORKSPACE}`);
+    expect(principal(`${"-!".repeat(100_000)}.lan`)).toBe(`dashboard-${HUB_WORKSPACE}`);
+    expect(principal(`hub${"-".repeat(100_000)}box`)).toBe(`dashboard-hub-${HUB_WORKSPACE}`);
+    expect(performance.now() - started).toBeLessThan(1_000);
+  });
 });
 
 describe("what a dashboard credential may do on the member", () => {

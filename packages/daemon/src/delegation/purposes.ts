@@ -308,13 +308,21 @@ export function issuingPrincipal(
   if (purpose === DEFAULT_PURPOSE) return `delegate-${from.workspaceId}`;
   if (!PURPOSES[purpose].principalNamesMachine) return `${purpose}-${from.workspaceId}`;
   const room = 64 - purpose.length - from.workspaceId.length - 2;
-  const name = from.machineName
-    .split(".")[0]!
-    .replace(/[^A-Za-z0-9-]+/g, "-")
-    .replace(/^-+|-+$/g, "")
-    .slice(0, Math.max(room, 0))
-    .replace(/-+$/, "");
+  const label = trimDashes(from.machineName.split(".")[0]!.replace(/[^A-Za-z0-9-]+/g, "-"));
+  const name = trimDashes(label.slice(0, Math.max(room, 0)));
   return name ? `${purpose}-${name}-${from.workspaceId}` : `${purpose}-${from.workspaceId}`;
+}
+
+/**
+ * `text` without its leading and trailing dashes. By hand, not `/^-+|-+$/`: that regex backtracks
+ * polynomially on a long run of dashes, and a machine name is not ours to bound.
+ */
+function trimDashes(text: string): string {
+  let from = 0;
+  let to = text.length;
+  while (from < to && text.charCodeAt(from) === 45) from += 1;
+  while (to > from && text.charCodeAt(to - 1) === 45) to -= 1;
+  return text.slice(from, to);
 }
 
 /** Refuse a purpose whose flag is off, naming the flag. Nothing is read or sent before this. */
