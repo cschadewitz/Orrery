@@ -55,7 +55,9 @@ export type IdPrefix =
   | "turn" // Coordinator turn
   | "call" // Coordinator tool call
   | "act" // Coordinator action
-  | "mnd"; // Coordinator mandate
+  | "mnd" // Coordinator mandate
+  | "wch" // Coordinator watch
+  | "fire"; // Coordinator watch fire
 
 export function newId(prefix: IdPrefix, now?: number): string {
   return `${prefix}_${ulid(now)}`;

@@ -1443,6 +1443,8 @@ async function serveDaemon(ctx: CommandContext, installedPluginRelease?: Install
               },
               // A `--read-only` daemon never purges a closed thread past retention (#1906).
               retention: !readOnly,
+              // Nor runs watches or the turns they start (#1895): a read-only daemon writes nothing.
+              watches: !readOnly,
               // Project memory for the coordinator (#1905): this daemon's own memory service, only
               // when the `project-memory` flag constructed it.
               ...(app.memory

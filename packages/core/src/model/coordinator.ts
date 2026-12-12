@@ -140,7 +140,7 @@ export const CoordinatorOriginSchema = z.discriminatedUnion("kind", [
 ]);
 export type CoordinatorOrigin = z.infer<typeof CoordinatorOriginSchema>;
 
-/** Why a turn started: a person's message, or (later) a watch that fired. */
+/** Why a turn started: a person's message, or a watch that fired (#1895). */
 export const CoordinatorTurnCauseSchema = z.enum(["message", "watch"]);
 /**
  * How a turn ended. `waiting`: a tool call is waiting on a person for longer than the turn can hold.
@@ -307,6 +307,146 @@ export const CoordinatorMandateEndReasonSchema = z.enum([
 ]);
 export type CoordinatorMandateEndReason = z.infer<typeof CoordinatorMandateEndReasonSchema>;
 
+// -------------------------------------------------------------------------------------- watches
+
+/**
+ * Watches (#1895, C3.5): the coordinator asks the daemon to wake it when a run it can read finishes,
+ * needs attention or changes step, and tells its owner with `notify_user`. A watch is a daemon-side
+ * subscription on the run's log, never model polling. It belongs to the thread's owner and the
+ * credential that owner's turn ran under: each time it fires, that credential is checked as it
+ * stands then (in force, still the owner's, holding `coordinator.use` and able to read the run),
+ * and a watch whose check fails ends (`authority`, `unreadable`) instead of firing. It is bounded:
+ * at most `COORDINATOR_WATCHES_ACTIVE_MAX` per thread, `COORDINATOR_WATCH_FIRES_MAX` fires and
+ * `COORDINATOR_WATCH_MINUTES_MAX` minutes each, and it ends with its run, with `coordinator.stop`
+ * and with the thread.
+ *
+ * A turn a watch starts (`turn.started` with `cause: "watch"`) is started by the daemon from the
+ * fires it answers, never by anything a run, a peer or a tool wrote. What a fire carries is the
+ * daemon's own classification of a run-log event (its condition, its event type, a step id and an
+ * outcome or input kind word), never text from the log. Such a turn may only read and call
+ * `notify_user` (and turn a watch off), unless a mandate the owner granted earlier covers the call:
+ * a person never approves a card that a watch turn opened (the reducer refuses it), and a call no
+ * mandate covers is withdrawn rather than left as a card (`action.withdrawn`).
+ */
+export const COORDINATOR_WATCH_TOOL = "watch_run";
+/** The coordinator-only tool that notifies the thread's owner (#1895). Never a card, never an approval. */
+export const COORDINATOR_NOTIFY_TOOL = "notify_user";
+
+export const COORDINATOR_WATCH_CONDITIONS = ["finished", "needs-attention", "step-change"] as const;
+export const CoordinatorWatchConditionSchema = z.enum(COORDINATOR_WATCH_CONDITIONS);
+export type CoordinatorWatchCondition = z.infer<typeof CoordinatorWatchConditionSchema>;
+
+/** The most watches one thread holds active at once. */
+export const COORDINATOR_WATCHES_ACTIVE_MAX = 8;
+/** The longest a watch lasts, and how long it lasts when the agent names no time: 24 hours. */
+export const COORDINATOR_WATCH_MINUTES_MAX = 24 * 60;
+/** The most times one watch fires before it ends (`exhausted`). */
+export const COORDINATOR_WATCH_FIRES_MAX = 50;
+/** The window the rate limits below count in. */
+export const COORDINATOR_RATE_WINDOW_MS = 60 * 60_000;
+/** The most turns watches may start in one thread in any `COORDINATOR_RATE_WINDOW_MS`. */
+export const COORDINATOR_WAKEUPS_PER_HOUR = 12;
+/** The most `notify_user` notifications one thread may send in any `COORDINATOR_RATE_WINDOW_MS`. */
+export const COORDINATOR_NOTIFICATIONS_PER_HOUR = 10;
+export const COORDINATOR_NOTIFY_TITLE_MAX = 120;
+export const COORDINATOR_NOTIFY_BODY_MAX = 2_000;
+
+/** A run, step or workflow id a watch or a notification names: exact, one line. */
+const WatchTarget = z
+  .string()
+  .min(1)
+  .max(256)
+  .regex(/^[^\s*?]+$/, "names an exact id, never a pattern");
+
+/** `watch_run`'s arguments, as the agent gives them: set a watch on a run, or turn it off. */
+export const CoordinatorWatchRunArgsSchema = z
+  .object({
+    runId: WatchTarget,
+    /** What wakes the coordinator: the run finished, it needs a person, or a step started or ended. */
+    until: z
+      .array(CoordinatorWatchConditionSchema)
+      .min(1)
+      .max(COORDINATOR_WATCH_CONDITIONS.length)
+      .refine(distinct, "a condition is named once")
+      .optional(),
+    /** Turn this thread's watch on the run off. */
+    off: z.literal(true).optional(),
+    /** How long the watch lasts; `COORDINATOR_WATCH_MINUTES_MAX` when absent. */
+    expiresInMinutes: z.number().int().min(1).max(COORDINATOR_WATCH_MINUTES_MAX).optional(),
+  })
+  .strict()
+  .superRefine((args, ctx) => {
+    if ((args.off === true) === (args.until !== undefined))
+      ctx.addIssue({ code: "custom", path: ["until"], message: "name the conditions to watch, or off, not both" });
+    if (args.off === true && args.expiresInMinutes !== undefined)
+      ctx.addIssue({ code: "custom", path: ["expiresInMinutes"], message: "turning a watch off takes no time" });
+  });
+export type CoordinatorWatchRunArgs = z.infer<typeof CoordinatorWatchRunArgsSchema>;
+
+/** Where a notification points: a run, a step of a run, or a workflow. Identifiers only. */
+export const CoordinatorNotifyLinkSchema = z
+  .object({
+    kind: z.enum(["run", "step", "workflow"]),
+    id: WatchTarget,
+    /** The run a step belongs to; required for a step and named for nothing else. */
+    runId: WatchTarget.optional(),
+  })
+  .strict()
+  .superRefine((link, ctx) => {
+    if ((link.kind === "step") !== (link.runId !== undefined))
+      ctx.addIssue({ code: "custom", path: ["runId"], message: "a step link names its run; no other link does" });
+  });
+export type CoordinatorNotifyLink = z.infer<typeof CoordinatorNotifyLinkSchema>;
+
+/**
+ * `notify_user`'s arguments: a one-line title, an optional body and an optional link. Agent text,
+ * shown inert. It carries no action, no choice and no answer: a notification is never an approval.
+ */
+export const CoordinatorNotifyUserArgsSchema = z
+  .object({
+    title: z
+      .string()
+      .trim()
+      .min(1)
+      .max(COORDINATOR_NOTIFY_TITLE_MAX)
+      .regex(/^[^\r\n]*$/, "a title is one line"),
+    body: z.string().trim().min(1).max(COORDINATOR_NOTIFY_BODY_MAX).optional(),
+    link: CoordinatorNotifyLinkSchema.optional(),
+  })
+  .strict();
+export type CoordinatorNotifyUserArgs = z.infer<typeof CoordinatorNotifyUserArgsSchema>;
+
+/** Why a watch ended. `thread-closed` is the reducer's, written by no event. */
+export const CoordinatorWatchEndReasonSchema = z.enum([
+  /** The agent turned it off (`watch_run` with `off`). */
+  "off",
+  /** Its run finished: nothing more can happen to it. */
+  "run-finished",
+  /** Its time passed. */
+  "expired",
+  /** It fired its most times. */
+  "exhausted",
+  /** The owner's credential no longer held (revoked, rotated, no `coordinator.use`). */
+  "authority",
+  /** The owner's credential could no longer read the run. */
+  "unreadable",
+  /** `coordinator.stop`. */
+  "stopped",
+]);
+export type CoordinatorWatchEndReason = z.infer<typeof CoordinatorWatchEndReasonSchema>;
+
+/**
+ * The end reasons after which a watch's fires still wake the coordinator: it ended on its own, after
+ * its last fire. Every other end (turned off, expired, its authority gone, stopped, the thread
+ * closed) drops the fires that have not woken it yet: fail closed.
+ */
+export const COORDINATOR_WATCH_WAKING_ENDS: readonly string[] = Object.freeze(["run-finished", "exhausted"]);
+
+/** One-word detail of a fire: the run's outcome, or the kind of input it asks. Never free text. */
+const FireDetail = z.string().regex(/^[a-z][a-z-]{0,31}$/, "a detail is one lower-case word");
+/** A run-log event type a fire names (`run.completed`, `step.started`, …). Never free text. */
+const FireEvent = z.string().regex(/^[a-z]+(\.[a-z]+)+$/, "an event type");
+
 const base = <T extends string, P extends z.ZodTypeAny>(type: T, payload: P) =>
   z.object({
     /** `cev_…`. */
@@ -337,7 +477,23 @@ export const CoordinatorEventSchema = z.discriminatedUnion("type", [
   /** What the agent answered, in the turn it answered in. */
   base("message.agent", z.object({ turnId: RefId, text: z.string().min(1).max(COORDINATOR_MESSAGE_MAX) })),
   /** The daemon started a turn for one agent session; only that session writes into the turn. */
-  base("turn.started", z.object({ turnId: RefId, cause: CoordinatorTurnCauseSchema, sessionId: RefId })),
+  base(
+    "turn.started",
+    z.object({
+      turnId: RefId,
+      cause: CoordinatorTurnCauseSchema,
+      sessionId: RefId,
+      /**
+       * A watch's turn alone (#1895): the fires (`watch.fired`) it answers, which none answered
+       * before. The daemon starts such a turn from its own journal; nothing else can.
+       */
+      fires: z
+        .array(RefId)
+        .min(1)
+        .max(COORDINATOR_WATCHES_ACTIVE_MAX * COORDINATOR_WATCH_FIRES_MAX)
+        .optional(),
+    }),
+  ),
   base("turn.finished", z.object({ turnId: RefId, outcome: CoordinatorTurnEndSchema, code: Code.optional() })),
   /** Recovery: a turn that was running when the daemon or the session went away. */
   base("turn.interrupted", z.object({ turnId: RefId, reason: Code })),
@@ -538,6 +694,67 @@ export const CoordinatorEventSchema = z.discriminatedUnion("type", [
    */
   base("mandate.ended", z.object({ mandateId: RefId, reason: CoordinatorMandateEndReasonSchema })),
   /**
+   * A watch set (#1895): the daemon carrying out a `watch_run` call of the running turn, which a
+   * person's message started (a watch's turn sets none). It belongs to the thread's owner and the
+   * credential that turn ran under (`credentialId`), checked again as it stands at every fire. It
+   * fires for events of `runId`'s log after `after` (the log's last sequence number when it was set,
+   * or -1), at most `maxFires` times, until `expiresAt`.
+   */
+  base(
+    "watch.set",
+    z.object({
+      watchId: RefId,
+      callId: RefId,
+      turnId: RefId,
+      runId: WatchTarget,
+      until: z.array(CoordinatorWatchConditionSchema).min(1).max(COORDINATOR_WATCH_CONDITIONS.length),
+      credentialId: RefId,
+      after: z.number().int().min(-1),
+      maxFires: z.number().int().min(1).max(COORDINATOR_WATCH_FIRES_MAX),
+      expiresAt: CoordinatorTimeSchema,
+    }),
+  ),
+  /**
+   * A watch fired (#1895): the daemon found an event in the run's log, after the last one the watch
+   * fired for, that meets one of its conditions, and checked the owner's credential first. Only the
+   * daemon's classification of the event is kept, never its text. A later watch turn answers it.
+   */
+  base(
+    "watch.fired",
+    z.object({
+      watchId: RefId,
+      fireId: RefId,
+      /** The run-log event's sequence number. */
+      eventSeq: z.number().int().nonnegative(),
+      condition: CoordinatorWatchConditionSchema,
+      event: FireEvent,
+      stepRunId: RefId.optional(),
+      detail: FireDetail.optional(),
+    }),
+  ),
+  /** A watch ended (#1895). Nothing follows it for the watch. A thread's close ends its watches. */
+  base("watch.ended", z.object({ watchId: RefId, reason: CoordinatorWatchEndReasonSchema })),
+  /**
+   * A change a watch's turn asked for that no mandate covered (#1895): taken back by the daemon
+   * instead of waiting as a card, since only a person's own message opens a card. Its call is
+   * answered `denied`.
+   */
+  base("action.withdrawn", z.object({ actionId: RefId, reason: z.literal("watch-turn") })),
+  /**
+   * A `notify_user` call of the running turn (#1895), as the agent wrote it: for the thread's owner
+   * alone. The text is the agent's, kept inert like a message; it carries no action or choice.
+   */
+  base(
+    "user.notified",
+    z.object({
+      callId: RefId,
+      turnId: RefId,
+      title: z.string().min(1).max(COORDINATOR_NOTIFY_TITLE_MAX),
+      body: z.string().min(1).max(COORDINATOR_NOTIFY_BODY_MAX).optional(),
+      link: CoordinatorNotifyLinkSchema.optional(),
+    }),
+  ),
+  /**
    * A summary of the thread through `throughSeq`, written by the coordinator's model at the daemon's
    * request (#1906) and journaled by the daemon. `writtenBy: "model"` is the label every reader
    * carries forward: it is the model's account of the conversation, not a record of it, and may be
@@ -596,6 +813,11 @@ export const CoordinatorEventSchema = z.discriminatedUnion("type", [
           "mandate.granted",
           "mandate.used",
           "mandate.ended",
+          "watch.set",
+          "watch.fired",
+          "watch.ended",
+          "action.withdrawn",
+          "user.notified",
           "thread.summarized",
         ]),
         purgedAt: CoordinatorTimeSchema,
@@ -645,6 +867,8 @@ export interface CoordinatorTurn {
   readonly endedAt?: string;
   /** The failure code, or why it was interrupted. */
   readonly code?: string;
+  /** A watch's turn (#1895): the fires it answers. */
+  readonly fires?: readonly string[];
 }
 
 export interface CoordinatorToolCall {
@@ -732,6 +956,78 @@ export interface CoordinatorMandate {
   readonly recorded?: readonly string[];
 }
 
+/** One fire of a watch (#1895): the daemon's classification of one run-log event, never its text. */
+export interface CoordinatorWatchFire {
+  readonly id: string;
+  /** The journal sequence number of the `watch.fired` event. */
+  readonly seq: number;
+  readonly at: string;
+  readonly eventSeq: number;
+  readonly condition: CoordinatorWatchCondition;
+  readonly event: string;
+  readonly stepRunId?: string;
+  readonly detail?: string;
+  /** The watch turn that answered it, once one did. */
+  readonly turnId?: string;
+}
+
+/** A watch as the journal folds it (#1895). */
+export interface CoordinatorWatch {
+  readonly id: string;
+  /** The `watch_run` call and turn that set it. */
+  readonly callId: string;
+  readonly turnId: string;
+  readonly runId: string;
+  readonly until: readonly CoordinatorWatchCondition[];
+  /** The principal it belongs to: the thread's owner. */
+  readonly owner: string;
+  /** The credential it was set under; checked as it stands at every fire. Journal-only. */
+  readonly credentialId: string;
+  /** Run-log events at or before this sequence number never fire it. */
+  readonly after: number;
+  readonly maxFires: number;
+  readonly setAt: string;
+  readonly expiresAt: string;
+  readonly status: "active" | "ended";
+  readonly endedAt?: string;
+  readonly endReason?: CoordinatorWatchEndReason | "thread-closed";
+  readonly fires: readonly CoordinatorWatchFire[];
+  /** The run-log sequence number it last fired for, or `after`: it fires only for later events. */
+  readonly cursor: number;
+}
+
+/** A `notify_user` notification (#1895), for the thread's owner alone. Agent text, shown inert. */
+export interface CoordinatorNotification {
+  readonly seq: number;
+  readonly at: string;
+  readonly callId: string;
+  readonly turnId: string;
+  readonly title: string;
+  readonly body?: string;
+  readonly link?: CoordinatorNotifyLink;
+}
+
+/**
+ * Whether `watch` is one whose fires may still wake the coordinator: active, or ended on its own
+ * after its last fire (`COORDINATOR_WATCH_WAKING_ENDS`).
+ */
+export function coordinatorWatchWakes(watch: CoordinatorWatch): boolean {
+  return (
+    watch.status === "active" ||
+    (watch.endReason !== undefined && COORDINATOR_WATCH_WAKING_ENDS.includes(watch.endReason))
+  );
+}
+
+/** The fires of `thread` no turn has answered yet whose watch may still wake it, oldest first. */
+export function coordinatorPendingFires(
+  thread: Pick<CoordinatorThread, "watches">,
+): { watch: CoordinatorWatch; fire: CoordinatorWatchFire }[] {
+  return Object.values(thread.watches)
+    .filter(coordinatorWatchWakes)
+    .flatMap((watch) => watch.fires.filter((f) => f.turnId === undefined).map((fire) => ({ watch, fire })))
+    .sort((a, b) => a.fire.seq - b.fire.seq);
+}
+
 /** Why a mandate does not cover an action; `undefined` from `coordinatorMandateCovers` when it does. */
 export type CoordinatorMandateMiss = "ended" | "expired" | "exhausted" | "tool" | "daemon" | "target" | "unreadable";
 
@@ -809,6 +1105,10 @@ export interface CoordinatorThread {
   readonly actions: Readonly<Record<string, CoordinatorAction>>;
   /** Mandates by id (#1894), active and ended. */
   readonly mandates: Readonly<Record<string, CoordinatorMandate>>;
+  /** Watches by id (#1895), active and ended. Journal-only: no thread view carries them yet. */
+  readonly watches: Readonly<Record<string, CoordinatorWatch>>;
+  /** `notify_user` notifications (#1895), in journal order. Journal-only, like the watches. */
+  readonly notifications: readonly CoordinatorNotification[];
   /** The latest model-written summary, if one was made. Never part of a purged thread. */
   readonly summary?: CoordinatorThreadSummary;
   /**

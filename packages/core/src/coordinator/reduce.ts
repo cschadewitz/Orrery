@@ -40,11 +40,29 @@
  * `mandate.used` records what a covered call started; `mandate.ended` is the owner's revocation or
  * stop, or the daemon's record of an expiry or the last use. Closing a thread ends its mandates.
  *
+ * Watches (#1895): `watch.set` is the daemon carrying out a `watch_run` call of the running turn,
+ * which a person's message started, within the thread's active-watch limit and the most a watch may
+ * last. `watch.fired` must meet one of the watch's conditions, for a run-log event after the last it
+ * fired for, while the watch is active, unexpired and has fires left. A turn with `cause: "watch"`
+ * names the fires it answers, each answered once and only while its watch may still wake the thread,
+ * and at most `COORDINATOR_WAKEUPS_PER_HOUR` such turns start in an hour. In such a turn no person
+ * approves an action (only a mandate does), and the daemon withdraws what no mandate covered
+ * (`action.withdrawn`). `user.notified` is a `notify_user` call of the running turn, at most
+ * `COORDINATOR_NOTIFICATIONS_PER_HOUR` an hour. Closing a thread ends its watches.
+ *
  * A purged journal (coordinator/purge.ts) replays to the closed thread with its content gone.
  */
 import { OrreryError } from "../errors.js";
 import {
   COORDINATOR_MANDATES_ACTIVE_MAX,
+  COORDINATOR_NOTIFICATIONS_PER_HOUR,
+  COORDINATOR_NOTIFY_TOOL,
+  COORDINATOR_RATE_WINDOW_MS,
+  COORDINATOR_WAKEUPS_PER_HOUR,
+  COORDINATOR_WATCHES_ACTIVE_MAX,
+  COORDINATOR_WATCH_MINUTES_MAX,
+  COORDINATOR_WATCH_TOOL,
+  coordinatorWatchWakes,
   COORDINATOR_MANDATE_NEVER_COVERS,
   COORDINATOR_MANDATE_WORKFLOW_TOOLS,
   COORDINATOR_REQUEST_MANDATE_TOOL,
@@ -55,7 +73,9 @@ import {
   type CoordinatorMandate,
   type CoordinatorEvent,
   type CoordinatorMessage,
+  type CoordinatorNotification,
   type CoordinatorThread,
+  type CoordinatorWatch,
   type CoordinatorToolCall,
   type CoordinatorTurn,
 } from "../model/coordinator.js";
@@ -78,6 +98,8 @@ interface Draft {
     toolCalls: Record<string, CoordinatorToolCall>;
     actions: Record<string, CoordinatorAction>;
     mandates: Record<string, CoordinatorMandate>;
+    watches: Record<string, CoordinatorWatch>;
+    notifications: CoordinatorNotification[];
   };
 }
 
@@ -112,6 +134,8 @@ export function purgedCoordinatorThread(thread: CoordinatorThread, purgedAt: str
     toolCalls: {},
     actions: {},
     mandates: {},
+    watches: {},
+    notifications: [],
   };
 }
 
@@ -145,6 +169,8 @@ function apply(state: Draft, event: CoordinatorEvent): void {
       toolCalls: {},
       actions: {},
       mandates: {},
+      watches: {},
+      notifications: [],
     };
     state.nextSeq++;
     return;
@@ -193,6 +219,14 @@ function apply(state: Draft, event: CoordinatorEvent): void {
     return ms;
   };
   const now = (): number => time(at, "the event time");
+  /** Whether `callId` was made in a turn a watch started (#1895). */
+  const inWatchTurn = (callId: string): boolean => {
+    const call = thread.toolCalls[callId];
+    return call !== undefined && thread.turns[call.turnId]?.cause === "watch";
+  };
+  /** How many of `times` fall in the rate window that ends now. */
+  const inWindow = (times: readonly string[]): number =>
+    times.filter((t) => time(t, "a time") > now() - COORDINATOR_RATE_WINDOW_MS).length;
 
   switch (event.type) {
     case "thread.renamed":
@@ -216,6 +250,10 @@ function apply(state: Draft, event: CoordinatorEvent): void {
       for (const [id, mandate] of Object.entries(thread.mandates))
         if (mandate.status === "active")
           thread.mandates[id] = { ...mandate, status: "ended", endedAt: at, endReason: "thread-closed" };
+      // And its watches (#1895): nothing wakes a closed thread.
+      for (const [id, watch] of Object.entries(thread.watches))
+        if (watch.status === "active")
+          thread.watches[id] = { ...watch, status: "ended", endedAt: at, endReason: "thread-closed" };
       break;
     }
     case "message.user":
@@ -235,10 +273,40 @@ function apply(state: Draft, event: CoordinatorEvent): void {
       break;
     case "turn.started": {
       by("daemon");
-      const { turnId, cause, sessionId } = event.payload;
+      const { turnId, cause, sessionId, fires } = event.payload;
       if (thread.runningTurn !== undefined) refuse(`turn ${thread.runningTurn} is still running`);
       if (thread.turns[turnId]) refuse(`turn ${turnId} already ran`, { turnId });
-      thread.turns[turnId] = { id: turnId, cause, sessionId, status: "running", startedAt: at };
+      if (cause === "watch") {
+        // A watch's turn answers fires the journal holds and no turn answered, of watches that may
+        // still wake it (#1895), within the thread's wake-up rate.
+        const answers = fires ?? [];
+        if (answers.length === 0) refuse("a watch's turn names the fires it answers", { turnId });
+        if (new Set(answers).size !== answers.length) refuse("a fire is answered once", { turnId });
+        const started = Object.values(thread.turns)
+          .filter((t) => t.cause === "watch")
+          .map((t) => t.startedAt);
+        if (inWindow(started) >= COORDINATOR_WAKEUPS_PER_HOUR)
+          refuse(`watches start at most ${COORDINATOR_WAKEUPS_PER_HOUR} turns an hour in a thread`, { turnId });
+        for (const fireId of answers) {
+          const watch = Object.values(thread.watches).find((w) => w.fires.some((f) => f.id === fireId));
+          const fire = watch?.fires.find((f) => f.id === fireId);
+          if (!watch || !fire) refuse(`no fire ${fireId}`, { turnId, fireId });
+          if (fire!.turnId !== undefined) refuse(`fire ${fireId} was answered by turn ${fire!.turnId}`, { fireId });
+          if (!coordinatorWatchWakes(watch!)) refuse(`watch ${watch!.id} ended (${watch!.endReason})`, { fireId });
+          thread.watches[watch!.id] = {
+            ...watch!,
+            fires: watch!.fires.map((f) => (f.id === fireId ? { ...f, turnId } : f)),
+          };
+        }
+      } else if (fires !== undefined) refuse("only a watch's turn answers fires", { turnId });
+      thread.turns[turnId] = {
+        id: turnId,
+        cause,
+        sessionId,
+        status: "running",
+        startedAt: at,
+        ...(fires !== undefined ? { fires: [...fires] } : {}),
+      };
       thread.runningTurn = turnId;
       break;
     }
@@ -406,7 +474,12 @@ function apply(state: Draft, event: CoordinatorEvent): void {
           if (executeBy !== undefined && time(executeBy, "executeBy") > time(mandate.expiresAt, "expiresAt"))
             refuse(`a covered call must start before mandate ${mandateId} expires`, { actionId, mandateId });
         } else if (origin.kind !== "person") refuse("a person decides an action, or a mandate approves it");
-        else owner();
+        else {
+          owner();
+          // A turn nobody asked for opens no card (#1895): only a mandate granted earlier approves it.
+          if (decision === "approved" && inWatchTurn(current.callId))
+            refuse(`action ${actionId} was asked for in a watch's turn; only a mandate approves it`, { actionId });
+        }
         if (argsDigest !== undefined && decision !== "approved")
           refuse("only an approval names the digest it approved");
         if (argsDigest !== undefined && argsDigest !== current.argsDigest)
@@ -555,6 +628,123 @@ function apply(state: Draft, event: CoordinatorEvent): void {
           refuse(`mandate ${mandateId} has uses left`, { mandateId });
       }
       thread.mandates[mandateId] = { ...mandate, status: "ended", endedAt: at, endReason: reason };
+      break;
+    }
+    case "watch.set": {
+      by("daemon");
+      const { watchId, callId, turnId, runId, until, credentialId, after, maxFires, expiresAt } = event.payload;
+      const call = thread.toolCalls[callId] ?? refuse(`no call ${callId}`, { callId });
+      if (call.tool !== COORDINATOR_WATCH_TOOL) refuse(`call ${callId} was to ${call.tool}`, { callId });
+      if (call.turnId !== turnId) refuse(`call ${callId} was made in turn ${call.turnId}`, { callId });
+      inRunningTurn(turnId);
+      // A person's message started the turn: a watch's own turn never sets a watch.
+      if (thread.turns[turnId]!.cause !== "message") refuse("only a turn a person started sets a watch", { turnId });
+      if (call.result) refuse(`call ${callId} was already answered`, { callId });
+      if (thread.watches[watchId]) refuse(`watch ${watchId} already exists`, { watchId });
+      if (Object.values(thread.watches).some((w) => w.callId === callId))
+        refuse(`call ${callId} already set a watch`, { callId });
+      const active = Object.values(thread.watches).filter((w) => w.status === "active");
+      if (active.length >= COORDINATOR_WATCHES_ACTIVE_MAX)
+        refuse(`a thread holds at most ${COORDINATOR_WATCHES_ACTIVE_MAX} active watches`, { watchId });
+      if (active.some((w) => w.runId === runId)) refuse(`run ${runId} is already watched in this thread`, { watchId });
+      if (new Set(until).size !== until.length) refuse("a condition is named once", { watchId });
+      const expires = time(expiresAt, "expiresAt");
+      if (expires <= now()) refuse("a watch expires after it is set", { watchId });
+      if (expires > now() + COORDINATOR_WATCH_MINUTES_MAX * 60_000)
+        refuse(`a watch lasts at most ${COORDINATOR_WATCH_MINUTES_MAX} minutes`, { watchId });
+      thread.watches[watchId] = {
+        id: watchId,
+        callId,
+        turnId,
+        runId,
+        until: [...until],
+        owner: thread.owner,
+        credentialId,
+        after,
+        maxFires,
+        setAt: at,
+        expiresAt,
+        status: "active",
+        fires: [],
+        cursor: after,
+      };
+      break;
+    }
+    case "watch.fired": {
+      by("daemon");
+      const { watchId, fireId, eventSeq, condition, event: type, stepRunId, detail } = event.payload;
+      const watch = thread.watches[watchId] ?? refuse(`no watch ${watchId}`, { watchId });
+      if (watch.status !== "active") refuse(`watch ${watchId} ended`, { watchId });
+      if (now() >= time(watch.expiresAt, "expiresAt")) refuse(`watch ${watchId} expired at ${watch.expiresAt}`);
+      if (watch.fires.length >= watch.maxFires) refuse(`watch ${watchId} fired its ${watch.maxFires} times`);
+      if (!watch.until.includes(condition)) refuse(`watch ${watchId} does not watch for ${condition}`, { watchId });
+      // Each event fires once, in log order.
+      if (eventSeq <= watch.cursor) refuse(`watch ${watchId} is past event #${eventSeq}`, { watchId });
+      if (Object.values(thread.watches).some((w) => w.fires.some((f) => f.id === fireId)))
+        refuse(`fire ${fireId} already exists`, { fireId });
+      thread.watches[watchId] = {
+        ...watch,
+        cursor: eventSeq,
+        fires: [
+          ...watch.fires,
+          {
+            id: fireId,
+            seq: event.seq,
+            at,
+            eventSeq,
+            condition,
+            event: type,
+            ...(stepRunId !== undefined ? { stepRunId } : {}),
+            ...(detail !== undefined ? { detail } : {}),
+          },
+        ],
+      };
+      break;
+    }
+    case "watch.ended": {
+      const { watchId, reason } = event.payload;
+      const watch = thread.watches[watchId] ?? refuse(`no watch ${watchId}`, { watchId });
+      if (watch.status !== "active") refuse(`watch ${watchId} already ended`, { watchId });
+      if (reason === "stopped") ownerOrDaemon();
+      else {
+        by("daemon");
+        if (reason === "expired" && now() < time(watch.expiresAt, "expiresAt"))
+          refuse(`watch ${watchId} holds until ${watch.expiresAt}`, { watchId });
+        if (reason === "exhausted" && watch.fires.length < watch.maxFires)
+          refuse(`watch ${watchId} has fires left`, { watchId });
+      }
+      thread.watches[watchId] = { ...watch, status: "ended", endedAt: at, endReason: reason };
+      break;
+    }
+    case "action.withdrawn": {
+      by("daemon");
+      const { actionId } = event.payload;
+      const current = action(actionId);
+      if (current.status !== "proposed") refuse(`action ${actionId} is ${current.status}`, { actionId });
+      if (!inWatchTurn(current.callId)) refuse(`action ${actionId} was not asked for in a watch's turn`, { actionId });
+      thread.actions[actionId] = { ...current, status: "withdrawn", decidedAt: at };
+      break;
+    }
+    case "user.notified": {
+      by("daemon");
+      const { callId, turnId, title, body, link } = event.payload;
+      const call = thread.toolCalls[callId] ?? refuse(`no call ${callId}`, { callId });
+      if (call.tool !== COORDINATOR_NOTIFY_TOOL) refuse(`call ${callId} was to ${call.tool}`, { callId });
+      if (call.turnId !== turnId) refuse(`call ${callId} was made in turn ${call.turnId}`, { callId });
+      inRunningTurn(turnId);
+      if (call.result) refuse(`call ${callId} was already answered`, { callId });
+      if (thread.notifications.some((n) => n.callId === callId)) refuse(`call ${callId} already notified`, { callId });
+      if (inWindow(thread.notifications.map((n) => n.at)) >= COORDINATOR_NOTIFICATIONS_PER_HOUR)
+        refuse(`a thread sends at most ${COORDINATOR_NOTIFICATIONS_PER_HOUR} notifications an hour`, { callId });
+      thread.notifications.push({
+        seq: event.seq,
+        at,
+        callId,
+        turnId,
+        title,
+        ...(body !== undefined ? { body } : {}),
+        ...(link !== undefined ? { link: { ...link } } : {}),
+      });
       break;
     }
     case "thread.summarized": {

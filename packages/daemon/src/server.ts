@@ -236,6 +236,11 @@ export interface CoordinatorServiceSource {
   cancelGraceMs?: number;
   /** Purge closed threads past `coordinator.retentionDays`. False on a `--read-only` daemon. Default true. */
   retention?: boolean;
+  /**
+   * Run watches and the turns they start (#1895) over this daemon's run-log feed (`source`). False on
+   * a `--read-only` daemon. Default true.
+   */
+  watches?: boolean;
   retentionSweepMs?: number;
   summaryTimeoutMs?: number;
   /** The service's clock: deadlines, expiries and mandates are read against it. The system's by default. */
@@ -877,6 +882,8 @@ export async function startDaemon(opts: DaemonOptions): Promise<DaemonHandle> {
   // The action gate (#1885): whether a person may act through the coordinator now, and the call an
   // approved action makes as its approver. Bound below with the table, like the reads.
   let coordinatorMayAct: CoordinatorActAuthority = () => false;
+  // Whether a thread owner's credential is in force, still theirs, with `coordinator.use` (#1895).
+  let coordinatorOwnerInForce: (actor: MutationActor) => boolean = () => false;
   let coordinatorExecute: CoordinatorExecute = async () => {
     throw new OrreryError("NOT_SUPPORTED", "the daemon is not ready");
   };
@@ -906,7 +913,11 @@ export async function startDaemon(opts: DaemonOptions): Promise<DaemonHandle> {
           mayAct: (actor, method) => coordinatorMayAct(actor, method),
           execute: (approver, method, params, via, due, draftInstance) =>
             coordinatorExecute(approver, method, params, via, due, draftInstance),
+          ownerInForce: (actor) => coordinatorOwnerInForce(actor),
+          watches: () => svc.watches !== false && opts.source !== undefined,
         }),
+        ...(opts.source ? { watchSource: opts.source } : {}),
+        ...(svc.watches !== undefined ? { watches: svc.watches } : {}),
         memory,
         ...(hostOptions
           ? {
@@ -1305,6 +1316,7 @@ export async function startDaemon(opts: DaemonOptions): Promise<DaemonHandle> {
       if (!latest.ok || latest.principal.id !== actor.principalId) return undefined;
       return holds(latest.principal, "coordinator.use") ? latest.principal : undefined;
     };
+    coordinatorOwnerInForce = (actor) => approverNow(actor) !== undefined;
     coordinatorMayAct = (actor, method) => {
       const principal = approverNow(actor);
       return (
