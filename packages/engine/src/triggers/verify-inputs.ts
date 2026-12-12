@@ -1,6 +1,6 @@
 /**
  * Verify inputs bound independently (#1852, #2150; incubating flag `feedback-triggers`). Design:
- * docs/feedback-triggers.md, "Execution".
+ * docs/feedback-triggers.md, "Verify inputs".
  *
  * What a feedback trigger's verify step needs before a receipt may say `input-bound`: the bytes a
  * verify command can read from the project are fixed, read-only while it runs, and recorded.

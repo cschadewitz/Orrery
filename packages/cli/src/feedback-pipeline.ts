@@ -20,10 +20,10 @@
  * - **Tokens** are read for the binding's trigger principal through `feedbackSecrets` (the catalog
  *   and the principal's token grant, checked at each read), per request, the source token for
  *   reads and the publish token for the summary comment, each with the transport scoped to the
- *   binding's repository. The publish token is never handed to git: no push is sent in v1 (every
- *   candidate is provisional, and publication holds it with `verify-provisional`), so a remote read
- *   of an open push uses no credential.
- * - **Publication** is `FeedbackPublication`, unchanged: its gates hold every push today.
+ *   binding's repository. The publish token is never handed to git: `serve` sends no push in v1
+ *   (it gives no `verifyIsolation`, so every candidate is provisional, and publication holds it
+ *   with `verify-provisional`), so a remote read of an open push uses no credential.
+ * - **Publication** is `FeedbackPublication`, unchanged: under `serve` its gates hold every push.
  * - **Storage:** lanes, batches, dispatch intents and the lane fence counter under `<store>/feedback`,
  *   the effect outboxes under `<store>/effects`, the comment tag key in the auth directory
  *   (`feedbackEffectKey`), and
@@ -201,6 +201,11 @@ export interface FeedbackPipelineWiring {
   fence?: number;
   /** Tests: how a batch's run ended and what it recorded (`triggerPublicationRuns` by default). */
   runs?: ReturnType<typeof triggerPublicationRuns>;
+  /**
+   * What binds the verify step's inputs on this host (`systemFeedbackVerifyIsolation`). `serve`
+   * gives none yet, so its candidates are provisional and every push is held (`verify-provisional`).
+   */
+  verifyIsolation?: AddressFeedbackSource["verifyIsolation"];
   /** Tests: the comment port as built, to observe its calls. */
   comments?: (port: FeedbackCommentPort) => FeedbackCommentPort;
   git?: ConstructorParameters<typeof FeedbackPublication>[0]["git"];
@@ -427,6 +432,7 @@ export function createFeedbackPipeline(wiring: FeedbackPipelineWiring): Feedback
       return { batch, items };
     },
     currentProfileDigest: (binding) => wiring.profileDigest(binding),
+    ...(wiring.verifyIsolation ? { verifyIsolation: wiring.verifyIsolation } : {}),
   };
   bindAddressFeedback(wiring.orchestrator.executors, nodeSource);
   bindAddressFeedbackCandidate(wiring.orchestrator.executors, nodeSource);
