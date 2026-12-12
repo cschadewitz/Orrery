@@ -109,6 +109,13 @@ export type OrreryErrorCode =
    * `details` has `seq` and `type`.
    */
   | "COORDINATOR_INVALID"
+  /**
+   * A view journal event that does not apply to the view it follows (#1966): a revision that does
+   * not exist, a deleted view, a stale revision number, a spec past its bound or not canonical, an
+   * event its author may not write. `details` has `reason` (`UiViewRefusal`), `seq` and `type`,
+   * and for a stale revision the `latestRevision` and `currentRevision` it met.
+   */
+  | "UI_VIEW_INVALID"
   | "DEPENDENCY_CYCLE"
   | "STORE_LOCK_TIMEOUT"
   /** A lock holder found, just before committing, that its lock had been recovered by another process. */

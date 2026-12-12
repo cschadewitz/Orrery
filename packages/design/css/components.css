@@ -3403,3 +3403,427 @@
 .orrery-graphmap__svg:active .orrery-graphmap__view {
   cursor: grabbing;
 }
+
+/* ---------- views: what an agent-designed view is drawn with (#1969) ----------
+
+   A view is a screen a person asked an agent for. Every block in one is a primitive from
+   this layer, so a view reads as Orrery's and a spec can reach nothing this file does not
+   draw: there is no tone, colour or size a view chooses. Three things hold for all of them.
+
+   - Status colour is the only saturation. A count's bar is `data-bar`, which is neutral; the
+     one coloured mark is the status-counts bar, and it is `mark-bar` thick, so a status in it
+     stays a mark and never fills a row (rules 5 and 6).
+   - A mark is never the only carrier. Every bar is beside the number it measures and every
+     status beside its glyph and word (rule 4), so each block reads the same in greyscale and
+     to a screen reader, which is given the text and never the bar.
+   - Rows hold `--row-h` and never wrap (rule 9). A count is written with `counted`, so it
+     stays with its noun (rule 15). */
+
+/* The frame around a view, and the one thing on the screen a view cannot draw: its name, who
+   designed the revision shown, and how old its data is. The body is the view's one scrolling
+   region; the head and the notice keep their height above it. */
+.orrery-viewframe {
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+  min-width: 0;
+  min-height: 0;
+  background: var(--surface-base);
+}
+.orrery-viewframe__head {
+  flex: none;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+  padding: var(--space-3) var(--space-4);
+  border-bottom: var(--stroke-hairline) solid var(--border-hairline);
+}
+.orrery-viewframe__titleline {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  min-width: 0;
+}
+/* type: heading */
+.orrery-viewframe__title {
+  margin: 0;
+  font-weight: 600;
+}
+.orrery-viewframe__actions {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  flex: none;
+  margin-left: auto;
+}
+/* Who, which revision, how old: facts, each one unit, wrapping only between them. */
+/* type: caption */
+.orrery-viewframe__meta {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 var(--space-1);
+  margin: 0;
+  color: var(--ink-secondary);
+}
+.orrery-viewframe__fact {
+  white-space: nowrap;
+}
+/* What the person should know before reading the view: it is a draft, it is not the current
+   revision. A sentence on the sunken ground, never a status tone: a draft is not a state of
+   a run, and nothing here is waiting on anyone. */
+/* type: caption */
+.orrery-viewframe__notice {
+  flex: none;
+  margin: 0;
+  padding: var(--space-1-5) var(--space-4);
+  background: var(--surface-sunken);
+  color: var(--ink-secondary);
+  border-bottom: var(--stroke-hairline) solid var(--border-hairline);
+}
+.orrery-viewframe__body {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  padding: var(--space-4);
+}
+
+/* Children top to bottom. */
+.orrery-viewstack {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4);
+  min-width: 0;
+}
+/* Children in up to four columns that collapse by the grid's own width. `--viewgrid-columns`
+   is the most there may be; a column is never narrower than `view-col-min`, so `auto-fit`
+   drops one whenever the next would be, and the `min(100%, …)` keeps the last column inside
+   a grid narrower than one minimum. No media query: a view sits in panes of any width. */
+.orrery-viewgrid {
+  --viewgrid-columns: 1;
+  display: grid;
+  grid-template-columns: repeat(
+    auto-fit,
+    minmax(
+      min(
+        100%,
+        max(
+          var(--view-col-min),
+          calc((100% - (var(--viewgrid-columns) - 1) * var(--space-4)) / var(--viewgrid-columns))
+        )
+      ),
+      1fr
+    )
+  );
+  gap: var(--space-4);
+  align-items: start;
+  min-width: 0;
+}
+.orrery-viewgrid--2 {
+  --viewgrid-columns: 2;
+}
+.orrery-viewgrid--3 {
+  --viewgrid-columns: 3;
+}
+.orrery-viewgrid--4 {
+  --viewgrid-columns: 4;
+}
+.orrery-viewgrid > * {
+  min-width: 0;
+}
+/* A titled region of a view. A hairline box on the pane's own ground, not a card: a card's
+   rail and raised ground say an interruption arrived, and a section is at rest. */
+.orrery-viewsection {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+  min-width: 0;
+  padding: var(--space-3) var(--space-4) var(--space-4);
+  border: var(--stroke-hairline) solid var(--border-hairline);
+  border-radius: var(--radius-md);
+}
+/* type: heading */
+.orrery-viewsection__title {
+  margin: 0;
+  font-weight: 600;
+}
+.orrery-viewsection__body {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+  min-width: 0;
+}
+
+/* Prose an agent wrote. Sans, because it is prose (rule 8); quiet, and led by a fixed line
+   saying whose words they are, because everything else in a view is Orrery's data and this is
+   not. Never a status tone, never accent, never danger: a note cannot look like a state, a
+   control or a warning. The rule down its side is a hairline, not a rail, for the same
+   reason. Its text breaks anywhere rather than holding a column open. */
+.orrery-note {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-0-5);
+  min-width: 0;
+  max-width: var(--measure-prose);
+  margin: 0;
+  padding-left: var(--space-3);
+  border-left: var(--stroke-hairline) solid var(--border-control);
+}
+/* type: caption */
+.orrery-note__by {
+  color: var(--ink-tertiary);
+}
+/* type: label */
+.orrery-note__text {
+  margin: 0;
+  color: var(--ink-secondary);
+  white-space: pre-line;
+  overflow-wrap: anywhere;
+}
+
+/* One count and its noun: "3 inputs", "2 of 8 sessions". The figure is the one thing in a
+   view set large; its noun follows on the same line and never leaves it (rule 15). Ink, not a
+   status colour: a count is not a state. */
+.orrery-stat {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+  min-width: 0;
+  padding: var(--space-3) var(--space-4);
+  border: var(--stroke-hairline) solid var(--border-hairline);
+  border-radius: var(--radius-md);
+}
+/* type: caption */
+.orrery-stat__label {
+  color: var(--ink-secondary);
+}
+.orrery-stat__value {
+  display: flex;
+  align-items: baseline;
+  white-space: nowrap;
+}
+/* type: title */
+.orrery-stat__figure {
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+/* type: label */
+.orrery-stat__noun {
+  color: var(--ink-secondary);
+  font-variant-numeric: tabular-nums;
+}
+/* A value the daemon did not give: a dash where the figure would be, and the words for it. */
+.orrery-stat--unknown .orrery-stat__figure {
+  color: var(--ink-tertiary);
+}
+
+/* Runs per status. The list is the content: each status present as its chip (glyph and word)
+   and its count. The bar above it is the same counts as proportions and is decoration, hidden
+   from a screen reader, which reads the list. The gap between two segments is the ground
+   showing through, so two neighbours of similar value still read as two in greyscale. */
+.orrery-statuscounts {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  min-width: 0;
+  padding: var(--space-3) var(--space-4);
+  border: var(--stroke-hairline) solid var(--border-hairline);
+  border-radius: var(--radius-md);
+}
+/* type: caption */
+.orrery-statuscounts__label {
+  color: var(--ink-secondary);
+}
+.orrery-statuscounts__bar {
+  display: flex;
+  gap: var(--space-0-5);
+  height: var(--mark-bar);
+  border-radius: var(--radius-full);
+  overflow: hidden;
+}
+.orrery-statuscounts__bar--empty {
+  background: var(--data-track);
+}
+/* Each segment grows by its count (`flex-grow`, set by the component) and keeps a floor, so
+   one run among a thousand is still a mark. Its colour is the status's own token. */
+.orrery-statuscounts__segment {
+  flex: 1 1 0;
+  min-width: var(--mark-sm);
+}
+.orrery-statuscounts__list {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-1) var(--space-3);
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.orrery-statuscounts__item {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1-5);
+  white-space: nowrap;
+}
+/* type: mono-id */
+.orrery-statuscounts__count {
+  font-family: var(--font-mono);
+  font-variant-numeric: tabular-nums;
+}
+/* type: caption */
+.orrery-statuscounts__none {
+  margin: 0;
+  color: var(--ink-secondary);
+}
+
+/* Labelled rows with one quiet bar each and the value printed. One grid for the whole list,
+   so every row's label, bar and value share three columns (`subgrid`): the bars start at one
+   edge and are comparable, and the value column is as wide as its longest count. A row is
+   `--row-h` and one line; a label that does not fit is cut at its end with the whole in its
+   `title`. The bar is decoration: the value beside it is the text. */
+.orrery-barlist {
+  display: grid;
+  grid-template-columns: minmax(0, 2fr) minmax(0, 3fr) max-content;
+  column-gap: var(--space-3);
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.orrery-barlist__row {
+  display: grid;
+  grid-template-columns: subgrid;
+  grid-column: 1 / -1;
+  align-items: center;
+  height: var(--row-h);
+  border-bottom: var(--stroke-hairline) solid var(--border-hairline);
+  white-space: nowrap;
+}
+/* type: label */
+.orrery-barlist__label {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+/* A label that is Orrery's string, a workflow id or a status: mono (rule 8). */
+/* type: mono-body */
+.orrery-barlist__label--machine {
+  font-family: var(--font-mono);
+}
+.orrery-barlist__track {
+  height: var(--mark-bar);
+  border-radius: var(--radius-full);
+  background: var(--data-track);
+  overflow: hidden;
+}
+/* `--share` is the row's value as a percentage of the longest row's, set by the component. */
+.orrery-barlist__fill {
+  display: block;
+  width: var(--share, 0%);
+  height: 100%;
+  border-radius: var(--radius-full);
+  background: var(--data-bar);
+}
+/* type: caption */
+.orrery-barlist__value {
+  text-align: right;
+  color: var(--ink-secondary);
+  font-variant-numeric: tabular-nums;
+}
+/* type: caption */
+.orrery-barlist__none {
+  margin: 0;
+  color: var(--ink-secondary);
+}
+
+/* Rows and typed columns: a real table, in a region that scrolls both ways under a header
+   that stays. Rows are `--row-h` and one line (rule 9), so the table is as wide as its
+   columns need and the region scrolls sideways rather than wrapping a cell. The region takes
+   focus, so the keyboard can scroll it; the ring is the system's.
+
+   `border-collapse: separate`, because a collapsed table's borders belong to the table and
+   not the cell, and a sticky header cell would leave its rule behind when the rows scroll. */
+.orrery-datatable {
+  min-width: 0;
+  max-height: var(--data-table-max-height);
+  overflow: auto;
+  border: var(--stroke-hairline) solid var(--border-hairline);
+  border-radius: var(--radius-md);
+}
+.orrery-datatable__table {
+  width: 100%;
+  border-collapse: separate;
+  border-spacing: 0;
+}
+/* type: caption, at medium */
+.orrery-datatable__head {
+  position: sticky;
+  top: 0;
+  z-index: var(--z-sticky);
+  height: var(--row-h);
+  padding: 0 var(--space-3);
+  background: var(--surface-base);
+  border-bottom: var(--stroke-hairline) solid var(--border-control);
+  color: var(--ink-secondary);
+  font-weight: 500;
+  text-align: left;
+  white-space: nowrap;
+}
+/* type: label */
+.orrery-datatable__cell {
+  height: var(--row-h);
+  padding: 0 var(--space-3);
+  border-bottom: var(--stroke-hairline) solid var(--border-hairline);
+  vertical-align: middle;
+  white-space: nowrap;
+}
+.orrery-datatable__row:last-child > .orrery-datatable__cell {
+  border-bottom: 0;
+}
+.orrery-datatable__row:hover {
+  background: var(--surface-hover);
+}
+/* A column of numbers: set to the right in tabular figures, header and cells alike. */
+.orrery-datatable__head--numeric,
+.orrery-datatable__cell--numeric {
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+/* What a cell holds (`DataCellView`), in a table and wherever else a view draws one typed
+   value: a list row, a stat's neighbour.
+
+   Text in a cell is cut at its end, never in the middle, with the whole in `title` (rule 8).
+   A cell cannot clip its own text in an automatic table, so the text is a box of its own with
+   a measure; `ch` here is the half-em this layer's stacks resolve it to. */
+.orrery-datacell__clip {
+  display: inline-block;
+  max-width: 40ch;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  vertical-align: bottom;
+}
+/* type: mono-body */
+.orrery-datacell__machine {
+  font-family: var(--font-mono);
+}
+/* A value the row does not have: a dash, in the quietest ink, and "none" to a screen reader. */
+.orrery-datacell__none {
+  color: var(--ink-tertiary);
+}
+/* An object cell that opens its object. It is a control, so its name is accent (rule 5); the
+   id token after it keeps its own faint ink. */
+.orrery-datacell__open {
+  display: inline-flex;
+  max-width: 100%;
+  color: var(--accent);
+  text-align: left;
+}
+.orrery-datacell__open:hover {
+  color: var(--accent-hover);
+}
+/* The line a table with no rows says instead: the caller's own sentence. */
+/* type: caption */
+.orrery-datatable__empty {
+  margin: 0;
+  padding: var(--space-3);
+  color: var(--ink-secondary);
+}
