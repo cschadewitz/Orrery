@@ -426,6 +426,17 @@ describe("watches, wake-up turns and notify_user (#1895)", () => {
     expect(await s.watchTurns()).toEqual([]);
   });
 
+  it("watches runs on this daemon only: daemon here is this one, a linked daemon is refused (#1899)", async () => {
+    const s = await setup();
+    const [there, here] = await s.turn([
+      { call: "watch_run", arguments: { ...WATCH, daemon: "box" } },
+      { call: "watch_run", arguments: { ...WATCH, daemon: "here" } },
+    ]);
+    expect(there).toMatchObject({ error: { code: "NOT_SUPPORTED" } });
+    expect(here).toMatchObject({ watching: true });
+    expect(Object.keys((await s.journaled()).watches)).toHaveLength(1);
+  });
+
   it("answers a run that already finished without setting a watch", async () => {
     const s = await setup();
     const [answer] = await s.turn([{ call: "watch_run", arguments: { runId: "run-old", until: ["finished"] } }]);

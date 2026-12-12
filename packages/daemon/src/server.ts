@@ -1063,7 +1063,19 @@ export async function startDaemon(opts: DaemonOptions): Promise<DaemonHandle> {
           ownerInForce: (actor) => coordinatorOwnerInForce(actor),
           grantKey: (actor) => coordinatorGrantKey(actor),
           watches: () => svc.watches !== false && opts.source !== undefined,
-          ...(linked ? { linkedDaemons: () => linked.list() } : {}),
+          ...(linked
+            ? {
+                // Each link as the asking principal may use it: only their own (#1899, ADR 0014).
+                linkedDaemons: (actor) => linked.list(actor.principalId),
+                // Routing (#1899): each routed call on a verified connection of its own, for the
+                // thread's owner, who must have enrolled the link.
+                linked: {
+                  ids: () => linked.ids(),
+                  enrolledBy: (id) => linked.enrolledBy(id),
+                  session: (id, owner, use) => linked.session(id, owner, use),
+                },
+              }
+            : {}),
         }),
         ...(opts.source ? { watchSource: opts.source } : {}),
         ...(svc.watches !== undefined ? { watches: svc.watches } : {}),
