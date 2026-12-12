@@ -14,8 +14,15 @@
  * - `proposer`: every other caller: a credential without `ui.manage`, or any call through the
  *   coordinator's gateway, whatever its narrowed principal holds. What it saves is recorded as an
  *   agent's, and the view service refuses it everything but a save.
+ *
+ * And the route a proposer's call arrived by (#1973), again from the binding alone:
+ * - `credential`: over HTTP or a socket, on a credential that may not manage.
+ * - `coordinator`: through the daemon's own coordinator gateway, with the thread whose hosted
+ *   session made the call (`RequestMeta.coordinator`, which only the gateway sets). This is the
+ *   one way a view comes to belong to a thread.
  */
 import type { MutationActor } from "@orrery/core";
+import type { UiViewRoute } from "@orrery/protocol";
 import { authRequired } from "../auth/errors.js";
 import { principalOf } from "../auth/guard.js";
 import { holds } from "../auth/principal.js";
@@ -28,6 +35,11 @@ export interface UiCaller {
   /** The principal a view must belong to, and the credential the call was authenticated with. */
   readonly actor: MutationActor;
   readonly authority: UiAuthority;
+  /**
+   * For a proposer: the route the daemon verified, and for the coordinator's gateway the thread.
+   * An owner's call has none. Recorded with the revision as `author.via`.
+   */
+  readonly via?: { readonly route: UiViewRoute; readonly threadId?: string };
 }
 
 /** The caller behind an invocation. Throws `AUTH_REQUIRED` when the guard bound no principal. */
@@ -43,5 +55,13 @@ export function uiCaller(invocation: MethodContext): UiCaller {
       ...(principal.credentialId ? { credentialId: principal.credentialId } : {}),
     },
     authority: owner ? "owner" : "proposer",
+    ...(owner
+      ? {}
+      : {
+          via:
+            meta.transport === "coordinator"
+              ? { route: "coordinator", ...(meta.coordinator ? { threadId: meta.coordinator.threadId } : {}) }
+              : { route: "credential" },
+        }),
   };
 }

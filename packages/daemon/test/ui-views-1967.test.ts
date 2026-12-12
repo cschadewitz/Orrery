@@ -414,6 +414,8 @@ describe("an owner's views", () => {
       kind: "agent",
       principal: "casey",
       credentialId: credentialOf(tokens.proposer),
+      // From 2.144 the route the daemon verified is recorded too (#1973).
+      via: { route: "credential" },
     });
     const current = await get(tokens.owner, viewId);
     expect(current.revision).toMatchObject({

@@ -971,7 +971,7 @@ export async function startDaemon(opts: DaemonOptions): Promise<DaemonHandle> {
         journal: svc.journal,
         config: svc.config,
         gateway: new CoordinatorGateway({
-          invoke: (actor, method, params) => coordinatorInvoke(actor, method, params),
+          invoke: (actor, method, params, origin) => coordinatorInvoke(actor, method, params, origin),
           current: (actor, method) => coordinatorCurrent(actor, method),
           approvals: () => svc.config()?.approvals,
           mandates: () => svc.config()?.mandates,
@@ -1474,7 +1474,7 @@ export async function startDaemon(opts: DaemonOptions): Promise<DaemonHandle> {
       const latest = auth.credentials.current(actor.credentialId);
       return latest.ok && latest.principal.id === actor.principalId && holds(latest.principal, permission);
     };
-    coordinatorInvoke = async (actor, name, params) => {
+    coordinatorInvoke = async (actor, name, params, origin) => {
       // Only a person's credential: a loopback daemon has no operator reads to offer anyway.
       if (auth.mode !== "token" || !actor.credentialId)
         throw new OrreryError("NOT_SUPPORTED", "the coordinator's tools need token authentication");
@@ -1482,7 +1482,11 @@ export async function startDaemon(opts: DaemonOptions): Promise<DaemonHandle> {
       if (!latest.ok) throw authInvalid();
       if (latest.principal.id !== actor.principalId) throw authForbidden();
       const narrowed = coordinatorNarrowed(latest.principal);
-      const meta: RequestMeta = { transport: "coordinator" };
+      // The thread comes from the service's own session binding, never from `params`.
+      const meta: RequestMeta = {
+        transport: "coordinator",
+        ...(origin ? { coordinator: { threadId: origin.threadId } } : {}),
+      };
       const method = Object.hasOwn(methods, name) ? methods[name] : undefined;
       authorizer.checkOperation(narrowed, name, method !== undefined, meta);
       if (!method) throw new OrreryError("NOT_SUPPORTED", `this daemon does not answer ${name}`);

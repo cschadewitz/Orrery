@@ -159,6 +159,7 @@ import { judgeCommand } from "./judge.js";
 import { planCommand } from "./plan.js";
 import { MEMORY_HELP, MEMORY_USAGE, memoryCommand } from "./memory.js";
 import { COORDINATOR_HELP, COORDINATOR_USAGE, coordinatorCommand } from "./coordinator.js";
+import { UI_HELP, UI_USAGE, uiCommand } from "./ui.js";
 import { requireTemplatePack, selectionOverrides } from "./selection.js";
 
 import { readOrreryVersion } from "../version.js";
@@ -661,6 +662,12 @@ export const commands: Record<string, Command> = {
     usage: COORDINATOR_USAGE,
     run: (ctx) =>
       coordinatorCommand(ctx, typeof ctx.flags.endpoint === "string" ? ctx.flags.endpoint : daemonAddress(ctx)),
+  },
+
+  ui: {
+    help: UI_HELP,
+    usage: UI_USAGE,
+    run: (ctx) => uiCommand(ctx, daemonAddress(ctx)),
   },
 
   plan: {

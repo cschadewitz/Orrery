@@ -1,6 +1,6 @@
 /**
- * Agent-designed UI over the daemon (protocol 2.140 to 2.143, #1965, #1967, #1968 and #1972;
- * incubating flag `agent-ui`, ADR 0016).
+ * Agent-designed UI over the daemon (protocol 2.140 to 2.144, #1965, #1967, #1968, #1972 and
+ * #1973; incubating flag `agent-ui`, ADR 0016).
  *
  * What a view may be made of (2.140, `ui.read`):
  * - `ui.catalog`: both catalogs as JSON Schema (the component kinds with their props, the data
@@ -47,6 +47,17 @@
  *   each "addressed in revision n" and resolves nothing: the person resolves a comment, or leaves
  *   it open.
  *
+ * An agent's tools (2.144, #1973), no new method:
+ * - The shared tool registry (operator-tools.ts) offers `get_ui_catalog`, `validate_ui_view`,
+ *   `list_ui_views`, `get_ui_view` and `propose_ui_view` over the methods above. A proposal is
+ *   `ui.views.save`, exactly as any caller sends it. What makes it an agent's is the credential
+ *   the call came through: a tool surface proposes on a proposer's credential (`ui.read` and
+ *   `ui.propose`, no `ui.manage`), and the daemon records the author from that.
+ * - The daemon records the route it verified with an agent's revision (`author.via.route`, one of
+ *   `UI_VIEW_ROUTES`), and the coordinator thread only when its own gateway made the call for
+ *   that thread's session. The view then says which thread it belongs to (`threadId`), and
+ *   `ui.views.list` filters by it. No request field names a route, a thread or an approval.
+ *
  * The methods are in `hello.methods` only while the flag is on: with it off they answer as an
  * unknown method does, so an older client and a newer daemon with the flag off see nothing new.
  * A `--read-only` daemon lists the reads only.
@@ -81,6 +92,7 @@ import {
   UI_SPEC_VERSION,
   UI_WINDOWS,
   UiIdSchema,
+  UiRefIdSchema,
   uiText,
 } from "./agent-ui-limits.js";
 import { UiSpecIssueSchema } from "./agent-ui-spec.js";
@@ -436,6 +448,21 @@ const RevisionNumber = z.number().int().positive();
  */
 export const UiFeedbackIdSchema = z.string().regex(/^vev_[0-9A-HJKMNP-TV-Z]{26}$/, "not a feedback id");
 
+/**
+ * The routes a daemon records an agent's revision by (2.144), each read from the call it
+ * verified and never from a request:
+ * - `credential`: a call over HTTP or a socket on a credential that may propose and not manage
+ *   (an outside agent's, the MCP operator adapter's). The daemon knows the credential, which the
+ *   author's `credentialId` names; it does not know which program held it, and says no more.
+ * - `coordinator`: the daemon's own coordinator gateway, for one thread's hosted session. Only
+ *   this route carries a `threadId`.
+ *
+ * `author.via` is output only. A reader takes any route word (`UiViewAuthorSchema`), so a later
+ * route does not break it.
+ */
+export const UI_VIEW_ROUTES = ["credential", "coordinator"] as const;
+export type UiViewRoute = (typeof UI_VIEW_ROUTES)[number];
+
 /** One revision without its spec: what a history lists. */
 export const UiViewRevisionInfoSchema = z.object({
   number: RevisionNumber,
@@ -445,7 +472,9 @@ export const UiViewRevisionInfoSchema = z.object({
    * Who saved it, as the daemon recorded it from the call it verified, never from the request:
    * `person` when the credential holds `ui.manage` and the call came from the person's own
    * client, `agent` for every other save (a proposer's credential, the coordinator's gateway).
-   * `credentialId` names the credential the save came through.
+   * `credentialId` names the credential the save came through. From 2.144 an agent's `via` names
+   * the route the daemon verified (`UI_VIEW_ROUTES`) and, for the coordinator's gateway, the
+   * thread whose session made the call. No request sets any of it.
    */
   author: UiViewAuthorSchema,
   at: z.string(),
@@ -482,12 +511,24 @@ export const UiViewSummarySchema = z.object({
    * from a daemon before 2.143; a daemon from 2.143 on always sends it.
    */
   openFeedback: z.number().int().nonnegative().optional(),
+  /**
+   * The coordinator thread the view belongs to (2.144): the thread of the newest revision the
+   * view holds that the daemon's own coordinator gateway saved for a thread's session. Derived
+   * from the verified call alone: a save over HTTP or a socket never sets it, whatever it sends.
+   * Absent for a view no thread proposed.
+   */
+  threadId: z.string().max(256).optional(),
 });
 export type UiViewSummary = z.infer<typeof UiViewSummarySchema>;
 
 export const UiViewsListParamsSchema = z.strictObject({
   status: UiViewStatusSchema.optional(),
   pinned: z.boolean().optional(),
+  /**
+   * Only the views that belong to this coordinator thread (2.144), as the daemon bound them.
+   * A filter over the caller's own views: it selects, and widens nothing.
+   */
+  threadId: UiRefIdSchema.optional(),
 });
 export type UiViewsListParams = z.infer<typeof UiViewsListParamsSchema>;
 
@@ -566,6 +607,38 @@ export const UiViewsSaveParamsSchema = z
     message: "only a new revision of a view addresses comments; a new view has none",
   });
 export type UiViewsSaveParams = z.infer<typeof UiViewsSaveParamsSchema>;
+
+/**
+ * What `propose_ui_view` takes (2.144, #1973): `ui.views.save` as a model may call it, field for
+ * field. Nothing in it says who is proposing, by what route or from which thread, and no host
+ * adds any of that to the call: the daemon records a proposal as agent-authored because the
+ * call it verified holds no `ui.manage`, and the thread only when its own gateway bound one.
+ */
+export const UiProposeViewParamsSchema = z
+  .strictObject({
+    /** The view to revise, with `expectedRevision`; neither, to propose a new view (a draft). */
+    viewId: UiViewIdSchema.optional(),
+    /** The view's latest revision as the proposer read it. */
+    expectedRevision: RevisionNumber.optional(),
+    /** The view spec. Validate it first with `validate_ui_view`. */
+    spec: z.unknown(),
+    /** What this revision changes, in a few plain words. */
+    note: UiViewNoteParamSchema.optional(),
+    /** Ids of open comments on the view that this revision addresses. */
+    addresses: z
+      .array(UiFeedbackIdSchema)
+      .min(1)
+      .max(UI_VIEW_QUOTAS.addresses)
+      .refine((ids) => new Set(ids).size === ids.length, { message: "a revision addresses a comment once" })
+      .optional(),
+  })
+  .refine((params) => (params.viewId === undefined) === (params.expectedRevision === undefined), {
+    message: "give viewId and expectedRevision together to add a revision, or neither to create a view",
+  })
+  .refine((params) => params.addresses === undefined || params.viewId !== undefined, {
+    message: "only a new revision of a view addresses comments; a new view has none",
+  });
+export type UiProposeViewParams = z.infer<typeof UiProposeViewParamsSchema>;
 
 export const UiViewsSaveResultSchema = z.object({
   /** The view after the save; `status` says whether it is still a draft. */

@@ -15,16 +15,25 @@ import {
   type OperatorDiscovery,
   type OperatorToolDefinition,
   type OperatorToolFlag,
+  uiProposalOffered,
 } from "@orrery/protocol";
 import { MCP_OPERATIONS, type AuthenticatedOperatorBackend, type McpOperation, type McpInput } from "./contracts.js";
 
 /**
  * A tool is offered only when the daemon advertises its method to this credential, and, for a
  * page tool, lists every collection it reads.
+ *
+ * `propose_ui_view` needs more (#1973; ADR 0016, "Authority"): the credential must be a
+ * proposer's, one that may save a view and may not manage one. The daemon records who wrote a
+ * revision from the credential the call came through, so a proposal made on the person's own
+ * credential would be recorded as the person's. This adapter sends nothing that says otherwise
+ * and is not trusted to, so with such a credential it offers no proposal at all: issue the agent
+ * one with `ui.read` and `ui.propose` only.
  */
 const allowed = (tool: OperatorToolDefinition, discovery: OperatorDiscovery) =>
   discoveredOperations(discovery).includes(tool.method) &&
-  toolCollections(tool).every((collection) => discovery.collections.includes(collection));
+  toolCollections(tool).every((collection) => discovery.collections.includes(collection)) &&
+  (tool.operation !== "uiPropose" || uiProposalOffered(discoveredOperations(discovery)));
 
 export interface OperatorServerOptions {
   /** Whether an incubating flag is on; `featureEnabled` in this process by default. */

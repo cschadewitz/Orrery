@@ -716,8 +716,18 @@ export type ProtocolVersion = z.infer<typeof ProtocolVersionSchema>;
  * in `ui.views.get`, and optional `openFeedback` on a view summary. New refusal reasons
  * `feedback-missing` and `node-missing` under the existing code `UI_VIEW_INVALID`. A 2.142 client
  * calls none of the methods and strips the fields.
+ *
+ * 2.144 (#1973) lets an agent's tool surface propose a view. No new method and no new param on
+ * a save: the shared operator tool registry (#1912) gains five tools over the existing `ui.*`
+ * methods, and `propose_ui_view` is `ui.views.save` as any caller sends it, offered only to a
+ * credential that may propose and not manage. Output only: an agent author's `via` now carries
+ * the `route` the daemon verified (`credential`, or `coordinator` with the thread its own
+ * gateway bound), and a view summary an optional `threadId` (the thread its newest gateway-saved
+ * revision came from). One optional input: a `threadId` filter on `ui.views.list`. A 2.143
+ * client sends no filter and strips the fields; a 2.143 daemon refuses the filter as a key it
+ * does not know.
  */
-export const PROTOCOL_VERSION: ProtocolVersion = { major: 2, minor: 143 };
+export const PROTOCOL_VERSION: ProtocolVersion = { major: 2, minor: 144 };
 
 /**
  * The previous major this build still speaks, as its last minor, or `undefined` when there is

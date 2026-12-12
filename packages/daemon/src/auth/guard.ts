@@ -111,6 +111,13 @@ export interface RequestMeta {
    * into the events the call writes, and on every audit record of the call.
    */
   via?: CoordinatorVia | undefined;
+  /**
+   * For `coordinator` only: the thread whose hosted session made the call, as the coordinator's
+   * own service knows it (#1973). Set by the daemon's gateway from its session binding and by
+   * nothing a request carries, so a method may treat it as verified: an HTTP or socket call
+   * never has one.
+   */
+  coordinator?: { threadId: string } | undefined;
 }
 
 interface Binding {

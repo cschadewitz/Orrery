@@ -58,6 +58,13 @@ const RefId = z
   .max(256)
   .regex(/^[^\s\p{Cc}]+$/u, "an id has no whitespace or control characters");
 
+/**
+ * The route an agent's event arrived by (`credential`, `coordinator`): one lower-case word the
+ * daemon writes from the call it verified, never one a request states. Open here, so a journal
+ * written by a build that knows another route still replays.
+ */
+export const UiViewRouteSchema = z.string().regex(/^[a-z][a-z0-9-]{0,39}$/, "not a route");
+
 /** `sha256:` and 64 lower-case hex digits: what a spec's canonical JSON hashed to. */
 export const UiSpecDigestSchema = z.string().regex(/^sha256:[0-9a-f]{64}$/, "not a sha256 digest");
 
@@ -86,8 +93,9 @@ export const UiSpecTextSchema = z.string().min(2).max(UI_VIEW_LIMITS.specBytes);
  * - `person`: the owner's own call: a credential that holds the owner's view authority, on the
  *   person's own client, as `principal`.
  * - `agent`: a call that may only propose (a proposal-only credential, or the coordinator's
- *   gateway), running as `principal`. `via` names the conversation and the approved action it
- *   came through, when the daemon's own gateway bound one.
+ *   gateway), running as `principal`. `via` is the daemon's record of the route it verified
+ *   and, when its own gateway bound one, the conversation and the approved action the call came
+ *   through. No request states it; it describes the record and grants nothing.
  * - `system`: the daemon itself (a draft nobody kept, removed when it expired).
  *
  * `credentialId` is the public id of the credential the call was authenticated with (the id the
@@ -103,7 +111,9 @@ export const UiViewAuthorSchema = z.discriminatedUnion("kind", [
     kind: z.literal("agent"),
     principal: RefId,
     credentialId: RefId.optional(),
-    via: z.object({ threadId: RefId.optional(), actionId: RefId.optional() }).optional(),
+    via: z
+      .object({ route: UiViewRouteSchema.optional(), threadId: RefId.optional(), actionId: RefId.optional() })
+      .optional(),
   }),
   z.object({ kind: z.literal("system") }),
 ]);

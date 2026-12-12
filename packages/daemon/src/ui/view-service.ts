@@ -19,6 +19,10 @@
  *   with the credential it came through. No params say either. The guard refuses a proposer
  *   every method but the reads and `save`; this service refuses again, so a lifecycle change is
  *   never written for a caller without owner authority.
+ * - **A view's thread comes from the verified call too** (#1973, protocol 2.144). An agent's
+ *   revision carries the route the daemon verified, and the coordinator thread only when the
+ *   daemon's own gateway made the call for that thread's session. `threadId` on a summary and
+ *   the `ui.views.list` filter read that and nothing a request said.
  * - **Bounded.** 100 views and 20 drafts an owner, 50 revisions a view (the journal drops the
  *   oldest that is neither current nor latest), and a draft nobody kept is removed 14 days after
  *   it last changed.
@@ -144,13 +148,14 @@ const credentialOf = ({ actor }: UiCaller) => (actor.credentialId ? { credential
 
 /**
  * The author of a save, from the verified caller: the person with owner authority, an agent
- * without it. The credential the call came through is recorded either way.
+ * without it. The credential the call came through is recorded either way, and for an agent the
+ * route the daemon verified (#1973), with the thread only when its own gateway bound one.
  */
 function authorOf(caller: UiCaller): Extract<UiViewAuthor, { kind: "person" | "agent" }> {
   const principal = caller.actor.principalId;
   return caller.authority === "owner"
     ? { kind: "person", principal, ...credentialOf(caller) }
-    : { kind: "agent", principal, ...credentialOf(caller) };
+    : { kind: "agent", principal, ...credentialOf(caller), ...(caller.via ? { via: { ...caller.via } } : {}) };
 }
 
 /**
@@ -229,6 +234,7 @@ export class UiViewService {
       .filter((state) => state.view.owner === owner)
       .filter((state) => params.status === undefined || state.view.status === params.status)
       .filter((state) => params.pinned === undefined || state.view.pinned === params.pinned)
+      .filter((state) => params.threadId === undefined || threadOf(state.view) === params.threadId)
       .map((state) => this.summary(state))
       .sort((a, b) => (a.updatedAt < b.updatedAt ? 1 : a.updatedAt > b.updatedAt ? -1 : a.id < b.id ? -1 : 1));
     return {
@@ -681,6 +687,7 @@ export class UiViewService {
       updatedAt: view.updatedAt,
       ...(view.status === "draft" ? { expiresAt: new Date(this.expiry(view)).toISOString() } : {}),
       openFeedback: openUiViewFeedback(view).length,
+      ...(threadOf(view) === undefined ? {} : { threadId: threadOf(view)! }),
     };
   }
 
@@ -690,6 +697,24 @@ export class UiViewService {
       error: error instanceof Error ? error.message : String(error),
     });
   }
+}
+
+/**
+ * The coordinator thread a view belongs to (#1973): the thread of the newest revision it holds
+ * that the daemon's own gateway saved for a thread's session. Read only from what this service
+ * recorded of a verified call (`authorOf`): a revision by any other route binds no thread, and
+ * no request names one. A view no thread proposed has none.
+ *
+ * It says where a proposal came from and selects in a list. It is not a record that anyone
+ * approved anything, and nothing here reads it as one.
+ */
+function threadOf(view: UiView): string | undefined {
+  for (let index = view.revisions.length - 1; index >= 0; index--) {
+    const { author } = view.revisions[index]!;
+    if (author.kind === "agent" && author.via?.route === "coordinator" && author.via.threadId !== undefined)
+      return author.via.threadId;
+  }
+  return undefined;
 }
 
 function info(revision: UiViewRevision): UiViewRevisionInfo {
