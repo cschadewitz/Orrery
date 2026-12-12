@@ -10,7 +10,7 @@
  * never enroll one remote at once, and every later delegation trusts only the record either
  * leaves. Before it writes anything it requires the fence to be still held (`admitted`).
  *
- * `remotes.enroll` takes a purpose (#2011, protocol 2.153). For any purpose but delegation the
+ * `remotes.enroll` takes a purpose (#2011, protocol 2.94). For any purpose but delegation the
  * remote issues the credential, into that purpose's own record and generation file, under the
  * same lock and the same host-key checks; and each row lists those purposes' enrollment states.
  */

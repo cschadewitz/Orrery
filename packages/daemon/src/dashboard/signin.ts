@@ -1,5 +1,5 @@
 /**
- * Approve-in-app sign-in (#2018, protocol 2.156): the daemon's table of browsers waiting for the
+ * Approve-in-app sign-in (#2018, protocol 2.98): the daemon's table of browsers waiting for the
  * owner to approve them.
  *
  * A browser asks (`POST /dashboard/api/signin`) and gets two things: a short code it shows, and

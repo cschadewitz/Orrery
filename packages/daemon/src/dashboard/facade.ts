@@ -773,7 +773,7 @@ export function dashboardMethods(source: DashboardFacadeSource): MethodTable {
   };
 
   // ------------------------------------------------------------------------------------------
-  // Relayed rows (#2012, protocol 2.158): one row read of one member, made by the hub now.
+  // Relayed rows (#2012, protocol 2.96): one row read of one member, made by the hub now.
 
   /** A member's part as `principal` may see it: its grant here, then what of it this caller is told. */
   type Parts = Record<string, DashboardSection<unknown>>;

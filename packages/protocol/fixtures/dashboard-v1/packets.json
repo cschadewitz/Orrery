@@ -15,7 +15,7 @@
     "data": {
       "protocol": {
         "major": 2,
-        "minor": 150
+        "minor": 91
       },
       "mode": "read-only",
       "role": "standalone",
@@ -59,7 +59,7 @@
         "release": "0.0.0-synthetic",
         "protocol": {
           "major": 2,
-          "minor": 150
+          "minor": 91
         },
         "startedAt": "2026-10-04T09:00:00Z",
         "readOnly": false,
@@ -722,7 +722,7 @@
                 "release": "0.0.0-synthetic",
                 "protocol": {
                   "major": 2,
-                  "minor": 154
+                  "minor": 95
                 },
                 "startedAt": "2026-10-04T08:00:00Z",
                 "readOnly": false,
@@ -947,7 +947,7 @@
                 "release": "0.0.0-synthetic",
                 "protocol": {
                   "major": 2,
-                  "minor": 154
+                  "minor": 95
                 },
                 "startedAt": "2026-10-04T08:00:00Z",
                 "readOnly": false,

@@ -1,5 +1,5 @@
 /**
- * The workspace proof (#2011, protocol 2.153): `POST /link/proof`, which a daemon answers without
+ * The workspace proof (#2011, protocol 2.94): `POST /link/proof`, which a daemon answers without
  * a credential so that the holder of one of its credentials can tell, before sending it, that
  * this is the workspace that issued it.
  *

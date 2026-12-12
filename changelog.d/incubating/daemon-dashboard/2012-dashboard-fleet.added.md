@@ -1,5 +1,5 @@
 - **daemon, protocol, core:** a daemon can read other daemons for its dashboard (#2012, protocol
-  2.154), behind the `daemon-dashboard` flag. `dashboard.members` in the configuration names up to
+  2.95), behind the `daemon-dashboard` flag. `dashboard.members` in the configuration names up to
   16 of its `remotes`; such a daemon is a hub and answers `dashboard.fleet`: each member's last
   overview, how fresh it is (`current`, `stale`, `never`, `refused`, `identity-changed`,
   `unsupported`) and a fixed word saying why. Each member is read with the read-only credential

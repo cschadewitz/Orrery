@@ -3,14 +3,14 @@
  * listener that carries it and its address (with the local network listener's certificate
  * fingerprint, #2015), and the daemon's role. It reads the status file
  * `serve --dashboard` keeps beside the credentials and asks the daemon itself with
- * `dashboard.status` (#2017, protocol 2.155) over loopback, under the local client credential; a
+ * `dashboard.status` (#2017, protocol 2.97) over loopback, under the local client credential; a
  * daemon without that method is asked its role with `dashboard.session`. It prints no credential.
  *
  * `orrery dashboard sessions` lists the open browser sessions (`dashboard.sessions.list`) and
  * `orrery dashboard sessions revoke <id>` ends one (`dashboard.sessions.revoke`) without touching
  * the credential it was made from (#2017). A session is named by its public id, never its cookie.
  *
- * Approve-in-app sign-in (#2018, protocol 2.156): `orrery dashboard pending` lists the browsers
+ * Approve-in-app sign-in (#2018, protocol 2.98): `orrery dashboard pending` lists the browsers
  * waiting for approval (`dashboard.signin.pending`), `orrery dashboard approve <code>` approves one
  * (`dashboard.signin.approve`: a fresh read-only credential bound to that browser, whose token
  * nobody sees) and `orrery dashboard deny <code>` refuses one (`dashboard.signin.deny`).
@@ -143,7 +143,7 @@ async function ownerCall(
   params: unknown,
   call: typeof daemonCall,
   alive: (pid: number) => boolean,
-  needs = "protocol 2.155 and the daemon-dashboard flag",
+  needs = "protocol 2.97 and the daemon-dashboard flag",
 ): Promise<unknown> {
   const result = await call(ctx, await runningDaemon(ctx, alive), method, params);
   if (result === undefined)
@@ -152,7 +152,7 @@ async function ownerCall(
 }
 
 /** What approve-in-app sign-in needs of the daemon. */
-const SIGNIN_NEEDS = "protocol 2.156, the daemon-dashboard flag and a daemon that is not --read-only";
+const SIGNIN_NEEDS = "protocol 2.98, the daemon-dashboard flag and a daemon that is not --read-only";
 
 /** `dashboard.signin.pending`, read and checked: the browsers waiting for approval (#2018). */
 export async function pendingSignIns(

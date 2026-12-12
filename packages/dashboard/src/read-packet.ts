@@ -16,12 +16,12 @@
  * no reply larger than the contract's packet. It does not compare `context` with the session; `sameIdentity` does.
  *
  * It reads the kinds the page consumes (`READ_KINDS`): the session, the overview, the four row
- * packets (`runs`, `run`, `attention`, `agents`, protocol 2.151) and a hub's `fleet` (2.154,
+ * packets (`runs`, `run`, `attention`, `agents`, protocol 2.92) and a hub's `fleet` (2.95,
  * #2013). A kind the contract does not name is `unknown-kind`, as there; a kind it names that is
  * not in `READ_KINDS` would be refused as `unsupported` (`unexpected-kind`), so a kind added to
  * the contract is never read by rules written for another. Reading a new kind means adding its
  * rules here and its fixtures to the parity test. A row packet a hub relayed from a member carries
- * `member` (2.158), read here with the contract's rules: its state, its fixed reason word, and
+ * `member` (2.96), read here with the contract's rules: its state, its fixed reason word, and
  * every part `forbidden` or `unavailable` when the member is.
  *
  * A row keeps what a screen may show: status and structure. Artifact references are checked and
@@ -153,7 +153,7 @@ export interface FleetMember {
 export interface FleetData {
   members: FleetMember[];
 }
-/** The member a hub relayed a row read to (`DashboardRelayedMember`, 2.158). */
+/** The member a hub relayed a row read to (`DashboardRelayedMember`, 2.96). */
 export interface RelayedMember {
   id: string;
   state: DashboardRelayState;
@@ -382,7 +382,7 @@ const orUnchanged =
 const overview = orUnchanged(overviewData);
 
 // ---------------------------------------------------------------------------------------------
-// The row packets (#2005, protocol 2.151).
+// The row packets (#2005, protocol 2.92).
 
 /** `read`, then a rule over the whole value that fails at `path` + `at`. */
 const refined =
@@ -529,7 +529,7 @@ const ROWS: { [K in RowKind]: R<RowData[K] | undefined> } = {
 };
 
 // ---------------------------------------------------------------------------------------------
-// A hub's members (#2012, protocol 2.154 and 2.158).
+// A hub's members (#2012, protocol 2.95 and 2.96).
 
 const memberReason = is(...MEMBER_REASONS);
 

@@ -7,12 +7,12 @@
  * its params are read, and the refusal is audited.
  *
  * It is an explicit subset of `@orrery/protocol`'s `DASHBOARD_METHODS`: `dashboard.session` and
- * `dashboard.overview` (#2004, protocol 2.150), and `dashboard.runs`, `dashboard.run`,
- * `dashboard.attention` and `dashboard.agents` (#2005, protocol 2.151, opened to a browser for the
- * screens of #2009), and `dashboard.fleet` (#2012, protocol 2.154, opened to a browser for the
+ * `dashboard.overview` (#2004, protocol 2.91), and `dashboard.runs`, `dashboard.run`,
+ * `dashboard.attention` and `dashboard.agents` (#2005, protocol 2.92, opened to a browser for the
+ * screens of #2009), and `dashboard.fleet` (#2012, protocol 2.95, opened to a browser for the
  * Fleet screen of #2013), the read facade's methods (`facade.ts`). Each is a read made as the
  * session's principal under its own grants and the per-session read limit. The four row reads
- * also take `daemon` from a browser session (protocol 2.158): the hub relays that one read to
+ * also take `daemon` from a browser session (protocol 2.96): the hub relays that one read to
  * that member under the same clamps a bearer caller gets, and a session whose scope on the hub is
  * restricted gets every member `forbidden` without any member being asked (`relayed` in
  * `facade.ts`). It is written out here, not copied from the contract, so adding a method to the protocol does not

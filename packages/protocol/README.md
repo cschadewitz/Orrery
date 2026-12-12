@@ -5,7 +5,7 @@ both ends validate at the boundary and the TypeScript types fall out of them. It
 `@orrery/core` for the domain types and on nothing else — a client that depends only on this
 package cannot reach the engine, the stores or the transports (ADR 0008).
 
-Everything below is exported from the package root. Current main speaks protocol **2.158**
+Everything below is exported from the package root. Current main speaks protocol **2.98**
 (`PROTOCOL_VERSION` in [`version.ts`](src/version.ts), which also holds the history of every
 minor), store epoch `operator-journals-v4`.
 Protocol 2.0 requires coordinated client/daemon upgrade: old closed capability/event
@@ -51,18 +51,17 @@ current handshake version. See [release history](../../CHANGELOG.md).
 | 2.85 | the coordinator's action gate, behind the `coordinator` flag: `coordinator.actions.list` and `coordinator.actions.decide` under `coordinator.use` (deciding also needs the action's own method permission), a coordinator tool that changes anything answering `waiting` with an `actionId`, and the optional `via: { coordinator, action }` on a verified actor and on `RunSummaryView.startedBy` and `cancelledBy` (#1885) |
 | 2.86 | the coordinator's messaging, behind the `coordinator` flag: `operator.liveSession` and `operator.controlSession` over the live session methods, `delivery` on the `runs.controlSession` result, `route` on `agent.session.controlled`, and the `get_agent_session`, `message_agent` and `set_session_control` tools (#1887) |
 | 2.87 | the coordinator's run tools and admit field, behind the `coordinator` flag: `start_workflow`, `submit_request`, `cancel_run`, `continue_run`, the reconcile tools and the coordinator-only `resume_run` (over `runs.resume`) as approved actions; an optional `coordinator: { workspaceId, threadId, actionId }` on `runs.admit`, listed as `coordinator` in `hello.admitFields`; recorded on `run.created` and `RunSummaryView.coordinator` with the daemon's `attribution` (`verified` for its own coordinator's approved action, from `via`, or `caller-reported` for a `runs.admit` caller's statement). The public `operator.admitRun` and `operator.submitRequest` commands (and the MCP tools over them) do not take it (#1893) |
-| 2.150 | the daemon dashboard's read contract, behind the `daemon-dashboard` flag: the packet envelope and section states (`dashboard.ts`), `dashboard.session` and `dashboard.overview` (#2004). Numbered from the block reserved for the dashboard workstream (2.150–2.159, #2002) |
-| 2.151 | the dashboard's row reads, behind the same flag: `dashboard.runs`, `dashboard.run`, `dashboard.attention` and `dashboard.agents`, the `RATE_LIMITED` refusal, and packet schema minor 1 (#2005) |
-| 2.152 | the dashboard's invalidations, behind the same flag: `dashboard.watch` on the socket, the `dashboard.invalidated` notification and the `WATCH_LIMITED` refusal (#2007) |
-| 2.153 | enrollment purposes on the remotes methods, behind the same flag: `purpose` (`delegation` or `dashboard`) and `expiresAt` on `remotes.enroll`, and a `purposes` record on `remotes.list` rows with each other purpose's enrollment state: credential id and expiry, never a token (#2011). No new method. Also the workspace proof, `POST /link/proof`: an uncredentialed request answered with a keyed value, so a daemon sends a credential it holds on another daemon only to the workspace that issued it |
-| 2.154 | the hub's fleet, behind the same flag: `dashboard.fleet` and its `fleet` packet (packet schema minor 2), answered only by a daemon whose configuration lists `dashboard.members`: each member's last overview, how fresh it is (`current`, `stale`, `never`, `refused`, `identity-changed`, `unsupported`, or `forbidden` for a restricted caller) and a fixed word saying why (#2012) |
-| 2.155 | the owner's dashboard methods, behind the same flag: `dashboard.status` and `dashboard.sessions.list` (`config.read`), and `dashboard.sessions.revoke` (`config.write`, absent on `--read-only`): the dashboard's listeners and URLs, its role and members, and the open browser sessions by a public id that is never the cookie. Not a browser session's. Landed after 2.158, so a client reads `hello.methods`, not the minor (#2017) |
-| 2.156 | approve-in-app sign-in, behind the same flag: `dashboard.signin.pending` (`config.read`), `dashboard.signin.deny` (`config.write`, audited) and `dashboard.signin.approve` (`permissions.grant` and `config.write`, every grant it issues and an unrestricted scope, rechecked inside the issuing transaction, under the credentials lock; audited), and the browser's `POST /dashboard/api/signin` and `/dashboard/api/signin/wait` routes. A browser shows a short code; the owner approves it, and the daemon issues a read-only credential bound to that browser's session, never sending a token anywhere. Absent on `--read-only`; not a browser session's. Landed after 2.158, so a client reads `hello.methods`, not the minor (#2018) |
-| 2.157 | reserved in the dashboard's plan: a later write mode |
-| 2.158 | the rest of the hub, behind the same flag: an optional `daemon` on `dashboard.runs`, `dashboard.run`, `dashboard.attention` and `dashboard.agents`, which a hub answers by making that one read of that member, with `member` beside the packet (packet schema minor 3); and `fleet` invalidations with `daemon` on `dashboard.watch` (#2012) |
+| 2.91 | the daemon dashboard's read contract, behind the `daemon-dashboard` flag: the packet envelope and section states (`dashboard.ts`), `dashboard.session` and `dashboard.overview` (#2004). The first of the dashboard block, 2.91–2.98 (#2002): numbered 2.150–2.158 on its feature branch and renumbered when it landed (#2020), above 2.87 and the coordinator's reserved 2.88–2.90 |
+| 2.92 | the dashboard's row reads, behind the same flag: `dashboard.runs`, `dashboard.run`, `dashboard.attention` and `dashboard.agents`, the `RATE_LIMITED` refusal, and packet schema minor 1 (#2005) |
+| 2.93 | the dashboard's invalidations, behind the same flag: `dashboard.watch` on the socket, the `dashboard.invalidated` notification and the `WATCH_LIMITED` refusal (#2007) |
+| 2.94 | enrollment purposes on the remotes methods, behind the same flag: `purpose` (`delegation` or `dashboard`) and `expiresAt` on `remotes.enroll`, and a `purposes` record on `remotes.list` rows with each other purpose's enrollment state: credential id and expiry, never a token (#2011). No new method. Also the workspace proof, `POST /link/proof`: an uncredentialed request answered with a keyed value, so a daemon sends a credential it holds on another daemon only to the workspace that issued it |
+| 2.95 | the hub's fleet, behind the same flag: `dashboard.fleet` and its `fleet` packet (packet schema minor 2), answered only by a daemon whose configuration lists `dashboard.members`: each member's last overview, how fresh it is (`current`, `stale`, `never`, `refused`, `identity-changed`, `unsupported`, or `forbidden` for a restricted caller) and a fixed word saying why (#2012) |
+| 2.96 | the rest of the hub, behind the same flag: an optional `daemon` on `dashboard.runs`, `dashboard.run`, `dashboard.attention` and `dashboard.agents`, which a hub answers by making that one read of that member, with `member` beside the packet (packet schema minor 3); and `fleet` invalidations with `daemon` on `dashboard.watch` (#2012) |
+| 2.97 | the owner's dashboard methods, behind the same flag: `dashboard.status` and `dashboard.sessions.list` (`config.read`), and `dashboard.sessions.revoke` (`config.write`, absent on `--read-only`): the dashboard's listeners and URLs, its role and members, and the open browser sessions by a public id that is never the cookie. Not a browser session's. A client reads `hello.methods`, not the minor (#2017) |
+| 2.98 | approve-in-app sign-in, behind the same flag: `dashboard.signin.pending` (`config.read`), `dashboard.signin.deny` (`config.write`, audited) and `dashboard.signin.approve` (`permissions.grant` and `config.write`, every grant it issues and an unrestricted scope, rechecked inside the issuing transaction, under the credentials lock; audited), and the browser's `POST /dashboard/api/signin` and `/dashboard/api/signin/wait` routes. A browser shows a short code; the owner approves it, and the daemon issues a read-only credential bound to that browser's session, never sending a token anywhere. Absent on `--read-only`; not a browser session's. A client reads `hello.methods`, not the minor (#2018) |
 
 **A minor is not always an order.** 2.83 was numbered while 2.78–2.82 were held for another
-workstream, so a daemon at 2.83 does not by that alone have what those minors add (2.78–2.81 landed after it; ask `hello.admitFields` or `hello.methods`). The 2.30–2.41 block was numbered on a branch held apart
+workstream, so a daemon at 2.83 does not by that alone have what those minors add (2.78–2.81 landed after it; ask `hello.admitFields` or `hello.methods`). Likewise the dashboard block (2.91–2.98) landed while 2.88–2.90 were still held for the coordinator, so a daemon at 2.91 or above does not by that alone have them. The 2.30–2.41 block was numbered on a branch held apart
 from main, which went on to 2.74 without it. A daemon at 2.42–2.74 is main from before the
 landing and has none of that block; a client that gates a block feature on the version asks
 for 2.75.
@@ -139,7 +138,7 @@ The default daemon requires a bearer credential on `/rpc` and `/socket`. HTTP us
 `orrery.bearer.<token>`. Tokens must never be placed in URLs. `/health` remains an
 unauthenticated `{ok:true}` liveness response without resource or identity details.
 
-From 2.153, with the incubating `daemon-dashboard` flag on, a token-mode daemon also answers
+From 2.94, with the incubating `daemon-dashboard` flag on, a token-mode daemon also answers
 `POST /link/proof` (`LINK_PROOF_PATH`) without a credential, on its TCP listener: the workspace
 proof (#2011). The request names a credential's public id (`orrery-link-credential`) and a
 32-byte base64url nonce (`orrery-link-nonce`) in headers and has no body. The answer is
@@ -149,7 +148,7 @@ workspace id, joined by newlines. A daemon that holds a credential on another da
 against the workspace it enrolled before it sends the credential. The answer names no workspace
 and is the same response shape for an id the daemon does not hold. It is answered only to a
 loopback peer (anything else is 403) and at most 60 times a minute across every asker (past
-that, 429 `RATE_LIMITED` with `Retry-After`). With the flag off, and on a daemon before 2.153,
+that, 429 `RATE_LIMITED` with `Retry-After`). With the flag off, and on a daemon before 2.94,
 the path is not found.
 
 Missing credentials produce `AUTH_REQUIRED` (401). Invalid, malformed, expired and revoked
@@ -1759,7 +1758,7 @@ Where they differ from the methods they adapt:
 - **`operator.admission`, `reconcileAdmission`, `continuation` and
   `reconcileContinuation`** take `{ target, operationId }` or `{ target, continuationId }`.
 
-## The dashboard reads (2.150 to 2.158)
+## The dashboard reads (2.91 to 2.98)
 
 Two reads for the daemon dashboard, behind the incubating flag `daemon-dashboard` and only
 on a token-mode daemon with a workspace identity. With the flag off neither is installed, so
@@ -1803,7 +1802,7 @@ Each section of the overview carries its own state, and a missing value is never
 | `ok` | `value` is present |
 | `forbidden` | the caller does not hold the section's grant; the read was not made |
 | `unavailable` | the daemon cannot supply it now: `reason` is `no-source`, `busy` or `failed`, never the error's text. A daemon with no host collector answers this for `host` |
-| `not-measured` | nothing on this daemon measures it. In the contract for later sections; no section or part answers it in 2.151 |
+| `not-measured` | nothing on this daemon measures it. In the contract for later sections; no section or part answers it in 2.92 |
 
 | Section | Grant | Value | Equals the caller's own |
 | --- | --- | --- | --- |
@@ -1825,7 +1824,7 @@ The row schemas the dashboard shares with other read clients (a run row, an atte
 page and text limits, the strict JSON reader) live in
 [`read-projections.ts`](src/read-projections.ts), which imports nothing from Node.
 
-### Rows: runs, one run, attention and agents (2.151)
+### Rows: runs, one run, attention and agents (2.92)
 
 Four more reads behind the same flag, installed under the same conditions. They list what the
 overview counts.
@@ -1904,7 +1903,7 @@ together, counted in memory per daemon process. Past it the answer is the error
 and no read is made; the same call succeeds after `retryAfterMs`. One caller's refusals do not
 touch another caller, or the refused caller's direct reads.
 
-### Invalidations: `dashboard.watch` and `dashboard.invalidated` (2.152)
+### Invalidations: `dashboard.watch` and `dashboard.invalidated` (2.93)
 
 A caller that shows these packets asks to be told when one went stale, so it rereads then and
 not on a timer. Behind the same flag, and only where the daemon can push: on `/socket`, with a
@@ -2010,7 +2009,7 @@ written, when the session or its credential ends; after a `session` event it end
 page rereads and asks again. A fifth stream on one session answers 429 with the `WATCH_LIMITED`
 error and `limit: "session"`.
 
-### A hub's members: `dashboard.fleet` (2.154)
+### A hub's members: `dashboard.fleet` (2.95)
 
 A daemon whose configuration lists `dashboard.members` (ids from its own `remotes:`, at most 16)
 is a hub: `dashboard.session` says `role: "hub"`, and it answers one more read. A standalone
@@ -2049,11 +2048,11 @@ reads the fleet, members are read every 5 seconds; otherwise every 60, with a 5 
 per call and a backoff from 2 to 60 seconds after a failure. `dashboard.fleet` is not among the
 methods a browser session may call.
 
-"While someone watches" is counted, not guessed (2.158): it is while at least one `dashboard.watch`
+"While someone watches" is counted, not guessed (2.96): it is while at least one `dashboard.watch`
 is open on the hub that can hear `fleet` (a credential with an unrestricted scope, on the socket).
 Reading the fleet without watching it does not speed the reads up.
 
-### Reading one member's rows through a hub: `daemon` (2.158)
+### Reading one member's rows through a hub: `daemon` (2.96)
 
 ```
 dashboard.runs       params: { status?; cursor?; limit?; since?; daemon? }
@@ -2082,12 +2081,12 @@ else. The answer is the hub's packet: the hub's `context` for this caller, the m
   show the hub, is `RUN_NOT_FOUND` as on any daemon.
 - **Refused**: `daemon` on a daemon that reads no members, or naming a member this hub does not
   read, is `NOT_SUPPORTED`. A browser session may name a member (#2013), under the same clamps. A
-  daemon before 2.158 refuses the unknown param.
+  daemon before 2.96 refuses the unknown param.
 - It counts against the caller's 120 `dashboard.*` reads a minute, and a hub makes at most 4
   relayed reads at once (more answer `unavailable`/`busy`). Writes are never relayed, and a hub
   never relays to another hub's members.
 
-### The owner's methods: status and browser sessions (2.155)
+### The owner's methods: status and browser sessions (2.97)
 
 ```
 dashboard.status          params: {}
@@ -2125,10 +2124,10 @@ its credential holds. They answer no packet, so they are not in `DASHBOARD_METHO
   the SHA-256 fingerprint of the certificate it serves. A hub lists each member's state and fixed
   reason, as `dashboard.fleet` says them, and nothing it read of them.
 
-They landed after 2.158 (the minor was reserved for them), so a 2.158 daemon may lack them: a
-client reads `hello.methods`. A daemon with the flag off lists none of them.
+A client reads `hello.methods` for them, not the minor. A daemon with the flag off lists none of
+them.
 
-### Approve-in-app sign-in (2.156)
+### Approve-in-app sign-in (2.98)
 
 ```
 POST /dashboard/api/signin       body: {}           answer: { code: "ABCD-EFGH"; expiresAt; pollMs }   + pre-session cookie
@@ -2186,7 +2185,7 @@ the session is.
   of the three methods is one a browser session may call, whatever its credential holds.
   `DASHBOARD_SIGNIN_METHODS` in [`dashboard-signin.ts`](src/dashboard-signin.ts).
 
-They landed after 2.158, like 2.155: a client reads `hello.methods`, not the minor.
+As with 2.97, a client reads `hello.methods`, not the minor.
 
 ## Template authoring — `templates.*`
 

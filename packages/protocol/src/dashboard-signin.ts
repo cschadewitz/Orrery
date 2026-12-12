@@ -1,5 +1,5 @@
 /**
- * Approve-in-app sign-in for the daemon dashboard (#2018, protocol 2.156, tracking #2002): a
+ * Approve-in-app sign-in for the daemon dashboard (#2018, protocol 2.98, tracking #2002): a
  * browser asks to sign in without a credential, shows a short code, and the daemon's owner
  * approves (or denies) that code from a terminal or the app.
  *
@@ -17,9 +17,9 @@
  *
  * - `dashboard.signin.pending` (`config.read`): the waiting requests, each with its code, the
  *   listener it arrived on, the client address the listener saw, and when it ends.
- * - `dashboard.signin.approve` (`config.write`, audited): issues a fresh credential from a
- *   read-only preset (`dashboard` by default, or `viewer`) for a principal that names the
- *   browser, and binds it to the waiting browser. No answer carries the token; the daemon
+ * - `dashboard.signin.approve` (`permissions.grant` and `config.write`, audited): issues a fresh
+ *   credential from a read-only preset (`dashboard` by default, or `viewer`) for a principal that
+ *   names the browser, and binds it to the waiting browser. No answer carries the token; the daemon
  *   discards it as it issues it, and the audit record names the credential id only. The credential
  *   is listed by `orrery auth list`, expires, and revoking it ends the session.
  * - `dashboard.signin.deny` (`config.write`, audited): ends a waiting request.
@@ -39,7 +39,7 @@ export const DASHBOARD_SIGNIN_PENDING_METHOD = "dashboard.signin.pending";
 export const DASHBOARD_SIGNIN_APPROVE_METHOD = "dashboard.signin.approve";
 export const DASHBOARD_SIGNIN_DENY_METHOD = "dashboard.signin.deny";
 
-/** The owner's sign-in methods (2.156). Not packet reads, and never a browser session's. */
+/** The owner's sign-in methods (2.98). Not packet reads, and never a browser session's. */
 export const DASHBOARD_SIGNIN_METHODS = [
   DASHBOARD_SIGNIN_PENDING_METHOD,
   DASHBOARD_SIGNIN_APPROVE_METHOD,

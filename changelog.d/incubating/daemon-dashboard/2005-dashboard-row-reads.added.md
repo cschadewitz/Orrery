@@ -1,5 +1,5 @@
 - **protocol, daemon:** The daemon dashboard lists what its overview counts (#2005, protocol
-  2.151), behind the `daemon-dashboard` flag. `dashboard.runs` pages runs with a status filter,
+  2.92), behind the `daemon-dashboard` flag. `dashboard.runs` pages runs with a status filter,
   `dashboard.run` answers one run with its step attempts and open asks, `dashboard.attention`
   pages open gates and permission asks and then failed runs, and `dashboard.agents` lists agents
   with their health, session use and the steps in progress on them. Every row is one the caller's

@@ -1,6 +1,6 @@
 # Daemon dashboard approve-in-app sign-in v1: shared fixtures
 
-The fixtures for approve-in-app sign-in (#2018, protocol 2.156, tracking #2002): the owner's
+The fixtures for approve-in-app sign-in (#2018, protocol 2.98, tracking #2002): the owner's
 `dashboard.signin.pending`, `dashboard.signin.approve` and `dashboard.signin.deny`, and the
 browser's `POST /dashboard/api/signin` (`start`) and `POST /dashboard/api/signin/wait` (`wait`).
 The contract in code is [`src/dashboard-signin.ts`](../../src/dashboard-signin.ts);

@@ -229,7 +229,11 @@ function enrollmentSchemaFor(purpose: EnrollmentPurpose): z.ZodType<Enrollment> 
  * The enrollment record for `purpose`: `<id>.json` for delegation, `<id>.<purpose>.json` for any
  * other. The delegation record's lock (`.lock`) is the remote's one enrollment lock.
  */
-export function enrollmentFile(configDir: string, remoteId: string, purpose: EnrollmentPurpose = DEFAULT_PURPOSE): string {
+export function enrollmentFile(
+  configDir: string,
+  remoteId: string,
+  purpose: EnrollmentPurpose = DEFAULT_PURPOSE,
+): string {
   return resolve(configDir, "auth", "remotes", purposeRecordName(remoteId, purpose));
 }
 

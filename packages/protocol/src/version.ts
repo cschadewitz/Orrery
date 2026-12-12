@@ -584,80 +584,83 @@ export type ProtocolVersion = z.infer<typeof ProtocolVersionSchema>;
  * field. 2.86 is the operator's live session methods (#1887).
  */
 /**
- * 2.150 (#2004, from the 2.150-2.159 block reserved for the daemon dashboard, tracking #2002) adds
- * the dashboard's read contract (dashboard.ts) and its first two methods, `dashboard.session` and
- * `dashboard.overview`. A daemon answers them, and lists them in `hello.methods`, only with the
- * incubating `daemon-dashboard` flag on; with it off nothing on the wire changes. Additions by
- * this file's rule: a client that does not know the methods never calls them. A daemon at
- * 2.78-2.149 is some other branch's block and has none of this, so a client gates on
- * `hello.methods`, not on the minor.
+ * 2.91 to 2.98 are the daemon dashboard's block (#2002), behind the incubating `daemon-dashboard`
+ * flag. It was numbered 2.150 to 2.158 on the held `feature/daemon-dashboard` branch and
+ * renumbered when the branch landed on main (#2020): above main's 2.87 and the coordinator's
+ * reserved 2.88-2.90 (docs/adr/0014-coordinator-agent.md), contiguous, and in the order its minors
+ * were recorded there: 2.150-2.154 became 2.91-2.95, 2.158 became 2.96, 2.155 and 2.156
+ * (recorded after 2.158) became 2.97 and 2.98. No released daemon or app spoke the branch's
+ * numbers, and the minor it held for a later write mode (2.157) was never used, so none is kept.
+ * With the flag off, a 2.98 daemon sends and answers what a 2.87 daemon does, but for the version
+ * it states. As with 2.78-2.82 below 2.83, the coordinator's 2.88-2.90 may land after this block,
+ * so a daemon at 2.91 or above does not by that alone have them: a client asks `hello.methods`.
  *
- * 2.151 (#2005) adds the dashboard's row reads: `dashboard.runs`, `dashboard.run`,
+ * 2.91 (#2004) adds the dashboard's read contract (dashboard.ts) and its first two methods,
+ * `dashboard.session` and `dashboard.overview`. A daemon answers them, and lists them in
+ * `hello.methods`, only with the incubating `daemon-dashboard` flag on; with it off nothing on the
+ * wire changes. Additions by this file's rule: a client that does not know the methods never calls
+ * them, and a client gates on `hello.methods`, not on the minor.
+ *
+ * 2.92 (#2005) adds the dashboard's row reads: `dashboard.runs`, `dashboard.run`,
  * `dashboard.attention` and `dashboard.agents`, with their packets in dashboard.ts, and the
  * `RATE_LIMITED` refusal every `dashboard.*` method gives a caller past 120 reads a minute. On
- * the same terms as 2.150: answered and listed only with the `daemon-dashboard` flag on, and
- * additions a client that does not know them never meets. A 2.150 daemon with the flag on
- * answers the first two methods and not these, so a client reads `hello.methods` for each.
+ * the same terms as 2.91: answered and listed only with the `daemon-dashboard` flag on, and
+ * additions a client that does not know them never meets. A client reads `hello.methods` for each.
  *
- * 2.152 (#2007) adds `dashboard.watch` and the `dashboard.invalidated` notification, which joins
+ * 2.93 (#2007) adds `dashboard.watch` and the `dashboard.invalidated` notification, which joins
  * `NOTIFICATION_METHODS`. A watching caller is told which collection to reread and nothing of
  * what it holds. On the same terms again: `dashboard.watch` is answered and listed only with the
  * `daemon-dashboard` flag on, and with it off no daemon sends the notification. An earlier
  * client's `parseNotification` drops it as a method it does not know, and no `subscribe` produces
  * it, so a client that never calls `dashboard.watch` never receives one.
  *
- * 2.153 (#2011) adds enrollment purposes to the remotes methods (remotes.ts): an optional
+ * 2.94 (#2011) adds enrollment purposes to the remotes methods (remotes.ts): an optional
  * `purpose` (`delegation`, the default, or `dashboard`) and `expiresAt` on `remotes.enroll`, and
  * an optional `purposes` record on each `remotes.list` row with the enrollment state of every
  * purpose but delegation (credential id and expiry, never a token). No method is added.
- * `remotes.enroll` params are strict, so a daemon before 2.153 refuses a request that names a
+ * `remotes.enroll` params are strict, so a daemon before 2.94 refuses a request that names a
  * purpose instead of enrolling it for delegation; a caller reads the minor (or a row's
- * `purposes`) before it sends one. Rows are strict too, so a client from before 2.153 could not
+ * `purposes`) before it sends one. Rows are strict too, so a client from before 2.94 could not
  * parse one that carries `purposes`: a daemon sends the key only with the incubating
- * `daemon-dashboard` flag on, and with it off every row is what it was at 2.152. That has to be
+ * `daemon-dashboard` flag on, and with it off every row is what it was at 2.93. That has to be
  * settled again before the flag is promoted. The same minor adds the workspace proof,
  * `POST /link/proof` (remotes.ts): an uncredentialed request a daemon answers with a keyed value
  * only the holder of one of its credentials can check, so that holder sends the credential only
  * to the workspace that issued it. Not a method, answered only with the flag on, and not found
- * on a daemon before 2.153 or with the flag off, which a hub treats as a member it cannot read.
+ * on a daemon before 2.94 or with the flag off, which a hub treats as a member it cannot read.
+ * The coordinator's enrollment (#1897) is the CLI's alone and is not one of these purposes.
  *
- * 2.154 (#2012) adds `dashboard.fleet` and its `fleet` packet (dashboard.ts, packet schema minor
+ * 2.95 (#2012) adds `dashboard.fleet` and its `fleet` packet (dashboard.ts, packet schema minor
  * 2): what a hub last read of each daemon it reads (`dashboard.members` in its configuration),
  * with how fresh that is and, when it is not, a fixed word saying why. Answered and listed in
  * `hello.methods` only by a daemon with the `daemon-dashboard` flag on that reads members, so a
  * standalone daemon, or any daemon with the flag off, lists nothing new; an earlier client never
- * calls it. The `daemon` parameter on the row reads and the `fleet` invalidation came later, in
- * 2.158.
+ * calls it. The `daemon` parameter on the row reads and the `fleet` invalidation came in 2.96.
  *
- * 2.155 to 2.157 are reserved in the dashboard's plan (#2017 session management, #2018
- * approve-in-app sign-in, and a later write mode), so the rest of #2012 takes the next free one.
- *
- * 2.155 (#2017) adds the owner's dashboard methods (dashboard-sessions.ts): `dashboard.status` and
- * `dashboard.sessions.list` under `config.read`, and `dashboard.sessions.revoke` under
- * `config.write` (absent on `--read-only`). A browser session cannot call them. Additions, dark
- * behind the `daemon-dashboard` flag like the rest of the block. They landed after 2.158, so
- * `PROTOCOL_VERSION` stays 2.158 and a 2.158 daemon built before them lacks them: a client gates
- * on `hello.methods`, as this block always asked, and never on the minor.
- *
- * 2.156 (#2018) adds approve-in-app sign-in (dashboard-signin.ts): `dashboard.signin.pending`
- * under `config.read`, and `dashboard.signin.approve` and `dashboard.signin.deny` under
- * `config.write`, audited, with the browser's `POST /dashboard/api/signin` and
- * `POST /dashboard/api/signin/wait` routes. All of it only on a daemon that writes (none on
- * `--read-only`), and none of it a browser session's. Additions, dark behind the
- * `daemon-dashboard` flag. Recorded after 2.158 like 2.155, so `PROTOCOL_VERSION` stays 2.158: a
- * client gates on `hello.methods`, never on the minor.
- *
- * 2.158 (#2012) finishes the hub's reads. `dashboard.runs`, `dashboard.run`, `dashboard.attention`
+ * 2.96 (#2012) finishes the hub's reads. `dashboard.runs`, `dashboard.run`, `dashboard.attention`
  * and `dashboard.agents` take an optional `daemon`: on a hub, the id of a member it reads, which
  * makes the hub ask that member for that one method, by its fixed name, and answer with the
  * member's own data under the caller's grants on the hub and a `member` beside it (packet schema
- * minor 3). The params are strict, so a daemon before 2.158 refuses a read that names `daemon`
+ * minor 3). The params are strict, so a daemon before 2.96 refuses a read that names `daemon`
  * instead of answering about itself; a client reads the minor before it sends one. A hub also
  * names `fleet` in `dashboard.watch`'s collections and sends `dashboard.invalidated` for it, with
  * `daemon`, when what that watcher sees of a member changes. Additions, dark behind the
  * `daemon-dashboard` flag like the rest of the block; no method is added.
+ *
+ * 2.97 (#2017) adds the owner's dashboard methods (dashboard-sessions.ts): `dashboard.status` and
+ * `dashboard.sessions.list` under `config.read`, and `dashboard.sessions.revoke` under
+ * `config.write` (absent on `--read-only`). A browser session cannot call them. Additions, dark
+ * behind the `daemon-dashboard` flag like the rest of the block; a client gates on
+ * `hello.methods`, as this block always asked, and never on the minor.
+ *
+ * 2.98 (#2018) adds approve-in-app sign-in (dashboard-signin.ts): `dashboard.signin.pending`
+ * under `config.read`, `dashboard.signin.deny` under `config.write`, and `dashboard.signin.approve`
+ * under `permissions.grant` and `config.write`, audited, with the browser's
+ * `POST /dashboard/api/signin` and `POST /dashboard/api/signin/wait` routes. All of it only on a
+ * daemon that writes (none on `--read-only`), and none of it a browser session's. Additions, dark
+ * behind the `daemon-dashboard` flag; a client gates on `hello.methods`, never on the minor.
  */
-export const PROTOCOL_VERSION: ProtocolVersion = { major: 2, minor: 158 };
+export const PROTOCOL_VERSION: ProtocolVersion = { major: 2, minor: 98 };
 
 /**
  * The previous major this build still speaks, as its last minor, or `undefined` when there is

@@ -247,9 +247,10 @@ A member that stops answering keeps its last answer, marked with when it was las
 read yet says so. Neither counts as zero work.
 
 Limits: one level only, so a hub never shows another hub's members, and a member never pushes.
-A member's change shows after the hub's next read. The page's Fleet screen (#2013) is in review;
-until it lands, the hub's members show in `orrery dashboard status` and through `dashboard.fleet`.
-Not yet run with two daemons on real hardware. The [dashboard guide](daemon-dashboard.md#make-a-daemon-the-hub)
+A member's change shows after the hub's next read. The hub's page shows its members on the Fleet
+screen (#2013), and `orrery dashboard status` lists them too. The two-daemon acceptance matrix
+(#2014) runs a hub and two members in CI; it has not yet been run with two daemons on real
+hardware. The [dashboard guide](daemon-dashboard.md#make-a-daemon-the-hub)
 has the full steps.
 
 ## Using your own tailnet (experimental, #1225)

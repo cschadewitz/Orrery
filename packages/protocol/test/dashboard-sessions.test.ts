@@ -1,5 +1,5 @@
 /**
- * #2017 (protocol 2.155): the owner's dashboard methods decode every shared fixture as it says,
+ * #2017 (protocol 2.97): the owner's dashboard methods decode every shared fixture as it says,
  * and the method lists keep them apart from the packet reads a browser session may call.
  */
 import { readFileSync } from "node:fs";
@@ -35,7 +35,7 @@ const schemas: Record<keyof typeof cases, z.ZodType> = {
   revoke: DashboardSessionsRevokeResultSchema,
 };
 
-describe("the owner's dashboard methods (2.155)", () => {
+describe("the owner's dashboard methods (2.97)", () => {
   for (const [method, list] of Object.entries(cases) as [keyof typeof cases, Case[]][])
     for (const entry of list)
       it(`${method}: ${entry.id} is ${entry.decode}ed`, () => {
@@ -59,8 +59,8 @@ describe("the owner's dashboard methods (2.155)", () => {
       expect(DASHBOARD_METHODS as readonly string[]).not.toContain(method);
       expect(DISCOVERY_ADDED_AFTER_2_36).toContain(method);
     }
-    // Landed after 2.158, which stays the version: clients gate on hello.methods.
-    expect(PROTOCOL_VERSION).toEqual({ major: 2, minor: 158 });
+    // Clients still gate on hello.methods, never on the minor.
+    expect(PROTOCOL_VERSION.minor).toBeGreaterThanOrEqual(97);
   });
 
   it("takes only a public id to revoke", () => {

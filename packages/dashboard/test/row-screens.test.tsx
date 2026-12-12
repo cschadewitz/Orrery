@@ -56,7 +56,7 @@ function show(kind: RowKind, packet: unknown) {
 const ESTIMATES = /%|remaining|left|eta|\$|cost|complete\b/i;
 
 describe("every accepted row case renders", () => {
-  // A member's rows relayed by a hub (`member`, 2.158) render as any rows do (#2013).
+  // A member's rows relayed by a hub (`member`, 2.96) render as any rows do (#2013).
   const accepted = CASES.filter(
     (c) =>
       ["runs", "run", "attention", "agents"].includes(c.base) && c.decode === "accept" && !c.id.endsWith("-unchanged"),

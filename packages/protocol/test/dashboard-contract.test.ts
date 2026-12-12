@@ -132,15 +132,15 @@ describe("dashboard read contract v1: canonical packets", () => {
 
   it("reports this build's protocol and schema majors, and the minor that introduces it", () => {
     expect(PROTOCOL_VERSION.major).toBe(DASHBOARD_PROTOCOL_MAJOR);
-    expect(PROTOCOL_VERSION.minor).toBeGreaterThanOrEqual(150);
+    expect(PROTOCOL_VERSION.minor).toBeGreaterThanOrEqual(91);
     expect(packets.session!.schema.major).toBe(DASHBOARD_SCHEMA_MAJOR);
-    expect(packets.session!.data.protocol).toEqual({ major: 2, minor: 150 });
-    expect(packets.overview!.data.daemon.protocol).toEqual({ major: 2, minor: 150 });
-    // The row packets came with schema minor 1, in protocol 2.151.
-    expect(PROTOCOL_VERSION.minor).toBeGreaterThanOrEqual(151);
+    expect(packets.session!.data.protocol).toEqual({ major: 2, minor: 91 });
+    expect(packets.overview!.data.daemon.protocol).toEqual({ major: 2, minor: 91 });
+    // The row packets came with schema minor 1, in protocol 2.92.
+    expect(PROTOCOL_VERSION.minor).toBeGreaterThanOrEqual(92);
     for (const kind of ROW_KINDS) expect(packets[kind]!.schema, kind).toEqual({ major: 1, minor: 1 });
-    // The fleet packet came with schema minor 2, in protocol 2.154 (#2012).
-    expect(PROTOCOL_VERSION.minor).toBeGreaterThanOrEqual(154);
+    // The fleet packet came with schema minor 2, in protocol 2.95 (#2012).
+    expect(PROTOCOL_VERSION.minor).toBeGreaterThanOrEqual(95);
     expect(DASHBOARD_SCHEMA_MINOR).toBe(3);
     expect(packets.fleet!.schema).toEqual({ major: 1, minor: 2 });
   });

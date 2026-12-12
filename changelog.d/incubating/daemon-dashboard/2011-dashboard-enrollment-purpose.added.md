@@ -1,4 +1,4 @@
-- **cli, daemon, protocol:** remote enrollment has a purpose (#2011, protocol 2.153), behind the
+- **cli, daemon, protocol:** remote enrollment has a purpose (#2011, protocol 2.94), behind the
   `daemon-dashboard` flag. `orrery remote enroll <id> --dashboard`, and `remotes.enroll` with
   `purpose: dashboard`, have the remote issue this daemon a second credential from the
   `dashboard` preset over the same pinned ssh: read-only, expiring (90 days, or `--expires-at`),

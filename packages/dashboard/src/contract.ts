@@ -91,7 +91,7 @@ export const MEMBER_REASONS = [
   "scope-restricted",
 ] as const satisfies readonly DashboardMemberReason[];
 export const MEMBER_LINKS = ["ssh", "tailnet"] as const satisfies readonly DashboardMemberLink[];
-/** How the member a relayed row read named answered it (`DASHBOARD_RELAY_STATES`, 2.158). */
+/** How the member a relayed row read named answered it (`DASHBOARD_RELAY_STATES`, 2.96). */
 export const RELAY_STATES = ["current", "unavailable", "forbidden"] as const satisfies readonly DashboardRelayState[];
 
 export const SCHEMA_MAJOR = 1;
@@ -168,7 +168,7 @@ export const NAME_LENGTH = 80;
 export type RejectReason = ProjectionRejectReason;
 
 /**
- * Approve-in-app sign-in (#2018, protocol 2.156): the browser's two routes, the code's alphabet
+ * Approve-in-app sign-in (#2018, protocol 2.98): the browser's two routes, the code's alphabet
  * and length, and how often the page asks while it waits when the daemon does not say.
  */
 export const SIGNIN_PATH = "/dashboard/api/signin";
