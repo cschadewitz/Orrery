@@ -86,3 +86,4 @@ export * from "./hooks/ran.js";
 export * from "./hooks/tool-gate.js";
 export * from "./hooks/gate-hooks.js";
 export * from "./hooks/test-run.js";
+export * from "./hooks/run-scope.js";

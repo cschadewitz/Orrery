@@ -23,7 +23,10 @@
 # already prove a promise (docs/hooks.md "Red-team fixtures" lists them). The engine and daemon
 # suites load the built packages, so it builds first. Linux fails if any case is skipped; on
 # Windows exactly the POSIX-only cases in tools/hooks-acceptance/windows-skips.txt
-# must skip (any other skip, or a listed one that ran, fails). The `e2e` job runs one real agent
+# must skip (any other skip, or a listed one that ran, fails). The serve suite (#1950) starts a real
+# `orrery serve` with the flag on and runs a workflow through its own dispatcher and gates on every
+# host: on the pid-namespace host the command hook's end is verified, in a cgroup leaf it is not
+# counted, and with no containment (Linux `none`, Windows) command hooks are refused. The `e2e` job runs one real agent
 # (the pinned Claude Code on the Claude Agent SDK route, a scripted stand-in for the model, no
 # secret) with a tool.pre hook and an observe http hook built in the test harness, on the
 # pid-namespace host. No secrets are used.
@@ -197,6 +200,8 @@ jobs:
             packages/engine/test/hooks-acceptance-gates.test.ts
             packages/engine/test/hooks-acceptance-kill.test.ts
             packages/engine/test/hooks-acceptance-canary.test.ts
+            # #1950: a real `orrery serve` with the flag on (and off), its own dispatcher and gates.
+            packages/cli/test/hooks-serve-1950.test.ts
             # H3 trust and TOCTOU.
             packages/core/test/hooks-trust-hash-1933.test.ts
             packages/core/test/hooks-program-location-1933.test.ts

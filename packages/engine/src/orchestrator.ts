@@ -257,6 +257,18 @@ export interface ToolHookSessionScope {
   readonly step: () => StepRun;
 }
 
+/**
+ * Hooks (#1950, incubating flag `hooks`): what this process holds of one run for a hook asked about
+ * it (`Orchestrator.hookRun`): the definition it is pinned to, the generation it was admitted under
+ * and the run's own redaction (its protected inputs and the secret values its sessions read).
+ */
+export interface HookAdmittingRun {
+  readonly definition: WorkflowDefinition;
+  readonly generation?: GenerationMaterial | undefined;
+  readonly parentRunId?: string | undefined;
+  redactSecrets<T>(value: T): T;
+}
+
 export interface OrchestratorOptions {
   /** Trusted current authority for bounded first attachment of admitted roots. */
   admissionExecution?: AdmissionExecutionRuntime;
@@ -761,6 +773,8 @@ export class Orchestrator {
   /** Set only on a dry-run orchestrator (#183); see `OrchestratorOptions.dryRun`. */
   readonly dryRun: DryRun | undefined;
   private readonly live = new Map<string, RunContext>();
+  /** Launches whose `run.admit` gate is being asked now (#1950): nothing of the run is written yet. */
+  private readonly admitting = new Map<string, HookAdmittingRun>();
   /** Sessions a person can steer while their step runs (#1144). */
   readonly liveSessions = new LiveSessions();
   private readonly running = new Map<string, Promise<RunState>>();
@@ -992,7 +1006,7 @@ export class Orchestrator {
     if (parentFirst?.type === "run.created" && parentFirst.payload.executionInputsStored && !parentInputs)
       throw unavailable();
     // The `run.admit` gate (#1940): after every read-only check, before anything of the run is written.
-    await this.runAdmitGate(opts, def, vars, runId, parentInputs);
+    await this.runAdmitGate(opts, def, vars, runId, parentInputs, generation);
     // Resolve the historical provider before committing any run-specific private input.
     // An unavailable reconstruction is an admission refusal, not an orphaned run record.
     const selectedWorkspaceProvider = opts.workspace
@@ -2121,6 +2135,26 @@ export class Orchestrator {
    * did. Anything else - a version neither stored nor on disk - is `WORKFLOW_VERSION_NOT_FOUND`,
    * naming the versions that do exist, rather than silently running the newest.
    */
+  /**
+   * Hooks (#1950): a run this process is driving now, or a launch whose `run.admit` gate is being
+   * asked (nothing of it written yet), with the run's live redaction; `undefined` for any other run,
+   * whose facts are read from its durable records instead.
+   */
+  hookRun(runId: string): HookAdmittingRun | undefined {
+    const admitting = this.admitting.get(runId);
+    if (admitting) return admitting;
+    const rc = this.live.get(runId);
+    if (!rc) return undefined;
+    const generation = this.contextGenerations.get(rc);
+    const parentRunId = rc.state.run.parentRunId;
+    return {
+      definition: rc.definition,
+      ...(generation ? { generation } : {}),
+      ...(parentRunId ? { parentRunId } : {}),
+      redactSecrets: <T>(value: T): T => rc.redactSecrets(value),
+    };
+  }
+
   async definitionFor(workflowId: string, version: string, stored = true): Promise<WorkflowDefinition> {
     const rootId = workflowId.split(INLINE_SEP)[0]!;
     const live = this.workflows.has(rootId) ? this.workflows.get(rootId) : undefined;
@@ -2639,9 +2673,20 @@ export class Orchestrator {
     vars: Record<string, unknown>,
     runId: string,
     parentInputs: ExecutionInputs | undefined,
+    generation: GenerationMaterial | undefined,
   ): Promise<void> {
     const gates = this.lifecycleGates;
     if (!gates?.has("run.admit")) return;
+    const secrets =
+      protectExecutionInputs(
+        runId,
+        def,
+        vars,
+        opts.checkpoint?.inputs ?? parentInputs,
+        opts.sensitiveVars,
+        opts.protectedValues,
+      )?.secrets ?? [];
+    const redact = <T>(value: T): T => (secrets.length ? redactExecutionValue(value, secrets, true) : value);
     const event = gateEvent(
       "run.admit",
       this.clock.isoNow(),
@@ -2653,18 +2698,20 @@ export class Orchestrator {
         ...(opts.parentRunId ? { parentRunId: opts.parentRunId } : {}),
       },
     );
-    const verdict = await gates.decide(event, "continue");
+    // What a hook gate asks about the launch while it decides (`hookRun`): the run is not written yet.
+    this.admitting.set(runId, {
+      definition: def,
+      ...(generation ? { generation } : {}),
+      ...(opts.parentRunId ? { parentRunId: opts.parentRunId } : {}),
+      redactSecrets: redact,
+    });
+    let verdict;
+    try {
+      verdict = await gates.decide(event, "continue");
+    } finally {
+      this.admitting.delete(runId);
+    }
     if (verdict.decision !== "block") return;
-    const secrets =
-      protectExecutionInputs(
-        runId,
-        def,
-        vars,
-        opts.checkpoint?.inputs ?? parentInputs,
-        opts.sensitiveVars,
-        opts.protectedValues,
-      )?.secrets ?? [];
-    const redact = (text: string) => (secrets.length ? redactExecutionValue(text, secrets, true) : text);
     const refusal = gateRefusal("run.admit", verdict, redact, {
       decided: "refused the run",
       countsAs: "a refusal",

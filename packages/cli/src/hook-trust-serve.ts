@@ -14,17 +14,17 @@
  *
  * The owner's acts (#1944, protocol 2.132-2.134) are offered beside them: `hooks.trust` and
  * `hooks.revoke` on this same store and `hooks.deliveries.retry` on the store's hook journal. The
- * daemon keeps them only when it has `control`, never `--read-only`. Nothing here starts the
- * dispatcher: live hook dispatch stays off in `orrery serve`.
+ * daemon keeps them only when it has `control`, never `--read-only`. Live dispatch and the hook
+ * gates (#1950) are wired beside these by `hook-dispatch-serve.ts`, over this same store and journal.
  *
- * `hooks.test` is not offered by `orrery serve`: a test runs the real program, and it may run only
- * after the authoritative writable-roots check (every directory agents can write now, live
- * sessions' included), which `orrery serve` cannot answer yet. The configuration's roots alone are
- * not that check, so no test source is given and the method is not in serve's table.
+ * `hooks.test` is still not offered by `orrery serve`. Dispatch now has a writable-roots resolver
+ * (`SessionRoots` with the generations' configuration roots), but it knows only the sessions this
+ * process opened; a test is run on demand by a person, outside any run, and offering it is its own
+ * reviewed change. No test source is given, so the method is not in serve's table.
  */
 import { featureEnabled, type OrreryConfig, type WorkflowDefinition, type Logger } from "@orrery/core";
 import { HookTrustAttention, type HooksModel, type HooksModelOptions } from "@orrery/daemon";
-import { openHookJournal, openHookTrustStore, type HookTrustStore } from "@orrery/store";
+import { openHookJournal, openHookTrustStore, type HookJournal, type HookTrustStore } from "@orrery/store";
 import { storePrivacy } from "./store-privacy.js";
 
 interface ServedApp {
@@ -41,6 +41,8 @@ interface ServedApp {
 
 export interface DaemonHookTrust {
   readonly store: HookTrustStore;
+  /** The store's hook journal: one instance for the reads, the acts and live dispatch (#1950). */
+  readonly journal: HookJournal;
   readonly attention: HookTrustAttention;
   /** Review the active generation now and after every change. */
   start(): void;
@@ -65,15 +67,16 @@ export function daemonHookTrust(app: ServedApp, storeDir: string): DaemonHookTru
       }),
     );
   };
+  const journal = openHookJournal(storeDir);
   return {
     store,
+    journal,
     attention,
     start() {
       review();
       app.generations.onChange(review);
     },
     hooksSource() {
-      const journal = openHookJournal(storeDir);
       return {
         generation: () => {
           const { snapshot, workflows } = app.generations.current;
