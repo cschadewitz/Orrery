@@ -377,6 +377,28 @@ describe("watches in the journal (#1895)", () => {
   });
 });
 
+describe("a person's cancel from the thread view (2.91)", () => {
+  const cancel = (origin: CoordinatorOrigin): TimedInput => ({
+    type: "watch.ended",
+    origin,
+    payload: { watchId: "wch_1", reason: "cancelled" },
+  });
+
+  it("is the owner's alone: never the agent's, the daemon's or another person's", () => {
+    expect(refusal([...watching, cancel(daemon)])).toMatch(/owner/);
+    expect(refusal([...watching, cancel(agent)])).toMatch(/owner/);
+    expect(refusal([...watching, cancel({ kind: "person", principal: "tyler" })])).toMatch(/owner/);
+    expect(fold(...watching, cancel(casey)).watches.wch_1).toMatchObject({ status: "ended", endReason: "cancelled" });
+  });
+
+  it("drops the fires no turn was told of, and refuses a second end", () => {
+    const thread = fold(...watching, fired("wch_1", "fire_1", 5), cancel(casey));
+    expect(coordinatorPendingFires(thread)).toEqual([]);
+    expect(refusal([...watching, cancel(casey), cancel(casey)])).toMatch(/already ended/);
+    expect(refusal([...watching, ended("wch_1", "off"), cancel(casey)])).toMatch(/already ended/);
+  });
+});
+
 describe("withheld fires (#1895, review of #2181)", () => {
   const withheld = (fireId: string, reason: "authority" | "unreadable", turnId?: string): TimedInput => ({
     type: "watch.withheld",

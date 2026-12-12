@@ -13,13 +13,18 @@ import {
   COORDINATOR_THREADS_GET_METHOD,
   COORDINATOR_THREADS_LIST_METHOD,
   COORDINATOR_THREADS_OPEN_METHOD,
+  COORDINATOR_WATCHES_CANCEL_METHOD,
+  type CoordinatorNotificationView,
   type CoordinatorThreadSummaryView,
   type CoordinatorThreadView,
   type CoordinatorUpdateParams,
+  type CoordinatorWatchState,
+  type CoordinatorWatchView,
 } from "@orrery/protocol";
 import type { ObjectKind } from "@orrery/design";
 import { kindOf } from "../ui/object-id-model.js";
-import { gateUrl, itemUrl, runUrl } from "../route-table.js";
+import { counted } from "../ui/count.js";
+import { gateUrl, itemUrl, runUrl, workflowUrl } from "../route-table.js";
 
 /** What the focused daemon answers of the coordinator, from `hello.methods`. */
 export interface CoordinatorSupport {
@@ -31,6 +36,8 @@ export interface CoordinatorSupport {
   send: boolean;
   /** It ends a running turn. */
   cancel: boolean;
+  /** It takes the owner's cancel of a watch (2.91, #1895). */
+  cancelWatch: boolean;
 }
 
 export function coordinatorSupport(methods: readonly string[]): CoordinatorSupport {
@@ -40,6 +47,7 @@ export function coordinatorSupport(methods: readonly string[]): CoordinatorSuppo
     open: has(COORDINATOR_THREADS_OPEN_METHOD),
     send: has(COORDINATOR_SEND_METHOD),
     cancel: has(COORDINATOR_CANCEL_TURN_METHOD),
+    cancelWatch: has(COORDINATOR_WATCHES_CANCEL_METHOD),
   };
 }
 
@@ -184,6 +192,16 @@ export type TranscriptEntry =
       streaming?: boolean;
     }
   | {
+      /** A `notify_user` notification (#1895, 2.91): the agent's words, drawn inert. */
+      kind: "notice";
+      key: string;
+      title: string;
+      body?: string;
+      /** Where its link goes, when it has one. */
+      link?: ToolRef;
+      at: string;
+    }
+  | {
       kind: "tool";
       key: string;
       /** The call's id: where the actions it proposed are drawn (#1886). */
@@ -219,7 +237,11 @@ export function transcript(thread: CoordinatorThreadView, live?: LiveTurn): Tran
       at: call.calledAt,
     } satisfies TranscriptEntry,
   }));
-  const entries: TranscriptEntry[] = [...messages, ...tools]
+  const notices = (thread.notifications ?? []).map((n) => ({
+    order: [n.at, 2, n.seq] as const,
+    entry: noticeEntry(n),
+  }));
+  const entries: TranscriptEntry[] = [...messages, ...tools, ...notices]
     .sort((a, b) => a.order[0].localeCompare(b.order[0]) || a.order[1] - b.order[1] || a.order[2] - b.order[2])
     .map((item) => item.entry);
 
@@ -245,6 +267,140 @@ export function transcript(thread: CoordinatorThreadView, live?: LiveTurn): Tran
       streaming: true,
     });
   return entries;
+}
+
+/** A notification as the conversation draws it. Its link opens through the route table. */
+function noticeEntry(n: CoordinatorNotificationView): TranscriptEntry {
+  const link = n.link === undefined ? undefined : noticeLink(n.link);
+  return {
+    kind: "notice",
+    key: `n${n.seq}`,
+    title: n.title,
+    ...(n.body !== undefined ? { body: n.body } : {}),
+    ...(link !== undefined ? { link } : {}),
+    at: n.at,
+  };
+}
+
+/** Where a notification's id-only link goes: a run, a step's run, or a workflow. */
+export function noticeLink(link: NonNullable<CoordinatorNotificationView["link"]>): ToolRef {
+  if (link.kind === "workflow") return { id: link.id, url: workflowUrl(link.id) };
+  if (link.kind === "step") {
+    const kind = kindOf(link.id);
+    return {
+      id: link.id,
+      ...(kind !== undefined ? { kind } : {}),
+      ...(link.runId !== undefined ? { url: runUrl(link.runId) } : {}),
+    };
+  }
+  return toolRefs([link.id])[0]!;
+}
+
+/* ------------------------------------------------------------------ watches */
+
+const CONDITION_WORDS: Record<CoordinatorWatchView["until"][number], string> = {
+  finished: "finishes",
+  "needs-attention": "needs attention",
+  "step-change": "changes step",
+};
+
+/** "until it finishes or needs attention": what a watch waits for, in the order it was asked. */
+export function untilWords(until: CoordinatorWatchView["until"]): string {
+  const words = until.map((c) => CONDITION_WORDS[c]);
+  const said = words.length > 1 ? `${words.slice(0, -1).join(", ")} or ${words.at(-1)}` : (words[0] ?? "");
+  return `until it ${said}`;
+}
+
+const STATE_WORDS: Record<CoordinatorWatchState, string> = {
+  armed: "Armed",
+  fired: "Fired",
+  withheld: "Withheld",
+  expired: "Expired",
+  cancelled: "Cancelled",
+  ended: "Ended",
+};
+
+const FIRE_WORDS: Record<CoordinatorWatchView["fires"][number]["state"], string> = {
+  waiting: "the coordinator is about to be told",
+  told: "the coordinator was told",
+  withheld: "kept from the coordinator",
+  dropped: "not told: the watch ended first",
+};
+
+/** One watch as the thread view draws it: by its run and conditions, never by its id. */
+export interface WatchRow {
+  /** React's key only: never drawn. */
+  key: string;
+  /** What a cancel names. */
+  watchId: string;
+  run: ToolRef;
+  until: string;
+  state: CoordinatorWatchState;
+  word: string;
+  /** When the state began or ends: an armed watch's expiry, an ended one's end. */
+  at: string;
+  /** "until" for an armed watch, else what ended it. */
+  atLabel: string;
+  /** Why it ended, in a sentence, for every end but its own run's. */
+  why?: string;
+  /** Its fires in brief: how many, and what the last was and what came of it. */
+  fires?: string;
+  /** Whether a person may cancel it now. */
+  cancellable: boolean;
+}
+
+function whyEnded(watch: CoordinatorWatchView): string | undefined {
+  switch (watch.endReason) {
+    case "off":
+      return "The coordinator turned it off.";
+    case "cancelled":
+      return "You cancelled it.";
+    case "stopped":
+      return "Stopped with the coordinator.";
+    case "thread-closed":
+      return "Ended when the thread closed.";
+    case "authority":
+      return "Ended because the credential it was set under no longer holds; what it found was kept from the coordinator.";
+    case "unreadable":
+      return "Ended because you can no longer read the run; what it found was kept from the coordinator.";
+    case "exhausted":
+      return `Ended after firing its most times (${watch.maxFires}).`;
+    case "run-finished":
+      return watch.state === "ended" ? "The run finished without meeting what it waited for." : undefined;
+    default:
+      return undefined;
+  }
+}
+
+/**
+ * The thread's watches as rows (2.91): armed first, as the daemon orders them. A thread view from a
+ * daemon before 2.91, or a thread with none, has none.
+ */
+export function watchRows(thread: Pick<CoordinatorThreadView, "watches" | "status">, canCancel: boolean): WatchRow[] {
+  return (thread.watches ?? []).map((watch) => {
+    const last = watch.fires.at(-1);
+    const why = whyEnded(watch);
+    const armed = watch.state === "armed";
+    return {
+      key: watch.id,
+      watchId: watch.id,
+      run: toolRefs([watch.runId])[0]!,
+      until: untilWords(watch.until),
+      state: watch.state,
+      word: STATE_WORDS[watch.state],
+      at: armed ? watch.expiresAt : (watch.endedAt ?? watch.expiresAt),
+      atLabel: armed ? "until" : watch.state === "expired" && watch.endedAt === undefined ? "at" : "ended",
+      ...(why !== undefined ? { why } : {}),
+      ...(last !== undefined
+        ? {
+            fires:
+              `${counted(watch.fireCount, "fire")}; last: ${last.event}` +
+              `${last.detail !== undefined ? ` (${last.detail})` : ""}, ${FIRE_WORDS[last.state]}`,
+          }
+        : {}),
+      cancellable: canCancel && armed && thread.status === "open",
+    };
+  });
 }
 
 /* ------------------------------------------------------------------ the host */

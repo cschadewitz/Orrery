@@ -54,6 +54,7 @@ current handshake version. See [release history](../../CHANGELOG.md).
 | 2.88 | mandates, behind the `coordinator` flag: `coordinator.mandates.list` and `coordinator.mandates.revoke` under `coordinator.use`; the coordinator-only `request_mandate` tool (always a card, `kind: "mandate"` on its action, approvable `narrow`ed, refusal reason `not-narrower`); the optional `mandates` on a thread summary, `mandateId` on a tool call's answer and `mandate` on `via` (verified actor, run views, audit). A covered call is decided by the mandate and made at once as its approver, rechecked at execution against the approver's current credential and the mandate's state; uncovered, expired, used-up, revoked or excluded calls are ordinary cards. Never publishing, answers, revisions, continuations, drafts or a linked daemon (#1894) |
 | 2.89 | linked daemons, behind the `coordinator` flag: `coordinator.daemons.list` under `coordinator.use` (this daemon and each `coordinator.linkedDaemons` remote enrolled for the coordinator, with link, reachability, last heard, protocol, credential expiry and the tools each offers, reached over the pinned route with the remote's own coordinator credential), and `coordinator` as an enrollment purpose: `purpose: "coordinator"` on `remotes.enroll` (issued by the remote from the `coordinator` preset, read-only, 90-day expiry, never pasted) and `purposes.coordinator` on `remotes.list` rows, both from 2.95's purposes. The outside MCP `list_daemons` is unchanged (#1898); from the coordinator's block, landing after the dashboard block (2.92–2.99): a client finds it by `hello.methods` and a row's `purposes`, never by the minor |
 | 2.90 | the app relay to the bundled daemon, behind the `coordinator` flag: `coordinator.relay.offer` and `coordinator.relay.result` under `coordinator.use`, socket-only, and the `coordinator.relay.call` notification, sent only on the offering connection. The app's connection becomes a linked daemon (`link: "relay"`) usable only by the offering person's coordinator threads while it lasts; it carries only `COORDINATOR_RELAY_METHODS` with a `coordinator` preset credential the bundled daemon issued, checked through the relay on every session. No listener is added (#1903); from the coordinator's block, landing after 2.106: a client finds it by `hello.methods`, never by the minor |
+| 2.91 | watches and notifications on the coordinator thread view, behind the `coordinator` flag: the optional `watches` (run, conditions, state, times, end reason, latest fires as the daemon classified them) and `notifications` (`notify_user`, inert agent text, id-only link) on the thread view, whole and bounded beside every page; the optional `watching` and `lastNotification` on a thread summary; and `coordinator.watches.cancel` under `coordinator.use` (absent on `--read-only`), the owner's cancel of one watch, journaled as `cancelled`. The coordinator's watches minor (#1895), landing after 2.106 like 2.89 and 2.90 |
 | 2.92 | the daemon dashboard's read contract, behind the `daemon-dashboard` flag: the packet envelope and section states (`dashboard.ts`), `dashboard.session` and `dashboard.overview` (#2004). The first of the dashboard block, 2.92–2.99 (#2002): numbered 2.150–2.158 on its feature branch and renumbered when it landed (#2020), above the coordinator's block 2.83–2.90 (2.89 and 2.90 still reserved then) and its watches minor 2.91 |
 | 2.93 | the dashboard's row reads, behind the same flag: `dashboard.runs`, `dashboard.run`, `dashboard.attention` and `dashboard.agents`, the `RATE_LIMITED` refusal, and packet schema minor 1 (#2005) |
 | 2.94 | the dashboard's invalidations, behind the same flag: `dashboard.watch` on the socket, the `dashboard.invalidated` notification and the `WATCH_LIMITED` refusal (#2007) |
@@ -66,7 +67,7 @@ current handshake version. See [release history](../../CHANGELOG.md).
 | 2.106 | the `dashboard.signin.changed` notification, behind the same flag: the waiting approve-in-app sign-ins changed, so re-read `dashboard.signin.pending`. Store-wide subscriptions, `config.read`, only where `pending` is answered; no code, listener or address. Numbered after 2.100–2.105, which were reserved for peer collaboration and landed after it (#2018) |
 
 **A minor is not always an order.** 2.83 was numbered while 2.78–2.82 were held for another
-workstream, so a daemon at 2.83 does not by that alone have what those minors add (2.78–2.81 landed after it; ask `hello.admitFields` or `hello.methods`). Likewise the dashboard block (2.92–2.99) landed while 2.89–2.91 were still held for the coordinator, so a daemon at 2.92 or above does not by that alone have them (2.89 and 2.90 landed after it; ask `hello.methods`), and 2.106 was numbered while 2.100–2.105 were held for peer collaboration. The 2.30–2.41 block was numbered on a branch held apart
+workstream, so a daemon at 2.83 does not by that alone have what those minors add (2.78–2.81 landed after it; ask `hello.admitFields` or `hello.methods`). Likewise the dashboard block (2.92–2.99) landed while 2.89–2.91 were still held for the coordinator, so a daemon at 2.92 or above does not by that alone have them (2.89, 2.90 and 2.91 landed after it; ask `hello.methods`, or for 2.91's fields, the thread view), and 2.106 was numbered while 2.100–2.105 were held for peer collaboration. The 2.30–2.41 block was numbered on a branch held apart
 from main, which went on to 2.74 without it. A daemon at 2.42–2.74 is main from before the
 landing and has none of that block; a client that gates a block feature on the version asks
 for 2.75.
@@ -1256,6 +1257,21 @@ at the next call. A thread summary carries its active mandates with `used` and `
 (`mandates`); `coordinator.mandates.list` reads every mandate with its `state` (`active`, `expired`,
 `exhausted`, `revoked`, `stopped`, `thread-closed`). A mandate is never a permission grant and never
 answers anything.
+
+**Watches and notifications on the thread view (2.91, #1895).** A thread read
+(`coordinator.threads.get`, and the thread open and close answer with) carries, whole on every page
+and not paged, the thread's `watches`: every armed one, then the latest ended, at most
+`COORDINATOR_THREAD_WATCHES_MAX`, each with its run, its conditions (`until`), when it was set and
+expires, its `state` (`armed`, `fired`, `withheld`, `expired`, `cancelled` or `ended`; `endReason`
+says exactly why it ended), `fireCount` and its latest fires (`waiting`, `told`, `withheld` or
+`dropped`) as the daemon classified each run-log event, never the log's text. It also carries the
+latest `notifications` the coordinator sent with `notify_user`: the agent's title and body, data shown
+inert, and an id-only link. A thread summary says how many watches are armed (`watching`) and when
+the last notification came (`lastNotification`). `coordinator.watches.cancel` (`coordinator.use`,
+absent on `--read-only`) is the owner's cancel of one watch by its id, durable and idempotent; the
+agent has no such tool. A watch's and a fire's id is on the wire only to be named back: a screen
+shows a watch by its run and conditions. Each field is absent when there is nothing to carry, and
+from a daemon before 2.91.
 
 **Linked daemons (2.89, #1898).** `coordinator.daemons.list` (`coordinator.use`) answers the
 daemons this daemon's coordinator can reach, and is what the coordinator's own `list_daemons` tool

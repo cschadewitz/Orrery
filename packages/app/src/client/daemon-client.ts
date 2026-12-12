@@ -88,6 +88,7 @@ import {
   COORDINATOR_ACTIONS_LIST_METHOD,
   COORDINATOR_DAEMONS_LIST_METHOD,
   COORDINATOR_CANCEL_TURN_METHOD,
+  COORDINATOR_WATCHES_CANCEL_METHOD,
   COORDINATOR_SEND_METHOD,
   COORDINATOR_THREADS_CLOSE_METHOD,
   COORDINATOR_THREADS_GET_METHOD,
@@ -97,12 +98,14 @@ import {
   CoordinatorActionsListResultSchema,
   CoordinatorDaemonsListResultSchema,
   CoordinatorCancelTurnResultSchema,
+  CoordinatorWatchesCancelResultSchema,
   CoordinatorSendResultSchema,
   CoordinatorThreadResultSchema,
   CoordinatorThreadsListResultSchema,
   type CoordinatorActionsDecideParams,
   type CoordinatorActionsListParams,
   type CoordinatorCancelTurnParams,
+  type CoordinatorWatchesCancelParams,
   type CoordinatorSendParams,
   type CoordinatorThreadsCloseParams,
   type CoordinatorThreadsGetParams,
@@ -560,6 +563,13 @@ export class DaemonClient {
   }
   coordinatorCancelTurn(params: CoordinatorCancelTurnParams) {
     return this.call(COORDINATOR_CANCEL_TURN_METHOD, params, CoordinatorCancelTurnResultSchema);
+  }
+  /**
+   * The owner's cancel of one of their thread's watches (#1895, protocol 2.91): only while
+   * `hello.methods` lists it. A person's call; the coordinator has no tool that makes it.
+   */
+  coordinatorWatchesCancel(params: CoordinatorWatchesCancelParams) {
+    return this.call(COORDINATOR_WATCHES_CANCEL_METHOD, params, CoordinatorWatchesCancelResultSchema);
   }
   /**
    * The coordinator's action gate (#1886 over protocol 2.85, #1885): the caller's actions with

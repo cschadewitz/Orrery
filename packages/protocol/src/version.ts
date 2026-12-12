@@ -637,17 +637,34 @@ export type ProtocolVersion = z.infer<typeof ProtocolVersionSchema>;
  * daemons (#1898).
  */
 /**
+ * 2.91 (#1895, the coordinator workstream #1875; the coordinator's watches minor, landing after 2.106
+ * like 2.89 and 2.90, so below main's version) puts watches and `notify_user` notifications on the
+ * coordinator thread view, behind the incubating `coordinator` flag: the optional `watches` (each
+ * watch's run, conditions, state `armed`/`fired`/`withheld`/`expired`/`cancelled`/`ended`, times,
+ * end reason and latest fires as the daemon classified them, never log text) and `notifications`
+ * (the agent's title and body, inert, and an id-only link) on `coordinator.threads.get` and the
+ * thread open and close answer with, whole and bounded beside every page; the optional `watching`
+ * and `lastNotification` on a thread summary; and `coordinator.watches.cancel` (under
+ * `coordinator.use`, absent on `--read-only`), the thread owner's cancel of one watch, journaled as
+ * the owner's `watch.ended` with the new reason `cancelled`, which no agent or daemon writes. The
+ * agent gains no tool and the public MCP tools are unchanged. Additions by this file's rule: an
+ * older client strips the fields and never calls the method; a daemon without it (2.90 and before,
+ * any 2.92-2.106 from before it landed, or the flag off) sends no such field and lists no such
+ * method, so a client shows watches only where a thread view carries them and offers a cancel only
+ * where `hello.methods` lists it, never by the minor. 2.90 is the app relay (#1903).
+ */
+/**
  * 2.92 to 2.99 are the daemon dashboard's block (#2002), behind the incubating `daemon-dashboard`
  * flag. It was numbered 2.150 to 2.158 on the held `feature/daemon-dashboard` branch and
  * renumbered when the branch landed on main (#2020): above the coordinator's block 2.83-2.90
  * (docs/adr/0014-coordinator-agent.md; 2.88 had landed, 2.89 and 2.90 were still reserved) and
- * the coordinator's watches minor 2.91 (assigned, not yet landed),
+ * the coordinator's watches minor 2.91 (assigned then; it landed later, above),
  * contiguous, and in the order its minors were recorded there: 2.150-2.154 became 2.92-2.96, 2.158 became 2.97, 2.155 and 2.156
  * (recorded after 2.158) became 2.98 and 2.99. No released daemon or app spoke the branch's
  * numbers, and the minor it held for a later write mode (2.157) was never used, so none is kept.
  * With the flag off, a 2.99 daemon sends and answers what a 2.88 daemon does, but for the version
  * it states. As with 2.78-2.82 below 2.83, the coordinator's 2.89, 2.90 and 2.91 may land after this
- * block (2.89 and 2.90 above; 2.91 still reserved), so a daemon at 2.92 or above does not by that
+ * block (2.89, 2.90 and 2.91 above), so a daemon at 2.92 or above does not by that
  * alone have them: a client asks `hello.methods`.
  *
  * 2.92 (#2004) adds the dashboard's read contract (dashboard.ts) and its first two methods,

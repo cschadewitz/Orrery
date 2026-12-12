@@ -208,11 +208,13 @@ import {
   CoordinatorDaemonsListParamsSchema,
   COORDINATOR_MANDATES_LIST_METHOD,
   COORDINATOR_MANDATES_REVOKE_METHOD,
+  COORDINATOR_WATCHES_CANCEL_METHOD,
   COORDINATOR_TOOLS_LIST_METHOD,
   CoordinatorActionsDecideParamsSchema,
   CoordinatorActionsListParamsSchema,
   CoordinatorMandatesListParamsSchema,
   CoordinatorMandatesRevokeParamsSchema,
+  CoordinatorWatchesCancelParamsSchema,
   CoordinatorCancelTurnParamsSchema,
   CoordinatorSendParamsSchema,
   CoordinatorStopParamsSchema,
@@ -1602,6 +1604,12 @@ export function methodsFor(ctx: MethodContext): MethodTable {
         params: CoordinatorMandatesRevokeParamsSchema,
         handle: (p: z.infer<typeof CoordinatorMandatesRevokeParamsSchema>, call) =>
           coordinator.mandatesRevoke(p, call.mutationActor),
+      };
+      // Watches (#1895, 2.91): the owner's cancel from the thread view.
+      table[COORDINATOR_WATCHES_CANCEL_METHOD] = {
+        params: CoordinatorWatchesCancelParamsSchema,
+        handle: (p: z.infer<typeof CoordinatorWatchesCancelParamsSchema>, call) =>
+          coordinator.watchesCancel(p, call.mutationActor),
       };
     }
   }

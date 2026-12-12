@@ -311,14 +311,17 @@ export type BoundCoordinatorActionsDecideParams = import("@orrery/protocol").Coo
 export interface AlertItem {
   /** The input's id, or the run's for a failure: what a repeat of the same alert is keyed by. */
   id: string;
-  tier: "permission" | "gate" | "failure" | "action";
+  tier: "permission" | "gate" | "failure" | "action" | "notice";
   /** What the notification says, in one line. Already sentence case. */
   title: string;
   body: string;
   /** The run it is about; absent for a coordinator action that names none. */
   runId?: string;
-  /** A coordinator action waiting for a decision (#1886): the thread its card is in. */
-  coordinator?: { threadId: string; actionId: string };
+  /**
+   * A coordinator action waiting for a decision (#1886), or a notification the coordinator sent
+   * with `notify_user` (#1895, a `notice`, which names no action): the thread it is in.
+   */
+  coordinator?: { threadId: string; actionId?: string };
   /** Set for the two waiting tiers; a failure is the run itself. */
   inputId?: string;
   /** ISO 8601: when the ask was made. The gate delay is measured from it, not from arrival. */
@@ -582,6 +585,13 @@ export interface OrreryBridge {
     cancelTurn: (
       params: import("@orrery/protocol").CoordinatorCancelTurnParams,
     ) => Promise<BridgeResult<import("@orrery/protocol").CoordinatorCancelTurnResult>>;
+    /**
+     * `coordinator.watches.cancel` (#1895, protocol 2.91): the owner ends one of their thread's
+     * watches. Offered only while `hello.methods` lists it; absent from an app that predates it.
+     */
+    watchesCancel?: (
+      params: import("@orrery/protocol").CoordinatorWatchesCancelParams,
+    ) => Promise<BridgeResult<import("@orrery/protocol").CoordinatorWatchesCancelResult>>;
     /**
      * The caller's actions with their exact arguments (#1886, protocol 2.85), and the connection
      * they were read on. A read names the binding of the view that asks (`expected`), and is

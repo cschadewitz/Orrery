@@ -102,6 +102,8 @@ export const DISCOVERY_ADDED_AFTER_2_36: readonly string[] = [
   // Mandates (2.88, #1894; incubating flag `coordinator`).
   "coordinator.mandates.list",
   "coordinator.mandates.revoke",
+  // A person's cancel of a watch from the thread view (2.91, #1895; incubating flag `coordinator`).
+  "coordinator.watches.cancel",
   // The operator's live session methods (2.86, #1887; incubating flag `coordinator`).
   "operator.liveSession",
   "operator.controlSession",

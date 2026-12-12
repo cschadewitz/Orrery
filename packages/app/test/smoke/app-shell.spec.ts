@@ -261,7 +261,9 @@ test("the window comes up on the built renderer with a bridge in it", async () =
     "config",
     "connection",
     // #1883's coordinator panel (incubating): the focused daemon's threads, a person's message and
-    // a stop for the running turn. Offered only while the daemon lists the methods.
+    // a stop for the running turn. Offered only while the daemon lists the methods. #1895 (2.91)
+    // adds `coordinator.watchesCancel` inside it: the person's cancel of one of their thread's
+    // watches, taking only the thread and watch ids; no new top-level key.
     "coordinator",
     "daemonConnection",
     // #1368's "Restart daemon now": read, subscribe, dismiss, and a restart that carries only an

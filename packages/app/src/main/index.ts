@@ -830,6 +830,11 @@ handle("orrery:coordinator.send", (params: Parameters<DaemonClient["coordinatorS
 handle("orrery:coordinator.cancelTurn", (params: Parameters<DaemonClient["coordinatorCancelTurn"]>[0]) =>
   client().coordinatorCancelTurn(params),
 );
+// A person's cancel of one of their thread's watches (#1895, 2.91), from the thread view: the
+// daemon checks the thread is the caller's and journals it as theirs.
+handle("orrery:coordinator.watches.cancel", (params: Parameters<DaemonClient["coordinatorWatchesCancel"]>[0]) =>
+  client().coordinatorWatchesCancel(params),
+);
 // Linked daemons (#1901): the focused daemon's own check of each link, for this caller. A read; it
 // takes nothing from the renderer, and the renderer fences the answer by epoch like a thread.
 handle("orrery:coordinator.daemons.list", () => client().coordinatorDaemonsList());
