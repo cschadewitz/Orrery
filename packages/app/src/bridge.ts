@@ -177,6 +177,22 @@ export type ProtectedStorageStage = "before-send" | "after-send" | "unconfirmed"
 type Params<T> = Partial<T>;
 
 /**
+ * An agent-designed view's read as the bridge answers it (#1970): with the `binding` it was read
+ * under, the opaque connection (target, grant and daemon identity) of the moment
+ * (`main/ui-binding.ts`). Compared for equality, never parsed.
+ */
+export type UiBound<R> = R & { binding: string };
+
+/**
+ * An agent-designed view's read as the renderer sends it (#1970): with `expected`, the binding
+ * of the connection the view that asks is drawn for (`ui-connection-binding.ts`). The main
+ * process refuses the read before any daemon is asked unless that is the connection of the
+ * moment, so a read started while a switch is still on its way to the window is never answered
+ * by the next daemon or under the next grant. Not sent to the daemon.
+ */
+export type UiRead<P> = P & { expected: string };
+
+/**
  * What the main process knows about the daemon connection, as one object. The state
  * machine behind it is `src/main/connection-state.ts`; this is only its wire shape, and it
  * lives here because the preload, the renderer and the machine all have to agree on it.
@@ -518,6 +534,26 @@ export interface OrreryBridge {
     cancelTurn: (
       params: import("@orrery/protocol").CoordinatorCancelTurnParams,
     ) => Promise<BridgeResult<import("@orrery/protocol").CoordinatorCancelTurnResult>>;
+  };
+  /**
+   * Agent-designed views (#1970, incubating flag `agent-ui`): present in an app that knows the
+   * methods, and offered only while `hello.methods` lists each. A view's data is answered by
+   * the focused daemon for the person looking; the app sends a stored revision's id and never a
+   * query of its own.
+   */
+  ui?: {
+    data: {
+      /**
+       * With `binding`: the opaque connection (target, grant and daemon identity) the answer was
+       * read under. The main process refuses an answer read across a switch of daemon or a new
+       * grant (`CONNECTION_STALE`) rather than hand it to a window now on another, and refuses
+       * a read whose `expected` binding is not the connection of the moment before it asks any
+       * daemon. Draw an answer only when its `binding` is the `expected` it was asked under.
+       */
+      query: (
+        params: UiRead<import("@orrery/protocol").UiDataQueryParams>,
+      ) => Promise<BridgeResult<UiBound<import("@orrery/protocol").UiDataQueryResult>>>;
+    };
   };
   inputs: {
     revise?: (

@@ -62,6 +62,8 @@ import type { LayoutDirection } from "../workflow/layout.js";
    place"), so its picture below is drawn with that surface's own classes. */
 import "../agents/agents.css";
 import "./preview.css";
+import { ViewFixtures } from "./view-fixtures.js";
+import { ViewPrimitives } from "./view-primitives.js";
 
 /* Derived, never re-declared: the design system owns the list of states. */
 const CONNECTION_STATES = Object.keys(CONNECTION_PRESENTATION) as ConnectionState[];
@@ -328,6 +330,20 @@ function ThemeColumn({ theme }: { theme: ThemeId }): JSX.Element {
             )}
           </div>
         ))}
+      </Section>
+
+      <Section title="Views">
+        {/* What an agent-designed view is drawn with (#1969), in the frame a view is always
+            shown in: each block empty, with one row, full and with text that does not fit, at
+            both densities. */}
+        <ViewPrimitives />
+      </Section>
+
+      <Section title="View specs">
+        {/* The spec renderer (#1970) over the protocol's fixtures: every valid spec, a binding
+            in each state, the last known rows, a block from a newer Orrery, and specs that are
+            refused. */}
+        <ViewFixtures />
       </Section>
     </section>
   );

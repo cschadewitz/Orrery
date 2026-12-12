@@ -47,6 +47,7 @@ import {
   discoveredOperations,
 } from "@orrery/protocol";
 import { ConnectionTarget, ConnectionRefusal, connectionFailure, callInConnection } from "./connection-target.js";
+import { uiBindingHandlers } from "./ui-binding.js";
 import { RemoteProfiles } from "./remote-profiles.js";
 import { HttpsConnections } from "./https-connections.js";
 import { AgentSignIns } from "./agent-sign-ins.js";
@@ -787,6 +788,22 @@ handle("orrery:coordinator.send", (params: Parameters<DaemonClient["coordinatorS
 handle("orrery:coordinator.cancelTurn", (params: Parameters<DaemonClient["coordinatorCancelTurn"]>[0]) =>
   client().coordinatorCancelTurn(params),
 );
+// Agent-designed views (#1970): a stored revision's bindings, answered by the focused daemon
+// for this client's principal. A read; offered only while `hello.methods` lists it. Bound to the
+// connection it ran under (`./ui-binding.ts`): an answer read across a switch to another daemon
+// or a new grant on the same one is refused, never handed to the window that is now elsewhere.
+const uiBound = uiBindingHandlers({
+  connection: () => {
+    const target = workspace.connectionTarget;
+    return {
+      epoch: target.epoch,
+      authority: connection.authority,
+      ...(target.identity ? { identity: target.identity } : {}),
+    };
+  },
+  client: () => client(),
+});
+handle("orrery:ui.data.query", (params: Parameters<typeof uiBound.dataQuery>[0]) => uiBound.dataQuery(params));
 handle("orrery:runs.cancel", (params: Parameters<DaemonClient["runsCancel"]>[0]) => client().runsCancel(params));
 handle("orrery:runs.resume", (params: Parameters<DaemonClient["runsResume"]>[0]) => client().runsResume(params));
 handle("orrery:runs.start", (params: Parameters<DaemonClient["runsStart"]>[0]) => client().runsStart(params));
