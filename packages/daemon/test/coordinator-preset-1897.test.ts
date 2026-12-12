@@ -308,7 +308,8 @@ function enrollCoordinator(
     purpose: "coordinator",
     workflows: [],
     receiptsDir: l.receiptsDir,
-    issue: { principal: PRINCIPAL, ...(options.rotate ? { rotate: true } : {}) },
+    // The link's owner (#1899): the principal enrolling it here.
+    issue: { principal: PRINCIPAL, enrolledBy: "owner", ...(options.rotate ? { rotate: true } : {}) },
     tunnel: () => r.tunnel(),
     ...(options.warn ? { warn: options.warn } : {}),
   });

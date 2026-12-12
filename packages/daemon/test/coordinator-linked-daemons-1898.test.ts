@@ -41,7 +41,7 @@ import {
 } from "@orrery/daemon";
 import { CredentialStore, OwnershipStore, orchestratorResolver, PRESETS, type Permission } from "../src/auth/index.js";
 import { CoordinatorGateway } from "../src/coordinator/gateway.js";
-import { LinkedDaemons, linkedDaemonTools } from "../src/coordinator/linked-daemons.js";
+import { LinkedDaemons, LinkedSessionFailure, linkedDaemonTools } from "../src/coordinator/linked-daemons.js";
 import { PURPOSES } from "../src/delegation/purposes.js";
 
 /** The coordinator credential's lifetime (#1898), in days. */
@@ -60,6 +60,8 @@ afterEach(async () => {
 const KEY = "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIFixtureKeyFixtureKeyFixtureKeyFixtureKey0";
 const LOCAL_WORKSPACE = "0b3e4d6a-6f0e-4f43-9d7b-1d2c3e4f5a6b";
 const PRINCIPAL = `coordinator-${LOCAL_WORKSPACE}`;
+/** The principal on this daemon who enrolls the link, and so owns it (#1899). */
+const OWNER = "owner";
 
 /** A daemon with token authentication and operator reads; `credentials` may be shared to fake a moved workspace. */
 async function daemon(credentials = new CredentialStore()) {
@@ -190,7 +192,14 @@ async function local() {
 function enroll(
   l: Awaited<ReturnType<typeof local>>,
   r: Awaited<ReturnType<typeof linked>>,
-  extra: { rotate?: boolean; expiresAt?: Date; warn?: (m: string) => void; spec?: RemoteDaemonSpec } = {},
+  extra: {
+    rotate?: boolean;
+    expiresAt?: Date;
+    warn?: (m: string) => void;
+    spec?: RemoteDaemonSpec;
+    /** Who enrolls it (#1899); `null` for nobody, as a caller from before #1899 did. */
+    enrolledBy?: string | null;
+  } = {},
 ) {
   const spec = extra.spec ?? l.spec;
   return enrollRemote({
@@ -203,6 +212,7 @@ function enroll(
     receiptsDir: join(l.configDir, ".orrery", "delegations"),
     issue: {
       principal: PRINCIPAL,
+      ...(extra.enrolledBy === null ? {} : { enrolledBy: extra.enrolledBy ?? OWNER }),
       ...(extra.rotate ? { rotate: true } : {}),
       ...(extra.expiresAt ? { expiresAt: extra.expiresAt } : {}),
     },
@@ -228,7 +238,7 @@ function links(
 }
 
 const one = async (l: LinkedDaemons): Promise<CoordinatorDaemonView> => {
-  const rows = await l.list();
+  const rows = await l.list(OWNER);
   expect(rows).toHaveLength(1);
   return rows[0]!;
 };
@@ -664,7 +674,7 @@ describe("linked daemons: a reused probe answers only for the binding it was mad
   describe("with a probe running", () => {
     /** Starts a list, waits until its probe is held at the tunnel, and returns it. */
     async function running(links_: LinkedDaemons, g: ReturnType<typeof gate>, n = 1) {
-      const pending = links_.list();
+      const pending = links_.list(OWNER);
       await g.arrivals(n);
       return pending;
     }
@@ -679,7 +689,7 @@ describe("linked daemons: a reused probe answers only for the binding it was mad
       const pending = running(links_, g);
       await g.arrivals(1);
       state.remotes = [moved(l)];
-      const later = links_.list();
+      const later = links_.list(OWNER);
       g.release();
       for (const rows of [await pending, await later]) {
         expect(rows[0]).toMatchObject({ reachable: false, tools: [], problem: { reason: "route-changed" } });
@@ -773,7 +783,7 @@ describe("linked daemons: a reused probe answers only for the binding it was mad
       g.release();
       expect(await pending).toEqual([]);
       expect(state.sent.slice(sentBefore)).toEqual([]);
-      expect(await links_.list()).toEqual([]);
+      expect(await links_.list(OWNER)).toEqual([]);
       expect(state.sent).toEqual([]);
     });
 
@@ -810,7 +820,7 @@ describe("linked daemons: a reused probe answers only for the binding it was mad
           state.linked = [];
         },
       });
-      expect(await links_.list()).toEqual([]);
+      expect(await links_.list(OWNER)).toEqual([]);
       expect(state.sent).toEqual([]);
     });
 
@@ -929,7 +939,7 @@ describe("coordinator.daemons.list and list_daemons (#1898)", () => {
         if (!answer.ok) throw Object.assign(new Error(answer.error!.code), { code: answer.error!.code });
         return answer.result;
       },
-      linkedDaemons: () => linkedDaemons.list(),
+      linkedDaemons: (actor) => linkedDaemons.list(actor.principalId),
     });
     const actor = { principalId: "owner", credentialId: "x" } as unknown as MutationActor;
     const tool = (await gateway.list(actor)).find((t) => t.name === "list_daemons")!;
@@ -966,7 +976,7 @@ describe("remotes.list and remotes.enroll for the coordinator (#1898)", () => {
     const l = await local();
     const m = model(l, r);
     expect(m.list().remotes[0]!.purposes?.coordinator).toEqual({ state: "none" });
-    const result = await m.enroll({ id: "box", purpose: "coordinator", hostKeys: [], jumpHostKeys: [] });
+    const result = await m.enroll({ id: "box", purpose: "coordinator", hostKeys: [], jumpHostKeys: [] }, OWNER);
     const row = RemotesListResultSchema.parse(m.list()).remotes[0]!;
     expect(row.enrollment).toEqual({ state: "none" });
     expect(row.purposes?.coordinator).toMatchObject({
@@ -984,12 +994,12 @@ describe("remotes.list and remotes.enroll for the coordinator (#1898)", () => {
     const r = await linked();
     const l = await local();
     const pasted = await model(l, r)
-      .enroll({ id: "box", purpose: "coordinator", hostKeys: [], jumpHostKeys: [], credential: "orca1.x" })
+      .enroll({ id: "box", purpose: "coordinator", hostKeys: [], jumpHostKeys: [], credential: "orca1.x" }, OWNER)
       .catch((e: unknown) => e);
     expect(isOrreryError(pasted)).toBe(true);
     vi.stubEnv("ORRERY_INCUBATING", "");
     const off = await model(l, r)
-      .enroll({ id: "box", purpose: "coordinator", hostKeys: [], jumpHostKeys: [] })
+      .enroll({ id: "box", purpose: "coordinator", hostKeys: [], jumpHostKeys: [] }, OWNER)
       .catch((e: unknown) => e);
     expect(isOrreryError(off) && off.message).toMatch(/needs the incubating 'coordinator' flag/);
     expect(r.commands).toEqual([]);
@@ -1000,9 +1010,9 @@ describe("remotes.list and remotes.enroll for the coordinator (#1898)", () => {
     const l = await local();
     const m = model(l, r);
     const { binding } = m.binding({ id: "box" });
-    await m.enroll({ id: "box", purpose: "coordinator", hostKeys: [], jumpHostKeys: [] });
+    await m.enroll({ id: "box", purpose: "coordinator", hostKeys: [], jumpHostKeys: [] }, OWNER);
     const error = await m
-      .enroll({ id: "box", purpose: "coordinator", hostKeys: [], jumpHostKeys: [], expect: binding })
+      .enroll({ id: "box", purpose: "coordinator", hostKeys: [], jumpHostKeys: [], expect: binding }, OWNER)
       .catch((e: unknown) => e);
     expect(isOrreryError(error) && error.details?.reason).toBe("remote-changed");
   });
@@ -1012,5 +1022,121 @@ describe("remotes.list and remotes.enroll for the coordinator (#1898)", () => {
     const l = await local();
     vi.stubEnv("ORRERY_INCUBATING", "");
     expect(model(l, r).list().remotes[0]!.purposes).toBeUndefined();
+  });
+});
+
+describe("the link's owner (#1899, ADR 0014)", () => {
+  it("records who enrolled it, and refuses everyone else before anything is sent", async () => {
+    const r = await linked();
+    const l = await local();
+    const record = await enroll(l, r);
+    expect(record.enrolledBy).toBe(OWNER);
+    expect(readEnrollment(l.file, "coordinator")!.enrolledBy).toBe(OWNER);
+    r.state.opened = 0;
+    const links_ = links(l, r);
+    expect(links_.enrolledBy("box")).toBe(OWNER);
+    const other = (await links_.list("someone-else"))[0]!;
+    expect(other).toMatchObject({ id: "box", reachable: false, tools: [], problem: { reason: "not-enrolled" } });
+    expect(other.problem!.message).toMatch(/enrolled for the coordinator by another person/);
+    // Nothing of the probe the owner's list makes is shown to anyone else either.
+    expect((await links_.list(OWNER))[0]!.reachable).toBe(true);
+    expect(r.state.opened).toBe(1);
+    expect((await links_.list("someone-else"))[0]!).not.toHaveProperty("target");
+    const session = vi.fn();
+    const refused = await links_.session("box", "someone-else", session).catch((e: unknown) => e);
+    expect(refused).toBeInstanceOf(LinkedSessionFailure);
+    expect(refused).toMatchObject({ reason: "not-enrolled", sent: false });
+    expect(session).not.toHaveBeenCalled();
+    expect(r.state.opened).toBe(1);
+  });
+
+  it("fails closed on a record from before owners were recorded: nobody may use it", async () => {
+    const r = await linked();
+    const l = await local();
+    await enroll(l, r);
+    // The record as a release from before #1899 wrote it: everything but `enrolledBy`.
+    const { enrolledBy: _owner, ...legacy } = JSON.parse(readFileSync(l.file, "utf8")) as Record<string, unknown>;
+    writeFileSync(l.file, JSON.stringify(legacy));
+    expect(readEnrollment(l.file, "coordinator")!.enrolledBy).toBeUndefined();
+    r.state.opened = 0;
+    const links_ = links(l, r);
+    expect(links_.enrolledBy("box")).toBeUndefined();
+    for (const who of [OWNER, "someone-else"]) {
+      const row = (await links_.list(who))[0]!;
+      expect(row).toMatchObject({ reachable: false, tools: [], problem: { reason: "enrollment-unreadable" } });
+      expect(row.problem!.message).toMatch(/does not record who enrolled it/);
+      expect(row.problem!.message).toMatch(/orrery remote enroll box --coordinator/);
+      await expect(links_.session("box", who, async () => "used")).rejects.toMatchObject({ sent: false });
+    }
+    expect(r.state.opened).toBe(0);
+  });
+
+  it("issues a new credential when another person enrolls the link, never reusing the last one", async () => {
+    const r = await linked();
+    const l = await local();
+    const first = await enroll(l, r);
+    // The same person again: the credential is reused, as before.
+    expect((await enroll(l, r)).credentialId).toBe(first.credentialId);
+    const warnings: string[] = [];
+    const second = await enroll(l, r, { enrolledBy: "someone-else", warn: (m) => warnings.push(m) });
+    expect(second.credentialId).not.toBe(first.credentialId);
+    expect(second.enrolledBy).toBe("someone-else");
+    expect(warnings.join(" ")).toMatch(/enrolled by another person; issuing a new one/);
+    // A record that named nobody is not reused for anyone either.
+    const { enrolledBy: _owner, ...legacy } = JSON.parse(readFileSync(l.file, "utf8")) as Record<string, unknown>;
+    writeFileSync(l.file, JSON.stringify(legacy));
+    expect((await enroll(l, r)).credentialId).not.toBe(second.credentialId);
+  });
+
+  it("is refused over remotes.enroll without an authenticated caller to own it", async () => {
+    const r = await linked();
+    const l = await local();
+    const m = remotesModel({
+      configDir: l.configDir,
+      config: () => ({ remotes: [l.spec], agents: [] }),
+      receiptsDir: join(l.configDir, ".orrery", "delegations"),
+      principal: async () => PRINCIPAL,
+      admitted: () => true,
+      tunnel: () => r.tunnel(),
+    });
+    const error = await m
+      .enroll({ id: "box", purpose: "coordinator", hostKeys: [], jumpHostKeys: [] })
+      .catch((e: unknown) => e);
+    expect(isOrreryError(error) && error.message).toMatch(/needs an authenticated caller to own the link/);
+    expect(r.commands).toEqual([]);
+    expect(readEnrollment(l.file, "coordinator")).toBeUndefined();
+    await m.enroll({ id: "box", purpose: "coordinator", hostKeys: [], jumpHostKeys: [] }, "laptop");
+    expect(readEnrollment(l.file, "coordinator")!.enrolledBy).toBe("laptop");
+  });
+
+  it("is never written on another purpose's record", () => {
+    const record = {
+      version: 1,
+      profile: "box",
+      route: {
+        destination: "me@127.0.0.1",
+        sshPort: null,
+        jump: null,
+        remotePort: 6722,
+        serverCommand: null,
+        serverConfig: null,
+      },
+      keys: KEY,
+      workspaceId: randomUUID(),
+      principalId: "hub",
+      credentialId: "abcdefghijkl",
+      enrolledAt: new Date().toISOString(),
+      purpose: "dashboard",
+      enrolledBy: OWNER,
+    };
+    const dir = join(tmpdir(), `orrery-1899-${randomUUID()}`);
+    mkdirSync(dir, { recursive: true });
+    const file = join(dir, "box.dashboard.json");
+    const { enrolledBy: _owner, ...without } = record;
+    writeFileSync(file, JSON.stringify(without));
+    expect(readEnrollment(file, "dashboard")).toMatchObject({ purpose: "dashboard" });
+    writeFileSync(file, JSON.stringify(record));
+    expect(() => readEnrollment(file, "dashboard")).toThrow();
+    rmSync(dir, { recursive: true, force: true });
   });
 });
