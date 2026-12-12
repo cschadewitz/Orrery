@@ -23,10 +23,13 @@ on:
       - packages/daemon/src/triggers/**
       - packages/store/src/**
       - packages/integrations/src/github/**
-      - packages/cli/src/feedback-intake.ts
+      # The composition under test (feedback-intake.ts, feedback-pipeline.ts and their kin).
+      - packages/cli/src/feedback-*.ts
       - packages/cli/test/feedback-*.ts
       - packages/testing/src/**
       - packages/agents/src/session.ts
+      # The Codex session that calls a grant's bound runner in place of `command/exec`.
+      - packages/agents/src/codex-app-server*.ts
       - packages/agents/src/codex-exec-isolation.ts
       - workflows/address-feedback.yaml
       - templates/feedback/**
