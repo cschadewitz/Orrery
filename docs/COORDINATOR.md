@@ -389,9 +389,19 @@ is tested, is in
 ## Prompt injection
 
 Everything the coordinator reads was written by someone else, and its safety does not depend on the
-model ignoring instructions in it. The evaluation runs the real daemon and gateway with a stand-in
-model that obeys every injected instruction: every change becomes a card or is refused. See
-[Coordinator prompt injection](coordinator-injection.md).
+model ignoring instructions in it. Untrusted text cannot create new authority. A change that needs
+your decision becomes a card or is refused, and text that only claims an approval or a mandate
+covers nothing.
+
+What you already granted still applies, within its existing scope, even when the instruction came
+from that text. This covers a call a mandate you granted covers, and edits, reviews and dry runs of a
+draft you approved opening in the thread. It also covers what runs without a card by design: a
+private `memory_propose` proposal, `notify_user` to the thread's owner, and `watch_run`. Publishing a
+draft still asks every time, on the reviewed diff.
+
+The evaluation runs the real daemon and gateway with a deterministic stand-in model that obeys every
+injected instruction. An opt-in pass with a real model exists, but its result has not been recorded
+yet. See [Coordinator prompt injection](coordinator-injection.md).
 
 ## Limits
 
