@@ -335,6 +335,46 @@ export interface DelegationOptions {
   workspaceId?: () => Promise<string>;
   /** Told each remote's session cap at every open (#884), for the engine's slot queue. */
   capacity?: RemoteCapacity;
+  /**
+   * Told when a remote became reachable or unreachable, or refused a delegated step (#1947): the
+   * daemon's `remote.changed` lifecycle record. Fixed codes and ids only (`RemoteChange`).
+   */
+  onRemoteChanged?: ((change: RemoteChange) => void) | undefined;
+}
+
+/**
+ * A remote's state as a session open found it (#1947): `reachable` once a session opened,
+ * `unreachable` when it could not be reached, `refused` when a step was refused. Reachability is
+ * told only when it changes; a refusal every time, with the run it refused. `reasonCode` is
+ * Orrery's own fixed code (a `DelegationRefusalReason`, a tunnel refusal code or `transport`),
+ * never a message, an address or anything the remote said.
+ */
+export interface RemoteChange {
+  readonly remoteId: string;
+  readonly state: "reachable" | "unreachable" | "refused";
+  readonly reasonCode?: string | undefined;
+  /** The parent run whose step was refused; only with `refused`. */
+  readonly runId?: string | undefined;
+}
+
+const FIXED_CODE = /^[a-z][a-z0-9-]{0,63}$/;
+
+/** What a failed session open says about its remote, or nothing (a cancel, a fault of this daemon's). */
+export function remoteChangeOf(remoteId: string, error: unknown, runId?: string): RemoteChange | undefined {
+  if (!(error instanceof OrreryError)) return undefined;
+  const details = (error.details ?? {}) as { reason?: unknown; tunnel?: unknown };
+  const code = (value: unknown, fallback: string) =>
+    typeof value === "string" && FIXED_CODE.test(value) ? value : fallback;
+  if (error.code === "DELEGATION_REFUSED")
+    return {
+      remoteId,
+      state: "refused",
+      reasonCode: code(details.reason, "refused"),
+      ...(runId !== undefined ? { runId } : {}),
+    };
+  if (error.code === "AGENT_TRANSPORT")
+    return { remoteId, state: "unreachable", reasonCode: code(details.tunnel, "transport") };
+  return undefined;
 }
 
 /** What the engine says a session is opened for (`SessionOrigin` in `@orrery/engine`). */
@@ -365,8 +405,39 @@ export function receiptMember(receiptsDir: string): (runId: string, delegationId
  */
 export function delegatingSessionFactory(base: SessionFactoryLike, options: DelegationOptions): SessionFactoryLike {
   const receipts = new DelegationReceipts(options.receiptsDir);
+  /** Each remote's reachability as last told, so only a change is told again. */
+  const reachability = new Map<string, "reachable" | "unreachable">();
+  const tell = (change: RemoteChange) => {
+    if (!options.onRemoteChanged) return;
+    if (change.state !== "refused") {
+      if (reachability.get(change.remoteId) === change.state) return;
+      reachability.set(change.remoteId, change.state);
+    }
+    try {
+      options.onRemoteChanged(change);
+    } catch {
+      // A listener's failure is its own: the session open goes on as it was.
+    }
+  };
+  const openDelegated = openRemote(receipts, options);
   return async (open) => {
     if (open.agent.type !== "orrery-daemon") return base(open);
+    const remoteId = open.agent.pool === undefined ? open.agent.profile : undefined;
+    try {
+      const session = await openDelegated(open);
+      if (remoteId !== undefined) tell({ remoteId, state: "reachable" });
+      return session;
+    } catch (error) {
+      const change = remoteId === undefined ? undefined : remoteChangeOf(remoteId, error, open.origin?.runId);
+      if (change) tell(change);
+      throw error;
+    }
+  };
+}
+
+/** Open one delegated session: the remote's profile, enrollment, credential, tunnel and session. */
+function openRemote(receipts: DelegationReceipts, options: DelegationOptions): SessionFactoryLike {
+  return async (open) => {
     // Config refuses this combination; a spec built another way is refused before any dispatch.
     const refused =
       nativeToolHookRefused(open.agent, "remote-delegation") ??

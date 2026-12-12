@@ -29,6 +29,7 @@ import { randomUUID } from "node:crypto";
 import {
   expandHookWord,
   featureEnabled,
+  HOOK_OUTSIDE_PATH,
   hookEvents,
   hookFailureDecision,
   hookHandlerKind,
@@ -44,6 +45,7 @@ import {
   type HookRanPayload,
   type HookRefusedRoot,
   type RealPathOf,
+  workspaceRelativePath,
 } from "@orrery/core";
 import {
   HookCompletionUnverified,
@@ -106,7 +108,16 @@ export interface HookToolGateOptions {
   /** Every directory agents can write now for the run. Asked at every launch. */
   readonly writableRoots: () => Promise<readonly HookRefusedRoot[]>;
   readonly daemon: HookEnvelopeDaemon;
+  /** The run's workspace on this daemon's host. */
   readonly workspaceRoot: string;
+  /**
+   * The session's agent runs on another host (#1947: an SSH host), in `workspaceRoot` there (the
+   * session's own working directory on that host). The hooks still run here, on the daemon's host;
+   * the calls' paths are made relative to the workspace on the agent's host, a path outside it is
+   * `<outside>` in every payload mode, and a command hook is given no `ORRERY_WORKSPACE_DIR`: that
+   * directory is not on this host. Absent: the agent runs on this host, in `workspaceRoot`.
+   */
+  readonly agentHost?: { readonly kind: "remote"; readonly workspaceRoot: string } | undefined;
   readonly slots: HookProcessSlots;
   readonly secrets?: HookSecrets | undefined;
   readonly runner?: HookCommandRunner | undefined;
@@ -200,6 +211,32 @@ export class HookToolGate implements ToolHooks {
     this.notes.set(toolCallId, note);
   }
 
+  /**
+   * A call's title as a hook is shown it. For an agent on another host (#1947) the call's own paths
+   * and the workspace's root there are written in it as the envelope's `paths` has them (relative,
+   * or `<outside>`), so that host's layout is not in the title either. The rest of a title is the
+   * agent's own text, as on this host.
+   */
+  private title(call: ToolHookCall): string {
+    const remote = this.options.agentHost;
+    if (!remote) return call.title;
+    const root = remote.workspaceRoot.replace(/\/+$/, "");
+    let title = call.title;
+    for (const path of [...call.paths].filter((p) => p !== "").sort((a, b) => b.length - a.length)) {
+      const relative = workspaceRelativePath(path, root);
+      title = title.replaceAll(path, relative === undefined ? HOOK_OUTSIDE_PATH : relative === "" ? "." : relative);
+    }
+    return root === "" ? title : title.replaceAll(`${root}/`, "").replaceAll(root, ".");
+  }
+
+  /** The workspace the calls' paths are relative to, and whether it is on another host (#1947). */
+  private paths(): { workspaceRoot: string; remotePaths?: true } {
+    const remote = this.options.agentHost;
+    return remote
+      ? { workspaceRoot: remote.workspaceRoot, remotePaths: true }
+      : { workspaceRoot: this.options.workspaceRoot };
+  }
+
   private declared(event: ToolGateEvent): DeclaredHook[] {
     return this.options.hooks.filter(
       (hook) => hook.definition.enabled !== false && hookEvents(hook.definition).includes(event),
@@ -211,7 +248,7 @@ export class HookToolGate implements ToolHooks {
       ...(call.toolCallId !== undefined && call.toolCallId !== "" ? { toolCallId: call.toolCallId } : {}),
       tool: call.tool || call.kind || "tool",
       ...(call.kind ? { kind: call.kind } : {}),
-      title: hookText(call.title),
+      title: hookText(this.title(call)),
       paths: call.paths.filter((p) => p !== ""),
     };
   }
@@ -316,7 +353,7 @@ export class HookToolGate implements ToolHooks {
         trust: this.options.trust,
         variables: this.options.variables,
         daemon: this.options.daemon,
-        workspaceRoot: this.options.workspaceRoot,
+        ...this.paths(),
         run: context,
         mcp: this.options.mcp,
         orrery: this.options.orrery,
@@ -346,7 +383,7 @@ export class HookToolGate implements ToolHooks {
         hook: { id: hook.definition.id, payload: hook.definition.payload },
         delivery: { id: deliveryId, redelivery: false },
         daemon: this.options.daemon,
-        workspaceRoot: this.options.workspaceRoot,
+        ...this.paths(),
         run: context,
       });
       if (!built.ok) return failed("envelope-too-large");
@@ -366,7 +403,12 @@ export class HookToolGate implements ToolHooks {
       ...(hook.definition.env !== undefined ? { env: hook.definition.env } : {}),
       envelope: bytes,
       timeoutSeconds: hook.definition.timeout ?? hookTimeoutSeconds(name).default,
-      run: { id: context.run.id, stepRunId: context.step!.id, workspaceDir: this.options.workspaceRoot },
+      run: {
+        id: context.run.id,
+        stepRunId: context.step!.id,
+        // Only a workspace on this host: a hook never sees the agent host's paths (#1947).
+        ...(this.options.agentHost ? {} : { workspaceDir: this.options.workspaceRoot }),
+      },
     };
     let result: HookCommandResult<ToolGateEvent>;
     try {
@@ -420,7 +462,7 @@ export class HookToolGate implements ToolHooks {
         hook: { id: hook.definition.id, payload: hook.definition.payload },
         delivery: { id: deliveryId, redelivery: false },
         daemon: this.options.daemon,
-        workspaceRoot: this.options.workspaceRoot,
+        ...this.paths(),
         run: context,
       });
       if (!built.ok) return failed("envelope-too-large");

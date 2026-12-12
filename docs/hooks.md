@@ -64,8 +64,10 @@ prompt an agent turn sends (a `block` fails the step `HOOK_BLOCKED`; added conte
 flag on, `orrery serve` publishes the daemon's own records (#1937,
 `packages/cli/src/hook-daemon-records.ts`): `daemon.started` once it serves, `config.applied` for
 each generation it activates after that (the generation's id and the file's revision), and
-`daemon.stopping` when it is asked to stop. `remote.changed` has its record type but no publisher
-yet: the delegation route does not report a remote's reachability as a record.
+`daemon.stopping` when it is asked to stop. With the flag on, bootstrap also publishes
+`remote.changed` (#1947) from the delegating session factory (`onRemoteChanged`,
+`remoteChangedRecord`): a remote became reachable or unreachable at a session open, or refused a
+delegated step (see [Delegated runs and SSH hosts](#delegated-runs-and-ssh-hosts-1947)).
 
 What a gate leaves in the run's record:
 
@@ -297,7 +299,8 @@ are given, so with the flag on they ask plugins' gates (`api.lifecycle.gate`) to
     failure`, with `details: { gate, failed, failure?, reason?, followUp, decision }`, the reason
     only for a gate that opted in, redacted and bounded.
   - Only agent turns (`runAgentTurn`) are asked: code review and command steps, other node types
-    and a delegated step's remote daemon (#1947) are not.
+    and a delegated step's remote daemon are not ([Delegated runs and SSH
+    hosts](#delegated-runs-and-ssh-hosts-1947)).
 - **`memory.admitting`** is asked in `MemoryService.admit` (#1403) about a note only once the
   owner's `memory.admission: auto` method has said it may become active, just before its activation:
   under `ask` nothing becomes active, so nothing is asked, and no answer can make a note active. The
@@ -496,7 +499,7 @@ answer `tool.pre` or `permission.request` (#1939).
   `promptHash` is of the prompt as sent, so the context counts in the prompt's digest, but its
   `promptPreview` is of the prompt before any hook context. A hook's text reaches the agent only:
   never the journal, the preview or a public projection, only its gate id and size. Code review and command steps send no prompt and are not asked. A delegated step's remote
-  daemon applies its own hooks (#1947).
+  daemon applies its own hooks ([Delegated runs and SSH hosts](#delegated-runs-and-ssh-hosts-1947)).
 - **Protocol.** `hookContext` is an optional field noted under 2.131; `HOOK_REFUSED` and
   `HOOK_BLOCKED` travel as strings in existing error fields, only with the flag on, and are declared
   with the other hook error codes in 2.132 (#1944).
@@ -1553,7 +1556,63 @@ admitted work to the process that loaded it, as any executable plugin callback d
 | Windows | the same contract; `shell` must be named for `.cmd`, `.bat` and `.ps1`; payload paths use `/`. Refused until the runner has a containment there (a Job Object; [Containment](#containment)) | |
 
 Hook definitions are never sent to another daemon, never sent to the app and never put in a
-payload.
+payload. The exceptions are the owner's own files as files: see
+[What never crosses](#what-never-crosses).
+
+### Delegated runs and SSH hosts (#1947)
+
+Hooks run only on the host of the daemon whose run the event belongs to. Running them on an SSH
+agent host is a later option, not built.
+
+- **A delegated step.** A step whose agent is `type: orrery-daemon` runs as a run of its own on the
+  remote daemon, and that daemon's hooks see that run: its daemon hooks, and the workflow and node
+  hooks of the workflow it runs there, from its own configuration, trust store and journal. The
+  parent's hooks see the parent's own events: the delegated step's `step.started`,
+  `step.finished` and so on, the parent run's events, and `remote.changed`. The parent's
+  `step.pre`, `prompt.pre` and `step.completing` gates are asked for the delegated step as for any
+  step that reaches them; `tool.pre` and `permission.request` are not, since no call reaches the
+  parent (`toolHookCoverage` counts every class `not-routed`, so a `coverage: required` hook
+  refuses the session). A gate the remote forwards is answered by a person on the parent as before;
+  no hook answers it.
+- **`remote.changed`** is the parent's record of a remote: `reachable` once a session opened after
+  it was not, `unreachable` when a session open could not reach it (reason code: the tunnel's
+  refusal code, or `transport`), and `refused` each time a step was refused (reason code: the
+  `DelegationRefusalReason`, such as `auth`, `not-enrolled` or `workflow`; the event names the
+  parent run). Only session opens report it, not a connection lost during a turn. It carries the
+  remote's configured id and fixed codes only, never an address, a user, a message or anything the
+  remote said. `orrery serve` publishes it on the bus with the flag on; nothing runs observe hooks
+  in `orrery serve` yet.
+- **An agent on an SSH host** (`hosts[].type: ssh`, any driver): the agent runs there, and
+  Orrery's policy, judge and hook gate run in the daemon's process, so `tool.pre` and
+  `permission.request` hooks run on the daemon's host as the daemon's account. The session's scope
+  (`ToolHookSessionScope`) carries the host's type and the session's working directory there; a
+  gate built from it for a host other than `local` takes `agentHost: { kind: "remote",
+  workspaceRoot }`, and then:
+  - the call's `paths` are relative to the workspace on the SSH host, and a path outside it is
+    `<outside>` in every payload mode, `payload: full` included: that host's layout is not the
+    daemon owner's to hand on (on the daemon's host, `full` keeps it);
+  - the call's own paths and that workspace's root are written the same way in its `title`; the
+    rest of a title is the agent's text, as on the daemon's host;
+  - the hook gets no `ORRERY_WORKSPACE_DIR`: that directory is not on the daemon's host;
+  - `step.hostId` is the host's configured id; its address and user are never in an envelope.
+
+### What never crosses
+
+Checked for #1947, and by tests:
+
+| Path | What it carries | Test |
+| --- | --- | --- |
+| The delegation link (`hello`, `operator.discover`, `workflows.get`, `runs.admit`, `runs.events`, `runs.get`, `inputs.*`, `artifacts.*`) | the workflow id, the task, ids, the remote run's events and artifacts; no hook definition either way | `packages/cli/test/hooks-two-daemons-1947.test.ts` (wire capture with canaries) |
+| `workflows.get` and `workflows.list` views, to the app and to a parent that asks a pool member for the workflow | no hook definition: workflow hooks were never in the view, and node hooks are now dropped from a `custom:` node's `fields` too (they were not before #1947) | `packages/daemon/test/workflow-view-hooks-1947.test.ts` |
+| `hooks.list`, `hooks.get`, `hook.ran`, `hooks.deliveries.*` | the handler's kind, ids and fixed codes, never a command, address or argument | `packages/daemon/test/hooks-reads-1938.test.ts` |
+| `hello`, the remotes model, enrollment and the dashboard's link | nothing from `hooks:` | |
+| The config form and its presentation | `hooks.list` and `hooks.http` are `withheld` | `config-form-visibility.ts` |
+| Copying workflows to a managed server (`tailnet-hosts`) | only a workflow whose exact bytes parse as YAML, are a valid workflow and have no hooks anywhere (no `hooks` key in the document, on the workflow or on any node, and no `capabilities: { hooks: true }`) is offered or copied (`classifyWorkflowForCopy`, #1947). Anything else, one that declares hooks or one that cannot be classified (it does not parse, is not a valid workflow, or its validator throws), is neither offered nor copied, and a copy that names it is refused with `WORKFLOW_NOT_HOOK_FREE` before anything reaches the server. This does not rest on what a validator says about hooks. Templates are not workflows and are not classified this way | `packages/protocol/test/server-workflows-hooks-1947.test.ts` (a transport spy for each refusal) |
+
+The owner's own files, as files, are not hook views: `config.get` gives the configuration editor
+the YAML as written (needing `config.read`), and a workflow draft is the workflow's YAML text,
+so both hold whatever `hooks:` the file has, as they hold every other line of it. They go only to a
+caller with that authority on this daemon, never to another daemon.
 
 ## Durability, concurrency and limits
 

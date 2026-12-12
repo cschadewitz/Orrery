@@ -49,6 +49,7 @@ import {
   readEnrollment,
   readPendingRevokes,
   RemoteDaemonClient,
+  type RemoteChange,
   remoteProfile,
   remotesModel,
   verifyLinkedDaemon,
@@ -1532,5 +1533,86 @@ describe("remotes.list and remotes.enroll with purposes (protocol 2.95)", () => 
     expect(record).toMatchObject({ outcome: "succeeded", target: { id: "member" } });
     expect(Object.keys(record!.target!)).toEqual(["id"]);
     expect(JSON.stringify(record)).not.toMatch(/dashboard|SHA256|2027/);
+  });
+});
+
+describe("a remote's changes as the daemon's remote.changed record (#1947)", () => {
+  it("tells reachability when it changes and every refused step, by fixed code and ids only", async () => {
+    const at = hub();
+    const member = await new Member().start();
+    const delegation = await enroll(at, member, "delegation");
+    const changes: RemoteChange[] = [];
+    let down = false;
+    const remote = spec();
+    const factory = delegatingSessionFactory(
+      async () => {
+        throw new Error("not a delegated agent");
+      },
+      {
+        remotes: () => [remote],
+        configDir: at.dir,
+        receiptsDir: join(at.dir, ".orrery", "delegations"),
+        tunnel: (_profile, files) => {
+          const tunnel = tunnelTo(member)(files.knownHostsFile, true);
+          if (!down) return tunnel;
+          return Object.assign(Object.create(tunnel) as SshTunnel, {
+            open: async () => {
+              throw new Error("ssh: connect to host member.example port 22: Connection refused");
+            },
+            close: async () => undefined,
+          });
+        },
+        onRemoteChanged: (change) => void changes.push(change),
+      },
+    );
+    const open = (profile = "member") =>
+      factory({
+        agent: AgentSpecSchema.parse({ id: "remote", type: "orrery-daemon", profile, workflow: "build" }),
+        host: new LocalHost({ id: "local", type: "local" }),
+        cwd: at.dir,
+        origin: { runId: "run_parent" },
+      }).then((session) => session.close());
+
+    await open();
+    await open(); // still reachable: not told again
+    down = true;
+    await expect(open()).rejects.toMatchObject({ code: "AGENT_TRANSPORT" });
+    await expect(open()).rejects.toMatchObject({ code: "AGENT_TRANSPORT" });
+    down = false;
+    await open();
+    await member.credentials.revoke(delegation.credentialId);
+    await expect(open()).rejects.toMatchObject({ code: "DELEGATION_REFUSED" });
+    await expect(open("nowhere")).rejects.toMatchObject({ code: "DELEGATION_REFUSED" });
+    expect(changes).toEqual([
+      { remoteId: "member", state: "reachable" },
+      { remoteId: "member", state: "unreachable", reasonCode: "ssh-failed" },
+      { remoteId: "member", state: "reachable" },
+      { remoteId: "member", state: "refused", reasonCode: "auth", runId: "run_parent" },
+      { remoteId: "nowhere", state: "refused", reasonCode: "profile-invalid", runId: "run_parent" },
+    ]);
+    // Nothing of an address, a message or what the remote said.
+    const text = JSON.stringify(changes);
+    for (const word of ["member.example", "ops@", "Connection refused", "credential"]) expect(text).not.toContain(word);
+  });
+
+  it("a listener that throws changes nothing about the open", async () => {
+    const at = hub();
+    const member = await new Member().start();
+    await enroll(at, member, "delegation");
+    const factory = delegatingSessionFactory(async () => Promise.reject(new Error("unused")), {
+      remotes: () => [spec()],
+      configDir: at.dir,
+      receiptsDir: join(at.dir, ".orrery", "delegations"),
+      tunnel: (_profile, files) => tunnelTo(member)(files.knownHostsFile, true),
+      onRemoteChanged: () => {
+        throw new Error("listener failed");
+      },
+    });
+    const session = await factory({
+      agent: AgentSpecSchema.parse({ id: "remote", type: "orrery-daemon", profile: "member", workflow: "build" }),
+      host: new LocalHost({ id: "local", type: "local" }),
+      cwd: at.dir,
+    });
+    await session.close();
   });
 });

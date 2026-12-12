@@ -8,10 +8,14 @@
  *   generation's id and the saved file's revision, never its text;
  * - `daemon.stopping` when it is asked to stop, before it closes.
  *
- * `remote.changed` has its record type (`DaemonLifecycleRecord`) but no publisher yet: the
- * delegation route's reachability is not reported as a record.
+ * - `remote.changed` (#1947) when a remote this daemon delegates to became reachable or
+ *   unreachable at a session open, or refused a delegated step (`remoteChangedRecord`, published by
+ *   bootstrap from the delegating session factory's `onRemoteChanged`): the remote's id, its state
+ *   and a fixed reason code, and the parent run for a refusal. Never an address, a message or
+ *   anything the remote said.
  */
-import type { LifecycleBus } from "@orrery/engine";
+import type { RemoteChange } from "@orrery/daemon";
+import type { DaemonLifecycleRecord, LifecycleBus } from "@orrery/engine";
 
 interface ServedApp {
   readonly lifecycle?: Pick<LifecycleBus, "publishDaemon"> | undefined;
@@ -49,5 +53,20 @@ export function publishDaemonLifecycle(
       stop();
       bus.publishDaemon({ type: "daemon.stopping", at: now() });
     },
+  };
+}
+
+/** A remote's change (#1947) as the daemon's `remote.changed` record. */
+export function remoteChangedRecord(
+  change: RemoteChange,
+  at: string = new Date().toISOString(),
+): Extract<DaemonLifecycleRecord, { type: "remote.changed" }> {
+  return {
+    type: "remote.changed",
+    at,
+    remoteId: change.remoteId,
+    state: change.state,
+    ...(change.reasonCode !== undefined ? { reasonCode: change.reasonCode } : {}),
+    ...(change.state === "refused" && change.runId !== undefined ? { runId: change.runId } : {}),
   };
 }
