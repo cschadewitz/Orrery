@@ -5,6 +5,7 @@
 export * from "./principal.js";
 export * from "./errors.js";
 export * from "./credentials.js";
+export * from "./link-proof.js";
 export * from "./ownership.js";
 export * from "./resources.js";
 export * from "./operations.js";
@@ -16,3 +17,4 @@ export * from "./session-tokens.js";
 export * from "./judge-disclosure.js";
 export * from "./transport.js";
 export * from "./bootstrap.js";
+export * from "./feedback-secret.js";

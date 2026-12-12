@@ -58,6 +58,12 @@ export interface TestDaemonOptions {
    * workspace the desktop app set up in first-run (#1206).
    */
   prepare?: (dir: string) => Promise<void> | void;
+  /**
+   * The port to listen on instead of a free one the system picks: for a daemon that must come
+   * back where another stood, such as a member whose store is replaced behind a hub's enrolled
+   * route (#2014).
+   */
+  port?: number;
 }
 
 /** One JSON-RPC answer, as the daemon sent it. */
@@ -71,10 +77,17 @@ export interface TestDaemon {
   readonly port: number;
   /** The store's working directory (`orrery.config.yaml` and `.orrery/` live here). */
   readonly dir: string;
-  /** The daemon's own local-owner bearer token, read from its token file. */
+  /** The daemon's own local-owner bearer token, read from its token file at each start. */
   readonly token: string;
   /** Call a method with this daemon's token, or with `token` (`null` sends none). */
   call(method: string, params: unknown, token?: string | null): Promise<RpcAnswer>;
+  /**
+   * Stop the process and keep its store, home and port (#2014): the daemon is down, as a machine
+   * that stopped is, until `start`. Safe to call when it is already stopped.
+   */
+  stop(): Promise<void>;
+  /** Start it again from the same store and home, on the same port. Throws if it is running. */
+  start(): Promise<void>;
   /** Stop the process and remove its directories. Safe to call twice. */
   close(): Promise<void>;
 }
@@ -102,45 +115,77 @@ export async function startTestDaemon(options: TestDaemonOptions): Promise<TestD
     throw error;
   }
 
-  const child = spawn(
-    options.executable ?? process.execPath,
-    [entry, "serve", "--port", "0", "--cwd", dir, ...(options.args ?? [])],
-    {
-      cwd: dir,
-      env: { PATH: process.env.PATH ?? "", LANG: "C.UTF-8", HOME: home, ...options.env },
-      stdio: ["pipe", "pipe", "pipe"],
-    },
-  );
-  // A spawn failure (a missing executable) arrives as `error`, never as `exit`; recorded here
-  // so it is never unhandled, and `ready` fails on it at once.
-  const failure = failureOf(child);
-  const output: string[] = [];
+  /** One `orrery serve` of this store, on `port` (0: a free one), ready. */
+  const launch = async (port: number) => {
+    const child = spawn(
+      options.executable ?? process.execPath,
+      [entry, "serve", "--port", String(port), "--cwd", dir, ...(options.args ?? [])],
+      {
+        cwd: dir,
+        env: { PATH: process.env.PATH ?? "", LANG: "C.UTF-8", HOME: home, ...options.env },
+        stdio: ["pipe", "pipe", "pipe"],
+      },
+    );
+    // A spawn failure (a missing executable) arrives as `error`, never as `exit`; recorded here
+    // so it is never unhandled, and `ready` fails on it at once.
+    const failure = failureOf(child);
+    const output: string[] = [];
+    try {
+      return { child, ...(await ready(child, failure, output, options.name)) };
+    } catch (error) {
+      await stop(child, options.stopMs);
+      throw new Error(`daemon ${options.name} did not start: ${(error as Error).message}\n${output.join("")}`, {
+        cause: error,
+      });
+    }
+  };
+
+  let running: ChildProcessWithoutNullStreams | undefined;
   let closing: Promise<void> | undefined;
+  const halt = async () => {
+    const child = running;
+    running = undefined;
+    if (child) await stop(child, options.stopMs);
+  };
   const close = () =>
     (closing ??= (async () => {
-      await stop(child, options.stopMs);
+      await halt();
       await rm(root, { recursive: true, force: true });
     })());
 
+  let first: Awaited<ReturnType<typeof launch>>;
   try {
-    const { url, tokenFile } = await ready(child, failure, output, options.name);
-    const token = (await readFile(tokenFile, "utf8")).trim();
-    const daemon: TestDaemon = {
-      name: options.name,
-      url,
-      port: Number(new URL(url).port),
-      dir,
-      token,
-      call: (method, params, as) => rpc(url, method, params, as === undefined ? token : as),
-      close,
-    };
-    return daemon;
+    first = await launch(options.port ?? 0);
   } catch (error) {
     await close();
-    throw new Error(`daemon ${options.name} did not start: ${(error as Error).message}\n${output.join("")}`, {
-      cause: error,
-    });
+    throw error;
   }
+  running = first.child;
+  const { url, tokenFile } = first;
+  const port = Number(new URL(url).port);
+  let token = (await readFile(tokenFile, "utf8")).trim();
+  const daemon: TestDaemon = {
+    name: options.name,
+    url,
+    port,
+    dir,
+    // A start writes a new local token, so this is always the one the running daemon holds.
+    get token() {
+      return token;
+    },
+    call: (method, params, as) => rpc(url, method, params, as === undefined ? token : as),
+    stop: halt,
+    start: async () => {
+      if (closing) throw new Error(`daemon ${options.name} is closed`);
+      if (running) throw new Error(`daemon ${options.name} is already running`);
+      const again = await launch(port);
+      running = again.child;
+      if (again.url !== url) throw new Error(`daemon ${options.name} came back at ${again.url}, not ${url}`);
+      token = (await readFile(again.tokenFile, "utf8")).trim();
+    },
+    close,
+  };
+  return daemon;
 }
 
 /** Two independent daemons, `a` and `b`, started side by side. */

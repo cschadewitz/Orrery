@@ -26,6 +26,32 @@ export * from "./subscriptions.js";
 export * from "./socket.js";
 export * from "./server.js";
 export { prepareIngressSocket, type IngressSocketChecks } from "./tailnet-ingress.js";
+export * from "./dashboard/options.js";
+export {
+  LAN_PRIVATE_RANGES,
+  NODE_LAN_PLATFORM,
+  lanAddressRefusal,
+  lanRangeRefusal,
+  parseLanBind,
+  parseLanRange,
+  resolveLan,
+  resolveLanBinding,
+  type DashboardLanBinding,
+  type DashboardLanMount,
+  type DashboardLanOptions,
+  type DashboardLanPlatform,
+} from "./dashboard/lan.js";
+export {
+  LAN_CERT_FILE,
+  LAN_KEY_FILE,
+  NODE_LAN_KEY_STORAGE,
+  lanCertificate,
+  makeLanCertificate,
+  type LanKeyStorage,
+} from "./dashboard/lan-certificate.js";
+export { DASHBOARD_CSP, DASHBOARD_HEADERS } from "./dashboard/headers.js";
+export * from "./dashboard/facade.js";
+export * from "./dashboard/hub.js";
 export * from "./auth/index.js";
 export * from "./workflow-inputs.js";
 
@@ -41,10 +67,16 @@ export * from "./admission-retry.js";
 export * from "./memory-people.js";
 export * from "./memory-model.js";
 export * from "./peers-model.js";
+export * from "./coordinator-model.js";
+export * from "./coordinator/index.js";
+export * from "./triggers-model.js";
+export * from "./intake-model.js";
+export * from "./triggers-control.js";
 
 export * from "./revision-input.js";
 
 export * from "./operator-read-model.js";
+export * from "./operator-workspace-collections.js";
 export * from "./continuation-admission.js";
 
 export * from "./host-resources/index.js";
@@ -56,3 +88,7 @@ export * from "./plain-rule-judge.js";
 export * from "./judge-status.js";
 export * from "./session-rpc.js";
 export * from "./peers-toolset.js";
+export * from "./triggers/trigger-principal.js";
+export * from "./triggers/trigger-admission.js";
+export * from "./triggers/trigger-recovery.js";
+export * from "./triggers/trigger-publication.js";

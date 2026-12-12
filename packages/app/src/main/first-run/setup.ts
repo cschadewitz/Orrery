@@ -20,7 +20,7 @@ import {
   previousBootAttempt,
 } from "./recovery.js";
 import { inspectLocalTool } from "./agent-preflight.js";
-import { FirstRunRefusal, PRESERVED, failureReason } from "./refusal.js";
+import { FirstRunRefusal, PRESERVED, failureCode, failureReason, stepFailure } from "./refusal.js";
 import type { DaemonClient } from "../../client/daemon-client.js";
 import { appSpeaks } from "../../client/protocol-window.js";
 import { basename, dirname, join, isAbsolute } from "node:path";
@@ -476,7 +476,7 @@ export class FirstRunSetup {
       assertCurrent();
       await endPreviousBootSession(receipt.workspace.path, id, assertCurrent);
       return this.prepared(receipt);
-    });
+    }, stepFailure("Marking the previous session ended"));
   }
   async reviewConfiguration(assertCurrent: () => void): Promise<FirstRunStatus> {
     return this.exclusive(async () => {
@@ -563,7 +563,7 @@ export class FirstRunSetup {
         state: "configuration-review",
         review: { id, revision: doc.revision, agentCount: config.agents.length, checks },
       };
-    });
+    }, stepFailure("Reviewing the saved configuration"));
   }
   /** Withdraw the ephemeral review handle; this never binds configuration or changes the selected directories. */
   async cancelConfigurationReview(assertCurrent: () => void): Promise<FirstRunStatus> {
@@ -618,7 +618,7 @@ export class FirstRunSetup {
       assertCurrent();
       await rename(temporary, this.deps.receiptPath);
       return this.prepared(receipt);
-    });
+    }, stepFailure("Binding the reviewed saved configuration"));
   }
   async connect(
     assertCurrent: () => void,
@@ -688,7 +688,11 @@ export class FirstRunSetup {
       await file.close();
     }
   }
-  private async exclusive<T>(operation: () => Promise<T>): Promise<T> {
+  /**
+   * Run one setup step alone. `unexpected` words any failure that is not already a refusal for that step (a reopen step
+   * whose control gives its own next step); without it initial creation's curated reasons and fresh-workspace advice apply.
+   */
+  private async exclusive<T>(operation: () => Promise<T>, unexpected?: (error: unknown) => string): Promise<T> {
     if (this.busy)
       throw new FirstRunRefusal("Project setup is already in progress. Wait for it to finish, then retry.");
     this.busy = true;
@@ -696,11 +700,13 @@ export class FirstRunSetup {
       return await operation();
     } catch (error) {
       if (error instanceof FirstRunOwnershipRefusal || error instanceof FirstRunRefusal) throw error;
+      if (unexpected) throw new FirstRunRefusal(unexpected(error), { cause: error });
+      const code = failureCode(error);
       const reason = failureReason(error);
       throw new FirstRunRefusal(
         reason
           ? `${reason} ${PRESERVED}`
-          : `Project setup could not verify the selected directories or write its new files. Check ownership, access and Git, then choose a fresh empty workspace. ${PRESERVED}`,
+          : `Project setup could not verify the selected directories or write its new files${code ? ` (${code})` : ""}. Check ownership, access and Git, then choose a fresh empty workspace. ${PRESERVED}`,
         { cause: error },
       );
     } finally {

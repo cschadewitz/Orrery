@@ -206,6 +206,8 @@ export const CLAUDE_SDK_DENIALS = {
   /** A judged host grant (#1150) no longer holds: Claude Code is being stopped. */
   hostGrantRevoked:
     "A host Orrery's judge allowed for this session is no longer allowed by Orrery's permission policy; the session is being restarted, and this tool call was denied.",
+  toolOnly:
+    "This session has no tools of its own: only the tools Orrery serves it run. The tool call was denied before it ran.",
   planTooLong: `The plan is longer than Orrery shows a person whole (${CLAUDE_PLAN_REVIEW_LIMIT} characters), so nobody was asked to approve it. Keep planning, and ask again with a shorter plan.`,
 } as const;
 
@@ -320,6 +322,11 @@ export interface ClaudeSdkPermissionBridgeOptions {
    * one is not a call the policy is asked about: in a live turn it goes ahead.
    */
   orreryTools?: ReadonlySet<string> | undefined;
+  /**
+   * A tool-only session's tools (#1904, `tool-only.ts`), by Claude's name for them: every other
+   * tool is denied, in the hook and at Claude's ask, before anything else decides it.
+   */
+  toolOnly?: ReadonlySet<string> | undefined;
   /**
    * The judge for this agent's plain-language rules (#701), as on the ACP route: the `read`
    * class: it may allow one read Orrery performs itself (`authorizeRead`, #1148), once, of the very
@@ -1009,6 +1016,11 @@ export function claudeSdkPermissionBridge(o: ClaudeSdkPermissionBridgeOptions): 
     const toolName = hookInput.tool_name;
     const call = describe(toolName, hookInput.tool_input);
     const toolUseId = hookInput.tool_use_id;
+    // A tool-only session (#1904): no tool but its own runs, whatever would decide it below.
+    if (o.toolOnly && !o.toolOnly.has(toolName)) {
+      record(call, toolUseId, "gate:deny:tool-only");
+      return { out: deny(CLAUDE_SDK_DENIALS.toolOnly), decision: "deny", rule: "tool-only", call };
+    }
     // Which role subagent makes this call (#1141), settled first so every record names it.
     const role = roleOf(hookInput.agent_id, hookInput.agent_type);
     bind(toolUseId, role);
@@ -1141,6 +1153,8 @@ export function claudeSdkPermissionBridge(o: ClaudeSdkPermissionBridgeOptions): 
       record(call, toolUseId, decision, rule);
       return { behavior: "deny" as const, message, ...(interrupt ? { interrupt: true } : {}), toolUseID: toolUseId };
     };
+    // A tool-only session (#1904): no tool but its own runs, a sandbox's host ask included.
+    if (o.toolOnly && !o.toolOnly.has(toolName)) return refuse("ask:deny:tool-only", CLAUDE_SDK_DENIALS.toolOnly);
     if (!(await checkHostGrants()))
       return refuse("ask:deny:host-grant-revoked", CLAUDE_SDK_DENIALS.hostGrantRevoked, true);
     if (CLAUDE_SDK_SEARCH_TOOLS.has(toolName)) return refuse("ask:deny:search", CLAUDE_SDK_DENIALS.search);
