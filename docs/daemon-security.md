@@ -798,7 +798,8 @@ the coordinator's reads (`runs.read`, `artifacts.read`, `workflows.read`, `plan.
 `agents.read`). It offers only `read` tools of the operator registry whose method and collection
 need nothing outside that set. Each such call is checked and audited like any other, with
 `transport: "coordinator"`. The operator read model sees the same narrowed grants: its own checks
-never read a permission the binding left out.
+never read a permission the binding left out, so `discover_orrery` lists only the narrowed
+permissions.
 
 A few reads need one more of the person's own grants (#1875), and run narrowed to the reads plus
 exactly that grant, for that read alone: `get_configuration_status` and `list_launch_choices`
@@ -962,8 +963,14 @@ as the owner, narrowed, and the owner's credential is asked again, synchronously
 starts a turn; otherwise the fire is withheld. What reaches the model is the daemon's classification
 of the event, never run text. A turn a watch started may only read, notify and turn watches off: a
 change in it runs only under a mandate granted earlier, and nothing is proposed (no card, no first
-use of a linked daemon, no routed change). Watches are on this daemon's runs only (linked daemons:
-#1900). A person cancels a watch with `coordinator.watches.cancel`; the agent has no tool for that.
+use of a linked daemon, no routed change). A watch on a linked daemon (#1900) names one the thread
+has already approved through the owner's own link, never a first use from a watch's turn. It polls
+the run's public events on a verified connection of its own, checking the link's binding, the
+owner's credential and grant, the link's ownership and the thread's approval before each page is
+sent. An unreachable daemon is recorded as such, never as the run finishing; the watch ends after 6
+hours unreachable, and at once, without firing, when the link, its owner, its store or the thread's
+approval changes or its app relay ends. Every fire is checked again against the owner's credential
+and the link's ownership when it is recorded, at wake and synchronously at dispatch. A person cancels a watch with `coordinator.watches.cancel`; the agent has no tool for that.
 
 With `project-memory` on (#1905), `memory_search` and `memory_propose` reach this daemon's memory
 service in process, under the owner's current `memory.read` or `memory.write` rather than the

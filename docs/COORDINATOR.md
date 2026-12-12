@@ -135,6 +135,7 @@ effect class and an approval rule:
 | Effect | Tools | Approval |
 | --- | --- | --- |
 | read | `discover_orrery`, `list_daemons`, `list_runs`, `list_steps`, `list_children`, `get_events`, `list_approvals`, `list_artifacts`, `get_artifact`, `list_workflows`, `get_workflow_graph`, `list_requests`, `list_work_items`, `get_run_provenance`, `list_agents`, `get_plan`, `get_schedule`, `get_dry_run_report`, `get_agent_session`, `get_continuation`, `read_peer_inbox`, `ack_peer_messages` | auto |
+| read, with one more of your grants | `get_configuration_status`, `list_launch_choices`, `get_workflow_draft` (`config.read`); `preflight_launch`, `get_admission` (`runs.start`) | auto |
 | read (coordinator's own) | `watch_run`, `notify_user`, `memory_search` | auto, within their own limits |
 | message | `message_agent`, `set_session_control`, `send_peer_message` | ask |
 | run | `start_workflow`, `submit_request`, `resume_run`, `reconcile_admission`, `reconcile_continuation` | ask |
@@ -149,10 +150,29 @@ effect class and an approval rule:
 A tool is offered only when this daemon advertises its method, its class is not `deny` in
 `coordinator.approvals`, and your current credential allows it. A change is offered only if it needs
 nothing beyond the reads and `runs.start`, `runs.control`, `inputs.answer` and `plan.write` (and, for
-the draft tools alone, `config.read` and `config.write`). So the coordinator never offers
-`get_configuration_status`, `list_launch_choices`, `get_daemon_resources`, `preflight_launch`,
-`get_admission` or `get_workflow_draft`: they need grants outside its reads. The peer tools need
-`peer-collaboration` on too, and the memory tools need `project-memory`.
+the draft tools alone, `config.read` and `config.write`). The peer tools need `peer-collaboration`
+on too, and the memory tools need `project-memory`.
+
+Five reads need one more of your own grants, and each runs narrowed to the coordinator's reads plus
+exactly that grant, for that read alone. Each is offered only while your credential holds the grant,
+checked again when the read completes and when its answer is delivered, and made on this daemon
+only, never routed to a linked daemon:
+
+- `get_configuration_status` (`config.read`): configuration generation and revision ids and their
+  state. Never a configuration body or secret.
+- `list_launch_choices` (`config.read`): the declared agent, model, role and template ids and the
+  item workflows you may read. Never a command, host, prompt or environment value.
+- `preflight_launch` (`runs.start`): side-effect free validation of a launch, answering the guards
+  `start_workflow` and `submit_request` take, so the coordinator can check a launch before it
+  proposes one. It runs without `config.read`, so the resolved step selections are left out.
+- `get_admission` (`runs.start`): your own admission receipt by id. Another person's answers as
+  missing.
+- `get_workflow_draft` (`config.read`): offered only beside the draft tools, and reads only the draft
+  an approval in the thread covers, while it is still that draft and yours.
+
+`get_daemon_resources` is never offered: it answers the daemon machine's host identity and its
+processor, memory, swap and storage, host telemetry outside every read the coordinator makes for
+you. `discover_orrery` reports the narrowed grants only: the extra grants above never appear in it.
 
 [mcp-operator.md](mcp-operator.md#tools-schemas-and-shared-services) lists which of these tools an
 outside MCP client also gets.
@@ -282,7 +302,23 @@ coordinator-only: it resumes a parked run under its owner's execution authority.
   notifications. A new notification is a card in Attention until you dismiss it or open the thread.
   You can cancel a watch there (`coordinator.watches.cancel`). The agent has no tool that does that.
 - Watches end with their run, `coordinator.stop` and the thread. A `--read-only` daemon runs none.
-- Watches are on this daemon's runs only. Watches on linked daemons are in progress (#1900).
+- A watch may follow a run on a linked daemon (#1900), named by `daemon`, once the thread has
+  approved that daemon. The first use is a card, as for any routed call, and a turn a watch started
+  never asks for one. A linked daemon has no push, so its run's public events are polled every 30
+  seconds on a verified connection of the watch's own. Before each page is sent, your credential
+  and grant, the link's ownership and the thread's approval are checked again. A poll whose pages
+  the run's log keeps moving under stops after three restarts; the watch acts on the events it did
+  read in order, backs off and reads on from there.
+- A linked daemon that cannot be reached is recorded once as unreachable, with when it was last
+  heard, and polled again with backoff up to five minutes. That is never read as the run finishing.
+  When it answers again, the run is read on from where the watch left off, so each event fires once.
+- A linked watch ends `unreachable` after 6 hours unreachable. It ends without firing (`withheld`)
+  when the link is unlinked, enrolled again by someone else, or changes route, credential or store
+  (`link-changed`), or when its app relay ends (`relay-ended`). Each fire is checked against your
+  credential and the link's ownership when it is recorded, when the coordinator is woken and again
+  just before its prompt is sent.
+- The thread view (2.91) shows which daemon a linked watch is on and, while it is unreachable, since
+  when and when it was last heard. Cancelling it stops its polls.
 
 ## Memory
 
@@ -367,7 +403,8 @@ limit:
   pause until the app is open again. A standing `orrery serve` has no such limit.
 - **Local coordinator, runs on a remote (SSH or tailnet).** Read-only: nothing is started, cancelled,
   messaged or answered there through the coordinator; a live ask there is answered on that daemon.
-  Approval is per thread. The link has no push. The credential expires after 90 days. A tailnet link
+  Approval is per thread. The link has no push, so watches there poll every 30 seconds. The
+  credential expires after 90 days. A tailnet link
   needs `tailnet-hosts` and Tailscale SSH on the remote.
 - **Remote coordinator, runs beside it.** The coordinator's agent needs its own login on that
   server, and one person's subscription must not serve other people's work there. The flag must be

@@ -209,7 +209,9 @@ this adapter never publishes them.
 
 The coordinator ([COORDINATOR.md](COORDINATOR.md), incubating flag `coordinator`) reads the same
 registry. Its gateway, not this adapter, decides each tool: reads run as the thread's owner, narrowed
-to runs, artifacts, workflows, plans and agents; every other tool is an action a person approves.
+to runs, artifacts, workflows, plans and agents (five reads add exactly one more of the owner's
+grants, for that read alone; see [COORDINATOR.md](COORDINATOR.md#tools)); every other tool is an
+action a person approves.
 Mandates, watches and notifications stay coordinator-only. The `audience` column is the registry's;
 the last column is whether an outside MCP client gets the tool, under its own credential.
 
@@ -217,8 +219,10 @@ the last column is whether an outside MCP client gets the tool, under its own cr
 | --- | --- | --- | --- | --- |
 | `discover_orrery`, `list_runs`, `list_steps`, `list_children`, `get_events`, `list_approvals`, `list_artifacts`, `get_artifact`, `list_workflows`, `get_workflow_graph`, `list_requests`, `list_work_items`, `get_run_provenance`, `get_continuation` | read | auto | `all` | yes |
 | `list_daemons`, `list_agents`, `get_plan`, `get_schedule`, `get_dry_run_report`, `get_agent_session` | read | auto | `all` | yes, with the flag on in the adapter's process (`list_daemons`: this daemon only) |
-| `get_daemon_resources`, `get_configuration_status`, `list_launch_choices`, `preflight_launch`, `get_admission` | read | not offered: they need grants outside the coordinator's reads | `all` | yes |
-| `get_workflow_draft` | read | not offered (`config.read`) | `all` | yes, with the flag on |
+| `get_configuration_status`, `list_launch_choices` | read | auto, only while the owner holds `config.read`; run narrowed to the reads plus `config.read`, on this daemon only | `all` | yes |
+| `preflight_launch`, `get_admission` | read | auto, only while the owner holds `runs.start`; run narrowed to the reads plus `runs.start`, on this daemon only | `all` | yes |
+| `get_workflow_draft` | read | auto, only beside the draft tools and only for the draft an approval in the thread covers (`config.read`) | `all` | yes, with the flag on |
+| `get_daemon_resources` | read | never offered: host telemetry (host identity, processor, memory, storage) is outside the coordinator's reads | `all` | yes |
 | `message_agent`, `set_session_control` | message | ask | `all` | yes, with the flag on |
 | `submit_request`, `start_workflow`, `reconcile_admission`, `reconcile_continuation` | run | ask | `all` | yes |
 | `cancel_run` | mutate | ask | `all` | yes |
