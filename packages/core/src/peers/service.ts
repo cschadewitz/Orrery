@@ -234,6 +234,19 @@ export interface PeerService {
     claimId: string,
     options: { readonly mayHaveReached: boolean; readonly unused?: boolean },
   ): Promise<void>;
+  /**
+   * A `pull` participant's (#1890, a principal participant) messages it has received and not yet
+   * acknowledged, lowest sequence first, handed over again flagged `redelivery` and bounded by count
+   * and bytes as a claim is (always at least one, when any). Writes nothing: no claim is made and no
+   * delivery attempt is spent, so a batch whose answer never reached the reader is read again,
+   * under the same ids, until it is acknowledged. `remaining` counts the unacknowledged ones left
+   * after this batch plus the claimable pending ones. Any other participant is refused
+   * (`PEER_UNSUPPORTED`): a step's received messages are never handed over twice.
+   */
+  unacknowledged(
+    caller: PeerCaller,
+    options?: { readonly maxMessages?: number; readonly maxBytes?: number },
+  ): Promise<{ readonly messages: readonly PeerHandedMessage[]; readonly remaining: number }>;
   acknowledge(caller: PeerCaller, messageIds: readonly string[]): Promise<PeerAckResult>;
   /**
    * Resolve when a delivery is claimable (`ready`), the time passes (`timeout`), or `signal` aborts

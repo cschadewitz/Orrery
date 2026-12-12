@@ -27,8 +27,6 @@ import {
   CoordinatorHost,
   CoordinatorService,
   inProcessToolTransport,
-  readHandoff,
-  type GatewayAnswer,
 } from "../src/coordinator/index.js";
 import { OperatorReadModel } from "../src/operator-read-model.js";
 import { peersModel } from "../src/peers-model.js";
@@ -68,7 +66,7 @@ function person(id: string, permissions: string[]): Principal {
   };
 }
 
-/** Faults a test turns on to fail a read after its claim (#1890 review): each fires once, then clears. */
+/** Faults a test turns on to fail an inbox read (#1890 review): each fires once, then clears. */
 interface ReadFaults {
   /** The peer directory fails to load. */
   directory?: boolean;
@@ -129,7 +127,7 @@ async function setup(options: { granted?: () => boolean } = {}) {
     service,
     run: async (runId) => (runId === ROOT ? {} : runId === "run_child" ? { parentRunId: ROOT } : undefined),
   });
-  // The one peer service, with the faults a test arms between the claim and the handoff.
+  // The one peer service, with the faults a test arms around the claim.
   const faulty: Parameters<typeof principalPeersModel>[0]["service"] = {
     register: (input) => service.register(input),
     participants: (scopeId) => service.participants(scopeId),
@@ -142,6 +140,12 @@ async function setup(options: { granted?: () => boolean } = {}) {
     },
     claim: async (caller, opts) => {
       const batch = await service.claim(caller, opts);
+      if (batch.messages.length && fire("malformed"))
+        return { ...batch, messages: batch.messages.map((m) => ({ ...m, priority: "urgent" as never })) };
+      return batch;
+    },
+    unacknowledged: async (caller, opts) => {
+      const batch = await service.unacknowledged(caller, opts);
       if (batch.messages.length && fire("malformed"))
         return { ...batch, messages: batch.messages.map((m) => ({ ...m, priority: "urgent" as never })) };
       return batch;
@@ -174,12 +178,12 @@ async function setup(options: { granted?: () => boolean } = {}) {
   // `startDaemon`'s two paths: the read it makes for a thread (`coordinatorThread`), and an approved
   // action's call as the approver with `via`. Each binds the caller; nothing in the params does.
   const gateway = new CoordinatorGateway({
-    invoke: async (actor, method, params, thread, handoff) => {
+    invoke: async (actor, method, params, thread) => {
       if (method === "operator.discover") return reads.discover();
-      const caller: PrincipalPeersCaller = { principalId: actor.principalId, thread, handoff };
+      const caller: PrincipalPeersCaller = { principalId: actor.principalId, thread };
       if (method === "peers.inbox") {
         const answer = await model.inbox(strip(params) as never, caller);
-        // Revoked while the read ran: the claim is made and the answer built, and only then withheld.
+        // Revoked while the read ran: the batch is received and the answer built, and only then withheld.
         if (fire("authority")) revoked = true;
         await hooks.afterInbox?.();
         return answer;
@@ -287,8 +291,6 @@ describe("a coordinator thread as a principal participant (#1890)", () => {
     await service.send(api, { to: [self], body: "second", idempotencyKey: "a2" });
     const read = await gateway.call(OWNER, "read_peer_inbox", { runId: ROOT }, scope);
     expect(read.outcome).toBe("ok");
-    // The gateway is not the delivery boundary: whoever delivers the answer settles its handoff.
-    await (read as GatewayAnswer).handoff!.commit();
     const inbox = (read as { result: { notice: string; messages: { body: string; messageId: string }[] } }).result;
     expect(inbox.notice).toBe(PEER_PRINCIPAL_CONTENT_NOTICE);
     expect(inbox.messages.map((m) => m.body)).toEqual(["first", "second"]);
@@ -503,7 +505,7 @@ async function composed() {
 
 type Inbox = { messages: { messageId: string; body: string; redelivery: boolean }[]; remaining: number };
 
-describe("an inbox read hands a batch over exactly once, at the service's delivery boundary (#1890)", () => {
+describe("an inbox batch stays readable by its thread until acknowledged (#1890)", () => {
   let cleanup: (() => Promise<void>) | undefined;
   afterEach(async () => {
     await cleanup?.();
@@ -514,64 +516,96 @@ describe("an inbox read hands a batch over exactly once, at the service's delive
     cleanup = c.close;
     return c;
   }
+  type Composed = Awaited<ReturnType<typeof joined>>;
 
-  /** The batch is not received, unmarked, claimable now, and cannot be acknowledged. */
-  async function returnable(c: Awaited<ReturnType<typeof joined>>, ids: string[]) {
-    for (const id of ids) {
-      const delivery = await c.state(id);
-      expect(delivery.state).toBe("pending");
-      expect(delivery.redelivery).toBeUndefined();
-      expect(delivery.notBefore === undefined || Date.parse(delivery.notBefore) <= Date.now()).toBe(true);
-    }
-    expect(await c.ack(ids)).toMatchObject({ outcome: "ok", result: { acknowledged: [], notAcknowledged: ids } });
-  }
-
-  /** The next read (in a turn of its own) hands the same batch over as new; then it is received and ackable, once. */
-  async function handedOverOnce(c: Awaited<ReturnType<typeof joined>>, ids: string[], bodies: string[]) {
+  /**
+   * The next read by the same thread (in a turn of its own) returns the same ids, flagged as a
+   * possible repeat when `repeat`; one ack retires them, a second is a no-op success, and they never
+   * come back.
+   */
+  async function readAgainThenAck(c: Composed, ids: string[], bodies: string[], repeat: boolean) {
     const { server } = await c.turn();
     const again = await c.read(server);
     expect(again.delivered).toBe(true);
     expect(again.delivered && again.inbox.messages.map((m) => [m.messageId, m.body, m.redelivery])).toEqual(
-      ids.map((id, n) => [id, bodies[n], false]),
+      ids.map((id, n) => [id, bodies[n], repeat]),
     );
     for (const id of ids) expect((await c.state(id)).state).toBe("received");
     expect(await c.ack(ids)).toMatchObject({ outcome: "ok", result: { acknowledged: ids, notAcknowledged: [] } });
-    // Delivered once: no later read hands it over again.
+    expect(await c.ack(ids)).toMatchObject({ outcome: "ok", result: { acknowledged: ids, notAcknowledged: [] } });
     expect(await c.read(server)).toMatchObject({ delivered: true, inbox: { messages: [], remaining: 0 } });
     for (const id of ids) expect((await c.state(id)).state).toBe("acknowledged");
   }
 
-  it("marks a delivered batch received only as the service returns it, and never redelivers it", async () => {
+  /** Received before the answer went anywhere, so a withheld answer strands nothing. */
+  async function receivedNotAcked(c: Composed, ids: string[]) {
+    for (const id of ids) expect(await c.state(id)).toMatchObject({ state: "received", attempts: 1 });
+  }
+
+  it("delivers a batch, returns it again until acked, and never after", async () => {
     const c = await joined();
     const ids = [await c.send("first", "a1"), await c.send("second", "a2")];
-    await handedOverOnce(c, ids, ["first", "second"]);
-    const call = await c.lastCall();
-    expect(call).toMatchObject({ tool: "read_peer_inbox", result: { outcome: "ok" } });
+    const { server } = await c.turn();
+    const read = await c.read(server);
+    expect(read.delivered && read.inbox.messages.map((m) => [m.messageId, m.redelivery])).toEqual(
+      ids.map((id) => [id, false]),
+    );
     await vi.waitFor(async () => expect((await c.lastCall()).delivery).toMatchObject({ outcome: "delivered" }));
+    // Not acknowledged: the same batch again, flagged, and newer messages wait behind it.
+    const third = await c.send("third", "a3");
+    const again = await c.read(server);
+    expect(again.delivered && again.inbox).toMatchObject({
+      messages: ids.map((messageId) => ({ messageId, redelivery: true })),
+      remaining: 1,
+    });
+    // An id never handed to the thread is not acknowledged; the handed ones are, once and idempotently.
+    expect(await c.ack([third])).toMatchObject({ result: { acknowledged: [], notAcknowledged: [third] } });
+    expect(await c.ack(ids)).toMatchObject({ result: { acknowledged: ids, notAcknowledged: [] } });
+    expect(await c.ack(ids)).toMatchObject({ result: { acknowledged: ids, notAcknowledged: [] } });
+    const next = await c.read(server);
+    expect(next.delivered && next.inbox.messages.map((m) => [m.messageId, m.redelivery])).toEqual([[third, false]]);
+    expect(await c.ack([third])).toMatchObject({ result: { acknowledged: [third] } });
+    expect(await c.read(server)).toMatchObject({ delivered: true, inbox: { messages: [], remaining: 0 } });
+    // Replays spent no delivery attempt.
+    for (const id of ids) expect(await c.state(id)).toMatchObject({ state: "acknowledged", attempts: 1 });
   });
 
   it.each([
-    ["the peer directory fails after the claim", "directory", "Orrery could not answer the read"],
     ["the owner's authority changes while the read runs", "authority", "AUTH_INVALID"],
     ["the result fails the gateway's validation", "malformed", "the daemon returned an invalid result"],
-  ] as const)("leaves the batch returnable and ack-able when %s (a gateway refusal)", async (_why, fault, said) => {
+  ] as const)("leaves the batch readable again when %s (a gateway refusal)", async (_why, fault, said) => {
     const c = await joined();
     const ids = [await c.send("first", "a1"), await c.send("second", "a2")];
     const { server } = await c.turn();
     c.faults[fault] = true;
-    const refused = await c.read(server);
-    expect(refused).toMatchObject({ delivered: false, text: expect.stringContaining(said) });
+    expect(await c.read(server)).toMatchObject({ delivered: false, text: expect.stringContaining(said) });
     expect(c.faults[fault]).toBe(false);
-    await returnable(c, ids);
+    await receivedNotAcked(c, ids);
     await c.svc.stop(OWNER);
-    await handedOverOnce(c, ids, ["first", "second"]);
+    await readAgainThenAck(c, ids, ["first", "second"], true);
   });
 
-  it("leaves the batch returnable when the turn is cancelled after the gateway answered, before the result is written", async () => {
+  it.each([
+    ["the peer directory fails", "directory", "Orrery could not answer the read"],
+    ["marking the batch received fails", "confirm", "Orrery could not answer the read"],
+  ] as const)("leaves the batch waiting, unmarked and not ackable, when %s", async (_why, fault, said) => {
+    const c = await joined();
+    const ids = [await c.send("first", "a1"), await c.send("second", "a2")];
+    const { server } = await c.turn();
+    c.faults[fault] = true;
+    expect(await c.read(server)).toMatchObject({ delivered: false, text: expect.stringContaining(said) });
+    expect(c.faults[fault]).toBe(false);
+    for (const id of ids) expect(await c.state(id)).toMatchObject({ state: "pending" });
+    expect(await c.ack(ids)).toMatchObject({ result: { acknowledged: [], notAcknowledged: ids } });
+    await c.svc.stop(OWNER);
+    await readAgainThenAck(c, ids, ["first", "second"], false);
+  });
+
+  it("returns nothing when the turn ends while the read is in flight, and the batch to the next read", async () => {
     const c = await joined();
     const ids = [await c.send("first", "a1"), await c.send("second", "a2")];
     const { server, turnId } = await c.turn();
-    // The read is held after the gateway built its answer: the batch is claimed under it.
+    // The read is held after its answer was built: the batch is already received.
     let release!: () => void;
     let entered!: () => void;
     const started = new Promise<void>((resolve) => (entered = resolve));
@@ -582,16 +616,15 @@ describe("an inbox read hands a batch over exactly once, at the service's delive
     };
     const late = c.read(server);
     await started;
-    for (const id of ids) expect((await c.state(id)).state).toBe("claimed");
+    await receivedNotAcked(c, ids);
     expect(await c.svc.cancelTurn({ threadId: c.thread, turnId }, OWNER)).toMatchObject({ cancelled: true });
     release();
     expect(await late).toMatchObject({ delivered: false, text: expect.stringContaining("withheld") });
     expect((await c.lastCall()).result).toMatchObject({ outcome: "error", code: "turn-ended" });
-    await returnable(c, ids);
-    await handedOverOnce(c, ids, ["first", "second"]);
+    await readAgainThenAck(c, ids, ["first", "second"], true);
   });
 
-  it("leaves the batch returnable when the session is stopped while the result is written", async () => {
+  it("returns nothing when the session is stopped while the result is written, and the batch to the next read", async () => {
     const c = await joined();
     const ids = [await c.send("first", "a1"), await c.send("second", "a2")];
     const { server } = await c.turn();
@@ -600,8 +633,7 @@ describe("an inbox read hands a batch over exactly once, at the service's delive
     c.at.hold = new Promise<void>((resolve) => (release = resolve));
     const late = c.read(server);
     await started;
-    // The gateway answered and the result is being written: still only claimed.
-    for (const id of ids) expect((await c.state(id)).state).toBe("claimed");
+    await receivedNotAcked(c, ids);
     const stopping = c.svc.stop(OWNER);
     release();
     expect(await stopping).toMatchObject({ turnsCancelled: 1 });
@@ -609,26 +641,26 @@ describe("an inbox read hands a batch over exactly once, at the service's delive
     const call = await c.lastCall();
     expect(call.result).toMatchObject({ outcome: "ok" });
     expect(call.delivery).toMatchObject({ outcome: "withheld", code: "turn-ended" });
-    await returnable(c, ids);
-    await handedOverOnce(c, ids, ["first", "second"]);
+    await readAgainThenAck(c, ids, ["first", "second"], true);
   });
 
-  it("leaves the batch returnable when the result cannot be journaled", async () => {
+  it("returns the batch to the next read when the result cannot be journaled", async () => {
     const c = await joined();
     const ids = [await c.send("first", "a1"), await c.send("second", "a2")];
     const { server } = await c.turn();
     c.at.fail = true;
     expect(await c.read(server)).toMatchObject({ delivered: false, text: expect.stringContaining("withheld") });
     expect(c.at.fail).toBe(false);
-    await returnable(c, ids);
+    await receivedNotAcked(c, ids);
     await c.svc.stop(OWNER);
-    await handedOverOnce(c, ids, ["first", "second"]);
+    await readAgainThenAck(c, ids, ["first", "second"], true);
   });
 
-  it("leaves the batch returnable when the service's last authority check refuses the written result", async () => {
+  it("returns nothing when the service's last authority check refuses, and the batch to the next read", async () => {
     const c = await joined();
     const ids = [await c.send("first", "a1"), await c.send("second", "a2")];
     const { server } = await c.turn();
+    // Revoked while the result is written: the last check, synchronous with the return, finds it.
     c.at.revoke = true;
     expect(await c.read(server)).toMatchObject({ delivered: false, text: expect.stringContaining("AUTH_INVALID") });
     expect(c.at.revoke).toBe(false);
@@ -636,50 +668,64 @@ describe("an inbox read hands a batch over exactly once, at the service's delive
       expect((await c.lastCall()).delivery).toMatchObject({ outcome: "withheld", code: "AUTH_INVALID" }),
     );
     expect((await c.lastCall()).result).toMatchObject({ outcome: "ok" });
-    await returnable(c, ids);
+    await receivedNotAcked(c, ids);
     await c.svc.stop(OWNER);
-    await handedOverOnce(c, ids, ["first", "second"]);
+    await readAgainThenAck(c, ids, ["first", "second"], true);
   });
 
-  it("withholds the result and leaves the batch returnable when marking it received fails at delivery", async () => {
+  it("returns an interrupted handoff's batch to the next read, same ids flagged as a repeat, at once", async () => {
     const c = await joined();
     const ids = [await c.send("first", "a1"), await c.send("second", "a2")];
-    const { server } = await c.turn();
-    c.faults.confirm = true;
-    expect(await c.read(server)).toMatchObject({ delivered: false, text: expect.stringContaining("withheld") });
-    expect(c.faults.confirm).toBe(false);
-    await vi.waitFor(async () =>
-      expect((await c.lastCall()).delivery).toMatchObject({ outcome: "withheld", code: "INTERNAL" }),
-    );
-    await returnable(c, ids);
-    await c.svc.stop(OWNER);
-    await handedOverOnce(c, ids, ["first", "second"]);
+    // The daemon went away after the read's durable write and before the answer was returned: the
+    // gateway answered, and the answer is lost with the process. No lease has to expire.
+    expect(await c.gateway.call(OWNER, "read_peer_inbox", { runId: ROOT }, c.scope)).toMatchObject({
+      outcome: "ok",
+    });
+    await receivedNotAcked(c, ids);
+    await readAgainThenAck(c, ids, ["first", "second"], true);
   });
 
-  it("redelivers a batch whose settlement was interrupted, flagged as a possible repeat, under the same ids", async () => {
+  it("lets no other thread or principal read or acknowledge the batch", async () => {
     const c = await joined();
-    const ids = [await c.send("first", "a1"), await c.send("second", "a2")];
-    // The daemon went away after the gateway answered and the result was journaled, before the
-    // commit: the unsettled handoff is lost with it, and the claim stays held in the peer journal.
-    const lost = await c.gateway.call(OWNER, "read_peer_inbox", { runId: ROOT }, c.scope);
-    expect(lost).toMatchObject({ outcome: "ok", handoff: expect.anything() });
-    for (const id of ids) expect((await c.state(id)).state).toBe("claimed");
-    const { server } = await c.turn();
-    // Not handed over again while the claim stands, and not ackable: it was never marked received.
-    expect(await c.read(server)).toMatchObject({ delivered: true, inbox: { messages: [] } });
-    expect(await c.ack(ids)).toMatchObject({ result: { acknowledged: [], notAcknowledged: ids } });
-    // Past the claim's deadline it lapses as possibly seen: the same messages answer the next read,
-    // flagged `redelivery`, so a coordinator that saw them can tell (by id) it is a repeat.
-    c.advance(3 * 60_000);
-    const again = await c.read(server);
-    expect(again.delivered && again.inbox.messages.map((m) => [m.messageId, m.redelivery])).toEqual(
-      ids.map((id) => [id, true]),
+    const ids = [await c.send("first", "a1")];
+    expect(await c.gateway.call(OWNER, "read_peer_inbox", { runId: ROOT }, c.scope)).toMatchObject({
+      outcome: "ok",
+    });
+    // The owner's other thread is its own participant, with its own (empty) inbox.
+    const other = (await c.svc.open({}, OWNER)).thread.id;
+    c.owners[other] = "casey";
+    await c.gateway.execute(
+      OWNER,
+      "join_peer_collaboration",
+      { runId: ROOT, groups: ["build-team"] },
+      via("act_9", other),
+      () => true,
     );
-    expect(await c.ack(ids)).toMatchObject({ result: { acknowledged: ids, notAcknowledged: [] } });
-    expect(await c.read(server)).toMatchObject({ delivered: true, inbox: { messages: [], remaining: 0 } });
+    const otherScope = { threadId: other, draftGrant: () => undefined };
+    expect(await c.gateway.call(OWNER, "read_peer_inbox", { runId: ROOT }, otherScope)).toMatchObject({
+      outcome: "ok",
+      result: { messages: [] },
+    });
+    expect(
+      await c.gateway.call(OWNER, "ack_peer_messages", { runId: ROOT, messageIds: ids }, otherScope),
+    ).toMatchObject({ outcome: "ok", result: { acknowledged: [], notAcknowledged: ids } });
+    // Another principal naming the thread is refused outright.
+    const robin: MutationActor = { principalId: "robin", credentialId: "cred_robin" };
+    expect(await code(c.model.inbox({ runId: ROOT }, { principalId: "robin", thread: c.thread }))).toBe(
+      "PEER_NOT_FOUND",
+    );
+    expect(await code(c.model.ack({ runId: ROOT, messageIds: ids }, { principalId: "robin", thread: c.thread }))).toBe(
+      "PEER_NOT_FOUND",
+    );
+    const refused = await c.gateway.call(robin, "read_peer_inbox", { runId: ROOT }, c.scope);
+    expect(refused).toMatchObject({ code: "PEER_NOT_FOUND" });
+    expect(refused).not.toHaveProperty("result");
+    // Still the thread's, unacknowledged.
+    await receivedNotAcked(c, ids);
+    await readAgainThenAck(c, ids, ["first"], true);
   });
 
-  it("leaves a batch the gateway's size bound refuses returnable, in smaller reads", async () => {
+  it("returns a batch the gateway's size bound refused, in smaller reads, until acked", async () => {
     const c = await joined();
     // Within the batch's body bytes, but past the result bound once JSON escapes every character.
     // Five bodies of 10,000 control characters: 50 KB of body bytes, within one batch, ~300 KB as JSON.
@@ -689,85 +735,18 @@ describe("an inbox read hands a batch over exactly once, at the service's delive
     const { server } = await c.turn();
 
     expect(await c.read(server)).toMatchObject({ delivered: false, text: expect.stringContaining("bounded result") });
-    for (const id of sent) expect(await c.state(id)).toMatchObject({ state: "pending" });
-    expect(await c.ack(sent)).toMatchObject({ result: { acknowledged: [], notAcknowledged: sent } });
+    await receivedNotAcked(c, sent);
 
     const firstFour = await c.read(server, { maxMessages: 4 });
     expect(firstFour.delivered && firstFour.inbox.messages.map((m) => [m.messageId, m.redelivery])).toEqual(
-      sent.slice(0, 4).map((id) => [id, false]),
+      sent.slice(0, 4).map((id) => [id, true]),
     );
+    expect(firstFour.delivered && firstFour.inbox.remaining).toBe(1);
+    expect(await c.ack(sent.slice(0, 4))).toMatchObject({ result: { acknowledged: sent.slice(0, 4) } });
     const last = await c.read(server, { maxMessages: 4 });
     expect(last.delivered && last.inbox.messages.map((m) => m.messageId)).toEqual([sent[4]]);
     expect(await c.ack(sent)).toMatchObject({ result: { acknowledged: sent, notAcknowledged: [] } });
     expect(await c.read(server)).toMatchObject({ delivered: true, inbox: { messages: [] } });
-  });
-});
-
-describe("an inbox read's batch, below the service", () => {
-  async function joined() {
-    const ctx = await setup();
-    await ctx.gateway.execute(
-      OWNER,
-      "join_peer_collaboration",
-      { runId: ROOT, groups: ["build-team"] },
-      via("act_1"),
-      () => true,
-    );
-    const state = async (id: string) => (await ctx.service.message(SCOPE, id))!.deliveries[ctx.self]!;
-    return { ...ctx, state };
-  }
-
-  it("is left claimed by the gateway, which returns the handoff unsettled for the deliverer", async () => {
-    const { gateway, scope, service, api, self, state } = await joined();
-    const { messageId } = await service.send(api, { to: [self], body: "hello", idempotencyKey: "h1" });
-    const read = await gateway.call(OWNER, "read_peer_inbox", { runId: ROOT }, scope);
-    expect(read.outcome).toBe("ok");
-    expect((await state(messageId)).state).toBe("claimed");
-    await (read as GatewayAnswer).handoff!.abort();
-    const given = await state(messageId);
-    expect(given.state).toBe("pending");
-    expect(given.redelivery).toBeUndefined();
-  });
-
-  it("is received only when the gateway hands it over, never by the read alone", async () => {
-    const { model, service, api, self, state } = await joined();
-    const { messageId } = await service.send(api, { to: [self], body: "hello", idempotencyKey: "h1" });
-    const handoff = readHandoff();
-    const answer = await model.inbox({ runId: ROOT }, { principalId: "casey", thread: THREAD, handoff });
-    expect(answer.messages.map((m) => m.messageId)).toEqual([messageId]);
-    // Built, peers included, but still only claimed.
-    expect(answer.peers.map((p) => p.label).sort()).toEqual(["api", "web"]);
-    expect((await state(messageId)).state).toBe("claimed");
-    await handoff.commit();
-    expect((await state(messageId)).state).toBe("received");
-    // A second commit, or an abort after it, changes nothing.
-    await handoff.abort();
-    expect((await state(messageId)).state).toBe("received");
-  });
-});
-
-describe("a coordinator read's handoff", () => {
-  it("commits in order, aborts the rest when one fails, and gives back what is deferred after it settled", async () => {
-    const log: string[] = [];
-    const settlement = (name: string, fails = false) => ({
-      commit: async () => {
-        log.push(`commit ${name}`);
-        if (fails) throw new Error(name);
-      },
-      abort: async () => {
-        log.push(`abort ${name}`);
-      },
-    });
-    const handoff = readHandoff();
-    handoff.defer(settlement("a"));
-    handoff.defer(settlement("b", true));
-    handoff.defer(settlement("c"));
-    await expect(handoff.commit()).rejects.toThrow("b");
-    expect(log).toEqual(["commit a", "commit b", "abort c"]);
-    await handoff.abort();
-    handoff.defer(settlement("late"));
-    await Promise.resolve();
-    expect(log).toEqual(["commit a", "commit b", "abort c", "abort late"]);
   });
 });
 

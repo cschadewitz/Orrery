@@ -112,8 +112,10 @@ export const PEER_CONTROL_METHODS = [PEERS_MESSAGES_CANCEL_METHOD, PEERS_STEER_M
  *   groups of the scope's existing collaboration. Made only as an approved coordinator action.
  * - `peers.send` (also `runs.control`; audited): send as it, made only as an approved action; the
  *   idempotency key is the action's.
- * - `peers.inbox` (also `runs.read`): take its next waiting messages, which become `received`.
- * - `peers.ack` (also `runs.read`): acknowledge received ones.
+ * - `peers.inbox` (also `runs.read`): its received messages not yet acknowledged, again (same ids,
+ *   flagged `redelivery`), or, when there are none, its next waiting messages, which become
+ *   `received` as they are read. A batch stays readable by the same thread until it is acknowledged.
+ * - `peers.ack` (also `runs.read`): acknowledge received ones, which retires them; idempotent.
  */
 export const PEERS_JOIN_METHOD = "peers.join";
 export const PEERS_SEND_METHOD = "peers.send";
@@ -505,7 +507,7 @@ export const PeersInboxResultSchema = z.object({
   /** `PEER_PRINCIPAL_CONTENT_NOTICE`, word for word. */
   notice: z.string(),
   messages: z.array(PeerPrincipalHandedMessageSchema).max(PEER_LIMIT_CEILINGS.maxBatchMessages),
-  /** Messages still waiting after these. */
+  /** Messages still waiting after these: received ones not yet acknowledged, and new ones. */
   remaining: z.number().int().min(0),
   peers: z.array(PeerPrincipalDirectoryEntrySchema).max(PEER_PRINCIPAL_DIRECTORY_MAX),
 });

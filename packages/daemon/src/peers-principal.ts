@@ -21,15 +21,22 @@
  * A call with no thread (a person's own client) answers `PEER_UNSUPPORTED`: a principal
  * participating with no coordinator thread stays reserved.
  *
- * An inbox read hands a batch over exactly once. The batch is claimed, its whole answer built (the
- * peer directory included), and it is confirmed (`received`) only when the read's handoff is
- * committed at the delivery boundary: the gateway returns it unsettled after its own authority,
- * schema and size checks, and the coordinator service commits it once the result is journaled and
- * passed its last turn, session and authority check, immediately before handing it to the session.
- * Any failure or withheld answer before that releases the claim unused: the same messages, unmarked,
- * answer the next read, and only a batch that was delivered can be acknowledged. A claim the daemon
- * loses track of (a crash between journaling the result and the commit) lapses at its deadline as
- * possibly seen, as every claim does: the same message ids answer a later read flagged `redelivery`.
+ * An inbox read is replayable until acknowledged, so nothing has to be settled once its answer is
+ * delivered. A read first returns this participant's received, unacknowledged messages again (same
+ * ids, flagged `redelivery`: possibly seen before; `PeerService.unacknowledged`, which writes nothing
+ * and spends no delivery attempt). Only when there are none does it claim its next waiting messages
+ * and confirm them (`received`) at once, before it answers: a confirmation that fails gives the claim
+ * back unused. So whatever happens to the answer afterwards (a refusal by the gateway's checks, a
+ * result the coordinator service withholds at its last turn, session or authority check, a daemon
+ * that goes away after journaling it), the batch is not stranded: the same thread's next read
+ * returns it, and `peers.ack` retires it. Acknowledging is idempotent (an already acknowledged id is
+ * acknowledged again, a no-op), and an id never handed to this participant is not acknowledged. The
+ * participant is the scope's, principal's and thread's own (`principalPeerParticipantId`), so no
+ * other thread or principal reads or acknowledges its batch. Since a new batch is claimed only once
+ * every earlier one is acknowledged, what is held unacknowledged is one claim's batch (or one per
+ * concurrent read), and a replay is bounded as a claim is; a coordinator that never acknowledges
+ * sees that batch again rather than newer messages, which wait (and expire) as pending. A step
+ * participant's receipt is unchanged: exactly once, never replayed.
  *
  * What it reads is data. Its inbox carries the verified sender and the fixed notice
  * (`PEER_PRINCIPAL_CONTENT_NOTICE`); nothing a peer writes reaches the coordinator except as a read's
@@ -41,6 +48,7 @@ import {
   principalPeerParticipantId,
   type CoordinatorVia,
   type PeerCaller,
+  type PeerHandedMessage,
   type PeerService,
 } from "@orrery/core";
 import {
@@ -57,7 +65,6 @@ import {
   type PeersSendResult,
 } from "@orrery/protocol";
 import { peerNotFound, principalParticipantView } from "./peers-model.js";
-import type { ReadHandoff } from "./coordinator/read-handoff.js";
 
 /** The label every principal participant shows its peers. Which person or thread is never shown to agents. */
 export const PRINCIPAL_PARTICIPANT_LABEL = "Coordinator";
@@ -67,7 +74,15 @@ export const PRINCIPAL_PARTICIPANT_ROLE = "coordinator";
 export interface PrincipalPeersOptions {
   service: Pick<
     PeerService,
-    "register" | "participants" | "discover" | "send" | "claim" | "confirm" | "release" | "acknowledge"
+    | "register"
+    | "participants"
+    | "discover"
+    | "send"
+    | "claim"
+    | "confirm"
+    | "release"
+    | "unacknowledged"
+    | "acknowledge"
   >;
   /** The scope of a run's root, or `RUN_NOT_FOUND` (`PeersModel.scopeOf`). */
   scopeOf(runId: string): Promise<{ rootRunId: string; scopeId: string }>;
@@ -84,11 +99,6 @@ export interface PrincipalPeersCaller {
   readonly via?: CoordinatorVia | undefined;
   /** The thread a coordinator read is made for; set only by the daemon's coordinator read path. */
   readonly thread?: string | undefined;
-  /**
-   * The coordinator read's handoff (`coordinator/read-handoff.ts`), set only by the daemon's
-   * coordinator read path: an inbox batch is received only when the gateway commits it.
-   */
-  readonly handoff?: ReadHandoff | undefined;
 }
 
 export interface PrincipalPeersModel {
@@ -210,57 +220,48 @@ export function principalPeersModel(options: PrincipalPeersOptions): PrincipalPe
 
     async inbox(params, caller) {
       const { self } = await participantOf(params.runId, caller, false);
-      const batch = await service.claim(self, {
-        via: "tools",
-        ...(params.maxMessages !== undefined ? { maxMessages: params.maxMessages } : {}),
-      });
-      const claimId = batch.claimId;
-      // The batch stays claimed, not received, until its answer is delivered: a failure anywhere
-      // before that (the directory here; the gateway's checks; the service's journal write and last
-      // check) gives it back unused, claimable again at once and unmarked, since nobody saw it.
-      const giveBack = async () => {
-        if (claimId !== undefined)
-          await service.release(self, claimId, { mayHaveReached: false, unused: true }).catch(() => undefined);
-      };
-      const receive = async () => {
-        if (claimId === undefined) return;
-        try {
-          await service.confirm(self, claimId);
-        } catch (error) {
-          await giveBack();
-          throw error;
+      const max = params.maxMessages !== undefined ? { maxMessages: params.maxMessages } : {};
+      const peers = await directory(self);
+      // What this thread was handed and has not acknowledged comes back first, flagged `redelivery`.
+      let batch: { messages: readonly PeerHandedMessage[]; remaining: number } = await service.unacknowledged(
+        self,
+        max,
+      );
+      if (batch.messages.length === 0) {
+        // Nothing outstanding: the next waiting messages, received before the read answers. From
+        // here on a lost answer leaves them unacknowledged, so the next read returns them again.
+        const claimed = await service.claim(self, { via: "tools", ...max });
+        if (claimed.claimId !== undefined) {
+          const claimId = claimed.claimId;
+          try {
+            await service.confirm(self, claimId);
+          } catch (error) {
+            // Not received: given back unused, claimable again at once and unmarked.
+            await service.release(self, claimId, { mayHaveReached: false, unused: true }).catch(() => undefined);
+            throw error;
+          }
         }
-      };
-      let result: PeersInboxResult;
-      try {
-        result = {
-          notice: PEER_PRINCIPAL_CONTENT_NOTICE,
-          messages: batch.messages.map((m) => ({
-            messageId: m.messageId,
-            sender: { ...m.sender },
-            kind: m.kind,
-            priority: m.priority,
-            intent: m.intent,
-            createdAt: m.createdAt,
-            ...(m.inReplyTo !== undefined ? { inReplyTo: m.inReplyTo } : {}),
-            ...(m.threadId !== undefined ? { threadId: m.threadId } : {}),
-            body: m.body,
-            artifactRefs: m.artifactRefs.map((ref) => ({ ...ref })),
-            droppedRefs: m.droppedRefs,
-            redelivery: m.redelivery,
-          })),
-          remaining: batch.remaining,
-          peers: await directory(self),
-        };
-      } catch (error) {
-        await giveBack();
-        throw error;
+        batch = claimed;
       }
-      // The coordinator's read path commits it only at delivery (the service, after its last check); a
-      // call with no handoff (none is made today) is handed over when it returns.
-      if (caller.handoff) caller.handoff.defer({ commit: receive, abort: giveBack });
-      else await receive();
-      return result;
+      return {
+        notice: PEER_PRINCIPAL_CONTENT_NOTICE,
+        messages: batch.messages.map((m) => ({
+          messageId: m.messageId,
+          sender: { ...m.sender },
+          kind: m.kind,
+          priority: m.priority,
+          intent: m.intent,
+          createdAt: m.createdAt,
+          ...(m.inReplyTo !== undefined ? { inReplyTo: m.inReplyTo } : {}),
+          ...(m.threadId !== undefined ? { threadId: m.threadId } : {}),
+          body: m.body,
+          artifactRefs: m.artifactRefs.map((ref) => ({ ...ref })),
+          droppedRefs: m.droppedRefs,
+          redelivery: m.redelivery,
+        })),
+        remaining: batch.remaining,
+        peers,
+      };
     },
 
     async ack(params, caller) {

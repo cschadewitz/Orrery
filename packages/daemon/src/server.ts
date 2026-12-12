@@ -1053,7 +1053,7 @@ export async function startDaemon(opts: DaemonOptions): Promise<DaemonHandle> {
         journal: svc.journal,
         config: svc.config,
         gateway: new CoordinatorGateway({
-          invoke: (actor, method, params, thread, handoff) => coordinatorInvoke(actor, method, params, thread, handoff),
+          invoke: (actor, method, params, thread) => coordinatorInvoke(actor, method, params, thread),
           current: (actor, method) => coordinatorCurrent(actor, method),
           approvals: () => svc.config()?.approvals,
           mandates: () => svc.config()?.mandates,
@@ -1560,7 +1560,7 @@ export async function startDaemon(opts: DaemonOptions): Promise<DaemonHandle> {
       const latest = auth.credentials.current(actor.credentialId);
       return latest.ok && latest.principal.id === actor.principalId && holds(latest.principal, permission);
     };
-    coordinatorInvoke = async (actor, name, params, thread, handoff) => {
+    coordinatorInvoke = async (actor, name, params, thread) => {
       // Only a person's credential: a loopback daemon has no operator reads to offer anyway.
       if (auth.mode !== "token" || !actor.credentialId)
         throw new OrreryError("NOT_SUPPORTED", "the coordinator's tools need token authentication");
@@ -1572,18 +1572,12 @@ export async function startDaemon(opts: DaemonOptions): Promise<DaemonHandle> {
       const method = Object.hasOwn(methods, name) ? methods[name] : undefined;
       authorizer.checkOperation(narrowed, name, method !== undefined, meta);
       if (!method) throw new OrreryError("NOT_SUPPORTED", `this daemon does not answer ${name}`);
-      // The thread a read is made for (#1890), for a principal participant's own inbox, and the read's
-      // handoff, which the gateway settles once the answer is handed over: internal, set only here,
-      // and the thread checked against the caller by the method's model.
-      const bound =
-        thread !== undefined || handoff !== undefined
-          ? {
-              ...ctx,
-              ...(thread !== undefined ? { coordinatorThread: thread } : {}),
-              ...(handoff !== undefined ? { coordinatorReadHandoff: handoff } : {}),
-            }
-          : ctx;
-      return method.handle(method.params.parse(params), bindPrincipal(bound, narrowed, meta));
+      // The thread a read is made for (#1890), for a principal participant's own inbox: internal,
+      // set only here, and checked against the caller by the method's model.
+      return method.handle(
+        method.params.parse(params),
+        bindPrincipal(thread !== undefined ? { ...ctx, coordinatorThread: thread } : ctx, narrowed, meta),
+      );
     };
     /**
      * The approver's credential as it stands now: in force, still the approver's, and holding

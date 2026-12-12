@@ -187,7 +187,6 @@ import { agentPublishArgs, publishCheck, publishesDraft, publishReceipt, reviewe
 import { OPERATOR_COLLECTION_PERMISSIONS } from "../operator-read-model.js";
 import { RemoteFault, RemoteUnreachable } from "../delegation/remote-client.js";
 import { LinkedSessionFailure, type LinkedDaemonSession } from "./linked-daemons.js";
-import { readHandoff, type ReadHandoff, type ReadHandoffControl } from "./read-handoff.js";
 import {
   isCoordinatorMemoryTool,
   type CoordinatorMemory,
@@ -385,12 +384,6 @@ export type CoordinatorInvoke = (
   params: unknown,
   /** The thread the read is made for (#1890): a principal participant's inbox is that thread's. */
   thread?: string,
-  /**
-   * Where the read defers what it settles only once its answer is delivered (#1890): the gateway
-   * aborts it on any refusal of its own, and otherwise returns it unsettled with the answer
-   * (`GatewayAnswer.handoff`) for the delivering caller to commit or abort.
-   */
-  handoff?: ReadHandoff,
 ) => Promise<unknown>;
 
 export interface CoordinatorApprovals {
@@ -636,14 +629,6 @@ export interface GatewayAnswer {
   authority?: "read" | "act";
   /** The executed action whose approval covered this call (a workflow draft's, #1891). */
   coveredBy?: string;
-  /**
-   * For `ok`: what the read leased and settles only once its answer is delivered (#1890, a principal
-   * participant's inbox claim), left unsettled by the gateway. Whoever takes the answer owns it:
-   * `commit` it at the actual delivery boundary (for the coordinator service, after its last check
-   * and the journal write, immediately before handing the result to the session) and `abort` it on
-   * every path that withholds the answer. Never journaled or shown to the model.
-   */
-  handoff?: ReadHandoffControl;
 }
 
 /** The most bytes of arguments one call may carry, as the MCP operator adapter bounds them. */
@@ -1377,10 +1362,6 @@ export class CoordinatorGateway {
     if (here.outcome === "gated") return refuse("error", "INTERNAL", "a read was gated");
     // Nothing is read elsewhere when the person may not make this read here.
     if (here.outcome === "denied") return here;
-    // This daemon's part is delivered with the groups, or given back with them (no fan-out read
-    // leases anything today; the handoff is carried so that one never could be stranded). `routed`
-    // and `group` never throw.
-    const handoff = here.outcome === "ok" ? here.handoff : undefined;
     const checkedAt = () => new Date().toISOString();
     const group = (daemon: string, answer: GatewayAnswer | GatedCall) => {
       if (answer.outcome === "ok") {
@@ -1426,14 +1407,12 @@ export class CoordinatorGateway {
       }),
     );
     const result = { daemons: [group(HERE, here), ...linked], asOf: checkedAt() };
-    if (Buffer.byteLength(JSON.stringify(result)) > OPERATOR_MAX_RESULT_BYTES) {
-      await handoff?.abort();
+    if (Buffer.byteLength(JSON.stringify(result)) > OPERATOR_MAX_RESULT_BYTES)
       return refuse(
         "error",
         "PROTOCOL_MESSAGE",
         "the groups together exceed the bounded result contract; read each daemon by its id, or with a smaller limit",
       );
-    }
     const refs = [...new Set([...here.refs, ...linked.flatMap((g) => ("result" in g ? resultRefs(g.result) : []))])];
     return {
       outcome: "ok",
@@ -1441,7 +1420,6 @@ export class CoordinatorGateway {
       resultDigest: coordinatorDigest(result),
       refs: refs.slice(0, COORDINATOR_REFS_MAX),
       method: tool.method,
-      ...(handoff ? { handoff } : {}),
     };
   }
 
@@ -1748,7 +1726,6 @@ export class CoordinatorGateway {
         args = rest;
       }
     }
-    let handoff: ReturnType<typeof readHandoff> | undefined;
     try {
       const discovery = await this.discover(actor);
       const tool = this.offered(discovery, actor).find((t) => t.name === name);
@@ -1810,17 +1787,12 @@ export class CoordinatorGateway {
         ...(tool.collection ? { collection: tool.collection } : {}),
         ...(takesTarget(tool) ? { target: discovery.target } : {}),
       };
-      // What the read settles only once its answer is delivered (#1890: a principal participant's
-      // inbox claim): aborted on any refusal or failure here (`finally`), so the read can be made
-      // again and answer the same; otherwise returned unsettled with the answer, because the gateway
-      // is not the delivery boundary (the service still journals the result and checks it last).
-      handoff = readHandoff();
       const raw =
         tool.operation === "discover"
           ? discovery
           : tool.operation === "daemons"
             ? await this.daemonsFrom(actor, discovery)
-            : await this.options.invoke(actor, tool.method, input, scope?.threadId, handoff);
+            : await this.options.invoke(actor, tool.method, input, scope?.threadId);
       // The credential may have been revoked or replaced while the read ran: its result is not used.
       if (this.options.current && !this.options.current(actor, tool.method))
         return refuse(
@@ -1832,25 +1804,18 @@ export class CoordinatorGateway {
       if (!safe.success) return refuse("error", "PROTOCOL_MESSAGE", "the daemon returned an invalid result");
       if (Buffer.byteLength(JSON.stringify(safe.data)) > OPERATOR_MAX_RESULT_BYTES)
         return refuse("error", "PROTOCOL_MESSAGE", "the result exceeds the bounded result contract; read by id");
-      // Passed every check here: the caller that delivers the answer now owns its settlement.
-      const owned = handoff;
-      handoff = undefined;
       return {
         outcome: "ok",
         result: safe.data,
         resultDigest: coordinatorDigest(safe.data),
         refs: resultRefs(safe.data),
         method: tool.method,
-        handoff: owned,
       };
     } catch (error) {
       const code = errorCode(error);
       return DENIALS.has(code)
         ? refuse("denied", code, "Orrery refused the read for the thread's owner")
         : refuse("error", code, "Orrery could not answer the read; refresh and retry");
-    } finally {
-      // Not returned (refused or failed here): give back whatever the read leased.
-      await handoff?.abort();
     }
   }
 

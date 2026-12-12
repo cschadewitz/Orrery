@@ -29,15 +29,19 @@
  * A result that passes is journaled (`tool.result`: what was produced) and then checked a last time,
  * at delivery: the captured turn and session must still be current and the owner's credential must
  * still hold the method it was read through (`CoordinatorGateway.holds`). Only then is the body
- * returned, with no await in between but the commit of a read's handoff, and `tool.delivered`
- * records `delivered`; otherwise it records `withheld` and the agent gets `RUN_STATE` or
- * `AUTH_INVALID`. A read that leased something until it is delivered (#1890, a principal
- * participant's inbox claim; `GatewayAnswer.handoff`) is settled here, not by the gateway: committed
- * after that last check, immediately before the return, and given back on every path that withholds
- * the result (see `read-handoff.ts` for the recovery contract). The call stays outstanding until that settles. A turn that ends with calls still
- * outstanding records each of them before `turn.finished`: one with no result yet as an error
- * result, one whose result is being journaled as `withheld` once it lands; their answers are then
- * dropped.
+ * returned, with no await in between, and `tool.delivered` records `delivered`; otherwise it records
+ * `withheld` and the agent gets `RUN_STATE` or `AUTH_INVALID`. The call stays outstanding until that
+ * settles. A turn that ends with calls still outstanding records each of them before
+ * `turn.finished`: one with no result yet as an error result, one whose result is being journaled
+ * as `withheld` once it lands; their answers are then dropped.
+ *
+ * Nothing is settled at delivery. A read that hands something over durably does it before it
+ * answers, so before every one of these checks, and in a form a withheld result cannot strand: a
+ * principal participant's inbox (#1890, `peers-principal.ts`) marks its batch received when it reads
+ * it, and every read by the same authorized thread returns its received, unacknowledged messages
+ * again (same ids, flagged `redelivery`) until the thread acknowledges them. So a result withheld
+ * here, or lost with the daemon after its journal write, leaves the batch to the next read, and the
+ * last check stays synchronous and immediately before the return.
  *
  * Restart: the journal is read back first (`ready`). A turn still marked running was cut off when
  * the daemon went away: it is written `turn.interrupted` (`daemon-restart`), after its unanswered
@@ -1165,31 +1169,6 @@ export class CoordinatorService implements CoordinatorModel {
     }
     if (answered.outcome === "gated") return this.propose(live, turn, binding, callId, answered, args);
     const answer: GatewayAnswer = answered;
-    // What the read leased until its answer is delivered (#1890, a principal participant's inbox
-    // claim): the gateway left it unsettled, since this is the delivery boundary. It is committed
-    // only once the result has been journaled and passed the last check below, immediately before
-    // it is returned to the session, and given back on every path that withholds it (`finally`;
-    // aborting after a commit changes nothing).
-    const handoff = answer.handoff;
-    try {
-      return await this.deliver(live, turn, binding, callId, answer, effect);
-    } finally {
-      await handoff?.abort();
-    }
-  }
-
-  /**
-   * The rest of `toolCall` once the gateway answered: journal what was produced, check it a last
-   * time, and deliver it or withhold it. Settles the answer's read handoff only when it delivers.
-   */
-  private async deliver(
-    live: Live,
-    turn: RunningTurn,
-    binding: SessionBinding,
-    callId: string,
-    answer: GatewayAnswer,
-    effect: ((landed: boolean) => void) | undefined,
-  ): Promise<CoordinatorToolsCallResult> {
     const payload = {
       callId,
       outcome: answer.outcome,
@@ -1198,36 +1177,25 @@ export class CoordinatorService implements CoordinatorModel {
       ...(answer.code ? { code: clip(answer.code, 64) } : {}),
       ...(answer.coveredBy ? { coveredBy: answer.coveredBy } : {}),
     };
-    const late = (
-      why: "turn-ended" | "session-ended" | "AUTH_INVALID" | { unsettled: string },
-    ): CoordinatorToolsCallResult =>
-      typeof why === "object"
+    const late = (why: "turn-ended" | "session-ended" | "AUTH_INVALID"): CoordinatorToolsCallResult =>
+      why === "AUTH_INVALID"
         ? {
+            ...this.refused(
+              "AUTH_INVALID",
+              "the owner's credential was revoked or replaced before the result was delivered; it is withheld",
+            ),
+            outcome: "denied",
             callId,
-            outcome: "error",
-            code: why.unsettled,
-            message:
-              "the read's result could not be handed over (what it read could not be marked received); it is withheld, and the next read returns it",
-            asOf: this.clock.isoNow(),
           }
-        : why === "AUTH_INVALID"
-          ? {
-              ...this.refused(
-                "AUTH_INVALID",
-                "the owner's credential was revoked or replaced before the result was delivered; it is withheld",
-              ),
-              outcome: "denied",
-              callId,
-            }
-          : {
-              ...this.refused(
-                "RUN_STATE",
-                why === "session-ended"
-                  ? "the coordinator session ended before the read completed; its result is withheld"
-                  : "the turn ended before the read completed; its result is withheld",
-              ),
-              callId,
-            };
+        : {
+            ...this.refused(
+              "RUN_STATE",
+              why === "session-ended"
+                ? "the coordinator session ended before the read completed; its result is withheld"
+                : "the turn ended before the read completed; its result is withheld",
+            ),
+            callId,
+          };
     // Still outstanding unless the turn's end has already recorded it unanswered.
     const entry = turn.outstanding.get(callId);
     // Rechecked now that the read is done: a turn or session that ended under it gets no result.
@@ -1273,56 +1241,30 @@ export class CoordinatorService implements CoordinatorModel {
       return late(this.withheld(live, turn, binding) ?? "turn-ended");
     turn.outstanding.delete(callId);
     // Final delivery: the captured turn and session, and the owner's authority, checked once more now
-    // that the journal has the result. Nothing is awaited between this check and the return but the
-    // commit of a read's handoff (below), which decides nothing about the turn.
-    type Withheld = "turn-ended" | "session-ended" | "AUTH_INVALID" | { unsettled: string };
-    let ended: Withheld | undefined =
+    // that the journal has the result. Nothing is awaited between this check and the return.
+    const ended =
       this.withheld(live, turn, binding) ??
       (answer.method !== undefined && !this.options.gateway.holds(turn.actor, answer.method, answer.authority)
         ? ("AUTH_INVALID" as const)
         : undefined);
     if (!landed) return late(ended ?? "turn-ended");
     // How delivery came out is recorded without holding up the answer; the turn's end waits for it so
-    // it lands before `turn.finished` (and before any close). Registered now, before the commit's
-    // await, so a turn that ends during it still waits for the record.
-    let record!: (ended: Withheld | undefined) => void;
+    // it lands before `turn.finished` (and before any close).
     turn.settling.push(
-      new Promise<Withheld | undefined>((resolve) => (record = resolve))
-        .then((why) =>
-          this.append(live, {
-            type: "tool.delivered",
-            origin: { kind: "daemon" },
-            payload: {
-              callId,
-              ...(why
-                ? { delivery: "withheld" as const, code: clip(typeof why === "object" ? why.unsettled : why, 64) }
-                : { delivery: "delivered" as const }),
-            },
-          }),
-        )
-        .catch((error: unknown) =>
-          this.options.logger?.warn("coordinator tool delivery could not be journaled", {
-            threadId: live.threadId,
-            error: String(error),
-          }),
-        ),
+      this.append(live, {
+        type: "tool.delivered",
+        origin: { kind: "daemon" },
+        payload: {
+          callId,
+          ...(ended ? { delivery: "withheld" as const, code: ended } : { delivery: "delivered" as const }),
+        },
+      }).catch((error: unknown) =>
+        this.options.logger?.warn("coordinator tool delivery could not be journaled", {
+          threadId: live.threadId,
+          error: String(error),
+        }),
+      ),
     );
-    // The delivery boundary for what the read leased (#1890): an inbox batch is marked received here,
-    // after the result was journaled and passed the last check, and nothing that could withhold it
-    // runs after this. Once committed it is delivered as that check decided, whatever happens to the
-    // turn during the commit's own write: `received`, like `tool.delivered: delivered`, records the
-    // daemon's side of the hand-off. A commit that fails gives the lease back (claimable again) and
-    // the result is withheld. A daemon that goes away after journaling the result and before the
-    // commit lands leaves the claim held: it lapses at its deadline as possibly seen, so the same
-    // messages (same ids) answer a later read flagged `redelivery`, a possible repeat.
-    if (!ended && answer.handoff) {
-      try {
-        await answer.handoff.commit();
-      } catch (error) {
-        ended = { unsettled: errorCode(error) };
-      }
-    }
-    record(ended);
     if (ended) return late(ended);
     return {
       callId,

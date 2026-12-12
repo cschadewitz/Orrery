@@ -650,6 +650,43 @@ export class JournalPeerService implements PeerService {
     );
   }
 
+  async unacknowledged(
+    caller: PeerCaller,
+    options: { maxMessages?: number; maxBytes?: number } = {},
+  ): Promise<{ messages: PeerHandedMessage[]; remaining: number }> {
+    // Asked as a read of the inbox: the same live grant a claim needs.
+    const { state, participant } = await this.caller(caller, "claim");
+    // Only a principal participant's (#1890) received batch is ever handed over again: a step's
+    // receipt stays exactly-once.
+    if (participant.deliveryMode !== "pull")
+      refuse("PEER_UNSUPPORTED", "only a principal participant reads its unacknowledged messages again");
+    const limits = this.limitsOf(participant);
+    const maxMessages = Math.min(options.maxMessages ?? limits.maxBatchMessages, limits.maxBatchMessages);
+    const maxBytes = Math.min(options.maxBytes ?? limits.maxBatchBytes, limits.maxBatchBytes);
+    const held = Object.values(state.messages)
+      .flatMap((message) => {
+        const delivery = message.deliveries[participant.participantId];
+        return delivery?.state === "received" ? [{ message, seq: delivery.seq }] : [];
+      })
+      .sort((a, b) => a.seq - b.seq);
+    const picked: PeerMessageRecord[] = [];
+    let bytes = 0;
+    for (const { message } of held) {
+      if (picked.length >= maxMessages) break;
+      const size = peerBodyBytes(message.envelope.body);
+      if (picked.length > 0 && bytes + size > maxBytes) break;
+      bytes += size;
+      picked.push(message);
+    }
+    const pending = claimablePeerDeliveries(state, participant.participantId, this.clock(), {
+      maxDeliveryAttempts: limits.maxDeliveryAttempts,
+    }).length;
+    const messages = await Promise.all(
+      picked.map(async (message) => ({ ...(await this.hand(state, message, participant)), redelivery: true })),
+    );
+    return { messages, remaining: held.length - picked.length + pending };
+  }
+
   async acknowledge(caller: PeerCaller, messageIds: readonly string[]): Promise<PeerAckResult> {
     const { participant } = await this.caller(caller, "acknowledge");
     let acknowledged: string[] = [];

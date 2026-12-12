@@ -408,6 +408,12 @@ export class FakePeerService implements PeerService {
     this.changed(scope, participant.participantId);
   }
 
+  /** As the service: only a `pull` (principal, #1890) participant reads its received batch again; the fake models none. */
+  async unacknowledged(caller: PeerCaller): Promise<{ messages: PeerHandedMessage[]; remaining: number }> {
+    this.caller(caller);
+    return refuse("PEER_UNSUPPORTED", "only a principal participant reads its unacknowledged messages again");
+  }
+
   async acknowledge(caller: PeerCaller, messageIds: readonly string[]): Promise<PeerAckResult> {
     const { scope, participant } = this.caller(caller);
     const acknowledged: string[] = [];

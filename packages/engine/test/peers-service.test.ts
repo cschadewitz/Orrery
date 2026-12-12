@@ -744,6 +744,53 @@ describe("JournalPeerService: principal participants (#1890)", () => {
     expect(await code(join("c", { ...principal(), deliveryMode: "tools" }))).toBe("PEER_INVALID");
   });
 
+  it("hands a principal participant's received, unacknowledged messages again until acked, spending no attempt", async () => {
+    const { service, join, send } = setup();
+    const a = await join("api");
+    const b = await join("web");
+    const coord = await join("coordinator", principal());
+    const first = await send(a, [coord], "one");
+    const second = await send(a, [coord], "two");
+    // Nothing received yet: nothing to hand over again, and the pending ones are counted.
+    expect(await service.unacknowledged(coord)).toEqual({ messages: [], remaining: 2 });
+    const batch = await service.claim(coord, { via: "tools" });
+    await service.confirm(coord, batch.claimId!);
+    const third = await send(a, [coord], "three");
+    for (let n = 0; n < 3; n++) {
+      const again = await service.unacknowledged(coord);
+      expect(again.messages.map((m) => [m.messageId, m.body, m.redelivery])).toEqual([
+        [first.messageId, "one", true],
+        [second.messageId, "two", true],
+      ]);
+      // The one pending after them.
+      expect(again.remaining).toBe(1);
+    }
+    // Bounded like a claim; the rest counted.
+    expect(await service.unacknowledged(coord, { maxMessages: 1 })).toMatchObject({
+      messages: [expect.objectContaining({ messageId: first.messageId })],
+      remaining: 2,
+    });
+    // A replay writes nothing: still received, one attempt.
+    const record = await service.message(scope.scopeId, first.messageId);
+    expect(record!.deliveries[coord.participantId]).toMatchObject({ state: "received", attempts: 1 });
+    // Acknowledging retires it, idempotently; an id never handed over is not acknowledged.
+    expect(await service.acknowledge(coord, [first.messageId, third.messageId])).toEqual({
+      acknowledged: [first.messageId],
+      notAcknowledged: [third.messageId],
+    });
+    expect(await service.acknowledge(coord, [first.messageId])).toEqual({
+      acknowledged: [first.messageId],
+      notAcknowledged: [],
+    });
+    expect((await service.unacknowledged(coord)).messages.map((m) => m.messageId)).toEqual([second.messageId]);
+    await service.acknowledge(coord, [second.messageId]);
+    expect(await service.unacknowledged(coord)).toEqual({ messages: [], remaining: 1 });
+    // Another thread's participant has none of them; a step's receipt is never handed over twice.
+    const other = await join("coordinator", principal("thr_2"));
+    expect((await service.unacknowledged(other)).messages).toEqual([]);
+    expect(await code(service.unacknowledged(b))).toBe("PEER_UNSUPPORTED");
+  });
+
   it("closes a principal participant whose own grant is gone, and says which grant", async () => {
     let allowed = true;
     const { service, join, audit } = setup({
