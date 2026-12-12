@@ -394,7 +394,7 @@ follows; none of them on real hardware.
 | The refusals without the flag, with `--unauthenticated-loopback`, `--dashboard-name` without `--dashboard-lan`, and `--dashboard-lan 0.0.0.0:…` | Run in the same container. |
 | Over a tailnet | **Not run.** The tests use a synthetic listener that speaks as `tailscale serve`; live tailnet qualification is tracked in #2016. |
 | The local network listener | **Not run.** The container had no interface in a private range. The address and interface rules are unit-tested against what Linux, macOS and Windows report. |
-| Making a second daemon a member and reading it from a hub | **Not run.** The two-daemon acceptance matrix (#2014) is in review. |
+| Making a second daemon a member and reading it from a hub | **Not run by hand.** The hosted two-daemon matrix (#2014) runs a hub and two members over loopback SSH in CI; that is fixture evidence, not a live tailnet or local network link. |
 | Sign-in in a real browser, and the certificate warning | **Not run.** |
 
 ## When a start is refused
