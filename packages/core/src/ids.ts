@@ -57,7 +57,13 @@ export type IdPrefix =
   | "act" // Coordinator action
   | "mnd" // Coordinator mandate
   | "wch" // Coordinator watch
-  | "fire"; // Coordinator watch fire
+  | "fire" // Coordinator watch fire
+  | "psc" // Peer collaboration scope (ADR 0013)
+  | "ppt" // Peer participant
+  | "msg" // Peer message
+  | "pcl" // Peer delivery claim
+  | "ptk" // Peer participant capability token
+  | "stk"; // Session capability token, of any subject kind (#1855)
 
 export function newId(prefix: IdPrefix, now?: number): string {
   return `${prefix}_${ulid(now)}`;

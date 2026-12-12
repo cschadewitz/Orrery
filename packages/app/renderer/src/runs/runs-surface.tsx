@@ -55,6 +55,7 @@ import { useConnection, useMethodPresent } from "../chrome/use-connection.js";
 import { RunSearch } from "./search/run-search.js";
 import { PaneSplitter } from "../chrome/pane-splitter.js";
 import { StepDetail } from "../step/index.js";
+import { useOptionalPeerPanel } from "../peers/peer-panel-context.js";
 import { matchesText } from "./run-rows.js";
 import { RunTree } from "./tree/run-tree.js";
 import { useRunTree } from "./tree/use-run-tree.js";
@@ -183,6 +184,12 @@ export function RunsSurface({ connection, onCrumbs, open, onOpen, onLaunch }: Ru
   const indexRef = useRef<SelectionIndex>(EMPTY_INDEX);
   const selection = useRunSelection(indexRef, ids);
   const { selectedRunId, selectedStepRunId, selectedSeq } = selection;
+
+  /* The dock's Messages tab is about the run on screen (#377): told here, and taken back when
+     the surface goes, so the tab is never offered over a run nobody is looking at. */
+  const setPeerRun = useOptionalPeerPanel()?.setRun;
+  useEffect(() => setPeerRun?.(selectedRunId), [setPeerRun, selectedRunId]);
+  useEffect(() => () => setPeerRun?.(undefined), [setPeerRun]);
 
   /* The timeline's imperative half. A backward page lands in front of the list and moves
      every index down by its length; `shiftBy` is what keeps the reader where they were. */

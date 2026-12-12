@@ -85,6 +85,19 @@ export interface StepContext {
    */
   readonly memoryBrief?: (() => Promise<import("@orrery/core").MemoryBrief | undefined>) | undefined;
   /**
+   * This step's peer participant for checkpoint delivery (#376; incubating `peer-collaboration`):
+   * absent unless the step joined a collaboration group. Set by the orchestrator's `peers` seam
+   * once the participant is registered; only `runAgentTurn` reads it.
+   */
+  readonly peers?: import("../peers/checkpoint.js").StepPeerDelivery | undefined;
+  /**
+   * Live delivery into this step's running turns (#1854; incubating `peer-collaboration`): peer
+   * steer requests and an operator's guidance. Absent unless the node opted in to steering. Set
+   * by the orchestrator, which also hands it to the daemon's operator method; only `runAgentTurn`
+   * opens turns on it.
+   */
+  readonly live?: import("../peers/live-delivery.js").LiveDelivery | undefined;
+  /**
    * The `memory` configuration this run was admitted under (the generation it was pinned to), or
    * `undefined` for a run outside any generation. For a node that must not act wider than its
    * admission, alongside the live configuration (consolidation, #1402).

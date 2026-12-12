@@ -172,6 +172,11 @@ export function claudeSdkSpareIneligible(s: {
   orreryTools?: boolean | undefined;
   /** Orrery roles as subagents (#1141): Claude Code takes their definitions at `initialize`. */
   subagents?: boolean | undefined;
+  /**
+   * In-turn steering (#1854): its hook answers with the guidance, where a spare's stand-in hooks
+   * only observe.
+   */
+  liveSteer?: boolean | undefined;
   mcpServers: number;
   secretValues: number;
   settingSources: readonly string[];
@@ -183,6 +188,7 @@ export function claudeSdkSpareIneligible(s: {
   if (s.caps) return "it has turn or budget caps, which Claude Code takes only at start";
   if (s.orreryTools) return "it uses Orrery's own tools, which Claude Code takes only at start";
   if (s.subagents) return "it defines roles as subagents, which Claude Code takes only at start";
+  if (s.liveSteer) return "it takes guidance into a running turn, through a hook a spare cannot answer with";
   if (s.mcpServers > 0) return "it has MCP servers, which Orrery relays per session";
   if (s.secretValues > 0) return "it was delivered secrets";
   if (s.settingSources.includes("project") || s.settingSources.includes("local"))

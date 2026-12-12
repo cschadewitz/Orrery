@@ -20,6 +20,7 @@ import { useSidebarCollapsed, usePanelOverlay } from "./chrome/use-breakpoints.j
 import { useChromeShortcuts } from "./chrome/use-chrome-shortcuts.js";
 import { useEscapeClosesTopLayer, useTransientLayer } from "./layers-context.js";
 import { ArtifactPanelProvider } from "./artifacts/panel-context.js";
+import { PeerPanelProvider } from "./peers/peer-panel-context.js";
 import { CommandPalette } from "./palette/command-palette.js";
 import { useCommandPalette } from "./palette/use-command-palette.js";
 import { RunsSurface } from "./runs/runs-surface.js";
@@ -589,15 +590,22 @@ export function App(): JSX.Element {
         setDock("default");
       }}
     >
-      <ConfigProvider>
-        <GuidedLaunchProvider
-          active={active === "runs" && route?.kind === "launch"}
-          onOpen={navigate}
-          preselect={launchLink}
-        >
-          <InlineAsksProvider feed={attention}>{chrome}</InlineAsksProvider>
-        </GuidedLaunchProvider>
-      </ConfigProvider>
+      <PeerPanelProvider
+        onOpen={() => {
+          setPanelOpen(true);
+          setDock("default");
+        }}
+      >
+        <ConfigProvider>
+          <GuidedLaunchProvider
+            active={active === "runs" && route?.kind === "launch"}
+            onOpen={navigate}
+            preselect={launchLink}
+          >
+            <InlineAsksProvider feed={attention}>{chrome}</InlineAsksProvider>
+          </GuidedLaunchProvider>
+        </ConfigProvider>
+      </PeerPanelProvider>
     </ArtifactPanelProvider>
   );
 }

@@ -539,6 +539,25 @@ export interface OrreryBridge {
     ) => Promise<BridgeResult<import("@orrery/protocol").MemoryDeclinePinResult>>;
   };
   /**
+   * Peer collaboration's reads (#377, incubating flag `peer-collaboration`): present in an app
+   * that knows the methods, and offered only while `hello.methods` lists each.
+   */
+  peers?: {
+    participants: (
+      params: import("@orrery/protocol").PeersParticipantsListParams,
+    ) => Promise<BridgeResult<import("@orrery/protocol").PeersParticipantsListResult>>;
+    messages: (
+      params: import("@orrery/protocol").PeersMessagesListParams,
+    ) => Promise<BridgeResult<import("@orrery/protocol").PeersMessagesListResult>>;
+    message: (
+      params: import("@orrery/protocol").PeersMessagesGetParams,
+    ) => Promise<BridgeResult<import("@orrery/protocol").PeersMessagesGetResult>>;
+    /** `peers.messages.cancel` (2.101): an operator's cancel, offered only while `hello.methods` lists it. */
+    cancel: (
+      params: import("@orrery/protocol").PeersMessagesCancelParams,
+    ) => Promise<BridgeResult<import("@orrery/protocol").PeersMessagesCancelResult>>;
+  };
+  /**
    * The coordinator's threads on the focused daemon (#1883, incubating flag `coordinator`):
    * present in an app that knows the methods, and offered only while `hello.methods` lists each.
    * Agent text in a thread is data: the renderer draws it inert.
