@@ -385,30 +385,41 @@ it("signs the server bundle only from main, in a job that runs none of the relea
 
   // id-token only where nothing from the release commit runs, and nowhere else.
   for (const [name, job] of Object.entries(file.jobs))
-    expect(job.permissions?.["id-token"] ?? null, name).toBe(name === "sign" ? "write" : null);
-  expect(sign.permissions).toEqual({ contents: "read", "id-token": "write" });
-  expect(sign.steps.some((step) => step.uses?.startsWith("actions/checkout@"))).toBe(false);
-  expect(sign.steps.some((step) => /pnpm|node /.test(step.run ?? ""))).toBe(false);
-  const signing = sign.steps.find((step) => step.name === "Sign").run;
-  expect(signing).toContain('cosign sign-blob --yes --bundle "$manifest.sigstore.json" "$manifest"');
+    expect(job.permissions?.["id-token"] ?? null, name).toBe(["sign", "sign-arm64"].includes(name) ? "write" : null);
+  for (const signer of [sign, file.jobs["sign-arm64"]]) {
+    expect(signer.permissions).toEqual({ contents: "read", "id-token": "write" });
+    expect(signer.steps.some((step) => step.uses?.startsWith("actions/checkout@"))).toBe(false);
+    expect(signer.steps.some((step) => /pnpm|node /.test(step.run ?? ""))).toBe(false);
+    const signing = signer.steps.find((step) => step.name === "Sign").run;
+    expect(signing).toContain('cosign sign-blob --yes --bundle "$manifest.sigstore.json" "$manifest"');
+    // Only GitHub's own actions run while the job holds its OIDC token.
+    for (const step of signer.steps) if (step.uses) expect(step.uses).toMatch(/^actions\//);
+  }
 
   // The release commit is built with a read-only token; main's tooling does everything else.
   expect(build.permissions).toEqual({ contents: "read" });
   expect(build.steps[0].with).toEqual({ ref: "${{ inputs.source_sha }}", "persist-credentials": false });
-  for (const job of [resolve, verify, attach, reconcile])
+  expect(file.jobs["build-arm64"].permissions).toEqual({ contents: "read" });
+  expect(file.jobs["build-arm64"].steps[0].with).toEqual({
+    ref: "${{ inputs.source_sha }}",
+    "persist-credentials": false,
+  });
+  for (const job of [resolve, verify, attach, reconcile, file.jobs["verify-arm64"], file.jobs["attach-arm64"]])
     expect(job.steps[0].with).toEqual({ ref: "${{ github.sha }}", "persist-credentials": false });
 
   // The clean-host check gates the attach, and the attach shares the draft-writes queue: it
   // rewrites the release notes like every other member, so it must never interleave with one.
   expect(verify.needs).toEqual(["resolve", "sign"]);
-  expect(attach.needs).toEqual(["resolve", "verify"]);
+  expect(attach.needs).toEqual(["resolve", "verify", "verify-arm64"]);
+  expect(attach.if).toBe("${{ !cancelled() && needs.verify.result == 'success' }}");
   expect(attach.concurrency).toEqual({ group: "release-draft-writes", "cancel-in-progress": false, queue: "max" });
   expect(file.concurrency).toEqual({
     group: "release-server-bundle-${{ inputs.version || 'reconcile' }}",
     "cancel-in-progress": false,
   });
   const staging = verify.steps.find((step) => step.name === "Stage it with Python 3 alone").run;
-  expect(staging).toContain("python:3.12-slim-bookworm");
+  // The clean host is a fixed image: its multi-architecture index, by digest.
+  expect(staging).toMatch(/^ *image=python:3\.12-slim-bookworm@sha256:[0-9a-f]{64}$/m);
   expect(staging).toContain("stage --bundle");
   expect(staging).toContain("for tool in gh git mise pnpm node; do");
   // The staging user is a synthetic, named, non-root account added to the image's own account
@@ -514,7 +525,7 @@ it("binds each server bundle run to its version and commit (#876)", () => {
   expect(steps.indexOf("The receipt for exactly these bytes")).toBeGreaterThan(
     steps.indexOf("Stage it with Python 3 alone"),
   );
-  expect(file.jobs.attach.needs).toEqual(["resolve", "verify"]);
+  expect(file.jobs.attach.needs).toEqual(["resolve", "verify", "verify-arm64"]);
   expect(file.jobs.attach.steps.at(-1).env.VERIFIED).toBe("${{ needs.verify.outputs.digests }}");
 });
 
@@ -563,6 +574,158 @@ it("starts the Windows server bundle with the 0.9 line in the dispatch and in re
   expect(dispatch).toContain(`WIN_SERVER_FROM=${from}`);
   expect(dispatch.indexOf("WIN_SERVER_FROM=")).toBeLessThan(dispatch.indexOf("gh workflow run"));
   expect(dispatch).toContain("gh workflow run release-server-bundle-windows.yml");
+});
+
+it("runs the release commit only after resolve trusts it, read-only and with no Actions cache, on every platform", () => {
+  // Every job of this workflow runs in main's cache scope, where a saved cache is later restored
+  // by trusted runs (CodeQL's actions/cache-poisoning/poisonable-step). The only jobs that run a
+  // commit other than main's are the bundle builds, and each runs only once resolve has proved
+  // that commit is the release's, on its protected release/X.Y line.
+  const file = workflow("release-server-bundle.yml");
+  const { jobs } = file;
+  const checkouts = (job) => (job.steps ?? []).filter((step) => step.uses?.startsWith("actions/checkout@"));
+  const builders = Object.entries(jobs)
+    .filter(([, job]) => checkouts(job).some((step) => step.with?.ref !== "${{ github.sha }}"))
+    .map(([name]) => name);
+  expect(builders).toEqual(["build", "build-arm64"]);
+  const output = { build: "build-x64", "build-arm64": "build-arm64" };
+  for (const name of builders) {
+    const job = jobs[name];
+    expect(
+      checkouts(job).map((step) => step.with),
+      name,
+    ).toEqual([{ ref: "${{ inputs.source_sha }}", "persist-credentials": false }]);
+    // Only after resolve succeeded and asked for this bundle: no status function that would let
+    // it run after a failed or skipped resolve (a schedule run skips resolve, so builds nothing).
+    expect(job.needs, name).toBe("resolve");
+    expect(job.if, name).toBe(`needs.resolve.outputs.${output[name]} == 'true'`);
+    expect(job.permissions, name).toEqual({ contents: "read" });
+  }
+  expect(jobs.resolve.if).toBe("github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main'");
+  expect(jobs.resolve.steps.map((step) => step.run ?? step.uses.split("@")[0])).toEqual([
+    "actions/checkout",
+    'bash tools/deploy/release-attach.sh server-target "$VERSION" "$SHA" >> "$GITHUB_OUTPUT"',
+  ]);
+  // server-target says build=true only after the lane, the one release and its target checked out.
+  const script = readFileSync("tools/deploy/release-attach.sh", "utf8");
+  const target = script.slice(script.indexOf("\n  server-target)"), script.indexOf("\n  server-attach)"));
+  const at = (text) => {
+    expect(target).toContain(text);
+    return target.indexOf(text);
+  };
+  expect(at('release-lane.js" on-lane "$sha" "$version"')).toBeLessThan(at("release_for_server "));
+  expect(at("release_for_server ")).toBeLessThan(at("printf 'build-%s=%s\\n'"));
+  // No job restores or saves an Actions cache: no cache action, no setup-node cache (an absent
+  // `cache` still lets setup-node detect a package manager and cache it), no pnpm store cache.
+  for (const [name, job] of Object.entries(jobs))
+    for (const step of job.steps ?? []) {
+      expect(step.uses ?? "", `${name} ${step.name}`).not.toMatch(/^actions\/cache(\/(restore|save))?@/);
+      if (step.uses?.startsWith("actions/setup-node@"))
+        expect(step.with, name).toEqual({ "node-version": 24, "package-manager-cache": false });
+      if (step.uses?.startsWith("pnpm/action-setup@")) expect(step.with, name).toBeUndefined();
+    }
+});
+
+it("builds, signs, checks and attaches linux-arm64 in the same run and identity, never holding up linux-x64 (#1858)", () => {
+  const file = workflow("release-server-bundle.yml");
+  const jobs = file.jobs;
+  const script = readFileSync("tools/deploy/release-attach.sh", "utf8");
+  // Native arm64 machines build and check it; the signing job is an ordinary one of this file.
+  expect(jobs["build-arm64"]["runs-on"]).toBe("ubuntu-24.04-arm");
+  expect(jobs["verify-arm64"]["runs-on"]).toBe("ubuntu-24.04-arm");
+  const assemble = jobs["build-arm64"].steps.find((s) => s.name === "Assemble the bundle and its manifest").run;
+  expect(assemble).toContain("--platform linux-arm64");
+  expect(assemble).toContain('[ "$(uname -m)" = aarch64 ] && [ "$(node -p process.arch)" = arm64 ]');
+  const node = jobs["build-arm64"].steps.find((step) => step.uses?.startsWith("actions/setup-node@"));
+  expect(node.with).toEqual({ "node-version": 24, "package-manager-cache": false });
+  // The same identity as linux-x64: BUNDLE_SIGNER is unchanged.
+  const identity =
+    '--certificate-identity "https://github.com/$GITHUB_REPOSITORY/.github/workflows/release-server-bundle.yml@refs/heads/main"';
+  for (const job of ["sign", "sign-arm64"])
+    expect(jobs[job].steps.find((s) => s.name === "Sign").run).toContain(identity);
+  const install = (job) => jobs[job].steps.find((s) => s.name === "Install the pinned cosign");
+  expect(install("sign-arm64").env).toEqual(install("sign").env);
+  expect(install("sign-arm64").run).toBe(install("sign").run);
+  // The clean arm64 host stages exactly as the linux-x64 one; the receipt is bound to the platform.
+  const stage = (job) => jobs[job].steps.find((s) => s.name === "Stage it with Python 3 alone");
+  expect(stage("verify-arm64")).toEqual(stage("verify"));
+  expect(jobs["verify-arm64"].env).toEqual({ SERVER_PLATFORM: "linux-arm64" });
+  expect(jobs["attach-arm64"].env).toEqual({ SERVER_PLATFORM: "linux-arm64" });
+  const steps = jobs["verify-arm64"].steps.map((step) => step.name ?? step.uses);
+  expect(steps.indexOf("The receipt for exactly these bytes")).toBeGreaterThan(
+    steps.indexOf("Stage it with Python 3 alone"),
+  );
+  // The names release-attach.sh requires of the run.
+  for (const job of ["sign-arm64", "verify-arm64"]) expect(script).toContain(`echo "${jobs[job].name}"`);
+  expect(jobs["attach-arm64"].name).toBe(
+    "linux-arm64 server bundle receipt: release ${{ needs.resolve.outputs.id }} v${{ inputs.version }} ${{ inputs.source_sha }} ${{ needs.verify-arm64.outputs.receipt }}",
+  );
+  expect(script).toContain('prefix="linux-arm64 server bundle receipt"');
+  // Optional while it incubates: no arm64 job can fail the run linux-x64's receipt names, and
+  // each is bounded in time. linux-x64 builds, signs and checks without waiting on arm64; its
+  // attach waits for the arm64 legs up to the clean host, whatever they concluded, so only the
+  // short attach-arm64 and the outcome note run after linux-x64's record.
+  for (const job of ["build-arm64", "sign-arm64", "verify-arm64", "attach-arm64"]) {
+    expect(jobs[job]["continue-on-error"], job).toBe(true);
+    expect(jobs[job]["timeout-minutes"], job).toBeGreaterThan(0);
+    expect(jobs[job]["timeout-minutes"], job).toBeLessThanOrEqual(45);
+  }
+  for (const job of ["resolve", "build", "sign", "verify", "attach"]) {
+    expect(jobs[job]["continue-on-error"], job).toBeUndefined();
+    expect(
+      [jobs[job].needs ?? []].flat().filter((n) => n.endsWith("-arm64")),
+      job,
+    ).toEqual(job === "attach" ? ["verify-arm64"] : []);
+  }
+  expect(jobs.attach.if).toBe("${{ !cancelled() && needs.verify.result == 'success' }}");
+  const after = Object.entries(jobs)
+    .filter(([, job]) => [job.needs ?? []].flat().includes("attach"))
+    .map(([name]) => name);
+  expect(after).toEqual(["attach-arm64"]);
+  // A requested arm64 bundle that was not recorded is said every time, never silently green.
+  const outcome = jobs["arm64-outcome"];
+  expect(outcome.needs).toEqual(["resolve", "build-arm64", "sign-arm64", "verify-arm64", "attach-arm64"]);
+  expect(outcome.if).toBe("${{ !cancelled() && needs.resolve.outputs.build-arm64 == 'true' }}");
+  expect(outcome.permissions).toEqual({});
+  expect(outcome.steps[0].env.RECORDED).toBe("${{ needs.attach-arm64.outputs.recorded }}");
+  expect(outcome.steps[0].run).toContain("::warning title=linux-arm64 server bundle not recorded::");
+  expect(jobs["attach-arm64"].outputs).toEqual({ recorded: "${{ steps.attach.outputs.recorded }}" });
+  expect(jobs["attach-arm64"].steps.at(-1).run).toMatch(
+    /server-attach .*\n *echo recorded=true >> "\$GITHUB_OUTPUT"\n$/,
+  );
+  // Each leg is built only when the release has no record of it yet, as server-target says.
+  expect(jobs.resolve.outputs["build-x64"]).toBe("${{ steps.target.outputs.build-linux-x64 }}");
+  expect(jobs.resolve.outputs["build-arm64"]).toBe("${{ steps.target.outputs.build-linux-arm64 }}");
+  expect(jobs.build.if).toBe("needs.resolve.outputs.build-x64 == 'true'");
+  expect(jobs["build-arm64"].if).toBe("needs.resolve.outputs.build-arm64 == 'true'");
+  // It writes only verified bytes, after linux-x64's attach passed or was not needed.
+  expect(jobs["sign-arm64"].needs).toEqual(["resolve", "build-arm64"]);
+  expect(jobs["verify-arm64"].needs).toEqual(["resolve", "sign-arm64"]);
+  expect(jobs["attach-arm64"].needs).toEqual(["resolve", "verify-arm64", "attach"]);
+  expect(jobs["attach-arm64"].if).toContain("needs.verify-arm64.outputs.receipt != ''");
+  expect(jobs["attach-arm64"].if).toContain("needs.attach.result == 'success'");
+  expect(jobs["attach-arm64"].if).toContain(
+    "(needs.attach.result == 'skipped' && needs.resolve.outputs.build-x64 == 'false')",
+  );
+  expect(jobs["attach-arm64"].concurrency).toEqual({
+    group: "release-draft-writes",
+    "cancel-in-progress": false,
+    queue: "max",
+  });
+  expect(jobs["attach-arm64"].steps.at(-1).env.VERIFIED).toBe("${{ needs.verify-arm64.outputs.digests }}");
+  expect(script).toMatch(/^ARM64_SERVER_FROM=0\.10\.0$/m);
+});
+
+it("proves the linux-arm64 bundle natively on every change to how it is built (#1858)", () => {
+  const check = workflow("linux-arm64-server-bundle.yml");
+  expect(check.permissions).toEqual({ contents: "read" });
+  expect(check.jobs.bundle["runs-on"]).toBe("ubuntu-24.04-arm");
+  for (const path of ["tools/deploy/server-bundle.py", "packages/app/scripts/build-daemon.js", "pnpm-lock.yaml"])
+    expect(check.on.pull_request.paths).toContain(path);
+  const run = check.jobs.bundle.steps.map((s) => s.run ?? "").join("\n");
+  expect(run).toContain("--platform linux-arm64");
+  expect(run).toContain("cmp ");
+  expect(run).toContain("node tools/deploy/server-bundle-smoke.mjs");
 });
 
 it("starts the server bundle with the 0.8 line in the dispatch and in release-attach.sh alike (#876)", () => {

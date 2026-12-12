@@ -494,14 +494,26 @@ only make the decision stricter. It refuses to be constructed with the flag off.
   follow-up. A block fails the step `HOOK_BLOCKED` (`prompt.pre gate <id> blocked the prompt`, with
   `details.followUp`), not retried; nothing of that prompt is sent. Context is appended, never a
   rewrite: one block per gate that gave any, `<orrery-hook id="<gate>">` … `</orrery-hook>`, after
-  the prompt and a blank line, redacted by the run's redaction, and at most 4 KiB of UTF-8 over every
-  block of one prompt (cut at a character boundary; a block with no room left is dropped). Text
+  the composed prompt (peer messages included) and a blank line, redacted by the run's
+  redaction, and at most 4 KiB of UTF-8 over every block of one prompt (cut at a character
+  boundary; a block with no room left is dropped). Text
   that spells the label is defused, so a gate cannot close its block or forge another. The turn's
   `agent.turn.started` records `hookContext: [{ gate, bytes }]` (the label included); its
   `promptHash` is of the prompt as sent, so the context counts in the prompt's digest, but its
   `promptPreview` is of the prompt before any hook context. A hook's text reaches the agent only:
   never the journal, the preview or a public projection, only its gate id and size. Code review and command steps send no prompt and are not asked. A delegated step's remote
   daemon applies its own hooks ([Delegated runs and SSH hosts](#delegated-runs-and-ssh-hosts-1947)).
+- **What `prompt.pre` sees.** The gate is asked once per prompt, on the prompt as it is composed
+  to be sent: an operator's queued guidance, then the prompt, then any peer messages. A peer-only
+  inbox turn (#376) is asked too, with the `followUp` of the turn it follows. Peer messages are
+  never in a hook's payload, not even with `payload: full`: in their place the gate sees
+  `[Orrery: <n> message(s) from other agents here, withheld from hooks]`. The payload's
+  `prompt.length` and `prompt.digest` are of that redacted view, so they differ from the prompt
+  sent when it carries peer messages or a protected value. The turn's `promptHash` is of the exact
+  text sent: guidance, prompt, peer block and hook context. Peer messages are claimed before the
+  gate is asked. A blocked prompt gives its claim back untouched (`release(false)`, as for a
+  prompt Orrery refused before sending): the messages are pending again, not marked as possible
+  repeats. An operator's queued guidance taken for a blocked prompt is not sent.
 - **Protocol.** `hookContext` is an optional field noted under 2.131; `HOOK_REFUSED` and
   `HOOK_BLOCKED` travel as strings in existing error fields, only with the flag on, and are declared
   with the other hook error codes in 2.132 (#1944).
@@ -510,6 +522,9 @@ only make the decision stricter. It refuses to be constructed with the flag off.
 `onFailure: continue` paths with synthetic hooks and a stub runner, never loosening, matching,
 bounded and redacted context, a refused run that leaves no run, a blocked step not retried, and no
 gate with the flag off; `admission-retry-direct.test.ts` covers the admission's final refusal.
+`hooks-peers-prompt-gate.test.ts` covers `prompt.pre` with peer delivery: the gate asked before an
+inbox turn, a count in place of peer messages, redacted protected values, `promptHash` of the text
+sent, and a blocked prompt that sends nothing and gives its claim back untouched.
 
 ### The app (#1946)
 

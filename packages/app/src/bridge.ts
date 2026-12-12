@@ -301,6 +301,12 @@ export type BoundCoordinatorActionsListParams = Partial<import("@orrery/protocol
   expected: CoordinatorActionsBinding;
 };
 
+/**
+ * A Settings › Dashboard call (#2018) with the connection its row was drawn for: the same shape
+ * as a coordinator card's binding. Refused before any daemon is chosen unless it is current.
+ */
+export type DashboardBound<P> = P & { expected: CoordinatorActionsBinding };
+
 /** A decision over the bridge: the daemon's params, and the binding of the card it was made on. */
 export type BoundCoordinatorActionsDecideParams = import("@orrery/protocol").CoordinatorActionsDecideParams & {
   binding: CoordinatorActionsBinding;
@@ -535,6 +541,25 @@ export interface OrreryBridge {
     declinePin: (
       params: import("@orrery/protocol").MemoryDeclinePinParams,
     ) => Promise<BridgeResult<import("@orrery/protocol").MemoryDeclinePinResult>>;
+  };
+  /**
+   * Peer collaboration's reads (#377, incubating flag `peer-collaboration`): present in an app
+   * that knows the methods, and offered only while `hello.methods` lists each.
+   */
+  peers?: {
+    participants: (
+      params: import("@orrery/protocol").PeersParticipantsListParams,
+    ) => Promise<BridgeResult<import("@orrery/protocol").PeersParticipantsListResult>>;
+    messages: (
+      params: import("@orrery/protocol").PeersMessagesListParams,
+    ) => Promise<BridgeResult<import("@orrery/protocol").PeersMessagesListResult>>;
+    message: (
+      params: import("@orrery/protocol").PeersMessagesGetParams,
+    ) => Promise<BridgeResult<import("@orrery/protocol").PeersMessagesGetResult>>;
+    /** `peers.messages.cancel` (2.101): an operator's cancel, offered only while `hello.methods` lists it. */
+    cancel: (
+      params: import("@orrery/protocol").PeersMessagesCancelParams,
+    ) => Promise<BridgeResult<import("@orrery/protocol").PeersMessagesCancelResult>>;
   };
   /**
    * The coordinator's threads on the focused daemon (#1883, incubating flag `coordinator`):
@@ -831,6 +856,33 @@ export interface OrreryBridge {
     enrollFromTailnet?: (
       params: Omit<RemotesEnrollParams, "hostKeys" | "expect"> & { expect: string },
     ) => Promise<BridgeResult<RemotesEnrollResult & { advertised: { machine: string; fingerprints: string[] } }>>;
+  };
+  /**
+   * The daemon dashboard's owner methods (#2017, #2018; incubating flag `daemon-dashboard`):
+   * present in an app that knows them, and offered by Settings › Dashboard only while
+   * `hello.methods` lists each. The daemon decides who may: `status`, `sessions` and `pending`
+   * need `config.read`, `revoke` and `deny` `config.write`, and `approve` `permissions.grant` and
+   * `config.write`. No answer carries a token. Each call carries `expected`, the connection the
+   * row was drawn for, and is refused (`CONNECTION_STALE`) before any daemon is chosen unless that
+   * is the connection of the moment; see `main/dashboard-binding.ts`.
+   */
+  dashboard?: {
+    status: (params: DashboardBound<object>) => Promise<BridgeResult<import("@orrery/protocol").DashboardStatusResult>>;
+    sessions: (
+      params: DashboardBound<object>,
+    ) => Promise<BridgeResult<import("@orrery/protocol").DashboardSessionsListResult>>;
+    revokeSession: (
+      params: DashboardBound<import("@orrery/protocol").DashboardSessionsRevokeParams>,
+    ) => Promise<BridgeResult<import("@orrery/protocol").DashboardSessionsRevokeResult>>;
+    pending: (
+      params: DashboardBound<object>,
+    ) => Promise<BridgeResult<import("@orrery/protocol").DashboardSignInPendingResult>>;
+    approve: (
+      params: DashboardBound<import("@orrery/protocol").DashboardSignInApproveParams>,
+    ) => Promise<BridgeResult<import("@orrery/protocol").DashboardSignInApproveResult>>;
+    deny: (
+      params: DashboardBound<import("@orrery/protocol").DashboardSignInDenyParams>,
+    ) => Promise<BridgeResult<import("@orrery/protocol").DashboardSignInDenyResult>>;
   };
   /** Optional until the integration owner registers the typed template IPC dispatcher. */
   templates?: TemplateBridge;

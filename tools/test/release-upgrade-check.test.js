@@ -89,7 +89,8 @@ it("builds the baseline from its resolved commit and checks both installers' byt
 
 it("keeps every waiting member of the shared draft-writes queue (none replaces another)", () => {
   // Every job that reads and rewrites a release's notes, found by scanning all workflows, so a
-  // new writer outside the group or with another queue policy fails here.
+  // new writer outside the group or with another queue policy fails here. GHCR retention's
+  // delete job and the server image's tag writers share it too (#1867): their exclusion boundary.
   const members = [];
   for (const name of readdirSync(new URL("../../.github/workflows/", import.meta.url))
     .filter((n) => n.endsWith(".yml"))
@@ -100,12 +101,19 @@ it("keeps every waiting member of the shared draft-writes queue (none replaces a
       if (j.concurrency?.group === "release-draft-writes") members.push([name, job, j.concurrency]);
   }
   expect(members.map(([name, job]) => `${name} ${job}`)).toEqual([
+    "ghcr-retention.yml delete",
     "release-accept-arm64.yml record",
     "release-accept-arm64.yml x64-only",
+    "release-accept-image.yml record",
+    "release-accept-image.yml drop-image",
     "release-attach-signed.yml attach",
+    "release-image-tags.yml move",
+    "release-image.yml record",
+    "release-image.yml tag",
     "release-publish-final.yml (workflow)",
     "release-server-bundle-windows.yml attach",
     "release-server-bundle.yml attach",
+    "release-server-bundle.yml attach-arm64",
     "release-upgrade-check.yml record",
   ]);
   for (const [, , c] of members)

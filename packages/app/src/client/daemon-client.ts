@@ -40,6 +40,18 @@ import {
   type HooksListParams,
   type HooksRevokeParams,
   type HooksTrustParams,
+  PEERS_MESSAGES_CANCEL_METHOD,
+  PEERS_MESSAGES_GET_METHOD,
+  PEERS_MESSAGES_LIST_METHOD,
+  PEERS_PARTICIPANTS_LIST_METHOD,
+  PeersMessagesCancelResultSchema,
+  PeersMessagesGetResultSchema,
+  PeersMessagesListResultSchema,
+  PeersParticipantsListResultSchema,
+  type PeersMessagesCancelParams,
+  type PeersMessagesGetParams,
+  type PeersMessagesListParams,
+  type PeersParticipantsListParams,
 } from "@orrery/protocol";
 import {
   MEMORY_ACCEPT_METHOD,
@@ -60,6 +72,29 @@ import {
   type MemoryUndoParams,
 } from "@orrery/protocol";
 import { MaintenanceResultSchema, type MaintenanceParams, type MaintenanceResult } from "@orrery/protocol";
+import {
+  DASHBOARD_SESSIONS_LIST_METHOD,
+  DASHBOARD_SESSIONS_REVOKE_METHOD,
+  DASHBOARD_SIGNIN_APPROVE_METHOD,
+  DASHBOARD_SIGNIN_DENY_METHOD,
+  DASHBOARD_SIGNIN_PENDING_METHOD,
+  DASHBOARD_STATUS_METHOD,
+  DashboardSessionsListResultSchema,
+  DashboardSessionsRevokeResultSchema,
+  DashboardSignInApproveResultSchema,
+  DashboardSignInDenyResultSchema,
+  DashboardSignInPendingResultSchema,
+  DashboardStatusResultSchema,
+  type DashboardSessionsListResult,
+  type DashboardSessionsRevokeParams,
+  type DashboardSessionsRevokeResult,
+  type DashboardSignInApproveParams,
+  type DashboardSignInApproveResult,
+  type DashboardSignInDenyParams,
+  type DashboardSignInDenyResult,
+  type DashboardSignInPendingResult,
+  type DashboardStatusResult,
+} from "@orrery/protocol";
 import {
   COORDINATOR_ACTIONS_DECIDE_METHOD,
   COORDINATOR_ACTIONS_LIST_METHOD,
@@ -567,6 +602,20 @@ export class DaemonClient {
     return this.call(MEMORY_DECLINE_PIN_METHOD, params, MemoryDeclinePinResultSchema);
   }
 
+  /** Peer collaboration's reads (#377, incubating): only while `hello.methods` lists them. */
+  peersParticipants(params: PeersParticipantsListParams) {
+    return this.call(PEERS_PARTICIPANTS_LIST_METHOD, params, PeersParticipantsListResultSchema);
+  }
+  peersMessages(params: PeersMessagesListParams) {
+    return this.call(PEERS_MESSAGES_LIST_METHOD, params, PeersMessagesListResultSchema);
+  }
+  peersMessage(params: PeersMessagesGetParams) {
+    return this.call(PEERS_MESSAGES_GET_METHOD, params, PeersMessagesGetResultSchema);
+  }
+  /** `peers.messages.cancel` (2.101): an operator's cancel of the deliveries not yet received. */
+  peersCancel(params: PeersMessagesCancelParams) {
+    return this.call(PEERS_MESSAGES_CANCEL_METHOD, params, PeersMessagesCancelResultSchema);
+  }
   /** Feedback triggers (#1852): only while `hello.methods` lists them. */
   triggersList(params: TriggersListParams = {}) {
     return this.call(TRIGGERS_LIST_METHOD, params, TriggersListResultSchema);
@@ -878,6 +927,36 @@ export class DaemonClient {
   /** Where the plain-language rule judge's setup stands (protocol 2.12, #701): read-only. */
   judgeStatus(): Promise<JudgeStatusResult> {
     return this.call(JUDGE_STATUS_METHOD, {}, JudgeStatusResultSchema);
+  }
+
+  /**
+   * The daemon dashboard's owner reads and acts (#2017, #2018; incubating flag `daemon-dashboard`),
+   * each offered by the renderer only while `hello.methods` lists it: whether the dashboard is
+   * served and where, its open browser sessions and their revocation, and the browsers waiting for
+   * approve-in-app sign-in with approval and denial. No answer carries a token.
+   */
+  dashboardStatus(): Promise<DashboardStatusResult> {
+    return this.call(DASHBOARD_STATUS_METHOD, {}, DashboardStatusResultSchema);
+  }
+
+  dashboardSessionsList(): Promise<DashboardSessionsListResult> {
+    return this.call(DASHBOARD_SESSIONS_LIST_METHOD, {}, DashboardSessionsListResultSchema);
+  }
+
+  dashboardSessionsRevoke(params: DashboardSessionsRevokeParams): Promise<DashboardSessionsRevokeResult> {
+    return this.call(DASHBOARD_SESSIONS_REVOKE_METHOD, params, DashboardSessionsRevokeResultSchema);
+  }
+
+  dashboardSignInPending(): Promise<DashboardSignInPendingResult> {
+    return this.call(DASHBOARD_SIGNIN_PENDING_METHOD, {}, DashboardSignInPendingResultSchema);
+  }
+
+  dashboardSignInApprove(params: DashboardSignInApproveParams): Promise<DashboardSignInApproveResult> {
+    return this.call(DASHBOARD_SIGNIN_APPROVE_METHOD, params, DashboardSignInApproveResultSchema);
+  }
+
+  dashboardSignInDeny(params: DashboardSignInDenyParams): Promise<DashboardSignInDenyResult> {
+    return this.call(DASHBOARD_SIGNIN_DENY_METHOD, params, DashboardSignInDenyResultSchema);
   }
 
   /** The workspace's delegation remotes and what each enrollment record says (protocol 2.13, #1206). */

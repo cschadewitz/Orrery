@@ -598,7 +598,25 @@ export type ProtocolVersion = z.infer<typeof ProtocolVersionSchema>;
  * covers publishing, an answer (a permission ask least of all), a revision, a continuation, a draft
  * or a linked daemon. Additions by this file's rule: an older client never calls the methods and
  * strips the fields, and finds the methods in `hello.methods`, never by the minor. 2.87 is the run
- * tools and admit field (#1893); 2.89 (linked daemons, #1898) and 2.90 (app relay) land in other PRs.
+ * tools and admit field (#1893); 2.90 (app relay) lands in another PR.
+ */
+/**
+ * 2.89 (#1898, the coordinator workstream #1875; one of the coordinator's 2.89-2.91, landing after
+ * the dashboard block 2.92-2.99 was numbered) adds linked daemons, behind the incubating
+ * `coordinator` flag: `coordinator.daemons.list` (a read under `coordinator.use`), the daemons this
+ * daemon's coordinator can reach (`here`, then each `coordinator.linkedDaemons` id, a `remotes[]`
+ * entry enrolled for the coordinator) with link, reachability, when last heard, protocol, credential
+ * expiry and the coordinator tools each offers; and `coordinator` as a purpose of 2.95's enrollment
+ * purposes (remotes.ts): `purpose: "coordinator"` on `remotes.enroll` (always issued by the remote
+ * over the pinned ssh from the `coordinator` preset, proven read-only before it is saved, expiring 90
+ * days from issue unless `expiresAt` says otherwise; a pasted `credential` is refused; delegation's
+ * record is not touched) and `purposes.coordinator` on `remotes.list` rows. The method is in
+ * `hello.methods` only with the flag on, and a row carries `purposes.coordinator` only with it on.
+ * A daemon without it (2.88, or a 2.92-2.99 from before it landed) lists no such method and refuses
+ * the purpose name (the params are strict and the purpose a closed enum), so a client finds the
+ * method in `hello.methods` and sends the purpose only for a row whose `purposes` carries
+ * `coordinator`, never by the minor. The outside MCP `list_daemons` tool is unchanged. 2.88 is the
+ * coordinator's mandates (#1894).
  */
 /**
  * 2.92 to 2.99 are the daemon dashboard's block (#2002), behind the incubating `daemon-dashboard`
@@ -611,8 +629,8 @@ export type ProtocolVersion = z.infer<typeof ProtocolVersionSchema>;
  * numbers, and the minor it held for a later write mode (2.157) was never used, so none is kept.
  * With the flag off, a 2.99 daemon sends and answers what a 2.88 daemon does, but for the version
  * it states. As with 2.78-2.82 below 2.83, the coordinator's 2.89, 2.90 and 2.91 may land after this
- * block, so a daemon at 2.92 or above does not by that alone have them: a client asks
- * `hello.methods`.
+ * block (2.89 above; 2.90 and 2.91 still reserved), so a daemon at 2.92 or above does not by that
+ * alone have them: a client asks `hello.methods`.
  *
  * 2.92 (#2004) adds the dashboard's read contract (dashboard.ts) and its first two methods,
  * `dashboard.session` and `dashboard.overview`. A daemon answers them, and lists them in
@@ -647,7 +665,8 @@ export type ProtocolVersion = z.infer<typeof ProtocolVersionSchema>;
  * only the holder of one of its credentials can check, so that holder sends the credential only
  * to the workspace that issued it. Not a method, answered only with the flag on, and not found
  * on a daemon before 2.95 or with the flag off, which a hub treats as a member it cannot read.
- * The coordinator's enrollment (#1897) is the CLI's alone and is not one of these purposes.
+ * The coordinator's enrollment (#1897) was then the CLI's alone; 2.89 (#1898, above, landing after
+ * this block) makes `coordinator` one of these purposes.
  *
  * 2.96 (#2012) adds `dashboard.fleet` and its `fleet` packet (dashboard.ts, packet schema minor
  * 2): what a hub last read of each daemon it reads (`dashboard.members` in its configuration),
@@ -678,6 +697,75 @@ export type ProtocolVersion = z.infer<typeof ProtocolVersionSchema>;
  * `POST /dashboard/api/signin` and `POST /dashboard/api/signin/wait` routes. All of it only on a
  * daemon that writes (none on `--read-only`), and none of it a browser session's. Additions, dark
  * behind the `daemon-dashboard` flag; a client gates on `hello.methods`, never on the minor.
+ */
+/**
+ * 2.100 (#377, held branch `feature/peer-collaboration`, which numbers its changes from the
+ * reserved block 2.100-2.105 so they never collide with main's; main skipped the block, so they
+ * keep these numbers on main, where they land after 2.106; incubating flag `peer-collaboration`)
+ * adds peer collaboration's operator reads:
+ * `peers.participants.list`, `peers.messages.list` and `peers.messages.get`, answered under
+ * `runs.read` on the scope's root run and listed in `hello.methods` only while the flag is on;
+ * the `peers.changed` notification, a scoped invalidation like `plan.changed` sent only to a
+ * subscriber that can read the run; and the `agent.peer.delivered` step event, withheld from a
+ * client reading events in 2.99 or earlier (`EVENT_TYPES_SINCE`), keeping cursors. New method
+ * names, one notification a 2.77 client drops as unknown, one withheld event: additions.
+ * The rest of the block: 2.101 cancel and the peer error codes, 2.102 the delegation bridge and
+ * `peers.tool.call`, 2.103 peer steering, 2.104 the coordinator-agent thread, 2.105 spare.
+ */
+/**
+ * 2.101 (#377, the same held block and flag) adds `peers.messages.cancel`: an operator cancels
+ * every delivery of a message not yet received, under `runs.control` on the run and audited as a
+ * mutation; receipt wins a race, and the answer is the message's metadata after the cancel. And it
+ * makes peer collaboration's refusals part of the wire: `PEER_WIRE_ERROR_CODES` (peers.ts) is the
+ * list a client branches on, each arriving as `error.code` with the message and details the
+ * daemon raised. The codes already travelled as engine codes; naming them here is what a client
+ * may rely on. A new method name and a documented list: additions.
+ */
+/**
+ * 2.102 (#376, #1855, the same held block and flag) adds the delegation bridge and the stdio
+ * shim's tool call. The bridge's remote end: `peers.bridge.participants`, `peers.bridge.mirror`,
+ * `peers.bridge.closeMirror`, `peers.bridge.claim`, `peers.bridge.confirm`, `peers.bridge.release`,
+ * `peers.bridge.send` and `peers.bridge.counterparts`, each under `runs.control` on the delegated
+ * run (the parent daemon's enrolled principal admitted it) and answered only with the flag on, a
+ * peer service and control, so a parent's `DaemonSession` can mirror participants both ways and
+ * forward what waits for a mirror. The caller acts only as one of the bridge's registered mirrors
+ * (any other participant is `PEER_NOT_FOUND`); `counterparts` lists forwarded copies' ids so a
+ * restarted parent threads replies again. The
+ * `collaboration` admit field (`hello.admitFields` lists it once a daemon registers from it, never
+ * inferred from the minor):
+ * `{ group, workspaceId, scopeId }` on `runs.admit` for a delegated step in a collaboration group,
+ * so the remote registers the delegated run's agents into a scope of its own that the parent
+ * bridges. And `peers.tool.call`, which is not on `/rpc` at all: it is taken only on
+ * `SESSION_RPC_PATH` (`/session-rpc`) with a session capability token for the `peers` toolset
+ * (`session-tools.ts`), beside `session.tools.list`; a principal credential there, or that token
+ * anywhere else, is `AUTH_INVALID`. New method names and an admit field a client opts into by
+ * `admitFields`: additions.
+ */
+/**
+ * 2.103 (#1854, the same held block and flag) adds peer steering's operator entry point:
+ * `peers.steer` (`{ runId, stepRunId, text }`), an operator's guidance into the running turn of one
+ * step whose node opted in to steering (`collaboration.steer`), under `runs.control` on the run and
+ * audited as a mutation. It goes through the engine's one live delivery (`LiveDelivery.deliver`
+ * with an operator source), the same one peers' `steer` messages take, so the bounds and the audit
+ * are shared; it never starts a second prompt. The answer is `steered`, `queued-for-checkpoint`
+ * (the step's next prompt carries it) or `refused` with a code. Operator-initiated sends will set
+ * the audit record's `via` once the coordinator thread adds it. A new method name: an addition.
+ * 2.104 is reserved for the coordinator-agent thread (principal participants); 2.105 is spare.
+ */
+/**
+ * 2.106 (#2018, the daemon dashboard's, assigned after its 2.92-2.99 block landed) adds the
+ * `dashboard.signin.changed` notification (dashboard-signin.ts), which joins `NOTIFICATION_METHODS`:
+ * the waiting approve-in-app sign-ins changed (one was made, approved, denied, voided or replaced,
+ * or it ended), so a subscriber re-reads `dashboard.signin.pending` instead of asking it on a timer.
+ * It carries no code, listener, address or count. Sent on store-wide subscriptions only, only to a
+ * subscriber holding `config.read`, and only by a daemon that answers `dashboard.signin.pending`
+ * (the `daemon-dashboard` flag on, token authentication, not `--read-only`); never on a browser
+ * session's event stream. With the flag off nothing on the wire changes. An addition by this file's
+ * rule: an earlier client's `parseNotification` drops it as a method it does not know.
+ *
+ * 2.100-2.105 are reserved for another workstream (peer collaboration) and land after this one,
+ * as 2.78-2.82 did after 2.83, and the coordinator's 2.89-2.91 may land after it too; so a daemon
+ * at 2.106 does not by that alone have them. A client asks `hello.methods`.
  */
 /**
  * 2.130 (#1938, held branch `feature/hooks`, which numbers its changes from the reserved block

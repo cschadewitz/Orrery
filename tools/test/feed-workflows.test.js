@@ -131,6 +131,8 @@ describe("server bundle channel workflows (#877)", () => {
     ].map((needle) => run.indexOf(needle));
     expect(order.every((i) => i >= 0)).toBe(true);
     expect([...order].sort((a, b) => a - b)).toEqual(order);
+    // The channel is linux-x64's whatever machine the job runs on (#1858).
+    expect(run).toContain('--platform linux-x64 "$VERSION" "$RUNNER_TEMP/server"');
     // Versions before the 0.8 line skip every step after the check, so the desktop job runs.
     for (const step of server.steps.slice(server.steps.findIndex((s) => s.id === "applies") + 1))
       expect(step.if).toBe("steps.applies.outputs.applies == 'true'");

@@ -2,6 +2,8 @@
  * Error hierarchy. Every Orrery error carries a stable `code` so callers (CLI,
  * integrations, UIs) can branch on it without parsing messages.
  */
+import type { PeerErrorCode } from "./peers/errors.js";
+
 export type OrreryErrorCode =
   | "RETRY_CONFLICT"
   | "RETRY_LIMIT"
@@ -167,7 +169,9 @@ export type OrreryErrorCode =
   | "HOOK_REFUSED"
   /** Hooks (2.132): a `step.pre` or `prompt.pre` gate blocked the step before it did anything. Not retried. */
   | "HOOK_BLOCKED"
-  | "INTERNAL";
+  | "INTERNAL"
+  /** Peer collaboration's refusals (ADR 0013, peers/errors.ts; incubating flag `peer-collaboration`). */
+  | PeerErrorCode;
 
 export class OrreryError extends Error {
   override readonly name: string = "OrreryError";

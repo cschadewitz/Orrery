@@ -16,6 +16,8 @@
 # Dispatch from main only. The job runs in the protected `desktop-feed` environment, which
 # holds the R2 write credential, requires a reviewer and only deploys from main.
 name: Desktop feed (promote)
+# Release (image tags) proves its promotion by this name (#1866): keep it in step.
+run-name: Desktop feed (promote) ${{ inputs.channel }} ${{ inputs.ring }} ${{ inputs.version }} ${{ inputs.percent }}%
 
 on:
   workflow_dispatch:
@@ -95,3 +97,26 @@ jobs:
             server) bash tools/deploy/feed-r2.sh promote-server "$RING" "$VERSION" "$PERCENT" ;;
             *) echo "::error::unknown channel $CHANNEL"; exit 1 ;;
           esac
+
+  # The server image's floating tags follow the server rings (#1866): once the server channel's
+  # stable or preview ring offers a version to everyone, Release (image tags) moves `latest` and
+  # `X.Y`, or `preview`, to its recorded image. A rollout below 100% or a halt moves no tag.
+  # It hands over this run's id: Release (image tags) proves the promotion from it and rechecks
+  # the live ring state itself before it writes anything.
+  image-tags:
+    name: move the server image's floating tags
+    needs: promote
+    if: inputs.channel == 'server' && inputs.percent == 100 && inputs.ring != 'internal'
+    runs-on: ubuntu-24.04
+    continue-on-error: true
+    permissions:
+      actions: write
+    steps:
+      - name: Dispatch Release (image tags)
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RING: ${{ inputs.ring }}
+          VERSION: ${{ inputs.version }}
+        run: |
+          gh workflow run release-image-tags.yml --repo "$GITHUB_REPOSITORY" --ref main \
+            -f ring="$RING" -f version="$VERSION" -f promotion="$GITHUB_RUN_ID"
