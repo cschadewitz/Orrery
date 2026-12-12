@@ -402,7 +402,7 @@ describe("a relay as a linked daemon (#1903)", () => {
         return s.call("operator.page", { target: s.target, collection: "runs" });
       })
       .catch((e: unknown) => e);
-    expect(error).toMatchObject({ reason: "unreachable", sent: false });
+    expect(error).toMatchObject({ reason: "authority-changed", sent: false });
     expect(b.forwarded).not.toContain("operator.page");
     a.state.who = undefined;
     const ended = await relays.session(id, OWNER, async () => 1).catch((e: unknown) => e);
@@ -460,6 +460,178 @@ describe("a relay as a linked daemon (#1903)", () => {
     a.state.hold = false;
     a.state.open = false;
     expect(await relays.list(OWNER)).toEqual([]);
+  });
+});
+
+/**
+ * A relay whose workspace lookup can be held: `hold()` makes the next lookup wait until `release()`,
+ * so a grant can be changed while a call is between its workspace check and its write.
+ */
+async function heldLookup() {
+  const b = await bundled();
+  let gate: { promise: Promise<void>; release: () => void } | undefined;
+  let waiting: (() => void) | undefined;
+  const relays = new CoordinatorRelays({
+    workspaceId: async () => {
+      const g = gate;
+      if (g) {
+        gate = undefined;
+        waiting?.();
+        await g.promise;
+      }
+      return WORKSPACE;
+    },
+    reserved: () => [],
+    freshMs: 0,
+    timeoutMs: 2000,
+  });
+  const a = app(relays, b);
+  const { relay } = await relays.offer(a.connection, principal(), { target: b.target, name: "Laptop" });
+  /** Hold the next lookup; resolves once a call is waiting on it. */
+  const hold = () => {
+    let release!: () => void;
+    const promise = new Promise<void>((r) => (release = r));
+    gate = { promise, release };
+    const reached = new Promise<void>((r) => (waiting = r));
+    return { reached, release };
+  };
+  const relayed = () => a.state.sent.map((m) => (m.params as { method: string }).method);
+  return { b, relays, a, id: relay!.daemon, hold, relayed };
+}
+
+describe("authority at the send boundary (#1903)", () => {
+  /** A session whose `operator.page` call has its workspace lookup held while `change` runs. */
+  async function changedDuringLookup(change: (a: Awaited<ReturnType<typeof heldLookup>>["a"]) => void) {
+    const h = await heldLookup();
+    const outcome = h.relays
+      .session(h.id, OWNER, async (s) => {
+        const held = h.hold();
+        const read = s.call("operator.page", { target: s.target, collection: "runs" });
+        await held.reached;
+        change(h.a);
+        held.release();
+        return read;
+      })
+      .catch((e: unknown) => e);
+    return { ...h, error: await outcome };
+  }
+
+  it("sends nothing when coordinator.use is dropped while the workspace is looked up", async () => {
+    const { error, relayed, b, relays, id } = await changedDuringLookup((a) => {
+      a.state.who = principal(OWNER, []);
+    });
+    expect(error).toBeInstanceOf(LinkedSessionFailure);
+    expect(error).toMatchObject({ reason: "authority-changed", sent: false });
+    expect(relayed()).toEqual(["hello", "operator.discover"]);
+    expect(b.forwarded).not.toContain("operator.page");
+    // Narrowed, not lapsed: the relay is still offered, and refused again on the next call.
+    expect(relays.has(id)).toBe(true);
+  });
+
+  it("sends nothing when the offering principal changes while the workspace is looked up", async () => {
+    const { error, relayed } = await changedDuringLookup((a) => {
+      a.state.who = principal("mallory");
+    });
+    expect(error).toMatchObject({ reason: "authority-changed", sent: false });
+    expect(relayed()).toEqual(["hello", "operator.discover"]);
+  });
+
+  it("sends nothing, and ends the relay, when the credential lapses while the workspace is looked up", async () => {
+    const { error, relayed, relays, id } = await changedDuringLookup((a) => {
+      a.state.who = undefined;
+    });
+    expect(error).toMatchObject({ reason: "unreachable", sent: false });
+    expect(relayed()).toEqual(["hello", "operator.discover"]);
+    expect(relays.has(id)).toBe(false);
+  });
+
+  it("sends nothing when the relay is withdrawn while the workspace is looked up", async () => {
+    const h = await heldLookup();
+    const error = await h.relays
+      .session(h.id, OWNER, async (s) => {
+        const held = h.hold();
+        const read = s.call("operator.page", { target: s.target, collection: "runs" });
+        await held.reached;
+        await h.relays.offer(h.a.connection, principal(), { withdraw: true });
+        held.release();
+        return read;
+      })
+      .catch((e: unknown) => e);
+    expect(error).toMatchObject({ reason: "unreachable", sent: false });
+    expect(h.relayed()).toEqual(["hello", "operator.discover"]);
+  });
+
+  it("still sends when nothing changed while the workspace was looked up", async () => {
+    const h = await heldLookup();
+    const page = await h.relays.session(h.id, OWNER, async (s) => {
+      const held = h.hold();
+      const read = s.call("operator.page", { target: s.target, collection: "runs" });
+      await held.reached;
+      held.release();
+      return read;
+    });
+    expect(OperatorBoundaryPageResultSchema.safeParse(page).success).toBe(true);
+    expect(h.relayed()).toEqual(["hello", "operator.discover", "operator.page"]);
+  });
+
+  it("refuses a result that arrives after the grant narrowed, and says the call was sent", async () => {
+    const h = await heldLookup();
+    const outcome = h.relays
+      .session(h.id, OWNER, async (s) => {
+        h.a.state.hold = true;
+        const read = s.call("operator.page", { target: s.target, collection: "runs" });
+        await new Promise((r) => setTimeout(r, 10));
+        h.a.state.who = principal(OWNER, []);
+        const sent = h.a.state.sent.at(-1)!.params as { relay: string; call: string };
+        expect(
+          h.relays.result(h.a.connection, { relay: sent.relay, call: sent.call, outcome: "ok", result: { items: [] } }),
+        ).toEqual({ accepted: false });
+        return read;
+      })
+      .catch((e: unknown) => e);
+    expect(await outcome).toMatchObject({ reason: "authority-changed", sent: true });
+  });
+
+  it("answers the gateway with a refusal, never an empty result, when the grant lapses mid-call", async () => {
+    const h = await heldLookup();
+    const g = new CoordinatorGateway({
+      invoke: async () => {
+        throw new Error("nothing is read here");
+      },
+      approvals: () => ({ read: "allow", message: "ask", mutate: "ask", run: "ask" }),
+      mayAct: () => true,
+      execute: async () => {
+        throw new Error("never");
+      },
+      linked: {
+        ids: (owner) => h.relays.ids(owner),
+        enrolledBy: (id) => h.relays.offeredBy(id),
+        session: (id, owner, use) =>
+          h.relays.session(id, owner, async (s) => {
+            // The read's own call has its workspace lookup held while the grant is dropped.
+            const held = h.hold();
+            const run = use(s);
+            await held.reached;
+            h.a.state.who = principal(OWNER, []);
+            held.release();
+            return run;
+          }),
+      },
+    });
+    const answer = await g.call(
+      { principalId: OWNER, credentialId: "cred-owner" },
+      "list_runs",
+      { daemon: h.id },
+      {
+        threadId: "thr_1",
+        owner: OWNER,
+        draftGrant: () => undefined,
+        daemonGrant: (daemon: string) => ({ actionId: "act_0", daemon, target: h.b.target }),
+      },
+    );
+    expect(answer).toMatchObject({ outcome: "error", code: "LINKED_DAEMON_REFUSED" });
+    expect(answer).not.toHaveProperty("result");
+    expect(h.relayed()).toEqual(["hello", "operator.discover"]);
   });
 });
 

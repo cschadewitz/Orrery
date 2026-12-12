@@ -15,7 +15,10 @@
  *   still be the one offered (same connection, same offer), the offering credential still good (the
  *   socket's own check, which closes the connection when it is not) and still holding
  *   `coordinator.use`, its principal the thread's owner, and this workspace the one the offer was
- *   answered for. If any of that changed, nothing is sent.
+ *   answered for. If any of that changed, nothing is sent. The workspace is read first; everything
+ *   else is checked synchronously in the same tick as the write, so a grant that lapses or narrows
+ *   while the workspace is read stops the call. A result is accepted only after the same synchronous
+ *   check: an answer that arrives after the authority changed is refused, never used.
  * - Verified on every session. A session asks `hello` and `operator.discover` through the relay
  *   first, with the dialled link's checks (`coordinatorHandshake`): the offered workspace, a protocol
  *   this daemon reaches, the principal `coordinator-<this workspace id>` and exactly the `coordinator`
@@ -85,6 +88,8 @@ export interface CoordinatorRelaysOptions {
 
 interface Pending {
   method: string;
+  /** The owner of the thread the call was made for. */
+  owner: string;
   resolve: (value: unknown) => void;
   reject: (error: unknown) => void;
   timer: ReturnType<typeof setTimeout>;
@@ -199,6 +204,13 @@ export class CoordinatorRelays {
     if (!pending) return { accepted: false };
     relay.pending.delete(params.call);
     clearTimeout(pending.timer);
+    // The authority is asked again before the answer is used: one that lapsed or narrowed while the
+    // call was out refuses it (the call was sent, so the caller is told so), and nothing it said is used.
+    const refused = this.authorized(relay, pending.owner);
+    if (refused) {
+      pending.reject(refused);
+      return { accepted: false };
+    }
     if (params.outcome === "ok") pending.resolve(params.result);
     else pending.reject(new RemoteFault(pending.method, params.error));
     return { accepted: true };
@@ -261,7 +273,7 @@ export class CoordinatorRelays {
     };
     let sent = false;
     try {
-      const { hello, discovery } = await this.verify(relay);
+      const { hello, discovery } = await this.verify(relay, owner);
       this.heard.set(id, { offer: relay.offer, at: this.now() });
       try {
         return await use({
@@ -272,7 +284,7 @@ export class CoordinatorRelays {
           discovery,
           tools: linkedDaemonTools(hello, discovery),
           call: (method, params) =>
-            this.call(relay, method, params, () => {
+            this.call(relay, owner, method, params, () => {
               sent = true;
             }),
         });
@@ -308,30 +320,44 @@ export class CoordinatorRelays {
   }
 
   /**
-   * Whether `relay` is still the one in force, offered by a principal whose credential is still good and
-   * still holds `coordinator.use`, and this workspace the one it was offered under.
+   * Whether `relay` is still the one in force, for a thread owned by `owner`: the offer in force, the
+   * offering credential still good (when it is not, the relay ends), its principal still the offerer and
+   * the thread's owner, and still holding `coordinator.use`. Synchronous, so it is asked in the same
+   * tick as the write it guards: nothing can change between this answer and the call going out.
    */
-  private async bound(relay: Relay): Promise<boolean> {
-    if (this.relays.get(relay.id) !== relay || this.options.reserved().includes(relay.id)) return false;
+  private authorized(relay: Relay, owner: string): Refused | undefined {
+    if (this.relays.get(relay.id) !== relay || this.options.reserved().includes(relay.id))
+      return new Refused("unreachable", `The app relay ${relay.id} is no longer the one offered; nothing was sent.`);
     const now = relay.connection.current();
-    if (!now || now.id !== relay.owner || !holds(now, "coordinator.use")) {
-      if (!now) this.end(relay, "The offering credential is no longer good");
-      return false;
+    if (!now) {
+      this.end(relay, "The offering credential is no longer good");
+      return new Refused(
+        "unreachable",
+        `The app relay ${relay.id}'s offering credential is no longer good, so the relay ended; nothing was sent.`,
+      );
     }
-    let workspaceId: string;
+    if (now.id !== relay.owner || owner !== relay.owner || !holds(now, "coordinator.use"))
+      return new Refused(
+        "authority-changed",
+        `The app relay ${relay.id}'s offering credential no longer allows this thread to use it; nothing was sent.`,
+      );
+    return undefined;
+  }
+
+  /** Whether this workspace is still the one `relay` was offered under (asked before the synchronous check). */
+  private async sameWorkspace(relay: Relay): Promise<boolean> {
     try {
-      workspaceId = await this.options.workspaceId();
+      return (await this.options.workspaceId()) === relay.workspaceId;
     } catch {
       return false;
     }
-    return workspaceId === relay.workspaceId && this.relays.get(relay.id) === relay;
   }
 
   /** `hello` and discovery through the relay, with every check, and the offered store. */
-  private async verify(relay: Relay): Promise<{ hello: HelloResult; discovery: OperatorDiscovery }> {
+  private async verify(relay: Relay, owner: string): Promise<{ hello: HelloResult; discovery: OperatorDiscovery }> {
     const found = await coordinatorHandshake(
       relay.id,
-      (method, params) => this.call(relay, method, params, () => undefined),
+      (method, params) => this.call(relay, owner, method, params, () => undefined),
       { workspaceId: relay.target.workspaceId, principalId: relay.principalId },
       () => {
         throw new Refused(
@@ -349,21 +375,34 @@ export class CoordinatorRelays {
   }
 
   /**
-   * One call down the relay. Refused before it is sent when the method is not one a relay carries, the
-   * binding changed, or too many calls are waiting; `onSend` is told just before it is written.
+   * One call down the relay, for a thread owned by `owner`. Refused before it is sent when the method
+   * is not one a relay carries, this workspace changed, too many calls are waiting, or the binding or
+   * the offering principal's authority changed. The workspace is read first (it is asynchronous); the
+   * rest is checked synchronously in the same tick as the write, with nothing awaited in between, so a
+   * grant that lapses or narrows at any point before the write stops the call. `onSend` is told just
+   * before it is written. There is no queue here: `send` hands the frame to the socket at once.
    */
-  private async call(relay: Relay, method: string, params: unknown, onSend: () => void): Promise<unknown> {
+  private async call(
+    relay: Relay,
+    owner: string,
+    method: string,
+    params: unknown,
+    onSend: () => void,
+  ): Promise<unknown> {
     if (!relayCarries(method))
       throw new LinkedSessionFailure(
         "protocol",
         `The app relay ${relay.id} carries no ${method.slice(0, 80)}: it carries only the coordinator's reads. Nothing was sent.`,
         false,
       );
-    if (!(await this.bound(relay)))
+    if (!(await this.sameWorkspace(relay)))
       throw new Refused(
-        "unreachable",
-        `The app relay ${relay.id}, its offering credential or this workspace changed; nothing was sent.`,
+        "workspace-changed",
+        `This daemon's workspace changed since the app relay ${relay.id} was offered; nothing was sent.`,
       );
+    // From here to the write, nothing is awaited.
+    const refused = this.authorized(relay, owner);
+    if (refused) throw refused;
     if (relay.pending.size >= COORDINATOR_RELAY_PENDING_MAX)
       throw new Refused("unreachable", `The app relay ${relay.id} has too many calls waiting; nothing was sent.`);
     const call = randomUUID();
@@ -372,7 +411,7 @@ export class CoordinatorRelays {
         if (relay.pending.delete(call)) reject(new RemoteUnreachable(method, new Error("timed out")));
       }, this.options.timeoutMs ?? 10_000);
       timer.unref?.();
-      relay.pending.set(call, { method, resolve, reject, timer });
+      relay.pending.set(call, { method, owner, resolve, reject, timer });
       onSend();
       const written = relay.connection.send({
         kind: "notification",
@@ -410,7 +449,8 @@ export class CoordinatorRelays {
   private async probe(relay: Relay): Promise<Probe> {
     let probe: Probe;
     try {
-      const { hello, discovery } = await this.verify(relay);
+      // A list is `owner`'s own relays, so the thread's owner here is the offerer.
+      const { hello, discovery } = await this.verify(relay, relay.owner);
       probe = {
         offer: relay.offer,
         at: this.now(),
