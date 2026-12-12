@@ -377,5 +377,33 @@
       },
       "expectation": "A dashboard session is read only."
     }
+  ],
+  "changed": [
+    {
+      "id": "changed",
+      "decode": "accept",
+      "value": {
+        "subscriptionId": "sub-1",
+        "at": "2026-12-11T10:00:01.000Z"
+      },
+      "expectation": "The waiting requests changed: re-read pending. Nothing about any request travels."
+    },
+    {
+      "id": "no-subscription",
+      "decode": "refuse",
+      "value": {
+        "at": "2026-12-11T10:00:01.000Z"
+      },
+      "expectation": "Like every subscribe notification, it names the subscription it is for."
+    },
+    {
+      "id": "at-not-a-time",
+      "decode": "refuse",
+      "value": {
+        "subscriptionId": "sub-1",
+        "at": "yesterday"
+      },
+      "expectation": "When the daemon saw the change is a timestamp."
+    }
   ]
 }

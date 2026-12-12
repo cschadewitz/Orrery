@@ -1551,6 +1551,20 @@ export async function startDaemon(opts: DaemonOptions): Promise<DaemonHandle> {
   // all (#2006). A browser session is made from a credential, so it needs token authentication.
   if (dashboard?.listeners.size && auth.mode === "token") {
     const sessionMeta: RequestMeta = { transport: "dashboard", remote: undefined };
+    // The browsers waiting for approve-in-app sign-in (#2018), where the daemon writes. Its change
+    // seam feeds `dashboard.signin.changed` (2.106) to store-wide subscribers holding `config.read`.
+    const signInTable = ctx.control
+      ? new DashboardSignIns(DASHBOARD_SIGNIN_LIMITS, Date.now, (request, why) => {
+          authorizer.dashboardSignIn(
+            "signin.ended",
+            { transport: "dashboard", remote: request.remote },
+            request.listener,
+            request.credentialId ? `${why}-unclaimed` : why,
+          );
+          if (request.credentialId) void auth.credentials.revoke(request.credentialId).catch(() => undefined);
+        })
+      : undefined;
+    if (signInTable) ctx.dashboardSignIns = signInTable;
     dashboardRuntime = {
       sessions: new DashboardSessions(dashboard.sessions, Date.now, (session, why) =>
         authorizer.dashboardSession(
@@ -1566,18 +1580,10 @@ export async function startDaemon(opts: DaemonOptions): Promise<DaemonHandle> {
       // Approve-in-app sign-in (#2018): only on a daemon that writes, since an approval issues a
       // credential. Every new request passes its own limiter first. A request that ends without
       // being claimed is audited, and the credential an unclaimed approval issued is revoked.
-      ...(ctx.control
+      ...(signInTable
         ? {
             signInRequests: {
-              table: new DashboardSignIns(DASHBOARD_SIGNIN_LIMITS, Date.now, (request, why) => {
-                authorizer.dashboardSignIn(
-                  "signin.ended",
-                  { transport: "dashboard", remote: request.remote },
-                  request.listener,
-                  request.credentialId ? `${why}-unclaimed` : why,
-                );
-                if (request.credentialId) void auth.credentials.revoke(request.credentialId).catch(() => undefined);
-              }),
+              table: signInTable,
               starts: new SignInLimiter({
                 perAddress: DASHBOARD_SIGNIN_LIMITS.startsPerAddress,
                 perDaemon: DASHBOARD_SIGNIN_LIMITS.startsPerDaemon,
@@ -1850,6 +1856,7 @@ export async function startDaemon(opts: DaemonOptions): Promise<DaemonHandle> {
         // RPC handler. Fence it now and retain its reads through settlement.
         const admissionsStopped = opts.admissionRetries?.close();
         dashboardWatches?.close();
+        dashboardRuntime?.signInRequests?.table.close();
         const hubClosed = dashboardHub?.close();
         // Stop accepting HTTP immediately; upgraded connections need separate closure.
         const stopped = new Promise<void>((resolve, reject) => {
