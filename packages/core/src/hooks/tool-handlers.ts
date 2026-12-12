@@ -100,8 +100,10 @@ export const HookMcpHandlerSchema = z.strictObject({
 export type HookMcpHandler = z.infer<typeof HookMcpHandlerSchema>;
 
 /**
- * The operator registry's `read` tools, by name (`OPERATOR_TOOLS`, `effect: "read"`). An `orrery`
- * hook may call any of them.
+ * The operator registry's `read` tools for every audience, by name (`OPERATOR_TOOLS`, `effect:
+ * "read"`, `audience: "all"`). An `orrery` hook may call any of them. Coordinator-only reads (the
+ * peer inbox and its acknowledgement, #1890) are never a hook's: a hook is not a coordinator thread,
+ * and peer message bodies never reach a hook.
  */
 export const HOOK_ORRERY_READ_TOOLS = [
   "get_daemon_resources",

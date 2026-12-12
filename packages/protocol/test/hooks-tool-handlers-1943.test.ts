@@ -20,19 +20,30 @@ import {
 const hookVia = { hook: "workflow/flow/stop-on-fail", delivery: "hd_0123456789ABCDEFGHJKMNPQRS" };
 
 describe("the orrery handler's tools are the registry's (#1943)", () => {
-  it("lists exactly the registry's read tools", () => {
-    const reads = OPERATOR_TOOLS.filter((tool) => tool.effect === "read").map((tool) => tool.name);
+  // A coordinator-only read (the peer inbox, #1890) is never a hook's: no peer body reaches a hook.
+  const hookReadable = (tool: (typeof OPERATOR_TOOLS)[number]) =>
+    tool.effect === "read" && tool.audience !== "coordinator";
+
+  it("lists exactly the registry's read tools for every audience", () => {
+    const reads = OPERATOR_TOOLS.filter(hookReadable).map((tool) => tool.name);
     expect([...HOOK_ORRERY_READ_TOOLS].sort()).toEqual([...reads].sort());
   });
 
   it("allows no tool with an effect but cancel_run and pause, and cancel_run only as a run tool", () => {
     for (const tool of OPERATOR_TOOLS) {
       const kind = hookOrreryToolKind(tool.name);
-      if (tool.effect === "read") expect(kind).toBe("read");
+      if (hookReadable(tool)) expect(kind).toBe("read");
       else if ((HOOK_ORRERY_RUN_TOOLS as readonly string[]).includes(tool.name)) expect(kind).toBe("run");
       else expect(kind).toBeUndefined();
     }
     expect(OPERATOR_TOOLS.find((tool) => tool.name === "cancel_run")).toMatchObject({ method: "operator.cancel" });
+  });
+
+  it("never offers a hook the coordinator's peer inbox tools", () => {
+    for (const name of ["read_peer_inbox", "ack_peer_messages"]) {
+      expect(OPERATOR_TOOLS.find((tool) => tool.name === name)).toMatchObject({ audience: "coordinator" });
+      expect(hookOrreryToolKind(name)).toBeUndefined();
+    }
   });
 });
 
