@@ -9,6 +9,7 @@ import { RunProvenanceSchema } from "../model/run-provenance.js";
 import { z } from "zod";
 import { AgentOwnMemoryRecordSchema } from "../model/agent-own-memory.js";
 import { ArtifactSchema } from "../model/artifact.js";
+import { CoordinatorViaSchema } from "../model/coordinator.js";
 import {
   BranchSkipReasonSchema,
   DryRunSchema,
@@ -22,6 +23,7 @@ import {
   RunOutcomeSchema,
   RunCheckpointSchema,
   RunOriginSchema,
+  RunCoordinatorSchema,
   RunActorSchema,
   RunOverridesSchema,
   RunStatusSchema,
@@ -53,7 +55,12 @@ const base = <T extends string, P extends z.ZodTypeAny>(type: T, payload: P) =>
   });
 
 /** Verified server-side actor; never accepted from workflow vars or caller-supplied RPC fields. */
-export const MutationActorSchema = z.object({ principalId: z.string(), credentialId: z.string().optional() });
+export const MutationActorSchema = z.object({
+  principalId: z.string(),
+  credentialId: z.string().optional(),
+  /** Set only by the daemon's coordinator execution path (#1885): the thread and action it ran for. */
+  via: CoordinatorViaSchema.optional(),
+});
 export type MutationActor = z.infer<typeof MutationActorSchema>;
 
 /**
@@ -62,7 +69,7 @@ export type MutationActor = z.infer<typeof MutationActorSchema>;
  * checks need it; a reader of the public log learns who, never which credential.
  */
 export function publicActor(actor: MutationActor): RunActor {
-  return { principalId: actor.principalId };
+  return { principalId: actor.principalId, ...(actor.via ? { via: { ...actor.via } } : {}) };
 }
 
 /**
@@ -209,6 +216,11 @@ export const OrreryEventSchema = z.discriminatedUnion("type", [
       checkpoint: RunCheckpointSchema.optional(),
       /** A delegated run's parent workspace, run and step (#883, `runs.admit` `origin`). */
       origin: RunOriginSchema.optional(),
+      /**
+       * The coordinator thread and action the run was admitted through (#1893, `runs.admit` and the
+       * operator commands' `coordinator`). A record, never authority.
+       */
+      coordinator: RunCoordinatorSchema.optional(),
       /** A dry run (#183): every event of this run is simulated. Children of a dry run carry it too. */
       dryRun: DryRunSchema.optional(),
     }),
@@ -218,7 +230,20 @@ export const OrreryEventSchema = z.discriminatedUnion("type", [
   base("run.resumed", z.object({})),
   base("run.completed", z.object({ outcome: RunOutcomeSchema, message: z.string().optional() })),
   base("run.failed", z.object({ error: ErrorInfoSchema })),
-  base("run.cancelled", z.object({ reason: z.string().optional(), actor: MutationActorSchema.optional() })),
+  base(
+    "run.cancelled",
+    z.object({
+      reason: z.string().optional(),
+      actor: MutationActorSchema.optional(),
+      /**
+       * The retry journal operation of the keyed `operator.cancel` whose cancellation this event
+       * records (#474), written with the event under the run's lease. A retry of that command
+       * after a lost receipt finds its own cancellation by it instead of cancelling again.
+       * Absent on every other cancellation; an older reader ignores it.
+       */
+      commandId: z.string().min(1).optional(),
+    }),
+  ),
   base("vars.set", z.object({ vars: z.record(z.string(), z.unknown()) })),
 
   base(
@@ -399,6 +424,12 @@ export const OrreryEventSchema = z.discriminatedUnion("type", [
       control: z.enum(["model", "permission-mode", "stop-task", "mcp-reconnect", "mcp-enabled", "effort", "steer"]),
       record: z.string().max(400),
       actor: RunActorSchema.optional(),
+      /**
+       * The route the control came by, when not a client's own `runs.controlSession` (#1887):
+       * `operator` (`operator.controlSession`) or `coordinator` (that method, called for the
+       * coordinator on its approver's authority). `actor` is then the approver. Never the words.
+       */
+      route: z.enum(["operator", "coordinator"]).optional(),
     }),
   ),
   /**
@@ -672,6 +703,12 @@ export const OrreryEventSchema = z.discriminatedUnion("type", [
        * without one; a reader must not turn that into an empty string on screen.
        */
       note: z.string().optional(),
+      /**
+       * The retry journal operation of the keyed `operator.answer` that recorded this answer
+       * (#474). A retry of that command after a lost reply finds its own answer by it instead
+       * of answering again. Absent on every other answer; an older reader ignores it.
+       */
+      commandId: z.string().min(1).optional(),
     }),
   ),
 ]);

@@ -1,0 +1,693 @@
+/**
+ * The mobile command surface (#476, protocol 2.124) through the real authenticated daemon, the
+ * file retry journal, the file device registry and the file run store: a phone answers a durable
+ * gate and cancels a run, each confirmed with its enrolled confirmation key over the daemon's
+ * nonce and authorized by the device's own credential alone, and nothing else. Launch is refused.
+ */
+import { mkdtemp, rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { generateKeyPairSync, randomUUID, sign, type KeyObject } from "node:crypto";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { OrreryError, parseWorkflow } from "@orrery/core";
+import { PausingHumanInput, type ExecutionResumeAuthority } from "@orrery/engine";
+import { fileStores } from "@orrery/store";
+import {
+  MOBILE_COMMAND_METHODS,
+  MOBILE_COMMAND_REFUSED_MESSAGE,
+  MOBILE_COMMANDS_CAPABILITY,
+  MobileCatalogResultSchema,
+  MobileCommandPresentationSchema,
+  MobileCommandReceiptSchema,
+  OperatorMutationContracts,
+  mobileCommandSigningMessage,
+  type MobileCommandPresentation,
+  type ResponseMessage,
+} from "@orrery/protocol";
+import { submissionFixture } from "../../engine/test/request-submission-fixture.js";
+import { RegisteredRetryClaims } from "../../engine/src/admission-retry.js";
+import { DirectAdmissionService } from "../../engine/src/direct-admission.js";
+import { RequestSubmissionService } from "../../engine/src/program/request-submission.js";
+import { MemoryAdmissionStore } from "../../engine/src/program/submission-store.js";
+import { FileRetryClaimStore } from "../../store/src/admission-retry-store.js";
+import { AdmissionRetryModel } from "../src/admission-retry.js";
+import {
+  CredentialStore,
+  DeviceRegistry,
+  MemoryAuditSink,
+  OwnershipStore,
+  orchestratorResolver,
+} from "../src/auth/index.js";
+import { ReadModel } from "../src/read-model.js";
+import { ControlModel } from "../src/control.js";
+import { daemonExecutionRuntime } from "../src/execution-runtime.js";
+import { OperatorCommandModel } from "../src/operator-commands.js";
+import { startDaemon } from "../src/server.js";
+
+const cleanups: (() => Promise<unknown>)[] = [];
+const WAIT = { timeout: 20_000, interval: 25 };
+afterEach(async () => {
+  vi.restoreAllMocks();
+  for (const close of cleanups.splice(0).reverse()) await close();
+});
+
+async function fixture(opts: { mobile?: boolean } = {}) {
+  const dir = await mkdtemp(join(tmpdir(), "orrery-operator-commands-"));
+  cleanups.push(() => rm(dir, { recursive: true, force: true }));
+  const stores = fileStores(dir);
+  const f = submissionFixture(stores, new MemoryAdmissionStore(), { nativeCorrelation: true });
+  f.orc.workflows.register(
+    parseWorkflow(`id: review
+name: Review
+version: "1"
+start: start
+nodes:
+  start: {type: start}
+  gate: {type: gate, question: Continue?, options: [approve, reject]}
+  end: {type: end}
+edges: [{from: start, to: gate}, {from: gate, to: end, when: "choice == 'approve'"}, {from: gate, to: end, when: "choice == 'reject'"}]
+`),
+  );
+  f.orc.humanInput = new PausingHumanInput();
+  await f.ready();
+  const faults = {
+    conflict: () => new OrreryError("RETRY_CONFLICT", "Intent conflict"),
+    limit: () => new OrreryError("RETRY_LIMIT", "Intent limit"),
+  };
+  const journal = new FileRetryClaimStore({ storeDir: dir, execution: stores.execution, faults });
+  const claims = new RegisteredRetryClaims(journal, faults);
+  const requests = new RequestSubmissionService({
+    orchestrator: f.orc,
+    admissions: f.admissions,
+    retries: claims,
+    captureLaunch: (selection) => f.generations.captureLaunch({ ...selection, purpose: "request" }),
+    restoreLaunch: f.generations.restoreLaunch,
+  });
+  const direct = new DirectAdmissionService({
+    orchestrator: f.orc,
+    retries: claims,
+    captureLaunch: (selection) => f.generations.captureLaunch(selection),
+    restoreLaunch: f.generations.restoreDirectLaunch,
+  });
+  const tasks = new Set<Promise<void>>();
+  const execute = (runId: string, authority?: ExecutionResumeAuthority) => {
+    const task = runtime.withResumeAuthority(runId, authority, () => f.orc.run(runId)).then(() => {});
+    tasks.add(task);
+    void task.finally(() => tasks.delete(task)).catch(() => {});
+    return task;
+  };
+  const admissionRetries = new AdmissionRetryModel({
+    claims,
+    requests,
+    direct,
+    orchestrator: f.orc,
+    execute,
+    executionFailed: () => {},
+  });
+  const operatorCommands = new OperatorCommandModel({
+    claims,
+    runs: { getState: (runId) => f.orc.getState(runId), events: (runId) => stores.events.read(runId) },
+  });
+  const credentials = new CredentialStore({ file: join(dir, "credentials.json") });
+  const registry = new DeviceRegistry({ file: join(dir, "devices.json") });
+  const audit = new MemoryAuditSink();
+  const owner = await credentials.issue({ principal: "owner", preset: "owner" });
+  const spare = await credentials.issue({ principal: "owner", preset: "owner" });
+  const other = await credentials.issue({ principal: "other", preset: "owner" });
+  // The desktop's device administration, which the owner preset gives only with the flag on.
+  const admin = await credentials.issue({
+    principal: "owner",
+    permissions: ["devices.manage"],
+    scope: { workflows: "*", runs: "all" },
+  });
+  const ownership = new OwnershipStore(join(dir, "ownership.json"));
+  const reads = new ReadModel({ orchestrator: f.orc });
+  const workspaceId = randomUUID();
+  const identity = { workspaceId, instanceId: randomUUID() };
+  const runtime = daemonExecutionRuntime({ ...identity, orchestrator: f.orc, credentials, ownership });
+  f.orc.liveInput = runtime;
+  f.orc.admissionExecution = { authorize: (policy) => runtime.authorizeAdmissionExecution(policy) };
+  cleanups.push(async () => runtime.close());
+  const daemon = await startDaemon({
+    orreryVersion: "test",
+    capabilities: [],
+    workspaceId,
+    identity,
+    submissionWorkspaceId: workspaceId,
+    reads,
+    control: new ControlModel({ orchestrator: f.orc, reads }),
+    source: f.orc,
+    operatorSources: {
+      events: stores.events,
+      leases: stores.leases,
+      generations: f.generations,
+      liveState: (target) => runtime.port.inspect(target),
+      liveRevision: () => runtime.port.observationRevision,
+    },
+    admissionRetries,
+    operatorCommands,
+    ...(opts.mobile === false ? {} : { devicesSource: { registry, pushFile: join(dir, "device-push.json") } }),
+    auth: { mode: "token", credentials, ownership, resolver: orchestratorResolver(f.orc), audit },
+  });
+  cleanups.push(async () => {
+    await new Promise<void>((r) => setImmediate(r));
+    await Promise.allSettled([...tasks]);
+    await daemon.close();
+  });
+  const call = async (method: string, params: unknown, token = owner.token): Promise<ResponseMessage> => {
+    const response = await fetch(`${daemon.url}/rpc`, {
+      method: "POST",
+      headers: { authorization: `Bearer ${token}`, "content-type": "application/json" },
+      body: JSON.stringify({ kind: "request", id: randomUUID(), method, params }),
+    });
+    return response.json() as Promise<ResponseMessage>;
+  };
+  const discovery = await call("operator.discover", {});
+  if (!discovery.ok) throw new Error(JSON.stringify(discovery));
+  const target = (discovery.result as { target: { workspaceId: string; instanceId: string } }).target;
+  const preflight = value(
+    await call("operator.preflight", { target, purpose: "workflow", workflowId: "review", vars: {} }),
+  );
+  const p = preflight as Record<string, string>;
+  /** A run parked on its gate, admitted the way an operator admits one. */
+  const parked = async () => {
+    const admitted = OperatorMutationContracts["operator.admitRun"].result.parse(
+      value(
+        await call("operator.admitRun", {
+          target,
+          command: {
+            workflowId: p.workflowId,
+            workflowVersion: p.workflowVersion,
+            expectedWorkflowRevision: p.expectedWorkflowRevision,
+            expectedConfigGeneration: p.expectedConfigGeneration,
+            vars: {},
+          },
+          retry: { idempotencyKey: `run-${randomUUID()}` },
+        }),
+      ),
+    );
+    if (admitted.state !== "resolved" || admitted.result.state !== "accepted") throw new Error("not admitted");
+    const runId = admitted.result.runId;
+    await vi.waitFor(async () => {
+      const listed = value(await call("inputs.list", { runId })) as { inputs: unknown[] };
+      expect(listed.inputs).toHaveLength(1);
+    }, WAIT);
+    // Parked, not still being driven: its interpreter has let go.
+    await vi.waitFor(async () => expect((await f.orc.getState(runId)).run.status).toBe("paused"), WAIT);
+    await vi.waitFor(async () => expect(await stores.leases.get(`run:${runId}`)).toBeUndefined(), WAIT);
+    const input = (
+      value(await call("inputs.list", { runId })) as {
+        inputs: { id: string; stepRunId: string; presentationRevision?: string }[];
+      }
+    ).inputs[0]!;
+    const decision = {
+      lifetime: "durable" as const,
+      runId,
+      requestId: input.id,
+      stepRunId: input.stepRunId,
+      optionId: "approve",
+      resume: false as const,
+    };
+    return { runId, input, decision };
+  };
+  const answers = async (runId: string) => (await stores.events.read(runId)).filter((e) => e.type === "human.answered");
+  const parkedOf = async (runId: string) => (await f.orc.getState(runId)).run.status === "paused";
+  return {
+    call,
+    target,
+    owner,
+    spare,
+    other,
+    credentials,
+    stores,
+    journal,
+    parked,
+    answers,
+    registry,
+    audit,
+    p,
+    workspaceId,
+    parkedOf,
+    admin: admin.token,
+  };
+}
+function value(response: ResponseMessage): unknown {
+  expect(response.ok, JSON.stringify(response)).toBe(true);
+  if (!response.ok) throw new Error(JSON.stringify(response));
+  return response.result;
+}
+
+type Fixture = Awaited<ReturnType<typeof fixture>>;
+
+interface Phone {
+  token: string;
+  enrollmentId: string;
+  credentialId: string;
+  confirm: KeyObject;
+}
+
+const spki = (key: KeyObject) => key.export({ format: "der", type: "spki" }).toString("base64");
+const p256 = () => generateKeyPairSync("ec", { namedCurve: "prime256v1" });
+
+/**
+ * An enrolled phone of `principal`, with a confirmation key unless `confirmKey` is false. Its
+ * credential holds the command grant exactly when the policy is `commands`, as
+ * `devices.setPolicy` leaves it, unless `grant` says otherwise.
+ */
+async function enroll(
+  f: Fixture,
+  policy: { mode: "read-only" | "commands" },
+  opts: {
+    principal?: string;
+    confirmKey?: boolean;
+    grant?: boolean;
+    scope?: { workflows: "*" | string[]; runs: "all" | "owned" };
+  } = {},
+): Promise<Phone> {
+  const enrollmentId = `enrollment-${randomUUID().slice(0, 8)}`;
+  const principal = opts.principal ?? "owner";
+  const scope = opts.scope ?? { workflows: "*" as const, runs: "all" as const };
+  const grant = opts.grant ?? policy.mode === "commands";
+  const issued = await f.credentials.issue({
+    principal,
+    scope,
+    device: { enrollmentId, audience: "mobile" },
+    mobilePermissions: grant ? ["mobile.read", "mobile.command"] : ["mobile.read"],
+    ttlMs: 600_000,
+  });
+  const device = p256();
+  const confirm = p256();
+  const at = new Date();
+  await f.registry.transaction((draft) => {
+    draft.devices.push({
+      enrollmentId,
+      principal,
+      credentialId: issued.credential.id,
+      deviceKey: spki(device.publicKey),
+      ...(opts.confirmKey === false ? {} : { confirmKey: spki(confirm.publicKey) }),
+      label: "phone",
+      platform: "ios",
+      appVersion: "1.0.0",
+      scope,
+      policy,
+      policyRevision: `policy-${randomUUID().slice(0, 8)}`,
+      createdAt: at.toISOString(),
+      expiresAt: new Date(at.getTime() + 600_000).toISOString(),
+    });
+  });
+  return { token: issued.token, enrollmentId, credentialId: issued.credential.id, confirm: confirm.privateKey };
+}
+
+const commandId = () => randomUUID().replaceAll("-", "");
+
+/** The submission for `presentation`, signed by `key` (the phone's confirmation key by default). */
+function signed(
+  f: Fixture,
+  phone: Phone,
+  presentation: MobileCommandPresentation,
+  overrides: { commandId?: string; nonce?: string; key?: KeyObject; payload?: Record<string, string> } = {},
+) {
+  const id = overrides.commandId ?? commandId();
+  const payload = overrides.payload ?? presentation.payload;
+  const message = mobileCommandSigningMessage({
+    workspaceId: f.workspaceId,
+    enrollmentId: phone.enrollmentId,
+    commandId: id,
+    kind: presentation.kind,
+    presentationRevision: presentation.presentationRevision,
+    nonce: overrides.nonce ?? presentation.nonce!,
+    target: presentation.target,
+    payload,
+  });
+  return {
+    commandId: id,
+    kind: presentation.kind,
+    target: presentation.target,
+    presentationRevision: presentation.presentationRevision,
+    payload,
+    signature: sign("sha256", Buffer.from(message, "utf8"), overrides.key ?? phone.confirm).toString("base64"),
+  };
+}
+
+async function prepare(f: Fixture, phone: Phone, kind: string, target: object, payload: object = {}) {
+  return MobileCommandPresentationSchema.parse(
+    value(await f.call("mobile.commandPrepare", { kind, target, payload }, phone.token)),
+  );
+}
+
+function refused(response: ResponseMessage, reason: string): void {
+  expect(response).toMatchObject({
+    ok: false,
+    error: {
+      code: "MOBILE_COMMAND_REFUSED",
+      message: MOBILE_COMMAND_REFUSED_MESSAGE,
+      details: { retryable: false, reason },
+    },
+  });
+}
+
+const answerTarget = (parked: Awaited<ReturnType<Fixture["parked"]>>) => ({
+  runId: parked.runId,
+  stepRunId: parked.input.stepRunId,
+  requestId: parked.input.id,
+});
+
+describe("mobile commands", () => {
+  it("are absent with the flag off: no device source, no method", async () => {
+    const f = await fixture({ mobile: false });
+    const hello = value(await f.call("hello", { client: "t", protocol: { major: 2, minor: 0 } })) as {
+      methods: string[];
+    };
+    for (const method of MOBILE_COMMAND_METHODS) {
+      expect(hello.methods).not.toContain(method);
+      expect((await f.call(method, {})).ok).toBe(false);
+    }
+  });
+
+  it("refuse a read-only enrollment, and only the owner can enable them", async () => {
+    const f = await fixture();
+    const phone = await enroll(f, { mode: "read-only" });
+    for (const method of MOBILE_COMMAND_METHODS.filter((m) => m !== "mobile.commandGet"))
+      expect(await f.call(method, {}, phone.token)).toMatchObject({ ok: false, error: { code: "AUTH_FORBIDDEN" } });
+    const session = value(await f.call("mobile.session", {}, phone.token)) as {
+      data: { mode: string; policy: { mode: string }; capabilities: string[] };
+    };
+    expect(session.data).toMatchObject({ mode: "read-only", policy: { mode: "read-only" } });
+    expect(session.data.capabilities).not.toContain(MOBILE_COMMANDS_CAPABILITY);
+    // A device can never set its own policy.
+    const upgrade = { enrollmentId: phone.enrollmentId, policy: { mode: "commands" } };
+    expect(await f.call("devices.setPolicy", upgrade, phone.token)).toMatchObject({
+      ok: false,
+      error: { code: "AUTH_FORBIDDEN" },
+    });
+    // The owner can, and the revision moves.
+    const before = f.registry.read().devices.find((d) => d.enrollmentId === phone.enrollmentId)!.policyRevision;
+    expect(value(await f.call("devices.setPolicy", upgrade, f.admin))).toMatchObject({
+      device: { policy: { mode: "commands" }, confirmKeyFingerprint: expect.stringMatching(/^sha256:/) },
+    });
+    const after = f.registry.read().devices.find((d) => d.enrollmentId === phone.enrollmentId)!.policyRevision;
+    expect(after).not.toBe(before);
+    // The device's own credential gained the command grant, and nothing else.
+    const granted = f.credentials.current(phone.credentialId);
+    expect(granted.ok && [...granted.principal.mobilePermissions!].sort()).toEqual(["mobile.command", "mobile.read"]);
+    expect(granted.ok && granted.principal.permissions.size).toBe(0);
+    const enabled = value(await f.call("mobile.session", {}, phone.token)) as typeof session;
+    expect(enabled.data).toMatchObject({ mode: "read-only", policy: { mode: "commands" } });
+    expect(enabled.data.capabilities).toContain(MOBILE_COMMANDS_CAPABILITY);
+    // Without a confirmation key, commands cannot be enabled at all.
+    const keyless = await enroll(f, { mode: "read-only" }, { confirmKey: false });
+    expect(
+      await f.call("devices.setPolicy", { enrollmentId: keyless.enrollmentId, policy: { mode: "commands" } }, f.admin),
+    ).toMatchObject({ ok: false, error: { code: "NOT_SUPPORTED", details: { reason: "no-confirm-key" } } });
+  });
+
+  it("answers a durable gate once, replays the receipt, and refuses a changed body under the id", async () => {
+    const f = await fixture();
+    const parked = await f.parked();
+    const phone = await enroll(f, { mode: "commands" });
+    const presentation = await prepare(f, phone, "answer", answerTarget(parked), { optionId: "approve" });
+    expect(presentation).toMatchObject({
+      actionable: true,
+      consequence: { key: "ANSWER_RECORD_ONLY" },
+      evidence: { completeness: "complete" },
+      options: ["approve", "reject"],
+    });
+    expect(presentation.consequence.text).not.toContain("Continue?");
+    // Preparing changed nothing.
+    expect(await f.answers(parked.runId)).toHaveLength(0);
+    const params = signed(f, phone, presentation);
+    const receipt = MobileCommandReceiptSchema.parse(value(await f.call("mobile.commandSubmit", params, phone.token)));
+    expect(receipt).toMatchObject({
+      state: "resolved",
+      commandId: params.commandId,
+      outcome: "recorded",
+      replayed: false,
+      runId: parked.runId,
+      attribution: { principalId: "owner", enrollmentId: phone.enrollmentId, via: "mobile" },
+    });
+    const answers = await f.answers(parked.runId);
+    expect(answers).toHaveLength(1);
+    expect(answers[0]).toMatchObject({ payload: { answer: "approve" } });
+    // The same submission again: the original receipt, and still one answer.
+    expect(value(await f.call("mobile.commandSubmit", params, phone.token))).toMatchObject({
+      state: "resolved",
+      replayed: true,
+      outcome: "recorded",
+    });
+    expect(await f.answers(parked.runId)).toHaveLength(1);
+    // A different command under the same id is refused, whatever it signs.
+    const changed = signed(f, phone, presentation, { commandId: params.commandId, payload: { optionId: "reject" } });
+    refused(await f.call("mobile.commandSubmit", changed, phone.token), "conflict");
+    // A copied bearer without the confirmation key cannot replay it either.
+    const forged = signed(f, phone, presentation, { commandId: params.commandId, key: p256().privateKey });
+    refused(await f.call("mobile.commandSubmit", forged, phone.token), "signature");
+    expect(await f.answers(parked.runId)).toHaveLength(1);
+    // The lookup reads the receipt, for this enrollment only.
+    expect(value(await f.call("mobile.commandGet", { commandId: params.commandId }, phone.token))).toMatchObject({
+      state: "resolved",
+      outcome: "recorded",
+    });
+    const other = await enroll(f, { mode: "commands" });
+    expect(value(await f.call("mobile.commandGet", { commandId: params.commandId }, other.token))).toMatchObject({
+      state: "absent",
+    });
+    // Audited with its attribution.
+    const audited = f.audit.records.filter((r) => r.operation === "mobile.commandSubmit" && r.event === "operation");
+    expect(audited[0]).toMatchObject({
+      actor: { principal: "owner", credential: phone.credentialId },
+      target: { enrollmentId: phone.enrollmentId, commandId: params.commandId, kind: "answer", via: "mobile" },
+      outcome: "succeeded",
+      reason: "recorded",
+    });
+    expect(audited.some((r) => r.outcome === "failed" && r.reason === "conflict")).toBe(true);
+  });
+
+  it("requires the confirmation key's signature over this nonce and this revision", async () => {
+    const f = await fixture();
+    const parked = await f.parked();
+    const phone = await enroll(f, { mode: "commands" });
+    const target = answerTarget(parked);
+    // Another key.
+    let presentation = await prepare(f, phone, "answer", target, { optionId: "approve" });
+    refused(
+      await f.call("mobile.commandSubmit", signed(f, phone, presentation, { key: p256().privateKey }), phone.token),
+      "signature",
+    );
+    // The nonce was spent by that attempt: the right key over it is now refused too.
+    refused(await f.call("mobile.commandSubmit", signed(f, phone, presentation), phone.token), "nonce");
+    // Another nonce.
+    presentation = await prepare(f, phone, "answer", target, { optionId: "approve" });
+    refused(
+      await f.call("mobile.commandSubmit", signed(f, phone, presentation, { nonce: "a".repeat(43) }), phone.token),
+      "signature",
+    );
+    // A revision that was never presented has no nonce.
+    presentation = await prepare(f, phone, "answer", target, { optionId: "approve" });
+    const unpresented = { ...presentation, presentationRevision: "mp1_never-presented" };
+    refused(await f.call("mobile.commandSubmit", signed(f, phone, unpresented), phone.token), "nonce");
+    // A signature without the field is not a submission at all.
+    const { signature: _signature, ...unsigned } = signed(f, phone, presentation);
+    expect(await f.call("mobile.commandSubmit", unsigned, phone.token)).toMatchObject({
+      ok: false,
+      error: { code: "PROTOCOL_MESSAGE" },
+    });
+    expect(await f.answers(parked.runId)).toHaveLength(0);
+  });
+
+  it("refuses a presentation that went stale, and one made before the policy changed", async () => {
+    const f = await fixture();
+    const parked = await f.parked();
+    const phone = await enroll(f, { mode: "commands" });
+    const target = answerTarget(parked);
+    const presentation = await prepare(f, phone, "answer", target, { optionId: "approve" });
+    // Answered on the desktop meanwhile: the phone's presentation no longer holds.
+    value(await f.call("operator.answer", { target: f.target, decision: parked.decision }));
+    refused(await f.call("mobile.commandSubmit", signed(f, phone, presentation), phone.token), "stale");
+    expect(await f.answers(parked.runId)).toHaveLength(1);
+    // Now there is nothing to confirm.
+    expect(await prepare(f, phone, "answer", target, { optionId: "approve" })).toMatchObject({
+      actionable: false,
+      blocked: "not-available",
+    });
+    // A policy change after a presentation spends its standing: the nonce is refused.
+    const next = await f.parked();
+    const before = await prepare(f, phone, "answer", answerTarget(next), { optionId: "approve" });
+    value(
+      await f.call("devices.setPolicy", { enrollmentId: phone.enrollmentId, policy: { mode: "commands" } }, f.admin),
+    );
+    refused(await f.call("mobile.commandSubmit", signed(f, phone, before), phone.token), "nonce");
+    // Disabled again: the phone is refused outright.
+    value(
+      await f.call("devices.setPolicy", { enrollmentId: phone.enrollmentId, policy: { mode: "read-only" } }, f.admin),
+    );
+    expect(
+      await f.call(
+        "mobile.commandPrepare",
+        { kind: "cancel", target: { runId: next.runId }, payload: {} },
+        phone.token,
+      ),
+    ).toMatchObject({
+      ok: false,
+      error: { code: "AUTH_FORBIDDEN" },
+    });
+    expect(await f.answers(next.runId)).toHaveLength(0);
+    // And its credential no longer holds the command grant.
+    const withdrawn = f.credentials.current(phone.credentialId);
+    expect(withdrawn.ok && [...withdrawn.principal.mobilePermissions!]).toEqual(["mobile.read"]);
+  });
+
+  it("serves only the catalog: launch, unknown and reserved kinds, and options it does not offer are refused", async () => {
+    const f = await fixture();
+    const parked = await f.parked();
+    const phone = await enroll(f, { mode: "commands" });
+    const catalog = MobileCatalogResultSchema.parse(value(await f.call("mobile.catalog", {}, phone.token)));
+    expect(catalog.commands.map((c) => c.kind)).toEqual(["answer", "cancel"]);
+    expect(catalog.launch).toEqual([]);
+    const ask = (kind: string, target: object, payload: object = {}) =>
+      f.call("mobile.commandPrepare", { kind, target, payload }, phone.token);
+    refused(await ask("coordinator.ask", { runId: parked.runId }), "kind-reserved");
+    refused(await ask("runs.revise", { runId: parked.runId }), "kind-unknown");
+    // Launch keeps its name and is not served: no runtime authority a phone may hold exists yet.
+    refused(await ask("launch", { workflowId: f.p.workflowId! }), "not-available");
+    // Free text and extra members are not commands.
+    expect(await ask("cancel", { runId: parked.runId }, { reason: "free text" })).toMatchObject({
+      ok: false,
+      error: { code: "PROTOCOL_MESSAGE" },
+    });
+    expect(await ask("answer", answerTarget(parked), { optionId: "not-offered" })).toMatchObject({
+      ok: true,
+      result: { actionable: false, blocked: "not-available" },
+    });
+    // A submission of a reserved or unserved kind is refused before anything is read.
+    const submit = (kind: string, target: object) =>
+      f.call(
+        "mobile.commandSubmit",
+        { commandId: commandId(), kind, target, payload: {}, presentationRevision: "mp1_x", signature: "AAAA" },
+        phone.token,
+      );
+    refused(await submit("coordinator.ask", { runId: parked.runId }), "kind-reserved");
+    refused(await submit("launch", { workflowId: f.p.workflowId! }), "not-available");
+    // The owner cannot pin a launch list either: it is refused, not stored for later.
+    expect(
+      await f.call(
+        "devices.setPolicy",
+        {
+          enrollmentId: phone.enrollmentId,
+          policy: {
+            mode: "commands",
+            launch: [{ workflowId: f.p.workflowId!, workflowRevision: f.p.expectedWorkflowRevision! }],
+          },
+        },
+        f.admin,
+      ),
+    ).toMatchObject({ ok: false, error: { code: "NOT_SUPPORTED", details: { reason: "launch-not-available" } } });
+    expect(f.registry.read().devices.find((d) => d.enrollmentId === phone.enrollmentId)!.policy).not.toHaveProperty(
+      "launch",
+    );
+  });
+
+  it("cancels a run in scope once, and reports what the log says", async () => {
+    const f = await fixture();
+    const parked = await f.parked();
+    const phone = await enroll(f, { mode: "commands" });
+    const presentation = await prepare(f, phone, "cancel", { runId: parked.runId });
+    expect(presentation).toMatchObject({ actionable: true, consequence: { key: "CANCEL_RUN" } });
+    const params = signed(f, phone, presentation);
+    expect(value(await f.call("mobile.commandSubmit", params, phone.token))).toMatchObject({
+      state: "resolved",
+      outcome: "cancelled",
+      status: "cancelled",
+    });
+    expect(value(await f.call("mobile.commandGet", { commandId: params.commandId }, phone.token))).toMatchObject({
+      state: "resolved",
+      outcome: "cancelled",
+    });
+    expect((await f.stores.events.read(parked.runId)).filter((e) => e.type === "run.cancelled")).toHaveLength(1);
+    expect(await prepare(f, phone, "cancel", { runId: parked.runId })).toMatchObject({
+      actionable: false,
+      blocked: "not-available",
+    });
+  });
+
+  it("acts with the device credential's own grant and scope, never combining another credential's", async () => {
+    const f = await fixture();
+    const parked = await f.parked();
+    // Synthetic fake authority: alice's desktop credential holds both permissions and covers the run.
+    await f.credentials.issue({
+      principal: "alice",
+      permissions: ["runs.read", "runs.control", "inputs.answer"],
+      scope: { workflows: "*", runs: "all" },
+    });
+    const forbidden = { ok: false, error: { code: "AUTH_FORBIDDEN" } };
+    const cancelOf = (phone: Phone) =>
+      f.call("mobile.commandPrepare", { kind: "cancel", target: { runId: parked.runId }, payload: {} }, phone.token);
+    const answerOf = (phone: Phone) =>
+      f.call(
+        "mobile.commandPrepare",
+        { kind: "answer", target: answerTarget(parked), payload: { optionId: "approve" } },
+        phone.token,
+      );
+    // The scope is on the phone, the permission only on the desktop credential: refused.
+    const ungranted = await enroll(f, { mode: "commands" }, { principal: "alice", grant: false });
+    expect(await cancelOf(ungranted)).toMatchObject(forbidden);
+    expect(await answerOf(ungranted)).toMatchObject(forbidden);
+    // The permission is on the phone, the scope only on the desktop credential: refused.
+    const narrow = await enroll(
+      f,
+      { mode: "commands" },
+      { principal: "alice", scope: { workflows: ["synthetic-other-workflow"], runs: "all" } },
+    );
+    expect(await cancelOf(narrow)).toMatchObject({ ok: false, error: { code: "RUN_NOT_FOUND" } });
+    expect(await answerOf(narrow)).toMatchObject({ ok: false, error: { code: "RUN_NOT_FOUND" } });
+    // Without that desktop credential, a phone whose own credential holds both acts by itself.
+    const own = await enroll(f, { mode: "commands" }, { principal: "nobody" });
+    const presentation = await prepare(f, own, "cancel", { runId: parked.runId });
+    expect((await f.stores.events.read(parked.runId)).filter((e) => e.type === "run.cancelled")).toHaveLength(0);
+    expect(value(await f.call("mobile.commandSubmit", signed(f, own, presentation), own.token))).toMatchObject({
+      state: "resolved",
+      outcome: "cancelled",
+      attribution: { principalId: "nobody", enrollmentId: own.enrollmentId },
+    });
+    expect(await f.answers(parked.runId)).toHaveLength(0);
+  });
+
+  it("checks the device's own grant again at the effect boundary, under the run's lease", async () => {
+    const f = await fixture();
+    const parked = await f.parked();
+    const phone = await enroll(f, { mode: "commands" });
+    const presentation = await prepare(f, phone, "cancel", { runId: parked.runId });
+    const acquire = f.stores.leases.acquire.bind(f.stores.leases);
+    let withdrawn = false;
+    vi.spyOn(f.stores.leases, "acquire").mockImplementation(async (request) => {
+      // The cancel's own lease: the grant goes while it is taken, after every earlier check.
+      if (!withdrawn && request.resource === `run:${parked.runId}` && request.note === "cancel") {
+        withdrawn = true;
+        await f.credentials.setDeviceCommandGrant(phone.credentialId, false);
+      }
+      return acquire(request);
+    });
+    expect(await f.call("mobile.commandSubmit", signed(f, phone, presentation), phone.token)).toMatchObject({
+      ok: false,
+      error: { code: "AUTH_FORBIDDEN" },
+    });
+    expect(withdrawn).toBe(true);
+    expect((await f.stores.events.read(parked.runId)).filter((e) => e.type === "run.cancelled")).toHaveLength(0);
+    expect(await f.parkedOf(parked.runId)).toBe(true);
+  });
+
+  it("holds submissions to their own allowance", async () => {
+    const f = await fixture();
+    const phone = await enroll(f, { mode: "commands" });
+    const junk = {
+      commandId: commandId(),
+      kind: "nope",
+      target: {},
+      payload: {},
+      presentationRevision: "x",
+      signature: "AAAA",
+    };
+    const replies = [];
+    for (let i = 0; i < 12; i++) replies.push(await f.call("mobile.commandSubmit", junk, phone.token));
+    expect(replies.filter((r) => !r.ok && r.error.code === "MOBILE_RATE_LIMITED").length).toBeGreaterThan(0);
+  });
+});

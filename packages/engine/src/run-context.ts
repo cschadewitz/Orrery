@@ -78,6 +78,8 @@ export class RunContext {
   leaseLost = false;
   /** Verified actor of an explicit cancellation while this context is live. */
   cancelActor: import("@orrery/core").MutationActor | undefined;
+  /** The keyed command (#474) of the winning cancellation, recorded on its `run.cancelled`. */
+  cancelCommandId: string | undefined;
   /** Installed by the interpreter before any execution write. */
   lease: Lease | undefined;
   /** Serialize private sensitivity promotions from parallel children. */

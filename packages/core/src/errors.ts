@@ -90,11 +90,55 @@ export type OrreryErrorCode =
   | "PLAN_NOT_FOUND"
   | "PLAN_INVALID"
   /**
+   * A feedback trigger read named nothing this workspace has (#1852): an unknown binding id, or
+   * an unknown intake event. `details` names the id it looked for.
+   */
+  | "TRIGGER_NOT_FOUND"
+  /**
    * A memory journal event that does not apply to the entries it follows (#1393): an unknown or
    * forgotten entry, a status or level move from the wrong state, a copy less private than its
    * original. `details` has `seq` and `type`, and `entryId` when there is one.
    */
   | "MEMORY_INVALID"
+  /**
+   * A device pairing could not go on (#472, incubating flag `mobile-companion`): `details.reason`
+   * is `limit` (too many open pairings), `not-found`, `not-claimed`, `code` (a wrong confirmation
+   * code) or, to a phone, `refused` and nothing more. A pairing that is refused for good is
+   * voided, and the owner begins a new one.
+   */
+  | "DEVICE_PAIRING"
+  /** No enrolled device and no open pairing has that enrollment id (#472). */
+  | "DEVICE_NOT_FOUND"
+  /**
+   * A `mobile.*` read could not be answered just now (#472, protocol 2.121). It says nothing
+   * about why: the cause never leaves the daemon. `details` is `{ retryable: true }`.
+   */
+  | "MOBILE_UNAVAILABLE"
+  /**
+   * One enrollment called `mobile.*` more often than its allowance (#472, protocol 2.122).
+   * `details` is `{ retryable: true }`: wait, then ask again.
+   */
+  | "MOBILE_RATE_LIMITED"
+  /**
+   * A mobile command was refused before it had any effect (#476, protocol 2.124). `details` is
+   * `{ retryable: false, reason }`, `reason` one of `MOBILE_COMMAND_REFUSALS` in
+   * `@orrery/protocol`; the message is fixed and never says more.
+   */
+  | "MOBILE_COMMAND_REFUSED"
+  /**
+   * A durable inbox (store `durable-inbox.ts`) refused a write or could not replay its log: an id,
+   * key or body it does not accept, a record over its size bound, a cursor moved past the end, or
+   * a stored log that is not valid, or a log at its size bound. `details.reason` says which; the
+   * refused write appended nothing.
+   */
+  | "INBOX_INVALID"
+  /**
+   * A coordinator thread journal event that does not apply to the thread it follows (ADR 0014): a
+   * journal not opened by its owner, a message or call outside the running turn, a call answered
+   * twice, an action decided or executed from the wrong state, anything after the close.
+   * `details` has `seq` and `type`.
+   */
+  | "COORDINATOR_INVALID"
   | "DEPENDENCY_CYCLE"
   | "STORE_LOCK_TIMEOUT"
   /** A lock holder found, just before committing, that its lock had been recovered by another process. */

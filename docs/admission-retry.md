@@ -42,6 +42,68 @@ Optional `runs.admit.expectedScope` contains verified `principalId` and persiste
 admission effect. It is a guard, not authority, and is removed before canonical
 intent comparison. Credential IDs and transient daemon instance IDs are excluded.
 
+## Keyed answers and cancels (#474)
+
+`operator.answer` (a durable decision) and `operator.cancel` take the same optional
+`retry: { idempotencyKey }`, with the same scope and limits, under the registered kinds
+`input.answer` and `run.cancel`. This is shared, not mobile-specific: the desktop and any
+coordinator use it. Without a key both behave exactly as before and write no claim. A keyed
+live answer is refused (`NOT_SUPPORTED`): it is delivered into a turn that does not outlive its
+process, so there is nothing a retry could recover.
+
+- Same key, same body: the original receipt, `replayed: true`, nothing applied again. A changed
+  body (another option, note, reason or presentation revision) is `RETRY_CONFLICT`. Contention
+  on the same operation is the typed `RUN_STATE` in-progress refusal with its `operationId`.
+- Validation that needs no effect (the run exists; the request is still waiting at that step;
+  the presentation revision matches) runs before the claim is published, so a refusal there does
+  not spend the key.
+- The claim is bound to its run before any effect. The effect is the installed, guarded legacy
+  `inputs.answer` or `runs.cancel` with the invocation's current credential.
+- An answer records the claim's `operationId` as `commandId` on its `human.answered`. A
+  recovery (the next same-key submission after a crash or a lost reply) finds its own answer
+  by it and answers `recorded` without writing. Not found and the request still waiting: the
+  answer is applied again with every check. Answered by anyone else: the ordinary
+  `INPUT_ANSWERED` refusal, every time.
+- A cancel records the claim's `operationId` as `commandId` on the run's `run.cancelled`, at
+  the mutation boundary: appended under the run's lease, after a recheck of the current
+  credential, for a parked run; carried by the live context it aborts (after the same recheck)
+  to the `run.cancelled` its interpreter writes. A recovery that finds its own marker answers
+  `cancelled` and cancels nothing again. Not found and the run not ended: this operation never
+  took effect on the run (a live abort dies with its process, and within it a second abort is a
+  no-op), so the cancel is applied with every check. Not found and the run ended: the receipt is
+  `unknown`, with the run's `status`; the interrupted attempt's outcome is not inferred.
+- A cancel's receipt: `cancelled` (its own `run.cancelled` is in the log), `requested`
+  (delivered to a run being driven, not ended yet), `ended` (a first attempt found the run
+  already ended, or it ended by something else meanwhile; this command did not end it) or
+  `unknown` (above).
+- The receipt is the existing answer or cancel result plus `operationId`, `replayed`,
+  `outcome` and, for a cancel, `status`.
+
+**Presentation revision.** `inputs.list` (`OpenInputView.presentationRevision`) and
+`operator.page` input rows carry a server-issued revision for each durable gate: a digest of
+the run, step, request id, kind and the time it was asked. A question asked again has a new
+revision. A durable `operator.answer` may carry it, keyed or not. The daemon compares it with
+the request under the run's writer lease, after the engine's own checks and immediately before
+`human.answered` is appended, together with a recheck of the current credential, grant and run
+access. A mismatch is `INPUT_STALE`; a credential revoked while the answer waited for the lease
+is refused there too, with no effect. A before-and-after check outside the lease could not close
+that race.
+
+**Lookup.** `operator.commandStatus({ target, command: "answer" | "cancel", idempotencyKey })`
+answers `absent`, `in-progress` (claimed with no recorded outcome: still running, interrupted,
+or refused when it was applied) or `resolved` with the stored outcome. It needs `runs.read`,
+and the claim's own grant and run access. It never claims, writes or repairs the journal,
+applies, retries or reconciles: only a same-key submission finishes an in-progress command.
+`absent` is a fact about that moment. Another principal, workspace or command kind sees
+`absent`. `admissions.get` and `admissions.reconcile` refuse these kinds (`NOT_SUPPORTED`).
+
+**Retention.** These claims follow [retention](admission-retry-retention.md) unchanged: they
+count against the same quotas, never expire and never release their key. `orrery store retries`
+measures them by kind and `reclaim` removes their superseded snapshots. `compact` does not
+touch them; only finished admissions are compactable. An Orrery from before 2.125 does not know
+the two kinds: its `orrery store retries` counts such claims as unreadable, and its `compact`
+stops at the first one, so roll back with the complete store backup as for any release.
+
 ## Comparison and limits
 
 Comparison uses validated intent, never newly captured configuration defaults.
@@ -113,7 +175,11 @@ binds preallocated admission/run IDs, and seals its launch material. The reserve
 orchestrator patch uses the reserved run ID and authenticated `directAdmissionId`
 creation metadata, outside workflow vars. Recovery checks that exact creation
 record and its original associations before finishing ownership and acceptance.
-It never fabricates a Request. The existing execution lease remains independent.
+Before it creates the run, direct preparation durably reserves the run's execution
+policy (#2151), as checkpoint attempts do. Recovery of a run created before its
+policy was published publishes exactly that reservation; a root with neither a
+reservation nor a policy (left by an earlier version) stays `recoverable-failure`,
+because no policy is written after the fact. It never fabricates a Request. The existing execution lease remains independent.
 
 If private run inputs exist without a committed creation event, workspace
 provisioning may already have happened. Reconciliation returns the same reserved

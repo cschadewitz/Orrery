@@ -1,5 +1,6 @@
 import { afterEach, expect, it, vi } from "vitest";
 import { Client } from "@modelcontextprotocol/client";
+import { featureEnabled } from "@orrery/core";
 import { InMemoryTransport } from "@modelcontextprotocol/server";
 import {
   OperatorMutationContracts,
@@ -53,7 +54,7 @@ async function connect(call: (operation: string, input: unknown) => Promise<unkn
   });
   return client;
 }
-it("uses the exact shared schemas for all ten aliases and enriched page results", () => {
+it("uses the exact shared schemas for all eleven aliases and enriched page results", () => {
   let count = 0;
   for (const operation of Object.values(MCP_OPERATIONS)) {
     if (!(operation.method in OperatorMutationContracts)) continue;
@@ -63,7 +64,7 @@ it("uses the exact shared schemas for all ten aliases and enriched page results"
     expect(operation.input.safeParse(operatorMutationParams[name]).success).toBe(true);
     count++;
   }
-  expect(count).toBe(10);
+  expect(count).toBe(11);
   expect(MCP_OPERATIONS.page.output).toBe(OperatorBoundaryPageResultSchema);
   expect(
     MCP_OPERATIONS.admitRun.input.safeParse({
@@ -99,7 +100,10 @@ it("keeps absent aliases undiscoverable and refuses calls before argument diagno
     operation === "discover" ? { ...discovery(), operations: ["operator.discover"] } : page(),
   );
   const client = await connect(calls);
-  expect((await client.listTools()).tools.map((t) => t.name)).toEqual(["discover_orrery"]);
+  // `list_daemons` is a projection of discovery, so it comes with it while its flag is on (#1882).
+  expect((await client.listTools()).tools.map((t) => t.name)).toEqual(
+    featureEnabled("coordinator") ? ["discover_orrery", "list_daemons"] : ["discover_orrery"],
+  );
   const response = await client.callTool({ name: "revise_input", arguments: { invalid: "PRIVATE" } });
   expect(JSON.stringify(response)).toContain("NOT_SUPPORTED");
   expect(calls.mock.calls.every(([op]) => op === "discover")).toBe(true);

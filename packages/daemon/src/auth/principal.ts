@@ -23,7 +23,7 @@ import { featureEnabled } from "@orrery/core";
  * client with.
  */
 export const PERMISSIONS = [
-  /** Explicit opt-in host aggregate telemetry; never included in a preset. */
+  /** Advisory host aggregate telemetry (#491): in the owner, client and dashboard presets only. */
   "host.telemetry.read",
   /** runs.list/get/events, inputs.list, claims.list, and run notifications on a socket. */
   "runs.read",
@@ -65,6 +65,20 @@ export const PERMISSIONS = [
   "memory.read",
   /** Project memory writes (#1395): add, supersede, pin, unpin, forget; never in the bounded client preset. */
   "memory.write",
+  /**
+   * Pair, list, rename, revoke and set the policy of mobile devices (#472, incubating flag
+   * `mobile-companion`). The owner preset's only, and only while the flag is on.
+   */
+  "devices.manage",
+  /**
+   * The coordinator (#1880, incubating flag `coordinator`): open, read, talk in and close one's own
+   * threads, cancel a turn, stop the coordinator; never in the bounded client preset.
+   */
+  "coordinator.use",
+  /** Feedback trigger reads (#1852, incubating flag `feedback-triggers`): triggers.list/get and triggers.changed. */
+  "triggers.read",
+  /** Feedback trigger mutations (#1852): pause and resume a binding. Nothing answers under it in 2.79. */
+  "triggers.manage",
 ] as const;
 export type Permission = (typeof PERMISSIONS)[number];
 export const PermissionSchema = z.enum(PERMISSIONS);
@@ -77,10 +91,75 @@ export const PermissionSchema = z.enum(PERMISSIONS);
  */
 export const MEMORY_PERMISSIONS: readonly Permission[] = ["memory.read", "memory.write"];
 
-/** The owner preset's permissions as issued now: the memory grants only with `project-memory` on. */
+/**
+ * Device administration's grant (#472). Issued with the owner preset only while the
+ * `mobile-companion` flag is on, and stored apart from `permissions` (`devicePermissions` in
+ * credentials.ts), for the reason the memory grants are: a release from before it refuses a
+ * credentials file that names a permission it does not know.
+ */
+export const DEVICE_ADMIN_PERMISSIONS: readonly Permission[] = ["devices.manage"];
+
+/**
+ * The coordinator's grant (#1880), held back from the owner preset like the memory grants: only
+ * while the `coordinator` flag is on, because a release from before it refuses a credentials file
+ * naming it. Promoting the flag needs that downgrade answered first.
+ */
+export const COORDINATOR_PERMISSIONS: readonly Permission[] = ["coordinator.use"];
+
+/**
+ * Feedback triggers' grants (#1852), on the same terms as `MEMORY_PERMISSIONS`: with the owner
+ * preset only while `feedback-triggers` is on, and stored apart from `permissions`
+ * (`triggerPermissions`) so a release from before them reads the file and grants neither.
+ */
+export const TRIGGER_PERMISSIONS: readonly Permission[] = ["triggers.read", "triggers.manage"];
+
+/** Grants the owner preset holds only while their flag is on. */
+const FLAGGED_PERMISSIONS: readonly Permission[] = [
+  ...MEMORY_PERMISSIONS,
+  ...DEVICE_ADMIN_PERMISSIONS,
+  ...COORDINATOR_PERMISSIONS,
+  ...TRIGGER_PERMISSIONS,
+];
+
+/**
+ * The owner preset's permissions as issued now: the memory grants only with `project-memory` on,
+ * device administration only with `mobile-companion` on, the coordinator's only with
+ * `coordinator` on, the trigger grants only with `feedback-triggers` on.
+ */
 export function ownerPresetPermissions(): Permission[] {
-  return [...PRESETS.owner.permissions, ...(featureEnabled("project-memory") ? MEMORY_PERMISSIONS : [])];
+  return [
+    ...PRESETS.owner.permissions,
+    ...(featureEnabled("project-memory") ? MEMORY_PERMISSIONS : []),
+    ...(featureEnabled("mobile-companion") ? DEVICE_ADMIN_PERMISSIONS : []),
+    ...(featureEnabled("coordinator") ? COORDINATOR_PERMISSIONS : []),
+    ...(featureEnabled("feedback-triggers") ? TRIGGER_PERMISSIONS : []),
+  ];
 }
+
+/**
+ * What a device credential may hold (#472). These are not `Permission`s on purpose: no preset,
+ * no `--permission` flag and no operation outside `MOBILE_OPERATIONS` (operations.ts) can name
+ * one, and a principal that is not a device never holds one.
+ *
+ * - `mobile.pair`: the single-use pairing credential's only grant.
+ * - `mobile.read`: the mobile read contract, once the read facade serves it.
+ * - `mobile.command`: the device credential's own command grant (#476). Only the owner's
+ *   `devices.setPolicy` with `commands` adds it to the enrollment's credential, and `read-only`
+ *   takes it away. With the enrollment's policy, it lets that credential act, by itself, with
+ *   exactly the permission a served kind needs (`inputs.answer` or `runs.control`), within its
+ *   own scope (mobile-commands.ts `deviceCommandPrincipal`). It is never a `Permission`, and
+ *   never reaches another credential of the person.
+ */
+export const MOBILE_PERMISSIONS = ["mobile.read", "mobile.command", "mobile.pair"] as const;
+export type MobilePermission = (typeof MOBILE_PERMISSIONS)[number];
+export const MobilePermissionSchema = z.enum(MOBILE_PERMISSIONS);
+
+/** The enrollment a device credential is bound to. `audience` is what fences it (guard.ts). */
+export const DeviceBindingSchema = z.object({
+  enrollmentId: z.string().regex(/^[A-Za-z0-9][A-Za-z0-9_-]{7,63}$/),
+  audience: z.literal("mobile"),
+});
+export type DeviceBinding = z.infer<typeof DeviceBindingSchema>;
 
 /**
  * Permissions over things that belong to the whole workspace rather than to a run: the
@@ -102,6 +181,10 @@ export const WORKSPACE_PERMISSIONS: readonly Permission[] = [
   "secrets.read",
   "memory.read",
   "memory.write",
+  "devices.manage",
+  "coordinator.use",
+  "triggers.read",
+  "triggers.manage",
 ];
 
 /**
@@ -169,6 +252,44 @@ export const SecretGrantSchema = z.union([
   ),
 ]);
 export type SecretGrant = z.infer<typeof SecretGrantSchema>;
+
+/**
+ * The feedback-trigger tokens (#1852, incubating) a principal may have Orrery read for it: each
+ * entry one secret, pinned to one destination for one purpose (`feedback-source` to read the
+ * provider, `feedback-publisher` to publish), on one host with its endpoint binding, read from one
+ * source (`secretSourceBinding`). There is no wildcard, and `secrets: "*"` does not cover these
+ * uses. Kept apart from `secrets` so a release from before it drops the field and reads the record
+ * as granting none, instead of refusing the whole credentials file over a purpose it does not know.
+ */
+export const FeedbackSecretGrantSchema = z.array(
+  z
+    .object({
+      secret: z.string().regex(/^[A-Za-z0-9][A-Za-z0-9._-]*$/),
+      provider: z.literal("env"),
+      host: z.string().min(1),
+      binding: z.string().regex(/^h1:[0-9a-f]{32}$/),
+      purpose: z.enum(["feedback-source", "feedback-publisher"]),
+      destination: z.string().min(1),
+      source: z.string().regex(/^s1:[0-9a-f]{32}$/),
+    })
+    .strict(),
+);
+export type FeedbackSecretGrant = z.infer<typeof FeedbackSecretGrantSchema>;
+export type FeedbackSecretGrantEntry = FeedbackSecretGrant[number];
+
+/** Whether `grant` names exactly this use: every field equal. */
+export function feedbackGrantCovers(grant: FeedbackSecretGrant | undefined, use: FeedbackSecretGrantEntry): boolean {
+  return (grant ?? []).some(
+    (g) =>
+      g.secret === use.secret &&
+      g.provider === use.provider &&
+      g.host === use.host &&
+      g.binding === use.binding &&
+      g.purpose === use.purpose &&
+      g.destination === use.destination &&
+      g.source === use.source,
+  );
+}
 
 /**
  * Whether `grant` covers one use: that secret, read by that provider, on that host, for that
@@ -387,8 +508,17 @@ export interface Principal {
   readonly capabilities?: CapabilityGrant | undefined;
   /** What this principal's runs may disclose to a plain-rule review judge; none when absent (#701). */
   readonly disclosures?: DisclosureGrant | undefined;
+  /** The feedback-trigger tokens Orrery may read for this principal; none when absent (#1852). */
+  readonly feedbackSecrets?: FeedbackSecretGrant | undefined;
   /** When the credential behind this principal expires, if it does (ISO). */
   readonly expiresAt?: string | undefined;
+  /**
+   * Set when the credential is a device's (#472). Such a principal holds no `Permission` at all
+   * and may call only the methods in `MOBILE_OPERATIONS`, each under one of `mobilePermissions`.
+   */
+  readonly device?: DeviceBinding | undefined;
+  /** A device principal's grants; absent on every other principal. */
+  readonly mobilePermissions?: ReadonlySet<MobilePermission> | undefined;
 }
 
 /**
@@ -396,6 +526,8 @@ export interface Principal {
  * principal never holds a workspace-wide permission, whatever its record says.
  */
 export function holds(principal: Principal, permission: Permission): boolean {
+  // A device holds none, whatever its record says: its audience is the mobile table alone.
+  if (principal.device) return false;
   if (!principal.permissions.has(permission)) return false;
   return !WORKSPACE_PERMISSIONS.includes(permission) || isUnrestricted(principal.scope);
 }
@@ -407,9 +539,15 @@ export function holds(principal: Principal, permission: Permission): boolean {
  */
 export function holdsPlan(principal: Principal, permission: Permission): boolean {
   if (holds(principal, permission)) return true;
+  if (principal.device) return false;
   return (
     PLAN_PERMISSIONS.includes(permission) && principal.permissions.has(permission) && plansRestricted(principal.scope)
   );
+}
+
+/** Whether a device principal holds a mobile grant. Never true for any other principal. */
+export function holdsMobile(principal: Principal, permission: MobilePermission): boolean {
+  return principal.device !== undefined && principal.mobilePermissions?.has(permission) === true;
 }
 
 /** The root of an inline graph id (`parent::node`) - what a workflow allowlist names. */
@@ -431,7 +569,7 @@ export const PRESETS = {
    * daemon machine's load is what it needs before launching more. Local bootstrap credential.
    */
   owner: {
-    permissions: PERMISSIONS.filter((p) => !MEMORY_PERMISSIONS.includes(p)),
+    permissions: PERMISSIONS.filter((p) => !FLAGGED_PERMISSIONS.includes(p)),
     scope: UNRESTRICTED,
     secrets: "*",
     capabilities: EVERY_CAPABILITY,
@@ -459,6 +597,16 @@ export const PRESETS = {
     scope: UNRESTRICTED,
   },
   /**
+   * A browser signed in to the daemon dashboard (#2010, incubating flag `daemon-dashboard`): the
+   * viewer's grants plus the daemon machine's advisory host telemetry (#491), which the
+   * dashboard's host panel shows. It changes nothing. Every name in it is one the releases before
+   * the dashboard already know, so a record issued from it stays readable by them.
+   */
+  dashboard: {
+    permissions: ["runs.read", "artifacts.read", "workflows.read", "plan.read", "agents.read", "host.telemetry.read"],
+    scope: UNRESTRICTED,
+  },
+  /**
    * A bounded client - an adapter or a bot: launch workflows and steer and answer the runs it
    * launched, and see nothing else of the workspace. It may read the daemon machine's advisory
    * CPU, memory and disk (#490), so it can tell whether the machine has room before it launches.
@@ -476,12 +624,57 @@ export const PRESETS = {
     ],
     scope: { workflows: "*", runs: "owned" },
   },
+  /**
+   * A coordinator on another daemon (#1897, incubating flag `coordinator`): the credential this
+   * daemon issues when another workspace's coordinator enrolls it as a linked daemon. Read runs,
+   * artifacts, workflows, plans and agents, and nothing else: no start, control or answer, and no
+   * configuration, standing rule, secret, memory, maintenance, telemetry, plan write, claim or
+   * agent ping grant. Every permission here is one a release from before the coordinator already
+   * knows by the same name, so an older daemon reads such a record as exactly these reads and
+   * never as more.
+   *
+   * Read-only on purpose: the coordinator's rules (an approved action, bound by digest; never a
+   * permission ask) are kept on the enrolling side, and nothing on this daemon can check them
+   * yet. A write grant here would let the holder start, control and answer anything in this
+   * workspace at this daemon's own API, whatever the other side promised. `runs.start`,
+   * `runs.control` and `inputs.answer` come with a boundary this daemon enforces itself, in a
+   * follow-up with the linked-daemon work (#1898, #1899), and under a grant an older release
+   * cannot read as a plain write grant.
+   *
+   * The peer-collaboration workstream (#1853) reserves `peers.participate` for this preset. When it
+   * lands it is stored apart from `permissions` like `COORDINATOR_PERMISSIONS`, so a release from
+   * before it reads the record as holding none of it rather than refusing the credentials file.
+   */
+  coordinator: {
+    permissions: ["runs.read", "artifacts.read", "workflows.read", "plan.read", "agents.read"],
+    scope: UNRESTRICTED,
+  },
 } as const satisfies Record<
   string,
   { permissions: readonly Permission[]; scope: ResourceScope; secrets?: SecretGrant; capabilities?: CapabilityGrant }
 >;
 export type PresetName = keyof typeof PRESETS;
 export const PRESET_NAMES = Object.keys(PRESETS) as PresetName[];
+
+/** Presets offered only while their incubating flag is on. */
+const FLAGGED_PRESETS: Partial<Record<PresetName, string>> = {
+  coordinator: "coordinator",
+  dashboard: "daemon-dashboard",
+};
+
+/**
+ * Whether `preset` may be issued now: every preset, `coordinator` only with its flag on, and
+ * `dashboard` only with the `daemon-dashboard` flag on.
+ */
+export function presetAvailable(preset: PresetName): boolean {
+  const flag = FLAGGED_PRESETS[preset];
+  return flag === undefined || featureEnabled(flag);
+}
+
+/** The presets that may be issued now (`presetAvailable`), in declaration order. */
+export function availablePresetNames(): PresetName[] {
+  return PRESET_NAMES.filter(presetAvailable);
+}
 
 /**
  * The principal the explicit loopback compatibility mode speaks for. It is the owner, because

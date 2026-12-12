@@ -28,6 +28,27 @@ import {
 } from "@orrery/protocol";
 import { RevisionResultSchema, PendingRevisionViewSchema } from "@orrery/protocol";
 import {
+  DEVICES_LIST_METHOD,
+  DEVICES_PAIR_BEGIN_METHOD,
+  DEVICES_PAIR_CONFIRM_METHOD,
+  DEVICES_RENAME_METHOD,
+  DEVICES_REVOKE_METHOD,
+  DeviceResultSchema,
+  DevicesListResultSchema,
+  DevicesPairBeginResultSchema,
+  DevicesPairConfirmResultSchema,
+  DevicesRevokeResultSchema,
+  type DevicesListResult,
+  type DevicesPairBeginParams,
+  type DevicesPairBeginResult,
+  type DevicesPairConfirmParams,
+  type DevicesPairConfirmResult,
+  type DevicesRenameParams,
+  type DevicesRenameResult,
+  type DevicesRevokeParams,
+  type DevicesRevokeResult,
+} from "@orrery/protocol";
+import {
   MEMORY_ACCEPT_METHOD,
   MEMORY_DIGEST_METHOD,
   MEMORY_REJECT_METHOD,
@@ -46,6 +67,39 @@ import {
   type MemoryUndoParams,
 } from "@orrery/protocol";
 import { MaintenanceResultSchema, type MaintenanceParams, type MaintenanceResult } from "@orrery/protocol";
+import {
+  COORDINATOR_ACTIONS_DECIDE_METHOD,
+  COORDINATOR_ACTIONS_LIST_METHOD,
+  COORDINATOR_CANCEL_TURN_METHOD,
+  COORDINATOR_SEND_METHOD,
+  COORDINATOR_THREADS_CLOSE_METHOD,
+  COORDINATOR_THREADS_GET_METHOD,
+  COORDINATOR_THREADS_LIST_METHOD,
+  COORDINATOR_THREADS_OPEN_METHOD,
+  CoordinatorActionsDecideResultSchema,
+  CoordinatorActionsListResultSchema,
+  CoordinatorCancelTurnResultSchema,
+  CoordinatorSendResultSchema,
+  CoordinatorThreadResultSchema,
+  CoordinatorThreadsListResultSchema,
+  type CoordinatorActionsDecideParams,
+  type CoordinatorActionsListParams,
+  type CoordinatorCancelTurnParams,
+  type CoordinatorSendParams,
+  type CoordinatorThreadsCloseParams,
+  type CoordinatorThreadsGetParams,
+  type CoordinatorThreadsListParams,
+  type CoordinatorThreadsOpenParams,
+  TRIGGERS_GET_METHOD,
+  TRIGGERS_LIST_METHOD,
+  TRIGGERS_SET_ENABLED_METHOD,
+  TriggersGetResultSchema,
+  TriggersListResultSchema,
+  TriggersSetEnabledResultSchema,
+  type TriggersGetParams,
+  type TriggersListParams,
+  type TriggersSetEnabledParams,
+} from "@orrery/protocol";
 import {
   OPERATOR_HOST_RESOURCES_METHOD,
   OperatorHostResourcesResultSchema,
@@ -467,6 +521,38 @@ export class DaemonClient {
     return this.call(RUNS_EVENTS_METHOD, { protocol: PROTOCOL_VERSION, ...params }, RunsEventsResultSchema);
   }
 
+  /**
+   * The coordinator's threads (#1883, protocol 2.83; incubating flag `coordinator`): only while
+   * `hello.methods` lists them. The daemon decides whose threads these are from the credential.
+   */
+  coordinatorThreadsList(params: Partial<CoordinatorThreadsListParams> = {}) {
+    return this.call(COORDINATOR_THREADS_LIST_METHOD, params, CoordinatorThreadsListResultSchema);
+  }
+  coordinatorThreadsGet(params: Omit<CoordinatorThreadsGetParams, "limit"> & { limit?: number }) {
+    return this.call(COORDINATOR_THREADS_GET_METHOD, params, CoordinatorThreadResultSchema);
+  }
+  coordinatorThreadsOpen(params: CoordinatorThreadsOpenParams = {}) {
+    return this.call(COORDINATOR_THREADS_OPEN_METHOD, params, CoordinatorThreadResultSchema);
+  }
+  coordinatorThreadsClose(params: CoordinatorThreadsCloseParams) {
+    return this.call(COORDINATOR_THREADS_CLOSE_METHOD, params, CoordinatorThreadResultSchema);
+  }
+  coordinatorSend(params: CoordinatorSendParams) {
+    return this.call(COORDINATOR_SEND_METHOD, params, CoordinatorSendResultSchema);
+  }
+  coordinatorCancelTurn(params: CoordinatorCancelTurnParams) {
+    return this.call(COORDINATOR_CANCEL_TURN_METHOD, params, CoordinatorCancelTurnResultSchema);
+  }
+  /**
+   * The coordinator's action gate (#1886 over protocol 2.85, #1885): the caller's actions with
+   * their exact arguments, and a person's decision on one, bound to the digest they read.
+   */
+  coordinatorActionsList(params: Partial<CoordinatorActionsListParams> = {}) {
+    return this.call(COORDINATOR_ACTIONS_LIST_METHOD, params, CoordinatorActionsListResultSchema);
+  }
+  coordinatorActionsDecide(params: CoordinatorActionsDecideParams) {
+    return this.call(COORDINATOR_ACTIONS_DECIDE_METHOD, params, CoordinatorActionsDecideResultSchema);
+  }
   /** Project memory's digest and answers (#1403): only while `hello.methods` lists them. */
   memoryDigest(params: MemoryDigestParams = {}) {
     return this.call(MEMORY_DIGEST_METHOD, params, MemoryDigestResultSchema);
@@ -486,6 +572,17 @@ export class DaemonClient {
   }
   memoryDeclinePin(params: MemoryDeclinePinParams) {
     return this.call(MEMORY_DECLINE_PIN_METHOD, params, MemoryDeclinePinResultSchema);
+  }
+
+  /** Feedback triggers (#1852): only while `hello.methods` lists them. */
+  triggersList(params: TriggersListParams = {}) {
+    return this.call(TRIGGERS_LIST_METHOD, params, TriggersListResultSchema);
+  }
+  triggersGet(params: TriggersGetParams) {
+    return this.call(TRIGGERS_GET_METHOD, params, TriggersGetResultSchema);
+  }
+  triggersSetEnabled(params: TriggersSetEnabledParams) {
+    return this.call(TRIGGERS_SET_ENABLED_METHOD, params, TriggersSetEnabledResultSchema);
   }
 
   inputsRevise(params: import("@orrery/protocol").InputsReviseParams) {
@@ -771,6 +868,34 @@ export class DaemonClient {
   /** Where the plain-language rule judge's setup stands (protocol 2.12, #701): read-only. */
   judgeStatus(): Promise<JudgeStatusResult> {
     return this.call(JUDGE_STATUS_METHOD, {}, JudgeStatusResultSchema);
+  }
+
+  /**
+   * Paired phones and the pairings still open (protocol 2.120, #472; incubating flag
+   * `mobile-companion`). Every devices method needs `devices.manage`, which only the owner
+   * preset holds; a daemon with the flag off does not list them in `hello.methods`.
+   */
+  devicesList(): Promise<DevicesListResult> {
+    return this.call(DEVICES_LIST_METHOD, {}, DevicesListResultSchema);
+  }
+
+  /** Open a pairing. The result's payload holds a bearer token: it is shown as a QR code and never logged. */
+  devicesPairBegin(params: DevicesPairBeginParams): Promise<DevicesPairBeginResult> {
+    return this.call(DEVICES_PAIR_BEGIN_METHOD, params, DevicesPairBeginResultSchema);
+  }
+
+  /** Confirm a claimed pairing with the six-digit code the owner compared on both screens. */
+  devicesPairConfirm(params: DevicesPairConfirmParams): Promise<DevicesPairConfirmResult> {
+    return this.call(DEVICES_PAIR_CONFIRM_METHOD, params, DevicesPairConfirmResultSchema);
+  }
+
+  devicesRename(params: DevicesRenameParams): Promise<DevicesRenameResult> {
+    return this.call(DEVICES_RENAME_METHOD, params, DeviceResultSchema);
+  }
+
+  /** Revoke an enrolled device, or cancel a pairing that has not finished, by its enrollment id. */
+  devicesRevoke(params: DevicesRevokeParams): Promise<DevicesRevokeResult> {
+    return this.call(DEVICES_REVOKE_METHOD, params, DevicesRevokeResultSchema);
   }
 
   /** The workspace's delegation remotes and what each enrollment record says (protocol 2.13, #1206). */

@@ -1,0 +1,141 @@
+// The app shell. A thin target: it picks a data source and hands it to OrreryUI.
+//
+// Live by default: Pairing until a credential is in the Keychain, then the session over the one
+// origin pinned at pairing (LiveCompanionView). The shared fixtures, bundled from
+// packages/protocol/fixtures/mobile-v1/ by project.yml and labelled "Synthetic preview" on every
+// screen, are played instead when a launch argument names a fixture screen or connection, which
+// is how the simulator tests open each screen:
+//
+//     -orrery-screen run-detail -orrery-connection offline
+//
+// Attention alerts (#475): the app delegate installs the ORRERY_ATTENTION category and the tap
+// router before launch finishes, and hands the device token to the live model. With fixtures, a
+// tapped alert opens Attention (no read is made), and `-orrery-request-notifications` asks for
+// alerts at launch so the simulator push test (AppUITests/PushNotificationTests.swift) can run.
+
+import OrreryPairing
+import OrreryPush
+import OrreryTransport
+import OrreryUI
+import OrreryVault
+import SwiftUI
+import UIKit
+
+@main
+struct OrreryCompanionApp: App {
+    @UIApplicationDelegateAdaptor(AppDelegate.self) private var appDelegate
+    @State private var fixtureAttentionRequests = 0
+    private let arguments = ProcessInfo.processInfo.arguments
+    private let options = LaunchOptions(arguments: ProcessInfo.processInfo.arguments)
+
+    var body: some Scene {
+        WindowGroup {
+            root
+        }
+    }
+
+    private var usesFixtures: Bool {
+        arguments.contains("-orrery-screen") || arguments.contains("-orrery-connection") || arguments.contains("-orrery-fixtures")
+    }
+
+    @ViewBuilder
+    private var root: some View {
+        if usesFixtures {
+            fixtureRoot
+        } else {
+            LiveCompanionView(model: LiveApp.model)
+                .task { AttentionNotificationRouter.shared.setHandler { LiveApp.model.notificationTapped($0) } }
+        }
+    }
+
+    @ViewBuilder
+    private var fixtureRoot: some View {
+        let options = self.options
+        if let source = FixtureBundle.source() {
+            let snapshot = source.snapshot(options.connection)
+            CompanionRootView(
+                snapshot: snapshot,
+                initial: options.destination(in: source.snapshot()),
+                load: { source.snapshot(options.connection) },
+                attentionRequests: fixtureAttentionRequests)
+            .task {
+                AttentionNotificationRouter.shared.setHandler { tap in
+                    if tap == .attention { fixtureAttentionRequests += 1 }
+                }
+                if arguments.contains("-orrery-request-notifications") {
+                    _ = await SystemAlertPlatform().requestAuthorization()
+                }
+            }
+        } else {
+            Text("The bundled fixtures could not be read.")
+                .padding()
+        }
+    }
+}
+
+@MainActor
+enum LiveApp {
+    /// One model for the process: the Keychain credential, the Secure Enclave key (a software key
+    /// on the simulator), the protected cache file and URLSession with redirects refused.
+    static let model: LiveCompanionModel = {
+        let cache: any SummaryCacheStore =
+            (try? FileSummaryCache.standard()) ?? FileSummaryCache(
+                url: FileManager.default.temporaryDirectory.appendingPathComponent("summaries.json"))
+        let version = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "0.0.0"
+        let dependencies = LiveDependencies(
+            vault: KeychainCredentialVault(),
+            keys: platformDeviceKeyStore(),
+            cache: cache,
+            http: URLSessionHTTP(),
+            sockets: URLSessionSockets(),
+            device: DeviceDescription(name: UIDevice.current.name, appVersion: version),
+            push: PushDependencies(
+                platform: SystemAlertPlatform(), store: DefaultsPushStateStore(), environment: pushEnvironment,
+                topic: Bundle.main.bundleIdentifier ?? ""))
+        return LiveCompanionModel(dependencies: dependencies)
+    }()
+
+    /// The APNs environment of this build's `aps-environment`, read from its embedded profile.
+    static var pushEnvironment: PushEnvironment? {
+        let profile = Bundle.main.url(forResource: "embedded", withExtension: "mobileprovision")
+            .flatMap { try? Data(contentsOf: $0) }
+            .map { [UInt8]($0) }
+        #if targetEnvironment(simulator)
+        return PushEnvironment.resolve(profile: profile, simulator: true)
+        #else
+        return PushEnvironment.resolve(profile: profile, simulator: false)
+        #endif
+    }
+}
+
+/// The remote notification callbacks SwiftUI has no modifier for.
+@MainActor
+final class AppDelegate: NSObject, UIApplicationDelegate {
+    func application(
+        _ application: UIApplication, willFinishLaunchingWithOptions launchOptions: [UIApplication.LaunchOptionsKey: Any]? = nil
+    ) -> Bool {
+        AttentionNotifications.install()
+        return true
+    }
+
+    func application(_ application: UIApplication, didRegisterForRemoteNotificationsWithDeviceToken deviceToken: Data) {
+        let fixtureFlags: Set<String> = ["-orrery-screen", "-orrery-connection", "-orrery-fixtures"]
+        guard fixtureFlags.isDisjoint(with: ProcessInfo.processInfo.arguments) else { return }
+        LiveApp.model.pushTokenArrived([UInt8](deviceToken))
+    }
+
+    func application(_ application: UIApplication, didFailToRegisterForRemoteNotificationsWithError error: any Error) {
+        // No token (the simulator without signing, or no network): nothing is registered, and the
+        // next launch asks again. The error is not shown or kept.
+    }
+}
+
+enum FixtureBundle {
+    /// The fixtures copied into the app bundle as resources, read through the strict decoder.
+    static func source() -> FixtureDataSource? {
+        guard let packets = Bundle.main.url(forResource: "packets", withExtension: "json"),
+            let local = Bundle.main.url(forResource: "local", withExtension: "json")
+        else { return nil }
+        return try? FixtureDataSource(packets: Data(contentsOf: packets), local: Data(contentsOf: local))
+    }
+}

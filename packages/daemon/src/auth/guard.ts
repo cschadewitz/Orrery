@@ -22,7 +22,7 @@
  * owner sees exactly the daemon it always saw.
  */
 import type { ScopedRuleGrantAuthority } from "@orrery/agents";
-import { OrreryError, isOrreryError } from "@orrery/core";
+import { OrreryError, isOrreryError, type CoordinatorVia } from "@orrery/core";
 import {
   AGENT_CHANGED,
   AGENT_UPDATE,
@@ -33,6 +33,9 @@ import {
   INPUT_OPENED,
   PLAN_CHANGED,
   MEMORY_CHANGED,
+  COORDINATOR_CHANGED,
+  COORDINATOR_UPDATE,
+  TRIGGERS_CHANGED,
   RUN_CHANGED,
   STEP_CHANGED,
   WORKFLOWS_CHANGED,
@@ -76,12 +79,13 @@ import {
   runNotFound,
   workflowNotFound,
 } from "./errors.js";
-import { CAPABILITY_PERMISSIONS, OPERATIONS, type OperationSpec } from "./operations.js";
+import { CAPABILITY_PERMISSIONS, MOBILE_OPERATIONS, OPERATIONS, type OperationSpec } from "./operations.js";
 import type { OwnershipStore } from "./ownership.js";
 import {
   PERMISSIONS,
   PLAN_PERMISSIONS,
   holds,
+  holdsMobile,
   holdsPlan,
   planAllowed,
   plansRestricted,
@@ -93,9 +97,20 @@ import {
 import { RunAccess, type ResourceResolver } from "./resources.js";
 
 export interface RequestMeta {
-  transport: "http" | "socket";
+  /**
+   * `dashboard`: a browser session's request under `/dashboard/` (#2006). `coordinator`: the
+   * coordinator's gateway, reading on behalf of a thread's owner (#1881), or the daemon making an
+   * approved coordinator action's call as its approver (#1885, with `via`).
+   */
+  transport: "http" | "socket" | "dashboard" | "coordinator";
   /** The peer address, or the client address a trusted proxy forwarded. */
   remote?: string | undefined;
+  /**
+   * Set only by the daemon's coordinator execution path (`startDaemon`), never from a request: the
+   * thread and action an approved call is made for. It rides on the bound actor (`mutationActor`)
+   * into the events the call writes, and on every audit record of the call.
+   */
+  via?: CoordinatorVia | undefined;
 }
 
 interface Binding {
@@ -232,6 +247,22 @@ export class Authorizer {
    * refused, because that is the bypass deny-by-default exists to stop.
    */
   checkOperation(principal: Principal, method: string, exists: boolean, meta: RequestMeta): void {
+    // The audience fence (#472), ahead of everything else. A device may call the mobile
+    // operations and nothing more, whether or not anything answers the method it named: an
+    // unknown method is refused like a known one, so a device learns nothing from the difference.
+    const mobile = Object.hasOwn(MOBILE_OPERATIONS, method) ? MOBILE_OPERATIONS[method] : undefined;
+    if (principal.device) {
+      if (!mobile || !holdsMobile(principal, mobile)) {
+        const reason = mobile ? `missing-permission:${mobile}` : "device-audience";
+        this.deny(principal, meta, method, undefined, "AUTH_FORBIDDEN", reason);
+        throw authForbidden();
+      }
+      return;
+    }
+    if (mobile) {
+      this.deny(principal, meta, method, undefined, "AUTH_FORBIDDEN", "not-a-device");
+      throw authForbidden();
+    }
     if (method.startsWith("requests.") && (!holds(principal, "runs.start") || !holds(principal, "plan.write"))) {
       this.deny(principal, meta, method, undefined, "AUTH_FORBIDDEN", "request-submission-not-permitted");
       throw authForbidden();
@@ -262,8 +293,11 @@ export class Authorizer {
   permittedMethods(principal: Principal, names: readonly string[]): string[] {
     return names.filter((name) => {
       const spec = OPERATIONS[name];
+      const mobile = Object.hasOwn(MOBILE_OPERATIONS, name) ? MOBILE_OPERATIONS[name] : undefined;
+      if (principal.device) return spec !== undefined && mobile !== undefined && holdsMobile(principal, mobile);
       return (
         spec !== undefined &&
+        mobile === undefined &&
         (!spec.permission || grants(principal, spec, spec.permission)) &&
         (spec.additionalPermissions ?? []).every((permission) => grants(principal, spec, permission)) &&
         (name !== "operator.artifact" || holds(principal, "runs.read")) &&
@@ -396,6 +430,7 @@ export class Authorizer {
               mutationActor: {
                 principalId: principal.id,
                 ...(principal.credentialId ? { credentialId: principal.credentialId } : {}),
+                ...(meta.via ? { via: { ...meta.via } } : {}),
               },
               // A plan read that would look inside an item's run asks first (#366).
               ...(seesEveryRun(principal) ? {} : { planRunVisible: (runId: string) => this.seesRun(principal, runId) }),
@@ -924,6 +959,8 @@ export class Authorizer {
    * this gate does not know is withheld - a newer push is not a bypass either.
    */
   async allowsNotification(principal: Principal, method: string, params: Record<string, unknown>): Promise<boolean> {
+    // A device is sent none of these: its own feed comes with the mobile read facade (#472).
+    if (principal.device) return false;
     if (method === EVENT_APPENDED && !holds(principal, "artifacts.read")) {
       const event = params.event as { type?: string } | undefined;
       if (!event?.type || artifactEvent(event.type)) return false;
@@ -943,9 +980,34 @@ export class Authorizer {
       // whose entries they touched (`MemoryModel.changesFor`, #1397).
       case MEMORY_CHANGED:
         return holds(principal, "memory.read");
+      // Only ever about the subscriber's own threads: which changes reach it at all is decided
+      // before this, by whose thread they touched (`CoordinatorModel.changesFor`, #1880).
+      case COORDINATOR_CHANGED:
+      case COORDINATOR_UPDATE:
+        return holds(principal, "coordinator.use");
+      // Ids only (#1852); every binding in the workspace is visible to a holder of the grant.
+      case TRIGGERS_CHANGED:
+        return holds(principal, "triggers.read");
       default:
         return false;
     }
+  }
+
+  /**
+   * Whether a run notification may become a `mobile.invalidated` for this device (#472). The
+   * same per-notification rule as above, for the one audience it refuses outright: the device
+   * must hold `mobile.read`, the notification must be about a run, and that run must be one the
+   * device's own scope reads. Nothing of the notification is sent; the feed derives a collection,
+   * a run id and a position from it (mobile-watch.ts).
+   */
+  async allowsMobileInvalidation(
+    principal: Principal,
+    method: string,
+    params: Record<string, unknown>,
+  ): Promise<boolean> {
+    if (!principal.device || !holdsMobile(principal, "mobile.read")) return false;
+    if (!RUN_NOTIFICATIONS.has(method) || typeof params.runId !== "string") return false;
+    return this.runs.allows(principal, params.runId, "read");
   }
 
   /** Authorize and project for this recipient, without changing a shared frame or stored event. */
@@ -969,6 +1031,10 @@ export class Authorizer {
     runId: string | undefined,
     meta: RequestMeta,
   ): Promise<"replay" | "silent"> {
+    if (principal.device) {
+      this.deny(principal, meta, "subscribe", undefined, "AUTH_FORBIDDEN", "device-audience");
+      throw authForbidden();
+    }
     if (runId === undefined) return "replay";
     if (!holds(principal, "runs.read")) {
       this.deny(principal, meta, "subscribe", { runId }, "AUTH_FORBIDDEN", "missing-permission:runs.read");
@@ -1003,6 +1069,7 @@ export class Authorizer {
       code,
       reason,
       remote: meta.remote,
+      ...(meta.via ? { via: { ...meta.via } } : {}),
     });
   }
 
@@ -1015,6 +1082,55 @@ export class Authorizer {
       code,
       reason,
       ...(credentialId ? { target: { credentialId } } : {}),
+      remote: meta.remote,
+    });
+  }
+
+  /**
+   * A dashboard browser session opened or closed (#2006): the credential id, the listener and the
+   * client address. Never the credential or the cookie, which nothing here is handed.
+   */
+  dashboardSession(
+    event: "session.opened" | "session.closed",
+    principal: Principal | { id: string; credentialId: string },
+    meta: RequestMeta,
+    listener: string,
+    reason?: string,
+    /** The session's public id (#2017), never its cookie. */
+    session?: string,
+  ): void {
+    this.record({
+      event,
+      transport: meta.transport,
+      actor:
+        "kind" in principal
+          ? actorOf(principal)
+          : { principal: principal.id, kind: "credential", credential: principal.credentialId },
+      target: { listener, ...(session ? { session } : {}) },
+      outcome: "succeeded",
+      ...(reason ? { reason } : {}),
+      remote: meta.remote,
+    });
+  }
+
+  /**
+   * A browser asked to sign in with the owner's approval, or such a request ended unclaimed
+   * (#2018): the listener and the client address, and why it ended. Never the code, the
+   * pre-session cookie or a token, none of which this is handed. The approval itself is the
+   * owner's `operation` record, and a claimed one is `session.opened` with reason `approved`.
+   */
+  dashboardSignIn(
+    event: "signin.requested" | "signin.ended",
+    meta: RequestMeta,
+    listener: string,
+    reason?: string,
+  ): void {
+    this.record({
+      event,
+      transport: meta.transport,
+      target: { listener },
+      outcome: "succeeded",
+      ...(reason ? { reason } : {}),
       remote: meta.remote,
     });
   }
@@ -1059,6 +1175,7 @@ export class Authorizer {
       outcome,
       ...(code ? { code } : {}),
       remote: meta.remote,
+      ...(meta.via ? { via: { ...meta.via } } : {}),
     });
   }
 }
@@ -1070,6 +1187,12 @@ function operationTarget(
   result?: unknown,
   legacyExtra?: Record<string, string | undefined>,
 ): Record<string, string> | undefined {
+  // An approved dashboard sign-in (#2018) is recorded by the credential it issued: never the code,
+  // and never a token, which nothing here is handed.
+  if (name === "dashboard.signin.approve") {
+    const issued = (result as { credentialId?: unknown } | undefined)?.credentialId;
+    return targetOf(undefined, typeof issued === "string" ? { credentialId: issued } : undefined);
+  }
   if (
     !name ||
     ![
@@ -1079,6 +1202,7 @@ function operationTarget(
       "operator.reconcileAdmission",
       "operator.cancel",
       "operator.answer",
+      "operator.commandStatus",
       "operator.continueRun",
       "operator.continuation",
       "operator.reconcileContinuation",

@@ -22,7 +22,13 @@
  * restart, and it is why `inputs.answer` is a write to a log and a re-drive rather than the
  * resolution of a promise.
  */
-import type { LiveAnswerAuthority, ExecutionResumeAuthority } from "@orrery/engine";
+import type {
+  AnswerGuard,
+  CancelGuard,
+  LiveAnswerAuthority,
+  ExecutionResumeAuthority,
+  LiveControlRoute,
+} from "@orrery/engine";
 import {
   OrreryError,
   elicitationOf,
@@ -59,10 +65,12 @@ import {
   type RunsStartParams,
   type RunsStartResult,
   type RunSummaryView,
+  type SessionNotDeliverable,
   type WorkflowDraftDryRunParams,
   type WorkflowDraftDryRunResult,
 } from "@orrery/protocol";
 import { agentSessionsByStep, type ReadModel } from "./read-model.js";
+import { authForbidden } from "./auth/errors.js";
 
 export interface AnswerAndResumeOptions {
   actor?: MutationActor | undefined;
@@ -94,6 +102,20 @@ export interface AnswerAndResumeOptions {
   resumeWith?: ((runId: string) => Promise<RunState>) | undefined;
   /** Runs under the answer lease after durable acceptance, before any automatic resume. */
   afterAnswer?: ((request: HumanInputRequest, state: RunState) => Promise<void>) | undefined;
+  /** Checks under the answer lease before the answer is appended, and its correlation (#474). */
+  guard?: AnswerGuard | undefined;
+}
+
+/**
+ * The exact request an operator alias answers (`operator.answer`): a durable gate or a live
+ * turn's ask, by run, step and request. `guard` runs under the run's lease (#474).
+ */
+export interface OperatorDecisionTarget {
+  runId: string;
+  requestId: string;
+  stepRunId: string;
+  kind: "decision" | "live";
+  guard?: AnswerGuard | undefined;
 }
 
 export interface AnswerAndResumeResult {
@@ -149,7 +171,7 @@ export async function answerAndResume(orc: Orchestrator, opts: AnswerAndResumeOp
   await refuseIfLeasedElsewhere(orc, runId);
 
   const request = await leased(runId, () =>
-    orc.answer(opts.requestId, opts.answer, runId, opts.note, opts.afterAnswer, opts.actor),
+    orc.answer(opts.requestId, opts.answer, runId, opts.note, opts.afterAnswer, opts.actor, opts.guard),
   );
   if (opts.resume === false) return { request };
   // `resume` walks up to the topmost parked ancestor and re-attaches on the way down, so a
@@ -299,7 +321,7 @@ export class ControlModel {
     params: InputsAnswerParams,
     actor?: MutationActor,
     authority?: LiveAnswerAuthority,
-    expected?: { runId: string; requestId: string; stepRunId: string; kind: "decision" | "live" },
+    expected?: OperatorDecisionTarget,
   ): Promise<InputsAnswerResult> {
     const candidate = await findInput(this.orc, params.requestId, params.runId);
     if (
@@ -313,6 +335,9 @@ export class ControlModel {
           : candidate.request.kind !== expected.kind))
     )
       throw new OrreryError("RUN_STATE", "The exact decision is no longer available");
+    // The coordinator never answers a permission ask (ADR 0014): refused here, at the receiving
+    // side, from this daemon's own input record, whatever the action gate checked before (#1885).
+    if (actor?.via && candidate.request.kind === "permission") throw authForbidden();
     // A permission ask and an agent's question (#1133) are both answered into the live turn.
     if (candidate.request.kind === "permission" || elicitationOf(candidate.request.context)) {
       return this.answerLive(params, candidate.request, candidate.state, authority);
@@ -332,6 +357,7 @@ export class ControlModel {
       ...(params.runId ? { runId: params.runId } : {}),
       ...(params.note ? { note: params.note } : {}),
       resume: params.resume,
+      ...(expected?.guard ? { guard: expected.guard } : {}),
       resumeWith: async (runId) => {
         try {
           return this.orc.liveInput?.withResumeAuthority
@@ -461,9 +487,9 @@ export class ControlModel {
    * holder's pid, rather than raising the engine's `RUN_LEASED` with a message a screen
    * cannot branch on.
    */
-  async cancelRun(params: RunsCancelParams, actor?: MutationActor): Promise<RunsCancelResult> {
+  async cancelRun(params: RunsCancelParams, actor?: MutationActor, guard?: CancelGuard): Promise<RunsCancelResult> {
     await refuseIfLeasedElsewhere(this.orc, params.runId);
-    await leased(params.runId, () => this.orc.cancel(params.runId, params.reason, actor));
+    await leased(params.runId, () => this.orc.cancel(params.runId, params.reason, actor, guard));
     return { run: await this.runView(params.runId), asOf: this.clock.isoNow() };
   }
 
@@ -482,15 +508,57 @@ export class ControlModel {
    * `runs.controlSession` (#1144): apply a live control to the step's session in this process.
    * The engine records it in the run's log with the verified actor.
    */
-  async controlSession(params: RunsControlSessionParams, actor?: MutationActor): Promise<RunsControlSessionResult> {
-    const { record } = await this.orc.liveSessions.control(
+  async controlSession(
+    params: RunsControlSessionParams,
+    actor?: MutationActor,
+    route?: LiveControlRoute,
+  ): Promise<RunsControlSessionResult> {
+    const { record, delivery } = await this.orc.liveSessions.control(
       params.runId,
       params.stepRunId,
       params.sessionId,
       params.control,
       actor,
+      route,
     );
-    return { record, asOf: this.clock.isoNow() };
+    // 2.86 (#1887): a steer says where the words went, as the route answered it.
+    return { record, asOf: this.clock.isoNow(), ...(delivery ? { delivery: { outcome: delivery } } : {}) };
+  }
+
+  /**
+   * Why this daemon holds no live session for the step (#1887), in the order a person can act on:
+   * the run ended; another process drives it; it is parked at a gate or a wait (answer, revise or
+   * continue it instead); or the step holds no session that takes live controls here. Called by
+   * the operator only after `runs.liveSession` answered `null` for the same caller.
+   */
+  async sessionAbsence(runId: string, stepRunId: string): Promise<SessionNotDeliverable> {
+    const absent = (
+      reason: SessionNotDeliverable["reason"],
+      message: string,
+      use?: SessionNotDeliverable["use"],
+    ): SessionNotDeliverable => ({ outcome: "not-deliverable", reason, message, ...(use ? { use } : {}) });
+    const state = await this.orc.getState(runId);
+    if (isFinished(state)) return absent("finished", `run ${runId} has finished; nothing is running to take it`);
+    const held = (await this.orc.listLeases()).find((l) => l.runId === runId);
+    if (held && !held.lapsed && held.holder !== this.orc.leaseHolder)
+      return absent(
+        "owner-unavailable",
+        "owner unavailable: another process drives this run, and its sessions are not in this daemon",
+      );
+    const status = state.run.status;
+    const step = state.steps[stepRunId];
+    if (status === "waiting" || status === "paused")
+      return absent(
+        "parked",
+        "the run is parked at a gate or a wait and no session is open: answer its gate (respond_to_approval), revise a revision-enabled gate (revise_input), or continue the run (continue_run)",
+        ["respond_to_approval", "revise_input", "continue_run"],
+      );
+    return absent(
+      "no-live-session",
+      step?.status === "running"
+        ? `step ${stepRunId} runs on an agent session that takes no live controls`
+        : `step ${stepRunId} is not running`,
+    );
   }
 
   /**
@@ -604,6 +672,12 @@ export class ControlModel {
       authorize?: () => Promise<void>;
       /** Persist who owns the root before anything drives it, as `runs.start` does. */
       attributeStartedRun?: (runId: string) => void | Promise<void>;
+      /**
+       * Makes the simulation, authority check included, inside the source's own critical section
+       * (the draft's lock): `bind` is asked after the authority check, synchronously, the last thing
+       * before the run is made. Only the making is inside it; the simulation is driven after.
+       */
+      admit?: <T>(create: (bind: () => void) => Promise<T>) => Promise<T>;
     } = {},
   ): Promise<WorkflowDraftDryRunResult> {
     const release = this.orc.runtimeActivity?.enter("dispatch", true);
@@ -612,17 +686,22 @@ export class ControlModel {
       // wait for the startup list, or - when no sweep has started - settle it as empty, the safe side.
       this.interruptedDryRuns ??= Promise.resolve([]);
       await this.interruptedDryRuns.catch(() => undefined);
-      await bound.authorize?.();
       const attribute = bound.attributeStartedRun;
-      const handle = await startDryRun(this.orc, {
-        ...(attribute ? { beforeDrive: async (runId: string) => void (await attribute(runId)) } : {}),
-        definition,
-        draftRevision,
-        ...(params.vars ? { vars: params.vars } : {}),
-        ...(params.fixtures ? { fixtures: params.fixtures } : {}),
-        ...(params.maxSteps !== undefined ? { maxSteps: params.maxSteps } : {}),
-        ...(actor ? { actor } : {}),
-      });
+      const create = async (bind?: () => void) => {
+        await bound.authorize?.();
+        bind?.();
+        return startDryRun(this.orc, {
+          ...(attribute ? { beforeDrive: async (runId: string) => void (await attribute(runId)) } : {}),
+          definition,
+          draftRevision,
+          ...(params.vars ? { vars: params.vars } : {}),
+          ...(params.fixtures ? { fixtures: params.fixtures } : {}),
+          ...(params.maxSteps !== undefined ? { maxSteps: params.maxSteps } : {}),
+          ...(actor ? { actor } : {}),
+        });
+      };
+      // Made (and attributed) inside the admission; driven to the end outside it.
+      const handle = bound.admit ? await bound.admit(create) : await create();
       await handle.done;
       return {
         runId: handle.runId,

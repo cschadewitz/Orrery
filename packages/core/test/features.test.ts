@@ -7,6 +7,7 @@ import {
   featureEnabled,
   featureRegistry,
   featureWarning,
+  featuresAt,
   setProcessOptIns,
   type FeatureFlag,
 } from "../src/features.js";
@@ -66,6 +67,21 @@ describe("the feature flag registry", () => {
     for (const flag of product.atStage("incubating")) expect(product.enabled(flag.name, { env: {} })).toBe(false);
   });
 
+  it("registers the daemon dashboard as incubating: off by default, on when ORRERY_INCUBATING names it (#2003)", () => {
+    expect(FEATURES.find((flag) => flag.name === "daemon-dashboard")).toMatchObject({
+      stage: "incubating",
+      issue: 2002,
+    });
+    expect(featureEnabled("daemon-dashboard", { env: {} })).toBe(false);
+    expect(featureEnabled("daemon-dashboard", { env: { ORRERY_INCUBATING: "daemon-dashboard" } })).toBe(true);
+    expect(featureEnabled("daemon-dashboard", { env: { ORRERY_INCUBATING: "all" } })).toBe(true);
+    // Neither configuration nor the experimental switch reaches an incubating flag.
+    expect(featureEnabled("daemon-dashboard", { env: {}, optIns: { "daemon-dashboard": true } })).toBe(false);
+    expect(featureEnabled("daemon-dashboard", { env: { ORRERY_EXPERIMENTAL: "daemon-dashboard" } })).toBe(false);
+    // What the incubating CI job reads to decide there is something to run (incubating.yml).
+    expect(featuresAt("incubating").map((flag) => flag.name)).toContain("daemon-dashboard");
+  });
+
   it("keeps the Claude Agent SDK and Codex app-server routes experimental and off by default (#1132, #1168)", () => {
     for (const name of ["claude-agent-sdk", "codex-app-server"]) {
       expect(FEATURES.find((flag) => flag.name === name)?.stage).toBe("experimental");
@@ -77,6 +93,22 @@ describe("the feature flag registry", () => {
       "The Claude Agent SDK integration is not officially approved by Anthropic. Use it at your own risk.",
     );
     expect(featureWarning("codex-app-server")).toBe("");
+  });
+});
+
+describe("the coordinator flag (ADR 0014)", () => {
+  afterEach(() => setProcessOptIns({}));
+
+  it("is incubating and off by default; only ORRERY_INCUBATING turns it on, never an opt-in", () => {
+    expect(FEATURES.find((flag) => flag.name === "coordinator")?.stage).toBe("incubating");
+    expect(featureEnabled("coordinator", { env: {} })).toBe(false);
+    expect(featureEnabled("coordinator", { env: {}, optIns: { coordinator: true } })).toBe(false);
+    expect(featureEnabled("coordinator", { env: { ORRERY_EXPERIMENTAL: "coordinator" } })).toBe(false);
+    setProcessOptIns({ coordinator: true });
+    expect(featureEnabled("coordinator", { env: {} })).toBe(false);
+    expect(featureEnabled("coordinator", { env: { ORRERY_INCUBATING: "coordinator" } })).toBe(true);
+    expect(featureEnabled("coordinator", { env: { ORRERY_INCUBATING: "all" } })).toBe(true);
+    expect(() => parseOrreryConfig({ experimental: { coordinator: true } })).toThrow(/incubating, not experimental/);
   });
 });
 
