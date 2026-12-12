@@ -5,7 +5,7 @@ both ends validate at the boundary and the TypeScript types fall out of them. It
 `@orrery/core` for the domain types and on nothing else — a client that depends only on this
 package cannot reach the engine, the stores or the transports (ADR 0008).
 
-Everything below is exported from the package root. Current main speaks protocol **2.141**
+Everything below is exported from the package root. Current main speaks protocol **2.142**
 (`PROTOCOL_VERSION` in [`version.ts`](src/version.ts), which also holds the history of every
 minor), store epoch `operator-journals-v4`.
 Protocol 2.0 requires coordinated client/daemon upgrade: old closed capability/event
@@ -45,7 +45,7 @@ current handshake version. See [release history](../../CHANGELOG.md).
 | 2.79–2.82 | reserved for the feedback-triggers workstream, which may land after 2.83 |
 | 2.83 | the coordinator, behind the `coordinator` flag: the `coordinator.threads.*`, `coordinator.send`, `coordinator.cancelTurn`, `coordinator.stop` and `coordinator.tools.*` methods under `coordinator.use`, and the `coordinator.changed` and `coordinator.update` notifications (#1880) |
 | 2.84 | the coordinator's operator reads, behind the `coordinator` flag: a `status` filter on the `operator.page` runs collection, inputs across every visible run, the `agents`, `plans`, `planItems` and `schedule` collections with their `planId` and `itemId` filters and `OperatorRow` fields, and the `list_daemons`, `get_workflow_draft` and `get_dry_run_report` tools over existing methods (#1882) |
-| 2.140 | agent-designed UI, behind the `agent-ui` flag, numbered in its own block (2.140–2.149, #1963): view spec v1 with its component and data-source catalogs, `ui.catalog`, `ui.views.validate` and the permission `ui.read` (2.140, #1965); a person's own views, `ui.views.list`, `get`, `save`, `activate`, `pin`, `unpin`, `rename` and `delete`, the notification `ui.changed` and the permissions `ui.propose` and `ui.manage` (2.141, #1967) |
+| 2.140 | agent-designed UI, behind the `agent-ui` flag, numbered in its own block (2.140–2.149, #1963): view spec v1 with its component and data-source catalogs, `ui.catalog`, `ui.views.validate` and the permission `ui.read` (2.140, #1965); a person's own views, `ui.views.list`, `get`, `save`, `activate`, `pin`, `unpin`, `rename` and `delete`, the notification `ui.changed` and the permissions `ui.propose` and `ui.manage` (2.141, #1967); `ui.data.query`, a view's data read as its viewer, the permission `ui.data.read` and the error code `UI_RATE_LIMITED` (2.142, #1968) |
 
 **A minor is not always an order.** 2.83 was numbered while 2.78–2.82 were held for another
 workstream, so a daemon at 2.83 does not by that alone have what those minors add (2.78 landed after it; ask `hello.admitFields` or `hello.methods`). The 2.30–2.41 block was numbered on a branch held apart
@@ -358,6 +358,7 @@ The conditions use these words:
 | `coordinator.threads.open`, `coordinator.threads.close`, `coordinator.send`, `coordinator.cancelTurn`, `coordinator.stop`, `coordinator.tools.call` | `coordinator.use` | writable, a coordinator source (flag `coordinator`) |
 | `ui.catalog`, `ui.views.validate` | `ui.read` | store, flag `agent-ui` |
 | `ui.views.list`, `ui.views.get` | `ui.read` | store, token, flag `agent-ui` |
+| `ui.data.query` | `ui.data.read` | store, token, flag `agent-ui` |
 | `ui.views.save` | `ui.propose` | writable, store, token, flag `agent-ui` |
 | `ui.views.activate`, `ui.views.pin`, `ui.views.unpin`, `ui.views.rename`, `ui.views.delete` | `ui.manage` | writable, store, token, flag `agent-ui` |
 | `operator.discover` | any authenticated principal | operator, or a host-resource source alone |
@@ -459,7 +460,7 @@ compatibility window is open. `PREVIOUS_PROTOCOL` is `undefined` for 2.x, so tod
 current major is served; 3.0 is the first major meant to ship with a window
 ([Updating](../../docs/UPDATING.md#protocol-compatibility-window)). Otherwise the daemon
 refuses with `NOT_SUPPORTED`, a message such as `client speaks protocol 1.10, daemon speaks
-2.141`, and `details: { client, fallback?, daemon, previous? }`, each `{ major, minor }`. It
+2.142`, and `details: { client, fallback?, daemon, previous? }`, each `{ major, minor }`. It
 never answers `PROTOCOL_VERSION`, which is a client-side code (see [Transport](#transport)).
 
 **`methods` is the check that matters, not `capabilities`.** `orrery serve --read-only` leaves
@@ -1907,7 +1908,7 @@ runs `validateUiSpec` on it before using it.
 | [`agent-ui-limits.ts`](src/agent-ui-limits.ts) | `UI_SPEC_VERSION` (1.0), `UI_LIMITS` (64 KiB, 200 nodes, depth 8, 16 bindings and the rest), the text rules (`uiTextProblem`: NFC, trimmed, no control, bidirectional, zero-width or private-use characters) and `uiInertText` for drawing a string the rules were never applied to |
 | [`agent-ui-catalog.ts`](src/agent-ui-catalog.ts) | `UI_COMPONENTS`: ten kinds, each with strict props, whether it takes children and the data shapes it draws. `UI_DATA_SOURCES`: twelve sources, each naming the read method and permission it goes through, strict params, and an allowlist of fields with their types |
 | [`agent-ui-spec.ts`](src/agent-ui-spec.ts) | `UiViewSpecSchema` and `validateUiSpec(input, options?)`, which is pure, never throws, and answers `{ ok: true, spec, warnings }` or `{ ok: false, issues }`, each issue `{ path, code, message }` with a code from `UI_SPEC_ISSUE_CODES` |
-| [`agent-ui-data.ts`](src/agent-ui-data.ts) | the shapes a binding's data arrives in (`rows`, `record`, `groups`) and the four states it can be in (`ok`, `forbidden`, `not-found`, `unavailable`), for the data query a later minor adds |
+| [`agent-ui-data.ts`](src/agent-ui-data.ts) | the shapes a binding's data arrives in (`rows`, `record`, `groups`) and the four states it can be in (`ok`, `forbidden`, `not-found`, `unavailable`), and the params and result of `ui.data.query` |
 | [`agent-ui.ts`](src/agent-ui.ts) | the methods below |
 | [`fixtures/agent-ui-v1/`](fixtures/agent-ui-v1/manifest.json) | valid, invalid, limit and newer-minor specs with the issue codes each must answer, and canned data results; a second implementation of the validator or a renderer is tested against these |
 
@@ -2004,6 +2005,64 @@ A refusal is the error `UI_VIEW_INVALID` with `details.reason` (`UI_VIEW_REFUSAL
 | `revision-missing` | the view holds no such revision | `viewId`, `revision` |
 | `quota` | the owner already holds 100 views or 20 drafts | `quota` (`views` or `drafts`), `limit` |
 | `unchanged` | the call would change nothing | `viewId` |
+
+### `ui.data.query` — what a view shows, for the person looking
+
+```ts
+params: { viewId; revision; bindings?: string[] }   // binding ids of that revision; all when absent
+result: { viewId; revision; asOf;
+          bindings: Record<string, UiBindingResult> }
+
+UiBindingResult:
+  | { state: "ok"; asOf; refreshOn: string[];
+      rows?:   { fields; items: UiRow[]; total; truncated };
+      record?: { fields; values: UiRow };
+      groups?: { fields; key; items: UiRow[]; truncated } }
+  | { state: "forbidden"; permission? }
+  | { state: "not-found" }
+  | { state: "unavailable" }
+```
+
+Added in **2.142** (#1968), under `ui.data.read`, on a daemon that keeps views (`--read-only`
+included). It is the only way a binding becomes values.
+
+- **Two boundaries.** The outer one is the method's own grant, `ui.data.read`: the viewer's
+  authority, separate from `ui.read`. A credential that may read the catalog and specs and
+  propose (`ui.read`, `ui.propose`: an agent's) is answered `AUTH_FORBIDDEN` here, before a
+  view is looked up or anything is read, and so is any call through the coordinator's gateway.
+  The inner one is each binding's own source, below.
+- **The params name a view, a revision and binding ids, never a source or params.** Only a
+  query that sits in a stored, validated revision of the caller's own view can run. Another
+  principal's view answers `missing`, as on every view method.
+- **Each binding is read as the caller.** The daemon calls the source's method
+  (`sources[].method` in `ui.catalog`) through its own guarded method table with the caller's
+  credential as it stands at that moment, so the permission, the run and plan scope and the
+  list filters are those of the caller's own direct call. Holding `ui.data.read` reads nothing
+  by itself, and nothing in a spec can widen what its viewer may read.
+- **A binding answers on its own.** `forbidden` when the caller lacks the source's permission
+  (`permission` names it), `not-found` for a run, plan or workflow the binding names that the
+  caller cannot see (the same answer as one that does not exist), `unavailable` for a source
+  this daemon does not know or a read that failed. The other bindings still answer.
+- **Values are an allowlist of typed fields** (`fields`, from the source's catalog entry): ids
+  with their object kind, statuses, times, durations, counts, machine text. No event text,
+  agent output, artifact body, launch variable, error message, configuration or secret. Text
+  the engine recorded is one line, without control or invisible characters, at most 200
+  characters. Counts (`runs.countByStatus`, `runs.countByWorkflow`, the schedule's) count only
+  what the caller's own list answers.
+- **Bounds** (`UI_LIMITS`, `UI_DATA_LIMITS`): the binding's `limit`, at most 100 rows and
+  64 KiB a binding, 256 KiB a result. Rows left out are said: `truncated: true`, and `total`
+  is how many matched. A time window (`createdWithin: "P1D"`) is resolved against the
+  daemon's clock, once a call (`asOf`).
+- **`refreshOn`** names the notifications after which a client should ask again. There is no
+  push of data and no cache between calls.
+- **Rate limit**: 60 calls a minute a principal. Past it the error is `UI_RATE_LIMITED` with
+  `details: { retryable: true, retryAfterMs, limit }`, and nothing was read.
+
+A call that is refused whole is `UI_VIEW_INVALID` with `details.reason` from
+`UI_DATA_QUERY_REFUSALS`: `missing`, `revision-missing`, `spec` (the stored spec no longer
+validates on this daemon) or `binding-missing` (a binding id the revision does not declare,
+in `details.binding`). A credential that stops being valid while a view is being answered
+ends the call with the usual `AUTH_*` error.
 
 ## Remaining capability and acceptance work
 

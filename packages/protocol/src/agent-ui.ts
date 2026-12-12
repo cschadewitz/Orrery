@@ -1,6 +1,6 @@
 /**
- * Agent-designed UI over the daemon (protocol 2.140 and 2.141, #1965 and #1967; incubating flag
- * `agent-ui`, ADR 0016).
+ * Agent-designed UI over the daemon (protocol 2.140 to 2.142, #1965, #1967 and #1968; incubating
+ * flag `agent-ui`, ADR 0016).
  *
  * What a view may be made of (2.140, `ui.read`):
  * - `ui.catalog`: both catalogs as JSON Schema (the component kinds with their props, the data
@@ -29,6 +29,13 @@
  * that is another principal's answers exactly as one that does not exist: `UI_VIEW_INVALID`
  * with `details.reason: "missing"`.
  *
+ * A view's data (2.142, #1968):
+ * - `ui.data.query` (`ui.data.read`): the bindings of one stored revision of the caller's own
+ *   view, each read as the caller. Declared in agent-ui-data.ts beside the shapes it answers.
+ *   The grant is the viewer's and not the designer's: a caller that holds `ui.read` (the
+ *   catalog, the validator, specs) without it is refused the method itself, so a proposer's
+ *   credential never has a view resolved for it.
+ *
  * The methods are in `hello.methods` only while the flag is on: with it off they answer as an
  * unknown method does, so an older client and a newer daemon with the flag off see nothing new.
  * A `--read-only` daemon lists the reads only.
@@ -54,6 +61,7 @@ import {
   type UiComponentDefinition,
   type UiDataSourceDefinition,
 } from "./agent-ui-catalog.js";
+import { UI_DATA_QUERY_METHOD } from "./agent-ui-data.js";
 import { UI_EXAMPLE_SPEC } from "./agent-ui-example.js";
 import { UI_COUNT_FIELD, UI_DATA_LIMITS, UI_LIMITS, UI_SPEC_VERSION, UI_WINDOWS, uiText } from "./agent-ui-limits.js";
 import { UiSpecIssueSchema } from "./agent-ui-spec.js";
@@ -75,8 +83,25 @@ export const UI_VIEWS_DELETE_METHOD = "ui.views.delete";
 export const UI_CATALOG_METHODS = [UI_CATALOG_METHOD, UI_VIEWS_VALIDATE_METHOD] as const;
 /** The reads of a person's own views (2.141): listed by a daemon that keeps views. */
 export const UI_VIEW_READ_METHODS = [UI_VIEWS_LIST_METHOD, UI_VIEWS_GET_METHOD] as const;
+/**
+ * A view's data (2.142, #1968): `ui.data.query`, declared in agent-ui-data.ts beside the shapes
+ * it answers. Listed by a daemon that keeps views, `--read-only` included.
+ */
+export const UI_DATA_METHODS = [UI_DATA_QUERY_METHOD] as const;
+/**
+ * Why `ui.data.query` refused a whole call (2.142): `details.reason` of a `UI_VIEW_INVALID`
+ * error. The first three are the view methods' own (`UI_VIEW_REFUSALS`), met while reading the
+ * revision; `binding-missing` is a binding id the revision does not declare, named in
+ * `details.binding`, and nothing was read. A binding the caller may not read is not a refusal:
+ * it is that binding's `state` in the answer.
+ *
+ * Past the rate limit the error is `UI_RATE_LIMITED` instead, with `details.retryable: true`,
+ * `details.retryAfterMs` and `details.limit` (calls a minute).
+ */
+export const UI_DATA_QUERY_REFUSALS = ["missing", "revision-missing", "spec", "binding-missing"] as const;
+export type UiDataQueryRefusalReason = (typeof UI_DATA_QUERY_REFUSALS)[number];
 /** Every `ui.*` method that writes nothing: what a `--read-only` daemon lists. */
-export const UI_READ_METHODS = [...UI_CATALOG_METHODS, ...UI_VIEW_READ_METHODS] as const;
+export const UI_READ_METHODS = [...UI_CATALOG_METHODS, ...UI_VIEW_READ_METHODS, ...UI_DATA_METHODS] as const;
 /** The one way a draft or a revision is added (2.141): what a proposer may call. */
 export const UI_PROPOSE_METHODS = [UI_VIEWS_SAVE_METHOD] as const;
 /** The person's own decisions about a view (2.141): never a proposer's to call. */
@@ -96,22 +121,27 @@ export const UI_METHODS = [...UI_READ_METHODS, ...UI_WRITE_METHODS] as const;
  * The grant each `ui.*` method needs, which the daemon's guard checks on every call (ADR 0016,
  * "Authority"). The line between proposing and keeping is this table, not a tool list:
  * - `ui.read`: the registries, the validator and the caller's own views as specs and history.
+ *   Never a row of data.
  * - `ui.propose`: add a draft or a revision.
  * - `ui.manage`: which revision the person sees, what is kept, renamed and deleted.
+ * - `ui.data.read` (2.142): have a stored revision's bindings resolved. The viewer's grant; each
+ *   binding is then checked again under its own source's grant and scope.
  *
  * The daemon's operation inventory is held equal to this by a test.
  */
 export const UI_METHOD_GRANTS = {
-  "ui.read": UI_READ_METHODS,
+  "ui.read": [...UI_CATALOG_METHODS, ...UI_VIEW_READ_METHODS],
   "ui.propose": UI_PROPOSE_METHODS,
   "ui.manage": UI_MANAGE_METHODS,
+  "ui.data.read": UI_DATA_METHODS,
 } as const satisfies Record<string, readonly string[]>;
 export type UiGrant = keyof typeof UI_METHOD_GRANTS;
 /** Every grant of agent-designed UI. The owner preset holds them all while the flag is on. */
 export const UI_GRANTS = Object.keys(UI_METHOD_GRANTS) as UiGrant[];
 /**
  * What a proposer holds, and all it holds of these grants: an outside agent's credential, or
- * the coordinator's gateway. It reaches no `ui.manage` method through any route.
+ * the coordinator's gateway. It reaches no `ui.manage` method and no `ui.data.read` method
+ * through any route: it can read a view's spec and never what the view shows.
  */
 export const UI_PROPOSER_GRANTS = ["ui.read", "ui.propose"] as const satisfies readonly UiGrant[];
 

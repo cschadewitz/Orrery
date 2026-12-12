@@ -90,6 +90,8 @@ import {
 } from "./coordinator/index.js";
 import type { CoordinatorJournal } from "@orrery/store";
 import { UiViewService, type UiViewServiceOptions } from "./ui/view-service.js";
+import { uiDataAccess } from "./ui/data/access.js";
+import { UiDataRateLimiter } from "./ui/data/rate-limit.js";
 import type { JudgeKeyState } from "@orrery/protocol";
 import {
   HostResourceReadModel,
@@ -880,6 +882,23 @@ export async function startDaemon(opts: DaemonOptions): Promise<DaemonHandle> {
     if (source) {
       ctx.ui = new UiViewService({ ...source, readOnly: source.readOnly ?? !ctx.control });
       ctx.ui.start();
+      // A view's data (#1968): each binding is read by calling the guarded table again as the
+      // caller. `methods` is built below, after this context, so it is read at each call.
+      ctx.uiData = {
+        views: ctx.ui,
+        limiter: new UiDataRateLimiter(),
+        access: uiDataAccess({
+          base: ctx,
+          methods: () => methods,
+          authorizer,
+          current: (principal) => {
+            if (!principal.credentialId) throw authRequired();
+            const latest = auth.credentials.current(principal.credentialId);
+            if (!latest.ok) throw authInvalid();
+            return latest.principal;
+          },
+        }),
+      };
     }
   }
   if (opts.hostResourceSource && identity && auth.mode === "token") {

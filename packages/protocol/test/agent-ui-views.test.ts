@@ -10,6 +10,7 @@ import {
   NOTIFICATION_PARAMS,
   PROTOCOL_VERSION,
   UI_CATALOG_METHODS,
+  UI_DATA_METHODS,
   UI_CHANGED,
   UI_EXAMPLE_SPEC,
   UI_METHODS,
@@ -43,10 +44,11 @@ const accepts = (schema: { safeParse(value: unknown): { success: boolean } }, va
   schema.safeParse(value).success;
 
 describe("the view methods", () => {
-  it("are ten ui methods at 2.141: four reads, one proposal and five decisions", () => {
-    expect(PROTOCOL_VERSION).toEqual({ major: 2, minor: 141 });
+  it("are ten ui methods at 2.141, four reads, one proposal and five decisions, with the data query of 2.142 beside them", () => {
+    expect(PROTOCOL_VERSION).toEqual({ major: 2, minor: 142 });
     expect(UI_VIEW_READ_METHODS).toEqual(["ui.views.list", "ui.views.get"]);
-    expect(UI_READ_METHODS).toEqual([...UI_CATALOG_METHODS, ...UI_VIEW_READ_METHODS]);
+    expect(UI_DATA_METHODS).toEqual(["ui.data.query"]);
+    expect(UI_READ_METHODS).toEqual([...UI_CATALOG_METHODS, ...UI_VIEW_READ_METHODS, ...UI_DATA_METHODS]);
     expect(UI_WRITE_METHODS).toEqual([
       "ui.views.save",
       "ui.views.activate",
@@ -56,11 +58,11 @@ describe("the view methods", () => {
       "ui.views.delete",
     ]);
     expect(UI_METHODS).toEqual([...UI_READ_METHODS, ...UI_WRITE_METHODS]);
-    expect(new Set(UI_METHODS).size).toBe(10);
+    expect(new Set(UI_METHODS).size).toBe(11);
     // Each method needs exactly one grant, and proposing is not keeping (ADR 0016, "Authority").
     expect(UI_PROPOSE_METHODS).toEqual(["ui.views.save"]);
     expect(UI_MANAGE_METHODS).toEqual(UI_WRITE_METHODS.filter((method) => method !== "ui.views.save"));
-    expect(UI_GRANTS).toEqual(["ui.read", "ui.propose", "ui.manage"]);
+    expect(UI_GRANTS).toEqual(["ui.read", "ui.propose", "ui.manage", "ui.data.read"]);
     expect(Object.values(UI_METHOD_GRANTS).flat().sort()).toEqual([...UI_METHODS].sort());
     expect(UI_PROPOSER_GRANTS).toEqual(["ui.read", "ui.propose"]);
     const proposer = UI_PROPOSER_GRANTS.flatMap((grant) => [...UI_METHOD_GRANTS[grant]]);

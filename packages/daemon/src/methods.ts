@@ -163,6 +163,7 @@ import {
 import { uiCatalogMethods } from "./ui/catalog-methods.js";
 import { uiViewMethods } from "./ui/view-methods.js";
 import type { UiViewService } from "./ui/view-service.js";
+import { uiDataMethods, type UiDataMethodsOptions } from "./ui/data/method.js";
 import {
   SECRETS_CHECK_METHOD,
   JUDGE_STATUS_METHOD,
@@ -400,6 +401,13 @@ export interface MethodContext {
    * (never `--read-only`). Each call names the actor the guard bound to it.
    */
   ui?: UiViewService | undefined;
+  /**
+   * A view's data (#1968), present only while the `agent-ui` flag is on and the daemon stores
+   * views: where `ui.data.query` reads a stored revision, the per-principal rate limit, and the
+   * path by which it calls this table again as its own caller. Installed by the server, which
+   * owns the guarded table; a table built without one does not answer the method.
+   */
+  uiData?: UiDataMethodsOptions | undefined;
   operatorMutations?: OperatorMutationComposition | undefined;
   /** Internal exact decision guard; never parsed from legacy RPC params. */
   operatorDecisionTarget?:
@@ -1208,6 +1216,9 @@ export function methodsFor(ctx: MethodContext): MethodTable {
   if (ctx.reads && featureEnabled("agent-ui")) Object.assign(table, uiCatalogMethods());
   // A person's own views (#1967, 2.141): only where a view service was constructed.
   if (ctx.ui) Object.assign(table, uiViewMethods(ctx.ui));
+  // `ui.data.query` (#1968, 2.142): a read, so a `--read-only` daemon answers it. Every binding
+  // is read through this table again as the caller, never from a model here.
+  if (ctx.reads && ctx.uiData && featureEnabled("agent-ui")) Object.assign(table, uiDataMethods(ctx.uiData));
   if (ctx.memory) {
     const memory = ctx.memory;
     table[MEMORY_LIST_METHOD] = {
