@@ -1,10 +1,17 @@
 /**
  * A coordinator read's handoff (#1890): what a read leaves undone until its answer actually reaches
  * the coordinator. A read that leases something durable (a principal participant's inbox claim) does
- * not settle it itself when the gateway gives it a handoff: it defers the settlement here, and the
- * gateway commits it only once the answer has passed every check that could still withhold it (the
- * credential still in force, the result's schema and its size bound), and aborts it on any refusal
- * or failure. So nothing is marked delivered that the coordinator never got.
+ * not settle it itself when the gateway gives it a handoff: it defers the settlement here.
+ *
+ * The contract. The gateway aborts the handoff on any refusal or failure of its own (the credential
+ * no longer in force, the result's schema or size bound) and otherwise returns it unsettled with the
+ * answer (`GatewayAnswer.handoff`): the gateway is not the delivery boundary. The coordinator service
+ * owns it from there: it commits it only once the result is journaled and has passed the last turn,
+ * session and authority check, immediately before handing it to the session, and aborts it on every
+ * path that withholds the result (a commit that fails aborts the rest and withholds it too). So
+ * nothing is marked delivered that the coordinator never got. If the daemon goes away in between, the
+ * handoff is lost with it and nothing is committed: the leased claim lapses at its deadline as
+ * possibly seen, and the same messages (same ids) answer a later read flagged `redelivery`.
  */
 
 /** One deferred settlement: `commit` once the answer is handed over, `abort` when it is not. */

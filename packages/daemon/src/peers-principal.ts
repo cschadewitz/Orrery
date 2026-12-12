@@ -22,11 +22,14 @@
  * participating with no coordinator thread stays reserved.
  *
  * An inbox read hands a batch over exactly once. The batch is claimed, its whole answer built (the
- * peer directory included), and it is confirmed (`received`) only when the gateway commits the read's
- * handoff, after the final authority check and the result's schema and size checks. Any failure or
- * withheld answer before that releases the claim unused: the same messages, unmarked, answer the next
- * read, and only a batch that was handed over can be acknowledged. A claim the daemon loses track of
- * (a crash mid-read) lapses at its deadline as possibly seen, as every claim does.
+ * peer directory included), and it is confirmed (`received`) only when the read's handoff is
+ * committed at the delivery boundary: the gateway returns it unsettled after its own authority,
+ * schema and size checks, and the coordinator service commits it once the result is journaled and
+ * passed its last turn, session and authority check, immediately before handing it to the session.
+ * Any failure or withheld answer before that releases the claim unused: the same messages, unmarked,
+ * answer the next read, and only a batch that was delivered can be acknowledged. A claim the daemon
+ * loses track of (a crash between journaling the result and the commit) lapses at its deadline as
+ * possibly seen, as every claim does: the same message ids answer a later read flagged `redelivery`.
  *
  * What it reads is data. Its inbox carries the verified sender and the fixed notice
  * (`PEER_PRINCIPAL_CONTENT_NOTICE`); nothing a peer writes reaches the coordinator except as a read's
@@ -212,9 +215,9 @@ export function principalPeersModel(options: PrincipalPeersOptions): PrincipalPe
         ...(params.maxMessages !== undefined ? { maxMessages: params.maxMessages } : {}),
       });
       const claimId = batch.claimId;
-      // The batch stays claimed, not received, until its answer is handed over: a failure anywhere
-      // before that (the directory here; the gateway's final authority, schema and size checks)
-      // gives it back unused, claimable again at once and unmarked, since nobody saw it.
+      // The batch stays claimed, not received, until its answer is delivered: a failure anywhere
+      // before that (the directory here; the gateway's checks; the service's journal write and last
+      // check) gives it back unused, claimable again at once and unmarked, since nobody saw it.
       const giveBack = async () => {
         if (claimId !== undefined)
           await service.release(self, claimId, { mayHaveReached: false, unused: true }).catch(() => undefined);
@@ -253,8 +256,8 @@ export function principalPeersModel(options: PrincipalPeersOptions): PrincipalPe
         await giveBack();
         throw error;
       }
-      // The gateway's read path commits it only once the answer passed its last check; a call with no
-      // handoff (none is made today) is handed over when it returns.
+      // The coordinator's read path commits it only at delivery (the service, after its last check); a
+      // call with no handoff (none is made today) is handed over when it returns.
       if (caller.handoff) caller.handoff.defer({ commit: receive, abort: giveBack });
       else await receive();
       return result;

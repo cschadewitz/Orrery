@@ -150,9 +150,19 @@ it like any peer.
   agents already use; `send_peer_message` shows its body on the approval card exactly as it will be
   sent. Each runs as the person who approved it, with `via` naming the thread and action, and is
   audited. A mandate never covers either. A coordinator message is never `steer`.
-- **Reading is a read.** `read_peer_inbox` takes the thread's next messages (they become `received`)
-  with a fixed notice that their text is data; `ack_peer_messages` acknowledges them. Nothing a peer
-  writes can approve, grant or answer anything, and the coordinator never answers a permission ask.
+- **Reading is a read.** `read_peer_inbox` takes the thread's next messages with a fixed notice that
+  their text is data; `ack_peer_messages` acknowledges them. Nothing a peer writes can approve, grant
+  or answer anything, and the coordinator never answers a permission ask.
+- **A batch is received only when it is delivered.** A read claims its batch; the batch becomes
+  `received` only at the coordinator service's delivery boundary, after the result is journaled and
+  passes the last turn, session and authority check, immediately before it is handed to the
+  session. Any refusal or withheld result before that (a gateway check, the turn or session ending,
+  the journal write failing, the last authority check) gives the claim back unused: the same
+  messages, unmarked, answer the next read, and only a delivered batch can be acknowledged. If the
+  daemon goes away after the result is journaled and before the batch is marked received, the claim
+  lapses at its deadline as possibly seen: the next read returns the same message ids flagged
+  `redelivery`, so the coordinator can tell a possible repeat. `received` records the daemon's side
+  of the hand-off, as `tool.delivered: delivered` does; it is not proof that the model read it.
 - **Only as its owner.** The participant is derived from the caller and the thread the daemon names,
   never from the call's arguments. Another person's thread, a closed thread or a call with no thread
   is refused as a missing participant.
