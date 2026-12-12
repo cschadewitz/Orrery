@@ -432,15 +432,30 @@ export const CoordinatorWatchEndReasonSchema = z.enum([
   "unreadable",
   /** `coordinator.stop`. */
   "stopped",
+  /**
+   * A watch on a linked daemon (#1900): the daemon could not be reached for
+   * `COORDINATOR_LINKED_WATCH_UNREACHABLE_MINUTES` after the watch recorded it unreachable
+   * (`watch.link`). Never that the run finished: nothing is known of the run since it was last heard.
+   */
+  "unreachable",
+  /**
+   * A watch on a linked daemon (#1900): the link it was set through no longer holds as it was: unlinked,
+   * enrolled again, its route, credential or workspace changed, the store there is another, or the
+   * thread's approval to use it is gone. Fail closed: it is never polled under another binding.
+   */
+  "link-changed",
+  /** A watch through an app relay (#1900, #1903): the relay ended (the app closed, or switched it off). */
+  "relay-ended",
 ]);
 export type CoordinatorWatchEndReason = z.infer<typeof CoordinatorWatchEndReasonSchema>;
 
 /**
  * Why a fire was kept out of every prompt (#1895): the owner's credential no longer held, or its
  * grant changed after the run was last read (`authority`), or the run was no longer theirs to read
- * (`unreadable`). Checked when a turn is to start for the fire, and again at dispatch.
+ * (`unreadable`), or, for a watch on a linked daemon (#1900), the link it fired through no longer
+ * holds as it did (`link-changed`). Checked when a turn is to start for the fire, and again at dispatch.
  */
-export const CoordinatorFireWithheldReasonSchema = z.enum(["authority", "unreadable"]);
+export const CoordinatorFireWithheldReasonSchema = z.enum(["authority", "unreadable", "link-changed"]);
 export type CoordinatorFireWithheldReason = z.infer<typeof CoordinatorFireWithheldReasonSchema>;
 
 /**
@@ -449,6 +464,16 @@ export type CoordinatorFireWithheldReason = z.infer<typeof CoordinatorFireWithhe
  * closed) drops the fires that have not woken it yet: fail closed.
  */
 export const COORDINATOR_WATCH_WAKING_ENDS: readonly string[] = Object.freeze(["run-finished", "exhausted"]);
+
+/** The store a watch on a linked daemon (#1900) was set against: ids only. */
+export const CoordinatorWatchTargetSchema = z.object({ workspaceId: z.uuid(), instanceId: z.uuid() }).strict();
+export type CoordinatorWatchTarget = z.infer<typeof CoordinatorWatchTargetSchema>;
+
+/**
+ * How long a watch on a linked daemon (#1900) stays set while the daemon cannot be reached, from when
+ * it was recorded unreachable; then it ends `unreachable`. Its own expiry still applies.
+ */
+export const COORDINATOR_LINKED_WATCH_UNREACHABLE_MINUTES = 6 * 60;
 
 /** One-word detail of a fire: the run's outcome, or the kind of input it asks. Never free text. */
 const FireDetail = z.string().regex(/^[a-z][a-z-]{0,31}$/, "a detail is one lower-case word");
@@ -720,6 +745,13 @@ export const CoordinatorEventSchema = z.discriminatedUnion("type", [
       after: z.number().int().min(-1),
       maxFires: z.number().int().min(1).max(COORDINATOR_WATCH_FIRES_MAX),
       expiresAt: CoordinatorTimeSchema,
+      /**
+       * A watch on a linked daemon (#1900): its id in this thread (approved in it, `daemon` on a
+       * first-use action) and the store that daemon's discovery named when the watch was set, on the
+       * connection that read the run. Absent: a run of this daemon. Both or neither.
+       */
+      daemon: RefId.optional(),
+      target: CoordinatorWatchTargetSchema.optional(),
     }),
   ),
   /**
@@ -738,6 +770,19 @@ export const CoordinatorEventSchema = z.discriminatedUnion("type", [
       event: FireEvent,
       stepRunId: RefId.optional(),
       detail: FireDetail.optional(),
+    }),
+  ),
+  /**
+   * Whether a watch on a linked daemon (#1900) can reach it: recorded once when a poll finds it
+   * unreachable (with when it was last heard, if ever), and once when it answers again. One record per
+   * change, never one per poll. Unreachable is never a run's end: nothing fires for it.
+   */
+  base(
+    "watch.link",
+    z.object({
+      watchId: RefId,
+      state: z.enum(["unreachable", "reachable"]),
+      lastHeardAt: CoordinatorTimeSchema.optional(),
     }),
   ),
   /** A watch ended (#1895). Nothing follows it for the watch. A thread's close ends its watches. */
@@ -841,6 +886,7 @@ export const CoordinatorEventSchema = z.discriminatedUnion("type", [
           "watch.fired",
           "watch.ended",
           "watch.withheld",
+          "watch.link",
           "action.withdrawn",
           "user.notified",
           "thread.summarized",
@@ -1021,6 +1067,23 @@ export interface CoordinatorWatch {
   readonly fires: readonly CoordinatorWatchFire[];
   /** The run-log sequence number it last fired for, or `after`: it fires only for later events. */
   readonly cursor: number;
+  /**
+   * The linked daemon its run is on (#1900), as the thread names it; absent for a run of this daemon.
+   * A thread view may label the watch with it.
+   */
+  readonly daemon?: string;
+  /** The store that daemon named when the watch was set (#1900). Journal-only. */
+  readonly target?: CoordinatorWatchTarget;
+  /**
+   * A watch on a linked daemon (#1900): whether its polls reach the daemon, since `since`, and, while
+   * unreachable, when the daemon was last heard (absent: not since this daemon started or the link
+   * changed). Absent until a poll first finds it unreachable.
+   */
+  readonly link?: {
+    readonly state: "reachable" | "unreachable";
+    readonly since: string;
+    readonly lastHeardAt?: string;
+  };
 }
 
 /** A `notify_user` notification (#1895), for the thread's owner alone. Agent text, shown inert. */

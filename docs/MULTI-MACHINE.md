@@ -224,6 +224,20 @@ or turning its relay off, makes the bundled daemon unreachable to the coordinato
 release adds the coordinator daemon's side; the app's switch (off by default, per remote) and its
 forwarding follow.
 
+A coordinator's watch (`watch_run`) may name a linked daemon too (#1900), once the thread has
+approved that daemon: the first use is a card, as for any routed call, and a turn a watch started
+never asks for one. A linked daemon has no event stream to subscribe to, so the coordinator's
+daemon polls the run's public events on a verified connection of its own every 30 seconds. When the
+daemon cannot be reached (a dropped tunnel, a sleeping laptop, a closed app relay connection), the
+watch records it once as unreachable, with when it was last heard, and polls again with backoff up to
+five minutes; it never reads that as the run finishing. When the daemon answers again, the run is
+read on from where the watch left off, so an event missed meanwhile wakes the coordinator once.
+After 6 hours unreachable the watch ends (`unreachable`). It also ends, without firing, when the link
+is unlinked, enrolled again by someone else, changes route, credential or store, or, for an app
+relay, when the relay ends. Each fire is checked against the owner's credential and the link's
+ownership when it is recorded, when the coordinator is woken and again just before its prompt is
+sent.
+
 What to expect:
 
 - **Capacity.** The parent never holds more delegated sessions open to a worker than the

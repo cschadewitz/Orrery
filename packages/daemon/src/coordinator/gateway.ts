@@ -106,8 +106,10 @@
  * run as the owner, narrowed, through the guarded table (`watchRead`), asking the credential again
  * after the read. Each read names the owner's grant as it stood across it (`grantKey`), so a fire's
  * last check, at dispatch, can be synchronous: the credential still in force with that same grant
- * (`watchGrantHolds`), or the fire is withheld. A watch is on a run of this daemon only (watches on a
- * linked daemon are #1900): `watch_run` takes no `daemon` but `here`. In a turn a watch started
+ * (`watchGrantHolds`), or the fire is withheld. A watch may name a linked daemon (#1900): it follows
+ * the routing rules below (the owner's own link, approved in the thread, a first use a card and never
+ * one from a watch's turn) and is polled through `LinkedDaemons.session` (`linkedWatchRead`); its
+ * fires are checked against the link as well (`linkedWatchRefusal`). In a turn a watch started
  * (`watchTurn`), a call that names a linked daemon reads it only under a first-use approval already in
  * the thread, after the same ownership checks as any routed read; a first use or a routed change is
  * refused there before any connection is opened, never proposed.
@@ -160,7 +162,9 @@ import {
   COORDINATOR_ACTION_ARGS_MAX,
   COORDINATOR_MANDATE_TOOLS,
   COORDINATOR_REQUEST_MANDATE_TOOL,
+  COORDINATOR_WATCH_TOOL,
   CoordinatorMandateRequestSchema,
+  type CoordinatorWatchEndReason,
   type CoordinatorMandateRequest,
   type CoordinatorVia,
   type MutationActor,
@@ -170,8 +174,10 @@ import {
   isProtocolFault,
   OperatorDiscoverySchema,
   OperatorTargetSchema,
+  OPERATOR_MAX_PAGE_SIZE,
   OPERATOR_MAX_RESULT_BYTES,
   OPERATOR_TOOLS,
+  COORDINATOR_RELAY_ID,
   untargetedOperation,
   COORDINATOR_LIST_DAEMONS_DESCRIPTION,
   CoordinatorDaemonsListResultSchema,
@@ -196,7 +202,7 @@ import {
   type AnswerRefusal,
 } from "./answers.js";
 import type { Permission } from "../auth/principal.js";
-import { watchToolViews } from "./watches.js";
+import { LINKED_WATCH_PAGES_MAX, watchToolViews, type LinkedWatchEvent } from "./watches.js";
 import { agentPublishArgs, publishCheck, publishesDraft, publishReceipt, reviewedFor, withReview } from "./publish.js";
 import { OPERATOR_COLLECTION_PERMISSIONS } from "../operator-read-model.js";
 import { RemoteFault, RemoteUnreachable } from "../delegation/remote-client.js";
@@ -616,6 +622,32 @@ const WatchReadSchema = z.object({
   run: z.object({ outcome: z.string().optional(), finishedAt: z.string().optional() }),
   lastSeq: z.number().int().nonnegative(),
 });
+
+/** Why a watch on a linked daemon cannot go on (#1900): the end reasons a poll may find. */
+export type LinkedWatchEnd = Extract<
+  CoordinatorWatchEndReason,
+  "authority" | "unreadable" | "link-changed" | "relay-ended"
+>;
+
+/** A run on a linked daemon as a watch reads it (#1900). */
+export type LinkedWatchRead =
+  /** Its events after the cursor asked, in order, ids only; `grant`: the owner's `grantKey` across the read. */
+  | { ok: true; target: OperatorTarget; events: LinkedWatchEvent[]; lastSeq: number; grant: string }
+  /** No answer now: the watch waits. `lastHeardAt`: when the daemon last answered every check, if ever. */
+  | { ok: false; state: "unreachable"; code: string; lastHeardAt?: string }
+  /** The watch cannot go on as it was set. */
+  | { ok: false; state: "ended"; reason: LinkedWatchEnd; code: string; message: string };
+
+/** The coordinator's read a watch on a linked daemon polls (#1900): a run's public events. */
+const LINKED_WATCH_TOOL = "get_events";
+
+/** What a poll keeps of an `operator.page` events page. */
+interface LinkedEventsPage {
+  target: OperatorTarget;
+  items: { kind: string; runId?: string; seq?: number; stepRunId?: string }[];
+  nextCursor?: string;
+  restartRequired: boolean;
+}
 
 /** A call the agent asked for that changes something: an action to journal, never made by `call`. */
 export interface GatedCall {
@@ -1094,6 +1126,232 @@ export class CoordinatorGateway {
     }
   }
 
+  // ------------------------------------------------------------------------- linked watches (#1900)
+
+  /**
+   * The owner's grant as it stands now (#1900), for a watch on a linked daemon whose fire is about to
+   * wake the thread: the `grantKey` a later `watchGrantHolds` compares with, or undefined when watches
+   * are no longer offered to them. Synchronous; sends nothing.
+   */
+  watchGrant(actor: MutationActor): string | undefined {
+    try {
+      return this.watchesOffered(actor) ? this.options.grantKey?.(actor) : undefined;
+    } catch {
+      return undefined;
+    }
+  }
+
+  /**
+   * Why a watch on linked daemon `daemon` may not go on for a thread owned by `owner` (#1900), as far
+   * as can be told without sending anything: `authority` when the owner's credential, its grant or
+   * the link's ownership no longer hold (ADR 0014), `link-changed` when the daemon is no longer one
+   * the owner may name, `relay-ended` when it was an app relay that is no longer open. Undefined when
+   * it may. Synchronous and never throws: asked under the thread's lock before a fire is recorded,
+   * and again at dispatch with no await before the prompt.
+   */
+  linkedWatchRefusal(
+    actor: MutationActor,
+    daemon: string,
+    owner: string,
+    grant: string | undefined,
+  ): "authority" | "link-changed" | "relay-ended" | undefined {
+    try {
+      if (!this.watchGrantHolds(actor, grant) || actor.principalId !== owner) return "authority";
+      const linked = this.options.linked;
+      if (!linked) return "link-changed";
+      if (!linked.ids(owner).includes(daemon))
+        return COORDINATOR_RELAY_ID.test(daemon) ? "relay-ended" : "link-changed";
+      if (this.linkRefusal(daemon, owner)) return "authority";
+      const tool = CoordinatorGateway.routable(LINKED_WATCH_TOOL);
+      if (!tool || !this.mayRoute(actor, tool)) return "authority";
+      return undefined;
+    } catch {
+      return "authority";
+    }
+  }
+
+  /**
+   * Read a run on linked daemon `daemon` for a watch (#1900): on a verified connection of its own
+   * (`LinkedDaemons.session`, which checks the binding again before each call), never a probe. Before
+   * anything is sent: the owner's credential holds `coordinator.use` and may read runs (narrowed), the
+   * thread's owner enrolled the link (or offered the relay), and the thread approved the daemon
+   * (`grant`); on the connection: the store is the approved one. Then the run's public events after
+   * `after`, in order, kept as ids only. After the read, the owner's grant and the link are asked
+   * again with no await before the answer. Never throws.
+   *
+   * `unreachable`: no answer now (the watch waits and says so). `ended`: the watch cannot go on as it
+   * was set (`authority`, `unreadable`, `link-changed`, `relay-ended`): fail closed.
+   */
+  async linkedWatchRead(
+    actor: MutationActor,
+    owner: string,
+    daemon: string,
+    runId: string,
+    after: number,
+    approved: CoordinatorDaemonGrant | undefined,
+  ): Promise<LinkedWatchRead> {
+    const ended = (reason: LinkedWatchEnd, code: string, message: string): LinkedWatchRead => ({
+      ok: false,
+      state: "ended",
+      reason,
+      code,
+      message,
+    });
+    if (!this.watchesOffered(actor)) return ended("authority", "AUTH_FORBIDDEN", "the owner may no longer watch runs");
+    const grant = this.options.grantKey?.(actor);
+    const before = this.linkedWatchRefusal(actor, daemon, owner, grant);
+    if (before === "authority") {
+      const notOwned = this.linkRefusal(daemon, owner);
+      return ended(
+        "authority",
+        notOwned?.code ?? "AUTH_INVALID",
+        notOwned?.message ?? "the owner's credential no longer holds",
+      );
+    }
+    if (before === "relay-ended") return ended(before, "LINKED_DAEMON_UNREACHABLE", `the app relay ${daemon} ended`);
+    if (before) return ended(before, "NOT_SUPPORTED", `${daemon} is no longer a linked daemon this thread may use`);
+    if (!approved || approved.daemon !== daemon)
+      return ended("link-changed", "NOT_APPROVED", `this thread has no approval to use ${daemon}`);
+    const tool = CoordinatorGateway.routable(LINKED_WATCH_TOOL)!;
+    let read: LinkedWatchRead;
+    try {
+      read = await this.options.linked!.session(daemon, owner, async (session): Promise<LinkedWatchRead> => {
+        if (!sameTarget(session.target, approved.target))
+          return ended("link-changed", "TARGET_CHANGED", `${daemon} now serves another store than the one approved`);
+        if (!session.tools.includes(tool.name))
+          return ended("authority", "AUTH_FORBIDDEN", `${daemon} no longer lets the coordinator read a run's events`);
+        const events: LinkedWatchEvent[] = [];
+        let last = after;
+        let cursor: string | undefined;
+        let restarts = 0;
+        for (let pages = 0; ;) {
+          const raw = await session.call(tool.method, {
+            target: session.target,
+            collection: tool.collection,
+            runId,
+            limit: OPERATOR_MAX_PAGE_SIZE,
+            ...(cursor !== undefined ? { cursor } : {}),
+          });
+          const page = tool.output.safeParse(raw);
+          if (!page.success) return ended("unreadable", "PROTOCOL_MESSAGE", `${daemon} returned an invalid page`);
+          const result = page.data as LinkedEventsPage;
+          if (!sameTarget(result.target, session.target))
+            return ended("link-changed", "TARGET_CHANGED", `${daemon} answered for another store than it discovered`);
+          if (result.restartRequired) {
+            // The log moved while it was paged: read it again from the start; what was read stays read.
+            if (++restarts > 3) break;
+            cursor = undefined;
+            continue;
+          }
+          for (const row of result.items) {
+            if (row.runId !== runId || row.seq === undefined || row.seq <= last) continue;
+            events.push({
+              seq: row.seq,
+              type: row.kind,
+              ...(row.stepRunId !== undefined ? { stepRunId: row.stepRunId } : {}),
+            });
+            last = row.seq;
+          }
+          if (result.nextCursor === undefined) break;
+          if (++pages >= LINKED_WATCH_PAGES_MAX)
+            return ended(
+              "unreadable",
+              "RESULT_TOO_LARGE",
+              `run ${runId}'s log on ${daemon} is longer than a watch on a linked daemon reads`,
+            );
+          cursor = result.nextCursor;
+        }
+        return { ok: true, target: session.target, events, lastSeq: last, grant: grant! };
+      });
+    } catch (error) {
+      if (error instanceof LinkedSessionFailure) {
+        if (error.reason === "unreachable")
+          return {
+            ok: false,
+            state: "unreachable",
+            code: "LINKED_DAEMON_UNREACHABLE",
+            ...(error.lastHeardAt !== undefined ? { lastHeardAt: error.lastHeardAt } : {}),
+          };
+        // Refused before or on the connection: the link is not the one the watch was set through.
+        return ended(
+          error.reason === "not-enrolled" ? "authority" : "link-changed",
+          "LINKED_DAEMON_REFUSED",
+          `${daemon} can no longer be used as it was linked (${error.reason})`,
+        );
+      }
+      if (error instanceof RemoteUnreachable)
+        return { ok: false, state: "unreachable", code: "LINKED_DAEMON_UNREACHABLE" };
+      if (error instanceof RemoteFault) {
+        const code = errorCode(error);
+        return DENIALS.has(code)
+          ? ended("authority", code, `${daemon} refused the read for the coordinator credential`)
+          : ended("unreadable", code, `${daemon} could not answer the read of run ${runId}`);
+      }
+      return ended("unreadable", errorCode(error), `Orrery could not read run ${runId} on ${daemon}`);
+    }
+    if (!read.ok) return read;
+    // The owner and the link as they stand now, with no await before the answer.
+    const after_ = this.linkedWatchRefusal(actor, daemon, owner, read.grant);
+    if (after_)
+      return ended(after_, "AUTH_INVALID", `the owner's authority or the link to ${daemon} changed while it was read`);
+    return read;
+  }
+
+  /**
+   * `watch_run` naming linked daemon `daemon` (#1900), in a person's turn: the same ownership and
+   * first-use rules as any routed call. The link must be the thread owner's; without the thread's
+   * approval to use the daemon the call is proposed as a first use (a card), and in a turn a watch
+   * started it is refused instead, with nothing sent. With the approval, the run is read there as a
+   * watch reads it, for its cursor. Never throws.
+   */
+  async linkedWatchStart(
+    actor: MutationActor,
+    daemon: string,
+    runId: string,
+    asked: Record<string, unknown>,
+    scope: CoordinatorCallScope,
+  ): Promise<GatewayAnswer | GatedCall | (LinkedWatchRead & { ok: true })> {
+    const denied = (code: string, message: string): GatewayAnswer => ({ outcome: "denied", code, message, refs: [] });
+    const linked = this.options.linked;
+    const owner = scope.owner !== undefined && scope.owner === actor.principalId ? scope.owner : undefined;
+    if (!linked || !REF.test(daemon) || !linked.ids(owner).includes(daemon))
+      return denied(
+        "NOT_SUPPORTED",
+        `no linked daemon is named ${JSON.stringify(daemon).slice(0, 140)}; list_daemons lists them`,
+      );
+    const notOwned = this.linkRefusal(daemon, owner);
+    if (notOwned) return notOwned;
+    const tool = CoordinatorGateway.routable(LINKED_WATCH_TOOL);
+    if (!tool || !this.mayRoute(actor, tool))
+      return denied("AUTH_FORBIDDEN", `the coordinator may not read runs for the person, here or on ${daemon}`);
+    const approved = scope.daemonGrant?.(daemon);
+    if (!approved || approved.daemon !== daemon) {
+      if (scope.watchTurn)
+        return denied(
+          "WATCH_TURN",
+          `this thread has no approval to use ${daemon}, and a turn a watch started asks for none; nothing was sent to it`,
+        );
+      return this.proposeFirstUse(actor, COORDINATOR_WATCH_TOOL, daemon, asked, owner!);
+    }
+    const read = await this.linkedWatchRead(actor, owner!, daemon, runId, -1, approved);
+    if (read.ok) return read;
+    if (read.state === "unreachable")
+      return CoordinatorGateway.unreachable(
+        new LinkedSessionFailure(
+          "unreachable",
+          `${daemon} could not be reached; no watch was set.`,
+          false,
+          read.lastHeardAt,
+        ),
+      );
+    return {
+      outcome: read.reason === "authority" ? "denied" : "error",
+      code: read.code,
+      message: `${read.message}; no watch was set`,
+      refs: [],
+    };
+  }
+
   /** The tools `actor`'s coordinator is offered now. */
   async list(actor: MutationActor): Promise<CoordinatorToolView[]> {
     const tools: CoordinatorToolView[] = this.offered(await this.discover(actor), actor).map((tool) => ({
@@ -1119,7 +1377,7 @@ export class CoordinatorGateway {
           type: "object",
         },
       });
-    if (this.watchesOffered(actor)) tools.push(...watchToolViews());
+    if (this.watchesOffered(actor)) tools.push(...watchToolViews(this.options.linked !== undefined));
     return [...tools, ...(this.options.memory?.tools(actor, this.memoryPolicy()) ?? [])];
   }
 

@@ -17,6 +17,15 @@
  * the condition, the event type, a step id and one word (the run's outcome, or the kind of input it
  * asks). Never a question, an error message, an agent's words or anything else a run wrote. The
  * turn's prompt says it was started by Orrery, not by the person, and that what follows is data.
+ *
+ * Watches on linked daemons (#1900). A linked daemon has no feed this daemon can subscribe to, so a
+ * watch on one of its runs is polled: the service asks the gateway (`linkedWatchRead`) on a verified
+ * connection of its own through `LinkedDaemons.session` (never a probe), every `LINKED_WATCH_POLL_MS`,
+ * backing off to `LINKED_WATCH_BACKOFF_MAX_MS` while the daemon cannot be reached. A poll reads the
+ * run's public events (`operator.page`, collection `events`: the coordinator's own `get_events` read,
+ * which an app relay carries too) and keeps only what `watchSignal` keeps of each row: its type, its
+ * sequence number and a step id. A daemon that cannot be reached is a state of the watch, recorded
+ * once (`watch.link`), never the run's end.
  */
 import { z } from "zod";
 import {
@@ -49,6 +58,35 @@ export interface CoordinatorWatchSource {
 
 /** The most run-log events one catch-up read takes; a longer gap is read on in pages. */
 export const WATCH_REPLAY_PAGE = 500;
+
+/** How often a watch on a linked daemon (#1900) polls it while it answers. */
+export const LINKED_WATCH_POLL_MS = 30_000;
+/** The longest wait between polls while a linked daemon cannot be reached: each miss doubles the wait. */
+export const LINKED_WATCH_BACKOFF_MAX_MS = 5 * 60_000;
+/**
+ * The most pages of a run's events one poll reads. A run whose public log is longer than this cannot
+ * be followed through a linked daemon's paged reads; the watch ends `unreadable` rather than guess.
+ */
+export const LINKED_WATCH_PAGES_MAX = 200;
+
+/** A linked run's event as a linked watch keeps it (#1900): its type, sequence number and step. Ids only. */
+export interface LinkedWatchEvent {
+  seq: number;
+  type: string;
+  stepRunId?: string;
+}
+
+/** `event` as `watchSignal` reads it, for a linked run's event row: nothing a run wrote passes. */
+export function linkedWatchSignal(event: LinkedWatchEvent): WatchSignal | undefined {
+  return watchSignal({
+    id: "linked",
+    runId: "linked",
+    seq: event.seq,
+    at: new Date(0).toISOString(),
+    type: event.type,
+    payload: event.stepRunId !== undefined ? { stepRunId: event.stepRunId } : {},
+  } as unknown as OrreryEvent);
+}
 
 /** What one run-log event means to a watch: the conditions it meets, and whether the run is over. */
 export interface WatchSignal {
@@ -123,7 +161,21 @@ function toolView(name: string, description: string, schema: z.ZodType): Coordin
 }
 
 /** The coordinator-only `watch_run` and `notify_user`, as the coordinator's tool list offers them. */
-export function watchToolViews(): CoordinatorToolView[] {
+export function watchToolViews(routed = false): CoordinatorToolView[] {
+  // With linked daemons configured (#1900), a watch may name one, as every routed tool does.
+  const watchArgs = routed
+    ? CoordinatorWatchRunArgsSchema.safeExtend({
+        daemon: z
+          .string()
+          .min(1)
+          .max(256)
+          .optional()
+          .describe(
+            'Which daemon the run is on: "here" (the default) or a linked daemon\'s id from list_daemons, already approved in this thread. ' +
+              "A linked daemon is polled; when it cannot be reached the watch says so and keeps waiting, and it never reads that as the run finishing.",
+          ),
+      })
+    : CoordinatorWatchRunArgsSchema;
   return [
     toolView(
       COORDINATOR_WATCH_TOOL,
@@ -132,7 +184,7 @@ export function watchToolViews(): CoordinatorToolView[] {
         `each for at most ${COORDINATOR_WATCH_MINUTES_MAX} minutes and ${COORDINATOR_WATCH_FIRES_MAX} wake-ups; a watch ends when its run finishes. ` +
         "Pass off: true to stop watching a run. A turn a watch starts may only read and call notify_user; " +
         "a change runs then only if a mandate the person granted earlier covers it. Set a watch only when the person asks to be kept informed.",
-      CoordinatorWatchRunArgsSchema,
+      watchArgs,
     ),
     toolView(
       COORDINATOR_NOTIFY_TOOL,
@@ -156,7 +208,8 @@ export function wakePrompt(fires: readonly { watch: CoordinatorWatch; fire: Coor
       watch.status === "ended"
         ? ` The watch has ended (${watch.endReason ?? "ended"}).`
         : " The watch is still active.";
-    return `- Watch ${watch.id} on run ${watch.runId}: ${fire.condition}, ${fire.event}${detail}${step}, run-log event #${fire.eventSeq}, at ${fire.at}.${ended}`;
+    const where = watch.daemon !== undefined ? ` on linked daemon ${watch.daemon}` : "";
+    return `- Watch ${watch.id} on run ${watch.runId}${where}: ${fire.condition}, ${fire.event}${detail}${step}, run-log event #${fire.eventSeq}, at ${fire.at}.${ended}`;
   });
   return [
     "Orrery started this turn, not the person: a watch you set fired. Nobody wrote to you.",
