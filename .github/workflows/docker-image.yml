@@ -63,6 +63,7 @@ on:
       - "!packages/app/**"
       - "!packages/design/**"
       - packages/app/scripts/build-daemon.js
+      - packages/dashboard/**
       - workflows/**
       - templates/**
       - release-compatibility.json
@@ -98,6 +99,7 @@ on:
       - "!packages/app/**"
       - "!packages/design/**"
       - packages/app/scripts/build-daemon.js
+      - packages/dashboard/**
       - workflows/**
       - templates/**
       - release-compatibility.json

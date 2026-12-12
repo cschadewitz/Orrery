@@ -153,6 +153,8 @@ if [ "$from_checkout" = 1 ]; then
     version=$(node -p 'require("./package.json").version')
     pnpm install --frozen-lockfile
     pnpm exec tsc -b tsconfig.build.json
+    # The daemon dashboard's web bundle (#2008): build-daemon.js inlines it and refuses without it.
+    pnpm --filter @orrery/dashboard run build
     node packages/app/scripts/build-daemon.js --outfile "$scratch/daemon/orrery-daemon.mjs" --server
     SOURCE_DATE_EPOCH=$(git log -1 --format=%ct HEAD) python3 tools/deploy/server-bundle.py assemble \
       --platform "$host_bundle" --version "$version" --sha "$sha" --node "$(command -v node)" \

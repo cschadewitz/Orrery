@@ -17,6 +17,7 @@ on:
       - tools/deploy/server-bundle-smoke.mjs
       - tools/deploy/orrery-release.py
       - packages/app/scripts/build-daemon.js
+      - packages/dashboard/**
       - release-compatibility.json
       - pnpm-lock.yaml
       - .github/workflows/release-server-bundle.yml
@@ -49,6 +50,11 @@ jobs:
           ELECTRON_SKIP_BINARY_DOWNLOAD: "1"
       - name: Build
         run: pnpm exec tsc -b tsconfig.build.json
+
+      # The daemon dashboard's web bundle (#2008): build-daemon.js inlines it and refuses to
+      # build without it, so the server bundle serves /dashboard/ with no file beside it.
+      - name: Build the dashboard's web bundle
+        run: pnpm --filter @orrery/dashboard run build
 
       - name: Assemble the bundle twice from the same inputs
         run: |
