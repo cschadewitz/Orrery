@@ -20,6 +20,11 @@
  *   leaves the table. One that is never claimed has its credential revoked when it ends
  *   (`onUnclaimed`), so an approval nobody collected does not leave a credential behind.
  * - **Memory only**, like the sessions: a restart ends every request.
+ * - **It says when the waiting list changed** (protocol 2.106): `onChange` listeners hear that a
+ *   request was made, approved, denied, voided, replaced or ended, and nothing about which, so the
+ *   `dashboard.signin.changed` push built on it carries no code. A request ends at a known time,
+ *   so the table keeps one unref'd timer for the earliest end and sweeps then: an expiry is heard
+ *   when it happens, not at the next call that happens to sweep.
  *
  * The table issues nothing and opens no session: the owner method (`owner.ts`) issues the
  * credential and the route (`routes.ts`) makes the session, so the session is made exactly as a
@@ -80,9 +85,17 @@ function drawCode(): string {
   return code;
 }
 
+/** What a change listener hears: only when, by the table's clock. */
+export interface SignInChange {
+  readonly at: string;
+}
+
 export class DashboardSignIns {
   /** Keyed by the SHA-256 of the pre-session cookie value. */
   private readonly table = new Map<string, SignInRequest>();
+  private readonly listeners = new Set<(change: SignInChange) => void>();
+  /** The one timer, set for the earliest end of a request held. */
+  private timer: { at: number; handle: ReturnType<typeof setTimeout> } | undefined;
 
   constructor(
     private readonly limits: SignInLimits = DASHBOARD_SIGNIN_LIMITS,
@@ -90,6 +103,55 @@ export class DashboardSignIns {
     /** Told about every request that ends without being claimed, approved or not. */
     private readonly onEnd: (request: SignInRequest, why: SignInEnd) => void = () => {},
   ) {}
+
+  /**
+   * Hear every change to the waiting list (2.106): a request made, approved, denied, voided,
+   * replaced or ended. The listener is told when, and nothing about the request. Returns the
+   * detach.
+   */
+  onChange(listener: (change: SignInChange) => void): () => void {
+    this.listeners.add(listener);
+    return () => void this.listeners.delete(listener);
+  }
+
+  /** Stop the expiry timer: the daemon is closing. Requests already held stay until swept. */
+  close(): void {
+    if (this.timer) clearTimeout(this.timer.handle);
+    this.timer = undefined;
+  }
+
+  /** Tell every listener; one that throws does not stop the rest or the caller. */
+  private changed(): void {
+    const change: SignInChange = { at: new Date(this.now()).toISOString() };
+    for (const listener of [...this.listeners])
+      try {
+        listener(change);
+      } catch {
+        // A listener's failure is its own.
+      }
+  }
+
+  /** Keep the timer on the earliest end of a request held, or none when nothing is held. */
+  private schedule(): void {
+    let earliest: number | undefined;
+    for (const request of this.table.values())
+      if (earliest === undefined || request.expiresAt < earliest) earliest = request.expiresAt;
+    if (this.timer && this.timer.at === earliest) return;
+    if (this.timer) clearTimeout(this.timer.handle);
+    this.timer = undefined;
+    if (earliest === undefined) return;
+    const handle = setTimeout(
+      () => {
+        this.timer = undefined;
+        this.sweep();
+        this.schedule();
+      },
+      Math.max(0, earliest - this.now()),
+    );
+    // A request waiting must not be what keeps the process alive.
+    handle.unref?.();
+    this.timer = { at: earliest, handle };
+  }
 
   /** Requests held now, waiting, approving or approved. */
   get size(): number {
@@ -110,7 +172,10 @@ export class DashboardSignIns {
       this.table.delete(replacedKey);
       this.onEnd(replaced, "replaced");
     }
-    if (this.table.size >= this.limits.maxWaiting) return { ok: false, reason: "full" };
+    if (this.table.size >= this.limits.maxWaiting) {
+      if (replaced) this.moved();
+      return { ok: false, reason: "full" };
+    }
     const codes = new Set([...this.table.values()].map((held) => held.code));
     let code = drawCode();
     while (codes.has(code)) code = drawCode();
@@ -129,6 +194,7 @@ export class DashboardSignIns {
       const key = digest(value);
       if (this.table.has(key)) continue;
       this.table.set(key, request);
+      this.moved();
       return { ok: true, value, request, ...(replaced ? { replaced } : {}) };
     }
   }
@@ -143,6 +209,7 @@ export class DashboardSignIns {
     if (this.now() >= request.expiresAt) {
       this.table.delete(key);
       this.onEnd(request, "expired");
+      this.moved();
       return { ok: false, reason: "expired" };
     }
     return { ok: true, request };
@@ -156,6 +223,8 @@ export class DashboardSignIns {
     const found = this.lookup(value, listener);
     if (!found.ok || found.request.state !== "approved") return undefined;
     this.table.delete(digest(value));
+    // An approved request was already off the waiting list: only the timer moves.
+    this.schedule();
     return found.request;
   }
 
@@ -185,21 +254,28 @@ export class DashboardSignIns {
       if (same && code !== undefined && entry[1].state === "waiting" && !match) match = entry;
     }
     if (!match) {
+      let voided = false;
       for (const [key, request] of this.table) {
         if (request.state !== "waiting") continue;
         request.wrong += 1;
         if (request.wrong >= this.limits.maxWrongAnswers) {
           this.table.delete(key);
           this.onEnd(request, "voided");
+          voided = true;
         }
       }
+      // A wrong answer that voids nothing changes nothing `pending` shows.
+      if (voided) this.moved();
       return undefined;
     }
     const [key, request] = match;
-    if (approve) request.state = "approving";
-    else {
+    if (approve) {
+      request.state = "approving";
+      this.changed();
+    } else {
       this.table.delete(key);
       this.onEnd(request, "denied");
+      this.moved();
     }
     return request;
   }
@@ -218,16 +294,27 @@ export class DashboardSignIns {
 
   /** The approval of `request` failed to issue: it waits again, if it still lives. */
   failed(request: SignInRequest): void {
-    if (request.state === "approving") request.state = "waiting";
+    if (request.state !== "approving") return;
+    request.state = "waiting";
+    if ([...this.table.values()].includes(request)) this.changed();
   }
 
   /** Remove every request that has ended. */
   sweep(): void {
     const now = this.now();
+    let swept = false;
     for (const [key, request] of this.table) {
       if (now < request.expiresAt) continue;
       this.table.delete(key);
       this.onEnd(request, "expired");
+      swept = true;
     }
+    if (swept) this.moved();
+  }
+
+  /** The table lost or gained a request: move the timer and tell the listeners. */
+  private moved(): void {
+    this.schedule();
+    this.changed();
   }
 }
