@@ -68,6 +68,12 @@ export const LINKED_WATCH_BACKOFF_MAX_MS = 5 * 60_000;
  * be followed through a linked daemon's paged reads; the watch ends `unreadable` rather than guess.
  */
 export const LINKED_WATCH_PAGES_MAX = 200;
+/**
+ * How many times one poll reads a run's events again from the start when the linked daemon says its
+ * log moved under the pages (`restartRequired`). Past it the read is `incomplete`: the watch acts on
+ * what it read in order before then, keeps its cursor there, and reads on at its next poll.
+ */
+export const LINKED_WATCH_RESTARTS_MAX = 3;
 
 /** A linked run's event as a linked watch keeps it (#1900): its type, sequence number and step. Ids only. */
 export interface LinkedWatchEvent {

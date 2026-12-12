@@ -2988,14 +2988,18 @@ export class CoordinatorService implements CoordinatorModel {
   /**
    * One poll of a watch on a linked daemon (#1900). The read is made outside the thread's lock, on a
    * verified connection of its own (`linkedWatchRead`: ownership, approval, binding and store checked
-   * before anything is sent, and the binding again before each call); what it found is recorded under
-   * the lock, against the journal as it is then:
+   * before anything is sent; the binding, and the owner's authority, the link's ownership and this
+   * poll's approval, again before each page); what it found is recorded under the lock, against the
+   * journal as it is then:
    *
    * - unreachable: recorded once (`watch.link`, with when it was last heard), then polled with backoff;
    *   after `COORDINATOR_LINKED_WATCH_UNREACHABLE_MINUTES` unreachable the watch ends `unreachable`.
    *   Never the run's end, and nothing fires for it.
    * - reachable again: recorded once, and the run is read on from the watch's cursor, so an event
    *   missed while it was away fires once.
+   * - incomplete (the log kept moving under the pages): the events read in order before it stopped
+   *   are acted on as below and the cursor moves past them only; no recovery is recorded, the backoff
+   *   grows as for a miss, and the run is read on from there at the next poll.
    * - a link, store, ownership or authority that no longer holds: the watch ends for it, fail closed.
    * - events: as a local watch's, in order, with the owner's authority and the link's ownership asked
    *   again, synchronously, before each fire.
@@ -3010,13 +3014,17 @@ export class CoordinatorService implements CoordinatorModel {
       return this.dropLinked(watchId);
     const actor: MutationActor = { principalId: set.owner, credentialId: set.credentialId };
     const after = Math.max(set.cursor, this.watchSeen.get(watchId) ?? -1);
+    const approved = daemonGrant(first, set.daemon);
+    // Asked before each page is sent: the approval holds while this poll is still the watch's own (a
+    // watch ended, a thread closed or the service stopping drops it), synchronously.
     const read = await this.options.gateway.linkedWatchRead(
       actor,
       first.owner,
       set.daemon,
       set.runId,
       after,
-      daemonGrant(first, set.daemon),
+      approved,
+      () => (this.watching() && this.linkedPolls.get(watchId) === entry ? approved : undefined),
     );
     let next: number | undefined;
     let fired = false;
@@ -3028,7 +3036,7 @@ export class CoordinatorService implements CoordinatorModel {
       if (coordinatorDeadlinePassed(watch.expiresAt, this.clock.isoNow()))
         return this.endWatch(thread, watch, "expired");
       if (!read.ok && read.state === "ended") return this.endWatch(thread, watch, read.reason);
-      if (!read.ok) {
+      if (!read.ok && read.state === "unreachable") {
         const link = watch.link;
         if (link?.state !== "unreachable") {
           const lastHeardAt = read.lastHeardAt ?? entry.heardAt;
@@ -3051,9 +3059,14 @@ export class CoordinatorService implements CoordinatorModel {
       // The owner's authority and the link's ownership as they stand now: no await before the first record.
       const why = this.options.gateway.linkedWatchRefusal(actor, daemon, thread.owner, read.grant);
       if (why) return this.endWatch(thread, watch, why);
-      entry.misses = 0;
-      entry.heardAt = this.clock.isoNow();
-      if (watch.link?.state === "unreachable") {
+      // A read that stopped short is no recovery: the link's state and the backoff stay as they were
+      // (one more miss), and the cursor moves only past the events it read in order.
+      const complete = read.ok;
+      if (complete) {
+        entry.misses = 0;
+        entry.heardAt = this.clock.isoNow();
+      }
+      if (complete && watch.link?.state === "unreachable") {
         await this.appendWatchRecord(thread, {
           type: "watch.link",
           origin: { kind: "daemon" },
@@ -3095,7 +3108,11 @@ export class CoordinatorService implements CoordinatorModel {
         }
         this.watchSeen.set(watchId, event.seq);
       }
-      next = this.linkedPollMs();
+      if (complete) next = this.linkedPollMs();
+      else {
+        entry.misses++;
+        next = this.linkedBackoff(entry.misses);
+      }
     });
     if (fired) this.wakeSoon(threadId);
     if (next !== undefined) this.scheduleLinked(threadId, watchId, next);

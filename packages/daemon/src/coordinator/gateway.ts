@@ -202,7 +202,7 @@ import {
   type AnswerRefusal,
 } from "./answers.js";
 import type { Permission } from "../auth/principal.js";
-import { LINKED_WATCH_PAGES_MAX, watchToolViews, type LinkedWatchEvent } from "./watches.js";
+import { LINKED_WATCH_PAGES_MAX, LINKED_WATCH_RESTARTS_MAX, watchToolViews, type LinkedWatchEvent } from "./watches.js";
 import { agentPublishArgs, publishCheck, publishesDraft, publishReceipt, reviewedFor, withReview } from "./publish.js";
 import { OPERATOR_COLLECTION_PERMISSIONS } from "../operator-read-model.js";
 import { RemoteFault, RemoteUnreachable } from "../delegation/remote-client.js";
@@ -635,8 +635,33 @@ export type LinkedWatchRead =
   | { ok: true; target: OperatorTarget; events: LinkedWatchEvent[]; lastSeq: number; grant: string }
   /** No answer now: the watch waits. `lastHeardAt`: when the daemon last answered every check, if ever. */
   | { ok: false; state: "unreachable"; code: string; lastHeardAt?: string }
+  /**
+   * The read stopped short (`RETRY_CONFLICT`: the log kept moving under its pages past
+   * `LINKED_WATCH_RESTARTS_MAX` restarts): `events` is the part read in order before it stopped, after
+   * the cursor asked, and `lastSeq` the last of them (the cursor asked when none). Not a completed scan
+   * and not a recovery: the watch acts on those events only and reads on from `lastSeq` later.
+   */
+  | {
+      ok: false;
+      state: "incomplete";
+      code: string;
+      target: OperatorTarget;
+      events: LinkedWatchEvent[];
+      lastSeq: number;
+      grant: string;
+    }
   /** The watch cannot go on as it was set. */
   | { ok: false; state: "ended"; reason: LinkedWatchEnd; code: string; message: string };
+
+/** Local authority found lost just before a linked watch's page would have been sent (#1900): nothing was sent. */
+class LinkedWatchWithheld extends Error {
+  constructor(
+    readonly reason: LinkedWatchEnd,
+    readonly code: string,
+  ) {
+    super("the linked watch's read was withheld; nothing was sent");
+  }
+}
 
 /** The coordinator's read a watch on a linked daemon polls (#1900): a run's public events. */
 const LINKED_WATCH_TOOL = "get_events";
@@ -1175,12 +1200,19 @@ export class CoordinatorGateway {
    * (`LinkedDaemons.session`, which checks the binding again before each call), never a probe. Before
    * anything is sent: the owner's credential holds `coordinator.use` and may read runs (narrowed), the
    * thread's owner enrolled the link (or offered the relay), and the thread approved the daemon
-   * (`grant`); on the connection: the store is the approved one. Then the run's public events after
-   * `after`, in order, kept as ids only. After the read, the owner's grant and the link are asked
-   * again with no await before the answer. Never throws.
+   * (`approved`); on the connection: the store is the approved one. Then the run's public events after
+   * `after`, in order, kept as ids only.
    *
-   * `unreachable`: no answer now (the watch waits and says so). `ended`: the watch cannot go on as it
-   * was set (`authority`, `unreadable`, `link-changed`, `relay-ended`): fail closed.
+   * The local authority is asked again before each page is sent, synchronously and with nothing
+   * awaited between that and the send (the session's `beforeSend`): the owner's credential and grant,
+   * the link's ownership, and the thread's approval as `approval` says it is now (the poll's own, so a
+   * watch ended or a thread closed meanwhile withdraws it). Once any of them is lost no further page
+   * is sent, even on a connection that still answers, and the read ends for it. After the read, the
+   * owner's grant and the link are asked again with no await before the answer. Never throws.
+   *
+   * `unreachable`: no answer now (the watch waits and says so). `incomplete`: the log kept moving under
+   * the pages; what was read in order before then, and nothing inferred. `ended`: the watch cannot go
+   * on as it was set (`authority`, `unreadable`, `link-changed`, `relay-ended`): fail closed.
    */
   async linkedWatchRead(
     actor: MutationActor,
@@ -1189,6 +1221,7 @@ export class CoordinatorGateway {
     runId: string,
     after: number,
     approved: CoordinatorDaemonGrant | undefined,
+    approval: () => CoordinatorDaemonGrant | undefined = () => approved,
   ): Promise<LinkedWatchRead> {
     const ended = (reason: LinkedWatchEnd, code: string, message: string): LinkedWatchRead => ({
       ok: false,
@@ -1213,6 +1246,31 @@ export class CoordinatorGateway {
     if (!approved || approved.daemon !== daemon)
       return ended("link-changed", "NOT_APPROVED", `this thread has no approval to use ${daemon}`);
     const tool = CoordinatorGateway.routable(LINKED_WATCH_TOOL)!;
+    /** The local authority for the next page, as it stands now: synchronous, sends nothing, never throws. */
+    const local = (): LinkedWatchWithheld | undefined => {
+      const why = this.linkedWatchRefusal(actor, daemon, owner, grant);
+      if (why) return new LinkedWatchWithheld(why, why === "authority" ? "AUTH_INVALID" : "LINKED_DAEMON_REFUSED");
+      let now: CoordinatorDaemonGrant | undefined;
+      try {
+        now = approval();
+      } catch {
+        now = undefined;
+      }
+      if (
+        !now ||
+        now.actionId !== approved.actionId ||
+        now.daemon !== daemon ||
+        !sameTarget(now.target, approved.target)
+      )
+        return new LinkedWatchWithheld("link-changed", "NOT_APPROVED");
+      return undefined;
+    };
+    const withheld = (lost: LinkedWatchWithheld): LinkedWatchRead =>
+      ended(
+        lost.reason,
+        lost.code,
+        `the owner's authority, the link to ${daemon} or the thread's approval changed while it was read; nothing more was sent`,
+      );
     let read: LinkedWatchRead;
     try {
       read = await this.options.linked!.session(daemon, owner, async (session): Promise<LinkedWatchRead> => {
@@ -1225,13 +1283,29 @@ export class CoordinatorGateway {
         let cursor: string | undefined;
         let restarts = 0;
         for (let pages = 0; ;) {
-          const raw = await session.call(tool.method, {
-            target: session.target,
-            collection: tool.collection,
-            runId,
-            limit: OPERATOR_MAX_PAGE_SIZE,
-            ...(cursor !== undefined ? { cursor } : {}),
-          });
+          // The local authority before this page: asked here, and again just before it is sent.
+          const lost = local();
+          if (lost) return withheld(lost);
+          let raw: unknown;
+          try {
+            raw = await session.call(
+              tool.method,
+              {
+                target: session.target,
+                collection: tool.collection,
+                runId,
+                limit: OPERATOR_MAX_PAGE_SIZE,
+                ...(cursor !== undefined ? { cursor } : {}),
+              },
+              () => {
+                const gone = local();
+                if (gone) throw gone;
+              },
+            );
+          } catch (error) {
+            if (error instanceof LinkedWatchWithheld) return withheld(error);
+            throw error;
+          }
           const page = tool.output.safeParse(raw);
           if (!page.success) return ended("unreadable", "PROTOCOL_MESSAGE", `${daemon} returned an invalid page`);
           const result = page.data as LinkedEventsPage;
@@ -1239,7 +1313,17 @@ export class CoordinatorGateway {
             return ended("link-changed", "TARGET_CHANGED", `${daemon} answered for another store than it discovered`);
           if (result.restartRequired) {
             // The log moved while it was paged: read it again from the start; what was read stays read.
-            if (++restarts > 3) break;
+            // Past the budget the read stops short, said so: never a completed scan or a recovery.
+            if (++restarts > LINKED_WATCH_RESTARTS_MAX)
+              return {
+                ok: false,
+                state: "incomplete",
+                code: "RETRY_CONFLICT",
+                target: session.target,
+                events,
+                lastSeq: last,
+                grant: grant!,
+              };
             cursor = undefined;
             continue;
           }
@@ -1264,6 +1348,7 @@ export class CoordinatorGateway {
         return { ok: true, target: session.target, events, lastSeq: last, grant: grant! };
       });
     } catch (error) {
+      if (error instanceof LinkedWatchWithheld) return withheld(error);
       if (error instanceof LinkedSessionFailure) {
         if (error.reason === "unreachable")
           return {
@@ -1289,7 +1374,7 @@ export class CoordinatorGateway {
       }
       return ended("unreadable", errorCode(error), `Orrery could not read run ${runId} on ${daemon}`);
     }
-    if (!read.ok) return read;
+    if (!read.ok && read.state !== "incomplete") return read;
     // The owner and the link as they stand now, with no await before the answer.
     const after_ = this.linkedWatchRefusal(actor, daemon, owner, read.grant);
     if (after_)
@@ -1333,8 +1418,18 @@ export class CoordinatorGateway {
         );
       return this.proposeFirstUse(actor, COORDINATOR_WATCH_TOOL, daemon, asked, owner!);
     }
-    const read = await this.linkedWatchRead(actor, owner!, daemon, runId, -1, approved);
+    const read = await this.linkedWatchRead(actor, owner!, daemon, runId, -1, approved, () =>
+      scope.daemonGrant?.(daemon),
+    );
     if (read.ok) return read;
+    // A watch starts from a complete read only: its cursor is the log's end, never a guess at it.
+    if (read.state === "incomplete")
+      return {
+        outcome: "error",
+        code: read.code,
+        message: `run ${runId}'s log on ${daemon} kept moving while it was read; no watch was set. Try again.`,
+        refs: [],
+      };
     if (read.state === "unreachable")
       return CoordinatorGateway.unreachable(
         new LinkedSessionFailure(

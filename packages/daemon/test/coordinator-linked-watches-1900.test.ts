@@ -47,7 +47,7 @@ import {
   linkReceipt,
   type CoordinatorLinkedRoutes,
 } from "../src/coordinator/gateway.js";
-import { LinkedSessionFailure, type LinkedDaemonSession } from "../src/coordinator/linked-daemons.js";
+import { LinkedDaemons, LinkedSessionFailure, type LinkedDaemonSession } from "../src/coordinator/linked-daemons.js";
 import { watchToolViews } from "../src/coordinator/watches.js";
 import { fixture } from "./fixture.js";
 
@@ -321,6 +321,47 @@ async function setup(
 
 const finish = { type: "run.completed", runId: "run-gate", payload: { outcome: "success" } } as const;
 
+/**
+ * Every events page a linked watch asks for on `box` goes through `page`, on the real verified
+ * session: `forward` sends it (with the gateway's own `beforeSend`), or `page` answers it itself. Each
+ * session opened is stamped in `sessions`.
+ */
+function intercept(
+  page: (
+    params: { cursor?: string; collection?: string },
+    forward: () => Promise<Record<string, unknown>>,
+    beforeSend: (() => void) | undefined,
+  ) => Promise<unknown>,
+) {
+  const sessions: number[] = [];
+  // Called with each instance as `this`, below.
+  // eslint-disable-next-line @typescript-eslint/unbound-method
+  const original = LinkedDaemons.prototype.session;
+  const spy = vi.spyOn(LinkedDaemons.prototype, "session").mockImplementation(function <T>(
+    this: LinkedDaemons,
+    id: string,
+    owner: string,
+    use: (session: LinkedDaemonSession) => Promise<T>,
+  ): Promise<T> {
+    sessions.push(Date.now());
+    return original.call(this, id, owner, (session: LinkedDaemonSession) =>
+      use({
+        ...session,
+        call: (method, params, beforeSend) =>
+          (params as { collection?: string }).collection === "events"
+            ? page(
+                params as { cursor?: string },
+                async () => (await session.call(method, params, beforeSend)) as Record<string, unknown>,
+                beforeSend,
+              )
+            : session.call(method, params, beforeSend),
+      }),
+    ) as Promise<T>;
+  });
+  closers.push(() => spy.mockRestore());
+  return { sessions };
+}
+
 describe("watches on a linked daemon (#1900)", () => {
   it("fires once when the linked run finishes, and never for this daemon's run of the same id", async () => {
     const s = await setup();
@@ -474,6 +515,121 @@ describe("watches on a linked daemon (#1900)", () => {
     expect(thread.watches[watchId]!.fires[0]).toMatchObject({ turnId: turn!.id, withheld: "authority" });
   });
 
+  it("sends no further page once the link stops being the owner's between two pages", async () => {
+    const s = await setup();
+    const watchId = await s.armed();
+    const seen = { flipped: false, after: 0 };
+    intercept(async (params, forward, beforeSend) => {
+      if (params.cursor === "next") {
+        // Only reached if a page were asked for after the link changed.
+        seen.after++;
+        beforeSend?.();
+        return {
+          target: s.r.identity,
+          items: [],
+          asOf: new Date().toISOString(),
+          revision: "r",
+          truncated: false,
+          restartRequired: false,
+        };
+      }
+      const answer = await forward();
+      if (seen.flipped) return answer;
+      seen.flipped = true;
+      // The first page is answered; the link becomes another person's before the next is asked for.
+      const record = JSON.parse(readFileSync(s.file, "utf8")) as Record<string, unknown>;
+      writeFileSync(s.file, JSON.stringify({ ...record, enrolledBy: "intruder" }));
+      return { ...answer, nextCursor: "next", truncated: true };
+    });
+    await vi.waitFor(
+      async () =>
+        expect((await s.journaled()).watches[watchId]).toMatchObject({ status: "ended", endReason: "authority" }),
+      { timeout: 5000 },
+    );
+    expect(seen).toEqual({ flipped: true, after: 0 });
+    expect((await s.journaled()).watches[watchId]!.fires).toEqual([]);
+  });
+
+  it("sends no further page once the thread closes between two pages", async () => {
+    const s = await setup();
+    const watchId = await s.armed();
+    const seen = { closed: false, after: 0 };
+    intercept(async (params, forward, beforeSend) => {
+      if (params.cursor === "next") {
+        seen.after++;
+        beforeSend?.();
+        return {
+          target: s.r.identity,
+          items: [],
+          asOf: new Date().toISOString(),
+          revision: "r",
+          truncated: false,
+          restartRequired: false,
+        };
+      }
+      const answer = await forward();
+      if (seen.closed) return answer;
+      seen.closed = true;
+      // The person closes the thread while the poll's connection still answers.
+      expect((await s.call("coordinator.threads.close", { threadId: s.threadId })).ok).toBe(true);
+      return { ...answer, nextCursor: "next", truncated: true };
+    });
+    await vi.waitFor(async () => expect((await s.journaled()).status).toBe("closed"), { timeout: 5000 });
+    await sleep(6 * POLL_MS);
+    expect(seen).toEqual({ closed: true, after: 0 });
+    expect((await s.journaled()).watches[watchId]!.fires).toEqual([]);
+  });
+
+  it("treats a read the log kept moving under as no recovery, backs off, and fires once when it reads through", async () => {
+    const s = await setup();
+    const watchId = await s.armed();
+    await vi.waitFor(async () => expect(s.r.state.opened).toBeGreaterThan(0));
+    s.r.state.reachable = false;
+    await vi.waitFor(
+      async () => expect((await s.journaled()).watches[watchId]!.link).toMatchObject({ state: "unreachable" }),
+      { timeout: 5000 },
+    );
+    // The daemon answers again, but every page says the log moved: the read never completes.
+    const churn = { on: true, pages: 0 };
+    const { sessions } = intercept(async (_params, forward, beforeSend) => {
+      if (!churn.on) return forward();
+      churn.pages++;
+      beforeSend?.();
+      return {
+        target: s.r.identity,
+        items: [],
+        asOf: new Date().toISOString(),
+        revision: "r",
+        truncated: false,
+        restartRequired: true,
+      };
+    });
+    await s.r.append(finish);
+    s.r.state.reachable = true;
+    await vi.waitFor(() => expect(sessions.length).toBeGreaterThanOrEqual(3), { timeout: 10_000 });
+    // No recovery recorded, nothing inferred from the run, and the watch goes on.
+    const watch = (await s.journaled()).watches[watchId]!;
+    expect(watch).toMatchObject({ status: "active", fires: [], link: { state: "unreachable" } });
+    expect((await s.events("watch.link")).map((e) => (e.payload as { state: string }).state)).toEqual(["unreachable"]);
+    expect(await s.watchTurns()).toEqual([]);
+    // Each poll stopped after the restart budget, and the backoff kept growing rather than resetting.
+    expect(churn.pages % 4).toBe(0);
+    expect(sessions[2]! - sessions[1]!).toBeGreaterThanOrEqual(4 * POLL_MS);
+
+    // The log holds still: the run is read on from the watch's cursor, recovery is recorded, and the finish fires once.
+    s.script([{ say: "Woken." }]);
+    churn.on = false;
+    await s.woken(1);
+    const done = (await s.journaled()).watches[watchId]!;
+    expect(done).toMatchObject({ status: "ended", endReason: "run-finished", link: { state: "reachable" } });
+    expect(done.fires).toHaveLength(1);
+    expect((await s.events("watch.link")).map((e) => (e.payload as { state: string }).state)).toEqual([
+      "unreachable",
+      "reachable",
+    ]);
+    expect(await s.events("watch.fired")).toHaveLength(1);
+  });
+
   it("refuses a watch through another person's link, with no card and nothing sent", async () => {
     const s = await setup({ as: "intruder" });
     const [answer] = await s.turn([
@@ -624,6 +780,194 @@ describe("the gateway's linked watch reads (#1900)", () => {
       state: "ended",
       reason: "link-changed",
     });
+  });
+
+  /**
+   * A paged stand-in: `pages(n)` answers the n-th page asked (from 0) and `held(n)`, when given, is
+   * awaited inside the session's call before its `beforeSend` (as the real session awaits its binding
+   * check). `sent` counts the pages that reached the wire; `asked` every call made.
+   */
+  function pager(options: {
+    pages: (n: number, cursor: string | undefined) => Record<string, unknown>;
+    held?: (n: number) => Promise<void>;
+    grant?: { key: string };
+    enrolledBy?: { who: string };
+  }) {
+    const counts = { asked: 0, sent: 0 };
+    const grant = options.grant ?? { key: "grant-1" };
+    const enrolled = options.enrolledBy ?? { who: "laptop" };
+    const linked: CoordinatorLinkedRoutes = {
+      ids: () => ["box"],
+      enrolledBy: () => enrolled.who,
+      session: async (id, _owner, use) =>
+        use({
+          id,
+          name: "Build box",
+          target: THERE,
+          methods: [EVENTS.method],
+          discovery: { operations: [EVENTS.method] } as unknown as OperatorDiscovery,
+          tools: [EVENTS.name],
+          call: async (_method, params, beforeSend) => {
+            const n = counts.asked++;
+            await options.held?.(n);
+            beforeSend?.();
+            counts.sent++;
+            return {
+              target: THERE,
+              asOf: new Date().toISOString(),
+              revision: "r1",
+              truncated: false,
+              restartRequired: false,
+              items: [],
+              ...options.pages(counts.sent - 1, (params as { cursor?: string }).cursor),
+            };
+          },
+        }),
+    };
+    const gateway = new CoordinatorGateway({
+      invoke: async () => {
+        throw new Error("a linked watch reads nothing here");
+      },
+      current: () => true,
+      approvals: () => ({ read: "allow" }),
+      ownerInForce: () => true,
+      watches: () => true,
+      grantKey: () => grant.key,
+      linked,
+    });
+    return { gateway, counts, grant, enrolled };
+  }
+  const row = (seq: number, kind = "step.started") => ({ id: `e${seq}`, kind, runId: "run-x", seq });
+
+  it("asks the owner's grant, the link's ownership and the thread's approval before each page, and sends no page once one is lost", async () => {
+    const approved = { actionId: "act_1", daemon: "box", target: THERE };
+    const twoPages = (n: number) =>
+      n === 0 ? { items: [row(1)], nextCursor: "c1", truncated: true } : { items: [row(2)] };
+
+    // Unchanged throughout: both pages are read.
+    const kept = pager({ pages: twoPages });
+    expect(await kept.gateway.linkedWatchRead(OWNER, "laptop", "box", "run-x", -1, approved)).toMatchObject({
+      ok: true,
+      lastSeq: 2,
+    });
+    expect(kept.counts.sent).toBe(2);
+
+    // The owner's grant changes after the first page: the second is never sent, on a connection that still answers.
+    const regranted = pager({
+      pages: (n) => {
+        if (n === 0) regranted.grant.key = "grant-2";
+        return twoPages(n);
+      },
+    });
+    expect(await regranted.gateway.linkedWatchRead(OWNER, "laptop", "box", "run-x", -1, approved)).toMatchObject({
+      ok: false,
+      state: "ended",
+      reason: "authority",
+    });
+    expect(regranted.counts).toEqual({ asked: 1, sent: 1 });
+
+    // The link becomes another person's after the first page.
+    const taken = pager({
+      pages: (n) => {
+        if (n === 0) taken.enrolled.who = "intruder";
+        return twoPages(n);
+      },
+    });
+    expect(await taken.gateway.linkedWatchRead(OWNER, "laptop", "box", "run-x", -1, approved)).toMatchObject({
+      state: "ended",
+      reason: "authority",
+    });
+    expect(taken.counts.sent).toBe(1);
+
+    // The thread's approval is withdrawn after the first page (the poll was dropped: its watch ended).
+    let approvedNow: typeof approved | undefined = approved;
+    const withdrawn = pager({
+      pages: (n) => {
+        if (n === 0) approvedNow = undefined;
+        return twoPages(n);
+      },
+    });
+    expect(
+      await withdrawn.gateway.linkedWatchRead(OWNER, "laptop", "box", "run-x", -1, approved, () => approvedNow),
+    ).toMatchObject({ state: "ended", reason: "link-changed", code: "NOT_APPROVED" });
+    expect(withdrawn.counts.sent).toBe(1);
+  });
+
+  it("withholds a page whose owner lost the grant while the session checked its binding, with nothing sent", async () => {
+    const approved = { actionId: "act_1", daemon: "box", target: THERE };
+    const revoked = pager({
+      pages: () => ({ items: [row(1)], nextCursor: "c1", truncated: true }),
+      // The second page's binding check is awaited; the owner's grant changes meanwhile.
+      held: async (n) => {
+        if (n === 1) {
+          await sleep(1);
+          revoked.grant.key = "grant-2";
+        }
+      },
+    });
+    expect(await revoked.gateway.linkedWatchRead(OWNER, "laptop", "box", "run-x", -1, approved)).toMatchObject({
+      ok: false,
+      state: "ended",
+      reason: "authority",
+    });
+    // The second page was asked for, but never reached the wire.
+    expect(revoked.counts).toEqual({ asked: 2, sent: 1 });
+  });
+
+  it("says a read the log kept moving under is incomplete, keeps what it read in order, and reads on from there", async () => {
+    const approved = { actionId: "act_1", daemon: "box", target: THERE };
+    const churn = { on: true };
+    const moving = pager({
+      pages: (n, cursor) => {
+        if (n === 0) return { items: [row(1), row(2)], nextCursor: "c1", truncated: true };
+        if (churn.on) return { restartRequired: true };
+        // Read again from the start: what was read before is skipped by sequence number.
+        return cursor === undefined
+          ? { items: [row(1), row(2)], nextCursor: "c2", truncated: true }
+          : { items: [row(3, "run.completed")] };
+      },
+    });
+    const first = await moving.gateway.linkedWatchRead(OWNER, "laptop", "box", "run-x", -1, approved);
+    expect(first).toEqual({
+      ok: false,
+      state: "incomplete",
+      code: "RETRY_CONFLICT",
+      target: THERE,
+      events: [
+        { seq: 1, type: "step.started" },
+        { seq: 2, type: "step.started" },
+      ],
+      lastSeq: 2,
+      grant: "grant-1",
+    });
+    // The first page, then the restart budget (three), then one more restart: stop.
+    expect(moving.counts.sent).toBe(1 + 3 + 1);
+    // Again from the cursor it kept, still moving: nothing new, and the cursor stays.
+    const again = await moving.gateway.linkedWatchRead(OWNER, "laptop", "box", "run-x", 2, approved);
+    expect(again).toMatchObject({ ok: false, state: "incomplete", events: [], lastSeq: 2 });
+    // Once the log holds still the read completes from the cursor kept.
+    churn.on = false;
+    expect(await moving.gateway.linkedWatchRead(OWNER, "laptop", "box", "run-x", 2, approved)).toMatchObject({
+      ok: true,
+      events: [{ seq: 3, type: "run.completed" }],
+      lastSeq: 3,
+    });
+  });
+
+  it("sets no watch from an incomplete first read", async () => {
+    const moving = pager({
+      pages: (n) => (n === 0 ? { items: [row(1)], nextCursor: "c1", truncated: true } : { restartRequired: true }),
+    });
+    const approved = { actionId: "act_1", daemon: "box", target: THERE };
+    const started = await moving.gateway.linkedWatchStart(
+      OWNER,
+      "box",
+      "run-x",
+      { daemon: "box", runId: "run-x", until: ["finished"] },
+      { threadId: "thr_1", owner: "laptop", draftGrant: () => undefined, daemonGrant: () => approved },
+    );
+    expect(started).toMatchObject({ outcome: "error", code: "RETRY_CONFLICT" });
+    expect((started as { message: string }).message).toContain("no watch was set");
   });
 
   it("offers watch_run a daemon only with linked daemons, and keeps it off the public tools", () => {
