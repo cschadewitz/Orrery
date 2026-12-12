@@ -177,6 +177,18 @@ export interface TrustedCommandGrant {
    * argv). Anything but `true`, or a throw, refuses the command.
    */
   confirm(): Promise<boolean>;
+  /**
+   * Trusted engine code only (#2150): once the command is allowed, run it with this in place of
+   * the session's own executor (Codex's `command/exec`), so it runs where that code bound its
+   * inputs. The decision is the same: the policy, a deny rule and `confirm` come first, and a
+   * command that is not allowed is not run. It resolves once the command and everything it
+   * started have ended; a stop rejects `CANCELLED` with `cancel` in its details.
+   */
+  readonly run?: (options: { signal?: AbortSignal; timeoutMs?: number }) => Promise<{
+    exitCode: number;
+    stdout: string;
+    stderr: string;
+  }>;
 }
 
 /**
