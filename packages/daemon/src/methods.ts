@@ -157,9 +157,13 @@ import {
   COORDINATOR_TOOLS_CALL_METHOD,
   COORDINATOR_ACTIONS_DECIDE_METHOD,
   COORDINATOR_ACTIONS_LIST_METHOD,
+  COORDINATOR_MANDATES_LIST_METHOD,
+  COORDINATOR_MANDATES_REVOKE_METHOD,
   COORDINATOR_TOOLS_LIST_METHOD,
   CoordinatorActionsDecideParamsSchema,
   CoordinatorActionsListParamsSchema,
+  CoordinatorMandatesListParamsSchema,
+  CoordinatorMandatesRevokeParamsSchema,
   CoordinatorCancelTurnParamsSchema,
   CoordinatorSendParamsSchema,
   CoordinatorStopParamsSchema,
@@ -1343,6 +1347,11 @@ export function methodsFor(ctx: MethodContext): MethodTable {
       handle: (p: z.infer<typeof CoordinatorActionsListParamsSchema>, call) =>
         coordinator.actionsList(p, call.mutationActor),
     };
+    table[COORDINATOR_MANDATES_LIST_METHOD] = {
+      params: CoordinatorMandatesListParamsSchema,
+      handle: (p: z.infer<typeof CoordinatorMandatesListParamsSchema>, call) =>
+        coordinator.mandatesList(p, call.mutationActor),
+    };
     if (ctx.control) {
       table[COORDINATOR_THREADS_OPEN_METHOD] = {
         params: CoordinatorThreadsOpenParamsSchema,
@@ -1376,6 +1385,11 @@ export function methodsFor(ctx: MethodContext): MethodTable {
         params: CoordinatorActionsDecideParamsSchema,
         handle: (p: z.infer<typeof CoordinatorActionsDecideParamsSchema>, call) =>
           coordinator.actionsDecide(p, call.mutationActor),
+      };
+      table[COORDINATOR_MANDATES_REVOKE_METHOD] = {
+        params: CoordinatorMandatesRevokeParamsSchema,
+        handle: (p: z.infer<typeof CoordinatorMandatesRevokeParamsSchema>, call) =>
+          coordinator.mandatesRevoke(p, call.mutationActor),
       };
     }
   }

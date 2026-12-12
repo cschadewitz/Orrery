@@ -51,7 +51,8 @@ current handshake version. See [release history](../../CHANGELOG.md).
 | 2.85 | the coordinator's action gate, behind the `coordinator` flag: `coordinator.actions.list` and `coordinator.actions.decide` under `coordinator.use` (deciding also needs the action's own method permission), a coordinator tool that changes anything answering `waiting` with an `actionId`, and the optional `via: { coordinator, action }` on a verified actor and on `RunSummaryView.startedBy` and `cancelledBy` (#1885) |
 | 2.86 | the coordinator's messaging, behind the `coordinator` flag: `operator.liveSession` and `operator.controlSession` over the live session methods, `delivery` on the `runs.controlSession` result, `route` on `agent.session.controlled`, and the `get_agent_session`, `message_agent` and `set_session_control` tools (#1887) |
 | 2.87 | the coordinator's run tools and admit field, behind the `coordinator` flag: `start_workflow`, `submit_request`, `cancel_run`, `continue_run`, the reconcile tools and the coordinator-only `resume_run` (over `runs.resume`) as approved actions; an optional `coordinator: { workspaceId, threadId, actionId }` on `runs.admit`, listed as `coordinator` in `hello.admitFields`; recorded on `run.created` and `RunSummaryView.coordinator` with the daemon's `attribution` (`verified` for its own coordinator's approved action, from `via`, or `caller-reported` for a `runs.admit` caller's statement). The public `operator.admitRun` and `operator.submitRequest` commands (and the MCP tools over them) do not take it (#1893) |
-| 2.91 | the daemon dashboard's read contract, behind the `daemon-dashboard` flag: the packet envelope and section states (`dashboard.ts`), `dashboard.session` and `dashboard.overview` (#2004). The first of the dashboard block, 2.91–2.98 (#2002): numbered 2.150–2.158 on its feature branch and renumbered when it landed (#2020), above 2.87 and the coordinator's reserved 2.88–2.90 |
+| 2.88 | mandates, behind the `coordinator` flag: `coordinator.mandates.list` and `coordinator.mandates.revoke` under `coordinator.use`; the coordinator-only `request_mandate` tool (always a card, `kind: "mandate"` on its action, approvable `narrow`ed, refusal reason `not-narrower`); the optional `mandates` on a thread summary, `mandateId` on a tool call's answer and `mandate` on `via` (verified actor, run views, audit). A covered call is decided by the mandate and made at once as its approver, rechecked at execution against the approver's current credential and the mandate's state; uncovered, expired, used-up, revoked or excluded calls are ordinary cards. Never publishing, answers, revisions, continuations, drafts or a linked daemon (#1894) |
+| 2.91 | the daemon dashboard's read contract, behind the `daemon-dashboard` flag: the packet envelope and section states (`dashboard.ts`), `dashboard.session` and `dashboard.overview` (#2004). The first of the dashboard block, 2.91–2.98 (#2002): numbered 2.150–2.158 on its feature branch and renumbered when it landed (#2020), above the coordinator's block 2.83–2.90 (2.89 and 2.90 still reserved then) |
 | 2.92 | the dashboard's row reads, behind the same flag: `dashboard.runs`, `dashboard.run`, `dashboard.attention` and `dashboard.agents`, the `RATE_LIMITED` refusal, and packet schema minor 1 (#2005) |
 | 2.93 | the dashboard's invalidations, behind the same flag: `dashboard.watch` on the socket, the `dashboard.invalidated` notification and the `WATCH_LIMITED` refusal (#2007) |
 | 2.94 | enrollment purposes on the remotes methods, behind the same flag: `purpose` (`delegation` or `dashboard`) and `expiresAt` on `remotes.enroll`, and a `purposes` record on `remotes.list` rows with each other purpose's enrollment state: credential id and expiry, never a token (#2011). No new method. Also the workspace proof, `POST /link/proof`: an uncredentialed request answered with a keyed value, so a daemon sends a credential it holds on another daemon only to the workspace that issued it |
@@ -61,7 +62,7 @@ current handshake version. See [release history](../../CHANGELOG.md).
 | 2.98 | approve-in-app sign-in, behind the same flag: `dashboard.signin.pending` (`config.read`), `dashboard.signin.deny` (`config.write`, audited) and `dashboard.signin.approve` (`permissions.grant` and `config.write`, every grant it issues and an unrestricted scope, rechecked inside the issuing transaction, under the credentials lock; audited), and the browser's `POST /dashboard/api/signin` and `/dashboard/api/signin/wait` routes. A browser shows a short code; the owner approves it, and the daemon issues a read-only credential bound to that browser's session, never sending a token anywhere. Absent on `--read-only`; not a browser session's. A client reads `hello.methods`, not the minor (#2018) |
 
 **A minor is not always an order.** 2.83 was numbered while 2.78–2.82 were held for another
-workstream, so a daemon at 2.83 does not by that alone have what those minors add (2.78–2.81 landed after it; ask `hello.admitFields` or `hello.methods`). Likewise the dashboard block (2.91–2.98) landed while 2.88–2.90 were still held for the coordinator, so a daemon at 2.91 or above does not by that alone have them. The 2.30–2.41 block was numbered on a branch held apart
+workstream, so a daemon at 2.83 does not by that alone have what those minors add (2.78–2.81 landed after it; ask `hello.admitFields` or `hello.methods`). Likewise the dashboard block (2.91–2.98) landed while 2.89–2.90 were still held for the coordinator, so a daemon at 2.91 or above does not by that alone have them. The 2.30–2.41 block was numbered on a branch held apart
 from main, which went on to 2.74 without it. A daemon at 2.42–2.74 is main from before the
 landing and has none of that block; a client that gates a block feature on the version asks
 for 2.75.
@@ -489,7 +490,7 @@ compatibility window is open. `PREVIOUS_PROTOCOL` is `undefined` for 2.x, so tod
 current major is served; 3.0 is the first major meant to ship with a window
 ([Updating](../../docs/UPDATING.md#protocol-compatibility-window)). Otherwise the daemon
 refuses with `NOT_SUPPORTED`, a message such as `client speaks protocol 1.10, daemon speaks
-2.87`, and `details: { client, fallback?, daemon, previous? }`, each `{ major, minor }`. It
+2.88`, and `details: { client, fallback?, daemon, previous? }`, each `{ major, minor }`. It
 never answers `PROTOCOL_VERSION`, which is a client-side code (see [Transport](#transport)).
 
 **`methods` is the check that matters, not `capabilities`.** `orrery serve --read-only` leaves
@@ -1217,6 +1218,33 @@ workspace is refused. A caller never sends `attribution`: the statement has only
 `threadId` and `actionId`, and one that carries more is refused. A client shows a `caller-reported`
 record as that caller's unverified report, never as a run started through the coordinator. With the
 flag off a daemon does not list it and refuses it. `requests.submit` never takes it.
+
+**Mandates (2.88, #1894).** A mandate is one approved card that covers a bounded, named series of
+actions: the agent asks with the coordinator-only `request_mandate` tool (`summary`, `tools`,
+`workflows`, `runs`, `maxActions`, `expiresInMinutes`), which is always an ordinary action card
+(`kind: "mandate"`). Only `start_workflow` and `submit_request` (on the exact workflow ids named),
+and `cancel_run`, `resume_run`, `message_agent` and `set_session_control` (on the exact run ids
+named, and the runs the mandate's own admissions started) can be covered; never
+`publish_workflow_draft`, `respond_to_approval`, `revise_input`, `continue_run`, a draft tool,
+another `request_mandate`, or a linked daemon (a mandate names none). Names are exact, never
+patterns. A request over `coordinator.mandates` (`maxActions`, `maxHours`; `maxActions: 0` turns
+mandates off) is refused. The owner approves it with `coordinator.actions.decide`, optionally
+`narrow: { maxActions?, expiresInMinutes? }` (each at most what was asked, else `not-narrower`); the
+daemon grants it as theirs, bound to the credential they approved with, after checking again that
+they may approve every tool it names. Afterwards each call that changes something is proposed as
+before and then checked, under the thread's action lock, against the active mandates (active,
+unexpired, a use left, a tool and an exact target it names, on this daemon) and against the
+approver's credential as it stands now (in force, still theirs, holding `coordinator.use` and the
+method's permission, with the tool's class still `ask`). A covered action is decided by the mandate
+(`mandateId`, `decidedBy` its approver; counted as a use in the same durable record) and made at once
+through the same path as an approved card, as the approver, with `via: { coordinator, action,
+mandate }` on the run's events, views and audit records; the tool call answers with the result and
+`mandateId`. Anything else is an ordinary card: a mandate fails closed. `coordinator.mandates.revoke`,
+`coordinator.stop` and closing the thread end mandates between calls, so a revocation takes effect
+at the next call. A thread summary carries its active mandates with `used` and `remaining`
+(`mandates`); `coordinator.mandates.list` reads every mandate with its `state` (`active`, `expired`,
+`exhausted`, `revoked`, `stopped`, `thread-closed`). A mandate is never a permission grant and never
+answers anything.
 
 ### `triggers.changed` — a feedback trigger moved
 

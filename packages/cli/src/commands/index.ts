@@ -33,9 +33,16 @@ import { admissionRetryOptions } from "./admission-retry.js";
 
 import { admissionsCommand } from "./admissions.js";
 import { revisionsCommand } from "./revisions.js";
-import { FileContinuationLocatorStore, JsonlCoordinatorJournal, workspaceIdentity } from "@orrery/store";
+import {
+  FileContinuationLocatorStore,
+  FileFeedbackBindingStore,
+  JsonlCoordinatorJournal,
+  jsonlIntakeJournal,
+  workspaceIdentity,
+} from "@orrery/store";
 import { daemonMemoryHome } from "../memory-home.js";
 import { startFeedbackTriggers } from "../feedback-pipeline.js";
+import { feedbackReads } from "../feedback-reads.js";
 import { workspaceProfileCheck } from "../feedback-profile.js";
 import {
   localSubmissionAuthority,
@@ -1387,8 +1394,21 @@ async function serveDaemon(ctx: CommandContext, installedPluginRelease?: Install
         })
       : undefined;
   if (revisionServices && app.retryClaims) revisionServices.register(app.retryClaims);
+  // Feedback triggers' reads (#1852, #2152; incubating flag `feedback-triggers`): over the stores the
+  // pipeline below writes, only where it runs. Reads only; the poller and pipeline fill in health
+  // and changes once they start.
+  const feedbackTriggerReads =
+    !readOnly && authDir && featureEnabled("feedback-triggers")
+      ? feedbackReads({
+          storeDir,
+          workspaceId,
+          bindings: FileFeedbackBindingStore.forConfigDir(app.configDir),
+          journal: jsonlIntakeJournal(storeDir, { logger: app.logger }),
+        })
+      : undefined;
   const daemon = await startDaemon({
     runtimeIdle: liveRuntime,
+    ...(feedbackTriggerReads ? { triggersSource: feedbackTriggerReads.source } : {}),
     // Secret reference metadata from the current configuration generation (#336).
     secretsSource: () => app.orchestrator.generations?.current.agents ?? app.agents,
     // Where the plain-language rule judge's setup stands (#701): the active generation's
@@ -1665,6 +1685,7 @@ async function serveDaemon(ctx: CommandContext, installedPluginRelease?: Install
           logger: app.logger,
           orchestrator: app.orchestrator,
           admissions: admissionRetries,
+          ...(feedbackTriggerReads ? { reads: feedbackTriggerReads } : {}),
           authorizer: new Authorizer({
             ownership: authDir.ownership,
             resolver: orchestratorResolver(app.orchestrator),

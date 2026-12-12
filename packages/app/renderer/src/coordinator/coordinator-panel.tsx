@@ -40,6 +40,7 @@ import { Button, ObjectId, StateView, Text, Time, counted, textClass } from "../
 import { MachineText } from "../ui/object-id.js";
 import {
   hostName,
+  mandatesLeft,
   threadName,
   transcript,
   type ToolRef,
@@ -277,6 +278,14 @@ function ThreadView({
                 closed
               </Text>
             )}
+            {mandatesLeft(thread.thread).map((m) => (
+              <Text key={m.id} style="caption" className="orrery-faint" data-mandate-id={m.id} title={m.summary}>
+                {"Mandate: "}
+                {m.left}
+                {", until "}
+                <Time at={new Date(m.expiresAt)} show="relative" />
+              </Text>
+            ))}
           </>
         )}
       </div>

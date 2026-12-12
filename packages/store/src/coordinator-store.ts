@@ -61,10 +61,19 @@ const APPEND_ATTEMPTS = 8;
 
 const PURGE_ONLY: ReadonlySet<string> = new Set<CoordinatorPurgeEventType>(["thread.redacted"]);
 
-/** The records `appendDurable` takes: the action gate's. */
+/** The records `appendDurable` takes: the action gate's, and a mandate's (#1894). */
 export type CoordinatorActionEventInput = Extract<
   CoordinatorEventInput,
-  { type: "action.proposed" | "action.decided" | "action.started" | "action.executed" }
+  {
+    type:
+      | "action.proposed"
+      | "action.decided"
+      | "action.started"
+      | "action.executed"
+      | "mandate.granted"
+      | "mandate.used"
+      | "mandate.ended";
+  }
 >;
 
 const ACTION_TYPES: ReadonlySet<string> = new Set([
@@ -76,9 +85,16 @@ const ACTION_TYPES: ReadonlySet<string> = new Set([
 
 /**
  * The durable key of an action record: the action id and the record's kind (for a decision, which
- * one: an approval and its later lapse are two records of one action). One record per key.
+ * one: an approval and its later lapse are two records of one action). One record per key. A
+ * mandate's records (#1894) are keyed by the mandate id and the kind, and a use by its action too.
  */
 export function coordinatorActionKey(event: { type: string; payload: unknown }): string | undefined {
+  if (event.type === "mandate.granted" || event.type === "mandate.ended" || event.type === "mandate.used") {
+    const payload = event.payload as { mandateId?: unknown; actionId?: unknown };
+    if (typeof payload?.mandateId !== "string") return undefined;
+    if (event.type !== "mandate.used") return `${payload.mandateId}/${event.type}`;
+    return typeof payload.actionId === "string" ? `${payload.mandateId}/${event.type}/${payload.actionId}` : undefined;
+  }
   if (!ACTION_TYPES.has(event.type)) return undefined;
   const payload = event.payload as { actionId?: unknown; decision?: unknown };
   if (typeof payload?.actionId !== "string") return undefined;

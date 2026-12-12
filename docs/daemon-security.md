@@ -156,7 +156,7 @@ entries naming the catalog MCP servers and skills its principal's runs may be gi
 | `secrets.read`       | Secret reference metadata (`secrets.list`, `secrets.check`), never a value. Workspace-wide. |
 | `memory.read`        | Project memory reads: `memory.list`, `memory.get`, `memory.digest`, `memory.changed` (#1395, #1397, #1403; incubating flag `project-memory`). Workspace-wide; given with the owner preset only while the flag is on, and stored in the record's separate `memoryPermissions` so a release from before it reads the file and grants no memory access. |
 | `memory.write`       | Project memory writes: `memory.add`, `memory.supersede`, `memory.pin`, `memory.unpin`, `memory.forget`, `memory.accept`, `memory.reject`, `memory.undo`, `memory.declinePin` (#1395, #1397, #1403, #1404; incubating). Workspace-wide; given with the owner preset only while the flag is on, and stored in the record's separate `memoryPermissions` so a release from before it reads the file and grants no memory access. |
-| `coordinator.use`    | The coordinator: `coordinator.threads.list`, `coordinator.threads.get`, `coordinator.threads.open`, `coordinator.threads.close`, `coordinator.send`, `coordinator.cancelTurn`, `coordinator.stop`, `coordinator.tools.list`, `coordinator.tools.call`, `coordinator.actions.list`, `coordinator.actions.decide`, `coordinator.changed`, `coordinator.update` (#1880, #1885; incubating flag `coordinator`). Only the caller's own threads, sessions, turns and mandates. Workspace-wide; given with the owner preset only while the flag is on, and stored in the record's separate `coordinatorPermissions` so a release from before it reads the file and grants no coordinator access. |
+| `coordinator.use`    | The coordinator: `coordinator.threads.list`, `coordinator.threads.get`, `coordinator.threads.open`, `coordinator.threads.close`, `coordinator.send`, `coordinator.cancelTurn`, `coordinator.stop`, `coordinator.tools.list`, `coordinator.tools.call`, `coordinator.actions.list`, `coordinator.actions.decide`, `coordinator.mandates.list`, `coordinator.mandates.revoke`, `coordinator.changed`, `coordinator.update` (#1880, #1885, #1894; incubating flag `coordinator`). Only the caller's own threads, sessions, turns and mandates. Workspace-wide; given with the owner preset only while the flag is on, and stored in the record's separate `coordinatorPermissions` so a release from before it reads the file and grants no coordinator access. |
 | `triggers.read`      | Feedback trigger reads: `triggers.list`, `triggers.get`, `triggers.changed`, and the intake journal's `intake.list` and `intake.get` (#1852; incubating flag `feedback-triggers`). Ids, logins for display, object ids, digests, counts and reason codes; never reviewer text (except `intake.get` with `payload`, which also needs `artifacts.read`), a token, a secret id or a command line. Workspace-wide; given with the owner preset only while the flag is on, and stored in the record's separate `triggerPermissions` so a release from before it reads the file and grants no trigger access. |
 | `triggers.manage`    | Feedback trigger mutations: `triggers.setEnabled` (#1852; incubating). Stored like `triggers.read`. |
 
@@ -427,11 +427,13 @@ that the two match. A method that is missing from the table is refused with
 | `coordinator.threads.close` | `coordinator.use` | flag on; absent on `--read-only`; the caller's own thread; idempotent (#1880) | mutation |
 | `coordinator.send` | `coordinator.use` | flag on; absent on `--read-only`; the caller's own open thread; the message is journaled as the person's (#1880) | mutation |
 | `coordinator.cancelTurn` | `coordinator.use` | flag on; absent on `--read-only`; the caller's own thread (#1880) | mutation |
-| `coordinator.stop` | `coordinator.use` | flag on; absent on `--read-only`; stops only the caller's own work: closes the live sessions of the caller's threads and cancels their running turns, and will end the mandates the caller granted (mandates arrive with #1894); another principal's are untouched and uncounted; threads stay readable (#1880, #1881) | mutation |
+| `coordinator.stop` | `coordinator.use` | flag on; absent on `--read-only`; stops only the caller's own work: closes the live sessions of the caller's threads and cancels their running turns, and ends the mandates the caller granted (#1894); another principal's are untouched and uncounted; threads stay readable (#1880, #1881) | mutation |
 | `coordinator.tools.list` | `coordinator.use` | flag on; the caller's own thread; the tools the gateway offers that thread (#1880) | — |
 | `coordinator.tools.call` | `coordinator.use` | flag on; absent on `--read-only`; the caller's own thread. Answered only for a coordinator session's own tool credential, never a person's: refused to every credential (`NOT_SUPPORTED`, `details.reason: "session-credential-required"`) until the stdio tool host's per-session token exists (#1855); the host session reaches the gateway in process (#1881). Writes wait on the action gate (#1885) | mutation |
 | `coordinator.actions.list` | `coordinator.use` | flag on; the caller's own threads only; each action with its exact arguments, which an approval binds by digest (#1885) | — |
 | `coordinator.actions.decide` | `coordinator.use` | flag on; absent on `--read-only`; the caller's own thread. Approving also needs the permission of the method the action calls (`runs.start`, `runs.control`, `inputs.answer`, `plan.write`), held by the deciding credential at the decision and again when the call is made; a caller without it is refused and nothing is recorded. The approval names the argument digest it approves. The call is made as the approver through the guarded table with `via` (#1885) | decision |
+| `coordinator.mandates.list` | `coordinator.use` | flag on; the caller's own threads only; each mandate with its scope, what is left of it and its state, never the credential it was granted with (#1894) | — |
+| `coordinator.mandates.revoke` | `coordinator.use` | flag on; absent on `--read-only`; the caller's own mandate; durable before it answers, and idempotent; it covers nothing from the next call on (#1894) | decision |
 | `triggers.list` | `triggers.read` | workspace-wide; only with the `feedback-triggers` flag on and a triggers source; a page of bindings with their state, source health, intake counts and lane counts; at most 256 KiB an answer; read from the stores alone, never writes (#1852) | — |
 | `triggers.get` | `triggers.read` | as `triggers.list`; one binding with a page of its lanes, recent batches, dispatch receipts and effects, every list capped and its omissions counted; never reviewer text, secret ids or command lines (#1852) | — |
 | `intake.list` | `triggers.read` | workspace-wide; only with the `feedback-triggers` flag on and an intake source; one binding's observations in journal order, paged by `observationSeq`; envelopes only, never the text or where it is kept; moves no consumer cursor (#1852) | — |
@@ -732,6 +734,20 @@ or make such an answer, reading the input's kind from this daemon's own record, 
 `message_agent` and `set_session_control` (#1887, side-effect class `message`) are such actions:
 their method, `operator.controlSession`, needs `runs.control` and `runs.read`, and each waits for
 the owner's decision like any other. `get_agent_session` is a read and is offered as one.
+
+A mandate (#1894) is the owner's bounded standing approval, asked for with the coordinator-only
+tool `request_mandate`, which is always an ordinary card and is never covered by a mandate. Approved
+(possibly narrowed, never widened), the daemon grants it as the approver, recording the credential
+they approved with. It names its tools (`start_workflow`, `submit_request`, `cancel_run`,
+`resume_run`, `message_agent`, `set_session_control`), the exact workflows and runs they may act on
+(and the runs its covered admissions start), a count and an expiry within `coordinator.mandates`. A
+later call it covers is decided by it and made at once, without a card, only if every check of an
+approved action passes again at the call: the mandate still active, unexpired and with a use left,
+the approver's credential still the one the mandate was granted with, still in force and still
+holding `coordinator.use` and the method's permission. Anything else is an ordinary card. The call's
+records carry `via.mandate` beside the thread and action. A mandate never covers a permission
+answer, `respond_to_approval`, `revise_input`, `continue_run`, `publish_workflow_draft` or a call
+to a linked daemon; revoking it, `coordinator.stop` and closing the thread end it.
 
 An answer through the coordinator (`respond_to_approval`, `revise_input`, both `ask-always`; #1889)
 carries only the person's own choice. At the proposal the gateway reads the input from this
@@ -1337,8 +1353,9 @@ session cookie.
 `transport` is `http` or `socket` for a call, `engine` for a decision the daemon makes for a run,
 and `coordinator` for a read the coordinator's gateway made on behalf of a thread's owner (#1881)
 or a call the daemon made as the approver of a coordinator action (#1885). Such a call's records
-(the operation and any denial) carry `via: { coordinator: <threadId>, action: <actionId> }`; the
-actor is the approver. The same `via` rides on the verified `actor` of the run events the call
+(the operation and any denial) carry `via: { coordinator: <threadId>, action: <actionId> }`, with
+`mandate: <mandateId>` when a mandate rather than a card decided it (#1894); the actor is the
+approver. The same `via` rides on the verified `actor` of the run events the call
 writes and on `RunSummaryView.startedBy` and `cancelledBy`. A decision on an action is audited as a
 `coordinator.actions.decide` decision, with the thread and action ids as its target.
 

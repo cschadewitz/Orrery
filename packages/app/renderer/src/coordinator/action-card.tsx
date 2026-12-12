@@ -28,12 +28,15 @@ import { diffText, gutterFor } from "../artifacts/diff.js";
 import type { CoordinatorReviewedPublish } from "@orrery/protocol";
 import {
   ARG_ROWS_MAX,
+  actionKindLabel,
   actionQuestion,
   cardRows,
+  mandateScope,
   mirroredInput,
   publishUnshown,
   reviewedPublish,
   type BoundCoordinatorAction,
+  type MandateScopeView,
 } from "./actions-model.js";
 import type { CardFocus } from "./use-card-focus.js";
 
@@ -59,6 +62,67 @@ export interface ActionCardProps {
   onOpenThread?: ((threadId: string) => void) | undefined;
   /** The list's focus keeper: where focus goes once this card leaves holding it. */
   focus?: CardFocus | undefined;
+}
+
+/**
+ * A mandate request's whole scope and limits (#1894): every tool, every workflow id, every run id,
+ * the most actions and how long it lasts, each a text node exactly as the arguments hold it. Never
+ * cut short: the schema bounds every list, and a request that does not fit it is not drawn here.
+ */
+function MandateScope({ scope }: { scope: MandateScopeView }): JSX.Element {
+  const value = `orrery-kv__value orrery-kv__value--line orrery-coord-action__value ${textClass("mono-body")}`;
+  const name = `orrery-kv__name ${textClass("mono-id")}`;
+  const list = (label: string, items: readonly string[], none: string) => (
+    <div className="orrery-kv__item" data-mandate-part={label}>
+      <dt className={name}>{label}</dt>
+      <dd className={value}>
+        {items.length === 0 ? (
+          <Text style="caption">{none}</Text>
+        ) : (
+          <ul className="orrery-coord-action__list" aria-label={label}>
+            {items.map((item) => (
+              <li key={item}>{item}</li>
+            ))}
+          </ul>
+        )}
+      </dd>
+    </div>
+  );
+  return (
+    <>
+      <dl className="orrery-kv orrery-coord-action__args" aria-label="What the mandate would cover, exactly">
+        <div className="orrery-kv__item" data-mandate-part="summary">
+          <dt className={name}>summary (the coordinator&apos;s words)</dt>
+          <dd className={value}>{scope.summary}</dd>
+        </div>
+        <div className="orrery-kv__item" data-mandate-part="tools">
+          <dt className={name}>tools</dt>
+          <dd className={value}>
+            <ul className="orrery-coord-action__list" aria-label="tools">
+              {scope.tools.map((t) => (
+                <li key={t.tool}>{`${t.tool} (${t.words})`}</li>
+              ))}
+            </ul>
+          </dd>
+        </div>
+        {list("workflows", scope.workflows, "none")}
+        {list("runs", scope.runs, "none named")}
+        <div className="orrery-kv__item" data-mandate-part="maxActions">
+          <dt className={name}>at most</dt>
+          <dd className={value}>{scope.maxActions === 1 ? "1 action" : `${scope.maxActions} actions`}</dd>
+        </div>
+        <div className="orrery-kv__item" data-mandate-part="expiresInMinutes">
+          <dt className={name}>for</dt>
+          <dd className={value}>{`${scope.duration} from approval`}</dd>
+        </div>
+      </dl>
+      {scope.runToolsOnStartedRuns.length > 0 && (
+        <Text style="caption" as="p" data-mandate-part="startedRuns">
+          {`It can also start workflows, so its run tools (${scope.runToolsOnStartedRuns.join(", ")}) can act on the runs its own starts create later. Those runs are not listed above, because they do not exist yet.`}
+        </Text>
+      )}
+    </>
+  );
 }
 
 export function ActionCard({
@@ -100,13 +164,17 @@ export function ActionCard({
   const shown = rows.slice(0, ARG_ROWS_MAX);
   const input = mirroredInput(action);
   const question = actionQuestion(action);
+  // A mandate request is a standing grant: its card draws all of it, or offers Deny only (#1894).
+  const mandate = action.kind === "mandate" && action.args !== undefined ? mandateScope(action.args) : undefined;
   const cannotApprove =
     cannotDecide ??
     (action.args === undefined
       ? "Proposed without its arguments: it cannot run. Deny it, or let it expire."
       : mismatch
         ? "The thread and the action list disagree about this action. Read it again before approving."
-        : publishUnshown(action));
+        : mandate !== undefined && !mandate.ok
+          ? mandate.reason
+          : publishUnshown(action));
   const decide = (decision: "approve" | "deny") => {
     focus?.deciding(id);
     onDecide(action, decision, note);
@@ -120,7 +188,7 @@ export function ActionCard({
         className="orrery-coord-action__card"
         eyebrow={
           <>
-            <span>Coordinator action</span>
+            <span>{actionKindLabel(action)}</span>
             <Time at={new Date(action.proposedAt)} show="relative" />
           </>
         }
@@ -143,6 +211,12 @@ export function ActionCard({
             {" · expires "}
             <Time at={new Date(action.expiresAt)} show="relative" />
           </div>
+          {action.kind === "mandate" && (
+            <Text style="caption" as="p">
+              Approving lets the coordinator make the calls listed below without asking again, on exactly the workflows
+              and runs listed, until its count or time runs out or you revoke it. It never answers a permission ask.
+            </Text>
+          )}
           {input !== undefined && (
             <div className="orrery-card__refs">
               <Text style="caption">Answers the input</Text>
@@ -165,6 +239,8 @@ export function ActionCard({
             <Text style="caption" as="p">
               The daemon has no arguments for this action.
             </Text>
+          ) : mandate?.ok ? (
+            <MandateScope scope={mandate.scope} />
           ) : (
             <dl className="orrery-kv orrery-coord-action__args" aria-label="What it would do, exactly">
               {shown.map((row) => (

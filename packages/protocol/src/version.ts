@@ -584,16 +584,34 @@ export type ProtocolVersion = z.infer<typeof ProtocolVersionSchema>;
  * field. 2.86 is the operator's live session methods (#1887).
  */
 /**
+ * 2.88 (#1894, the coordinator workstream #1875) adds mandates, behind the incubating `coordinator`
+ * flag: `coordinator.mandates.list` (a read) and `coordinator.mandates.revoke` (absent on
+ * `--read-only`), both under `coordinator.use`; the coordinator-only `request_mandate` tool, always
+ * an ordinary action card (`kind: "mandate"` on the action view), whose approval may carry `narrow`
+ * (`not-narrower` when it would widen); the optional `mandates` on a thread summary (the active
+ * ones, with what is left); the optional `mandateId` on a tool call's answer; and the optional
+ * `mandate` on `via` (verified actor, run views, audit), naming the mandate that decided an action.
+ * A mandate is the approver's bounded standing approval: named tools and exact targets, a most
+ * actions and an expiry within `coordinator.mandates`. Each covered call is checked again at
+ * execution against the approver's credential as it stands and the mandate as it stands, and
+ * anything uncovered, expired, used up, revoked or no longer authorised is an ordinary card. It never
+ * covers publishing, an answer (a permission ask least of all), a revision, a continuation, a draft
+ * or a linked daemon. Additions by this file's rule: an older client never calls the methods and
+ * strips the fields, and finds the methods in `hello.methods`, never by the minor. 2.87 is the run
+ * tools and admit field (#1893); 2.89 (linked daemons, #1898) and 2.90 (app relay) land in other PRs.
+ */
+/**
  * 2.91 to 2.98 are the daemon dashboard's block (#2002), behind the incubating `daemon-dashboard`
  * flag. It was numbered 2.150 to 2.158 on the held `feature/daemon-dashboard` branch and
- * renumbered when the branch landed on main (#2020): above main's 2.87 and the coordinator's
- * reserved 2.88-2.90 (docs/adr/0014-coordinator-agent.md), contiguous, and in the order its minors
- * were recorded there: 2.150-2.154 became 2.91-2.95, 2.158 became 2.96, 2.155 and 2.156
+ * renumbered when the branch landed on main (#2020): above the coordinator's block 2.83-2.90
+ * (docs/adr/0014-coordinator-agent.md; 2.88 had landed, 2.89 and 2.90 were still reserved),
+ * contiguous, and in the order its minors were recorded there: 2.150-2.154 became 2.91-2.95, 2.158 became 2.96, 2.155 and 2.156
  * (recorded after 2.158) became 2.97 and 2.98. No released daemon or app spoke the branch's
  * numbers, and the minor it held for a later write mode (2.157) was never used, so none is kept.
- * With the flag off, a 2.98 daemon sends and answers what a 2.87 daemon does, but for the version
- * it states. As with 2.78-2.82 below 2.83, the coordinator's 2.88-2.90 may land after this block,
- * so a daemon at 2.91 or above does not by that alone have them: a client asks `hello.methods`.
+ * With the flag off, a 2.98 daemon sends and answers what a 2.88 daemon does, but for the version
+ * it states. As with 2.78-2.82 below 2.83, the coordinator's 2.89 and 2.90 may land after this
+ * block, so a daemon at 2.91 or above does not by that alone have them: a client asks
+ * `hello.methods`.
  *
  * 2.91 (#2004) adds the dashboard's read contract (dashboard.ts) and its first two methods,
  * `dashboard.session` and `dashboard.overview`. A daemon answers them, and lists them in

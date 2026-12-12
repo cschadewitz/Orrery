@@ -12,9 +12,12 @@
  *   is not durable fairness: the cursor is lost on restart and the rotation begins at the first
  *   lane again. Nor is discovery bounded: every sweep reads the lane store's whole listing, which
  *   has no paged read.
- * - **Occupied until settled.** A pending or uncertain effect leaves the lane in `publishing`, as
- *   it is; the next sweep publishes again, which reconciles by reading, never by sending twice.
- *   No timeout frees it. The effect's own state (and its reason) is in the outbox.
+ * - **Occupied until settled.** A pending or uncertain effect leaves the lane in `publishing`; the
+ *   next sweep publishes again, which reconciles by reading, never by sending twice. No timeout
+ *   frees it. The effect's own state (and its reason) is in the outbox. An effect left open that
+ *   will not settle on its own (an uncertain one, or a push whose resend or authority is refused,
+ *   `blocked`) asks for a person: the lane keeps `publishing` and takes that reason
+ *   (`feedbackPublicationOpen`), written only when it changes, so Attention lists it (#2152).
  * - **How a batch ends.** Settled, the lane drops its batch and keeps its pending events:
  *   - pushed, nothing to push, or a run that did not complete: free (`idle`, or `accumulating`
  *     when events are waiting);
@@ -28,7 +31,13 @@
  * Every lane write is a compare-and-swap under the writer's fence; a lane another writer moved is
  * skipped for this sweep.
  */
-import { OrreryError, type Clock, type FeedbackDispatchIntent, type FeedbackLane } from "@orrery/core";
+import {
+  OrreryError,
+  type Clock,
+  type FeedbackDispatchIntent,
+  type FeedbackLane,
+  type FeedbackReasonCode,
+} from "@orrery/core";
 import { feedbackLaneId, type FeedbackLaneStore, type FeedbackLaneWriter } from "@orrery/store";
 import { FEEDBACK_RECOVERY_LIMIT } from "../recovery.js";
 import type { FeedbackPublication, FeedbackPublicationResult, FeedbackRunEnd } from "./publication.js";
@@ -49,8 +58,17 @@ export interface FeedbackPublishingDeps {
 
 export type FeedbackPublishingOutcome =
   | { key: FeedbackLane["key"]; kind: "ended" | "unchanged" | "skipped" }
-  /** Effects not yet settled: the lane stays in `publishing`. */
-  | { key: FeedbackLane["key"]; kind: "pending"; result: FeedbackPublicationResult }
+  /**
+   * Effects not yet settled: the lane stays in `publishing`. `reason`: why one is left open for a
+   * person; `marked` when this sweep wrote that reason (or cleared it) on the lane.
+   */
+  | {
+      key: FeedbackLane["key"];
+      kind: "pending";
+      result: FeedbackPublicationResult;
+      reason?: FeedbackReasonCode;
+      marked?: boolean;
+    }
   | { key: FeedbackLane["key"]; kind: "held"; result: FeedbackPublicationResult }
   /** Publishing failed before an outcome (a read that threw): the lane stays, the next sweep retries. */
   | { key: FeedbackLane["key"]; kind: "error"; error: unknown };
@@ -63,6 +81,19 @@ export function feedbackPublicationHold(result: FeedbackPublicationResult) {
   if (!push || push.state === "success") return undefined;
   if (push.state === "failed" && push.outcome?.reason === "head-moved") return undefined;
   return push.outcome?.reason ?? result.reason ?? "provider-refused";
+}
+
+/**
+ * Why an unsettled publication asks for a person, or `undefined` while it may still settle on its
+ * own: an effect whose authority or resend is refused (`blocked`, with why), or one whose outcome
+ * is uncertain (`effect-uncertain`), which a sweep reconciles by reading but never sends again.
+ */
+export function feedbackPublicationOpen(result: FeedbackPublicationResult): FeedbackReasonCode | undefined {
+  const { push, comment } = result;
+  if (push?.blocked) return push.blocked;
+  if (comment?.blocked) return comment.blocked;
+  if (push?.state === "uncertain" || comment?.state === "uncertain") return "effect-uncertain";
+  return undefined;
 }
 
 export class FeedbackPublishingSweep {
@@ -109,10 +140,27 @@ export class FeedbackPublishingSweep {
     const status = await this.deps.runEnd(intent);
     if (status === "unknown") return { key, kind: "unchanged" };
     const result = await this.deps.publication.publish({ batch, runId, status });
-    if (!result.complete) return { key, kind: "pending", result };
+    const at = this.deps.clock.isoNow();
+    if (!result.complete) {
+      const reason = feedbackPublicationOpen(result);
+      const pending = { key, kind: "pending" as const, result, ...(reason ? { reason } : {}) };
+      if (reason === lane.reason) return pending;
+      const { reason: _was, ...open } = lane;
+      await this.deps.lanes.write(
+        {
+          ...open,
+          ...(reason ? { reason } : {}),
+          generation: lane.generation + 1,
+          fence: this.deps.writer.fence,
+          updatedAt: at,
+        },
+        lane.generation,
+        this.deps.writer,
+      );
+      return { ...pending, marked: true };
+    }
 
     const { activeBatchId: _batch, reason: _reason, ...rest } = lane;
-    const at = this.deps.clock.isoNow();
     const hold = feedbackPublicationHold(result);
     const next: FeedbackLane = hold
       ? { ...rest, state: "held", reason: hold, updatedAt: at }

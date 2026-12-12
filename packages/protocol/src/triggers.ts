@@ -205,7 +205,10 @@ export const TriggerLaneViewSchema = z
   .object({
     prNumber: ProviderId,
     state: FeedbackLaneStateSchema,
-    /** Why a lane is held or uncertain. */
+    /**
+     * Why a lane is held or uncertain; on a `publishing` lane, why an effect is left open for a
+     * person (#2152).
+     */
     reason: Reason.optional(),
     /** The batch the lane is working on. */
     activeBatchId: Digest.optional(),
