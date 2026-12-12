@@ -1490,6 +1490,16 @@ async function serveDaemon(ctx: CommandContext, installedPluginRelease?: Install
               },
               // A `--read-only` daemon never purges a closed thread past retention (#1906).
               retention: !readOnly,
+              // Linked daemons (#1898): the remotes enrolled for the coordinator that its
+              // configuration names, read with the credential each remote issued.
+              linkedDaemons: {
+                configDir: app.configDir,
+                config: () => ({
+                  linked: app.generations.effectiveConfig().coordinator?.linkedDaemons ?? [],
+                  remotes: app.generations.current.snapshot.config.remotes,
+                }),
+                workspaceId: async () => workspaceId,
+              },
               // Project memory for the coordinator (#1905): this daemon's own memory service, only
               // when the `project-memory` flag constructed it.
               ...(app.memory

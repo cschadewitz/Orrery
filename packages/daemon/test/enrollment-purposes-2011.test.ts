@@ -375,9 +375,9 @@ async function read(
 
 describe("the purposes", () => {
   it("has a spec for every purpose the protocol names, and delegation is the default", () => {
-    // The protocol's purposes, and the coordinator's (#1897), which only the CLI enrolls.
-    expect(Object.keys(PURPOSES).sort()).toEqual([...REMOTE_ENROLLMENT_PURPOSES, "coordinator"].sort());
-    expect(REMOTE_ENROLLMENT_PURPOSES).not.toContain("coordinator");
+    // The protocol's purposes, the coordinator's (#1897) among them since #1898 (protocol 2.89).
+    expect(Object.keys(PURPOSES).sort()).toEqual([...REMOTE_ENROLLMENT_PURPOSES].sort());
+    expect(REMOTE_ENROLLMENT_PURPOSES).toContain("coordinator");
     expect(PURPOSES.coordinator).toMatchObject({ preset: "coordinator", takesSaved: false, flag: "coordinator" });
     expect(RemotesEnrollParamsSchema.parse({ id: "member" }).purpose).toBeUndefined();
     expect(PURPOSES.delegation).toMatchObject({ takesSaved: true, bindsDelegations: true });
@@ -1462,7 +1462,11 @@ describe("remotes.list and remotes.enroll with purposes (protocol 2.95)", () => 
     expect(RemotesEnrollParamsSchema.safeParse({ id: "member", expiresAt: "2027-06-01T00:00:00.000Z" }).success).toBe(
       false,
     );
-    expect(RemotesEnrollParamsSchema.safeParse({ id: "member", purpose: "coordinator" }).success).toBe(false);
+    // The coordinator's purpose is on the wire since #1898 (2.89), and takes no pasted credential either.
+    expect(RemotesEnrollParamsSchema.safeParse({ id: "member", purpose: "coordinator" }).success).toBe(true);
+    expect(
+      RemotesEnrollParamsSchema.safeParse({ id: "member", purpose: "coordinator", credential: pasted }).success,
+    ).toBe(false);
     expect(
       RemotesEnrollParamsSchema.safeParse({ id: "member", purpose: "dashboard", expiresAt: "2027-06-01T00:00:00.000Z" })
         .success,

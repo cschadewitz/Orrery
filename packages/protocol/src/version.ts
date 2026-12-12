@@ -598,7 +598,25 @@ export type ProtocolVersion = z.infer<typeof ProtocolVersionSchema>;
  * covers publishing, an answer (a permission ask least of all), a revision, a continuation, a draft
  * or a linked daemon. Additions by this file's rule: an older client never calls the methods and
  * strips the fields, and finds the methods in `hello.methods`, never by the minor. 2.87 is the run
- * tools and admit field (#1893); 2.89 (linked daemons, #1898) and 2.90 (app relay) land in other PRs.
+ * tools and admit field (#1893); 2.90 (app relay) lands in another PR.
+ */
+/**
+ * 2.89 (#1898, the coordinator workstream #1875; one of the coordinator's 2.89-2.91, landing after
+ * the dashboard block 2.92-2.99 was numbered) adds linked daemons, behind the incubating
+ * `coordinator` flag: `coordinator.daemons.list` (a read under `coordinator.use`), the daemons this
+ * daemon's coordinator can reach (`here`, then each `coordinator.linkedDaemons` id, a `remotes[]`
+ * entry enrolled for the coordinator) with link, reachability, when last heard, protocol, credential
+ * expiry and the coordinator tools each offers; and `coordinator` as a purpose of 2.95's enrollment
+ * purposes (remotes.ts): `purpose: "coordinator"` on `remotes.enroll` (always issued by the remote
+ * over the pinned ssh from the `coordinator` preset, proven read-only before it is saved, expiring 90
+ * days from issue unless `expiresAt` says otherwise; a pasted `credential` is refused; delegation's
+ * record is not touched) and `purposes.coordinator` on `remotes.list` rows. The method is in
+ * `hello.methods` only with the flag on, and a row carries `purposes.coordinator` only with it on.
+ * A daemon without it (2.88, or a 2.92-2.99 from before it landed) lists no such method and refuses
+ * the purpose name (the params are strict and the purpose a closed enum), so a client finds the
+ * method in `hello.methods` and sends the purpose only for a row whose `purposes` carries
+ * `coordinator`, never by the minor. The outside MCP `list_daemons` tool is unchanged. 2.88 is the
+ * coordinator's mandates (#1894).
  */
 /**
  * 2.92 to 2.99 are the daemon dashboard's block (#2002), behind the incubating `daemon-dashboard`
@@ -611,8 +629,8 @@ export type ProtocolVersion = z.infer<typeof ProtocolVersionSchema>;
  * numbers, and the minor it held for a later write mode (2.157) was never used, so none is kept.
  * With the flag off, a 2.99 daemon sends and answers what a 2.88 daemon does, but for the version
  * it states. As with 2.78-2.82 below 2.83, the coordinator's 2.89, 2.90 and 2.91 may land after this
- * block, so a daemon at 2.92 or above does not by that alone have them: a client asks
- * `hello.methods`.
+ * block (2.89 above; 2.90 and 2.91 still reserved), so a daemon at 2.92 or above does not by that
+ * alone have them: a client asks `hello.methods`.
  *
  * 2.92 (#2004) adds the dashboard's read contract (dashboard.ts) and its first two methods,
  * `dashboard.session` and `dashboard.overview`. A daemon answers them, and lists them in
@@ -647,7 +665,8 @@ export type ProtocolVersion = z.infer<typeof ProtocolVersionSchema>;
  * only the holder of one of its credentials can check, so that holder sends the credential only
  * to the workspace that issued it. Not a method, answered only with the flag on, and not found
  * on a daemon before 2.95 or with the flag off, which a hub treats as a member it cannot read.
- * The coordinator's enrollment (#1897) is the CLI's alone and is not one of these purposes.
+ * The coordinator's enrollment (#1897) was then the CLI's alone; 2.89 (#1898, above, landing after
+ * this block) makes `coordinator` one of these purposes.
  *
  * 2.96 (#2012) adds `dashboard.fleet` and its `fleet` packet (dashboard.ts, packet schema minor
  * 2): what a hub last read of each daemon it reads (`dashboard.members` in its configuration),

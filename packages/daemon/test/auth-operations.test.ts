@@ -79,7 +79,8 @@ function everyAnsweredMethod(): string[] {
     memory: present,
     dashboardReads: present,
     dashboardOwner: present,
-    coordinator: present,
+    // The service answers `coordinator.daemons.list` (#1898); the stub does not.
+    coordinator: { daemonsList: () => undefined } as never,
     triggers: present,
     intake: present,
     triggersControl: present,

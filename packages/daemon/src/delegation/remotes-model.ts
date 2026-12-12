@@ -226,7 +226,8 @@ function purposeView(configDir: string, remote: RemoteDaemonSpec, purpose: Named
 
 /**
  * The purposes other than delegation this daemon can enroll over `remotes.enroll` now: those the
- * protocol names whose flag is on. The coordinator's (#1897) is the CLI's alone and never listed.
+ * protocol names whose flag is on: `dashboard` with `daemon-dashboard`, and `coordinator` (#1898)
+ * with `coordinator`.
  */
 function offeredPurposes(): NamedPurpose[] {
   return REMOTE_ENROLLMENT_PURPOSES.filter((purpose): purpose is NamedPurpose & RemoteEnrollmentPurpose => {

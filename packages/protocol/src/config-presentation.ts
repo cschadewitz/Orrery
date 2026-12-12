@@ -339,6 +339,7 @@ export const CONFIG_PRESENTATION: Readonly<Record<string, ConfigFieldPresentatio
   "coordinator.approvals.message": hidden("Messaging tools"),
   "coordinator.approvals.mutate": hidden("Changing tools"),
   "coordinator.approvals.run": hidden("Run tools"),
+  "coordinator.linkedDaemons": hidden("Linked daemons"),
   "coordinator.mandates": hidden("Coordinator mandates"),
   "coordinator.mandates.maxActions": hidden("Most actions one mandate covers"),
   "coordinator.mandates.maxHours": hidden("Longest a mandate lasts, in hours"),

@@ -52,6 +52,7 @@ current handshake version. See [release history](../../CHANGELOG.md).
 | 2.86 | the coordinator's messaging, behind the `coordinator` flag: `operator.liveSession` and `operator.controlSession` over the live session methods, `delivery` on the `runs.controlSession` result, `route` on `agent.session.controlled`, and the `get_agent_session`, `message_agent` and `set_session_control` tools (#1887) |
 | 2.87 | the coordinator's run tools and admit field, behind the `coordinator` flag: `start_workflow`, `submit_request`, `cancel_run`, `continue_run`, the reconcile tools and the coordinator-only `resume_run` (over `runs.resume`) as approved actions; an optional `coordinator: { workspaceId, threadId, actionId }` on `runs.admit`, listed as `coordinator` in `hello.admitFields`; recorded on `run.created` and `RunSummaryView.coordinator` with the daemon's `attribution` (`verified` for its own coordinator's approved action, from `via`, or `caller-reported` for a `runs.admit` caller's statement). The public `operator.admitRun` and `operator.submitRequest` commands (and the MCP tools over them) do not take it (#1893) |
 | 2.88 | mandates, behind the `coordinator` flag: `coordinator.mandates.list` and `coordinator.mandates.revoke` under `coordinator.use`; the coordinator-only `request_mandate` tool (always a card, `kind: "mandate"` on its action, approvable `narrow`ed, refusal reason `not-narrower`); the optional `mandates` on a thread summary, `mandateId` on a tool call's answer and `mandate` on `via` (verified actor, run views, audit). A covered call is decided by the mandate and made at once as its approver, rechecked at execution against the approver's current credential and the mandate's state; uncovered, expired, used-up, revoked or excluded calls are ordinary cards. Never publishing, answers, revisions, continuations, drafts or a linked daemon (#1894) |
+| 2.89 | linked daemons, behind the `coordinator` flag: `coordinator.daemons.list` under `coordinator.use` (this daemon and each `coordinator.linkedDaemons` remote enrolled for the coordinator, with link, reachability, last heard, protocol, credential expiry and the tools each offers, reached over the pinned route with the remote's own coordinator credential), and `coordinator` as an enrollment purpose: `purpose: "coordinator"` on `remotes.enroll` (issued by the remote from the `coordinator` preset, read-only, 90-day expiry, never pasted) and `purposes.coordinator` on `remotes.list` rows, both from 2.95's purposes. The outside MCP `list_daemons` is unchanged (#1898); from the coordinator's block, landing after the dashboard block (2.92–2.99): a client finds it by `hello.methods` and a row's `purposes`, never by the minor |
 | 2.92 | the daemon dashboard's read contract, behind the `daemon-dashboard` flag: the packet envelope and section states (`dashboard.ts`), `dashboard.session` and `dashboard.overview` (#2004). The first of the dashboard block, 2.92–2.99 (#2002): numbered 2.150–2.158 on its feature branch and renumbered when it landed (#2020), above the coordinator's block 2.83–2.90 (2.89 and 2.90 still reserved then) and its watches minor 2.91 |
 | 2.93 | the dashboard's row reads, behind the same flag: `dashboard.runs`, `dashboard.run`, `dashboard.attention` and `dashboard.agents`, the `RATE_LIMITED` refusal, and packet schema minor 1 (#2005) |
 | 2.94 | the dashboard's invalidations, behind the same flag: `dashboard.watch` on the socket, the `dashboard.invalidated` notification and the `WATCH_LIMITED` refusal (#2007) |
@@ -63,7 +64,7 @@ current handshake version. See [release history](../../CHANGELOG.md).
 | 2.106 | the `dashboard.signin.changed` notification, behind the same flag: the waiting approve-in-app sign-ins changed, so re-read `dashboard.signin.pending`. Store-wide subscriptions, `config.read`, only where `pending` is answered; no code, listener or address. Numbered after 2.100–2.105, which are reserved for peer collaboration and land later (#2018) |
 
 **A minor is not always an order.** 2.83 was numbered while 2.78–2.82 were held for another
-workstream, so a daemon at 2.83 does not by that alone have what those minors add (2.78–2.81 landed after it; ask `hello.admitFields` or `hello.methods`). Likewise the dashboard block (2.92–2.99) landed while 2.89–2.91 were still held for the coordinator, so a daemon at 2.92 or above does not by that alone have them, and 2.106 was numbered while 2.100–2.105 were held for peer collaboration. The 2.30–2.41 block was numbered on a branch held apart
+workstream, so a daemon at 2.83 does not by that alone have what those minors add (2.78–2.81 landed after it; ask `hello.admitFields` or `hello.methods`). Likewise the dashboard block (2.92–2.99) landed while 2.89–2.91 were still held for the coordinator, so a daemon at 2.92 or above does not by that alone have them (2.89 landed after it; ask `hello.methods`), and 2.106 was numbered while 2.100–2.105 were held for peer collaboration. The 2.30–2.41 block was numbered on a branch held apart
 from main, which went on to 2.74 without it. A daemon at 2.42–2.74 is main from before the
 landing and has none of that block; a client that gates a block feature on the version asks
 for 2.75.
@@ -491,7 +492,7 @@ compatibility window is open. `PREVIOUS_PROTOCOL` is `undefined` for 2.x, so tod
 current major is served; 3.0 is the first major meant to ship with a window
 ([Updating](../../docs/UPDATING.md#protocol-compatibility-window)). Otherwise the daemon
 refuses with `NOT_SUPPORTED`, a message such as `client speaks protocol 1.10, daemon speaks
-2.88`, and `details: { client, fallback?, daemon, previous? }`, each `{ major, minor }`. It
+2.89`, and `details: { client, fallback?, daemon, previous? }`, each `{ major, minor }`. It
 never answers `PROTOCOL_VERSION`, which is a client-side code (see [Transport](#transport)).
 
 **`methods` is the check that matters, not `capabilities`.** `orrery serve --read-only` leaves
@@ -1247,6 +1248,27 @@ at the next call. A thread summary carries its active mandates with `used` and `
 (`mandates`); `coordinator.mandates.list` reads every mandate with its `state` (`active`, `expired`,
 `exhausted`, `revoked`, `stopped`, `thread-closed`). A mandate is never a permission grant and never
 answers anything.
+
+**Linked daemons (2.89, #1898).** `coordinator.daemons.list` (`coordinator.use`) answers the
+daemons this daemon's coordinator can reach, and is what the coordinator's own `list_daemons` tool
+returns: `here` from the caller's narrowed discovery, then each id in `coordinator.linkedDaemons`, a
+`remotes[]` entry enrolled with `purpose: "coordinator"` (`orrery remote enroll <id> --coordinator`,
+or `remotes.enroll` from Settings). Each row has `id`, `name` (this daemon's name for it), `link`
+(`here`, `dial`; `relay` is reserved for the app relay), `reachable`, `lastHeardAt`, `checkedAt`,
+`target`, `protocol`, `orreryVersion`, `credentialExpiresAt` (set at issue), `tools` (the
+coordinator's read tools that daemon offers now, from its own `hello.methods` and discovery, so a
+daemon one release behind offers fewer) and, when it is not reachable, `problem: { reason, message }`.
+A linked daemon is read with the coordinator credential it issued, under its own credential checks.
+Before the credential is sent, a daemon that is not enrolled, whose record is unreadable, whose route
+or this workspace changed, or whose credential is missing, another or expired is refused; the bearer
+goes only over a tunnel presenting the enrolled host keys. On that one connection its `hello` must
+name the enrolled workspace and a protocol this daemon speaks, and its discovery the enrolled
+principal and nothing broader than the `coordinator` preset. Any failure, a lost connection included,
+makes the row unreachable with no tools; it keeps only `lastHeardAt`. A daemon that names another
+workspace stays refused, undialled, until it is enrolled again. What a linked daemon answers is data:
+only ids, the protocol, a version-shaped `orreryVersion` and this daemon's own tool names reach the row.
+`remotes.list` rows carry `coordinator`, the coordinator enrollment's own view (with `expiresAt`),
+only with the flag on. The outside MCP `list_daemons` tool still lists this daemon alone.
 
 ### `triggers.changed` — a feedback trigger moved
 

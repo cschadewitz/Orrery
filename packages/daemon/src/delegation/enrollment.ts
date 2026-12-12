@@ -88,6 +88,8 @@ import {
   type NamedPurpose,
 } from "./purposes.js";
 import { askLinkProof } from "../auth/link-proof.js";
+
+export { checkCoordinatorAuthority } from "./purposes.js";
 import { DelegationReceipts } from "./receipts.js";
 import { RemoteDaemonClient, RemoteFault } from "./remote-client.js";
 
@@ -899,7 +901,20 @@ async function enrollLocked(
     // still bound to this very route and these keys and still grants exactly what the config
     // delegates; `--issue` (`rotate`), or any of those changing, issues a new one instead. One
     // that expires is reused only while it is not yet due for renewal, and never when a date is
-    // asked for: enrolling again before the expiry is how it is renewed (#2011).
+    // asked for: enrolling again before the expiry is how it is renewed (#2011). A renewal is said
+    // (#1898), so the person sees why the credential changed.
+    if (
+      options.issue &&
+      !options.issue.rotate &&
+      options.issue.expiresAt === undefined &&
+      previous?.issued &&
+      renewalDue(previous, spec.lifetimeMs, spec.renewWithinMs)
+    )
+      options.warn?.(
+        `The credential for ${spec.noun} issued for remote ${id} earlier ${
+          previous.expiresAt === undefined ? "has no recorded expiry" : `expires at ${previous.expiresAt}`
+        }; issuing a new one.`,
+      );
     if (
       options.issue &&
       !options.issue.rotate &&

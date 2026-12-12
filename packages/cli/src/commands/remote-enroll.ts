@@ -113,6 +113,8 @@ async function enrollCoordinator(ctx: CommandContext, id: string): Promise<numbe
     ctx.out(
       `credential ${record.credentialId} issued there (coordinator preset), saved beside ${file}; delegation's enrollment is unchanged`,
     );
+    if (record.expiresAt) ctx.out(`it expires ${record.expiresAt}; enroll again before then to replace it`);
+    ctx.out(`list it under coordinator.linkedDaemons for the coordinator to reach it as a linked daemon`);
   }
   return 0;
 }
