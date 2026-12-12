@@ -299,18 +299,19 @@ export async function runHookHttp<E extends HookEventName>(
       };
       const onAbort = () => settle(stopFailure(connected ? "after connecting" : "before connecting"));
       const https = target.protocol === "https:";
-      // 6. Trust, now: synchronously, the last thing before the connection is opened.
-      if (options.confirmTrust) {
-        let confirmed: HookHttpTrustConfirmation | undefined;
+      // 6. Trust, now: synchronously, the last thing before the connection is opened, and again
+      // (plain http) the last thing before the first request byte is handed to the socket.
+      const trustedNow = (): boolean => {
+        if (!options.confirmTrust) return true;
         try {
-          confirmed = options.confirmTrust();
+          return options.confirmTrust() === true;
         } catch {
-          confirmed = undefined;
+          return false;
         }
-        if (confirmed !== true) {
-          resolve(failed("untrusted", "the hook is not trusted at the send; nothing was sent"));
-          return;
-        }
+      };
+      if (!trustedNow()) {
+        resolve(failed("untrusted", "the hook is not trusted at the send; nothing was sent"));
+        return;
       }
       try {
         req = (https ? httpsRequest : httpRequest)(target, {
@@ -344,7 +345,9 @@ export async function runHookHttp<E extends HookEventName>(
             return;
           }
           connected = true;
-          if (sent === "no") sent = "unknown";
+          // https: the request was handed over before the handshake and leaves after it. Plain
+          // http: nothing leaves until `write` below has re-checked trust.
+          if (https && sent === "no") sent = "unknown";
         };
         socket.once(https ? "secureConnect" : "connect", ready);
       });
@@ -357,14 +360,30 @@ export async function runHookHttp<E extends HookEventName>(
               ? failed("tls", "the TLS handshake failed; nothing was sent")
               : failed("connect", "no connection was made; nothing was sent"),
           );
-        } else settle(failed("connection-lost", "the connection failed before a whole answer"));
+        } else if (sent === "no")
+          settle(failed("connect", "the connection failed before the request was sent; nothing was sent"));
+        else settle(failed("connection-lost", "the connection failed before a whole answer"));
       });
       req.on("response", (response: IncomingMessage) => read(response));
       if (!https) {
         // Hold the body until the peer is known to be loopback; https writes after the handshake.
         req.on("socket", (socket: Socket) => {
           const write = () => {
-            if (!done) req.end(body);
+            if (done) return;
+            // A connection is open but no request byte has been handed off: a grant revoked or
+            // changed meanwhile sends nothing, and the attempt is recorded as not sent.
+            if (!trustedNow()) {
+              sent = "no";
+              settle(
+                failed(
+                  "untrusted",
+                  "the hook is not trusted at the send; a connection was opened but nothing was sent",
+                ),
+              );
+              return;
+            }
+            sent = "unknown";
+            req.end(body);
           };
           if (socket.readyState === "open" && socket.remoteAddress !== undefined) write();
           else socket.once("connect", () => setImmediate(write));

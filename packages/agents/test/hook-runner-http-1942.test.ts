@@ -298,8 +298,39 @@ describe("runHookHttp (#1942)", () => {
     const confirm = vi.fn(() => (current ? (true as const) : { untrusted: "untrusted" }));
     const result = await runHookHttp(request("tool.pre", s.url), { confirmTrust: confirm });
     expect(result).toMatchObject({ outcome: "blocked", decision: "deny", sent: "answered", httpStatus: 200 });
-    expect(confirm).toHaveBeenCalledTimes(1);
+    // Plain http asks twice: before the connection, and before the first request byte.
+    expect(confirm).toHaveBeenCalledTimes(2);
     expect(s.received).toHaveLength(1);
+  });
+
+  it("plain http: a grant revoked after the connection opened sends no request byte, recorded as not sent", async () => {
+    // A raw listener counts every byte the runner hands to the socket.
+    const { createServer: createNetServer } = await import("node:net");
+    let bytes = 0;
+    let connections = 0;
+    const raw = createNetServer((socket) => {
+      connections++;
+      socket.on("data", (chunk: Buffer) => void (bytes += chunk.length));
+    });
+    await new Promise<void>((ready) => raw.listen(0, "127.0.0.1", ready));
+    const port = (raw.address() as { port: number }).port;
+    const url = `http://127.0.0.1:${port}/hook`;
+    try {
+      for (const event of ["daemon.started", "tool.pre", "run.admit"] as const) {
+        let calls = 0;
+        // Current at the pre-connect check, revoked before the delayed body hand-off.
+        const confirm = vi.fn(() => (++calls === 1 ? (true as const) : { untrusted: "untrusted" }));
+        const result = await runHookHttp(request(event, url), { confirmTrust: confirm });
+        expect(result).toMatchObject({ outcome: "failed", failure: "untrusted", sent: "no" });
+        expect(result.httpStatus).toBeUndefined();
+        expect(confirm).toHaveBeenCalledTimes(2);
+      }
+      await new Promise((settled) => setTimeout(settled, 50));
+      expect(connections).toBe(3);
+      expect(bytes).toBe(0);
+    } finally {
+      await new Promise<void>((closed) => raw.close(() => closed()));
+    }
   });
 
   it("fails an answer over 64 KiB, declared or streamed", async () => {

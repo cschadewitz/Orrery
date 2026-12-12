@@ -1063,8 +1063,17 @@ the runner's `confirmTrust`, called synchronously as the last thing before the c
 record again (`HookTrustStore.currentSync`) and sends nothing unless it is the very grant the check
 saw. A revocation, a re-trust (to any digest) or a missing record fails the attempt `untrusted`
 with nothing sent: a gate takes its failure decision, and an observe delivery's outbox outcome is
-`failed` (never `uncertain`) and its journal entry `failed: untrusted`, final, never redelivered. A
-request that had already left before a revocation is not affected.
+`failed` (never `uncertain`) and its journal entry `failed: untrusted`, final, never redelivered.
+
+Plain http (loopback only) holds the request until the peer is verified as a loopback address, so
+there the check runs twice: before the connection is opened, and again as the last thing before
+the first request byte is handed to the socket. A connection that is open is not a request that
+was sent: until those first bytes are handed off nothing of the request has left, so a grant
+revoked or changed in between still fails the attempt `untrusted` with `sent: "no"`, and a
+connection that fails in that window is `connect` (not sent), never `connection-lost`. Over https
+the request is handed over before the handshake, so only the first check applies, and a connection
+whose handshake completed counts as possibly sent. A request whose bytes had already been handed
+off before a revocation is not affected.
 
 **Durable observe deliveries.** An observe delivery to an `http` hook goes through the effect
 outbox (`EffectOutbox`, #1852; `HookHttpEffects` over `<store>/hook-effects/<journalId>.jsonl`),
