@@ -2,7 +2,8 @@
  * `subscribe` / `unsubscribe` and the thirteen notifications a subscription produces: six derived from
  * a run log; ephemeral `input.invalidated`, about an owner-local callback; `agent.changed`, `workflows.changed` and `config.changed`, which are pushes about
  * the process and about the workspace's files rather than about a run; and `plan.changed`,
- * which is about the plan that outlives every run in it. `memory.changed` and `hooks.changed` (a
+ * which is about the plan that outlives every run in it. `memory.changed`, `peers.changed` (a
+ * scoped invalidation of one root run's peer collaboration, peers.ts) and `hooks.changed` (a
  * scoped invalidation of the daemon's hooks, hooks.ts) are behind incubating flags.
  *
  * Everything else in this package is request/response. This is the other direction: the
@@ -57,12 +58,18 @@ import {
   DashboardInvalidatedParamsSchema,
   type DashboardInvalidatedParams,
 } from "./dashboard.js";
+import {
+  DASHBOARD_SIGNIN_CHANGED,
+  DashboardSignInChangedParamsSchema,
+  type DashboardSignInChangedParams,
+} from "./dashboard-signin.js";
 import { ProtocolVersionSchema } from "./version.js";
 import { InputAgentSchema, InputKindSchema } from "./inputs.js";
 import { LiveDecisionTargetSchema } from "./live-input.js";
 import { DisplayStatusSchema } from "./status.js";
 import { withoutTrailingSlashes } from "./url-text.js";
 import { ViewErrorSchema } from "./views.js";
+import { PEERS_CHANGED, PeersChangedParamsSchema, type PeersChangedParams } from "./peers.js";
 import { HOOKS_CHANGED, HooksChangedParamsSchema, type HooksChangedParams } from "./hooks.js";
 
 export const SUBSCRIBE_METHOD = "subscribe";
@@ -93,11 +100,13 @@ export const NOTIFICATION_METHODS = [
   "config.changed",
   "plan.changed",
   "memory.changed",
+  "peers.changed",
   "coordinator.changed",
   "coordinator.update",
   "triggers.changed",
   "hooks.changed",
   "dashboard.invalidated",
+  "dashboard.signin.changed",
 ] as const;
 export const NotificationMethodSchema = z.enum(NOTIFICATION_METHODS);
 export type NotificationMethod = z.infer<typeof NotificationMethodSchema>;
@@ -114,6 +123,7 @@ export const WORKFLOWS_CHANGED = "workflows.changed";
 export const CONFIG_CHANGED = "config.changed";
 export const PLAN_CHANGED = "plan.changed";
 export const MEMORY_CHANGED = "memory.changed";
+// `PEERS_CHANGED` (#377, protocol 2.100) is declared in peers.ts with the rest of peer collaboration's wire.
 // `COORDINATOR_CHANGED` and `COORDINATOR_UPDATE` are in coordinator.ts, with their schemas (#1880).
 export const TRIGGERS_CHANGED = "triggers.changed";
 // `HOOKS_CHANGED` (#1938, protocol 2.130) is declared in hooks.ts with the rest of the hooks wire.
@@ -460,6 +470,11 @@ export type TriggersChangedParams = z.infer<typeof TriggersChangedParamsSchema>;
  * method here no `subscribe` produces. A caller hears it after `dashboard.watch`, or a browser
  * session on the dashboard's event stream, and it carries no `subscriptionId`: dashboard.ts has
  * its params and its rules. Naming it in `subscribe.methods` is accepted and sends nothing.
+ *
+ * `dashboard.signin.changed` (#2018, protocol 2.106; incubating flag `daemon-dashboard`) is an
+ * ordinary store-wide push: the waiting approve-in-app sign-ins changed, so re-read
+ * `dashboard.signin.pending`. Only to a subscriber holding `config.read`, only by a daemon that
+ * answers that read, and never a code. dashboard-signin.ts has its params.
  */
 
 /** Each notification method's params schema, so a client can validate one it routed by name. */
@@ -476,11 +491,13 @@ export const NOTIFICATION_PARAMS = {
   [CONFIG_CHANGED]: ConfigChangedParamsSchema,
   [PLAN_CHANGED]: PlanChangedParamsSchema,
   [MEMORY_CHANGED]: MemoryChangedParamsSchema,
+  [PEERS_CHANGED]: PeersChangedParamsSchema,
   [COORDINATOR_CHANGED]: CoordinatorChangedParamsSchema,
   [COORDINATOR_UPDATE]: CoordinatorUpdateParamsSchema,
   [TRIGGERS_CHANGED]: TriggersChangedParamsSchema,
   [HOOKS_CHANGED]: HooksChangedParamsSchema,
   [DASHBOARD_INVALIDATED]: DashboardInvalidatedParamsSchema,
+  [DASHBOARD_SIGNIN_CHANGED]: DashboardSignInChangedParamsSchema,
 } as const satisfies Record<NotificationMethod, z.ZodType>;
 
 /** Method name to params type, for a client that switches on the method. */
@@ -497,11 +514,13 @@ export interface NotificationParamsByMethod {
   "config.changed": ConfigChangedParams;
   "plan.changed": PlanChangedParams;
   "memory.changed": MemoryChangedParams;
+  "peers.changed": PeersChangedParams;
   "coordinator.changed": CoordinatorChangedParams;
   "coordinator.update": CoordinatorUpdateParams;
   "triggers.changed": TriggersChangedParams;
   "hooks.changed": HooksChangedParams;
   "dashboard.invalidated": DashboardInvalidatedParams;
+  "dashboard.signin.changed": DashboardSignInChangedParams;
 }
 
 /** A parsed notification: a discriminated union, so `switch (n.method)` narrows `n.params`. */

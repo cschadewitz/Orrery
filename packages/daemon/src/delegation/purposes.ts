@@ -21,9 +21,9 @@
  *
  * A further purpose is one more name in `ENROLLMENT_PURPOSES` and one more entry in `PURPOSES`
  * here. `coordinator` (#1897, incubating flag `coordinator`) is one: a linked daemon's read-only
- * credential for this workspace's coordinator. It is enrolled only from the CLI, so it is not one
- * of the protocol's `REMOTE_ENROLLMENT_PURPOSES`: `remotes.enroll` never names it and `remotes.list`
- * never shows it.
+ * credential for this workspace's coordinator. Since #1898 (protocol 2.89) it is one of the
+ * protocol's `REMOTE_ENROLLMENT_PURPOSES` too: `remotes.enroll` takes it and `remotes.list` shows
+ * it under `purposes`, both only with the `coordinator` flag on.
  */
 import { OrreryError } from "@orrery/core";
 import {
@@ -41,10 +41,10 @@ import { DASHBOARD_FLAG } from "../dashboard/options.js";
 import { DELEGATION_METHODS } from "./daemon-session.js";
 
 /**
- * The purposes: those `remotes.enroll` names on the wire (`@orrery/protocol`, remotes.ts), and the
- * coordinator's (#1897), which only the CLI enrolls.
+ * The purposes: those `remotes.enroll` names on the wire (`@orrery/protocol`, remotes.ts). The
+ * coordinator's (#1897) is one of them since #1898 (protocol 2.89), enrolled from the CLI or the app.
  */
-export const ENROLLMENT_PURPOSES = [...REMOTE_ENROLLMENT_PURPOSES, "coordinator"] as const;
+export const ENROLLMENT_PURPOSES = REMOTE_ENROLLMENT_PURPOSES;
 export type EnrollmentPurpose = (typeof ENROLLMENT_PURPOSES)[number];
 /** The purpose of an enrollment that names none: every record written before purposes. */
 export const DEFAULT_PURPOSE = "delegation" as const satisfies EnrollmentPurpose;
@@ -218,6 +218,18 @@ function coordinatorAuthority({ hello, discovery, exact }: PurposeProof): string
   return undefined;
 }
 
+/**
+ * The same check, for a credential already on file (#1898): the linked-daemon reach applies it to
+ * every remote it calls, before each authenticated call, as enrollment applied it at issue.
+ */
+export function checkCoordinatorAuthority(
+  hello: HelloResult,
+  discovery: OperatorDiscovery,
+  principal: string,
+): string | undefined {
+  return coordinatorAuthority({ hello, discovery, workflows: [], exact: { principal } });
+}
+
 export const PURPOSES: Readonly<Record<EnrollmentPurpose, PurposeSpec>> = {
   delegation: {
     noun: "delegation",
@@ -251,7 +263,9 @@ export const PURPOSES: Readonly<Record<EnrollmentPurpose, PurposeSpec>> = {
    * This workspace's coordinator reaching the remote as a linked daemon (#1897, incubating flag
    * `coordinator`): the `coordinator` preset narrowed by `--permission` to exactly its reads,
    * issued by the remote during enrollment and never taken from a person, for the principal
-   * `coordinator-<workspace id>`. It lasts until revoked (`unenrollRemote`).
+   * `coordinator-<workspace id>`. It expires (#1898): 90 days from issue unless another date is
+   * asked for, and enrolling again within a week of that, or with no recorded expiry, issues a new
+   * one and revokes the old. `unenrollRemote` takes it back before then.
    */
   coordinator: {
     flag: "coordinator",
@@ -260,6 +274,8 @@ export const PURPOSES: Readonly<Record<EnrollmentPurpose, PurposeSpec>> = {
     takesSaved: false,
     bindsDelegations: false,
     scopedToWorkflows: false,
+    lifetimeMs: 90 * DAY,
+    renewWithinMs: 7 * DAY,
     authority: coordinatorAuthority,
     issueArgs: PRESETS.coordinator.permissions.flatMap((p) => ["--permission", p]),
   },

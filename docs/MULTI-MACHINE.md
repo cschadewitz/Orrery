@@ -179,6 +179,36 @@ cannot start, control or answer anything there yet), kept in `auth/remotes/<id>.
 credential can be rotated or revoked without touching the other: `orrery remote unenroll build-box
 --coordinator` here, or `orrery auth revoke <id>` on the worker.
 
+The coordinator reaches the remote once its configuration lists it as a linked daemon (#1898):
+
+```yaml
+coordinator:
+  linkedDaemons: [build-box]
+```
+
+`list_daemons` (and `orrery coordinator daemons`) then shows it with whether it answered just now,
+when it was last heard, its protocol, when its credential expires (90 days after issue; enroll again
+to replace it) and the read tools it offers. A linked daemon that is not enrolled, whose route or
+workspace changed, or whose credential is missing or expired is refused before any credential is
+sent. Settings > Remote daemons can enroll it for the coordinator too.
+
+The coordinator's tools then take `daemon: "build-box"` (#1899); `here`, the default, is this
+daemon, and `list_runs` and `list_approvals` also take `daemon: "all"`, which answers one group per
+daemon. The first call a thread makes on a linked daemon is a card: approving it lets that thread use
+the daemon, at the store (workspace and instance) its discovery named. Every call after that opens
+its own pinned connection, checks the link, route, enrollment, credential and workspace again
+before it sends anything, and is refused if the daemon now serves another store. A linked daemon
+that cannot be reached shows when it was last heard and no rows, never an empty list. While the
+coordinator credential is read-only, nothing that changes a linked daemon is proposed; answering
+inputs and workflow drafts stay on the daemon that owns them.
+
+A link belongs to the person who enrolled it. The enrollment record names them (`enrolledBy`: the
+principal the Settings call authenticated as, or `local-owner` for `orrery remote enroll
+--coordinator`), and only that person's coordinator threads may use the link: anyone else's thread
+gets no read, no fan-out group, no first-use card and no approval through it, and nothing is sent.
+A link enrolled before this was recorded names nobody and is refused for everyone until it is
+enrolled again; enrolling it as another person issues a new credential rather than reusing the last.
+
 What to expect:
 
 - **Capacity.** The parent never holds more delegated sessions open to a worker than the
@@ -905,8 +935,8 @@ If you would rather not turn on the Windows OpenSSH Server, a WSL 2 distribution
 can join your tailnet as a Linux machine of its own, with `sudo tailscale up --ssh` inside it.
 Orrery then sets it up by the Linux path above and does not know it runs under Windows. WSL runs
 the Windows host's own architecture, so on an x64 Windows host the distribution is a Linux x64
-machine; the server bundle is Linux x64 only, so a distribution on an Arm64 Windows host cannot be
-set up. The distribution is a tailnet node of its own, and your tailnet's access rules and
+machine; **Add a machine** sets up Linux x64 hosts only, so a distribution on an Arm64 Windows host
+cannot be set up this way. The distribution is a tailnet node of its own, and your tailnet's access rules and
 Tailscale SSH rules must allow your login to it: turning on Tailscale SSH there grants no access by
 itself. Orrery does not build for or test this setup, and it has costs you take on yourself:
 
@@ -920,10 +950,36 @@ itself. Orrery does not build for or test this setup, and it has costs you take 
 
 See [Install Tailscale on Windows with WSL 2](https://tailscale.com/kb/1295/install-windows-wsl2).
 
+## Peer collaboration across machines (incubating)
+
+With `ORRERY_INCUBATING=peer-collaboration` on the CLI and every daemon involved, agents in
+one request can message each other ([Peer collaboration](peer-collaboration.md)). Across
+machines:
+
+- **The mailbox is the root run's daemon's.** Whatever machine an agent runs on, its messages are
+  stored and delivered by the daemon that drives the request's root run. Inspect and cancel there.
+- **Agents on SSH hosts** (section 2) use that mailbox through the SSH connection their step
+  already has. Nothing new listens on the host, and the agent's short-lived peer credential is
+  passed to it, never written to the workspace.
+- **Agents in a delegated run** (section 4) join through the delegation bridge and show as
+  participants bridged from the other daemon's workspace. A dropped tunnel holds their
+  deliveries `pending` until it returns. A worker daemon that refuses one makes it
+  `undeliverable`.
+- **The app** shows a run's Messages tab from the daemon it is connected to. Open the root run on
+  the daemon that started it to see the whole conversation.
+
+The **Two daemons** workflow below also runs on pull requests into `feature/**` branches, so
+delegation itself is exercised on `feature/peer-collaboration` before it reaches `main`. It runs
+the existing two-daemon delegation test, not the five-agent peer proof: that proof is synthetic
+today (it drives the mailbox directly, without agents or a tunnel) and its cross-machine cases, a
+daemon restart and a dropped tunnel, are reported as missing until a run with the journal and the
+bridge wired exists ([Evidence](peer-collaboration.md#evidence)).
+
 ## How this is tested
 
 The **Two daemons** workflow (`.github/workflows/two-daemons.yml`) runs on every pull
-request that touches the daemon, CLI, protocol, host or delegation code:
+request into `main` or a `feature/**` branch that touches the daemon, CLI, protocol, host or
+delegation code:
 
 - **Two daemons over loopback ssh:** two daemons on one runner, with one behind a throwaway
   sshd. These are the enrollment, refusal and recovery cases from

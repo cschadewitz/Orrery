@@ -329,8 +329,16 @@ export interface DaemonConnectionBridge {
   connect(this: void, target: DaemonConnectionRequest): Promise<{ ok: true } | { ok: false; message: string }>;
   /** Absent in builds or tests without profile support. */
   profiles?: RemoteProfilesBridge;
-  /** Saved HTTPS connections (#1646). Absent unless the `tailnet-hosts` flag is on. */
+  /**
+   * Saved HTTPS connections (#1646). Absent unless the experimental `tailnet-hosts` flag or the
+   * incubating `docker-images` flag (#1863) is on.
+   */
   https?: HttpsConnectionsBridge;
+  /**
+   * Add a machine's "Running in Docker" path (#1863). Present, with `https`, only with the
+   * incubating `docker-images` flag; never with `tailnet-hosts` alone.
+   */
+  dockerMachines?: true;
   /** Absent in builds or tests without the Machines surface. */
   fleet?: FleetBridge;
   cancel(this: void): void;

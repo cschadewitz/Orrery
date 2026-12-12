@@ -267,6 +267,10 @@ test("the window comes up on the built renderer with a bridge in it", async () =
     // #1368's "Restart daemon now": read, subscribe, dismiss, and a restart that carries only an
     // opaque confirmation token main issued. Main alone decides whether and what it restarts.
     "daemonRestart",
+    // #2018's Settings › Dashboard (incubating `daemon-dashboard`): the daemon dashboard's status,
+    // browser sessions and waiting sign-ins, with approve, deny and sign-out. Offered only while the
+    // daemon lists each method; no answer carries a token.
+    "dashboard",
     "deepLink",
     // The seven keys below that no comment introduces — `diagnostics`, `firstRun`,
     // `guidedLaunch`, `macUpdates`, `operator`, `templates` and `workflowDrafts` — were

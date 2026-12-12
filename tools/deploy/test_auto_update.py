@@ -27,7 +27,7 @@ TOKEN = "t" * 43
 
 def channel_text(version, files, sha=SHA):
     """A channel file as feed-server.js writes it, for `files` {name: bytes}."""
-    names = dict(zip(("archive", "manifest", "signature"), release.bundle_names(version)[1:]))
+    names = dict(zip(("archive", "manifest", "signature"), release.bundle_names(version, target="linux-x64")[1:]))
     lines = [f"version: {version}", "platform: linux-x64", f"sourceSha: {sha}"]
     for kind, name in names.items():
         body = files[name]
@@ -36,7 +36,7 @@ def channel_text(version, files, sha=SHA):
 
 
 def bundle_files(version):
-    return {name: f"{name} bytes".encode() for name in release.bundle_names(version)[1:]}
+    return {name: f"{name} bytes".encode() for name in release.bundle_names(version, target="linux-x64")[1:]}
 
 
 class ChannelAndConfigTests(unittest.TestCase):
@@ -141,6 +141,10 @@ class AutoUpdateTests(unittest.TestCase):
         self.addCleanup(patcher.stop)
         self.deployment.stage_bundle = self.stage_bundle
         self.now = 1_800_000_000
+        self.machine = "linux-x64"
+        patcher = patch.object(release, "machine_platform", lambda: self.machine)
+        patcher.start()
+        self.addCleanup(patcher.stop)
 
     def make_release(self, version, epoch="v1", sha=SHA, bundle=False, files=None):
         path = self.root / "releases" / ("v" + version)
@@ -154,7 +158,7 @@ class AutoUpdateTests(unittest.TestCase):
             (path / release.BUNDLE_ENTRY).write_text("entry")
             record.update(source="bundle", node=release.BUNDLE_NODE, entry=release.BUNDLE_ENTRY)
             # The receipt stage_bundle keeps: the exact signed files the release was verified from.
-            names = dict(zip(("archive", "manifest", "signature"), release.bundle_names(version)[1:]))
+            names = dict(zip(("archive", "manifest", "signature"), release.bundle_names(version, target="linux-x64")[1:]))
             files = self.files if files is None else files
             record["bundle"] = {key: value for kind, name in names.items()
                                 for key, value in ((kind + "Sha256", hashlib.sha256(files[name]).hexdigest()),
@@ -204,6 +208,15 @@ class AutoUpdateTests(unittest.TestCase):
         self.assertEqual(names[-1], "resume")
         self.assertEqual(self.status()["outcome"], "updated")
         self.assertEqual(self.run_check(), (True, "current"))
+
+    def test_an_arm64_host_is_told_before_anything_is_downloaded(self):
+        # The feed's server channel is linux-x64 only (#1858): an arm64 host downloads nothing.
+        self.machine = "linux-arm64"
+        self.assertEqual(self.run_check(), (False, "failed"))
+        self.assertIn("offers the linux-x64 server bundle only, and this host is linux-arm64", self.status()["detail"])
+        self.assertEqual(self.requests, ["https://feed.test/server/latest-linux-x64.yml"])
+        self.assertEqual(self.current(), "v0.8.0")
+        self.assertEqual(sorted(p.name for p in (self.root / "releases").iterdir()), ["v0.7.9", "v0.8.0"])
 
     def test_nothing_offered_or_nothing_newer_changes_nothing(self):
         self.offer = None

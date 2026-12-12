@@ -6,6 +6,7 @@
  *   coordinator chat [<threadId>] [--title text] [--message text]     open or resume a thread and talk
  *   coordinator stop                                                  stop your sessions, turns and mandates
  *   coordinator export <threadId> [--out file]                        one of your threads as text
+ *   coordinator daemons [--json]                                      the daemons your coordinator reaches (#1898)
  *
  * Every command goes over the same daemon methods the app uses (protocol 2.83), with the
  * credential this CLI presents: the workspace's local token, `ORRERY_DAEMON_TOKEN`, or the file
@@ -36,6 +37,9 @@ import readline from "node:readline";
 import { featureEnabled, OrreryError } from "@orrery/core";
 import {
   COORDINATOR_CANCEL_TURN_METHOD,
+  COORDINATOR_DAEMONS_LIST_METHOD,
+  CoordinatorDaemonsListResultSchema,
+  type CoordinatorDaemonView,
   COORDINATOR_SEND_METHOD,
   COORDINATOR_STOP_METHOD,
   COORDINATOR_THREADS_CLOSE_METHOD,
@@ -60,7 +64,7 @@ import { inline, quoted } from "../human-input-cli.js";
 import { ORRERY_VERSION, type CommandContext } from "./index.js";
 
 export const COORDINATOR_HELP =
-  "coordinator <chat|threads|stop|export> ...  The daemon's coordinator agent (incubating, flag coordinator), from a terminal. Through the running daemon.";
+  "coordinator <chat|threads|stop|export|daemons> ...  The daemon's coordinator agent (incubating, flag coordinator), from a terminal. Through the running daemon.";
 
 export const COORDINATOR_USAGE = `Incubating: needs ORRERY_INCUBATING=coordinator here and on the daemon.
 
@@ -68,6 +72,7 @@ export const COORDINATOR_USAGE = `Incubating: needs ORRERY_INCUBATING=coordinato
   coordinator chat [<threadId>] [--title text] [--message text]
   coordinator stop
   coordinator export <threadId> [--out file]
+  coordinator daemons [--json]
 
 threads lists your coordinator threads on the daemon, most recently updated first.
 chat opens a new thread, or resumes the one named, prints what it holds and reads your messages
@@ -81,6 +86,9 @@ export prints one of your threads as text (or writes it to a new file with --out
 you): what the daemon's thread read returns to you, nothing more. A purged thread exports with its
 content gone. --out is refused on Windows, where Orrery cannot make a file only you can read: print to
 standard output and redirect it to a folder you know is private.
+daemons lists this daemon and the linked daemons its coordinator reaches (coordinator.linkedDaemons,
+each enrolled with orrery remote enroll <id> --coordinator): whether each answered just now, when it
+was last heard, its protocol, when its credential expires and how many tools it offers.
 What the coordinator says is printed inert: control characters show as ?.
 --endpoint <url>, --host/--port or ORRERY_DAEMON_URL choose the daemon (default 127.0.0.1:6722).
 A remote daemon needs https and a credential holding coordinator.use: ORRERY_DAEMON_TOKEN, or
@@ -146,6 +154,20 @@ export function threadLine(thread: CoordinatorThreadSummaryView): string {
   return `${parts.join("  ")}${thread.title ? `  ${inline(thread.title)}` : ""}`;
 }
 
+/** One daemon on one line: id, link, whether it answered, freshness, protocol, expiry, tools or why not. */
+export function daemonLine(daemon: CoordinatorDaemonView): string {
+  const parts = [
+    daemon.id,
+    daemon.link,
+    daemon.reachable ? "reachable" : "unreachable",
+    daemon.lastHeardAt ? `last heard ${daemon.lastHeardAt}` : "never heard",
+    ...(daemon.protocol ? [`protocol ${daemon.protocol.major}.${daemon.protocol.minor}`] : []),
+    ...(daemon.credentialExpiresAt ? [`credential expires ${daemon.credentialExpiresAt}`] : []),
+    `${daemon.tools.length} ${daemon.tools.length === 1 ? "tool" : "tools"}`,
+  ];
+  return `${parts.join("  ")}  ${inline(daemon.name)}${daemon.problem ? `\n  ${inline(daemon.problem.message)}` : ""}`;
+}
+
 /** One message: Orrery's label, then the words, quoted and inert. Yours too: they come back from the daemon. */
 export function messageLines(message: CoordinatorMessageView): string[] {
   const who = message.role === "agent" ? "coordinator" : "you";
@@ -181,10 +203,20 @@ export async function coordinatorCommand(
     }
     case "export":
       return exportThread(ctx, await connect(ctx, url), args[0]);
+    case "daemons": {
+      const result = CoordinatorDaemonsListResultSchema.parse(
+        await (
+          await connect(ctx, url)
+        )(COORDINATOR_DAEMONS_LIST_METHOD, {}),
+      );
+      if (ctx.flags.json) ctx.out(JSON.stringify(result, null, 2));
+      else for (const daemon of result.daemons) ctx.out(daemonLine(daemon));
+      return 0;
+    }
     default:
       throw new OrreryError(
         "CONFIG_INVALID",
-        `unknown coordinator command '${inline(sub)}': use chat, threads, stop or export`,
+        `unknown coordinator command '${inline(sub)}': use chat, threads, stop, export or daemons`,
       );
   }
 }

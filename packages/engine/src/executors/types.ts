@@ -86,7 +86,8 @@ export interface StepContext {
   readonly memoryBrief?: (() => Promise<import("@orrery/core").MemoryBrief | undefined>) | undefined;
   /**
    * The `prompt.pre` gate (#1940, incubating flag `hooks`; docs/hooks.md): asked before each prompt
-   * an agent turn sends, first (`followUp` 0) and follow-ups. Set only when a gate is registered
+   * an agent turn sends, first (`followUp` 0), follow-ups and peer inbox turns, on the prompt as
+   * composed, with a count in place of any peer messages (`gateTurnPrompt` in agent-step.ts). Set only when a gate is registered
    * there; unset, prompts are sent as before. `blocked` fails the step with its error, not retried;
    * otherwise `prompt` is what to send (the original, with any context gates added appended in
    * labelled blocks) and `blocks` names each block for the turn's record.
@@ -100,6 +101,19 @@ export interface StepContext {
         | import("../lifecycle/gate-outcomes.js").PromptHookContext
       >)
     | undefined;
+  /**
+   * This step's peer participant for checkpoint delivery (#376; incubating `peer-collaboration`):
+   * absent unless the step joined a collaboration group. Set by the orchestrator's `peers` seam
+   * once the participant is registered; only `runAgentTurn` reads it.
+   */
+  readonly peers?: import("../peers/checkpoint.js").StepPeerDelivery | undefined;
+  /**
+   * Live delivery into this step's running turns (#1854; incubating `peer-collaboration`): peer
+   * steer requests and an operator's guidance. Absent unless the node opted in to steering. Set
+   * by the orchestrator, which also hands it to the daemon's operator method; only `runAgentTurn`
+   * opens turns on it.
+   */
+  readonly live?: import("../peers/live-delivery.js").LiveDelivery | undefined;
   /**
    * The `memory` configuration this run was admitted under (the generation it was pinned to), or
    * `undefined` for a run outside any generation. For a node that must not act wider than its

@@ -19,7 +19,11 @@ export {
   ORRERY_MEMORY_SERVER,
   ORRERY_MEMORY_TOOLS,
 } from "./mcp-relay.js";
-export type { LocalMcpServer, LocalMcpTool, LocalMcpToolResult } from "./mcp-relay.js";
+export type { LocalMcpServer, LocalMcpStdioFallback, LocalMcpTool, LocalMcpToolResult } from "./mcp-relay.js";
+export * from "./peer-tools.js";
+export * from "./peer-tools-handlers.js";
+export * from "./peer-tools-mcp.js";
+export * from "./peer-tool-policy.js";
 export * from "./owned-fs-gate.js";
 export * from "./secrets.js";
 export * from "./capability-use.js";
@@ -37,6 +41,7 @@ export * from "./claude-code-options.js";
 export * from "./codex-exec-gate.js";
 export * from "./codex-exec-gate-policy.js";
 export * from "./codex-exec-isolation.js";
+export * from "./agent-sandbox-probe.js";
 export * from "./codex-exec-gate-session.js";
 export * from "./codex-app-server-exec-gate.js";
 export * from "./codex-app-server.js";

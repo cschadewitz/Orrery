@@ -261,6 +261,9 @@ export function attachSocket(server: Server, opts: SocketOptions): () => Promise
                   }),
                 }
               : {}),
+            // Peer collaboration's invalidations (#377), present only with the flag on. Each frame
+            // names a root run and is gated like a run notification (`peers.changed` in guard.ts).
+            ...(opts.ctx.peers ? { peers: opts.ctx.peers.changes } : {}),
             // The coordinator's seam (#1880), present only with the flag on, and only this
             // caller's own threads: read as each change lands, so a revoked credential hears nothing.
             ...(opts.ctx.coordinator
@@ -277,6 +280,9 @@ export function attachSocket(server: Server, opts: SocketOptions): () => Promise
             ...(opts.ctx.triggers?.changes ? { triggers: opts.ctx.triggers.changes } : {}),
             // The daemon's hooks (#1938), present only with the flag on; gated on `config.read`.
             ...(opts.ctx.hooks ? { hooks: opts.ctx.hooks.changes } : {}),
+            // The waiting dashboard sign-ins (#2018, 2.106): only where `pending` is answered;
+            // gated per frame on `config.read`, like `config.changed`.
+            ...(opts.ctx.dashboardSignIns ? { dashboardSignIns: opts.ctx.dashboardSignIns } : {}),
             ...(opts.ctx.liveInputs ? { liveInputs: opts.ctx.liveInputs } : {}),
             ...(opts.batchMs === undefined ? {} : { batchMs: opts.batchMs }),
           });
