@@ -80,6 +80,7 @@ function everyAnsweredMethod(): string[] {
     peers: present,
     peerSteer: present,
     peerBridge: present,
+    principalPeers: present,
     dashboardReads: present,
     dashboardOwner: present,
     // The service answers `coordinator.daemons.list` (#1898); the stub does not.

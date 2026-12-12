@@ -208,6 +208,16 @@ export const COORDINATOR_READ_PERMISSIONS: readonly Permission[] = [
 ];
 
 /**
+ * A coordinator thread's own participation in peer collaboration (#1890): `peers.participate`, with
+ * which its reads read only the thread's own inbox and its approved actions join and send as the
+ * thread. Within both the reads (narrowed to it) and the actions; nothing else asks for it.
+ */
+export const COORDINATOR_PEER_PERMISSIONS: readonly Permission[] = ["peers.participate"];
+
+/** The principal participant's methods (#1890): never routed to a linked daemon. */
+const PEER_PRINCIPAL_OPERATIONS: readonly string[] = ["peersJoin", "peersSend", "peersInbox", "peersAck"];
+
+/**
  * What a coordinator action may need beyond the reads, at most: start, control and answer, and the
  * plan write a Request needs. Never configuration, standing grants, secrets, memory or maintenance.
  */
@@ -368,7 +378,13 @@ export type CoordinatorActAuthority = (actor: MutationActor, method: string) => 
  * Calls one daemon method as `actor`'s current credential, narrowed to
  * `COORDINATOR_READ_PERMISSIONS`, through the guarded method table. Throws the method's refusal.
  */
-export type CoordinatorInvoke = (actor: MutationActor, method: string, params: unknown) => Promise<unknown>;
+export type CoordinatorInvoke = (
+  actor: MutationActor,
+  method: string,
+  params: unknown,
+  /** The thread the read is made for (#1890): a principal participant's inbox is that thread's. */
+  thread?: string,
+) => Promise<unknown>;
 
 export interface CoordinatorApprovals {
   read: "allow" | "deny";
@@ -793,7 +809,9 @@ export function withinCoordinatorReads(tool: OperatorToolDefinition): boolean {
     ...(spec.additionalPermissions ?? []),
     ...(tool.collection ? [OPERATOR_COLLECTION_PERMISSIONS[tool.collection]] : []),
   ];
-  return needs.every((p) => p === null || COORDINATOR_READ_PERMISSIONS.includes(p));
+  return needs.every(
+    (p) => p === null || COORDINATOR_READ_PERMISSIONS.includes(p) || COORDINATOR_PEER_PERMISSIONS.includes(p),
+  );
 }
 
 /** A routed change refused on its connection before it was sent (#1899). */
@@ -862,6 +880,7 @@ export class CoordinatorGateway {
       (p) =>
         p === null ||
         COORDINATOR_READ_PERMISSIONS.includes(p) ||
+        COORDINATOR_PEER_PERMISSIONS.includes(p) ||
         COORDINATOR_ACTION_PERMISSIONS.includes(p) ||
         (draft && COORDINATOR_DRAFT_PERMISSIONS.includes(p)),
     );
@@ -1074,6 +1093,8 @@ export class CoordinatorGateway {
       return `${tool.name} answers only on this daemon: a linked daemon cannot yet refuse a coordinator's answer to a permission ask itself, so the person answers there`;
     if (tool.draftApproval !== undefined || publishesDraft(tool))
       return `${tool.name} works only on this daemon: workflows are not authored on a linked daemon`;
+    if (PEER_PRINCIPAL_OPERATIONS.includes(tool.operation))
+      return `${tool.name} works only on this daemon: a coordinator thread participates only in its own daemon's collaborations`;
     return undefined;
   }
 
@@ -1771,7 +1792,7 @@ export class CoordinatorGateway {
           ? discovery
           : tool.operation === "daemons"
             ? await this.daemonsFrom(actor, discovery)
-            : await this.options.invoke(actor, tool.method, input);
+            : await this.options.invoke(actor, tool.method, input, scope?.threadId);
       // The credential may have been revoked or replaced while the read ran: its result is not used.
       if (this.options.current && !this.options.current(actor, tool.method))
         return refuse(

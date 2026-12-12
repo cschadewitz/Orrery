@@ -1586,6 +1586,12 @@ async function serveDaemon(ctx: CommandContext, installedPluginRelease?: Install
             service: peerRuntime.service,
             warn: (message: string) => app.logger.warn(message),
           },
+          // A coordinator thread as a principal participant (#1890): the daemon mounts it only with
+          // both flags on and a coordinator service; a group's bound is the live configuration's.
+          peerPrincipalSource: {
+            groupBound: (group: string) =>
+              app.generations.effectiveConfig().collaboration?.groups[group]?.maxParticipants,
+          },
           peerSteer: async (params, principalId) => {
             const outcome = await app.orchestrator.peerOperatorSteer({ ...params, principalId });
             switch (outcome.outcome) {

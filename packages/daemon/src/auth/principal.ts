@@ -86,6 +86,13 @@ export const PERMISSIONS = [
    * service is what asks for it at each operation.
    */
   "peers.use",
+  /**
+   * The principal may itself be a participant in a collaboration scope (#1890, protocol 2.104;
+   * incubating flags `peer-collaboration` and `coordinator`): its coordinator threads may join a
+   * run's collaboration as it, read their inbox and send. Issued and counted only while both flags
+   * are on. A different trust from `peers.use`, which covers the principal's own runs.
+   */
+  "peers.participate",
 ] as const;
 export type Permission = (typeof PERMISSIONS)[number];
 export const PermissionSchema = z.enum(PERMISSIONS);
@@ -128,10 +135,19 @@ export const HOOK_PERMISSIONS: readonly Permission[] = ["hooks.trust"];
 export const PEER_PERMISSIONS: readonly Permission[] = ["peers.use"];
 
 /**
- * Reserved (#373, ADR 0013 "Compatibility with a daemon-level coordinator"): a principal may itself
- * be a participant. A different trust from `peers.use`; not grantable in this release.
+ * A principal may itself be a participant (#1890; reserved by #373, ADR 0013 "Compatibility with a
+ * daemon-level coordinator"). A different trust from `peers.use`. Kept in a field of its own on a
+ * credential (`participatePermissions`), so a release from before it reads the file and grants
+ * none; issued and counted only while both `peer-collaboration` and `coordinator` are on
+ * (`peerParticipationEnabled`).
  */
 export const PEER_PARTICIPATE_PERMISSION = "peers.participate";
+export const PEER_PARTICIPATE_PERMISSIONS: readonly Permission[] = [PEER_PARTICIPATE_PERMISSION];
+
+/** Whether principal participation (#1890) is on: both its flags. */
+export function peerParticipationEnabled(): boolean {
+  return featureEnabled("peer-collaboration") && featureEnabled("coordinator");
+}
 
 /** Grants the owner preset holds only while their flag is on. */
 const FLAGGED_PERMISSIONS: readonly Permission[] = [
@@ -140,12 +156,14 @@ const FLAGGED_PERMISSIONS: readonly Permission[] = [
   ...TRIGGER_PERMISSIONS,
   ...HOOK_PERMISSIONS,
   ...PEER_PERMISSIONS,
+  ...PEER_PARTICIPATE_PERMISSIONS,
 ];
 
 /**
  * The owner preset's permissions as issued now: the memory grants only with `project-memory` on,
  * the coordinator's only with `coordinator` on, the trigger grants only with `feedback-triggers`
- * on, the hooks grant only with `hooks` on, the peer grant only with `peer-collaboration` on.
+ * on, the hooks grant only with `hooks` on, the peer grant only with `peer-collaboration` on, and `peers.participate` only with both
+ * `peer-collaboration` and `coordinator` on (#1890).
  */
 export function ownerPresetPermissions(): Permission[] {
   return [
@@ -155,7 +173,18 @@ export function ownerPresetPermissions(): Permission[] {
     ...(featureEnabled("feedback-triggers") ? TRIGGER_PERMISSIONS : []),
     ...(featureEnabled("hooks") ? HOOK_PERMISSIONS : []),
     ...(featureEnabled("peer-collaboration") ? PEER_PERMISSIONS : []),
+    ...(peerParticipationEnabled() ? PEER_PARTICIPATE_PERMISSIONS : []),
   ];
+}
+
+/**
+ * The coordinator preset's permissions as issued now (#1890): its reads, and `peers.participate`
+ * (which #1853 reserved for it) only with both of its flags on. On the daemon that issues it, the
+ * grant lets nothing participate by itself: a principal participant is only ever a coordinator
+ * thread of that daemon, so a linked daemon's coordinator holding it reaches no peer method there.
+ */
+export function coordinatorPresetPermissions(): Permission[] {
+  return [...PRESETS.coordinator.permissions, ...(peerParticipationEnabled() ? PEER_PARTICIPATE_PERMISSIONS : [])];
 }
 
 /**
@@ -638,9 +667,10 @@ export const PRESETS = {
    * follow-up with the linked-daemon work (#1898, #1899), and under a grant an older release
    * cannot read as a plain write grant.
    *
-   * The peer-collaboration workstream (#1853) reserves `peers.participate` for this preset. When it
-   * lands it is stored apart from `permissions` like `COORDINATOR_PERMISSIONS`, so a release from
-   * before it reads the record as holding none of it rather than refusing the credentials file.
+   * The peer-collaboration workstream (#1853) reserved `peers.participate` for this preset: it
+   * carries it while both its flags are on (`coordinatorPresetPermissions`, #1890), stored apart from
+   * `permissions` (`participatePermissions`), so a release from before it reads the record as
+   * holding none of it rather than refusing the credentials file.
    */
   coordinator: {
     permissions: ["runs.read", "artifacts.read", "workflows.read", "plan.read", "agents.read"],

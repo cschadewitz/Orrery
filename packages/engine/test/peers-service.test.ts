@@ -10,6 +10,7 @@ import {
   OrreryError,
   derivedPeerIdempotencyKey,
   peerRunScopeId,
+  principalPeerParticipantId,
   resolvePeerLimits,
   type Clock,
   type PeerCaller,
@@ -110,7 +111,7 @@ describe("JournalPeerService: the fake's contract", () => {
   it("refuses reserved kinds", async () => {
     const { join } = setup();
     expect(await code(join("coord", { binding: { kind: "principal", principalId: "p" } }))).toBe("PEER_UNSUPPORTED");
-    expect(await code(join("puller", { deliveryMode: "pull" }))).toBe("PEER_UNSUPPORTED");
+    expect(await code(join("puller", { deliveryMode: "pull" }))).toBe("PEER_INVALID");
   });
 
   it("discovers only members of shared groups, and hides the rest as missing", async () => {
@@ -516,6 +517,20 @@ describe("JournalPeerService", () => {
     expect((await service.message(scope.scopeId, messageId))?.deliveries[b.participantId]?.state).toBe("failed");
   });
 
+  it("gives back a batch that never left Orrery claimable at once and unmarked, unlike a failed handoff (#1890)", async () => {
+    const { service, join, send } = setup({ backoffMs: 1_000 });
+    const a = await join("api");
+    const b = await join("web");
+    const { messageId } = await send(a, [b], "built, then withheld");
+    const first = await service.claim(b, { via: "checkpoint" });
+    await service.release(b, first.claimId!, { mayHaveReached: false, unused: true });
+    const second = await service.claim(b, { via: "checkpoint" });
+    expect(second.messages).toEqual([expect.objectContaining({ messageId, redelivery: false })]);
+    // `unused` never skips the backoff of a batch that may have reached its consumer.
+    await service.release(b, second.claimId!, { mayHaveReached: true, unused: true });
+    expect((await service.claim(b, { via: "checkpoint" })).messages).toHaveLength(0);
+  });
+
   it("audits ids, codes and reasons only, never a body", async () => {
     const { service, join, send, audit } = setup({ limits: { maxBodyBytes: 16 } });
     const a = await join("api");
@@ -675,5 +690,121 @@ describe("JournalPeerService", () => {
     const closing = service.wait(current, { timeoutMs: 60_000 });
     await service.close({ scopeId: scope.scopeId, participantId: b.participantId, reason: "step-completed" });
     expect(await code(closing)).toBe("PEER_CLOSED");
+  });
+});
+
+describe("JournalPeerService: principal participants (#1890)", () => {
+  const principal = (threadId = "thr_1", principalId = "casey"): Partial<PeerRegistration> => ({
+    binding: { kind: "principal", principalId, threadId },
+    ownerPrincipalId: principalId,
+    deliveryMode: "pull",
+    attempt: { stepRunId: threadId },
+    inboxTurns: 0,
+  });
+
+  it("joins an open scope at its thread's address, receives by pull and sends like any participant", async () => {
+    const checks: string[] = [];
+    const { service, join, send } = setup({
+      authorize: async (check) => {
+        checks.push(`${check.operation}:${check.binding ?? "step"}:${check.ownerPrincipalId}`);
+      },
+    });
+    const a = await join("api");
+    const coord = await join("coordinator", principal());
+    expect(coord.participantId).toBe(principalPeerParticipantId(scope.scopeId, "casey", "thr_1"));
+    // The same thread again is the same participant; another thread is another one.
+    expect((await join("coordinator", principal())).participantId).toBe(coord.participantId);
+    expect((await join("coordinator", principal("thr_2"))).participantId).not.toBe(coord.participantId);
+    expect(checks).toContain("register:principal:casey");
+
+    await send(a, [coord], "the schema changed");
+    // Only through the daemon's tools: never a checkpoint or a steer.
+    expect(await code(service.claim(coord, { via: "checkpoint" }))).toBe("PEER_UNSUPPORTED");
+    const batch = await service.claim(coord, { via: "tools" });
+    expect(batch.messages.map((m) => m.body)).toEqual(["the schema changed"]);
+    await service.confirm(coord, batch.claimId!);
+    expect(await service.acknowledge(coord, [batch.messages[0]!.messageId])).toMatchObject({
+      acknowledged: [batch.messages[0]!.messageId],
+    });
+    const reply = await send(coord, [a], "thanks, rebase on it");
+    expect(reply.replayed).toBe(false);
+    expect(checks).toContain("send:principal:casey");
+    const inbox = await service.claim(a, { via: "tools" });
+    expect(inbox.messages[0]).toMatchObject({ body: "thanks, rebase on it", sender: { label: "coordinator" } });
+  });
+
+  it("refuses a principal with no thread, under another principal, by another mode, or into no scope", async () => {
+    const { join } = setup();
+    expect(await code(join("c", principal()))).toBe("PEER_NOT_FOUND");
+    await join("api");
+    expect(await code(join("c", { ...principal(), binding: { kind: "principal", principalId: "casey" } }))).toBe(
+      "PEER_UNSUPPORTED",
+    );
+    expect(await code(join("c", { ...principal(), ownerPrincipalId: "someone-else" }))).toBe("PEER_INVALID");
+    expect(await code(join("c", { ...principal(), deliveryMode: "tools" }))).toBe("PEER_INVALID");
+  });
+
+  it("hands a principal participant's received, unacknowledged messages again until acked, spending no attempt", async () => {
+    const { service, join, send } = setup();
+    const a = await join("api");
+    const b = await join("web");
+    const coord = await join("coordinator", principal());
+    const first = await send(a, [coord], "one");
+    const second = await send(a, [coord], "two");
+    // Nothing received yet: nothing to hand over again, and the pending ones are counted.
+    expect(await service.unacknowledged(coord)).toEqual({ messages: [], remaining: 2 });
+    const batch = await service.claim(coord, { via: "tools" });
+    await service.confirm(coord, batch.claimId!);
+    const third = await send(a, [coord], "three");
+    for (let n = 0; n < 3; n++) {
+      const again = await service.unacknowledged(coord);
+      expect(again.messages.map((m) => [m.messageId, m.body, m.redelivery])).toEqual([
+        [first.messageId, "one", true],
+        [second.messageId, "two", true],
+      ]);
+      // The one pending after them.
+      expect(again.remaining).toBe(1);
+    }
+    // Bounded like a claim; the rest counted.
+    expect(await service.unacknowledged(coord, { maxMessages: 1 })).toMatchObject({
+      messages: [expect.objectContaining({ messageId: first.messageId })],
+      remaining: 2,
+    });
+    // A replay writes nothing: still received, one attempt.
+    const record = await service.message(scope.scopeId, first.messageId);
+    expect(record!.deliveries[coord.participantId]).toMatchObject({ state: "received", attempts: 1 });
+    // Acknowledging retires it, idempotently; an id never handed over is not acknowledged.
+    expect(await service.acknowledge(coord, [first.messageId, third.messageId])).toEqual({
+      acknowledged: [first.messageId],
+      notAcknowledged: [third.messageId],
+    });
+    expect(await service.acknowledge(coord, [first.messageId])).toEqual({
+      acknowledged: [first.messageId],
+      notAcknowledged: [],
+    });
+    expect((await service.unacknowledged(coord)).messages.map((m) => m.messageId)).toEqual([second.messageId]);
+    await service.acknowledge(coord, [second.messageId]);
+    expect(await service.unacknowledged(coord)).toEqual({ messages: [], remaining: 1 });
+    // Another thread's participant has none of them; a step's receipt is never handed over twice.
+    const other = await join("coordinator", principal("thr_2"));
+    expect((await service.unacknowledged(other)).messages).toEqual([]);
+    expect(await code(service.unacknowledged(b))).toBe("PEER_UNSUPPORTED");
+  });
+
+  it("closes a principal participant whose own grant is gone, and says which grant", async () => {
+    let allowed = true;
+    const { service, join, audit } = setup({
+      authorize: async (check) => {
+        if (check.binding === "principal" && !allowed) throw new Error("peers.participate revoked");
+      },
+    });
+    await join("api");
+    const coord = await join("c", principal());
+    allowed = false;
+    expect(await code(service.claim(coord, { via: "tools" }))).toBe("PEER_FORBIDDEN");
+    expect(await code(service.claim(coord, { via: "tools" }))).toBe("PEER_CLOSED");
+    expect(audit).toContainEqual(
+      expect.objectContaining({ action: "revoked", reason: "peers.participate no longer granted" }),
+    );
   });
 });

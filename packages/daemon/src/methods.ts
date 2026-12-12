@@ -147,6 +147,14 @@ import { LOCAL_PRINCIPAL } from "./auth/principal.js";
 import {
   PEERS_MESSAGES_CANCEL_METHOD,
   PEERS_STEER_METHOD,
+  PEERS_JOIN_METHOD,
+  PEERS_SEND_METHOD,
+  PEERS_INBOX_METHOD,
+  PEERS_ACK_METHOD,
+  PeersJoinParamsSchema,
+  PeersSendParamsSchema,
+  PeersInboxParamsSchema,
+  PeersAckParamsSchema,
   PEERS_BRIDGE_PARTICIPANTS_METHOD,
   PEERS_BRIDGE_MIRROR_METHOD,
   PEERS_BRIDGE_CLOSE_MIRROR_METHOD,
@@ -175,6 +183,7 @@ import {
   PeersParticipantsListParamsSchema,
 } from "@orrery/protocol";
 import type { CoordinatorModel } from "./coordinator-model.js";
+import type { PrincipalPeersCaller, PrincipalPeersModel } from "./peers-principal.js";
 import type { DraftInstance } from "./workflow-drafts.js";
 import type { TriggersModel } from "./triggers-model.js";
 import type { TriggersControl } from "./triggers-control.js";
@@ -445,6 +454,12 @@ export interface MethodContext {
    * (`DraftCaller.instance`). It throws to refuse.
    */
   coordinatorDraftInstance?: ((draft: DraftInstance | undefined) => void) | undefined;
+  /**
+   * Set only by the daemon's coordinator read path (`startDaemon`), never from a request: the
+   * coordinator thread a read is made for (#1890), which a principal participant's inbox and
+   * acknowledge act as. The thread's owner must be the caller, checked again by the model.
+   */
+  coordinatorThread?: string | undefined;
   /** Guard-owned current workspace authority, rechecked after reads and under the config writer lock. */
   configurationAuthority?: (write: boolean, read?: boolean, grant?: boolean) => Promise<void>;
   /** Internal authenticated mount; never a collector constructed by the method table. */
@@ -482,6 +497,12 @@ export interface MethodContext {
    * `--read-only` daemon has no such method.
    */
   peerSteer?: ((params: PeersSteerParams, principalId: string) => Promise<PeersSteerResult>) | undefined;
+  /**
+   * 2.104 (#1890): a coordinator thread as a principal participant. Present only with both the
+   * `peer-collaboration` and `coordinator` flags on, a peer service and a coordinator service; its
+   * methods are in the table only beside `peers` and control.
+   */
+  principalPeers?: PrincipalPeersModel | undefined;
   /** 2.102: the delegation bridge's remote end (#376), present with `peers` and control. */
   peerBridge?: PeerBridgeModel | undefined;
   /**
@@ -1478,6 +1499,33 @@ export function methodsFor(ctx: MethodContext): MethodTable {
           params: PeersSteerParamsSchema,
           handle: (p: z.infer<typeof PeersSteerParamsSchema>, call) =>
             steer(p, call.mutationActor?.principalId ?? LOCAL_PRINCIPAL.id),
+        };
+      }
+      // 2.104: a coordinator thread as a principal participant (#1890). The caller is the guard's,
+      // the thread the daemon's own coordinator path named (an approved action's `via`, or the read
+      // it makes for a thread); nothing in the params says who participates.
+      if (ctx.principalPeers) {
+        const principals = ctx.principalPeers;
+        const caller = (call: MethodContext): PrincipalPeersCaller => ({
+          principalId: call.mutationActor?.principalId,
+          via: call.mutationActor?.via,
+          thread: call.coordinatorThread,
+        });
+        table[PEERS_JOIN_METHOD] = {
+          params: PeersJoinParamsSchema,
+          handle: (p: z.infer<typeof PeersJoinParamsSchema>, call) => principals.join(p, caller(call)),
+        };
+        table[PEERS_SEND_METHOD] = {
+          params: PeersSendParamsSchema,
+          handle: (p: z.infer<typeof PeersSendParamsSchema>, call) => principals.send(p, caller(call)),
+        };
+        table[PEERS_INBOX_METHOD] = {
+          params: PeersInboxParamsSchema,
+          handle: (p: z.infer<typeof PeersInboxParamsSchema>, call) => principals.inbox(p, caller(call)),
+        };
+        table[PEERS_ACK_METHOD] = {
+          params: PeersAckParamsSchema,
+          handle: (p: z.infer<typeof PeersAckParamsSchema>, call) => principals.ack(p, caller(call)),
         };
       }
       // 2.102: the delegation bridge's remote end (#376). A parent daemon's bridge mirrors this

@@ -27,6 +27,9 @@ import {
   PRESETS,
   MEMORY_PERMISSIONS,
   PEER_PERMISSIONS,
+  PEER_PARTICIPATE_PERMISSIONS,
+  peerParticipationEnabled,
+  coordinatorPresetPermissions,
   COORDINATOR_PERMISSIONS,
   TRIGGER_PERMISSIONS,
   HOOK_PERMISSIONS,
@@ -84,6 +87,14 @@ export const CredentialRecordSchema = z.object({
    * refusing the file. Honoured on any scope: it covers the principal's own runs.
    */
   peerPermissions: z.array(z.enum(["peers.use"])).optional(),
+  /**
+   * Principal participation's grant (#1890, `peers.participate`), kept apart from `permissions`
+   * and from `peerPermissions` (whose older readers know only `peers.use`), so a release from before
+   * it reads the record as holding none instead of refusing the file. Counts only while both
+   * `peer-collaboration` and `coordinator` are on. Honoured on any scope: every call is still
+   * checked against the run it names.
+   */
+  participatePermissions: z.array(z.enum(["peers.participate"])).optional(),
   /**
    * The coordinator's grant (#1880), kept apart from `permissions` like `memoryPermissions`, for the
    * same reason: a release from before it reads the record as holding no coordinator grant rather
@@ -211,6 +222,7 @@ export function grantedPermissions(
     | "triggerPermissions"
     | "hookPermissions"
     | "peerPermissions"
+    | "participatePermissions"
     | "scope"
   >,
 ): Permission[] {
@@ -221,7 +233,8 @@ export function grantedPermissions(
         !COORDINATOR_PERMISSIONS.includes(p) &&
         !TRIGGER_PERMISSIONS.includes(p) &&
         !HOOK_PERMISSIONS.includes(p) &&
-        !PEER_PERMISSIONS.includes(p),
+        !PEER_PERMISSIONS.includes(p) &&
+        !PEER_PARTICIPATE_PERMISSIONS.includes(p),
     ),
     ...(plansRestricted(record.scope) ? (record.planPermissions ?? []) : []),
     ...(isUnrestricted(record.scope) ? (record.memoryPermissions ?? []) : []),
@@ -229,6 +242,7 @@ export function grantedPermissions(
     ...(isUnrestricted(record.scope) ? (record.triggerPermissions ?? []) : []),
     ...(isUnrestricted(record.scope) ? (record.hookPermissions ?? []) : []),
     ...(featureEnabled(PEER_COLLABORATION_FLAG) ? (record.peerPermissions ?? []) : []),
+    ...(peerParticipationEnabled() ? (record.participatePermissions ?? []) : []),
   ];
 }
 
@@ -281,13 +295,24 @@ export class CredentialStore {
    */
   private create(
     opts: IssueOptions,
-    carried: { peerPermissions?: readonly "peers.use"[] | undefined } = {},
+    carried: {
+      peerPermissions?: readonly "peers.use"[] | undefined;
+      participatePermissions?: readonly "peers.participate"[] | undefined;
+    } = {},
   ): { token: string; credential: CredentialInfo } {
     if (!PRINCIPAL_RE.test(opts.principal))
       throw new CredentialError("a principal is 1-64 letters, digits and . _ @ -, starting with a letter or digit");
     const preset = opts.preset ? PRESETS[opts.preset] : undefined;
     const permissions = [
-      ...new Set(opts.permissions ?? (opts.preset === "owner" ? ownerPresetPermissions() : preset?.permissions) ?? []),
+      ...new Set(
+        opts.permissions ??
+          (opts.preset === "owner"
+            ? ownerPresetPermissions()
+            : opts.preset === "coordinator"
+              ? coordinatorPresetPermissions()
+              : preset?.permissions) ??
+          [],
+      ),
     ];
     const scope = opts.scope ?? preset?.scope;
     const secrets = opts.secrets ?? (preset && "secrets" in preset ? preset.secrets : undefined);
@@ -329,6 +354,13 @@ export class CredentialStore {
         `${asked.join(", ")} is incubating and off in this build (flag ${PEER_COLLABORATION_FLAG}); it cannot be granted`,
       );
     const peerGrants = [...new Set([...asked, ...(carried.peerPermissions ?? [])])];
+    // And principal participation's (#1890), on the same terms, under both of its flags.
+    const participating = permissions.filter((p) => PEER_PARTICIPATE_PERMISSIONS.includes(p));
+    if (participating.length && !peerParticipationEnabled())
+      throw new CredentialError(
+        `${participating.join(", ")} is incubating and off in this build (flags peer-collaboration and coordinator); it cannot be granted`,
+      );
+    const participateGrants = [...new Set([...participating, ...(carried.participatePermissions ?? [])])];
     const stored = permissions.filter(
       (p) =>
         !planGrants.includes(p) &&
@@ -336,7 +368,8 @@ export class CredentialStore {
         !coordinatorGrants.includes(p) &&
         !triggerGrants.includes(p) &&
         !hookGrants.includes(p) &&
-        !peerGrants.includes(p),
+        !peerGrants.includes(p) &&
+        !participateGrants.includes(p),
     );
     const id = newCredentialId();
     const secret = randomBytes(32).toString("base64url");
@@ -350,6 +383,7 @@ export class CredentialStore {
       ...(planGrants.length ? { planPermissions: planGrants as ("plan.read" | "plan.write")[] } : {}),
       ...(memoryGrants.length ? { memoryPermissions: memoryGrants as ("memory.read" | "memory.write")[] } : {}),
       ...(peerGrants.length ? { peerPermissions: peerGrants as "peers.use"[] } : {}),
+      ...(participateGrants.length ? { participatePermissions: participateGrants as "peers.participate"[] } : {}),
       ...(coordinatorGrants.length ? { coordinatorPermissions: coordinatorGrants as "coordinator.use"[] } : {}),
       ...(triggerGrants.length ? { triggerPermissions: triggerGrants as ("triggers.read" | "triggers.manage")[] } : {}),
       ...(hookGrants.length ? { hookPermissions: hookGrants as "hooks.trust"[] } : {}),
@@ -384,7 +418,8 @@ export class CredentialStore {
   /**
    * A new secret for the same principal and grants; the old credential is revoked.
    *
-   * A stored peer grant (`peerPermissions`) is copied verbatim, whatever the flag says now: it was
+   * A stored peer grant (`peerPermissions`, and `participatePermissions`, #1890) is copied verbatim,
+   * whatever the flags say now: it was
    * authorized when it was issued, rotation is not a new issuance, and `grantedPermissions` keeps it
    * dormant while the flag is off. A record without one (an older format included) gets none.
    */
@@ -396,7 +431,9 @@ export class CredentialStore {
         {
           principal: old.principal,
           label: old.label,
-          permissions: grantedPermissions(old).filter((p) => !PEER_PERMISSIONS.includes(p)),
+          permissions: grantedPermissions(old).filter(
+            (p) => !PEER_PERMISSIONS.includes(p) && !PEER_PARTICIPATE_PERMISSIONS.includes(p),
+          ),
           scope: old.scope,
           secrets: old.secrets,
           capabilities: old.capabilities,
@@ -406,7 +443,7 @@ export class CredentialStore {
           ttlMs: opts.ttlMs,
           bootstrap: old.bootstrap,
         },
-        { peerPermissions: old.peerPermissions },
+        { peerPermissions: old.peerPermissions, participatePermissions: old.participatePermissions },
       );
       this.markRevoked(id);
       return issued;

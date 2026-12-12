@@ -90,13 +90,14 @@ import { attachSocket } from "./socket.js";
 import { Authorizer, bindPrincipal, principalOf, type RequestMeta } from "./auth/guard.js";
 import { SecretsReadModel, type SecretsSource } from "./secrets-model.js";
 import { directAdmissionAuthority } from "./admission-retry.js";
-import { holds, type Principal } from "./auth/principal.js";
+import { holds, peerParticipationEnabled, type Principal } from "./auth/principal.js";
 import type { JudgeBudgetInspection } from "./judge-budget.js";
 import { judgeKeyStatus, judgeStatus } from "./judge-status.js";
 import { remotesModel, type RemotesSource } from "./delegation/remotes-model.js";
 import { memoryModel, type MemoryModelOptions } from "./memory-model.js";
 import { sessionBearer, sessionRpc, sessionRpcRefusal, type SessionRpcOptions } from "./session-rpc.js";
 import { peersModel, type PeersModelOptions } from "./peers-model.js";
+import { principalPeersModel } from "./peers-principal.js";
 import { peerBridgeModel } from "./delegation/peer-bridge-remote.js";
 import { stubCoordinatorModel, type CoordinatorModel, type StubCoordinatorOptions } from "./coordinator-model.js";
 import { triggersModel, type TriggersReadSource } from "./triggers-model.js";
@@ -111,6 +112,7 @@ import {
   COORDINATOR_DRAFT_BOUND_METHODS,
   COORDINATOR_DRAFT_CHECKED_METHODS,
   COORDINATOR_READ_PERMISSIONS,
+  COORDINATOR_PEER_PERMISSIONS,
   inProcessToolTransport,
   type CoordinatorApprovals,
   type CoordinatorHostOptions,
@@ -216,6 +218,14 @@ export interface DaemonOptions extends MethodContext {
    * Served only with `peersSource`, the flag on and control (not `--read-only`).
    */
   peerSteer?: (params: PeersSteerParams, principalId: string) => Promise<PeersSteerResult>;
+  /**
+   * A coordinator thread as a principal participant (#1890, protocol 2.104): served only beside
+   * `peersSource` and a coordinator service, with both `peer-collaboration` and `coordinator` on.
+   */
+  peerPrincipalSource?: {
+    /** A group's participant bound (`collaboration.groups.<name>.maxParticipants`), read now. */
+    groupBound?: (group: string) => number | undefined;
+  };
   /**
    * The coordinator's methods and notifications (#1880): mounted only while the `coordinator`
    * flag is on: the stub service over the thread journal until the host session lands (#1881), or
@@ -1049,7 +1059,7 @@ export async function startDaemon(opts: DaemonOptions): Promise<DaemonHandle> {
         journal: svc.journal,
         config: svc.config,
         gateway: new CoordinatorGateway({
-          invoke: (actor, method, params) => coordinatorInvoke(actor, method, params),
+          invoke: (actor, method, params, thread) => coordinatorInvoke(actor, method, params, thread),
           current: (actor, method) => coordinatorCurrent(actor, method),
           approvals: () => svc.config()?.approvals,
           mandates: () => svc.config()?.mandates,
@@ -1088,6 +1098,22 @@ export async function startDaemon(opts: DaemonOptions): Promise<DaemonHandle> {
         ...(svc.clock !== undefined ? { clock: svc.clock } : {}),
       });
       ctx.coordinator = coordinatorService;
+      // 2.104 (#1890): the thread as a principal participant, over the one peer service, with both
+      // flags on and only where the peers model is mounted (the peer flag, a peer service).
+      if (ctx.peers && opts.peerPrincipalSource && opts.peersSource && peerParticipationEnabled()) {
+        const peers = ctx.peers;
+        const journal = svc.journal;
+        const bound = opts.peerPrincipalSource.groupBound;
+        ctx.principalPeers = principalPeersModel({
+          service: opts.peersSource.service,
+          scopeOf: (runId) => peers.scopeOf(runId),
+          threadOwner: async (threadId) => {
+            const thread = (await journal.state(threadId)).thread;
+            return thread && thread.status === "open" && !thread.purgedAt ? thread.owner : undefined;
+          },
+          ...(bound ? { groupBound: bound } : {}),
+        });
+      }
     } else ctx.coordinator = "model" in source ? source.model : stubCoordinatorModel(source);
   }
   if (opts.triggersSource && featureEnabled("feedback-triggers"))
@@ -1543,7 +1569,11 @@ export async function startDaemon(opts: DaemonOptions): Promise<DaemonHandle> {
   /** As the person, narrowed to the coordinator's reads: never more than the person holds now. */
   const coordinatorNarrowed = (principal: Principal): Principal => ({
     ...principal,
-    permissions: new Set([...principal.permissions].filter((p) => COORDINATOR_READ_PERMISSIONS.includes(p))),
+    permissions: new Set(
+      [...principal.permissions].filter(
+        (p) => COORDINATOR_READ_PERMISSIONS.includes(p) || COORDINATOR_PEER_PERMISSIONS.includes(p),
+      ),
+    ),
   });
   if (coordinatorService) {
     coordinatorCurrent = (actor, method) => {
@@ -1559,7 +1589,7 @@ export async function startDaemon(opts: DaemonOptions): Promise<DaemonHandle> {
       const latest = auth.credentials.current(actor.credentialId);
       return latest.ok && latest.principal.id === actor.principalId && holds(latest.principal, permission);
     };
-    coordinatorInvoke = async (actor, name, params) => {
+    coordinatorInvoke = async (actor, name, params, thread) => {
       // Only a person's credential: a loopback daemon has no operator reads to offer anyway.
       if (auth.mode !== "token" || !actor.credentialId)
         throw new OrreryError("NOT_SUPPORTED", "the coordinator's tools need token authentication");
@@ -1571,7 +1601,12 @@ export async function startDaemon(opts: DaemonOptions): Promise<DaemonHandle> {
       const method = Object.hasOwn(methods, name) ? methods[name] : undefined;
       authorizer.checkOperation(narrowed, name, method !== undefined, meta);
       if (!method) throw new OrreryError("NOT_SUPPORTED", `this daemon does not answer ${name}`);
-      return method.handle(method.params.parse(params), bindPrincipal(ctx, narrowed, meta));
+      // The thread a read is made for (#1890), for a principal participant's own inbox: internal,
+      // set only here, and checked against the caller by the method's model.
+      return method.handle(
+        method.params.parse(params),
+        bindPrincipal(thread !== undefined ? { ...ctx, coordinatorThread: thread } : ctx, narrowed, meta),
+      );
     };
     /**
      * The approver's credential as it stands now: in force, still the approver's, and holding
