@@ -52,6 +52,7 @@ import {
   type MenuItem,
 } from "../ui/index.js";
 import {
+  coordinatorIncomplete,
   coordinatorWaitingText,
   fleetSummary,
   isStale,
@@ -455,15 +456,23 @@ function CoordinatorWaiting({
   busy: boolean;
   onFocus: (() => void) | undefined;
 }): JSX.Element | null {
-  const words = coordinatorWaitingText(machine.work?.coordinator);
+  const coordinator = machine.work?.coordinator;
+  const words = coordinatorWaitingText(coordinator);
   if (words === undefined) return null;
+  // A partial read with nothing found so far says so, with Focus to check in the panel: the
+  // queue is not known to be clear, and nothing is known to wait either.
+  const incomplete = coordinatorIncomplete(coordinator);
+  const verb = incomplete ? "check" : "decide";
   return (
-    <div className="orrery-machine__group" data-coordinator-waiting="">
+    <div
+      className="orrery-machine__group"
+      {...(incomplete ? { "data-coordinator-incomplete": "" } : { "data-coordinator-waiting": "" })}
+    >
       <Text style="eyebrow" as="h3" className="orrery-machine__group-head">
-        Coordinator waiting
+        {incomplete ? "Coordinator not fully checked" : "Coordinator waiting"}
       </Text>
       <div className="orrery-machine__coordinator">
-        <StatusChip status="waiting" label="coordinator" aligned />
+        <StatusChip status={incomplete ? "stale" : "waiting"} label="coordinator" aligned />
         <Text style="body" className="orrery-truncate">
           {words}
         </Text>
@@ -472,10 +481,10 @@ function CoordinatorWaiting({
             size="sm"
             onClick={onFocus}
             disabled={busy}
-            aria-label={`Focus ${machine.name} to decide`}
+            aria-label={`Focus ${machine.name} to ${verb}`}
             {...(busy ? { disabledReason: focusing ? "Focusing this machine" : "Another machine is focusing" } : {})}
           >
-            {focusing ? "Focusing…" : "Focus to decide"}
+            {focusing ? "Focusing…" : `Focus to ${verb}`}
           </Button>
         )}
       </div>

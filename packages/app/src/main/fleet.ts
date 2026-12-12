@@ -251,33 +251,59 @@ function summarize(runs: RunsListResult, inputs: InputsListResult): FleetWork {
 }
 
 /**
- * Whether a coordinator waits on the person (#1901): the open threads with an action proposed and
- * waiting, and how many actions, from one page of `coordinator.threads.list`.
+ * How many pages of `coordinator.threads.list` one read of a watched machine follows (#1901): up to
+ * this many times `COORDINATOR_THREADS_LIST_MAX` open threads. Past it the counts are partial, and the
+ * Machines view says the check was incomplete rather than reading a clean first page as "nothing".
  */
-export function coordinatorWaiting(result: CoordinatorThreadsListResult): FleetCoordinator {
-  const waiting = result.threads.filter((thread) => thread.status === "open" && thread.pendingActions > 0);
+export const COORDINATOR_WAITING_MAX_PAGES = 5;
+
+/**
+ * Whether a coordinator waits on the person (#1901): the open threads with an action proposed and
+ * waiting, and how many actions, across the pages of `coordinator.threads.list` read. A thread
+ * listed twice (updated while paging) counts once, as first seen. `partial` when the last page read
+ * still had a next cursor: the counts are then at least these, and a zero is not a known zero.
+ */
+export function coordinatorWaiting(pages: readonly CoordinatorThreadsListResult[]): FleetCoordinator {
+  const seen = new Map<string, CoordinatorThreadsListResult["threads"][number]>();
+  for (const page of pages) for (const thread of page.threads) if (!seen.has(thread.id)) seen.set(thread.id, thread);
+  const waiting = [...seen.values()].filter((thread) => thread.status === "open" && thread.pendingActions > 0);
   return {
     threads: waiting.length,
     actions: waiting.reduce((sum, thread) => sum + thread.pendingActions, 0),
-    partial: result.nextCursor !== undefined,
+    partial: pages.at(-1)?.nextCursor !== undefined,
   };
 }
 
 /**
  * The coordinator's part of a watched machine's work (#1901), or undefined when it is not known:
  * the machine does not list the method (the `coordinator` flag is off there, or the credential may
- * not read it), or the read failed. A failure here is not the machine's failure: its runs and asks
+ * not read it), or a read failed. A failure here is not the machine's failure: its runs and asks
  * are still shown, and the coordinator line is simply left out rather than read as "nothing".
+ * Follows `nextCursor` for at most `COORDINATOR_WAITING_MAX_PAGES` pages, and stops early on a
+ * cursor it has already followed; either way the result is then partial, never a clean zero.
  */
 async function readCoordinator(
   reader: FleetReader,
   methods: readonly string[] | undefined,
 ): Promise<FleetCoordinator | undefined> {
-  if (!reader.coordinatorThreadsList || !methods?.includes(COORDINATOR_THREADS_LIST_METHOD)) return undefined;
+  const list = reader.coordinatorThreadsList?.bind(reader);
+  if (!list || !methods?.includes(COORDINATOR_THREADS_LIST_METHOD)) return undefined;
   try {
-    return coordinatorWaiting(
-      await reader.coordinatorThreadsList({ status: "open", limit: COORDINATOR_THREADS_LIST_MAX }),
-    );
+    const pages: CoordinatorThreadsListResult[] = [];
+    const followed = new Set<string>();
+    let cursor: string | undefined;
+    do {
+      const page = await list({
+        status: "open",
+        limit: COORDINATOR_THREADS_LIST_MAX,
+        ...(cursor !== undefined ? { cursor } : {}),
+      });
+      pages.push(page);
+      cursor = page.nextCursor;
+      if (cursor === undefined || followed.has(cursor)) break;
+      followed.add(cursor);
+    } while (pages.length < COORDINATOR_WAITING_MAX_PAGES);
+    return coordinatorWaiting(pages);
   } catch {
     return undefined;
   }

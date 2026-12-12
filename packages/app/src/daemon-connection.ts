@@ -394,7 +394,10 @@ export interface FleetCoordinator {
   threads: number;
   /** Actions waiting for a decision, across those threads. */
   actions: number;
-  /** More open threads matched than one read lists: the counts are at least these. */
+  /**
+   * More open threads matched than the read followed (its pages ran out with a next cursor): the
+   * counts are at least these, and zero means "not every thread was checked", never "nothing waits".
+   */
   partial: boolean;
 }
 

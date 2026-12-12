@@ -1,12 +1,14 @@
 /**
  * A watched machine's waiting coordinator (#1901; incubating flag `coordinator`): the fleet reads
  * `coordinator.threads.list` of a watched machine only when its `hello.methods` lists it, counts the
- * open threads with actions waiting, says when that is a first page only, leaves the coordinator out
+ * open threads with actions waiting across a bounded number of pages, says when it stopped with
+ * threads left unread (partial, never a clean zero), leaves the coordinator out
  * (unknown, never "nothing") when the read fails, reads again on `coordinator.changed`, and never
  * asks the focused machine, whose coordinator the panel reads. Nothing it asks writes.
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
+  COORDINATOR_THREADS_LIST_MAX,
   COORDINATOR_THREADS_LIST_METHOD,
   PROTOCOL_VERSION,
   type CoordinatorThreadsListParams,
@@ -17,6 +19,7 @@ import {
 } from "@orrery/protocol";
 import type { RetryCount, SubscriptionState } from "../src/client/subscription.js";
 import {
+  COORDINATOR_WAITING_MAX_PAGES,
   Fleet,
   coordinatorWaiting,
   type FleetClient,
@@ -48,6 +51,9 @@ const thread = (
   lastSeq: 1,
 });
 
+/** A list cursor in the protocol's shape, the n-th one. */
+const cursor = (n: number): string => `2026-12-12T12:00:00.000Z~thr_01M4MA2C7QZ8Y5D3N0K6WXR4T${"ABCDEFGHJK"[n]}`;
+
 const listed = (threads: CoordinatorThreadSummaryView[], nextCursor?: string): CoordinatorThreadsListResult => ({
   threads,
   total: threads.length,
@@ -58,7 +64,11 @@ const listed = (threads: CoordinatorThreadSummaryView[], nextCursor?: string): C
 /** One fake daemon, with a coordinator a test can fill, fail or leave out. */
 class FakeDaemon {
   threads: CoordinatorThreadsListResult = listed([]);
+  /** Later pages, by the cursor that asks for them. */
+  pages = new Map<string, CoordinatorThreadsListResult>();
   fail = false;
+  /** Fail from this many reads of the list on (0: the first). */
+  failFrom: number | undefined;
   asked: Partial<CoordinatorThreadsListParams>[] = [];
   reads = 0;
   stream:
@@ -77,8 +87,13 @@ class FakeDaemon {
         ? {
             coordinatorThreadsList: async (params: Partial<CoordinatorThreadsListParams>) => {
               this.asked.push(params);
-              if (this.fail) throw new Error("connection lost");
-              return this.threads;
+              if (this.fail || (this.failFrom !== undefined && this.asked.length > this.failFrom)) {
+                throw new Error("connection lost");
+              }
+              if (params.cursor === undefined) return this.threads;
+              const page = this.pages.get(params.cursor);
+              if (!page) throw new Error(`no page at ${params.cursor}`);
+              return page;
             },
           }
         : {}),
@@ -149,17 +164,27 @@ afterEach(() => {
 describe("coordinatorWaiting (#1901)", () => {
   it("counts open threads with actions waiting, and says when the page was not all of them", () => {
     expect(
-      coordinatorWaiting(listed([thread("a", 2), thread("b", 0), thread("c", 1), thread("d", 4, "closed")])),
+      coordinatorWaiting([listed([thread("a", 2), thread("b", 0), thread("c", 1), thread("d", 4, "closed")])]),
     ).toEqual({
       threads: 2,
       actions: 3,
       partial: false,
     });
-    expect(coordinatorWaiting(listed([], "2026-12-12T12:00:00.000Z~thr_01M4MA2C7QZ8Y5D3N0K6WXR4TB"))).toEqual({
+    expect(coordinatorWaiting([listed([], cursor(1))])).toEqual({
       threads: 0,
       actions: 0,
       partial: true,
     });
+  });
+
+  it("counts across pages, a thread listed twice once, and is partial only if the last page was", () => {
+    expect(
+      coordinatorWaiting([
+        listed([thread("a", 1), thread("b", 0)], cursor(1)),
+        listed([thread("a", 1), thread("c", 2)]),
+      ]),
+    ).toEqual({ threads: 2, actions: 3, partial: false });
+    expect(coordinatorWaiting([])).toEqual({ threads: 0, actions: 0, partial: false });
   });
 });
 
@@ -224,6 +249,66 @@ describe("a watched machine's coordinator (#1901)", () => {
     } as unknown as DaemonNotification);
     await vi.advanceTimersByTimeAsync(DELAY);
     expect(t.machine("profile:alpha")!.work!.coordinator).toEqual({ threads: 1, actions: 1, partial: false });
+  });
+
+  it("follows a clean first page's cursor and shows a thread waiting on a later page", async () => {
+    const t = setup();
+    t.fleet.setTargets([profile("alpha")]);
+    await vi.advanceTimersByTimeAsync(0);
+    const alpha = t.daemons.get("alpha")!;
+    alpha.threads = listed([thread("a", 0), thread("b", 0)], cursor(1));
+    alpha.pages.set(cursor(1), listed([thread("c", 0)], cursor(2)));
+    alpha.pages.set(cursor(2), listed([thread("d", 2)]));
+    alpha.live([COORDINATOR_THREADS_LIST_METHOD]);
+    await vi.advanceTimersByTimeAsync(0);
+    expect(alpha.asked).toEqual([
+      { status: "open", limit: COORDINATOR_THREADS_LIST_MAX },
+      { status: "open", limit: COORDINATOR_THREADS_LIST_MAX, cursor: cursor(1) },
+      { status: "open", limit: COORDINATOR_THREADS_LIST_MAX, cursor: cursor(2) },
+    ]);
+    expect(t.machine("profile:alpha")!.work!.coordinator).toEqual({ threads: 1, actions: 2, partial: false });
+  });
+
+  it("stops at the page bound with nothing found so far and says the read was partial", async () => {
+    const t = setup();
+    t.fleet.setTargets([profile("alpha")]);
+    await vi.advanceTimersByTimeAsync(0);
+    const alpha = t.daemons.get("alpha")!;
+    alpha.threads = listed([thread("p0", 0)], cursor(1));
+    for (let n = 1; n <= COORDINATOR_WAITING_MAX_PAGES + 1; n += 1) {
+      alpha.pages.set(cursor(n), listed([thread(`p${n}`, n === COORDINATOR_WAITING_MAX_PAGES ? 1 : 0)], cursor(n + 1)));
+    }
+    alpha.live([COORDINATOR_THREADS_LIST_METHOD]);
+    await vi.advanceTimersByTimeAsync(0);
+    // The page holding p5's action is past the bound: never read, so zero, but partial.
+    expect(alpha.asked).toHaveLength(COORDINATOR_WAITING_MAX_PAGES);
+    expect(t.machine("profile:alpha")!.work!.coordinator).toEqual({ threads: 0, actions: 0, partial: true });
+  });
+
+  it("stops on a cursor it already followed, partial", async () => {
+    const t = setup();
+    t.fleet.setTargets([profile("alpha")]);
+    await vi.advanceTimersByTimeAsync(0);
+    const alpha = t.daemons.get("alpha")!;
+    alpha.threads = listed([thread("a", 0)], cursor(1));
+    alpha.pages.set(cursor(1), listed([thread("b", 1)], cursor(1)));
+    alpha.live([COORDINATOR_THREADS_LIST_METHOD]);
+    await vi.advanceTimersByTimeAsync(0);
+    expect(alpha.asked).toHaveLength(2);
+    expect(t.machine("profile:alpha")!.work!.coordinator).toEqual({ threads: 1, actions: 1, partial: true });
+  });
+
+  it("leaves it out when a later page's read fails, rather than counting the first page alone", async () => {
+    const t = setup();
+    t.fleet.setTargets([profile("alpha")]);
+    await vi.advanceTimersByTimeAsync(0);
+    const alpha = t.daemons.get("alpha")!;
+    alpha.threads = listed([thread("a", 1)], cursor(1));
+    alpha.failFrom = 1;
+    alpha.live([COORDINATOR_THREADS_LIST_METHOD]);
+    await vi.advanceTimersByTimeAsync(0);
+    expect(alpha.asked).toHaveLength(2);
+    expect(t.machine("profile:alpha")!.work!.coordinator).toBeUndefined();
   });
 
   it("never asks the focused machine", async () => {

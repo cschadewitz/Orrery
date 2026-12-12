@@ -3,8 +3,9 @@
  * A watched machine's waiting coordinator on Machines (#1901; incubating flag `coordinator`): the
  * line says what waits, in words beside a chip; its one control focuses the machine through the
  * same `daemonConnection.connect` path as the head's Focus; the focused machine, a machine whose
- * coordinator is not known (absent: no methods, or the read failed) and one with nothing waiting
- * show no line. Nothing on it can decide or write.
+ * coordinator is not known (absent: no methods, or the read failed) and one known to have nothing
+ * waiting show no line; one whose read stopped with threads unread and nothing found so far says
+ * the check was incomplete, with Focus to check, never silence. Nothing on it can decide or write.
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { act, cleanup, fireEvent, render, screen, within } from "@testing-library/react";
@@ -16,7 +17,11 @@ import type {
   FleetSnapshot,
 } from "../../src/daemon-connection.js";
 import { MachinesSurface } from "../src/machines/machines-surface.js";
-import { coordinatorWaitingText } from "../src/machines/machine-model.js";
+import {
+  COORDINATOR_INCOMPLETE,
+  coordinatorIncomplete,
+  coordinatorWaitingText,
+} from "../src/machines/machine-model.js";
 import { harness, installBridge, type Harness } from "./harness.js";
 
 const NOW = "2026-12-12T12:00:00.000Z";
@@ -61,6 +66,14 @@ const SNAPSHOT: FleetSnapshot = {
     }),
     // Watched but not focusable from here: the line shows, without a control.
     machine({ key: "profile:delta", name: "Delta", work: work({ threads: 2, actions: 3, partial: true }) }),
+    // Read up to the page bound with threads left and nothing waiting so far: not a known zero.
+    machine({
+      key: "profile:epsilon",
+      name: "Epsilon",
+      request: { profile: "epsilon" },
+      work: work({ threads: 0, actions: 0, partial: true }),
+    }),
+    machine({ key: "profile:zeta", name: "Zeta", work: work({ threads: 0, actions: 0, partial: true }) }),
   ],
 };
 
@@ -156,9 +169,36 @@ describe("a watched machine's waiting coordinator (#1901)", () => {
     expect(within(delta).queryByRole("button", { name: /to decide/ })).toBeNull();
   });
 
-  it("words the counts honestly", () => {
+  it("says a partial read with nothing found so far was incomplete, with Focus to check", async () => {
+    renderSurface();
+    const epsilon = section("Epsilon");
+    expect(within(epsilon).getByText("Coordinator not fully checked")).toBeTruthy();
+    expect(within(epsilon).getByText(COORDINATOR_INCOMPLETE)).toBeTruthy();
+    expect(within(epsilon).queryByText("Coordinator waiting")).toBeNull();
+    expect(within(epsilon).queryByRole("button", { name: /to decide/ })).toBeNull();
+    await act(async () => {
+      fireEvent.click(within(epsilon).getByRole("button", { name: "Focus Epsilon to check" }));
+    });
+    expect(connection.connect).toHaveBeenCalledWith({ profile: "epsilon" });
+    // Not focusable from here: the words without a control.
+    const zeta = section("Zeta");
+    expect(within(zeta).getByText(COORDINATOR_INCOMPLETE)).toBeTruthy();
+    expect(within(zeta).queryByRole("button", { name: /Focus/ })).toBeNull();
+  });
+
+  it("words the counts honestly, keeping unknown, known empty and partial zero apart", () => {
+    // Unknown (no method, or a denied or failed read) and known empty: no line.
     expect(coordinatorWaitingText(undefined)).toBeUndefined();
-    expect(coordinatorWaitingText({ threads: 0, actions: 0, partial: true })).toBeUndefined();
+    expect(coordinatorWaitingText({ threads: 0, actions: 0, partial: false })).toBeUndefined();
+    // Partial zero: the check was incomplete. Partial non-zero: at least.
+    expect(coordinatorWaitingText({ threads: 0, actions: 0, partial: true })).toBe(COORDINATOR_INCOMPLETE);
+    expect(coordinatorWaitingText({ threads: 1, actions: 2, partial: true })).toBe(
+      "At least 2\u00a0actions waiting in 1\u00a0thread",
+    );
+    expect(coordinatorIncomplete(undefined)).toBe(false);
+    expect(coordinatorIncomplete({ threads: 0, actions: 0, partial: false })).toBe(false);
+    expect(coordinatorIncomplete({ threads: 1, actions: 2, partial: true })).toBe(false);
+    expect(coordinatorIncomplete({ threads: 0, actions: 0, partial: true })).toBe(true);
     expect(coordinatorWaitingText({ threads: 1, actions: 1, partial: false })).toBe(
       "1\u00a0action waiting in 1\u00a0thread",
     );
