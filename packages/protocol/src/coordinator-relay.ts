@@ -42,12 +42,30 @@
  * withdraws it (and refuses every call) when it is turned off. Quitting the app closes its connection,
  * which ends the relay: the bundled daemon is then unreachable, never "empty".
  *
- * A daemon without the relay (before 2.90, or with the flag off) lists none of the three methods in
+ * Starting a workflow on this computer (#1903, part 2) is never a relayed call: the relay's credential
+ * is read-only. The coordinator's daemon instead sends, after the person approved the action in its
+ * thread, a start request (`COORDINATOR_RELAY_START`) down the same notification. The app shows it to
+ * the person in the app with every detail, and only after they approve it there does the app admit the
+ * run on its bundled daemon with the app's own credential, under an idempotency key derived from the
+ * action (`relayStartKey`) and with the coordinator workspace, thread and action stated on the run
+ * (`runs.admit`'s `coordinator`, recorded `caller-reported`). Deny, expiry and every refusal are
+ * answered as such (`CoordinatorRelayStartAnswerSchema`); a mandate never covers it, and nothing is
+ * ever approved for the person.
+ *
+ * The app obtains the relay's credential from its own bundled daemon with
+ * `coordinator.relay.credential` (a request to the bundled daemon, with the app's own credential): a
+ * fresh `coordinator` preset credential for `coordinator-<the coordinator daemon's workspace id>`,
+ * short-lived, whose token the app keeps in its main process only, and revokes when the relay ends.
+ *
+ * A daemon without the relay (before 2.90, or with the flag off) lists none of the methods in
  * `hello.methods`; a client looks there, never at the minor.
  */
 import { z } from "zod";
+import { RunCoordinatorStatementSchema } from "@orrery/core/schemas";
 import { ProtocolErrorSchema } from "./errors.js";
 import { OperatorTargetSchema } from "./operator-reads.js";
+import { OperatorDirectCommandSchema } from "./operator-mutations.js";
+import { RunsAdmitResultSchema } from "./admission-retry.js";
 
 export const COORDINATOR_RELAY_OFFER_METHOD = "coordinator.relay.offer";
 export const COORDINATOR_RELAY_RESULT_METHOD = "coordinator.relay.result";
@@ -123,12 +141,80 @@ export const CoordinatorRelayOfferResultSchema = z.object({
 });
 export type CoordinatorRelayOfferResult = z.infer<typeof CoordinatorRelayOfferResultSchema>;
 
-export const CoordinatorRelayCallParamsSchema = z.strictObject({
-  relay: z.string().regex(COORDINATOR_RELAY_ID),
-  call: z.uuid(),
-  method: z.enum(COORDINATOR_RELAY_METHODS),
-  params: z.unknown(),
+/**
+ * The request kind that asks the person, in the app, to start a workflow on this computer. Not a
+ * daemon method and not in `COORDINATOR_RELAY_METHODS`: the app never forwards it with the relay's
+ * credential, it asks the person and, only if they approve, admits the run with its own.
+ */
+export const COORDINATOR_RELAY_START = "coordinator.relay.start";
+/** How long the coordinator's daemon waits for a start request's answer: the person decides in that time. */
+export const COORDINATOR_RELAY_START_WAIT_MS = 120_000;
+/**
+ * How long before the daemon stops waiting a start request expires in the app: what is left is for
+ * the admission and its answer, so an approval made in time is never answered after the wait ended.
+ */
+export const COORDINATOR_RELAY_START_MARGIN_MS = 15_000;
+/** A coordinator action's id, as the daemon mints it (`act_` and a ULID). */
+export const COORDINATOR_ACTION_ID = /^act_[0-9A-HJKMNP-TV-Z]{26}$/;
+
+/**
+ * The idempotency key the app admits a relayed start under, derived from the relay and the action
+ * only: the same action asked twice (a retry, a recovered call) can never start a second run.
+ */
+export function relayStartKey(relay: string, actionId: string): string {
+  return `coordinator-relay:${relay}:${actionId}`;
+}
+
+/** A start request: who asks, for which store, and exactly what to start. */
+export const CoordinatorRelayStartRequestSchema = z.strictObject({
+  /**
+   * The coordinator workspace, thread and action that ask, recorded on the run (`caller-reported`).
+   * The workspace is the coordinator's daemon's own, which the app checks against the identity it
+   * verified on its connection to that daemon.
+   */
+  coordinator: RunCoordinatorStatementSchema.safeExtend({ actionId: z.string().regex(COORDINATOR_ACTION_ID) }),
+  /** The bundled daemon's store the relay was offered for. */
+  target: OperatorTargetSchema,
+  /** The approved call's command, as `start_workflow` took it. */
+  command: OperatorDirectCommandSchema,
+  /** After this the app neither asks nor starts: it answers `expired`. */
+  expiresAt: z.iso.datetime(),
 });
+export type CoordinatorRelayStartRequest = z.infer<typeof CoordinatorRelayStartRequestSchema>;
+
+/**
+ * The app's answer to a start request (as the `ok` result of `coordinator.relay.result`). `started`
+ * carries the bundled daemon's admission receipt, and `replayed` when the action's key already had
+ * one (nothing was asked or started again); `denied` and `expired` started nothing; `refused` started
+ * nothing, for the app's reason (`code`, never prose); `unknown` was approved and sent, and its answer
+ * lost. An error result is the bundled daemon's refusal of the admission itself.
+ */
+export const CoordinatorRelayStartAnswerSchema = z.discriminatedUnion("decision", [
+  z.strictObject({ decision: z.literal("started"), replayed: z.boolean(), admission: RunsAdmitResultSchema }),
+  z.strictObject({ decision: z.literal("denied") }),
+  z.strictObject({ decision: z.literal("expired") }),
+  z.strictObject({
+    decision: z.literal("refused"),
+    code: z.string().regex(/^[a-z][a-z-]{0,63}$/),
+  }),
+  z.strictObject({ decision: z.literal("unknown") }),
+]);
+export type CoordinatorRelayStartAnswer = z.infer<typeof CoordinatorRelayStartAnswerSchema>;
+
+export const CoordinatorRelayCallParamsSchema = z.union([
+  z.strictObject({
+    relay: z.string().regex(COORDINATOR_RELAY_ID),
+    call: z.uuid(),
+    method: z.enum(COORDINATOR_RELAY_METHODS),
+    params: z.unknown(),
+  }),
+  z.strictObject({
+    relay: z.string().regex(COORDINATOR_RELAY_ID),
+    call: z.uuid(),
+    method: z.literal(COORDINATOR_RELAY_START),
+    params: CoordinatorRelayStartRequestSchema,
+  }),
+]);
 export type CoordinatorRelayCallParams = z.infer<typeof CoordinatorRelayCallParamsSchema>;
 
 export const CoordinatorRelayResultParamsSchema = z.discriminatedUnion("outcome", [
@@ -149,3 +235,37 @@ export type CoordinatorRelayResultParams = z.infer<typeof CoordinatorRelayResult
 
 export const CoordinatorRelayResultResultSchema = z.object({ accepted: z.boolean() });
 export type CoordinatorRelayResultResult = z.infer<typeof CoordinatorRelayResultResultSchema>;
+
+/**
+ * `coordinator.relay.credential` (#1903, on the bundled daemon; a request from the app with its own
+ * credential): `{ coordinator }` issues a fresh `coordinator` preset credential for the principal
+ * `coordinator-<coordinator>` (the coordinator daemon's workspace id), labelled as the relay's and
+ * ending within `COORDINATOR_RELAY_CREDENTIAL_TTL_MS` (never after the issuer's own); its token is
+ * answered once. `{ revoke }` revokes one this method issued, and nothing else. Only an issuer that
+ * may grant (`permissions.grant`, `config.write`, `coordinator.use`), with an unrestricted scope,
+ * holding every permission the preset grants; never on a `--read-only` daemon.
+ */
+export const COORDINATOR_RELAY_CREDENTIAL_METHOD = "coordinator.relay.credential";
+/** The longest a relay's credential lives; the app issues a new one before it ends. */
+export const COORDINATOR_RELAY_CREDENTIAL_TTL_MS = 12 * 60 * 60 * 1000;
+/** The label a relay's credential carries, and the only kind `{ revoke }` revokes. */
+export const COORDINATOR_RELAY_CREDENTIAL_LABEL = "coordinator app relay (#1903)";
+
+export const CoordinatorRelayCredentialParamsSchema = z.union([
+  z.strictObject({ coordinator: z.uuid() }),
+  z.strictObject({ revoke: z.string().min(1).max(200) }),
+]);
+export type CoordinatorRelayCredentialParams = z.infer<typeof CoordinatorRelayCredentialParamsSchema>;
+
+export const CoordinatorRelayCredentialResultSchema = z.union([
+  z.strictObject({
+    issued: z.strictObject({
+      token: z.string().min(1),
+      credentialId: z.string().min(1).max(200),
+      principalId: z.string().min(1).max(200),
+      expiresAt: z.iso.datetime(),
+    }),
+  }),
+  z.strictObject({ revoked: z.boolean() }),
+]);
+export type CoordinatorRelayCredentialResult = z.infer<typeof CoordinatorRelayCredentialResultSchema>;

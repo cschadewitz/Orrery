@@ -318,7 +318,15 @@ import {
   CredentialTransportUnavailable,
   type DaemonTokenSource,
 } from "./auth.js";
-import { DaemonSubscription, type DaemonSubscriptionOptions, type SocketFactory } from "./subscription.js";
+import {
+  DaemonSubscription,
+  socketProtocols,
+  webSocketFactory,
+  type DaemonSubscriptionOptions,
+  type SocketFactory,
+  type SocketHandle,
+  type SocketHandlers,
+} from "./subscription.js";
 import { observeOwnedDiagnostic, type OwnedDiagnosticObserver } from "../main/diagnostics/source-producers.js";
 
 /** Where `orrery serve` listens unless told otherwise; 6722 spells Orrery on a phone keypad. */
@@ -998,6 +1006,24 @@ export class DaemonClient {
   /** Whether presets' or configured agents' commands resolve on the daemon's machine (#1370); nothing runs. */
   agentsDetect(params: AgentsDetectParams = {}): Promise<AgentsDetectResult> {
     return this.call(AGENTS_DETECT_METHOD, params, AgentsDetectResultSchema);
+  }
+
+  /**
+   * A connection of its own to this daemon's socket (#1903, the coordinator relay), carrying this
+   * client's credential exactly as the push stream does, over the same transport. Nothing is sent on
+   * it: the caller speaks for itself and closes it. Throws, with nothing opened, when the credential
+   * may not go to this destination.
+   */
+  openSocket(handlers: SocketHandlers): SocketHandle {
+    const token = this.options.auth?.read();
+    if (this.options.requireAuthentication && !token)
+      throw new DaemonClientError({ code: "AUTH_REQUIRED", message: "Remote daemon requires an explicit credential" });
+    assertCredentialDestination(this.socketUrl, token);
+    return (this.options.socket ?? webSocketFactory)(
+      this.socketUrl,
+      handlers,
+      token ? socketProtocols(token) : undefined,
+    );
   }
 
   /**

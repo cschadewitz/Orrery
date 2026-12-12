@@ -184,6 +184,8 @@ import {
 } from "@orrery/protocol";
 import type { CoordinatorModel } from "./coordinator-model.js";
 import type { CoordinatorRelays } from "./coordinator/relay.js";
+import { relayCredential, type RelayCredentialSource } from "./coordinator/relay-credential.js";
+import { principalOf } from "./auth/guard.js";
 import type { PrincipalPeersCaller, PrincipalPeersModel } from "./peers-principal.js";
 import type { DraftInstance } from "./workflow-drafts.js";
 import type { TriggersModel } from "./triggers-model.js";
@@ -201,6 +203,9 @@ import {
   COORDINATOR_ACTIONS_DECIDE_METHOD,
   COORDINATOR_ACTIONS_LIST_METHOD,
   COORDINATOR_DAEMONS_LIST_METHOD,
+  COORDINATOR_RELAY_CREDENTIAL_METHOD,
+  CoordinatorRelayCredentialParamsSchema,
+  type CoordinatorRelayCredentialParams,
   COORDINATOR_RELAY_OFFER_METHOD,
   COORDINATOR_RELAY_RESULT_METHOD,
   CoordinatorRelayOfferParamsSchema,
@@ -525,6 +530,11 @@ export interface MethodContext {
    * the socket answers `coordinator.relay.offer` and `coordinator.relay.result` with it.
    */
   coordinatorRelays?: CoordinatorRelays | undefined;
+  /**
+   * The app relay's credential (#1903, 2.90, on the app's bundled daemon): with token authentication
+   * and the `coordinator` flag; `coordinator.relay.credential` is mounted only where the daemon writes.
+   */
+  coordinatorRelayCredentials?: RelayCredentialSource | undefined;
   /** Feedback triggers' reads (#1852), present only with `feedback-triggers` on and the stores wired. */
   triggers?: TriggersModel | undefined;
   /** The intake journal's reads (#1852), present only with `feedback-triggers` on and the journal wired. */
@@ -1529,6 +1539,20 @@ export function methodsFor(ctx: MethodContext): MethodTable {
     table[COORDINATOR_RELAY_RESULT_METHOD] = {
       params: CoordinatorRelayResultParamsSchema,
       handle: () => socketOnly(COORDINATOR_RELAY_RESULT_METHOD),
+    };
+  }
+  // The relay's credential (#1903): issued with the caller's own credential, which the guard bound.
+  if (ctx.coordinatorRelayCredentials && ctx.control) {
+    const source = ctx.coordinatorRelayCredentials;
+    table[COORDINATOR_RELAY_CREDENTIAL_METHOD] = {
+      params: CoordinatorRelayCredentialParamsSchema,
+      handle: (params: CoordinatorRelayCredentialParams, call: MethodContext) => {
+        const principal = principalOf(call)?.principal;
+        return relayCredential(source, params, {
+          principalId: principal?.id ?? "",
+          credentialId: principal?.credentialId,
+        });
+      },
     };
   }
   if (ctx.coordinator) {

@@ -465,6 +465,15 @@ export const OPERATIONS: Readonly<Record<string, OperationSpec>> = {
   // their own coordinator threads may use; a result answers only a call that connection was sent.
   "coordinator.relay.offer": { permission: "coordinator.use", resource: "none" },
   "coordinator.relay.result": { permission: "coordinator.use", resource: "none" },
+  // The relay's credential (#1903, on the app's bundled daemon): issuing one confers authority, so it
+  // needs `permissions.grant` (only the owner preset holds it), `config.write` and `coordinator.use`;
+  // the handler also asks for an unrestricted scope and every grant the coordinator preset hands out.
+  "coordinator.relay.credential": {
+    permission: "permissions.grant",
+    additionalPermissions: ["config.write", "coordinator.use"],
+    resource: "none",
+    audit: "mutation",
+  },
   // Mandates (#1894, 2.88): the owner's own, read and revoked. Granting one is deciding its
   // `request_mandate` action above; a mandate's use is the call it covers, audited with its `via`.
   "coordinator.mandates.list": { permission: "coordinator.use", resource: "none" },
