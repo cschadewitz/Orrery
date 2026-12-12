@@ -901,8 +901,8 @@ If you would rather not turn on the Windows OpenSSH Server, a WSL 2 distribution
 can join your tailnet as a Linux machine of its own, with `sudo tailscale up --ssh` inside it.
 Orrery then sets it up by the Linux path above and does not know it runs under Windows. WSL runs
 the Windows host's own architecture, so on an x64 Windows host the distribution is a Linux x64
-machine; the server bundle is Linux x64 only, so a distribution on an Arm64 Windows host cannot be
-set up. The distribution is a tailnet node of its own, and your tailnet's access rules and
+machine; **Add a machine** sets up Linux x64 hosts only, so a distribution on an Arm64 Windows host
+cannot be set up this way. The distribution is a tailnet node of its own, and your tailnet's access rules and
 Tailscale SSH rules must allow your login to it: turning on Tailscale SSH there grants no access by
 itself. Orrery does not build for or test this setup, and it has costs you take on yourself:
 

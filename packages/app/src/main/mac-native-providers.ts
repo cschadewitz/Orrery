@@ -6,6 +6,7 @@ import { lstat, mkdir, open, realpath, readdir } from "node:fs/promises";
 import { dirname, isAbsolute, join, resolve } from "node:path";
 import { z } from "zod";
 import { RuntimeMaintenanceTargetSchema } from "@orrery/protocol";
+import { firstRunLayout } from "@orrery/protocol/first-run-fence";
 import { DaemonClient } from "../client/daemon-client.js";
 import { LocalDaemonToken } from "../client/auth.js";
 import { startBundledDaemon, type DaemonChild } from "./daemon-process.js";
@@ -374,7 +375,7 @@ export function createManagedMacNativeProviders(options: {
         await image(root, identity.candidate.manifestSha256, policy, signal);
         if (signal.aborted) return undefined;
         const workspace = dirname(identity.storeDir);
-        if (identity.storeDir !== join(workspace, ".orrery")) return undefined;
+        if (identity.storeDir !== firstRunLayout(workspace).store) return undefined;
         let receipt: z.infer<typeof startupReceipt> | undefined,
           client: DaemonClient | undefined,
           invalidReceipt = false;
@@ -382,7 +383,7 @@ export function createManagedMacNativeProviders(options: {
           entry: join(root, "Contents/Resources/daemon/orrery-daemon.mjs"),
           execPath: join(root, "Contents/MacOS/Orrery"),
           cwd: workspace,
-          configPath: join(workspace, "orrery.config.yaml"),
+          configPath: firstRunLayout(workspace).config,
           args: ["--read-only", "--no-resume"],
           closedUpdate: permit,
           startTimeoutMs: 30000,

@@ -139,6 +139,7 @@ import {
   validateIngress,
   type Admission,
   type DaemonAuthOptions,
+  type TailnetIngressProfile,
 } from "./auth/transport.js";
 import { prepareIngressSocket } from "./tailnet-ingress.js";
 import {
@@ -252,6 +253,13 @@ export interface DaemonOptions extends MethodContext {
    */
   tailnetIngress?: { socketPath: string; appCapability?: string | undefined } | undefined;
   /**
+   * The proxy socket (#1863): the same second listener, for a TLS-terminating sidecar in front
+   * of a containerized daemon (a Tailscale or Caddy container sharing the socket's directory).
+   * The same socket and request rules as `tailnetIngress`, without the app capability gate and
+   * without the Tailscale release check, which is the caller's. One or the other, never both.
+   */
+  proxySocket?: { socketPath: string } | undefined;
+  /**
    * Serve the daemon dashboard under `/dashboard/` (#2003, docs/adr/0015-daemon-dashboard.md):
    * where its static files come from, which listeners carry its routes, and its session limits.
    * Nothing is mounted unless the incubating `daemon-dashboard` flag is on, this is given and it
@@ -302,7 +310,7 @@ export interface DaemonHandle {
   url: string;
   /** The WebSocket URL, when this daemon was given an engine feed to subscribe to. */
   socketUrl?: string | undefined;
-  /** The tailnet ingress socket's path, when `tailnetIngress` was given. */
+  /** The ingress socket's path, when `tailnetIngress` or `proxySocket` was given. */
   ingressSocket?: string | undefined;
   /**
    * The dashboard's local network listener (#2015), when it is open: where a browser opens it,
@@ -427,12 +435,20 @@ export async function startDaemon(opts: DaemonOptions): Promise<DaemonHandle> {
   // Before anything is built: an unsafe or absent policy is a refusal to start, not a warning.
   validateDeployment(opts.auth, host);
   const auth = opts.auth;
-  if (opts.tailnetIngress) validateIngress(auth, { appCapability: opts.tailnetIngress.appCapability });
+  if (opts.tailnetIngress && opts.proxySocket)
+    throw new DaemonSecurityError("the tailnet ingress and the proxy socket are one listener: give one of them");
+  const ingressOpts: (TailnetIngressProfile & { socketPath: string }) | undefined = opts.tailnetIngress
+    ? { socketPath: opts.tailnetIngress.socketPath, appCapability: opts.tailnetIngress.appCapability }
+    : opts.proxySocket
+      ? { socketPath: opts.proxySocket.socketPath, label: "proxy socket" }
+      : undefined;
+  if (ingressOpts) validateIngress(auth, ingressOpts);
   // Resolved before a listener opens, so a malformed option, or one that lists a main listener
   // that is not loopback-only, refuses the start. `undefined` with the `daemon-dashboard` flag
   // off or no option: then no listener carries a dashboard route.
   const dashboard = dashboardMount(opts.dashboard, {
     main: { host, trustedProxies: auth.mode === "token" ? (auth.trustedProxies ?? []) : [] },
+    // The proxy socket (#1863) carries no dashboard route: only a real tailnet ingress does.
     tailnetIngress: opts.tailnetIngress !== undefined,
   });
   // A browser session is made from a credential (#2006), so the dashboard needs token mode.
@@ -1544,6 +1560,20 @@ export async function startDaemon(opts: DaemonOptions): Promise<DaemonHandle> {
   // all (#2006). A browser session is made from a credential, so it needs token authentication.
   if (dashboard?.listeners.size && auth.mode === "token") {
     const sessionMeta: RequestMeta = { transport: "dashboard", remote: undefined };
+    // The browsers waiting for approve-in-app sign-in (#2018), where the daemon writes. Its change
+    // seam feeds `dashboard.signin.changed` (2.106) to store-wide subscribers holding `config.read`.
+    const signInTable = ctx.control
+      ? new DashboardSignIns(DASHBOARD_SIGNIN_LIMITS, Date.now, (request, why) => {
+          authorizer.dashboardSignIn(
+            "signin.ended",
+            { transport: "dashboard", remote: request.remote },
+            request.listener,
+            request.credentialId ? `${why}-unclaimed` : why,
+          );
+          if (request.credentialId) void auth.credentials.revoke(request.credentialId).catch(() => undefined);
+        })
+      : undefined;
+    if (signInTable) ctx.dashboardSignIns = signInTable;
     dashboardRuntime = {
       sessions: new DashboardSessions(dashboard.sessions, Date.now, (session, why) =>
         authorizer.dashboardSession(
@@ -1559,18 +1589,10 @@ export async function startDaemon(opts: DaemonOptions): Promise<DaemonHandle> {
       // Approve-in-app sign-in (#2018): only on a daemon that writes, since an approval issues a
       // credential. Every new request passes its own limiter first. A request that ends without
       // being claimed is audited, and the credential an unclaimed approval issued is revoked.
-      ...(ctx.control
+      ...(signInTable
         ? {
             signInRequests: {
-              table: new DashboardSignIns(DASHBOARD_SIGNIN_LIMITS, Date.now, (request, why) => {
-                authorizer.dashboardSignIn(
-                  "signin.ended",
-                  { transport: "dashboard", remote: request.remote },
-                  request.listener,
-                  request.credentialId ? `${why}-unclaimed` : why,
-                );
-                if (request.credentialId) void auth.credentials.revoke(request.credentialId).catch(() => undefined);
-              }),
+              table: signInTable,
               starts: new SignInLimiter({
                 perAddress: DASHBOARD_SIGNIN_LIMITS.startsPerAddress,
                 perDaemon: DASHBOARD_SIGNIN_LIMITS.startsPerDaemon,
@@ -1726,16 +1748,14 @@ export async function startDaemon(opts: DaemonOptions): Promise<DaemonHandle> {
     server.listen(opts.port ?? 0, host, () => resolve());
   });
   let ingress: { server: Server; path: string; detach: (() => Promise<void>) | undefined } | undefined;
-  if (opts.tailnetIngress) {
+  if (ingressOpts) {
     // Owned from the moment it exists: a failure at any later step closes it with the TCP
     // listener, so a daemon that reports a failed start leaves nothing serving.
     let ingressServer: Server | undefined;
     let ingressDetach: (() => Promise<void>) | undefined;
     try {
-      const path = await prepareIngressSocket(opts.tailnetIngress.socketPath);
-      const ingressGate = new TransportGate(auth, host, authorizer, {
-        appCapability: opts.tailnetIngress.appCapability,
-      });
+      const path = await prepareIngressSocket(ingressOpts.socketPath, { label: ingressOpts.label });
+      const ingressGate = new TransportGate(auth, host, authorizer, ingressOpts);
       ingressServer = createServer(handlerFor(ingressGate, "tailnet-ingress"));
       ingressDetach = socketFor(ingressServer, ingressGate);
       const listening = ingressServer;
@@ -1845,6 +1865,7 @@ export async function startDaemon(opts: DaemonOptions): Promise<DaemonHandle> {
         // RPC handler. Fence it now and retain its reads through settlement.
         const admissionsStopped = opts.admissionRetries?.close();
         dashboardWatches?.close();
+        dashboardRuntime?.signInRequests?.table.close();
         const hubClosed = dashboardHub?.close();
         // Stop accepting HTTP immediately; upgraded connections need separate closure.
         const stopped = new Promise<void>((resolve, reject) => {

@@ -36,6 +36,7 @@ import {
   COORDINATOR_CHANGED,
   COORDINATOR_UPDATE,
   TRIGGERS_CHANGED,
+  DASHBOARD_SIGNIN_CHANGED,
   RUN_CHANGED,
   STEP_CHANGED,
   WORKFLOWS_CHANGED,
@@ -966,6 +967,10 @@ export class Authorizer {
       // Ids only (#1852); every binding in the workspace is visible to a holder of the grant.
       case TRIGGERS_CHANGED:
         return holds(principal, "triggers.read");
+      // What `dashboard.signin.pending` needs (#2018, 2.106). The frame names no request, but
+      // that one exists at all is the read's to tell.
+      case DASHBOARD_SIGNIN_CHANGED:
+        return holds(principal, "config.read");
       default:
         return false;
     }

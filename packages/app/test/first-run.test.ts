@@ -175,6 +175,32 @@ describe.skipIf(typeof process.getuid !== "function")("dedicated first-run proje
     await writeFile(join(f.workspace, LEGACY_FIRST_RUN_CONFIG), legacyText + "\n");
     expect(await f.setup.status()).toMatchObject({ state: "selection-required" });
   });
+  it("refuses a mixed-name workspace whose on-disk layout is not the one its receipt was bound under (#2192)", async () => {
+    // The receipt names the old config, but the workspace also holds the new config and no old
+    // ownership, so launch would take the new names: it must refuse, not start another config.
+    const a = await rig();
+    await a.prepare();
+    const written = await readFile(join(a.workspace, FIRST_RUN_CONFIG), "utf8");
+    await writeFile(join(a.workspace, LEGACY_FIRST_RUN_CONFIG), written, { mode: 0o600 });
+    const receiptA = JSON.parse(await readFile(a.deps.receiptPath, "utf8")) as { files: Record<string, string> };
+    const { [FIRST_RUN_CONFIG]: digestA, ...restA } = receiptA.files;
+    receiptA.files = { ...restA, [LEGACY_FIRST_RUN_CONFIG]: digestA! };
+    await writeFile(a.deps.receiptPath, JSON.stringify(receiptA) + "\n", { mode: 0o600 });
+    expect(await a.setup.status()).toMatchObject({ state: "selection-required" });
+    await expect(a.setup.connect(a.assertCurrent)).rejects.toThrow();
+    expect(a.activate).not.toHaveBeenCalled();
+
+    // The receipt names the new config, but only old ownership is on disk, so launch would take
+    // the old config and store: it must refuse as well.
+    const b = await rig();
+    await b.prepare();
+    for (const name of await readdir(b.workspace))
+      if (name.startsWith(".orrery-first-run-ownership")) await rm(join(b.workspace, name), { recursive: true });
+    await mkdir(join(b.workspace, ".orca-first-run-ownership"), { mode: 0o700 }); // rename-keep: old journal
+    expect(await b.setup.status()).toMatchObject({ state: "selection-required" });
+    await expect(b.setup.connect(b.assertCurrent)).rejects.toThrow();
+    expect(b.activate).not.toHaveBeenCalled();
+  });
   it("binds update recovery to the exact saved workspace before consulting current or creating a candidate", async () => {
     const f = await rig();
     await f.prepare();

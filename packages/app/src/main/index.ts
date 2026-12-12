@@ -105,6 +105,7 @@ import type {
   WorkspaceSnapshot,
 } from "../bridge.js";
 import { BindingRefusal, decideBound, listBound, type BindingSource } from "./coordinator-actions-binding.js";
+import { dashboardBindingHandlers } from "./dashboard-binding.js";
 import { DEFAULT_DAEMON_URL, DaemonClient, DaemonClientError } from "../client/daemon-client.js";
 import { callTemplate } from "../client/template-client.js";
 import type { TemplateMethod } from "../template-bridge.js";
@@ -118,7 +119,8 @@ import {
   type ProfileResult,
   type TailnetMachinesView,
 } from "../daemon-connection.js";
-import { setProcessOptIns, tailnetEnabled } from "@orrery/protocol/tailnet";
+import { httpsConnectionsEnabled, setProcessOptIns, tailnetEnabled } from "@orrery/protocol/tailnet";
+import { connectionOffers, whileHttpsConnectionsOffered } from "./https-gate.js";
 import { updateGoBackEnabled } from "@orrery/protocol/update-go-back";
 import { windowsSshBootstrap } from "@orrery/protocol/server-setup";
 import { isLoopbackDaemon, LocalDaemonToken } from "../client/auth.js";
@@ -338,7 +340,8 @@ const remoteProfiles = new RemoteProfiles({
 
 /**
  * Saved HTTPS connections (#1646): a daemon's https URL and the credential issued for this app,
- * sealed like a profile's. Only with the `tailnet-hosts` flag, like the ingress they reach.
+ * sealed like a profile's. Only with the `tailnet-hosts` flag, like the ingress they reach, or
+ * the incubating `docker-images` flag, for a containerized daemon's proxy socket (#1863).
  */
 const httpsConnections = new HttpsConnections({
   dir: join(app.getPath("userData"), "https-daemons"),
@@ -881,6 +884,23 @@ handle("orrery:permissions.saveJudgedRule", (params: Parameters<DaemonClient["pe
 );
 // Protocol 2.12 (#701): where the judge's setup stands, read-only.
 handle("orrery:judge.status", () => client().judgeStatus());
+// The daemon dashboard's owner methods (#2017, #2018; incubating `daemon-dashboard`), offered by
+// Settings › Dashboard only while `hello.methods` lists each. Every read and act carries the
+// connection its row was drawn for and is refused, before `client()` is read, unless that is the
+// connection of the moment; the call is then made on that one client (`dashboard-binding.ts`).
+const dashboardBound = dashboardBindingHandlers(actionsBinding, client);
+handle("orrery:dashboard.status", (params: unknown) => dashboardBound.status(params));
+handle("orrery:dashboard.sessions.list", (params: unknown) => dashboardBound.sessions(params));
+handle("orrery:dashboard.sessions.revoke", (params: Parameters<typeof dashboardBound.revokeSession>[0]) =>
+  dashboardBound.revokeSession(params),
+);
+handle("orrery:dashboard.signin.pending", (params: unknown) => dashboardBound.pending(params));
+handle("orrery:dashboard.signin.approve", (params: Parameters<typeof dashboardBound.approve>[0]) =>
+  dashboardBound.approve(params),
+);
+handle("orrery:dashboard.signin.deny", (params: Parameters<typeof dashboardBound.deny>[0]) =>
+  dashboardBound.deny(params),
+);
 // Protocol 2.13 (#1206): delegation remotes, and enrollment by the daemon that owns the workspace.
 handle("orrery:remotes.list", () => client().remotesList());
 // The binding as the daemon reviews it: with the tailnet node where it answers that (#1229).
@@ -1336,10 +1356,10 @@ const workspace = new Workspace({
     return id && remoteProfiles.get(id) ? id : undefined;
   })(),
   openProfile: (id) => remoteProfiles.open(id),
-  urlCredential: async (url) => (tailnetEnabled() ? httpsConnections.credentialFor(url) : undefined),
+  urlCredential: async (url) => (httpsConnectionsEnabled() ? httpsConnections.credentialFor(url) : undefined),
   savedUrlHasCredential: (() => {
     const url = preferences.read().daemonUrl;
-    const saved = url && tailnetEnabled() ? httpsConnections.byUrl(url) : undefined;
+    const saved = url && httpsConnectionsEnabled() ? httpsConnections.byUrl(url) : undefined;
     return saved ? httpsConnections.list().some((view) => view.id === saved.id && view.hasCredential) : false;
   })(),
   onParked: () => refreshFleet(),
@@ -1792,15 +1812,13 @@ ipcMain.handle("orrery:profiles.useAutomaticSignIn", (_event, id: unknown) =>
     });
   }),
 );
-/* Saved HTTPS connections (#1646): only with the `tailnet-hosts` flag. Connecting to one is
-   `daemon.connect` with its URL; the credential is found by that URL in main. */
+/* Saved HTTPS connections (#1646): only with the `tailnet-hosts` flag, or the incubating
+   `docker-images` flag (#1863). Connecting to one is `daemon.connect` with its URL; the
+   credential is found by that URL in main. */
 function httpsResult<T>(run: () => T | Promise<T>): Promise<ProfileResult<T>> {
-  return profileResult(() => {
-    if (!tailnetEnabled()) throw new ConnectionRefusal("Saved HTTPS connections need the tailnet-hosts flag.");
-    return run();
-  });
+  return profileResult(() => whileHttpsConnectionsOffered(run));
 }
-ipcMain.handle("orrery:https.list", () => (tailnetEnabled() ? httpsConnections.list() : []));
+ipcMain.handle("orrery:https.list", () => (httpsConnectionsEnabled() ? httpsConnections.list() : []));
 ipcMain.handle("orrery:https.save", (_event, input: unknown) =>
   httpsResult(() => appWriters.run(() => httpsConnections.save(input))),
 );
@@ -1919,6 +1937,17 @@ ipcMain.handle("orrery:profiles.tailnetMachines", () =>
 );
 ipcMain.on("orrery:profiles.tailnetHosts", (event) => {
   event.returnValue = tailnetEnabled();
+});
+/** Whether saved HTTPS connections are offered (#1646, #1863), as the preload reads it once. */
+ipcMain.on("orrery:https.enabled", (event) => {
+  event.returnValue = connectionOffers().https;
+});
+/**
+ * Whether Add a machine offers the Docker path (#1863): the incubating `docker-images` flag
+ * alone, never `tailnet-hosts`, which Settings can turn on.
+ */
+ipcMain.on("orrery:docker.enabled", (event) => {
+  event.returnValue = connectionOffers().docker;
 });
 /** Windows whose end is already followed: each one's listeners are added once. */
 const presenceFollowed = new Set<number>();
