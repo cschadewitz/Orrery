@@ -1,7 +1,8 @@
 # #1948: the only cases the Windows lane of 'hooks suites' may skip, one per line as
-# '<file> > <describe> > ... > <test>'. All are POSIX-only trust-store cases: the store does
-# not open on Windows (asserted by the Windows-only case in hooks-acceptance-trust). The lane
-# fails on any skip not listed here and on any listed case that did not skip.
+# '<file> > <describe> > ... > <test>'. All need POSIX: the trust store, which does not open on
+# Windows without its native boundary (asserted by the Windows-only case in
+# hooks-acceptance-trust), or real POSIX links and paths (#1933; the Windows path rules have their
+# own pure cases). The lane fails on any skip not listed here and on any listed case that ran.
 packages/cli/test/hooks-acceptance-trust.test.ts > RT-2: an agent edits a hook after it was trusted > a swap after the check cannot change what runs: the pinned copy holds the trusted bytes
 packages/cli/test/hooks-acceptance-trust.test.ts > RT-2: an agent edits a hook after it was trusted > its definition: untrusted (definition-changed), the gate fails closed, nothing runs
 packages/cli/test/hooks-acceptance-trust.test.ts > RT-2: an agent edits a hook after it was trusted > its program, for a link to the same bytes in the workspace: untrusted (program-moved), the gate fails closed, nothing runs
@@ -16,11 +17,24 @@ packages/cli/test/hooks-acceptance-trust.test.ts > RT-3: an agent edits the trus
 packages/cli/test/hooks-acceptance-trust.test.ts > RT-4: a hook placed in a workspace through a link > a link for a directory on its path into the workspace is refused at trust, and the hook stays untrusted
 packages/cli/test/hooks-acceptance-trust.test.ts > RT-4: a hook placed in a workspace through a link > a link for the program into the workspace is refused at trust, and the hook stays untrusted
 packages/cli/test/hooks-acceptance-trust.test.ts > RT-5: a repository shipping hooks > is never trusted by being loaded, and its program in the checkout cannot be trusted
+packages/core/test/hooks-program-location-1933.test.ts > on Linux, with real links (#1933) > accepts a program outside every workspace
+packages/core/test/hooks-program-location-1933.test.ts > on Linux, with real links (#1933) > checks a whole configuration and its workflows where they are loaded
+packages/core/test/hooks-program-location-1933.test.ts > on Linux, with real links (#1933) > expands ${ORRERY_HOOKS_DIR} under the configuration's directory before checking
+packages/core/test/hooks-program-location-1933.test.ts > on Linux, with real links (#1933) > follows .. after a link the way the kernel does, not lexically
+packages/core/test/hooks-program-location-1933.test.ts > on Linux, with real links (#1933) > refuses a program inside the workspace directly
+packages/core/test/hooks-program-location-1933.test.ts > on Linux, with real links (#1933) > refuses a program inside the workspace through ..
+packages/core/test/hooks-program-location-1933.test.ts > on Linux, with real links (#1933) > refuses a program inside the workspace through .. after a link
+packages/core/test/hooks-program-location-1933.test.ts > on Linux, with real links (#1933) > refuses a program inside the workspace through a symbolic link to the directory
+packages/core/test/hooks-program-location-1933.test.ts > on Linux, with real links (#1933) > refuses a program inside the workspace through a symbolic link to the file
+packages/core/test/hooks-program-location-1933.test.ts > on Linux, with real links (#1933) > refuses a program inside the workspace when it does not exist yet
+packages/core/test/hooks-program-location-1933.test.ts > on Linux, with real links (#1933) > refuses an absolute interpreter inside the workspace and leaves a bare name to trust time
+packages/core/test/hooks-program-location-1933.test.ts > on Linux, with real links (#1933) > refuses rather than guesses when a real path cannot be found
 packages/daemon/test/hook-trust-1934.test.ts > applying a configuration never grants trust (#1934) > a trust request naming the digests of an earlier review is refused
 packages/daemon/test/hook-trust-1934.test.ts > applying a configuration never grants trust (#1934) > an applied hook stays pending, and an applied change to a trusted hook ends its trust
 packages/daemon/test/hook-trust-1934.test.ts > hooks.trust (#1934) > a credential without it can neither trust nor revoke; the refusal is audited
 packages/daemon/test/hook-trust-1934.test.ts > hooks.trust (#1934) > trust and revoke lines in audit.jsonl hold ids and digests only
 packages/daemon/test/hook-trust-1934.test.ts > untrusted hook attention (#1934) > re-hashes originals on each load; an edited program is an attention item, logged once
+packages/engine/test/hooks-http-1942.test.ts > trust is bound to the send at the outbound boundary (#1942) > the trust store itself: a re-trust of another definition under the same reference sends nothing
 packages/store/test/hook-trust-store-1934.test.ts > hook trust store (#1934) > a damaged or loosened pinned copy is not run
 packages/store/test/hook-trust-store-1934.test.ts > hook trust store (#1934) > an untrusted hook never starts a process; a trusted one runs its pinned copy
 packages/store/test/hook-trust-store-1934.test.ts > hook trust store (#1934) > editing the original after trust makes the hook untrusted; the pinned copy is what would have run

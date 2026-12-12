@@ -612,7 +612,7 @@ into it and on dispatch, on GitHub-hosted `ubuntu-24.04` (three hosts: `cgroup`,
 - `runner`: the command runner's suites (#1935, #2073), as described above.
 - `suites`: every promise's suite on the same four hosts, the new acceptance suites below and the
   existing suites that already prove a promise. Linux fails if any case is skipped. On Windows the
-  skipped cases must be exactly the 32 POSIX trust-store cases listed by name in
+  skipped cases must be exactly the 45 POSIX-only cases (trust store, real links) listed by name in
   `tools/hooks-acceptance/windows-skips.txt` (the store does not open there): any other skip, or a
   listed case that ran, fails the lane, so a green Windows lane names every check it did not run.
 - `e2e`: one real agent end to end (`packages/cli/test/hooks-acceptance-e2e.test.ts`): the pinned

@@ -22,7 +22,7 @@
 # real SIGKILL of a dispatcher process (H6) and http signing (H11), with the existing suites that
 # already prove a promise (docs/hooks.md "Red-team fixtures" lists them). The engine and daemon
 # suites load the built packages, so it builds first. Linux fails if any case is skipped; on
-# Windows exactly the POSIX-only trust-store cases in tools/hooks-acceptance/windows-skips.txt
+# Windows exactly the POSIX-only cases in tools/hooks-acceptance/windows-skips.txt
 # must skip (any other skip, or a listed one that ran, fails). The `e2e` job runs one real agent
 # (the pinned Claude Code on the Claude Agent SDK route, a scripted stand-in for the model, no
 # secret) with a tool.pre hook and an observe http hook built in the test harness, on the
