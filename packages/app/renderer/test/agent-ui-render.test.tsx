@@ -31,8 +31,9 @@ import { fileURLToPath } from "node:url";
 import { THEMES } from "@orrery/design";
 import {
   UI_LIMITS,
-  uiNodes,
+  uiDrawnRows,
   uiNodeDrawnRows,
+  uiNodes,
   validateUiSpec,
   type UiBindingResult,
   type UiNode,
@@ -117,6 +118,20 @@ const words = (state: Element | null | undefined): string | undefined =>
 /** Everything that would make a string from a spec or from data more than text. */
 const ACTIVE_CONTENT =
   "a, img, picture, video, audio, source, iframe, frame, object, embed, script, link, style, form, input, svg, [href], [src], [srcset], [action], [onclick], [onerror], [onload]";
+
+/**
+ * The same, for a view that may hold an embedded graph (#1976). A graph's drawing is the one
+ * place a view holds SVG, and it is the app's own: inside the graph's figure, hidden from the
+ * accessibility tree, and with nothing in it that carries text, a link or an image.
+ */
+function expectInert(container: ParentNode): void {
+  expect(container.querySelector(ACTIVE_CONTENT.replace(" svg,", ""))).toBeNull();
+  for (const drawing of container.querySelectorAll("svg")) {
+    expect(drawing.closest(".orrery-viewgraph")).not.toBeNull();
+    expect(drawing.getAttribute("aria-hidden")).toBe("true");
+    expect(drawing.querySelector("text, a, image, use, foreignObject, script, style")).toBeNull();
+  }
+}
 
 let errors: ReturnType<typeof vi.spyOn>;
 
@@ -335,7 +350,7 @@ describe("a valid spec", () => {
         expect(ids).toEqual(expected);
         expect(container.querySelector("[data-placeholder]")).toBeNull();
         expect(container.querySelector(".orrery-state--error")).toBeNull();
-        expect(container.querySelector(ACTIVE_CONTENT)).toBeNull();
+        expectInert(container);
         drawn.unmount();
         container.remove();
       }
@@ -402,7 +417,7 @@ describe("a valid spec", () => {
   });
 
   it("is bound to the theme's tokens in both themes", () => {
-    const spec = load("newer/minor-1-unknown-kind-and-source.json");
+    const spec = load("newer/next-minor-unknown-kind-and-source.json");
     installDesignSystem();
     installSurfaceStyles();
     for (const theme of THEMES) {
@@ -467,7 +482,7 @@ describe("a spec that is refused", () => {
 
 describe("a spec from a newer minor", () => {
   it("draws what this app knows and a placeholder for the block it does not", () => {
-    const file = "newer/minor-1-unknown-kind-and-source.json";
+    const file = "newer/next-minor-unknown-kind-and-source.json";
     const spec = load(file);
     const { container } = render(view(spec, sampled(spec)));
     expect(within(node(container, "runs-table")).getByRole("table")).toBeTruthy();
@@ -586,6 +601,122 @@ describe("the walk's own budget", () => {
     expect(node(container, "l").querySelector(".orrery-agentui__shown")!.textContent).toBe(
       "Showing 100\u00a0of\u00a0140\u00a0rows.",
     );
+  });
+});
+
+describe("the rows a spec asked for", () => {
+  type Ok = Extract<UiBindingResult, { state: "ok" }>;
+  /** An answer of `source` with `count` rows or groups, however many were asked for: a daemon that sends too many. */
+  function sent(source: string, count: number, total = count): BindingState {
+    const answer = sampleAnswer(source, 1) as Ok;
+    const more = <T,>(items: readonly T[]): T[] => Array.from({ length: count }, () => items[0]!);
+    return readAnswer({
+      ...answer,
+      ...(answer.rows === undefined ? {} : { rows: { ...answer.rows, items: more(answer.rows.items), total } }),
+      ...(answer.groups === undefined ? {} : { groups: { ...answer.groups, items: more(answer.groups.items) } }),
+    }).state;
+  }
+  const SPEC = {
+    spec: { major: 1, minor: 0 },
+    title: "Asked for",
+    data: {
+      few: { source: "runs.list", limit: 3 },
+      plain: { source: "runs.list" },
+      statuses: { source: "runs.countByStatus" },
+    },
+    root: {
+      id: "root",
+      kind: "stack",
+      children: [
+        { id: "t", kind: "table", data: "few", columns: [{ field: "run", label: "Run" }] },
+        { id: "l", kind: "list", data: "few", primary: { field: "run" } },
+        { id: "d", kind: "list", data: "plain", primary: { field: "run" } },
+        { id: "b", kind: "bar-list", data: "statuses", label: { field: "status" }, value: { field: "count" } },
+        { id: "s", kind: "status-counts", data: "statuses" },
+      ],
+    },
+  };
+  const shown = (block: HTMLElement): string | undefined =>
+    block.querySelector(".orrery-agentui__shown")?.textContent ?? undefined;
+
+  it("is a spec the validator takes, and the budget counts what it asked for", () => {
+    const spec = read(SPEC);
+    const drawn = Object.fromEntries([...uiNodes(spec)].map(({ node }) => [node.id, uiNodeDrawnRows(node, spec.data)]));
+    expect(drawn).toEqual({ root: 0, t: 3, l: 3, d: 50, b: 8, s: 8 });
+  });
+
+  it("draws no more rows than the binding asked for, whatever the daemon sent, and says it is not all of them", () => {
+    /* The daemon says nothing was left out and counts no more than it should: only the rows give it away. */
+    const data = {
+      few: sent("runs.list", 40, 3),
+      plain: sent("runs.list", 90, 0),
+      statuses: sent("runs.countByStatus", 14),
+    };
+    const { container } = render(view(SPEC, data));
+    /* Forty rows came for a binding that asked for three. */
+    expect(within(node(container, "t")).getAllByRole("row")).toHaveLength(1 + 3);
+    expect(shown(node(container, "t"))).toMatch(/^Showing the first 3.rows\.$/);
+    expect(within(node(container, "l")).getAllByRole("listitem")).toHaveLength(3);
+    expect(shown(node(container, "l"))).toMatch(/^Showing the first 3.rows\.$/);
+    /* A binding that names no limit asked for the source's default, not for the most a block can hold. */
+    expect(within(node(container, "d")).getAllByRole("listitem")).toHaveLength(50);
+    expect(shown(node(container, "d"))).toMatch(/^Showing the first 50.rows\.$/);
+    /* A source that answers eight groups at most draws eight. */
+    expect(node(container, "b").querySelectorAll(".orrery-barlist__row")).toHaveLength(8);
+    expect(shown(node(container, "b"))).toMatch(/^Showing the first 8.rows\.$/);
+  });
+
+  it("counts a status from no group past the source's most", () => {
+    const one = sampleAnswer("runs.countByStatus", 1) as Ok;
+    const first = one.groups!.items[0]!;
+    const status = first["status"];
+    if (typeof status !== "string") throw new Error("the sample's first group has no status");
+    const groups = (count: number): BindingState =>
+      readAnswer({
+        ...one,
+        groups: { ...one.groups!, items: Array.from({ length: count }, () => ({ ...first, count: 1 })) },
+      }).state;
+    const counted = (data: ViewData): string | null | undefined => {
+      const { container, unmount } = render(view(SPEC, data));
+      const item = [...node(container, "s").querySelectorAll(".orrery-statuscounts__item")].find(
+        (one) => one.textContent?.includes(status) === true,
+      );
+      const count = item?.querySelector(".orrery-statuscounts__count")?.textContent;
+      unmount();
+      return count;
+    };
+    const rest = { few: sent("runs.list", 1), plain: sent("runs.list", 1) };
+    expect(counted({ ...rest, statuses: groups(8) })).toBe("8");
+    expect(counted({ ...rest, statuses: groups(UI_LIMITS.rows) })).toBe("8");
+  });
+
+  it("says how many of how many when the daemon counted them", () => {
+    const data = {
+      few: sent("runs.list", 40, 40),
+      plain: sent("runs.list", 2, 2),
+      statuses: sent("runs.countByStatus", 2),
+    };
+    const { container } = render(view(SPEC, data));
+    expect(shown(node(container, "t"))).toBe("Showing 3\u00a0of\u00a040\u00a0rows.");
+    /* An answer inside what was asked for is drawn whole, and nothing says otherwise. */
+    expect(within(node(container, "d")).getAllByRole("listitem")).toHaveLength(2);
+    expect(shown(node(container, "d"))).toBeUndefined();
+    expect(shown(node(container, "b"))).toBeUndefined();
+  });
+
+  it("draws to the spec's count, and draws nothing for a block whose binding the spec does not name", () => {
+    const list = { id: "l", kind: "list", data: "few", primary: { field: "run" } } as UiNode;
+    const context = { data: { few: sent("runs.list", 40) }, author: AUTHOR, timeShow: "absolute" } as const;
+    for (const limit of [1, 7, 40]) {
+      const cut = render(
+        <ViewTree root={list} view={{ ...context, bindings: { few: { source: "runs.list", limit } } }} />,
+      );
+      expect(within(cut.container).getAllByRole("listitem")).toHaveLength(limit);
+      cut.unmount();
+    }
+    /* No binding in the spec, no count: the block draws none of what was sent, rather than its kind's limit. */
+    const none = render(<ViewTree root={list} view={{ ...context, bindings: {} }} />);
+    expect(within(none.container).queryAllByRole("listitem")).toHaveLength(0);
   });
 });
 
@@ -755,7 +886,7 @@ describe("a screen's frame around each node", () => {
   });
 
   it("frames a block of a kind this app does not draw as a block, and a view with no frame as before", () => {
-    const newer = load("newer/minor-1-unknown-kind-and-source.json");
+    const newer = load("newer/next-minor-unknown-kind-and-source.json");
     render(<RenderView spec={newer} data={sampled(newer)} author={AUTHOR} frame={Frame} />);
     expect(told.some((entry) => entry.word === "block")).toBe(true);
     cleanup();
@@ -1309,37 +1440,48 @@ describe("render load", () => {
   }
 
   const DATA = {
-    runs: { source: "runs.list", limit: 20 },
+    runs: { source: "runs.list" },
     slots: { source: "agents.sessionSlots" },
     week: { source: "runs.countByStatus" },
     byWorkflow: { source: "runs.countByWorkflow" },
-    agents: { source: "agents.list", limit: 20 },
+    agents: { source: "agents.list" },
   };
   const RUN_FIELDS = ["run", "status", "workflowId", "waitingOn", "startedAt", "durationMs", "agentId", "errorCode"];
 
-  /** A random valid spec at the limits: `nodes` nodes, as deep as the limit, strings as long as allowed. */
+  /** One of each bound kind, as the generator ends every spec with them. */
+  const closing = (id: string): Record<string, unknown>[] => [
+    { id, kind: "stat", label: "A", value: { data: "slots", field: "inUse" } },
+    { id, kind: "status-counts", data: "week" },
+    { id, kind: "bar-list", data: "byWorkflow", label: { field: "workflowId" }, value: { field: "count" } },
+    { id, kind: "table", data: "runs", columns: [{ field: "run", label: "Run" }] },
+    { id, kind: "list", data: "agents", primary: { field: "agent" } },
+  ];
+  /** The rows the render budget (#1975) counts for one generated node. */
+  const draws = (made: Record<string, unknown>): number => uiNodeDrawnRows(made as unknown as UiNode, DATA);
+
+  /**
+   * A random valid spec at the limits: `nodes` nodes, as deep as the limit, strings as long as allowed, and as many
+   * drawn rows as the render budget allows. The dice spend `UI_LIMITS.drawnRows`; a leaf that would take the view past
+   * what the nodes still to come need (one row each, as stats, and the closing five) is a stat instead.
+   */
   function generate(next: () => number, nodes: number): unknown {
     let made = 0;
     let notes = 0;
+    let rows = closing("closing").reduce((sum, one) => sum + draws(one), 0);
     const label = (): string => "L".repeat(1 + Math.floor(next() * UI_LIMITS.labelChars));
-    /*
-     * The view's render budget (`UI_LIMITS.drawnRows`, #1975) sums the rows every node may draw.
-     * Random leaves spend it until only the reserve is left: the five root nodes below, plus one
-     * row for each node still to come, which then falls back to a one-row `stat`.
-     */
-    let drawn = 0;
-    const reserve = 1 + 4 * UI_LIMITS.groups + nodes;
     const leaf = (): Record<string, unknown> => {
-      const picked = pick();
-      const cost = uiNodeDrawnRows(picked as unknown as UiNode, DATA);
-      if (drawn + cost <= UI_LIMITS.drawnRows - reserve) {
-        drawn += cost;
-        return picked;
+      const rolled = roll();
+      const cost = draws(rolled);
+      /* The generator finishes the containers it is in, so a few more leaves than `nodes` can follow. */
+      const kept = Math.max(nodes - made, 0) + UI_LIMITS.depth + 1;
+      if (rows + cost + kept <= UI_LIMITS.drawnRows) {
+        rows += cost;
+        return rolled;
       }
-      drawn += 1;
-      return { id: picked["id"], kind: "stat", label: label(), value: { data: "slots", field: "inUse" } };
+      rows += 1;
+      return { id: rolled["id"], kind: "stat", label: label(), value: { data: "runs", field: "$count" } };
     };
-    const pick = (): Record<string, unknown> => {
+    const roll = (): Record<string, unknown> => {
       const id = `n${(made += 1)}`;
       switch (Math.floor(next() * 6)) {
         case 0:
@@ -1403,24 +1545,14 @@ describe("render load", () => {
     const children = root["children"] as unknown[];
     while (made < nodes) children.push(container(2));
     /* One of each bound kind at the root, so every binding is used whatever the dice said. */
-    for (const kind of [0, 1, 2, 3, 4]) {
-      const id = `n${(made += 1)}`;
-      children.push(
-        [
-          { id, kind: "stat", label: "A", value: { data: "slots", field: "inUse" } },
-          { id, kind: "status-counts", data: "week" },
-          { id, kind: "bar-list", data: "byWorkflow", label: { field: "workflowId" }, value: { field: "count" } },
-          { id, kind: "table", data: "runs", columns: [{ field: "run", label: "Run" }] },
-          { id, kind: "list", data: "agents", primary: { field: "agent" } },
-        ][kind],
-      );
-    }
+    for (const kind of [0, 1, 2, 3, 4]) children.push(closing(`n${(made += 1)}`)[kind]);
     return { spec: { major: 1, minor: 0 }, title: "Generated", data: DATA, root };
   }
 
   it("draws random valid specs at the limits, each inside a time budget", () => {
     const next = random(1970);
     let largest = 0;
+    let fullest = 0;
     for (let round = 0; round < 12; round++) {
       /* The generator finishes the container it is in, so it is asked for a few fewer than the limit. */
       const spec = generate(next, 40 + Math.floor(next() * (UI_LIMITS.nodes - 60)));
@@ -1429,6 +1561,7 @@ describe("render load", () => {
         throw new Error(`the generator made an invalid spec: ${JSON.stringify(validation.issues.slice(0, 3))}`);
       const count = [...uiNodes(validation.spec)].length;
       largest = Math.max(largest, count);
+      fullest = Math.max(fullest, uiDrawnRows(validation.spec));
       const data = sampled(spec, 20);
       const started = performance.now();
       const markup = renderToStaticMarkup(view(spec, data));
@@ -1437,6 +1570,9 @@ describe("render load", () => {
       expect(markup).not.toContain("data-placeholder");
     }
     expect(largest).toBeGreaterThan(UI_LIMITS.nodes / 2);
+    /* The render budget is one of the limits these specs sit at. */
+    expect(fullest).toBeGreaterThan(UI_LIMITS.drawnRows * 0.9);
+    expect(fullest).toBeLessThanOrEqual(UI_LIMITS.drawnRows);
     expect(errors).not.toHaveBeenCalled();
   });
 

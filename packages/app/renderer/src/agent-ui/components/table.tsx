@@ -39,7 +39,11 @@ export function TableKind({ node, view }: KindProps<UiTableNode>): JSX.Element {
         return (
           <>
             <DataTable label={label} columns={heads} rows={rows} />
-            <Shown shown={rows.length} total={data.total} truncated={data.truncated} />
+            <Shown
+              shown={rows.length}
+              total={data.total}
+              truncated={data.truncated || data.items.length > rows.length}
+            />
           </>
         );
       }}

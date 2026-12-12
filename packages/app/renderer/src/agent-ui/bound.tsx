@@ -83,6 +83,39 @@ export function Bound({ binding, timeShow, children }: BoundProps): JSX.Element 
   );
 }
 
+export interface BoundAllProps {
+  /** The block's bindings, in the order their states are said: the first that has no data speaks for the block. */
+  bindings: readonly (BindingState | undefined)[];
+  timeShow: "both" | "absolute";
+  children: (data: readonly BindingData[]) => ReactNode;
+}
+
+/**
+ * A block drawn from several bindings at once (a graph's nodes and its edges, #1976). It is
+ * drawn only when every one answered with data; until then the first that did not says its
+ * state for the block, as `Bound` says it. When any answer is a last-known one the block is
+ * drawn under one "last known" line, with the age of the oldest of them.
+ */
+export function BoundAll({ bindings, timeShow, children }: BoundAllProps): JSX.Element {
+  const data: BindingData[] = [];
+  for (const binding of bindings) {
+    if (binding === undefined || binding.state !== "ok") {
+      return (
+        <Bound binding={binding} timeShow={timeShow}>
+          {() => null}
+        </Bound>
+      );
+    }
+    data.push(binding);
+  }
+  const stale = data.filter((one) => one.stale).sort((a, b) => a.asOf.getTime() - b.asOf.getTime())[0];
+  return (
+    <Bound binding={stale ?? data[0]} timeShow={timeShow}>
+      {() => children(data)}
+    </Bound>
+  );
+}
+
 /** A block whose binding answered with no rows: the spec's own line for it. */
 export function EmptyBlock({ line }: { line: string | undefined }): JSX.Element {
   return (

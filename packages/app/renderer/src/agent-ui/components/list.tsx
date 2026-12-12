@@ -39,7 +39,11 @@ export function ListKind({ node, view }: KindProps<UiListNode>): JSX.Element {
                 </li>
               ))}
             </ul>
-            <Shown shown={rows.length} total={data.total} truncated={data.truncated} />
+            <Shown
+              shown={rows.length}
+              total={data.total}
+              truncated={data.truncated || data.items.length > rows.length}
+            />
           </>
         );
       }}

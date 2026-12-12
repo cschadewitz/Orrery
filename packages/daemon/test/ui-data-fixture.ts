@@ -44,20 +44,26 @@ export const CANARIES = {
   decisionQuestion: "CANARY-decision-question-13b9",
   riskMitigation: "CANARY-risk-mitigation-6e20",
   agentCommand: "CANARY-agent-command-a7c4",
+  // Spec 1.1 (#1976): beside what the two graphs read.
+  nodeDescription: "CANARY-node-description-3b8d",
+  edgeLabel: "CANARY-edge-label-e5f1",
+  workflowVar: "CANARY-workflow-var-07aa",
+  dependencyRationale: "CANARY-dependency-rationale-d219",
 } as const;
 
 const gated = (id: string) => `
 id: ${id}
 name: ${id} workflow
 start: s
+vars: { secret: "${CANARIES.workflowVar}" }
 nodes:
   s: { type: start }
-  gate: { type: gate, question: "Ship ${id}?", options: [ship, hold] }
+  gate: { type: gate, name: "Ship it", description: "${CANARIES.nodeDescription}", question: "Ship ${id}?", options: [ship, hold] }
   shipped: { type: end }
   held: { type: end, outcome: failure }
 edges:
   - { from: s, to: gate }
-  - { from: gate, to: shipped, when: "choice == 'ship'" }
+  - { from: gate, to: shipped, when: "choice == 'ship'", label: "${CANARIES.edgeLabel}" }
   - { from: gate, to: held }
 `;
 
@@ -98,7 +104,11 @@ export async function uiDataFixture() {
       requestId: "req-1",
       items: [
         { slug: "auth-api", title: "Add the SSO callback", priority: "high" },
-        { slug: "auth-ui", title: "Wire the login button", dependsOn: ["auth-api"] },
+        {
+          slug: "auth-ui",
+          title: "Wire the login button",
+          dependsOn: [{ on: "auth-api", rationale: CANARIES.dependencyRationale }],
+        },
         { slug: "auth-store", title: "Choose the session store", dependsOn: ["decision:datastore"] },
         { slug: "auth-crypto", title: "Rotate the signing keys", risks: ["key-leak"] },
         { slug: "auth-spike", title: "Spike the provider SDK" },

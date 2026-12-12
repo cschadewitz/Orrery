@@ -15,6 +15,7 @@
 import type { ComponentType } from "react";
 import type { UiComponentKind, UiNode } from "@orrery/protocol";
 import { BarListKind } from "./components/bar-list.js";
+import { DependencyGraphKind } from "./components/dependency-graph.js";
 import { GridKind } from "./components/grid.js";
 import { KeyValueKind } from "./components/key-value.js";
 import { ListKind } from "./components/list.js";
@@ -24,6 +25,8 @@ import { StackKind } from "./components/stack.js";
 import { StatKind } from "./components/stat.js";
 import { StatusCountsKind } from "./components/status-counts.js";
 import { TableKind } from "./components/table.js";
+import { TimelineKind } from "./components/timeline.js";
+import { WorkflowGraphKind } from "./components/workflow-graph.js";
 import type { KindProps } from "./kind.js";
 
 /** One component per catalog kind, each over its own node type. */
@@ -42,6 +45,9 @@ export const VIEW_KINDS: ViewKinds = {
   table: TableKind,
   list: ListKind,
   "key-value": KeyValueKind,
+  timeline: TimelineKind,
+  "workflow-graph": WorkflowGraphKind,
+  "dependency-graph": DependencyGraphKind,
 };
 
 /** The component for a kind, or `undefined` for one this app does not draw. Own keys only. */

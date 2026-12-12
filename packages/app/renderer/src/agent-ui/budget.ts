@@ -49,6 +49,10 @@ export const VIEW_BUDGET = {
   pairs: UI_LIMITS.pairs,
   /** Notes in one view that are drawn. */
   notes: UI_LIMITS.notes,
+  /** Embedded graphs in one view that are drawn (spec 1.1). */
+  graphs: UI_LIMITS.graphs,
+  /** Buckets of one timeline that are drawn, whatever the daemon sent (spec 1.1). */
+  timeBuckets: UI_LIMITS.timeBuckets,
   /** JSON levels of any kind. Far above what a valid spec nests; here to bound the walk. */
   nesting: 64,
 } as const;
@@ -196,5 +200,6 @@ function measure(input: unknown): BudgetVerdict {
  * answer are not drawn.
  */
 export function drawnCap(node: UiNode, bindings: UiViewSpec["data"], ceiling: number): number {
-  return Math.min(uiNodeDrawnRows(node, bindings), ceiling);
+  const counted = uiNodeDrawnRows(node, bindings);
+  return Number.isFinite(counted) ? Math.max(0, Math.min(counted, ceiling)) : 0;
 }

@@ -5,7 +5,7 @@ both ends validate at the boundary and the TypeScript types fall out of them. It
 `@orrery/core` for the domain types and on nothing else — a client that depends only on this
 package cannot reach the engine, the stores or the transports (ADR 0008).
 
-Everything below is exported from the package root. Current main speaks protocol **2.143**
+Everything below is exported from the package root. Current main speaks protocol **2.145**
 (`PROTOCOL_VERSION` in [`version.ts`](src/version.ts), which also holds the history of every
 minor), store epoch `operator-journals-v4`.
 Protocol 2.0 requires coordinated client/daemon upgrade: old closed capability/event
@@ -60,7 +60,7 @@ current handshake version. See [release history](../../CHANGELOG.md).
 | 2.97 | the rest of the hub, behind the same flag: an optional `daemon` on `dashboard.runs`, `dashboard.run`, `dashboard.attention` and `dashboard.agents`, which a hub answers by making that one read of that member, with `member` beside the packet (packet schema minor 3); and `fleet` invalidations with `daemon` on `dashboard.watch` (#2012) |
 | 2.98 | the owner's dashboard methods, behind the same flag: `dashboard.status` and `dashboard.sessions.list` (`config.read`), and `dashboard.sessions.revoke` (`config.write`, absent on `--read-only`): the dashboard's listeners and URLs, its role and members, and the open browser sessions by a public id that is never the cookie. Not a browser session's. A client reads `hello.methods`, not the minor (#2017) |
 | 2.99 | approve-in-app sign-in, behind the same flag: `dashboard.signin.pending` (`config.read`), `dashboard.signin.deny` (`config.write`, audited) and `dashboard.signin.approve` (`permissions.grant` and `config.write`, every grant it issues and an unrestricted scope, rechecked inside the issuing transaction, under the credentials lock; audited), and the browser's `POST /dashboard/api/signin` and `/dashboard/api/signin/wait` routes. A browser shows a short code; the owner approves it, and the daemon issues a read-only credential bound to that browser's session, never sending a token anywhere. Absent on `--read-only`; not a browser session's. A client reads `hello.methods`, not the minor (#2018) |
-| 2.140 | agent-designed UI, behind the `agent-ui` flag, numbered in its own block (2.140–2.149, #1963): view spec v1 with its component and data-source catalogs, `ui.catalog`, `ui.views.validate` and the permission `ui.read` (2.140, #1965); a person's own views, `ui.views.list`, `get`, `save`, `activate`, `pin`, `unpin`, `rename` and `delete`, the notification `ui.changed` and the permissions `ui.propose` and `ui.manage` (2.141, #1967); `ui.data.query`, a view's data read as its viewer, the permission `ui.data.read` and the error code `UI_RATE_LIMITED` (2.142, #1968); a person's comments on a view, `ui.feedback.list`, `add` and `resolve`, `addresses` on a save and `openFeedback` on a view summary (2.143, #1972); an agent's tools over the same methods in the shared operator registry, with the verified route in a revision's `author.via`, `threadId` on a view summary and as a `ui.views.list` filter (2.144, #1973) |
+| 2.140 | agent-designed UI, behind the `agent-ui` flag, numbered in its own block (2.140–2.149, #1963): view spec v1 with its component and data-source catalogs, `ui.catalog`, `ui.views.validate` and the permission `ui.read` (2.140, #1965); a person's own views, `ui.views.list`, `get`, `save`, `activate`, `pin`, `unpin`, `rename` and `delete`, the notification `ui.changed` and the permissions `ui.propose` and `ui.manage` (2.141, #1967); `ui.data.query`, a view's data read as its viewer, the permission `ui.data.read` and the error code `UI_RATE_LIMITED` (2.142, #1968); a person's comments on a view, `ui.feedback.list`, `add` and `resolve`, `addresses` on a save and `openFeedback` on a view summary (2.143, #1972); an agent's tools over the same methods in the shared operator registry, with the verified route in a revision's `author.via`, `threadId` on a view summary and as a `ui.views.list` filter (2.144, #1973); view spec 1.1 inside the same methods, with the `timeline`, `workflow-graph` and `dependency-graph` kinds and the sources `runs.countByTime`, `plan.dependencies`, `workflow.nodes` and `workflow.edges` (2.145, #1976) |
 
 **A minor is not always an order.** 2.83 was numbered while 2.78–2.82 were held for another
 workstream, so a daemon at 2.83 does not by that alone have what those minors add (2.78–2.81 landed after it; ask `hello.admitFields` or `hello.methods`). Likewise the dashboard block (2.92–2.99) landed while 2.89–2.91 were still held for the coordinator, so a daemon at 2.92 or above does not by that alone have them. The 2.30–2.41 block was numbered on a branch held apart
@@ -2449,12 +2449,37 @@ runs `validateUiSpec` on it before using it.
 
 | Module | What it holds |
 | --- | --- |
-| [`agent-ui-limits.ts`](src/agent-ui-limits.ts) | `UI_SPEC_VERSION` (1.0), `UI_LIMITS` (64 KiB, 200 nodes, depth 8, 16 bindings, 1000 drawn rows and the rest), the text rules (`uiTextProblem`: NFC, trimmed, no control, bidirectional, zero-width or private-use characters) and `uiInertText` for drawing a string the rules were never applied to |
-| [`agent-ui-catalog.ts`](src/agent-ui-catalog.ts) | `UI_COMPONENTS`: ten kinds, each with strict props, whether it takes children and the data shapes it draws. `UI_DATA_SOURCES`: twelve sources, each naming the read method and permission it goes through, strict params, and an allowlist of fields with their types |
+| [`agent-ui-limits.ts`](src/agent-ui-limits.ts) | `UI_SPEC_VERSION` (1.1), `UI_LIMITS` (64 KiB, 200 nodes, depth 8, 16 bindings, 1000 drawn rows and the rest), the windows a count over time may cover with the bucket each is cut into (`UI_TIME_BUCKETS`), the text rules (`uiTextProblem`: NFC, trimmed, no control, bidirectional, zero-width or private-use characters) and `uiInertText` for drawing a string the rules were never applied to |
+| [`agent-ui-catalog.ts`](src/agent-ui-catalog.ts) | `UI_COMPONENTS`: thirteen kinds (ten of spec 1.0, three of 1.1), each with strict props, whether it takes children and the data shapes it draws. `UI_DATA_SOURCES`: sixteen sources (twelve of 1.0, four of 1.1), each naming the read method and permission it goes through, strict params, and an allowlist of fields with their types |
 | [`agent-ui-spec.ts`](src/agent-ui-spec.ts) | `UiViewSpecSchema` and `validateUiSpec(input, options?)`, which is pure, never throws, and answers `{ ok: true, spec, warnings }` or `{ ok: false, issues }`, each issue `{ path, code, message }` with a code from `UI_SPEC_ISSUE_CODES`. A reader takes any well-formed code from the wire (`UiSpecIssueSchema`; `uiSpecIssueCode` says whether this build knows it), so a later minor can add one. `uiDrawnRows` and `uiNodeDrawnRows` are the render budget: the rows a view, or one node, may draw |
 | [`agent-ui-data.ts`](src/agent-ui-data.ts) | the shapes a binding's data arrives in (`rows`, `record`, `groups`) and the four states it can be in (`ok`, `forbidden`, `not-found`, `unavailable`), and the params and result of `ui.data.query` |
 | [`agent-ui.ts`](src/agent-ui.ts) | the methods below |
 | [`fixtures/agent-ui-v1/`](fixtures/agent-ui-v1/manifest.json) | valid, invalid, limit, newer-minor and hostile (`hostile/`: spoofing, parser and load) specs with the issue codes each must answer, canned data results (one over a store of hostile names), and a canned `ui.feedback.list` result (`feedback/`, with the comments whose anchor is gone from the spec named in the manifest); a second implementation of the validator or a renderer is tested against these |
+
+**Spec 1.1** (#1976, protocol 2.145) added the kinds `timeline`, `workflow-graph` and `dependency-graph` and
+the sources `runs.countByTime`, `plan.dependencies`, `workflow.nodes` and `workflow.edges`,
+each marked `since: 1` in its catalog entry and listed in `UI_SPEC_MINORS`. A spec may use one
+only when it says `spec.minor` 1: a spec that says 1.0 and names one is refused with
+`spec-version`, so the minor a stored spec states is always true and a 1.0 reader meets a 1.1
+kind only in a spec that told it to expect one. Nothing else about a spec changed.
+
+- `runs.countByTime` answers one row a bucket: `start`, `end`, `total` and a count for each of
+  the eight statuses. Its `window` is `P1D` (24 buckets of an hour), `P7D` or `P30D` (buckets
+  of a day), ending at the end of the daemon's current clock hour; `by` is `created` (the
+  default) or `finished`. A spec never chooses a bucket width, an axis or an instant. A bucket
+  is counted in full or not answered: past the scan bound the answer is `truncated` and holds
+  only the buckets that are whole.
+- `workflow.nodes` and `workflow.edges` answer the top-level graph of one workflow as written
+  on disk: a node's id, type and name, an edge's two ends. Never a node's configuration (a
+  prompt, a question, vars), an edge's condition or label, or a nested graph.
+- `plan.dependencies` answers one plan's dependencies as edges: both work items, what kind of
+  target it is, the type, the stored status and the scheduler's live state. No rationale, no
+  resolution, no decision or external key.
+- A `timeline` draws a binding with time buckets; a `workflow-graph` takes a `nodes` and an
+  `edges` binding of one workflow and optionally a `run.steps` binding to overlay; a
+  `dependency-graph` takes `plan.items` and `plan.dependencies` of one plan. The validator
+  checks each slot by the fields it needs (`UI_NEEDED_FIELDS`). A view holds at most four
+  graphs.
 
 A spec's `spec.major` must be 1. A reader given a higher `spec.minor` may pass
 `{ newerMinor: "placeholder" }`: a well-formed node of a kind it does not know becomes a

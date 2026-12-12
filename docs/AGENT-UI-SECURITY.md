@@ -50,7 +50,9 @@ that binding once; the renderer would draw 160,000 cells.
 `UI_LIMITS.drawnRows` is 1000: the rows a whole view may draw, summed over every component that
 draws data. A `table` or `list` counts its binding's `limit`, or the source's default (50) when
 it names none; a `bar-list` or `status-counts` counts the most groups its source answers; a
-`key-value` counts its pairs; a `stat` counts one. A view over the budget is refused with
+`key-value` counts its pairs; a `stat` counts one. Of spec 1.1 (#1976), a `timeline` counts its
+buckets and a `workflow-graph` or `dependency-graph` its nodes and its edges, each counted as a
+table's rows are. A view over the budget is refused with
 `too-many-rows` at `root`. `uiDrawnRows(spec)` and `uiNodeDrawnRows(node, data)` are exported, and
 a renderer should draw at most `uiNodeDrawnRows` rows for a node, so that a daemon which answers
 more rows than the spec asked for cannot spend more than the budget.

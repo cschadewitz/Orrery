@@ -553,7 +553,7 @@ describe("an owner's views", () => {
     const actor = { principalId: "casey" };
     const viewId = (await views.save({ spec: EXAMPLE }, asPerson("casey"))).view.id;
     // A revision as a build with a newer catalog would have written it: sealed, not valid here.
-    const newer = { ...EXAMPLE, root: { id: "root", kind: "timeline", data: "runs" } };
+    const newer = { ...EXAMPLE, root: { id: "root", kind: "heatmap", data: "runs" } };
     await journal.append(viewId, {
       type: "view.revised",
       author: { kind: "person", principal: "casey" },

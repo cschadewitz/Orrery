@@ -726,8 +726,18 @@ export type ProtocolVersion = z.infer<typeof ProtocolVersionSchema>;
  * revision came from). One optional input: a `threadId` filter on `ui.views.list`. A 2.143
  * client sends no filter and strips the fields; a 2.143 daemon refuses the filter as a key it
  * does not know.
+ *
+ * 2.145 (#1976) is view spec 1.1, an addition inside the spec the `ui.*` methods already carry.
+ * No method, param or permission is added. Four data sources (`runs.countByTime`,
+ * `plan.dependencies`, `workflow.nodes`, `workflow.edges`) and three component kinds
+ * (`timeline`, `workflow-graph`, `dependency-graph`) join the catalogs, each marked `since: 1`,
+ * and `ui.catalog` answers spec version 1.1. A spec uses one only when it says `spec.minor` 1; a
+ * spec that says 1.0 and names one is refused with `spec-version`. A 2.144 daemon refuses a spec
+ * that says 1.1, as a writer refuses any version past its own, and a 2.144 reader draws a
+ * placeholder for a 1.1 kind. A client learns what a daemon accepts from `ui.catalog`, never from
+ * the minor.
  */
-export const PROTOCOL_VERSION: ProtocolVersion = { major: 2, minor: 144 };
+export const PROTOCOL_VERSION: ProtocolVersion = { major: 2, minor: 145 };
 
 /**
  * The previous major this build still speaks, as its last minor, or `undefined` when there is

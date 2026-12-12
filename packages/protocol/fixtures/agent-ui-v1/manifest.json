@@ -1,7 +1,7 @@
 {
   "spec": {
     "major": 1,
-    "minor": 0
+    "minor": 1
   },
   "valid": [
     {
@@ -22,6 +22,10 @@
     },
     {
       "file": "valid/run-detail.json",
+      "warnings": []
+    },
+    {
+      "file": "valid/trends-and-graphs.json",
       "warnings": []
     },
     {
@@ -48,7 +52,7 @@
     {
       "file": "invalid/unknown-kind-button.json",
       "codes": ["unknown-kind"],
-      "why": "the catalog has no button, and spec 1.0 has no newer kinds"
+      "why": "the catalog has no button, in any minor"
     },
     {
       "file": "invalid/unknown-kind-image.json",
@@ -284,6 +288,66 @@
       "file": "invalid/source-id-shape.json",
       "codes": ["invalid"],
       "why": "a source id has the shape of one"
+    },
+    {
+      "file": "invalid/minor-1-kinds-in-1-0.json",
+      "codes": ["spec-version"],
+      "why": "a spec that says 1.0 uses only what 1.0 had, so an older reader is never surprised"
+    },
+    {
+      "file": "invalid/minor-1-source-in-1-0.json",
+      "codes": ["spec-version"],
+      "why": "a 1.1 source under a 1.0 kind still needs spec.minor 1"
+    },
+    {
+      "file": "invalid/timeline-not-time-buckets.json",
+      "codes": ["wrong-data-shape"],
+      "why": "a timeline draws time buckets, not any rows"
+    },
+    {
+      "file": "invalid/timeline-axis-and-colour.json",
+      "codes": ["unknown-key"],
+      "why": "a timeline has no axis, scale or colour to choose"
+    },
+    {
+      "file": "invalid/params-time-window-not-fixed.json",
+      "codes": ["invalid-params"],
+      "why": "a count over time covers a day, a week or thirty days"
+    },
+    {
+      "file": "invalid/params-time-bucket-chosen.json",
+      "codes": ["unknown-key"],
+      "why": "the window fixes the bucket; a spec never chooses a width"
+    },
+    {
+      "file": "invalid/params-workflow-fields.json",
+      "codes": ["unknown-key"],
+      "why": "a workflow source takes an id: no version, no way to ask for prompts"
+    },
+    {
+      "file": "invalid/graph-edges-of-another-kind.json",
+      "codes": ["wrong-data-shape"],
+      "why": "a workflow graph draws workflow edges, not plan dependencies"
+    },
+    {
+      "file": "invalid/graph-overlay-not-steps.json",
+      "codes": ["wrong-data-shape"],
+      "why": "the overlay of a workflow graph is one run's steps"
+    },
+    {
+      "file": "invalid/graph-bindings-name-two-workflows.json",
+      "codes": ["invalid"],
+      "why": "the nodes and edges of one graph are of one workflow"
+    },
+    {
+      "file": "invalid/graph-with-children-and-handler.json",
+      "codes": ["unknown-key"],
+      "why": "a graph is a leaf, read-only: no children, link or handler"
+    },
+    {
+      "file": "invalid/too-many-graphs.json",
+      "codes": ["too-many-items"],
+      "why": "a view has at most four graphs"
     }
   ],
   "limits": [
@@ -330,23 +394,23 @@
   ],
   "newer": [
     {
-      "file": "newer/minor-1-unknown-kind-and-source.json",
+      "file": "newer/next-minor-unknown-kind-and-source.json",
       "refuse": ["spec-version"],
       "placeholders": [
         {
           "id": "trend",
-          "of": "timeline"
+          "of": "heatmap"
         }
       ],
       "opaqueBindings": ["trend"]
     },
     {
-      "file": "newer/minor-1-known-kind-still-strict.json",
+      "file": "newer/next-minor-known-kind-still-strict.json",
       "refuse": ["spec-version"],
       "placeholderCodes": ["unknown-key"]
     },
     {
-      "file": "newer/minor-1-malformed-kind.json",
+      "file": "newer/next-minor-malformed-kind.json",
       "refuse": ["spec-version"],
       "placeholderCodes": ["unknown-kind"]
     }
@@ -361,6 +425,11 @@
       "file": "data/active-work-states.json",
       "spec": "valid/active-work.json",
       "conforms": false
+    },
+    {
+      "file": "data/trends-and-graphs.json",
+      "spec": "valid/trends-and-graphs.json",
+      "conforms": true
     },
     {
       "file": "data/hostile-names.json",

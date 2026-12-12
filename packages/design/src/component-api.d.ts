@@ -608,7 +608,11 @@ export interface DependencyNodeProps {
   title?: string;
   /** 'decision' and 'external' targets render a different glyph and word, same shell. */
   target: "item" | "decision" | "external";
-  state: DependencyState;
+  /**
+   * Absent where nothing read says what the node waits for (an item in a view's embedded graph
+   * with no dependency among its rows, #1976): no state's border, and "no dependency shown".
+   */
+  state: DependencyState | undefined;
   inCycle?: boolean;
   selected?: boolean;
   onOpen?(): void;
@@ -1339,6 +1343,78 @@ export interface StatProps {
   of?: number | null;
   /** Above the figure. Cut at its end, whole in `title`. */
   label?: string;
+}
+
+/** One bucket of a `TimeBars`: `[start, end)`, its total and the same runs by status. */
+export interface TimeBucket {
+  key: string;
+  start: Date;
+  end: Date;
+  /** A whole count, from the daemon. Anything else is drawn as a dash and no bar. */
+  total: number;
+  /** A status absent, zero or not a whole count is not drawn. */
+  counts: Readonly<Partial<Record<RunStatus, number>>>;
+}
+
+/**
+ * Runs over time (built, #1976): `orrery-timebars`. One bar per bucket given, in the order
+ * given, and no other: none is added to fill a gap. A bar is `view-timeline-height` at the
+ * fullest bucket and is a comparison only; every count is printed. The plot is one tab stop, a
+ * `listbox` of buckets with `aria-activedescendant` (arrows, Home, End; the plot's own keys,
+ * since a view may hold several). The active bucket is printed in full under the plot: its
+ * span, its total ("so far" when it ends after `asOf`) and each status present as a
+ * `StatusChip` with its count. "Show as a table" draws every bucket as a `DataTable` row: the
+ * text equivalent. A segment takes its status's token; a count no status accounts for is a
+ * `data-bar` segment. No axes to configure, no legend, no colour to choose.
+ */
+export interface TimeBarsProps {
+  buckets: readonly TimeBucket[];
+  /** What is counted, above the plot and leading the accessible name. */
+  label?: string;
+  /** Singular. Without one the bare number is printed. */
+  noun?: string;
+  many?: string;
+  /** When the counts were read. */
+  asOf?: Date;
+  /** The line drawn when there are no buckets. */
+  empty?: string;
+}
+
+/** A node of a `GraphFigure`. `tone` is its box in the minimap. */
+export interface GraphFigureNode {
+  id: string;
+  tone?: "plain" | "strong" | "running" | "waiting" | "failed" | "succeeded" | "faint";
+}
+
+/** An edge of a `GraphFigure`. A dependency's kind is its stroke and its state its colour. */
+export interface GraphFigureEdge {
+  from: string;
+  to: string;
+  dependency?: { kind: "blocks" | "soft" | "informs"; state?: DependencyState };
+}
+
+/**
+ * A graph embedded read-only in a view (built, #1976): `orrery-viewgraph`. The canvas's own
+ * drawing (`layoutGraph`, `.orrery-wfcanvas__*`, `CanvasControls`, `GraphMinimap`) in a window
+ * of `view-graph-height`, opened fitted; the caller draws each box (`WorkflowNode`,
+ * `DependencyNode`). One tab stop, a `listbox` with `aria-activedescendant`; the keys are the
+ * figure's own (arrows select, `Enter` opens, `+` `-` `0` zoom, shift and an arrow pans),
+ * since several may be on screen. The selected node is printed under the window (`readout`)
+ * and "Show as a table" draws every node as a `DataTable` row: the text equivalent. Nothing is
+ * dragged, edited or remembered. A repeated node id and an edge to no node are not drawn.
+ */
+export interface GraphFigureProps<N extends GraphFigureNode> {
+  /** The accessible name. */
+  label: string;
+  /** Printed above the window. */
+  caption?: string;
+  nodes: readonly N[];
+  edges: readonly GraphFigureEdge[];
+  roots?: readonly string[];
+  renderNode(node: N, box: { domId: string; selected: boolean; select(): void }): unknown;
+  readout(node: N): unknown;
+  onOpen?(node: N): void;
+  table: { columns: readonly DataTableColumn[]; rows: readonly DataTableRow[] };
 }
 
 /**

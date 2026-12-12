@@ -779,11 +779,16 @@ describe("no fixture view shows a credential what its own direct calls would not
     await ask("inputs.list");
     await ask("agents.list");
     await ask("claims.list");
-    await ask("workflows.list");
+    // Spec 1.1 (#1976) reads a workflow's graph through `workflows.get` and a plan's edges through
+    // `dependencies.list`.
+    const workflows = await ask("workflows.list");
+    for (const workflow of (workflows.workflows as { id: string }[] | undefined) ?? [])
+      await ask("workflows.get", { id: workflow.id });
     const plans = await ask("plans.list");
     for (const plan of (plans.plans as { id: string }[] | undefined) ?? []) {
       await ask("items.list", { planId: plan.id });
       await ask("schedule.get", { planId: plan.id });
+      await ask("dependencies.list", { planId: plan.id });
     }
     const ids = new Set<string>();
     const texts = new Set<string>();
@@ -805,12 +810,17 @@ describe("no fixture view shows a credential what its own direct calls would not
       ...HOSTILE.filter((fixture) => fixture.valid).map((fixture) => fixture.file),
       "limits/bindings-at-limit.json",
     ];
-    /** The fixture view, about objects of this store: one of Alice's runs and the plan one scope names. */
+    /**
+     * The fixture view, about objects of this store: one of Alice's runs, the plan one scope names
+     * and, for the graphs of spec 1.1 (#1976), the workflow her run is of.
+     */
     const about = (file: string): unknown =>
       JSON.parse(
         JSON.stringify(readFixture(file))
           .replaceAll("run_01JABCDEFGHJKMNPQRSTVWXYZ0", d.f.runs.alice)
-          .replaceAll("plan_01JABCDEFGHJKMNPQRSTVWXYZ0", d.f.plans.sso),
+          .replaceAll("run_01JF2Q8ZK4M7N9P3R5T7V9X001", d.f.runs.alice)
+          .replaceAll("plan_01JABCDEFGHJKMNPQRSTVWXYZ0", d.f.plans.sso)
+          .replaceAll('"ai-sdlc"', '"gated"'),
       );
     let cells = 0;
     const states: Record<string, Set<string>> = {};
@@ -830,6 +840,11 @@ describe("no fixture view shows a credential what its own direct calls would not
           if (binding.state === "forbidden") expect(binding.permission, at).toBe(permission);
         }
         for (const { at, kind, value } of strings(result)) {
+          // The bounds of a time bucket (spec 1.1, #1976) are the daemon's clock cut into hours or
+          // days. They are the same for every caller and say nothing about the store.
+          const [bindingId, field] = at.split(".");
+          const clock = spec.data[bindingId!]?.source === "runs.countByTime" && (field === "start" || field === "end");
+          if (clock) continue;
           cells += 1;
           if (kind === "id") expect(direct.ids, `${who} ${file} ${at}`).toContain(value);
           else expect(direct.texts, `${who} ${file} ${at}`).toContain(value);
@@ -866,7 +881,10 @@ describe("no fixture view shows a credential what its own direct calls would not
       for (const param of Object.keys(shape).filter((key) => Object.hasOwn(refs, key))) {
         const { who, own, foreign } = refs[param]!;
         // Any other id the source needs is one of the caller's own, so only `param` is out of scope.
-        const rest = Object.fromEntries(required.filter((key) => key !== param).map((key) => [key, refs[key]!.own]));
+        // A required param that names no object (the `window` of `runs.countByTime`) takes a fixed value.
+        const rest = Object.fromEntries(
+          required.filter((key) => key !== param).map((key) => [key, refs[key]?.own ?? { window: "P7D" }[key]]),
+        );
         const binding = (value: string): UiBinding => ({ source: sourceId, params: { ...rest, [param]: value } });
         const at = `${sourceId} ${param}`;
         const theirs = await f.one(who, binding(foreign));
@@ -874,7 +892,14 @@ describe("no fixture view shows a credential what its own direct calls would not
         expect(strip(theirs), at).toEqual(strip(nothing));
         // And nothing about the thing itself came back: not a row, a count or its id.
         expect(JSON.stringify(theirs), at).not.toContain(foreign === "other" ? '"other"' : foreign);
-        if (theirs.state === "ok") {
+        if (theirs.state === "ok" && sourceId === "runs.countByTime") {
+          // A count over time always answers its buckets: out of scope, every one of them is empty.
+          const buckets = theirs.rows?.items ?? [];
+          expect(
+            buckets.reduce((sum, bucket) => sum + (bucket.total as number), 0),
+            at,
+          ).toBe(0);
+        } else if (theirs.state === "ok") {
           expect(theirs.rows?.items ?? [], at).toEqual([]);
           expect(theirs.rows?.total ?? 0, at).toBe(0);
           expect(
