@@ -35,6 +35,7 @@
  */
 import { OrreryError } from "../errors.js";
 import {
+  COORDINATOR_ASK_ALWAYS_TOOLS,
   coordinatorInstant,
   type CoordinatorAction,
   type CoordinatorEvent,
@@ -368,6 +369,9 @@ function apply(state: Draft, event: CoordinatorEvent): void {
         if (mandateId !== undefined) {
           by("daemon");
           if (decision !== "approved") refuse("a mandate only approves");
+          // An answer or a publish is the person's own decision, every time (#1892).
+          if (COORDINATOR_ASK_ALWAYS_TOOLS.includes(current.tool))
+            refuse(`a mandate never covers ${current.tool}; a person decides it`, { actionId });
         } else if (origin.kind !== "person") refuse("a person decides an action, or a mandate approves it");
         else owner();
         if (argsDigest !== undefined && decision !== "approved")

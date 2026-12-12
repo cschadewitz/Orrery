@@ -166,6 +166,7 @@ import {
   type GatewayAnswer,
 } from "./gateway.js";
 import { actionAgentArgs } from "./answers.js";
+import { agentPublishArgs, parsePublishReceipt } from "./publish.js";
 import { CoordinatorHost, COORDINATOR_NO_SLOT, type CoordinatorHostConfig, type HostedSession } from "./host.js";
 import type { CoordinatorMemory, CoordinatorMemoryBrief } from "./memory.js";
 import type { GatewaySessionBinding } from "./transport.js";
@@ -214,6 +215,14 @@ const DEFAULT_ACTION_EXPIRY_MINUTES = 24 * 60;
 const DEFAULT_EXECUTE_WITHIN_MS = 5 * 60_000;
 const DEFAULT_SWEEP_MS = 60_000;
 
+/** Why an approved publish wrote nothing (#1892), for the agent's notice. */
+const NOT_PUBLISHED: Record<string, string> = {
+  DRAFT_REPLACED: "the draft is not the one the person reviewed (discarded, replaced, or someone else's)",
+  REVIEW_CHANGED:
+    "the draft, the workflow file, its templates or its layout changed since the reviewed diff the person approved",
+  WRITES_CHANGED: "publish would have written files, or bytes, other than the ones the person approved",
+  NOT_EXECUTABLE: "the approved publish carried no review of this draft",
+};
 /**
  * An approved answer the daemon did not make, and why (#1889): the input it answered closed,
  * changed or belongs to another daemon by the time the call was due. Told to the agent truthfully.
@@ -1508,8 +1517,12 @@ export class CoordinatorService implements CoordinatorModel {
         call.tool !== action.tool ||
         action.args === undefined ||
         coordinatorDigest(action.args) !== action.argsDigest ||
-        // The agent's call, without the daemon's snapshot of the input an answer carries (#1889).
-        call.argsDigest !== coordinatorDigest(actionAgentArgs(action))
+        // The agent's call, without the daemon's snapshot of the input an answer carries (#1889) or the
+        // review a publish carries (#1892).
+        call.argsDigest !==
+          coordinatorDigest(
+            action.tool === DRAFT_PUBLISH_TOOL ? agentPublishArgs({ ...action.args }) : actionAgentArgs(action),
+          )
       )
         return;
       // A draft action about to be made ends, for any covered call still in flight, the approval it
@@ -1637,22 +1650,32 @@ export class CoordinatorService implements CoordinatorModel {
           break;
         case "executed": {
           const draft = action.outcome === "ok" ? parseDraftReceipt(action.receipt) : undefined;
+          const published = action.outcome === "ok" ? parsePublishReceipt(action.receipt) : undefined;
+          const publishTool = action.tool === DRAFT_PUBLISH_TOOL;
           lines.push(
-            draft && draftGrant(thread, draft.workflowId)?.actionId === action.id
-              ? `${head} approved and made as the person: their draft of workflow ${draft.workflowId} (created ${draft.createdAt}). Open, edit, review and dry-run of this draft now run as the person without asking again in this thread; call open_workflow_draft to read its current revision. Nothing is published.${note}`
-              : action.outcome === "ok"
-                ? `${head} approved and made as the person: ok (receipt ${action.receipt ?? "none"}).${note}`
-                : action.outcome === "unknown"
-                  ? action.code === "receipt-malformed"
-                    ? `${head} approved and made, but its answer did not fit the tool's contract: the outcome is unconfirmed and it may have taken effect. It was not repeated; reconcile it by key ${action.idempotencyKey ?? coordinatorIdempotencyKey(action.id)}.`
-                    : `${head} approved and started, but the daemon stopped before its answer: the outcome is unknown. It was not repeated; reconcile it by key ${action.idempotencyKey ?? coordinatorIdempotencyKey(action.id)}.`
-                  : action.code !== undefined && NOT_APPLIED[action.code] !== undefined
-                    ? `${head} approved, but not applied: ${NOT_APPLIED[action.code]}; nothing was answered.${note}`
-                    : action.attempted === false && action.code === "lapsed"
-                      ? `${head} approved, but the approval lapsed before the call was dispatched; nothing was done.${note}`
-                      : action.attempted === false
-                        ? `${head} approved, but the call was refused before it was made: ${action.code ?? "failed"}; nothing was done.${note}`
-                        : `${head} approved, and the call was refused: ${action.code ?? "failed"}.${note}`,
+            published
+              ? `${head} approved and made as the person: workflow ${published.workflowId} published as version ${published.version}; ${
+                  published.activation === "applied"
+                    ? `configuration generation ${published.generation} is active`
+                    : `activation answered ${published.activation}, and generation ${published.generation} is the active one`
+                }. Runs already started keep the version and generation they started with. The draft is gone; another change needs open_workflow_draft again.${note}`
+              : publishTool && action.code !== undefined && NOT_PUBLISHED[action.code] !== undefined
+                ? `${head} approved, but not published: ${NOT_PUBLISHED[action.code]}; nothing was written. Review the draft again and ask again.${note}`
+                : draft && draftGrant(thread, draft.workflowId)?.actionId === action.id
+                  ? `${head} approved and made as the person: their draft of workflow ${draft.workflowId} (created ${draft.createdAt}). Open, edit, review and dry-run of this draft now run as the person without asking again in this thread; call open_workflow_draft to read its current revision. Nothing is published.${note}`
+                  : action.outcome === "ok"
+                    ? `${head} approved and made as the person: ok (receipt ${action.receipt ?? "none"}).${note}`
+                    : action.outcome === "unknown"
+                      ? action.code === "receipt-malformed"
+                        ? `${head} approved and made, but its answer did not fit the tool's contract: the outcome is unconfirmed and it may have taken effect. It was not repeated; reconcile it by key ${action.idempotencyKey ?? coordinatorIdempotencyKey(action.id)}.`
+                        : `${head} approved and started, but the daemon stopped before its answer: the outcome is unknown. It was not repeated; reconcile it by key ${action.idempotencyKey ?? coordinatorIdempotencyKey(action.id)}.`
+                      : action.code !== undefined && NOT_APPLIED[action.code] !== undefined
+                        ? `${head} approved, but not applied: ${NOT_APPLIED[action.code]}; nothing was answered.${note}`
+                        : action.attempted === false && action.code === "lapsed"
+                          ? `${head} approved, but the approval lapsed before the call was dispatched; nothing was done.${note}`
+                          : action.attempted === false
+                            ? `${head} approved, but the call was refused before it was made: ${action.code ?? "failed"}; nothing was done.${note}`
+                            : `${head} approved, and the call was refused: ${action.code ?? "failed"}.${note}`,
           );
           break;
         }
@@ -1734,9 +1757,16 @@ const DRAFT_GRANTING_TOOLS: ReadonlySet<string> = new Set(
   OPERATOR_TOOLS.filter((t) => t.draftApproval === "grants").map((t) => t.name),
 );
 const DRAFT_DISCARD_TOOL = "discard_workflow_draft";
-/** Every workflow draft tool: a create, open or discard of one, made as an action, ends a read approval. */
+/** Publishing a draft (#1892): once made, the draft is gone, and so is the approval that covered it. */
+const DRAFT_PUBLISH_TOOL = "publish_workflow_draft";
+/**
+ * Every workflow draft tool: a create, open, discard or publish of one, made as an action, ends a
+ * read approval.
+ */
 const DRAFT_TOOLS: ReadonlySet<string> = new Set(
-  OPERATOR_TOOLS.filter((t) => t.draftApproval !== undefined || t.name === DRAFT_DISCARD_TOOL).map((t) => t.name),
+  OPERATOR_TOOLS.filter(
+    (t) => t.draftApproval !== undefined || t.name === DRAFT_DISCARD_TOOL || t.name === DRAFT_PUBLISH_TOOL,
+  ).map((t) => t.name),
 );
 
 function draftEpochKey(threadId: string, workflowId: string): string {
@@ -1746,7 +1776,7 @@ function draftEpochKey(threadId: string, workflowId: string): string {
 /**
  * The approval that covers `workflowId`'s draft in `thread` (#1891): the latest executed, ok create
  * or open of it, decided by the thread's owner, whose receipt names the draft it made or opened, with
- * no executed discard of it after. The gateway still checks it against the draft as it is now.
+ * no executed discard or publish of it after. The gateway still checks it against the draft as it is now.
  */
 export function draftGrant(thread: CoordinatorThread, workflowId: string): CoordinatorDraftGrant | undefined {
   let grant: CoordinatorDraftGrant | undefined;
@@ -1757,8 +1787,8 @@ export function draftGrant(thread: CoordinatorThread, workflowId: string): Coord
     )
     .sort((a, b) => (a.startedAt ?? "").localeCompare(b.startedAt ?? ""));
   for (const action of executed) {
-    if (action.tool === DRAFT_DISCARD_TOOL) {
-      // A discard that may have been made ends the approval before it, whatever came after.
+    if (action.tool === DRAFT_DISCARD_TOOL || action.tool === DRAFT_PUBLISH_TOOL) {
+      // A discard or publish that may have been made ends the approval before it, whatever came after.
       if (action.outcome !== "failed") grant = undefined;
       continue;
     }

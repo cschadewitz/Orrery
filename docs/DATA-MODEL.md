@@ -103,7 +103,11 @@ effect was attempted. Every time is an ISO 8601 instant with an offset, compared
 as an instant (`coordinatorInstant`, `coordinatorDeadlinePassed`). A gated call's final `tool.result` follows its action
 (`denied` after a denial, expiry or withdrawal; `ok` or `error` after its execution). A call that
 is no action of its own but was covered by an executed, ok approval (a workflow draft's, #1891)
-names it in its `tool.result` as `coveredBy`. A thread
+names it in its `tool.result` as `coveredBy`. A publish action's `args` (#1892) hold, under
+`reviewed`, the daemon's review of the draft it publishes (the diff the card shows, and under
+`reviewed.writes` every other file publish writes: a starter's new templates and the layout
+sidecar); its `callArgsDigest` is then the agent's call. `action.decided` with a `mandateId` is refused for the
+`ask-always` tools (`COORDINATOR_ASK_ALWAYS_TOOLS`): answers, `continue_run` and publishing. A thread
 does not close while an approved action has neither run nor lapsed. The journal's ordinary appends
 are plain; the `action.*` events go through `appendDurable`, keyed by the action id and the record's
 kind and fsynced with the directory before it returns, and a key already present is answered as it

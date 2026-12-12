@@ -16,6 +16,9 @@
 import {
   COORDINATOR_ACTIONS_DECIDE_METHOD,
   COORDINATOR_ACTIONS_LIST_METHOD,
+  COORDINATOR_REVIEWED_KEY,
+  CoordinatorReviewedPublishSchema,
+  type CoordinatorReviewedPublish,
   type CoordinatorActionDetailView,
   type CoordinatorActionView,
   type CoordinatorThreadView,
@@ -78,11 +81,62 @@ const TOOL_WORDS: Readonly<Record<string, string>> = {
   continue_run: "Continue a run",
   reconcile_continuation: "Reconcile a continuation",
   revise_input: "Revise a waiting input",
+  publish_workflow_draft: "Publish a workflow",
 };
+
+/** The tool whose card draws the reviewed diff it would publish (#1892). */
+const PUBLISH_TOOL = "publish_workflow_draft";
 
 /** The card's question: what the action would do, in the app's words. */
 export function actionQuestion(action: Pick<CoordinatorActionView, "tool">): string {
   return TOOL_WORDS[action.tool] ?? `Call ${action.tool}`;
+}
+
+/**
+ * What a publish action would publish (#1892): the daemon's review stored beside the agent's
+ * arguments, from which the card draws the diff. `undefined` for any other action; `invalid` for a
+ * publish whose review is missing or does not parse, which the card does not offer for approval.
+ */
+export function reviewedPublish(
+  action: Pick<CoordinatorActionDetailView, "tool" | "args">,
+): CoordinatorReviewedPublish | "invalid" | undefined {
+  if (action.tool !== PUBLISH_TOOL || action.args === undefined) return undefined;
+  const parsed = CoordinatorReviewedPublishSchema.safeParse(action.args[COORDINATOR_REVIEWED_KEY]);
+  return parsed.success ? parsed.data : "invalid";
+}
+
+/**
+ * The rows a card draws beside a publish's diffs: every argument but the texts the diffs show (the
+ * workflow's, each new template's, and the layout sidecar's before and after). Any other action's
+ * rows are all of its arguments.
+ */
+export function cardRows(action: Pick<CoordinatorActionDetailView, "tool" | "args">): ArgRow[] {
+  const rows = action.args ? argRows(action.args) : [];
+  const reviewed = reviewedPublish(action);
+  if (reviewed === undefined || reviewed === "invalid") return rows;
+  const key = COORDINATOR_REVIEWED_KEY;
+  const drawn = new Set([
+    `${key}.baseText`,
+    `${key}.text`,
+    `${key}.writes.layout.before`,
+    `${key}.writes.layout.after`,
+    ...reviewed.writes.templates.map((_, index) => `${key}.writes.templates[${index}].text`),
+  ]);
+  return rows.filter((row) => !drawn.has(row.path));
+}
+
+/**
+ * Why a publish's card cannot be approved (#1892): it does not draw every file the publish writes.
+ * A publish whose review is missing, or whose rows do not all fit on the card, is denied or left to
+ * expire; the person publishes such a draft in the workflow editor. Undefined for any other action.
+ */
+export function publishUnshown(action: Pick<CoordinatorActionDetailView, "tool" | "args">): string | undefined {
+  const reviewed = reviewedPublish(action);
+  if (reviewed === undefined) return undefined;
+  if (reviewed === "invalid") return "This publish carries no diff this app can show. Deny it, or let it expire.";
+  if (cardRows(action).length > ARG_ROWS_MAX)
+    return "This publish writes more than this card can show. Deny it, and publish the draft in the workflow editor.";
+  return undefined;
 }
 
 /** One argument as a card shows it. */

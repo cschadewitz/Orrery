@@ -1,6 +1,7 @@
 // The coordinator thread journal, its reducer and its purge (incubating flag `coordinator`, ADR 0014).
 import { describe, expect, it } from "vitest";
 import {
+  COORDINATOR_ASK_ALWAYS_TOOLS,
   CoordinatorEventSchema,
   EMPTY_COORDINATOR_STATE,
   OrreryError,
@@ -358,6 +359,27 @@ describe("the coordinator thread reducer", () => {
       mandateId: "mdt_1",
     });
     expect(refusal(after(waiting, byMandate("denied")))).toMatch(/a mandate only approves/);
+  });
+
+  it("never lets a mandate approve a publish or an answer: a person decides each (#1892)", () => {
+    const byMandate: CoordinatorEventInput = {
+      type: "action.decided",
+      origin: daemon,
+      payload: { actionId: "act_1", decision: "approved", mandateId: "mdt_1", executeBy: EXECUTE_BY },
+    };
+    for (const tool of COORDINATOR_ASK_ALWAYS_TOOLS) {
+      const waiting = [
+        opened(),
+        said("go"),
+        started("turn_1"),
+        called("turn_1", "call_1", tool),
+        proposed("act_1", "call_1", tool),
+      ];
+      expect(refusal(after(waiting, byMandate))).toMatch(new RegExp(`a mandate never covers ${tool}`));
+      // The person still decides it.
+      expect(after(waiting, decided("act_1", "approved"))().thread?.actions.act_1?.status).toBe("approved");
+    }
+    expect(COORDINATOR_ASK_ALWAYS_TOOLS).toContain("publish_workflow_draft");
   });
 
   it("refuses an action whose argument digest differs from the call it names", () => {
