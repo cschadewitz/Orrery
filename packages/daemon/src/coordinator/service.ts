@@ -3014,6 +3014,9 @@ export class CoordinatorService implements CoordinatorModel {
    * poll's approval, again before each page); what it found is recorded under the lock, against the
    * journal as it is then:
    *
+   * - expired: a poll due after the watch's deadline opens no read, and a read the deadline passes
+   *   sends no further page (the deadline is asked with the approval before each page); either way the
+   *   watch ends `expired`, with nothing else recorded from the read.
    * - unreachable: recorded once (`watch.link`, with when it was last heard), then polled with backoff;
    *   after `COORDINATOR_LINKED_WATCH_UNREACHABLE_MINUTES` unreachable the watch ends `unreachable`.
    *   Never the run's end, and nothing fires for it.
@@ -3034,11 +3037,26 @@ export class CoordinatorService implements CoordinatorModel {
     const set = first?.watches[watchId];
     if (!first || first.status !== "open" || !set || set.status !== "active" || set.daemon === undefined)
       return this.dropLinked(watchId);
+    // A poll that comes due after the watch's deadline (a backoff timer, say) opens no read: the
+    // watch ends `expired`, under the lock, against the journal as it is then.
+    if (coordinatorDeadlinePassed(set.expiresAt, this.clock.isoNow())) {
+      await this.actionLocked(threadId, async () => {
+        const thread = (await this.options.journal.state(threadId)).thread;
+        const watch = thread?.watches[watchId];
+        if (thread && thread.status === "open" && watch && watch.status === "active")
+          await this.endWatch(thread, watch, "expired");
+      });
+      return this.dropLinked(watchId);
+    }
     const actor: MutationActor = { principalId: set.owner, credentialId: set.credentialId };
     const after = Math.max(set.cursor, this.watchSeen.get(watchId) ?? -1);
     const approved = daemonGrant(first, set.daemon);
-    // Asked before each page is sent: the approval holds while this poll is still the watch's own (a
-    // watch ended, a thread closed or the service stopping drops it), synchronously.
+    // Set once the watch's deadline passes while it is read: the read stops and the watch ends
+    // `expired`, never for its authority or link, and nothing it read is recorded.
+    let lapsed = false;
+    // Asked before each page is sent: the approval holds while the watch's deadline has not passed
+    // and this poll is still the watch's own (a watch ended, a thread closed or the service stopping
+    // drops it), synchronously.
     const read = await this.options.gateway.linkedWatchRead(
       actor,
       first.owner,
@@ -3046,7 +3064,13 @@ export class CoordinatorService implements CoordinatorModel {
       set.runId,
       after,
       approved,
-      () => (this.watching() && this.linkedPolls.get(watchId) === entry ? approved : undefined),
+      () => {
+        if (coordinatorDeadlinePassed(set.expiresAt, this.clock.isoNow())) {
+          lapsed = true;
+          return undefined;
+        }
+        return this.watching() && this.linkedPolls.get(watchId) === entry ? approved : undefined;
+      },
     );
     let next: number | undefined;
     let fired = false;
@@ -3055,7 +3079,9 @@ export class CoordinatorService implements CoordinatorModel {
       let watch = thread?.watches[watchId];
       if (!thread || thread.status !== "open" || !watch || watch.status !== "active") return;
       const daemon = watch.daemon!;
-      if (coordinatorDeadlinePassed(watch.expiresAt, this.clock.isoNow()))
+      // Expiry first: a read the deadline stopped (or that returned after it) ends the watch `expired`,
+      // with no link state, recovery or fire recorded from it.
+      if (lapsed || coordinatorDeadlinePassed(watch.expiresAt, this.clock.isoNow()))
         return this.endWatch(thread, watch, "expired");
       if (!read.ok && read.state === "ended") return this.endWatch(thread, watch, read.reason);
       if (!read.ok && read.state === "unreachable") {

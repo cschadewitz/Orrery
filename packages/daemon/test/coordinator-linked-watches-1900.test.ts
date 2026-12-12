@@ -580,6 +580,97 @@ describe("watches on a linked daemon (#1900)", () => {
     expect((await s.journaled()).watches[watchId]!.fires).toEqual([]);
   });
 
+  it("ends a watch expired, opening no read, when a backoff poll comes due after its deadline", async () => {
+    const s = await setup();
+    const watchId = await s.armed();
+    s.r.state.reachable = false;
+    await vi.waitFor(
+      async () => expect((await s.journaled()).watches[watchId]!.link).toMatchObject({ state: "unreachable" }),
+      { timeout: 5000 },
+    );
+    const expiresAt = Date.parse((await s.journaled()).watches[watchId]!.expiresAt);
+    // Each read opened, stamped with this daemon's clock as it was opened.
+    const opened: number[] = [];
+    // eslint-disable-next-line @typescript-eslint/unbound-method
+    const original = LinkedDaemons.prototype.session;
+    const spy = vi.spyOn(LinkedDaemons.prototype, "session").mockImplementation(function <T>(
+      this: LinkedDaemons,
+      id: string,
+      owner: string,
+      use: (session: LinkedDaemonSession) => Promise<T>,
+    ): Promise<T> {
+      opened.push(s.clock.now());
+      return original.call(this, id, owner, use) as Promise<T>;
+    });
+    closers.push(() => spy.mockRestore());
+    // The daemon answers again, with the run finished, but only after the deadline: the next backoff
+    // poll is due past it.
+    await s.r.append(finish);
+    s.r.state.reachable = true;
+    s.clock.advance(expiresAt - s.clock.now() + 1);
+    await vi.waitFor(
+      async () =>
+        expect((await s.journaled()).watches[watchId]).toMatchObject({ status: "ended", endReason: "expired" }),
+      { timeout: 5000 },
+    );
+    await sleep(6 * POLL_MS);
+    expect(opened.filter((at) => at >= expiresAt)).toEqual([]);
+    const watch = (await s.journaled()).watches[watchId]!;
+    expect(watch).toMatchObject({ fires: [], link: { state: "unreachable" } });
+    expect((await s.events("watch.link")).map((e) => (e.payload as { state: string }).state)).toEqual(["unreachable"]);
+    expect(await s.events("watch.fired")).toEqual([]);
+    expect(await s.watchTurns()).toEqual([]);
+  });
+
+  it("sends no further page once the watch's deadline passes between two pages, and ends it expired", async () => {
+    const s = await setup();
+    const watchId = await s.armed();
+    s.r.state.reachable = false;
+    await vi.waitFor(
+      async () => expect((await s.journaled()).watches[watchId]!.link).toMatchObject({ state: "unreachable" }),
+      { timeout: 5000 },
+    );
+    const expiresAt = Date.parse((await s.journaled()).watches[watchId]!.expiresAt);
+    const seen = { crossed: false, after: 0 };
+    intercept(async (params, forward, beforeSend) => {
+      if (params.cursor === "next") {
+        // Only reached if a page were asked for after the deadline passed.
+        seen.after++;
+        beforeSend?.();
+        return {
+          target: s.r.identity,
+          items: [],
+          asOf: new Date().toISOString(),
+          revision: "r",
+          truncated: false,
+          restartRequired: false,
+        };
+      }
+      const answer = await forward();
+      if (seen.crossed) return answer;
+      seen.crossed = true;
+      // The first page is answered; the watch's deadline passes before the next is asked for.
+      s.clock.advance(expiresAt - s.clock.now() + 1);
+      return { ...answer, nextCursor: "next", truncated: true };
+    });
+    await s.r.append(finish);
+    s.r.state.reachable = true;
+    await vi.waitFor(
+      async () =>
+        expect((await s.journaled()).watches[watchId]).toMatchObject({ status: "ended", endReason: "expired" }),
+      { timeout: 5000 },
+    );
+    await sleep(6 * POLL_MS);
+    expect(seen).toEqual({ crossed: true, after: 0 });
+    // Recorded as expiry: no recovery, no lost authority or link, and the finish read before it fires nothing.
+    const watch = (await s.journaled()).watches[watchId]!;
+    expect(watch).toMatchObject({ fires: [], link: { state: "unreachable" } });
+    expect((await s.events("watch.link")).map((e) => (e.payload as { state: string }).state)).toEqual(["unreachable"]);
+    expect((await s.events("watch.ended")).map((e) => (e.payload as { reason: string }).reason)).toEqual(["expired"]);
+    expect(await s.events("watch.fired")).toEqual([]);
+    expect(await s.watchTurns()).toEqual([]);
+  });
+
   it("treats a read the log kept moving under as no recovery, backs off, and fires once when it reads through", async () => {
     const s = await setup();
     const watchId = await s.armed();
