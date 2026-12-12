@@ -80,14 +80,21 @@ export interface DashboardSessionLimits {
   readonly maxSessions: number;
   /** How many event streams one session may hold open. */
   readonly maxStreamsPerSession: number;
+  /**
+   * How long a sign-in or rpc request may take to send its whole body, from when its route
+   * starts reading it (#2016). A slower body gets 408 and its connection closed, so a request
+   * that trickles its body (slowloris) cannot hold a sign-in slot, or a socket, past it.
+   */
+  readonly bodyDeadlineMs: number;
 }
 
-/** The limits a daemon uses when the caller names none: 12 hours idle, 7 days in all. */
+/** The limits a daemon uses when the caller names none: 12 hours idle, 7 days in all, 10 seconds for a body. */
 export const DASHBOARD_SESSION_LIMITS: DashboardSessionLimits = {
   idleMs: 12 * 60 * 60 * 1000,
   absoluteMs: 7 * 24 * 60 * 60 * 1000,
   maxSessions: 32,
   maxStreamsPerSession: 4,
+  bodyDeadlineMs: 10_000,
 };
 
 /** `DaemonOptions.dashboard`: serve the dashboard under `/dashboard/`. */

@@ -13,7 +13,7 @@ import type { ReadState } from "../controller.js";
 import type { AgentsData } from "../read-packet.js";
 import { href } from "../route.js";
 import { AsOf, HealthChip, Link, ObjectId, Pairs, Part, Pending, ScreenTitle, StatusChip, Time } from "../ui.js";
-import { counted } from "../words.js";
+import { counted, plain } from "../words.js";
 
 type Agent = Extract<AgentsData["agents"], { state: "ok" }>["value"]["items"][number];
 type Live = Extract<AgentsData["liveSessions"], { state: "ok" }>["value"]["items"][number];
@@ -52,7 +52,7 @@ function AgentLine({ agent }: { agent: Agent }): JSX.Element {
         <span className="orrery-dash-row__name orrery-text-label-strong">
           {agent.name ? (
             <span className="orrery-objid-named">
-              <span className="orrery-objid-named__name">{agent.name}</span>
+              <span className="orrery-objid-named__name">{plain(agent.name)}</span>
               <span className="orrery-objid orrery-objid--faint orrery-text-mono-id" title={agent.agentId}>
                 {agent.agentId}
               </span>
