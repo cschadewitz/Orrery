@@ -212,6 +212,41 @@ need no prior build. Its tests live in `packages/app/renderer/test/**/*.test.{ts
 they compile against that project; `vitest.config.ts` includes both globs.
 `renderer/test/harness.tsx` sets up what `main.tsx` installs above React.
 
+## The dashboard web bundle
+
+`packages/dashboard` (`@orrery/dashboard`) is the daemon dashboard's page (#2008), behind the
+incubating `daemon-dashboard` flag. It is written as React (JSX and hooks) on `@orrery/design`
+and runs on Preact: its Vite build and its tests resolve `react`, `react-dom` and
+`react/jsx-runtime` to `preact/compat` and Preact's JSX runtime (`REACT_TO_PREACT` in its
+`vite.config.ts`, and the `orrery-dashboard-preact` plugin in the root `vitest.config.ts`, which
+applies to files under `packages/dashboard/` only). That keeps React DOM's ~200 KiB out of the
+embedded page. It is built by Vite like the renderer, but it is served by the daemon, not loaded
+by Electron. Development reloads the page on a change instead of hot-replacing components.
+
+- **What it may import:** `@orrery/protocol` and `@orrery/design`, nothing else from the
+  workspace, in its tests too (`dashboardImportBoundary` in `tools/eslint-config/index.js`;
+  `packages/dashboard/test/import-boundary.test.ts` checks it). Its CSS is under `lint:css`.
+- **The build:** `pnpm run build` ends with `pnpm --filter @orrery/dashboard run build`: `vite
+  build` writes content-hashed files to `dist/web/`, then `scripts/embed.js` folds them into
+  `dist/embedded.js` (`@orrery/dashboard/embedded`): each path's bytes, content type and
+  SHA-256. The CLI passes it to `startDaemon`, and `build-daemon.js` inlines it, so the
+  single-file daemon serves `/dashboard/` with nothing beside it. `build-daemon.js` refuses to
+  build without it; a source run without it answers 503 there.
+- **The served policy:** `default-src 'none'`, scripts, styles and fonts from the page's own
+  origin, no inline script or style, no `eval` (`packages/daemon/src/dashboard/headers.ts`).
+  `embed.js` refuses a build that would break it, and `pnpm run dashboard:policy` loads the
+  page in Electron's Chromium with the policy enforced and fails on any violation.
+- **The size budget:** `EMBEDDED_BUDGET_BYTES` in `embed.js` caps `dist/embedded.js`, which is
+  what the dashboard adds to the daemon bundle and each desktop package. Over it, the build
+  fails. Raise it on purpose, in the pull request that needs it, and say by how much.
+- **Development:** `pnpm --filter @orrery/dashboard dev` serves the page at
+  `http://127.0.0.1:5274/dashboard/`, reloading on a change, and proxies `/dashboard/api/` to a daemon
+  (`ORRERY_DASHBOARD_DAEMON`, default `http://127.0.0.1:6722`). `dev:fixtures` plays back
+  `packages/protocol/fixtures/dashboard-v1/` instead. To have `orrery serve` serve the built
+  page, set `ORRERY_INCUBATING=daemon-dashboard` and run `orrery serve --dashboard`. Add
+  `--dashboard-lan <address>:<port>` to serve it on the local network too, over the daemon's own
+  TLS listener (docs/daemon-security.md, "The local network listener").
+
 ### Demo workspaces
 
 `demo --dir <path>`, or `demo --keep` to keep the temp workspace, leaves an `orrery.config.yaml`

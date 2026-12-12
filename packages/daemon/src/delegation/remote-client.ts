@@ -97,6 +97,16 @@ export type ConnectionCall = (
   options?: { timeoutMs?: number; signal?: AbortSignal | undefined },
 ) => Promise<unknown>;
 
+/**
+ * One request on a connection that carries no credential: a path, headers and no body. Resolves
+ * with the status and the answer's JSON (undefined when it is not JSON), whatever the status.
+ */
+export type ConnectionAsk = (
+  path: string,
+  headers: Record<string, string>,
+  options?: { timeoutMs?: number; signal?: AbortSignal | undefined },
+) => Promise<{ status: number; body: unknown }>;
+
 /** The most one answer may be: an artifact's text is capped at 1 MB on the daemon side. */
 const ANSWER_LIMIT = 8 * 1024 * 1024;
 
@@ -138,15 +148,66 @@ export class RemoteDaemonClient {
     }
   }
 
-  private send(
+  /**
+   * Like `onOneConnection`, with one difference: nothing on the connection carries the
+   * credential until `confirm` has resolved (#2011). `confirm` gets requests that are sent
+   * without it, on the same stream the calls then use, so what it establishes about the daemon
+   * is about the daemon the credential goes to. When it throws, the connection is closed and no
+   * call was ever built.
+   */
+  async onConfirmedConnection<T>(
+    confirm: (ask: ConnectionAsk) => Promise<void>,
+    fn: (call: ConnectionCall) => Promise<T>,
+  ): Promise<T> {
+    const agent = new OneStreamAgent(this.options.connect);
+    try {
+      await confirm((path, headers, options = {}) => this.ask(agent, path, headers, options));
+      return await fn((method, params, options = {}) => this.send(agent, method, params, options));
+    } finally {
+      agent.destroy();
+    }
+  }
+
+  private async send(
     agent: Agent,
     method: string,
     params: unknown,
     options: { timeoutMs?: number; signal?: AbortSignal | undefined },
   ): Promise<unknown> {
     const body = JSON.stringify({ kind: "request", id: this.nextId++, method, params });
+    const { status, parsed } = await this.exchange(agent, method, "/rpc", body, options, {
+      "content-type": "application/json",
+      authorization: `Bearer ${this.options.token}`,
+    });
+    const answer = ResponseMessageSchema.safeParse(parsed);
+    if (!answer.success) throw new RemoteUnreachable(method, new Error(`HTTP ${status} with no Orrery answer`));
+    if (answer.data.ok) return answer.data.result;
+    throw new RemoteFault(method, answer.data.error);
+  }
+
+  /** A request without the credential. This is the only sender that never attaches it. */
+  private async ask(
+    agent: Agent,
+    path: string,
+    headers: Record<string, string>,
+    options: { timeoutMs?: number; signal?: AbortSignal | undefined },
+  ): Promise<{ status: number; body: unknown }> {
+    const { status, parsed } = await this.exchange(agent, path, path, "", options, headers, true);
+    return { status, body: parsed };
+  }
+
+  /** One POST and its answer. Rejects with `RemoteUnreachable` when no whole answer came back. */
+  private exchange(
+    agent: Agent,
+    method: string,
+    path: string,
+    body: string,
+    options: { timeoutMs?: number; signal?: AbortSignal | undefined },
+    headers: Record<string, string>,
+    anyText = false,
+  ): Promise<{ status: number; parsed: unknown }> {
     const timeoutMs = options.timeoutMs ?? this.options.timeoutMs ?? 30_000;
-    return new Promise<unknown>((resolve, reject) => {
+    return new Promise<{ status: number; parsed: unknown }>((resolve, reject) => {
       let settled = false;
       const finish = (fn: () => void) => {
         if (settled) return;
@@ -161,13 +222,9 @@ export class RemoteDaemonClient {
           // Never dialled: the agent's connection is the tunnel's stream. The host names the
           // remote loopback for the daemon's Host check.
           host: "127.0.0.1",
-          path: "/rpc",
+          path,
           method: "POST",
-          headers: {
-            "content-type": "application/json",
-            "content-length": Buffer.byteLength(body),
-            authorization: `Bearer ${this.options.token}`,
-          },
+          headers: { ...headers, "content-length": Buffer.byteLength(body) },
         },
         (res) => {
           const chunks: Buffer[] = [];
@@ -186,18 +243,13 @@ export class RemoteDaemonClient {
             try {
               parsed = JSON.parse(Buffer.concat(chunks).toString("utf8"));
             } catch (error) {
-              finish(() => reject(new RemoteUnreachable(method, error)));
-              return;
+              // An uncredentialed request reads the status of an answer that is not JSON.
+              if (!anyText) {
+                finish(() => reject(new RemoteUnreachable(method, error)));
+                return;
+              }
             }
-            const answer = ResponseMessageSchema.safeParse(parsed);
-            if (!answer.success) {
-              finish(() =>
-                reject(new RemoteUnreachable(method, new Error(`HTTP ${res.statusCode} with no Orrery answer`))),
-              );
-              return;
-            }
-            const message = answer.data;
-            finish(() => (message.ok ? resolve(message.result) : reject(new RemoteFault(method, message.error))));
+            finish(() => resolve({ status: res.statusCode ?? 0, parsed }));
           });
         },
       );

@@ -97,10 +97,11 @@ import { RunAccess, type ResourceResolver } from "./resources.js";
 
 export interface RequestMeta {
   /**
-   * `coordinator`: the coordinator's gateway, reading on behalf of a thread's owner (#1881), or the
-   * daemon making an approved coordinator action's call as its approver (#1885, with `via`).
+   * `dashboard`: a browser session's request under `/dashboard/` (#2006). `coordinator`: the
+   * coordinator's gateway, reading on behalf of a thread's owner (#1881), or the daemon making an
+   * approved coordinator action's call as its approver (#1885, with `via`).
    */
-  transport: "http" | "socket" | "coordinator";
+  transport: "http" | "socket" | "dashboard" | "coordinator";
   /** The peer address, or the client address a trusted proxy forwarded. */
   remote?: string | undefined;
   /**
@@ -1042,6 +1043,55 @@ export class Authorizer {
     });
   }
 
+  /**
+   * A dashboard browser session opened or closed (#2006): the credential id, the listener and the
+   * client address. Never the credential or the cookie, which nothing here is handed.
+   */
+  dashboardSession(
+    event: "session.opened" | "session.closed",
+    principal: Principal | { id: string; credentialId: string },
+    meta: RequestMeta,
+    listener: string,
+    reason?: string,
+    /** The session's public id (#2017), never its cookie. */
+    session?: string,
+  ): void {
+    this.record({
+      event,
+      transport: meta.transport,
+      actor:
+        "kind" in principal
+          ? actorOf(principal)
+          : { principal: principal.id, kind: "credential", credential: principal.credentialId },
+      target: { listener, ...(session ? { session } : {}) },
+      outcome: "succeeded",
+      ...(reason ? { reason } : {}),
+      remote: meta.remote,
+    });
+  }
+
+  /**
+   * A browser asked to sign in with the owner's approval, or such a request ended unclaimed
+   * (#2018): the listener and the client address, and why it ended. Never the code, the
+   * pre-session cookie or a token, none of which this is handed. The approval itself is the
+   * owner's `operation` record, and a claimed one is `session.opened` with reason `approved`.
+   */
+  dashboardSignIn(
+    event: "signin.requested" | "signin.ended",
+    meta: RequestMeta,
+    listener: string,
+    reason?: string,
+  ): void {
+    this.record({
+      event,
+      transport: meta.transport,
+      target: { listener },
+      outcome: "succeeded",
+      ...(reason ? { reason } : {}),
+      remote: meta.remote,
+    });
+  }
+
   /** A socket the daemon closed because its credential stopped being valid. */
   connectionClosed(principal: Principal, meta: RequestMeta, reason: string): void {
     this.record({
@@ -1094,6 +1144,12 @@ function operationTarget(
   result?: unknown,
   legacyExtra?: Record<string, string | undefined>,
 ): Record<string, string> | undefined {
+  // An approved dashboard sign-in (#2018) is recorded by the credential it issued: never the code,
+  // and never a token, which nothing here is handed.
+  if (name === "dashboard.signin.approve") {
+    const issued = (result as { credentialId?: unknown } | undefined)?.credentialId;
+    return targetOf(undefined, typeof issued === "string" ? { credentialId: issued } : undefined);
+  }
   if (
     !name ||
     ![
