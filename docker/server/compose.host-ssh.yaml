@@ -1,0 +1,15 @@
+# The Linux-only alternative to a TLS sidecar (#1863, route b): host networking, so the daemon's
+# 127.0.0.1:6722 is the Docker host's own loopback, and the app reaches it with an ordinary SSH
+# profile to the Docker host (docs/daemon-connection.md). Docker Desktop on macOS and Windows has
+# no host networking that does this.
+#
+#   ORRERY_IMAGE=… docker compose -f compose.yaml -f compose.host-ssh.yaml up -d
+#
+# Trade-offs: the container shares the host's network namespace, so its agents can reach
+# everything listening on the host's loopback; port 6722 must be free on the host; and the app's
+# automatic sign-in runs `orrery` on the host over SSH, so the host needs an `orrery` that runs
+# `docker exec orrery orrery "$@"`. Without one, issue a credential with
+# `docker exec orrery orrery auth issue …` and use Import credential… on the profile.
+services:
+  orrery:
+    network_mode: host

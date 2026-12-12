@@ -5,7 +5,7 @@ both ends validate at the boundary and the TypeScript types fall out of them. It
 `@orrery/core` for the domain types and on nothing else — a client that depends only on this
 package cannot reach the engine, the stores or the transports (ADR 0008).
 
-Everything below is exported from the package root. Current main speaks protocol **2.99**
+Everything below is exported from the package root. Current main speaks protocol **2.106**
 (`PROTOCOL_VERSION` in [`version.ts`](src/version.ts), which also holds the history of every
 minor), store epoch `operator-journals-v4`.
 Protocol 2.0 requires coordinated client/daemon upgrade: old closed capability/event
@@ -52,6 +52,7 @@ current handshake version. See [release history](../../CHANGELOG.md).
 | 2.86 | the coordinator's messaging, behind the `coordinator` flag: `operator.liveSession` and `operator.controlSession` over the live session methods, `delivery` on the `runs.controlSession` result, `route` on `agent.session.controlled`, and the `get_agent_session`, `message_agent` and `set_session_control` tools (#1887) |
 | 2.87 | the coordinator's run tools and admit field, behind the `coordinator` flag: `start_workflow`, `submit_request`, `cancel_run`, `continue_run`, the reconcile tools and the coordinator-only `resume_run` (over `runs.resume`) as approved actions; an optional `coordinator: { workspaceId, threadId, actionId }` on `runs.admit`, listed as `coordinator` in `hello.admitFields`; recorded on `run.created` and `RunSummaryView.coordinator` with the daemon's `attribution` (`verified` for its own coordinator's approved action, from `via`, or `caller-reported` for a `runs.admit` caller's statement). The public `operator.admitRun` and `operator.submitRequest` commands (and the MCP tools over them) do not take it (#1893) |
 | 2.88 | mandates, behind the `coordinator` flag: `coordinator.mandates.list` and `coordinator.mandates.revoke` under `coordinator.use`; the coordinator-only `request_mandate` tool (always a card, `kind: "mandate"` on its action, approvable `narrow`ed, refusal reason `not-narrower`); the optional `mandates` on a thread summary, `mandateId` on a tool call's answer and `mandate` on `via` (verified actor, run views, audit). A covered call is decided by the mandate and made at once as its approver, rechecked at execution against the approver's current credential and the mandate's state; uncovered, expired, used-up, revoked or excluded calls are ordinary cards. Never publishing, answers, revisions, continuations, drafts or a linked daemon (#1894) |
+| 2.89 | linked daemons, behind the `coordinator` flag: `coordinator.daemons.list` under `coordinator.use` (this daemon and each `coordinator.linkedDaemons` remote enrolled for the coordinator, with link, reachability, last heard, protocol, credential expiry and the tools each offers, reached over the pinned route with the remote's own coordinator credential), and `coordinator` as an enrollment purpose: `purpose: "coordinator"` on `remotes.enroll` (issued by the remote from the `coordinator` preset, read-only, 90-day expiry, never pasted) and `purposes.coordinator` on `remotes.list` rows, both from 2.95's purposes. The outside MCP `list_daemons` is unchanged (#1898); from the coordinator's block, landing after the dashboard block (2.92–2.99): a client finds it by `hello.methods` and a row's `purposes`, never by the minor |
 | 2.92 | the daemon dashboard's read contract, behind the `daemon-dashboard` flag: the packet envelope and section states (`dashboard.ts`), `dashboard.session` and `dashboard.overview` (#2004). The first of the dashboard block, 2.92–2.99 (#2002): numbered 2.150–2.158 on its feature branch and renumbered when it landed (#2020), above the coordinator's block 2.83–2.90 (2.89 and 2.90 still reserved then) and its watches minor 2.91 |
 | 2.93 | the dashboard's row reads, behind the same flag: `dashboard.runs`, `dashboard.run`, `dashboard.attention` and `dashboard.agents`, the `RATE_LIMITED` refusal, and packet schema minor 1 (#2005) |
 | 2.94 | the dashboard's invalidations, behind the same flag: `dashboard.watch` on the socket, the `dashboard.invalidated` notification and the `WATCH_LIMITED` refusal (#2007) |
@@ -60,10 +61,12 @@ current handshake version. See [release history](../../CHANGELOG.md).
 | 2.97 | the rest of the hub, behind the same flag: an optional `daemon` on `dashboard.runs`, `dashboard.run`, `dashboard.attention` and `dashboard.agents`, which a hub answers by making that one read of that member, with `member` beside the packet (packet schema minor 3); and `fleet` invalidations with `daemon` on `dashboard.watch` (#2012) |
 | 2.98 | the owner's dashboard methods, behind the same flag: `dashboard.status` and `dashboard.sessions.list` (`config.read`), and `dashboard.sessions.revoke` (`config.write`, absent on `--read-only`): the dashboard's listeners and URLs, its role and members, and the open browser sessions by a public id that is never the cookie. Not a browser session's. A client reads `hello.methods`, not the minor (#2017) |
 | 2.99 | approve-in-app sign-in, behind the same flag: `dashboard.signin.pending` (`config.read`), `dashboard.signin.deny` (`config.write`, audited) and `dashboard.signin.approve` (`permissions.grant` and `config.write`, every grant it issues and an unrestricted scope, rechecked inside the issuing transaction, under the credentials lock; audited), and the browser's `POST /dashboard/api/signin` and `/dashboard/api/signin/wait` routes. A browser shows a short code; the owner approves it, and the daemon issues a read-only credential bound to that browser's session, never sending a token anywhere. Absent on `--read-only`; not a browser session's. A client reads `hello.methods`, not the minor (#2018) |
+| 2.100–2.105 | peer collaboration, numbered on the `feature/peer-collaboration` branch, landing after 2.106, behind the `peer-collaboration` flag: the reads `peers.participants.list`, `peers.messages.list`, `peers.messages.get`, the `peers.changed` notification and the `agent.peer.delivered` event (2.100, #377); `peers.messages.cancel` and the peer error codes `PEER_WIRE_ERROR_CODES` (2.101, #377); the delegation bridge's `peers.bridge.*` methods, the `collaboration` admit field and `peers.tool.call` on `/session-rpc` only (2.102, #376, #1855); `peers.steer`, an operator's guidance into a step's running turn (2.103, #1854); 2.104 reserved for the coordinator-agent thread; 2.105 spare |
+| 2.106 | the `dashboard.signin.changed` notification, behind the same flag: the waiting approve-in-app sign-ins changed, so re-read `dashboard.signin.pending`. Store-wide subscriptions, `config.read`, only where `pending` is answered; no code, listener or address. Numbered after 2.100–2.105, which were reserved for peer collaboration and landed after it (#2018) |
 | 2.130–2.135 | hooks, numbered on the held `feature/hooks` branch behind the `hooks` flag (block 2.130–2.139, renumbered above main when it lands): the reads `hooks.list` and `hooks.get` with `HookView`, and the `hooks.changed` notification (2.130, #1938); the `hook.ran` event, `hooks` on an `agent.permission` rule and `context.hook` on a permission ask (2.131, #1938); `hooks.trust`, `hooks.revoke` and the codes `HOOK_UNTRUSTED`, `HOOK_REFUSED`, `HOOK_BLOCKED` (2.132, #1944); `hooks.test` (2.133, #1944; runs the real program, offered only with an authoritative writable-roots check, not by `orrery serve` yet); `hooks.deliveries.list` and `hooks.deliveries.retry` (2.134, #1944); the `hook` variant of `via` (`{ hook, delivery }`) on the verified actor of run events and on `startedBy`/`cancelledBy`, withheld from older readers (`actorForReader`), and `mcp`/`orrery` handler kinds (2.135, #1943). 2.136 is reserved for the relay; 2.137–2.139 spare |
 
 **A minor is not always an order.** 2.83 was numbered while 2.78–2.82 were held for another
-workstream, so a daemon at 2.83 does not by that alone have what those minors add (2.78–2.81 landed after it; ask `hello.admitFields` or `hello.methods`). Likewise the dashboard block (2.92–2.99) landed while 2.89–2.91 were still held for the coordinator, so a daemon at 2.92 or above does not by that alone have them. The 2.30–2.41 block was numbered on a branch held apart
+workstream, so a daemon at 2.83 does not by that alone have what those minors add (2.78–2.81 landed after it; ask `hello.admitFields` or `hello.methods`). Likewise the dashboard block (2.92–2.99) landed while 2.89–2.91 were still held for the coordinator, so a daemon at 2.92 or above does not by that alone have them (2.89 landed after it; ask `hello.methods`), and 2.106 was numbered while 2.100–2.105 were held for peer collaboration. The 2.30–2.41 block was numbered on a branch held apart
 from main, which went on to 2.74 without it. A daemon at 2.42–2.74 is main from before the
 landing and has none of that block; a client that gates a block feature on the version asks
 for 2.75.
@@ -383,6 +386,10 @@ The conditions use these words:
 | `memory.list`, `memory.get`, `memory.digest` | `memory.read` | a memory source, which `orrery serve` builds only with flag `project-memory` |
 | `hooks.list`, `hooks.get` | `config.read` | a hooks source, which `orrery serve` builds only with flag `hooks`; reads, so also on `--read-only` |
 | `memory.add`, `memory.supersede`, `memory.pin`, `memory.unpin`, `memory.forget`, `memory.accept`, `memory.reject`, `memory.undo`, `memory.declinePin` | `memory.write` | writable, a memory source (flag `project-memory`) |
+| `peers.participants.list`, `peers.messages.list`, `peers.messages.get` | `runs.read` | a peer source, flag `peer-collaboration`; `runId` names any run of the scope, access is its root run's |
+| `peers.messages.cancel` | `runs.control` | as the reads; cancels as an operator every delivery not yet received, audited; `PEER_STATE` when none is (2.101) |
+| `peers.bridge.participants`, `peers.bridge.mirror`, `peers.bridge.closeMirror`, `peers.bridge.claim`, `peers.bridge.confirm`, `peers.bridge.release`, `peers.bridge.send`, `peers.bridge.counterparts` | `runs.control` | a peer source, control, flag `peer-collaboration`; the delegated run's scope on the remote, for the parent's delegation bridge; the caller acts only as one of its mirrors (2.102) |
+| `peers.steer` | `runs.control` | a peer source and control, flag `peer-collaboration`; a step this daemon drives whose node opted in to steering, audited (2.103) |
 | `coordinator.threads.list`, `coordinator.threads.get`, `coordinator.tools.list`, `coordinator.actions.list` | `coordinator.use` | a coordinator source, which `orrery serve` builds only with flag `coordinator` |
 | `coordinator.threads.open`, `coordinator.threads.close`, `coordinator.send`, `coordinator.cancelTurn`, `coordinator.stop`, `coordinator.tools.call` | `coordinator.use` | writable, a coordinator source (flag `coordinator`) |
 | `coordinator.actions.decide` | `coordinator.use`, and the permission of the method the action calls, held at the decision and again at the call | writable, the coordinator service (flag `coordinator`) |
@@ -492,7 +499,7 @@ compatibility window is open. `PREVIOUS_PROTOCOL` is `undefined` for 2.x, so tod
 current major is served; 3.0 is the first major meant to ship with a window
 ([Updating](../../docs/UPDATING.md#protocol-compatibility-window)). Otherwise the daemon
 refuses with `NOT_SUPPORTED`, a message such as `client speaks protocol 1.10, daemon speaks
-2.88`, and `details: { client, fallback?, daemon, previous? }`, each `{ major, minor }`. It
+2.89`, and `details: { client, fallback?, daemon, previous? }`, each `{ major, minor }`. It
 never answers `PROTOCOL_VERSION`, which is a client-side code (see [Transport](#transport)).
 
 **`methods` is the check that matters, not `capabilities`.** `orrery serve --read-only` leaves
@@ -971,7 +978,7 @@ result: { stopped }
 
 `runId` absent means every authorized run in the store. `methods` absent or empty
 means every notification method `subscribe` produces, subject to current per-notification
-authority: sixteen of the seventeen, all but `dashboard.invalidated`, which only `dashboard.watch` sends.
+authority: eighteen of the nineteen, all but `dashboard.invalidated`, which only `dashboard.watch` sends.
 `since` is a resume cursor and **requires `runId`** — see below. `stopped: false` means the
 id was not live; unsubscribing twice is not an error, and closing the socket ends every
 subscription on it.
@@ -980,7 +987,7 @@ Over `/rpc` these answer `NOT_SUPPORTED` — there is nowhere to push to. When t
 subscription source is installed, they join the method table; authenticated discovery
 and each call still apply current authority. The coarse capability is `runs.subscribe`.
 
-### The seventeen notifications
+### The nineteen notifications
 
 Six are derived from a run log. Each carries `subscriptionId` (one connection may hold several),
 `runId`, `seq` — the sequence number, within that run, of the event behind it, and therefore
@@ -994,10 +1001,13 @@ journal's* sequence number, which is not something `subscribe({ since })` takes,
 `memory.changed` is about project memory and is sent only with that feature on,
 `coordinator.changed` and `coordinator.update` are about the caller's own coordinator threads
 and are sent only with the coordinator on, `triggers.changed` is about feedback triggers
-and is sent only with that feature on, and `hooks.changed` (2.130) is about the daemon's hooks
-and is sent only with the `hooks` flag on. Each has its own section below. The seventeenth,
-`dashboard.invalidated` (2.94), is never produced by `subscribe`: only `dashboard.watch` sends it,
-with the `daemon-dashboard` flag on (see the dashboard reads below).
+and is sent only with that feature on, `dashboard.signin.changed` is about browsers waiting to
+sign in to the daemon dashboard and is sent only with that feature on, and `hooks.changed` (2.130)
+is about the daemon's hooks and is sent only with the `hooks` flag on. `peers.changed` (2.100, behind `peer-collaboration`)
+names a run but carries no `seq`: its `mailboxSeq` is the mailbox journal's, not a run cursor.
+Each has its own section below. The nineteenth, `dashboard.invalidated` (2.94), is never produced
+by `subscribe`: only `dashboard.watch` sends it, with the `daemon-dashboard` flag on (see the
+dashboard reads below).
 
 - **`run.changed`** — `status`, the `run.*` `event`, and `outcome?` / `reason?` / `error?`.
 - **`step.changed`** — `stepRunId`, `status`, `event`, plus `nodeId`/`nodeType`/`attempt` on
@@ -1252,6 +1262,27 @@ at the next call. A thread summary carries its active mandates with `used` and `
 `exhausted`, `revoked`, `stopped`, `thread-closed`). A mandate is never a permission grant and never
 answers anything.
 
+**Linked daemons (2.89, #1898).** `coordinator.daemons.list` (`coordinator.use`) answers the
+daemons this daemon's coordinator can reach, and is what the coordinator's own `list_daemons` tool
+returns: `here` from the caller's narrowed discovery, then each id in `coordinator.linkedDaemons`, a
+`remotes[]` entry enrolled with `purpose: "coordinator"` (`orrery remote enroll <id> --coordinator`,
+or `remotes.enroll` from Settings). Each row has `id`, `name` (this daemon's name for it), `link`
+(`here`, `dial`; `relay` is reserved for the app relay), `reachable`, `lastHeardAt`, `checkedAt`,
+`target`, `protocol`, `orreryVersion`, `credentialExpiresAt` (set at issue), `tools` (the
+coordinator's read tools that daemon offers now, from its own `hello.methods` and discovery, so a
+daemon one release behind offers fewer) and, when it is not reachable, `problem: { reason, message }`.
+A linked daemon is read with the coordinator credential it issued, under its own credential checks.
+Before the credential is sent, a daemon that is not enrolled, whose record is unreadable, whose route
+or this workspace changed, or whose credential is missing, another or expired is refused; the bearer
+goes only over a tunnel presenting the enrolled host keys. On that one connection its `hello` must
+name the enrolled workspace and a protocol this daemon speaks, and its discovery the enrolled
+principal and nothing broader than the `coordinator` preset. Any failure, a lost connection included,
+makes the row unreachable with no tools; it keeps only `lastHeardAt`. A daemon that names another
+workspace stays refused, undialled, until it is enrolled again. What a linked daemon answers is data:
+only ids, the protocol, a version-shaped `orreryVersion` and this daemon's own tool names reach the row.
+`remotes.list` rows carry `coordinator`, the coordinator enrollment's own view (with `expiresAt`),
+only with the flag on. The outside MCP `list_daemons` tool still lists this daemon alone.
+
 ### `triggers.changed` — a feedback trigger moved
 
 ```ts
@@ -1263,6 +1294,47 @@ the flag on and a triggers source sends it, only on store-wide subscriptions, an
 subscriber holding `triggers.read`. It carries ids, never reviewer text, and has no cursor; `at`
 is the daemon's clock. A client re-reads `triggers.get`. A 2.78 client drops it as a method it
 does not know.
+### `peers.changed` — a run's peer collaboration moved
+
+```ts
+params: { subscriptionId; runId; mailboxSeq }
+```
+
+Added in **2.100** (#377), behind the incubating `peer-collaboration` flag. A scoped
+invalidation like `plan.changed`: something about the peers of the run tree rooted at `runId`
+changed (a participant registered, advanced or closed, a message was admitted, delivered,
+acknowledged, cancelled or expired). It names no participant or message. `mailboxSeq` is the
+scope's mailbox journal sequence. It is not a run cursor, and is deliberately not called `seq`, so
+a client that takes `runId` with `seq` as its cursor never folds it in. Gated like a run notification: `runs.read` and the
+run visible. A store-wide subscription hears every scope, each named by its root run. A
+run-scoped subscription hears the scope of the tree its run is in, even when it subscribed to a
+child run, and the frame names the run it subscribed to, never the root. A client re-reads `peers.participants.list` and `peers.messages.list`. A 2.99 client drops it as
+a method it does not know.
+
+### Peer refusals — `PEER_WIRE_ERROR_CODES`
+
+Added in **2.101** (#377). A peer method that refuses answers `error.code` from
+`PEER_WIRE_ERROR_CODES` (`peers.ts`; the list is core's `PEER_ERROR_CODES`) with the daemon's
+message and details, and `isPeerWireError` tells one apart. A client branches on the code, never
+the message. `PEER_NOT_FOUND` is a participant or message that does not exist *or* that the
+caller may not see, with the same message and details either way. `PEER_STATE` is a request the
+message is past, such as `peers.messages.cancel` after every delivery was received;
+`details.states` lists each delivery's state. A run the caller cannot read stays `RUN_NOT_FOUND`.
+
+### `dashboard.signin.changed` — the browsers waiting to sign in moved
+
+```ts
+params: { subscriptionId; at }
+```
+
+Added in **2.106** (#2018), behind the incubating `daemon-dashboard` flag: only a daemon that
+answers `dashboard.signin.pending` sends it (the flag on, token authentication, not
+`--read-only`), only on store-wide subscriptions, and only to a subscriber holding `config.read`.
+It fires when a request is made, approved, denied, voided or replaced, or ends, including by
+expiry, which the daemon times itself. It names no request: the code stays behind the read. A
+client re-reads `dashboard.signin.pending`. A browser session never receives it. An earlier client
+drops it as a method it does not know.
+
 ### `hooks.changed` — the daemon's hooks may differ
 
 ```ts

@@ -1,0 +1,1 @@
+An app workspace set up by 0.8 connects again after the upgrade to 0.9.0: the app starts its daemon on the workspace's own pre-rename config file and store instead of looking for `orrery.config.yaml`, which such a workspace does not have.

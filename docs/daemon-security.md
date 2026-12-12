@@ -156,10 +156,11 @@ entries naming the catalog MCP servers and skills its principal's runs may be gi
 | `secrets.read`       | Secret reference metadata (`secrets.list`, `secrets.check`), never a value. Workspace-wide. |
 | `memory.read`        | Project memory reads: `memory.list`, `memory.get`, `memory.digest`, `memory.changed` (#1395, #1397, #1403; incubating flag `project-memory`). Workspace-wide; given with the owner preset only while the flag is on, and stored in the record's separate `memoryPermissions` so a release from before it reads the file and grants no memory access. |
 | `memory.write`       | Project memory writes: `memory.add`, `memory.supersede`, `memory.pin`, `memory.unpin`, `memory.forget`, `memory.accept`, `memory.reject`, `memory.undo`, `memory.declinePin` (#1395, #1397, #1403, #1404; incubating). Workspace-wide; given with the owner preset only while the flag is on, and stored in the record's separate `memoryPermissions` so a release from before it reads the file and grants no memory access. |
-| `coordinator.use`    | The coordinator: `coordinator.threads.list`, `coordinator.threads.get`, `coordinator.threads.open`, `coordinator.threads.close`, `coordinator.send`, `coordinator.cancelTurn`, `coordinator.stop`, `coordinator.tools.list`, `coordinator.tools.call`, `coordinator.actions.list`, `coordinator.actions.decide`, `coordinator.mandates.list`, `coordinator.mandates.revoke`, `coordinator.changed`, `coordinator.update` (#1880, #1885, #1894; incubating flag `coordinator`). Only the caller's own threads, sessions, turns and mandates. Workspace-wide; given with the owner preset only while the flag is on, and stored in the record's separate `coordinatorPermissions` so a release from before it reads the file and grants no coordinator access. |
+| `coordinator.use`    | The coordinator: `coordinator.threads.list`, `coordinator.threads.get`, `coordinator.threads.open`, `coordinator.threads.close`, `coordinator.send`, `coordinator.cancelTurn`, `coordinator.stop`, `coordinator.tools.list`, `coordinator.tools.call`, `coordinator.actions.list`, `coordinator.actions.decide`, `coordinator.mandates.list`, `coordinator.mandates.revoke`, `coordinator.daemons.list`, `coordinator.changed`, `coordinator.update` (#1880, #1885, #1894, #1898; incubating flag `coordinator`). Only the caller's own threads, sessions, turns and mandates. Workspace-wide; given with the owner preset only while the flag is on, and stored in the record's separate `coordinatorPermissions` so a release from before it reads the file and grants no coordinator access. |
 | `triggers.read`      | Feedback trigger reads: `triggers.list`, `triggers.get`, `triggers.changed`, and the intake journal's `intake.list` and `intake.get` (#1852; incubating flag `feedback-triggers`). Ids, logins for display, object ids, digests, counts and reason codes; never reviewer text (except `intake.get` with `payload`, which also needs `artifacts.read`), a token, a secret id or a command line. Workspace-wide; given with the owner preset only while the flag is on, and stored in the record's separate `triggerPermissions` so a release from before it reads the file and grants no trigger access. |
 | `triggers.manage`    | Feedback trigger mutations: `triggers.setEnabled` (#1852; incubating). Stored like `triggers.read`. |
 | `hooks.trust`        | Trusting and revoking hooks (#1934; incubating flag `hooks`): `orrery hooks trust`/`revoke` use the daemon's `hooks.trust`/`hooks.revoke` when it offers them and otherwise act as the workspace owner locally (#1945), and a trust names the definition and program digests the owner reviewed. `config.apply` never grants trust, whoever calls it. Workspace-wide; given with the owner preset only while the flag is on, and stored in the record's separate `hookPermissions` so a release from before it reads the file and grants nothing. With the flag on it is what `hooks.trust`, `hooks.revoke`, `hooks.test` and `hooks.deliveries.retry` need (protocol 2.132-2.134, #1944). Trust and revoke are audited as `operation` records whose target is the hook's reference and digests only (`ref`, `trustHash`, `programDigest`); a CLI act has transport `local`. |
+| `peers.use`          | The principal's runs may collaborate as peers: their agent steps may join the collaboration groups a workflow names and exchange messages (#373; incubating flag `peer-collaboration`). Asked of the run owner's current credential at every registration and participant operation, so revoking it stops delivery: the next operation is refused and the participant is closed as `revoked`, its queued deliveries undeliverable. A refusal is audited as `peer.use`; admitted, refused and cancelled messages and revoked participants as `peer.mailbox`, with ids and codes only, never a body. Not workspace-wide: a restricted principal's own runs may hold it. Issued only while the flag is on: by the owner preset, by `orrery auth issue --peers` or `--permission peers.use`, or by any other `CredentialStore.issue`; each of them is refused with the flag off. A stored grant counts only while the flag is on; rotation copies it verbatim without making it live. Kept in the record's separate `peerPermissions`, so a release from before it reads the file and grants none. `peers.participate` (a principal itself as a participant) is reserved and not grantable. |
 
 `config.read` authorizes legacy unredacted editor bytes. Every `config.set` form,
 including empty patch/structured edits and `validateOnly`, returns those bytes and
@@ -263,12 +264,18 @@ rollback reads it as the same read-only grant. It is read-only because the coord
 approved action, bound by its argument digest; never a permission ask) are kept on the enrolling
 side, and this daemon cannot check them yet: a plain `runs.start`, `runs.control` or `inputs.answer`
 would let the holder start, control and answer anything here, whatever the other side promised.
-Write grants come in a follow-up with the linked-daemon work (#1898, #1899), with a boundary this
+The enrolling side routes its coordinator's tools here (#1899) through its own action gate, with the
+target and this daemon's id bound into the approval, but proposes no change while this credential is
+read-only. Write grants come in a follow-up, with a boundary this
 daemon enforces itself and under a grant an older release cannot read as a plain write grant. The peer-collaboration workstream (#1853) reserves
 `peers.participate` for this preset; it will be stored apart from `permissions`, like
 `coordinatorPermissions`, so an older release reads the record as without it. Revoke it here with
 `orrery auth revoke <id>`, or there with `orrery remote unenroll <id> --coordinator`; neither touches
-a delegation credential for the same workspace.
+a delegation credential for the same workspace. Enrollment issues it with an expiry (`--expires-at`, 90 days from
+issue, #1898), proven on the answer, and replaces one with no recorded expiry or less than a week left.
+That workspace's coordinator reads this daemon as a linked daemon (`coordinator.daemons.list`) only over
+the pinned route and only after checking, on one connection, that this daemon names the enrolled
+workspace and reads the credential as exactly the preset.
 
 The `client` preset fits an adapter or a bot, including the MCP adapter (#327): it can
 launch work, steer it and answer its gates, and it sees nothing else of the workspace. It
@@ -304,7 +311,7 @@ that the two match. A method that is missing from the table is refused with
 | `dashboard.status` | `config.read` | Only with the `daemon-dashboard` flag on, token daemons. Whether the dashboard is served, each listener that carries it with its URL (and the local network listener's certificate fingerprint, when there is one), the role, how many browser sessions are open against the limit, and on a hub each member's state and fixed reason. No credential, cookie or address of a client. Not in the browser session's method list (2.98, #2017). | — |
 | `dashboard.sessions.list` | `config.read` | Only with the `daemon-dashboard` flag on, token daemons. The open browser sessions: a public id drawn apart from the cookie, the credential id and principal, the listener, the client address it signed in from, created, last seen, idle end, end, and open event streams. Never a cookie, a token or a hash of either. Each session's credential is read again first, and one that lapsed ends then (`session.closed`). Not in the browser session's method list (2.98, #2017). | — |
 | `dashboard.sessions.revoke` | `config.write` | Only with the `daemon-dashboard` flag on, token daemons; absent on `--read-only`. Ends one browser session by its public id (`revoked: false` when none is open with it): its next request is refused, a read it has in flight is withheld, and its event streams end at once. The credential is untouched and still signs in. The audit target is the public `id` only, and a `session.closed` record with `reason: "revoked"` follows. Not in the browser session's method list (2.98, #2017). | mutation |
-| `dashboard.signin.pending` | `config.read` | Only with the `daemon-dashboard` flag on, token daemons, and a daemon that writes (absent on `--read-only`). The browsers waiting for approve-in-app sign-in: each request's code, the listener it arrived on, the client address the listener saw, when it was made and when it ends. At most 5. Never a cookie or a token. Not in the browser session's method list (2.99, #2018). | — |
+| `dashboard.signin.pending` | `config.read` | Only with the `daemon-dashboard` flag on, token daemons, and a daemon that writes (absent on `--read-only`). The browsers waiting for approve-in-app sign-in: each request's code, the listener it arrived on, the client address the listener saw, when it was made and when it ends. At most 5. Never a cookie or a token. Not in the browser session's method list (2.99, #2018). A change to the list is pushed as `dashboard.signin.changed` (2.106) to subscribers holding the same grant, with no code in it (see Notifications). | — |
 | `dashboard.signin.approve` | `permissions.grant` | additionally `config.write`. On the same terms. An approval transfers authority, so it is not an ordinary configuration write: the approver needs `permissions.grant` (which only the owner preset holds), an unrestricted scope, and every grant of the preset it issues, read from its credential as the file holds it now, before the code is compared and again inside the transaction that mints the credential, under the credentials file's lock after the file is reloaded and before anything is written (so an approver revoked, narrowed or shortened while the issue waited for the lock is judged as it is then). Refused at either point (`AUTH_FORBIDDEN`, or `AUTH_INVALID` for a credential revoked or expired meanwhile), nothing is issued, no wrong answer is counted and the request keeps waiting. The issued credential ends no later than the approver's own, as read in that same transaction. Approves the waiting request a code names, compared in constant time with every waiting code: issues a fresh credential from a read-only preset (`dashboard`, or `viewer`) for a principal that names the browser, ending in 7 days unless `expiresAt` (at most 30) says otherwise, and binds it to that request. Its token is discarded as it is issued; only the browser holding the request's pre-session cookie claims a session from it. A code that matches no waiting request answers `approved: false` and counts a wrong answer against every waiting request; the third voids one. The audit target is the issued `credentialId` only, never the code. Not in the browser session's method list (2.99, #2018). | mutation |
 | `dashboard.signin.deny` | `config.write` | On the same terms. Ends the waiting request a code names (`denied: false` when none, which counts as a wrong answer too). Its browser's next wait is refused. A denial issues and transfers nothing, so `config.write` is enough. No target in the audit record. Not in the browser session's method list (2.99, #2018). | mutation |
 | `dashboard.runs` / `run` / `attention` / `agents` with `daemon` | any authenticated principal | Only on a hub, from a bearer caller on `/rpc` or `/socket` or a browser session through `POST /dashboard/api/rpc` (#2013); `daemon` on a standalone daemon or naming a member the hub does not read is `NOT_SUPPORTED`. The hub makes that one read of that member by its fixed name over the enrolled link (the same proof and authority checks as its polls), with only the params it parsed. A caller whose scope on the hub is restricted gets every part `forbidden` for any id, and nothing is asked of a member. Otherwise each part only under its grant on the hub, a run's or live session's host only with `agents.read` there, the hub's context, a revision over what this caller sees, and cursors re-sealed to this caller, member and filter. A member's failure is a fixed word. At most 4 relayed reads at once (2.97, #2012). | — |
@@ -422,6 +429,19 @@ that the two match. A method that is missing from the table is refused with
 | `memory.reject` | `memory.write` | as `memory.accept`, over a proposal; forgotten and purged as `memory.forget` (#1403) | mutation |
 | `memory.undo` | `memory.write` | flag on; absent on `--read-only`; the daemon owner only, over their own note the admission policy made active and nobody has changed since; forgotten and purged as `memory.forget` (#1403) | mutation |
 | `memory.declinePin` | `memory.write` | flag on; absent on `--read-only`; the daemon owner only, over an active unpinned note that is theirs or shared; kept beside the journal with the read counters, so no entry changes; the policy neither suggests nor pins the note again until later work confirms it (#1404) | mutation |
+| `peers.participants.list` | `runs.read` | the run, whose root's collaboration scope is read; only with the `peer-collaboration` flag on and a peer service; participants with presence, delivery mode, generation and queue figures (`null` when unknown), no credentials, sessions or content (#377) | — |
+| `peers.messages.list` | `runs.read` | as `peers.participants.list`; metadata and per-recipient delivery state, never bodies; a participant filter outside the scope answers an empty page (#377) | — |
+| `peers.messages.get` | `runs.read` | as `peers.participants.list`; one message with its body; a message outside the scope answers `PEER_NOT_FOUND` as an unknown id; artifact references only with `artifacts.read`; for a restricted credential, only those whose artifact the store places in a run the caller can read, and whose claimed run (if any) the caller can also read; `artifactRefCount` stays the message's own, so a withheld reference is counted, never named (#377) | — |
+| `peers.messages.cancel` | `runs.control` | the run and, separately, its tree's root, whose whole mailbox it changes; only with the `peer-collaboration` flag on and a peer service; cancels, as an operator, every delivery of the message not yet received (`PEER_STATE` when none is); a message outside the scope answers `PEER_NOT_FOUND` as an unknown id; the answer is the message's metadata, never its body (#377) | mutation |
+| `peers.steer` | `runs.control` | the run the step is in; only with the `peer-collaboration` flag on, a peer service and control; an operator's guidance into the running turn of a step this daemon drives whose node opted in to steering, through the engine's live delivery (the same bounds and audit as a peer's steer request); `RUN_STATE` for a step not running here; never a second prompt (#1854, 2.103) | mutation |
+| `peers.bridge.participants` | `runs.control` | the delegated run; only with the `peer-collaboration` flag on, a peer service and control; the delegated run, whose tree's collaboration scope the parent daemon's bridge (#376) reaches; its participants and their grants as the bridge mirrors them, and of the mirrors only the caller's own, no credentials, sessions or content (2.102) | — |
+| `peers.bridge.mirror` | `runs.control` | as `peers.bridge.participants`; registers a mirror (`bridged`) of a parent-side participant in the bridged group, owned by the caller and bound to the delegated run, its grants no wider than asked; an origin another bridge already mirrors answers `PEER_NOT_FOUND` (2.102) | mutation |
+| `peers.bridge.closeMirror` | `runs.control` | as `peers.bridge.participants`; closes one of the bridge's mirrors; `runs.control` alone is not enough: any participant that is not a mirror the caller registered for this run (another principal's mirror included) answers `PEER_NOT_FOUND` as an unknown one (2.102) | mutation |
+| `peers.bridge.claim` | `runs.control` | as `peers.bridge.closeMirror`; claims a mirror's deliveries, bodies included, for the parent to forward; the bridge's poll, so not audited each pass: its `confirm` or `release` is (2.102) | — |
+| `peers.bridge.confirm` | `runs.control` | as `peers.bridge.closeMirror`; confirms a claim once its copies are admitted on the parent (2.102) | mutation |
+| `peers.bridge.release` | `runs.control` | as `peers.bridge.closeMirror`; releases a claim the parent could not forward (2.102) | mutation |
+| `peers.bridge.send` | `runs.control` | as `peers.bridge.closeMirror`; sends as a mirror under its own grants, keyed `bridge:<original id>` so a repeat is replayed, never doubled (2.102) | mutation |
+| `peers.bridge.counterparts` | `runs.control` | as `peers.bridge.participants`; the forwarded copies' `[copy, original]` ids that the caller's own mirrors sent, bounded, so a restarted parent translates replies again (2.102) | — |
 | `coordinator.threads.list` | `coordinator.use` | workspace-wide; only with the `coordinator` flag on; the caller's own threads only, decided from the principal of the exact credential (#1880) | — |
 | `coordinator.threads.get` | `coordinator.use` | as `coordinator.threads.list`; another principal's thread answers as one that does not exist (#1880) | — |
 | `coordinator.threads.open` | `coordinator.use` | flag on; absent on `--read-only`; the thread's owner is the caller's principal, never a param; starts no process (#1880) | mutation |
@@ -435,6 +455,7 @@ that the two match. A method that is missing from the table is refused with
 | `coordinator.actions.decide` | `coordinator.use` | flag on; absent on `--read-only`; the caller's own thread. Approving also needs the permission of the method the action calls (`runs.start`, `runs.control`, `inputs.answer`, `plan.write`), held by the deciding credential at the decision and again when the call is made; a caller without it is refused and nothing is recorded. The approval names the argument digest it approves. The call is made as the approver through the guarded table with `via` (#1885) | decision |
 | `coordinator.mandates.list` | `coordinator.use` | flag on; the caller's own threads only; each mandate with its scope, what is left of it and its state, never the credential it was granted with (#1894) | — |
 | `coordinator.mandates.revoke` | `coordinator.use` | flag on; absent on `--read-only`; the caller's own mandate; durable before it answers, and idempotent; it covers nothing from the next call on (#1894) | decision |
+| `coordinator.daemons.list` | `coordinator.use` | flag on; answered by the coordinator service only; this daemon as the caller's narrowed discovery sees it, then each `coordinator.linkedDaemons` remote enrolled for the coordinator, read there with the coordinator credential that remote issued, under its own checks. Refused before any credential is sent when a linked daemon is not enrolled, its record or credential is missing, unreadable or expired, or its route or this workspace changed; fails closed on a lost connection (#1898) | — |
 | `triggers.list` | `triggers.read` | workspace-wide; only with the `feedback-triggers` flag on and a triggers source; a page of bindings with their state, source health, intake counts and lane counts; at most 256 KiB an answer; read from the stores alone, never writes (#1852) | — |
 | `triggers.get` | `triggers.read` | as `triggers.list`; one binding with a page of its lanes, recent batches, dispatch receipts and effects, every list capped and its omissions counted; never reviewer text, secret ids or command lines (#1852) | — |
 | `intake.list` | `triggers.read` | workspace-wide; only with the `feedback-triggers` flag on and an intake source; one binding's observations in journal order, paged by `observationSeq`; envelopes only, never the text or where it is kept; moves no consumer cursor (#1852) | — |
@@ -490,6 +511,7 @@ that moment, before it is written to the socket:
 | Notification                                                                                   | Needs                                                  |
 | ---------------------------------------------------------------------------------------------- | ------------------------------------------------------ |
 | `run.changed`, `step.changed`, `agent.update`, `input.opened`, `input.answered`, `input.invalidated`, `event.appended` | `runs.read`, and the run visible                       |
+| `peers.changed`                                                                                | `runs.read`, and the run it names visible: the root on a store-wide subscription, the subscribed run on a run-scoped one (only with the `peer-collaboration` flag on) |
 | `agent.changed`                                                                                | `agents.read`                                          |
 | `config.changed`                                                                               | `config.read`                                          |
 | `plan.changed`                                                                                 | `plan.read`, and the plan in the plan scope            |
@@ -499,6 +521,7 @@ that moment, before it is written to the socket:
 | `triggers.changed`                                                                             | `triggers.read` (only with the `feedback-triggers` flag on) |
 | `hooks.changed`                                                                                | `config.read` (only with the `hooks` flag on) |
 | `dashboard.invalidated`                                                                        | Sent only after `dashboard.watch` or on a dashboard session's event stream, never by `subscribe`. Each one stands for a notification above and needs what that one needs: `runs.read` and the run visible, or `agents.read` (only with the `daemon-dashboard` flag on) |
+| `dashboard.signin.changed`                                                                     | `config.read`, what `dashboard.signin.pending` needs. Sent only by a daemon that answers that read (the `daemon-dashboard` flag on, token authentication, not `--read-only`), and only on a store-wide `subscribe`; never on a dashboard session's event stream. Names no request: no code, listener, address or count (2.106, #2018) |
 | anything else                                                                                  | withheld                                               |
 
 `dashboard.invalidated` (incubating `daemon-dashboard` flag, #2007) is the one notification a
@@ -606,6 +629,46 @@ workspace, and its response shape does not say whether a credential exists. A pe
 loopback, or that is a trusted proxy, is refused with 403, and past 60 proofs a minute across
 every asker the answer is 429; neither reads the credentials file. With the flag off the path is
 not found.
+
+### Session toolsets `/session-rpc`
+
+`POST /session-rpc` (#1855; incubating, for the `peers` toolset `peer-collaboration`) is the
+one path a **session capability token** is taken on. Orrery issues such a token to the stdio
+MCP server it starts beside an agent session that cannot take its tools over ACP
+(`orrery mcp --toolset peers`). A session token is not a principal credential, and the agent
+still holds none:
+
+- It is bound to one subject (for peers, one participant at one generation) and one toolset.
+  It may call that toolset's methods (`session.tools.list` and, for peers, `peers.tool.call`)
+  and nothing else. It is refused on `/rpc` and `/socket`, for any other method, and once it
+  is expired or revoked. Every refusal is the same `401 AUTH_INVALID`, and the reason goes
+  only to the audit log (`session.tool`).
+- It is taken only from a loopback peer on the TCP listener, never through a proxy or the
+  tailnet ingress, with no `Origin`, and only in `Authorization: Bearer`. An agent on an SSH
+  host reaches it through that host's tunnel.
+- It lives ten minutes unless renewed. Its subject's next generation revokes it, and so does
+  the subject's end (the participant closing). A token handed to a shim before its session
+  opens is provisional: until the open binds it to the generation that open reserved, it can
+  list its toolset's tools and nothing else, it is not renewed, and it is revoked if the open
+  fails or no listing comes. The session takes a listing made with the token as readiness: it
+  shows that a process holding the bearer reached this endpoint, not which process that was, so
+  it is not evidence of the shim's identity or isolation. The daemon keeps only its digest, in
+  memory: a restart ends every token.
+- It is handed over in `ORRERY_SESSION_TOKEN` or an inherited descriptor
+  (`ORRERY_SESSION_TOKEN_FD`), never written to the workspace. The stdio server reads it once
+  and removes it from its environment.
+- It grants nothing by itself. Each peer tool call still checks the run owner's live
+  `peers.use`, the participant's grant and its generation, exactly as on every other route.
+- It is checked for the whole of a call, not only at its start. A call runs under a fence that
+  aborts when the token is revoked (so a pending `inbox_wait` stops), and its answer, result or
+  error, is released only if the token is still live for the same subject and generation when
+  the call returns. Otherwise the caller gets the same `401 AUTH_INVALID` and nothing of the
+  outcome (audit reason `revoked-in-flight`). A peer call's answer also goes only to the turn
+  that was live when it arrived: if the step's turn changed meanwhile, the answer is refused.
+- It holds at the durable write too. Every mailbox event a peer call writes is checked under the
+  journal's lock, beside the run's lease, against the call's token (still live for the same
+  claims: not revoked by id, subject or generation, and not expired) and its captured turn
+  (still the live one). A write already under way when either ends appends nothing.
 
 ### WebSocket `/socket`
 
@@ -963,6 +1026,70 @@ fixes in 2026 (TS-2026-005, TS-2026-016, TS-2026-017), so the minimum is Tailsca
 the CLI leaves the ingress disabled outside the vetted range (#1645). Windows hosts cannot use
 this route: serve does not proxy to Unix sockets there.
 
+### Proxy socket, behind a TLS sidecar (containers, Linux)
+
+A daemon in a container (#1863) has no `tailscaled` of its own and no SSH server, and publishing
+its TCP port would make it see Docker's bridge, not loopback. It is reached through the same
+second listener as the tailnet ingress, under the name **proxy socket**: a Unix socket in a
+directory that a TLS-terminating sidecar container shares as a volume. The sidecar is
+`tailscale serve` in a Tailscale container, or Caddy with your own certificate. The daemon
+container publishes no port.
+
+`startDaemon({ proxySocket: { socketPath } })` opens it. From a shell:
+`orrery serve --proxy-socket <socket>`, with the incubating `docker-images` feature
+(`ORRERY_INCUBATING=docker-images`). It differs from the tailnet ingress only in these ways:
+
+- `orrery serve` does not read a local Tailscale release (#1645): there is none in the daemon's
+  container. Pin the sidecar's image in whatever runs it.
+- There is no app capability gate. A proxy other than `tailscale serve` passes a client's own
+  `Tailscale-App-Capabilities` header through, so the daemon never reads it on this listener.
+- It cannot be combined with `--tailnet-ingress`: they are one listener.
+
+Everything else is the tailnet ingress's, above:
+
+- token authentication only, and Linux only;
+- the socket's directory must already exist, owned by the daemon's user with mode `0700`, with
+  no ancestor that another user could swap; a leftover socket is replaced only when it is a dead
+  socket of the daemon's user;
+- the socket is created with mode `0600`, so only root and the daemon's user can connect;
+- `X-Forwarded-Proto` must be `https` (403 `ingress-not-https`), a `Tailscale-Funnel-Request`
+  header is refused (403 `ingress-funnel`), the `Origin` and no-credential-in-URL rules apply,
+  and the bearer credential is the only identity;
+- `X-Forwarded-For` is the audit record's `remote`; the loopback `Host` rule does not apply,
+  because the sidecar forwards the client's `Host`.
+
+#### What the socket cannot prove: the sidecar's deployment requirements
+
+The daemon sees only what the sidecar forwards. Its checks on this socket establish that a
+caller reached the socket's directory and presented a valid bearer credential; they do not
+establish that the caller came from a private network. Refusing a request that carries
+Tailscale's Funnel marker says nothing about a public proxy that never sets it: a Caddy sidecar
+published on the internet passes every check above. The proxy socket's tests show the daemon's
+rules, not these properties. So whoever deploys the sidecar must make it:
+
+- **enforce private ingress itself.** Serve the daemon only on the network you mean (a tailnet
+  name with Funnel off, or a Caddy listener bound to a private address or behind a firewall).
+  Caddy's route can be internet-facing; nothing in the daemon stops that. Where the sidecar can
+  mark a request as public, as `tailscale serve` does with `Tailscale-Funnel-Request`, keep that
+  marker so the daemon can refuse it;
+- **set the forwarded scheme itself:** write `X-Forwarded-Proto: https` for the TLS it
+  terminated, and never pass a client's copy through;
+- **set the audit address itself:** the daemon records the last `X-Forwarded-For` entry, so that
+  entry must be the peer address the sidecar accepted the connection from. A sidecar that passes
+  a client's header through unchanged lets the client choose the audit record's `remote`;
+- **run as root or as the daemon's user**, the only users the `0600` socket admits, and share
+  the socket's directory with that container only.
+
+Caddy's `reverse_proxy` sets `X-Forwarded-Proto` and `X-Forwarded-For` from the connection by
+default and does not trust a client's copies unless `trusted_proxies` says otherwise;
+`tailscale serve` sets both and marks Funnel requests. Keep those defaults. Whatever the sidecar, bearer
+credentials stay mandatory and the only identity: nothing the sidecar forwards (a scheme, an
+address, a Tailscale header) admits a request without one.
+
+Pair the client with a credential the container issues,
+`docker exec <container> orrery auth issue <name> --preset client --expires-at <time>`,
+imported into a saved HTTPS connection
+([daemon connection](daemon-connection.md#saved-https-connections-1646)).
 ## Dashboard (incubating)
 
 The daemon dashboard is a read-only web page served by the daemon itself, behind the incubating
