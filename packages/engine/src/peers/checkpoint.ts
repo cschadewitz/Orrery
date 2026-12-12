@@ -5,7 +5,9 @@
  *
  * - **Before a prompt.** `claimCheckpoint` claims the participant's waiting messages (bounded by
  *   count and bytes) and frames them as one block under the fixed notice, each with its verified
- *   sender, id and age. The caller appends the block to the prompt it is about to send.
+ *   sender, id and age. The caller appends the block to the prompt it is about to send. With a
+ *   `prompt.pre` gate (#1940) the claim comes first and the gate sees `peerBlockPlaceholder` in
+ *   place of the block; a prompt the gate blocks is not sent and its claim is released untouched.
  * - **Confirmation order** (as revision delivery's): the claim is recorded first, then the prompt
  *   is sent, then the claim is confirmed (`received`) when that prompt's turn completes, and only
  *   when it completed as the driver's own answer to it (not `cancelled`: a route may resolve a
@@ -212,13 +214,27 @@ export async function sendWithCheckpoint<T>(
   return result;
 }
 
-/** The prompt of an inbox turn: the messages, and what the agent is asked to do with them. */
-export function inboxTurnPrompt(claim: CheckpointClaim): string {
+/**
+ * What a `prompt.pre` gate sees in place of a claimed block (#1940, #376): how many peer messages
+ * the prompt carries there, never their bodies, senders or ids. Peer message text stays out of
+ * every hook payload, `payload: full` included.
+ */
+export function peerBlockPlaceholder(claim: Pick<CheckpointClaim, "messages">): string {
+  const n = claim.messages.length;
+  return `[Orrery: ${n} message${n === 1 ? "" : "s"} from other agents here, withheld from hooks]`;
+}
+
+/**
+ * The prompt of an inbox turn: the messages, and what the agent is asked to do with them. `block`
+ * is what stands for the messages: the claim's framed block (default), or for a gate's view of
+ * the prompt `peerBlockPlaceholder`.
+ */
+export function inboxTurnPrompt(claim: CheckpointClaim, block: string = claim.block): string {
   return [
     "While your last turn ran, other agents working on this request sent you the messages below.",
     "Read them. If one bears on your task, act on it or answer it; if none does, say so briefly and stop.",
     "Your deliverables from the last turn still stand unless you change them.",
     "",
-    claim.block,
+    block,
   ].join("\n");
 }

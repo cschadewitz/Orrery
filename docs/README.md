@@ -38,6 +38,7 @@ the [archive](archive/README.md).
 | [Project memory](PROJECT-MEMORY.md) | let Orrery remember facts across runs (incubating) |
 | [Peer collaboration](peer-collaboration.md) | let agents in one request message each other (incubating, under construction) |
 | [Feedback-triggered workflows](feedback-triggers.md) | see how review feedback on enrolled pull requests will be addressed unattended (incubating, not built) |
+| [Hooks](hooks.md) | read the design of owner-configured lifecycle hooks (incubating; nothing runs yet) |
 | [Running across machines](MULTI-MACHINE.md) | run agents over SSH, watch several daemons, delegate steps to remote daemons, see several daemons from a hub's dashboard (incubating), and grow a pool over your tailnet (experimental) |
 | [Real-agent test](REAL-AGENT-TEST.md) | run a workflow against real agents |
 

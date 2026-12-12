@@ -197,14 +197,17 @@ describe("workflow copies on a profile's server", () => {
       const root = join(home, ".local/share/orrery-server");
       await expect(profiles.workflowServerRoot("lab")).resolves.toBe(root);
       const file = join(temp(), "build.yaml");
-      writeFileSync(file, "id: build\n");
-      const digest = createHash("sha256").update("id: build\n").digest("hex");
+      // A whole, hook-free workflow: the copy refuses anything it cannot show has no hooks (#1947).
+      const text =
+        "id: build\nname: Build\nstart: s\nnodes:\n  s: { type: start }\n  e: { type: end }\nedges: [{ from: s, to: e }]\n";
+      writeFileSync(file, text);
+      const digest = createHash("sha256").update(text).digest("hex");
       const dest = `${root}/copied/workflows/build.${digest.slice(0, 16)}.yaml`;
       await expect(profiles.copyWorkflowFiles("lab", [{ file, sha256: digest, dest }])).resolves.toEqual({
         installed: [dest],
         notInstalled: [],
       });
-      expect(readFileSync(dest, "utf8")).toBe("id: build\n");
+      expect(readFileSync(dest, "utf8")).toBe(text);
       expect(opened.every((options) => options.pinnedOnly)).toBe(true);
 
       const off = store({ env: {} });

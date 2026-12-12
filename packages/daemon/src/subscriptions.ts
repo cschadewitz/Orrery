@@ -37,6 +37,7 @@ import {
   COORDINATOR_CHANGED,
   COORDINATOR_UPDATE,
   TRIGGERS_CHANGED,
+  HOOKS_CHANGED,
   DASHBOARD_SIGNIN_CHANGED,
   type AgentView,
   type ConfigDocument,
@@ -46,6 +47,7 @@ import {
 } from "@orrery/protocol";
 import type { CoordinatorChangeSource } from "./coordinator-model.js";
 import { notificationsFor, planChangeKindsFor, wants } from "./notifications.js";
+import type { HooksChangeSource } from "./hooks-model.js";
 import { liveInputInvalidated, type LiveInputChangeSource } from "./live-input-notifications.js";
 import type { PeersChangeSource } from "./peers-model.js";
 import type { TriggerChangeSource } from "./triggers-model.js";
@@ -179,6 +181,8 @@ export interface SubscriptionOptions {
   coordinator?: CoordinatorChangeSource | undefined;
   /** Feedback trigger changes (#1852), when this daemon reads trigger stores (flag on). Store-wide only. */
   triggers?: TriggerChangeSource | undefined;
+  /** The daemon's hooks (#1938), when the `hooks` flag is on. Store-wide subscriptions only. */
+  hooks?: HooksChangeSource | undefined;
   /**
    * The waiting dashboard sign-ins (#2018, 2.106), where the daemon answers
    * `dashboard.signin.pending`. Store-wide only; the socket's gate passes each frame only to a
@@ -220,6 +224,7 @@ export class Subscription {
   private detachPeers: (() => void) | undefined;
   private detachCoordinator: (() => void) | undefined;
   private detachTriggers: (() => void) | undefined;
+  private detachHooks: (() => void) | undefined;
   private detachSignIns: (() => void) | undefined;
   private detachLiveInputs: (() => void) | undefined;
   /** Events that arrived while the replay was still reading the log. */
@@ -366,6 +371,13 @@ export class Subscription {
         this.emit({ method: TRIGGERS_CHANGED, params: { subscriptionId: this.id, ...change } });
       });
 
+    // The daemon's hooks are not a run's either (#1938). Nothing to replay; `hooks.list` is the answer.
+    if (runId === undefined && this.opts.hooks)
+      this.detachHooks = this.opts.hooks.onChange((change) => {
+        if (this.stopped) return;
+        this.emit({ method: HOOKS_CHANGED, params: { subscriptionId: this.id, at: change.at } });
+      });
+
     // Nor are the browsers waiting to sign in to the dashboard (#2018). No code travels; the
     // answer is one `dashboard.signin.pending` away.
     if (runId === undefined && this.opts.dashboardSignIns)
@@ -414,6 +426,8 @@ export class Subscription {
     this.detachCoordinator = undefined;
     this.detachTriggers?.();
     this.detachTriggers = undefined;
+    this.detachHooks?.();
+    this.detachHooks = undefined;
     this.detachSignIns?.();
     this.detachSignIns = undefined;
     this.detachLiveInputs?.();

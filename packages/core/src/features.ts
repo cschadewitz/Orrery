@@ -85,6 +85,13 @@ export const FEATURES: readonly FeatureFlag[] = [
       "Address review feedback on enrolled GitHub pull requests unattended: poll, batch per pull request, run address-feedback, and publish the tested commit and one summary comment.",
   },
   {
+    name: "hooks",
+    stage: "incubating",
+    issue: 1950,
+    summary:
+      "Run handlers the owner configures and trusts at Orrery's lifecycle points; at a gate a hook may only make Orrery's decision stricter.",
+  },
+  {
     name: "daemon-dashboard",
     stage: "incubating",
     issue: 2002,

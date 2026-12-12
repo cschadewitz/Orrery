@@ -130,6 +130,7 @@ import {
   CoordinatorRelays,
 } from "./coordinator/index.js";
 import type { CoordinatorJournal } from "@orrery/store";
+import { hooksModel, type HooksModel, type HooksModelOptions } from "./hooks-model.js";
 import type { JudgeKeyState } from "@orrery/protocol";
 import {
   HostResourceReadModel,
@@ -242,6 +243,11 @@ export interface DaemonOptions extends MethodContext {
   intakeSource?: IntakeReadSource;
   /** `triggers.setEnabled` (#1852, 2.81): with the flag on; answered only beside `control`. */
   triggersControlSource?: TriggersControlSource;
+  /**
+   * The hook reads and `hooks.changed` (#1938): served only while the `hooks` flag is on, whatever
+   * is passed here. `onModel` hands back the model so the caller can say when hooks changed.
+   */
+  hooksSource?: HooksModelOptions & { onModel?: ((model: HooksModel) => void) | undefined };
   /** Installed protected evidence reader; never a callback that attaches execution. */
   admissionExecutionSource?: ((runId: string) => Promise<AdmissionExecutionView | undefined>) | undefined;
   /** Actual protected runtime and registered retry services; never a placeholder capability. */
@@ -1163,6 +1169,29 @@ export async function startDaemon(opts: DaemonOptions): Promise<DaemonHandle> {
         return !!latest?.ok && latest.principal.id === bound.principal.id && both(latest.principal);
       },
     });
+  if (opts.hooksSource && featureEnabled("hooks")) {
+    // The owner's acts (#1944) only beside `control`: a --read-only daemon reads hooks, never acts.
+    const { acts, ...reads } = opts.hooksSource;
+    ctx.hooks = hooksModel(ctx.control && acts ? { ...reads, acts } : reads);
+    opts.hooksSource.onModel?.(ctx.hooks);
+    if (ctx.hooks.acting)
+      ctx.hookActor = (invocation) => {
+        const bound = principalOf(invocation);
+        if (!bound) throw authRequired();
+        let principal = bound.principal;
+        if (auth.mode === "token") {
+          // The caller as it is now: a revoked or narrowed credential stops acting.
+          const credentialId = principal.credentialId;
+          if (!credentialId) throw authRequired();
+          const latest = auth.credentials.current(credentialId);
+          if (!latest.ok) throw authInvalid();
+          if (latest.principal.id !== principal.id) throw authForbidden();
+          principal = latest.principal;
+        }
+        if (!holds(principal, "hooks.trust")) throw authForbidden();
+        return { principal, audit: auth.audit ?? { record: () => undefined }, transport: bound.meta.transport };
+      };
+  }
   if (opts.hostResourceSource && identity && auth.mode === "token") {
     const resources = new HostResourceReadModel(identity, opts.hostResourceSource);
     ctx.hostResourceRead = (params, invocation) => {

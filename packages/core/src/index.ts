@@ -11,6 +11,13 @@ export * from "./config.js";
 export * from "./features.js";
 export * from "./release-assets.js";
 
+// Hooks (#1933, incubating flag `hooks`): the parts that read the file system or hash, so not in
+// the node-free `./schemas` barrel with the rest of the hooks contract.
+export * from "./hooks/real-path.js";
+export * from "./hooks/program-location.js";
+export * from "./hooks/loaded-issues.js";
+export * from "./hooks/trust-hash.js";
+
 export * from "./expr/index.js";
 export * from "./template/index.js";
 export * from "./workflow/index.js";

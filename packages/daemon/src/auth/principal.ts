@@ -75,6 +75,11 @@ export const PERMISSIONS = [
   /** Feedback trigger mutations (#1852): pause and resume a binding. Nothing answers under it in 2.79. */
   "triggers.manage",
   /**
+   * Trusting and revoking hooks (#1934, incubating flag `hooks`): what lets a hook's program run on
+   * the daemon's host. Owner preset only, and only with the flag on; never in the bounded client preset.
+   */
+  "hooks.trust",
+  /**
    * The principal's runs may collaborate as peers (#373, incubating flag `peer-collaboration`):
    * their agent steps may join collaboration groups and exchange messages. Issued only while the
    * flag is on, and counted only while it is on (`grantedPermissions`). Stored here; the peer
@@ -115,6 +120,13 @@ export const COORDINATOR_PERMISSIONS: readonly Permission[] = ["coordinator.use"
 export const TRIGGER_PERMISSIONS: readonly Permission[] = ["triggers.read", "triggers.manage"];
 
 /**
+ * The hooks grant (#1934), like the memory grants: in the owner preset only while the `hooks` flag
+ * is on, and stored apart from `permissions` (`hookPermissions`) so a release from before it
+ * still reads the credentials file.
+ */
+export const HOOK_PERMISSIONS: readonly Permission[] = ["hooks.trust"];
+
+/**
  * Peer collaboration's grant (#373). Like the memory grants it is kept in a field of its own on a
  * credential (`peerPermissions`) and given by the owner preset only while `peer-collaboration`
  * is on, so a release from before it still reads the credentials file. It is not a workspace
@@ -142,6 +154,7 @@ const FLAGGED_PERMISSIONS: readonly Permission[] = [
   ...MEMORY_PERMISSIONS,
   ...COORDINATOR_PERMISSIONS,
   ...TRIGGER_PERMISSIONS,
+  ...HOOK_PERMISSIONS,
   ...PEER_PERMISSIONS,
   ...PEER_PARTICIPATE_PERMISSIONS,
 ];
@@ -149,7 +162,7 @@ const FLAGGED_PERMISSIONS: readonly Permission[] = [
 /**
  * The owner preset's permissions as issued now: the memory grants only with `project-memory` on,
  * the coordinator's only with `coordinator` on, the trigger grants only with `feedback-triggers`
- * on, the peer grant only with `peer-collaboration` on, and `peers.participate` only with both
+ * on, the hooks grant only with `hooks` on, the peer grant only with `peer-collaboration` on, and `peers.participate` only with both
  * `peer-collaboration` and `coordinator` on (#1890).
  */
 export function ownerPresetPermissions(): Permission[] {
@@ -158,6 +171,7 @@ export function ownerPresetPermissions(): Permission[] {
     ...(featureEnabled("project-memory") ? MEMORY_PERMISSIONS : []),
     ...(featureEnabled("coordinator") ? COORDINATOR_PERMISSIONS : []),
     ...(featureEnabled("feedback-triggers") ? TRIGGER_PERMISSIONS : []),
+    ...(featureEnabled("hooks") ? HOOK_PERMISSIONS : []),
     ...(featureEnabled("peer-collaboration") ? PEER_PERMISSIONS : []),
     ...(peerParticipationEnabled() ? PEER_PARTICIPATE_PERMISSIONS : []),
   ];
@@ -196,6 +210,7 @@ export const WORKSPACE_PERMISSIONS: readonly Permission[] = [
   "coordinator.use",
   "triggers.read",
   "triggers.manage",
+  "hooks.trust",
 ];
 
 /**
@@ -437,6 +452,21 @@ export function grantsEvery(grant: CapabilityGrant | undefined, kind: "mcpServer
   if (grant === undefined) return false;
   if (grant === "*") return kind === "mcpServer";
   return grant.some((g) => g.kind === kind && "any" in g);
+}
+
+/**
+ * Whether `principal` may be the one an `mcp` hook uses catalog server `server` as (#1943), checked
+ * when the hook is trusted: it holds `capabilities.use` and its grant names the server (by id, or
+ * every server). The full check of one use, the definition and host included, is made again at
+ * every call (`capabilityGrantCovers`).
+ */
+export function hookServerNamed(principal: Principal, server: string): boolean {
+  const grant = principal.capabilities;
+  return (
+    holds(principal, "capabilities.use") &&
+    (grantsEvery(grant, "mcpServer") ||
+      (Array.isArray(grant) && grant.some((g) => g.kind === "mcpServer" && "id" in g && g.id === server)))
+  );
 }
 
 /**

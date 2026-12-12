@@ -400,6 +400,10 @@ window"):
 - A newer client talking to a daemon from before 2.15, or one with the flag off, finds no
   `memory.*` in `hello.methods`. `orrery memory` then says the daemon keeps no project memory and
   sends nothing after `hello`; the app shows no memory section and never asks for a digest.
+- A daemon from before #1941 cannot read a journal that holds a `memory.held` record (a
+  `memory.admitting` hook's hold, incubating flag `hooks`; docs/hooks.md): it refuses that
+  workspace's memory and writes nothing to it, rather than admit a note a hook held for you.
+  Upgrading again restores it as it was.
 
 `packages/cli/test/memory-serve-e2e-1397.test.ts` runs the whole path through a real
 `orrery serve`: an entry stated with `orrery memory add` reaches the next session's prompt in

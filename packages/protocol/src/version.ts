@@ -799,7 +799,68 @@ export type ProtocolVersion = z.infer<typeof ProtocolVersionSchema>;
  * as 2.78-2.82 did after 2.83, and the coordinator's 2.89-2.91 may land after it too; so a daemon
  * at 2.106 does not by that alone have them. A client asks `hello.methods`.
  */
-export const PROTOCOL_VERSION: ProtocolVersion = { major: 2, minor: 106 };
+/**
+ * 2.130 (#1938, held branch `feature/hooks`, which numbers its changes from the reserved block
+ * 2.130-2.139 so they never collide with main's; they move above main's when the branch lands;
+ * incubating flag `hooks`) adds the hook reads `hooks.list` and `hooks.get`, answered under
+ * `config.read` and listed in `hello.methods` only while the flag is on (with it off they are
+ * `PROTOCOL_METHOD`), with `HookView` behind them (hooks.ts): ids, scope, source, events, matcher,
+ * handler kind, trust state and the last delivery's outcome by fixed code, never a command, an
+ * address or anything a hook wrote. Both are reads, so a `--read-only` daemon lists them too. It
+ * also adds `hooks.changed`, a store-wide scoped invalidation like `memory.changed`, sent only to a
+ * subscriber holding `config.read`; a 2.129 client drops it as a method it does not know. New
+ * method names and one notification: additions.
+ */
+/**
+ * 2.131 (#1938, the hooks branch's block) adds the run log's side: the `hook.ran` event (fixed
+ * codes and ids only), withheld from a client reading events in 2.130 or earlier
+ * (`EVENT_TYPES_SINCE`), keeping cursors; an optional `hooks` on `agent.permission`'s `rule` (the
+ * hooks that made the decision stricter, by reference, id and `ask` or `deny`), which an older
+ * client strips; and an optional `context.hook` on a permission ask (`HookAskNoteSchema`), in the
+ * free `context` record an older client ignores. It also carries, on the same branch block, an
+ * optional `hookContext` on `agent.turn.started` (#1940: the gate ids and byte counts of context
+ * `prompt.pre` gates appended to the turn's prompt, never the text), which an older client strips;
+ * a step's `HOOK_BLOCKED` error and a launch's `HOOK_REFUSED` refusal are strings in the existing
+ * error fields, sent only with the flag on, and are declared with the rest of the hook error codes
+ * in 2.132. The rest of the block: 2.132 `hooks.trust`,
+ * `hooks.revoke` and the hook error codes, 2.133 `hooks.test`, 2.134 deliveries, 2.135 a `hook`
+ * `via` (#1943, used), 2.136 the internal relay, 2.137-2.139 spare.
+ */
+/**
+ * 2.132 (#1944, the hooks branch's block; incubating flag `hooks`) adds `hooks.trust` and
+ * `hooks.revoke` under the owner-only `hooks.trust` permission: trust in two steps (without
+ * `reviewed` the answer is the review and nothing is trusted; with it, exactly that or
+ * `REVISION_STALE`), audited by reference and digests. It adds the error codes `HOOK_UNTRUSTED`,
+ * `HOOK_REFUSED` and `HOOK_BLOCKED`, sent only by these methods and by hooks, which a 2.131 client
+ * already reads as codes it does not know. `hooks.changed` is now also sent when trust changes
+ * through the daemon. New method names and codes: additions.
+ */
+/**
+ * 2.133 (#1944) adds `hooks.test` (`hooks.trust`): one run of a trusted hook against a fixture or
+ * a recorded event through the delivery's own launch checks, runner and containment, its decision
+ * reported from a verified end only and never applied; nothing is recorded. A new method: an
+ * addition.
+ */
+/**
+ * 2.134 (#1944) adds `hooks.deliveries.list` (`config.read`, a run's deliveries only to a caller
+ * that may read the run) and `hooks.deliveries.retry` (`hooks.trust`): a `failed` delivery with an
+ * attempt left goes back to `pending` under the same `deliveryId`. The acts of 2.132-2.134 are
+ * absent from a `--read-only` daemon. New methods: additions. On the same branch block it also
+ * carries an optional `held` on the `memory.digest` result (#1941: the proposals a
+ * `memory.admitting` gate held, by gate id and fixed codes only), which an older client strips.
+ */
+/**
+ * 2.135 (#1943, the hooks branch's block; incubating flag `hooks`) adds the `hook` variant of `via`:
+ * `{ hook, delivery }` beside the verified actor (the principal that trusted the hook) of the events
+ * an `orrery` hook's call writes, on `RunSummaryView.startedBy` and `cancelledBy`, and on the audit
+ * record of the call (transport `hook`). A client from 2.85 to 2.134 parses `via` as the
+ * coordinator's only, so a daemon leaves a hook's `via` out for a client reading in an older minor
+ * (`actorForReader`, `HOOK_VIA_SINCE`), keeping the principal. It also adds `mcp` and `orrery` to
+ * the handler kinds of `HookView.handler` and `hook.ran`'s `handler`, and the tool handlers' fixed
+ * reason codes (`HOOK_TOOL_FAILURES`) as `reasonCode` values, which are strings already. Nothing in
+ * `orrery serve` runs a hook yet, so none of it is sent by it. Additions.
+ */
+export const PROTOCOL_VERSION: ProtocolVersion = { major: 2, minor: 135 };
 
 /**
  * The previous major this build still speaks, as its last minor, or `undefined` when there is

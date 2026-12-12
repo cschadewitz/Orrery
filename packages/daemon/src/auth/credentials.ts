@@ -32,6 +32,7 @@ import {
   coordinatorPresetPermissions,
   COORDINATOR_PERMISSIONS,
   TRIGGER_PERMISSIONS,
+  HOOK_PERMISSIONS,
   ownerPresetPermissions,
   PermissionSchema,
   ResourceScopeSchema,
@@ -106,6 +107,12 @@ export const CredentialRecordSchema = z.object({
    * scope.
    */
   triggerPermissions: z.array(z.enum(["triggers.read", "triggers.manage"])).optional(),
+  /**
+   * The hooks grant (#1934, incubating flag `hooks`), kept apart from `permissions` like
+   * `memoryPermissions` so a release from before it still reads the file and sees no grant.
+   * Honoured only on an unrestricted scope.
+   */
+  hookPermissions: z.array(z.enum(["hooks.trust"])).optional(),
   /** The secret references this credential's principal may use (#336). Absent: none. */
   secrets: SecretGrantSchema.optional(),
   /** The catalog capabilities this credential's principal's runs may be given (#337). Absent: none. */
@@ -213,6 +220,7 @@ export function grantedPermissions(
     | "memoryPermissions"
     | "coordinatorPermissions"
     | "triggerPermissions"
+    | "hookPermissions"
     | "peerPermissions"
     | "participatePermissions"
     | "scope"
@@ -224,6 +232,7 @@ export function grantedPermissions(
         !MEMORY_PERMISSIONS.includes(p) &&
         !COORDINATOR_PERMISSIONS.includes(p) &&
         !TRIGGER_PERMISSIONS.includes(p) &&
+        !HOOK_PERMISSIONS.includes(p) &&
         !PEER_PERMISSIONS.includes(p) &&
         !PEER_PARTICIPATE_PERMISSIONS.includes(p),
     ),
@@ -231,6 +240,7 @@ export function grantedPermissions(
     ...(isUnrestricted(record.scope) ? (record.memoryPermissions ?? []) : []),
     ...(isUnrestricted(record.scope) ? (record.coordinatorPermissions ?? []) : []),
     ...(isUnrestricted(record.scope) ? (record.triggerPermissions ?? []) : []),
+    ...(isUnrestricted(record.scope) ? (record.hookPermissions ?? []) : []),
     ...(featureEnabled(PEER_COLLABORATION_FLAG) ? (record.peerPermissions ?? []) : []),
     ...(peerParticipationEnabled() ? (record.participatePermissions ?? []) : []),
   ];
@@ -333,6 +343,8 @@ export class CredentialStore {
     const coordinatorGrants = permissions.filter((p) => COORDINATOR_PERMISSIONS.includes(p));
     // And the trigger grants (#1852).
     const triggerGrants = permissions.filter((p) => TRIGGER_PERMISSIONS.includes(p));
+    // And the hooks grant (#1934).
+    const hookGrants = permissions.filter((p) => HOOK_PERMISSIONS.includes(p));
     // And the peer grant (#373). A new one is refused while its flag is off, whichever way it was
     // asked for (a preset, `--peers`, `--permission peers.use`, an embedder's `issue`), so no
     // credential acquires a dormant grant that a later enable would make live.
@@ -355,6 +367,7 @@ export class CredentialStore {
         !memoryGrants.includes(p) &&
         !coordinatorGrants.includes(p) &&
         !triggerGrants.includes(p) &&
+        !hookGrants.includes(p) &&
         !peerGrants.includes(p) &&
         !participateGrants.includes(p),
     );
@@ -373,6 +386,7 @@ export class CredentialStore {
       ...(participateGrants.length ? { participatePermissions: participateGrants as "peers.participate"[] } : {}),
       ...(coordinatorGrants.length ? { coordinatorPermissions: coordinatorGrants as "coordinator.use"[] } : {}),
       ...(triggerGrants.length ? { triggerPermissions: triggerGrants as ("triggers.read" | "triggers.manage")[] } : {}),
+      ...(hookGrants.length ? { hookPermissions: hookGrants as "hooks.trust"[] } : {}),
       ...(secrets !== undefined ? { secrets: SecretGrantSchema.parse(secrets) } : {}),
       ...(capabilities !== undefined ? { capabilities: CapabilityGrantSchema.parse(capabilities) } : {}),
       ...(disclosures !== undefined ? { disclosures: DisclosureGrantSchema.parse(disclosures) } : {}),
