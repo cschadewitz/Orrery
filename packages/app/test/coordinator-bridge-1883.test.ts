@@ -11,6 +11,7 @@ import {
   COORDINATOR_ACTIONS_DECIDE_METHOD,
   COORDINATOR_ACTIONS_LIST_METHOD,
   COORDINATOR_CANCEL_TURN_METHOD,
+  COORDINATOR_DAEMONS_LIST_METHOD,
   COORDINATOR_SEND_METHOD,
   COORDINATOR_THREADS_CLOSE_METHOD,
   COORDINATOR_THREADS_GET_METHOD,
@@ -217,4 +218,40 @@ it("DaemonClient sends the action gate's two methods as given and parses the ans
   await expect(
     client.coordinatorActionsDecide({ threadId: THREAD, actionId: "act_1", decision: "deny" }),
   ).rejects.toThrow();
+});
+
+it("sends coordinator.daemons.list on its own channel, main handles it, and the client parses it (#1901)", async () => {
+  const { bridge, invoke } = preload();
+  invoke.mockResolvedValue({ ok: true, result: { daemons: [], asOf: AT } });
+  await bridge.coordinator!.daemons!();
+  expect(invoke.mock.calls.at(-1)?.slice(0, 2)).toEqual(["orrery:coordinator.daemons.list", {}]);
+  const main = readFileSync(new URL("../src/main/index.ts", import.meta.url), "utf8");
+  expect(main).toContain(`handle("orrery:coordinator.daemons.list"`);
+
+  const client = new DaemonClient("ws://127.0.0.1:1");
+  const answer = {
+    daemons: [
+      { id: "here", name: "here", link: "here", reachable: true, lastHeardAt: AT, tools: [] },
+      {
+        id: "box",
+        name: "Box",
+        link: "dial",
+        reachable: false,
+        checkedAt: AT,
+        tools: [],
+        problem: { reason: "not-enrolled", message: "Remote box is not enrolled for the coordinator." },
+      },
+    ],
+    asOf: AT,
+  };
+  const seen: { method: string; params: unknown }[] = [];
+  vi.spyOn(client, "call").mockImplementation(
+    (method: string, params: unknown, schema?: { parse: (v: unknown) => unknown }) => {
+      seen.push({ method, params });
+      return Promise.resolve().then(() => (schema ? schema.parse(answer) : answer));
+    },
+  );
+  const result = await client.coordinatorDaemonsList();
+  expect(seen).toEqual([{ method: COORDINATOR_DAEMONS_LIST_METHOD, params: {} }]);
+  expect(result.daemons[1]!.problem!.reason).toBe("not-enrolled");
 });

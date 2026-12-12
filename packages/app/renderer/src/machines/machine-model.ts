@@ -2,7 +2,12 @@
  * The words the Machines surface says about each machine (#882), as plain functions with a
  * plain test, like `agents/agent-groups.ts`.
  */
-import type { FleetMachine, FleetSnapshot, TailnetPresenceView } from "../../../src/daemon-connection.js";
+import type {
+  FleetCoordinator,
+  FleetMachine,
+  FleetSnapshot,
+  TailnetPresenceView,
+} from "../../../src/daemon-connection.js";
 import { counted, unit } from "../ui/index.js";
 
 /** "3 of 4 agent sessions · 2 queued", or nothing when the daemon does not report slots (#873). */
@@ -55,4 +60,14 @@ export function presenceText(presence: MachinePresence): string {
     case "different-machine":
       return "Its tailnet name is now another machine's";
   }
+}
+
+/**
+ * What a watched machine's coordinator waits on (#1901), or undefined when nothing is known to wait:
+ * "2 actions waiting in 1 thread", "at least …" when the read listed only some of its open threads.
+ */
+export function coordinatorWaitingText(coordinator: FleetCoordinator | undefined): string | undefined {
+  if (coordinator === undefined || coordinator.actions === 0) return undefined;
+  const words = `${counted(coordinator.actions, "action")} waiting in ${counted(coordinator.threads, "thread")}`;
+  return coordinator.partial ? `At least ${words}` : words.charAt(0).toUpperCase() + words.slice(1);
 }

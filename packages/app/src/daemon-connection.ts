@@ -381,6 +381,21 @@ export interface FleetWork {
   waiting: number;
   /** The daemon's clock when it answered. */
   asOf: string;
+  /**
+   * A coordinator waiting on the person there (#1901; incubating flag `coordinator`): read only from
+   * a watched machine whose `hello.methods` lists `coordinator.threads.list`. Absent: not known (no
+   * coordinator there, or its read failed), never "nothing waiting".
+   */
+  coordinator?: FleetCoordinator;
+}
+/** The caller's open coordinator threads on a machine, as far as they wait on the person (#1901). */
+export interface FleetCoordinator {
+  /** Open threads with an action waiting for a decision. */
+  threads: number;
+  /** Actions waiting for a decision, across those threads. */
+  actions: number;
+  /** More open threads matched than one read lists: the counts are at least these. */
+  partial: boolean;
 }
 
 export interface FleetMachine {

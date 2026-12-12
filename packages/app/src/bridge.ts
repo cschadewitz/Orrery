@@ -598,6 +598,12 @@ export interface OrreryBridge {
     actionsDecide: (
       params: BoundCoordinatorActionsDecideParams,
     ) => Promise<BridgeResult<import("@orrery/protocol").CoordinatorActionsDecideResult>>;
+    /**
+     * `coordinator.daemons.list` (#1898, protocol 2.89; shown by #1901): the daemons this caller's
+     * coordinator can reach, each as the focused daemon checked it. Offered only while
+     * `hello.methods` lists it; absent from an app that predates it.
+     */
+    daemons?: () => Promise<BridgeResult<import("@orrery/protocol").CoordinatorDaemonsListResult>>;
   };
   /**
    * Feedback triggers (#1852, incubating flag `feedback-triggers`): the reads and pause/resume,

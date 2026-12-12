@@ -25,6 +25,9 @@
  * `machine-pools.tsx`), read from it only while this surface is open (`use-pools.ts`).
  * The focused machine also shows its own CPU, memory, swap and disk headroom (#492,
  * `machine-resources.tsx`), read only while this surface is open (`use-host-resources.ts`).
+ * A watched machine whose coordinator waits on the person says so (#1901; incubating flag
+ * `coordinator`, read by `src/main/fleet.ts` only where `hello.methods` lists the threads); its
+ * one control is Focus, through the same `connect` path, since deciding is a write.
  */
 import { useCallback, useEffect, useMemo, useRef, useState, type JSX } from "react";
 import type {
@@ -49,6 +52,7 @@ import {
   type MenuItem,
 } from "../ui/index.js";
 import {
+  coordinatorWaitingText,
   fleetSummary,
   isStale,
   machineProfileId,
@@ -364,6 +368,14 @@ function MachineSection({
       ) : (
         <>
           <Waits machine={machine} open={open} onOpenInput={onOpenInput} />
+          {!open && (
+            <CoordinatorWaiting
+              machine={machine}
+              focusing={focusing}
+              busy={busy}
+              onFocus={machine.request !== undefined ? onFocus : undefined}
+            />
+          )}
           <Runs machine={machine} open={open} onOpenRun={onOpenRun} />
           {!open && (work.inputs.length > 0 || work.runs.length > 0) && (
             <Text style="caption" as="p" className="orrery-machine__hint">
@@ -423,6 +435,50 @@ function Waits({
         ))}
       </ul>
       {more > 0 && <Text style="caption">and {counted(more, "more ask")}</Text>}
+    </div>
+  );
+}
+
+/**
+ * A coordinator waiting on the person on a watched machine (#1901). Read-only, like every other
+ * row here: what waits is decided in the coordinator panel once the machine is focused, so the
+ * one control is Focus, through the same connection path as the head's.
+ */
+function CoordinatorWaiting({
+  machine,
+  focusing,
+  busy,
+  onFocus,
+}: {
+  machine: FleetMachine;
+  focusing: boolean;
+  busy: boolean;
+  onFocus: (() => void) | undefined;
+}): JSX.Element | null {
+  const words = coordinatorWaitingText(machine.work?.coordinator);
+  if (words === undefined) return null;
+  return (
+    <div className="orrery-machine__group" data-coordinator-waiting="">
+      <Text style="eyebrow" as="h3" className="orrery-machine__group-head">
+        Coordinator waiting
+      </Text>
+      <div className="orrery-machine__coordinator">
+        <StatusChip status="waiting" label="coordinator" aligned />
+        <Text style="body" className="orrery-truncate">
+          {words}
+        </Text>
+        {onFocus !== undefined && (
+          <Button
+            size="sm"
+            onClick={onFocus}
+            disabled={busy}
+            aria-label={`Focus ${machine.name} to decide`}
+            {...(busy ? { disabledReason: focusing ? "Focusing this machine" : "Another machine is focusing" } : {})}
+          >
+            {focusing ? "Focusing…" : "Focus to decide"}
+          </Button>
+        )}
+      </div>
     </div>
   );
 }

@@ -30,8 +30,10 @@
  * Electron-free so the per-target fencing is a plain test (`test/fleet.test.ts`).
  */
 import type { ConnectionState } from "@orrery/design";
-import { elicitationOf } from "@orrery/protocol";
+import { COORDINATOR_THREADS_LIST_MAX, COORDINATOR_THREADS_LIST_METHOD, elicitationOf } from "@orrery/protocol";
 import type {
+  CoordinatorThreadsListParams,
+  CoordinatorThreadsListResult,
   DaemonNotification,
   HelloResult,
   InputsListParams,
@@ -43,9 +45,16 @@ import type {
 import { appSpeaks } from "../client/protocol-window.js";
 import type { RetryCount, SubscriptionState } from "../client/subscription.js";
 import type { AlertItem, AlertsUpdate } from "../bridge.js";
-import type { FleetMachine, FleetSnapshot, FleetWork } from "../daemon-connection.js";
+import type { FleetCoordinator, FleetMachine, FleetSnapshot, FleetWork } from "../daemon-connection.js";
 
-export type { FleetInput, FleetMachine, FleetRun, FleetSnapshot, FleetWork } from "../daemon-connection.js";
+export type {
+  FleetCoordinator,
+  FleetInput,
+  FleetMachine,
+  FleetRun,
+  FleetSnapshot,
+  FleetWork,
+} from "../daemon-connection.js";
 import { connectionStateFor, QUIET_MS } from "./connection-state.js";
 import { connectionFailure } from "./connection-target.js";
 import { authenticationCode } from "../client/auth.js";
@@ -69,11 +78,21 @@ const REFRESHING = new Set<DaemonNotification["method"]>([
   "input.answered",
   "input.invalidated",
 ]);
+/**
+ * What else can change a watched machine's section (#1901): its coordinator threads, read only
+ * when it lists them. Not the focused machine's, whose coordinator the panel reads itself.
+ */
+const MEMBER_REFRESHING = new Set<DaemonNotification["method"]>([...REFRESHING, "coordinator.changed"]);
 
 /** What the fleet reads a daemon through. Reads and the push stream only — no writes. */
 export interface FleetReader {
   runsList(params: Partial<RunsListParams>): Promise<RunsListResult>;
   inputsList(params: Partial<InputsListParams>): Promise<InputsListResult>;
+  /**
+   * The caller's coordinator threads (#1901), asked only of a watched machine whose `hello.methods`
+   * lists `coordinator.threads.list`. A read, like the two above.
+   */
+  coordinatorThreadsList?(params: Partial<CoordinatorThreadsListParams>): Promise<CoordinatorThreadsListResult>;
 }
 export interface FleetClient extends FleetReader {
   subscribe(options: {
@@ -231,16 +250,54 @@ function summarize(runs: RunsListResult, inputs: InputsListResult): FleetWork {
   };
 }
 
-async function readWork(reader: FleetReader, failedIds: ReadonlySet<string> | undefined): Promise<Work> {
-  const [runs, inputs, failed] = await Promise.all([
+/**
+ * Whether a coordinator waits on the person (#1901): the open threads with an action proposed and
+ * waiting, and how many actions, from one page of `coordinator.threads.list`.
+ */
+export function coordinatorWaiting(result: CoordinatorThreadsListResult): FleetCoordinator {
+  const waiting = result.threads.filter((thread) => thread.status === "open" && thread.pendingActions > 0);
+  return {
+    threads: waiting.length,
+    actions: waiting.reduce((sum, thread) => sum + thread.pendingActions, 0),
+    partial: result.nextCursor !== undefined,
+  };
+}
+
+/**
+ * The coordinator's part of a watched machine's work (#1901), or undefined when it is not known:
+ * the machine does not list the method (the `coordinator` flag is off there, or the credential may
+ * not read it), or the read failed. A failure here is not the machine's failure: its runs and asks
+ * are still shown, and the coordinator line is simply left out rather than read as "nothing".
+ */
+async function readCoordinator(
+  reader: FleetReader,
+  methods: readonly string[] | undefined,
+): Promise<FleetCoordinator | undefined> {
+  if (!reader.coordinatorThreadsList || !methods?.includes(COORDINATOR_THREADS_LIST_METHOD)) return undefined;
+  try {
+    return coordinatorWaiting(
+      await reader.coordinatorThreadsList({ status: "open", limit: COORDINATOR_THREADS_LIST_MAX }),
+    );
+  } catch {
+    return undefined;
+  }
+}
+
+async function readWork(
+  reader: FleetReader,
+  failedIds: ReadonlySet<string> | undefined,
+  methods?: readonly string[],
+): Promise<Work> {
+  const [runs, inputs, failed, coordinator] = await Promise.all([
     // `operations` (#340, protocol 2.3) is each listed row's console line: step counts, last
     // activity, owner. Read for these rows only; an older daemon ignores it and sends none.
     reader.runsList({ status: [...ACTIVE_STATUSES], limit: FLEET_RUN_LIMIT, operations: true }),
     reader.inputsList({}),
     failedIds?.size ? reader.runsList({ status: ["failed"], limit: FAILED_LOOKBACK }) : undefined,
+    readCoordinator(reader, methods),
   ]);
   return {
-    work: summarize(runs, inputs),
+    work: { ...summarize(runs, inputs), ...(coordinator ? { coordinator } : {}) },
     failed: (failed?.runs ?? [])
       .filter((run) => failedIds?.has(run.id))
       .map((run) => ({
@@ -276,6 +333,8 @@ class Member {
    */
   verified: string | undefined;
   slots: SessionSlotsSummary | undefined;
+  /** `hello.methods` on the current connection: what may be read there beyond runs and asks (#1901). */
+  methods: readonly string[] | undefined;
   /**
    * What the machine last said, bound to the workspace that said it. Kept, and marked stale,
    * while that same verified workspace is away; hidden until a reopened connection verifies
@@ -578,6 +637,7 @@ export class Fleet {
     member.retries = { consecutive: 0, atCap: 0 };
     member.compatible = true;
     member.identity = undefined;
+    member.methods = undefined;
     // Hidden, not dropped: shown again only once this connection verifies the same workspace.
     member.verified = undefined;
     member.scope += 1;
@@ -612,7 +672,7 @@ export class Fleet {
           member.failedIds.size < 1_000
         )
           member.failedIds.add(notification.params.runId);
-        if (REFRESHING.has(notification.method)) this.scheduleRead(member, generation);
+        if (MEMBER_REFRESHING.has(notification.method)) this.scheduleRead(member, generation);
       },
       onState: (state, retries) => {
         if (generation !== member.generation) return;
@@ -626,6 +686,7 @@ export class Fleet {
     if (generation !== member.generation) return;
     member.compatible = appSpeaks(hello.protocol);
     member.slots = hello.sessionSlots;
+    member.methods = hello.methods;
     const next = hello.identity;
     const previous = member.identity;
     member.identity = next;
@@ -711,7 +772,7 @@ export class Fleet {
     if (!workspaceId) return;
     member.reading = true;
     try {
-      const result = await readWork(member.connection.client, member.failedIds);
+      const result = await readWork(member.connection.client, member.failedIds, member.methods);
       // A reply from an earlier connection, another store, or after a refusal is dropped.
       if (generation !== member.generation || scope !== member.scope || member.verified !== workspaceId || this.closed)
         return;
