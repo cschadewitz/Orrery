@@ -12,9 +12,15 @@ import type { FirstRunBridge } from "../../../src/first-run-contract.js";
 
 export type ReopenBinding = { state: "binding" } | { state: "bound" } | { state: "refused"; reason: string };
 
+/**
+ * A workspace's config names: a workspace set up before the rename keeps its old name (#2192).
+ * Main's review still requires the exact path the workspace's receipt was bound under.
+ */
+const CONFIG_NAMES = ["orrery.config.yaml", "orca.config.yaml"]; // rename-keep: app workspaces set up before the rename
+
 /** Config's own path for a workspace, on either separator; the daemon reports the joined path. */
 export function isWorkspaceConfig(configPath: string, workspace: string): boolean {
-  return configPath === `${workspace}/orrery.config.yaml` || configPath === `${workspace}\\orrery.config.yaml`;
+  return CONFIG_NAMES.some((name) => configPath === `${workspace}/${name}` || configPath === `${workspace}\\${name}`);
 }
 
 /**
