@@ -63,6 +63,7 @@ the [archive](archive/README.md).
 | [Owned root worktrees](root-worktree-isolation.md) | use opt-in local Linux isolation |
 | [Host resources](host-resources.md), [access policy](host-resource-access-policy.md) | understand host measurement and its limits |
 | [MCP operator](mcp-operator.md) | let an assistant operate Orrery over MCP |
+| [Coordinator prompt injection](coordinator-injection.md) | see how the coordinator was tested against instructions hidden in what it reads (incubating) |
 | [MCP operator production contract](mcp-operator-production-contract.md), [acceptance](mcp-operator-production-acceptance.md) | check what the production MCP setup must prove |
 | [Maintenance MCP](maintenance-mcp.md) | understand the read-only maintenance contract |
 | [Maintenance observer runbook](maintenance-observer-runbook.md) | operate the maintenance observer |
