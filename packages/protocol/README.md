@@ -1302,8 +1302,13 @@ it), the coordinator's daemon sends a start request on the same notification,
 `coordinator.relay.call { relay, call, method: "coordinator.relay.start", params: { coordinator: {
 workspaceId, threadId, actionId }, target, command, expiresAt } }`, waiting up to
 `COORDINATOR_RELAY_START_WAIT_MS`; the request expires in the app `COORDINATOR_RELAY_START_MARGIN_MS`
-before that. The app shows it to the person with every detail and, only if they approve in the app,
-admits the run on its bundled daemon with its own credential: `runs.admit` under
+before that. The app keeps its own deadline, fixed at receipt: that `expiresAt`, but never later than
+`COORDINATOR_RELAY_START_WAIT_MS - COORDINATOR_RELAY_START_MARGIN_MS` after the request arrived; it
+answers `expired` at it, whether the request is still waiting its turn or its prompt is open. The app
+shows it to the person with every detail, whole (a request it cannot show whole, such as inputs too
+long for its prompt, is `refused` with `too-large-to-review` before anything is asked or looked
+up) and, only if they approve in the app, admits the run on its bundled daemon with its own
+credential: `runs.admit` under
 `relayStartKey(relay, actionId)`, with `coordinator` stated (recorded `caller-reported`). It answers
 `{ decision: "started", replayed, admission }`, `denied`, `expired`, `refused` (an app reason code,
 nothing started) or `unknown` (approved, and the admission's answer lost); an error result is the

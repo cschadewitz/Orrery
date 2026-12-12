@@ -34,11 +34,19 @@
  * it must name the remote's verified workspace, the offered store and a deadline still ahead. The app
  * then asks the person, in the app, with every detail (`confirmStart`): which remote, thread and action
  * ask, which workflow, version and revision, and its inputs. Nothing is approved for them: deny,
- * dismiss and expiry start nothing, and a mandate cannot reach here. Only after they approve, with
- * every check above made again, does the app admit the run on the bundled daemon with its **own**
- * credential (`runs.admit`), under `relayStartKey` (so the same action never starts two runs: a key
- * that already has an admission is answered `replayed`, without asking again) and stating the remote's
- * workspace, thread and action on the run (`coordinator`, recorded `caller-reported`). An admission
+ * dismiss and expiry start nothing, and a mandate cannot reach here. The person sees all of it or is
+ * not asked: a request whose details do not fit the prompt whole (`relayStartReviewable`: inputs over
+ * `RELAY_START_INPUTS_MAX_CHARS` or `RELAY_START_INPUTS_MAX_LINES`, any other field over
+ * `RELAY_START_FIELD_MAX_CHARS` or not one plain line) is refused (`too-large-to-review`) before
+ * anything is asked or looked up, and what is admitted is the copy taken at receipt that the prompt was
+ * made from, never the request object again. The deadline is the app's own, fixed at receipt
+ * (`relayStartDeadline`): the remote's `expiresAt`, but never later than `RELAY_START_WINDOW_MS` after
+ * the request arrived; it bounds the wait in the queue, closes the prompt, and is checked again just
+ * before admission. Only after they approve, with every check above made again, does the app admit
+ * the run on the bundled daemon with its **own** credential (`runs.admit`), under `relayStartKey` (so
+ * the same action never starts two runs: a key that already has an admission is answered `replayed`,
+ * without asking again) and stating the remote's workspace, thread and action on the run
+ * (`coordinator`, recorded `caller-reported`). An admission
  * whose answer is lost is `unknown`, never `started` or refused. One prompt at a time, a few waiting.
  *
  * A relay that drops while it was live (its connection closed or went silent, the bundled daemon
@@ -52,6 +60,8 @@ import {
   COORDINATOR_RELAY_OFFER_METHOD,
   COORDINATOR_RELAY_RESULT_METHOD,
   COORDINATOR_RELAY_START,
+  COORDINATOR_RELAY_START_MARGIN_MS,
+  COORDINATOR_RELAY_START_WAIT_MS,
   CoordinatorRelayCredentialResultSchema,
   CoordinatorRelayNameSchema,
   CoordinatorRelayOfferResultSchema,
@@ -78,6 +88,48 @@ export const RELAY_REFUSED = "AUTH_FORBIDDEN";
 export const RELAY_UNREACHABLE = "LINKED_DAEMON_UNREACHABLE";
 /** The most start requests waiting for the person at once; more are refused. */
 export const RELAY_PROMPTS_MAX = 4;
+
+/**
+ * The longest the app keeps a start request open after it arrived, whatever `expiresAt` the remote
+ * stated: the time the protocol gives the person to decide (`COORDINATOR_RELAY_START_WAIT_MS` less the
+ * margin left for the admission's answer).
+ */
+export const RELAY_START_WINDOW_MS = COORDINATOR_RELAY_START_WAIT_MS - COORDINATOR_RELAY_START_MARGIN_MS;
+/** The most of a start's inputs the prompt shows whole; a request with more is refused, never cut. */
+export const RELAY_START_INPUTS_MAX_CHARS = 4000;
+export const RELAY_START_INPUTS_MAX_LINES = 60;
+/** The longest any other detail of the prompt may be; each is one plain line. */
+export const RELAY_START_FIELD_MAX_CHARS = 200;
+
+/**
+ * The app's own deadline for a start request received at `receivedAt`: the remote's `expiresAt`,
+ * capped at `RELAY_START_WINDOW_MS` from receipt. Undefined when `expiresAt` cannot be read.
+ */
+export function relayStartDeadline(expiresAt: string, receivedAt: number): number | undefined {
+  const stated = Date.parse(expiresAt);
+  if (!Number.isFinite(stated)) return undefined;
+  return Math.min(stated, receivedAt + RELAY_START_WINDOW_MS);
+}
+
+/**
+ * Characters a prompt cannot show as themselves: controls (a line break only where the inputs' own
+ * layout puts one), and the marks that reorder or split what is shown around them.
+ */
+// eslint-disable-next-line no-control-regex
+const UNSHOWABLE = /[\u0000-\u0009\u000b-\u001f\u007f-\u009f\u200e\u200f\u2028-\u202e\u2066-\u2069]/;
+
+/**
+ * Whether the prompt can show every detail the remote stated in `prompt` whole (file comment). The
+ * remote's name and verified workspace are the app's own and are not judged here.
+ */
+export function relayStartReviewable(prompt: RelayStartPrompt): boolean {
+  const { inputs, remote: _remote, ...stated } = prompt;
+  if (inputs.length > RELAY_START_INPUTS_MAX_CHARS) return false;
+  if (inputs.split("\n").length > RELAY_START_INPUTS_MAX_LINES || UNSHOWABLE.test(inputs)) return false;
+  return Object.values(stated).every(
+    (field) => field.length <= RELAY_START_FIELD_MAX_CHARS && !field.includes("\n") && !UNSHOWABLE.test(field),
+  );
+}
 
 /** A daemon as this module calls it. */
 export interface RelayCalls {
@@ -508,13 +560,18 @@ export class CoordinatorRelayClient {
     call: string,
     request: CoordinatorRelayStartRequest,
   ): Promise<void> {
+    // The app's own deadline, fixed now: the remote's, never later than the protocol's window from receipt.
+    const deadline = relayStartDeadline(request.expiresAt, this.now());
+    // What is shown and what is admitted: one copy, taken now, never the request object again.
+    const command = structuredClone(request.command);
+    const coordinator = structuredClone(request.coordinator);
     const decided = (answer: CoordinatorRelayStartAnswer) =>
       this.answer(session, relay, call, { outcome: "ok", result: answer });
     const refused = (code: string) => decided({ decision: "refused", code });
     const check = (): string | undefined => {
       const why = this.refusal(session, relay);
       if (why) return why.code === RELAY_UNREACHABLE ? "computer-daemon-stopped" : "relay-switched-off";
-      if (request.coordinator.workspaceId.toLowerCase() !== session.remote.identity.workspaceId.toLowerCase())
+      if (coordinator.workspaceId.toLowerCase() !== session.remote.identity.workspaceId.toLowerCase())
         return "another-coordinator";
       if (!sameIdentity(request.target, session.localIdentity)) return "another-store";
       if (!session.attributes) return "attribution-unsupported";
@@ -522,8 +579,24 @@ export class CoordinatorRelayClient {
     };
     const first = check();
     if (first) return refused(first);
-    if (!(Date.parse(request.expiresAt) > this.now())) return decided({ decision: "expired" });
-    const key = relayStartKey(relay, request.coordinator.actionId);
+    if (deadline === undefined) return refused("unreadable-expiry");
+    if (!(deadline > this.now())) return decided({ decision: "expired" });
+    const prompt: RelayStartPrompt = {
+      remote: { name: session.remote.name, workspaceId: session.remote.identity.workspaceId },
+      thread: coordinator.threadId,
+      action: coordinator.actionId,
+      workflowId: command.workflowId,
+      workflowVersion: command.workflowVersion,
+      revision: command.expectedWorkflowRevision,
+      configGeneration: command.expectedConfigGeneration,
+      inputs: JSON.stringify(command.vars, null, 2),
+      ...(command.requestId !== undefined ? { requestId: command.requestId } : {}),
+      ...(command.workItemId !== undefined ? { workItemId: command.workItemId } : {}),
+      expiresAt: new Date(deadline).toISOString(),
+    };
+    // All of it can be shown, or the person is not asked and nothing is looked up or started.
+    if (!relayStartReviewable(prompt)) return refused("too-large-to-review");
+    const key = relayStartKey(relay, coordinator.actionId);
     // The same action asked again: answered with what its key already admitted, never asked twice.
     try {
       const found = await session.local.client.call(
@@ -546,28 +619,46 @@ export class CoordinatorRelayClient {
     }
     if (session.queued >= RELAY_PROMPTS_MAX) return refused("too-many-waiting");
     session.queued += 1;
-    const turn = session.queue.then(() => this.ask(session, request));
+    // Waiting its turn is bounded by the same deadline: at it, the request is answered expired, and
+    // its turn, when it comes, asks nothing.
+    const ticket = { deadline, lapsed: false };
+    const turn = session.queue.then(() => this.ask(session, prompt, ticket));
     session.queue = turn.then(
       () => undefined,
       () => undefined,
     );
+    void turn.finally(() => {
+      session.queued -= 1;
+    });
+    let lapse: ReturnType<typeof setTimeout> | undefined;
+    const lapsed = new Promise<"expired">((resolve) => {
+      lapse = setTimeout(
+        () => {
+          ticket.lapsed = true;
+          resolve("expired");
+        },
+        Math.max(0, deadline - this.now()),
+      );
+      lapse.unref?.();
+    });
     let approved: boolean | "expired";
     try {
-      approved = await turn;
+      approved = await Promise.race([turn, lapsed]);
     } finally {
-      session.queued -= 1;
+      clearTimeout(lapse);
     }
     if (approved === "expired") return decided({ decision: "expired" });
     if (!approved) return decided({ decision: "denied" });
     // Every check again, after the person answered: nothing they approved may land elsewhere or late.
     const again = check();
     if (again) return refused(again);
-    if (!(Date.parse(request.expiresAt) > this.now())) return decided({ decision: "expired" });
-    const { command } = request;
+    if (ticket.lapsed || !(deadline > this.now())) return decided({ decision: "expired" });
+    // What is admitted is what was shown.
+    if (JSON.stringify(command.vars, null, 2) !== prompt.inputs) return refused("too-large-to-review");
     try {
       const admission = await session.local.client.call(
         RUNS_ADMIT_METHOD,
-        { ...command, idempotencyKey: key, coordinator: request.coordinator },
+        { ...command, idempotencyKey: key, coordinator },
         RunsAdmitResultSchema,
       );
       decided({ decision: "started", replayed: false, admission });
@@ -582,33 +673,24 @@ export class CoordinatorRelayClient {
     }
   }
 
-  /** The prompt itself: true when approved, false when denied, `expired` when its time ran out first. */
-  private async ask(session: Session, request: CoordinatorRelayStartRequest): Promise<boolean | "expired"> {
-    const left = Date.parse(request.expiresAt) - this.now();
-    if (session.ended || !this.current(session) || left <= 0) return "expired";
+  /**
+   * The prompt itself: true when approved, false when denied, `expired` when the app's deadline came
+   * first (before its turn, or while it was open: the prompt is closed then).
+   */
+  private async ask(
+    session: Session,
+    prompt: RelayStartPrompt,
+    ticket: { deadline: number; lapsed: boolean },
+  ): Promise<boolean | "expired"> {
+    const left = ticket.deadline - this.now();
+    if (session.ended || !this.current(session) || ticket.lapsed || left <= 0) return "expired";
     const controller = new AbortController();
     session.prompts.add(controller);
     const timer = setTimeout(() => controller.abort(), left);
     timer.unref?.();
-    const { command, coordinator } = request;
     try {
-      const approved = await this.deps.confirmStart(
-        {
-          remote: { name: session.remote.name, workspaceId: session.remote.identity.workspaceId },
-          thread: coordinator.threadId,
-          action: coordinator.actionId,
-          workflowId: command.workflowId,
-          workflowVersion: command.workflowVersion,
-          revision: command.expectedWorkflowRevision,
-          configGeneration: command.expectedConfigGeneration,
-          inputs: JSON.stringify(command.vars, null, 2),
-          ...(command.requestId !== undefined ? { requestId: command.requestId } : {}),
-          ...(command.workItemId !== undefined ? { workItemId: command.workItemId } : {}),
-          expiresAt: request.expiresAt,
-        },
-        controller.signal,
-      );
-      if (controller.signal.aborted) return "expired";
+      const approved = await this.deps.confirmStart(prompt, controller.signal);
+      if (controller.signal.aborted || ticket.lapsed || !(ticket.deadline > this.now())) return "expired";
       return approved === true;
     } catch {
       return controller.signal.aborted ? "expired" : false;

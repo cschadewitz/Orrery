@@ -19,7 +19,11 @@ import type { SocketHandlers } from "../src/client/subscription.js";
 import {
   CoordinatorRelayClient,
   relayName,
+  relayStartDeadline,
   RELAY_PROMPTS_MAX,
+  RELAY_START_INPUTS_MAX_CHARS,
+  RELAY_START_INPUTS_MAX_LINES,
+  RELAY_START_WINDOW_MS,
   RELAY_REFUSED,
   RELAY_UNREACHABLE,
   type CoordinatorRelayDeps,
@@ -704,6 +708,133 @@ describe("a relayed start (#1903, part 2: the app starts it with its own key)", 
     t.relay.refresh();
     await vi.waitFor(() => expect(aborted).toBe(true));
     await new Promise((resolve) => setTimeout(resolve, 10));
+    expect(l.calls.map((c) => c.method)).not.toContain("runs.admit");
+  });
+});
+
+describe("a relayed start the person cannot see whole (#1903, review: never cut, refused)", () => {
+  it.each([
+    ["inputs longer than the prompt shows", { vars: { notes: "x".repeat(RELAY_START_INPUTS_MAX_CHARS) } }],
+    [
+      "inputs on more lines than the prompt shows",
+      { vars: Object.fromEntries(Array.from({ length: RELAY_START_INPUTS_MAX_LINES }, (_, i) => [`v${i}`, i])) },
+    ],
+    ["inputs that reorder what is shown", { vars: { branch: "main\u202e;tsil-ot-hsup" } }],
+    ["a workflow id longer than a line", { workflowId: "w".repeat(201) }],
+    ["a revision on two lines", { expectedWorkflowRevision: "rev-1\nInputs: {}" }],
+  ])("refuses %s before asking, and it never reaches admission", async (_why, change) => {
+    const r = remoteSide();
+    const l = localSide();
+    const t = await live(r, l);
+    r.push(startCall({ command: { ...COMMAND, ...change } }));
+    await vi.waitFor(() => expect(r.results()).toHaveLength(1));
+    expect(r.results()[0]!.result).toEqual({ decision: "refused", code: "too-large-to-review" });
+    expect(t.prompts).toEqual([]);
+    // Nothing looked up and nothing admitted, with any credential.
+    expect(l.calls.map((c) => c.method).filter((m) => m !== "coordinator.relay.credential")).toEqual([]);
+    expect(l.forwarded).toEqual([]);
+  });
+
+  it("asks for inputs that just fit, and shows them whole", async () => {
+    const r = remoteSide();
+    const l = localSide();
+    const t = await live(r, l);
+    const vars = { notes: "y".repeat(RELAY_START_INPUTS_MAX_CHARS - 20) };
+    r.push(startCall({ command: { ...COMMAND, vars } }));
+    await vi.waitFor(() => expect(r.results()).toHaveLength(1));
+    expect(t.prompts[0]!.inputs).toBe(JSON.stringify(vars, null, 2));
+    expect(r.results()[0]!.result).toMatchObject({ decision: "started" });
+    expect(l.calls.find((c) => c.method === "runs.admit")!.params).toMatchObject({ vars });
+  });
+});
+
+describe("the app's own deadline for a relayed start (#1903, review)", () => {
+  it("is the remote's, capped at the protocol's window from receipt; unreadable is none", () => {
+    const at = Date.parse("2026-12-12T10:00:00.000Z");
+    expect(relayStartDeadline("2026-12-12T10:01:00.000Z", at)).toBe(at + 60_000);
+    expect(relayStartDeadline("2099-01-01T00:00:00.000Z", at)).toBe(at + RELAY_START_WINDOW_MS);
+    expect(relayStartDeadline("2026-12-12T09:00:00.000Z", at)).toBe(at - 3600_000);
+    expect(relayStartDeadline("not a time", at)).toBeUndefined();
+  });
+
+  it("shows a far-future expiry as the app's own, and closes the prompt then: no start", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    const r = remoteSide();
+    const l = localSide();
+    let abortedAt: number | undefined;
+    const t = await live(r, l, {
+      // A prompt that answers Start late, whatever it is told.
+      confirm: (_p: RelayStartPrompt, signal: AbortSignal) =>
+        new Promise<boolean>((resolve) => {
+          signal.addEventListener("abort", () => (abortedAt = Date.now()));
+          setTimeout(() => resolve(true), RELAY_START_WINDOW_MS + 5_000);
+        }),
+    });
+    const receivedAt = Date.now();
+    r.push(startCall({ expiresAt: "2099-01-01T00:00:00.000Z" }));
+    await vi.waitFor(() => expect(t.prompts).toHaveLength(1));
+    const shown = Date.parse(t.prompts[0]!.expiresAt);
+    expect(shown).toBeGreaterThanOrEqual(receivedAt + RELAY_START_WINDOW_MS);
+    expect(shown).toBeLessThan(receivedAt + RELAY_START_WINDOW_MS + 1_000);
+    await vi.advanceTimersByTimeAsync(RELAY_START_WINDOW_MS + 1_000);
+    await vi.waitFor(() => expect(r.results()).toHaveLength(1));
+    expect(abortedAt).toBeDefined();
+    expect(abortedAt!).toBeLessThanOrEqual(shown + 50);
+    expect(r.results()[0]!.result).toEqual({ decision: "expired" });
+    await vi.advanceTimersByTimeAsync(10_000);
+    expect(l.calls.map((c) => c.method)).not.toContain("runs.admit");
+  });
+
+  it("never admits an approval that comes after the app's deadline, even with the remote's far ahead", async () => {
+    const r = remoteSide();
+    const l = localSide();
+    let now = Date.now();
+    const t = await live(r, l, {
+      confirm: async () => {
+        // The person approves just after the app's window: the remote's expiry is still a day away.
+        now += RELAY_START_WINDOW_MS + 1;
+        return true;
+      },
+    });
+    t.relay["deps"].now = () => now;
+    r.push(startCall({ expiresAt: new Date(now + 86_400_000).toISOString() }));
+    await vi.waitFor(() => expect(r.results()).toHaveLength(1));
+    expect(t.prompts).toHaveLength(1);
+    expect(r.results()[0]!.result).toEqual({ decision: "expired" });
+    expect(l.calls.map((c) => c.method)).not.toContain("runs.admit");
+  });
+
+  it("answers a past expiry expired without asking, and refuses a malformed one unread", async () => {
+    const r = remoteSide();
+    const l = localSide();
+    const t = await live(r, l);
+    r.push(startCall({ expiresAt: "2000-01-01T00:00:00.000Z" }));
+    r.push(startCall({ expiresAt: "tomorrow" }));
+    r.push(startCall({ expiresAt: 4102444800000 }));
+    await vi.waitFor(() => expect(r.results()).toHaveLength(3));
+    expect(r.results()[0]!.result).toEqual({ decision: "expired" });
+    for (const malformed of r.results().slice(1))
+      expect(malformed).toMatchObject({ outcome: "error", error: { code: RELAY_REFUSED } });
+    expect(t.prompts).toEqual([]);
+    expect(l.calls.map((c) => c.method)).not.toContain("runs.admit");
+  });
+
+  it("answers a request still waiting its turn expired at its deadline, and never shows it", async () => {
+    const r = remoteSide();
+    const l = localSide();
+    let release: (() => void) | undefined;
+    const t = await live(r, l, {
+      confirm: () => new Promise<boolean>((resolve) => (release = () => resolve(false))),
+    });
+    r.push(startCall());
+    await vi.waitFor(() => expect(t.prompts).toHaveLength(1));
+    r.push(startCall({ expiresAt: new Date(Date.now() + 50).toISOString() }));
+    await vi.waitFor(() => expect(r.results()).toHaveLength(1));
+    expect(r.results()[0]!.result).toEqual({ decision: "expired" });
+    release!();
+    await vi.waitFor(() => expect(r.results()).toHaveLength(2));
+    await new Promise((resolve) => setTimeout(resolve, 10));
+    expect(t.prompts).toHaveLength(1);
     expect(l.calls.map((c) => c.method)).not.toContain("runs.admit");
   });
 });

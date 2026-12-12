@@ -2075,9 +2075,10 @@ const coordinatorRelay = new CoordinatorRelayClient({
       `Configuration generation: ${prompt.configGeneration}`,
       ...(prompt.requestId ? [`Request: ${prompt.requestId}`] : []),
       ...(prompt.workItemId ? [`Work item: ${prompt.workItemId}`] : []),
-      `Inputs:\n${prompt.inputs.length > 4000 ? `${prompt.inputs.slice(0, 4000)}\n… (cut at 4000 characters)` : prompt.inputs}`,
+      // Whole: the relay refuses, before asking, a request whose inputs do not fit here (`relayStartReviewable`).
+      `Inputs:\n${prompt.inputs}`,
       "",
-      `It runs on this computer, started with this app's own credential. The request expires at ${prompt.expiresAt}.`,
+      `It runs on this computer, started with this app's own credential. This question closes at ${prompt.expiresAt}.`,
     ];
     const parent = BrowserWindow.getAllWindows()[0];
     const options = {
