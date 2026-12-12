@@ -405,6 +405,17 @@ describe.skipIf(process.platform === "win32")("release-attach.sh", () => {
     expect(f.writes()).toHaveLength(2);
   });
 
+  it("records the run on a final whose notes pass the command-line limit, through stdin", () => {
+    // 0.9.0's notes ran to ~91,000 characters: past Windows' 32,767-character command line, and this
+    // one past Linux's 131,072-byte single-argument limit too, so `jq --arg body` fails on both.
+    const notes = `Notes.\n${"- a long line of release notes\n".repeat(4_500)}\n${SERVER_RECORD}`;
+    const f = setup({ releases: [draft({ body: notes })] });
+    const result = f.attach();
+    expect(result.status, result.stderr).toBe(0);
+    expect(f.state().releases[0].body).toBe(`${notes}\n\n${f.marker()}`);
+    expect(readFileSync(new URL("../deploy/release-attach.sh", import.meta.url), "utf8")).not.toMatch(/--arg body/);
+  });
+
   it("writes nothing to a draft published between selection and the first write", () => {
     const f = setup();
     const result = f.attach({ FAKE_PUBLISH_AT_READ: "1" });

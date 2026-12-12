@@ -50,7 +50,7 @@ function model(
   return new OperatorReadModel({
     target,
     orreryVersion: "test",
-    protocol: { major: 2, minor: 84 },
+    protocol: { major: 2, minor: 85 },
     current: async () => principal,
     allowsRun,
     collections,

@@ -55,6 +55,8 @@ const OPTIONS = {
   permission: { type: "string", multiple: true },
   "jump-host-key": { type: "string", multiple: true },
   issue: { type: "boolean" },
+  /** `remote enroll|unenroll <id> --coordinator` (#1897, incubating). */
+  coordinator: { type: "boolean" },
   "runs-scope": { type: "string" },
   "expires-at": { type: "string" },
   agent: { type: "string", multiple: true },
@@ -114,6 +116,7 @@ const OPTIONS = {
   prepare: { type: "string" },
   "protected-branch": { type: "string", multiple: true },
   "opt-out-label": { type: "string" },
+  update: { type: "boolean" },
   help: { type: "boolean" },
   version: { type: "boolean" },
 } as const;

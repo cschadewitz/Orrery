@@ -1,5 +1,6 @@
 /** Typed daemon dispatch, including opt-in authenticated operator projections. */
 import { createOperatorMutationMethods, type OperatorMutationComposition } from "./operator-mutations.js";
+import { createOperatorSessionMethods } from "./operator-sessions.js";
 import { z } from "zod";
 import type { OperatorReadModel } from "./operator-read-model.js";
 import type { ContinuationAdmissionModel, ContinuationAccess } from "./continuation-admission.js";
@@ -105,6 +106,7 @@ import type { RequestSubmissionModel } from "./request-submission.js";
 import type { LiveAnswerAuthority, ExecutionResumeAuthority } from "@orrery/engine";
 import type { Maintenance } from "./maintenance.js";
 import { featureEnabled, OrreryError, type MutationActor } from "@orrery/core";
+import { coordinatorToRecord, takesCoordinatorField } from "./coordinator/admit-field.js";
 import {
   REMOTES_ENROLL_METHOD,
   MEMORY_ACCEPT_METHOD,
@@ -140,6 +142,7 @@ import {
 import type { RemotesModel } from "./delegation/remotes-model.js";
 import type { MemoryModel } from "./memory-model.js";
 import type { CoordinatorModel } from "./coordinator-model.js";
+import type { DraftInstance } from "./workflow-drafts.js";
 import type { TriggersModel } from "./triggers-model.js";
 import type { TriggersControl } from "./triggers-control.js";
 import type { IntakeModel } from "./intake-model.js";
@@ -152,7 +155,15 @@ import {
   COORDINATOR_THREADS_LIST_METHOD,
   COORDINATOR_THREADS_OPEN_METHOD,
   COORDINATOR_TOOLS_CALL_METHOD,
+  COORDINATOR_ACTIONS_DECIDE_METHOD,
+  COORDINATOR_ACTIONS_LIST_METHOD,
+  COORDINATOR_MANDATES_LIST_METHOD,
+  COORDINATOR_MANDATES_REVOKE_METHOD,
   COORDINATOR_TOOLS_LIST_METHOD,
+  CoordinatorActionsDecideParamsSchema,
+  CoordinatorActionsListParamsSchema,
+  CoordinatorMandatesListParamsSchema,
+  CoordinatorMandatesRevokeParamsSchema,
   CoordinatorCancelTurnParamsSchema,
   CoordinatorSendParamsSchema,
   CoordinatorStopParamsSchema,
@@ -372,6 +383,13 @@ export interface MethodContext {
    * `PROTOCOL_WINDOW`; a test sets it to stand a daemon one major ahead of its clients.
    */
   protocolWindow?: ProtocolWindow;
+  /**
+   * Set only by the daemon's coordinator execution path (`startDaemon`), never from a request: for a
+   * workflow draft call covered by a draft's approval (#1891), the check the draft service asks at
+   * the effect boundary, inside the draft's lock, with the caller's draft as it is then
+   * (`DraftCaller.instance`). It throws to refuse.
+   */
+  coordinatorDraftInstance?: ((draft: DraftInstance | undefined) => void) | undefined;
   /** Guard-owned current workspace authority, rechecked after reads and under the config writer lock. */
   configurationAuthority?: (write: boolean, read?: boolean, grant?: boolean) => Promise<void>;
   /** Internal authenticated mount; never a collector constructed by the method table. */
@@ -413,6 +431,11 @@ export interface MethodContext {
   /** Internal exact decision guard; never parsed from legacy RPC params. */
   operatorDecisionTarget?:
     { runId: string; requestId: string; stepRunId: string; kind: "decision" | "live" } | undefined;
+  /**
+   * Internal (#1887): the route a live control came by, set only by `operator.controlSession`
+   * before it calls the guarded `runs.controlSession`; never parsed from RPC params.
+   */
+  liveControlRoute?: "operator" | "coordinator" | undefined;
   admissionExecution?:
     ((invocation: MethodContext, runId: string) => Promise<RunsGetResult["admissionExecution"]>) | undefined;
   continuationAdmissions?: ContinuationAdmissionModel | undefined;
@@ -633,13 +656,22 @@ export const hello: Method<HelloParams, HelloResult> = {
         ...(ctx.workflowInputs ? ["workflows.validateInputs" as const] : []),
       ],
       methods: Object.keys(methodsFor(ctx)),
-      ...(ctx.control && ctx.admissionRetries && ctx.admissionAuthorities ? { admitFields: [...ADMIT_FIELDS] } : {}),
+      ...(ctx.control && ctx.admissionRetries && ctx.admissionAuthorities ? { admitFields: admitFields() } : {}),
     };
   },
 };
 
 /** The optional `runs.admit` fields this daemon takes (`hello.admitFields`). */
 export const ADMIT_FIELDS = ["origin", "gitRef", "sensitiveVars", "protectedValues", "expectedGitRefObject"] as const;
+
+/**
+ * What `hello.admitFields` lists: `ADMIT_FIELDS`, and `coordinator` (2.87, #1893) while the
+ * incubating `coordinator` flag is on. The coordinator's gateway asks the same list before it sends
+ * the field, so a daemon never receives a field it does not take.
+ */
+export function admitFields(): string[] {
+  return [...ADMIT_FIELDS, ...(takesCoordinatorField() ? ["coordinator"] : [])];
+}
 
 /** `runs.list`: the run list, newest first. */
 export const runsList: Method<Parameters<ReadModel["runsList"]>[0], RunsListResult> = {
@@ -891,7 +923,7 @@ export const runsLiveSession: Method<RunsLiveSessionParams, RunsLiveSessionResul
 /** `runs.controlSession` (#1144): one live control on a running step's session. */
 export const runsControlSession: Method<RunsControlSessionParams, RunsControlSessionResult> = {
   params: RunsControlSessionParamsSchema,
-  handle: (params, ctx) => control(ctx).controlSession(params, ctx.mutationActor),
+  handle: (params, ctx) => control(ctx).controlSession(params, ctx.mutationActor, ctx.liveControlRoute),
 };
 
 /** `runs.recovery` (#357): how this run could be recovered. Read-only. */
@@ -1285,6 +1317,16 @@ export function methodsFor(ctx: MethodContext): MethodTable {
       handle: (p: z.infer<typeof CoordinatorToolsListParamsSchema>, call) =>
         coordinator.toolsList(p, call.mutationActor),
     };
+    table[COORDINATOR_ACTIONS_LIST_METHOD] = {
+      params: CoordinatorActionsListParamsSchema,
+      handle: (p: z.infer<typeof CoordinatorActionsListParamsSchema>, call) =>
+        coordinator.actionsList(p, call.mutationActor),
+    };
+    table[COORDINATOR_MANDATES_LIST_METHOD] = {
+      params: CoordinatorMandatesListParamsSchema,
+      handle: (p: z.infer<typeof CoordinatorMandatesListParamsSchema>, call) =>
+        coordinator.mandatesList(p, call.mutationActor),
+    };
     if (ctx.control) {
       table[COORDINATOR_THREADS_OPEN_METHOD] = {
         params: CoordinatorThreadsOpenParamsSchema,
@@ -1313,6 +1355,16 @@ export function methodsFor(ctx: MethodContext): MethodTable {
         params: CoordinatorToolsCallParamsSchema,
         handle: (p: z.infer<typeof CoordinatorToolsCallParamsSchema>, call) =>
           coordinator.toolsCall(p, call.mutationActor),
+      };
+      table[COORDINATOR_ACTIONS_DECIDE_METHOD] = {
+        params: CoordinatorActionsDecideParamsSchema,
+        handle: (p: z.infer<typeof CoordinatorActionsDecideParamsSchema>, call) =>
+          coordinator.actionsDecide(p, call.mutationActor),
+      };
+      table[COORDINATOR_MANDATES_REVOKE_METHOD] = {
+        params: CoordinatorMandatesRevokeParamsSchema,
+        handle: (p: z.infer<typeof CoordinatorMandatesRevokeParamsSchema>, call) =>
+          coordinator.mandatesRevoke(p, call.mutationActor),
       };
     }
   }
@@ -1419,7 +1471,10 @@ export function methodsFor(ctx: MethodContext): MethodTable {
     table["runs.admit"] = {
       params: RunsAdmitParamsSchema,
       handle: async (params, invocation) => {
-        const { idempotencyKey, expectedScope, ...command } = params;
+        const { idempotencyKey, expectedScope, coordinator: stated, ...rest } = params;
+        // A record of the coordinator the admission came through (#1893), never authority.
+        const coordinator = coordinatorToRecord(stated, invocation.mutationActor, ctx.identity?.workspaceId);
+        const command = { ...rest, ...(coordinator ? { coordinator } : {}) };
         const authority = await authorities(invocation);
         await checkAdmissionScope(expectedScope, authority);
         return model.admit(command, idempotencyKey === undefined ? {} : { idempotencyKey }, await authority.direct());
@@ -1531,5 +1586,6 @@ export function methodsFor(ctx: MethodContext): MethodTable {
     }
   }
   Object.assign(table, createOperatorMutationMethods(ctx));
+  Object.assign(table, createOperatorSessionMethods(ctx));
   return ctx.maintenance ? ctx.maintenance.wrap(table) : table;
 }

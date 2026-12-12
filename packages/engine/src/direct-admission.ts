@@ -2,7 +2,7 @@
 import { AsyncLocalStorage } from "node:async_hooks";
 import { randomUUID } from "node:crypto";
 import { z } from "zod";
-import { OrreryError, OrreryEventSchema, RunOriginSchema } from "@orrery/core";
+import { OrreryError, OrreryEventSchema, RunCoordinatorSchema, RunOriginSchema } from "@orrery/core";
 import type { MutationActor } from "@orrery/core";
 import type {
   DirectAdmissionAuthority,
@@ -20,8 +20,9 @@ import { GIT_OBJECT, GIT_REF, gitRefMoved, isGitRefMoved } from "./workspace/pro
 import type { BoundLaunchOptions, CapturedLaunch, LaunchSelection } from "./configuration-generation.js";
 import { canonicalJson, type RegisteredRetryClaims } from "./admission-retry.js";
 import {
-  publishAdmissionExecutionPolicy,
+  completeAdmissionExecutionPolicy,
   requireAdmissionExecutionPolicy,
+  reserveAdmissionExecutionPolicy,
   type AdmissionExecutionBinding,
 } from "./admission-execution.js";
 
@@ -35,6 +36,8 @@ export const DirectAdmissionCommandSchema = z
     requestId: z.string().min(1).optional(),
     workItemId: z.string().min(1).optional(),
     origin: RunOriginSchema.optional(),
+    /** The coordinator thread and action the run is admitted through (#1893): a record, never authority. */
+    coordinator: RunCoordinatorSchema.optional(),
     /** A named git ref the run works from (#883): checked before admission, fetched at creation. */
     gitRef: z.string().min(1).max(200).optional(),
     /**
@@ -271,6 +274,7 @@ export class DirectAdmissionService {
       ...(command.requestId ? { requestId: command.requestId } : {}),
       ...(command.workItemId ? { workItemId: command.workItemId } : {}),
       ...(command.origin ? { origin: command.origin } : {}),
+      ...(command.coordinator ? { coordinator: command.coordinator } : {}),
       ...(command.gitRef !== undefined ? { gitRef: command.gitRef } : {}),
       ...(gitRefObject !== undefined ? { gitRefObject } : {}),
       ...(allowedGitRef !== undefined ? { allowedGitRef } : {}),
@@ -283,7 +287,13 @@ export class DirectAdmissionService {
     try {
       const material = await this.material(binding, command);
       await context.reauthorize();
-      if (await this.findRun(binding, material)) return await this.accept(binding, context, material);
+      if (await this.findRun(binding, material)) {
+        // Created, possibly interrupted before its policy was published (#2151): finish the
+        // publish this admission reserved before creating the run, or verify the published one.
+        await context.reauthorize();
+        await completeAdmissionExecutionPolicy(this.options.orchestrator.stores, this.policyBinding(binding, material));
+        return await this.accept(binding, context, material);
+      }
       const refused = await this.refused(binding);
       if (refused) return refused;
       // A private run record without run.created may have provisioned external workspace state.
@@ -329,6 +339,7 @@ export class DirectAdmissionService {
       root.requestId !== material.command.requestId ||
       root.workItemId !== material.command.workItemId ||
       canonicalJson(root.origin ?? null) !== canonicalJson(material.command.origin ?? null) ||
+      canonicalJson(root.coordinator ?? null) !== canonicalJson(material.command.coordinator ?? null) ||
       root.workspace.rootProvisioning?.ref !== material.command.gitRef ||
       root.workspace.rootProvisioning?.refObject !== material.gitRefObject
     )
@@ -353,6 +364,9 @@ export class DirectAdmissionService {
         (command.gitRef === undefined || reserved.gitRefObject !== command.expectedGitRefObject)
       )
         throw gitRefMoved(command.gitRef ?? "", "it does not name the object the admission expected");
+      // The policy's first phase, before the run exists (#2151): an interruption between the
+      // run's creation and its policy leaves a publish reconciling may finish, not a stranded run.
+      await reserveAdmissionExecutionPolicy(this.options.orchestrator.stores, this.policyBinding(binding, reserved));
       // Creation is bound to the reserved material, including the pinned ref object.
       const runId = await launch.startRun({
         ...this.launchOptions(command, reserved.actor, reserved.gitRefObject, reserved.gitRefAllowance),
@@ -364,7 +378,7 @@ export class DirectAdmissionService {
       const material = await this.material(binding, command);
       if (material.gitRefObject !== reserved.gitRefObject) throw unavailable();
       await context.reauthorize();
-      await publishAdmissionExecutionPolicy(this.options.orchestrator.stores, this.policyBinding(binding, material));
+      await completeAdmissionExecutionPolicy(this.options.orchestrator.stores, this.policyBinding(binding, material));
       return await this.accept(binding, context, material);
     } catch (error) {
       if (isGitRefMoved(error)) {
@@ -476,6 +490,7 @@ export class DirectAdmissionService {
       ...(material.command.requestId ? { requestId: material.command.requestId } : {}),
       ...(material.command.workItemId ? { workItemId: material.command.workItemId } : {}),
       ...(material.command.origin ? { origin: material.command.origin } : {}),
+      ...(material.command.coordinator ? { coordinator: material.command.coordinator } : {}),
       ...(material.command.gitRef !== undefined ? { gitRef: material.command.gitRef } : {}),
       ...(material.gitRefObject !== undefined ? { gitRefObject: material.gitRefObject } : {}),
     };

@@ -44,6 +44,7 @@ import {
   type NodeExecutorRegistry,
   type StepContext,
 } from "../executors/types.js";
+import type { FeedbackVerifyIsolation } from "./verify-inputs.js";
 
 /** The shipped workflow's id. */
 export const ADDRESS_FEEDBACK_WORKFLOW = "address-feedback";
@@ -53,6 +54,8 @@ export const FEEDBACK_VAR = "feedback";
 export const FEEDBACK_OUTCOME_KIND = "feedback-outcome";
 /** The artifact kind of each verify command's result (`command.kind` of the verify steps). */
 export const FEEDBACK_VERIFY_KIND = "feedback-verify";
+/** The artifact kind of each prepare command's result (never a verify receipt). */
+export const FEEDBACK_PREPARE_KIND = "feedback-prepare";
 /** The workflow node that runs the binding's verify vectors; only its receipts count. */
 export const FEEDBACK_VERIFY_NODE = "verify";
 /** The receipt name of the binding's verify vector at `index` (from 0), as the verify step records it. */
@@ -143,6 +146,12 @@ export interface AddressFeedbackSource {
    * current configuration (`checkFeedbackProfile`, #449); undefined when it cannot be verified.
    */
   currentProfileDigest(binding: FeedbackBinding): Promise<string | undefined>;
+  /**
+   * What this host offers to bind verify inputs (`systemFeedbackVerifyIsolation`, #2150). With
+   * it, verify runs on read-only bound inputs and its receipts say `input-bound`; without it they
+   * are `provisional`, as before.
+   */
+  verifyIsolation?: FeedbackVerifyIsolation | undefined;
 }
 
 /** The answer the agent writes, as its deliverable's front matter. */
@@ -191,7 +200,7 @@ const refuse = (code: OrreryErrorCode, message: string) => new OrreryError(code,
  * The binding and batch a run was admitted for, when the run may address feedback at all.
  * Re-read at every node: nothing is carried in working vars between them.
  */
-async function admitted(ctx: StepContext, source: AddressFeedbackSource | undefined) {
+export async function admittedFeedbackRun(ctx: StepContext, source: AddressFeedbackSource | undefined) {
   if (!source) throw refuse("NOT_SUPPORTED", "feedback triggers are off on this daemon");
   // The creation event as admitted, from the private record: the public log keeps no credential.
   const [first] = await ctx.stores.events.readRange(ctx.run.id, { limit: 1 });
@@ -289,7 +298,11 @@ function verifyReceipts(ctx: StepContext, binding: FeedbackBinding): FeedbackRep
   if (steps.length === 0) return [];
   const [step] = steps;
   if (steps.length > 1 || step!.reusedFrom !== undefined) throw invalid();
-  const ids = step!.result?.artifactIds ?? [];
+  // Its receipts are its `feedback-verify` artifacts; the step also records the setup it ran
+  // (prepare, in its verify checkout), which is never a receipt.
+  const ids = (step!.result?.artifactIds ?? []).filter(
+    (id) => ctx.run.state.artifacts[id]?.kind !== FEEDBACK_PREPARE_KIND,
+  );
   // A completed verify step ran at least the first vector, and at most every one, once each.
   if (ids.length === 0 || ids.length > binding.verify.length || new Set(ids).size !== ids.length) throw invalid();
   const receipts = ids.map((id, index) => {
@@ -313,7 +326,7 @@ function verifyReceipts(ctx: StepContext, binding: FeedbackBinding): FeedbackRep
   return receipts;
 }
 
-const refused = (error: unknown) =>
+export const refusedFeedbackStep = (error: unknown) =>
   failed(
     error instanceof OrreryError ? error.code : error instanceof z.ZodError ? "RUN_STATE" : "INTERNAL",
     error instanceof z.ZodError
@@ -339,7 +352,7 @@ export function feedbackLoadExecutor(source: AddressFeedbackSource | undefined):
     type: "custom:feedback-load",
     async execute(ctx) {
       try {
-        const { batch, items } = await admitted(ctx, source);
+        const { batch, items } = await admittedFeedbackRun(ctx, source);
         // Protect every text before anything that carries it is written: the public log and
         // views redact it, the run reads it exactly.
         const texts = items.map((item) => item.payload.body).filter((body) => body.length > 0);
@@ -368,7 +381,7 @@ export function feedbackLoadExecutor(source: AddressFeedbackSource | undefined):
         });
         return completed({ data: { items: items.length } });
       } catch (error) {
-        return refused(error);
+        return refusedFeedbackStep(error);
       }
     },
   };
@@ -380,7 +393,7 @@ export function feedbackReportExecutor(source: AddressFeedbackSource | undefined
     type: "custom:feedback-report",
     async execute(ctx) {
       try {
-        const { binding, batch, items, launch } = await admitted(ctx, source);
+        const { binding, batch, items, launch } = await admittedFeedbackRun(ctx, source);
         const [answer] = await ctx.resolveInputs([{ kind: FEEDBACK_OUTCOME_KIND, required: true }]);
         if (answer!.producedBy.runId !== ctx.run.id)
           return failed("ARTIFACT_INVALID", "the outcome was not written by this run", {}, false, "none");
@@ -439,7 +452,7 @@ export function feedbackReportExecutor(source: AddressFeedbackSource | undefined
           data: { items: report.items.length, verifyPassed: report.verifyPassed },
         });
       } catch (error) {
-        return refused(error);
+        return refusedFeedbackStep(error);
       }
     },
   };
