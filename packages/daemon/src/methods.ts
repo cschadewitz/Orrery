@@ -162,6 +162,7 @@ import {
 } from "@orrery/protocol";
 import { uiCatalogMethods } from "./ui/catalog-methods.js";
 import { uiViewMethods } from "./ui/view-methods.js";
+import { uiFeedbackMethods } from "./ui/feedback.js";
 import type { UiViewService } from "./ui/view-service.js";
 import { uiDataMethods, type UiDataMethodsOptions } from "./ui/data/method.js";
 import {
@@ -1216,6 +1217,8 @@ export function methodsFor(ctx: MethodContext): MethodTable {
   if (ctx.reads && featureEnabled("agent-ui")) Object.assign(table, uiCatalogMethods());
   // A person's own views (#1967, 2.141): only where a view service was constructed.
   if (ctx.ui) Object.assign(table, uiViewMethods(ctx.ui));
+  // A person's comments on their own views (#1972, 2.143): the same service, the same journal.
+  if (ctx.ui) Object.assign(table, uiFeedbackMethods(ctx.ui));
   // `ui.data.query` (#1968, 2.142): a read, so a `--read-only` daemon answers it. Every binding
   // is read through this table again as the caller, never from a model here.
   if (ctx.reads && ctx.uiData && featureEnabled("agent-ui")) Object.assign(table, uiDataMethods(ctx.uiData));

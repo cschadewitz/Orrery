@@ -475,7 +475,10 @@ describe("an owner's views", () => {
       ["ui.views.rename", (id) => ({ viewId: id, title: "Mine now" })],
       ["ui.views.delete", (id) => ({ viewId: id })],
     ];
-    expect(decisions.map(([method]) => method)).toEqual([...UI_MANAGE_METHODS]);
+    // Every decision about a view; a person's comments are tested with the feedback methods.
+    expect(decisions.map(([method]) => method)).toEqual(
+      UI_MANAGE_METHODS.filter((method) => method.startsWith("ui.views.")),
+    );
     for (const [method, params] of decisions)
       for (const id of [viewId, own, never]) {
         const from = audit.records.length;

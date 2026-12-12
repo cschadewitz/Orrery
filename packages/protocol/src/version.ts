@@ -543,8 +543,17 @@ export type ProtocolVersion = z.infer<typeof ProtocolVersionSchema>;
  * and propose (`ui.read`, `ui.propose`) is refused the method. The answer's
  * shapes were declared in 2.140 (agent-ui-data.ts). New error code `UI_RATE_LIMITED`, a
  * retryable refusal past 60 calls a minute a principal. A 2.141 client never calls the method.
+ *
+ * 2.143 (#1972) adds a person's comments on a view: `ui.feedback.list` under `ui.read`, and
+ * `ui.feedback.add` and `ui.feedback.resolve` under `ui.manage`, the person's own grant, so a
+ * proposer reads comments and writes or resolves none. A comment is anchored to the
+ * revision it was written on and optionally to one of its components by node id. Optional
+ * `addresses` on `ui.views.save` (the open comments a new revision addresses) and on a revision
+ * in `ui.views.get`, and optional `openFeedback` on a view summary. New refusal reasons
+ * `feedback-missing` and `node-missing` under the existing code `UI_VIEW_INVALID`. A 2.142 client
+ * calls none of the methods and strips the fields.
  */
-export const PROTOCOL_VERSION: ProtocolVersion = { major: 2, minor: 142 };
+export const PROTOCOL_VERSION: ProtocolVersion = { major: 2, minor: 143 };
 
 /**
  * The previous major this build still speaks, as its last minor, or `undefined` when there is

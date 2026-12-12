@@ -71,9 +71,9 @@ export const PERMISSIONS = [
    */
   "coordinator.use",
   /**
-   * Agent-designed UI reads (#1965, #1967; incubating flag `agent-ui`): the catalog, the
-   * validator, and the caller's own views with `ui.changed`. A view's data is never read under
-   * this grant. Never in the bounded client preset.
+   * Agent-designed UI reads (#1965, #1967, #1972; incubating flag `agent-ui`): the catalog, the
+   * validator, and the caller's own views with `ui.changed` and the comments on them. A view's
+   * data is never read under this grant. Never in the bounded client preset.
    */
   "ui.read",
   /**
@@ -84,8 +84,9 @@ export const PERMISSIONS = [
    */
   "ui.propose",
   /**
-   * Agent-designed UI decisions (#1967): activate, pin, unpin, rename, delete. The person's own
-   * authority over their views; a save is recorded as a person's only on a call that holds it.
+   * Agent-designed UI decisions (#1967, #1972): activate, pin, unpin, rename, delete, comment and
+   * resolve a comment. The person's own authority over their views; a save or a comment is
+   * recorded as a person's only on a call that holds it.
    * Never given to a proposer, and never in the bounded client preset.
    */
   "ui.manage",
