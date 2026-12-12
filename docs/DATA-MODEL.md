@@ -111,6 +111,34 @@ The coordinator's host session (#1881) keeps one empty working directory per thr
 store format reads it. Which earlier agent session a thread resumes is held in memory only: after
 a restart a fresh session is primed from the journal.
 
+## View and journal (`model/ui-view.ts`)
+
+Incubating behind the `agent-ui` flag (#1963); the design is
+[ADR 0016](adr/0016-agent-designed-ui.md). A `UiView` (`view_…`) is a screen somebody asked for,
+kept as data: `owner` (the principal whose credential saved it; another principal's view answers
+as one that does not exist), `title`, `status` (`draft` until its owner keeps it, then `kept`),
+`pinned`, `currentRevision` (what the owner sees; only their own call moves it),
+`latestRevision`, `revisions` and `feedback`. A revision has a `number` from 1, the `spec` as
+canonical JSON text with its `digest` (`sha256:…`), the `author` the daemon recorded from the
+call it verified (`{kind: person, principal, credentialId?}` for a call with the owner's
+authority, `{kind: agent, principal, credentialId?, via?}` for one that may only propose, or
+`{kind: system}`; never a claim from the request), `at` and an optional `note`. Core treats the spec as opaque sealed JSON
+(`ui-view/spec.ts`): its schema is `@orrery/protocol`'s view spec, which the daemon validates
+before every append and again on read.
+
+The journal (`vev_…`, gap-free `seq` from 0) holds `view.created` (with revision 1),
+`view.revised`, `view.activated`, `view.kept`, `view.pinned`, `view.unpinned`, `view.renamed`,
+`view.feedback.added`, `view.feedback.resolved` and `view.deleted`; `reduceUiView`
+(`ui-view/reduce.ts`) folds it into the view and refuses an event that does not apply. Stored
+as `ui-views/<viewId>.jsonl` on every backend, sequenced on disk like a plan's journal. The
+directory is new, so no store format or epoch changes, and nothing creates it until the first
+view is saved with the flag on. Two rewrites replace events with content-free `view.redacted`
+ones at the same `seq`: a purge after a delete (title, specs, notes and comments) and a
+compaction of the revisions the quota dropped. The daemon's view service
+(`packages/daemon/src/ui/view-service.ts`) is the journal's one writer and holds the per-owner
+bounds: 100 views, 20 drafts, and a draft removed 14 days after it last changed. A view holds
+50 revisions.
+
 ## Artifact (`model/artifact.ts`)
 
 | field | meaning |

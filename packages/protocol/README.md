@@ -5,7 +5,7 @@ both ends validate at the boundary and the TypeScript types fall out of them. It
 `@orrery/core` for the domain types and on nothing else — a client that depends only on this
 package cannot reach the engine, the stores or the transports (ADR 0008).
 
-Everything below is exported from the package root. Current main speaks protocol **2.140**
+Everything below is exported from the package root. Current main speaks protocol **2.141**
 (`PROTOCOL_VERSION` in [`version.ts`](src/version.ts), which also holds the history of every
 minor), store epoch `operator-journals-v4`.
 Protocol 2.0 requires coordinated client/daemon upgrade: old closed capability/event
@@ -45,7 +45,7 @@ current handshake version. See [release history](../../CHANGELOG.md).
 | 2.79–2.82 | reserved for the feedback-triggers workstream, which may land after 2.83 |
 | 2.83 | the coordinator, behind the `coordinator` flag: the `coordinator.threads.*`, `coordinator.send`, `coordinator.cancelTurn`, `coordinator.stop` and `coordinator.tools.*` methods under `coordinator.use`, and the `coordinator.changed` and `coordinator.update` notifications (#1880) |
 | 2.84 | the coordinator's operator reads, behind the `coordinator` flag: a `status` filter on the `operator.page` runs collection, inputs across every visible run, the `agents`, `plans`, `planItems` and `schedule` collections with their `planId` and `itemId` filters and `OperatorRow` fields, and the `list_daemons`, `get_workflow_draft` and `get_dry_run_report` tools over existing methods (#1882) |
-| 2.140 | agent-designed UI, behind the `agent-ui` flag, numbered in its own block (2.140–2.149, #1963): view spec v1 with its component and data-source catalogs, `ui.catalog`, `ui.views.validate` and the permission `ui.read` (2.140, #1965) |
+| 2.140 | agent-designed UI, behind the `agent-ui` flag, numbered in its own block (2.140–2.149, #1963): view spec v1 with its component and data-source catalogs, `ui.catalog`, `ui.views.validate` and the permission `ui.read` (2.140, #1965); a person's own views, `ui.views.list`, `get`, `save`, `activate`, `pin`, `unpin`, `rename` and `delete`, the notification `ui.changed` and the permissions `ui.propose` and `ui.manage` (2.141, #1967) |
 
 **A minor is not always an order.** 2.83 was numbered while 2.78–2.82 were held for another
 workstream, so a daemon at 2.83 does not by that alone have what those minors add (2.78 landed after it; ask `hello.admitFields` or `hello.methods`). The 2.30–2.41 block was numbered on a branch held apart
@@ -357,6 +357,9 @@ The conditions use these words:
 | `coordinator.threads.list`, `coordinator.threads.get`, `coordinator.tools.list` | `coordinator.use` | a coordinator source, which `orrery serve` builds only with flag `coordinator` |
 | `coordinator.threads.open`, `coordinator.threads.close`, `coordinator.send`, `coordinator.cancelTurn`, `coordinator.stop`, `coordinator.tools.call` | `coordinator.use` | writable, a coordinator source (flag `coordinator`) |
 | `ui.catalog`, `ui.views.validate` | `ui.read` | store, flag `agent-ui` |
+| `ui.views.list`, `ui.views.get` | `ui.read` | store, token, flag `agent-ui` |
+| `ui.views.save` | `ui.propose` | writable, store, token, flag `agent-ui` |
+| `ui.views.activate`, `ui.views.pin`, `ui.views.unpin`, `ui.views.rename`, `ui.views.delete` | `ui.manage` | writable, store, token, flag `agent-ui` |
 | `operator.discover` | any authenticated principal | operator, or a host-resource source alone |
 | `operator.page` | any authenticated principal; each collection checks its own grant | operator |
 | `operator.config` | `config.read` | operator, a configuration status source |
@@ -456,7 +459,7 @@ compatibility window is open. `PREVIOUS_PROTOCOL` is `undefined` for 2.x, so tod
 current major is served; 3.0 is the first major meant to ship with a window
 ([Updating](../../docs/UPDATING.md#protocol-compatibility-window)). Otherwise the daemon
 refuses with `NOT_SUPPORTED`, a message such as `client speaks protocol 1.10, daemon speaks
-2.140`, and `details: { client, fallback?, daemon, previous? }`, each `{ major, minor }`. It
+2.141`, and `details: { client, fallback?, daemon, previous? }`, each `{ major, minor }`. It
 never answers `PROTOCOL_VERSION`, which is a client-side code (see [Transport](#transport)).
 
 **`methods` is the check that matters, not `capabilities`.** `orrery serve --read-only` leaves
@@ -934,7 +937,7 @@ result: { stopped }
 ```
 
 `runId` absent means every authorized run in the store. `methods` absent or empty
-means all fourteen notification methods, subject to current per-notification authority.
+means all fifteen notification methods, subject to current per-notification authority.
 `since` is a resume cursor and **requires `runId`** — see below. `stopped: false` means the
 id was not live; unsubscribing twice is not an error, and closing the socket ends every
 subscription on it.
@@ -943,20 +946,22 @@ Over `/rpc` these answer `NOT_SUPPORTED` — there is nowhere to push to. When t
 subscription source is installed, they join the method table; authenticated discovery
 and each call still apply current authority. The coarse capability is `runs.subscribe`.
 
-### The fourteen notifications
+### The fifteen notifications
 
 Six are derived from a run log. Each carries `subscriptionId` (one connection may hold several),
 `runId`, `seq` — the sequence number, within that run, of the event behind it, and therefore
 **the cursor** — and `at`, the event's own timestamp rather than the moment the frame was
 sent. The seventh run-scoped method, `input.invalidated`, is ephemeral: it carries
 `runId` but no `seq`, is never replayed and never advances a run cursor. The other
-seven are not about a run and carry no `runId`: `agent.changed`,
+eight are not about a run and carry no `runId`: `agent.changed`,
 `workflows.changed` and `config.changed` are about the process and about the workspace's
 files and have no cursor at all, `plan.changed` is about a plan and carries the *plan
 journal's* sequence number, which is not something `subscribe({ since })` takes, and
-`memory.changed` is about project memory and is sent only with that feature on, and
+`memory.changed` is about project memory and is sent only with that feature on,
 `coordinator.changed` and `coordinator.update` are about the caller's own coordinator threads
-and are sent only with the coordinator on. Each has its own section below.
+and are sent only with the coordinator on, and `ui.changed` is about one of the subscriber's
+own agent-designed views and is likewise sent only with that feature on. Each has its own
+section below.
 
 - **`run.changed`** — `status`, the `run.*` `event`, and `outcome?` / `reason?` / `error?`.
 - **`step.changed`** — `stepRunId`, `status`, `event`, plus `nodeId`/`nodeType`/`attempt` on
@@ -1148,6 +1153,20 @@ pages newest first by `cursor` and answers `nextCursor` while more threads match
 session's own tool credential; the stub refuses every call. `coordinator.update` streams a running
 turn's output, coalesced like `agent.update`, and is never replayed: once said, it is in the
 journal. Agent text is data: render it inert. An older client drops both as methods it does not
+
+### `ui.changed` — one of your views changed
+
+```ts
+params: { subscriptionId; viewId; seq; at }
+```
+
+Added in **2.141** (#1967), behind the incubating `agent-ui` flag: only a daemon with the flag
+on sends it, only on store-wide subscriptions, and only to a subscriber holding `ui.read` who
+owns the view. A change to another principal's view is not told to them at all. It names the
+view and the last sequence number of its journal (`seq` on the view's summary in
+`ui.views.list`), and carries no title, spec or note. `seq` is not a resume cursor and there is
+no replay: a client re-reads `ui.views.list`, where a deleted view is simply absent. Like
+`plan.changed` it hears this process's writes. A 2.140 client drops it as a method it does not
 know.
 
 ## The control methods
@@ -1923,6 +1942,68 @@ result: { valid: true; spec; warnings; asOf } | { valid: false; issues; asOf }
 Added in **2.140** (#1965), under `ui.read`. Runs the validator a save runs and writes
 nothing. An invalid spec is an answer, not an error: `issues` holds up to 50,
 and `warnings` is advice (sentence case, no emoji) that refuses nothing.
+
+### `ui.views.*` — a person's own views
+
+Added in **2.141** (#1967). A view is a spec somebody saved, kept by the daemon with its
+revisions. It belongs to the principal whose credential saved it: no params name an owner, and
+a view that is another principal's answers exactly as one that does not exist, on every
+method. Present only on a token daemon, where a caller is a principal.
+
+```ts
+// ui.read
+"ui.views.list"     params: { status?; pinned? }           result: { views: UiViewSummary[]; quotas; asOf }
+"ui.views.get"      params: { viewId; revision? }          result: { view; revision: { number; digest; author; at; note?; spec; issues? }; history; asOf }
+// ui.propose; absent on --read-only
+"ui.views.save"     params: { viewId?; expectedRevision?; spec; note? }
+                    result: { view; revision; created; warnings; asOf }
+// ui.manage; absent on --read-only
+"ui.views.activate" params: { viewId; revision }           result: { view; asOf }
+"ui.views.pin"      params: { viewId }                     result: { view; asOf }
+"ui.views.unpin"    params: { viewId }                     result: { view; asOf }
+"ui.views.rename"   params: { viewId; title }              result: { view; asOf }
+"ui.views.delete"   params: { viewId }                     result: { viewId; purged; remains; asOf }
+
+UiViewSummary: { id; title; status: "draft" | "kept"; pinned; currentRevision; latestRevision;
+                 latest: { author; at }; seq; createdAt; updatedAt; expiresAt? }
+```
+
+- **A view is a `draft` until its owner keeps it**, by activating a revision or pinning. A
+  draft nobody kept is removed 14 days after it last changed; `expiresAt` says when.
+- **`save` never changes what the person sees.** Without `viewId` it creates a draft whose
+  first revision is current, titled by the spec's `title`. With `viewId` and
+  `expectedRevision` (the view's latest, as the writer read it) it appends a revision, which
+  waits as `latestRevision` until the person calls `activate`. The spec is validated by
+  `validateUiSpec` first.
+- **Proposing and keeping are different grants** (`UI_METHOD_GRANTS`; ADR 0016, "Authority").
+  `ui.propose` reaches `save` and nothing else that writes. The five decisions need
+  `ui.manage`. A credential issued with `ui.read` and `ui.propose` (an outside agent's, for the
+  person's own principal) can add drafts and revisions to that person's views, and the guard
+  answers `AUTH_FORBIDDEN` for every decision it tries, on any view id.
+- **The author is recorded by the daemon from the call it verified**:
+  `{ kind: "person", principal, credentialId }` when the credential holds `ui.manage` and the
+  call came over HTTP or a socket, and `{ kind: "agent", principal, credentialId }` for every
+  other save. `credentialId` is the public id of the credential the call was authenticated
+  with. No params name an author, a surface or a route, and the strict params refuse a key
+  that tries. Either way the revision does not become current by itself.
+- **`get` answers the current revision's spec**, or the one `revision` names, with every
+  revision the view still holds in `history` (no specs). The spec is validated again on the
+  way out: `issues` is present when this daemon's validator no longer accepts it.
+- **`delete` empties the view's journal** of its title, specs and notes, and says where copies
+  may remain (`backups`, `exported-copies`).
+- **Bounds** (`UI_VIEW_QUOTAS`): 100 views and 20 drafts an owner, 50 revisions a view (past
+  it the oldest that is neither current nor latest is dropped).
+
+A refusal is the error `UI_VIEW_INVALID` with `details.reason` (`UI_VIEW_REFUSALS`):
+
+| `reason` | When | Also in `details` |
+| --- | --- | --- |
+| `missing` | no such view for this caller: another principal's, a deleted one, an id never used | `viewId` |
+| `spec` | the spec does not validate; nothing was written | `issues` |
+| `revision-stale` | `expectedRevision` is not the view's latest | `viewId`, `latestRevision`, `currentRevision` |
+| `revision-missing` | the view holds no such revision | `viewId`, `revision` |
+| `quota` | the owner already holds 100 views or 20 drafts | `quota` (`views` or `drafts`), `limit` |
+| `unchanged` | the call would change nothing | `viewId` |
 
 ## Remaining capability and acceptance work
 

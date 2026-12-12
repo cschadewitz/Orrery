@@ -35,6 +35,7 @@ import {
   MEMORY_CHANGED,
   COORDINATOR_CHANGED,
   COORDINATOR_UPDATE,
+  UI_CHANGED,
   RUN_CHANGED,
   STEP_CHANGED,
   WORKFLOWS_CHANGED,
@@ -951,6 +952,10 @@ export class Authorizer {
       case COORDINATOR_CHANGED:
       case COORDINATOR_UPDATE:
         return holds(principal, "coordinator.use");
+      // Names a view and carries no content. Whose views reach this subscriber is decided
+      // before this, by who owns them (`UiViewService.changesFor`, #1967).
+      case UI_CHANGED:
+        return holds(principal, "ui.read");
       default:
         return false;
     }

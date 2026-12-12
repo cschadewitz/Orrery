@@ -74,6 +74,8 @@ function everyAnsweredMethod(): string[] {
     remotes: present,
     memory: present,
     coordinator: present,
+    // A view service that may write: `uiViewMethods` asks it before it mounts the writes.
+    ui: { writable: true } as never,
   };
   // Every experimental method too (`remotes.tailnetBinding` is listed only with `tailnet-hosts`),
   // and every incubating one (`ui.catalog` and `ui.views.validate` only with `agent-ui`, #1965).

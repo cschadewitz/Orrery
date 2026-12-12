@@ -31,7 +31,7 @@ import {
   operatorPlanCollections,
   type OperatorPlanSource,
 } from "./operator-workspace-collections.js";
-import type { EventStore, LeaseStore } from "@orrery/store";
+import { JsonlUiViewJournal, type EventStore, type LeaseStore } from "@orrery/store";
 /**
  * The daemon's HTTP surface: `POST /rpc` takes one request envelope and answers with one
  * response envelope; `GET /health` is for process supervisors.
@@ -89,6 +89,7 @@ import {
   type CoordinatorToolTransport,
 } from "./coordinator/index.js";
 import type { CoordinatorJournal } from "@orrery/store";
+import { UiViewService, type UiViewServiceOptions } from "./ui/view-service.js";
 import type { JudgeKeyState } from "@orrery/protocol";
 import {
   HostResourceReadModel,
@@ -142,6 +143,12 @@ export interface DaemonOptions extends MethodContext {
    * a model an embedder or a test supplies.
    */
   coordinatorSource?: StubCoordinatorOptions | { model: CoordinatorModel } | { service: CoordinatorServiceSource };
+  /**
+   * Where a person's agent-designed views are kept (#1967), read only while the `agent-ui` flag
+   * is on and the daemon authenticates its callers. Absent, a daemon with a `storeDir` keeps them
+   * in that store (`<store>/ui-views/`); a test gives an in-memory journal.
+   */
+  uiViewSource?: UiViewServiceOptions;
   /** Installed protected evidence reader; never a callback that attaches execution. */
   admissionExecutionSource?: ((runId: string) => Promise<AdmissionExecutionView | undefined>) | undefined;
   /** Actual protected runtime and registered retry services; never a placeholder capability. */
@@ -863,6 +870,18 @@ export async function startDaemon(opts: DaemonOptions): Promise<DaemonHandle> {
       ctx.coordinator = coordinatorService;
     } else ctx.coordinator = "model" in source ? source.model : stubCoordinatorModel(source);
   }
+  // A person's own views (#1967): only with the flag on, and only where a caller is a principal,
+  // since a view belongs to the credential's principal. Constructing the journal and the service
+  // touches nothing on disk: `ui-views` appears with the first save. A daemon without a control
+  // model (`--read-only`) reads views and writes none.
+  if (featureEnabled("agent-ui") && auth.mode === "token" && ctx.reads) {
+    const source =
+      opts.uiViewSource ?? (opts.storeDir ? { journal: new JsonlUiViewJournal(opts.storeDir) } : undefined);
+    if (source) {
+      ctx.ui = new UiViewService({ ...source, readOnly: source.readOnly ?? !ctx.control });
+      ctx.ui.start();
+    }
+  }
   if (opts.hostResourceSource && identity && auth.mode === "token") {
     const resources = new HostResourceReadModel(identity, opts.hostResourceSource);
     ctx.hostResourceRead = (params, invocation) => {
@@ -1341,6 +1360,7 @@ export async function startDaemon(opts: DaemonOptions): Promise<DaemonHandle> {
         // Handler rejection still settles its work. Dispatch retains the original error.
         await Promise.allSettled(pending);
         await admissionsStopped;
+        await ctx.ui?.close();
       });
       return closing;
     },

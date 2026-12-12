@@ -27,6 +27,7 @@ import {
   MEMORY_PERMISSIONS,
   COORDINATOR_PERMISSIONS,
   UI_PERMISSIONS,
+  UI_PERMISSION_NAMES,
   ownerPresetPermissions,
   PermissionSchema,
   ResourceScopeSchema,
@@ -49,6 +50,9 @@ import {
 export const TOKEN_PREFIX = "orca1";
 const TOKEN_RE = /^orca1\.([A-Za-z0-9_-]{12})\.([A-Za-z0-9_-]{43})$/;
 const PRINCIPAL_RE = /^[A-Za-z0-9][A-Za-z0-9._@-]{0,63}$/;
+
+type UiPermissionName = (typeof UI_PERMISSION_NAMES)[number];
+const UI_NAMES: ReadonlySet<string> = new Set(UI_PERMISSION_NAMES);
 
 export const CredentialRecordSchema = z.object({
   id: z.string().regex(/^[A-Za-z0-9_-]{12}$/),
@@ -82,8 +86,16 @@ export const CredentialRecordSchema = z.object({
    * Agent-designed UI's grants (#1965), kept apart from `permissions` for the same reason: a
    * reader from before them reads the record as holding none. Honoured on any scope, because
    * they cover only the principal's own views (`UI_PERMISSIONS`).
+   *
+   * A name this build does not know grants nothing and does not refuse the file. The grants
+   * are incubating and have been renamed once (a build before #1967's review wrote `ui.write`
+   * for what is now `ui.propose`, `ui.manage` and `ui.data.read`). Dropping it fails closed: a
+   * record that held the old write grant holds no way to change a view until it is issued again.
    */
-  uiPermissions: z.array(z.enum(["ui.read"])).optional(),
+  uiPermissions: z
+    .array(z.string())
+    .transform((names) => names.filter((name): name is UiPermissionName => UI_NAMES.has(name)))
+    .optional(),
   /** The secret references this credential's principal may use (#336). Absent: none. */
   secrets: SecretGrantSchema.optional(),
   /** The catalog capabilities this credential's principal's runs may be given (#337). Absent: none. */
@@ -262,7 +274,7 @@ export class CredentialStore {
       ...(planGrants.length ? { planPermissions: planGrants as ("plan.read" | "plan.write")[] } : {}),
       ...(memoryGrants.length ? { memoryPermissions: memoryGrants as ("memory.read" | "memory.write")[] } : {}),
       ...(coordinatorGrants.length ? { coordinatorPermissions: coordinatorGrants as "coordinator.use"[] } : {}),
-      ...(uiGrants.length ? { uiPermissions: uiGrants as "ui.read"[] } : {}),
+      ...(uiGrants.length ? { uiPermissions: uiGrants as UiPermissionName[] } : {}),
       ...(secrets !== undefined ? { secrets: SecretGrantSchema.parse(secrets) } : {}),
       ...(capabilities !== undefined ? { capabilities: CapabilityGrantSchema.parse(capabilities) } : {}),
       ...(disclosures !== undefined ? { disclosures: DisclosureGrantSchema.parse(disclosures) } : {}),

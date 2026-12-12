@@ -88,6 +88,7 @@ export const NOTIFICATION_METHODS = [
   "memory.changed",
   "coordinator.changed",
   "coordinator.update",
+  "ui.changed",
 ] as const;
 export const NotificationMethodSchema = z.enum(NOTIFICATION_METHODS);
 export type NotificationMethod = z.infer<typeof NotificationMethodSchema>;
@@ -105,6 +106,7 @@ export const CONFIG_CHANGED = "config.changed";
 export const PLAN_CHANGED = "plan.changed";
 export const MEMORY_CHANGED = "memory.changed";
 // `COORDINATOR_CHANGED` and `COORDINATOR_UPDATE` are in coordinator.ts, with their schemas (#1880).
+export const UI_CHANGED = "ui.changed";
 
 /**
  * What every *run* notification carries: which subscription asked for it, which run it is
@@ -419,6 +421,27 @@ export const MemoryChangedParamsSchema = z.object({
 });
 export type MemoryChangedParams = z.infer<typeof MemoryChangedParamsSchema>;
 
+/**
+ * `ui.changed` - one of the subscriber's own agent-designed views changed (2.141, #1967; behind
+ * the incubating `agent-ui` flag, so only a daemon with the flag on sends it).
+ *
+ * Store-wide subscriptions only, and only to a subscriber holding `ui.read`, for a view that
+ * subscriber owns: a change to another principal's view is not told to them at all. It names the
+ * view and the last sequence number of its journal (`seq` on the view's summary) and carries no
+ * title, spec or note. There is nothing to replay: a client re-reads `ui.views.list`, where a
+ * deleted view is simply absent. Like `plan.changed` it hears this process's writes. A 2.140
+ * client drops it as a method it does not know.
+ */
+export const UiChangedParamsSchema = z.object({
+  subscriptionId: z.string(),
+  viewId: z.string(),
+  /** The view journal's last sequence number after the change. Not a resume cursor. */
+  seq: z.number().int().nonnegative(),
+  /** When the change was made, by the daemon's clock. */
+  at: z.string(),
+});
+export type UiChangedParams = z.infer<typeof UiChangedParamsSchema>;
+
 /** Each notification method's params schema, so a client can validate one it routed by name. */
 export const NOTIFICATION_PARAMS = {
   [RUN_CHANGED]: RunChangedParamsSchema,
@@ -435,6 +458,7 @@ export const NOTIFICATION_PARAMS = {
   [MEMORY_CHANGED]: MemoryChangedParamsSchema,
   [COORDINATOR_CHANGED]: CoordinatorChangedParamsSchema,
   [COORDINATOR_UPDATE]: CoordinatorUpdateParamsSchema,
+  [UI_CHANGED]: UiChangedParamsSchema,
 } as const satisfies Record<NotificationMethod, z.ZodType>;
 
 /** Method name to params type, for a client that switches on the method. */
@@ -453,6 +477,7 @@ export interface NotificationParamsByMethod {
   "memory.changed": MemoryChangedParams;
   "coordinator.changed": CoordinatorChangedParams;
   "coordinator.update": CoordinatorUpdateParams;
+  "ui.changed": UiChangedParams;
 }
 
 /** A parsed notification: a discriminated union, so `switch (n.method)` narrows `n.params`. */

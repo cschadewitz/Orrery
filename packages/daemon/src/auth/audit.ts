@@ -76,6 +76,8 @@ const TARGET_KEYS = [
   "threadId",
   "turnId",
   "callId",
+  // An agent-designed view (#1967): its id, never its title or spec.
+  "viewId",
 ] as const;
 
 export function targetOf(

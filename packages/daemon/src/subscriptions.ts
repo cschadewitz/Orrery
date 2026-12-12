@@ -35,6 +35,7 @@ import {
   MEMORY_CHANGED,
   COORDINATOR_CHANGED,
   COORDINATOR_UPDATE,
+  UI_CHANGED,
   type AgentView,
   type ConfigDocument,
   type DaemonNotification,
@@ -119,6 +120,14 @@ export interface MemoryChangeSource {
   onChange(listener: (change: { at: string }) => void): () => void;
 }
 
+/**
+ * What a subscription needs to push `ui.changed` (#1967): one subscriber's own view changes.
+ * `UiViewService.changesFor` gives one, already narrowed to the views that subscriber owns.
+ */
+export interface UiChangeSource {
+  onChange(listener: (change: { viewId: string; seq: number; at: string }) => void): () => void;
+}
+
 /** Where a subscription's frames go. The socket writes them; a test collects them. */
 export type SendNotification = (message: NotificationMessage) => void;
 
@@ -157,6 +166,13 @@ export interface SubscriptionOptions {
    * narrowed to the subscriber's own threads (`CoordinatorModel.changesFor`).
    */
   coordinator?: CoordinatorChangeSource | undefined;
+  /**
+   * Agent-designed view changes (#1967), when this daemon keeps views (flag on). Store-wide
+   * subscriptions only; the frame names the view and its journal's last sequence number and
+   * carries no content. The socket hands in a source already narrowed to the subscriber's own
+   * views (`UiViewService.changesFor`).
+   */
+  ui?: UiChangeSource | undefined;
   /** Owner-local expiry, scoped and authorized like other run notifications. */
   liveInputs?: LiveInputChangeSource | undefined;
   /** Overridable so a test can hold the batch window open or close it by hand. */
@@ -190,6 +206,7 @@ export class Subscription {
   private detachPlans: (() => void) | undefined;
   private detachMemory: (() => void) | undefined;
   private detachCoordinator: (() => void) | undefined;
+  private detachUi: (() => void) | undefined;
   private detachLiveInputs: (() => void) | undefined;
   /** Events that arrived while the replay was still reading the log. */
   private buffered: OrreryEvent[] | undefined;
@@ -312,6 +329,16 @@ export class Subscription {
           });
       });
 
+    // Nor is a view (#1967). Nothing to replay; `ui.views.list` is the answer.
+    if (runId === undefined && this.opts.ui)
+      this.detachUi = this.opts.ui.onChange((change) => {
+        if (this.stopped) return;
+        this.emit({
+          method: UI_CHANGED,
+          params: { subscriptionId: this.id, viewId: change.viewId, seq: change.seq, at: change.at },
+        });
+      });
+
     let replayed = 0;
     let through = -1;
     if (runId !== undefined && since !== undefined) {
@@ -348,6 +375,8 @@ export class Subscription {
     this.detachMemory = undefined;
     this.detachCoordinator?.();
     this.detachCoordinator = undefined;
+    this.detachUi?.();
+    this.detachUi = undefined;
     this.detachLiveInputs?.();
     this.detachLiveInputs = undefined;
   }

@@ -42,6 +42,7 @@ export * from "./memory-people.js";
 export * from "./memory-model.js";
 export * from "./coordinator-model.js";
 export * from "./coordinator/index.js";
+export * from "./ui/index.js";
 
 export * from "./revision-input.js";
 

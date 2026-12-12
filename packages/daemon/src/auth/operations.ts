@@ -358,11 +358,26 @@ export const OPERATIONS: Readonly<Record<string, OperationSpec>> = {
   "coordinator.tools.list": { permission: "coordinator.use", resource: "none" },
   "coordinator.tools.call": { permission: "coordinator.use", resource: "none", audit: "mutation" },
 
-  // Agent-designed UI (#1965, incubating flag `agent-ui`): answered only with the flag on. Both
+  // Agent-designed UI (#1965, incubating flag `agent-ui`): answered only with the flag on. These two
   // read fixed registries and write nothing. A view's data is not read here: each binding is
   // resolved as its caller through that source's own row in this table.
   "ui.catalog": { permission: "ui.read", resource: "none" },
   "ui.views.validate": { permission: "ui.read", resource: "none" },
+  // A person's own views (#1967). The view service decides whose a view is from the actor the
+  // guard bound to the call; another principal's view answers as one that does not exist.
+  "ui.views.list": { permission: "ui.read", resource: "none" },
+  "ui.views.get": { permission: "ui.read", resource: "none" },
+  // Proposing and keeping are different grants (ADR 0016, "Authority"). A save adds a draft or a
+  // revision and moves nothing a person sees; a caller with `ui.propose` and not `ui.manage` (an
+  // outside agent's credential, the coordinator's gateway) can call it and none of the five
+  // below, and the service records what it saves as an agent's.
+  "ui.views.save": { permission: "ui.propose", resource: "none", audit: "mutation" },
+  // The person's own decisions: which revision they see, what is kept, renamed and deleted.
+  "ui.views.activate": { permission: "ui.manage", resource: "none", audit: "mutation" },
+  "ui.views.pin": { permission: "ui.manage", resource: "none", audit: "mutation" },
+  "ui.views.unpin": { permission: "ui.manage", resource: "none", audit: "mutation" },
+  "ui.views.rename": { permission: "ui.manage", resource: "none", audit: "mutation" },
+  "ui.views.delete": { permission: "ui.manage", resource: "none", audit: "mutation" },
 
   // Store-wide subscriptions are open to any principal: each notification is gated on its own
   // (guard.ts `notificationGate`). A run-scoped one needs `runs.read` and the run.
