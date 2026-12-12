@@ -326,6 +326,9 @@ test("the window comes up on the built renderer with a bridge in it", async () =
     // carries no argument. Main alone decides whether it is offered and which workspace it is.
     "storeSwitch",
     "templates",
+    // `triggers` is the feedback-trigger view (#1852, incubating `feedback-triggers`): the
+    // trigger reads and pause/resume only.
+    "triggers",
     // Agent-designed views (#1970, #1971; incubating `agent-ui`): a stored revision's data, the
     // person's own views and the choices that are theirs (which revision, pin, rename, delete).
     // Typed calls to the focused daemon; no spec is written from here and nothing in one is run.
@@ -1217,7 +1220,8 @@ test("an agent step's prompt is saved as a template and the step uses it (#1379)
 });
 
 /* The coordinator panel (#1883, incubating flag `coordinator`, which the smoke daemon runs with):
-   open the panel from the palette, send a message in a thread,
+   open the panel from the palette, send a message in a thread (whose `coordinator.changed` also
+   reads the seeded action again for its card, #1886),
    follow a tool row to its run, and see it in both themes. The stub service answers no turn, so
    the thread with a tool row is written through the journal's own writer (`seedCoordinatorThread`). */
 test("the coordinator panel opens a thread, sends a message and follows a tool row to its run (#1883)", async () => {
@@ -1233,7 +1237,7 @@ test("the coordinator panel opens a thread, sends a message and follows a tool r
   await query.fill("Open the coordinator");
   await page.keyboard.press("Enter");
 
-  const panel = page.getByRole("region", { name: "Coordinator" });
+  const panel = page.getByRole("region", { name: "Coordinator", exact: true });
   await expect(panel).toBeVisible();
   const list = panel.getByRole("list", { name: "Threads" });
   await expect(list.getByRole("button", { name: /Smoke conversation/ })).toBeVisible();
@@ -1257,7 +1261,18 @@ test("the coordinator panel opens a thread, sends a message and follows a tool r
   await expect(list.locator(`[data-thread-id="${seeded.openedId}"]`)).toBeFocused();
   await list.locator(`[data-thread-id="${seeded.seededId}"]`).click();
   await expect(conversation.getByText("get_run")).toBeVisible();
-  await expect(conversation.getByText(/exited with status 1/)).toBeVisible();
+  await expect(conversation.locator(".orrery-coord__msg").getByText(/exited with status 1/)).toBeVisible();
+
+  // #1886: the action the coordinator proposed, as a card after its tool row, drawn from the
+  // structured arguments (the exact text, markup and spacing kept), with the model's words beside
+  // it and labelled. Attention is on screen and announces it, so the panel's copy does not.
+  const card = conversation.locator(".orrery-coord-action", { hasText: "Cancel a run" });
+  await expect(card).toBeVisible();
+  await expect(card.locator("dd").filter({ hasText: "nightly" })).toHaveText(seeded.reason);
+  await expect(card.getByRole("figure", { name: "The coordinator's words" })).toContainText("exited with status 1");
+  await expect(card.getByRole("button", { name: "Approve" })).toBeVisible();
+  const attention = page.getByRole("region", { name: "Coordinator actions" });
+  await expect(attention.getByRole("alert")).toContainText("Cancel a run");
 
   const shots = process.env.ORRERY_SMOKE_COORDINATOR_SHOTS;
   for (const theme of ["light", "dark"] as const) {

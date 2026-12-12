@@ -39,9 +39,9 @@ import {
   type GraphFigureNode,
 } from "../../ui/index.js";
 import { BoundAll, EmptyBlock, Shown } from "../bound.js";
-import { VIEW_BUDGET } from "../budget.js";
+import { VIEW_BUDGET, drawnCap } from "../budget.js";
 import { idOf, machineOf, openerOf, type CellContext } from "../cells.js";
-import { drawnCap, type KindProps } from "../kind.js";
+import type { KindProps } from "../kind.js";
 
 /** The daemon's live evaluation of a dependency, as its `state` field spells it. */
 type Evaluation = "satisfied" | "waiting" | "failed" | "waived";
@@ -205,7 +205,7 @@ export function DependencyGraphKind({ node, view }: KindProps<UiDependencyGraphN
          * The graph's rows are its items and its dependencies together, as the render budget
          * counted them: the items come first, and the dependencies get what the items left.
          */
-        const most = drawnCap(view, node, 2 * VIEW_BUDGET.rows);
+        const most = drawnCap(node, view.bindings, 2 * VIEW_BUDGET.rows);
         const mostItems = Math.min(most, VIEW_BUDGET.rows);
         const mostEdges = Math.min(most - Math.min(items?.items.length ?? 0, mostItems), VIEW_BUDGET.rows);
         const links = edgeRows?.result.rows;

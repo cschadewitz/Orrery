@@ -26,6 +26,7 @@ import {
   validateUiSpec,
   type UiBindingResult,
   type UiNode,
+  type UiViewSpec,
 } from "@orrery/protocol";
 import { describeNode } from "../src/agent-ui/outline.js";
 import { RenderView, ViewTree } from "../src/agent-ui/render-view.js";
@@ -762,7 +763,10 @@ describe("the walk, with graphs in it", () => {
       children: Array.from({ length: UI_LIMITS.graphs + 1 }, (_, index) => graph(index)),
     };
     const { container } = render(
-      <ViewTree root={root} view={{ data: LIVE, author: "the coordinator", timeShow: "absolute" }} />,
+      <ViewTree
+        root={root}
+        view={{ data: LIVE, bindings: (SPEC as UiViewSpec).data, author: "the coordinator", timeShow: "absolute" }}
+      />,
     );
     expect(container.querySelectorAll(".orrery-viewgraph")).toHaveLength(UI_LIMITS.graphs);
     expect(

@@ -22,7 +22,7 @@
  *   byte count is a lower bound of the spec's JSON, so a spec the daemon accepted is never
  *   refused here for size.
  */
-import { UI_LIMITS } from "@orrery/protocol";
+import { UI_LIMITS, uiNodeDrawnRows, type UiNode, type UiViewSpec } from "@orrery/protocol";
 
 /**
  * The limits a view is drawn under: the protocol's own (`UI_LIMITS`), so this gate and the
@@ -191,4 +191,15 @@ function measure(input: unknown): BudgetVerdict {
 
   if (bytes > VIEW_BUDGET.bytes) return refuse("too-large", VIEW_BUDGET.bytes);
   return { ok: true, nodes, depth: deepest, bytes };
+}
+
+/**
+ * The most rows `node` draws: what the validator counted for it against the view's row budget
+ * (`uiNodeDrawnRows`, #1975), and never more than one block's own ceiling. A table, list or
+ * bar-list slices what the daemon sent to this after decoding it, so surplus rows in an
+ * answer are not drawn.
+ */
+export function drawnCap(node: UiNode, bindings: UiViewSpec["data"], ceiling: number): number {
+  const counted = uiNodeDrawnRows(node, bindings);
+  return Number.isFinite(counted) ? Math.max(0, Math.min(counted, ceiling)) : 0;
 }

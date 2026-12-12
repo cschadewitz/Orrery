@@ -8,9 +8,9 @@ import { RUN_STATUSES, type RunStatus } from "@orrery/design";
 import type { UiGroupsData, UiStatusCountsNode } from "@orrery/protocol";
 import { StatusCounts } from "../../ui/index.js";
 import { Bound } from "../bound.js";
-import { VIEW_BUDGET } from "../budget.js";
+import { VIEW_BUDGET, drawnCap } from "../budget.js";
 import { countOf } from "../cells.js";
-import { drawnCap, type KindProps } from "../kind.js";
+import type { KindProps } from "../kind.js";
 
 function tally(groups: UiGroupsData | undefined, most: number): Partial<Record<RunStatus, number>> {
   const counts: Partial<Record<RunStatus, number>> = {};
@@ -30,7 +30,7 @@ export function StatusCountsKind({ node, view }: KindProps<UiStatusCountsNode>):
     <Bound binding={view.data[node.data]} timeShow={view.timeShow}>
       {(binding) => (
         <StatusCounts
-          counts={tally(binding.result.groups, drawnCap(view, node, VIEW_BUDGET.groups))}
+          counts={tally(binding.result.groups, drawnCap(node, view.bindings, VIEW_BUDGET.groups))}
           {...(node.label === undefined ? {} : { label: node.label })}
         />
       )}

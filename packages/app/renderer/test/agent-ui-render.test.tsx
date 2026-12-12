@@ -515,7 +515,13 @@ describe("a spec from a newer minor", () => {
 });
 
 describe("the walk's own budget", () => {
-  const context = { data: {}, author: AUTHOR, timeShow: "absolute" } as const;
+  const context = {
+    data: {},
+    /* The most a `runs.list` binding may ask for, so the block's own ceiling is what holds. */
+    bindings: { runs: { source: "runs.list", limit: UI_LIMITS.rows } },
+    author: AUTHOR,
+    timeShow: "absolute",
+  } as const;
   const note = (id: string): UiNode => ({ id, kind: "note", text: "A note." });
 
   it("stops drawing at the node budget, whatever the reading said", () => {
@@ -698,24 +704,96 @@ describe("the rows a spec asked for", () => {
     expect(shown(node(container, "b"))).toBeUndefined();
   });
 
-  it("holds a node to its kind's own limit when the walk is given no spec to count by", () => {
+  it("draws to the spec's count, and draws nothing for a block whose binding the spec does not name", () => {
     const list = { id: "l", kind: "list", data: "few", primary: { field: "run" } } as UiNode;
     const context = { data: { few: sent("runs.list", 40) }, author: AUTHOR, timeShow: "absolute" } as const;
-    const whole = render(<ViewTree root={list} view={context} />);
-    expect(within(whole.container).getAllByRole("listitem")).toHaveLength(40);
-    whole.unmount();
-    /* A count that is not a number of rows is no cap, and one below nothing draws nothing. */
-    for (const [asked, drawn] of [
-      [Number.NaN, 40],
-      [Number.POSITIVE_INFINITY, 40],
-      [7, 7],
-    ] as const) {
-      const cut = render(<ViewTree root={list} view={{ ...context, drawn: () => asked }} />);
-      expect(within(cut.container).getAllByRole("listitem")).toHaveLength(drawn);
+    for (const limit of [1, 7, 40]) {
+      const cut = render(
+        <ViewTree root={list} view={{ ...context, bindings: { few: { source: "runs.list", limit } } }} />,
+      );
+      expect(within(cut.container).getAllByRole("listitem")).toHaveLength(limit);
       cut.unmount();
     }
-    const none = render(<ViewTree root={list} view={{ ...context, drawn: () => -4 }} />);
+    /* No binding in the spec, no count: the block draws none of what was sent, rather than its kind's limit. */
+    const none = render(<ViewTree root={list} view={{ ...context, bindings: {} }} />);
     expect(within(none.container).queryAllByRole("listitem")).toHaveLength(0);
+  });
+});
+
+describe("the rows a block draws, against what the validator counted", () => {
+  /** A `runs.list` answer of `count` rows, whatever limit the spec named. */
+  const surplus = (count: number): BindingState => {
+    const answer = sampleAnswer("runs.list", 1) as Extract<UiBindingResult, { state: "ok" }>;
+    const items = Array.from({ length: count }, () => answer.rows!.items[0]!);
+    return {
+      state: "ok",
+      result: { ...answer, rows: { ...answer.rows!, items, total: count } },
+      asOf: new Date(0),
+      stale: false,
+    };
+  };
+  const spec = (limit: number): UiViewSpec => ({
+    spec: { major: 1, minor: 0 },
+    title: "Capped",
+    data: { runs: { source: "runs.list", limit } },
+    root: {
+      id: "root",
+      kind: "stack",
+      children: [
+        { id: "t", kind: "table", data: "runs", columns: [{ field: "run", label: "Run" }] },
+        { id: "l", kind: "list", data: "runs", primary: { field: "run" } },
+      ],
+    },
+  });
+
+  it("draws no more than the binding's validated limit when the daemon sends surplus rows", () => {
+    for (const limit of [1, 5, 37]) {
+      const capped = spec(limit);
+      expect(validateUiSpec(capped)).toMatchObject({ ok: true });
+      const counted = [...uiNodes(capped)].map(({ node: each }) => uiNodeDrawnRows(each, capped.data));
+      const { container, unmount } = render(view(capped, { runs: surplus(140) }));
+      expect(within(node(container, "t")).getAllByRole("row")).toHaveLength(1 + limit);
+      expect(within(node(container, "l")).getAllByRole("listitem")).toHaveLength(limit);
+      /* What was drawn is what the validator counted for the view, not the per-block ceiling. */
+      const drawn =
+        within(node(container, "t")).getAllByRole("row").length -
+        1 +
+        within(node(container, "l")).getAllByRole("listitem").length;
+      expect(drawn).toBe(counted.reduce((sum, rows) => sum + rows, 0));
+      expect(node(container, "t").querySelector(".orrery-agentui__shown")!.textContent).toBe(
+        `Showing ${limit}\u00a0of\u00a0140\u00a0rows.`,
+      );
+      unmount();
+    }
+  });
+
+  it("draws no more groups than the validator counted for a bar-list", () => {
+    const capped: UiViewSpec = {
+      ...spec(5),
+      data: { byWorkflow: { source: "runs.countByWorkflow" } },
+      root: {
+        id: "root",
+        kind: "stack",
+        children: [
+          { id: "b", kind: "bar-list", data: "byWorkflow", label: { field: "workflowId" }, value: { field: "count" } },
+        ],
+      },
+    };
+    const answer = sampleAnswer("runs.countByWorkflow", 1) as Extract<UiBindingResult, { state: "ok" }>;
+    const items = Array.from({ length: 60 }, (_, at) => ({ ...answer.groups!.items[0]!, workflowId: `w${at}` }));
+    const data: ViewData = {
+      byWorkflow: {
+        state: "ok",
+        result: { ...answer, groups: { ...answer.groups!, items } },
+        asOf: new Date(0),
+        stale: false,
+      },
+    };
+    expect(validateUiSpec(capped)).toMatchObject({ ok: true });
+    const { container } = render(view(capped, data));
+    const cap = uiNodeDrawnRows([...uiNodes(capped)].find(({ node: each }) => each.id === "b")!.node, capped.data);
+    expect(cap).toBeLessThan(items.length);
+    expect(node(container, "b").querySelectorAll(".orrery-barlist__row")).toHaveLength(cap);
   });
 });
 

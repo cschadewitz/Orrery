@@ -13,9 +13,9 @@ import { RUN_STATUSES, type RunStatus } from "@orrery/design";
 import { readUiCell, type UiRowsData, type UiTimelineNode } from "@orrery/protocol";
 import { TimeBars, type TimeBucket } from "../../ui/index.js";
 import { Bound, EmptyBlock, Shown } from "../bound.js";
-import { VIEW_BUDGET } from "../budget.js";
+import { VIEW_BUDGET, drawnCap } from "../budget.js";
 import { countOf } from "../cells.js";
-import { drawnCap, type KindProps } from "../kind.js";
+import type { KindProps } from "../kind.js";
 
 function bucketsOf(data: UiRowsData, most: number): TimeBucket[] {
   const buckets: TimeBucket[] = [];
@@ -45,7 +45,8 @@ export function TimelineKind({ node, view }: KindProps<UiTimelineNode>): JSX.Ele
     <Bound binding={view.data[node.data]} timeShow={view.timeShow}>
       {(binding) => {
         const data = binding.result.rows;
-        const buckets = data === undefined ? [] : bucketsOf(data, drawnCap(view, node, VIEW_BUDGET.timeBuckets));
+        const buckets =
+          data === undefined ? [] : bucketsOf(data, drawnCap(node, view.bindings, VIEW_BUDGET.timeBuckets));
         if (data === undefined || buckets.length === 0) return <EmptyBlock line={node.empty} />;
         return (
           <>

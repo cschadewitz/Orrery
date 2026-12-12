@@ -49,6 +49,19 @@ export interface LiveSessionView {
   diagnostics: LiveSessionDiagnostics;
 }
 
+/**
+ * The route a control came by when it is not a client's own `runs.controlSession` (#1887):
+ * recorded in the run's log beside the actor.
+ */
+export type LiveControlRoute = "operator" | "coordinator";
+
+/** What one control came to: Orrery's line, and for a steer where the words went. */
+export interface LiveControlApplied {
+  record: string;
+  /** `steer` only: as the route answered; `unknown` when it did not say. */
+  delivery?: "steered" | "next-prompt" | "unknown";
+}
+
 /** One step's hold on a session: ended once, and the controls running under it. */
 interface Hold {
   entry: LiveSessionEntry;
@@ -139,7 +152,8 @@ export class LiveSessions {
     sessionId: string,
     control: LiveSessionControl,
     actor: MutationActor | undefined,
-  ): Promise<{ record: string }> {
+    route?: LiveControlRoute,
+  ): Promise<LiveControlApplied> {
     const hold = this.current(runId, stepRunId);
     const entry = hold?.entry;
     const controls = entry?.session.liveControls;
@@ -156,7 +170,7 @@ export class LiveSessions {
         kind: control.kind,
       });
     // Registered before anything is awaited: letting go of the session waits for it.
-    const work = this.run(hold, controls, control, stepRunId, sessionId, actor);
+    const work = this.run(hold, controls, control, stepRunId, sessionId, actor, route);
     hold.running.add(work);
     try {
       return await work;
@@ -172,9 +186,11 @@ export class LiveSessions {
     stepRunId: string,
     sessionId: string,
     actor: MutationActor | undefined,
-  ): Promise<{ record: string }> {
+    route: LiveControlRoute | undefined,
+  ): Promise<LiveControlApplied> {
     const entry = hold.entry;
-    const { record } = await controls.apply(control, { held: () => !hold.ended });
+    const { record, delivery } = await controls.apply(control, { held: () => !hold.ended });
+    // The route and the approver, never the words: a steer's text stays out of the run's log.
     await entry.emit({
       type: "agent.session.controlled",
       payload: {
@@ -183,9 +199,11 @@ export class LiveSessions {
         control: control.kind,
         record: record.slice(0, 400),
         ...(actor ? { actor: publicActor(actor) } : {}),
+        ...(route ? { route } : {}),
       },
     });
-    return { record };
+    // A steer the route did not account for is `unknown`, never `steered`.
+    return control.kind === "steer" ? { record, delivery: delivery ?? "unknown" } : { record };
   }
 }
 

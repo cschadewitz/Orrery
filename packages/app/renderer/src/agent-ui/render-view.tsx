@@ -28,7 +28,7 @@
  * is drawn exactly as before.
  */
 import { useMemo, type ComponentType, type JSX, type ReactNode } from "react";
-import { UI_PLACEHOLDER_KIND, uiNodeDrawnRows, type UiNode } from "@orrery/protocol";
+import { UI_PLACEHOLDER_KIND, type UiNode } from "@orrery/protocol";
 import { StateView } from "../ui/index.js";
 import { VIEW_BUDGET } from "./budget.js";
 import type { ViewContext } from "./kind.js";
@@ -119,10 +119,14 @@ export function RenderView({ spec, data, author, onOpen, timeShow = "both", fram
     const { title, body } = REFUSALS[reading.reason];
     return <StateView kind="error" title={title} body={body} />;
   }
-  const bindings = reading.spec.data;
-  /* The second line of defence behind the daemon's own limit: no node draws more rows than its spec budgeted. */
-  const drawn = (node: UiNode): number => uiNodeDrawnRows(node, bindings);
-  return <ViewTree root={reading.spec.root} view={{ data, author, onOpen, timeShow, drawn }} frame={frame} />;
+  /* Each block draws no more than the validator counted for it from these bindings (`drawnCap`). */
+  return (
+    <ViewTree
+      root={reading.spec.root}
+      view={{ data, bindings: reading.spec.data, author, onOpen, timeShow }}
+      frame={frame}
+    />
+  );
 }
 
 /**

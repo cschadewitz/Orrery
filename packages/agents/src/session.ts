@@ -153,6 +153,42 @@ export interface CommandOptions {
   timeoutMs?: number;
   /** The step the command runs for, as a turn would be told (see `PromptOptions.turn`). */
   turn?: TurnContext;
+  /**
+   * A grant for exactly this command in exactly this run, from trusted engine code that took the
+   * command from its own record rather than from a workflow or an agent (a feedback trigger's
+   * `prepare` and `verify` steps, #1852). It stands in for a config allow rule, for this call
+   * only: nothing is written to the agent's policy and no person is asked. Absent, the policy
+   * alone decides, as for any command step.
+   */
+  trustedStep?: TrustedCommandGrant;
+}
+
+/** See `CommandOptions.trustedStep`. */
+export interface TrustedCommandGrant {
+  /** The run the command may run in: the turn's `runId` must be this. */
+  readonly runId: string;
+  /** The exact argv it may run, element for element. */
+  readonly argv: readonly string[];
+  /** Who granted it, for the permission record (`feedback-trigger:<bindingId>@<revision>`). */
+  readonly source: string;
+  /**
+   * Re-checks, immediately before the command runs, that the grant still holds (for a trigger:
+   * the binding still exists at the revision the run was admitted under and still names this
+   * argv). Anything but `true`, or a throw, refuses the command.
+   */
+  confirm(): Promise<boolean>;
+  /**
+   * Trusted engine code only (#2150): once the command is allowed, run it with this in place of
+   * the session's own executor (Codex's `command/exec`), so it runs where that code bound its
+   * inputs. The decision is the same: the policy, a deny rule and `confirm` come first, and a
+   * command that is not allowed is not run. It resolves once the command and everything it
+   * started have ended; a stop rejects `CANCELLED` with `cancel` in its details.
+   */
+  readonly run?: (options: { signal?: AbortSignal; timeoutMs?: number }) => Promise<{
+    exitCode: number;
+    stdout: string;
+    stderr: string;
+  }>;
 }
 
 /**

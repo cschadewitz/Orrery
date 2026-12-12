@@ -8,9 +8,9 @@ import type { JSX } from "react";
 import type { UiListNode } from "@orrery/protocol";
 import { DataCellView, textClass } from "../../ui/index.js";
 import { Bound, EmptyBlock, Shown } from "../bound.js";
-import { VIEW_BUDGET } from "../budget.js";
+import { VIEW_BUDGET, drawnCap } from "../budget.js";
 import { toCell } from "../cells.js";
-import { drawnCap, type KindProps } from "../kind.js";
+import type { KindProps } from "../kind.js";
 
 export function ListKind({ node, view }: KindProps<UiListNode>): JSX.Element {
   const { primary, status, meta } = node;
@@ -19,7 +19,7 @@ export function ListKind({ node, view }: KindProps<UiListNode>): JSX.Element {
       {(binding) => {
         const data = binding.result.rows;
         if (data === undefined || data.items.length === 0) return <EmptyBlock line={node.empty} />;
-        const rows = data.items.slice(0, drawnCap(view, node, VIEW_BUDGET.rows));
+        const rows = data.items.slice(0, drawnCap(node, view.bindings, VIEW_BUDGET.rows));
         return (
           <>
             <ul className="orrery-agentui__list orrery-tree">

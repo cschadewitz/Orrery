@@ -7,9 +7,9 @@ import type { JSX } from "react";
 import type { UiBarListNode } from "@orrery/protocol";
 import { BarList, type BarListRow } from "../../ui/index.js";
 import { Bound, EmptyBlock, Shown } from "../bound.js";
-import { VIEW_BUDGET } from "../budget.js";
+import { VIEW_BUDGET, drawnCap } from "../budget.js";
 import { countOf, wordsOf } from "../cells.js";
-import { drawnCap, type KindProps } from "../kind.js";
+import type { KindProps } from "../kind.js";
 
 export function BarListKind({ node, view }: KindProps<UiBarListNode>): JSX.Element {
   return (
@@ -18,7 +18,7 @@ export function BarListKind({ node, view }: KindProps<UiBarListNode>): JSX.Eleme
         const groups = binding.result.groups;
         if (groups === undefined || groups.items.length === 0) return <EmptyBlock line={node.empty} />;
         const rows: BarListRow[] = groups.items
-          .slice(0, drawnCap(view, node, VIEW_BUDGET.groups))
+          .slice(0, drawnCap(node, view.bindings, VIEW_BUDGET.groups))
           .map((group, index) => {
             const words = wordsOf(groups.fields[node.label.field], group[node.label.field]);
             return {

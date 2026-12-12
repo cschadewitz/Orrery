@@ -407,6 +407,16 @@ jobs:
           fetch-depth: 0
           persist-credentials: false
 
+      # The release-body check comes from this workflow's own commit, not the release's: a
+      # line cut before the check existed is published with it too.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.workflow_sha }}
+          path: .release-tools
+          sparse-checkout: tools/release-notes-fit.js
+          sparse-checkout-cone-mode: false
+          persist-credentials: false
+
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 24
@@ -437,6 +447,15 @@ jobs:
           # checking collisions; metadata uses unique channel/architecture names.
           python3 tools/deploy/release-assets.py artifacts "$version"
           node tools/release.js notes "$version" > /tmp/notes.md
+          # GitHub refuses a release body over 125000 characters and appends its generated
+          # list of merged pull requests to ours; keep the list only when both fit
+          # (tools/release-notes-fit.js from this workflow's commit, which also refuses authored notes that cannot).
+          jq -n --arg tag "v$version" --arg sha "$SHA" '{tag_name: $tag, target_commitish: $sha}' \
+            | gh api -X POST "repos/$GITHUB_REPOSITORY/releases/generate-notes" --input - --jq .body \
+            > /tmp/generated.md
+          generate=$(REPO="$GITHUB_REPOSITORY" VERSION="$version" \
+            node .release-tools/tools/release-notes-fit.js /tmp/notes.md /tmp/generated.md | sed -n 's/^generate=//p')
+          [ "$generate" = true ] || [ "$generate" = false ]
 
           # A final (no prerelease suffix) becomes "latest", so it must not offer anything
           # unsigned or unvalidated as the download. This build's Windows installers are
@@ -468,8 +487,9 @@ jobs:
             # everything after works by that id, never by tag name. GitHub prepends the body
             # to its generated list of merged pull requests, as the prerelease path below does.
             id=$(jq -n --rawfile body /tmp/notes.md --arg tag "v$version" --arg sha "$SHA" \
+              --argjson generate "$generate" \
               '{tag_name: $tag, target_commitish: $sha, name: $tag, body: $body, draft: true,
-                prerelease: false, make_latest: "false", generate_release_notes: true}' \
+                prerelease: false, make_latest: "false", generate_release_notes: $generate}' \
               | gh api -X POST "repos/$GITHUB_REPOSITORY/releases" --input - --jq .id)
             if ! [[ "$id" =~ ^[0-9]+$ ]]; then
               echo "::error::creating the v$version draft returned no release id; check the releases list for a partial draft"
@@ -513,7 +533,7 @@ jobs:
             --target "$SHA" \
             --title "v$version" \
             --notes-file /tmp/notes.md \
-            --generate-notes \
+            $([ "$generate" = true ] && echo --generate-notes) \
             --prerelease \
             "${assets[@]}"
 

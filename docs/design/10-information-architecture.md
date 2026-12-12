@@ -307,11 +307,13 @@ yet, so a search is a bounded scan rather than a lookup.
 
 ## What the app deliberately does not have
 
-- **No dashboard.** Orrery ships no dashboard and no screen of aggregate charts. Every number
+- **No dashboard.** The app ships no dashboard and no screen of aggregate charts. Every number
   in the status bar is a count you can click into. A person may keep views they asked an agent
   for (Views, #1971, where the daemon offers them): each is made only of catalog components,
   every row links to its object, every count is a bound read the daemon answered as that
-  person, and a view never stands in for Attention.
+  person, and a view never stands in for Attention. The daemon's web page (the
+  [daemon dashboard](../daemon-dashboard.md), incubating) is a separate, read-only surface in a
+  browser, served by the daemon itself; it is not part of the app.
 - **No global search screen.** Search lives in the palette and in per-surface filter fields.
 - **No settings screen separate from Settings.** Application preferences (theme, one density for
   every surface, automatic updates, which notification tiers notify, and one Reset layout for

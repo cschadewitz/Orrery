@@ -55,6 +55,7 @@ export type IdPrefix =
   | "turn" // Coordinator turn
   | "call" // Coordinator tool call
   | "act" // Coordinator action
+  | "mnd" // Coordinator mandate
   | "view" // Agent-designed view (#1966)
   | "vev"; // View journal event
 

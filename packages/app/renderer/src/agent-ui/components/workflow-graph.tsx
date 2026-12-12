@@ -34,9 +34,9 @@ import {
   type GraphFigureNode,
 } from "../../ui/index.js";
 import { BoundAll, EmptyBlock, Shown } from "../bound.js";
-import { VIEW_BUDGET } from "../budget.js";
+import { VIEW_BUDGET, drawnCap } from "../budget.js";
 import { countOf, machineOf } from "../cells.js";
-import { drawnCap, type KindProps } from "../kind.js";
+import type { KindProps } from "../kind.js";
 
 interface Visit {
   status: RunStatus;
@@ -142,7 +142,7 @@ export function WorkflowGraphKind({ node, view }: KindProps<UiWorkflowGraphNode>
          * The graph's rows are its nodes and its edges together, as the render budget counted
          * them: the nodes are read first, and the edges get what the nodes left.
          */
-        const most = drawnCap(view, node, 2 * VIEW_BUDGET.rows);
+        const most = drawnCap(node, view.bindings, 2 * VIEW_BUDGET.rows);
         const mostNodes = Math.min(most, VIEW_BUDGET.rows);
         const mostEdges = Math.min(most - Math.min(rows?.items.length ?? 0, mostNodes), VIEW_BUDGET.rows);
         const nodes = rows === undefined ? [] : nodesOf(rows, steps, mostNodes);

@@ -183,7 +183,16 @@ export type TranscriptEntry =
       /** The running turn's text, still arriving. */
       streaming?: boolean;
     }
-  | { kind: "tool"; key: string; tool: string; refs: ToolRef[]; state: ToolRowState; at?: string };
+  | {
+      kind: "tool";
+      key: string;
+      /** The call's id: where the actions it proposed are drawn (#1886). */
+      callId: string;
+      tool: string;
+      refs: ToolRef[];
+      state: ToolRowState;
+      at?: string;
+    };
 
 /**
  * The thread as one list: messages and tool calls in the order they happened, then whatever the
@@ -203,6 +212,7 @@ export function transcript(thread: CoordinatorThreadView, live?: LiveTurn): Tran
     entry: {
       kind: "tool",
       key: `t${call.id}`,
+      callId: call.id,
       tool: call.tool,
       refs: toolRefs([...call.refs, ...(call.result?.refs ?? [])]),
       state: call.result?.outcome ?? "running",
@@ -217,7 +227,14 @@ export function transcript(thread: CoordinatorThreadView, live?: LiveTurn): Tran
   const recorded = new Set(thread.toolCalls.map((call) => call.id));
   for (const call of live.tools)
     if (!recorded.has(call.callId))
-      entries.push({ kind: "tool", key: `t${call.callId}`, tool: call.tool, refs: [], state: "running" });
+      entries.push({
+        kind: "tool",
+        key: `t${call.callId}`,
+        callId: call.callId,
+        tool: call.tool,
+        refs: [],
+        state: "running",
+      });
   if (live.text !== "")
     entries.push({
       kind: "message",
@@ -256,4 +273,29 @@ export function hostName(facts: HostFacts): string {
     }
   }
   return "The focused daemon";
+}
+
+/** One active mandate as the thread header shows it (#1894): what is left of it. */
+export interface MandateLeft {
+  id: string;
+  /** The agent's words for the series: shown inert, as the coordinator's. */
+  summary: string;
+  /** "2 of 5 actions left". */
+  left: string;
+  expiresAt: string;
+}
+
+/**
+ * The thread's mandates that still cover calls, with what is left of each, from the summary the
+ * daemon sends (absent before 2.88, and when there are none).
+ */
+export function mandatesLeft(thread: Pick<CoordinatorThreadSummaryView, "mandates">): MandateLeft[] {
+  return (thread.mandates ?? [])
+    .filter((m) => m.state === "active" && m.remaining > 0)
+    .map((m) => ({
+      id: m.id,
+      summary: m.summary,
+      left: `${m.remaining} of ${m.maxActions} ${m.maxActions === 1 ? "action" : "actions"} left`,
+      expiresAt: m.expiresAt,
+    }));
 }
