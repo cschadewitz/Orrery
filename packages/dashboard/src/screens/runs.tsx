@@ -9,13 +9,25 @@
  * Status and structure only: no output, no artifact, no estimate. "Ran for" is the time between
  * two instants the daemon recorded (or the packet's own `asOf` while it runs), never a time left.
  */
-import type { JSX } from "react";
+import { useContext, type JSX } from "react";
 import { STATUS_PRESENTATION, type RunStatus } from "@orrery/design";
 import { PART_GRANTS } from "../contract.js";
 import type { ReadState } from "../controller.js";
 import type { RunRow, RunsData } from "../read-packet.js";
 import { href } from "../route.js";
-import { AsOf, Link, ObjectId, Pager, Part, Pending, ScreenTitle, StatusChip, Time } from "../ui.js";
+import {
+  AsOf,
+  Link,
+  ObjectId,
+  Pager,
+  Part,
+  Pending,
+  ScreenTitle,
+  StatusChip,
+  Time,
+  useRunHref,
+  OnDaemon,
+} from "../ui.js";
 import { counted, elapsed, plain, waitWord } from "../words.js";
 import { Restart, type Paging } from "./paging.js";
 
@@ -25,6 +37,7 @@ export const FINISHED_STATUSES: readonly RunStatus[] = ["succeeded", "failed", "
 
 /** A run as one row: status, title linking to the run, then what places it, wrapping on a phone. */
 export function RunLine({ run, asOf }: { run: RunRow; asOf: string }): JSX.Element {
+  const runHref = useRunHref();
   const where = run.currentStep;
   const facts: (JSX.Element | string)[] = [];
   facts.push(
@@ -58,7 +71,7 @@ export function RunLine({ run, asOf }: { run: RunRow; asOf: string }): JSX.Eleme
     <div className="orrery-dash-row">
       <div className="orrery-dash-row__head">
         <StatusChip status={run.status} aligned />
-        <Link to={href({ screen: "run", runId: run.runId })} className="orrery-dash-row__name orrery-text-label-strong">
+        <Link to={runHref(run.runId)} className="orrery-dash-row__name orrery-text-label-strong">
           <ObjectId id={run.runId} kind="run" name={run.title || "Untitled run"} />
         </Link>
       </div>
@@ -134,12 +147,13 @@ export function Runs({
   status: RunStatus | undefined;
   lists: readonly { id: string; title: string; read: ReadState<RunsData>; paging: Paging }[];
 }): JSX.Element {
+  const daemon = useContext(OnDaemon);
   return (
     <>
       <ScreenTitle>{status ? `Runs · ${STATUS_PRESENTATION[status].word}` : "Runs"}</ScreenTitle>
       {status && (
         <p className="orrery-text-label">
-          <Link to={href({ screen: "runs" })}>Every run</Link>
+          <Link to={href(daemon === undefined ? { screen: "runs" } : { screen: "runs", daemon })}>Every run</Link>
         </p>
       )}
       {lists.map((list) => (

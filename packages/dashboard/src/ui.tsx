@@ -4,7 +4,7 @@
  * its glyph and its word from `STATUS_PRESENTATION`; colour is the third channel. Every string is
  * rendered as text: nothing here takes HTML, and no href is built from daemon data.
  */
-import type { JSX, MouseEvent, ReactNode } from "react";
+import { createContext, useContext, type JSX, type MouseEvent, type ReactNode } from "react";
 import {
   AGENT_HEALTH_PRESENTATION,
   CONNECTION_PRESENTATION,
@@ -17,7 +17,7 @@ import {
 import type { DashboardSection } from "@orrery/protocol";
 import { SECTION_GRANTS } from "./contract.js";
 import type { Link as LinkState } from "./controller.js";
-import { navigate } from "./route.js";
+import { href, navigate } from "./route.js";
 import { clock, plain } from "./words.js";
 
 /** The one status chip: glyph and word, sized by `components.css` alone. */
@@ -251,4 +251,16 @@ export function AsOf({ at, held }: { at: string; held?: string | undefined }): J
       )}
     </p>
   );
+}
+
+/**
+ * The hub's member whose rows a screen shows (#2013), or `undefined` for the daemon the page is
+ * on. Every link a row screen builds to another of its rows stays on that daemon.
+ */
+export const OnDaemon = createContext<string | undefined>(undefined);
+
+/** The path of a run's page on the daemon the screen shows, or `undefined` when it has none. */
+export function useRunHref(): (runId: string) => string | undefined {
+  const daemon = useContext(OnDaemon);
+  return (runId) => href(daemon === undefined ? { screen: "run", runId } : { screen: "run", runId, daemon });
 }

@@ -42,10 +42,14 @@ describe("the restated contract", () => {
     expect(contract.COLLECTIONS).toEqual(protocol.DASHBOARD_COLLECTIONS);
     expect(contract.RUN_COLLECTIONS).toEqual(protocol.DASHBOARD_RUN_COLLECTIONS);
     expect(contract.INVALIDATION_REASONS).toEqual(protocol.DASHBOARD_INVALIDATION_REASONS);
-    // The page reads every method a browser session may call, and no other.
-    // `fleet` (#2012) is answered only to a hub's operators and is not on the browser allowlist
-    // yet: the Fleet screen (#2013) adds it with its own exposure change.
-    expect(contract.READ_KINDS).toEqual(protocol.DASHBOARD_PACKET_KINDS.filter((kind) => kind !== "fleet"));
+    // The page reads every method a browser session may call, `dashboard.fleet` (#2013) included.
+    expect(contract.READ_KINDS).toEqual(protocol.DASHBOARD_PACKET_KINDS);
+    expect(contract.FLEET_METHOD).toBe(protocol.DASHBOARD_FLEET_METHOD);
+    expect(contract.FLEET_MAX_MEMBERS).toBe(protocol.DASHBOARD_FLEET_MAX_MEMBERS);
+    expect(contract.MEMBER_STATES).toEqual(protocol.DASHBOARD_MEMBER_STATES);
+    expect(contract.MEMBER_REASONS).toEqual(protocol.DASHBOARD_MEMBER_REASONS);
+    expect(contract.MEMBER_LINKS).toEqual(protocol.DASHBOARD_MEMBER_LINKS);
+    expect(contract.RELAY_STATES).toEqual(protocol.DASHBOARD_RELAY_STATES);
   });
 
   it("counts the contract's statuses and health states", () => {

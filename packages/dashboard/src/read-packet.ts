@@ -15,14 +15,14 @@
  * guard: it reads a fixed depth, every string it keeps has its own bound, and `client.ts` reads
  * no reply larger than the contract's packet. It does not compare `context` with the session; `sameIdentity` does.
  *
- * It reads the kinds the page consumes (`READ_KINDS`): the session, the overview and the four row
- * packets (`runs`, `run`, `attention`, `agents`, protocol 2.151). A kind the contract does not
- * name is `unknown-kind`, as there; a kind it names that is not in `READ_KINDS` would be refused
- * as `unsupported` (`unexpected-kind`), so a kind added to the contract is never read by rules
- * written for another. Reading a new kind means adding its rules here and its fixtures to the
- * parity test. A row packet a hub relayed from a member (one that carries `member`, protocol
- * 2.158, #2012) is refused the same way: a browser session is never sent one, and the page has no
- * rules for it yet.
+ * It reads the kinds the page consumes (`READ_KINDS`): the session, the overview, the four row
+ * packets (`runs`, `run`, `attention`, `agents`, protocol 2.151) and a hub's `fleet` (2.154,
+ * #2013). A kind the contract does not name is `unknown-kind`, as there; a kind it names that is
+ * not in `READ_KINDS` would be refused as `unsupported` (`unexpected-kind`), so a kind added to
+ * the contract is never read by rules written for another. Reading a new kind means adding its
+ * rules here and its fixtures to the parity test. A row packet a hub relayed from a member carries
+ * `member` (2.158), read here with the contract's rules: its state, its fixed reason word, and
+ * every part `forbidden` or `unavailable` when the member is.
  *
  * A row keeps what a screen may show: status and structure. Artifact references are checked and
  * dropped (the contract always sends them `omitted`), and so is an attention item's evidence.
@@ -36,6 +36,10 @@ import type {
   DashboardDaemon,
   DashboardHost,
   DashboardLiveSession,
+  DashboardMemberLink,
+  DashboardMemberReason,
+  DashboardMemberState,
+  DashboardRelayState,
   DashboardRun,
   DashboardRunCounts,
   DashboardSection,
@@ -47,13 +51,18 @@ import { AGENT_HEALTH_STATES, RUN_STATUSES } from "@orrery/design";
 import {
   ATTENTION_SOURCES,
   CURSOR_LENGTH,
+  FLEET_MAX_MEMBERS,
   ID_LENGTH,
   LIMITS,
+  MEMBER_LINKS,
+  MEMBER_REASONS,
+  MEMBER_STATES,
   NAME_LENGTH,
   PACKET_KINDS,
   PROTOCOL_MAJOR,
   READ_KINDS,
   type ReadKind,
+  RELAY_STATES,
   SCHEMA_MAJOR,
   SECTION_STATES,
   SECTIONS,
@@ -123,6 +132,34 @@ interface Envelope {
   asOf: string;
   revision: string;
 }
+
+/** A member's last overview as the hub holds it, for this caller: its own `asOf`, the hub's revision. */
+export interface MemberOverview {
+  asOf: string;
+  revision: string;
+  data: OverviewData;
+}
+/** One daemon a hub reads (`DashboardFleetMember`), as the page keeps it. */
+export interface FleetMember {
+  id: string;
+  name?: string;
+  link: DashboardMemberLink;
+  state: DashboardMemberState;
+  reason?: DashboardMemberReason;
+  lastHeardAt?: string;
+  release?: string;
+  overview?: MemberOverview;
+}
+export interface FleetData {
+  members: FleetMember[];
+}
+/** The member a hub relayed a row read to (`DashboardRelayedMember`, 2.158). */
+export interface RelayedMember {
+  id: string;
+  state: DashboardRelayState;
+  reason?: DashboardMemberReason;
+  asOf?: string;
+}
 export interface SessionPacket extends Envelope {
   kind: "session";
   data: DashboardSessionData;
@@ -136,14 +173,22 @@ export interface RowPacket<K extends RowKind = RowKind> extends Envelope {
   kind: K;
   /** `undefined`: the answer to `since` at the current revision; keep what is shown. */
   data: RowData[K] | undefined;
+  /** Present when a hub relayed the read to one of its members. */
+  member?: RelayedMember;
+}
+export interface FleetPacket extends Envelope {
+  kind: "fleet";
+  data: FleetData;
 }
 export type PacketOf<K extends ReadKind> = K extends "session"
   ? SessionPacket
   : K extends "overview"
     ? OverviewPacket
-    : K extends RowKind
-      ? RowPacket<K>
-      : never;
+    : K extends "fleet"
+      ? FleetPacket
+      : K extends RowKind
+        ? RowPacket<K>
+        : never;
 
 /** `unsupported`: a packet of a kind the contract names that this page does not read. */
 export type Read<T> =
@@ -483,6 +528,58 @@ const ROWS: { [K in RowKind]: R<RowData[K] | undefined> } = {
   ) as R<AgentsData | undefined>,
 };
 
+// ---------------------------------------------------------------------------------------------
+// A hub's members (#2012, protocol 2.154 and 2.158).
+
+const memberReason = is(...MEMBER_REASONS);
+
+/** Whether a member says why exactly when it is not `current`, and a `forbidden` one says the scope. */
+const saysWhy = (m: { state: string; reason?: string }) =>
+  (m.state === "current") === (m.reason === undefined) && (m.state !== "forbidden" || m.reason === "scope-restricted");
+
+const fleetMember = refined(
+  shape({
+    id: str(),
+    name: optional(str(NAME_LENGTH)),
+    link: is(...MEMBER_LINKS),
+    state: is(...MEMBER_STATES),
+    reason: optional(memberReason),
+    lastHeardAt: optional(instant),
+    release: optional(str(100)),
+    overview: optional(shape({ asOf: instant, revision: str(), data: overviewData })),
+  }) as unknown as R<FleetMember>,
+  [saysWhy, "reason"],
+  // Only a member that answered carries its overview and says when.
+  [(m) => (m.state === "current" || m.state === "stale") === (m.overview !== undefined), "overview"],
+  [(m) => (m.state === "current" || m.state === "stale") === (m.lastHeardAt !== undefined), "lastHeardAt"],
+);
+const fleetData: R<FleetData> = refined(shape({ members: list(fleetMember, FLEET_MAX_MEMBERS) }), [
+  (d) => new Set(d.members.map((m) => m.id)).size === d.members.length,
+  "members",
+]);
+
+const relayedMember = refined(
+  shape({
+    id: str(),
+    state: is(...RELAY_STATES),
+    reason: optional(memberReason),
+    asOf: optional(instant),
+  }) as unknown as R<RelayedMember>,
+  [(m) => saysWhy(m) && (m.state === "forbidden") === (m.reason === "scope-restricted"), "reason"],
+  [(m) => (m.state === "current") === (m.asOf !== undefined), "asOf"],
+);
+
+/**
+ * A relayed packet's member that did not answer: its data is never `unchanged`, and every part is
+ * `forbidden` (a restricted caller) or `unavailable` (the member did not answer).
+ */
+function checkMember(read: RelayedMember | undefined, data: Obj | undefined): void {
+  if (!read || read.state === "current") return;
+  if (data === undefined) fail("data");
+  const want = read.state === "forbidden" ? "forbidden" : "unavailable";
+  for (const [name, part] of Object.entries(data!)) if (member(part, "state") !== want) fail(`data.${name}`);
+}
+
 const sessionData = shape({
   protocol,
   mode: is("read-only"),
@@ -525,8 +622,6 @@ export function readPacket<K extends ReadKind>(value: unknown, expected: K): Rea
   if (!includes(PACKET_KINDS, kind)) return no("unknown-kind");
   if (!includes(READ_KINDS, kind)) return unsupported;
   if (kind !== expected) return no("unexpected-kind");
-  // A member's rows relayed by a hub: not read until the page reads members.
-  if (member(value, "member") !== undefined) return unsupported;
   const data = member(value, "data");
   // The session and the overview say which protocol the daemon speaks; a row packet does not.
   const reported =
@@ -539,8 +634,23 @@ export function readPacket<K extends ReadKind>(value: unknown, expected: K): Rea
   try {
     // `schema` is checked, not shown.
     const { schema: _, ...head } = envelope(value, "");
-    const read: R = kind === "session" ? session : kind === "overview" ? overview : ROWS[kind as RowKind];
-    return { ok: true, value: { kind, ...head, data: read(data, "data") } as PacketOf<K> };
+    const read: R =
+      kind === "session"
+        ? session
+        : kind === "overview"
+          ? overview
+          : kind === "fleet"
+            ? fleetData
+            : ROWS[kind as RowKind];
+    const out: Obj = { kind, ...head, data: read(data, "data") };
+    // Only a row packet may carry the member a hub relayed it to; any other kind's is dropped,
+    // as the contract's decoder drops a member it does not name.
+    if (kind in ROWS) {
+      const relayed = optional(relayedMember)(member(value, "member"), "member");
+      checkMember(relayed, out.data as Obj | undefined);
+      if (relayed) out.member = relayed;
+    }
+    return { ok: true, value: out as unknown as PacketOf<K> };
   } catch (error) {
     if (error instanceof Refused) return no("invalid", error.message.replace(/^\./, ""));
     throw error;

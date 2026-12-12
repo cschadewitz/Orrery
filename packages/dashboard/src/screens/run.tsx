@@ -11,8 +11,7 @@ import type { JSX } from "react";
 import { PART_GRANTS } from "../contract.js";
 import type { ReadState } from "../controller.js";
 import { isAttentionItem, type AttentionRow, type RunData, type RunRow } from "../read-packet.js";
-import { href } from "../route.js";
-import { AsOf, Link, ObjectId, Pairs, Part, Pending, ScreenTitle, StatusChip, Time } from "../ui.js";
+import { AsOf, Link, ObjectId, Pairs, Part, Pending, ScreenTitle, StatusChip, Time, useRunHref } from "../ui.js";
 import { counted, elapsed, plain, waitWord } from "../words.js";
 import { AttentionLine } from "./attention.js";
 
@@ -70,6 +69,7 @@ function StepLine({ step }: { step: Step }): JSX.Element {
 }
 
 function Summary({ run, asOf }: { run: RunRow; asOf: string }): JSX.Element {
+  const runHref = useRunHref();
   const rows: [string, JSX.Element | string][] = [
     ["Workflow", <span className="orrery-mono">{plain(run.workflowId)}</span>],
     ["Created", <Time at={run.createdAt} />],
@@ -98,7 +98,7 @@ function Summary({ run, asOf }: { run: RunRow; asOf: string }): JSX.Element {
   if (run.parentRunId)
     rows.push([
       "Started by",
-      <Link to={href({ screen: "run", runId: run.parentRunId })}>
+      <Link to={runHref(run.parentRunId)}>
         <ObjectId id={run.parentRunId} kind="run" name="Parent run" />
       </Link>,
     ]);

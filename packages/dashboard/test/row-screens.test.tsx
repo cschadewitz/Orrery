@@ -56,14 +56,10 @@ function show(kind: RowKind, packet: unknown) {
 const ESTIMATES = /%|remaining|left|eta|\$|cost|complete\b/i;
 
 describe("every accepted row case renders", () => {
-  // A member's rows relayed by a hub (`member`, 2.158) are never sent to a browser session, and the
-  // page's reader refuses them (read-packet.test.ts).
+  // A member's rows relayed by a hub (`member`, 2.158) render as any rows do (#2013).
   const accepted = CASES.filter(
     (c) =>
-      ["runs", "run", "attention", "agents"].includes(c.base) &&
-      c.decode === "accept" &&
-      !c.id.endsWith("-unchanged") &&
-      !c.changes.some((change) => change.path === "/member"),
+      ["runs", "run", "attention", "agents"].includes(c.base) && c.decode === "accept" && !c.id.endsWith("-unchanged"),
   );
   it("has cases for each row kind", () => {
     for (const kind of ["runs", "run", "attention", "agents"])
@@ -260,5 +256,58 @@ describe("route", () => {
     show("run", packet);
     expect(screen.queryByRole("link", { name: /Parent run/ })).toBeNull();
     expect(screen.getByRole("region", { name: "Summary" }).textContent).toContain("Parent run");
+  });
+
+  it("round-trips a member's screens and the Fleet, and keeps a member's links on that member", () => {
+    expect(href({ screen: "fleet" })).toBe("/dashboard/fleet");
+    expect(parseRoute("/dashboard/fleet", "")).toEqual({ screen: "fleet" });
+    for (const daemon of ["member-a", "build box", "a/b?c#d%", ".a", "a.."]) {
+      for (const route of [
+        { screen: "runs", daemon },
+        { screen: "runs", status: "failed", daemon },
+        { screen: "run", runId: "synthetic-run-waiting", daemon },
+        { screen: "attention", daemon },
+        { screen: "agents", daemon },
+      ] as const) {
+        const path = href(route)!;
+        expect(path.startsWith("/dashboard/daemons/")).toBe(true);
+        const [pathname, search] = path.split("?");
+        expect(parseRoute(pathname!, search ? `?${search}` : "")).toEqual(route);
+      }
+    }
+    // A member has no overview or fleet of its own on this page, and an unknown screen is none.
+    for (const path of [
+      "/dashboard/daemons/member-a",
+      "/dashboard/daemons/member-a/",
+      "/dashboard/daemons/member-a/fleet",
+      "/dashboard/daemons/member-a/overview",
+      "/dashboard/daemons/member-a/daemons/member-b/runs",
+      "/dashboard/daemons/member-a/runs/a/b",
+      "/dashboard/daemons//runs",
+      "/dashboard/daemons/%E0%A4%A/runs",
+      `/dashboard/daemons/${"x".repeat(513)}/runs`,
+    ])
+      expect(parseRoute(path, ""), path).toEqual({ screen: "overview" });
+    // The longest id the contract allows is still a path.
+    const longest = "x".repeat(512);
+    expect(parseRoute(href({ screen: "agents", daemon: longest })!, "")).toEqual({ screen: "agents", daemon: longest });
+  });
+
+  it("neither builds nor reads a member id that is empty, too long or dots alone", () => {
+    for (const daemon of ["", "x".repeat(513), ".", "..", "..."]) {
+      expect(href({ screen: "runs", daemon }), daemon).toBeUndefined();
+      expect(href({ screen: "run", runId: "r", daemon }), daemon).toBeUndefined();
+      expect(href({ screen: "agents", daemon }), daemon).toBeUndefined();
+    }
+    for (const daemon of [".", "..", "..."]) {
+      for (const spelled of [daemon, daemon.replace(/\./g, "%2E"), daemon.replace(/\./g, "%2e")]) {
+        expect(parseRoute(`/dashboard/daemons/${spelled}/runs`, ""), spelled).toEqual({ screen: "overview" });
+        expect(parseRoute(`/dashboard/daemons/${spelled}/runs/r`, ""), spelled).toEqual({ screen: "overview" });
+        expect(parseRoute(`/dashboard/daemons/${spelled}/agents/`, ""), spelled).toEqual({ screen: "overview" });
+      }
+    }
+    // A member's run of dots alone is refused as on the hub.
+    expect(href({ screen: "run", runId: "..", daemon: "member-a" })).toBeUndefined();
+    expect(parseRoute("/dashboard/daemons/member-a/runs/%2E%2E", "")).toEqual({ screen: "overview" });
   });
 });

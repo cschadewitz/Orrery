@@ -11,8 +11,19 @@ import type { JSX } from "react";
 import { PART_GRANTS } from "../contract.js";
 import type { ReadState } from "../controller.js";
 import type { AgentsData } from "../read-packet.js";
-import { href } from "../route.js";
-import { AsOf, HealthChip, Link, ObjectId, Pairs, Part, Pending, ScreenTitle, StatusChip, Time } from "../ui.js";
+import {
+  AsOf,
+  HealthChip,
+  Link,
+  ObjectId,
+  Pairs,
+  Part,
+  Pending,
+  ScreenTitle,
+  StatusChip,
+  Time,
+  useRunHref,
+} from "../ui.js";
 import { counted, plain } from "../words.js";
 
 type Agent = Extract<AgentsData["agents"], { state: "ok" }>["value"]["items"][number];
@@ -74,14 +85,12 @@ function AgentLine({ agent }: { agent: Agent }): JSX.Element {
 }
 
 function LiveLine({ live }: { live: Live }): JSX.Element {
+  const runHref = useRunHref();
   return (
     <div className="orrery-dash-row">
       <div className="orrery-dash-row__head">
         <StatusChip status={live.status} aligned />
-        <Link
-          to={href({ screen: "run", runId: live.runId })}
-          className="orrery-dash-row__name orrery-text-label-strong"
-        >
+        <Link to={runHref(live.runId)} className="orrery-dash-row__name orrery-text-label-strong">
           <ObjectId id={live.runId} kind="run" name="Run" />
         </Link>
       </div>

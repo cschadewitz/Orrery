@@ -11,8 +11,12 @@
 import type {
   DashboardCollection,
   DashboardInvalidationReason,
+  DashboardMemberLink,
+  DashboardMemberReason,
+  DashboardMemberState,
   DashboardMethod,
   DashboardPacketKind,
+  DashboardRelayState,
   DashboardSectionName,
   DashboardSectionState,
   DashboardUnavailableReason,
@@ -26,6 +30,7 @@ export const RUNS_METHOD = "dashboard.runs" satisfies DashboardMethod;
 export const RUN_METHOD = "dashboard.run" satisfies DashboardMethod;
 export const ATTENTION_METHOD = "dashboard.attention" satisfies DashboardMethod;
 export const AGENTS_METHOD = "dashboard.agents" satisfies DashboardMethod;
+export const FLEET_METHOD = "dashboard.fleet" satisfies DashboardMethod;
 
 /** Every packet kind the contract names (`DASHBOARD_PACKET_KINDS`). */
 export const PACKET_KINDS = [
@@ -38,9 +43,10 @@ export const PACKET_KINDS = [
   "fleet",
 ] as const satisfies readonly DashboardPacketKind[];
 /**
- * The kinds this page reads: the answers to the six methods a browser session may call
- * (#2006's allowlist, widened for these screens). The reader refuses any other kind as
- * unsupported, so a kind added to the contract is never read by rules written for another.
+ * The kinds this page reads: the answers to the seven methods a browser session may call
+ * (#2006's allowlist, widened for the screens of #2009 and the Fleet screen of #2013). The reader
+ * refuses any other kind as unsupported, so a kind added to the contract is never read by rules
+ * written for another.
  */
 export const READ_KINDS = [
   "session",
@@ -49,8 +55,44 @@ export const READ_KINDS = [
   "run",
   "attention",
   "agents",
+  "fleet",
 ] as const satisfies readonly DashboardPacketKind[];
 export type ReadKind = (typeof READ_KINDS)[number];
+
+/** A hub's members (#2012): `DASHBOARD_FLEET_MAX_MEMBERS`, `DASHBOARD_MEMBER_STATES`, … */
+export const FLEET_MAX_MEMBERS = 16;
+export const MEMBER_STATES = [
+  "current",
+  "stale",
+  "never",
+  "refused",
+  "identity-changed",
+  "unsupported",
+  "forbidden",
+] as const satisfies readonly DashboardMemberState[];
+export const MEMBER_REASONS = [
+  "not-read-yet",
+  "unreachable",
+  "tunnel-refused",
+  "timed-out",
+  "busy",
+  "late",
+  "invalid-answer",
+  "failed",
+  "enrolling",
+  "not-enrolled",
+  "expired",
+  "credential-refused",
+  "scope-changed",
+  "workspace-changed",
+  "principal-changed",
+  "no-dashboard",
+  "protocol",
+  "scope-restricted",
+] as const satisfies readonly DashboardMemberReason[];
+export const MEMBER_LINKS = ["ssh", "tailnet"] as const satisfies readonly DashboardMemberLink[];
+/** How the member a relayed row read named answered it (`DASHBOARD_RELAY_STATES`, 2.158). */
+export const RELAY_STATES = ["current", "unavailable", "forbidden"] as const satisfies readonly DashboardRelayState[];
 
 export const SCHEMA_MAJOR = 1;
 export const PROTOCOL_MAJOR = 2;
