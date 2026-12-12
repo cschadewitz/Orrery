@@ -478,6 +478,13 @@ const bridge: OrreryBridge = {
     close: (params) => call("orrery:coordinator.threads.close", params),
     send: (params) => call("orrery:coordinator.send", params),
     cancelTurn: (params) => call("orrery:coordinator.cancelTurn", params),
+    actionsList: (params = {}) => call("orrery:coordinator.actions.list", params),
+    actionsDecide: (params) => call("orrery:coordinator.actions.decide", params),
+  },
+  triggers: {
+    list: (params = {}) => call("orrery:triggers.list", params),
+    get: (params) => call("orrery:triggers.get", params),
+    setEnabled: (params) => call("orrery:triggers.setEnabled", params),
   },
   ui: {
     data: {
@@ -491,6 +498,11 @@ const bridge: OrreryBridge = {
       unpin: (params) => call("orrery:ui.views.unpin", params),
       rename: (params) => call("orrery:ui.views.rename", params),
       delete: (params) => call("orrery:ui.views.delete", params),
+    },
+    feedback: {
+      list: (params) => call("orrery:ui.feedback.list", params),
+      add: (params) => call("orrery:ui.feedback.add", params),
+      resolve: (params) => call("orrery:ui.feedback.resolve", params),
     },
   },
   claims: {

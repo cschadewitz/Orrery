@@ -227,6 +227,19 @@ export const OrreryConfigSchema = z
      * experimental flag `tailnet-hosts`).
      */
     pools: z.array(RemotePoolSpecSchema).default([]),
+    /**
+     * The daemon dashboard (#2012, incubating flag `daemon-dashboard`; read only with it on).
+     * `members` names the `remotes` this daemon reads for its dashboard, at most 16: with any, it
+     * is a hub, and its `dashboard.fleet` shows each member's last overview and how fresh it is.
+     * Each member is read with the credential `orrery remote enroll <id> --dashboard` issued, and
+     * with nothing else. Read when the daemon starts.
+     */
+    dashboard: z
+      .object({
+        members: z.array(z.string().min(1)).max(16).default([]),
+      })
+      .strict()
+      .optional(),
     /** Explicit role -> agent id mapping. Falls back to the first agent listing the role. */
     roles: z.record(z.string(), z.string()).default({}),
     /** Glob patterns (relative to the config file) for workflow YAML files. */
@@ -385,9 +398,35 @@ export const OrreryConfigSchema = z
           .max(24 * 60)
           .default(10),
         /**
+         * Once the messages a thread has not summarized yet hold this many characters, the turn
+         * that crossed it ends by asking the session's model for a summary (`thread.summarized`), and
+         * a fresh session is primed from that summary and what follows it rather than from every
+         * message. The summary is labelled as the model's, never as a record. `0`: never summarize.
+         */
+        summaryAfterChars: z.number().int().min(0).max(1_000_000).default(24_000),
+        /**
+         * A closed thread's content is purged this many days after it closed: its journal keeps only
+         * ids, owner, event types and times (`thread.redacted`). A thread with an action that is not
+         * settled is kept until it is. `0`: keep closed threads forever.
+         */
+        retentionDays: z.number().int().min(0).max(36_500).default(30),
+        /**
+         * How long a proposed action waits for a person before it expires (into `expired`, never a
+         * yes): 24 hours by default, at most 7 days (#1885).
+         */
+        actionExpiryMinutes: z
+          .number()
+          .int()
+          .positive()
+          .max(7 * 24 * 60)
+          .default(24 * 60),
+        /**
          * What the gateway does with each side-effect class of tool. `read` runs as the thread's
-         * owner (`allow`) or is not offered (`deny`). The other classes wait for a person (`ask`)
-         * or are not offered (`deny`); none is offered before the action gate lands (#1885).
+         * owner (`allow`) or is not offered (`deny`). The other classes become actions that wait for
+         * a person (`ask`, the action gate, #1885) or are not offered (`deny`). The one exception,
+         * `memory_propose` (#1905, ADR 0014), is a private pending write for the owner to accept in
+         * the memory review, not an action; it is offered only under `mutate: ask`, and never under
+         * `mutate: deny`.
          */
         approvals: z
           .object({
@@ -398,6 +437,25 @@ export const OrreryConfigSchema = z
           })
           .strict()
           .default({ read: "allow", message: "ask", mutate: "ask", run: "ask" }),
+        /**
+         * The limits of a mandate (#1894): the most actions one may cover and the longest it may
+         * last. A mandate request over either is refused, and a person can only narrow one. A
+         * mandate covers only what an `ask` class above offers, and never an answer, a revision,
+         * publishing or a draft. `maxActions: 0` turns mandates off: `request_mandate` is not
+         * offered and no mandate covers anything, so every change is an ordinary card.
+         */
+        mandates: z
+          .object({
+            maxActions: z.number().int().min(0).max(200).default(20),
+            maxHours: z
+              .number()
+              .int()
+              .positive()
+              .max(7 * 24)
+              .default(24),
+          })
+          .strict()
+          .default({ maxActions: 20, maxHours: 24 }),
       })
       .strict()
       .optional(),
@@ -473,6 +531,22 @@ export const OrreryConfigSchema = z
           });
         draining.add(member);
       });
+    });
+    const members = new Set<string>();
+    config.dashboard?.members.forEach((member, i) => {
+      if (!remotes.has(member))
+        ctx.addIssue({
+          code: "custom",
+          path: ["dashboard", "members", i],
+          message: `no remotes[] entry has id ${member}`,
+        });
+      if (members.has(member))
+        ctx.addIssue({
+          code: "custom",
+          path: ["dashboard", "members", i],
+          message: `remote ${member} is listed twice in dashboard.members`,
+        });
+      members.add(member);
     });
     config.agents.forEach((agent, i) => {
       if (agent.type === "orrery-daemon" && agent.pool !== undefined && !pools.has(agent.pool))

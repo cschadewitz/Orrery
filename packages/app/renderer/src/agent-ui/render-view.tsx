@@ -20,18 +20,28 @@
  * Reading and tab order are the spec's order: children are drawn in the order written and no
  * component reorders them. A refresh re-renders with new data and touches nothing else: it
  * never moves focus, and the view is not a live region.
+ *
+ * **A frame around each node is the screen's, not the view's** (#1972). A screen that points
+ * at a view's nodes (Comment, Compare) hands in one component, and each node is drawn inside
+ * it. The frame is told the node's id, its kind's word and its label (`outline.ts`) and
+ * nothing else of the spec, and what it draws is the screen's own code. Without one, a view
+ * is drawn exactly as before.
  */
-import { useMemo, type JSX, type ReactNode } from "react";
+import { useMemo, type ComponentType, type JSX, type ReactNode } from "react";
 import { UI_PLACEHOLDER_KIND, type UiNode } from "@orrery/protocol";
 import { StateView } from "../ui/index.js";
 import { VIEW_BUDGET } from "./budget.js";
 import type { ViewContext } from "./kind.js";
 import { NodeBoundary } from "./node-boundary.js";
+import { describeNode, type NodeInfo } from "./outline.js";
 import { Placeholder } from "./placeholder.js";
 import { kindComponent } from "./registry.js";
 import { readSpec, type SpecRefusal } from "./spec.js";
 import type { ViewData } from "./view-data.js";
 import "./agent-ui.css";
+
+/** What a screen draws around each node: the node drawn is its children. */
+export type NodeFrame = ComponentType<{ node: NodeInfo; children: ReactNode }>;
 
 export interface RenderViewProps {
   /** The spec, as it arrived. It is read here; nothing upstream is trusted to have done so. */
@@ -44,6 +54,8 @@ export interface RenderViewProps {
   onOpen?: (url: string) => void;
   /** What a time shows: both halves while live, the absolute time otherwise. */
   timeShow?: "both" | "absolute";
+  /** The screen's frame around each node (Comment's target, Compare's mark). */
+  frame?: NodeFrame | undefined;
 }
 
 const REFUSALS: Readonly<Record<SpecRefusal["reason"], { title: string; body: string }>> = {
@@ -67,7 +79,7 @@ interface Spent {
   notes: number;
 }
 
-function draw(node: UiNode, view: ViewContext, depth: number, spent: Spent): JSX.Element {
+function draw(node: UiNode, view: ViewContext, depth: number, spent: Spent, Frame: NodeFrame | undefined): JSX.Element {
   spent.nodes += 1;
   if (node.kind === "note") spent.notes += 1;
   let body: ReactNode;
@@ -82,24 +94,31 @@ function draw(node: UiNode, view: ViewContext, depth: number, spent: Spent): JSX
         <Placeholder reason="unknown-kind" />
       ) : (
         <Kind node={node} view={view}>
-          {"children" in node ? node.children.map((child) => draw(child, view, depth + 1, spent)) : undefined}
+          {"children" in node ? node.children.map((child) => draw(child, view, depth + 1, spent, Frame)) : undefined}
         </Kind>
       );
   }
+  const bounded = <NodeBoundary attempt={view.data}>{body}</NodeBoundary>;
   return (
     <div key={node.id} className="orrery-agentui__node" data-view-node={node.id}>
-      <NodeBoundary attempt={view.data}>{body}</NodeBoundary>
+      {Frame === undefined ? bounded : <Frame node={describeNode(node, depth)}>{bounded}</Frame>}
     </div>
   );
 }
 
-export function RenderView({ spec, data, author, onOpen, timeShow = "both" }: RenderViewProps): JSX.Element {
+export function RenderView({ spec, data, author, onOpen, timeShow = "both", frame }: RenderViewProps): JSX.Element {
   const reading = useMemo(() => readSpec(spec), [spec]);
   if (!reading.ok) {
     const { title, body } = REFUSALS[reading.reason];
     return <StateView kind="error" title={title} body={body} />;
   }
-  return <ViewTree root={reading.spec.root} view={{ data, bindings: reading.spec.data, author, onOpen, timeShow }} />;
+  return (
+    <ViewTree
+      root={reading.spec.root}
+      view={{ data, bindings: reading.spec.data, author, onOpen, timeShow }}
+      frame={frame}
+    />
+  );
 }
 
 /**
@@ -107,6 +126,14 @@ export function RenderView({ spec, data, author, onOpen, timeShow = "both" }: Re
  * with this: it is exported for the test that the walk holds the budget by its own count,
  * with the reading taken away.
  */
-export function ViewTree({ root, view }: { root: UiNode; view: ViewContext }): JSX.Element {
-  return draw(root, view, 1, { nodes: 0, notes: 0 });
+export function ViewTree({
+  root,
+  view,
+  frame,
+}: {
+  root: UiNode;
+  view: ViewContext;
+  frame?: NodeFrame | undefined;
+}): JSX.Element {
+  return draw(root, view, 1, { nodes: 0, notes: 0 }, frame);
 }

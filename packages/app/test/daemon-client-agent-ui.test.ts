@@ -1,13 +1,16 @@
 /**
- * Agent-designed views on `DaemonClient` (#1970, #1971): `ui.data.query` sends a stored
+ * Agent-designed views on `DaemonClient` (#1970, #1971, #1972): `ui.data.query` sends a stored
  * revision's id as given and parses the answer against the protocol's schema, and each
- * `ui.views.*` call the app makes goes out under its own method name with the params it was
- * given. Tested at the client's `call` seam: the daemon's own methods are tested in
+ * `ui.views.*` and `ui.feedback.*` call the app makes goes out under its own method name with
+ * the params it was given. Tested at the client's `call` seam: the daemon's own methods are tested in
  * `@orrery/daemon`.
  */
 import { describe, expect, it, vi } from "vitest";
 import {
   UI_DATA_QUERY_METHOD,
+  UI_FEEDBACK_ADD_METHOD,
+  UI_FEEDBACK_LIST_METHOD,
+  UI_FEEDBACK_RESOLVE_METHOD,
   UI_VIEWS_ACTIVATE_METHOD,
   UI_VIEWS_DELETE_METHOD,
   UI_VIEWS_GET_METHOD,
@@ -126,6 +129,69 @@ describe("ui.views.*", () => {
     // A view whose summary is not the protocol's is refused here, not handed to the renderer.
     answers[UI_VIEWS_LIST_METHOD] = { views: [{ ...view, currentRevision: 0 }], quotas: {}, asOf };
     await expect(client.uiViewsList()).rejects.toThrow();
+    call.mockRestore();
+  });
+});
+
+describe("ui.feedback.*", () => {
+  const viewId = "view_01M4M899VKJZRZSBHNDY5M579G";
+  const feedbackId = "vev_01JZ0000000000000000000003";
+  const person = { kind: "person", principal: "local-client" };
+  const view = {
+    id: viewId,
+    title: "Active work",
+    status: "kept",
+    pinned: false,
+    currentRevision: 2,
+    latestRevision: 3,
+    latest: { author: { kind: "agent", principal: "local-client" }, at: asOf },
+    seq: 9,
+    createdAt: asOf,
+    updatedAt: asOf,
+    openFeedback: 1,
+  };
+  const comment = { id: feedbackId, revision: 2, nodeId: "active-table", text: "Too wide.", author: person, at: asOf };
+
+  it("sends each call under its own method and parses what comes back", async () => {
+    const client = new DaemonClient("ws://127.0.0.1:1");
+    const answers: Record<string, unknown> = {
+      [UI_FEEDBACK_LIST_METHOD]: { view, feedback: [{ ...comment, addressedIn: 3 }], asOf },
+      [UI_FEEDBACK_ADD_METHOD]: { feedback: comment, view, asOf },
+      [UI_FEEDBACK_RESOLVE_METHOD]: {
+        feedback: { ...comment, resolvedAt: asOf },
+        view: { ...view, openFeedback: 0 },
+        asOf,
+      },
+    };
+    const seen: { method: string; params: unknown }[] = [];
+    const call = vi
+      .spyOn(client, "call")
+      .mockImplementation((method: string, params: unknown, schema?: { parse: (v: unknown) => unknown }) => {
+        seen.push({ method, params });
+        return Promise.resolve().then(() => (schema ? schema.parse(answers[method]) : answers[method]));
+      });
+
+    const listed = await client.uiFeedbackList({ viewId, open: true });
+    expect(listed.feedback.map((item) => [item.id, item.addressedIn])).toEqual([[feedbackId, 3]]);
+    expect(listed.view.openFeedback).toBe(1);
+    const added = await client.uiFeedbackAdd({ viewId, revision: 2, nodeId: "active-table", text: "Too wide." });
+    expect(added.feedback).toMatchObject({ id: feedbackId, nodeId: "active-table", text: "Too wide." });
+    const resolved = await client.uiFeedbackResolve({ viewId, feedbackId });
+    expect(resolved.feedback.resolvedAt).toBe(asOf);
+    expect(resolved.view.openFeedback).toBe(0);
+
+    expect(seen).toEqual([
+      { method: UI_FEEDBACK_LIST_METHOD, params: { viewId, open: true } },
+      {
+        method: UI_FEEDBACK_ADD_METHOD,
+        params: { viewId, revision: 2, nodeId: "active-table", text: "Too wide." },
+      },
+      { method: UI_FEEDBACK_RESOLVE_METHOD, params: { viewId, feedbackId } },
+    ]);
+
+    // A comment that is not the protocol's is refused here, not handed to the renderer.
+    answers[UI_FEEDBACK_LIST_METHOD] = { view, feedback: [{ ...comment, revision: 0 }], asOf };
+    await expect(client.uiFeedbackList({ viewId })).rejects.toThrow();
     call.mockRestore();
   });
 });

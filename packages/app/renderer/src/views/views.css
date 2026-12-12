@@ -258,3 +258,306 @@
   flex-basis: 100%;
   color: var(--status-failed);
 }
+
+/* ---------- comment mode (#1972) ---------- */
+
+/* A node while Comment is on: its target bar, then the node, in one box. The box is in the
+   flow of the view, so a nested node's box sits inside its parent's and no target covers
+   another. A hairline, dashed as a draft's edge is: this is the surface pointing at the
+   view, not part of the view. */
+.orrery-views__commented {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+  min-width: 0;
+  padding: var(--space-1);
+  border: var(--stroke-hairline) dashed var(--border-control);
+  border-radius: var(--radius-md);
+}
+/* The node the next comment goes on: selection's ground and edge, as a selected row has. The
+   bar inside it is pressed and says so; this is the same fact drawn on the whole node. */
+.orrery-views__commented--selected {
+  border-style: solid;
+  border-color: var(--accent);
+  background: var(--surface-selected);
+}
+/* A target: one line, `--row-h` tall, never wrapping (rule 9). The kind's word and the count
+   keep their width; the label is the part that gives way. type: caption */
+.orrery-views__target {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  width: 100%;
+  min-width: 0;
+  height: var(--row-h);
+  min-height: var(--row-h);
+  margin: 0;
+  padding: 0 var(--space-2);
+  border: 0;
+  border-left: var(--stroke-rail) solid transparent;
+  border-radius: var(--radius-sm);
+  background: var(--surface-sunken);
+  color: var(--ink-primary);
+  text-align: left;
+  white-space: nowrap;
+  cursor: default;
+}
+.orrery-views__target:hover {
+  background: var(--surface-hover);
+}
+.orrery-views__target--selected,
+.orrery-views__target--selected:hover {
+  border-left-color: var(--accent);
+  background: var(--surface-selected);
+}
+/* A marker on a daemon that takes no comments: the same line, and not a control. */
+.orrery-views__target--marker:hover {
+  background: var(--surface-sunken);
+}
+/* The whole view's target sits above the root node, apart from it. */
+.orrery-viewframe__body > .orrery-views__target {
+  margin-bottom: var(--space-2);
+}
+.orrery-views__target-kind {
+  flex: none;
+  color: var(--ink-secondary);
+}
+.orrery-views__target-name {
+  flex: 0 1 auto;
+  min-width: 0;
+}
+/* The marker: how many open comments sit here, in words. Pushed to the row's end. */
+.orrery-views__target-count {
+  flex: none;
+  margin-left: auto;
+  color: var(--ink-secondary);
+}
+
+/* The docked panel's body for Views: the composer, then the list. The dock scrolls it. */
+.orrery-views__comments {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+  padding: var(--space-3);
+}
+.orrery-views__composer {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1-5);
+  min-width: 0;
+}
+/* Names where the comment goes, which may be a long label: it wraps, being a label over a
+   field and not a row. type: label-strong */
+.orrery-views__composer-label {
+  overflow-wrap: anywhere;
+}
+/* type: caption */
+.orrery-views__composer-on,
+.orrery-views__composer-count,
+.orrery-views__comments-readonly,
+.orrery-views__comments-summary,
+.orrery-views__comment-meta,
+.orrery-views__comment-lost {
+  margin: 0;
+  color: var(--ink-secondary);
+}
+/* A comment is prose a person wrote, so it is sans (rule 8), where `.orrery-input` alone is
+   mono and one control tall. A textarea does not grow to what it holds: four rows, and it may
+   be dragged taller, never shorter than two. type: body */
+.orrery-views__comment-input {
+  height: calc(var(--row-h) * 4);
+  min-height: calc(var(--row-h) * 2);
+  padding: var(--space-1-5) var(--space-2);
+  font-family: var(--font-sans);
+  resize: vertical;
+}
+.orrery-views__composer-foot {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+}
+/* type: caption */
+.orrery-views__comment-problem,
+.orrery-views__comment-refusal {
+  margin: 0;
+  color: var(--status-failed);
+  overflow-wrap: anywhere;
+}
+.orrery-views__comment-list {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+  min-width: 0;
+}
+.orrery-views__comment-group {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1-5);
+}
+.orrery-views__comment-group > .orrery-eyebrow {
+  margin: 0;
+}
+.orrery-views__comment-rows {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+/* One comment: a card of its own, not a row. It holds a person's sentences, which wrap. */
+.orrery-views__comment {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+  min-width: 0;
+  padding: var(--space-2);
+  border: var(--stroke-hairline) solid var(--border-hairline);
+  border-radius: var(--radius-md);
+  background: var(--surface-raised);
+}
+/* Where it sits, then its state: the two wrap between themselves, never inside a chip. */
+.orrery-views__comment-head {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: var(--space-1) var(--space-2);
+  min-width: 0;
+}
+/* The anchor is a link to the block in the view: accent means interactive. type: label */
+.orrery-views__comment-anchor {
+  min-width: 0;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--accent);
+  text-align: left;
+  overflow-wrap: anywhere;
+  cursor: default;
+}
+.orrery-views__comment-anchor:hover {
+  text-decoration: underline;
+}
+.orrery-views__comment-anchor .orrery-views__target-kind {
+  color: inherit;
+}
+.orrery-views__comment-state {
+  display: inline-flex;
+  flex: none;
+}
+/* The person's own words, line breaks kept. type: body */
+.orrery-views__comment-text {
+  margin: 0;
+  color: var(--ink-primary);
+  overflow-wrap: anywhere;
+  white-space: pre-line;
+}
+.orrery-views__comment-meta {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 var(--space-1);
+}
+.orrery-views__comment-acts {
+  display: flex;
+  gap: var(--space-2);
+}
+
+/* ---------- compare (#1972) ---------- */
+
+/* Bounded, and not a scroller: the list of differences scrolls for itself, and each of the
+   two drawings scrolls in its own frame's body. */
+.orrery-views__compare {
+  display: grid;
+  /* The list is as tall as what it says and at most two fifths of the pane, so the drawings
+     always have room; past that it scrolls for itself. */
+  grid-template-rows: fit-content(40%) minmax(0, 1fr);
+  flex: 1;
+  min-width: 0;
+  min-height: 0;
+}
+/* What differs, as a list. */
+.orrery-views__diff {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  min-height: 0;
+  padding: var(--space-3) var(--space-4);
+  border-bottom: var(--stroke-hairline) solid var(--border-hairline);
+  overflow-y: auto;
+}
+/* type: caption */
+.orrery-views__diff-summary {
+  margin: 0;
+  color: var(--ink-secondary);
+}
+/* type: body */
+.orrery-views__diff-none {
+  margin: 0;
+  color: var(--ink-secondary);
+}
+.orrery-views__diff-group {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+}
+.orrery-views__diff-group > .orrery-eyebrow {
+  margin: 0;
+}
+/* One difference a line, wrapping: a sentence about a node, not a row. type: body */
+.orrery-views__diff-rows {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-0-5);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  overflow-wrap: anywhere;
+}
+.orrery-views__diff-kind {
+  color: var(--ink-secondary);
+}
+/* The two drawings: the earlier revision, then the later, each half the pane. */
+.orrery-views__sides {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  min-width: 0;
+  min-height: 0;
+}
+.orrery-views__side {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+}
+.orrery-views__side + .orrery-views__side {
+  border-left: var(--stroke-hairline) solid var(--border-hairline);
+}
+/* A node the list names, boxed and labelled with the same word. The stroke is the kind of
+   difference (rule 4: never colour alone, and here no colour at all): solid for added, dashed
+   for removed, dotted for changed or moved. */
+.orrery-views__diffmark {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+  min-width: 0;
+  padding: var(--space-1);
+  border: var(--stroke-hairline) solid var(--border-strong);
+  border-radius: var(--radius-md);
+}
+.orrery-views__diffmark--removed {
+  border-style: dashed;
+}
+.orrery-views__diffmark--changed,
+.orrery-views__diffmark--moved {
+  border-style: dotted;
+}
+/* type: caption */
+.orrery-views__diffmark-word {
+  align-self: flex-start;
+  padding: 0 var(--space-1-5);
+  border-radius: var(--radius-sm);
+  background: var(--surface-sunken);
+  color: var(--ink-primary);
+  white-space: nowrap;
+}

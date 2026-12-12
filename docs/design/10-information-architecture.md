@@ -87,6 +87,18 @@ More. Nothing an agent saves changes what the person sees: a revision an agent p
 labelled as an agent's, until the person uses it, and a draft nobody keeps is removed by the
 daemon on the date the surface prints. Delete is confirmed on the row it is about.
 
+Two more controls are ways of looking, and neither changes which revision the person sees
+(#1972). **Comment** turns every block of the open view into a target, in reading order and
+reachable by `Tab`, named by its component and its label; the comments are a list in the
+docked panel, where a new one is written, and a block with open comments says how many. A
+comment written on one revision sits on the block with the same id in another, and on the
+whole view when that revision has no such block. A revision may say it addresses a comment:
+the comment then says which revision, and stays open until the person resolves it. Nothing
+reopens a comment. **Compare** draws the revision on screen beside another one, the earlier on
+the left, under a list of the blocks added, removed and changed, by id, with the changed
+props named. Comment is offered only where the daemon lists `ui.feedback.list`, and writing
+and resolving each only where it lists that method.
+
 The surface is in the rail, at `⌘8`, in the palette and in the route table only while the
 focused daemon lists `ui.views.list` in `hello.methods`. A daemon with the `agent-ui` flag off
 lists no `ui.*` method, and the app then has the seven surfaces above and nothing that hints
@@ -295,11 +307,13 @@ yet, so a search is a bounded scan rather than a lookup.
 
 ## What the app deliberately does not have
 
-- **No dashboard.** Orrery ships no dashboard and no screen of aggregate charts. Every number
+- **No dashboard.** The app ships no dashboard and no screen of aggregate charts. Every number
   in the status bar is a count you can click into. A person may keep views they asked an agent
   for (Views, #1971, where the daemon offers them): each is made only of catalog components,
   every row links to its object, every count is a bound read the daemon answered as that
-  person, and a view never stands in for Attention.
+  person, and a view never stands in for Attention. The daemon's web page (the
+  [daemon dashboard](../daemon-dashboard.md), incubating) is a separate, read-only surface in a
+  browser, served by the daemon itself; it is not part of the app.
 - **No global search screen.** Search lives in the palette and in per-surface filter fields.
 - **No settings screen separate from Settings.** Application preferences (theme, one density for
   every surface, automatic updates, which notification tiers notify, and one Reset layout for

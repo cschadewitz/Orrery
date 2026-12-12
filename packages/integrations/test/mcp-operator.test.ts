@@ -593,3 +593,42 @@ it("keeps Request submission distinct from direct workflow admission", async () 
   expect(direct.structuredContent).toMatchObject({ result: { runId: "run" } });
   expect((direct.structuredContent as { result: object }).result).not.toHaveProperty("requestId");
 });
+
+it("publishes start_workflow and submit_request without a coordinator field, and refuses one (#1893)", async () => {
+  const f = fixture();
+  const client = await connect(f.backend);
+  const listed = (await client.listTools()).tools;
+  for (const name of ["start_workflow", "submit_request"]) {
+    const schema = listed.find((t) => t.name === name)!.inputSchema as unknown as {
+      properties: { command: { properties: Record<string, unknown>; additionalProperties?: unknown } };
+    };
+    expect(Object.keys(schema.properties.command.properties)).not.toContain("coordinator");
+    expect(schema.properties.command.additionalProperties).toBe(false);
+  }
+  const request = { ...command, title: "Research task", body: "Investigate" };
+  const coordinator = { workspaceId: target.workspaceId, threadId: "thr_1", actionId: "act_1" };
+  // Ordinary submissions are unchanged...
+  for (const [name, cmd] of [
+    ["start_workflow", command],
+    ["submit_request", request],
+  ] as const) {
+    const ok = await client.callTool({ name, arguments: { target, command: cmd, retry: { idempotencyKey: name } } });
+    expect(ok.isError).not.toBe(true);
+  }
+  const made = f.calls.filter((c) => writes.has(c.operation)).length;
+  expect(made).toBe(2);
+  // ...and a caller can never attach coordinator provenance: the strict schema refuses it.
+  for (const [name, cmd] of [
+    ["start_workflow", command],
+    ["submit_request", request],
+  ] as const) {
+    for (const stated of [coordinator, { ...coordinator, attribution: "verified" }]) {
+      const refused = await client.callTool({
+        name,
+        arguments: { target, command: { ...cmd, coordinator: stated }, retry: { idempotencyKey: `${name}-c` } },
+      });
+      expect(refused.isError).toBe(true);
+    }
+  }
+  expect(f.calls.filter((c) => writes.has(c.operation))).toHaveLength(made);
+});

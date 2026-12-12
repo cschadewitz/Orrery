@@ -24,7 +24,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import { renderToStaticMarkup } from "react-dom/server";
-import type { JSX } from "react";
+import type { JSX, ReactNode } from "react";
 import { readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -42,6 +42,7 @@ import {
 import { VIEW_BUDGET, measureSpec } from "../src/agent-ui/budget.js";
 import { countOf, isNumeric, toCell, wordsOf, type CellContext } from "../src/agent-ui/cells.js";
 import { objectUrl } from "../src/agent-ui/links.js";
+import type { NodeInfo } from "../src/agent-ui/outline.js";
 import { RenderView, ViewTree } from "../src/agent-ui/render-view.js";
 import { StateView } from "../src/ui/index.js";
 import { readSpec } from "../src/agent-ui/spec.js";
@@ -700,6 +701,66 @@ describe("a block that throws", () => {
     drawn.rerender(view(ACTIVE, { ...LIVE }));
     expect(node(drawn.container, "week-status").querySelector("[data-placeholder]")).toBeNull();
     expect(within(node(drawn.container, "week-status")).getByRole("group")).toBeTruthy();
+  });
+});
+
+describe("a screen's frame around each node", () => {
+  /** What a frame was told about each node, in the order the walk drew them. */
+  const told: { id: string; word: string; label: string | undefined; depth: number }[] = [];
+  function Frame({ node: info, children }: { node: NodeInfo; children: ReactNode }): JSX.Element {
+    told.push({ id: info.id, word: info.word, label: info.label, depth: info.depth });
+    return (
+      <div data-frame={info.id}>
+        <span data-frame-name="">{`${info.word} ${info.label ?? info.id}`}</span>
+        {children}
+      </div>
+    );
+  }
+  beforeEach(() => {
+    told.length = 0;
+  });
+
+  it("draws every node inside the screen's frame, told its id, its kind's word and its label only", () => {
+    const { container } = render(<RenderView spec={ACTIVE} data={LIVE} author={AUTHOR} frame={Frame} />);
+    const nodes = [...uiNodes(read(ACTIVE))];
+    expect(told.map((entry) => entry.id)).toEqual(nodes.map(({ node: drawn }) => drawn.id));
+    expect(told.find((entry) => entry.id === "in-flight")).toEqual({
+      id: "in-flight",
+      word: "section",
+      label: "In flight",
+      depth: 2,
+    });
+    expect(told.find((entry) => entry.id === "active-table")).toMatchObject({ word: "table", label: undefined });
+    /* The frame is inside the node's own box, and the node is inside the frame. */
+    const framed = node(container, "active-table").querySelector('[data-frame="active-table"]')!;
+    expect(framed.parentElement).toBe(node(container, "active-table"));
+    expect(within(framed as HTMLElement).getAllByRole("row")).toHaveLength(7);
+    expect(container.querySelectorAll("[data-frame]")).toHaveLength(nodes.length);
+  });
+
+  it("contains a block that throws inside the frame: the frame and its name stay", () => {
+    const data: Record<string, BindingState> = { ...LIVE };
+    Object.defineProperty(data, "week", {
+      enumerable: true,
+      get: () => {
+        throw new Error("a block that cannot be drawn");
+      },
+    });
+    const { container } = render(<RenderView spec={ACTIVE} data={data} author={AUTHOR} frame={Frame} />);
+    const framed = container.querySelector('[data-frame="week-status"]')!;
+    expect(framed.querySelector("[data-frame-name]")!.textContent).toBe(
+      "status counts Runs started in the last 7 days",
+    );
+    expect(framed.querySelector("[data-placeholder]")!.getAttribute("data-placeholder")).toBe("failed");
+  });
+
+  it("frames a block of a kind this app does not draw as a block, and a view with no frame as before", () => {
+    const newer = load("newer/minor-1-unknown-kind-and-source.json");
+    render(<RenderView spec={newer} data={sampled(newer)} author={AUTHOR} frame={Frame} />);
+    expect(told.some((entry) => entry.word === "block")).toBe(true);
+    cleanup();
+    const { container } = render(view(ACTIVE, LIVE));
+    expect(container.querySelector("[data-frame]")).toBeNull();
   });
 });
 

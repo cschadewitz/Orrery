@@ -46,7 +46,7 @@ import { PalettePrompts, PaletteNewPrompt } from "./template-authoring/palette-p
 import { PromptsSurface } from "./template-authoring/prompts-surface.js";
 import { WorkflowsHome } from "./workflow/workflows-home.js";
 import { PaletteViews } from "./views/palette-views.js";
-import { ViewsSurface } from "./views/views-surface.js";
+import { ViewsSurface, type ViewsPanel } from "./views/views-surface.js";
 import {
   describeRoute,
   configUrl,
@@ -64,6 +64,8 @@ import {
 import { Button, ObjectHeader, ObjectId, StateView, Text, textClass, type Crumb } from "./ui/index.js";
 import { onSurfaceRequest } from "./surface-requests.js";
 import { CoordinatorPanel } from "./coordinator/coordinator-panel.js";
+import { useCoordinatorActions } from "./coordinator/use-coordinator-actions.js";
+import { actionAlertItems } from "./coordinator/actions-model.js";
 import { PaletteCoordinator } from "./coordinator/palette-coordinator.js";
 
 // Attention is always first: the app's default landing surface (docs/design/10-information-architecture.md).
@@ -163,6 +165,18 @@ export function App(): JSX.Element {
       setHeader({ surface: "views", crumbs: reported.crumbs, actions: reported.actions }),
     [],
   );
+  /* What Views has put in the dock: the comments on the open view, while Comment is on
+     (#1972). As with Plan's inspector below, only a person asking to see it opens the dock. */
+  const [viewsPanel, setViewsPanel] = useState<ViewsPanel | null>(null);
+  const showViewsPanel = useCallback((content: ViewsPanel | null, options: { open: boolean }) => {
+    setViewsPanel(content);
+    /* Asking for the comments takes the dock back from the coordinator, as selecting a Plan row
+       does (#1883). */
+    if (content !== null && options.open) {
+      setPanelOpen(true);
+      setDock("default");
+    }
+  }, []);
   /* What Plan has put in the dock. Held here because the docked panel is above every
      surface, exactly as the artifact it otherwise shows is. */
   const [planInspector, setPlanInspector] = useState<PlanPanel | null>(null);
@@ -224,10 +238,19 @@ export function App(): JSX.Element {
      own read would be a second answer to one question, and the two would differ by exactly
      one for as long as a push took to reach both. It is also what keeps the count live on
      every screen: the chrome is mounted whichever surface is showing. */
-  const attention = useAttention();
+  /* The coordinator's pending actions (#1886): read here for the same reason, since the panel's
+     cards, Attention's section, the badge and the notifications all show them. Each one counts
+     toward the waiting number, added to the daemon's own count of inputs, never a recount. */
+  const coordinatorActions = useCoordinatorActions();
+  const actionsWaiting = coordinatorActions.state.phase === "ready" ? coordinatorActions.state.total : 0;
+  const coordinatorAlerts = useMemo(
+    () => ({ waiting: actionsWaiting, items: actionAlertItems(coordinatorActions.pending) }),
+    [actionsWaiting, coordinatorActions.pending],
+  );
+  const attention = useAttention(coordinatorAlerts);
   // Zero until the daemon has answered, which both bars render as nothing at all: a count
   // is a fact and there is not one yet.
-  const waitingCount = attention.state.phase === "ready" ? attention.state.waiting : 0;
+  const waitingCount = (attention.state.phase === "ready" ? attention.state.waiting : 0) + actionsWaiting;
   const sidebarCollapsed = useSidebarCollapsed();
   const panelOverlay = usePanelOverlay();
 
@@ -344,6 +367,7 @@ export function App(): JSX.Element {
         // An alert from a machine that is not focused cannot open a route here: every route
         // reads the focused daemon. Machines is where that machine's work is (#882).
         if (item?.machine && !item.machine.focused) selectSurface("machines");
+        else if (item?.coordinator) navigate(coordinatorUrl(item.coordinator.threadId));
         else if (item?.inputId) navigate(gateUrl(item.inputId));
         else if (item?.runId) navigate(runUrl(item.runId));
         else selectSurface("attention");
@@ -441,6 +465,9 @@ export function App(): JSX.Element {
             <AttentionSurface
               connection={connection.state}
               feed={attention}
+              coordinatorActions={coordinatorActions}
+              onOpenInput={(inputId) => navigate(gateUrl(inputId))}
+              onOpenThread={(threadId) => navigate(coordinatorUrl(threadId))}
               onOpenRun={(runId) => navigate(runUrl(runId))}
               onOpenConfig={() => selectSurface("config")}
             />
@@ -547,7 +574,13 @@ export function App(): JSX.Element {
           ) : activeSurface.id === "views" ? (
             /* A person's own agent-designed views (#1971). Here only while the daemon offers
                them; `orrery://view/<id>` lands with that view open, on the revision named. */
-            <ViewsSurface connection={connection} open={openViewRoute} onOpen={navigate} onHeader={onViewsHeader} />
+            <ViewsSurface
+              connection={connection}
+              open={openViewRoute}
+              onOpen={navigate}
+              onHeader={onViewsHeader}
+              onPanel={showViewsPanel}
+            />
           ) : (
             <StateView kind="empty" title={activeSurface.label} body="This surface has not been built yet." />
           )}
@@ -568,12 +601,17 @@ export function App(): JSX.Element {
                         threadId={coordinatorThread}
                         onSelect={setCoordinatorThread}
                         onOpen={navigate}
+                        actions={coordinatorActions}
+                        // Attention announces the same cards while it is on screen: never twice at once.
+                        announceCards={activeSurface.id !== "attention"}
                       />
                     ),
                   }
                 : active === "plan" && planInspector !== null
                   ? planInspector
-                  : undefined
+                  : active === "views" && viewsPanel !== null
+                    ? viewsPanel
+                    : undefined
             }
           />
         ) : null}
