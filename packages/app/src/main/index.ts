@@ -73,6 +73,7 @@ import { basename, dirname, join } from "node:path";
 import { existsSync, readFileSync, statSync } from "node:fs";
 import { windowIcon } from "./window-icon.js";
 import { carryLegacyUserData } from "./legacy-user-data.js";
+import { windowsDirectory, windowsPrivateChild, windowsWrite } from "@orrery/protocol/first-run-fence";
 import { removeLegacyUpdaterCache } from "./legacy-updater-cache.js";
 import { revealWarning, revealWhenReady } from "./window-reveal.js";
 import { fileURLToPath } from "node:url";
@@ -94,7 +95,16 @@ import {
 } from "electron";
 import { rawTokens, type ThemeId } from "@orrery/design";
 import type { NotificationMessage } from "@orrery/protocol";
-import type { AlertItem, AlertsUpdate, BridgeResult, ConnectionSnapshot, WorkspaceSnapshot } from "../bridge.js";
+import type {
+  AlertItem,
+  AlertsUpdate,
+  BoundCoordinatorActionsDecideParams,
+  BoundCoordinatorActionsListParams,
+  BridgeResult,
+  ConnectionSnapshot,
+  WorkspaceSnapshot,
+} from "../bridge.js";
+import { BindingRefusal, decideBound, listBound, type BindingSource } from "./coordinator-actions-binding.js";
 import { DEFAULT_DAEMON_URL, DaemonClient, DaemonClientError } from "../client/daemon-client.js";
 import { callTemplate } from "../client/template-client.js";
 import type { TemplateMethod } from "../template-bridge.js";
@@ -129,17 +139,37 @@ import { StoreSwitchRestart, takeStoreSwitchRequest, writeStoreSwitchRequest } f
 import { storeRoot, Workspace } from "./workspace.js";
 import { Fleet, alertScope, labelAlerts, type FleetTarget, type FocusedMachine } from "./fleet.js";
 import { shownBindings, TailnetPresenceWatch } from "./tailnet-presence.js";
+import { triggersBindingHandlers } from "./triggers-binding.js";
 import { serverTemplateDigests } from "@orrery/protocol/server-workflows";
 import { HostWorkflows } from "./host-workflows.js";
 import { enrollFromTailnet } from "./remote-tailnet-enroll.js";
 import { MAX_WATCHED_PROFILES } from "../preferences/schema.js";
 
+// One running app per settings folder. Taken first, so only the instance that holds it carries
+// settings across below; a second launch never writes there and quits (see `!primary`).
+const primary = app.requestSingleInstanceLock();
+
 // Before anything reads or writes the settings folder: a packaged app's first launch under
 // the new name brings the saved preferences and remote profiles over from the old folder.
 // A failure leaves the new folder as it is and the app starts with defaults.
-if (app.isPackaged) {
+if (app.isPackaged && primary) {
   try {
-    carryLegacyUserData(app.getPath("userData"));
+    carryLegacyUserData(
+      app.getPath("userData"),
+      process.platform === "win32"
+        ? {
+            // First-run setup trusts the receipt on Windows only when it is private to this user.
+            writeReceipt: (target, text) => {
+              // As setup writes its own receipt: a private folder, made here or checked if an
+              // interrupted attempt already made it, then a private write placed by replacement,
+              // so the receipt is either absent or whole. The carry calls this only when absent.
+              if (existsSync(dirname(target))) windowsDirectory(dirname(target));
+              else windowsPrivateChild(dirname(target));
+              windowsWrite(target, text, true);
+            },
+          }
+        : {},
+    );
   } catch (error) {
     console.error(`settings from the previous app name were not copied: ${(error as Error).message}`);
   }
@@ -461,7 +491,6 @@ diagnosticHandle("acknowledgeUnknown", z.object({ operationHandle: opaqueDiagnos
  * the second process exits and hands its command line to this one as `second-instance`
  * (#165); macOS never starts a second process and sends `open-url` instead.
  */
-const primary = app.requestSingleInstanceLock();
 
 const deepLinks = new DeepLinkQueue();
 
@@ -504,6 +533,7 @@ function handle<P, R>(channel: string, run: (params: P) => Promise<R>): void {
       return { ok: true, result: await appWriters.run(() => run(params)) };
     } catch (e) {
       if (e instanceof DaemonClientError) return { ok: false, error: e.error };
+      if (e instanceof BindingRefusal) return { ok: false, error: e.error };
       const storage = protectedStorageBridgeError(e);
       if (storage) return { ok: false, error: storage };
       return { ok: false, error: { code: "AGENT_TRANSPORT", message: e instanceof Error ? e.message : String(e) } };
@@ -765,6 +795,62 @@ handle("orrery:memory.undo", (params: Parameters<DaemonClient["memoryUndo"]>[0])
 handle("orrery:memory.pin", (params: Parameters<DaemonClient["memoryPin"]>[0]) => client().memoryPin(params));
 handle("orrery:memory.declinePin", (params: Parameters<DaemonClient["memoryDeclinePin"]>[0]) =>
   client().memoryDeclinePin(params),
+);
+// The coordinator (#1883, incubating flag `coordinator`): the focused daemon's threads, offered
+// by the renderer only while `hello.methods` lists them. `client()` is the focused daemon, so a
+// thread is always read from the daemon it belongs to; the renderer fences what it holds by epoch.
+handle("orrery:coordinator.threads.list", (params: Parameters<DaemonClient["coordinatorThreadsList"]>[0]) =>
+  client().coordinatorThreadsList(params),
+);
+handle("orrery:coordinator.threads.get", (params: Parameters<DaemonClient["coordinatorThreadsGet"]>[0]) =>
+  client().coordinatorThreadsGet(params),
+);
+handle("orrery:coordinator.threads.open", (params: Parameters<DaemonClient["coordinatorThreadsOpen"]>[0]) =>
+  client().coordinatorThreadsOpen(params),
+);
+handle("orrery:coordinator.threads.close", (params: Parameters<DaemonClient["coordinatorThreadsClose"]>[0]) =>
+  client().coordinatorThreadsClose(params),
+);
+handle("orrery:coordinator.send", (params: Parameters<DaemonClient["coordinatorSend"]>[0]) =>
+  client().coordinatorSend(params),
+);
+handle("orrery:coordinator.cancelTurn", (params: Parameters<DaemonClient["coordinatorCancelTurn"]>[0]) =>
+  client().coordinatorCancelTurn(params),
+);
+// The action gate's cards (#1886): read with their exact arguments, decided by the person.
+// Each read names the binding of the view that asks and is refused, before `client()` is read,
+// unless that is the connection of the moment; it returns the connection it was read on (target
+// epoch, grant, daemon identity). A decision carries the card's back and is refused the same way.
+const actionsBinding: BindingSource = {
+  epoch: () => workspace.connectionTarget.epoch,
+  grant: () => connection.authority,
+  identity: () => workspace.connectionTarget.identity ?? undefined,
+};
+handle("orrery:coordinator.actions.list", (params: Partial<BoundCoordinatorActionsListParams> | undefined) =>
+  listBound(actionsBinding, client, params ?? {}),
+);
+handle("orrery:coordinator.actions.decide", (params: BoundCoordinatorActionsDecideParams) =>
+  decideBound(actionsBinding, client, params),
+);
+// Feedback triggers (#1852): offered by the renderer only while `hello.methods` lists each. The
+// list answers with the binding it was read under, and pause, resume and pause-and-cancel are
+// refused before any client is touched unless they carry that binding and it is still current: an
+// act from a screen read under another daemon or an earlier grant never lands on this one.
+const triggersBound = triggersBindingHandlers({
+  connection: () => {
+    const target = workspace.connectionTarget;
+    return {
+      epoch: target.epoch,
+      authority: connection.authority,
+      ...(target.identity ? { identity: target.identity } : {}),
+    };
+  },
+  client: () => client(),
+});
+handle("orrery:triggers.list", (params: Parameters<typeof triggersBound.list>[0]) => triggersBound.list(params));
+handle("orrery:triggers.get", (params: Parameters<typeof triggersBound.get>[0]) => triggersBound.get(params));
+handle("orrery:triggers.setEnabled", (params: Parameters<typeof triggersBound.setEnabled>[0]) =>
+  triggersBound.setEnabled(params),
 );
 handle("orrery:runs.cancel", (params: Parameters<DaemonClient["runsCancel"]>[0]) => client().runsCancel(params));
 handle("orrery:runs.resume", (params: Parameters<DaemonClient["runsResume"]>[0]) => client().runsResume(params));
@@ -1220,11 +1306,14 @@ const workspace = new Workspace({
     daemonClient.subscribe({
       params: {},
       onNotification: (n) => {
+        // A replaced daemon's stream is not the focused one's: `send` tags each frame with the
+        // target's epoch now, so a late frame from the stream that was closed on a swap would
+        // otherwise reach the new daemon's screens under the new daemon's name.
+        if (workspace.client !== daemonClient) return;
         // The existing stream already validated this closed failure verdict.
-        if (workspace.client === daemonClient && n.method === "run.changed" && n.params.event === "run.failed")
-          observeDiagnostic("run", "run_failed");
+        if (n.method === "run.changed" && n.params.event === "run.failed") observeDiagnostic("run", "run_failed");
         broadcast({ kind: "notification", method: n.method, params: n.params });
-        if (fleetStarted && workspace.client === daemonClient) fleet.focusedChanged(n);
+        if (fleetStarted) fleet.focusedChanged(n);
         // The cursor the stream would resume from. A sequence number is per-run, so this
         // store-wide subscription has none and the status bar shows no event number — see
         // the note on `ConnectionMachine.sawCursor`.

@@ -12,13 +12,16 @@ import {
   fileStores,
   FILE_STORE_CAPABILITIES,
   InMemoryDocumentStore,
+  InMemoryDurableInbox,
   JsonFileDocumentStore,
+  JsonlDurableInbox,
   memoryStores,
   MEMORY_STORE_CAPABILITIES,
   sqliteCollection,
   sqliteStores,
   SQLITE_STORE_CAPABILITIES,
   type DocumentStore,
+  type DurableInbox,
   type StoreCapabilityMatrix,
   type Stores,
 } from "@orrery/store";
@@ -34,6 +37,11 @@ export interface BackendInstance {
   stores(): Stores;
   /** A document collection called `name` on this root; a new handle per call, as `stores()`. */
   collection<T extends { id: string }>(name: string, schema: ZodType<T>): DocumentStore<T>;
+  /**
+   * A durable inbox (`durable-inbox.ts`) called `name` on this root; a new handle per call, as
+   * `stores()`. Every durable backend keeps it in files under the root, as the memory journal.
+   */
+  inbox<T>(name: string, schema: ZodType<T>): DurableInbox<T>;
   /** The root on disk, for a backend that has one; fault injection tests use it. */
   dir?: string;
   dispose(): Promise<void>;
@@ -52,12 +60,17 @@ export const memoryBackend: ConformanceBackend = {
     const clock = new FakeClock();
     const stores = memoryStores(clock);
     const collections = new Map<string, DocumentStore<never>>();
+    const inboxes = new Map<string, DurableInbox<never>>();
     return {
       clock,
       stores: () => stores,
       collection<T extends { id: string }>(name: string) {
         if (!collections.has(name)) collections.set(name, new InMemoryDocumentStore<never>());
         return collections.get(name) as unknown as DocumentStore<T>;
+      },
+      inbox<T>(name: string, schema: ZodType<T>) {
+        if (!inboxes.has(name)) inboxes.set(name, new InMemoryDurableInbox<never>(schema as ZodType<never>, clock));
+        return inboxes.get(name) as unknown as DurableInbox<T>;
       },
       dispose: async () => {},
     };
@@ -76,6 +89,7 @@ export const fileBackend: ConformanceBackend = {
       stores: () => fileStores(dir, clock),
       collection: <T extends { id: string }>(name: string, schema: ZodType<T>) =>
         new JsonFileDocumentStore<T>(join(dir, `${name}.json`), schema),
+      inbox: <T>(name: string, schema: ZodType<T>) => new JsonlDurableInbox<T>(join(dir, name), schema, { clock }),
       dispose: () => rm(dir, { recursive: true, force: true }),
     };
   },
@@ -105,6 +119,8 @@ export const sqliteBackend: ConformanceBackend = {
         handles.push({ close: () => collection.collection.db.close() });
         return collection;
       },
+      // Files beside the database, not a table: the memory journal's precedent (no migration, no epoch).
+      inbox: <T>(name: string, schema: ZodType<T>) => new JsonlDurableInbox<T>(join(dir, name), schema, { clock }),
       dispose: async () => {
         for (const handle of handles.splice(0)) handle.close();
         await rm(dir, { recursive: true, force: true });

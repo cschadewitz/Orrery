@@ -63,6 +63,27 @@ export const FEATURES: readonly FeatureFlag[] = [
     summary: "Pair a phone with the daemon and revoke it: device registry, pairing and device credentials.",
   },
   {
+    name: "coordinator",
+    stage: "incubating",
+    issue: 1875,
+    summary:
+      "A chat coordinator in the daemon that reads runs freely and acts only on a person's approval or a bounded mandate.",
+  },
+  {
+    name: "feedback-triggers",
+    stage: "incubating",
+    issue: 1852,
+    summary:
+      "Address review feedback on enrolled GitHub pull requests unattended: poll, batch per pull request, run address-feedback, and publish the tested commit and one summary comment.",
+  },
+  {
+    name: "daemon-dashboard",
+    stage: "incubating",
+    issue: 2002,
+    summary:
+      "Let a daemon serve a read-only web dashboard of its work in progress under /dashboard/, never on a public address.",
+  },
+  {
     name: "project-memory",
     stage: "incubating",
     issue: 1387,

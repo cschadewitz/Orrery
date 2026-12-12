@@ -5,7 +5,7 @@ import {
   decodeMobileJson,
   decodeMobilePacket,
   DISPLAY_STATUSES,
-  isKnownAttentionItem,
+  isKnownMobileAttentionItem,
   MOBILE_ATTENTION_SOURCES,
   MOBILE_CAPABILITIES,
   MOBILE_COMPANION_FLAG,
@@ -302,7 +302,7 @@ describe("mobile read contract v1: an unknown attention source", () => {
       state: original.items[1].state,
       openedAt: original.items[1].openedAt,
     });
-    expect(items.map(isKnownAttentionItem)).toEqual([true, false, true]);
+    expect(items.map(isKnownMobileAttentionItem)).toEqual([true, false, true]);
   });
 
   it("keeps nothing a later source defines, and needs only a run, its lifetime and state, and a time", () => {

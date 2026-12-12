@@ -527,6 +527,7 @@ public enum OrreryObjectKind: String, Sendable, CaseIterable {
     case step
     case gate
     case event
+    case thread
 
     public var prefix: String {
         switch self {
@@ -536,6 +537,7 @@ public enum OrreryObjectKind: String, Sendable, CaseIterable {
         case .step: "step"
         case .gate: "hi"
         case .event: "evt"
+        case .thread: "thr"
         }
     }
 
@@ -547,6 +549,7 @@ public enum OrreryObjectKind: String, Sendable, CaseIterable {
         case .step: "step"
         case .gate: "gate"
         case .event: "event"
+        case .thread: "thread"
         }
     }
 
@@ -558,6 +561,7 @@ public enum OrreryObjectKind: String, Sendable, CaseIterable {
         case .step: "◫"
         case .gate: "⊓"
         case .event: "✦"
+        case .thread: "⇄"
         }
     }
 }
