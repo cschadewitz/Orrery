@@ -42,6 +42,13 @@ export interface FeatureFlag {
  */
 export const FEATURES: readonly FeatureFlag[] = [
   {
+    name: "agent-ui",
+    stage: "incubating",
+    issue: 1963,
+    summary:
+      "Let an agent design a view as a declarative spec over a fixed catalog, which the daemon fills in as the person looking and only that person keeps.",
+  },
+  {
     name: "claude-agent-sdk",
     stage: "experimental",
     issue: 1153,

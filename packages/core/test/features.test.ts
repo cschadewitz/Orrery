@@ -80,6 +80,26 @@ describe("the feature flag registry", () => {
   });
 });
 
+describe("agent-designed UI (#1963, #1964)", () => {
+  it("registers agent-ui as incubating: off by default, on only when ORRERY_INCUBATING names it", () => {
+    const flag = FEATURES.find((entry) => entry.name === "agent-ui");
+    expect(flag).toMatchObject({ stage: "incubating", issue: 1963 });
+    expect(flag?.warning).toBeUndefined();
+    expect(featureEnabled("agent-ui", { env: {} })).toBe(false);
+    expect(featureEnabled("agent-ui", { env: { ORRERY_INCUBATING: "agent-ui" } })).toBe(true);
+    expect(featureEnabled("agent-ui", { env: { ORRERY_INCUBATING: "all" } })).toBe(true);
+    // Neither the experimental switch nor an owner opt-in reaches an incubating flag.
+    expect(featureEnabled("agent-ui", { env: { ORRERY_EXPERIMENTAL: "agent-ui" } })).toBe(false);
+    expect(featureEnabled("agent-ui", { env: {}, optIns: { "agent-ui": true } })).toBe(false);
+    expect(() => parseOrreryConfig({ experimental: { "agent-ui": true } })).toThrow(/incubating, not experimental/);
+  });
+
+  it("keeps the product list in name order", () => {
+    const names = FEATURES.map((entry) => entry.name);
+    expect(names).toEqual([...names].sort((a, b) => a.localeCompare(b)));
+  });
+});
+
 describe("the coordinator flag (ADR 0014)", () => {
   afterEach(() => setProcessOptIns({}));
 
