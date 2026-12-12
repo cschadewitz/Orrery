@@ -1,0 +1,114 @@
+# Feedback triggers' verify inputs bound independently (#2150, part of #1852; incubating flag
+# `feedback-triggers`): on a host where the system's bubblewrap may make a user namespace, the
+# namespace tests and the cases that push on the run's own input-bound evidence run (the engine's
+# run alone, and the C10 acceptance and failure matrix), and one that cannot run is a failure,
+# not a skip. Elsewhere (the main CI job among them) those cases do not run; the provisional
+# hold path runs everywhere.
+#
+# Ubuntu 24.04 withholds user namespaces from a plain program through AppArmor
+# (`kernel.apparmor_restrict_unprivileged_userns=1`). As in codex-exec-gate-acceptance.yml, the
+# exception is given to the system's bubblewrap alone, by a profile of this test run's own. It is
+# a fixture of this run, not something Orrery does on a host: a host that withholds it has no
+# bound verify inputs, and its verify receipts stay provisional. Nothing else is loosened.
+name: Feedback verify inputs
+
+on:
+  pull_request:
+    branches: [main, "feature/**"]
+    paths:
+      - packages/engine/src/triggers/**
+      - packages/engine/src/executors/agent-step.ts
+      - packages/engine/test/feedback-verify-inputs.test.ts
+      - packages/engine/test/address-feedback-e2e-1852.test.ts
+      - packages/daemon/src/triggers/**
+      - packages/store/src/**
+      - packages/integrations/src/github/**
+      # The composition under test (feedback-intake.ts, feedback-pipeline.ts and their kin).
+      - packages/cli/src/feedback-*.ts
+      - packages/cli/test/feedback-*.ts
+      - packages/testing/src/**
+      - packages/agents/src/session.ts
+      # The Codex session that calls a grant's bound runner in place of `command/exec`.
+      - packages/agents/src/codex-app-server*.ts
+      - packages/agents/src/codex-exec-isolation.ts
+      - workflows/address-feedback.yaml
+      - templates/feedback/**
+      - .github/workflows/feedback-verify-inputs.yml
+  schedule:
+    - cron: "17 7 * * 1"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: feedback-verify-inputs-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  linux:
+    name: feedback verify inputs (linux)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+        env:
+          ELECTRON_SKIP_BINARY_DOWNLOAD: "1"
+
+      - name: Install bubblewrap and check it can make a user namespace
+        shell: bash
+        run: |
+          set -euo pipefail
+          command -v bwrap || { sudo apt-get update -q && sudo apt-get install -y -q bubblewrap; }
+          exe=$(readlink -f /usr/bin/bwrap)
+          test "$(stat -c '%u' "$exe")" = 0
+          try() { "$exe" --unshare-user --unshare-pid --dev-bind / / --proc /proc /bin/true; }
+          if ! try; then
+            printf '%s\n' 'abi <abi/4.0>,' 'include <tunables/global>' \
+              "profile orrery-bwrap-userns \"$exe\" flags=(unconfined) {" '  userns,' '}' \
+              | sudo tee /etc/apparmor.d/orrery-bwrap-userns > /dev/null
+            sudo apparmor_parser -r /etc/apparmor.d/orrery-bwrap-userns
+            sudo grep -q '^orrery-bwrap-userns ' /sys/kernel/security/apparmor/profiles
+            try
+            echo "user namespaces: allowed for $exe by the profile orrery-bwrap-userns"
+          fi
+          bwrap --version
+          # From here a namespace test that cannot run is a failure, not a skip.
+          echo "ORRERY_REQUIRE_VERIFY_ISOLATION=1" >> "$GITHUB_ENV"
+
+      # Synthetic host-private markers where only root may write and a verify command is never
+      # given: the tests show each is unreadable inside. Harmless text, removed with the runner.
+      - name: Place host-private markers
+        shell: bash
+        run: |
+          set -euo pipefail
+          markers=()
+          for dir in /etc /opt /usr/local/etc; do
+            sudo mkdir -p "$dir/orrery-private-marker"
+            echo host-private | sudo tee "$dir/orrery-private-marker/secret" > /dev/null
+            markers+=("$dir/orrery-private-marker/secret")
+          done
+          echo "ORRERY_VERIFY_HOST_MARKERS=$(IFS=:; echo "${markers[*]}")" >> "$GITHUB_ENV"
+
+      - name: Run the bound verify input tests, the run that uses them, and the C10 matrix
+        shell: bash
+        run: |
+          set -euo pipefail
+          pnpm exec vitest run packages/engine/test/feedback-verify-inputs.test.ts \
+            packages/engine/test/address-feedback-e2e-1852.test.ts \
+            packages/cli/test/feedback-acceptance-1852.test.ts \
+            packages/cli/test/feedback-failure-matrix-1852.test.ts \
+            --reporter=default --reporter=json --outputFile="$RUNNER_TEMP/verify-inputs.json"
+          node -e '
+            const r = require(process.argv[1]);
+            if (r.numTotalTests === 0 || r.numPendingTests > 0 || r.numPassedTests !== r.numTotalTests)
+              throw new Error(`expected every test to run and pass: ${JSON.stringify({total: r.numTotalTests, passed: r.numPassedTests, skipped: r.numPendingTests})}`);
+          ' "$RUNNER_TEMP/verify-inputs.json"

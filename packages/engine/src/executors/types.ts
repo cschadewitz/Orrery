@@ -157,11 +157,13 @@ export interface StepContext {
    * Obtain an ACP session for an agent (honours sessionMode). With `fork` (#1140), a session of
    * the step's own that branches the earlier step's session, in the fork's own checkout.
    * `readOnly` (#1176): a session of the step's own that cannot write, for a code review step;
-   * refused by a factory that has none.
+   * refused by a factory that has none. `workspace` (#1852, trusted engine code only): a session of
+   * the step's own in that checkout instead of the run's.
    */
   openSession(
     selector: import("@orrery/core").AgentSelector,
     options?: {
+      workspace?: import("@orrery/core").Workspace;
       fork?: import("../orchestrator.js").StepFork;
       subagents?: readonly import("@orrery/agents").OpenSessionSubagent[];
       readOnly?: boolean;

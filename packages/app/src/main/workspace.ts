@@ -19,6 +19,7 @@ import { ConnectionRefusal, type ConnectionCandidate } from "./connection-target
 import { FirstRunRefusal } from "./first-run/refusal.js";
 import { handOffStoreForUpdate, type StoppedReservation } from "./first-run/update-handoff.js";
 import type { UpdateHandoff } from "@orrery/protocol/update-handoff";
+import { firstRunLayout } from "@orrery/protocol/first-run-fence";
 import {
   MAINTENANCE_RUNTIME_METHOD,
   RuntimeMaintenanceResultSchema,
@@ -37,7 +38,7 @@ import type { WorkspaceSnapshot, WorkspaceSource } from "../bridge.js";
 import type { DaemonClient } from "../client/daemon-client.js";
 import type { DaemonSubscription } from "../client/subscription.js";
 import type { StreamTransport } from "../client/stream-transport.js";
-import type { BundledDaemon, DaemonExit } from "./daemon-process.js";
+import { daemonStartReason, type BundledDaemon, type DaemonExit } from "./daemon-process.js";
 import type { MacOwnedStopResult } from "./mac-update-restart.js";
 import {
   assertNoFirstRunOwnership,
@@ -243,6 +244,12 @@ export class Workspace {
   /** Process-local restart fence. No replacement/admission may reopen after a stop attempt. */
   private macUpdateStopping = false;
   private firstRunHold: symbol | undefined;
+  /**
+   * A first-run start whose child never answered keeps `firstRunHold` (its exit is not ownership
+   * evidence), so a retry in this app session cannot start another writer. Remembered with that
+   * hold so the retry says why and what to do, rather than a bare busy refusal (#1840).
+   */
+  private firstRunStartFailure: { hold: symbol; path: string; reason: string | undefined } | undefined;
   private durableFirstRunOwners = new WeakMap<BundledDaemon, FirstRunOwnership>();
   private firstRunOwners = new WeakMap<
     BundledDaemon,
@@ -284,7 +291,7 @@ export class Workspace {
       appSpeaks(hello.protocol) &&
       hello?.identity?.workspaceId === expected.workspaceId &&
       hello.identity.instanceId === expected.instanceId &&
-      hello.storeDir === join(directory, ".orrery");
+      hello.storeDir === firstRunLayout(directory).store;
     if (!daemon || !hello || !Number.isSafeInteger(daemon.pid) || !daemon.pid || !current()) return undefined;
     return Object.freeze({
       target: Object.freeze({ ...expected }),
@@ -451,7 +458,7 @@ export class Workspace {
         hello.identity?.workspaceId !== target.workspaceId ||
         hello.identity.instanceId !== target.instanceId ||
         !appSpeaks(hello.protocol) ||
-        hello.storeDir !== join(resolve(this.target.path), ".orrery")
+        hello.storeDir !== firstRunLayout(resolve(this.target.path)).store
       )
         return undefined;
       captured = true;
@@ -713,7 +720,7 @@ export class Workspace {
       this.verifiedHello &&
       appSpeaks(this.verifiedHello.protocol) &&
       this.verifiedHello.processId === this.daemon?.pid &&
-      this.verifiedHello.storeDir === join(path, ".orrery") &&
+      this.verifiedHello.storeDir === firstRunLayout(path).store &&
       (["runs.read", "runs.control", "runs.subscribe"] as const).every((capability) =>
         this.verifiedHello?.capabilities.includes(capability),
       ) &&
@@ -746,6 +753,9 @@ export class Workspace {
       throw new FirstRunRefusal(
         "ORRERY_DAEMON_URL is set, so this launch uses that daemon and setup cannot start its own. Unset ORRERY_DAEMON_URL, restart Orrery, then connect again.",
       );
+    const failed = this.firstRunStartFailure;
+    if (failed && this.firstRunHold === failed.hold && failed.path === path)
+      throw new FirstRunOwnershipRefusal(undefined, startFailureMessage(failed.reason, true));
     if (
       this.closed ||
       (this.updating && !recovery) ||
@@ -798,7 +808,8 @@ export class Workspace {
           entry,
           cwd: path,
           readOnly: false,
-          configPath: join(path, "orrery.config.yaml"),
+          // A workspace set up before the rename keeps its pre-rename config and store (#2192).
+          configPath: firstRunLayout(path).config,
           ...(ownership.launchToken ? { firstRunToken: ownership.launchToken() } : {}),
           ...(storeSwitch ? { storeSwitch } : {}),
           onExit: () => {
@@ -843,7 +854,7 @@ export class Workspace {
       check();
       const validateActivation = (hello: HelloResult) => {
         check();
-        if (!hello.identity || hello.processId !== processId || hello.storeDir !== join(path, ".orrery"))
+        if (!hello.identity || hello.processId !== processId || hello.storeDir !== firstRunLayout(path).store)
           throw new ConnectionRefusal("Owned first-run identity changed.");
         if (recovery && hello.identity.workspaceId !== recovery.firstRun?.identity.workspaceId)
           throw new FirstRunOwnershipRefusal();
@@ -917,7 +928,11 @@ export class Workspace {
           release();
         }
       }
-      if (startupAttempted && !daemon) throw new FirstRunOwnershipRefusal(error);
+      if (startupAttempted && !daemon) {
+        const reason = daemonStartReason(error);
+        if (this.firstRunHold === hold) this.firstRunStartFailure = { hold, path, reason };
+        throw new FirstRunOwnershipRefusal(error, startFailureMessage(reason, false));
+      }
       throw error;
     }
   }
@@ -1766,4 +1781,30 @@ function sameRuntimeTarget(
   b: { workspaceId: string; instanceId: string; processId: number },
 ): boolean {
   return a.workspaceId === b.workspaceId && a.instanceId === b.instanceId && a.processId === b.processId;
+}
+
+/**
+ * What setup shows when a start of the app's own daemon for the workspace returned no daemon (#1840):
+ * the daemon's own reason when it gave one, then how to get going again. That covers a failure
+ * before spawn and a handshake timeout as well as a child that exited, so it never claims the child
+ * stopped. The retained start keeps this app session from starting another writer; the way out is a
+ * restart of the app, then whatever recovery setup offers there.
+ */
+// The cautions of FIRST_RUN_OWNERSHIP_REFUSAL without its own recovery step,
+// so a composed start-failure refusal names exactly one recovery instruction.
+const START_FAILURE_CAUTIONS =
+  "Preserve the selected workspace and its .orrery-first-run-ownership evidence. Retrying or checking a PID cannot clear it. Missing or altered evidence requires operator review; preserve all files.";
+
+function startFailureMessage(reason: string | undefined, retry: boolean): string {
+  const first = retry
+    ? "The last start of this workspace's local daemon did not finish, so this app session cannot start another."
+    : "This workspace's local daemon did not finish starting.";
+  return [
+    first,
+    reason,
+    "Quit and reopen Orrery. If Settings, under Project setup, then offers Review same-boot recovery, reconcile there before connecting again; if it does not, preserve the workspace and follow the recovery or configuration guidance setup shows.",
+    START_FAILURE_CAUTIONS,
+  ]
+    .filter(Boolean)
+    .join(" ");
 }

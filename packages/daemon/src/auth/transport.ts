@@ -30,6 +30,23 @@
  *   requires token mode, `X-Forwarded-Proto: https`, refuses Funnel requests, can require an
  *   app capability that serve forwards, and never applies the loopback `Host` rule (serve sends
  *   `Host: localhost` to a Unix backend). The bearer credential remains the only identity.
+ * - **The proxy socket is the same listener** (#1863), opened for a TLS-terminating sidecar
+ *   when the daemon runs in a container (a Tailscale or Caddy container sharing the socket's
+ *   directory). The same rules apply, without the app capability gate: a proxy other than
+ *   `tailscale serve` does not strip a client's copy of that header.
+ * - **The dashboard's local network listener is a separate listener too** (#2015,
+ *   dashboard/lan.ts). A gate built with a LAN profile admits only to `admitTransport`, for the
+ *   dashboard's routes: `admit` (`/rpc`, `/socket`) and `admitLoopbackPeer` refuse everything on
+ *   it. The peer's own socket address must be in the listener's ranges, the `Host` must be one
+ *   the listener answers to, and any header a relay adds (`X-Forwarded-*`, `Forwarded`, `Via`,
+ *   `X-Real-IP`, `CF-Connecting-IP`, `True-Client-IP`, `Tailscale-*`) refuses the request, so a
+ *   port-forward or a proxy in front of it fails closed.
+ * - **A route that identifies its caller itself still passes the listener's rules.** The
+ *   dashboard's routes (#2003) take a session cookie, not a bearer credential, so they cannot
+ *   use `admit`. `admitTransport` holds them to everything above that is not the credential, and
+ *   refuses a request that an undeclared proxy forwarded. The workspace proof (#2011,
+ *   link-proof.ts) passes it too, after `admitLoopbackPeer`: that request carries no credential
+ *   by design, and its answer decides no caller.
  */
 import type { IncomingMessage } from "node:http";
 import { isIP } from "node:net";
@@ -78,14 +95,27 @@ export interface LoopbackAuthOptions extends CommonAuthOptions {
 
 export type DaemonAuthOptions = TokenAuthOptions | LoopbackAuthOptions;
 
-/** The extra rules of the tailnet ingress listener (#1644). Absent: the ordinary TCP listener. */
+/**
+ * The extra rules of the tailnet ingress listener (#1644), and of the proxy socket that
+ * generalizes it (#1863). Absent: the ordinary TCP listener.
+ */
 export interface TailnetIngressProfile {
+  /** What the listener is called in a refusal: "tailnet ingress" (the default) or "proxy socket". */
+  label?: string | undefined;
   /**
    * When set, a request must carry this capability in `Tailscale-App-Capabilities`, which
    * `tailscale serve --accept-app-caps <name>` writes from the tailnet policy and strips from
    * client input. An extra gate on which tailnet devices may try; never an identity.
    */
   appCapability?: string | undefined;
+}
+
+/** The rules of the dashboard's local network listener (#2015). Absent: not that listener. */
+export interface LanListenerProfile {
+  /** Whether the socket's peer address is in the listener's ranges. */
+  peerAllowed(address: string | undefined): boolean;
+  /** The `Host` values the listener answers to, lower-case, each with its port. */
+  hosts(): ReadonlySet<string>;
 }
 
 /** Tailscale's app capability names are `<domain>/<path>`; the domain is the owner's. */
@@ -147,7 +177,8 @@ export function validateDeployment(
 
 /** Refuse an ingress listener the policy cannot carry, before its socket is opened. */
 export function validateIngress(auth: DaemonAuthOptions, profile: TailnetIngressProfile): void {
-  if (auth.mode !== "token") throw new DaemonSecurityError("the tailnet ingress listener needs token authentication");
+  const label = profile.label ?? "tailnet ingress";
+  if (auth.mode !== "token") throw new DaemonSecurityError(`the ${label} listener needs token authentication`);
   if (profile.appCapability !== undefined && !APP_CAPABILITY.test(profile.appCapability))
     throw new DaemonSecurityError(
       `app capability '${profile.appCapability}' is not a '<domain>/<name>' capability name`,
@@ -158,11 +189,48 @@ export type Admission =
   | { ok: true; principal: Principal; credentialId?: string | undefined; meta: RequestMeta }
   | { ok: false; status: 400 | 401 | 403; error: ProtocolError; meta: RequestMeta };
 
+/**
+ * What `admitTransport` answers: the listener's rules passed or refused. It names no principal,
+ * because the caller is still undecided: the route that asked owes that check.
+ */
+export type TransportAdmission = { ok: true; meta: RequestMeta } | Extract<Admission, { ok: false }>;
+
+type Refuse = (
+  status: 400 | 401 | 403,
+  code: AuthFailureCode,
+  reason: string,
+  credentialId?: string,
+) => Extract<Admission, { ok: false }>;
+
 const URL_CREDENTIAL_KEYS = ["token", "access_token", "auth", "authorization", "bearer", "credential", "key"];
 
 function header(req: IncomingMessage, name: string): string | undefined {
   const value = req.headers[name];
   return Array.isArray(value) ? value.join(",") : value;
+}
+
+/**
+ * Headers a proxy adds to what it relays, `tailscale serve` and Funnel included. A client can
+ * send them too, so they are only ever a reason to refuse.
+ */
+function forwarded(req: IncomingMessage): boolean {
+  return relayed(req, false);
+}
+
+/**
+ * `forwarded`, plus, with `wide`, the client-address headers CDNs and other relays add. The
+ * local network listener refuses all of them: nothing should relay a request to it.
+ */
+function relayed(req: IncomingMessage, wide: boolean): boolean {
+  return Object.keys(req.headers).some(
+    (name) =>
+      name === "forwarded" ||
+      name === "via" ||
+      name === "x-real-ip" ||
+      name.startsWith("x-forwarded-") ||
+      name.startsWith("tailscale-") ||
+      (wide && (name === "cf-connecting-ip" || name === "true-client-ip" || name === "x-client-ip")),
+  );
 }
 
 export class TransportGate {
@@ -175,9 +243,14 @@ export class TransportGate {
     host: string,
     private readonly authorizer: Authorizer,
     private readonly ingress?: TailnetIngressProfile,
+    private readonly lan?: LanListenerProfile,
   ) {
     validateDeployment(auth, host);
     if (ingress) validateIngress(auth, ingress);
+    if (ingress && lan)
+      throw new DaemonSecurityError("a listener is the tailnet ingress or the local network one, not both");
+    if (lan && auth.mode !== "token")
+      throw new DaemonSecurityError("the dashboard's local network listener needs token authentication");
     this.trusted = new Set(auth.mode === "token" ? (auth.trustedProxies ?? []) : []);
     this.origins = new Set(auth.allowedOrigins ?? []);
     this.loopbackBind = isLoopbackAddress(host);
@@ -189,14 +262,85 @@ export class TransportGate {
 
   /** Decide who this request is, or why it is refused. Reads headers only - never the body. */
   admit(req: IncomingMessage, transport: RequestMeta["transport"]): Admission {
-    if (this.ingress) return this.admitIngress(req, transport, this.ingress);
+    const meta: RequestMeta = { transport, remote: undefined };
+    const refuse = this.refuser(meta);
+    // The local network listener carries the dashboard's routes only: no bearer route at all.
+    if (this.lan) {
+      meta.remote = normalizePeer(req.socket.remoteAddress);
+      return refuse(403, "AUTH_FORBIDDEN", "lan-dashboard-only");
+    }
+    const listener = this.admitListener(req, meta, refuse);
+    if (!listener.ok) return listener;
+    return this.admitCaller(req, transport, meta, refuse);
+  }
+
+  /**
+   * The listener's rules without the caller's credential, for a route that identifies its
+   * caller itself (the dashboard's session cookie, #2003). Everything `admit` holds a request
+   * to before it reads a credential: the trusted-proxy, peer and loopback `Host` rules on the
+   * TCP listener, the https, Funnel and app capability rules on the tailnet ingress, and no
+   * credential in the URL. Two differences from `admit`:
+   *
+   * - On the TCP listener a request that carries forwarding headers is refused unless a trusted
+   *   proxy sent it. A proxy the policy does not name is relaying it, so the listener cannot be
+   *   shown to be loopback-only for this request. `/rpc` and `/socket` keep their rule as it is.
+   * - `allowedOrigins` is not consulted. It admits other origins to `/rpc`; a cookie route is
+   *   same-origin only and owes its own stricter `Origin` check.
+   *
+   * It decides no principal. A route that passes this has still to identify its caller.
+   */
+  admitTransport(req: IncomingMessage, transport: RequestMeta["transport"]): TransportAdmission {
+    const meta: RequestMeta = { transport, remote: undefined };
+    const refuse = this.refuser(meta);
+    const listener = this.admitListener(req, meta, refuse);
+    if (!listener.ok) return listener;
+    if (!this.ingress && !listener.viaProxy && forwarded(req))
+      return refuse(403, "AUTH_FORBIDDEN", "forwarded-by-undeclared-proxy");
+    // The dashboard rides the TCP listener only while it is loopback-only with no proxy (#2003),
+    // so its socket peer is this machine. Held to that here too (#2016): a peer address that is
+    // not loopback means the listener is not what the mount was told, and the request is refused
+    // rather than trusted to the bind alone.
+    if (transport === "dashboard" && !this.ingress && !this.lan && !isLoopbackAddress(meta.remote))
+      return refuse(403, "AUTH_FORBIDDEN", "dashboard-peer-not-loopback");
+    return this.refuseUrlCredential(req, refuse) ?? { ok: true, meta };
+  }
+
+  /**
+   * The workspace proof's own peer rule (#2011, link-proof.ts), checked before anything else
+   * about that request: the socket's peer must itself be a loopback address, whatever address
+   * the listener is bound to, and must not be a trusted proxy, which relays requests that did not
+   * start on this machine. A hub reaches a member's proof through ssh to its loopback port, so
+   * nothing it needs is refused. Refused here, a request has read no credential store.
+   */
+  admitLoopbackPeer(req: IncomingMessage, transport: RequestMeta["transport"]): TransportAdmission {
     const peer = normalizePeer(req.socket.remoteAddress);
-    const viaProxy = peer !== undefined && this.trusted.has(peer);
     const meta: RequestMeta = { transport, remote: peer };
-    const refuse = (status: 400 | 401 | 403, code: AuthFailureCode, reason: string, credentialId?: string) => {
+    const refuse = this.refuser(meta);
+    if (this.ingress || this.lan || !isLoopbackAddress(peer))
+      return refuse(403, "AUTH_FORBIDDEN", "link-proof-peer-not-loopback");
+    if (this.trusted.has(peer!)) return refuse(403, "AUTH_FORBIDDEN", "link-proof-peer-is-proxy");
+    return { ok: true, meta };
+  }
+
+  /** A refusal is audited where it is made, against the `meta` the rules fill in as they go. */
+  private refuser(meta: RequestMeta): Refuse {
+    return (status, code, reason, credentialId) => {
       this.authorizer.denyAuthentication(meta, code, reason, credentialId);
       return { ok: false as const, status, error: authError(code), meta };
     };
+  }
+
+  /** The rules of the listener a request arrived on: who may reach it at all, and how. */
+  private admitListener(
+    req: IncomingMessage,
+    meta: RequestMeta,
+    refuse: Refuse,
+  ): { ok: true; viaProxy: boolean } | Extract<Admission, { ok: false }> {
+    if (this.ingress) return this.refuseIngress(req, meta, refuse, this.ingress) ?? { ok: true, viaProxy: false };
+    if (this.lan) return this.refuseLan(req, meta, refuse, this.lan) ?? { ok: true, viaProxy: false };
+    const peer = normalizePeer(req.socket.remoteAddress);
+    const viaProxy = peer !== undefined && this.trusted.has(peer);
+    meta.remote = peer;
 
     if (this.trusted.size && !viaProxy) return refuse(403, "AUTH_FORBIDDEN", "direct-backend-bypass");
     if (viaProxy) {
@@ -217,8 +361,7 @@ export class TransportGate {
       }
       if (!isLoopbackAddress(hostname)) return refuse(403, "AUTH_FORBIDDEN", "host-not-loopback");
     }
-
-    return this.admitCaller(req, transport, meta, refuse);
+    return { ok: true, viaProxy };
   }
 
   /**
@@ -227,16 +370,12 @@ export class TransportGate {
    * `X-Forwarded-*`, strips client-supplied `Tailscale-*` headers and sends `Host: localhost`,
    * so the trusted-proxy and loopback `Host` rules do not apply here; these do.
    */
-  private admitIngress(
+  private refuseIngress(
     req: IncomingMessage,
-    transport: RequestMeta["transport"],
+    meta: RequestMeta,
+    refuse: Refuse,
     profile: TailnetIngressProfile,
-  ): Admission {
-    const meta: RequestMeta = { transport, remote: undefined };
-    const refuse = (status: 400 | 401 | 403, code: AuthFailureCode, reason: string, credentialId?: string) => {
-      this.authorizer.denyAuthentication(meta, code, reason, credentialId);
-      return { ok: false as const, status, error: authError(code), meta };
-    };
+  ): Extract<Admission, { ok: false }> | undefined {
     const forwardedFor = (header(req, "x-forwarded-for") ?? "").split(",").pop()?.trim();
     if (forwardedFor && isIP(forwardedFor)) meta.remote = forwardedFor;
     if (header(req, "tailscale-funnel-request") !== undefined) return refuse(403, "AUTH_FORBIDDEN", "ingress-funnel");
@@ -247,7 +386,35 @@ export class TransportGate {
       !grantsCapability(header(req, "tailscale-app-capabilities"), profile.appCapability)
     )
       return refuse(403, "AUTH_FORBIDDEN", "ingress-app-capability");
-    return this.admitCaller(req, transport, meta, refuse);
+    return undefined;
+  }
+
+  /**
+   * The local network listener (#2015): the peer is the socket's own address and nothing a header
+   * says, it must be in the listener's ranges, nothing may have relayed the request, and `Host`
+   * must be a name the listener answers to (DNS rebinding).
+   */
+  private refuseLan(
+    req: IncomingMessage,
+    meta: RequestMeta,
+    refuse: Refuse,
+    profile: LanListenerProfile,
+  ): Extract<Admission, { ok: false }> | undefined {
+    const peer = normalizePeer(req.socket.remoteAddress);
+    meta.remote = peer;
+    if (!profile.peerAllowed(peer)) return refuse(403, "AUTH_FORBIDDEN", "lan-peer-not-allowed");
+    if (relayed(req, true)) return refuse(403, "AUTH_FORBIDDEN", "lan-relayed");
+    const host = (header(req, "host") ?? "").trim().toLowerCase();
+    if (!profile.hosts().has(host)) return refuse(403, "AUTH_FORBIDDEN", "lan-host");
+    return undefined;
+  }
+
+  /** Credentials never travel in a URL, whoever the caller turns out to be. */
+  private refuseUrlCredential(req: IncomingMessage, refuse: Refuse): Extract<Admission, { ok: false }> | undefined {
+    const query = new URL(req.url ?? "/", "http://daemon").searchParams;
+    for (const key of query.keys())
+      if (URL_CREDENTIAL_KEYS.includes(key.toLowerCase())) return refuse(401, "AUTH_INVALID", "credential-in-url");
+    return undefined;
   }
 
   /** The rules every listener shares: Origin, no credential in the URL, and the credential. */
@@ -255,14 +422,13 @@ export class TransportGate {
     req: IncomingMessage,
     transport: RequestMeta["transport"],
     meta: RequestMeta,
-    refuse: (status: 400 | 401 | 403, code: AuthFailureCode, reason: string, credentialId?: string) => Admission,
+    refuse: Refuse,
   ): Admission {
     const origin = header(req, "origin");
     if (origin !== undefined && !this.origins.has(origin)) return refuse(403, "AUTH_FORBIDDEN", "origin-not-allowed");
 
-    const query = new URL(req.url ?? "/", "http://daemon").searchParams;
-    for (const key of query.keys())
-      if (URL_CREDENTIAL_KEYS.includes(key.toLowerCase())) return refuse(401, "AUTH_INVALID", "credential-in-url");
+    const inUrl = this.refuseUrlCredential(req, refuse);
+    if (inUrl) return inUrl;
 
     if (this.auth.mode === "loopback-unauthenticated") return { ok: true, principal: LOCAL_PRINCIPAL, meta };
 

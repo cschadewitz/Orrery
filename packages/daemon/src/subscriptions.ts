@@ -33,14 +33,20 @@ import {
   WORKFLOWS_CHANGED,
   PLAN_CHANGED,
   MEMORY_CHANGED,
+  COORDINATOR_CHANGED,
+  COORDINATOR_UPDATE,
+  TRIGGERS_CHANGED,
+  DASHBOARD_SIGNIN_CHANGED,
   type AgentView,
   type ConfigDocument,
   type DaemonNotification,
   type NotificationMessage,
   type SubscribeParams,
 } from "@orrery/protocol";
+import type { CoordinatorChangeSource } from "./coordinator-model.js";
 import { notificationsFor, planChangeKindsFor, wants } from "./notifications.js";
 import { liveInputInvalidated, type LiveInputChangeSource } from "./live-input-notifications.js";
+import type { TriggerChangeSource } from "./triggers-model.js";
 
 /** At most one `agent.update` notification per step per this many milliseconds. */
 export const AGENT_BATCH_MS = 100;
@@ -116,6 +122,15 @@ export interface MemoryChangeSource {
   onChange(listener: (change: { at: string }) => void): () => void;
 }
 
+/**
+ * What a subscription needs to push `dashboard.signin.changed` (#2018, protocol 2.106): the
+ * waiting sign-ins' change seam. `DashboardSignIns` satisfies it; a change says when, and nothing
+ * about which request.
+ */
+export interface DashboardSignInChangeSource {
+  onChange(listener: (change: { at: string }) => void): () => void;
+}
+
 /** Where a subscription's frames go. The socket writes them; a test collects them. */
 export type SendNotification = (message: NotificationMessage) => void;
 
@@ -148,6 +163,20 @@ export interface SubscriptionOptions {
    * source already narrowed to the subscriber (`MemoryModel.changesFor`).
    */
   memory?: MemoryChangeSource | undefined;
+  /**
+   * The coordinator's thread changes and turn output (#1880), when this daemon runs the
+   * coordinator (flag on). Store-wide subscriptions only; the socket hands in a source already
+   * narrowed to the subscriber's own threads (`CoordinatorModel.changesFor`).
+   */
+  coordinator?: CoordinatorChangeSource | undefined;
+  /** Feedback trigger changes (#1852), when this daemon reads trigger stores (flag on). Store-wide only. */
+  triggers?: TriggerChangeSource | undefined;
+  /**
+   * The waiting dashboard sign-ins (#2018, 2.106), where the daemon answers
+   * `dashboard.signin.pending`. Store-wide only; the socket's gate passes each frame only to a
+   * subscriber holding `config.read`.
+   */
+  dashboardSignIns?: DashboardSignInChangeSource | undefined;
   /** Owner-local expiry, scoped and authorized like other run notifications. */
   liveInputs?: LiveInputChangeSource | undefined;
   /** Overridable so a test can hold the batch window open or close it by hand. */
@@ -180,6 +209,9 @@ export class Subscription {
   private detachConfig: (() => void) | undefined;
   private detachPlans: (() => void) | undefined;
   private detachMemory: (() => void) | undefined;
+  private detachCoordinator: (() => void) | undefined;
+  private detachTriggers: (() => void) | undefined;
+  private detachSignIns: (() => void) | undefined;
   private detachLiveInputs: (() => void) | undefined;
   /** Events that arrived while the replay was still reading the log. */
   private buffered: OrreryEvent[] | undefined;
@@ -274,6 +306,49 @@ export class Subscription {
         this.emit({ method: MEMORY_CHANGED, params: { subscriptionId: this.id, at: change.at } });
       });
 
+    // Nor is a coordinator thread (#1880). Nothing to replay; `coordinator.threads.get` is the answer.
+    if (runId === undefined && this.opts.coordinator)
+      this.detachCoordinator = this.opts.coordinator.onChange((change) => {
+        if (this.stopped) return;
+        if (change.kind === "changed")
+          this.emit({
+            method: COORDINATOR_CHANGED,
+            params: {
+              subscriptionId: this.id,
+              threadId: change.threadId,
+              seq: change.seq,
+              status: change.status,
+              at: change.at,
+            },
+          });
+        else
+          this.emit({
+            method: COORDINATOR_UPDATE,
+            params: {
+              subscriptionId: this.id,
+              threadId: change.threadId,
+              turnId: change.turnId,
+              updates: change.updates,
+              at: change.at,
+            },
+          });
+      });
+
+    // Triggers are not a run's either (#1852). Ids only; `triggers.get` is the answer.
+    if (runId === undefined && this.opts.triggers)
+      this.detachTriggers = this.opts.triggers.onChange((change) => {
+        if (this.stopped) return;
+        this.emit({ method: TRIGGERS_CHANGED, params: { subscriptionId: this.id, ...change } });
+      });
+
+    // Nor are the browsers waiting to sign in to the dashboard (#2018). No code travels; the
+    // answer is one `dashboard.signin.pending` away.
+    if (runId === undefined && this.opts.dashboardSignIns)
+      this.detachSignIns = this.opts.dashboardSignIns.onChange((change) => {
+        if (this.stopped) return;
+        this.emit({ method: DASHBOARD_SIGNIN_CHANGED, params: { subscriptionId: this.id, at: change.at } });
+      });
+
     let replayed = 0;
     let through = -1;
     if (runId !== undefined && since !== undefined) {
@@ -308,6 +383,12 @@ export class Subscription {
     this.detachPlans = undefined;
     this.detachMemory?.();
     this.detachMemory = undefined;
+    this.detachCoordinator?.();
+    this.detachCoordinator = undefined;
+    this.detachTriggers?.();
+    this.detachTriggers = undefined;
+    this.detachSignIns?.();
+    this.detachSignIns = undefined;
     this.detachLiveInputs?.();
     this.detachLiveInputs = undefined;
   }

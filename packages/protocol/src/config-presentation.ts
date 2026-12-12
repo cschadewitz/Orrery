@@ -302,6 +302,9 @@ export const CONFIG_PRESENTATION: Readonly<Record<string, ConfigFieldPresentatio
   "pools[].name": hidden("Pool name", "remotes"),
   "pools[].remotes": hidden("Pool members", "remotes"),
   "pools[].draining": hidden("Draining members", "remotes"),
+  // Dashboard hub members (#2012): incubating `daemon-dashboard`, not on the form yet.
+  dashboard: hidden("Dashboard", "remotes"),
+  "dashboard.members": hidden("Dashboard hub members", "remotes"),
   // Project memory (#1387): incubating `project-memory`, not on the form yet.
   memory: hidden("Project memory"),
   "memory.privateEntries": hidden("Private entries"),
@@ -323,6 +326,23 @@ export const CONFIG_PRESENTATION: Readonly<Record<string, ConfigFieldPresentatio
   "memory.promotion.pinConfirmations": hidden("Confirmations to pin"),
   "memory.promotion.pinReads": hidden("Reads to pin"),
   "memory.promotion.fadeDays": hidden("Days to fade"),
+  // Coordinator agent (#1881): incubating `coordinator`, not on the form yet.
+  coordinator: hidden("Coordinator"),
+  "coordinator.agent": hidden("Coordinator agent"),
+  "coordinator.maxLiveSessions": hidden("Live coordinator sessions"),
+  "coordinator.idleCloseMinutes": hidden("Minutes idle before closing"),
+  "coordinator.summaryAfterChars": hidden("Characters before a summary"),
+  "coordinator.retentionDays": hidden("Days closed threads are kept"),
+  "coordinator.actionExpiryMinutes": hidden("Minutes before an action expires"),
+  "coordinator.approvals": hidden("Coordinator approvals"),
+  "coordinator.approvals.read": hidden("Read tools"),
+  "coordinator.approvals.message": hidden("Messaging tools"),
+  "coordinator.approvals.mutate": hidden("Changing tools"),
+  "coordinator.approvals.run": hidden("Run tools"),
+  "coordinator.linkedDaemons": hidden("Linked daemons"),
+  "coordinator.mandates": hidden("Coordinator mandates"),
+  "coordinator.mandates.maxActions": hidden("Most actions one mandate covers"),
+  "coordinator.mandates.maxHours": hidden("Longest a mandate lasts, in hours"),
   "remotes[].jump.identityFile": advanced("remotes", "Jump identity file"),
   "remotes[].remotePort": advanced("remotes", "Daemon port"),
   "remotes[].serverCommand": advanced("remotes", "Daemon command"),
@@ -352,6 +372,13 @@ export const CONFIG_PRESENTATION: Readonly<Record<string, ConfigFieldPresentatio
   "secrets.*.host": advanced("credentials", "Host"),
   "secrets.*.description": advanced("credentials", "Description"),
   "secrets.*.destination": advanced("credentials", "Sent to"),
+  "secrets.*.purpose": advanced("credentials", "Used for", undefined, {
+    choices: {
+      "review-judge": "Review judge",
+      "feedback-source": "Feedback trigger: read",
+      "feedback-publisher": "Feedback trigger: publish",
+    },
+  }),
   "secrets.*.name": advanced("credentials", "Variable name"),
   "secrets.*.path": advanced("credentials", "File"),
 

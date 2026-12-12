@@ -18,7 +18,7 @@ import { DaemonClient } from "../src/client/daemon-client.js";
 import { LocalDaemonToken } from "../src/client/auth.js";
 import type { DaemonSubscription } from "../src/client/subscription.js";
 import type { BundledDaemon } from "../src/main/daemon-process.js";
-import { startBundledDaemon } from "../src/main/daemon-process.js";
+import { DaemonStartError, startBundledDaemon } from "../src/main/daemon-process.js";
 import { Workspace, type WorkspaceDeps } from "../src/main/workspace.js";
 import { FirstRunSetup } from "../src/main/first-run/setup.js";
 import { refusalMessage, startFirstRunWorkspace } from "../src/main/first-run/ipc.js";
@@ -129,6 +129,35 @@ it("keeps the old stream intact while a strict owned candidate fences competing 
   await f.workspace.close();
   expect(f.stop).toHaveBeenCalledOnce();
 });
+it("starts a workspace set up before the rename on its own config and store (#2192)", async () => {
+  const legacy = await mkdtemp(join(tmpdir(), "orrery-legacy-workspace-"));
+  try {
+    await writeFile(join(legacy, "orca.config.yaml"), "version: 1\nstoreDir: .orca\n"); // rename-keep: a 0.8 workspace
+    await writeFile(join(legacy, ".orca-first-run-ownership"), ""); // rename-keep: a 0.8 workspace
+    const f = rig();
+    f.start.mockResolvedValueOnce({
+      url: "http://127.0.0.1:7654",
+      pid: 123,
+      tokenFile: join(legacy, "auth", "local-client.token"),
+      exited: false,
+      stop: f.stop,
+    });
+    const candidate = await f.workspace.prepareFirstRunConnection(legacy);
+    expect(f.start.mock.calls[0]![0]).toMatchObject({ cwd: legacy, configPath: join(legacy, "orca.config.yaml") }); // rename-keep
+    // Its daemon answers with the store that config names; that is this workspace's daemon.
+    expect(() => candidate.activate({ ...hello(legacy), storeDir: join(legacy, ".orca") })).not.toThrow(); // rename-keep
+    await candidate.dispose();
+    await f.workspace.close();
+  } finally {
+    await rm(legacy, { recursive: true, force: true });
+  }
+});
+it("starts a new workspace on orrery.config.yaml even when no file is there yet", async () => {
+  const f = rig();
+  await f.workspace.prepareFirstRunConnection(selectedPath);
+  expect(f.start.mock.calls[0]![0]).toMatchObject({ configPath: join(selectedPath, "orrery.config.yaml") });
+  await f.workspace.close();
+});
 it("disposes only a failed candidate once, preserving the remote target", async () => {
   const f = rig({ savedUrl: "http://remote:6722" });
   await f.workspace.connect();
@@ -218,6 +247,38 @@ it("setup activity refuses both updater reservation paths and explicit remote pr
   expect(f.start).not.toHaveBeenCalled();
   await f.workspace.close();
 });
+it.each([
+  [
+    "a handshake timeout with no exit",
+    new DaemonStartError("the bundled daemon did not answer hello within 30000ms", ""),
+  ],
+  ["a failure before spawn", new Error("store switch could not be prepared")],
+])(
+  "a first-run start that returns no daemon after %s keeps the hold and claims no exit (#1840)",
+  async (_, failure) => {
+    const f = rig();
+    f.start.mockRejectedValueOnce(failure);
+    const first = refusalMessage(
+      await f.workspace.prepareFirstRunConnection(selectedPath).catch((error: unknown) => error),
+    );
+    expect(first).toMatch(/^This workspace's local daemon did not finish starting\. Quit and reopen Orrery\./);
+    expect(first).not.toMatch(/stopped|exited/);
+    expect(first).toContain("if it does not, preserve the workspace");
+    expect(first).toContain("Retrying or checking a PID cannot clear it.");
+    expect(first).toContain("Preserve the selected workspace and its .orrery-first-run-ownership evidence.");
+    expect(first.split("Review same-boot recovery")).toHaveLength(2);
+    const retry = refusalMessage(
+      await f.workspace.prepareFirstRunConnection(selectedPath).catch((error: unknown) => error),
+    );
+    expect(retry).toMatch(/^The last start of this workspace's local daemon did not finish/);
+    expect(retry.split("Review same-boot recovery")).toHaveLength(2);
+    // The hold is unchanged: no second start, and other work stays refused as busy.
+    expect(f.start).toHaveBeenCalledOnce();
+    await expect(f.workspace.prepareUpdate("token")).rejects.toThrow("busy");
+    await expect(f.workspace.prepareFirstRunConnection(resolve("/other"))).rejects.toThrow("busy");
+    await f.workspace.close();
+  },
+);
 it("tells setup that ORRERY_DAEMON_URL, not the selected folders, stopped Connect", async () => {
   const f = rig({ explicitUrl: "http://127.0.0.1:6722" });
   const refusal = await f.workspace.prepareFirstRunConnection(selectedPath).catch((error: unknown) => error);
@@ -827,3 +888,117 @@ describe("automatic installs need the runtime idle proof (#566)", () => {
     await f.workspace.close();
   });
 });
+
+it.skipIf(typeof process.getuid !== "function")(
+  "names the workflow a first-run daemon refused, and says how to retry (#1840)",
+  async () => {
+    const root = await mkdtemp(join(process.cwd(), ".orrery-first-run-owned-test-"));
+    const ownerState: { workspace?: Workspace } = {};
+    cleanup = async () => {
+      await ownerState.workspace?.close();
+      await rm(root, { recursive: true, force: true });
+    };
+    const home = join(root, "home"),
+      project = join(root, "project"),
+      selected = join(root, "selected");
+    for (const path of [home, project, selected]) await mkdir(path);
+    execFileSync("git", ["init", "-b", "prepared", project], { stdio: "pipe" });
+    execFileSync(
+      "git",
+      [
+        "-C",
+        project,
+        "-c",
+        "user.name=Fixture",
+        "-c",
+        "user.email=fixture@example.invalid",
+        "commit",
+        "--allow-empty",
+        "--no-gpg-sign",
+        "-m",
+        "synthetic",
+      ],
+      { stdio: "pipe" },
+    );
+    const entry = join(root, "daemon.mjs");
+    await writeFile(entry, compile().source);
+    const start = vi.fn<WorkspaceDeps["start"]>((options) =>
+      startBundledDaemon({
+        ...options,
+        execPath: process.execPath,
+        env: { PATH: process.env.PATH ?? "" },
+        startTimeoutMs: 10_000,
+        attempts: 1,
+        stopTimeoutMs: 1000,
+      }),
+    );
+    const workspaceDeps: WorkspaceDeps = {
+      findEntry: () => entry,
+      start,
+      client: (url, options) =>
+        new DaemonClient(url, fetch, {
+          requireAuthentication: true,
+          auth: new LocalDaemonToken({ url, ...(options.tokenFile ? { tokenFile: options.tokenFile } : {}), env: {} }),
+        }),
+      subscribe: () => ({ close: () => {} }) as unknown as DaemonSubscription,
+      onSwitch: () => {},
+      onSnapshot: () => {},
+      onDaemonGone: () => {},
+      defaultPath: () => undefined,
+      defaultUrl: "http://127.0.0.1:6722",
+    };
+    const workspace = new Workspace(workspaceDeps);
+    ownerState.workspace = workspace;
+    const owner = workspace;
+    const deps = {
+      home,
+      receiptPath: join(root, "profile", "selection.json"),
+      choose: async (kind: "project" | "workspace") => (kind === "project" ? project : selected),
+      prepareConnection: (path: string) => owner.prepareFirstRunConnection(path),
+      current: (path: string) => owner.currentFirstRun(path),
+    };
+    const setup = new FirstRunSetup(deps);
+    const review = await setup.choose(() => owner.assertEpoch(0));
+    if (review.state !== "review") throw new Error("Expected review");
+    await setup.prepare(review.review.id, () => owner.assertEpoch(0));
+    await mkdir(join(selected, "workflows"), { recursive: true });
+    await writeFile(
+      join(selected, "workflows", "bad.yaml"),
+      [
+        "id: fs1034",
+        "name: New file check",
+        'version: "1"',
+        "start: start",
+        "nodes:",
+        "  start: { type: start }",
+        '  write: { type: agent, name: Write, agent: { role: builder }, prompt: "Create x." }',
+        "  done: { type: end, outcome: success }",
+        "edges: [{ from: start, to: write }, { from: write, to: done }]",
+        "",
+      ].join("\n"),
+    );
+    const first = await startFirstRunWorkspace(setup, {
+      explicitTarget: false,
+      connectExplicit: () => owner.connect(),
+      assertCurrent: () => owner.assertEpoch(0),
+    }).catch((error: unknown) => error);
+    const firstMessage = refusalMessage(first);
+    // The daemon's own reason, with the workflow, node and selector to fix, then the way out.
+    expect(firstMessage).toContain("This workspace's local daemon did not finish starting.");
+    expect(firstMessage).toContain(
+      'A workflow is invalid: fs1034: workflow(fs1034).nodes.write.agent: agent selector {"role":"builder"} cannot be resolved.',
+    );
+    expect(firstMessage).toContain("Quit and reopen Orrery");
+    expect(firstMessage).toContain("Retrying or checking a PID cannot clear it.");
+    expect(firstMessage.split("Review same-boot recovery")).toHaveLength(2);
+    expect(firstMessage).not.toContain(selected);
+    // A retry in the same app session says why it cannot start, not "check your folders".
+    const retry = refusalMessage(await setup.connect(() => owner.assertEpoch(0)).catch((error: unknown) => error));
+    expect(retry).toContain("The last start of this workspace's local daemon did not finish");
+    expect(retry).toContain("A workflow is invalid: fs1034");
+    expect(retry.split("Review same-boot recovery")).toHaveLength(2);
+    expect(retry).not.toContain("Check ownership, access and Git");
+    expect(start).toHaveBeenCalledOnce();
+  },
+  30_000,
+);
