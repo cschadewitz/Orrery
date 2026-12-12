@@ -869,6 +869,22 @@ const uiBound = uiBindingHandlers({
   client: () => client(),
 });
 handle("orrery:ui.data.query", (params: Parameters<typeof uiBound.dataQuery>[0]) => uiBound.dataQuery(params));
+// The person's own views (#1971): two reads, and the five choices that are theirs alone. Each is
+// the focused daemon's to allow (`ui.read` for the reads, `ui.manage` for the choices) and
+// offered only while it lists the method.
+// The reads answer with the binding they ran under; each choice carries the binding its row and
+// its confirmation were shown from, and is refused before any client is touched unless that is
+// still the current connection: a choice from a screen read under another daemon or an earlier
+// grant never lands on this one.
+handle("orrery:ui.views.list", (params: Parameters<typeof uiBound.viewsList>[0]) => uiBound.viewsList(params));
+handle("orrery:ui.views.get", (params: Parameters<typeof uiBound.viewsGet>[0]) => uiBound.viewsGet(params));
+handle("orrery:ui.views.activate", (params: Parameters<typeof uiBound.viewsActivate>[0]) =>
+  uiBound.viewsActivate(params),
+);
+handle("orrery:ui.views.pin", (params: Parameters<typeof uiBound.viewsPin>[0]) => uiBound.viewsPin(params));
+handle("orrery:ui.views.unpin", (params: Parameters<typeof uiBound.viewsUnpin>[0]) => uiBound.viewsUnpin(params));
+handle("orrery:ui.views.rename", (params: Parameters<typeof uiBound.viewsRename>[0]) => uiBound.viewsRename(params));
+handle("orrery:ui.views.delete", (params: Parameters<typeof uiBound.viewsDelete>[0]) => uiBound.viewsDelete(params));
 handle("orrery:runs.cancel", (params: Parameters<DaemonClient["runsCancel"]>[0]) => client().runsCancel(params));
 handle("orrery:runs.resume", (params: Parameters<DaemonClient["runsResume"]>[0]) => client().runsResume(params));
 handle("orrery:runs.start", (params: Parameters<DaemonClient["runsStart"]>[0]) => client().runsStart(params));

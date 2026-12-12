@@ -46,6 +46,8 @@ interface Manifest {
     placeholderCodes?: string[];
   }[];
   data: { file: string; spec: string; conforms: boolean }[];
+  /** Canned `ui.feedback.list` results (#1972); checked in agent-ui-feedback.test.ts. */
+  feedback: { file: string }[];
 }
 const manifest = read("manifest.json") as Manifest;
 
@@ -69,6 +71,7 @@ describe("the agent-ui-v1 fixtures", () => {
       ...manifest.limits,
       ...manifest.newer,
       ...manifest.data,
+      ...manifest.feedback,
     ].map((entry) => entry.file);
     const onDisk = filesUnder("").filter((file) => file.endsWith(".json") && file !== "manifest.json");
     expect([...listed].sort()).toEqual(onDisk.sort());

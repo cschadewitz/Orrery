@@ -10,8 +10,11 @@ import {
   NOTIFICATION_PARAMS,
   PROTOCOL_VERSION,
   UI_CATALOG_METHODS,
+  UI_DATA_METHODS,
   UI_CHANGED,
   UI_EXAMPLE_SPEC,
+  UI_FEEDBACK_READ_METHODS,
+  UI_FEEDBACK_WRITE_METHODS,
   UI_METHODS,
   UI_READ_METHODS,
   UI_VIEW_QUOTAS,
@@ -43,10 +46,18 @@ const accepts = (schema: { safeParse(value: unknown): { success: boolean } }, va
   schema.safeParse(value).success;
 
 describe("the view methods", () => {
-  it("are ten ui methods at 2.141: four reads, one proposal and five decisions", () => {
-    expect(PROTOCOL_VERSION).toEqual({ major: 2, minor: 141 });
+  it("are ten ui methods at 2.141, four reads, one proposal and five decisions, with the data query of 2.142 and the feedback methods of 2.143 beside them", () => {
+    expect(PROTOCOL_VERSION).toEqual({ major: 2, minor: 143 });
     expect(UI_VIEW_READ_METHODS).toEqual(["ui.views.list", "ui.views.get"]);
-    expect(UI_READ_METHODS).toEqual([...UI_CATALOG_METHODS, ...UI_VIEW_READ_METHODS]);
+    expect(UI_DATA_METHODS).toEqual(["ui.data.query"]);
+    expect(UI_FEEDBACK_READ_METHODS).toEqual(["ui.feedback.list"]);
+    expect(UI_FEEDBACK_WRITE_METHODS).toEqual(["ui.feedback.add", "ui.feedback.resolve"]);
+    expect(UI_READ_METHODS).toEqual([
+      ...UI_CATALOG_METHODS,
+      ...UI_VIEW_READ_METHODS,
+      ...UI_DATA_METHODS,
+      ...UI_FEEDBACK_READ_METHODS,
+    ]);
     expect(UI_WRITE_METHODS).toEqual([
       "ui.views.save",
       "ui.views.activate",
@@ -54,13 +65,18 @@ describe("the view methods", () => {
       "ui.views.unpin",
       "ui.views.rename",
       "ui.views.delete",
+      "ui.feedback.add",
+      "ui.feedback.resolve",
     ]);
     expect(UI_METHODS).toEqual([...UI_READ_METHODS, ...UI_WRITE_METHODS]);
-    expect(new Set(UI_METHODS).size).toBe(10);
+    expect(new Set(UI_METHODS).size).toBe(14);
     // Each method needs exactly one grant, and proposing is not keeping (ADR 0016, "Authority").
     expect(UI_PROPOSE_METHODS).toEqual(["ui.views.save"]);
     expect(UI_MANAGE_METHODS).toEqual(UI_WRITE_METHODS.filter((method) => method !== "ui.views.save"));
-    expect(UI_GRANTS).toEqual(["ui.read", "ui.propose", "ui.manage"]);
+    // A person's own words are a decision too (2.143): a proposer reads comments and writes none.
+    expect(UI_MANAGE_METHODS).toEqual(expect.arrayContaining(["ui.feedback.add", "ui.feedback.resolve"]));
+    expect(UI_METHOD_GRANTS["ui.read"]).toContain("ui.feedback.list");
+    expect(UI_GRANTS).toEqual(["ui.read", "ui.propose", "ui.manage", "ui.data.read"]);
     expect(Object.values(UI_METHOD_GRANTS).flat().sort()).toEqual([...UI_METHODS].sort());
     expect(UI_PROPOSER_GRANTS).toEqual(["ui.read", "ui.propose"]);
     const proposer = UI_PROPOSER_GRANTS.flatMap((grant) => [...UI_METHOD_GRANTS[grant]]);
@@ -158,8 +174,25 @@ describe("the view methods", () => {
   });
 
   it("bound what a person keeps, and name every refusal", () => {
-    expect(UI_VIEW_QUOTAS).toEqual({ views: 100, drafts: 20, revisions: 50, draftDays: 14, noteChars: 500 });
-    expect(UI_VIEW_REFUSALS).toEqual(["missing", "spec", "revision-stale", "revision-missing", "quota", "unchanged"]);
+    expect(UI_VIEW_QUOTAS).toEqual({
+      views: 100,
+      drafts: 20,
+      revisions: 50,
+      draftDays: 14,
+      noteChars: 500,
+      feedbackChars: 1000,
+      feedback: 200,
+      addresses: 50,
+    });
+    expect(UI_VIEW_REFUSALS).toEqual([
+      "missing",
+      "spec",
+      "revision-stale",
+      "revision-missing",
+      "quota",
+      "unchanged",
+      "feedback-missing",
+    ]);
   });
 });
 

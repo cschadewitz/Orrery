@@ -138,6 +138,10 @@ export const DISCOVERY_ADDED_AFTER_2_36: readonly string[] = [
   "ui.views.unpin",
   "ui.views.rename",
   "ui.views.delete",
+  "ui.data.query",
+  "ui.feedback.list",
+  "ui.feedback.add",
+  "ui.feedback.resolve",
 ];
 /** The legacy `operations` field: the permitted methods an earlier client knows. */
 export function legacyOperations(all: readonly string[]): string[] {

@@ -13,7 +13,7 @@ import type { ReactElement } from "react";
 import { describe, expect, it } from "vitest";
 import { SURFACE_IDS, SURFACE_PRESENTATION } from "@orrery/design";
 import { Sidebar } from "../src/chrome/sidebar.js";
-import { SURFACES } from "../src/chrome/surfaces.js";
+import { ALWAYS_SURFACES, SURFACES, surfacesFor } from "../src/chrome/surfaces.js";
 import { inBothThemes, resolved } from "./themes.js";
 
 /** The nav inside the shell element the collapsed rules select on. */
@@ -37,13 +37,28 @@ describe("the surface nav", () => {
     }
   });
 
-  it("gives the seven surfaces the digits ⌘1–⌘7 in sidebar order", () => {
-    expect(SURFACES.map((s) => s.shortcut)).toEqual([1, 2, 3, 4, 5, 6, 7]);
+  it("gives the surfaces the digits ⌘1 onward in sidebar order", () => {
+    expect(SURFACES.map((s) => s.shortcut)).toEqual(SURFACES.map((_, index) => index + 1));
+    /* The seven every daemon has keep ⌘1–⌘7 whatever else a daemon offers. */
+    expect(ALWAYS_SURFACES.map((s) => s.shortcut)).toEqual([1, 2, 3, 4, 5, 6, 7]);
+  });
+
+  it("offers Views only to a daemon that lists `ui.views.list`, last, so no key moves (#1971)", () => {
+    expect(SURFACES.filter((s) => s.requires !== undefined).map((s) => [s.id, s.requires])).toEqual([
+      ["views", "ui.views.list"],
+    ]);
+    expect(SURFACES.at(-1)?.id).toBe("views");
+    /* A daemon that lists nothing, or lists other things, has the seven. */
+    expect(surfacesFor([])).toBe(ALWAYS_SURFACES);
+    expect(surfacesFor(["hello", "runs.list", "ui.catalog"])).toBe(ALWAYS_SURFACES);
+    expect(ALWAYS_SURFACES.map((s) => s.id)).toEqual(SURFACE_IDS.filter((id) => id !== "views"));
+    /* One that lists the method has all eight, as one stable array. */
+    expect(surfacesFor(["hello", "ui.views.list"])).toBe(SURFACES);
   });
 });
 
 describe("the collapsed rail", () => {
-  it("renders seven named items, each with its designed glyph, in both themes", () => {
+  it("renders the seven every daemon has, each with its designed glyph, in both themes", () => {
     inBothThemes(rail(true), ({ container, theme }) => {
       const items = buttons(container);
       expect(items, theme).toHaveLength(7);
@@ -74,11 +89,25 @@ describe("the collapsed rail", () => {
   it("draws no glyph the design system has not declared", () => {
     inBothThemes(rail(true), ({ container }) => {
       const drawn = buttons(container).map((item) => item.querySelector(".orrery-nav__glyph")?.textContent);
-      const declared = SURFACE_IDS.map((id) => SURFACE_PRESENTATION[id].glyph);
+      const declared = ALWAYS_SURFACES.map((surface) => SURFACE_PRESENTATION[surface.id].glyph);
       expect(drawn).toEqual(declared);
       /* Seven destinations told apart by shape alone once the labels go. */
       expect(new Set(drawn).size).toBe(7);
     });
+  });
+
+  it("draws every surface a daemon offers, each told apart by shape alone", () => {
+    inBothThemes(
+      <div className="orrery-body" data-sidebar="collapsed">
+        <Sidebar active="views" onSelect={() => undefined} surfaces={SURFACES} />
+      </div>,
+      ({ container, theme }) => {
+        const drawn = buttons(container).map((item) => item.querySelector(".orrery-nav__glyph")?.textContent);
+        expect(drawn, theme).toEqual(SURFACE_IDS.map((id) => SURFACE_PRESENTATION[id].glyph));
+        expect(new Set(drawn).size, theme).toBe(SURFACE_IDS.length);
+        expect(buttons(container).at(-1)?.getAttribute("aria-current"), theme).toBe("page");
+      },
+    );
   });
 });
 

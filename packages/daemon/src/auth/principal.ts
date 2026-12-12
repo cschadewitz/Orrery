@@ -75,9 +75,9 @@ export const PERMISSIONS = [
   /** Feedback trigger mutations (#1852): pause and resume a binding. Nothing answers under it in 2.79. */
   "triggers.manage",
   /**
-   * Agent-designed UI reads (#1965, #1967; incubating flag `agent-ui`): the catalog, the
-   * validator, and the caller's own views with `ui.changed`. A view's data is never read under
-   * this grant. Never in the bounded client preset.
+   * Agent-designed UI reads (#1965, #1967, #1972; incubating flag `agent-ui`): the catalog, the
+   * validator, and the caller's own views with `ui.changed` and the comments on them. A view's
+   * data is never read under this grant. Never in the bounded client preset.
    */
   "ui.read",
   /**
@@ -88,11 +88,20 @@ export const PERMISSIONS = [
    */
   "ui.propose",
   /**
-   * Agent-designed UI decisions (#1967): activate, pin, unpin, rename, delete. The person's own
-   * authority over their views; a save is recorded as a person's only on a call that holds it.
+   * Agent-designed UI decisions (#1967, #1972): activate, pin, unpin, rename, delete, comment and
+   * resolve a comment. The person's own authority over their views; a save or a comment is
+   * recorded as a person's only on a call that holds it.
    * Never given to a proposer, and never in the bounded client preset.
    */
   "ui.manage",
+  /**
+   * Agent-designed UI data (#1968): `ui.data.query`, which has the daemon resolve the bindings of
+   * a stored revision of the caller's own view. The viewer's authority, apart from `ui.read` on
+   * purpose: reading the catalog, the validator and a view's spec never carries the right to see
+   * what the view shows. Each binding is then read as the caller under the grant its own source
+   * names. Never given to a proposer, and never in the bounded client preset.
+   */
+  "ui.data.read",
 ] as const;
 export type Permission = (typeof PERMISSIONS)[number];
 export const PermissionSchema = z.enum(PERMISSIONS);
@@ -127,19 +136,24 @@ export const TRIGGER_PERMISSIONS: readonly Permission[] = ["triggers.read", "tri
  * them they are not workspace-wide: they cover only the caller's own views, and what a view
  * shows is read as its caller, so a restricted scope may hold them.
  */
-export const UI_PERMISSION_NAMES = ["ui.read", "ui.propose", "ui.manage"] as const satisfies readonly Permission[];
+export const UI_PERMISSION_NAMES = [
+  "ui.read",
+  "ui.propose",
+  "ui.manage",
+  "ui.data.read",
+] as const satisfies readonly Permission[];
 export const UI_PERMISSIONS: readonly Permission[] = UI_PERMISSION_NAMES;
 
 /**
  * All a proposer holds of the view grants (ADR 0016, "Authority"): read the catalog and the
  * principal's own views, and add a draft or a revision. A credential issued with these and
- * without `UI_OWNER_PERMISSIONS` cannot keep, switch, pin, rename or delete a view through any
- * method, and what it saves is recorded as an agent's.
+ * without `UI_OWNER_PERMISSIONS` cannot keep, switch, pin, rename or delete a view, or have one's
+ * data resolved, through any method, and what it saves is recorded as an agent's.
  */
 export const UI_PROPOSER_PERMISSIONS: readonly Permission[] = ["ui.read", "ui.propose"];
 
-/** What only the person's own credential holds: the decisions about a view. */
-export const UI_OWNER_PERMISSIONS: readonly Permission[] = ["ui.manage"];
+/** What only the person's own credential holds: the decisions about a view, and its data. */
+export const UI_OWNER_PERMISSIONS: readonly Permission[] = ["ui.manage", "ui.data.read"];
 
 /** Grants a flag adds to the owner preset, which `PRESETS.owner` itself therefore leaves out. */
 const FLAGGED_PERMISSIONS: readonly Permission[] = [

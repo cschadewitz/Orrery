@@ -6,7 +6,7 @@
  */
 import { useCallback, useEffect, useMemo, useRef, useState, type JSX, type ReactNode } from "react";
 import { Announcer } from "./a11y/announcer.js";
-import { SURFACES, type SurfaceId } from "./chrome/surfaces.js";
+import { surfacesFor, type SurfaceId } from "./chrome/surfaces.js";
 import { takeResumeSurface } from "./chrome/resume-surface.js";
 import { Sidebar } from "./chrome/sidebar.js";
 import { TitleBar } from "./chrome/title-bar.js";
@@ -45,6 +45,8 @@ import { PaletteNewWorkflow } from "./workflow/palette-new-workflow.js";
 import { PalettePrompts, PaletteNewPrompt } from "./template-authoring/palette-prompts.js";
 import { PromptsSurface } from "./template-authoring/prompts-surface.js";
 import { WorkflowsHome } from "./workflow/workflows-home.js";
+import { PaletteViews } from "./views/palette-views.js";
+import { ViewsSurface } from "./views/views-surface.js";
 import {
   describeRoute,
   configUrl,
@@ -94,6 +96,14 @@ export function App(): JSX.Element {
         : route?.kind === "artifact" && route.runId
           ? { runId: route.runId }
           : undefined,
+    [route],
+  );
+  /* The same for a view (#1971): one object per followed link, so following it again asks again. */
+  const openViewRoute = useMemo(
+    () =>
+      route?.kind === "view"
+        ? { viewId: route.viewId, ...(route.revision === undefined ? {} : { revision: route.revision }) }
+        : undefined,
     [route],
   );
   /* What a link could not do, said out loud rather than dropped — see `LinkNotice`. Held
@@ -150,6 +160,11 @@ export function App(): JSX.Element {
       setHeader({ surface: "plan", crumbs: reported.crumbs, actions: reported.actions, mode: reported.mode }),
     [],
   );
+  const onViewsHeader = useCallback(
+    (reported: { crumbs: readonly Crumb[]; actions: ReactNode }) =>
+      setHeader({ surface: "views", crumbs: reported.crumbs, actions: reported.actions }),
+    [],
+  );
   /* What Plan has put in the dock. Held here because the docked panel is above every
      surface, exactly as the artifact it otherwise shows is. */
   const [planInspector, setPlanInspector] = useState<PlanPanel | null>(null);
@@ -192,6 +207,19 @@ export function App(): JSX.Element {
   useEffect(() => {
     if (connection.state === "live") setNotice((current) => (current?.kind === "offline" ? undefined : current));
   }, [connection.state]);
+  /* The surfaces this daemon offers (#1971). Views is in the rail, has its `⌘<n>` and is in
+     the palette only while the focused daemon lists `ui.views.list`; against any other daemon
+     the app has the seven surfaces it always had. One stable array per answer, so the
+     shortcuts are registered once and not on every connection snapshot. */
+  const surfaces = useMemo(() => surfacesFor(connection.methods), [connection.methods]);
+  const offered = useRef(surfaces);
+  offered.current = surfaces;
+  const heldLink = useRef<string | undefined>(undefined);
+  /* A surface the daemon stopped offering (another daemon was focused, the flag went off) is
+     not left on screen with no place in the rail: the app goes back to where it starts. */
+  useEffect(() => {
+    if (!surfaces.some((surface) => surface.id === active)) setActive(DEFAULT_SURFACE);
+  }, [surfaces, active]);
   /* What needs a person, read *here* rather than inside the Attention surface, because the
      title bar and the sidebar carry the same number and it is only one number
      (docs/design/20-attention-and-gates.md). A count hook of its own beside the surface's
@@ -253,10 +281,31 @@ export function App(): JSX.Element {
     // the first origin: a launch route left behind by a surface switch is not Launch work being open.
     const launchOpen = routeRef.current?.kind === "launch" && activeRef.current === "runs";
     if (next.kind === "launch" && !launchOpen) launchFrom.current = activeRef.current;
+    /* A link to a surface this daemon does not offer (#1971: a view, against a daemon that
+       keeps none) is not dropped and does not land on a screen that is not there: it says why. */
+    if (!offered.current.some((surface) => surface.id === next.surface)) {
+      /* Before a daemon has answered nobody knows what it offers: the link is held, said to be
+         waiting on the daemon, and followed when it answers (`heldLink`, below). */
+      if (live.current) setNotice({ kind: "unoffered", ...describeRoute(next) });
+      else {
+        heldLink.current = url;
+        setNotice({ kind: "offline", ...describeRoute(next) });
+      }
+      return;
+    }
     setRoute(next);
     setActive(next.surface);
     setNotice(live.current ? undefined : { kind: "offline", ...describeRoute(next) });
   }, []);
+
+  /* A link held because no daemon had said whether it offers the link's surface (#1971): once
+     one answers, it is followed, and lands on its surface or on the sentence saying why not. */
+  useEffect(() => {
+    const url = heldLink.current;
+    if (url === undefined || connection.state !== "live") return;
+    heldLink.current = undefined;
+    navigate(url);
+  }, [surfaces, connection.state, navigate]);
 
   /* A Launch link's workflow (#1373), one object per followed link: following it again is a new request. */
   const launchLink = useMemo(
@@ -293,7 +342,7 @@ export function App(): JSX.Element {
     });
   }, [navigate]);
 
-  useChromeShortcuts({ onSurface: selectSurface, onTogglePanel: togglePanel });
+  useChromeShortcuts({ onSurface: selectSurface, onTogglePanel: togglePanel, surfaces });
   /* A notification was clicked, or a permission ask took the attention of a window that
      already had focus. The activation carries the alert it was about, so it goes through the
      same route table every other arrival does (#165): a waiting ask lands on its card, a
@@ -317,7 +366,7 @@ export function App(): JSX.Element {
   useEscapeClosesTopLayer();
   const palette = useCommandPalette();
 
-  const activeSurface = SURFACES.find((s) => s.id === active) ?? SURFACES[0]!;
+  const activeSurface = surfaces.find((s) => s.id === active) ?? surfaces[0]!;
   const gridPanel = panelOpen && !panelOverlay;
   const bodyClassName = gridPanel ? "orrery-body orrery-body--panel" : "orrery-body";
 
@@ -341,7 +390,7 @@ export function App(): JSX.Element {
         data-sidebar={sidebarCollapsed ? "collapsed" : undefined}
         data-panel={panelOpen && panelOverlay ? "overlay" : undefined}
       >
-        <Sidebar active={active} onSelect={selectSurface} waitingCount={waitingCount} />
+        <Sidebar active={active} onSelect={selectSurface} waitingCount={waitingCount} surfaces={surfaces} />
         {/* The first of the app's pane boundaries (#276), and a grid item between the two it
             separates. Not rendered below `bp-sidebar-collapse`: there the rail is icons and its
             width is the breakpoint's, so a boundary offered there would be a control fighting a
@@ -510,6 +559,10 @@ export function App(): JSX.Element {
               onOpenRun={(runId) => navigate(runUrl(runId))}
               onOpenInput={(inputId) => navigate(gateUrl(inputId))}
             />
+          ) : activeSurface.id === "views" ? (
+            /* A person's own agent-designed views (#1971). Here only while the daemon offers
+               them; `orrery://view/<id>` lands with that view open, on the revision named. */
+            <ViewsSurface connection={connection} open={openViewRoute} onOpen={navigate} onHeader={onViewsHeader} />
           ) : (
             <StateView kind="empty" title={activeSurface.label} body="This surface has not been built yet." />
           )}
@@ -562,6 +615,8 @@ export function App(): JSX.Element {
       <PalettePrompts onOpen={navigate} />
       <PaletteNewPrompt onOpen={navigate} />
       <PaletteCoordinator onOpen={navigate} onNewThread={newCoordinatorThread} />
+      {/* A person's pinned views (#1971), only while this daemon offers views. */}
+      {surfaces.some((surface) => surface.id === "views") && <PaletteViews onOpen={navigate} />}
       {/* Last, so it is over the panel in paint order as well as in z-index. */}
       <CommandPalette controller={palette} onJump={(target) => navigate(target.url)} />
       {/* Blocking, once per detection, and last of all: a version mismatch is the one
@@ -627,12 +682,14 @@ type LinkProblem =
   /** A URL that arrived while no daemon was answering. */
   | { kind: "offline"; type: string; id: string }
   /** A URL whose surface says the object is not there. */
-  | { kind: "missing"; type: string; id: string };
+  | { kind: "missing"; type: string; id: string }
+  /** A URL to a surface the focused daemon does not offer. */
+  | { kind: "unoffered"; type: string; id: string };
 
 /**
  * What a link that could not be honoured says about itself.
  *
- * Four cases and each one is a different sentence, because "nothing happened" is the
+ * Five cases and each one is a different sentence, because "nothing happened" is the
  * failure this component exists to prevent:
  *
  * - a counterpart the app cannot follow yet — say which, rather than swallow the click;
@@ -640,14 +697,16 @@ type LinkProblem =
  * - a URL that arrived while no daemon is answering — the disconnected landing, naming the
  *   object it is holding, which is the information architecture's rule;
  * - a URL to an object the surface does not have — name the id it was holding, because "a
- *   link is never dropped and never answered with something that was not asked for".
+ *   link is never dropped and never answered with something that was not asked for";
+ * - a URL to a surface this daemon does not offer (#1971: a view, against a daemon without
+ *   the methods) — say that, and the id, rather than open a screen that is not in the rail.
  *
  * A link that resolved used to say "Opened …" too, on every row, crumb and palette jump. The
  * object header already names what is open, so that was a bar with nothing to report, drawn
  * in the stale banner's colours.
  *
  * Only the disconnected landing is drawn as stale, because it is the one that is about the
- * data. The other three are about the link, and are the plain banner.
+ * data. The others are about the link, and are the plain banner.
  */
 function LinkNotice({
   problem,
@@ -677,6 +736,13 @@ function LinkNotice({
           <Text style="caption">{`No ${problem.type} here matches`}</Text>
           {/* The id the link named, whole: it is what a person compares against the one they
               meant, so it is never cut to a token here. */}
+          <ObjectId id={problem.id} variant="full" />
+        </Landing>
+      );
+    case "unoffered":
+      return (
+        <Landing onDismiss={onDismiss}>
+          <Text style="caption">{`This daemon does not offer ${problem.type}s, so this link cannot be opened here:`}</Text>
           <ObjectId id={problem.id} variant="full" />
         </Landing>
       );

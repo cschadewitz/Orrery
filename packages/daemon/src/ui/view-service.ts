@@ -22,14 +22,21 @@
  * - **Bounded.** 100 views and 20 drafts an owner, 50 revisions a view (the journal drops the
  *   oldest that is neither current nor latest), and a draft nobody kept is removed 14 days after
  *   it last changed.
+ * - **A comment is the person's own** (#1972, protocol 2.143). It is anchored to a revision the
+ *   view holds and optionally to a node of that revision's spec, and only its owner resolves it:
+ *   writing and resolving one need owner authority, as a lifecycle change does. A proposer reads
+ *   the comments, and a revision it saves may say which open ones it addresses; that marks them
+ *   and resolves nothing.
  *
  * Constructed only while the flag is on, and constructing it touches nothing on disk: the
  * journal's directory appears with the first save.
  */
 import {
   newId,
+  openUiViewFeedback,
   OrreryError,
   sealUiSpec,
+  UI_VIEW_LIMITS,
   uiViewRefusal,
   uiViewRevision,
   type Logger,
@@ -44,6 +51,12 @@ import {
 import {
   UI_VIEW_QUOTAS,
   validateUiSpec,
+  type UiFeedbackAddParams,
+  type UiFeedbackListParams,
+  type UiFeedbackListResult,
+  type UiFeedbackRefusalReason,
+  type UiFeedbackResolveParams,
+  type UiFeedbackResult,
   type UiSpecIssue,
   type UiViewRefusalReason,
   type UiViewResult,
@@ -66,6 +79,7 @@ import { UI_VIEW_PURGE_REMAINS, type UiViewJournal, type UiViewPurgeResult } fro
 import { authForbidden } from "../auth/errors.js";
 import type { UiChangeSource } from "../subscriptions.js";
 import type { UiCaller } from "./caller.js";
+import { uiFeedbackItem, uiSpecNodeIds } from "./feedback.js";
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 /** How often a running daemon looks for drafts that expired. */
@@ -102,8 +116,11 @@ export interface UiViewChange {
   at: string;
 }
 
-const invalid = (reason: UiViewRefusalReason, message: string, details: Record<string, unknown> = {}): OrreryError =>
-  new OrreryError("UI_VIEW_INVALID", message, { reason, ...details });
+const invalid = (
+  reason: UiViewRefusalReason | UiFeedbackRefusalReason,
+  message: string,
+  details: Record<string, unknown> = {},
+): OrreryError => new OrreryError("UI_VIEW_INVALID", message, { reason, ...details });
 
 /**
  * The one answer for a view this caller has none of: another principal's, a deleted one, an id
@@ -273,6 +290,20 @@ export class UiViewService {
     return { viewId: params.viewId, revision: revision.number, digest: revision.digest, spec: check.spec };
   }
 
+  /**
+   * The comments on one of the caller's own views (#1972), oldest first: every one the view
+   * holds, or only the open or only the resolved ones.
+   */
+  async feedbackList(params: UiFeedbackListParams, actor: MutationActor | undefined): Promise<UiFeedbackListResult> {
+    const owner = required(actor).principalId;
+    await this.fresh();
+    const state = this.owned(owner, params.viewId);
+    const feedback = state.view.feedback
+      .filter((item) => params.open === undefined || (item.resolvedAt === undefined) === params.open)
+      .map(uiFeedbackItem);
+    return { view: this.summary(state), feedback, asOf: this.now().toISOString() };
+  }
+
   // Writes. Each is the caller's own, over a view the caller owns.
 
   async save(params: UiViewsSaveParams, caller: UiCaller | undefined): Promise<UiViewsSaveResult> {
@@ -286,6 +317,8 @@ export class UiViewService {
     // with owner authority, an agent's for every other caller. Neither moves the current revision.
     const author = authorOf(who);
     const note = params.note === undefined ? {} : { note: params.note };
+    // The open comments this revision says it addresses (#1972). The journal checks each is one.
+    const addresses = params.addresses === undefined ? {} : { addresses: [...params.addresses] };
 
     return this.write(async () => {
       let viewId: string;
@@ -309,7 +342,11 @@ export class UiViewService {
             latestRevision: view.latestRevision,
             currentRevision: view.currentRevision,
           });
-        input = { type: "view.revised", author, payload: { number: expected + 1, spec, digest, ...note } };
+        input = {
+          type: "view.revised",
+          author,
+          payload: { number: expected + 1, spec, digest, ...note, ...addresses },
+        };
       }
       const state = await this.append(viewId, input);
       // Past the quota the journal still carries what the view dropped: empty those events.
@@ -339,6 +376,66 @@ export class UiViewService {
 
   rename(params: UiViewsRenameParams, caller: UiCaller | undefined): Promise<UiViewResult> {
     return this.change(caller, params.viewId, { type: "view.renamed", payload: { title: params.title } });
+  }
+
+  /**
+   * The person's comment on a revision the view holds, or on one node of it (#1972). Written
+   * only for a caller with owner authority, and refused before the view is looked for: a
+   * proposer reads the comments and writes none, so a comment is the person's because of the
+   * call it came through, not because the record says so. The comment's id is the id of the
+   * journal event that recorded it.
+   */
+  async feedbackAdd(params: UiFeedbackAddParams, caller: UiCaller | undefined): Promise<UiFeedbackResult> {
+    const person = personOf(caller);
+    const owner = person.principal;
+    const { viewId, nodeId } = params;
+    return this.write(async () => {
+      const { view } = this.owned(owner, viewId);
+      const revision = uiViewRevision(view, params.revision);
+      if (!revision)
+        throw invalid("revision-missing", `view ${viewId} holds no revision ${params.revision}`, {
+          viewId,
+          revision: params.revision,
+        });
+      // An anchor is a node of the revision it was written on; an id that names none is refused.
+      if (nodeId !== undefined && !uiSpecNodeIds(revision.spec).has(nodeId))
+        throw invalid("node-missing", `revision ${revision.number} of view ${viewId} has no component ${nodeId}`, {
+          viewId,
+          revision: revision.number,
+          nodeId,
+        });
+      // The journal drops the oldest resolved comment to make room, and refuses when none is.
+      if (view.feedback.length >= UI_VIEW_LIMITS.feedback && openUiViewFeedback(view).length === view.feedback.length)
+        throw invalid(
+          "quota",
+          `view ${viewId} already holds ${UI_VIEW_LIMITS.feedback} open comments; resolve one first`,
+          { viewId, quota: "feedback", limit: UI_VIEW_LIMITS.feedback },
+        );
+      const { state, event } = await this.appendEvent(viewId, {
+        type: "view.feedback.added",
+        author: person,
+        payload: { revision: revision.number, ...(nodeId === undefined ? {} : { nodeId }), text: params.text },
+      });
+      return this.feedbackResult(state, event.id);
+    });
+  }
+
+  /**
+   * The person says a comment is dealt with (#1972). Only they do: no revision resolves one, and
+   * a caller without owner authority is refused before the view is looked for.
+   */
+  async feedbackResolve(params: UiFeedbackResolveParams, caller: UiCaller | undefined): Promise<UiFeedbackResult> {
+    const person = personOf(caller);
+    const owner = person.principal;
+    return this.write(async () => {
+      this.owned(owner, params.viewId);
+      const { state } = await this.appendEvent(params.viewId, {
+        type: "view.feedback.resolved",
+        author: person,
+        payload: { feedbackId: params.feedbackId },
+      });
+      return this.feedbackResult(state, params.feedbackId);
+    });
   }
 
   async delete(params: UiViewsDeleteParams, caller: UiCaller | undefined): Promise<UiViewsDeleteResult> {
@@ -448,8 +545,23 @@ export class UiViewService {
       });
   }
 
+  /** The comment `feedbackId` as `state` holds it, with its view: what add and resolve answer. */
+  private feedbackResult(state: Live, feedbackId: string): UiFeedbackResult {
+    const item = state.view.feedback.find((candidate) => candidate.id === feedbackId);
+    if (!item)
+      throw new OrreryError("INTERNAL", `view journal ${state.view.id} did not replay comment ${feedbackId}`, {
+        viewId: state.view.id,
+      });
+    return { feedback: uiFeedbackItem(item), view: this.summary(state), asOf: this.now().toISOString() };
+  }
+
   /** Append one event, fold it into what this service holds, and tell the listeners. */
   private async append(viewId: string, input: UiViewEventInput): Promise<Live> {
+    return (await this.appendEvent(viewId, input)).state;
+  }
+
+  /** `append`, answering the event as well: a comment's id is its event's. */
+  private async appendEvent(viewId: string, input: UiViewEventInput): Promise<{ state: Live; event: UiViewEvent }> {
     let event: UiViewEvent;
     try {
       event = await this.journal.append(viewId, input);
@@ -461,7 +573,7 @@ export class UiViewService {
     if (!live(state)) throw new OrreryError("INTERNAL", `view journal ${viewId} did not replay to a view`, { viewId });
     this.states.set(viewId, state);
     this.tell({ viewId, owner: state.view.owner, seq: event.seq, at: event.at });
-    return state;
+    return { state, event };
   }
 
   /** Delete a view and empty its journal of everything that held text. */
@@ -568,6 +680,7 @@ export class UiViewService {
       createdAt: view.createdAt,
       updatedAt: view.updatedAt,
       ...(view.status === "draft" ? { expiresAt: new Date(this.expiry(view)).toISOString() } : {}),
+      openFeedback: openUiViewFeedback(view).length,
     };
   }
 
@@ -586,6 +699,7 @@ function info(revision: UiViewRevision): UiViewRevisionInfo {
     author: revision.author,
     at: revision.at,
     ...(revision.note === undefined ? {} : { note: revision.note }),
+    ...(revision.addresses.length ? { addresses: [...revision.addresses] } : {}),
   };
 }
 
@@ -612,6 +726,7 @@ const PASSED: ReadonlySet<string> = new Set<UiViewRefusalReason>([
   "revision-stale",
   "revision-missing",
   "unchanged",
+  "feedback-missing",
 ]);
 
 /**
@@ -624,9 +739,11 @@ function refusal(error: unknown, viewId: string): unknown {
   if (reason === undefined || !(error instanceof OrreryError)) return error;
   if (reason === "deleted" || reason === "missing") return missing(viewId);
   if (!PASSED.has(reason)) return error;
-  const { latestRevision, currentRevision, revision, limit } = error.details ?? {};
+  const { latestRevision, currentRevision, revision, limit, feedbackId } = error.details ?? {};
   const kept = Object.fromEntries(
-    Object.entries({ latestRevision, currentRevision, revision, limit }).filter(([, value]) => value !== undefined),
+    Object.entries({ latestRevision, currentRevision, revision, limit, feedbackId }).filter(
+      ([, value]) => value !== undefined,
+    ),
   );
   // The journal's message leads with its own sequence number and event type: drop that prefix.
   const message = error.message.replace(/^view journal #\d+ \([\w.]+\): /, "");

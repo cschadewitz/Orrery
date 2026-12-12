@@ -32,7 +32,7 @@ import { NotificationProvider } from "../src/notifications-context.js";
 import type { BridgeResult, ConnectionSnapshot, OrreryBridge, UiBound } from "../../src/bridge.js";
 import { DaemonClientError } from "../../src/client/daemon-client.js";
 import type { DaemonTargetSnapshot } from "../../src/daemon-connection.js";
-import { UI_BINDING_STALE, uiBindingHandlers } from "../../src/main/ui-binding.js";
+import { UI_BINDING_STALE, uiBindingHandlers, type UiClient } from "../../src/main/ui-binding.js";
 
 const VIEW = "view_01JF2Q8ZK4M7N9P3R5T7V9XVW1";
 const AS_OF = "2026-12-10T14:02:00.000Z";
@@ -986,7 +986,7 @@ describe("a view's data across a switch of daemon or grant", () => {
       daemon: keyof typeof daemons;
     } = { epoch: 1, authority: 1, daemon: "a" };
     /** `client()`: counted, so a refusal can be shown to come before a daemon is selected. */
-    const selected = vi.fn(() => ({ uiDataQuery: daemons[main.daemon] }));
+    const selected = vi.fn(() => ({ uiDataQuery: daemons[main.daemon] }) as unknown as UiClient);
     const handlers = uiBindingHandlers({
       connection: () => ({
         epoch: main.epoch,

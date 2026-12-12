@@ -1,16 +1,28 @@
 /**
- * Agent-designed views bound to the connection they were read under (#1970 review): the main
- * process's half. `ui.data.query` answers with the binding it ran under and is refused when the
- * connection moved while the daemon was asked, whether to another daemon or to a new grant on
- * the same one. A synthetic switch: two fake daemons, the connection moved under a read.
+ * Agent-designed views bound to the connection they were read and shown under (#1970, #1971
+ * review): the main process's half. A read answers with the binding it ran under and is refused
+ * when the connection moved while the daemon was asked. A person's choice about a view carries
+ * the binding its row and its confirmation were shown from, and is refused before any daemon
+ * client is touched once the connection has moved, whether to another daemon or to a new grant
+ * on the same one. A synthetic switch: two fake daemons, the connection moved between the read
+ * and the act, and neither daemon written to.
  *
- * And the read names the connection its view is drawn for (`expected`): when the main process
+ * And a read names the connection its view is drawn for (`expected`): when the main process
  * has moved and the window has not heard yet, a read that still names the old connection is
  * refused before a client is selected, so neither daemon is asked.
  */
 import { readFileSync } from "node:fs";
+import { runInNewContext } from "node:vm";
+import { transformSync } from "esbuild";
 import { describe, expect, it, vi } from "vitest";
-import type { UiDataQueryResult } from "@orrery/protocol";
+import type {
+  UiDataQueryResult,
+  UiViewResult,
+  UiViewsDeleteResult,
+  UiViewsGetResult,
+  UiViewsListResult,
+} from "@orrery/protocol";
+import type { OrreryBridge } from "../src/bridge.js";
 import { DaemonClientError } from "../src/client/daemon-client.js";
 import { UI_BINDING_STALE, uiBindingHandlers } from "../src/main/ui-binding.js";
 import { uiConnectionBinding } from "../src/ui-connection-binding.js";
@@ -27,9 +39,48 @@ const answer = (from: string): UiDataQueryResult => ({
   bindings: { week: { state: "forbidden", permission: from } },
 });
 
+const author = { kind: "person", principal: "local-client" } as const;
+const summary = (title: string): UiViewResult["view"] => ({
+  id: VIEW,
+  title,
+  status: "kept",
+  pinned: false,
+  currentRevision: 1,
+  latestRevision: 2,
+  latest: { author, at: asOf },
+  seq: 3,
+  createdAt: asOf,
+  updatedAt: asOf,
+});
+const revision = { number: 1, digest: `sha256:${"a".repeat(64)}`, author, at: asOf };
+
 function fakeDaemon(name: string) {
-  return { uiDataQuery: vi.fn(() => Promise.resolve(answer(name))) };
+  const view = summary(name);
+  const changed = (): Promise<UiViewResult> => Promise.resolve({ view, asOf });
+  return {
+    uiDataQuery: vi.fn(() => Promise.resolve(answer(name))),
+    uiViewsList: vi.fn((): Promise<UiViewsListResult> =>
+      Promise.resolve({ views: [view], quotas: { views: 100, drafts: 20, revisions: 50, draftDays: 14 }, asOf }),
+    ),
+    uiViewsGet: vi.fn((): Promise<UiViewsGetResult> =>
+      Promise.resolve({ view, revision: { ...revision, spec: { title: name } }, history: [revision], asOf }),
+    ),
+    uiViewsActivate: vi.fn(changed),
+    uiViewsPin: vi.fn(changed),
+    uiViewsUnpin: vi.fn(changed),
+    uiViewsRename: vi.fn(changed),
+    uiViewsDelete: vi.fn((): Promise<UiViewsDeleteResult> =>
+      Promise.resolve({ viewId: VIEW, purged: 3, remains: ["backups"], asOf }),
+    ),
+  };
 }
+
+/** Every read: each names the connection its screen is drawn for. */
+const READS = ["uiDataQuery", "uiViewsList", "uiViewsGet"] as const;
+const WRITES = ["uiViewsActivate", "uiViewsPin", "uiViewsUnpin", "uiViewsRename", "uiViewsDelete"] as const;
+/** How many writes a fake daemon has taken, of any kind. */
+const written = (daemon: ReturnType<typeof fakeDaemon>): number =>
+  WRITES.reduce((count, method) => count + daemon[method].mock.calls.length, 0);
 
 function fixture() {
   const a = fakeDaemon("a");
@@ -130,6 +181,220 @@ describe("ui.data.query bound to the connection it ran under", () => {
 });
 
 /**
+ * The dispatch boundary for a person's choices (#1971 review): use a revision or keep a draft,
+ * pin, unpin, rename and delete.
+ */
+describe("a choice about a view bound to the connection it was shown under", () => {
+  type Handlers = ReturnType<typeof uiBindingHandlers>;
+
+  /** Every choice, sent under `binding`. */
+  const choices = (handlers: Handlers, binding: string): Promise<unknown>[] => [
+    handlers.viewsActivate({ viewId: VIEW, revision: 2, binding }),
+    handlers.viewsPin({ viewId: VIEW, binding }),
+    handlers.viewsUnpin({ viewId: VIEW, binding }),
+    handlers.viewsRename({ viewId: VIEW, title: "What is running", binding }),
+    handlers.viewsDelete({ viewId: VIEW, binding }),
+  ];
+
+  async function allRefused(handlers: Handlers, binding: string): Promise<void> {
+    for (const choice of choices(handlers, binding)) await refusedAsStale(choice);
+  }
+
+  it("answers both reads with the binding they ran under, the same one while nothing moves", async () => {
+    const { a, handlers, view } = fixture();
+    const list = await handlers.viewsList({ expected: view() });
+    const pinned = await handlers.viewsList({ pinned: true, expected: view() });
+    const got = await handlers.viewsGet({ viewId: VIEW, revision: 1, expected: view() });
+    expect(list.views.map((view) => view.title)).toEqual(["a"]);
+    expect(got.revision.spec).toEqual({ title: "a" });
+    expect(new Set([list.binding, pinned.binding, got.binding, handlers.current()]).size).toBe(1);
+    expect(a.uiViewsList.mock.calls).toEqual([[{}], [{ pinned: true }]]);
+    expect(a.uiViewsGet).toHaveBeenCalledWith({ viewId: VIEW, revision: 1 });
+  });
+
+  it("refuses every choice shown under daemon A once the app is on daemon B; neither is written to", async () => {
+    const { a, b, now, handlers, view } = fixture();
+    const shown = await handlers.viewsList({ expected: view() });
+    const open = await handlers.viewsGet({ viewId: VIEW, expected: view() });
+    Object.assign(now, { epoch: 2, authority: 2, identity: B, client: b });
+    await allRefused(handlers, shown.binding);
+    await allRefused(handlers, open.binding);
+    expect(written(a)).toBe(0);
+    expect(written(b)).toBe(0);
+  });
+
+  it("refuses them after a new grant on the same daemon, and with no grant at all", async () => {
+    const { a, b, now, handlers, view } = fixture();
+    const shown = await handlers.viewsList({ expected: view() });
+    now.authority = 2;
+    await allRefused(handlers, shown.binding);
+    now.authority = undefined;
+    await allRefused(handlers, shown.binding);
+    expect(written(a)).toBe(0);
+    expect(written(b)).toBe(0);
+  });
+
+  it("refuses them when the grant was refreshed on the daemon the app switched to", async () => {
+    const { a, b, now, handlers, view } = fixture();
+    Object.assign(now, { epoch: 2, authority: 2, identity: B, client: b });
+    const shown = await handlers.viewsList({ expected: view() });
+    expect(b.uiViewsList).toHaveBeenCalledTimes(1);
+    now.authority = 3;
+    await allRefused(handlers, shown.binding);
+    /* And a binding from daemon A is no better there. */
+    await allRefused(handlers, JSON.stringify([1, 1, A.workspaceId, A.instanceId]));
+    expect(written(a)).toBe(0);
+    expect(written(b)).toBe(0);
+  });
+
+  it("refuses a choice with no binding, a forged one, or no params at all", async () => {
+    const { a, b, handlers, view } = fixture();
+    await handlers.viewsList({ expected: view() });
+    await allRefused(handlers, "");
+    await allRefused(handlers, undefined as unknown as string);
+    await allRefused(handlers, JSON.stringify([1, 1, B.workspaceId, B.instanceId]));
+    await refusedAsStale(handlers.viewsDelete(undefined as never));
+    expect(written(a)).toBe(0);
+    expect(written(b)).toBe(0);
+  });
+
+  it("does not hand out a binding for a read answered across a switch or a new grant", async () => {
+    for (const move of [
+      (now: ReturnType<typeof fixture>["now"], b: ReturnType<typeof fakeDaemon>) =>
+        Object.assign(now, { epoch: 2, identity: B, client: b }),
+      (now: ReturnType<typeof fixture>["now"]) => (now.authority = 2),
+    ]) {
+      const { a, b, now, handlers, view } = fixture();
+      let listed!: (value: UiViewsListResult) => void;
+      let got!: (value: UiViewsGetResult) => void;
+      a.uiViewsList.mockImplementationOnce(() => new Promise((resolve) => (listed = resolve)));
+      a.uiViewsGet.mockImplementationOnce(() => new Promise((resolve) => (got = resolve)));
+      const list = handlers.viewsList({ expected: view() });
+      const get = handlers.viewsGet({ viewId: VIEW, expected: view() });
+      move(now, b);
+      listed({ views: [], quotas: { views: 100, drafts: 20, revisions: 50, draftDays: 14 }, asOf });
+      got(await fakeDaemon("a").uiViewsGet());
+      await refusedAsStale(list);
+      await refusedAsStale(get);
+    }
+  });
+
+  it("lets a choice shown under the current connection through, to that daemon only, without the binding", async () => {
+    const { a, b, now, handlers, view } = fixture();
+    Object.assign(now, { epoch: 2, authority: 2, identity: B, client: b });
+    const { binding } = await handlers.viewsList({ expected: view() });
+    expect((await handlers.viewsActivate({ viewId: VIEW, revision: 2, binding })).view.title).toBe("b");
+    await handlers.viewsPin({ viewId: VIEW, binding });
+    await handlers.viewsUnpin({ viewId: VIEW, binding });
+    await handlers.viewsRename({ viewId: VIEW, title: "What is running", binding });
+    expect(await handlers.viewsDelete({ viewId: VIEW, binding })).toMatchObject({ viewId: VIEW, purged: 3 });
+    expect(b.uiViewsActivate).toHaveBeenCalledWith({ viewId: VIEW, revision: 2 });
+    expect(b.uiViewsPin).toHaveBeenCalledWith({ viewId: VIEW });
+    expect(b.uiViewsUnpin).toHaveBeenCalledWith({ viewId: VIEW });
+    expect(b.uiViewsRename).toHaveBeenCalledWith({ viewId: VIEW, title: "What is running" });
+    expect(b.uiViewsDelete).toHaveBeenCalledWith({ viewId: VIEW });
+    expect(written(a)).toBe(0);
+  });
+
+  it("is how the main process answers every views channel: no call reaches the client around it", () => {
+    const main = readFileSync(new URL("../src/main/index.ts", import.meta.url), "utf8");
+    for (const [channel, handler] of [
+      ["list", "viewsList"],
+      ["get", "viewsGet"],
+      ["activate", "viewsActivate"],
+      ["pin", "viewsPin"],
+      ["unpin", "viewsUnpin"],
+      ["rename", "viewsRename"],
+      ["delete", "viewsDelete"],
+    ]) {
+      expect(main).toMatch(
+        new RegExp(`handle\\("orrery:ui\\.views\\.${channel}",[^;]*uiBound\\.${handler}\\(params\\)`),
+      );
+    }
+    expect(main).not.toMatch(/client\(\)\.uiViews\w+\(/);
+  });
+});
+
+/** The real preload, with synthetic IPC: the binding leaves the window with the choice it belongs to. */
+describe("the preload", () => {
+  function preload() {
+    let bridge: OrreryBridge | undefined;
+    const invoke = vi.fn<(channel: string, params?: unknown, epoch?: number) => Promise<unknown>>();
+    const electron = {
+      contextBridge: {
+        exposeInMainWorld: (_name: string, value: OrreryBridge) => {
+          bridge = value;
+        },
+      },
+      ipcRenderer: { sendSync: () => ({ epoch: 7 }), send: vi.fn(), invoke, on: vi.fn(), off: vi.fn() },
+    };
+    const source = readFileSync(new URL("../src/preload/index.cts", import.meta.url), "utf8");
+    const compiled = transformSync(source, { loader: "ts", format: "cjs" }).code;
+    runInNewContext(compiled, {
+      require: () => electron,
+      exports: {},
+      process: { platform: "linux" },
+      ArrayBuffer,
+      Uint8Array,
+      Promise,
+    });
+    if (!bridge) throw new Error("preload exposed nothing");
+    return { bridge, invoke };
+  }
+
+  it("sends each view method on its own channel, with the binding unchanged and the target's epoch", async () => {
+    const { bridge, invoke } = preload();
+    const views = bridge.ui!.views;
+    invoke.mockResolvedValue({ ok: true, result: {} });
+    const sent = async (run: () => Promise<unknown>): Promise<unknown[]> => {
+      await run();
+      return invoke.mock.calls.at(-1)!;
+    };
+    /* A read leaves with the connection it names, as an act leaves with its binding. */
+    expect(await sent(() => views.list({ expected: "opaque" }))).toEqual([
+      "orrery:ui.views.list",
+      { expected: "opaque" },
+      7,
+    ]);
+    expect(await sent(() => views.get({ viewId: VIEW, expected: "opaque" }))).toEqual([
+      "orrery:ui.views.get",
+      { viewId: VIEW, expected: "opaque" },
+      7,
+    ]);
+    expect(await sent(() => views.activate({ viewId: VIEW, revision: 2, binding: "opaque" }))).toEqual([
+      "orrery:ui.views.activate",
+      { viewId: VIEW, revision: 2, binding: "opaque" },
+      7,
+    ]);
+    expect(await sent(() => views.pin({ viewId: VIEW, binding: "opaque" }))).toEqual([
+      "orrery:ui.views.pin",
+      { viewId: VIEW, binding: "opaque" },
+      7,
+    ]);
+    expect(await sent(() => views.unpin({ viewId: VIEW, binding: "opaque" }))).toEqual([
+      "orrery:ui.views.unpin",
+      { viewId: VIEW, binding: "opaque" },
+      7,
+    ]);
+    expect(await sent(() => views.rename({ viewId: VIEW, title: "Now", binding: "opaque" }))).toEqual([
+      "orrery:ui.views.rename",
+      { viewId: VIEW, title: "Now", binding: "opaque" },
+      7,
+    ]);
+    expect(await sent(() => views.delete({ viewId: VIEW, binding: "opaque" }))).toEqual([
+      "orrery:ui.views.delete",
+      { viewId: VIEW, binding: "opaque" },
+      7,
+    ]);
+    expect(await sent(() => bridge.ui!.data.query({ viewId: VIEW, revision: 2, expected: "opaque" }))).toEqual([
+      "orrery:ui.data.query",
+      { viewId: VIEW, revision: 2, expected: "opaque" },
+      7,
+    ]);
+  });
+});
+
+/**
  * The window hears of a switch, or of a new grant, by a pushed update. For a moment the main
  * process is on the new connection while the view is still drawn for the old one, and a read
  * started then names the old one.
@@ -152,17 +417,23 @@ describe("a read names its view's connection, and is refused before a client is 
     /* The view is drawn for A, under the first grant. */
     const onA = await handlers.dataQuery({ viewId: VIEW, revision: 2, expected: view() });
     selected.mockClear();
-    a.uiDataQuery.mockClear();
+    for (const read of READS) a[read].mockClear();
     /* Main moves; the window's update is still on its way, so a read started now names A. */
     move(now, b);
     await refusedAsStale(handlers.dataQuery({ viewId: VIEW, revision: 2, expected: onA.binding }));
+    await refusedAsStale(handlers.viewsList({ expected: onA.binding }));
+    await refusedAsStale(handlers.viewsGet({ viewId: VIEW, expected: onA.binding }));
     expect(selected).not.toHaveBeenCalled();
-    expect(a.uiDataQuery).not.toHaveBeenCalled();
-    expect(b.uiDataQuery).not.toHaveBeenCalled();
+    for (const read of READS) {
+      expect(a[read]).not.toHaveBeenCalled();
+      expect(b[read]).not.toHaveBeenCalled();
+    }
     /* Once the view is told, a read naming where main is now is answered under it. */
     const next = await handlers.dataQuery({ viewId: VIEW, revision: 2, expected: view() });
     expect(next.binding).toBe(handlers.current());
     expect(next.binding).not.toBe(onA.binding);
+    expect((await handlers.viewsList({ expected: view() })).binding).toBe(next.binding);
+    expect((await handlers.viewsGet({ viewId: VIEW, expected: view() })).binding).toBe(next.binding);
   });
 
   it("refuses a view that has heard of no identity when main has one, and the other way round", async () => {
@@ -189,11 +460,21 @@ describe("a read names its view's connection, and is refused before a client is 
     ];
     for (const expected of bad) {
       await refusedAsStale(handlers.dataQuery({ viewId: VIEW, revision: 2, expected } as never));
+      await refusedAsStale(handlers.viewsList({ expected } as never));
+      await refusedAsStale(handlers.viewsGet({ viewId: VIEW, expected } as never));
     }
     await refusedAsStale(handlers.dataQuery({ viewId: VIEW, revision: 2 } as never));
     await refusedAsStale(handlers.dataQuery(undefined as never));
+    await refusedAsStale(handlers.viewsList({} as never));
+    await refusedAsStale(handlers.viewsList(undefined as never));
+    await refusedAsStale(handlers.viewsGet({ viewId: VIEW } as never));
     expect(selected).not.toHaveBeenCalled();
-    expect(a.uiDataQuery).not.toHaveBeenCalled();
+    for (const read of READS) expect(a[read]).not.toHaveBeenCalled();
+    /* What the daemon is sent never holds it: its params are strict. */
+    await handlers.viewsList({ pinned: true, expected: view() });
+    await handlers.viewsGet({ viewId: VIEW, revision: 1, expected: view() });
+    expect(a.uiViewsList).toHaveBeenCalledExactlyOnceWith({ pinned: true });
+    expect(a.uiViewsGet).toHaveBeenCalledExactlyOnceWith({ viewId: VIEW, revision: 1 });
     await handlers.dataQuery({ viewId: VIEW, revision: 2, bindings: ["week"], expected: view() });
     expect(a.uiDataQuery).toHaveBeenCalledExactlyOnceWith({ viewId: VIEW, revision: 2, bindings: ["week"] });
   });

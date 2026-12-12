@@ -392,6 +392,23 @@ const STATE_TITLES: Record<
     body: "Sixty-one runs are hidden by the current filter. Clearing it shows them again.",
     action: "Clear the filter",
   },
+  /* The three a view's block says for itself (#1971). None retries anything, so none has an
+     action in the app; the sample's is here only because this gallery gives every kind one. */
+  "no-access": {
+    title: "No access to this data",
+    body: "Your access to this daemon does not include what this block reads.",
+    action: "Open Settings",
+  },
+  "not-found": {
+    title: "No view here matches",
+    body: "It may have been deleted, or it is not one of yours.",
+    action: "Show your views",
+  },
+  unavailable: {
+    title: "Not available from this daemon",
+    body: "This daemon cannot answer what this block asks. It may be older than the view.",
+    action: "Show your views",
+  },
 };
 
 /* A trail that needs 720px in a 420px room: two middle crumbs fold, as they would beside the

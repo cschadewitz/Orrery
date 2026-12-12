@@ -122,6 +122,8 @@ import type {
   RecoveryIntentView,
   WorkspaceSnapshot,
 } from "../../src/bridge.js";
+import { DaemonClientError } from "../../src/client/daemon-client.js";
+import { uiBindingHandlers, type UiClient, type UiConnectionFacts } from "../../src/main/ui-binding.js";
 import { DEFAULT_PREFERENCES, mergePreferences, type Preferences } from "../../src/preferences/schema.js";
 import {
   BindingRefusal,
@@ -130,6 +132,7 @@ import {
   type ActionsClient,
   type BindingSource,
 } from "../../src/main/coordinator-actions-binding.js";
+import { uiConnectionBinding } from "../../src/ui-connection-binding.js";
 import { AS_OF, CLAIMS, EVENTS, HELLO, INPUTS, RUNS, RUN_DETAILS } from "./fixtures.js";
 import { AGENTS, AGENTS_LIST } from "./fixtures-agents.js";
 import { WORKFLOWS, WORKFLOW_VIEWS } from "./fixtures-workflows.js";
@@ -213,7 +216,15 @@ export type MethodName =
   | "coordinator.actions.decide"
   | "triggers.list"
   | "triggers.get"
-  | "triggers.setEnabled";
+  | "triggers.setEnabled"
+  | "ui.views.list"
+  | "ui.views.get"
+  | "ui.views.activate"
+  | "ui.views.pin"
+  | "ui.views.unpin"
+  | "ui.views.rename"
+  | "ui.views.delete"
+  | "ui.data.query";
 
 type Answer<T> = BridgeResult<T> | Promise<BridgeResult<T>>;
 
@@ -309,6 +320,30 @@ export interface Handlers {
   "triggers.list": (params: TriggersListParams) => Answer<TriggersListResult>;
   "triggers.get": (params: TriggersGetParams) => Answer<TriggersGetResult>;
   "triggers.setEnabled": (params: TriggersSetEnabledParams) => Answer<TriggersSetEnabledResult>;
+  "ui.views.list": (
+    params: import("@orrery/protocol").UiViewsListParams,
+  ) => Answer<import("@orrery/protocol").UiViewsListResult>;
+  "ui.views.get": (
+    params: import("@orrery/protocol").UiViewsGetParams,
+  ) => Answer<import("@orrery/protocol").UiViewsGetResult>;
+  "ui.views.activate": (
+    params: import("@orrery/protocol").UiViewsActivateParams,
+  ) => Answer<import("@orrery/protocol").UiViewResult>;
+  "ui.views.pin": (
+    params: import("@orrery/protocol").UiViewsPinParams,
+  ) => Answer<import("@orrery/protocol").UiViewResult>;
+  "ui.views.unpin": (
+    params: import("@orrery/protocol").UiViewsPinParams,
+  ) => Answer<import("@orrery/protocol").UiViewResult>;
+  "ui.views.rename": (
+    params: import("@orrery/protocol").UiViewsRenameParams,
+  ) => Answer<import("@orrery/protocol").UiViewResult>;
+  "ui.views.delete": (
+    params: import("@orrery/protocol").UiViewsDeleteParams,
+  ) => Answer<import("@orrery/protocol").UiViewsDeleteResult>;
+  "ui.data.query": (
+    params: import("@orrery/protocol").UiDataQueryParams,
+  ) => Answer<import("@orrery/protocol").UiDataQueryResult>;
 }
 
 export interface BridgeCall {
@@ -368,6 +403,15 @@ export interface FakeBridge {
   notify: (notification: NotificationMessage) => void;
   /** Push a connection snapshot, the way the main process's state machine does. */
   connect: (snapshot: ConnectionSnapshot) => void;
+  /**
+   * Move the main process's own connection for the agent-ui methods (`main/ui-binding.ts`) ahead
+   * of what the window is told, the way a switch of daemon or a new grant reaches main before its
+   * pushed update reaches the window. The facts given replace what the window's own snapshot
+   * says (`authority: undefined` is no grant); `undefined` puts main back on what the window is
+   * told. A read out when it moves is refused; so is a read that names another connection than
+   * main is on, before any handler runs, and an act that carries an earlier binding.
+   */
+  rebind: (moved: Partial<UiConnectionFacts> | undefined) => void;
   /**
    * Every `alerts.update` the renderer has sent, oldest first: what the main process would
    * have posted notifications and set the badge from (#162).
@@ -935,12 +979,40 @@ const defaults: Handlers = {
   "triggers.list": () => ok({ triggers: [], asOf: AS_OF }),
   "triggers.get": ({ bindingId }) => err("TRIGGER_NOT_FOUND", `no feedback trigger ${bindingId}`),
   "triggers.setEnabled": ({ bindingId }) => err("TRIGGER_NOT_FOUND", `no feedback trigger ${bindingId}`),
+
+  // Agent-designed views (#1971, incubating): a person with no views yet. Not in
+  // `HELLO.methods`, so there is no Views surface unless a test lists the methods;
+  // `fixtures-views.ts` scripts a store of views over these.
+  "ui.views.list": () =>
+    ok({ views: [], quotas: { views: 100, drafts: 20, revisions: 50, draftDays: 14 }, asOf: AS_OF }),
+  "ui.views.get": ({ viewId }) => noView(viewId),
+  "ui.views.activate": ({ viewId }) => noView(viewId),
+  "ui.views.pin": ({ viewId }) => noView(viewId),
+  "ui.views.unpin": ({ viewId }) => noView(viewId),
+  "ui.views.rename": ({ viewId }) => noView(viewId),
+  "ui.views.delete": ({ viewId }) => noView(viewId),
+  "ui.data.query": ({ viewId }) => noView(viewId),
 };
 
-/** A fake `window.orrery`. Nothing is installed until `install()` is called. */
+/** What every view method answers for a view that is not the caller's, or not there at all. */
+function noView(viewId: string): BridgeResult<never> {
+  return {
+    ok: false,
+    error: { code: "UI_VIEW_INVALID", message: `no view ${viewId}`, details: { reason: "missing" } },
+  };
+}
+
+/**
+ * The connection binding the fake's agent-ui reads answer with while nothing has moved: no
+ * daemon target on the bridge (epoch 0, no identity) and the first grant, as the main process
+ * makes it (`ui-connection-binding.ts`). A test that installs a target has that target's.
+ */
+export const FAKE_UI_BINDING = uiConnectionBinding(0, 1)!;
+
 /** The connection binding the fake's `triggers.list` answers with, as the main process would. */
 export const FAKE_TRIGGERS_BINDING = "fake-connection";
 
+/** A fake `window.orrery`. Nothing is installed until `install()` is called. */
 export function fakeBridge(options: FakeBridgeOptions = {}): FakeBridge {
   const handlers: Handlers = { ...defaults };
   const calls: BridgeCall[] = [];
@@ -1004,6 +1076,67 @@ export function fakeBridge(options: FakeBridgeOptions = {}): FakeBridge {
       if (e instanceof DaemonRefusal || e instanceof BindingRefusal) return { ok: false, error: e.error };
       throw e;
     }
+  };
+  /* The main process's half of the agent-ui fence, the real module (`main/ui-binding.ts`): a read
+     names the connection its screen is drawn for and is refused, before any handler runs, unless
+     main is on that one; it answers with the binding it ran under and is refused when that moved
+     meanwhile; an act is refused, before any handler runs, unless it carries the current one.
+     Main's connection is what the window is told (the target on the bridge and the snapshot's
+     grant) unless a test has moved main ahead of it (`rebind`). */
+  let uiMoved: Partial<UiConnectionFacts> | undefined;
+  /** A daemon's answer as `DaemonClient` gives it: the result, or the refusal thrown. */
+  const answered = async <T>(answer: Answer<unknown> | Promise<unknown>): Promise<T> => {
+    const result = (await answer) as BridgeResult<T>;
+    if (!result.ok) throw new DaemonClientError(result.error);
+    return result.result;
+  };
+  /** A read reaches its handler through `call`: recorded only once main has let it through. */
+  const daemonRead =
+    <K extends MethodName>(method: K) =>
+    (params?: unknown): Promise<never> =>
+      answered(call(method, (params ?? {}) as Parameters<Handlers[K]>[0]));
+  /** An act was recorded as the screen sent it (`uiAct`); the handler never sees the binding. */
+  const daemonAct =
+    <K extends MethodName>(method: K) =>
+    async (params: unknown): Promise<never> => {
+      await held.get(method);
+      return answered((handlers[method] as (p: unknown) => Answer<unknown>)(params));
+    };
+  const uiClient = {
+    uiDataQuery: daemonRead("ui.data.query"),
+    uiViewsList: daemonRead("ui.views.list"),
+    uiViewsGet: daemonRead("ui.views.get"),
+    uiViewsActivate: daemonAct("ui.views.activate"),
+    uiViewsPin: daemonAct("ui.views.pin"),
+    uiViewsUnpin: daemonAct("ui.views.unpin"),
+    uiViewsRename: daemonAct("ui.views.rename"),
+    uiViewsDelete: daemonAct("ui.views.delete"),
+  } as unknown as UiClient;
+  const uiBound = uiBindingHandlers({
+    connection: () => {
+      const target = bridge.daemonConnection?.read();
+      return {
+        epoch: target?.epoch ?? 0,
+        authority: connection.authority,
+        ...(target?.identity ? { identity: target.identity } : {}),
+        ...uiMoved,
+      };
+    },
+    client: () => uiClient,
+  });
+  /** `handle`'s answer in `main/index.ts`: a refusal, the daemon's or the binding's, is an answer. */
+  const uiAnswer = async <T>(run: () => Promise<T>): Promise<BridgeResult<T>> => {
+    try {
+      return ok(await run());
+    } catch (e) {
+      if (e instanceof DaemonClientError) return { ok: false, error: e.error };
+      throw e;
+    }
+  };
+  /** `calls` records the act as the screen sent it, binding and all. */
+  const uiAct = <P, T>(method: MethodName, params: P, run: (params: P) => Promise<T>): Promise<BridgeResult<T>> => {
+    calls.push({ method, params });
+    return uiAnswer(() => run(params));
   };
 
   const bridge: FakeOrreryBridge = {
@@ -1129,6 +1262,20 @@ export function fakeBridge(options: FakeBridgeOptions = {}): FakeBridge {
             }),
       setEnabled: (params) => call("triggers.setEnabled", params) as Promise<BridgeResult<TriggersSetEnabledResult>>,
     },
+    ui: {
+      data: {
+        query: (params) => uiAnswer(() => uiBound.dataQuery(params)),
+      },
+      views: {
+        list: (params) => uiAnswer(() => uiBound.viewsList(params)),
+        get: (params) => uiAnswer(() => uiBound.viewsGet(params)),
+        activate: (params) => uiAct("ui.views.activate", params, uiBound.viewsActivate),
+        pin: (params) => uiAct("ui.views.pin", params, uiBound.viewsPin),
+        unpin: (params) => uiAct("ui.views.unpin", params, uiBound.viewsUnpin),
+        rename: (params) => uiAct("ui.views.rename", params, uiBound.viewsRename),
+        delete: (params) => uiAct("ui.views.delete", params, uiBound.viewsDelete),
+      },
+    },
     claims: {
       list: (params = {}) => call("claims.list", params) as Promise<BridgeResult<ClaimsListResult>>,
       release: (params) => call("claims.release", params) as Promise<BridgeResult<ClaimsReleaseResult>>,
@@ -1230,6 +1377,9 @@ export function fakeBridge(options: FakeBridgeOptions = {}): FakeBridge {
     },
     notify(notification) {
       for (const listener of [...listeners]) listener(notification);
+    },
+    rebind(moved) {
+      uiMoved = moved;
     },
     connect(snapshot) {
       connection = snapshot;

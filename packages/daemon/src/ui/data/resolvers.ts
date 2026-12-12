@@ -1,0 +1,276 @@
+/**
+ * The resolvers (#1968): one per data source in the catalog (`UI_DATA_SOURCES`), each turning a
+ * binding's validated params into a call to the source's own daemon method and projecting what
+ * comes back through the source's field allowlist.
+ *
+ * Rules every resolver holds:
+ * - It reaches data only through `env.invoke`, which is the guarded method table called as the
+ *   viewer. No resolver reads a store or a read model.
+ * - It sends only what the binding's strict params allow: enumerations, ids, booleans, and a
+ *   relative window resolved here against the daemon's clock. Nothing free-form.
+ * - An aggregate counts what the viewer's own calls answer: the `total` of the viewer's
+ *   `runs.list`, or the viewer's own rows. Never a store-wide number.
+ * - A count is whole or says so: a group count that stopped at the scan bound is `truncated`.
+ */
+import {
+  AGENTS_LIST_METHOD,
+  CLAIMS_LIST_METHOD,
+  DISPLAY_STATUSES,
+  INPUTS_LIST_METHOD,
+  ITEMS_LIST_METHOD,
+  PLANS_LIST_METHOD,
+  RUNS_GET_METHOD,
+  RUNS_LIST_METHOD,
+  SCHEDULE_GET_METHOD,
+  UI_DATA_SOURCES,
+  UI_WINDOW_MS,
+  WORKFLOWS_LIST_METHOD,
+  type UiDataSourceId,
+  type UiGroupsData,
+  type UiRow,
+  type UiRowsData,
+  type UiShapeDefinition,
+  type UiWindow,
+} from "@orrery/protocol";
+import { projectRow, resultFields, typedCell, valueAt } from "./project.js";
+import type { UiDataAnswer, UiDataEnv, UiDataRequest, UiDataResolver } from "./types.js";
+
+/** The most rows one underlying list call is asked for (`runs.list` and `items.list` cap at 500). */
+const PAGE = 500;
+/** Pages a group count reads before it answers with what it has and says `truncated`. */
+const SCAN_PAGES = 10;
+
+type Params = Readonly<Record<string, unknown>>;
+
+const shapeOf = (source: UiDataSourceId, shape: "rows" | "record" | "groups"): UiShapeDefinition => {
+  const found = (UI_DATA_SOURCES[source].shapes as Partial<Record<string, UiShapeDefinition>>)[shape];
+  if (!found) throw new Error(`data source ${source} declares no ${shape}`);
+  return found;
+};
+
+/** The array at `key` of a method's result; a result without one answers nothing. */
+const listAt = (result: unknown, key: string): unknown[] => {
+  const value = valueAt(result, key);
+  return Array.isArray(value) ? value : [];
+};
+
+const asOfOf = (result: unknown, env: UiDataEnv): string => {
+  const asOf = valueAt(result, "asOf");
+  return typeof asOf === "string" && asOf.length <= 64 && !Number.isNaN(Date.parse(asOf))
+    ? asOf
+    : env.now().toISOString();
+};
+
+const countOf = (result: unknown, key: string, fallback: number): number => {
+  const value = valueAt(result, key);
+  return typeof value === "number" && Number.isSafeInteger(value) && value >= 0 ? value : fallback;
+};
+
+/** `models` through the rows shape of `source`: at most `limit` of them, and how many there were. */
+function rowsOf(source: UiDataSourceId, models: readonly unknown[], limit: number, total = models.length): UiRowsData {
+  const shape = shapeOf(source, "rows");
+  const items = models.slice(0, limit).map((model) => projectRow(shape, model));
+  return { fields: resultFields(shape), items, total, truncated: total > items.length };
+}
+
+/** A source that is one list call: its params, where its rows are, and its total when it has one. */
+function listResolver(
+  source: UiDataSourceId,
+  method: string,
+  options: {
+    params: (params: Params, limit: number, env: UiDataEnv) => Record<string, unknown>;
+    rows: string;
+    total?: string;
+  },
+): UiDataResolver {
+  return {
+    methods: [method],
+    async resolve({ params, limit }, env) {
+      const result = await env.invoke(method, options.params(params, limit, env));
+      const models = listAt(result, options.rows);
+      const total = options.total ? countOf(result, options.total, models.length) : models.length;
+      return { rows: rowsOf(source, models, limit, total), asOf: asOfOf(result, env) };
+    },
+  };
+}
+
+/** Only the keys of `params` that are set: an absent filter is not sent as `undefined`. */
+const pick = (params: Params, keys: readonly string[]): Record<string, unknown> =>
+  Object.fromEntries(keys.filter((key) => params[key] !== undefined).map((key) => [key, params[key]]));
+
+const RUN_FILTER_KEYS = ["status", "outcome", "workflowId", "roots", "parentRunId", "requestId", "workItemId"] as const;
+
+/** A binding's run filters as `runs.list` takes them, with its window turned into an instant. */
+function runFilters(params: Params, env: UiDataEnv): Record<string, unknown> {
+  const filters = pick(params, RUN_FILTER_KEYS);
+  const window = params["createdWithin"];
+  if (typeof window === "string" && Object.hasOwn(UI_WINDOW_MS, window))
+    filters["createdFrom"] = new Date(env.now().getTime() - UI_WINDOW_MS[window as UiWindow]).toISOString();
+  return filters;
+}
+
+/** Groups of `source` from counts by key: non-empty groups only, each key through its field's type. */
+function groupsOf(
+  source: UiDataSourceId,
+  counts: readonly (readonly [key: string, count: number])[],
+  truncated: boolean,
+): UiGroupsData {
+  const shape = shapeOf(source, "groups");
+  const key = shape.key!;
+  const keyField = shape.fields[key]!;
+  const items: UiRow[] = [];
+  let dropped = false;
+  for (const [value, count] of counts) {
+    if (count <= 0) continue;
+    const cell = typedCell(keyField, value);
+    if (cell === undefined) continue;
+    if (items.length >= (shape.max ?? Infinity)) {
+      dropped = true;
+      break;
+    }
+    items.push({ [key]: cell, count });
+  }
+  return { fields: resultFields(shape), key, items, truncated: truncated || dropped };
+}
+
+/** Every run the filters match for the viewer, a page at a time, up to the scan bound. */
+async function scanRuns(
+  filters: Record<string, unknown>,
+  env: UiDataEnv,
+): Promise<{ first: unknown; runs: unknown[]; whole: boolean }> {
+  const first = await env.invoke(RUNS_LIST_METHOD, { ...filters, limit: PAGE });
+  const runs = [...listAt(first, "runs")];
+  let cursor = valueAt(first, "nextCursor");
+  for (let page = 1; typeof cursor === "string" && page < SCAN_PAGES; page++) {
+    const next = await env.invoke(RUNS_LIST_METHOD, { ...filters, limit: PAGE, cursor });
+    const rows = listAt(next, "runs");
+    if (rows.length === 0) break;
+    runs.push(...rows);
+    cursor = valueAt(next, "nextCursor");
+  }
+  return { first, runs, whole: typeof cursor !== "string" };
+}
+
+const runsCountByStatus: UiDataResolver = {
+  methods: [RUNS_LIST_METHOD],
+  async resolve({ params }, env): Promise<UiDataAnswer> {
+    const filters = runFilters(params, env);
+    const first = await env.invoke(RUNS_LIST_METHOD, { ...filters, limit: PAGE });
+    const runs = listAt(first, "runs");
+    const counts = new Map<string, number>();
+    if (countOf(first, "total", runs.length) <= runs.length) {
+      // Every matching run is in hand: count the viewer's own rows.
+      for (const run of runs) {
+        const status = valueAt(run, "status");
+        if (typeof status === "string") counts.set(status, (counts.get(status) ?? 0) + 1);
+      }
+    } else {
+      // More than a page: ask the viewer's own list for each status's total. Still exact, and
+      // still only what a direct call would tell this caller.
+      for (const status of DISPLAY_STATUSES) {
+        const of = await env.invoke(RUNS_LIST_METHOD, { ...filters, status: [status], limit: 1 });
+        counts.set(status, countOf(of, "total", 0));
+      }
+    }
+    return {
+      groups: groupsOf(
+        "runs.countByStatus",
+        DISPLAY_STATUSES.map((status) => [status, counts.get(status) ?? 0] as const),
+        false,
+      ),
+      asOf: asOfOf(first, env),
+    };
+  },
+};
+
+const runsCountByWorkflow: UiDataResolver = {
+  methods: [RUNS_LIST_METHOD],
+  async resolve({ params }, env): Promise<UiDataAnswer> {
+    const { first, runs, whole } = await scanRuns(runFilters(params, env), env);
+    const counts = new Map<string, number>();
+    for (const run of runs) {
+      const workflowId = valueAt(run, "workflowId");
+      if (typeof workflowId === "string") counts.set(workflowId, (counts.get(workflowId) ?? 0) + 1);
+    }
+    // Largest first, then by id so equal counts keep one order between calls.
+    const ordered = [...counts].sort((a, b) => b[1] - a[1] || (a[0] < b[0] ? -1 : a[0] > b[0] ? 1 : 0));
+    return { groups: groupsOf("runs.countByWorkflow", ordered, !whole), asOf: asOfOf(first, env) };
+  },
+};
+
+const agentsSessionSlots: UiDataResolver = {
+  methods: [AGENTS_LIST_METHOD],
+  async resolve(_request, env): Promise<UiDataAnswer> {
+    const result = await env.invoke(AGENTS_LIST_METHOD, {});
+    const shape = shapeOf("agents.sessionSlots", "record");
+    return {
+      record: { fields: resultFields(shape), values: projectRow(shape, valueAt(result, "sessionSlots") ?? {}) },
+      asOf: asOfOf(result, env),
+    };
+  },
+};
+
+const planSchedule: UiDataResolver = {
+  methods: [SCHEDULE_GET_METHOD],
+  async resolve({ params }, env): Promise<UiDataAnswer> {
+    const result = await env.invoke(SCHEDULE_GET_METHOD, pick(params, ["planId"]));
+    const schedule = valueAt(result, "schedule") ?? {};
+    const record = shapeOf("plan.schedule", "record");
+    const groups = shapeOf("plan.schedule", "groups");
+    return {
+      record: { fields: resultFields(record), values: projectRow(record, schedule) },
+      groups: groupsOf(
+        "plan.schedule",
+        (groups.keyPaths ?? []).map((path) => [path, listAt(schedule, path).length] as const),
+        false,
+      ),
+      asOf: asOfOf(result, env),
+    };
+  },
+};
+
+/**
+ * The registry: exactly one resolver for each catalog source. The type holds the key sets equal
+ * at build time, and `ui-data-registry` tests hold each resolver's methods to `OPERATIONS`.
+ */
+export const UI_DATA_RESOLVERS: Readonly<Record<UiDataSourceId, UiDataResolver>> = Object.freeze({
+  "runs.list": listResolver("runs.list", RUNS_LIST_METHOD, {
+    params: (params, limit, env) => ({ ...runFilters(params, env), limit }),
+    rows: "runs",
+    total: "total",
+  }),
+  "runs.countByStatus": runsCountByStatus,
+  "runs.countByWorkflow": runsCountByWorkflow,
+  "run.steps": listResolver("run.steps", RUNS_GET_METHOD, {
+    params: (params) => pick(params, ["runId"]),
+    rows: "steps",
+  }),
+  "inputs.list": listResolver("inputs.list", INPUTS_LIST_METHOD, {
+    params: (params) => pick(params, ["kind", "runId"]),
+    rows: "inputs",
+  }),
+  "agents.list": listResolver("agents.list", AGENTS_LIST_METHOD, { params: () => ({}), rows: "agents" }),
+  "agents.sessionSlots": agentsSessionSlots,
+  "claims.list": listResolver("claims.list", CLAIMS_LIST_METHOD, {
+    params: (params) => pick(params, ["runId"]),
+    rows: "claims",
+  }),
+  "plans.list": listResolver("plans.list", PLANS_LIST_METHOD, { params: () => ({}), rows: "plans" }),
+  "plan.items": listResolver("plan.items", ITEMS_LIST_METHOD, {
+    params: (params, limit) => ({ ...pick(params, ["planId", "status", "classification", "requestId"]), limit }),
+    rows: "items",
+    total: "total",
+  }),
+  "plan.schedule": planSchedule,
+  "workflows.list": listResolver("workflows.list", WORKFLOWS_LIST_METHOD, {
+    params: () => ({}),
+    rows: "workflows",
+  }),
+});
+
+/** The resolver for `source`, or `undefined` for an id this daemon does not know. Own keys only. */
+export function uiDataResolver(source: string): UiDataResolver | undefined {
+  return Object.hasOwn(UI_DATA_RESOLVERS, source) ? UI_DATA_RESOLVERS[source as UiDataSourceId] : undefined;
+}
+
+export type { UiDataRequest };
