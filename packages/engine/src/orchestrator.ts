@@ -104,6 +104,7 @@ import {
 } from "@orrery/core";
 import {
   featureEnabled,
+  PEER_LIMIT_CEILINGS,
   PEER_COLLABORATION_FLAG,
   resolveNodeCollaboration,
   type PeerCloseReason,
@@ -2590,7 +2591,13 @@ export class Orchestrator {
         retryable: false,
       };
     const peer = await this.peerStep(rc, step, node);
-    const ctx = this.stepContext(rc, step, node, peer, this.peerSteps.get(step.id)?.live);
+    const ctx = this.stepContext(
+      rc,
+      step,
+      node,
+      peer,
+      this.peerSteps.get(step.id)?.live ?? this.operatorLive(step, node, peer),
+    );
     await rc.emit({ type: "step.started", payload: { stepRunId: step.id, inputArtifactIds: [] } });
     try {
       return await executor.execute(ctx);
@@ -2622,8 +2629,9 @@ export class Orchestrator {
   ): StepContext {
     const self = this;
     // Checkpoint delivery's view of the step's participant (#373, #376): `StepContext.peers`, and
-    // live delivery into its running turns for a node that opted in to steering (#1854).
-    const peerDelivery = peer ? { peers: peer.delivery(), ...(live ? { live } : {}) } : {};
+    // live delivery into its running turns for a node that opted in to steering (#1854), or a
+    // person's words for a step outside any collaboration group (#1888).
+    const peerDelivery = { ...(peer ? { peers: peer.delivery() } : {}), ...(live ? { live } : {}) };
     const ctx: StepContext = {
       ...this.revisionRuntime?.forStep(rc, step),
       ...peerDelivery,
@@ -2812,6 +2820,9 @@ export class Orchestrator {
           stepRunId: step.id,
           session: opened.session,
           emit: (event) => rc.emit(event),
+          // A person's words reach the step only through its live delivery (#1888), when it has
+          // an operator one; a collaboration step's peer delivery stays the peers' (#1890).
+          ...(live && !peer ? { live } : {}),
         });
         return {
           ...opened,
@@ -4770,6 +4781,25 @@ export class Orchestrator {
   }
 
   /**
+   * The shared live delivery (#1854) for a person's words into an agent step outside any
+   * collaboration group (#1888; incubating `coordinator`): one per step visit, so `message_agent`
+   * and the app's steer reach a running turn the one way peers do, steer or checkpoint, bounded and
+   * audited, never as a second prompt. The person's approval of each message is the step's opt-in;
+   * the bounds are the steering ceilings. A collaboration step keeps its peers' delivery (#1890).
+   */
+  private operatorLive(step: StepRun, node: NodeDef, peer: PeerStepParticipant | undefined): LiveDelivery | undefined {
+    if (peer || node.type !== "agent" || !featureEnabled("coordinator")) return undefined;
+    return createLiveDelivery(
+      { stepRunId: step.id, nodeId: step.nodeId, steer: true },
+      {
+        limits: OPERATOR_STEER_LIMITS,
+        now: () => this.clock.now(),
+        audit: (entry) => this.peerLiveAudit?.(entry),
+      },
+    );
+  }
+
+  /**
    * An operator's guidance into a step's running turn (#1854, protocol 2.103): through the step's
    * live delivery, the same one its peers' steer requests take, so the bounds and the audit are
    * shared. Only a step this process drives now whose node opted in to steering has one; any other
@@ -4887,6 +4917,15 @@ function hostCap(host: AgentHost): number | undefined {
 }
 
 const TERMINAL_STATE_CACHE_SIZE = 256;
+
+/**
+ * The steering bounds of a person's words into a step outside any collaboration group (#1888):
+ * the ceilings peers may be given, since each message is one a person approved.
+ */
+const OPERATOR_STEER_LIMITS = {
+  steersPerStep: PEER_LIMIT_CEILINGS.steersPerStep,
+  steersPerMinute: PEER_LIMIT_CEILINGS.steersPerMinute,
+} as const;
 
 /** Lease resources are namespaced, because a store will hold leases on more than runs. */
 const RUN_LEASE_PREFIX = "run:";
