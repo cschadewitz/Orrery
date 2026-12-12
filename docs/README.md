@@ -35,6 +35,7 @@ the [archive](archive/README.md).
 | [Codex app-server](agents/codex-app-server.md) | run Codex through its app-server (experimental) |
 | [Agent questions](agent-questions.md) | answer a question an agent asks mid-turn |
 | [Plain-language rules](plain-language-rules.md) | write permission rules as sentences and set up the rule judge |
+| [Coordinator](COORDINATOR.md) | talk to a chat agent in the daemon that reads your runs and changes nothing without your approval or a mandate you granted: tools, approvals, mandates, watches, linked daemons and the app relay (incubating) |
 | [Project memory](PROJECT-MEMORY.md) | let Orrery remember facts across runs (incubating) |
 | [Peer collaboration](peer-collaboration.md) | let agents in one request message each other (incubating, under construction) |
 | [Feedback-triggered workflows](feedback-triggers.md) | see how review feedback on enrolled pull requests will be addressed unattended (incubating, not built) |

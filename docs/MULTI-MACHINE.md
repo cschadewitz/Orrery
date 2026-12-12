@@ -172,7 +172,7 @@ ssh. The credential is scoped to the workflows this config delegates and to the 
 parent itself starts. After that, delegation needs nobody.
 
 With the incubating `coordinator` feature, the same remote can also be enrolled for this
-workspace's coordinator, which reaches it as a linked daemon (#1897):
+workspace's coordinator ([COORDINATOR.md](COORDINATOR.md)), which reaches it as a linked daemon (#1897):
 `orrery remote enroll build-box --coordinator`. The worker issues a second, separate credential
 with the `coordinator` preset (read runs, artifacts, workflows, plans and agents; nothing else: it
 cannot start, control or answer anything there yet), kept in `auth/remotes/<id>.coordinator.json` and its own token file. Either
