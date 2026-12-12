@@ -285,6 +285,20 @@ describe("record and check", () => {
     expect(f.outputs(recorded)).toEqual({ run: "300", index: INDEX });
   });
 
+  it("records on a final whose notes pass the command-line limit, through stdin", () => {
+    // Over 200 KB of notes: past Windows' 32,767-character command line and Linux's 131,072-byte
+    // single-argument limit, so `jq --arg body` fails on both (as release-attach.sh, #2172).
+    const r = release("0.10.0");
+    r.body = r.body.replace("Notes.", `Notes.\n${"- a long line of release notes\n".repeat(7_000)}`);
+    expect(r.body.length).toBeGreaterThan(200_000);
+    const before = r.body;
+    const f = setup([r]);
+    const result = f.run("record", "7", "0.10.0", SHA, "300", INDEX);
+    expect(result.status, result.stderr).toBe(0);
+    expect(f.read().releases[0].body).toBe(`${before}\n\n<!-- orrery-image-run: 300 ${INDEX} -->`);
+    expect(readFileSync(SCRIPT, "utf8")).not.toMatch(/--arg body/);
+  });
+
   it("never records on a published final", () => {
     const f = setup([release("0.10.0", { draft: false })], { tags: { "v0.10.0": SHA } });
     expect(f.run("record", "7", "0.10.0", SHA, "300", INDEX).stderr).toContain("published final");
