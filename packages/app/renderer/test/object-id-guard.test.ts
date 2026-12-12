@@ -141,7 +141,6 @@ const NEVER_DISPLAYED: Readonly<Record<string, string>> = {
   turn: "A coordinator turn is shown as the messages and tool rows it wrote, never by its id.",
   call: "A coordinator tool call is shown as its tool row (the tool and what it touched), never by its id.",
   act: "No screen shows a coordinator action yet; the approval cards (#1886) decide how one is named.",
-  view: "No screen shows an agent-designed view yet; the Views surface (#1971) gives it a kind and leaves this list.",
   vev: "A view journal entry is shown by its sequence number and what it recorded.",
 };
 

@@ -32,16 +32,21 @@ export interface BoundProps {
   children: (data: BindingData) => ReactNode;
 }
 
+/* Each refusal is a state-view kind of its own in `semantics.json` (#1971), so the state is
+   named for what it is ("no access", "not found", "not available") and not as "empty". */
 const REFUSALS = {
   forbidden: {
+    kind: "no-access",
     title: "No access to this data",
     body: "Your access to this daemon does not include what this block reads.",
   },
   "not-found": {
+    kind: "not-found",
     title: "Nothing found",
     body: "What this block reads does not exist, or is not yours to see.",
   },
   unavailable: {
+    kind: "unavailable",
     title: "Not available from this daemon",
     body: "This daemon cannot answer what this block asks. It may be older than the view.",
   },
@@ -62,8 +67,8 @@ export function Bound({ binding, timeShow, children }: BoundProps): JSX.Element 
     );
   }
   if (binding.state !== "ok") {
-    const { title, body } = REFUSALS[binding.state];
-    return <StateView kind="empty" title={title} body={body} className="orrery-agentui__state" />;
+    const { kind, title, body } = REFUSALS[binding.state];
+    return <StateView kind={kind} title={title} body={body} className="orrery-agentui__state" />;
   }
   if (!binding.stale) return <>{children(binding)}</>;
   return (

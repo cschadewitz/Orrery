@@ -7,6 +7,7 @@
  * `⌘<n>` shortcut uses, which is the position in that same order, 1-indexed.
  */
 import { SURFACE_IDS, SURFACE_PRESENTATION, type SurfaceId } from "@orrery/design";
+import { UI_VIEWS_LIST_METHOD } from "@orrery/protocol";
 
 export type { SurfaceId };
 
@@ -23,11 +24,47 @@ export interface SurfaceDef {
    * platform. It is `aria-hidden`; the label is what a screen reader says either way.
    */
   glyph: string;
+  /**
+   * The daemon method the surface exists for. Absent, the surface is always in the rail. Present,
+   * it is in the rail, has its `⌘<n>` and is in the palette only while the focused daemon lists
+   * the method (`surfacesFor`); an app talking to a daemon that does not is the app without it.
+   */
+  requires?: string;
 }
 
+/**
+ * The surfaces a daemon has to offer. Views (#1971) is the first: agent-designed views are behind
+ * the daemon's incubating `agent-ui` flag, and with the flag off the methods are not in
+ * `hello.methods`, so the app has the seven surfaces it always had.
+ */
+const REQUIRES: Partial<Record<SurfaceId, string>> = { views: UI_VIEWS_LIST_METHOD };
+
+/** Every surface the design system names, whether or not this daemon offers it. */
 export const SURFACES: readonly SurfaceDef[] = SURFACE_IDS.map((id, index) => ({
   id,
   label: SURFACE_PRESENTATION[id].word,
   shortcut: index + 1,
   glyph: SURFACE_PRESENTATION[id].glyph,
+  ...(REQUIRES[id] === undefined ? {} : { requires: REQUIRES[id] }),
 }));
+
+/** The surfaces every daemon has: what the rail shows before any daemon has said what it lists. */
+export const ALWAYS_SURFACES: readonly SurfaceDef[] = SURFACES.filter((surface) => surface.requires === undefined);
+
+/**
+ * The surfaces to show against a daemon that lists `methods`. A surface that requires a method
+ * is shown only when the list names it: unlike a control (`methodPresent`), there is no fallback
+ * to a capability for a daemon too old to list its methods, because such a daemon has no views.
+ * The list survives a disconnect (it is what the last handshake said), so the surface stays
+ * while its daemon is away and shows what it last knew.
+ *
+ * Answers `ALWAYS_SURFACES` itself when nothing more is offered, and one stable array when
+ * everything is, so a caller that depends on the result does not re-run on every snapshot.
+ */
+export function surfacesFor(methods: readonly string[]): readonly SurfaceDef[] {
+  const shown = SURFACES.filter((surface) => surface.requires === undefined || methods.includes(surface.requires));
+  if (shown.length === SURFACES.length) return SURFACES;
+  if (shown.length === ALWAYS_SURFACES.length) return ALWAYS_SURFACES;
+  /* v8 ignore next -- one conditional surface today, so a partial rail cannot be built yet */
+  return shown;
+}

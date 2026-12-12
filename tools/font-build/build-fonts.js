@@ -100,6 +100,7 @@ const SYMBOLS = chars(
   0x25c9, // ◉ surface agents
   0x274b, // ❋ surface config
   0x2750, // ❐ surface machines (#882): one screen in front of others
+  0x25f0, // ◰ surface views · object kind view (#1971): a frame with one tile set in it
   /* The object kinds an id token leads with (semantics.json `objectKind`). ☰ and ⬡ above
      are the run's and the work item's, reused from the rail on purpose; these are the rest,
      and the gate's ⊓ is in the Math face below. None of them is a status glyph. */

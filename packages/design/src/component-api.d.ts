@@ -1249,7 +1249,9 @@ export interface ConnectionIndicatorProps {
 export type StateViewProps =
   | { kind: "loading"; title: string }
   | {
-      kind: "empty" | "error" | "disconnected" | "no-results";
+      /* `no-access`, `not-found` and `unavailable` (#1971) are what a view's block, or the
+         Views surface, says when the daemon answered and there is nothing it may show. */
+      kind: "empty" | "error" | "disconnected" | "no-results" | "no-access" | "not-found" | "unavailable";
       title: string;
       /** What the person can do about it. */
       body: string;

@@ -641,11 +641,15 @@ describe("a binding's state", () => {
   });
 
   it.each([
-    ["forbidden", "empty", "No access to this dataYour access to this daemon does not include what this block reads."],
-    ["not-found", "empty", "Nothing foundWhat this block reads does not exist, or is not yours to see."],
+    [
+      "forbidden",
+      "no-access",
+      "No access to this dataYour access to this daemon does not include what this block reads.",
+    ],
+    ["not-found", "not-found", "Nothing foundWhat this block reads does not exist, or is not yours to see."],
     [
       "unavailable",
-      "empty",
+      "unavailable",
       "Not available from this daemonThis daemon cannot answer what this block asks. It may be older than the view.",
     ],
     ["failed", "error", "Could not load this dataThe daemon did not answer. The view asks again when it can."],
@@ -691,8 +695,10 @@ describe("a binding's state", () => {
       const known = node(container, id).querySelector(".orrery-agentui__known");
       expect(known, id).not.toBeNull();
       const label = known!.querySelector(".orrery-agentui__known-label")!;
-      /* The time alone on the day it was read, with its date on any later day. */
-      expect(label.textContent, id).toMatch(/^.Last known, read(\w{3} \d{1,2} )?\d\d:\d\d:\d\d$/);
+      /* The time alone on the day it was read and the date before it on any later day: the
+         fixture's instant is fixed and the suite's clock is not, so the date is optional
+         here and the instant itself is held by `datetime` below. */
+      expect(label.textContent, id).toMatch(/^.Last known, read(?:.*\s)?\d\d:\d\d:\d\d$/);
       expect(label.querySelector("time")?.getAttribute("datetime"), id).toBe("2026-12-10T14:02:00.000Z");
     }
     expect(container.querySelector(".orrery-state")).toBeNull();
