@@ -28,7 +28,7 @@ import {
   useRunHref,
   OnDaemon,
 } from "../ui.js";
-import { counted, elapsed, waitWord } from "../words.js";
+import { counted, elapsed, plain, waitWord } from "../words.js";
 import { Restart, type Paging } from "./paging.js";
 
 /** The display statuses of a run that has not finished, and of one that has. */
@@ -42,7 +42,7 @@ export function RunLine({ run, asOf }: { run: RunRow; asOf: string }): JSX.Eleme
   const facts: (JSX.Element | string)[] = [];
   facts.push(
     <span key="wf">
-      workflow <span className="orrery-mono">{run.workflowId}</span>
+      workflow <span className="orrery-mono">{plain(run.workflowId)}</span>
     </span>,
   );
   if (where?.nodeId) facts.push(`at ${where.nodeId}`);

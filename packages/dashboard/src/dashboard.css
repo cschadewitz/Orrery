@@ -143,6 +143,22 @@ body {
 .orrery-dash-signin__form p {
   margin: 0;
 }
+/* Approve-in-app sign-in (#2018): the code the owner approves, below the credential form. */
+.orrery-dash-signin__ask {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: var(--space-2);
+  margin-top: var(--space-6);
+}
+.orrery-dash-signin__ask h2,
+.orrery-dash-signin__ask p {
+  margin: 0;
+}
+.orrery-dash-signin__code {
+  letter-spacing: var(--space-1);
+  overflow-wrap: anywhere;
+}
 
 /* The row screens (#2009): runs, a run's steps, attention, agents. A list of rows, each two
    lines: its status and its name, then the facts that place it, which wrap on a phone rather

@@ -142,7 +142,7 @@ entries naming the catalog MCP servers and skills its principal's runs may be gi
 | `runs.start`         | Start runs and use installed operator launch preflight.                    |
 | `runs.control`       | Resume and cancel runs.                                                    |
 | `inputs.answer`      | Answer one open gate or permission ask, once.                              |
-| `permissions.grant`  | Answer a permission ask with `always`, which writes a standing rule; save a plain-language rule (`permissions.saveJudgedRule`, with `config.write` and `config.read`). |
+| `permissions.grant`  | Answer a permission ask with `always`, which writes a standing rule; save a plain-language rule (`permissions.saveJudgedRule`, with `config.write` and `config.read`); approve a dashboard sign-in, which issues a credential (`dashboard.signin.approve`, with `config.write` and every grant it issues). |
 | `claims.release`     | Release a work-item claim.                                                 |
 | `plan.read`          | The plan reads; `plan.changed`. Per plan for a plan-scoped principal.      |
 | `plan.write`         | Waive dependencies, decide and reopen decisions, update risks. Per plan for a plan-scoped principal. |
@@ -264,6 +264,9 @@ that the two match. A method that is missing from the table is refused with
 | `dashboard.status` | `config.read` | Only with the `daemon-dashboard` flag on, token daemons. Whether the dashboard is served, each listener that carries it with its URL (and the local network listener's certificate fingerprint, when there is one), the role, how many browser sessions are open against the limit, and on a hub each member's state and fixed reason. No credential, cookie or address of a client. Not in the browser session's method list (2.155, #2017). | — |
 | `dashboard.sessions.list` | `config.read` | Only with the `daemon-dashboard` flag on, token daemons. The open browser sessions: a public id drawn apart from the cookie, the credential id and principal, the listener, the client address it signed in from, created, last seen, idle end, end, and open event streams. Never a cookie, a token or a hash of either. Each session's credential is read again first, and one that lapsed ends then (`session.closed`). Not in the browser session's method list (2.155, #2017). | — |
 | `dashboard.sessions.revoke` | `config.write` | Only with the `daemon-dashboard` flag on, token daemons; absent on `--read-only`. Ends one browser session by its public id (`revoked: false` when none is open with it): its next request is refused, a read it has in flight is withheld, and its event streams end at once. The credential is untouched and still signs in. The audit target is the public `id` only, and a `session.closed` record with `reason: "revoked"` follows. Not in the browser session's method list (2.155, #2017). | mutation |
+| `dashboard.signin.pending` | `config.read` | Only with the `daemon-dashboard` flag on, token daemons, and a daemon that writes (absent on `--read-only`). The browsers waiting for approve-in-app sign-in: each request's code, the listener it arrived on, the client address the listener saw, when it was made and when it ends. At most 5. Never a cookie or a token. Not in the browser session's method list (2.156, #2018). | — |
+| `dashboard.signin.approve` | `permissions.grant` | additionally `config.write`. On the same terms. An approval transfers authority, so it is not an ordinary configuration write: the approver needs `permissions.grant` (which only the owner preset holds), an unrestricted scope, and every grant of the preset it issues, read from its credential as the file holds it now, before the code is compared and again inside the transaction that mints the credential, under the credentials file's lock after the file is reloaded and before anything is written (so an approver revoked, narrowed or shortened while the issue waited for the lock is judged as it is then). Refused at either point (`AUTH_FORBIDDEN`, or `AUTH_INVALID` for a credential revoked or expired meanwhile), nothing is issued, no wrong answer is counted and the request keeps waiting. The issued credential ends no later than the approver's own, as read in that same transaction. Approves the waiting request a code names, compared in constant time with every waiting code: issues a fresh credential from a read-only preset (`dashboard`, or `viewer`) for a principal that names the browser, ending in 7 days unless `expiresAt` (at most 30) says otherwise, and binds it to that request. Its token is discarded as it is issued; only the browser holding the request's pre-session cookie claims a session from it. A code that matches no waiting request answers `approved: false` and counts a wrong answer against every waiting request; the third voids one. The audit target is the issued `credentialId` only, never the code. Not in the browser session's method list (2.156, #2018). | mutation |
+| `dashboard.signin.deny` | `config.write` | On the same terms. Ends the waiting request a code names (`denied: false` when none, which counts as a wrong answer too). Its browser's next wait is refused. A denial issues and transfers nothing, so `config.write` is enough. No target in the audit record. Not in the browser session's method list (2.156, #2018). | mutation |
 | `dashboard.runs` / `run` / `attention` / `agents` with `daemon` | any authenticated principal | Only on a hub, from a bearer caller on `/rpc` or `/socket` or a browser session through `POST /dashboard/api/rpc` (#2013); `daemon` on a standalone daemon or naming a member the hub does not read is `NOT_SUPPORTED`. The hub makes that one read of that member by its fixed name over the enrolled link (the same proof and authority checks as its polls), with only the params it parsed. A caller whose scope on the hub is restricted gets every part `forbidden` for any id, and nothing is asked of a member. Otherwise each part only under its grant on the hub, a run's or live session's host only with `agents.read` there, the hub's context, a revision over what this caller sees, and cursors re-sealed to this caller, member and filter. A member's failure is a fixed word. At most 4 relayed reads at once (2.158, #2012). | — |
 | `operator.submitRequest` | `runs.start` | Also requires `plan.write` before validation; current target, workspace Request admission and authorized workflow. | mutation |
 | `operator.admitRun` | `runs.start` | Current target, authorized workflow and linked Request/work-item grants. | mutation |
@@ -631,6 +634,13 @@ applies at once.
   with `Retry-After`. Every invalid credential gets the same answer. Each attempt takes a slot
   before its body is read and holds it until it succeeds or fails, so attempts in flight count
   against the same limits and concurrent requests cannot all pass the check.
+- A sign-in or rpc body must arrive whole within 10 seconds of its route starting to read it
+  (#2016). A slower one gets 408 and its connection is closed, so a client that trickles its body
+  holds neither a socket nor a sign-in slot past that; the slot counts as a failed sign-in. A
+  sign-in body over 4 KiB and an rpc body over 64 KiB get 413, also closed.
+- On the loopback listener the dashboard also needs the socket's own peer to be a loopback
+  address (#2016). The bind already makes that so; the rule makes the route say it rather than
+  assume it, and refuses (`dashboard-peer-not-loopback`) anything else.
 
 ## Deployment
 
@@ -926,10 +936,32 @@ audit record that names it cannot be replayed as a session. A browser session ca
 either method, whatever its credential holds: neither is in the dashboard's allowlist. Sessions
 are still memory only, and a restart still ends them all.
 
+**Approve-in-app sign-in (#2018).** A browser can ask to be signed in instead of pasting a
+credential. `POST /dashboard/api/signin` (the dashboard's `Host`, `Origin`, custom header and
+JSON content-type checks, like every data route) first takes a slot in its own limiter, 3 a
+minute per client address and 12 per daemon, before anything else is read; the body is never
+read. It makes a waiting request, at most 5 per daemon, living 5 minutes, and answers an
+8-character code (31 characters with no `0`, `O`, `1`, `I` or `L`, about 2^39.6 codes) with a
+pre-session cookie: 256 random bits, `HttpOnly`, `SameSite=Strict`, `__Host-` and `Secure` on an
+https listener, of which the daemon keeps only the SHA-256. The owner lists waiting requests with
+`orrery dashboard pending` and approves one with `orrery dashboard approve <code>` (or denies it).
+The approval issues a read-only credential for that browser and discards its token; the page's
+`POST /dashboard/api/signin/wait`, carrying the pre-session cookie and nothing else the daemon
+reads, then makes a session from that credential exactly as a pasted credential's (same table,
+same rechecks, same revocation), once. Before approval the wait route answers `waiting` and the
+request's end and nothing more; a request denied, voided after three wrong codes, expired,
+claimed or unknown gets the refusal every failed sign-in gets, and its cookie is cleared. A code
+alone claims nothing: another browser that learned it has no cookie for the request. An approval
+no browser claims within the request's 5 minutes has its credential revoked. None of this exists
+on `--read-only` or with the flag off. Audit: `signin.requested` and `signin.ended` (listener and
+client address; never the code), the owner's `operation` record naming the issued credential id,
+and `session.opened` with reason `approved`.
+
 **Not yet qualified on a live tailnet.** The tailnet route is tested with a synthetic listener
-harness that speaks as `tailscale serve` over the Unix socket, not against a live tailnet. Live
-tailnet qualification is tracked separately in #2016. Orrery never runs `tailscale serve` or
-edits tailnet policy.
+harness that speaks as `tailscale serve` over the Unix socket, not against a live tailnet; the
+local network listener with a synthetic interface and simulated peers, not on a real network.
+Live qualification of both is on the landing checklist below (#2020). Orrery never runs
+`tailscale serve` or edits tailnet policy.
 
 ### The local network listener (#2015)
 
@@ -1008,6 +1040,67 @@ case: a peer that passes every network rule gets only the sign-in page until it 
 credential. Firewall rules and discovery (mDNS) are not Orrery's; nothing opens a port in the
 firewall.
 
+### Dashboard threat model (#2016)
+
+What the dashboard defends against, how, and the test that fails if the defence is removed. Every
+test named here is in `packages/daemon/test/dashboard-security-2016.test.ts` unless another file
+is given; that suite walks each case on every listener that carries the dashboard (loopback,
+the tailnet ingress through a synthetic `tailscale serve` harness, and the local network
+listener with simulated peers) and every route under `/dashboard/`. The origin, host, clamp,
+revocation, peer, body deadline, sign-in limiter, Funnel, URL credential, custom header, content
+type, static path and policy header cases were mutation-checked: removing the check in the source
+makes its named test fail.
+
+| Threat | Mitigation | Tested by |
+| --- | --- | --- |
+| The page is reachable from the internet | No public bind; Funnel refused; the local network listener binds one private address and admits only peers in its ranges; forwarding headers refused off a declared proxy; loopback requires a loopback peer; sign-in needed regardless | "refuses forwarding and relay headers from a peer nobody declared, and Funnel everywhere"; "refuses a non-loopback peer on the loopback listener"; "refuses a public, tailnet or out-of-subnet peer on the local network listener"; bind refusals in `dashboard-lan-2015.test.ts` |
+| Someone on the same network without a credential | Every data route needs a session; the cookie is 256 random bits kept only as a hash; forged, malformed, doubled and other listeners' cookies are no session; 5 failed sign-ins a minute per address and 30 per daemon, reserved before the body is read | "refuses every data route with no cookie"; "never turns a forged, malformed or doubled cookie into a session"; "refuses a cookie made on another listener on every one"; the two sign-in flood tests |
+| A web page in the person's browser calls the dashboard (CSRF) | `SameSite=Strict`; exact `Origin` (required on every write; `Referer` never stands in); `Sec-Fetch-Site: same-origin` when sent; `X-Orrery-Dashboard: 1`; JSON content type; no CORS and no preflight answer | the five tests under "cross-site requests" |
+| DNS rebinding | `Host` must be a loopback name on loopback, the configured tailnet name (`X-Forwarded-Host`) on the ingress, the address or a configured name on the local network listener; checked even when the rebound page's `Origin` agrees with its `Host` | "refuses a Host the listener does not answer to, on every route" |
+| A credential where it can leak | Never in a URL on any route; never echoed in a body, a header, an audit record or a log line, and neither is a cookie or the hash of either | "refuses a credential in the query on every route of every listener"; "never echoes a token, a secret, a cookie or its hash …" |
+| Cookie theft or a credential that should no longer work | `HttpOnly`, `Secure` off loopback, idle and absolute limits; every request re-reads the credential: revocation, expiry and a narrowed grant apply on the next request and end open streams; the owner can revoke one session (#2017) | "refuses the next request of every session once its credential is revoked"; "ends a session, and its open event stream, when its credential is revoked mid-stream"; "ends a session at its credential's expiry"; "ends a stream with one session event when the credential's scope is narrowed mid-stream"; `dashboard-lifecycle-2006.test.ts` (a read pending at revocation is withheld); `dashboard-session-management-2017.test.ts` |
+| A signed-in browser escalates to a write | The cookie route dispatches only the seven `DASHBOARD_METHODS` reads, whatever the credential holds; `/rpc` and `/socket` ignore the cookie; the local network listener has neither | "refuses every OPERATIONS entry outside the allowlist to owner, operator, viewer, client and dashboard sessions"; "refuses a write hidden in a batch, a duplicated key or a notification envelope"; "does not take the cookie as a credential on /rpc or /socket" |
+| Script injection through titles, workflow or agent names | Every daemon string is a text node; strict CSP with no inline script on every response; bidirectional controls and zero-width characters removed from shown names | "puts the strict policy headers on every response under /dashboard/, refusals included"; `packages/dashboard/test/deceptive-text-2016.test.tsx`; `row-screens.test.tsx` ("renders a title made of markup as text") |
+| Path tricks on the static files | No decoding or normalising: `%`, `\`, empty, `.` and `..` segments and anything outside a small character set are 404 before the bundle is asked | "answers 404 to every unusual path on every listener …" |
+| Load: slow or large bodies, many streams, many sessions, sign-in floods | 10 second body deadline (408, connection closed, slot released as a failure); 4 KiB sign-in and 64 KiB rpc bodies (413); 4 streams a session; 32 sessions a daemon, least recently used ended; per-session read limit | "answers 408 and closes a sign-in or rpc whose body is slower than the deadline"; the deadline tests on a moved clock; "answers 413 …"; "holds a session to four event streams …"; "holds the daemon to its session cap …"; read limit in `dashboard-sessions-2006.test.ts` |
+| Malformed input to the parsers | The cookie parser and the packet decoders never throw and accept nothing malformed | the two fuzzing tests |
+| A hub, or a member, that is not what it says | Read-only, independently revocable member credentials; pinned host keys; workspace proof before the credential is sent; member packets checked by the same strict schemas | `link-proof-2011.test.ts`, `dashboard-fleet-2012.test.ts`, `dashboard-hub-lifecycle-2012.test.ts`; two daemons end to end in #2014 |
+
+**Residual risks.** What the daemon cannot see or prevent, said plainly:
+
+- **A self-made certificate's first visit.** On the local network listener without an owner
+  certificate, the browser warns on the first visit; the person must compare the SHA-256
+  fingerprint `orrery dashboard status` prints before accepting. A person who accepts a warning
+  without comparing can be intercepted on that network.
+- **A port tunnelled out by hand.** An SSH reverse forward, a VPN or a tunnelling agent on the same
+  machine or subnet makes outside traffic arrive from a peer address that looks local, with no
+  relay header to refuse. Authentication is still required.
+- **Cookies are not port-scoped on loopback.** Another local service on `127.0.0.1` can read the
+  `orrery-dash` cookie a browser holds for the daemon's port. Do not run a loopback daemon beside
+  untrusted local users or local web services you do not trust.
+- **The tailnet ingress trusts `tailscale serve`.** It relies on serve's `X-Forwarded-*` and
+  `Tailscale-Funnel-Request` headers on the owner-only Unix socket; the suite drives a synthetic
+  harness that speaks as serve, not a live tailnet.
+- **Not run against live networks.** Neither route has been qualified on a live tailnet or a real
+  local network with a real browser; that is on the checklist below.
+
+**Review checklist for landing (#2020).** Before the branch lands on `main` and the flag is
+promoted:
+
+- [ ] `dashboard-security-2016.test.ts` passes in the normal and incubating CI jobs on the
+      landing head, and no case in it is skipped on Linux.
+- [ ] Every new browser-reachable method or route since this suite has a row above and a test in
+      the suite (allowlist changes are separately reviewed; see `dashboard/methods.ts`).
+- [ ] The mutation checks above are re-run on the landing head for the origin, host, clamp and
+      revocation cases.
+- [ ] Live tailnet qualification: through a real `tailscale serve`, the page signs in from a
+      tailnet device; a Funnel request, a wrong host name and another tailnet device without a
+      credential are refused.
+- [ ] Live local network qualification: from a second device on the subnet, the fingerprint matches
+      `orrery dashboard status`; a device outside the ranges and a request through a proxy are
+      refused.
+- [ ] This threat model is reviewed by someone other than its author.
+
 ## Audit
 
 The audit trail is `audit.jsonl`, created with mode `0600` before the daemon listens. Each
@@ -1033,6 +1126,8 @@ line has this shape:
 | `authn.denied`      | A transport refusal: missing, malformed, unknown, mismatch, expired, revoked, origin, host, proxy. |
 | `connection.closed` | A socket closed because its credential lapsed.                            |
 | `session.opened`    | A dashboard browser session made from a credential (incubating, #2006).   |
+| `signin.requested`  | A browser asked to be signed in with the owner's approval (incubating, #2018). |
+| `signin.ended`      | Such a request ended unclaimed: denied, voided, expired, replaced; `-unclaimed` when approved first. |
 | `session.closed`    | A dashboard session ended: signed out, replaced, evicted, idle, expired, revoked by the owner (#2017), or its credential lapsed. |
 
 Dashboard records (incubating `daemon-dashboard` flag) use `"transport": "dashboard"` and name

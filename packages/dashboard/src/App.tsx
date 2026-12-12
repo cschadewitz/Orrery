@@ -21,7 +21,7 @@ import type { Paging } from "./screens/paging.js";
 import { Run } from "./screens/run.js";
 import { ACTIVE_STATUSES, FINISHED_STATUSES, Runs } from "./screens/runs.js";
 import { SessionCard } from "./screens/session.js";
-import { errorText, NOTICES, SignIn } from "./screens/sign-in.js";
+import { askingText, errorText, NOTICES, SignIn } from "./screens/sign-in.js";
 import { Shell } from "./Shell.js";
 import type { DashboardSource } from "./source.js";
 import { Connection, OnDaemon, ScreenTitle } from "./ui.js";
@@ -176,7 +176,7 @@ export function App({
   const [paged, setPaged] = useState<{ where: string; pages: Record<string, string[]> }>({ where, pages: {} });
   const pages = paged.where === where ? paged.pages : {};
   const reads = useMemo(() => readsOf(route, pages), [route, pages]);
-  const { state, announcement, signIn, signOut } = useDashboard(client, reads);
+  const { state, announcement, signIn, signOut, askOwner, cancelAsk } = useDashboard(client, reads);
   const main = useRef<string | undefined>(undefined);
   const turn = useCallback(
     (id: string, change: (stack: string[]) => string[]) =>
@@ -246,9 +246,11 @@ export function App({
         announcement={
           state.phase === "signed-out" && state.error
             ? errorText(state.error)
-            : state.phase === "signed-out" && state.notice
-              ? NOTICES[state.notice]
-              : ""
+            : state.phase === "signed-out" && state.asking
+              ? askingText(state.asking)
+              : state.phase === "signed-out" && state.notice
+                ? NOTICES[state.notice]
+                : ""
         }
       >
         {state.phase === "starting" ? (
@@ -260,6 +262,9 @@ export function App({
             error={state.error}
             busy={state.busy}
             onSignIn={(c) => void signIn(c)}
+            asking={state.asking}
+            onAsk={askOwner ? () => void askOwner() : undefined}
+            onCancelAsk={cancelAsk}
           />
         )}
       </Shell>

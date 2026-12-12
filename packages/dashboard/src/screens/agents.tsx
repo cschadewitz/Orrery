@@ -24,7 +24,7 @@ import {
   Time,
   useRunHref,
 } from "../ui.js";
-import { counted } from "../words.js";
+import { counted, plain } from "../words.js";
 
 type Agent = Extract<AgentsData["agents"], { state: "ok" }>["value"]["items"][number];
 type Live = Extract<AgentsData["liveSessions"], { state: "ok" }>["value"]["items"][number];
@@ -63,7 +63,7 @@ function AgentLine({ agent }: { agent: Agent }): JSX.Element {
         <span className="orrery-dash-row__name orrery-text-label-strong">
           {agent.name ? (
             <span className="orrery-objid-named">
-              <span className="orrery-objid-named__name">{agent.name}</span>
+              <span className="orrery-objid-named__name">{plain(agent.name)}</span>
               <span className="orrery-objid orrery-objid--faint orrery-text-mono-id" title={agent.agentId}>
                 {agent.agentId}
               </span>

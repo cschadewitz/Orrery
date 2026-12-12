@@ -539,6 +539,14 @@ export type ProtocolVersion = z.infer<typeof ProtocolVersionSchema>;
  * `PROTOCOL_VERSION` stays 2.158 and a 2.158 daemon built before them lacks them: a client gates
  * on `hello.methods`, as this block always asked, and never on the minor.
  *
+ * 2.156 (#2018) adds approve-in-app sign-in (dashboard-signin.ts): `dashboard.signin.pending`
+ * under `config.read`, and `dashboard.signin.approve` and `dashboard.signin.deny` under
+ * `config.write`, audited, with the browser's `POST /dashboard/api/signin` and
+ * `POST /dashboard/api/signin/wait` routes. All of it only on a daemon that writes (none on
+ * `--read-only`), and none of it a browser session's. Additions, dark behind the
+ * `daemon-dashboard` flag. Recorded after 2.158 like 2.155, so `PROTOCOL_VERSION` stays 2.158: a
+ * client gates on `hello.methods`, never on the minor.
+ *
  * 2.158 (#2012) finishes the hub's reads. `dashboard.runs`, `dashboard.run`, `dashboard.attention`
  * and `dashboard.agents` take an optional `daemon`: on a hub, the id of a member it reads, which
  * makes the hub ask that member for that one method, by its fixed name, and answer with the

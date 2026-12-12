@@ -248,6 +248,45 @@ test("signed in with a viewer credential, every screen renders under the policy,
   await expect(page.getByRole("heading", { level: 1 })).toHaveText("Sign in");
 });
 
+test("asking the owner: the page shows a code, the CLI approves it, and the page signs in (#2018)", async () => {
+  const before = console_.length;
+  await expect(page.getByRole("heading", { level: 1 })).toHaveText("Sign in");
+  await page.getByRole("button", { name: "Ask the owner" }).click();
+  // Focus moves to the control that replaced the one pressed.
+  await expect(page.getByRole("button", { name: "Cancel" })).toBeFocused();
+  const code = (await page.locator(".orrery-dash-signin__code").textContent())?.trim() ?? "";
+  expect(code).toMatch(/^[2-9A-HJ-KM-NP-Z]{4}-[2-9A-HJ-KM-NP-Z]{4}$/);
+  // Nothing about the request is in the address bar.
+  expect(page.url()).not.toContain(code);
+  const approved = await new Promise<string>((resolve, reject) => {
+    const child = spawn(
+      process.execPath,
+      [CLI, "dashboard", "approve", code, "--json", "--cwd", dir, "--config", join(dir, "orrery.config.yaml")],
+      {
+        cwd: dir,
+        env: { PATH: process.env.PATH ?? "", HOME: dir, TMPDIR: dir, ORRERY_INCUBATING: "daemon-dashboard" },
+      },
+    );
+    let out = "";
+    child.stdout?.setEncoding("utf8");
+    child.stdout?.on("data", (chunk: string) => (out += chunk));
+    child.once("exit", (status) =>
+      status === 0 ? resolve(out) : reject(new Error(`dashboard approve exited with ${status}`)),
+    );
+  });
+  const result = JSON.parse(approved) as { approved: boolean; principal: string; token?: unknown };
+  expect(result.approved).toBe(true);
+  expect(result.token).toBeUndefined();
+  expect(approved).not.toMatch(/orca1\./);
+  await expect(page.getByRole("heading", { level: 1 })).toHaveText("Overview", { timeout: 15000 });
+  await expect(page.getByRole("region", { name: "This session" })).toContainText(result.principal);
+  expect(
+    console_.slice(before).filter((line) => /csp-violation|Refused to|Content Security Policy/i.test(line)),
+  ).toEqual([]);
+  await page.getByRole("button", { name: "Sign out" }).click();
+  await expect(page.getByRole("heading", { level: 1 })).toHaveText("Sign in");
+});
+
 test("the policy blocks an inline script, and the recorder sees it", async () => {
   const before = console_.length;
   const ran = await page.evaluate(() => {

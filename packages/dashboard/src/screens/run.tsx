@@ -12,7 +12,7 @@ import { PART_GRANTS } from "../contract.js";
 import type { ReadState } from "../controller.js";
 import { isAttentionItem, type AttentionRow, type RunData, type RunRow } from "../read-packet.js";
 import { AsOf, Link, ObjectId, Pairs, Part, Pending, ScreenTitle, StatusChip, Time, useRunHref } from "../ui.js";
-import { counted, elapsed, waitWord } from "../words.js";
+import { counted, elapsed, plain, waitWord } from "../words.js";
 import { AttentionLine } from "./attention.js";
 
 type Step = RunRow["steps"][number];
@@ -71,7 +71,7 @@ function StepLine({ step }: { step: Step }): JSX.Element {
 function Summary({ run, asOf }: { run: RunRow; asOf: string }): JSX.Element {
   const runHref = useRunHref();
   const rows: [string, JSX.Element | string][] = [
-    ["Workflow", <span className="orrery-mono">{run.workflowId}</span>],
+    ["Workflow", <span className="orrery-mono">{plain(run.workflowId)}</span>],
     ["Created", <Time at={run.createdAt} />],
   ];
   if (run.startedAt) rows.push(["Started", <Time at={run.startedAt} />]);

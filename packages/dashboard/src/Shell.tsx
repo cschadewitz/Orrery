@@ -9,6 +9,7 @@ import type { JSX, ReactNode } from "react";
 import { BASE, href, type Route } from "./route.js";
 import type { DashboardSource } from "./source.js";
 import { Link } from "./ui.js";
+import { plain } from "./words.js";
 
 const FLEET: { route: Route; word: string } = { route: { screen: "fleet" }, word: "Fleet" };
 const NAV: readonly { route: Route; word: string }[] = [
@@ -35,6 +36,10 @@ export interface ShellProps {
 }
 
 export function Shell({ source, announcement = "", signedIn, children }: ShellProps): JSX.Element {
+  // The header names the daemon on every screen, so it follows the same display rule as the
+  // overview (#2016): shown without bidirectional or zero-width characters. Only the shown text
+  // changes; nothing looks a daemon up by this name.
+  const daemonName = signedIn?.daemonName === undefined ? undefined : plain(signedIn.daemonName);
   return (
     <div className="orrery-dashboard">
       <a className="orrery-dash-skip orrery-text-label" href="#main">
@@ -45,9 +50,9 @@ export function Shell({ source, announcement = "", signedIn, children }: ShellPr
           <a className="orrery-dashboard__title orrery-text-title" href={BASE}>
             Orrery
           </a>
-          {signedIn?.daemonName && (
-            <span className="orrery-dashboard__meta orrery-text-label orrery-truncate" title={signedIn.daemonName}>
-              {signedIn.daemonName}
+          {daemonName && (
+            <span className="orrery-dashboard__meta orrery-text-label orrery-truncate" title={daemonName}>
+              {daemonName}
             </span>
           )}
           {import.meta.env.MODE === "fixtures" && source.kind === "fixtures" && (

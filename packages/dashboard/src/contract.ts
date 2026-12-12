@@ -166,3 +166,13 @@ export const CURSOR_LENGTH = 2048;
 export const NAME_LENGTH = 80;
 
 export type RejectReason = ProjectionRejectReason;
+
+/**
+ * Approve-in-app sign-in (#2018, protocol 2.156): the browser's two routes, the code's alphabet
+ * and length, and how often the page asks while it waits when the daemon does not say.
+ */
+export const SIGNIN_PATH = "/dashboard/api/signin";
+export const SIGNIN_WAIT_PATH = "/dashboard/api/signin/wait";
+export const SIGNIN_CODE_ALPHABET = "23456789ABCDEFGHJKMNPQRSTUVWXYZ";
+export const SIGNIN_CODE_LENGTH = 8;
+export const SIGNIN_POLL_MS = 2_000;

@@ -18,7 +18,7 @@ import type { DashboardSection } from "@orrery/protocol";
 import { SECTION_GRANTS } from "./contract.js";
 import type { Link as LinkState } from "./controller.js";
 import { href, navigate } from "./route.js";
-import { clock } from "./words.js";
+import { clock, plain } from "./words.js";
 
 /** The one status chip: glyph and word, sized by `components.css` alone. */
 export function StatusChip({ status, aligned = false }: { status: RunStatus; aligned?: boolean }): JSX.Element {
@@ -183,7 +183,7 @@ export function ObjectId({ id, kind, name }: { id: string; kind?: ObjectKind; na
   if (name === undefined) return token;
   return (
     <span className="orrery-objid-named">
-      <span className="orrery-objid-named__name">{name}</span>
+      <span className="orrery-objid-named__name">{typeof name === "string" ? plain(name) : name}</span>
       {token}
     </span>
   );

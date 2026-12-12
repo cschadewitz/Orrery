@@ -20,7 +20,7 @@ import type { Link as LinkState, ReadState, ShownOverview } from "../controller.
 import type { FleetData, FleetMember, OverviewData } from "../read-packet.js";
 import { href } from "../route.js";
 import { AsOf, Link, Part, Pending, ScreenTitle, Time } from "../ui.js";
-import { counted } from "../words.js";
+import { counted, plain } from "../words.js";
 
 /** Why a member is not current, in words. A fixed word from the hub, never its error text. */
 export const REASON_WORDS: Readonly<Record<DashboardMemberReason, string>> = {
@@ -171,13 +171,17 @@ function DaemonCard({
   daemonId?: string;
   children: ReactNode;
 }): JSX.Element {
+  // A daemon's name and id are shown without bidirectional or zero-width characters (#2016);
+  // links and lookups keep the id as the daemon sent it.
+  const shownName = plain(name);
+  const shownId = daemonId === undefined ? undefined : plain(daemonId);
   return (
     <li className="orrery-card orrery-dash-card">
       <section aria-labelledby={id}>
         <h2 id={id} className="orrery-text-heading">
-          {name}
-          {daemonId !== undefined && daemonId !== name && (
-            <span className="orrery-dash-member-id orrery-text-mono-id orrery-muted"> {daemonId}</span>
+          {shownName}
+          {shownId !== undefined && shownId !== shownName && (
+            <span className="orrery-dash-member-id orrery-text-mono-id orrery-muted"> {shownId}</span>
           )}
         </h2>
         {children}
@@ -223,7 +227,7 @@ function MemberCard({ member, index }: { member: FleetMember; index: number }): 
       {member.state !== "forbidden" && (
         <p className="orrery-text-caption orrery-muted">
           {LINK_WORDS[member.link]}
-          {member.release && member.state !== "unsupported" ? ` · runs ${member.release}` : ""}
+          {member.release && member.state !== "unsupported" ? ` · runs ${plain(member.release)}` : ""}
         </p>
       )}
       {overview && (
@@ -236,7 +240,7 @@ function MemberCard({ member, index }: { member: FleetMember; index: number }): 
         </div>
       )}
       {links && (
-        <nav aria-label={`${member.name ?? member.id}: its rows`}>
+        <nav aria-label={`${plain(member.name ?? member.id)}: its rows`}>
           <ul className="orrery-dash-facts orrery-text-label">
             <li>
               <Link to={href({ screen: "runs", daemon: member.id })}>Runs</Link>

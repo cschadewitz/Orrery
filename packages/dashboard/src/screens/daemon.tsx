@@ -8,6 +8,7 @@ import type { JSX } from "react";
 import type { RelayedMember } from "../read-packet.js";
 import { href, type Route } from "../route.js";
 import { Link } from "../ui.js";
+import { plain } from "../words.js";
 import { REASON_WORDS } from "./fleet.js";
 
 type RowRoute = Extract<Route, { screen: "runs" | "run" | "attention" | "agents" }>;
@@ -26,7 +27,7 @@ export function DaemonLine({ route, member }: { route: RowRoute; member?: Relaye
         <span>On this hub.</span>
       ) : (
         <span>
-          On <span className="orrery-mono">{daemon}</span>, read through this hub.
+          On <span className="orrery-mono">{plain(daemon)}</span>, read through this hub.
           {member && member.state !== "current" && member.reason && ` ${REASON_WORDS[member.reason]}`}
         </span>
       )}

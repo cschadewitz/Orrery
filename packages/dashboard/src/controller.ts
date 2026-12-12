@@ -70,7 +70,13 @@ const MAX_BACKOFF_MS = 10_000;
 export type Link = "live" | "reconnecting" | "disconnected";
 /** Why the sign-in screen is showing, when it is not the first visit. */
 export type Notice = "signed-out" | "ended" | "restarted";
-export type SignInError = "refused" | "offline" | "rate-limited";
+/** `ask-ended`: the owner denied the request, or it expired or was voided (#2018). */
+export type SignInError = "refused" | "offline" | "rate-limited" | "ask-ended";
+/** A request waiting for the owner's approval (#2018): the code the page shows, and its end. */
+export interface Asking {
+  readonly code: string;
+  readonly expiresAt: string;
+}
 /**
  * Why a read shows nothing, in fixed words only: the reader's reason (`invalid`, `schema-major`,
  * …), the daemon's refusal code (`RUN_NOT_FOUND`, …), `identity` for a packet produced for
@@ -150,6 +156,8 @@ export type DashboardState =
       readonly notice?: Notice;
       readonly error?: SignInError;
       readonly busy: boolean;
+      /** Waiting for the owner to approve this browser (#2018). */
+      readonly asking?: Asking;
     }
   | {
       readonly phase: "signed-in";
@@ -269,6 +277,10 @@ export interface Dashboard {
   readonly announcement: string;
   readonly signIn: (credential: string) => Promise<void>;
   readonly signOut: () => Promise<void>;
+  /** Ask the owner to approve this browser (#2018); absent where the client cannot. */
+  readonly askOwner?: (() => Promise<void>) | undefined;
+  /** Stop waiting for the owner. The daemon's request ends on its own. */
+  readonly cancelAsk: () => void;
 }
 
 /** The dashboard's state, following `reads` (the screen on show's) while signed in. */
@@ -348,6 +360,54 @@ export function useDashboard(client: DashboardClient, reads: readonly ReadSpec[]
     },
     [client, open],
   );
+
+  /**
+   * Ask the owner (#2018): show the code, then ask the daemon every `pollMs` whether the owner
+   * approved, until it says so, the request ends, or another sign-in or a cancel supersedes it.
+   * The approved answer is a sign-in's, read the same way.
+   */
+  const askOwner = useCallback(async () => {
+    if (!client.askOwner || !client.awaitOwner) return;
+    const gen = ++generation.current;
+    setState({ phase: "signed-out", busy: true });
+    const asked = await client.askOwner();
+    if (gen !== generation.current) return;
+    if (!asked.ok) {
+      const error: SignInError = asked.kind === "rate-limited" || asked.kind === "offline" ? asked.kind : "refused";
+      setState({ phase: "signed-out", busy: false, error });
+      return;
+    }
+    const { code, expiresAt, pollMs } = asked.value;
+    setState({ phase: "signed-out", busy: false, asking: { code, expiresAt } });
+    const end = Date.parse(expiresAt);
+    for (;;) {
+      await new Promise((resolve) => setTimeout(resolve, pollMs));
+      if (gen !== generation.current) return;
+      const waited = await client.awaitOwner();
+      if (gen !== generation.current) return;
+      if (waited.ok && waited.value.state === "approved") {
+        const failed = await open(waited.value.who, gen);
+        if (gen !== generation.current) return;
+        if (failed === undefined) {
+          setAnnouncement("Signed in.");
+          return;
+        }
+        setState({ phase: "signed-out", busy: false, error: failed === "ended" ? "ask-ended" : failed });
+        return;
+      }
+      // Waiting, or the daemon did not answer this time: ask again until the request's end.
+      const ended = !waited.ok && (waited.kind === "signed-out" || waited.kind === "refused");
+      if (ended || Date.now() >= end) {
+        setState({ phase: "signed-out", busy: false, error: "ask-ended" });
+        return;
+      }
+    }
+  }, [client, open]);
+
+  const cancelAsk = useCallback(() => {
+    generation.current++;
+    setState({ phase: "signed-out", busy: false });
+  }, []);
 
   const signOut = useCallback(async () => {
     generation.current++;
@@ -654,5 +714,12 @@ export function useDashboard(client: DashboardClient, reads: readonly ReadSpec[]
     };
   }, [signedIn, client, ended]);
 
-  return { state, announcement, signIn, signOut };
+  return {
+    state,
+    announcement,
+    signIn,
+    signOut,
+    ...(client.askOwner && client.awaitOwner ? { askOwner } : {}),
+    cancelAsk,
+  };
 }

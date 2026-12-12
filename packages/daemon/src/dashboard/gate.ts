@@ -39,6 +39,13 @@ export const SECURE_COOKIE = "__Host-orrery-dash";
  */
 export const LOOPBACK_COOKIE = "orrery-dash";
 
+/**
+ * The pre-session cookie of approve-in-app sign-in (#2018), named apart from the session cookie
+ * so neither is ever taken for the other: it names a waiting request, never a session.
+ */
+export const SECURE_PENDING_COOKIE = "__Host-orrery-dash-pending";
+export const LOOPBACK_PENDING_COOKIE = "orrery-dash-pending";
+
 /** Whether the listener is served over https, so its cookie can be `Secure` and `__Host-`. */
 export function secureListener(listener: DashboardListener): boolean {
   return listener !== "main";
@@ -65,12 +72,42 @@ export function clearedCookie(listener: DashboardListener): string {
   return sessionCookie(listener, "", 0);
 }
 
+export function pendingCookieName(listener: DashboardListener): string {
+  return secureListener(listener) ? SECURE_PENDING_COOKIE : LOOPBACK_PENDING_COOKIE;
+}
+
+/** The `Set-Cookie` value for a waiting sign-in request on `listener` (#2018), with the session cookie's attributes. */
+export function pendingCookie(listener: DashboardListener, value: string, maxAgeSeconds: number): string {
+  return [
+    `${pendingCookieName(listener)}=${value}`,
+    ...(secureListener(listener) ? ["Secure"] : []),
+    "HttpOnly",
+    "SameSite=Strict",
+    "Path=/",
+    `Max-Age=${Math.max(0, Math.floor(maxAgeSeconds))}`,
+  ].join("; ");
+}
+
+/** The `Set-Cookie` value that clears the pre-session cookie on `listener`. */
+export function clearedPendingCookie(listener: DashboardListener): string {
+  return pendingCookie(listener, "", 0);
+}
+
+/** The pre-session cookie's value on `listener`, read under the same rule as the session cookie's. */
+export function pendingCookieValue(req: IncomingMessage, listener: DashboardListener): string | undefined {
+  return namedCookie(req, pendingCookieName(listener));
+}
+
 /**
  * The session cookie's value on `listener`, or `undefined`. Only this listener's own cookie name
  * is read. Two cookies of that name (one planted by a sibling host) make the request carry none.
  */
 export function cookieValue(req: IncomingMessage, listener: DashboardListener): string | undefined {
-  const name = cookieName(listener);
+  return namedCookie(req, cookieName(listener));
+}
+
+/** The one cookie called `name`; none when there are two. */
+function namedCookie(req: IncomingMessage, name: string): string | undefined {
   const raw = req.headers.cookie;
   if (raw === undefined) return undefined;
   const found: string[] = [];

@@ -15,6 +15,10 @@
  *   the daemon's guarded method table as the session's principal, after the read-only clamp
  *   (`DASHBOARD_METHODS`: the seven `dashboard.*` reads in `methods.ts`). Nothing else of the
  *   table is reachable from a browser.
+ * - `POST /dashboard/api/signin` and `POST /dashboard/api/signin/wait` (#2018): approve-in-app
+ *   sign-in. The first makes a waiting request and answers its code with a pre-session cookie;
+ *   the second answers `waiting` until the owner approves, then makes the session for the
+ *   browser holding that cookie. Only on a daemon that writes.
  * - `GET /dashboard/api/events` (#2007): server-sent events for a session, carrying
  *   `dashboard.invalidated` and nothing else (`events.ts`), and only for the collections the
  *   rpc route's clamp lets the page reread (`DASHBOARD_SESSION_COLLECTIONS`). It names what the
@@ -45,7 +49,13 @@
 import type { IncomingMessage, ServerResponse } from "node:http";
 import {
   DASHBOARD_EVENTS_PATH,
+  DASHBOARD_SIGNIN_LIMITS,
+  DASHBOARD_SIGNIN_PATH,
+  DASHBOARD_SIGNIN_WAIT_PATH,
   DASHBOARD_WATCH_LIMITED,
+  formatSignInCode,
+  type DashboardSignInStart,
+  type DashboardSignInWait,
   type DashboardWatchLimitDetails,
   type ResponseMessage,
 } from "@orrery/protocol";
@@ -56,7 +66,10 @@ import type { Principal } from "../auth/principal.js";
 import type { TransportAdmission } from "../auth/transport.js";
 import {
   clearedCookie,
+  clearedPendingCookie,
   cookieValue,
+  pendingCookie,
+  pendingCookieValue,
   crossSite,
   listenerHost,
   sendDashboardJson,
@@ -68,6 +81,7 @@ import type { DashboardEventStreams } from "./events.js";
 import { isDashboardMethod } from "./methods.js";
 import type { DashboardListener, DashboardMount } from "./options.js";
 import type { DashboardSession, DashboardSessions, SignInLimiter } from "./sessions.js";
+import type { DashboardSignIns } from "./signin.js";
 import { DASHBOARD_HEADERS } from "./headers.js";
 import { STATIC_ROUTE } from "./static.js";
 
@@ -80,6 +94,12 @@ export interface DashboardRuntime {
   readonly signIns: SignInLimiter;
   readonly credentials: CredentialStore;
   readonly authorizer: Authorizer;
+  /**
+   * Approve-in-app sign-in (#2018): the browsers waiting for the owner, and the limiter every new
+   * request passes before anything else. Both present only on a daemon that writes; absent, the
+   * sign-in request routes are no routes and answer the ordinary 404.
+   */
+  readonly signInRequests?: { table: DashboardSignIns; starts: SignInLimiter } | undefined;
   /**
    * The event streams (#2007), on a daemon that mounts the read facade. Absent: the events path
    * is no route, and answers the ordinary 404.
@@ -96,7 +116,28 @@ export interface DashboardRuntime {
     meta: RequestMeta,
     clamp: (method: string) => void,
   ): Promise<ResponseMessage>;
+  /**
+   * The timers a body's deadline (`DashboardSessionLimits.bodyDeadlineMs`) runs on. Absent: the
+   * process's own. A test passes a clock it moves.
+   */
+  readonly timers?: BodyTimers | undefined;
 }
+
+/** What a body's deadline needs of a clock. */
+export interface BodyTimers {
+  setTimeout(run: () => void, ms: number): unknown;
+  clearTimeout(timer: unknown): void;
+}
+
+const PROCESS_TIMERS: BodyTimers = {
+  setTimeout: (run, ms) => {
+    const timer = setTimeout(run, ms);
+    // A deadline never keeps the process alive on its own.
+    timer.unref?.();
+    return timer;
+  },
+  clearTimeout: (timer) => clearTimeout(timer as ReturnType<typeof setTimeout>),
+};
 
 /** One request for a path under `/dashboard/`, on a listener that carries the dashboard. */
 export interface DashboardRequest {
@@ -167,23 +208,70 @@ function apiGuard(request: DashboardRequest): boolean {
   return refusal ? refuse(request, refusal) : true;
 }
 
-async function readLimited(req: IncomingMessage, max: number): Promise<string | undefined> {
-  const chunks: Buffer[] = [];
-  let size = 0;
-  for await (const chunk of req) {
-    const buf = chunk as Buffer;
-    size += buf.length;
-    if (size > max) return undefined;
-    chunks.push(buf);
-  }
-  return Buffer.concat(chunks).toString("utf8");
+/** A request body as a route reads it: whole, or why not. */
+type Body = { ok: true; text: string } | { ok: false; why: "too-large" | "too-slow" | "aborted" };
+
+/**
+ * Read `request`'s whole body, at most `max` bytes, within the mount's `bodyDeadlineMs` from now
+ * (#2016). A body that is too large or too slow is answered here (413, 408) with its connection
+ * closed, so a client that trickles bytes cannot hold the route, or the sign-in slot it took,
+ * past the deadline. A request that ends before its body did is answered by no one: its socket
+ * is gone.
+ */
+function readBody(request: DashboardRequest, max: number): Promise<Body> {
+  const { req, runtime, mount } = request;
+  const timers = runtime.timers ?? PROCESS_TIMERS;
+  return new Promise<Body>((resolve) => {
+    const chunks: Buffer[] = [];
+    let size = 0;
+    let settled = false;
+    const settle = (body: Body) => {
+      if (settled) return;
+      settled = true;
+      timers.clearTimeout(timer);
+      req.off("data", onData);
+      req.off("end", onEnd);
+      req.off("error", onAborted);
+      req.off("close", onAborted);
+      if (!body.ok && body.why !== "aborted") {
+        // Read nothing more of it, answer, and close the connection once the answer is out.
+        req.pause();
+        refuseBody(request, body.why);
+      }
+      resolve(body);
+    };
+    const onData = (chunk: Buffer) => {
+      size += chunk.length;
+      if (size > max) return settle({ ok: false, why: "too-large" });
+      chunks.push(chunk);
+    };
+    const onEnd = () => settle({ ok: true, text: Buffer.concat(chunks).toString("utf8") });
+    const onAborted = () => settle({ ok: false, why: "aborted" });
+    const timer = timers.setTimeout(() => settle({ ok: false, why: "too-slow" }), mount.sessions.bodyDeadlineMs);
+    req.on("data", onData);
+    req.on("end", onEnd);
+    req.on("error", onAborted);
+    req.on("close", onAborted);
+  });
 }
 
-function tooLarge(request: DashboardRequest): void {
+/** Answer a body that was too large (413) or too slow (408), and close its connection. */
+function refuseBody(request: DashboardRequest, why: "too-large" | "too-slow"): void {
+  const { res, req } = request;
+  if (res.headersSent || res.destroyed) {
+    req.socket?.destroy();
+    return;
+  }
+  res.once("finish", () => req.socket?.destroy());
   sendDashboardJson(
-    request.res,
-    413,
-    { kind: "response", id: 0, ok: false, error: { code: "PROTOCOL_MESSAGE", message: "body too large" } },
+    res,
+    why === "too-large" ? 413 : 408,
+    {
+      kind: "response",
+      id: 0,
+      ok: false,
+      error: { code: "PROTOCOL_MESSAGE", message: why === "too-large" ? "body too large" : "body too slow" },
+    },
     { connection: "close" },
   );
 }
@@ -259,22 +347,20 @@ const signIn: DashboardRoute = {
       return sendRefusal(res, { status: 429, code: "AUTH_INVALID" }, { "retry-after": String(slot.retryAfter) });
     }
     try {
-      if (signInWith(request, await readLimited(req, MAX_SIGN_IN_BYTES))) slot.attempt.succeeded();
+      const body = await readBody(request, MAX_SIGN_IN_BYTES);
+      if (body.ok && signInWith(request, body.text)) slot.attempt.succeeded();
     } finally {
-      // Anything but a session made counts as a failure: a bad credential, a body too large, a
-      // request that ended before its body did.
+      // Anything but a session made counts as a failure: a bad credential, a body too large or
+      // too slow (#2016: the slot is never held past the body's deadline), a request that ended
+      // before its body did.
       slot.attempt.failed();
     }
   },
 };
 
-/** Sign in with `body`, the request's whole body (`undefined`: too large). `true`: a session was made. */
-function signInWith(request: DashboardRequest, body: string | undefined): boolean {
-  const { runtime, listener, req, res, ingress } = request;
-  if (body === undefined) {
-    tooLarge(request);
-    return false;
-  }
+/** Sign in with `body`, the request's whole body. `true`: a session was made. */
+function signInWith(request: DashboardRequest, body: string): boolean {
+  const { runtime, res } = request;
   let credential: unknown;
   try {
     credential = (JSON.parse(body) as { credential?: unknown } | null)?.credential;
@@ -292,7 +378,23 @@ function signInWith(request: DashboardRequest, body: string | undefined): boolea
     refuseAuth(request, 401, "AUTH_INVALID", reason, credentialId);
     return false;
   }
-  // No fixation: whatever cookie came in is ended, and the session gets a new id.
+  const { session, cookie } = openSession(request, check.principal);
+  sendDashboardJson(res, 200, whoAmI(request, check.principal, session), { "set-cookie": cookie });
+  return true;
+}
+
+/**
+ * Make a session for `principal`, whose credential was just checked, and answer its `Set-Cookie`.
+ * A pasted credential and an approved request (#2018) both come here, so the two are the same
+ * kind of session. No fixation: whatever session cookie came in is ended, and the session gets
+ * a new value. `reason` marks the `session.opened` record (`approved`).
+ */
+function openSession(
+  request: DashboardRequest,
+  principal: Principal,
+  reason?: string,
+): { session: DashboardSession; cookie: string } {
+  const { runtime, listener, req, ingress } = request;
   const previous = runtime.sessions.close(cookieValue(req, listener));
   if (previous)
     runtime.authorizer.dashboardSession(
@@ -303,18 +405,94 @@ function signInWith(request: DashboardRequest, body: string | undefined): boolea
       "replaced",
       previous.id,
     );
-  const principal = check.principal;
   const { value, session } = runtime.sessions.open(
     { id: principal.id, credentialId: principal.credentialId!, expiresAt: principal.expiresAt },
     listener,
     ingress.meta.remote,
   );
-  runtime.authorizer.dashboardSession("session.opened", principal, ingress.meta, listener, undefined, session.id);
-  sendDashboardJson(res, 200, whoAmI(request, principal, session), {
-    "set-cookie": sessionCookie(listener, value, (session.expiresAt - session.createdAt) / 1000),
-  });
-  return true;
+  runtime.authorizer.dashboardSession("session.opened", principal, ingress.meta, listener, reason, session.id);
+  return { session, cookie: sessionCookie(listener, value, (session.expiresAt - session.createdAt) / 1000) };
 }
+
+/**
+ * `POST /dashboard/api/signin` (#2018): ask the owner to approve this browser. The limiter runs
+ * first, before the body or the table is touched; the body is never read. The answer is the code
+ * to show and a pre-session cookie; nothing in it signs anybody in.
+ */
+const askOwner: DashboardRoute = {
+  matches: ({ req, path, runtime }) =>
+    runtime.signInRequests !== undefined && req.method === "POST" && path === DASHBOARD_SIGNIN_PATH,
+  guard: apiGuard,
+  handle: (request) => {
+    const { runtime, req, res, ingress, listener } = request;
+    req.resume();
+    const held = runtime.signInRequests!;
+    const slot = held.starts.reserve(ingress.meta.remote ?? "unknown");
+    if (!slot.ok) {
+      runtime.authorizer.denyAuthentication(ingress.meta, "AUTH_INVALID", "dashboard-signin-rate-limited");
+      return sendRefusal(res, { status: 429, code: "AUTH_INVALID" }, { "retry-after": String(slot.retryAfter) });
+    }
+    // Every request counts, made or not: the limit is on asking.
+    slot.attempt.failed();
+    const started = held.table.start(listener, ingress.meta.remote, pendingCookieValue(req, listener));
+    if (!started.ok) {
+      runtime.authorizer.denyAuthentication(ingress.meta, "AUTH_INVALID", "dashboard-signin-full");
+      return sendRefusal(
+        res,
+        { status: 429, code: "AUTH_INVALID" },
+        { "retry-after": String(Math.ceil(DASHBOARD_SIGNIN_LIMITS.ttlMs / 1000 / 5)) },
+      );
+    }
+    runtime.authorizer.dashboardSignIn("signin.requested", ingress.meta, listener);
+    const { request: made, value } = started;
+    const answer: DashboardSignInStart = {
+      code: formatSignInCode(made.code),
+      expiresAt: new Date(made.expiresAt).toISOString(),
+      pollMs: DASHBOARD_SIGNIN_LIMITS.pollMs,
+    };
+    sendDashboardJson(res, 200, answer, {
+      "set-cookie": pendingCookie(listener, value, (made.expiresAt - made.createdAt) / 1000),
+    });
+  },
+};
+
+/**
+ * `POST /dashboard/api/signin/wait` (#2018): whether the owner approved this browser's request.
+ * Only the pre-session cookie names the request; a code in the body is not read. While it waits
+ * the answer is `waiting` and its end, nothing more. Once approved, the credential is read again
+ * and the session is made here, for this browser, once. Any other request (denied, voided,
+ * expired, claimed, unknown) gets the refusal every failed sign-in gets.
+ */
+const awaitOwner: DashboardRoute = {
+  matches: ({ req, path, runtime }) =>
+    runtime.signInRequests !== undefined && req.method === "POST" && path === DASHBOARD_SIGNIN_WAIT_PATH,
+  guard: apiGuard,
+  handle: (request) => {
+    const { runtime, req, res, listener } = request;
+    req.resume();
+    const table = runtime.signInRequests!.table;
+    const value = pendingCookieValue(req, listener);
+    const ended = (reason: string, credentialId?: string) =>
+      refuseAuth(request, 401, "AUTH_INVALID", reason, credentialId, { "set-cookie": clearedPendingCookie(listener) });
+    const found = table.lookup(value, listener);
+    if (!found.ok) return void ended(`dashboard-signin-${found.reason}`);
+    if (found.request.state !== "approved") {
+      const answer: DashboardSignInWait = {
+        state: "waiting",
+        expiresAt: new Date(found.request.expiresAt).toISOString(),
+      };
+      return sendDashboardJson(res, 200, answer);
+    }
+    const claimed = table.claim(value!, listener);
+    if (!claimed?.credentialId) return void ended("dashboard-signin-unknown");
+    const check = runtime.credentials.current(claimed.credentialId);
+    if (!check.ok || check.principal.credentialId !== claimed.credentialId)
+      return void ended(`dashboard-signin-credential-${check.ok ? "mismatch" : check.reason}`, claimed.credentialId);
+    const { session, cookie } = openSession(request, check.principal, "approved");
+    const answer: DashboardSignInWait = { state: "approved", session: whoAmI(request, check.principal, session) };
+    sendDashboardJson(res, 200, answer, { "set-cookie": [cookie, clearedPendingCookie(listener)] });
+  },
+};
 
 /** `GET /dashboard/api/session`: who the session is. */
 const whoIs: DashboardRoute = {
@@ -353,8 +531,9 @@ const rpc: DashboardRoute = {
   matches: ({ req, path }) => req.method === "POST" && path === RPC_PATH,
   guard: (request) => apiGuard(request) && signedIn(request) !== undefined,
   handle: async (request) => {
-    const body = await readLimited(request.req, MAX_RPC_BYTES);
-    if (body === undefined) return tooLarge(request);
+    const read = await readBody(request, MAX_RPC_BYTES);
+    if (!read.ok) return;
+    const body = read.text;
     // The body can outlive the credential, as on `/rpc`: re-check before binding the principal.
     const current = signedIn(request);
     if (!current) return;
@@ -476,7 +655,7 @@ const events: DashboardRoute = {
 };
 
 /** Tried in order; the first that `matches` takes the request. */
-const ROUTES: readonly DashboardRoute[] = [signIn, whoIs, signOut, rpc, events, STATIC_ROUTE];
+const ROUTES: readonly DashboardRoute[] = [signIn, whoIs, signOut, askOwner, awaitOwner, rpc, events, STATIC_ROUTE];
 
 /** Whether `path` (no query string) belongs to the dashboard. */
 export function isDashboardPath(path: string): boolean {

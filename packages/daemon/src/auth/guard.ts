@@ -1047,6 +1047,28 @@ export class Authorizer {
     });
   }
 
+  /**
+   * A browser asked to sign in with the owner's approval, or such a request ended unclaimed
+   * (#2018): the listener and the client address, and why it ended. Never the code, the
+   * pre-session cookie or a token, none of which this is handed. The approval itself is the
+   * owner's `operation` record, and a claimed one is `session.opened` with reason `approved`.
+   */
+  dashboardSignIn(
+    event: "signin.requested" | "signin.ended",
+    meta: RequestMeta,
+    listener: string,
+    reason?: string,
+  ): void {
+    this.record({
+      event,
+      transport: meta.transport,
+      target: { listener },
+      outcome: "succeeded",
+      ...(reason ? { reason } : {}),
+      remote: meta.remote,
+    });
+  }
+
   /** A socket the daemon closed because its credential stopped being valid. */
   connectionClosed(principal: Principal, meta: RequestMeta, reason: string): void {
     this.record({
@@ -1098,6 +1120,12 @@ function operationTarget(
   result?: unknown,
   legacyExtra?: Record<string, string | undefined>,
 ): Record<string, string> | undefined {
+  // An approved dashboard sign-in (#2018) is recorded by the credential it issued: never the code,
+  // and never a token, which nothing here is handed.
+  if (name === "dashboard.signin.approve") {
+    const issued = (result as { credentialId?: unknown } | undefined)?.credentialId;
+    return targetOf(undefined, typeof issued === "string" ? { credentialId: issued } : undefined);
+  }
   if (
     !name ||
     ![

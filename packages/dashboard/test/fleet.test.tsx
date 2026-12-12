@@ -18,6 +18,7 @@ import { mergeParts, type Link as LinkState, type ReadState } from "../src/contr
 import type { EventsFollowerOptions } from "../src/events.js";
 import { readPacket, type FleetData, type OverviewData } from "../src/read-packet.js";
 import { navigate } from "../src/route.js";
+import { DaemonLine } from "../src/screens/daemon.js";
 import { Fleet, fleetTotals } from "../src/screens/fleet.js";
 import { dashboardSource } from "../src/source.js";
 import { CASES, casePacket, PACKETS } from "./fixtures.js";
@@ -162,6 +163,29 @@ describe("the Fleet screen", () => {
     const a = screen.getAllByRole("region", { name: /^Synthetic member A/ }).at(-1)!;
     expect(a.textContent).toContain("No access");
     expect(a.textContent).toContain("runs.read");
+  });
+
+  it("shows a member's name, id and release without bidirectional or zero-width characters (#2016)", () => {
+    const packet = structuredClone(PACKETS.fleet) as {
+      data: { members: { id: string; name?: string; release?: string }[] };
+    };
+    const member = packet.data.members[0]!;
+    member.name = "Synthetic\u202E member\u200B Z";
+    member.id = "member\u2066-z\u2069";
+    member.release = "9.9.9\u200F-synthetic";
+    showFleet(packet);
+    const z = card("Synthetic member Z");
+    const hidden = /[\u061C\u200B-\u200F\u202A-\u202E\u2060-\u2064\u2066-\u2069\uFEFF]/;
+    expect(words(z)).not.toMatch(hidden);
+    expect(words(z)).toContain("member-z");
+    expect(words(z)).toContain("runs 9.9.9-synthetic");
+    expect(within(z).getByRole("navigation", { name: "Synthetic member Z: its rows" })).toBeTruthy();
+  });
+
+  it("names the member a row screen is on without bidirectional or zero-width characters (#2016)", () => {
+    render(<DaemonLine route={{ screen: "runs", daemon: "member\u202E-z\u200B" }} />);
+    const line = screen.getByRole("navigation", { name: "Daemon" });
+    expect(words(line)).toContain("On member-z, read through this hub.");
   });
 
   it("says there is no fleet on a daemon that is not a hub", () => {
