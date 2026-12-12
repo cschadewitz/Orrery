@@ -1,0 +1,108 @@
+/**
+ * Hooks (#1943, incubating flag `hooks`; docs/hooks.md "The `mcp` and `orrery` handlers"): the
+ * daemon's side of an `orrery` hook's call. `hookOperatorExecute` makes one call of one operator
+ * tool as the principal that trusted the hook, through the guarded method table, so every
+ * operation, scope, resource and ownership check of that principal's current credential applies,
+ * and `via: { hook, delivery }` rides on the bound actor into the events the call writes and onto
+ * every audit record of it (transport `hook`).
+ *
+ * Checked here again, whatever the engine already checked:
+ *
+ * - the tool is in the operator registry and is a `read` tool, or `cancel_run` (or `pause`, once
+ *   the registry has it), and its kind is the one the engine asked for;
+ * - a run tool acts only on the run that triggered the hook, and a `runId` argument of any tool is
+ *   that run;
+ * - the principal has a current credential;
+ * - the hook's trust, by the engine's `confirm`, called synchronously as the last thing before the
+ *   operation's handler: a grant revoked or changed by then calls nothing.
+ *
+ * Every refusal is audited as `authz.denied` with the hook's `via`, by fixed reason. Nothing in
+ * `orrery serve` builds one yet.
+ */
+import { hookOrreryToolKind } from "@orrery/core";
+import type { HookOrreryAnswer, HookOrreryCall } from "@orrery/engine";
+import { OPERATOR_TOOLS, toolCollection, untargetedOperation, type OperatorToolDefinition } from "@orrery/protocol";
+import { z } from "zod";
+import { bindPrincipal, type Authorizer, type RequestMeta } from "./auth/guard.js";
+import type { Principal } from "./auth/principal.js";
+import type { MethodContext, MethodTable } from "./methods.js";
+
+export interface HookOperatorExecuteOptions {
+  /** The guarded method table (`Authorizer.guard`): every call goes through the guard. */
+  readonly methods: MethodTable;
+  readonly ctx: MethodContext;
+  /** The principal's authority as its credential stands now; `undefined` when none is current. */
+  readonly principalNow: (principalId: string) => Principal | undefined;
+  readonly authorizer: Pick<Authorizer, "deny">;
+  /** The operator registry; `OPERATOR_TOOLS` by default. */
+  readonly tools?: readonly OperatorToolDefinition[] | undefined;
+}
+
+/** Whether `tool` may be called by an `orrery` hook as `kind`, by the registry itself. */
+function allowedByRegistry(tool: OperatorToolDefinition, kind: "read" | "run"): boolean {
+  if (hookOrreryToolKind(tool.name) !== kind) return false;
+  return kind === "read" ? tool.effect === "read" : tool.name === "cancel_run" || tool.name === "pause";
+}
+
+/** The call one hook makes. Never throws: every refusal is an answer, by fixed code. */
+export function hookOperatorExecute(
+  options: HookOperatorExecuteOptions,
+): (call: HookOrreryCall) => Promise<HookOrreryAnswer> {
+  const registry = options.tools ?? OPERATOR_TOOLS;
+  return async (call) => {
+    const meta: RequestMeta = { transport: "hook", via: { hook: call.via.hook, delivery: call.via.delivery } };
+    const principal = options.principalNow(call.principalId);
+    const refuse = (
+      code: Extract<HookOrreryAnswer, { ok: false }>["code"],
+      reason: string,
+      wire = "AUTH_FORBIDDEN",
+    ): HookOrreryAnswer => {
+      options.authorizer.deny(principal, meta, tool?.method, { runId: call.runId }, wire, reason);
+      return { ok: false, code, sent: "no" };
+    };
+    const tool = registry.find((candidate) => candidate.name === call.tool);
+    if (!tool || !allowedByRegistry(tool, call.kind)) return refuse("tool-not-allowed", "hook-tool-not-allowed");
+    if (!principal) return refuse("forbidden", "hook-principal-not-current", "AUTH_INVALID");
+    const args: Record<string, unknown> = { ...call.arguments };
+    if (Object.hasOwn(args, "runId") && args.runId !== call.runId) return refuse("run-not-allowed", "hook-other-run");
+    if (call.kind === "run") {
+      if (call.runId === undefined) return refuse("run-not-allowed", "hook-no-run");
+      args.runId = call.runId;
+    }
+    // The tool's own input, then the method's params, as the coordinator's gateway builds them.
+    const input =
+      tool.input instanceof z.ZodObject && "target" in tool.input.shape ? { ...args, target: call.target } : args;
+    const parsed = tool.input.safeParse(input);
+    if (!parsed.success || tool.operation === "daemons") return { ok: false, code: "tool-error", sent: "no" };
+    const takesTarget =
+      tool.input instanceof z.ZodObject && "target" in tool.input.shape && !untargetedOperation(tool.operation);
+    const { target: _target, ...rest } = parsed.data as Record<string, unknown>;
+    const collection = toolCollection(tool, rest);
+    const params = { ...rest, ...(collection ? { collection } : {}), ...(takesTarget ? { target: call.target } : {}) };
+    const method = Object.hasOwn(options.methods, tool.method) ? options.methods[tool.method] : undefined;
+    if (!method) return { ok: false, code: "tool-error", sent: "no" };
+    let methodParams: unknown;
+    try {
+      methodParams = method.params.parse(params);
+    } catch {
+      return { ok: false, code: "tool-error", sent: "no" };
+    }
+    const bound = bindPrincipal(options.ctx, principal, meta);
+    // The trust binding, synchronously and last: nothing runs between it and the handler.
+    let trusted: boolean;
+    try {
+      trusted = call.confirm();
+    } catch {
+      trusted = false;
+    }
+    if (!trusted) return refuse("untrusted", "hook-trust-changed");
+    try {
+      return { ok: true, result: await method.handle(methodParams, bound) };
+    } catch (error) {
+      // The guard decides before the handler runs: its refusals called nothing.
+      const code = (error as { code?: unknown } | null)?.code;
+      if (typeof code === "string" && code.startsWith("AUTH_")) return { ok: false, code: "forbidden", sent: "no" };
+      return { ok: false, code: "tool-error", sent: "unknown" };
+    }
+  };
+}

@@ -22,7 +22,7 @@
  * owner sees exactly the daemon it always saw.
  */
 import type { ScopedRuleGrantAuthority } from "@orrery/agents";
-import { featureEnabled, OrreryError, isOrreryError, type CoordinatorVia } from "@orrery/core";
+import { featureEnabled, OrreryError, isOrreryError, type ActorVia } from "@orrery/core";
 import {
   AGENT_CHANGED,
   AGENT_UPDATE,
@@ -102,7 +102,7 @@ export interface RequestMeta {
    * coordinator's gateway, reading on behalf of a thread's owner (#1881), or the daemon making an
    * approved coordinator action's call as its approver (#1885, with `via`).
    */
-  transport: "http" | "socket" | "dashboard" | "coordinator";
+  transport: "http" | "socket" | "dashboard" | "coordinator" | "hook";
   /** The peer address, or the client address a trusted proxy forwarded. */
   remote?: string | undefined;
   /**
@@ -110,7 +110,7 @@ export interface RequestMeta {
    * thread and action an approved call is made for. It rides on the bound actor (`mutationActor`)
    * into the events the call writes, and on every audit record of the call.
    */
-  via?: CoordinatorVia | undefined;
+  via?: ActorVia | undefined;
 }
 
 interface Binding {

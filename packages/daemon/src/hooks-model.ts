@@ -30,7 +30,7 @@ import {
   type OrreryConfig,
   type WorkflowDefinition,
 } from "@orrery/core";
-import { OrreryError } from "@orrery/core";
+import { hookHandlerKind, OrreryError } from "@orrery/core";
 import { HOOK_DELIVERY_ATTEMPTS, type HookDelivery, type HookJournal, type HookTrustStore } from "@orrery/store";
 import { testHook, type HookTestEvent, type HookTestOptions } from "@orrery/engine";
 import type {
@@ -311,7 +311,7 @@ export function hooksModel(options: HooksModelOptions): HooksModel {
         events: [...hookEvents(definition)],
         // Validated at load against each event's matcher: every field a pattern or a list of them.
         ...(definition.match === undefined ? {} : { match: definition.match as Record<string, string | string[]> }),
-        handler: definition.command ? "command" : "http",
+        handler: hookHandlerKind(definition),
         enabled: definition.enabled !== false,
         counted: counted.has(origin.scope),
         trust,

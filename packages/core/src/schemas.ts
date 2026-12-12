@@ -29,6 +29,7 @@ export * from "./model/memory.js";
 export * from "./model/memory-events.js";
 export * from "./model/feedback-triggers.js";
 export * from "./model/coordinator.js";
+export * from "./model/actor-via.js";
 
 export * from "./events/events.js";
 export * from "./events/hook-ran.js";

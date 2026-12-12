@@ -35,3 +35,30 @@ export function eventTypeReadable(type: string, reader: ProtocolVersion | undefi
   if (!since) return true;
   return reader.major > since.major || (reader.major === since.major && reader.minor >= since.minor);
 }
+
+/**
+ * The protocol that first carries the `hook` variant of `via` (#1943, protocol 2.135, the hooks
+ * branch's block): `{ hook, delivery }` on a verified actor, in run events (`actor.via`) and on
+ * `RunSummaryView.startedBy` and `cancelledBy`. A client from 2.85 to 2.134 parses `via` as the
+ * coordinator's only, so a hook's `via` would fail its parse.
+ */
+export const HOOK_VIA_SINCE: ProtocolVersion = { major: 2, minor: 135 };
+
+/**
+ * `actor` as a client reading in `reader` (2.0 when absent) may be sent it: a hook's `via` is
+ * left out for a client older than `HOOK_VIA_SINCE`, keeping the principal, which every client
+ * reads. Anything else is returned as it is. A daemon that ever sends a hook's `via` applies this
+ * per client; nothing in `orrery serve` makes an `orrery` hook's call yet.
+ */
+export function actorForReader<A extends { readonly via?: unknown }>(actor: A, reader: ProtocolVersion = BASELINE): A {
+  const via = actor.via;
+  const hook = via !== null && typeof via === "object" && "hook" in via;
+  if (!hook) return actor;
+  if (
+    reader.major > HOOK_VIA_SINCE.major ||
+    (reader.major === HOOK_VIA_SINCE.major && reader.minor >= HOOK_VIA_SINCE.minor)
+  )
+    return actor;
+  const { via: _via, ...rest } = actor;
+  return rest as A;
+}

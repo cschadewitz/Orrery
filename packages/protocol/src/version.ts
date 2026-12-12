@@ -704,7 +704,7 @@ export type ProtocolVersion = z.infer<typeof ProtocolVersionSchema>;
  * error fields, sent only with the flag on, and are declared with the rest of the hook error codes
  * in 2.132. The rest of the block: 2.132 `hooks.trust`,
  * `hooks.revoke` and the hook error codes, 2.133 `hooks.test`, 2.134 deliveries, 2.135 a `hook`
- * `via`, 2.136 the internal relay, 2.137-2.139 spare.
+ * `via` (#1943, used), 2.136 the internal relay, 2.137-2.139 spare.
  */
 /**
  * 2.132 (#1944, the hooks branch's block; incubating flag `hooks`) adds `hooks.trust` and
@@ -729,7 +729,18 @@ export type ProtocolVersion = z.infer<typeof ProtocolVersionSchema>;
  * carries an optional `held` on the `memory.digest` result (#1941: the proposals a
  * `memory.admitting` gate held, by gate id and fixed codes only), which an older client strips.
  */
-export const PROTOCOL_VERSION: ProtocolVersion = { major: 2, minor: 134 };
+/**
+ * 2.135 (#1943, the hooks branch's block; incubating flag `hooks`) adds the `hook` variant of `via`:
+ * `{ hook, delivery }` beside the verified actor (the principal that trusted the hook) of the events
+ * an `orrery` hook's call writes, on `RunSummaryView.startedBy` and `cancelledBy`, and on the audit
+ * record of the call (transport `hook`). A client from 2.85 to 2.134 parses `via` as the
+ * coordinator's only, so a daemon leaves a hook's `via` out for a client reading in an older minor
+ * (`actorForReader`, `HOOK_VIA_SINCE`), keeping the principal. It also adds `mcp` and `orrery` to
+ * the handler kinds of `HookView.handler` and `hook.ran`'s `handler`, and the tool handlers' fixed
+ * reason codes (`HOOK_TOOL_FAILURES`) as `reasonCode` values, which are strings already. Nothing in
+ * `orrery serve` runs a hook yet, so none of it is sent by it. Additions.
+ */
+export const PROTOCOL_VERSION: ProtocolVersion = { major: 2, minor: 135 };
 
 /**
  * The previous major this build still speaks, as its last minor, or `undefined` when there is

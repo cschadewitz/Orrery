@@ -293,8 +293,10 @@ describe("hook definitions", () => {
     expect(messages(parse({ id: "a", event: "run.started", command, http: { url: "https://example.com/" } }))).toMatch(
       /exactly one handler/,
     );
-    expect(parse({ id: "a", event: "run.started", mcp: { server: "x", tool: "y" } }).success).toBe(false);
+    // #1943 added `mcp` and `orrery`; an orrery tool outside the registry's allowed set is still refused.
+    expect(parse({ id: "a", event: "run.started", mcp: { server: "x", tool: "y" } }).success).toBe(true);
     expect(parse({ id: "a", event: "run.started", orrery: { tool: "notify_user" } }).success).toBe(false);
+    expect(parse({ id: "a", event: "run.started", sql: { query: "x" } }).success).toBe(false);
   });
 
   it("refuse onFailure on the fixed gates and on observe events", () => {

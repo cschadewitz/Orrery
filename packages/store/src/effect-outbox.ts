@@ -33,11 +33,15 @@ import {
   FeedbackEffectOutcomeSchema,
   HookHttpEffectIntentSchema,
   HookHttpEffectOutcomeSchema,
+  HookMcpEffectIntentSchema,
+  HookMcpEffectOutcomeSchema,
   OrreryError,
   type FeedbackEffectIntent,
   type FeedbackEffectOutcome,
   type HookHttpEffectIntent,
   type HookHttpEffectOutcome,
+  type HookMcpEffectIntent,
+  type HookMcpEffectOutcome,
 } from "@orrery/core";
 import { inboxDigest, type DurableInbox, type InboxAppend, type InboxWriteOptions } from "./durable-inbox.js";
 
@@ -327,3 +331,16 @@ export const HookHttpEffectRecordSchema: ZodType<HookHttpEffectRecord> = effectR
 export function hookOutboxId(journalId: string): string {
   return journalId;
 }
+
+/** The directory under a store root that holds `mcp` hooks' effect outboxes (#1943). */
+export const HOOK_MCP_EFFECT_OUTBOX_DIR = "hook-mcp-effects";
+
+export type HookMcpEffectRecord = EffectRecord<HookMcpEffectIntent, HookMcpEffectOutcome>;
+export type HookMcpEffectView = EffectView<HookMcpEffectIntent, HookMcpEffectOutcome>;
+export type HookMcpEffectOutbox = EffectOutbox<HookMcpEffectIntent, HookMcpEffectOutcome>;
+
+/** The item schema of the `mcp` hooks' outbox, one per hook journal (`hookOutboxId`). */
+export const HookMcpEffectRecordSchema: ZodType<HookMcpEffectRecord> = effectRecordSchema(
+  HookMcpEffectIntentSchema,
+  HookMcpEffectOutcomeSchema,
+);

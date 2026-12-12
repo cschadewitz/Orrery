@@ -101,6 +101,30 @@ export async function hookHttpLaunch(
   options: { readonly trust: HookTrustReader; readonly variables: HookCommandVariables },
 ): Promise<HookHttpLaunch> {
   if (!hook.definition.http) return { ok: false, skip: "handler-unavailable" };
+  return bindHookTrust(hook, options);
+}
+
+/** A launch bound to one grant: `HookHttpLaunch`, with the principal that granted it. */
+export type HookBoundLaunch =
+  | {
+      readonly ok: true;
+      readonly confirmTrust: () => HookHttpTrustConfirmation;
+      /** The principal recorded as granting the trust (`HookTrustRecord.by`). */
+      readonly principalId: string;
+    }
+  | { readonly ok: false; readonly skip: HookSkipReason }
+  | { readonly ok: false; readonly failure: "trust-check-failed" };
+
+/**
+ * Trust, afresh, for a hook with no program (`http`, `mcp`, `orrery`), bound to the grant the check
+ * saw: `confirmTrust` reads the hook's record again synchronously (`HookTrustStore.currentSync`)
+ * and is `true` only while it is that very grant. Without a synchronous read nothing is bound, so
+ * nothing is sent (`trust-check-failed`).
+ */
+export async function bindHookTrust(
+  hook: DeclaredHook,
+  options: { readonly trust: HookTrustReader; readonly variables: HookCommandVariables },
+): Promise<HookBoundLaunch> {
   const current = options.trust.currentSync?.bind(options.trust);
   let check;
   let granted: HookTrustRecord | undefined;
@@ -111,9 +135,9 @@ export async function hookHttpLaunch(
     return { ok: false, failure: "trust-check-failed" };
   }
   if (!check.trusted) return { ok: false, skip: check.reason };
-  // An http hook has no program: a check that names one is not this hook's.
+  // A hook with no program: a check that names one is not this hook's.
   if (check.program !== undefined) return { ok: false, skip: "definition-changed" };
-  // Without a synchronous read the send cannot be bound to trust: never posted.
+  // Without a synchronous read the send cannot be bound to trust: never sent.
   if (!current) return { ok: false, failure: "trust-check-failed" };
   // Trust changed while it was being checked: revoked, or re-trusted to another definition.
   if (!granted) return { ok: false, skip: "untrusted" };
@@ -122,6 +146,7 @@ export async function hookHttpLaunch(
   const ref = hook.ref;
   return {
     ok: true,
+    principalId: held.by,
     confirmTrust: () => {
       let now: HookTrustRecord | undefined;
       try {

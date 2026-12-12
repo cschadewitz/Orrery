@@ -403,6 +403,21 @@ export function grantsEvery(grant: CapabilityGrant | undefined, kind: "mcpServer
 }
 
 /**
+ * Whether `principal` may be the one an `mcp` hook uses catalog server `server` as (#1943), checked
+ * when the hook is trusted: it holds `capabilities.use` and its grant names the server (by id, or
+ * every server). The full check of one use, the definition and host included, is made again at
+ * every call (`capabilityGrantCovers`).
+ */
+export function hookServerNamed(principal: Principal, server: string): boolean {
+  const grant = principal.capabilities;
+  return (
+    holds(principal, "capabilities.use") &&
+    (grantsEvery(grant, "mcpServer") ||
+      (Array.isArray(grant) && grant.some((g) => g.kind === "mcpServer" && "id" in g && g.id === server)))
+  );
+}
+
+/**
  * Whether `grant` covers one use. A server: that id, defined that way, on that host and
  * endpoint, and only when its command was checked on that host to be a trusted executable
  * (`TRUSTED_EXECUTABLE_POLICY` in `@orrery/agents`: an absolute, canonical, administrator-owned

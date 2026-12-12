@@ -42,9 +42,11 @@ export interface AuditRecord {
    * `engine` for a decision the daemon makes for a run, not for a call (a secret use);
    * `coordinator` for a read the coordinator's gateway made on behalf of a thread's owner (#1881),
    * or for a call the daemon made as the approver of a coordinator action (#1885, with `via`);
-   * `local` for an act of the OS user's own CLI against the store, with no daemon between (#1934).
+   * `local` for an act of the OS user's own CLI against the store, with no daemon between (#1934);
+   * `hook` for a call the daemon made for an `orrery` hook as the principal that trusted it (#1943,
+   * with `via: { hook, delivery }`).
    */
-  transport: "http" | "socket" | "dashboard" | "engine" | "coordinator" | "local";
+  transport: "http" | "socket" | "dashboard" | "engine" | "coordinator" | "local" | "hook";
   actor?: AuditActor | undefined;
   operation?: string | undefined;
   target?: Record<string, string> | undefined;
@@ -60,7 +62,11 @@ export interface AuditRecord {
    * the action, and the mandate that decided it when one did (#1894). The actor is the person who
    * approved it (for a mandate, its approver). Identifiers only, like the rest.
    */
-  via?: { coordinator: string; action: string; mandate?: string | undefined } | undefined;
+  via?:
+    | { coordinator: string; action: string; mandate?: string | undefined }
+    /** An `orrery` hook's call (#1943): the hook's reference and the delivery; the actor trusted the hook. */
+    | { hook: string; delivery: string }
+    | undefined;
 }
 
 export interface AuditSink {

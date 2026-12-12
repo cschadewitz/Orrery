@@ -1116,6 +1116,139 @@ sending nothing, a header secret audited as `secret.use` and found in no store f
 report, and the gates only tightening. `packages/core/test/hooks-http-url-1942.test.ts` covers the
 allow-list and its checks at validation.
 
+## The `mcp` and `orrery` handlers (#1943)
+
+Two handlers call a tool instead of running a program or posting the envelope
+(`packages/core/src/hooks/tool-handlers.ts`, `packages/engine/src/hooks/tools.ts`,
+`packages/daemon/src/hook-operator.ts`). Like the rest, nothing in `orrery serve` constructs
+them: no daemon calls a tool for a hook yet.
+
+```yaml
+hooks:
+  list:
+    - id: page-on-failure
+      event: run.finished
+      match: { outcome: failure }
+      mcp:
+        server: pager                       # a capabilities.mcpServers id
+        tool: create_incident
+        input:
+          run: { field: run.id }            # a whole envelope field
+          delivery: { field: deliveryId }   # lets the server drop a redelivery
+          severity: high                    # a literal, used as written
+    - id: stop-on-psql
+      event: tool.pre
+      match: { tool: "*psql*" }
+      orrery: { tool: cancel_run }          # the run that triggered it, and no other
+```
+
+**Input is a fixed template.** `input` is a flat object (at most 32 arguments) whose values are
+literals (strings up to 1,024 characters, numbers, booleans, `null`) or `{ field: <name> }`. A field
+takes one value of the delivery's envelope, as `buildHookEnvelope` made it (redacted, bounded),
+whole: `hookId`, `event`, `deliveryId`, `redelivery`, `at`, `daemon.instanceId`,
+`daemon.workspaceId`, `run.id`, `run.rootRunId`, `run.workflowId`, `run.workflowVersion`,
+`step.id`, `step.nodeId`, `step.nodeType`, `step.attempt`, `step.agentId`, `step.hostId`. These
+are ids, names, numbers and times; no payload field can be named, so no text a run, an agent or a
+person wrote reaches a tool. Nothing is interpolated: a literal holding `${` or `{{` is refused,
+and a field replaces the whole argument. A field an event never has is refused at validation; one
+an event may lack (`step.agentId`) fails the attempt `template-field-missing` when it is absent.
+
+**Who the call is made as.** The principal recorded as granting the hook's trust
+(`HookTrustRecord.by`), as that principal's credential stands at the call.
+
+**`mcp`.**
+
+- The server must be in `capabilities.mcpServers`: checked where the configuration is validated
+  (`OrreryConfigSchema` for the daemon's hooks, `hookLoadIssues` for a workflow's).
+- Only a principal granted the server may trust the hook (`trustHookAs`): it holds
+  `capabilities.use` and its `capabilities` grant names the server or every server; otherwise
+  trust is refused, `AUTH_FORBIDDEN`, audited.
+- At every call the daemon's grant check is asked afresh (`HookMcpSettings.grant`: the full
+  `capability.use` decision, audited by ids). A refusal is `server-not-granted`, final, and
+  nothing is called. The answer carries a synchronous re-check, asked beside trust as the last
+  thing before the call.
+- The tool's answer is measured (its JSON at most 64 KiB, else `response-over-bound`) and
+  dropped; `isError` is `tool-error`, final.
+
+**`orrery`.**
+
+- `tool` is a tool of the operator registry (`OPERATOR_TOOLS`): any `read` tool, or `cancel_run`.
+  `pause` is named by the design, but the registry has no such tool yet, so it is refused until it
+  does. Every other `run`, `mutate` or `message` tool is refused at validation, by name: core
+  lists the registry's read tools (`HOOK_ORRERY_READ_TOOLS`), and
+  `packages/protocol/test/hooks-tool-handlers-1943.test.ts` holds the list equal to the registry.
+- A run tool needs an event inside a run that exists: on `run.admit` (whose run does not exist yet)
+  or on an event outside a run it is refused at validation.
+- It acts on the triggering run only. `runId` in a template may only be `{ field: run.id }`,
+  `run.rootRunId` may not be taken, and `target` is Orrery's to fill in (the envelope's daemon).
+  At the call, a `runId` that is not the triggering run is `run-not-allowed`, and a run tool is
+  always given the triggering run; the daemon's executor (`hookOperatorExecute`) checks both
+  again, and the tool's kind against the registry.
+- The call goes through the guarded method table as the trusting principal's current credential,
+  so every operation, scope, resource and ownership check applies, with `via: { hook, delivery }`
+  (transport `hook`). That `via` is on the bound actor, so the events the call writes (a
+  `run.cancelled`'s actor) and every audit line of it carry it, the trusting principal as actor. A
+  refusal is audited as `authz.denied` with the same `via`, by fixed reason (`hook-tool-not-allowed`,
+  `hook-other-run`, `hook-no-run`, `hook-principal-not-current`, `hook-trust-changed`).
+- Run visibility is the principal's: a read tool sees only what that principal may read, and its
+  answer is measured and dropped, never recorded or handed to anything.
+- A run's admission is never made for a hook: under a hook's `via` the admission path refuses.
+
+**Trust at the call.** As for `http` (`bindHookTrust`): `HookTrustStore.check` afresh at every
+call, then the grant it saw is held, and `confirmTrust` reads the record again synchronously
+(`currentSync`) and is `true` only while it is that very grant. For `mcp` it is asked after the
+intent is recorded, with no await before the call. For `orrery` it is asked before the executor
+is entered and again by the executor as the last thing before the operation is dispatched. A
+revocation, a re-trust or a missing record calls nothing: the attempt is `failed: untrusted`
+with `sent: "no"`, final, and an `mcp` effect's outcome is `failed`, never `uncertain`.
+
+**Gates.** A tool hook's answer is never read as a decision. A call that succeeded is `continue`;
+anything else (refused, ungranted, untrusted, an error, a timeout, no settings) is a failure, which
+its event counts as its failure decision (`deny` at `tool.pre`, `block` at `run.admit` unless
+`onFailure: continue`, …). So a tool hook only ever tightens, and every answer still goes
+through `runGates`. Gates are synchronous: no outbox.
+
+**Observe deliveries.** An `mcp` delivery goes through its own effect outbox (`HookMcpEffects`
+over `<store>/hook-mcp-effects/<journalId>.jsonl`, one effect per attempt): the journal starts
+the attempt, the grant is asked, the intent (delivery, attempt, hook, event, server, tool, the
+arguments' digest and size) is made durable, trust and the grant are re-checked, and only then
+is the tool called; exactly one outcome follows (`success`, `failed`, or `uncertain` when the
+call may have reached the server and no answer came back). After a restart `recover` reads this
+outbox first: an outcome settles or retries the delivery with no call; an intent with no outcome
+is recorded `uncertain` (`interrupted`) and the delivery is called once more under the same
+delivery id with `redelivery: true` (a server can drop the repeat by `{ field: deliveryId }`).
+
+An `orrery` delivery has no outbox, by choice. A read has no effect to reconcile, and
+`cancel_run`'s only effect is on Orrery's own run, recorded in that run's log by the call itself
+with the hook's `via`; a crash between the call and the journal's record calls it once more under
+the same delivery id, as for a command hook, and cancelling a run that is already cancelled
+changes nothing.
+
+**What is recorded.** Fixed codes (`HOOK_TOOL_FAILURES`), attempts, sizes and durations, as for
+the other handlers. Never the arguments (the outbox keeps their digest and size), the tool's
+answer, or an error's text. Failures no later attempt changes (`refused`,
+`template-field-missing`, `server-not-granted`, `tool-not-allowed`, `run-not-allowed`,
+`untrusted`, `forbidden`, `tool-error`, `response-over-bound`) are not retried. A dispatcher or
+gate given no `mcp` or `orrery` settings records such hooks `skipped: handler-unavailable` (a gate
+counts it as the hook's failure).
+
+**Protocol 2.135.** The `hook` variant of `via` is on run events' verified actor and on
+`RunSummaryView.startedBy` and `cancelledBy`. A client from 2.85 to 2.134 parses `via` as the
+coordinator's only, so a daemon sends a hook's `via` only to a reader at 2.135 or later and
+leaves it out, keeping the principal, for an older one (`actorForReader`). `HookView.handler` and
+`hook.ran`'s `handler` take `mcp` and `orrery`.
+
+Not built: the MCP transport (`HookMcpSettings.call`) and the daemon's grant check for a hook are
+interfaces only, and no daemon constructs `hookOperatorExecute`; `hooks.test` still refuses a
+tool hook (`handler-unavailable`).
+
+`packages/engine/test/hooks-tools-1943.test.ts` covers the call as the trusting principal with
+`via`, the triggering run only, an ungranted server refused at call, a grant or trust gone just
+before the call (nothing called, not sent), the outbox and its recovery, gates only tightening,
+and a canary in tool output and errors found nowhere. `packages/daemon/test/hook-operator-1943.test.ts`
+covers the executor through the real guard (the audit line's actor and `via.hook`, refusals) and
+trust of an `mcp` hook. `packages/core/test/hooks-tool-handlers-1943.test.ts` covers validation.
+
 ## Configuration
 
 Hooks are to live in three scopes, all merged; none can remove or override another's hook.
@@ -1189,7 +1322,7 @@ definitions are loaded (#1933). Defaults are left unapplied, so a definition sta
 | `id` | kebab-case, at most 64 characters; unique per scope. |
 | `event` | One event or a list of them, each once. A reserved or unknown name is refused. |
 | `match` | Valid for every named event. |
-| `command` or `http` | Exactly one. `mcp` and `orrery` are added with their handlers (#1943); until then they are refused as unknown fields. |
+| `command`, `http`, `mcp` or `orrery` | Exactly one. See [The `mcp` and `orrery` handlers](#the-mcp-and-orrery-handlers-1943). |
 | `timeout` | Whole seconds, within every named event's maximum. Default and maximum: `tool.pre` and `permission.request` 5 and 30; other gates 30 and 600; observe events 30 and 600. |
 | `onFailure` | `block` (the default) or `continue`. Gates other than `tool.pre` and `permission.request` only. |
 | `payload` | `summary` (the default) or `full`. |
@@ -1338,8 +1471,8 @@ tool call -> protected paths -> config rules -> sidecar -> defaults -> judge (if
 | --- | --- | --- |
 | `command` | first | A process on the daemon's host ([contract](#the-command-handlers-contract)). |
 | `http` | first (#1942) | Posts the envelope as JSON; at a gate a 200 response body is the decision. URL from `hooks.http.allowedUrls`; HTTPS except loopback; no redirects; `Orrery-Signature: sha256=<HMAC>` and `Orrery-Delivery: <deliveryId>` headers; response at most 64 KiB; observe deliveries through the effect outbox ([The `http` handler](#the-http-handler-1942)). |
-| `mcp` | second | Calls a tool on an MCP server from the capability catalog granted to the hook's owner; input from a fixed template of envelope fields. |
-| `orrery` | second | Calls a tool from the coordinator's shared operator registry: read tools, plus `cancel_run` and `pause` on the triggering run; audited with `via: { hook, delivery }`. |
+| `mcp` | second (#1943) | Calls a tool on a server from the capability catalog granted to the principal that trusted the hook; input from a fixed template of envelope fields ([The `mcp` and `orrery` handlers](#the-mcp-and-orrery-handlers-1943)). |
+| `orrery` | second (#1943) | Calls a tool from the shared operator registry as the principal that trusted the hook: read tools, plus `cancel_run` and `pause` on the triggering run; audited with `via: { hook, delivery }`. |
 
 Model-judged hooks are not planned. Plugins ([Extensibility](EXTENSIBILITY.md)) get the same
 events in process through `api.lifecycle.on(event, observer)` and `api.lifecycle.gate(event, gate)`
@@ -1385,8 +1518,9 @@ payload.
   attempts, completion, duration and exit code (#1938). Never stdout, stderr, a reason a hook
   wrote or an error's message: fixed codes and ids only, as the journal records.
 - **Hook journal:** the same record for daemon-level events.
-- **Audit:** trust and revoke are audited operations; a change made through the `orrery` handler
-  is audited as its principal with `via: { hook, delivery }`.
+- **Audit:** trust and revoke are audited operations; a call made through the `orrery` handler
+  is audited as the principal that trusted the hook, with `via: { hook, delivery }` and transport
+  `hook` (#1943).
 - **CLI:** `orrery hooks list`, `show`, `trust`, `revoke`, `test` (runs a hook against a fixture
   or a recorded event and prints its decision; nothing is applied), `logs`, `validate` (#1945,
   [The `orrery hooks` CLI](#the-orrery-hooks-cli-1945)).
@@ -1401,8 +1535,8 @@ owner preset only, held only while the flag is on, and stored apart from the oth
 the memory permissions are) so an older release still reads the credentials file. Reads use `config.read`
 ([Daemon security](daemon-security.md)).
 
-The workstream holds protocol minors **2.130-2.139**. 2.130 and 2.131 are used (#1938), and
-2.132-2.134 (#1944); the branch renumbers them above `main` when it lands, and the renumbering is
+The workstream holds protocol minors **2.130-2.139**. 2.130 and 2.131 are used (#1938),
+2.132-2.134 (#1944) and 2.135 (#1943); the branch renumbers them above `main` when it lands, and the renumbering is
 noted in #1950.
 
 | Minor | Adds | Issue |
@@ -1412,7 +1546,7 @@ noted in #1950.
 | 2.132 | `hooks.trust`, `hooks.revoke`; error codes `HOOK_UNTRUSTED`, `HOOK_REFUSED`, `HOOK_BLOCKED` | #1944 |
 | 2.133 | `hooks.test` | #1944 |
 | 2.134 | `hooks.deliveries.list`, `hooks.deliveries.retry` | #1944 |
-| 2.135 | A `hook` variant of `via` on audit-bearing views, after the coordinator's `via` lands | #1943 |
+| 2.135 | A `hook` variant of `via` (`{ hook, delivery }`) on the verified actor of run events and on `startedBy` and `cancelledBy`, withheld from older readers (`actorForReader`); `mcp` and `orrery` handler kinds | #1943 |
 | 2.136 | Internal `hooks.relay` for the native-hook relay, never offered to a client credential | #1949 |
 | 2.137-2.139 | Spare | |
 

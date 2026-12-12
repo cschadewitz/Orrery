@@ -45,6 +45,7 @@ import { dirname, join } from "node:path";
 import { z } from "zod";
 import {
   type HookHttpFailure,
+  type HookToolFailure,
   canonicalHookJson,
   HookEventNameSchema,
   isHookGateEvent,
@@ -140,6 +141,19 @@ export const HOOK_HTTP_RUNNER_FAILURES = [
   "response-invalid",
 ] as const satisfies readonly HookHttpFailure[];
 
+/**
+ * The tool handlers' failure codes (`HOOK_TOOL_FAILURES`, #1943: `mcp` and `orrery`) that neither
+ * the command nor the `http` runner already has.
+ */
+export const HOOK_TOOL_RUNNER_FAILURES = [
+  "template-field-missing",
+  "server-not-granted",
+  "tool-not-allowed",
+  "run-not-allowed",
+  "forbidden",
+  "tool-error",
+] as const satisfies readonly HookToolFailure[];
+
 /** Why an attempt failed. Fixed codes only: never an error's message. */
 export const HookFailureReasonSchema = z.enum([
   /**
@@ -162,6 +176,8 @@ export const HookFailureReasonSchema = z.enum([
   ...HOOK_RUNNER_FAILURES,
   /** The `http` runner's failure codes (`HookHttpFailure`, #1942) not already above. */
   ...HOOK_HTTP_RUNNER_FAILURES,
+  /** The tool handlers' failure codes (`HookToolFailure`, #1943) not already above. */
+  ...HOOK_TOOL_RUNNER_FAILURES,
 ]);
 export type HookFailureReason = z.infer<typeof HookFailureReasonSchema>;
 
