@@ -68,6 +68,7 @@ import {
   offeredOrreryMemoryTools,
   ORRERY_MEMORY_SERVER,
   type LocalMcpServer,
+  type LocalMcpStdioFallback,
   type McpRelay,
   type McpRelayCall,
   type McpRelayDispatch,
@@ -111,6 +112,9 @@ export interface OpenSessionSubagent {
   model?: string | undefined;
   background?: boolean | undefined;
 }
+
+/** How long a stdio stand-in has, once the agent took the session, to be listed as ready (#1855). */
+export const STDIO_FALLBACK_CONFIRM_MS = 5_000;
 
 export interface OpenSessionOptions {
   /**
@@ -219,11 +223,24 @@ export interface OpenSessionOptions {
    * agent `agent` accepts that offers MCP over ACP, while the configured MCP servers still go to
    * `session/new` with their commands as before. Used where `relayMcpServers` is not set: an agent
    * it does not accept, or without MCP over ACP, goes without them (`servedLocalMcpServers` says
-   * which it got), and that alone never refuses the session.
+   * which it got), and that alone never refuses the session. With `stdioFallback`, an accepted
+   * agent without MCP over ACP on a local host gets a server's `stdioFallback` in `session/new`
+   * instead, when it names one (#1855).
    */
   relayLocalOnly?: {
     readonly servers: readonly string[];
     readonly agent: (agentInfo: { name: string; version: string } | undefined) => boolean;
+    /**
+     * Offer the stdio stand-ins (#1855). Off unless set, and nothing in Orrery sets it yet: the
+     * stand-in is started by the agent from `session/new`, so the agent process (and anything it
+     * runs) sees its environment, including its session token. That token's reach is the one
+     * participant's peer tools, at the generation its session took, during that session's live
+     * turns, until the session ends; see `docs/peer-collaboration.md`. Held until that boundary
+     * is reviewed.
+     */
+    readonly stdioFallback?: boolean;
+    /** How long a stand-in has, after `session/new`, to be listed as ready (`STDIO_FALLBACK_CONFIRM_MS`). */
+    readonly stdioFallbackConfirmMs?: number;
   };
   /** How long a relayed MCP server has to finish starting (`MCP_RELAY_START_TIMEOUT_MS`). */
   mcpStartTimeoutMs?: number | undefined;
@@ -1326,6 +1343,8 @@ async function openPlanned(
   const mcpServers = fillMcpSecrets(secretPlan, secretValues);
   /** Orrery's own local servers the agent was actually given (#376), once `session/new` says. */
   let servedLocal: string[] = [];
+  /** The stdio stand-ins asked for (#1855), until each is ready and served, or released. */
+  const fallbacks: { name: string; fallback: LocalMcpStdioFallback }[] = [];
   // Only Orrery's own named servers over the relay, the configured ones in `session/new` (#376).
   const localOnly = !opts.relayMcpServers && opts.relayLocalOnly !== undefined;
   // A configured server keeps its name: Orrery's own server of that name is never served beside
@@ -1651,6 +1670,36 @@ async function openPlanned(
     const relayedLocal = relay !== undefined && localOnly && mcpOverAcp && opts.relayLocalOnly!.agent(agentInfo);
     if (relayed) servedLocal = localServers.map((server) => server.name);
     else if (relayedLocal) servedLocal = localServers.map((server) => server.name);
+    // An accepted agent without MCP over ACP gets the stdio stand-ins of Orrery's own servers that
+    // name one (#1855: `orrery mcp --toolset peers`), on a local host only (the stand-in reaches the
+    // daemon on loopback), and only where the caller opted in (`relayLocalOnly.stdioFallback`).
+    // Their environment can hold a session token, so every value is redacted from what Orrery
+    // records; the agent itself sees it (see `relayLocalOnly.stdioFallback`). A stand-in is said to
+    // be served only once ready, after `session/new`; one that is not is released.
+    const stdioLocal: acp.McpServer[] = [];
+    if (
+      localOnly &&
+      !mcpOverAcp &&
+      opts.relayLocalOnly!.stdioFallback === true &&
+      opts.host.spec.type === "local" &&
+      opts.relayLocalOnly!.agent(agentInfo)
+    )
+      for (const server of localServers) {
+        const fallback = await server.stdioFallback?.();
+        if (!fallback) continue;
+        fallbacks.push({ name: server.name, fallback });
+        const secrets = Object.values(fallback.env).filter((value) => value.length > 0);
+        if (secrets.length) {
+          values.push(...secrets);
+          opts.onSecretValues?.(secrets);
+        }
+        stdioLocal.push({
+          name: server.name,
+          command: fallback.command,
+          args: [...fallback.args],
+          env: Object.entries(fallback.env).map(([name, value]) => ({ name, value })),
+        });
+      }
     const newSession: acp.NewSessionRequest = {
       cwd: opts.cwd,
       mcpServers: relayed
@@ -1664,6 +1713,7 @@ async function openPlanned(
               env: Object.entries(literalEnv(m.env)).map(([name, value]) => ({ name, value })),
             })),
             ...(relayedLocal ? relay.declare(conn.agent) : []),
+            ...stdioLocal,
           ],
     };
     if (opts.additionalDirectories) newSession.additionalDirectories = opts.additionalDirectories;
@@ -1714,8 +1764,19 @@ async function openPlanned(
       acpSessionId = created.sessionId;
       configOptions = normalizeSessionConfig(created);
     }
+    // The agent took the session: a listing made with a stand-in's credential has come by now,
+    // or comes within the wait. That is readiness (something holding the credential reached
+    // Orrery), not proof the stand-in made it, nor isolation. Only a ready one is served; the
+    // others' credentials are revoked.
+    const confirmMs = opts.relayLocalOnly?.stdioFallbackConfirmMs ?? STDIO_FALLBACK_CONFIRM_MS;
+    for (const { name, fallback } of fallbacks.splice(0)) {
+      if ((await fallback.served?.(confirmMs)) === true) servedLocal.push(name);
+      else fallback.release?.();
+    }
     opts.onSessionContinuity?.(continuity);
   } catch (e) {
+    // Setup failed or was cancelled: no stand-in it asked for will be served.
+    for (const { fallback } of fallbacks.splice(0)) fallback.release?.();
     const failure =
       e instanceof OrreryError
         ? e
