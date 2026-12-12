@@ -93,6 +93,8 @@ export function refusal(error: { code: string; message: string }, act: "approve"
         return "This app's credential may not read the dashboard's state: that needs config.read.";
     }
   }
+  // The main process refused it before it reached any daemon: the row was drawn for another.
+  if (error.code === "CONNECTION_STALE") return error.message;
   if (error.code === "RATE_LIMITED") return "The daemon is answering too many dashboard calls. Try again shortly.";
   return `${error.code}: ${error.message}`;
 }

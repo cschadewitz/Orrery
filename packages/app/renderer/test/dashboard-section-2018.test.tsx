@@ -80,9 +80,12 @@ function show(options: {
   overrides?: Partial<Bridge>;
   capabilities?: readonly string[];
   sessions?: DashboardSessionsListResult;
+  authority?: number | null;
 }) {
   const fake = installBridge({
+    daemonTarget: true,
     connection: {
+      ...(options.authority === null ? {} : { authority: options.authority ?? 1 }),
       state: "live",
       since: AS_OF,
       orreryVersion: HELLO.orreryVersion,
@@ -94,21 +97,25 @@ function show(options: {
   const answers = [...(options.pending ?? [{ requests: [] }])];
   const calls = { status: 0, sessions: 0, pending: 0 };
   const sent: { method: string; params: unknown }[] = [];
+  const reads: unknown[] = [];
   const bridge: Bridge = {
-    status: () => {
+    status: (params) => {
       calls.status += 1;
+      reads.push(params.expected);
       return ok(options.status ?? SERVED);
     },
-    sessions: () => {
+    sessions: (params) => {
       calls.sessions += 1;
+      reads.push(params.expected);
       return ok(options.sessions ?? SESSIONS);
     },
     revokeSession: (params) => {
       sent.push({ method: "revoke", params });
       return ok({ id: params.id, revoked: true });
     },
-    pending: () => {
+    pending: (params) => {
       calls.pending += 1;
+      reads.push(params.expected);
       return ok(answers.length > 1 ? answers.shift()! : answers[0]!);
     },
     approve: (params) => {
@@ -148,8 +155,11 @@ function show(options: {
         params: { subscriptionId: "sub-1", at: AS_OF, ...params },
       }),
     );
-  return { calls, sent, said, push };
+  return { calls, sent, said, push, reads, fake };
 }
+
+/** The connection the fake target and grant describe: what every read and act must carry. */
+const DRAWN = { epoch: 1, grant: 1, workspaceId: "workspace", instanceId: "daemon" };
 
 const row = (code: string) => screen.getByRole("listitem", { name: `Sign-in request ${code}` });
 
@@ -212,7 +222,7 @@ describe("#2018 Settings › Dashboard", () => {
     await waitFor(() => expect(screen.getByText(/Approved K7QM-4XRT\. The browser signs in as/)).toBeTruthy());
     const params = sent[0]!.params as DashboardSignInApproveParams;
     expect(sent[0]!.method).toBe("approve");
-    expect(params).toMatchObject({ code: "K7QM-4XRT", preset: "viewer" });
+    expect(params).toMatchObject({ code: "K7QM-4XRT", preset: "viewer", expected: DRAWN });
     expect(Date.parse(params.expiresAt!) - before).toBeGreaterThanOrEqual(86_400_000 - 1_000);
     expect(Date.parse(params.expiresAt!) - before).toBeLessThanOrEqual(86_400_000 + 5_000);
     expect(said).toContain("Approved K7QM-4XRT. The browser is signing in.");
@@ -252,7 +262,7 @@ describe("#2018 Settings › Dashboard", () => {
     deny.focus();
     fireEvent.click(deny);
     await waitFor(() => expect(screen.queryByRole("listitem", { name: "Sign-in request K7QM-4XRT" })).toBeNull());
-    expect(sent).toEqual([{ method: "deny", params: { code: "K7QM-4XRT" } }]);
+    expect(sent).toEqual([{ method: "deny", params: { code: "K7QM-4XRT", expected: DRAWN } }]);
     expect(said).toContain("Denied K7QM-4XRT. That browser is not signed in.");
     expect(screen.getByText("Denied K7QM-4XRT.")).toBeTruthy();
     expect(row("ABCD-EFGH").contains(document.activeElement)).toBe(true);
@@ -278,7 +288,9 @@ describe("#2018 Settings › Dashboard", () => {
   it("signs a browser session out", async () => {
     const { sent, said } = show({});
     fireEvent.click(await waitFor(() => screen.getByRole("button", { name: "Sign out browser-main-abcdefgh" })));
-    await waitFor(() => expect(sent).toEqual([{ method: "revoke", params: { id: "ds_AAAAAAAAAAAAAAAA" } }]));
+    await waitFor(() =>
+      expect(sent).toEqual([{ method: "revoke", params: { id: "ds_AAAAAAAAAAAAAAAA", expected: DRAWN } }]),
+    );
     await waitFor(() => expect(said).toContain("The browser session was ended."));
   });
 
@@ -363,5 +375,34 @@ describe("#2018 Settings › Dashboard", () => {
     fireEvent.click(deny);
     await waitFor(() => expect(screen.getByText(/No browser is waiting/)).toBeTruthy());
     expect(document.activeElement).toBe(screen.getByRole("group", { name: "Browsers waiting to sign in" }));
+  });
+
+  it("names the connection it was drawn for on every read, and reads again under a new grant", async () => {
+    const { reads, calls, fake } = show({});
+    await waitFor(() => expect(calls).toEqual({ status: 1, sessions: 1, pending: 1 }));
+    expect(reads).toEqual([DRAWN, DRAWN, DRAWN]);
+    act(() => fake.connect({ ...fake.connection, authority: 2 }));
+    await waitFor(() => expect(calls.status).toBe(2));
+    await waitFor(() => expect(reads.slice(3)).toEqual([2, 2, 2].map((grant) => ({ ...DRAWN, grant }))));
+  });
+
+  it("says plainly when the main process refused an act drawn for another daemon or grant", async () => {
+    const { said } = show({
+      pending: [{ requests: [request("K7QM-4XRT")] }],
+      approve: () =>
+        refused("CONNECTION_STALE", "This daemon or your access changed since this was shown. Refresh and try again."),
+    });
+    fireEvent.click(await waitFor(() => within(row("K7QM-4XRT")).getByRole("button", { name: "Approve K7QM-4XRT" })));
+    await waitFor(() =>
+      expect(within(row("K7QM-4XRT")).getByText(/your access changed since this was shown/)).toBeTruthy(),
+    );
+    expect(document.body.textContent).not.toMatch(/CONNECTION_STALE/);
+    expect(said.some((sentence) => sentence.startsWith("This daemon or your access changed"))).toBe(true);
+  });
+
+  it("reads and sends nothing while the app has no grant on this daemon", async () => {
+    const { calls } = show({ authority: null, pending: [{ requests: [request("K7QM-4XRT")] }] });
+    await waitFor(() => expect(screen.getAllByText(/no current access to this daemon/).length).toBeGreaterThan(0));
+    expect(calls).toEqual({ status: 0, sessions: 0, pending: 0 });
   });
 });

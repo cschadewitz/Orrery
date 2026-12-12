@@ -49,33 +49,37 @@ it("sends each dashboard method on its own channel, with the params unchanged", 
   const dashboard = bridge.dashboard!;
   invoke.mockResolvedValue({ ok: true, result: {} });
   const last = () => invoke.mock.calls.at(-1)?.slice(0, 2);
-  await dashboard.status();
-  expect(last()).toEqual(["orrery:dashboard.status", {}]);
-  await dashboard.sessions();
-  expect(last()).toEqual(["orrery:dashboard.sessions.list", {}]);
-  await dashboard.revokeSession({ id: "ds_AAAAAAAAAAAAAAAA" });
-  expect(last()).toEqual(["orrery:dashboard.sessions.revoke", { id: "ds_AAAAAAAAAAAAAAAA" }]);
-  await dashboard.pending();
-  expect(last()).toEqual(["orrery:dashboard.signin.pending", {}]);
-  await dashboard.approve({ code: "K7QM-4XRT", preset: "viewer" });
-  expect(last()).toEqual(["orrery:dashboard.signin.approve", { code: "K7QM-4XRT", preset: "viewer" }]);
-  await dashboard.deny({ code: "K7QM-4XRT" });
-  expect(last()).toEqual(["orrery:dashboard.signin.deny", { code: "K7QM-4XRT" }]);
+  const expected = { epoch: 3, grant: 7 };
+  await dashboard.status({ expected });
+  expect(last()).toEqual(["orrery:dashboard.status", { expected }]);
+  await dashboard.sessions({ expected });
+  expect(last()).toEqual(["orrery:dashboard.sessions.list", { expected }]);
+  await dashboard.revokeSession({ id: "ds_AAAAAAAAAAAAAAAA", expected });
+  expect(last()).toEqual(["orrery:dashboard.sessions.revoke", { id: "ds_AAAAAAAAAAAAAAAA", expected }]);
+  await dashboard.pending({ expected });
+  expect(last()).toEqual(["orrery:dashboard.signin.pending", { expected }]);
+  await dashboard.approve({ code: "K7QM-4XRT", preset: "viewer", expected });
+  expect(last()).toEqual(["orrery:dashboard.signin.approve", { code: "K7QM-4XRT", preset: "viewer", expected }]);
+  await dashboard.deny({ code: "K7QM-4XRT", expected });
+  expect(last()).toEqual(["orrery:dashboard.signin.deny", { code: "K7QM-4XRT", expected }]);
 });
 
-it("is handled by the main process through the focused daemon's client", () => {
+it("is handled by the main process through the bound dashboard handlers", () => {
   const main = readFileSync(new URL("../src/main/index.ts", import.meta.url), "utf8");
-  for (const [channel, method] of [
-    ["dashboard.status", "dashboardStatus"],
-    ["dashboard.sessions.list", "dashboardSessionsList"],
-    ["dashboard.sessions.revoke", "dashboardSessionsRevoke"],
-    ["dashboard.signin.pending", "dashboardSignInPending"],
-    ["dashboard.signin.approve", "dashboardSignInApprove"],
-    ["dashboard.signin.deny", "dashboardSignInDeny"],
-  ])
+  expect(main).toMatch(/const dashboardBound = dashboardBindingHandlers\(actionsBinding, client\);/);
+  for (const [channel, handler] of [
+    ["dashboard.status", "status"],
+    ["dashboard.sessions.list", "sessions"],
+    ["dashboard.sessions.revoke", "revokeSession"],
+    ["dashboard.signin.pending", "pending"],
+    ["dashboard.signin.approve", "approve"],
+    ["dashboard.signin.deny", "deny"],
+  ] as const)
     expect(main).toMatch(
-      new RegExp(`handle\\("orrery:${channel.replace(/\./g, "\\.")}",[^;]*client\\(\\)\\.${method}\\(`),
+      new RegExp(`handle\\("orrery:${channel.replace(/\./g, "\\.")}",[^;]*dashboardBound\\.${handler}\\(params\\)`),
     );
+  // No dashboard channel reaches the focused client directly.
+  expect(main).not.toMatch(/client\(\)\.dashboard/);
 });
 
 it("sends the params as given and refuses an answer the schema does not accept", async () => {

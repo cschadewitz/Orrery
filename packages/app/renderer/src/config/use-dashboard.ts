@@ -4,9 +4,12 @@
  * subscription or grant, when the person asks, and when the daemon pushes
  * `dashboard.signin.changed` (protocol 2.106). Never on a timer: lists do not poll.
  *
- * Bound to the grant and subscription it read under, like the memory review: what one read is
- * hidden in the same render the next one starts, and an act that answers afterwards is dropped
- * rather than said under the new one.
+ * Bound to the daemon, grant and subscription it read under, like the memory review: what one
+ * read is hidden in the same render the next one starts, and an act that answers afterwards is
+ * dropped rather than said under the new one. That cannot recall a write already sent, so every
+ * read and act also carries `expected`, the connection this row is drawn for (target epoch, grant,
+ * daemon identity, as the coordinator's cards do), and the main process refuses it before it
+ * picks a daemon unless that is the connection of the moment (`main/dashboard-binding.ts`).
  */
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
@@ -19,6 +22,8 @@ import {
 } from "@orrery/protocol";
 import { useAnnounce } from "../a11y/announce-context.js";
 import { useAuthority, useConnection, useSubscriptionGeneration } from "../chrome/use-connection.js";
+import { expectedActionsBinding } from "../coordinator/actions-model.js";
+import { useTarget } from "../coordinator/use-coordinator.js";
 import { useNotifications } from "../notifications-context.js";
 import {
   approveParams,
@@ -56,6 +61,11 @@ export interface Dashboard {
 const OFF = { phase: "off" } as const;
 const LOADING = { phase: "loading" } as const;
 const NONE: ReadonlySet<string> = new Set();
+/** No grant on this daemon (an authentication refusal not yet answered): nothing is read or sent. */
+const NO_GRANT = {
+  phase: "error",
+  message: "This app has no current access to this daemon. It reads the dashboard again once it reconnects.",
+} as const;
 
 export const signInKey = (code: string): string => `signin:${normalizeSignInCode(code) ?? code}`;
 export const sessionKey = (id: string): string => `session:${id}`;
@@ -68,10 +78,23 @@ export function useDashboard(): Dashboard {
   const authority = useAuthority();
   const stream = useNotifications();
   const announce = useAnnounce();
+  const { epoch, identity } = useTarget();
+  const workspaceId = identity?.workspaceId;
+  const instanceId = identity?.instanceId;
+  /** The connection this row is drawn for; none while the app has no grant to bind to. */
+  const expected = useMemo(
+    () =>
+      expectedActionsBinding(
+        epoch,
+        authority,
+        workspaceId !== undefined && instanceId !== undefined ? { workspaceId, instanceId } : undefined,
+      ),
+    [epoch, authority, workspaceId, instanceId],
+  );
   const bridge = window.orrery.dashboard;
   const support = useMemo(() => dashboardSupport(connection.methods), [connection.methods]);
   const shown = support.status && bridge !== undefined;
-  const scope = `${authority ?? "refused"}#${generation}`;
+  const scope = `${epoch}/${workspaceId ?? "-"}/${instanceId ?? "-"}/${authority ?? "refused"}#${generation}`;
   const current = useRef(scope);
   current.current = scope;
 
@@ -88,7 +111,7 @@ export function useDashboard(): Dashboard {
   const reload = useCallback(() => setAttempt((n) => n + 1), []);
 
   useEffect(() => {
-    if (!shown) return;
+    if (!shown || expected === undefined) return;
     let live = true;
     const read = <T>(key: "status" | "sessions" | "pending", offered: boolean, call: () => Promise<Answer<T>>) => {
       if (!offered) return;
@@ -100,13 +123,13 @@ export function useDashboard(): Dashboard {
         setReads((was) => ({ ...(was.scope === scope ? was : { scope }), [key]: next }));
       });
     };
-    read("status", true, bridge.status);
-    read("sessions", support.sessions, bridge.sessions);
-    read("pending", support.pending, bridge.pending);
+    read("status", true, () => bridge.status({ expected }));
+    read("sessions", support.sessions, () => bridge.sessions({ expected }));
+    read("pending", support.pending, () => bridge.pending({ expected }));
     return () => {
       live = false;
     };
-  }, [shown, bridge, scope, attempt, support.sessions, support.pending]);
+  }, [shown, bridge, scope, expected, attempt, support.sessions, support.pending]);
 
   // The daemon says the waiting list moved (2.106). An approval also opens a session, so the
   // whole row is read again; nothing in the frame is shown.
@@ -146,7 +169,7 @@ export function useDashboard(): Dashboard {
 
   const read = reads.scope === scope ? reads : { scope };
   const pick = <T>(offered: boolean, value: Read<T> | undefined): Read<T> =>
-    !shown || !offered ? OFF : (value ?? LOADING);
+    !shown || !offered ? OFF : expected === undefined ? NO_GRANT : (value ?? LOADING);
   const status = pick(true, read.status);
   const sessions = pick(support.sessions, read.sessions);
   const pending = pick(support.pending, read.pending);
@@ -163,12 +186,12 @@ export function useDashboard(): Dashboard {
       report,
       reload,
       approve: (code, preset, expiry) => {
-        if (!bridge) return;
+        if (!bridge || !expected) return;
         const shownCode = formatSignInCode(normalizeSignInCode(code) ?? code);
         const key = signInKey(code);
         act(
           key,
-          () => bridge.approve(approveParams(code, preset, expiry, Date.now())),
+          () => bridge.approve({ ...approveParams(code, preset, expiry, Date.now()), expected }),
           (result) =>
             result.approved
               ? {
@@ -187,12 +210,12 @@ export function useDashboard(): Dashboard {
         );
       },
       deny: (code) => {
-        if (!bridge) return;
+        if (!bridge || !expected) return;
         const shownCode = formatSignInCode(normalizeSignInCode(code) ?? code);
         const key = signInKey(code);
         act(
           key,
-          () => bridge.deny({ code }),
+          () => bridge.deny({ code, expected }),
           (result) =>
             result.denied
               ? {
@@ -211,11 +234,11 @@ export function useDashboard(): Dashboard {
         );
       },
       revoke: (id) => {
-        if (!bridge) return;
+        if (!bridge || !expected) return;
         const key = sessionKey(id);
         act(
           key,
-          () => bridge.revokeSession({ id }),
+          () => bridge.revokeSession({ id, expected }),
           (result) =>
             result.revoked
               ? { key, failed: false, message: "Signed out.", said: "The browser session was ended." }
@@ -229,6 +252,6 @@ export function useDashboard(): Dashboard {
         );
       },
     }),
-    [support, status, sessions, pending, busy, report, reload, bridge, act],
+    [support, status, sessions, pending, busy, report, reload, bridge, expected, act],
   );
 }

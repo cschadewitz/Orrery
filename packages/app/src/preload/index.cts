@@ -549,12 +549,13 @@ const bridge: OrreryBridge = {
       : {}),
   },
   // The daemon dashboard's owner methods (#2017, #2018): offered by the renderer only while
-  // `hello.methods` lists each; the daemon decides who may.
+  // `hello.methods` lists each; the daemon decides who may. Each carries `expected`, the
+  // connection its row was drawn for; the main process refuses it unless that is current.
   dashboard: {
-    status: () => call("orrery:dashboard.status", {}),
-    sessions: () => call("orrery:dashboard.sessions.list", {}),
+    status: (params) => call("orrery:dashboard.status", params),
+    sessions: (params) => call("orrery:dashboard.sessions.list", params),
     revokeSession: (params) => call("orrery:dashboard.sessions.revoke", params),
-    pending: () => call("orrery:dashboard.signin.pending", {}),
+    pending: (params) => call("orrery:dashboard.signin.pending", params),
     approve: (params) => call("orrery:dashboard.signin.approve", params),
     deny: (params) => call("orrery:dashboard.signin.deny", params),
   },
