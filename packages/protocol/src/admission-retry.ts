@@ -1,6 +1,6 @@
 /** Additive receipt schemas. Registration/capabilities require production wiring. */
 import { z } from "zod";
-import { RunOriginSchema, SubmissionCommandSchema } from "@orrery/core/schemas";
+import { RunCoordinatorStatementSchema, RunOriginSchema, SubmissionCommandSchema } from "@orrery/core/schemas";
 import { RunsStartParamsSchema } from "./control.js";
 import type { DirectAdmissionResult, RetryResult, RetryOptions } from "../../core/src/model/admission-retry.js";
 export const RetryKeySchema = z.string().refine((key) => {
@@ -8,7 +8,7 @@ export const RetryKeySchema = z.string().refine((key) => {
   return bytes >= 1 && bytes <= 128;
 }, "Retry key must contain 1–128 UTF-8 bytes");
 export const RetryOptionsSchema = z.strictObject({ idempotencyKey: RetryKeySchema.optional() });
-export const RetryRequestsSubmitParamsSchema = SubmissionCommandSchema.extend({
+export const RetryRequestsSubmitParamsSchema = SubmissionCommandSchema.omit({ coordinator: true }).extend({
   idempotencyKey: RetryKeySchema.optional(),
 });
 export const AdmissionExpectedScopeSchema = z.strictObject({
@@ -17,6 +17,11 @@ export const AdmissionExpectedScopeSchema = z.strictObject({
 });
 /** Protocol 2.6 (#883): the parent workspace, run and step a delegated run is started for. */
 export const RunOriginParamsSchema = RunOriginSchema;
+/**
+ * Protocol 2.87 (#1893): the coordinator workspace, thread and action a caller states a run is
+ * admitted through. The caller never states its `attribution`: the daemon records that.
+ */
+export const RunCoordinatorParamsSchema = RunCoordinatorStatementSchema;
 const SensitiveVarNameSchema = z.string().min(1).max(128);
 export const RunsAdmitParamsSchema = RunsStartParamsSchema.extend({
   expectedScope: AdmissionExpectedScopeSchema.optional(),
@@ -24,10 +29,29 @@ export const RunsAdmitParamsSchema = RunsStartParamsSchema.extend({
   /** Recorded on the run (not in the audit log); the admitting principal's statement, not authority. */
   origin: RunOriginParamsSchema.optional(),
   /**
+   * Protocol 2.87 (#1893, incubating flag `coordinator`): the coordinator workspace, thread and
+   * action this admission comes through, recorded on the run. Listed in `hello.admitFields` as
+   * `coordinator`; a caller sends it only to a daemon that lists it. A caller's statement, never
+   * authority: it grants and widens nothing. The daemon's own coordinator path must state exactly the
+   * thread and action it executes for and is recorded `verified`; any other caller's statement is
+   * recorded `caller-reported`, and may not name this daemon's workspace.
+   */
+  coordinator: RunCoordinatorParamsSchema.optional(),
+  /**
    * Protocol 2.7 (#883): a named git ref (a fully qualified branch or tag) the run works from. The
    * daemon's workspace checks it before admitting and fetches it into the run's own checkout.
    */
   gitRef: z.string().min(1).max(200).optional(),
+  /**
+   * Protocol 2.78 (#1852): the object `gitRef` must name, a full lowercase hex object id (for an
+   * annotated tag, the tag object). The admission ends with the final refusal `GIT_REF_MOVED`
+   * unless the ref names exactly this object when the daemon checks it, even if it moves back
+   * later. Only with `gitRef`. Listed in `hello.admitFields` as `expectedGitRefObject`.
+   */
+  expectedGitRefObject: z
+    .string()
+    .regex(/^[a-f0-9]{40,64}$/)
+    .optional(),
   /**
    * Protocol 2.11 (#363): launch vars to protect as if the workflow declared them `sensitive`:
    * kept in the encrypted execution store and redacted from run views, notifications and logs.

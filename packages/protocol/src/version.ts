@@ -484,6 +484,202 @@ export type ProtocolVersion = z.infer<typeof ProtocolVersionSchema>;
  * store an operator compacted ever sends it, so a 2.76 peer sees it only from such a store.
  */
 /**
+ * 2.78 (#1852, the first of the 2.78-2.82 block reserved for feedback triggers, landing after 2.83
+ * was numbered) adds the optional `runs.admit` field `expectedGitRefObject`, listed in
+ * `hello.admitFields`: the object a named `gitRef` must name, or the admission ends with the
+ * final refusal `GIT_REF_MOVED` it already sends for a ref that moved before creation. An
+ * addition by this file's rule. A daemon without it (2.77, or a 2.83 from before it landed)
+ * refuses the field (the params are strict) rather than admitting without the check, so a client
+ * asks `admitFields`, never the minor, before sending it. Nothing sent before is sent differently.
+ */
+/**
+ * 2.79 (#1852, the second of the 2.78-2.82 block reserved for feedback triggers, landing after
+ * 2.83 was numbered) adds the feedback-trigger reads, behind the incubating flag
+ * `feedback-triggers`: `triggers.list` and `triggers.get` under the new permission
+ * `triggers.read`, and the `triggers.changed` notification. A second new permission,
+ * `triggers.manage`, is minted for the trigger mutations that follow; nothing answers under it
+ * yet. Both are stored in a credential's separate `triggerPermissions`, as `memoryPermissions`
+ * are, so a release from before them reads the file and grants neither. The methods are listed
+ * in `hello.methods` only with the flag on and the trigger stores wired, so an older client (2.78,
+ * or a 2.83 from before this landed) sees nothing new and drops `triggers.changed` as a method it
+ * does not know, and a client finds them by `hello.methods`, never by the minor.
+ */
+/**
+ * 2.80 (#1852, the third of the 2.78-2.82 block reserved for feedback triggers, landing after 2.83
+ * was numbered) adds the intake journal's reads, behind `feedback-triggers` like 2.79's:
+ * `intake.list` (one binding's observations, paged by `observationSeq`, envelopes only) and
+ * `intake.get` (one observation; its feedback text only with `payload: true` and `artifacts.read`
+ * as well), both under `triggers.read`. Listed in `hello.methods` only with the flag on and the
+ * journal wired; a client finds them there, never by the minor.
+ */
+/**
+ * 2.81 (#1852, the fourth of the 2.78-2.82 block reserved for feedback triggers, landing after
+ * 2.83 was numbered) adds `triggers.setEnabled` under `triggers.manage`, behind
+ * `feedback-triggers`: pause a binding (optionally cancelling the runs its lanes held when it was
+ * paused) or resume it, at the binding revision the caller read; absent on `--read-only`; a client
+ * finds it in `hello.methods`, never by the minor.
+ * And the optional `trigger` on `RunSummaryView` (binding, repository, pull request and batch ids)
+ * for a run a trigger admitted, sent only with the flag on: an older client strips it.
+ */
+/**
+ * 2.83 (#1880, the coordinator agent's first minor; tracking #1875) adds the coordinator's thread
+ * methods: `coordinator.threads.list`, `coordinator.threads.get` and `coordinator.tools.list`
+ * (reads), and `coordinator.threads.open`, `coordinator.threads.close`, `coordinator.send`,
+ * `coordinator.cancelTurn`, `coordinator.stop` and `coordinator.tools.call`, all under the new
+ * `coordinator.use` grant; and the `coordinator.changed` and `coordinator.update` notifications.
+ * All behind the incubating flag `coordinator`: with it off a daemon lists none of them and answers
+ * them as unknown methods, so an older client sees nothing new, and a client offers the coordinator
+ * only to a daemon whose `hello.methods` lists them. An older client drops the two notifications as
+ * methods it does not know. 2.78-2.82 were reserved for another workstream (feedback triggers)
+ * and land after it (2.78-2.81 above; 2.82 still reserved), so a daemon at 2.83 does not by that
+ * alone have them.
+ */
+/**
+ * 2.84 (#1882, the coordinator workstream #1875) adds the operator reads a coordinator needs,
+ * all behind the incubating `coordinator` flag: an optional `status` filter on the `operator.page` runs collection; the
+ * inputs collection without `runId`, across every run the caller can see; the collections
+ * `agents`, `plans`, `planItems` and `schedule` with their `planId` and `itemId` filters; and
+ * optional fields on `OperatorRow` for their rows. With the flag off a daemon refuses all of it,
+ * as a 2.83 daemon does, and lists none of the collections in discovery. No method is added:
+ * the new operator tools (`list_daemons`, `get_workflow_draft`, `get_dry_run_report`) call
+ * methods that exist. A 2.83 client strips the row fields and never sends the filters.
+ */
+/**
+ * 2.85 (#1885, the coordinator workstream #1875) adds the action gate, behind the incubating
+ * `coordinator` flag: `coordinator.actions.list` (a read) and `coordinator.actions.decide` (absent on
+ * `--read-only`), both under `coordinator.use`, deciding also needing the permission of the method
+ * the action calls. A coordinator tool that changes anything now answers `waiting` with an
+ * `actionId`. The optional `via: { coordinator, action }` on the verified actor of run events and on
+ * `RunSummaryView.startedBy` and `cancelledBy` names the thread and action a call was made for; an
+ * older client strips it. The optional `idempotencyKey` on an action view, likewise. With the flag
+ * off a daemon lists neither method and answers them as unknown methods; a client finds them in
+ * `hello.methods`, never by the minor.
+ */
+/**
+ * 2.86 (#1887, the coordinator workstream #1875) adds the operator's live session methods, behind
+ * the incubating `coordinator` flag and absent on `--read-only`: `operator.liveSession` (a read,
+ * with `absent` saying why a step has no session here) and `operator.controlSession` (a message as
+ * a `steer`, or a `model`, `effort` or `stop-task` setting; never `permission-mode` or the MCP
+ * kinds), over `runs.liveSession` and `runs.controlSession`; an optional `delivery` on the
+ * `runs.controlSession` result for a steer (`steered`, `next-prompt`, `not-deliverable` or
+ * `unknown`); and an optional `route` on `agent.session.controlled`. Additions by this file's rule:
+ * an older client never calls the methods, strips `delivery` and `route`, and finds the methods in
+ * `hello.methods`, never by the minor. 2.85 is the action gate (#1885).
+ */
+/**
+ * 2.87 (#1893, the coordinator workstream #1875) adds the coordinator's run tools and the
+ * coordinator admit field, behind the incubating `coordinator` flag. `start_workflow`,
+ * `submit_request`, `cancel_run`, `continue_run`, the reconcile tools and the new coordinator-only
+ * `resume_run` (over `runs.resume`, which exists) reach the daemon only as approved actions, made as
+ * the approver. A run admitted through the coordinator records `coordinator: { workspaceId, threadId,
+ * actionId, attribution }` on `run.created` and on `RunSummaryView.coordinator`. The daemon derives
+ * it (`verified`) from its own coordinator's guard-bound `via`; the public `operator.admitRun` and
+ * `operator.submitRequest` commands, and the MCP tools over them, take no such field. `runs.admit`
+ * takes an optional caller statement `coordinator: { workspaceId, threadId, actionId }`: a daemon that
+ * takes it lists `coordinator` in `hello.admitFields` (only with the flag on), and a caller sends it
+ * only to a daemon that lists it, never by the minor; with the flag off a daemon refuses it. It is a
+ * record, never authority: under `via` it must match the thread and action executed for, no other
+ * caller may name this daemon's workspace in it, and any other caller's statement is recorded
+ * `caller-reported`. A caller never sends the `attribution`. An older client strips the view
+ * field. 2.86 is the operator's live session methods (#1887).
+ */
+/**
+ * 2.88 (#1894, the coordinator workstream #1875) adds mandates, behind the incubating `coordinator`
+ * flag: `coordinator.mandates.list` (a read) and `coordinator.mandates.revoke` (absent on
+ * `--read-only`), both under `coordinator.use`; the coordinator-only `request_mandate` tool, always
+ * an ordinary action card (`kind: "mandate"` on the action view), whose approval may carry `narrow`
+ * (`not-narrower` when it would widen); the optional `mandates` on a thread summary (the active
+ * ones, with what is left); the optional `mandateId` on a tool call's answer; and the optional
+ * `mandate` on `via` (verified actor, run views, audit), naming the mandate that decided an action.
+ * A mandate is the approver's bounded standing approval: named tools and exact targets, a most
+ * actions and an expiry within `coordinator.mandates`. Each covered call is checked again at
+ * execution against the approver's credential as it stands and the mandate as it stands, and
+ * anything uncovered, expired, used up, revoked or no longer authorised is an ordinary card. It never
+ * covers publishing, an answer (a permission ask least of all), a revision, a continuation, a draft
+ * or a linked daemon. Additions by this file's rule: an older client never calls the methods and
+ * strips the fields, and finds the methods in `hello.methods`, never by the minor. 2.87 is the run
+ * tools and admit field (#1893); 2.89 (linked daemons, #1898) and 2.90 (app relay) land in other PRs.
+ */
+/**
+ * 2.92 to 2.99 are the daemon dashboard's block (#2002), behind the incubating `daemon-dashboard`
+ * flag. It was numbered 2.150 to 2.158 on the held `feature/daemon-dashboard` branch and
+ * renumbered when the branch landed on main (#2020): above the coordinator's block 2.83-2.90
+ * (docs/adr/0014-coordinator-agent.md; 2.88 had landed, 2.89 and 2.90 were still reserved) and
+ * the coordinator's watches minor 2.91 (assigned, not yet landed),
+ * contiguous, and in the order its minors were recorded there: 2.150-2.154 became 2.92-2.96, 2.158 became 2.97, 2.155 and 2.156
+ * (recorded after 2.158) became 2.98 and 2.99. No released daemon or app spoke the branch's
+ * numbers, and the minor it held for a later write mode (2.157) was never used, so none is kept.
+ * With the flag off, a 2.99 daemon sends and answers what a 2.88 daemon does, but for the version
+ * it states. As with 2.78-2.82 below 2.83, the coordinator's 2.89, 2.90 and 2.91 may land after this
+ * block, so a daemon at 2.92 or above does not by that alone have them: a client asks
+ * `hello.methods`.
+ *
+ * 2.92 (#2004) adds the dashboard's read contract (dashboard.ts) and its first two methods,
+ * `dashboard.session` and `dashboard.overview`. A daemon answers them, and lists them in
+ * `hello.methods`, only with the incubating `daemon-dashboard` flag on; with it off nothing on the
+ * wire changes. Additions by this file's rule: a client that does not know the methods never calls
+ * them, and a client gates on `hello.methods`, not on the minor.
+ *
+ * 2.93 (#2005) adds the dashboard's row reads: `dashboard.runs`, `dashboard.run`,
+ * `dashboard.attention` and `dashboard.agents`, with their packets in dashboard.ts, and the
+ * `RATE_LIMITED` refusal every `dashboard.*` method gives a caller past 120 reads a minute. On
+ * the same terms as 2.92: answered and listed only with the `daemon-dashboard` flag on, and
+ * additions a client that does not know them never meets. A client reads `hello.methods` for each.
+ *
+ * 2.94 (#2007) adds `dashboard.watch` and the `dashboard.invalidated` notification, which joins
+ * `NOTIFICATION_METHODS`. A watching caller is told which collection to reread and nothing of
+ * what it holds. On the same terms again: `dashboard.watch` is answered and listed only with the
+ * `daemon-dashboard` flag on, and with it off no daemon sends the notification. An earlier
+ * client's `parseNotification` drops it as a method it does not know, and no `subscribe` produces
+ * it, so a client that never calls `dashboard.watch` never receives one.
+ *
+ * 2.95 (#2011) adds enrollment purposes to the remotes methods (remotes.ts): an optional
+ * `purpose` (`delegation`, the default, or `dashboard`) and `expiresAt` on `remotes.enroll`, and
+ * an optional `purposes` record on each `remotes.list` row with the enrollment state of every
+ * purpose but delegation (credential id and expiry, never a token). No method is added.
+ * `remotes.enroll` params are strict, so a daemon before 2.95 refuses a request that names a
+ * purpose instead of enrolling it for delegation; a caller reads the minor (or a row's
+ * `purposes`) before it sends one. Rows are strict too, so a client from before 2.95 could not
+ * parse one that carries `purposes`: a daemon sends the key only with the incubating
+ * `daemon-dashboard` flag on, and with it off every row is what it was at 2.94. That has to be
+ * settled again before the flag is promoted. The same minor adds the workspace proof,
+ * `POST /link/proof` (remotes.ts): an uncredentialed request a daemon answers with a keyed value
+ * only the holder of one of its credentials can check, so that holder sends the credential only
+ * to the workspace that issued it. Not a method, answered only with the flag on, and not found
+ * on a daemon before 2.95 or with the flag off, which a hub treats as a member it cannot read.
+ * The coordinator's enrollment (#1897) is the CLI's alone and is not one of these purposes.
+ *
+ * 2.96 (#2012) adds `dashboard.fleet` and its `fleet` packet (dashboard.ts, packet schema minor
+ * 2): what a hub last read of each daemon it reads (`dashboard.members` in its configuration),
+ * with how fresh that is and, when it is not, a fixed word saying why. Answered and listed in
+ * `hello.methods` only by a daemon with the `daemon-dashboard` flag on that reads members, so a
+ * standalone daemon, or any daemon with the flag off, lists nothing new; an earlier client never
+ * calls it. The `daemon` parameter on the row reads and the `fleet` invalidation came in 2.97.
+ *
+ * 2.97 (#2012) finishes the hub's reads. `dashboard.runs`, `dashboard.run`, `dashboard.attention`
+ * and `dashboard.agents` take an optional `daemon`: on a hub, the id of a member it reads, which
+ * makes the hub ask that member for that one method, by its fixed name, and answer with the
+ * member's own data under the caller's grants on the hub and a `member` beside it (packet schema
+ * minor 3). The params are strict, so a daemon before 2.97 refuses a read that names `daemon`
+ * instead of answering about itself; a client reads the minor before it sends one. A hub also
+ * names `fleet` in `dashboard.watch`'s collections and sends `dashboard.invalidated` for it, with
+ * `daemon`, when what that watcher sees of a member changes. Additions, dark behind the
+ * `daemon-dashboard` flag like the rest of the block; no method is added.
+ *
+ * 2.98 (#2017) adds the owner's dashboard methods (dashboard-sessions.ts): `dashboard.status` and
+ * `dashboard.sessions.list` under `config.read`, and `dashboard.sessions.revoke` under
+ * `config.write` (absent on `--read-only`). A browser session cannot call them. Additions, dark
+ * behind the `daemon-dashboard` flag like the rest of the block; a client gates on
+ * `hello.methods`, as this block always asked, and never on the minor.
+ *
+ * 2.99 (#2018) adds approve-in-app sign-in (dashboard-signin.ts): `dashboard.signin.pending`
+ * under `config.read`, `dashboard.signin.deny` under `config.write`, and `dashboard.signin.approve`
+ * under `permissions.grant` and `config.write`, audited, with the browser's
+ * `POST /dashboard/api/signin` and `POST /dashboard/api/signin/wait` routes. All of it only on a
+ * daemon that writes (none on `--read-only`), and none of it a browser session's. Additions, dark
+ * behind the `daemon-dashboard` flag; a client gates on `hello.methods`, never on the minor.
+ */
+/**
  * 2.100 (#377, held branch `feature/peer-collaboration`, which numbers its changes from the
  * reserved block 2.100-2.105 so they never collide with main's; they move above main's when the
  * branch lands; incubating flag `peer-collaboration`) adds peer collaboration's operator reads:

@@ -7,7 +7,10 @@ export const REQUESTS_SUBMIT_METHOD = "requests.submit";
 export const REQUESTS_RECONCILE_METHOD = "requests.reconcile";
 export const REQUESTS_ADMISSION_METHOD = "requests.admission";
 export const REQUESTS_ADMISSIONS_METHOD = "requests.admissions";
-export const RequestsSubmitParamsSchema = SubmissionCommandSchema.extend({ idempotencyKey: z.string().optional() });
+/** `coordinator` (#1893) is the operator Request command's alone: `requests.submit` never takes it. */
+export const RequestsSubmitParamsSchema = SubmissionCommandSchema.omit({ coordinator: true }).extend({
+  idempotencyKey: z.string().optional(),
+});
 export const RequestsAdmissionParamsSchema = z.strictObject({ admissionId: z.string().min(1) });
 export const RequestsAdmissionsParamsSchema = z.strictObject({});
 export type RequestsSubmitParams = z.infer<typeof RequestsSubmitParamsSchema>;

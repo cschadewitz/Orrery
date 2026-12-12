@@ -317,8 +317,8 @@ export class ClaudeSdkSparePool {
 
   /**
    * Close every spare and start no more. Settles once the starts still running have ended and
-   * every spare's process has exited (each is killed with its group if it has not within 5 s),
-   * or after `CLOSE_WAIT_MS` at most.
+   * every spare's process has exited (each is killed with its group if it has not within 5 s,
+   * and its group killed once it has), or after `CLOSE_WAIT_MS` at most.
    */
   async close(): Promise<void> {
     this.closed = true;
@@ -355,9 +355,11 @@ export class ClaudeSdkSparePool {
   private async start(h: ClaudeSdkHostLevel, key: string, state: KeyState, logger: Logger): Promise<void> {
     const proc = ownedClaudeProcess({ agentId: h.agentId, executable: h.executable });
     this.unclaimed.add(proc);
-    void proc.exited.then(() => this.unclaimed.delete(proc));
-    // Exited means its group goes too.
-    void proc.exited.then(() => proc.killGroup("SIGKILL"));
+    void proc.exited.then(() => {
+      // A spare no session took ran nothing anyone asked for: its group goes with it. A taken
+      // one is the session's, which decides what its stop takes (#1951).
+      if (this.unclaimed.delete(proc)) proc.killGroup("SIGKILL");
+    });
     const abort = new AbortController();
     let bound: ClaudeSdkSessionCallbacks | undefined;
     const trampolines: ClaudeSdkSessionCallbacks = {

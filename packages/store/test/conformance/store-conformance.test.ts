@@ -4,12 +4,14 @@ import { asVersionedDocumentStore, queryDocuments, InMemoryDocumentStore } from 
 import { fileBackend, memoryBackend, sqliteBackend } from "./backend.js";
 import { runDurableInboxConformance } from "./durable-inbox-conformance.js";
 import { runMailboxConformance } from "./mailbox-conformance.js";
+import { runIntakeJournalConformance } from "./intake-journal-conformance.js";
 import { plainDocumentStore, runStoreConformance } from "./store-conformance.js";
 
 for (const backend of [memoryBackend, fileBackend, sqliteBackend]) {
   runStoreConformance(backend);
   runDurableInboxConformance(backend);
   runMailboxConformance(backend);
+  runIntakeJournalConformance(backend);
 }
 
 describe("compatibility adapters for existing DocumentStore consumers", () => {

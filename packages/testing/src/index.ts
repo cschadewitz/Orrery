@@ -32,6 +32,12 @@ export {
   type FiveAgentsStatus,
 } from "./five-agents.js";
 export {
+  scriptedCoordinatorFactory,
+  type ScriptedCoordinatorOptions,
+  type ScriptedCoordinatorRecord,
+  type ScriptedCoordinatorStep,
+} from "./scripted-coordinator.js";
+export {
   parsePlaybook,
   PlaybookSchema,
   PlaybookEntrySchema,

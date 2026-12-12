@@ -50,6 +50,12 @@ export type IdPrefix =
   | "pev" // Plan journal event
   | "mem" // Memory entry
   | "mev" // Memory journal event
+  | "thr" // Coordinator thread
+  | "cev" // Coordinator journal event
+  | "turn" // Coordinator turn
+  | "call" // Coordinator tool call
+  | "act" // Coordinator action
+  | "mnd" // Coordinator mandate
   | "psc" // Peer collaboration scope (ADR 0013)
   | "ppt" // Peer participant
   | "msg" // Peer message

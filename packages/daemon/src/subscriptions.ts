@@ -34,15 +34,20 @@ import {
   PLAN_CHANGED,
   MEMORY_CHANGED,
   PEERS_CHANGED,
+  COORDINATOR_CHANGED,
+  COORDINATOR_UPDATE,
+  TRIGGERS_CHANGED,
   type AgentView,
   type ConfigDocument,
   type DaemonNotification,
   type NotificationMessage,
   type SubscribeParams,
 } from "@orrery/protocol";
+import type { CoordinatorChangeSource } from "./coordinator-model.js";
 import { notificationsFor, planChangeKindsFor, wants } from "./notifications.js";
 import { liveInputInvalidated, type LiveInputChangeSource } from "./live-input-notifications.js";
 import type { PeersChangeSource } from "./peers-model.js";
+import type { TriggerChangeSource } from "./triggers-model.js";
 
 /** At most one `agent.update` notification per step per this many milliseconds. */
 export const AGENT_BATCH_MS = 100;
@@ -156,6 +161,14 @@ export interface SubscriptionOptions {
    * run-scoped one hears its own tree's, named by the run it subscribed to. Nothing to replay; `peers.participants.list` and `peers.messages.list` are the answer.
    */
   peers?: PeersChangeSource | undefined;
+  /**
+   * The coordinator's thread changes and turn output (#1880), when this daemon runs the
+   * coordinator (flag on). Store-wide subscriptions only; the socket hands in a source already
+   * narrowed to the subscriber's own threads (`CoordinatorModel.changesFor`).
+   */
+  coordinator?: CoordinatorChangeSource | undefined;
+  /** Feedback trigger changes (#1852), when this daemon reads trigger stores (flag on). Store-wide only. */
+  triggers?: TriggerChangeSource | undefined;
   /** Owner-local expiry, scoped and authorized like other run notifications. */
   liveInputs?: LiveInputChangeSource | undefined;
   /** Overridable so a test can hold the batch window open or close it by hand. */
@@ -189,6 +202,8 @@ export class Subscription {
   private detachPlans: (() => void) | undefined;
   private detachMemory: (() => void) | undefined;
   private detachPeers: (() => void) | undefined;
+  private detachCoordinator: (() => void) | undefined;
+  private detachTriggers: (() => void) | undefined;
   private detachLiveInputs: (() => void) | undefined;
   /** Events that arrived while the replay was still reading the log. */
   private buffered: OrreryEvent[] | undefined;
@@ -299,6 +314,40 @@ export class Subscription {
           });
         });
     }
+    // Nor is a coordinator thread (#1880). Nothing to replay; `coordinator.threads.get` is the answer.
+    if (runId === undefined && this.opts.coordinator)
+      this.detachCoordinator = this.opts.coordinator.onChange((change) => {
+        if (this.stopped) return;
+        if (change.kind === "changed")
+          this.emit({
+            method: COORDINATOR_CHANGED,
+            params: {
+              subscriptionId: this.id,
+              threadId: change.threadId,
+              seq: change.seq,
+              status: change.status,
+              at: change.at,
+            },
+          });
+        else
+          this.emit({
+            method: COORDINATOR_UPDATE,
+            params: {
+              subscriptionId: this.id,
+              threadId: change.threadId,
+              turnId: change.turnId,
+              updates: change.updates,
+              at: change.at,
+            },
+          });
+      });
+
+    // Triggers are not a run's either (#1852). Ids only; `triggers.get` is the answer.
+    if (runId === undefined && this.opts.triggers)
+      this.detachTriggers = this.opts.triggers.onChange((change) => {
+        if (this.stopped) return;
+        this.emit({ method: TRIGGERS_CHANGED, params: { subscriptionId: this.id, ...change } });
+      });
 
     let replayed = 0;
     let through = -1;
@@ -336,6 +385,10 @@ export class Subscription {
     this.detachMemory = undefined;
     this.detachPeers?.();
     this.detachPeers = undefined;
+    this.detachCoordinator?.();
+    this.detachCoordinator = undefined;
+    this.detachTriggers?.();
+    this.detachTriggers = undefined;
     this.detachLiveInputs?.();
     this.detachLiveInputs = undefined;
   }

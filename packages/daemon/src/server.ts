@@ -26,6 +26,11 @@ import {
   eventSnapshot,
   type OperatorReadOptions,
 } from "./operator-read-model.js";
+import {
+  operatorAgentCollections,
+  operatorPlanCollections,
+  type OperatorPlanSource,
+} from "./operator-workspace-collections.js";
 import type { EventStore, LeaseStore } from "@orrery/store";
 /**
  * The daemon's HTTP surface: `POST /rpc` takes one request envelope and answers with one
@@ -41,6 +46,12 @@ import type { EventStore, LeaseStore } from "@orrery/store";
  * refuses to start without an explicit `auth` policy, a request is admitted on its headers
  * before its body is read, and every method runs behind the guard. `GET /health` is the one
  * unauthenticated answer, and all it ever says is `{ "ok": true }`.
+ *
+ * With the incubating `daemon-dashboard` flag on, a token-mode daemon also answers the workspace
+ * proof without a credential (`POST /link/proof`, #2011, auth/link-proof.ts), on its TCP
+ * listener only, to a loopback peer only, and at most `LINK_PROOF_ANSWERS_PER_MINUTE` a minute:
+ * a keyed value that says nothing to a caller who does not already hold one of its credentials.
+ * No body is read for it either.
  */
 import {
   featureEnabled,
@@ -49,15 +60,20 @@ import {
   PEER_COLLABORATION_FLAG,
   type OrreryConfig,
   type OrreryEvent,
+  type Clock,
+  type MutationActor,
 } from "@orrery/core";
 import type { createRevisionInputServices, createRevisionRuntime } from "@orrery/engine";
 import { createDaemonIdentity } from "./daemon-identity.js";
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from "node:http";
 import { chmod } from "node:fs/promises";
+import { createServer as createTlsServer } from "node:https";
 import type { AddressInfo } from "node:net";
 import { describeError, describeErrorForClient } from "@orrery/core";
 import {
+  DASHBOARD_SIGNIN_LIMITS,
   isProtocolFault,
+  LINK_PROOF_PATH,
   parseMessage,
   protocolError,
   SESSION_RPC_PATH,
@@ -71,7 +87,7 @@ import { methodsFor, type MethodContext, type MethodTable } from "./methods.js";
 import type { daemonExecutionRuntime } from "./execution-runtime.js";
 import { Maintenance } from "./maintenance.js";
 import { attachSocket } from "./socket.js";
-import { Authorizer, bindPrincipal, principalOf } from "./auth/guard.js";
+import { Authorizer, bindPrincipal, principalOf, type RequestMeta } from "./auth/guard.js";
 import { SecretsReadModel, type SecretsSource } from "./secrets-model.js";
 import { directAdmissionAuthority } from "./admission-retry.js";
 import { holds, type Principal } from "./auth/principal.js";
@@ -82,6 +98,32 @@ import { memoryModel, type MemoryModelOptions } from "./memory-model.js";
 import { sessionBearer, sessionRpc, sessionRpcRefusal, type SessionRpcOptions } from "./session-rpc.js";
 import { peersModel, type PeersModelOptions } from "./peers-model.js";
 import { peerBridgeModel } from "./delegation/peer-bridge-remote.js";
+import { stubCoordinatorModel, type CoordinatorModel, type StubCoordinatorOptions } from "./coordinator-model.js";
+import { triggersModel, type TriggersReadSource } from "./triggers-model.js";
+import { intakeModel, type IntakeReadSource } from "./intake-model.js";
+import { triggersControl, type TriggersControlSource } from "./triggers-control.js";
+import {
+  CoordinatorDispatchLapsed,
+  CoordinatorGateway,
+  CoordinatorHost,
+  CoordinatorMemory,
+  CoordinatorService,
+  COORDINATOR_DRAFT_BOUND_METHODS,
+  COORDINATOR_DRAFT_CHECKED_METHODS,
+  COORDINATOR_READ_PERMISSIONS,
+  inProcessToolTransport,
+  type CoordinatorApprovals,
+  type CoordinatorHostOptions,
+  type CoordinatorActAuthority,
+  type CoordinatorAuthorityCheck,
+  type CoordinatorExecute,
+  type CoordinatorInvoke,
+  type CoordinatorMemoryAuthority,
+  type CoordinatorMemoryOptions,
+  type CoordinatorServiceConfig,
+  type CoordinatorToolTransport,
+} from "./coordinator/index.js";
+import type { CoordinatorJournal } from "@orrery/store";
 import type { JudgeKeyState } from "@orrery/protocol";
 import {
   HostResourceReadModel,
@@ -91,10 +133,13 @@ import {
 import { authForbidden } from "./auth/errors.js";
 import { submissionAuthority } from "./request-submission.js";
 import { revisionAccess } from "./revision-input.js";
-import { authInvalid, authRequired } from "./auth/errors.js";
+import { authError, authInvalid, authRequired } from "./auth/errors.js";
+import { answerLinkProof, LINK_PROOF_ANSWERS_PER_MINUTE } from "./auth/link-proof.js";
+import { ReadLimiter } from "./dashboard/rate-limit.js";
 import { OwnershipStore } from "./auth/ownership.js";
 import type { ResourceResolver } from "./auth/resources.js";
 import {
+  DaemonSecurityError,
   TransportGate,
   validateDeployment,
   validateIngress,
@@ -102,6 +147,22 @@ import {
   type DaemonAuthOptions,
 } from "./auth/transport.js";
 import { prepareIngressSocket } from "./tailnet-ingress.js";
+import {
+  DASHBOARD_FLAG,
+  DASHBOARD_SESSION_LIMITS,
+  dashboardMount,
+  type DashboardListener,
+  type DashboardOptions,
+} from "./dashboard/options.js";
+import { DASHBOARD_FACADE_READS, fleetWatchSource } from "./dashboard/facade.js";
+import { lanHosts, lanUrl } from "./dashboard/lan.js";
+import { isDashboardPath, routeDashboard, type DashboardRuntime } from "./dashboard/routes.js";
+import { DashboardSignIns } from "./dashboard/signin.js";
+import { setDashboardHeaders } from "./dashboard/headers.js";
+import { DashboardSessions, SignInLimiter } from "./dashboard/sessions.js";
+import { DashboardInvalidations } from "./dashboard/invalidations.js";
+import { DashboardHub, type DashboardHubOptions } from "./dashboard/hub.js";
+import { DashboardEventStreams } from "./dashboard/events.js";
 
 export interface DaemonOptions extends MethodContext {
   runtimeIdle?: ReturnType<typeof daemonExecutionRuntime> | undefined;
@@ -125,6 +186,12 @@ export interface DaemonOptions extends MethodContext {
    */
   remotesSource?: RemotesSource;
   /**
+   * The dashboard hub (#2012): the members this daemon reads for `dashboard.fleet`. Used only
+   * when the dashboard's reads are mounted (the `daemon-dashboard` flag on, token auth, an
+   * identity) and `members` names at least one; otherwise this daemon is standalone.
+   */
+  dashboardHub?: DashboardHubOptions;
+  /**
    * Project memory's methods and `memory.changed` (#1397): given only while the
    * `project-memory` flag is on (the CLI passes it only when it constructed the memory service).
    */
@@ -145,6 +212,21 @@ export interface DaemonOptions extends MethodContext {
    * Served only with `peersSource`, the flag on and control (not `--read-only`).
    */
   peerSteer?: (params: PeersSteerParams, principalId: string) => Promise<PeersSteerResult>;
+  /**
+   * The coordinator's methods and notifications (#1880): mounted only while the `coordinator`
+   * flag is on: the stub service over the thread journal until the host session lands (#1881), or
+   * a model an embedder or a test supplies.
+   */
+  coordinatorSource?: StubCoordinatorOptions | { model: CoordinatorModel } | { service: CoordinatorServiceSource };
+  /**
+   * Feedback triggers' reads and `triggers.changed` (#1852): answered only while the
+   * `feedback-triggers` flag is on. Read-only by its type.
+   */
+  triggersSource?: TriggersReadSource;
+  /** The intake journal's reads (#1852, 2.80): with the flag on, beside `triggersSource`. Read-only by its type. */
+  intakeSource?: IntakeReadSource;
+  /** `triggers.setEnabled` (#1852, 2.81): with the flag on; answered only beside `control`. */
+  triggersControlSource?: TriggersControlSource;
   /** Installed protected evidence reader; never a callback that attaches execution. */
   admissionExecutionSource?: ((runId: string) => Promise<AdmissionExecutionView | undefined>) | undefined;
   /** Actual protected runtime and registered retry services; never a placeholder capability. */
@@ -160,6 +242,10 @@ export interface DaemonOptions extends MethodContext {
     liveRevision?: Parameters<typeof operatorEventCollections>[0]["liveRevision"];
     documents?: Parameters<typeof operatorLinkedDocumentCollections>[0];
     definitionFor?: Parameters<typeof operatorPinnedGraph>[0]["definitionFor"];
+    /** The `agents` collection (2.84, #1882), paged only with the `coordinator` flag on. */
+    agents?: Parameters<typeof operatorAgentCollections>[0];
+    /** The `plans`, `planItems` and `schedule` collections (2.84), likewise. */
+    plans?: OperatorPlanSource["plans"];
   };
 
   /** Persistent store identity initialized by the owner at bootstrap. */
@@ -187,11 +273,44 @@ export interface DaemonOptions extends MethodContext {
    * Tailscale version is vetted (#1645) and leaves this unset otherwise.
    */
   tailnetIngress?: { socketPath: string; appCapability?: string | undefined } | undefined;
+  /**
+   * Serve the daemon dashboard under `/dashboard/` (#2003, docs/adr/0015-daemon-dashboard.md):
+   * where its static files come from, which listeners carry its routes, and its session limits.
+   * Nothing is mounted unless the incubating `daemon-dashboard` flag is on, this is given and it
+   * lists a listener: none is a default. Listing `main` refuses the start unless this daemon is
+   * bound to loopback with no `trustedProxies`. With the flag off the option is not read.
+   */
+  dashboard?: DashboardOptions | undefined;
   /** `0` (the default) picks a free port; read the real one from `DaemonHandle.port`. */
   port?: number | undefined;
   methods?: MethodTable | undefined;
   /** Overridable so a test can close the agent-output batch window by hand. */
   batchMs?: number | undefined;
+}
+
+/**
+ * The coordinator service's parts (#1881) a daemon's embedder supplies; the daemon adds the gateway's
+ * on-behalf invocation over its own guarded method table.
+ */
+export interface CoordinatorServiceSource {
+  journal: CoordinatorJournal;
+  /** The `coordinator:` section in force, with its approvals. */
+  config: () => (CoordinatorServiceConfig & { approvals?: CoordinatorApprovals | undefined }) | undefined;
+  /** How sessions are opened. Absent: no agent, so a message starts no turn. */
+  host?: (Omit<CoordinatorHostOptions, "transport"> & { transport?: CoordinatorToolTransport }) | undefined;
+  updateIntervalMs?: number;
+  cancelGraceMs?: number;
+  /** Purge closed threads past `coordinator.retentionDays`. False on a `--read-only` daemon. Default true. */
+  retention?: boolean;
+  retentionSweepMs?: number;
+  summaryTimeoutMs?: number;
+  /** The service's clock: deadlines, expiries and mandates are read against it. The system's by default. */
+  clock?: Clock;
+  /**
+   * This daemon's project memory for the coordinator (#1905): set only when the `project-memory`
+   * flag constructed the memory service. The daemon adds the credential check.
+   */
+  memory?: Omit<CoordinatorMemoryOptions, "holds"> | undefined;
 }
 
 export interface DaemonHandle {
@@ -202,6 +321,11 @@ export interface DaemonHandle {
   socketUrl?: string | undefined;
   /** The tailnet ingress socket's path, when `tailnetIngress` was given. */
   ingressSocket?: string | undefined;
+  /**
+   * The dashboard's local network listener (#2015), when it is open: where a browser opens it,
+   * the SHA-256 fingerprint of the certificate it serves, and the peer ranges it admits.
+   */
+  dashboardLan?: { url: string; fingerprint: string; peers: readonly string[] } | undefined;
   /** Stop transports and await dispatched method handlers, including disconnected callers. */
   close: () => Promise<void>;
   /** Bounded startup sweep; resolves only the original sealed credential, never a process owner. */
@@ -209,6 +333,11 @@ export interface DaemonHandle {
 }
 
 const MAX_BODY_BYTES = 1_000_000;
+
+/** The answer to a path no route serves. */
+function notFound() {
+  return { kind: "response", id: 0, ok: false, error: protocolError("PROTOCOL_METHOD", "not found") } as const;
+}
 
 async function readBody(req: IncomingMessage): Promise<string> {
   const chunks: Buffer[] = [];
@@ -316,6 +445,18 @@ export async function startDaemon(opts: DaemonOptions): Promise<DaemonHandle> {
   validateDeployment(opts.auth, host);
   const auth = opts.auth;
   if (opts.tailnetIngress) validateIngress(auth, { appCapability: opts.tailnetIngress.appCapability });
+  // Resolved before a listener opens, so a malformed option, or one that lists a main listener
+  // that is not loopback-only, refuses the start. `undefined` with the `daemon-dashboard` flag
+  // off or no option: then no listener carries a dashboard route.
+  const dashboard = dashboardMount(opts.dashboard, {
+    main: { host, trustedProxies: auth.mode === "token" ? (auth.trustedProxies ?? []) : [] },
+    tailnetIngress: opts.tailnetIngress !== undefined,
+  });
+  // A browser session is made from a credential (#2006), so the dashboard needs token mode.
+  if (dashboard?.listeners.size && auth.mode !== "token")
+    throw new DaemonSecurityError(
+      "the dashboard signs browsers in with a credential, so it needs token authentication",
+    );
   const identity = opts.identity ?? (opts.workspaceId ? createDaemonIdentity(opts.workspaceId) : undefined);
   if (identity && opts.workspaceId && identity.workspaceId !== opts.workspaceId)
     throw new OrreryError("CONFIG_INVALID", "daemon identity does not match its workspace");
@@ -847,6 +988,85 @@ export async function startDaemon(opts: DaemonOptions): Promise<DaemonHandle> {
       });
     }
   }
+  // The coordinator's gateway calls the guarded table as the thread's owner (#1881); the table is
+  // built below, so the call is bound once it exists.
+  let coordinatorInvoke: CoordinatorInvoke = async () => {
+    throw new OrreryError("NOT_SUPPORTED", "the daemon is not ready");
+  };
+  let coordinatorCurrent: CoordinatorAuthorityCheck = () => false;
+  let coordinatorMemoryHolds: CoordinatorMemoryAuthority = () => false;
+  // The action gate (#1885): whether a person may act through the coordinator now, and the call an
+  // approved action makes as its approver. Bound below with the table, like the reads.
+  let coordinatorMayAct: CoordinatorActAuthority = () => false;
+  let coordinatorExecute: CoordinatorExecute = async () => {
+    throw new OrreryError("NOT_SUPPORTED", "the daemon is not ready");
+  };
+  let coordinatorService: CoordinatorService | undefined;
+  if (opts.coordinatorSource && featureEnabled("coordinator")) {
+    const source = opts.coordinatorSource;
+    if ("service" in source) {
+      const svc = source.service;
+      const hostOptions = svc.host;
+      // Project memory (#1905): this daemon's own service only, under the owner's current credential.
+      const memory =
+        svc.memory && featureEnabled("project-memory")
+          ? new CoordinatorMemory({
+              ...svc.memory,
+              holds: (actor, permission) => coordinatorMemoryHolds(actor, permission),
+            })
+          : undefined;
+      coordinatorService = new CoordinatorService({
+        journal: svc.journal,
+        config: svc.config,
+        gateway: new CoordinatorGateway({
+          invoke: (actor, method, params) => coordinatorInvoke(actor, method, params),
+          current: (actor, method) => coordinatorCurrent(actor, method),
+          approvals: () => svc.config()?.approvals,
+          mandates: () => svc.config()?.mandates,
+          memory,
+          mayAct: (actor, method) => coordinatorMayAct(actor, method),
+          execute: (approver, method, params, via, due, draftInstance) =>
+            coordinatorExecute(approver, method, params, via, due, draftInstance),
+        }),
+        memory,
+        ...(hostOptions
+          ? {
+              host: new CoordinatorHost({
+                ...hostOptions,
+                transport: hostOptions.transport ?? inProcessToolTransport(),
+              }),
+            }
+          : {}),
+        ...(svc.updateIntervalMs !== undefined ? { updateIntervalMs: svc.updateIntervalMs } : {}),
+        ...(svc.cancelGraceMs !== undefined ? { cancelGraceMs: svc.cancelGraceMs } : {}),
+        ...(svc.retention !== undefined ? { retention: svc.retention } : {}),
+        ...(svc.retentionSweepMs !== undefined ? { retentionSweepMs: svc.retentionSweepMs } : {}),
+        ...(svc.summaryTimeoutMs !== undefined ? { summaryTimeoutMs: svc.summaryTimeoutMs } : {}),
+        ...(svc.clock !== undefined ? { clock: svc.clock } : {}),
+      });
+      ctx.coordinator = coordinatorService;
+    } else ctx.coordinator = "model" in source ? source.model : stubCoordinatorModel(source);
+  }
+  if (opts.triggersSource && featureEnabled("feedback-triggers"))
+    ctx.triggers = triggersModel({ source: opts.triggersSource });
+  if (opts.triggersControlSource && featureEnabled("feedback-triggers"))
+    ctx.triggersControl = triggersControl(opts.triggersControlSource);
+  if (opts.intakeSource && featureEnabled("feedback-triggers"))
+    ctx.intake = intakeModel({
+      source: opts.intakeSource,
+      // Feedback text needs `triggers.read` and `artifacts.read`, as the caller's credential stands
+      // now: asked before anything is read and again just before the text is answered.
+      mayReadPayload: (invocation) => {
+        const bound = principalOf(invocation);
+        if (!bound) return false;
+        const both = (p: Principal) => holds(p, "triggers.read") && holds(p, "artifacts.read");
+        if (auth.mode !== "token") return both(bound.principal);
+        const latest = bound.principal.credentialId
+          ? auth.credentials.current(bound.principal.credentialId)
+          : undefined;
+        return !!latest?.ok && latest.principal.id === bound.principal.id && both(latest.principal);
+      },
+    });
   if (opts.hostResourceSource && identity && auth.mode === "token") {
     const resources = new HostResourceReadModel(identity, opts.hostResourceSource);
     ctx.hostResourceRead = (params, invocation) => {
@@ -897,41 +1117,53 @@ export async function startDaemon(opts: DaemonOptions): Promise<DaemonHandle> {
       ...(sources.configStatus ? ["operator.config"] : []),
       ...(sources.artifact && sources.artifactRun ? ["operator.artifact"] : []),
     ];
+    /**
+     * The credential's current principal, never wider than the invocation was bound with: the
+     * coordinator's gateway binds a narrowed principal (#1881), which an operator method it calls
+     * (`operator.liveSession`, #1887) keeps. For every other caller the two hold the same grants.
+     *
+     * Refused (`AUTH_FORBIDDEN`) when anything the invocation was bound with has changed since:
+     * the principal, the credential, the resource scope or the permissions. Both the operator
+     * method's own checks (`current`) and the guarded run method it dispatches to (`invokeLegacy`)
+     * ask this, so a grant changed during an asynchronous step in between (the live-session read
+     * before a steer, #1887) is refused before dispatch, and the guarded call runs with the bound
+     * scope and permissions, never the credential's newer ones.
+     */
+    const refreshed = (invocation: MethodContext) => {
+      const binding = principalOf(invocation);
+      const credentialId = binding?.principal.credentialId;
+      if (!credentialId) throw authRequired();
+      const latest = auth.credentials.current(credentialId);
+      if (!latest.ok) throw authInvalid();
+      const permissions = new Set(
+        [...latest.principal.permissions].filter((p) => binding.principal.permissions.has(p)),
+      );
+      if (
+        latest.principal.id !== binding.principal.id ||
+        latest.principal.credentialId !== credentialId ||
+        JSON.stringify(latest.principal.scope) !== JSON.stringify(binding.principal.scope) ||
+        JSON.stringify([...permissions].sort()) !== JSON.stringify([...binding.principal.permissions].sort()) ||
+        // Only the gateway's binding may be narrower than the credential; any other must match it.
+        (binding.meta.transport !== "coordinator" && permissions.size !== latest.principal.permissions.size)
+      )
+        throw authForbidden();
+      const principal: Principal = { ...latest.principal, scope: binding.principal.scope, permissions };
+      return { principal, meta: binding.meta };
+    };
     ctx.operatorMutations = {
       async current(invocation, method) {
-        const binding = principalOf(invocation);
-        const credentialId = binding?.principal.credentialId;
-        if (!credentialId) throw authRequired();
-        const latest = auth.credentials.current(credentialId);
-        if (!latest.ok) throw authInvalid();
-        if (
-          latest.principal.id !== binding.principal.id ||
-          latest.principal.credentialId !== credentialId ||
-          JSON.stringify(latest.principal.scope) !== JSON.stringify(binding.principal.scope) ||
-          JSON.stringify([...latest.principal.permissions].sort()) !==
-            JSON.stringify([...binding.principal.permissions].sort())
-        )
-          throw authForbidden();
-        authorizer.checkOperation(latest.principal, method, true, binding.meta);
-        return bindPrincipal({ ...invocation }, latest.principal, binding.meta);
+        const { principal, meta } = refreshed(invocation);
+        authorizer.checkOperation(principal, method, true, meta);
+        return bindPrincipal({ ...invocation }, principal, meta);
       },
       async invokeLegacy(name, params, invocation, expected) {
-        const binding = principalOf(invocation);
-        const credentialId = binding?.principal.credentialId;
-        if (!credentialId) throw authRequired();
-        const latest = auth.credentials.current(credentialId);
-        if (!latest.ok) throw authInvalid();
-        if (latest.principal.id !== binding.principal.id) throw authForbidden();
-        authorizer.checkOperation(latest.principal, name, Boolean(methods[name]), binding.meta);
+        const { principal, meta } = refreshed(invocation);
+        authorizer.checkOperation(principal, name, Boolean(methods[name]), meta);
         const method = methods[name];
         if (!method) throw new OrreryError("NOT_SUPPORTED", "Operator action is unavailable");
         return method.handle(
           method.params.parse(params),
-          bindPrincipal(
-            { ...invocation, ...(expected ? { operatorDecisionTarget: expected } : {}) },
-            latest.principal,
-            binding.meta,
-          ),
+          bindPrincipal({ ...invocation, ...(expected ? { operatorDecisionTarget: expected } : {}) }, principal, meta),
         );
       },
     };
@@ -1027,9 +1259,11 @@ export async function startDaemon(opts: DaemonOptions): Promise<DaemonHandle> {
             )
             .digest("base64url");
         };
+        const coordinatorReads = featureEnabled("coordinator");
         return new OperatorReadModel({
           ...sources,
           cursorKey,
+          coordinatorReads,
           target: identity,
           protocol: PROTOCOL_VERSION,
           orreryVersion: opts.orreryVersion,
@@ -1107,6 +1341,14 @@ export async function startDaemon(opts: DaemonOptions): Promise<DaemonHandle> {
                   }),
                 }
               : {}),
+            // The workspace reads a coordinator needs (2.84, #1882): wired only with the flag on.
+            ...(coordinatorReads && sources.agents ? operatorAgentCollections(sources.agents) : {}),
+            ...(coordinatorReads && sources.plans
+              ? operatorPlanCollections({
+                  plans: sources.plans,
+                  allowsRun: (principal, runId) => authorizer.runs.allows(principal, runId),
+                })
+              : {}),
           },
           // Discover actual installed RPCs, not only this bounded read projection.
           // MCP mutation aliases remain absent until their real adapters are installed.
@@ -1115,6 +1357,97 @@ export async function startDaemon(opts: DaemonOptions): Promise<DaemonHandle> {
       },
     };
   }
+  // The dashboard's read facade (#2004): `dashboard.session` and `dashboard.overview`, only with
+  // the `daemon-dashboard` flag on, on a daemon that authenticates by credential and knows its
+  // identity. It needs no `dashboard` option: the methods are RPC reads behind the same gate and
+  // guard as every other method, and what a hub reads from a member (docs/adr/0015). With the
+  // flag off nothing is installed, so neither method is in the table or in `hello.methods`.
+  let dashboardHub: DashboardHub | undefined;
+  if (featureEnabled(DASHBOARD_FLAG) && identity && auth.mode === "token") {
+    const credentials = auth.credentials;
+    /** The caller as its credential stands now: a revoked or narrowed one stops answering. */
+    const current = (invocation: MethodContext) => {
+      const binding = principalOf(invocation);
+      const credentialId = binding?.principal.credentialId;
+      if (!binding || !credentialId) throw authRequired();
+      const latest = credentials.current(credentialId);
+      if (!latest.ok) throw authInvalid();
+      if (latest.principal.id !== binding.principal.id || latest.principal.credentialId !== credentialId)
+        throw authForbidden();
+      return { principal: latest.principal, meta: binding.meta };
+    };
+    // A hub reads its members for `dashboard.fleet` (#2012), only beside the reads it serves.
+    dashboardHub = opts.dashboardHub?.members.length ? new DashboardHub(opts.dashboardHub) : undefined;
+    const hub = dashboardHub;
+    ctx.dashboardReads = {
+      identity,
+      role: hub ? "hub" : "standalone",
+      ...(hub
+        ? {
+            fleet: {
+              fleet: () => hub.fleet(),
+              has: (id) => hub.has(id),
+              relay: (id, kind, params) => hub.relay(id, kind, params),
+              // A bearer caller on `/rpc` or `/socket`, or a browser session through the
+              // dashboard's rpc route (#2013): each as its own principal, under the facade's
+              // clamps. A call bound to no known transport names no member.
+              relays: (invocation) => {
+                const transport = principalOf(invocation)?.meta.transport;
+                return transport === "http" || transport === "socket" || transport === "dashboard";
+              },
+            },
+          }
+        : {}),
+      startedAt: new Date(),
+      readOnly: !ctx.control,
+      draining: () => maintenance.admissionClosed(),
+      current: (invocation) => current(invocation).principal,
+      answers: (name) => Object.hasOwn(methods, name),
+      // The caller's own read, through the guarded table: the operation check, the scope filter
+      // and the recount are the guard's, as they are for a direct call.
+      read: async (name, params, invocation) => {
+        if (!DASHBOARD_FACADE_READS.includes(name))
+          throw new OrreryError("INTERNAL", "The dashboard facade does not make that read");
+        const { principal, meta } = current(invocation);
+        const method = Object.hasOwn(methods, name) ? methods[name] : undefined;
+        if (!method) throw new OrreryError("NOT_SUPPORTED", "This daemon does not answer that read");
+        // The outer call's own scopes are not carried over: the guard installs this read's.
+        const { listScope: _listScope, planScope: _planScope, planRunVisible: _planRunVisible, ...call } = invocation;
+        return method.handle(method.params.parse(params), bindPrincipal(call, principal, meta));
+      },
+    };
+  }
+  // The owner's dashboard methods (#2017): status, and listing and revoking browser sessions by
+  // public id, over the session table built below once a listener carries the dashboard.
+  let dashboardRuntime: DashboardRuntime | undefined;
+  /** The main listener's URL, once it listens. */
+  const listening: { url?: string } = {};
+  if (featureEnabled(DASHBOARD_FLAG) && auth.mode === "token") {
+    const hub = dashboardHub;
+    ctx.dashboardOwner = {
+      mount: dashboard,
+      sessions: () => dashboardRuntime,
+      mainUrl: () => listening.url,
+      lan: () => (lan && lanServer?.listening ? { url: lanUrl(lan), fingerprint: lan.fingerprint } : undefined),
+      ...(hub ? { members: () => hub.fleet() } : {}),
+      credentials: auth.credentials,
+      authorizer,
+      maxSessions: (dashboard?.sessions ?? DASHBOARD_SESSION_LIMITS).maxSessions,
+      // Approve-in-app sign-in (#2018): the browsers waiting, where the routes exist.
+      signIns: () => dashboardRuntime?.signInRequests?.table,
+    };
+  }
+  // The workspace proof (#2011): answered under the same three conditions as the reads a hub
+  // makes of a member, and by nothing else. With the flag off the path is not found.
+  const linkProver =
+    featureEnabled(DASHBOARD_FLAG) && identity && auth.mode === "token"
+      ? { prover: auth.credentials, workspaceId: identity.workspaceId }
+      : undefined;
+  // One bucket for every asker: they are all on this machine, and the bound is on this
+  // daemon's credential-store reads, not on any one caller.
+  const linkProofLimit = linkProver
+    ? new ReadLimiter(() => performance.now(), LINK_PROOF_ANSWERS_PER_MINUTE, 60_000)
+    : undefined;
   const gate = new TransportGate(auth, host, authorizer);
   // The guard is outermost: a caller is authorized before maintenance admission is consulted,
   // so an unauthorized caller cannot even learn that an update is in progress.
@@ -1141,69 +1474,305 @@ export async function startDaemon(opts: DaemonOptions): Promise<DaemonHandle> {
       },
     ]),
   );
-  // One request handler per listener: each listener has its own gate (#1644).
-  const handlerFor =
-    (gate: TransportGate, viaIngress = false) =>
-    (req: IncomingMessage, res: ServerResponse) => {
-      void (async () => {
-        const path = (req.url ?? "").split("?")[0];
-        if (req.method === "GET" && path === "/health") return sendJson(res, 200, { ok: true });
-        // A session capability token's one path (#1855): never a principal's, never through ingress.
-        if (req.method === "POST" && path === SESSION_RPC_PATH && opts.sessionTools) {
-          const refused = sessionRpcRefusal(req, { viaIngress });
-          if (refused) {
-            req.resume();
-            return sendJson(res, refused.status, refused.body, { connection: "close" });
+  /** As the person, narrowed to the coordinator's reads: never more than the person holds now. */
+  const coordinatorNarrowed = (principal: Principal): Principal => ({
+    ...principal,
+    permissions: new Set([...principal.permissions].filter((p) => COORDINATOR_READ_PERMISSIONS.includes(p))),
+  });
+  if (coordinatorService) {
+    coordinatorCurrent = (actor, method) => {
+      if (auth.mode !== "token" || !actor.credentialId) return false;
+      const latest = auth.credentials.current(actor.credentialId);
+      if (!latest.ok || latest.principal.id !== actor.principalId) return false;
+      return authorizer.permittedMethods(coordinatorNarrowed(latest.principal), [method]).length === 1;
+    };
+    // Memory is not among the narrowed reads: its tools ask the owner's current credential for
+    // `memory.read` or `memory.write` itself (#1905). Token authentication only, like the reads.
+    coordinatorMemoryHolds = (actor, permission) => {
+      if (auth.mode !== "token" || !actor.credentialId) return false;
+      const latest = auth.credentials.current(actor.credentialId);
+      return latest.ok && latest.principal.id === actor.principalId && holds(latest.principal, permission);
+    };
+    coordinatorInvoke = async (actor, name, params) => {
+      // Only a person's credential: a loopback daemon has no operator reads to offer anyway.
+      if (auth.mode !== "token" || !actor.credentialId)
+        throw new OrreryError("NOT_SUPPORTED", "the coordinator's tools need token authentication");
+      const latest = auth.credentials.current(actor.credentialId);
+      if (!latest.ok) throw authInvalid();
+      if (latest.principal.id !== actor.principalId) throw authForbidden();
+      const narrowed = coordinatorNarrowed(latest.principal);
+      const meta: RequestMeta = { transport: "coordinator" };
+      const method = Object.hasOwn(methods, name) ? methods[name] : undefined;
+      authorizer.checkOperation(narrowed, name, method !== undefined, meta);
+      if (!method) throw new OrreryError("NOT_SUPPORTED", `this daemon does not answer ${name}`);
+      return method.handle(method.params.parse(params), bindPrincipal(ctx, narrowed, meta));
+    };
+    /**
+     * The approver's credential as it stands now: in force, still the approver's, and holding
+     * `coordinator.use`. Undefined otherwise. Nothing is cached from the decision.
+     */
+    const approverNow = (actor: MutationActor): Principal | undefined => {
+      if (auth.mode !== "token" || !actor.credentialId) return undefined;
+      const latest = auth.credentials.current(actor.credentialId);
+      if (!latest.ok || latest.principal.id !== actor.principalId) return undefined;
+      return holds(latest.principal, "coordinator.use") ? latest.principal : undefined;
+    };
+    coordinatorMayAct = (actor, method) => {
+      const principal = approverNow(actor);
+      return (
+        principal !== undefined &&
+        Object.hasOwn(methods, method) &&
+        authorizer.permittedMethods(principal, [method]).length === 1
+      );
+    };
+    // The internal invocation path beside the transports: an approved coordinator action's call, made
+    // as the approver's current credential (not narrowed: the approval is the approver's own call),
+    // through the guarded table, so every operation, scope, resource and ownership check applies and
+    // a run it starts is the approver's. `via` rides on the bound actor and on every audit record.
+    coordinatorExecute = async (approver, name, params, via, due, draftInstance) => {
+      const meta: RequestMeta = { transport: "coordinator", via };
+      if (auth.mode !== "token" || !approver.credentialId)
+        throw new OrreryError("NOT_SUPPORTED", "the coordinator's actions need token authentication");
+      const latest = auth.credentials.current(approver.credentialId);
+      if (!latest.ok) {
+        authorizer.deny(undefined, meta, name, params, "AUTH_INVALID", "coordinator-approver-credential-invalid");
+        throw authInvalid();
+      }
+      if (latest.principal.id !== approver.principalId) {
+        authorizer.deny(latest.principal, meta, name, params, "AUTH_FORBIDDEN", "coordinator-approver-changed");
+        throw authForbidden();
+      }
+      if (!holds(latest.principal, "coordinator.use")) {
+        authorizer.deny(latest.principal, meta, name, params, "AUTH_FORBIDDEN", "missing-permission:coordinator.use");
+        throw authForbidden();
+      }
+      // A covered draft call's effect-boundary check is honoured by the draft methods alone (#1891):
+      // any other method with one is refused, never made without it.
+      if (draftInstance && !COORDINATOR_DRAFT_BOUND_METHODS.includes(name)) {
+        authorizer.deny(latest.principal, meta, name, params, "AUTH_FORBIDDEN", "coordinator-draft-check-unbound");
+        throw authForbidden();
+      }
+      // A publish is made only bound to the reviewed draft (#1892): never without its check.
+      if (!draftInstance && COORDINATOR_DRAFT_CHECKED_METHODS.includes(name)) {
+        authorizer.deny(latest.principal, meta, name, params, "AUTH_FORBIDDEN", "coordinator-draft-check-missing");
+        throw authForbidden();
+      }
+      const method = Object.hasOwn(methods, name) ? methods[name] : undefined;
+      authorizer.checkOperation(latest.principal, name, method !== undefined, meta);
+      if (!method) throw new OrreryError("NOT_SUPPORTED", `this daemon does not answer ${name}`);
+      const parsed = method.params.parse(params);
+      const bound = bindPrincipal(
+        draftInstance ? { ...ctx, coordinatorDraftInstance: draftInstance } : ctx,
+        latest.principal,
+        meta,
+      );
+      // The approval's deadline, asked last and synchronously: nothing runs between this and the
+      // handler, so a call whose `executeBy` has passed never reaches it (no effect attempted).
+      if (!due()) {
+        authorizer.deny(latest.principal, meta, name, params, "AUTH_FORBIDDEN", "coordinator-approval-lapsed");
+        throw new CoordinatorDispatchLapsed();
+      }
+      return method.handle(parsed, bound);
+    };
+    coordinatorService.start();
+  }
+  // The dashboard's watchers (#2007): only where the facade is mounted, so only with the flag on.
+  const dashboardWatches = ctx.dashboardReads
+    ? new DashboardInvalidations({
+        source: ctx.source,
+        agents: ctx.agents,
+        liveInputs: ctx.liveInputs,
+        authorizer,
+        // A hub's members (#2012): what each watcher sees of one, the facade's view, and the
+        // watchers the hub counts to read its members at the watched interval.
+        ...(dashboardHub ? { fleet: fleetWatchSource(dashboardHub) } : {}),
+      })
+    : undefined;
+  // The dashboard's sessions live as long as this daemon: in memory only, so a restart ends them
+  // all (#2006). A browser session is made from a credential, so it needs token authentication.
+  if (dashboard?.listeners.size && auth.mode === "token") {
+    const sessionMeta: RequestMeta = { transport: "dashboard", remote: undefined };
+    dashboardRuntime = {
+      sessions: new DashboardSessions(dashboard.sessions, Date.now, (session, why) =>
+        authorizer.dashboardSession(
+          "session.closed",
+          { id: session.principal, credentialId: session.credentialId },
+          sessionMeta,
+          session.listener,
+          why,
+          session.id,
+        ),
+      ),
+      signIns: new SignInLimiter(),
+      // Approve-in-app sign-in (#2018): only on a daemon that writes, since an approval issues a
+      // credential. Every new request passes its own limiter first. A request that ends without
+      // being claimed is audited, and the credential an unclaimed approval issued is revoked.
+      ...(ctx.control
+        ? {
+            signInRequests: {
+              table: new DashboardSignIns(DASHBOARD_SIGNIN_LIMITS, Date.now, (request, why) => {
+                authorizer.dashboardSignIn(
+                  "signin.ended",
+                  { transport: "dashboard", remote: request.remote },
+                  request.listener,
+                  request.credentialId ? `${why}-unclaimed` : why,
+                );
+                if (request.credentialId) void auth.credentials.revoke(request.credentialId).catch(() => undefined);
+              }),
+              starts: new SignInLimiter({
+                perAddress: DASHBOARD_SIGNIN_LIMITS.startsPerAddress,
+                perDaemon: DASHBOARD_SIGNIN_LIMITS.startsPerDaemon,
+                windowMs: 60_000,
+              }),
+            },
           }
-          let body: string;
-          try {
-            body = await readBody(req);
-          } catch (e) {
-            return sendJson(res, 413, { kind: "response", id: 0, ok: false, error: describeErrorForClient(e) });
-          }
-          const aborted = new AbortController();
-          res.once("close", () => aborted.abort());
-          const answer = await sessionRpc(sessionBearer(req), body, opts.sessionTools, aborted.signal);
-          return sendJson(res, answer.status, answer.body);
+        : {}),
+      credentials: auth.credentials,
+      authorizer,
+      // The event stream (#2007), where the facade and so the watchers exist.
+      streams: dashboardWatches
+        ? new DashboardEventStreams({ watches: dashboardWatches, revalidateMs: gate.revalidateMs })
+        : undefined,
+      // The same guarded table `/rpc` dispatches through, with the session's principal bound;
+      // the route's clamp runs first, then the operation check, then the params.
+      dispatch: (body, principal, meta, clamp) =>
+        dispatch(body, methods, bindPrincipal(ctx, principal, meta), (method, exists) => {
+          clamp(method);
+          authorizer.checkOperation(principal, method, exists, meta);
+        }),
+    };
+  }
+  // One request handler per listener: each listener has its own gate (#1644), and a name that
+  // says whether it carries the dashboard's routes (#2003).
+  const handlerFor = (gate: TransportGate, name: DashboardListener) => (req: IncomingMessage, res: ServerResponse) => {
+    void (async () => {
+      const path = (req.url ?? "").split("?")[0] ?? "";
+      // The local network listener (#2015) carries the dashboard's routes and nothing else: not
+      // `/health`, `/rpc`, the workspace proof or any other path. Its server has no upgrade
+      // handler, so `/socket` is never answered either.
+      if (name === "lan" && !isDashboardPath(path)) {
+        req.resume();
+        return sendJson(res, 404, notFound(), { connection: "close" });
+      }
+      if (req.method === "GET" && path === "/health") return sendJson(res, 200, { ok: true });
+      // A session capability token's one path (#1855): never a principal's, never through ingress.
+      if (req.method === "POST" && path === SESSION_RPC_PATH && opts.sessionTools) {
+        const refused = sessionRpcRefusal(req, { viaIngress: name === "tailnet-ingress" });
+        if (refused) {
+          req.resume();
+          return sendJson(res, refused.status, refused.body, { connection: "close" });
         }
-        if (req.method === "POST" && path === "/rpc") {
-          const admission = gate.admit(req, "http");
-          if (!admission.ok) {
-            // Refused on its headers: the body is never read, so it is never parsed or buffered.
-            const refusal = refusalOf(admission);
-            req.resume();
-            return sendJson(res, refusal.status, refusal.body, { ...refusal.headers, connection: "close" });
-          }
-          let body: string;
-          try {
-            body = await readBody(req);
-          } catch (e) {
-            return sendJson(res, 413, { kind: "response", id: 0, ok: false, error: describeErrorForClient(e) });
-          }
-          // Body receipt can outlive a credential or its grants. Keep the early rejection,
-          // then authenticate again at dispatch and bind only the current authority.
-          const current = gate.admit(req, "http");
-          if (!current.ok) {
-            const refusal = refusalOf(current);
-            return sendJson(res, refusal.status, refusal.body, refusal.headers);
-          }
-          const { principal, meta } = current;
+        let body: string;
+        try {
+          body = await readBody(req);
+        } catch (e) {
+          return sendJson(res, 413, { kind: "response", id: 0, ok: false, error: describeErrorForClient(e) });
+        }
+        const aborted = new AbortController();
+        res.once("close", () => aborted.abort());
+        const answer = await sessionRpc(sessionBearer(req), body, opts.sessionTools, aborted.signal);
+        return sendJson(res, answer.status, answer.body);
+      }
+      // The workspace proof: no credential, so its own peer rule and bound, then the listener's
+      // rules, then the route's own. Only the TCP listener carries it, and only to a loopback
+      // peer (a hub reaches a member through ssh to its loopback port); it reads headers and
+      // never a body, and its answer names nothing. The peer and the bound are checked before
+      // anything else, so a request refused by either reads no credential store.
+      if (linkProver && linkProofLimit && name === "main" && req.method === "POST" && path === LINK_PROOF_PATH) {
+        req.resume();
+        const peer = gate.admitLoopbackPeer(req, "http");
+        if (!peer.ok) {
+          const refusal = refusalOf(peer);
+          return sendJson(res, refusal.status, refusal.body, { connection: "close" });
+        }
+        const waitMs = linkProofLimit.take("link-proof");
+        if (waitMs !== undefined) {
+          authorizer.denyAuthentication(peer.meta, "AUTH_FORBIDDEN", "link-proof-rate-limited");
+          const error = protocolError("RATE_LIMITED", "too many workspace proofs; try again shortly", {
+            retryable: true,
+            retryAfterMs: waitMs,
+          });
           return sendJson(
             res,
-            200,
-            await dispatch(body, methods, bindPrincipal(ctx, principal, meta), (method, exists) =>
-              authorizer.checkOperation(principal, method, exists, meta),
-            ),
+            429,
+            { kind: "response", id: 0, ok: false, error },
+            { connection: "close", "retry-after": String(Math.ceil(waitMs / 1000)) },
           );
         }
-        sendJson(res, 404, {
-          kind: "response",
-          id: 0,
-          ok: false,
-          error: protocolError("PROTOCOL_METHOD", "not found"),
-        });
-      })();
-    };
+        const ingress = gate.admitTransport(req, "http");
+        if (!ingress.ok) {
+          const refusal = refusalOf(ingress);
+          return sendJson(res, refusal.status, refusal.body, { connection: "close" });
+        }
+        const answer = answerLinkProof(req.headers, linkProver);
+        if (answer.status === 200) return sendJson(res, 200, answer.body);
+        if (answer.status === 403) authorizer.denyAuthentication(ingress.meta, "AUTH_FORBIDDEN", "link-proof-origin");
+        const error =
+          answer.status === 403
+            ? authError("AUTH_FORBIDDEN")
+            : protocolError("PROTOCOL_MESSAGE", "a workspace proof names a credential id and a nonce");
+        return sendJson(res, answer.status, { kind: "response", id: 0, ok: false, error }, { connection: "close" });
+      }
+      if (req.method === "POST" && path === "/rpc") {
+        const admission = gate.admit(req, "http");
+        if (!admission.ok) {
+          // Refused on its headers: the body is never read, so it is never parsed or buffered.
+          const refusal = refusalOf(admission);
+          req.resume();
+          return sendJson(res, refusal.status, refusal.body, { ...refusal.headers, connection: "close" });
+        }
+        let body: string;
+        try {
+          body = await readBody(req);
+        } catch (e) {
+          return sendJson(res, 413, { kind: "response", id: 0, ok: false, error: describeErrorForClient(e) });
+        }
+        // Body receipt can outlive a credential or its grants. Keep the early rejection,
+        // then authenticate again at dispatch and bind only the current authority.
+        const current = gate.admit(req, "http");
+        if (!current.ok) {
+          const refusal = refusalOf(current);
+          return sendJson(res, refusal.status, refusal.body, refusal.headers);
+        }
+        const { principal, meta } = current;
+        return sendJson(
+          res,
+          200,
+          await dispatch(body, methods, bindPrincipal(ctx, principal, meta), (method, exists) =>
+            authorizer.checkOperation(principal, method, exists, meta),
+          ),
+        );
+      }
+      // The dashboard's routes join here, only on a listener that carries them, and only behind
+      // that listener's gate: a request the gate refuses gets its refusal and reaches no route.
+      // The gate decides no caller here; each route checks its own cookie and Origin. A path no
+      // route answers gets the same 404 as any other unknown path.
+      if (dashboard?.listeners.has(name) && isDashboardPath(path)) {
+        // The policy headers go on every answer under /dashboard/, the gate's refusals included.
+        setDashboardHeaders(res);
+        const ingress = gate.admitTransport(req, "dashboard");
+        if (!ingress.ok) {
+          const refusal = refusalOf(ingress);
+          req.resume();
+          return sendJson(res, refusal.status, refusal.body, { connection: "close" });
+        }
+        if (
+          dashboardRuntime &&
+          (await routeDashboard({
+            mount: dashboard,
+            runtime: dashboardRuntime,
+            listener: name,
+            ingress,
+            path,
+            req,
+            res,
+          }))
+        )
+          return;
+      }
+      sendJson(res, 404, notFound());
+    })();
+  };
   const socketFor = (listener: Server, listenerGate: TransportGate) =>
     ctx.source
       ? attachSocket(listener, {
@@ -1213,9 +1782,10 @@ export async function startDaemon(opts: DaemonOptions): Promise<DaemonHandle> {
           gate: listenerGate,
           authorizer,
           ...(opts.batchMs === undefined ? {} : { batchMs: opts.batchMs }),
+          dashboardWatches,
         })
       : undefined;
-  const server: Server = createServer(handlerFor(gate));
+  const server: Server = createServer(handlerFor(gate, "main"));
   const detachSocket = socketFor(server, gate);
   await new Promise<void>((resolve, reject) => {
     server.once("error", reject);
@@ -1232,7 +1802,7 @@ export async function startDaemon(opts: DaemonOptions): Promise<DaemonHandle> {
       const ingressGate = new TransportGate(auth, host, authorizer, {
         appCapability: opts.tailnetIngress.appCapability,
       });
-      ingressServer = createServer(handlerFor(ingressGate, true));
+      ingressServer = createServer(handlerFor(ingressGate, "tailnet-ingress"));
       ingressDetach = socketFor(ingressServer, ingressGate);
       const listening = ingressServer;
       await new Promise<void>((resolve, reject) => {
@@ -1254,8 +1824,49 @@ export async function startDaemon(opts: DaemonOptions): Promise<DaemonHandle> {
       throw e;
     }
   }
+  // The dashboard's local network listener (#2015): its own TLS server with its own gate, only
+  // when the mount resolved one (the flag on, `lan` listed and its settings checked). No socket
+  // is attached to it, and its handler answers nothing outside `/dashboard/`.
+  let lanServer: Server | undefined;
+  const lan = dashboard?.lan;
+  if (lan) {
+    try {
+      const lanGate = new TransportGate(auth, host, authorizer, undefined, {
+        peerAllowed: lan.peerAllowed,
+        hosts: () => lanHosts(lan),
+      });
+      lanServer = createTlsServer(
+        { cert: lan.tls.cert, key: lan.tls.key, minVersion: "TLSv1.2" },
+        handlerFor(lanGate, "lan"),
+      );
+      const listening = lanServer;
+      await new Promise<void>((resolve, reject) => {
+        listening.once("error", reject);
+        lan.platform.listen(listening, lan.bindHost, lan.port, () => resolve());
+      });
+      lan.port = (listening.address() as AddressInfo).port;
+    } catch (e) {
+      const stop = (listener: Server | undefined) =>
+        listener?.listening
+          ? new Promise<void>((resolve) => {
+              listener.close(() => resolve());
+              listener.closeAllConnections();
+            })
+          : undefined;
+      await Promise.allSettled([
+        stop(server),
+        stop(ingress?.server),
+        stop(lanServer),
+        detachSocket?.(),
+        ingress?.detach?.(),
+      ]);
+      throw e;
+    }
+  }
   const { port } = server.address() as AddressInfo;
   const url = `http://${host}:${port}`;
+  // An IPv6 loopback in brackets, so the dashboard's URL parses.
+  listening.url = host.includes(":") && !host.startsWith("[") ? `http://[${host}]:${port}` : url;
   const continuationModel = ctx.continuationAdmissions;
   const recoverContinuations =
     continuationModel && ctx.submissionWorkspaceId && auth.mode === "token"
@@ -1284,6 +1895,8 @@ export async function startDaemon(opts: DaemonOptions): Promise<DaemonHandle> {
           });
         }
       : undefined;
+  // Members are read once this daemon serves: the first read of each now.
+  dashboardHub?.start();
   return {
     host,
     port,
@@ -1291,11 +1904,14 @@ export async function startDaemon(opts: DaemonOptions): Promise<DaemonHandle> {
     ...(recoverContinuations ? { recoverContinuations } : {}),
     ...(detachSocket ? { socketUrl: socketUrlFor(url) } : {}),
     ...(ingress ? { ingressSocket: ingress.path } : {}),
+    ...(lan && lanServer ? { dashboardLan: { url: lanUrl(lan), fingerprint: lan.fingerprint, peers: lan.peers } } : {}),
     close: () => {
       closing ??= Promise.resolve().then(async () => {
         // Automatic admission attachment verifies durable receipts outside the
         // RPC handler. Fence it now and retain its reads through settlement.
         const admissionsStopped = opts.admissionRetries?.close();
+        dashboardWatches?.close();
+        const hubClosed = dashboardHub?.close();
         // Stop accepting HTTP immediately; upgraded connections need separate closure.
         const stopped = new Promise<void>((resolve, reject) => {
           server.close((e) => (e ? reject(e) : resolve()));
@@ -1307,10 +1923,19 @@ export async function startDaemon(opts: DaemonOptions): Promise<DaemonHandle> {
               ingress.server.closeAllConnections();
             })
           : undefined;
-        await Promise.all([stopped, detachSocket?.(), ingressStopped, ingress?.detach?.()]);
+        const lanStopped = lanServer
+          ? new Promise<void>((resolve, reject) => {
+              lanServer.close((e) => (e ? reject(e) : resolve()));
+              lanServer.closeAllConnections();
+            })
+          : undefined;
+        await Promise.all([stopped, detachSocket?.(), ingressStopped, ingress?.detach?.(), lanStopped]);
+        // Every coordinator turn ends and every coordinator session closes with the daemon.
+        await coordinatorService?.shutdown();
         // Handler rejection still settles its work. Dispatch retains the original error.
         await Promise.allSettled(pending);
         await admissionsStopped;
+        await hubClosed;
       });
       return closing;
     },
