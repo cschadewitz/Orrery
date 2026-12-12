@@ -317,6 +317,10 @@ test("the window comes up on the built renderer with a bridge in it", async () =
     // carries no argument. Main alone decides whether it is offered and which workspace it is.
     "storeSwitch",
     "templates",
+    // Agent-designed views (#1970, #1971; incubating `agent-ui`): a stored revision's data, the
+    // person's own views and the choices that are theirs (which revision, pin, rename, delete).
+    // Typed calls to the focused daemon; no spec is written from here and nothing in one is run.
+    "ui",
     // `updates` is v0.6.0's desktop updater (#306): read, act, subscribe and the unsaved-
     // draft challenge. No feed URL, credential or install command crosses it.
     "updates",

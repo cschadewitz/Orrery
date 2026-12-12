@@ -479,6 +479,11 @@ const bridge: OrreryBridge = {
     send: (params) => call("orrery:coordinator.send", params),
     cancelTurn: (params) => call("orrery:coordinator.cancelTurn", params),
   },
+  ui: {
+    data: {
+      query: (params) => call("orrery:ui.data.query", params),
+    },
+  },
   claims: {
     list: (params = {}) => call("orrery:claims.list", params),
     release: (params) => call("orrery:claims.release", params),

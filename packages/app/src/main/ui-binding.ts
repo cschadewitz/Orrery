@@ -1,0 +1,88 @@
+/**
+ * Agent-designed views bound to the connection they were shown under (#1970, incubating flag
+ * `agent-ui`): the dispatch-boundary half of the fence the renderer keeps
+ * (`renderer/src/agent-ui/use-view-data.ts`), in the pattern of the feedback-trigger acts.
+ *
+ * A read answers with an opaque `binding` (`../ui-connection-binding.ts`): the connection
+ * target's epoch, the app's grant on that daemon (`ConnectionMachine.authority`, #882) and the
+ * daemon's identity, as they were both before the daemon was asked and after it answered. A read
+ * answered across a switch to another daemon, or across a new grant on the same one, is refused
+ * here as stale: what one daemon or one credential may read is never handed to a window that is
+ * now on another. Without a grant nothing is read at all.
+ *
+ * **A read names the connection its view is on.** The renderer learns of a switch, or of a new
+ * grant, by a pushed update, so for a moment the main process can be on the new connection while
+ * the window still draws the old one. A read started in that interval would otherwise be
+ * answered by the new daemon, or under the new grant, and drawn under the old view. So every
+ * read carries `expected`, the binding of the view that asked, and is refused before a client is
+ * selected unless it is exactly the connection of the moment (fail closed: a missing or
+ * malformed one is refused too). `expected` is not sent to the daemon: its params are strict.
+ * The renderer also compares the answer's `binding` with the one it asked under.
+ *
+ * The renderer also drops late replies and hides what another scope read; this is so that a
+ * stale answer is refused even if a renderer would have drawn it.
+ */
+import type { UiDataQueryParams, UiDataQueryResult } from "@orrery/protocol";
+import { DaemonClientError, type DaemonClient } from "../client/daemon-client.js";
+import type { UiBound, UiRead } from "../bridge.js";
+import type { DaemonIdentity } from "../daemon-connection.js";
+import { uiConnectionBinding } from "../ui-connection-binding.js";
+
+/** The error code a call from another connection or grant is refused with. App-local; never sent by a daemon. */
+export const UI_BINDING_STALE = "CONNECTION_STALE";
+
+/** What the binding is made of, read at call time. */
+export interface UiConnectionFacts {
+  epoch: number;
+  /** Undefined after an authentication refusal, until a fresh hello grants a new one. */
+  authority: number | undefined;
+  identity?: DaemonIdentity;
+}
+
+export type UiClient = Pick<DaemonClient, "uiDataQuery">;
+
+export interface UiBindingDeps {
+  connection: () => UiConnectionFacts;
+  /** The client of the moment; called only once the binding has been read. */
+  client: () => UiClient;
+}
+
+function stale(): DaemonClientError {
+  return new DaemonClientError({
+    code: UI_BINDING_STALE,
+    message: "The connection changed since this was shown. It is read again from the daemon in front now.",
+  });
+}
+
+export function uiBindingHandlers(deps: UiBindingDeps) {
+  /** Opaque to the renderer: compared for equality, never parsed. Undefined without a grant. */
+  const current = (): string | undefined => {
+    const { epoch, authority, identity } = deps.connection();
+    return uiConnectionBinding(epoch, authority, identity);
+  };
+
+  /**
+   * A read for the view that asked: refused before a client is selected unless `expected` is
+   * the connection of the moment, answered with the binding it ran under, and refused when the
+   * connection moved while the daemon was asked. `expected` is stripped before the daemon sees
+   * the params.
+   */
+  const read =
+    <P extends object, R extends object>(run: (client: UiClient, params: P) => Promise<R>) =>
+    async (params: UiRead<P>): Promise<UiBound<R>> => {
+      const { expected, ...rest } = params ?? ({} as UiRead<P>);
+      const binding = current();
+      // The view that asked is drawn for another daemon or grant, or named none: not read at all.
+      if (binding === undefined || typeof expected !== "string" || expected !== binding) throw stale();
+      const result = await run(deps.client(), rest as unknown as P);
+      // Answered across a switch or a new grant: not this connection's to show.
+      if (current() !== binding) throw stale();
+      return { ...result, binding };
+    };
+
+  return {
+    current,
+    /** A stored revision's bindings, for this client's principal on this connection. */
+    dataQuery: read<UiDataQueryParams, UiDataQueryResult>((client, params) => client.uiDataQuery(params)),
+  };
+}
