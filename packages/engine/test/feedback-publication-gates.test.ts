@@ -86,7 +86,13 @@ const treeOf = async (commit: string) =>
  */
 const receipts = async (commit: string) => {
   const tree = await treeOf(commit);
-  return binding.verify.map((argv) => ({ argv, tree, exitCode: 0, assurance: FEEDBACK_PUBLISHABLE_VERIFY_ASSURANCE }));
+  return binding.verify.map((argv) => ({
+    argv,
+    tree,
+    exitCode: 0,
+    assurance: FEEDBACK_PUBLISHABLE_VERIFY_ASSURANCE,
+    inputs: `sha256:${"9".repeat(64)}`,
+  }));
 };
 
 async function input(candidate = f.candidate, patch: Partial<FeedbackGateInput> = {}): Promise<FeedbackGateInput> {

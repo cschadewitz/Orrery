@@ -44,6 +44,7 @@ import {
   type NodeExecutorRegistry,
   type StepContext,
 } from "../executors/types.js";
+import type { FeedbackVerifyIsolation } from "./verify-inputs.js";
 
 /** The shipped workflow's id. */
 export const ADDRESS_FEEDBACK_WORKFLOW = "address-feedback";
@@ -145,6 +146,12 @@ export interface AddressFeedbackSource {
    * current configuration (`checkFeedbackProfile`, #449); undefined when it cannot be verified.
    */
   currentProfileDigest(binding: FeedbackBinding): Promise<string | undefined>;
+  /**
+   * What this host offers to bind verify inputs (`systemFeedbackVerifyIsolation`, #2150). With
+   * it, verify runs on read-only bound inputs and its receipts say `input-bound`; without it they
+   * are `provisional`, as before.
+   */
+  verifyIsolation?: FeedbackVerifyIsolation | undefined;
 }
 
 /** The answer the agent writes, as its deliverable's front matter. */

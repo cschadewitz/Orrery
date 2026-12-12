@@ -3,8 +3,8 @@
  * remote and a workspace clone (`createFeedbackWorld`), and one "daemon" composed over a store
  * directory from the production components (`openFeedbackDaemon`). Nothing here decides anything a
  * component decides: each stage is the shipped code, and this file only connects them the way a
- * daemon would. `orrery serve` composes intake only (`createFeedbackIntake`); the stages after it
- * are composed here, which is the composition the acceptance proves, not one `serve` starts yet.
+ * daemon would: `createFeedbackIntake` and `createFeedbackPipeline`, as `orrery serve` composes
+ * them, plus (with `bound`) a host that binds verify inputs, which `serve` does not give yet.
  *
  * - Intake: `createFeedbackIntake` (the poller `serve` starts, with the source secret read for the
  *   binding's trigger principal and the engine's router), driven with `tick`. The token read is
@@ -21,11 +21,16 @@
  * - The run: the shipped `address-feedback` workflow and templates, an owned root worktree
  *   (`isolateRoots`) of the workspace clone, and the trusted nodes bound to a source that reads the
  *   sealed batch and its protected payloads. The agent is scripted in process, as the Codex
- *   app-server driver's stand-in (`runCommand` honours only a step's per-run grant).
- * - Publication: `FeedbackPublication` with the run's evidence read by `triggerPublicationRuns`
- *   (always provisional, so the push is held). Only with `inputBound` does this file mark the
- *   evidence input-bound, as the C6b cross-check does: a test-only stand-in for verify inputs
- *   bound independently, which no production path can produce.
+ *   app-server driver's stand-in (`runCommand` honours only a step's per-run grant, and runs a
+ *   granted command with the grant's own runner when it has one, as the real driver does).
+ * - Verify inputs: with `bound`, the pipeline is given what this host offers (`verifyIsolation`:
+ *   `systemFeedbackVerifyIsolation`, the production function, with the Node running the tests as
+ *   the toolchain), so verify runs on bound inputs and records `input-bound` evidence itself.
+ *   Without it, or where the host offers nothing, verify is provisional, as under `serve`.
+ * - Publication: the pipeline's `FeedbackPublication`, with the run's evidence read by
+ *   `triggerPublicationRuns` (the pipeline's default), as the daemon reads it. Nothing here marks
+ *   evidence: a push leaves the `verify-provisional` hold only on the evidence the run's own steps
+ *   recorded.
  *
  * Every store lives under the daemon's directory, so a second `openFeedbackDaemon` over it (in this
  * process or in a child, `feedback-pipeline-child.ts`) is the same daemon restarted.
@@ -48,11 +53,7 @@ import {
   type HostSpec,
   type SecretsConfig,
 } from "@orrery/core";
-import {
-  feedbackCandidateExecutor,
-  FEEDBACK_PUBLISHABLE_VERIFY_ASSURANCE,
-  type FeedbackRunEvidence,
-} from "@orrery/engine";
+import { feedbackCandidateExecutor, systemFeedbackVerifyIsolation, type FeedbackVerifyIsolation } from "@orrery/engine";
 import {
   AdmissionRetryModel,
   Authorizer,
@@ -62,7 +63,6 @@ import {
   issueTriggerPrincipal,
   openAuthDirectory,
   orchestratorResolver,
-  triggerPublicationRuns,
   type TriggerChange,
 } from "@orrery/daemon";
 import {
@@ -261,8 +261,8 @@ export interface FeedbackDaemonOptions {
    */
   fence?: number;
   holder?: string;
-  /** Test only: mark the run's evidence input-bound, as no production path can (see the module comment). */
-  inputBound?: boolean;
+  /** Give the trusted nodes this host's bound verify inputs (see the module comment); it must be offered. */
+  bound?: boolean;
   agent?: ScriptedEdit;
   /** The profile digest as the daemon would compute it now (a changed one suspends the binding). */
   profileDigest?: () => string;
@@ -433,7 +433,6 @@ export async function openFeedbackDaemon(world: FeedbackWorldFacts, options: Fee
   reads.source.onChange!((change) => changes.push(change));
 
   // The stages after intake, as `serve` composes them (`createFeedbackPipeline`).
-  const runs = triggerPublicationRuns(app.orchestrator);
   const pipeline = createFeedbackPipeline({
     storeDir,
     workspaceId: WORKSPACE_ID,
@@ -465,13 +464,8 @@ export async function openFeedbackDaemon(world: FeedbackWorldFacts, options: Fee
     lanes,
     outbox,
     ...(options.fence !== undefined ? { fence: options.fence } : {}),
-    runs: {
-      runEnd: (intent) => runs.runEnd(intent),
-      evidence: async (runId, batch) => {
-        const evidence = await runs.evidence(runId, batch);
-        return options.inputBound && evidence ? inputBound(evidence) : evidence;
-      },
-    },
+    // What binds verify inputs on this host, which `serve` does not give yet (see the module comment).
+    ...(options.bound ? { verifyIsolation: await feedbackVerifyIsolation() } : {}),
     comments: (port) => ({
       ...port,
       create: async (target, body) => {
@@ -503,12 +497,14 @@ export async function openFeedbackDaemon(world: FeedbackWorldFacts, options: Fee
     },
   });
   app.orchestrator.sessionFactory = scriptedSession(options.agent ?? "edit", at);
-  // Inside admission: its claim is bound and its material stored, and no run exists yet.
+  // Inside admission, before any run exists: its claim bound and its material stored, then its
+  // run's execution policy reserved.
   const { execution } = app.orchestrator.stores;
   const putGeneration = execution.putGeneration.bind(execution);
   execution.putGeneration = async (id, value) => {
     await putGeneration(id, value);
     if (id.startsWith("direct-material-")) at("after-admission-material");
+    if (id.startsWith("admission-execution-intent:")) at("after-policy-reserved");
   };
   const stepAt = app.orchestrator.stores.events.append.bind(app.orchestrator.stores.events);
   app.orchestrator.stores.events.append = async (event) => {
@@ -628,13 +624,16 @@ export async function openFeedbackDaemon(world: FeedbackWorldFacts, options: Fee
   };
 }
 
-/** The evidence with its receipts and candidate marked input-bound: test only (see the module comment). */
-function inputBound(evidence: FeedbackRunEvidence): FeedbackRunEvidence {
-  return {
-    ...evidence,
-    inputsBound: true,
-    verify: evidence.verify.map((v) => ({ ...v, assurance: FEEDBACK_PUBLISHABLE_VERIFY_ASSURANCE })),
-  };
+/** The toolchain verify commands need here: the install directory of the Node running the tests. */
+export const FEEDBACK_TOOLCHAIN = dirname(dirname(process.execPath));
+let offered: Promise<FeedbackVerifyIsolation | undefined> | undefined;
+/** What this host offers to bind verify inputs, through the production function; undefined when nothing. */
+export const feedbackVerifyOffer = () =>
+  (offered ??= systemFeedbackVerifyIsolation({ toolchain: [FEEDBACK_TOOLCHAIN] }));
+async function feedbackVerifyIsolation(): Promise<FeedbackVerifyIsolation> {
+  const isolation = await feedbackVerifyOffer();
+  if (!isolation) throw new Error("this host offers no bound verify inputs (Linux with a usable system bubblewrap)");
+  return isolation;
 }
 
 /**
@@ -666,6 +665,11 @@ function scriptedSession(edit: ScriptedEdit, at: (point: string) => void) {
         !(await grant.confirm().catch(() => false))
       )
         return { outcome: "denied", decision: "trusted-step:refused", durationMs: 1 };
+      // A runner trusted code bound the command's inputs with runs it, as the real driver does.
+      if (grant.run) {
+        const ran = await grant.run(commandOptions?.signal ? { signal: commandOptions.signal } : {});
+        return { outcome: "ran", ...ran, durationMs: 1 };
+      }
       try {
         const stdout = execFileSync(argv[0]!, argv.slice(1), { cwd: opened.cwd, encoding: "utf8" });
         return { outcome: "ran", exitCode: 0, stdout, stderr: "", durationMs: 1 };

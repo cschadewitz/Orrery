@@ -188,16 +188,23 @@ export async function reserveAdmissionExecutionPolicy(
  * The commit phase: publish the policy a reservation named, or verify the one already
  * published. Only an exact reservation written before the run was created allows a publish
  * after an interruption, and only while the run has its creation alone (nothing attached).
+ * A reservation that names another binding refuses even a published policy. A published policy
+ * with no reservation (a direct admission from before #2151 reserved) is verified, never
+ * rewritten; with neither, nothing is published.
  */
 export async function completeAdmissionExecutionPolicy(
   stores: AdmissionStores,
   input: AdmissionExecutionBinding,
 ): Promise<AdmissionExecutionPolicy> {
   const binding = BindingSchema.parse(structuredClone(input));
-  const intent = IntentSchema.safeParse(await stores.execution.getGeneration(intentKey(binding.runId)));
-  if (!intent.success || !equal(intent.data.binding, binding)) throw unavailable();
+  const reserved = await stores.execution.getGeneration(intentKey(binding.runId));
+  if (reserved !== undefined) {
+    const intent = IntentSchema.safeParse(reserved);
+    if (!intent.success || !equal(intent.data.binding, binding)) throw unavailable();
+  }
   if ((await stores.execution.getGeneration(policyKey(binding.runId))) !== undefined)
     return requireAdmissionExecutionPolicy(stores, binding);
+  if (reserved === undefined) throw unavailable();
   return writePolicy(stores, binding);
 }
 

@@ -45,6 +45,7 @@ const passed = async (
     tree: (await exec("git", ["rev-parse", `${commit}^{tree}`], { cwd: f.clone, env: f.remote.env })).stdout.trim(),
     exitCode,
     assurance,
+    inputs: `sha256:${"9".repeat(64)}`,
   },
 ];
 const digest = (c: string) => `sha256:${c.repeat(64)}`;
