@@ -47,6 +47,7 @@ import {
   FeedbackSecretGrantSchema,
   type FeedbackSecretGrant,
 } from "./principal.js";
+import { linkProof } from "./link-proof.js";
 
 export const TOKEN_PREFIX = "orca1";
 const TOKEN_RE = /^orca1\.([A-Za-z0-9_-]{12})\.([A-Za-z0-9_-]{43})$/;
@@ -139,6 +140,15 @@ export interface IssueOptions {
   bootstrap?: boolean | undefined;
 }
 
+/** The credentials as an issuing transaction holds them, after its reload (`CredentialStore.issue`). */
+export interface HeldCredentials {
+  /** As `CredentialStore.current`, over the transaction's records. */
+  current(credentialId: string): CredentialCheck;
+}
+
+/** Decides an issue inside its transaction: the options to issue with, or a throw to refuse. */
+export type IssueGuard = (held: HeldCredentials, opts: IssueOptions) => IssueOptions;
+
 export interface CredentialStoreOptions {
   /** The credentials file. Absent keeps credentials in memory - for tests and embedders. */
   file?: string | undefined;
@@ -206,6 +216,8 @@ export class CredentialStore {
   private seen: string | undefined;
   /** Set when the file could not be read or parsed: everything is refused until it can be. */
   private broken = false;
+  /** Keys the workspace proof of an id this store does not hold (`linkProof`). Never leaves it. */
+  private readonly unheld = randomBytes(32);
 
   constructor(opts: CredentialStoreOptions = {}) {
     this.file = opts.file;
@@ -216,9 +228,18 @@ export class CredentialStore {
     }
   }
 
-  /** Issue a credential. The token is returned once and is not recoverable afterwards. */
-  async issue(opts: IssueOptions): Promise<{ token: string; credential: CredentialInfo }> {
-    return this.mutate(() => this.create(opts));
+  /**
+   * Issue a credential. The token is returned once and is not recoverable afterwards.
+   *
+   * `guard`, when given, decides inside the write's transaction: under the credentials lock,
+   * after the file is reloaded and before anything is persisted. It reads the credentials as
+   * that transaction holds them and returns the options to issue with (narrowed, say an earlier
+   * expiry), or throws to refuse; refused, nothing is written and its error is the call's. A
+   * revocation or narrowing that another writer made while this call waited for the lock is
+   * therefore seen.
+   */
+  async issue(opts: IssueOptions, guard?: IssueGuard): Promise<{ token: string; credential: CredentialInfo }> {
+    return this.mutate(() => this.create(guard ? guard({ current: (id) => this.held(id) }, opts) : opts));
   }
 
   private create(opts: IssueOptions): { token: string; credential: CredentialInfo } {
@@ -386,11 +407,34 @@ export class CredentialStore {
   }
 
   /**
+   * The workspace proof for one of this store's credentials (#2011, link-proof.ts): an HMAC over
+   * the id, the asker's nonce and `workspaceId`, keyed with the record's secret hash, which the
+   * credential's holder can compute and compare. The hash itself is never returned. A revoked
+   * or expired record still proves: holding it is what is proven, not that it is usable. An id
+   * this store does not hold, or a file it cannot read, is answered under a key of its own, so
+   * the answer does not say whether a credential exists.
+   */
+  linkProof(credentialId: string, nonce: string, workspaceId: string): string {
+    this.reload();
+    const record = this.broken ? undefined : this.records.find((r) => r.id === credentialId);
+    const key = record ? Buffer.from(record.secretSha256, "hex") : this.unheld;
+    return linkProof(key, { credentialId, nonce, workspaceId });
+  }
+
+  /**
    * Re-check a credential that was verified earlier - an open socket asks this before every
    * message and notification, so a revocation or expiry ends the connection's authority.
    */
   current(credentialId: string): CredentialCheck {
     this.reload();
+    if (this.broken) return { ok: false, reason: "unavailable", credentialId };
+    const record = this.records.find((r) => r.id === credentialId);
+    if (!record) return { ok: false, reason: "unknown", credentialId };
+    return this.check(record);
+  }
+
+  /** `current` over the records as last read, without reading the file again: for a transaction's guard. */
+  private held(credentialId: string): CredentialCheck {
     if (this.broken) return { ok: false, reason: "unavailable", credentialId };
     const record = this.records.find((r) => r.id === credentialId);
     if (!record) return { ok: false, reason: "unknown", credentialId };

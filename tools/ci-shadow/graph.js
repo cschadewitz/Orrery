@@ -24,6 +24,7 @@ export function discover(files) {
       (path) =>
         /^packages\/[^/]+\/test\/.+\.test\.ts$/.test(path) ||
         /^packages\/app\/renderer\/test\/.+\.test\.tsx?$/.test(path) ||
+        /^packages\/dashboard\/test\/.+\.test\.tsx$/.test(path) ||
         /^tools\/test\/.+\.test\.js$/.test(path),
     ),
   );
