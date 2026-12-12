@@ -2,7 +2,8 @@
 
 The fixtures for approve-in-app sign-in (#2018, protocol 2.99, tracking #2002): the owner's
 `dashboard.signin.pending`, `dashboard.signin.approve` and `dashboard.signin.deny`, and the
-browser's `POST /dashboard/api/signin` (`start`) and `POST /dashboard/api/signin/wait` (`wait`).
+browser's `POST /dashboard/api/signin` (`start`) and `POST /dashboard/api/signin/wait` (`wait`),
+and the `dashboard.signin.changed` notification (`changed`, protocol 2.106).
 The contract in code is [`src/dashboard-signin.ts`](../../src/dashboard-signin.ts);
 `test/dashboard-signin.test.ts` decodes every case.
 
