@@ -1,0 +1,2705 @@
+[
+  {
+    "id": "runs-forbidden",
+    "base": "overview",
+    "changes": [
+      {
+        "path": "/data/runs",
+        "value": {
+          "state": "forbidden"
+        }
+      }
+    ],
+    "decode": "accept",
+    "expectation": "The caller lacks the grant for run counts: show \"no access\" for that part only. The other parts are unchanged."
+  },
+  {
+    "id": "runs-unavailable",
+    "base": "overview",
+    "changes": [
+      {
+        "path": "/data/runs",
+        "value": {
+          "state": "unavailable",
+          "reason": "no-source"
+        }
+      }
+    ],
+    "decode": "accept",
+    "expectation": "This daemon has nothing that supplies run counts: say so. Never a zero."
+  },
+  {
+    "id": "runs-not-measured",
+    "base": "overview",
+    "changes": [
+      {
+        "path": "/data/runs",
+        "value": {
+          "state": "not-measured"
+        }
+      }
+    ],
+    "decode": "accept",
+    "expectation": "Nothing on this daemon measures run counts: show \"not measured\". Never a zero."
+  },
+  {
+    "id": "attention-forbidden",
+    "base": "overview",
+    "changes": [
+      {
+        "path": "/data/attention",
+        "value": {
+          "state": "forbidden"
+        }
+      }
+    ],
+    "decode": "accept",
+    "expectation": "The caller lacks the grant for the waiting count: show \"no access\" for that part only. The other parts are unchanged."
+  },
+  {
+    "id": "attention-unavailable",
+    "base": "overview",
+    "changes": [
+      {
+        "path": "/data/attention",
+        "value": {
+          "state": "unavailable",
+          "reason": "no-source"
+        }
+      }
+    ],
+    "decode": "accept",
+    "expectation": "This daemon has nothing that supplies the waiting count: say so. Never a zero."
+  },
+  {
+    "id": "attention-not-measured",
+    "base": "overview",
+    "changes": [
+      {
+        "path": "/data/attention",
+        "value": {
+          "state": "not-measured"
+        }
+      }
+    ],
+    "decode": "accept",
+    "expectation": "Nothing on this daemon measures the waiting count: show \"not measured\". Never a zero."
+  },
+  {
+    "id": "sessions-forbidden",
+    "base": "overview",
+    "changes": [
+      {
+        "path": "/data/sessions",
+        "value": {
+          "state": "forbidden"
+        }
+      }
+    ],
+    "decode": "accept",
+    "expectation": "The caller lacks the grant for session slots: show \"no access\" for that part only. The other parts are unchanged."
+  },
+  {
+    "id": "sessions-unavailable",
+    "base": "overview",
+    "changes": [
+      {
+        "path": "/data/sessions",
+        "value": {
+          "state": "unavailable",
+          "reason": "no-source"
+        }
+      }
+    ],
+    "decode": "accept",
+    "expectation": "This daemon has nothing that supplies session slots: say so. Never a zero."
+  },
+  {
+    "id": "sessions-not-measured",
+    "base": "overview",
+    "changes": [
+      {
+        "path": "/data/sessions",
+        "value": {
+          "state": "not-measured"
+        }
+      }
+    ],
+    "decode": "accept",
+    "expectation": "Nothing on this daemon measures session slots: show \"not measured\". Never a zero."
+  },
+  {
+    "id": "agents-forbidden",
+    "base": "overview",
+    "changes": [
+      {
+        "path": "/data/agents",
+        "value": {
+          "state": "forbidden"
+        }
+      }
+    ],
+    "decode": "accept",
+    "expectation": "The caller lacks the grant for agent health: show \"no access\" for that part only. The other parts are unchanged."
+  },
+  {
+    "id": "agents-unavailable",
+    "base": "overview",
+    "changes": [
+      {
+        "path": "/data/agents",
+        "value": {
+          "state": "unavailable",
+          "reason": "no-source"
+        }
+      }
+    ],
+    "decode": "accept",
+    "expectation": "This daemon has nothing that supplies agent health: say so. Never a zero."
+  },
+  {
+    "id": "agents-not-measured",
+    "base": "overview",
+    "changes": [
+      {
+        "path": "/data/agents",
+        "value": {
+          "state": "not-measured"
+        }
+      }
+    ],
+    "decode": "accept",
+    "expectation": "Nothing on this daemon measures agent health: show \"not measured\". Never a zero."
+  },
+  {
+    "id": "host-forbidden",
+    "base": "overview",
+    "changes": [
+      {
+        "path": "/data/host",
+        "value": {
+          "state": "forbidden"
+        }
+      }
+    ],
+    "decode": "accept",
+    "expectation": "The caller lacks the grant for host resources: show \"no access\" for that part only. The other parts are unchanged."
+  },
+  {
+    "id": "host-unavailable",
+    "base": "overview",
+    "changes": [
+      {
+        "path": "/data/host",
+        "value": {
+          "state": "unavailable",
+          "reason": "no-source"
+        }
+      }
+    ],
+    "decode": "accept",
+    "expectation": "This daemon has nothing that supplies host resources: say so. Never a zero."
+  },
+  {
+    "id": "host-not-measured",
+    "base": "overview",
+    "changes": [
+      {
+        "path": "/data/host",
+        "value": {
+          "state": "not-measured"
+        }
+      }
+    ],
+    "decode": "accept",
+    "expectation": "Nothing on this daemon measures host resources: show \"not measured\". Never a zero."
+  },
+  {
+    "id": "host-busy",
+    "base": "overview",
+    "changes": [
+      {
+        "path": "/data/host",
+        "value": {
+          "state": "unavailable",
+          "reason": "busy"
+        }
+      }
+    ],
+    "decode": "accept",
+    "expectation": "The host read is rate limited or timed out: keep what is shown and ask again later."
+  },
+  {
+    "id": "runs-failed",
+    "base": "overview",
+    "changes": [
+      {
+        "path": "/data/runs",
+        "value": {
+          "state": "unavailable",
+          "reason": "failed"
+        }
+      }
+    ],
+    "decode": "accept",
+    "expectation": "The read behind the run counts failed: a fixed word, never the error text."
+  },
+  {
+    "id": "everything-withheld",
+    "base": "overview",
+    "changes": [
+      {
+        "path": "/data/runs",
+        "value": {
+          "state": "forbidden"
+        }
+      },
+      {
+        "path": "/data/attention",
+        "value": {
+          "state": "forbidden"
+        }
+      },
+      {
+        "path": "/data/agents",
+        "value": {
+          "state": "forbidden"
+        }
+      },
+      {
+        "path": "/data/host",
+        "value": {
+          "state": "forbidden"
+        }
+      }
+    ],
+    "decode": "accept",
+    "expectation": "A credential with no read grant still learns which daemon this is and its session slots, as hello says."
+  },
+  {
+    "id": "overview-unchanged",
+    "base": "overview",
+    "changes": [
+      {
+        "path": "/data",
+        "value": {
+          "unchanged": true
+        }
+      }
+    ],
+    "decode": "accept",
+    "expectation": "since named the current revision: nothing to reread, keep what is shown."
+  },
+  {
+    "id": "no-daemon-name",
+    "base": "overview",
+    "changes": [
+      {
+        "path": "/data/daemon/name",
+        "remove": true
+      }
+    ],
+    "decode": "accept",
+    "expectation": "The daemon was given no name: show none. Never a host name in its place."
+  },
+  {
+    "id": "no-session-cap",
+    "base": "overview",
+    "changes": [
+      {
+        "path": "/data/sessions/value/cap",
+        "remove": true
+      }
+    ],
+    "decode": "accept",
+    "expectation": "No cap is configured: sessions are unlimited, which is not a cap of zero."
+  },
+  {
+    "id": "read-only-draining",
+    "base": "overview",
+    "changes": [
+      {
+        "path": "/data/daemon/readOnly",
+        "value": true
+      },
+      {
+        "path": "/data/daemon/draining",
+        "value": true
+      }
+    ],
+    "decode": "accept",
+    "expectation": "A read-only daemon that is draining says both."
+  },
+  {
+    "id": "zero-counts",
+    "base": "overview",
+    "changes": [
+      {
+        "path": "/data/runs/value",
+        "value": {
+          "counts": {
+            "running": 0,
+            "waiting": 0,
+            "succeeded": 0,
+            "failed": 0,
+            "cancelled": 0,
+            "blocked": 0,
+            "held": 0,
+            "stale": 0
+          },
+          "total": 0
+        }
+      },
+      {
+        "path": "/data/attention/value/waiting",
+        "value": 0
+      }
+    ],
+    "decode": "accept",
+    "expectation": "An authorized, empty store: real zeros, stated by an ok part."
+  },
+  {
+    "id": "host-metric-unsupported",
+    "base": "overview",
+    "changes": [
+      {
+        "path": "/data/host/value/cpu",
+        "value": {
+          "status": "unsupported",
+          "source": "none",
+          "reason": "unsupported-platform"
+        }
+      },
+      {
+        "path": "/data/host/value/capabilities",
+        "value": ["memory", "swap", "swapActivity", "cpuLimit", "memoryLimit", "storage"]
+      },
+      {
+        "path": "/data/host/value/warnings",
+        "value": [
+          {
+            "code": "partial-data",
+            "metric": "snapshot",
+            "policy": "advisory-v1",
+            "basis": "missing-observation",
+            "threshold": null
+          }
+        ]
+      }
+    ],
+    "decode": "accept",
+    "expectation": "One metric the platform does not supply keeps the snapshot's own status: \"not measured\" for CPU, the rest shown."
+  },
+  {
+    "id": "unknown-field",
+    "base": "overview",
+    "changes": [
+      {
+        "path": "/data/futureHint",
+        "value": "synthetic-ignored"
+      }
+    ],
+    "decode": "accept",
+    "expectation": "Decode the additive field but never display, persist or log it."
+  },
+  {
+    "id": "unknown-field-in-section",
+    "base": "overview",
+    "changes": [
+      {
+        "path": "/data/runs/futureHint",
+        "value": "synthetic-ignored"
+      }
+    ],
+    "decode": "accept",
+    "expectation": "An additive field beside a part's state is dropped too."
+  },
+  {
+    "id": "forbidden-with-value",
+    "base": "overview",
+    "changes": [
+      {
+        "path": "/data/agents",
+        "value": {
+          "state": "forbidden",
+          "value": {
+            "health": {
+              "unknown": 9,
+              "ok": 9,
+              "degraded": 9,
+              "down": 9
+            },
+            "total": 36
+          }
+        }
+      }
+    ],
+    "decode": "accept",
+    "expectation": "A value beside a state other than ok is dropped: a forbidden part shows nothing."
+  },
+  {
+    "id": "ninth-status",
+    "base": "overview",
+    "changes": [
+      {
+        "path": "/data/runs/value/counts/paused",
+        "value": 5
+      }
+    ],
+    "decode": "accept",
+    "expectation": "A count for a status this build does not know is dropped. There are eight."
+  },
+  {
+    "id": "new-minor",
+    "base": "overview",
+    "changes": [
+      {
+        "path": "/schema/minor",
+        "value": 1
+      },
+      {
+        "path": "/data/daemon/protocol/minor",
+        "value": 151
+      }
+    ],
+    "decode": "accept",
+    "expectation": "Same majors: a newer minor of the packet schema and the protocol stays readable."
+  },
+  {
+    "id": "wrong-daemon",
+    "base": "overview",
+    "changes": [
+      {
+        "path": "/context/instanceId",
+        "value": "99999999-9999-4999-8999-999999999999"
+      }
+    ],
+    "decode": "accept",
+    "expectation": "Decodes, and must then fail the identity check: another daemon boot answered."
+  },
+  {
+    "id": "wrong-principal",
+    "base": "overview",
+    "changes": [
+      {
+        "path": "/context/principalId",
+        "value": "synthetic-viewer-b"
+      }
+    ],
+    "decode": "accept",
+    "expectation": "Decodes, and must then fail the identity check: the packet was produced for someone else."
+  },
+  {
+    "id": "session-viewer",
+    "base": "session",
+    "changes": [
+      {
+        "path": "/data/sections/host",
+        "value": "forbidden"
+      }
+    ],
+    "decode": "accept",
+    "expectation": "The viewer preset: every part but host resources."
+  },
+  {
+    "id": "session-scoped",
+    "base": "session",
+    "changes": [
+      {
+        "path": "/context/principalId",
+        "value": "synthetic-client-a"
+      },
+      {
+        "path": "/data/scope",
+        "value": {
+          "runs": "owned",
+          "workflows": ["synthetic-workflow"],
+          "workflowsCompleteness": "complete"
+        }
+      },
+      {
+        "path": "/data/sections/agents",
+        "value": "forbidden"
+      }
+    ],
+    "decode": "accept",
+    "expectation": "A workflow-scoped credential: its own runs of one workflow, no agent registry."
+  },
+  {
+    "id": "session-scope-truncated",
+    "base": "session",
+    "changes": [
+      {
+        "path": "/data/scope",
+        "value": {
+          "runs": "all",
+          "workflows": ["synthetic-workflow-1", "synthetic-workflow-2"],
+          "workflowsCompleteness": "truncated"
+        }
+      }
+    ],
+    "decode": "accept",
+    "expectation": "The scope names more workflows than a packet lists: say the list is partial."
+  },
+  {
+    "id": "session-no-source",
+    "base": "session",
+    "changes": [
+      {
+        "path": "/data/sections/host",
+        "value": "unavailable"
+      },
+      {
+        "path": "/data/sections/agents",
+        "value": "unavailable"
+      }
+    ],
+    "decode": "accept",
+    "expectation": "A daemon with no host collector and no agent registry says so before the overview is read."
+  },
+  {
+    "id": "session-no-expiry",
+    "base": "session",
+    "changes": [
+      {
+        "path": "/data/credentialExpiresAt",
+        "remove": true
+      }
+    ],
+    "decode": "accept",
+    "expectation": "The credential does not expire: show no expiry."
+  },
+  {
+    "id": "session-browser",
+    "base": "session",
+    "changes": [
+      {
+        "path": "/data/sessionExpiresAt",
+        "value": "2026-10-05T00:00:00Z"
+      }
+    ],
+    "decode": "accept",
+    "expectation": "A browser session ends at its own time, never after the credential's."
+  },
+  {
+    "id": "session-hub",
+    "base": "session",
+    "changes": [
+      {
+        "path": "/data/role",
+        "value": "hub"
+      }
+    ],
+    "decode": "accept",
+    "expectation": "A hub: it also reads enrolled members."
+  },
+  {
+    "id": "schema-major-2",
+    "base": "overview",
+    "changes": [
+      {
+        "path": "/schema/major",
+        "value": 2
+      }
+    ],
+    "decode": "reject",
+    "reason": "schema-major",
+    "expectation": "A packet schema major this build does not read: a version mismatch, nothing shown."
+  },
+  {
+    "id": "session-protocol-major-3",
+    "base": "session",
+    "changes": [
+      {
+        "path": "/data/protocol/major",
+        "value": 3
+      }
+    ],
+    "decode": "reject",
+    "reason": "protocol-major",
+    "expectation": "A daemon on another protocol major."
+  },
+  {
+    "id": "overview-protocol-major-3",
+    "base": "overview",
+    "changes": [
+      {
+        "path": "/data/daemon/protocol/major",
+        "value": 3
+      }
+    ],
+    "decode": "reject",
+    "reason": "protocol-major",
+    "expectation": "A daemon on another protocol major."
+  },
+  {
+    "id": "unknown-kind",
+    "base": "overview",
+    "changes": [
+      {
+        "path": "/kind",
+        "value": "constellation"
+      }
+    ],
+    "decode": "reject",
+    "reason": "unknown-kind",
+    "expectation": "A packet kind this build does not know."
+  },
+  {
+    "id": "kind-not-a-string",
+    "base": "overview",
+    "changes": [
+      {
+        "path": "/kind",
+        "value": 7
+      }
+    ],
+    "decode": "reject",
+    "reason": "invalid",
+    "path": "kind",
+    "expectation": "A kind is a word."
+  },
+  {
+    "id": "unknown-section-state",
+    "base": "overview",
+    "changes": [
+      {
+        "path": "/data/host/state",
+        "value": "pending"
+      }
+    ],
+    "decode": "reject",
+    "reason": "invalid",
+    "expectation": "A state this build does not know fails the packet: it could not say what to show."
+  },
+  {
+    "id": "ok-without-value",
+    "base": "overview",
+    "changes": [
+      {
+        "path": "/data/runs/value",
+        "remove": true
+      }
+    ],
+    "decode": "reject",
+    "reason": "invalid",
+    "expectation": "An ok part carries its value."
+  },
+  {
+    "id": "unavailable-without-reason",
+    "base": "overview",
+    "changes": [
+      {
+        "path": "/data/host",
+        "value": {
+          "state": "unavailable"
+        }
+      }
+    ],
+    "decode": "reject",
+    "reason": "invalid",
+    "expectation": "An unavailable part says why, as a fixed word."
+  },
+  {
+    "id": "error-text-as-reason",
+    "base": "overview",
+    "changes": [
+      {
+        "path": "/data/host",
+        "value": {
+          "state": "unavailable",
+          "reason": "EACCES: permission denied, open /proc/stat"
+        }
+      }
+    ],
+    "decode": "reject",
+    "reason": "invalid",
+    "expectation": "A reason is one of the fixed words. Error text never travels."
+  },
+  {
+    "id": "total-disagrees",
+    "base": "overview",
+    "changes": [
+      {
+        "path": "/data/runs/value/total",
+        "value": 34
+      }
+    ],
+    "decode": "reject",
+    "reason": "invalid",
+    "path": "data.runs.value.total",
+    "expectation": "The total is the eight counts added up."
+  },
+  {
+    "id": "missing-status-count",
+    "base": "overview",
+    "changes": [
+      {
+        "path": "/data/runs/value/counts/held",
+        "remove": true
+      }
+    ],
+    "decode": "reject",
+    "reason": "invalid",
+    "path": "data.runs.value.counts.held",
+    "expectation": "An absent count is not zero: all eight are stated."
+  },
+  {
+    "id": "null-count",
+    "base": "overview",
+    "changes": [
+      {
+        "path": "/data/attention/value/waiting",
+        "value": null
+      }
+    ],
+    "decode": "reject",
+    "reason": "invalid",
+    "path": "data.attention.value.waiting",
+    "expectation": "null is refused: a count is a number or the part says why there is none."
+  },
+  {
+    "id": "negative-count",
+    "base": "overview",
+    "changes": [
+      {
+        "path": "/data/sessions/value/queued",
+        "value": -1
+      }
+    ],
+    "decode": "reject",
+    "reason": "invalid",
+    "path": "data.sessions.value.queued",
+    "expectation": "A count is never negative."
+  },
+  {
+    "id": "fractional-count",
+    "base": "overview",
+    "changes": [
+      {
+        "path": "/data/sessions/value/inUse",
+        "value": 1.5
+      }
+    ],
+    "decode": "reject",
+    "reason": "invalid",
+    "path": "data.sessions.value.inUse",
+    "expectation": "A count is a whole number."
+  },
+  {
+    "id": "zero-cap",
+    "base": "overview",
+    "changes": [
+      {
+        "path": "/data/sessions/value/cap",
+        "value": 0
+      }
+    ],
+    "decode": "reject",
+    "reason": "invalid",
+    "path": "data.sessions.value.cap",
+    "expectation": "No cap is an absent member, never zero."
+  },
+  {
+    "id": "agents-total-disagrees",
+    "base": "overview",
+    "changes": [
+      {
+        "path": "/data/agents/value/total",
+        "value": 5
+      }
+    ],
+    "decode": "reject",
+    "reason": "invalid",
+    "path": "data.agents.value.total",
+    "expectation": "The total is the health counts added up."
+  },
+  {
+    "id": "missing-section",
+    "base": "overview",
+    "changes": [
+      {
+        "path": "/data/host",
+        "remove": true
+      }
+    ],
+    "decode": "reject",
+    "reason": "invalid",
+    "path": "data.host",
+    "expectation": "Every part is present and says how it stands."
+  },
+  {
+    "id": "host-workstream-counts",
+    "base": "overview",
+    "changes": [
+      {
+        "path": "/data/host/value/workstreams",
+        "value": {
+          "status": "available",
+          "observedAt": "2026-10-04T12:00:00.000Z",
+          "ageMs": 0,
+          "source": "runtime-ownership",
+          "precision": "exact",
+          "value": {
+            "scope": "caller-visible",
+            "coverage": "authorized-run-set",
+            "complete": true,
+            "activeRoots": 2,
+            "executingRuns": 1,
+            "waitingRuns": 1,
+            "blockedRuns": 0,
+            "uncertainRuns": 0
+          }
+        }
+      }
+    ],
+    "decode": "reject",
+    "reason": "invalid",
+    "path": "data.host.value.workstreams",
+    "expectation": "The dashboard carries no workstream counts: run counts are the runs part's."
+  },
+  {
+    "id": "host-unknown-field",
+    "base": "overview",
+    "changes": [
+      {
+        "path": "/data/host/value/hostname",
+        "value": "synthetic-host.example.invalid"
+      }
+    ],
+    "decode": "reject",
+    "reason": "invalid",
+    "expectation": "The host snapshot is closed: a field it does not name fails it."
+  },
+  {
+    "id": "null-daemon-name",
+    "base": "overview",
+    "changes": [
+      {
+        "path": "/data/daemon/name",
+        "value": null
+      }
+    ],
+    "decode": "reject",
+    "reason": "invalid",
+    "path": "data.daemon.name",
+    "expectation": "An absent name is left out; null is refused."
+  },
+  {
+    "id": "unchanged-false",
+    "base": "overview",
+    "changes": [
+      {
+        "path": "/data",
+        "value": {
+          "unchanged": false
+        }
+      }
+    ],
+    "decode": "reject",
+    "reason": "invalid",
+    "expectation": "unchanged is true or the packet carries its data."
+  },
+  {
+    "id": "offset-instant",
+    "base": "overview",
+    "changes": [
+      {
+        "path": "/asOf",
+        "value": "2026-10-04T14:00:05+02:00"
+      }
+    ],
+    "decode": "reject",
+    "reason": "invalid",
+    "path": "asOf",
+    "expectation": "Instants are UTC."
+  },
+  {
+    "id": "missing-principal",
+    "base": "overview",
+    "changes": [
+      {
+        "path": "/context/principalId",
+        "remove": true
+      }
+    ],
+    "decode": "reject",
+    "reason": "invalid",
+    "path": "context.principalId",
+    "expectation": "A packet says who it was produced for."
+  },
+  {
+    "id": "write-mode",
+    "base": "session",
+    "changes": [
+      {
+        "path": "/data/mode",
+        "value": "commands"
+      }
+    ],
+    "decode": "reject",
+    "reason": "invalid",
+    "path": "data.mode",
+    "expectation": "This contract reads. A session in any other mode is refused, not shown as read-only."
+  },
+  {
+    "id": "unknown-role",
+    "base": "session",
+    "changes": [
+      {
+        "path": "/data/role",
+        "value": "relay"
+      }
+    ],
+    "decode": "reject",
+    "reason": "invalid",
+    "path": "data.role",
+    "expectation": "A role this build does not know."
+  },
+  {
+    "id": "star-scope-truncated",
+    "base": "session",
+    "changes": [
+      {
+        "path": "/data/scope/workflowsCompleteness",
+        "value": "truncated"
+      }
+    ],
+    "decode": "reject",
+    "reason": "invalid",
+    "path": "data.scope.workflowsCompleteness",
+    "expectation": "Every workflow is a complete scope."
+  },
+  {
+    "id": "session-missing-section",
+    "base": "session",
+    "changes": [
+      {
+        "path": "/data/sections/host",
+        "remove": true
+      }
+    ],
+    "decode": "reject",
+    "reason": "invalid",
+    "path": "data.sections.host",
+    "expectation": "The session states every part."
+  },
+  {
+    "id": "other-limits",
+    "base": "session",
+    "changes": [
+      {
+        "path": "/data/limits/maxPageSize",
+        "value": 500
+      }
+    ],
+    "decode": "reject",
+    "reason": "invalid",
+    "path": "data.limits.maxPageSize",
+    "expectation": "The limits are the contract's own."
+  },
+  {
+    "id": "runs-page-forbidden",
+    "base": "runs",
+    "changes": [
+      {
+        "path": "/data/runs",
+        "value": {
+          "state": "forbidden"
+        }
+      }
+    ],
+    "decode": "accept",
+    "expectation": "The caller lacks runs.read: show \"no access\". No row and no count."
+  },
+  {
+    "id": "runs-page-unavailable",
+    "base": "runs",
+    "changes": [
+      {
+        "path": "/data/runs",
+        "value": {
+          "state": "unavailable",
+          "reason": "no-source"
+        }
+      }
+    ],
+    "decode": "accept",
+    "expectation": "This daemon has nothing that lists runs: say so. Never an empty list."
+  },
+  {
+    "id": "runs-page-busy",
+    "base": "runs",
+    "changes": [
+      {
+        "path": "/data/runs",
+        "value": {
+          "state": "unavailable",
+          "reason": "busy"
+        }
+      }
+    ],
+    "decode": "accept",
+    "expectation": "The list moved while it was read: keep what is shown and ask again."
+  },
+  {
+    "id": "runs-page-failed",
+    "base": "runs",
+    "changes": [
+      {
+        "path": "/data/runs",
+        "value": {
+          "state": "unavailable",
+          "reason": "failed"
+        }
+      }
+    ],
+    "decode": "accept",
+    "expectation": "The read behind the list failed: a fixed word, never the error text."
+  },
+  {
+    "id": "runs-page-not-measured",
+    "base": "runs",
+    "changes": [
+      {
+        "path": "/data/runs",
+        "value": {
+          "state": "not-measured"
+        }
+      }
+    ],
+    "decode": "accept",
+    "expectation": "Nothing on this daemon lists runs: show \"not measured\"."
+  },
+  {
+    "id": "runs-page-empty",
+    "base": "runs",
+    "changes": [
+      {
+        "path": "/data/runs/value/items",
+        "value": []
+      }
+    ],
+    "decode": "accept",
+    "expectation": "An authorized, empty page: a real empty list, stated by an ok part."
+  },
+  {
+    "id": "runs-page-truncated",
+    "base": "runs",
+    "changes": [
+      {
+        "path": "/data/runs/value/nextCursor",
+        "value": "synthetic-cursor-1"
+      },
+      {
+        "path": "/data/runs/value/truncated",
+        "value": true
+      }
+    ],
+    "decode": "accept",
+    "expectation": "More rows follow, at the row limit or the byte limit: say the list is partial and offer the next page."
+  },
+  {
+    "id": "runs-restart-required",
+    "base": "runs",
+    "changes": [
+      {
+        "path": "/data/runs/value",
+        "value": {
+          "items": [],
+          "nextCursor": null,
+          "truncated": false,
+          "restartRequired": true
+        }
+      }
+    ],
+    "decode": "accept",
+    "expectation": "The cursor was another boot's, another caller's or another filter's: drop every cursor and read page one. Never shown as an empty list."
+  },
+  {
+    "id": "runs-unchanged",
+    "base": "runs",
+    "changes": [
+      {
+        "path": "/data",
+        "value": {
+          "unchanged": true
+        }
+      }
+    ],
+    "decode": "accept",
+    "expectation": "since named this page's current revision: keep the rows that are shown."
+  },
+  {
+    "id": "runs-row-unknown-field",
+    "base": "runs",
+    "changes": [
+      {
+        "path": "/data/runs/value/items/0/vars",
+        "value": {
+          "token": "synthetic-ignored"
+        }
+      },
+      {
+        "path": "/data/runs/value/items/0/currentStep/prompt",
+        "value": "synthetic-ignored"
+      }
+    ],
+    "decode": "accept",
+    "expectation": "A field a row does not name is dropped, wherever it sits: never displayed, persisted or logged."
+  },
+  {
+    "id": "runs-agent-without-host",
+    "base": "runs",
+    "changes": [
+      {
+        "path": "/data/runs/value/items/0/currentStep/agent/hostId",
+        "remove": true
+      }
+    ],
+    "decode": "accept",
+    "expectation": "A caller without agents.read is told which agent and not which host: show the agent alone."
+  },
+  {
+    "id": "runs-delegated-without-step",
+    "base": "runs",
+    "changes": [
+      {
+        "path": "/data/runs/value/items/3/delegatedBy/stepRunId",
+        "remove": true
+      }
+    ],
+    "decode": "accept",
+    "expectation": "A delegating daemon that named no step: the workspace and run still say where the run came from."
+  },
+  {
+    "id": "runs-finished-without-failure",
+    "base": "runs",
+    "changes": [
+      {
+        "path": "/data/runs/value/items/2/failure",
+        "remove": true
+      }
+    ],
+    "decode": "accept",
+    "expectation": "A failed run whose log records no error: show the status, and no code."
+  },
+  {
+    "id": "runs-row-unknown-status",
+    "base": "runs",
+    "changes": [
+      {
+        "path": "/data/runs/value/items/1/status",
+        "value": "paused"
+      }
+    ],
+    "decode": "reject",
+    "reason": "invalid",
+    "path": "data.runs.value.items.1.status",
+    "expectation": "A ninth status fails the packet: there are eight."
+  },
+  {
+    "id": "runs-list-row-with-steps",
+    "base": "runs",
+    "changes": [
+      {
+        "path": "/data/runs/value/items/0/steps",
+        "value": [
+          {
+            "stepRunId": "synthetic-step-1",
+            "nodeId": "plan",
+            "status": "succeeded",
+            "updatedAt": "2026-10-04T11:32:00Z",
+            "nodeType": "agent",
+            "attempt": 1,
+            "scheduledAt": "2026-10-04T11:30:01Z"
+          }
+        ]
+      }
+    ],
+    "decode": "reject",
+    "reason": "invalid",
+    "expectation": "Omitted steps list none: a row cannot say both."
+  },
+  {
+    "id": "runs-failure-text",
+    "base": "runs",
+    "changes": [
+      {
+        "path": "/data/runs/value/items/2/failure",
+        "value": {
+          "code": "the build failed: exit status 2"
+        }
+      }
+    ],
+    "decode": "reject",
+    "reason": "invalid",
+    "path": "data.runs.value.items.2.failure.code",
+    "expectation": "A failure is a code. Error text never travels."
+  },
+  {
+    "id": "runs-null-cursor-missing",
+    "base": "runs",
+    "changes": [
+      {
+        "path": "/data/runs/value/nextCursor",
+        "remove": true
+      }
+    ],
+    "decode": "reject",
+    "reason": "invalid",
+    "path": "data.runs.value.nextCursor",
+    "expectation": "A page says whether it continues: null when it does not, never absent."
+  },
+  {
+    "id": "runs-offset-instant",
+    "base": "runs",
+    "changes": [
+      {
+        "path": "/data/runs/value/items/0/createdAt",
+        "value": "2026-10-04T13:30:00+02:00"
+      }
+    ],
+    "decode": "reject",
+    "reason": "invalid",
+    "path": "data.runs.value.items.0.createdAt",
+    "expectation": "Instants are UTC."
+  },
+  {
+    "id": "runs-negative-sequence",
+    "base": "runs",
+    "changes": [
+      {
+        "path": "/data/runs/value/items/0/observedSeq",
+        "value": -1
+      }
+    ],
+    "decode": "reject",
+    "reason": "invalid",
+    "path": "data.runs.value.items.0.observedSeq",
+    "expectation": "A sequence is never negative."
+  },
+  {
+    "id": "run-forbidden",
+    "base": "run",
+    "changes": [
+      {
+        "path": "/data/run",
+        "value": {
+          "state": "forbidden"
+        }
+      },
+      {
+        "path": "/data/attention",
+        "value": {
+          "state": "forbidden"
+        }
+      }
+    ],
+    "decode": "accept",
+    "expectation": "The caller lacks runs.read: \"no access\" for every run id alike, so the answer says nothing about which runs exist."
+  },
+  {
+    "id": "run-busy",
+    "base": "run",
+    "changes": [
+      {
+        "path": "/data/run",
+        "value": {
+          "state": "unavailable",
+          "reason": "busy"
+        }
+      }
+    ],
+    "decode": "accept",
+    "expectation": "An event landed while the run was read: keep what is shown and ask again. The run's asks still answer."
+  },
+  {
+    "id": "run-no-source",
+    "base": "run",
+    "changes": [
+      {
+        "path": "/data/run",
+        "value": {
+          "state": "unavailable",
+          "reason": "no-source"
+        }
+      },
+      {
+        "path": "/data/attention",
+        "value": {
+          "state": "unavailable",
+          "reason": "no-source"
+        }
+      }
+    ],
+    "decode": "accept",
+    "expectation": "This daemon has nothing that reads a run: say so."
+  },
+  {
+    "id": "run-not-measured",
+    "base": "run",
+    "changes": [
+      {
+        "path": "/data/run",
+        "value": {
+          "state": "not-measured"
+        }
+      },
+      {
+        "path": "/data/attention",
+        "value": {
+          "state": "not-measured"
+        }
+      }
+    ],
+    "decode": "accept",
+    "expectation": "Nothing on this daemon reads a run: show \"not measured\"."
+  },
+  {
+    "id": "run-attention-failed",
+    "base": "run",
+    "changes": [
+      {
+        "path": "/data/attention",
+        "value": {
+          "state": "unavailable",
+          "reason": "failed"
+        }
+      }
+    ],
+    "decode": "accept",
+    "expectation": "The read behind the run's asks failed: the run is still shown, and the asks say they are unavailable."
+  },
+  {
+    "id": "run-steps-truncated",
+    "base": "run",
+    "changes": [
+      {
+        "path": "/data/run/value/detailCompleteness/steps",
+        "value": "truncated"
+      }
+    ],
+    "decode": "accept",
+    "expectation": "A run with more attempts than fit: the latest ones, and say the list is partial."
+  },
+  {
+    "id": "run-attention-truncated",
+    "base": "run",
+    "changes": [
+      {
+        "path": "/data/attention/value/completeness",
+        "value": "truncated"
+      }
+    ],
+    "decode": "accept",
+    "expectation": "More asks than fit: say the list is partial."
+  },
+  {
+    "id": "run-nothing-waiting",
+    "base": "run",
+    "changes": [
+      {
+        "path": "/data/attention/value/items",
+        "value": []
+      }
+    ],
+    "decode": "accept",
+    "expectation": "A run that waits on nobody: a real empty list."
+  },
+  {
+    "id": "run-finished",
+    "base": "run",
+    "changes": [
+      {
+        "path": "/data/run/value/status",
+        "value": "succeeded"
+      },
+      {
+        "path": "/data/run/value/finishedAt",
+        "value": "2026-10-04T11:45:00Z"
+      },
+      {
+        "path": "/data/run/value/currentStep",
+        "remove": true
+      },
+      {
+        "path": "/data/attention/value/items",
+        "value": []
+      }
+    ],
+    "decode": "accept",
+    "expectation": "A finished run is nowhere: no current step."
+  },
+  {
+    "id": "run-unchanged",
+    "base": "run",
+    "changes": [
+      {
+        "path": "/data",
+        "value": {
+          "unchanged": true
+        }
+      }
+    ],
+    "decode": "accept",
+    "expectation": "since named this run's current revision: keep what is shown."
+  },
+  {
+    "id": "run-step-unknown-field",
+    "base": "run",
+    "changes": [
+      {
+        "path": "/data/run/value/steps/0/outputArtifactIds",
+        "value": ["synthetic-ignored"]
+      },
+      {
+        "path": "/data/run/value/steps/0/agentSessionId",
+        "value": "synthetic-ignored"
+      }
+    ],
+    "decode": "accept",
+    "expectation": "A field a step does not name is dropped."
+  },
+  {
+    "id": "run-step-unknown-status",
+    "base": "run",
+    "changes": [
+      {
+        "path": "/data/run/value/steps/3/status",
+        "value": "paused"
+      }
+    ],
+    "decode": "reject",
+    "reason": "invalid",
+    "path": "data.run.value.steps.3.status",
+    "expectation": "A step has one of the eight statuses."
+  },
+  {
+    "id": "run-step-zero-attempt",
+    "base": "run",
+    "changes": [
+      {
+        "path": "/data/run/value/steps/0/attempt",
+        "value": 0
+      }
+    ],
+    "decode": "reject",
+    "reason": "invalid",
+    "path": "data.run.value.steps.0.attempt",
+    "expectation": "The first attempt is 1."
+  },
+  {
+    "id": "run-step-failure-text",
+    "base": "run",
+    "changes": [
+      {
+        "path": "/data/run/value/steps/1/failure/code",
+        "value": "timed out after 300 s"
+      }
+    ],
+    "decode": "reject",
+    "reason": "invalid",
+    "path": "data.run.value.steps.1.failure.code",
+    "expectation": "A step's failure is a code too."
+  },
+  {
+    "id": "run-missing-attention",
+    "base": "run",
+    "changes": [
+      {
+        "path": "/data/attention",
+        "remove": true
+      }
+    ],
+    "decode": "reject",
+    "reason": "invalid",
+    "path": "data.attention",
+    "expectation": "Every part is present and says how it stands."
+  },
+  {
+    "id": "run-steps-omitted",
+    "base": "run",
+    "changes": [
+      {
+        "path": "/data/run/value/detailCompleteness/steps",
+        "value": "omitted"
+      }
+    ],
+    "decode": "reject",
+    "reason": "invalid",
+    "expectation": "Omitted steps list none: a run with step rows says complete or truncated."
+  },
+  {
+    "id": "run-attention-omitted",
+    "base": "run",
+    "changes": [
+      {
+        "path": "/data/attention/value/completeness",
+        "value": "omitted"
+      }
+    ],
+    "decode": "reject",
+    "reason": "invalid",
+    "path": "data.attention.value.completeness",
+    "expectation": "A list is complete or truncated. A part that is not there says so with its state."
+  },
+  {
+    "id": "attention-page-forbidden",
+    "base": "attention",
+    "changes": [
+      {
+        "path": "/data/attention",
+        "value": {
+          "state": "forbidden"
+        }
+      }
+    ],
+    "decode": "accept",
+    "expectation": "The caller lacks runs.read: show \"no access\". No item and no count."
+  },
+  {
+    "id": "attention-page-unavailable",
+    "base": "attention",
+    "changes": [
+      {
+        "path": "/data/attention",
+        "value": {
+          "state": "unavailable",
+          "reason": "no-source"
+        }
+      }
+    ],
+    "decode": "accept",
+    "expectation": "This daemon has nothing that lists what waits: say so. Never \"nothing waiting\"."
+  },
+  {
+    "id": "attention-page-failed",
+    "base": "attention",
+    "changes": [
+      {
+        "path": "/data/attention",
+        "value": {
+          "state": "unavailable",
+          "reason": "failed"
+        }
+      }
+    ],
+    "decode": "accept",
+    "expectation": "The read behind the list failed: a fixed word."
+  },
+  {
+    "id": "attention-page-not-measured",
+    "base": "attention",
+    "changes": [
+      {
+        "path": "/data/attention",
+        "value": {
+          "state": "not-measured"
+        }
+      }
+    ],
+    "decode": "accept",
+    "expectation": "Nothing on this daemon lists what waits: show \"not measured\"."
+  },
+  {
+    "id": "attention-nothing-waiting",
+    "base": "attention",
+    "changes": [
+      {
+        "path": "/data/attention/value/items",
+        "value": []
+      },
+      {
+        "path": "/data/attention/value/waiting",
+        "value": 0
+      }
+    ],
+    "decode": "accept",
+    "expectation": "An authorized, empty list: nothing waits, stated by an ok part."
+  },
+  {
+    "id": "attention-page-truncated",
+    "base": "attention",
+    "changes": [
+      {
+        "path": "/data/attention/value/nextCursor",
+        "value": "synthetic-cursor-2"
+      },
+      {
+        "path": "/data/attention/value/truncated",
+        "value": true
+      },
+      {
+        "path": "/data/attention/value/waiting",
+        "value": 140
+      }
+    ],
+    "decode": "accept",
+    "expectation": "The waiting count is the daemon's, not the length of the page: show the count, and say the list is partial."
+  },
+  {
+    "id": "attention-restart-required",
+    "base": "attention",
+    "changes": [
+      {
+        "path": "/data/attention/value",
+        "value": {
+          "items": [],
+          "waiting": 2,
+          "nextCursor": null,
+          "truncated": false,
+          "restartRequired": true
+        }
+      }
+    ],
+    "decode": "accept",
+    "expectation": "The cursor is no longer good: drop it and read page one. The count beside it is still the daemon's."
+  },
+  {
+    "id": "attention-unchanged",
+    "base": "attention",
+    "changes": [
+      {
+        "path": "/data",
+        "value": {
+          "unchanged": true
+        }
+      }
+    ],
+    "decode": "accept",
+    "expectation": "since named this page's current revision: keep what is shown."
+  },
+  {
+    "id": "attention-live-expired",
+    "base": "attention",
+    "changes": [
+      {
+        "path": "/data/attention/value/items/1/state",
+        "value": "expired"
+      },
+      {
+        "path": "/data/attention/value/items/1/owner",
+        "value": "unavailable"
+      }
+    ],
+    "decode": "accept",
+    "expectation": "A live ask whose agent turn is gone: show that it can no longer be answered. It moved the revision without a new event."
+  },
+  {
+    "id": "attention-owner-unavailable",
+    "base": "attention",
+    "changes": [
+      {
+        "path": "/data/attention/value/items/1/owner",
+        "value": "unavailable"
+      }
+    ],
+    "decode": "accept",
+    "expectation": "A live ask no process here holds: still pending, and nothing would take an answer."
+  },
+  {
+    "id": "attention-unknown-source",
+    "base": "attention",
+    "changes": [
+      {
+        "path": "/data/attention/value/items/0/source",
+        "value": "coordinator-question"
+      },
+      {
+        "path": "/data/attention/value/items/0/thread",
+        "value": "synthetic-ignored"
+      }
+    ],
+    "decode": "accept",
+    "expectation": "A source this build does not know becomes the generic row: that something waits, on which run, since when. Nothing its source defines is shown."
+  },
+  {
+    "id": "attention-item-unknown-field",
+    "base": "attention",
+    "changes": [
+      {
+        "path": "/data/attention/value/items/0/question",
+        "value": "synthetic-ignored"
+      },
+      {
+        "path": "/data/attention/value/items/0/options",
+        "value": [
+          {
+            "id": "synthetic-ignored"
+          }
+        ]
+      }
+    ],
+    "decode": "accept",
+    "expectation": "An item names no question and no option: either is dropped."
+  },
+  {
+    "id": "attention-known-source-without-owner",
+    "base": "attention",
+    "changes": [
+      {
+        "path": "/data/attention/value/items/0/owner",
+        "remove": true
+      }
+    ],
+    "decode": "reject",
+    "reason": "invalid",
+    "expectation": "A source this build knows is held to its full shape: it never degrades to the generic row."
+  },
+  {
+    "id": "attention-evidence-listed-as-omitted",
+    "base": "attention",
+    "changes": [
+      {
+        "path": "/data/attention/value/items/0/evidence/artifactIds",
+        "value": ["synthetic-artifact-1"]
+      }
+    ],
+    "decode": "reject",
+    "reason": "invalid",
+    "expectation": "Omitted evidence lists no artifact."
+  },
+  {
+    "id": "attention-null-waiting",
+    "base": "attention",
+    "changes": [
+      {
+        "path": "/data/attention/value/waiting",
+        "value": null
+      }
+    ],
+    "decode": "reject",
+    "reason": "invalid",
+    "path": "data.attention.value.waiting",
+    "expectation": "null is refused: a count is a number or the part says why there is none."
+  },
+  {
+    "id": "attention-missing-restart",
+    "base": "attention",
+    "changes": [
+      {
+        "path": "/data/attention/value/restartRequired",
+        "remove": true
+      }
+    ],
+    "decode": "reject",
+    "reason": "invalid",
+    "path": "data.attention.value.restartRequired",
+    "expectation": "A page says whether its cursor was good."
+  },
+  {
+    "id": "attention-unknown-lifetime",
+    "base": "attention",
+    "changes": [
+      {
+        "path": "/data/attention/value/items/1/lifetime",
+        "value": "queued"
+      }
+    ],
+    "decode": "reject",
+    "reason": "invalid",
+    "expectation": "An ask is durable or live."
+  },
+  {
+    "id": "agents-list-forbidden",
+    "base": "agents",
+    "changes": [
+      {
+        "path": "/data/agents",
+        "value": {
+          "state": "forbidden"
+        }
+      }
+    ],
+    "decode": "accept",
+    "expectation": "The caller lacks agents.read: \"no access\" for the agents, while the slots and its own runs' steps are still shown."
+  },
+  {
+    "id": "agents-live-forbidden",
+    "base": "agents",
+    "changes": [
+      {
+        "path": "/data/liveSessions",
+        "value": {
+          "state": "forbidden"
+        }
+      }
+    ],
+    "decode": "accept",
+    "expectation": "The caller lacks runs.read: no step is listed, and the agents and slots are still shown."
+  },
+  {
+    "id": "agents-nothing-granted",
+    "base": "agents",
+    "changes": [
+      {
+        "path": "/data/agents",
+        "value": {
+          "state": "forbidden"
+        }
+      },
+      {
+        "path": "/data/liveSessions",
+        "value": {
+          "state": "forbidden"
+        }
+      }
+    ],
+    "decode": "accept",
+    "expectation": "A credential with no read grant still learns the daemon's session slots, as hello says."
+  },
+  {
+    "id": "agents-no-registry",
+    "base": "agents",
+    "changes": [
+      {
+        "path": "/data/agents",
+        "value": {
+          "state": "unavailable",
+          "reason": "no-source"
+        }
+      },
+      {
+        "path": "/data/sessions",
+        "value": {
+          "state": "unavailable",
+          "reason": "no-source"
+        }
+      }
+    ],
+    "decode": "accept",
+    "expectation": "A daemon with no agent registry and no slot summary says so. Never zero agents."
+  },
+  {
+    "id": "agents-slots-forbidden",
+    "base": "agents",
+    "changes": [
+      {
+        "path": "/data/sessions",
+        "value": {
+          "state": "forbidden"
+        }
+      }
+    ],
+    "decode": "accept",
+    "expectation": "A daemon that withholds its session slots from this caller: \"no access\" for that part only."
+  },
+  {
+    "id": "agents-live-busy",
+    "base": "agents",
+    "changes": [
+      {
+        "path": "/data/liveSessions",
+        "value": {
+          "state": "unavailable",
+          "reason": "busy"
+        }
+      }
+    ],
+    "decode": "accept",
+    "expectation": "A run moved while the steps were read: keep what is shown and ask again."
+  },
+  {
+    "id": "agents-live-failed",
+    "base": "agents",
+    "changes": [
+      {
+        "path": "/data/liveSessions",
+        "value": {
+          "state": "unavailable",
+          "reason": "failed"
+        }
+      }
+    ],
+    "decode": "accept",
+    "expectation": "The read behind the steps failed: a fixed word."
+  },
+  {
+    "id": "agents-parts-not-measured",
+    "base": "agents",
+    "changes": [
+      {
+        "path": "/data/agents",
+        "value": {
+          "state": "not-measured"
+        }
+      },
+      {
+        "path": "/data/sessions",
+        "value": {
+          "state": "not-measured"
+        }
+      },
+      {
+        "path": "/data/liveSessions",
+        "value": {
+          "state": "not-measured"
+        }
+      }
+    ],
+    "decode": "accept",
+    "expectation": "Nothing on this daemon measures any of it: show \"not measured\" for each part."
+  },
+  {
+    "id": "agents-live-truncated",
+    "base": "agents",
+    "changes": [
+      {
+        "path": "/data/liveSessions/value/completeness",
+        "value": "truncated"
+      }
+    ],
+    "decode": "accept",
+    "expectation": "More runs are in progress than one packet reads: say the list is partial. It is not a census of agent processes."
+  },
+  {
+    "id": "agents-list-truncated",
+    "base": "agents",
+    "changes": [
+      {
+        "path": "/data/agents/value/completeness",
+        "value": "truncated"
+      },
+      {
+        "path": "/data/agents/value/items/0/rolesCompleteness",
+        "value": "truncated"
+      }
+    ],
+    "decode": "accept",
+    "expectation": "More agents, or more roles, than fit: say each list is partial."
+  },
+  {
+    "id": "agents-none-configured",
+    "base": "agents",
+    "changes": [
+      {
+        "path": "/data/agents/value/items",
+        "value": []
+      },
+      {
+        "path": "/data/liveSessions/value/items",
+        "value": []
+      }
+    ],
+    "decode": "accept",
+    "expectation": "A daemon with no agent configured: a real empty list."
+  },
+  {
+    "id": "agents-no-slots",
+    "base": "agents",
+    "changes": [
+      {
+        "path": "/data/agents/value/items/0/sessions",
+        "remove": true
+      },
+      {
+        "path": "/data/sessions/value/cap",
+        "remove": true
+      }
+    ],
+    "decode": "accept",
+    "expectation": "No per-agent slot summary and no daemon cap: show neither, and never a cap of zero."
+  },
+  {
+    "id": "agents-live-without-host",
+    "base": "agents",
+    "changes": [
+      {
+        "path": "/data/liveSessions/value/items/0/agent/hostId",
+        "remove": true
+      }
+    ],
+    "decode": "accept",
+    "expectation": "A caller without agents.read is told which agent serves its run and not which host."
+  },
+  {
+    "id": "agents-unchanged",
+    "base": "agents",
+    "changes": [
+      {
+        "path": "/data",
+        "value": {
+          "unchanged": true
+        }
+      }
+    ],
+    "decode": "accept",
+    "expectation": "since named the current revision: keep what is shown."
+  },
+  {
+    "id": "agents-unknown-field",
+    "base": "agents",
+    "changes": [
+      {
+        "path": "/data/agents/value/items/0/command",
+        "value": "synthetic-ignored"
+      },
+      {
+        "path": "/data/agents/value/items/2/failure/message",
+        "value": "synthetic-ignored"
+      }
+    ],
+    "decode": "accept",
+    "expectation": "An agent row names no command and a failure no text: either is dropped."
+  },
+  {
+    "id": "agents-unknown-health",
+    "base": "agents",
+    "changes": [
+      {
+        "path": "/data/agents/value/items/0/health",
+        "value": "restarting"
+      }
+    ],
+    "decode": "reject",
+    "reason": "invalid",
+    "path": "data.agents.value.items.0.health",
+    "expectation": "A health state this build does not know fails the packet."
+  },
+  {
+    "id": "agents-zero-cap",
+    "base": "agents",
+    "changes": [
+      {
+        "path": "/data/agents/value/items/0/sessions/cap",
+        "value": 0
+      }
+    ],
+    "decode": "reject",
+    "reason": "invalid",
+    "path": "data.agents.value.items.0.sessions.cap",
+    "expectation": "No cap is an absent member, never zero."
+  },
+  {
+    "id": "agents-missing-part",
+    "base": "agents",
+    "changes": [
+      {
+        "path": "/data/liveSessions",
+        "remove": true
+      }
+    ],
+    "decode": "reject",
+    "reason": "invalid",
+    "path": "data.liveSessions",
+    "expectation": "Every part is present and says how it stands."
+  },
+  {
+    "id": "agents-failure-text",
+    "base": "agents",
+    "changes": [
+      {
+        "path": "/data/agents/value/items/2/failure/code",
+        "value": "spawn ENOENT"
+      }
+    ],
+    "decode": "reject",
+    "reason": "invalid",
+    "path": "data.agents.value.items.2.failure.code",
+    "expectation": "Why a handshake failed is a code. Error text never travels."
+  },
+  {
+    "id": "agents-live-unknown-status",
+    "base": "agents",
+    "changes": [
+      {
+        "path": "/data/liveSessions/value/items/0/status",
+        "value": "thinking"
+      }
+    ],
+    "decode": "reject",
+    "reason": "invalid",
+    "path": "data.liveSessions.value.items.0.status",
+    "expectation": "A step in progress has one of the eight statuses."
+  },
+  {
+    "id": "rows-schema-major-2",
+    "base": "runs",
+    "changes": [
+      {
+        "path": "/schema/major",
+        "value": 2
+      }
+    ],
+    "decode": "reject",
+    "reason": "schema-major",
+    "expectation": "A packet schema major this build does not read: a version mismatch, nothing shown."
+  },
+  {
+    "id": "fleet-member-refused",
+    "base": "fleet",
+    "changes": [
+      {
+        "path": "/data/members/2",
+        "value": {
+          "id": "member-c",
+          "link": "ssh",
+          "state": "refused",
+          "reason": "credential-refused"
+        }
+      }
+    ],
+    "decode": "accept",
+    "expectation": "The member refused the hub's credential: \"Sign-in refused. Enroll again.\" No overview and no time: what the hub held is dropped."
+  },
+  {
+    "id": "fleet-member-identity-changed",
+    "base": "fleet",
+    "changes": [
+      {
+        "path": "/data/members/2",
+        "value": {
+          "id": "member-c",
+          "link": "ssh",
+          "state": "identity-changed",
+          "reason": "workspace-changed"
+        }
+      }
+    ],
+    "decode": "accept",
+    "expectation": "The daemon behind the link is not the one enrolled: say so. Nothing was sent to it and nothing it held is shown."
+  },
+  {
+    "id": "fleet-member-unsupported",
+    "base": "fleet",
+    "changes": [
+      {
+        "path": "/data/members/2",
+        "value": {
+          "id": "member-c",
+          "link": "ssh",
+          "state": "unsupported",
+          "reason": "no-dashboard",
+          "release": "0.0.0-synthetic-older"
+        }
+      }
+    ],
+    "decode": "accept",
+    "expectation": "The member serves no dashboard yet: say so, with the release it runs."
+  },
+  {
+    "id": "fleet-forbidden",
+    "base": "fleet",
+    "changes": [
+      {
+        "path": "/data/members",
+        "value": [
+          {
+            "id": "member-a",
+            "link": "ssh",
+            "state": "forbidden",
+            "reason": "scope-restricted"
+          },
+          {
+            "id": "member-b",
+            "link": "tailnet",
+            "state": "forbidden",
+            "reason": "scope-restricted"
+          },
+          {
+            "id": "member-c",
+            "link": "ssh",
+            "state": "forbidden",
+            "reason": "scope-restricted"
+          }
+        ]
+      }
+    ],
+    "decode": "accept",
+    "expectation": "A caller whose scope is restricted on the hub sees no member: \"No access\" for each, and the hub's own data from its own reads."
+  },
+  {
+    "id": "fleet-member-section-forbidden",
+    "base": "fleet",
+    "changes": [
+      {
+        "path": "/data/members/0/overview/data/host",
+        "value": {
+          "state": "forbidden"
+        }
+      }
+    ],
+    "decode": "accept",
+    "expectation": "A part of a member's overview the caller lacks the grant for on the hub is forbidden, whatever the member answered."
+  },
+  {
+    "id": "fleet-empty",
+    "base": "fleet",
+    "changes": [
+      {
+        "path": "/data/members",
+        "value": []
+      }
+    ],
+    "decode": "accept",
+    "expectation": "A hub whose members were all removed from its configuration lists none."
+  },
+  {
+    "id": "fleet-unknown-field",
+    "base": "fleet",
+    "changes": [
+      {
+        "path": "/data/members/0/address",
+        "value": "synthetic-ignored"
+      }
+    ],
+    "decode": "accept",
+    "expectation": "An additive field on a member is dropped, never displayed, persisted or logged."
+  },
+  {
+    "id": "fleet-current-without-overview",
+    "base": "fleet",
+    "changes": [
+      {
+        "path": "/data/members/0/overview",
+        "remove": true
+      }
+    ],
+    "decode": "reject",
+    "reason": "invalid",
+    "expectation": "A current member always carries the overview it gave."
+  },
+  {
+    "id": "fleet-current-with-reason",
+    "base": "fleet",
+    "changes": [
+      {
+        "path": "/data/members/0/reason",
+        "value": "late"
+      }
+    ],
+    "decode": "reject",
+    "reason": "invalid",
+    "expectation": "A reason is only for a member that is not current."
+  },
+  {
+    "id": "fleet-never-with-overview",
+    "base": "fleet",
+    "changes": [
+      {
+        "path": "/data/members/2/overview",
+        "value": {
+          "asOf": "2026-10-04T11:58:00Z",
+          "revision": "synthetic",
+          "data": "see member-a"
+        }
+      }
+    ],
+    "decode": "reject",
+    "reason": "invalid",
+    "expectation": "A member never read has nothing to show; a packet that says otherwise is refused whole."
+  },
+  {
+    "id": "fleet-refused-with-time",
+    "base": "fleet",
+    "changes": [
+      {
+        "path": "/data/members/2",
+        "value": {
+          "id": "member-c",
+          "link": "ssh",
+          "state": "refused",
+          "reason": "credential-refused",
+          "lastHeardAt": "2026-10-04T11:58:00Z"
+        }
+      }
+    ],
+    "decode": "reject",
+    "reason": "invalid",
+    "expectation": "A refused member carries no time: what was heard from it is dropped with it."
+  },
+  {
+    "id": "fleet-forbidden-wrong-reason",
+    "base": "fleet",
+    "changes": [
+      {
+        "path": "/data/members/2",
+        "value": {
+          "id": "member-c",
+          "link": "ssh",
+          "state": "forbidden",
+          "reason": "failed"
+        }
+      }
+    ],
+    "decode": "reject",
+    "reason": "invalid",
+    "expectation": "Forbidden is about the caller's scope and says so."
+  },
+  {
+    "id": "fleet-unknown-state",
+    "base": "fleet",
+    "changes": [
+      {
+        "path": "/data/members/2/state",
+        "value": "half-current"
+      }
+    ],
+    "decode": "reject",
+    "reason": "invalid",
+    "expectation": "A state this build does not know: the packet is refused, never guessed at."
+  },
+  {
+    "id": "fleet-free-text-reason",
+    "base": "fleet",
+    "changes": [
+      {
+        "path": "/data/members/1/reason",
+        "value": "ssh: connect to host build-box port 22: Connection refused"
+      }
+    ],
+    "decode": "reject",
+    "reason": "invalid",
+    "expectation": "A reason is a fixed word, never the transport's text."
+  },
+  {
+    "id": "fleet-duplicate-member",
+    "base": "fleet",
+    "changes": [
+      {
+        "path": "/data/members/2/id",
+        "value": "member-a"
+      }
+    ],
+    "decode": "reject",
+    "reason": "invalid",
+    "expectation": "Each member is listed once."
+  },
+  {
+    "id": "fleet-too-many-members",
+    "base": "fleet",
+    "changes": [
+      {
+        "path": "/data/members",
+        "value": [
+          {
+            "id": "member-0",
+            "link": "ssh",
+            "state": "never",
+            "reason": "not-read-yet"
+          },
+          {
+            "id": "member-1",
+            "link": "ssh",
+            "state": "never",
+            "reason": "not-read-yet"
+          },
+          {
+            "id": "member-2",
+            "link": "ssh",
+            "state": "never",
+            "reason": "not-read-yet"
+          },
+          {
+            "id": "member-3",
+            "link": "ssh",
+            "state": "never",
+            "reason": "not-read-yet"
+          },
+          {
+            "id": "member-4",
+            "link": "ssh",
+            "state": "never",
+            "reason": "not-read-yet"
+          },
+          {
+            "id": "member-5",
+            "link": "ssh",
+            "state": "never",
+            "reason": "not-read-yet"
+          },
+          {
+            "id": "member-6",
+            "link": "ssh",
+            "state": "never",
+            "reason": "not-read-yet"
+          },
+          {
+            "id": "member-7",
+            "link": "ssh",
+            "state": "never",
+            "reason": "not-read-yet"
+          },
+          {
+            "id": "member-8",
+            "link": "ssh",
+            "state": "never",
+            "reason": "not-read-yet"
+          },
+          {
+            "id": "member-9",
+            "link": "ssh",
+            "state": "never",
+            "reason": "not-read-yet"
+          },
+          {
+            "id": "member-10",
+            "link": "ssh",
+            "state": "never",
+            "reason": "not-read-yet"
+          },
+          {
+            "id": "member-11",
+            "link": "ssh",
+            "state": "never",
+            "reason": "not-read-yet"
+          },
+          {
+            "id": "member-12",
+            "link": "ssh",
+            "state": "never",
+            "reason": "not-read-yet"
+          },
+          {
+            "id": "member-13",
+            "link": "ssh",
+            "state": "never",
+            "reason": "not-read-yet"
+          },
+          {
+            "id": "member-14",
+            "link": "ssh",
+            "state": "never",
+            "reason": "not-read-yet"
+          },
+          {
+            "id": "member-15",
+            "link": "ssh",
+            "state": "never",
+            "reason": "not-read-yet"
+          },
+          {
+            "id": "member-16",
+            "link": "ssh",
+            "state": "never",
+            "reason": "not-read-yet"
+          }
+        ]
+      }
+    ],
+    "decode": "reject",
+    "reason": "invalid",
+    "expectation": "A hub reads at most 16 members."
+  },
+  {
+    "id": "fleet-member-protocol-major-3",
+    "base": "fleet",
+    "changes": [
+      {
+        "path": "/data/members/0/overview/data/daemon/protocol/major",
+        "value": 3
+      }
+    ],
+    "decode": "reject",
+    "reason": "invalid",
+    "expectation": "A member overview on another protocol major is never held by a hub, so a packet that carries one is refused."
+  },
+  {
+    "id": "runs-relayed-current",
+    "base": "runs",
+    "changes": [
+      {
+        "path": "/member",
+        "value": {
+          "id": "member-a",
+          "state": "current",
+          "asOf": "2026-10-04T11:58:00Z"
+        }
+      }
+    ],
+    "decode": "accept",
+    "expectation": "A hub's answer for member-a (protocol 2.97): the rows are the member's, under the caller's grants on the hub; the context and revision are the hub's; asOf beside member is the member's own."
+  },
+  {
+    "id": "run-relayed-unavailable",
+    "base": "run",
+    "changes": [
+      {
+        "path": "/member",
+        "value": {
+          "id": "member-a",
+          "state": "unavailable",
+          "reason": "unreachable"
+        }
+      },
+      {
+        "path": "/data/run",
+        "value": {
+          "state": "unavailable",
+          "reason": "failed"
+        }
+      },
+      {
+        "path": "/data/attention",
+        "value": {
+          "state": "unavailable",
+          "reason": "failed"
+        }
+      }
+    ],
+    "decode": "accept",
+    "expectation": "The member did not answer: every part is unavailable, and member says why with a fixed word. Show that, not an empty run."
+  },
+  {
+    "id": "agents-relayed-forbidden",
+    "base": "agents",
+    "changes": [
+      {
+        "path": "/member",
+        "value": {
+          "id": "member-a",
+          "state": "forbidden",
+          "reason": "scope-restricted"
+        }
+      },
+      {
+        "path": "/data/agents",
+        "value": {
+          "state": "forbidden"
+        }
+      },
+      {
+        "path": "/data/sessions",
+        "value": {
+          "state": "forbidden"
+        }
+      },
+      {
+        "path": "/data/liveSessions",
+        "value": {
+          "state": "forbidden"
+        }
+      }
+    ],
+    "decode": "accept",
+    "expectation": "The caller's scope on the hub is restricted: it sees no member, and every part is forbidden."
+  },
+  {
+    "id": "attention-relayed-unchanged",
+    "base": "attention",
+    "changes": [
+      {
+        "path": "/data",
+        "value": {
+          "unchanged": true
+        }
+      },
+      {
+        "path": "/member",
+        "value": {
+          "id": "member-a",
+          "state": "current",
+          "asOf": "2026-10-04T11:58:00Z"
+        }
+      }
+    ],
+    "decode": "accept",
+    "expectation": "since at the hub's revision for this caller and member: nothing to reread."
+  },
+  {
+    "id": "runs-relayed-unavailable-with-rows",
+    "base": "runs",
+    "changes": [
+      {
+        "path": "/member",
+        "value": {
+          "id": "member-a",
+          "state": "unavailable",
+          "reason": "timed-out"
+        }
+      }
+    ],
+    "decode": "reject",
+    "reason": "invalid",
+    "expectation": "A member that did not answer has no rows to show; a packet that says otherwise is refused whole."
+  },
+  {
+    "id": "runs-relayed-current-with-reason",
+    "base": "runs",
+    "changes": [
+      {
+        "path": "/member",
+        "value": {
+          "id": "member-a",
+          "state": "current",
+          "reason": "late",
+          "asOf": "2026-10-04T11:58:00Z"
+        }
+      }
+    ],
+    "decode": "reject",
+    "reason": "invalid",
+    "expectation": "A reason is only for a member that did not answer."
+  },
+  {
+    "id": "runs-relayed-forbidden-wrong-reason",
+    "base": "runs",
+    "changes": [
+      {
+        "path": "/member",
+        "value": {
+          "id": "member-a",
+          "state": "forbidden",
+          "reason": "failed"
+        }
+      },
+      {
+        "path": "/data/runs",
+        "value": {
+          "state": "forbidden"
+        }
+      }
+    ],
+    "decode": "reject",
+    "reason": "invalid",
+    "expectation": "Forbidden is about the caller's scope and says so."
+  },
+  {
+    "id": "runs-relayed-free-text-reason",
+    "base": "runs",
+    "changes": [
+      {
+        "path": "/member",
+        "value": {
+          "id": "member-a",
+          "state": "unavailable",
+          "reason": "ssh: connect to host build-box port 22: Connection refused"
+        }
+      },
+      {
+        "path": "/data/runs",
+        "value": {
+          "state": "unavailable",
+          "reason": "failed"
+        }
+      }
+    ],
+    "decode": "reject",
+    "reason": "invalid",
+    "expectation": "A reason is a fixed word, never the transport's text."
+  },
+  {
+    "id": "agents-relayed-unavailable-unchanged",
+    "base": "agents",
+    "changes": [
+      {
+        "path": "/data",
+        "value": {
+          "unchanged": true
+        }
+      },
+      {
+        "path": "/member",
+        "value": {
+          "id": "member-a",
+          "state": "unavailable",
+          "reason": "unreachable"
+        }
+      }
+    ],
+    "decode": "reject",
+    "reason": "invalid",
+    "expectation": "Only a member that answered can be unchanged."
+  }
+]

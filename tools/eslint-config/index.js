@@ -35,6 +35,30 @@ const appImportBoundary = {
   ],
 };
 
+// The daemon dashboard's web bundle (#2008) is held to the same rule, and more strictly: it is a
+// page served to other devices, so it reaches the daemon only over the dashboard's routes and
+// renders only with the design system. It covers the package's tests as well as its source, so
+// a test cannot be the way another workspace package's code gets into it.
+export const dashboardImportBoundary = {
+  "no-restricted-imports": [
+    "error",
+    {
+      patterns: [
+        {
+          group: ["@orrery/*", "!@orrery/protocol", "!@orrery/design"],
+          message:
+            "The dashboard may only import @orrery/protocol and @orrery/design; everything else goes through the daemon.",
+        },
+        {
+          group: ["**/packages/*/src/**", "../../*/src/**", "../../../*/src/**"],
+          message:
+            "The dashboard may not reach into another package's sources; import @orrery/protocol or @orrery/design.",
+        },
+      ],
+    },
+  ],
+};
+
 export default tseslint.config(
   {
     // packages/design/src/tokens.ts is generated; its formatting is the generator's.
@@ -124,6 +148,7 @@ export default tseslint.config(
       "docs/preparation/**/validate-*.mjs",
       "packages/design/build-tokens.js",
       "packages/app/scripts/**/*.js",
+      "packages/dashboard/scripts/**/*.js",
     ],
     rules: { "no-console": "off" },
   },
@@ -143,6 +168,16 @@ export default tseslint.config(
     rules: appImportBoundary,
   },
   {
+    // The dashboard is its own TypeScript project, like the renderer (browser globals, DOM lib,
+    // bundler resolution); its import boundary covers source and tests alike.
+    files: ["packages/dashboard/**/*.{ts,tsx}"],
+    languageOptions: {
+      globals: globals.browser,
+      parserOptions: { project: "./packages/dashboard/tsconfig.json", tsconfigRootDir: repoRoot },
+    },
+    rules: { ...dashboardImportBoundary, "orrery/design-tokens-only": "error" },
+  },
+  {
     // docs/design/RULES.md rule 1, the TSX half: no literal colours or sizes in an inline
     // `style` object. The CSS half is `pnpm run lint:css`, which the `lint` script chains.
     // Scoped to the app because that is where screens are written; `packages/design` owns
@@ -152,7 +187,7 @@ export default tseslint.config(
   },
   {
     // Tests poke at internals and fake ports; the strictness that protects src gets in the way.
-    files: ["packages/*/test/**/*.ts", "packages/app/renderer/test/**/*.{ts,tsx}"],
+    files: ["packages/*/test/**/*.{ts,tsx}", "packages/app/renderer/test/**/*.{ts,tsx}"],
     rules: {
       "orrery/file-header-comment": "off",
       "@typescript-eslint/no-explicit-any": "off",

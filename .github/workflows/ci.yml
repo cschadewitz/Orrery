@@ -467,6 +467,14 @@ jobs:
         timeout-minutes: 5
         run: xvfb-run -a pnpm run app:upgrade-launch
 
+      # The daemon dashboard's page (#2008) in the same Electron, used as a plain Chromium window
+      # with the page's Content-Security-Policy enforced: it must render and record no violation.
+      # Same condition as the launch check, which already put the binary and the display in place.
+      - name: Dashboard policy check
+        if: steps.launch.outputs.run == 'true'
+        timeout-minutes: 5
+        run: xvfb-run -a pnpm run dashboard:policy
+
       - name: Upload the upgrade launch check's output
         if: ${{ failure() && steps.launch.outputs.run == 'true' }}
         continue-on-error: true
