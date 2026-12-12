@@ -1,11 +1,11 @@
 /**
- * Agent-designed views bound to the connection they were read and shown under (#1970, #1971
- * review): the main process's half. A read answers with the binding it ran under and is refused
- * when the connection moved while the daemon was asked. A person's choice about a view carries
- * the binding its row and its confirmation were shown from, and is refused before any daemon
- * client is touched once the connection has moved, whether to another daemon or to a new grant
- * on the same one. A synthetic switch: two fake daemons, the connection moved between the read
- * and the act, and neither daemon written to.
+ * Agent-designed views bound to the connection they were read and shown under (#1970, #1971,
+ * #1972 review): the main process's half. A read answers with the binding it ran under and is
+ * refused when the connection moved while the daemon was asked. A person's choice about a view,
+ * a comment and a resolve each carry the binding they were shown or begun under, and are refused
+ * before any daemon client is touched once the connection has moved, whether to another daemon
+ * or to a new grant on the same one. A synthetic switch: two fake daemons, the connection moved
+ * between the read and the act, and neither daemon written to.
  *
  * And a read names the connection its view is drawn for (`expected`): when the main process
  * has moved and the window has not heard yet, a read that still names the old connection is
@@ -17,6 +17,8 @@ import { transformSync } from "esbuild";
 import { describe, expect, it, vi } from "vitest";
 import type {
   UiDataQueryResult,
+  UiFeedbackListResult,
+  UiFeedbackResult,
   UiViewResult,
   UiViewsDeleteResult,
   UiViewsGetResult,
@@ -53,6 +55,8 @@ const summary = (title: string): UiViewResult["view"] => ({
   updatedAt: asOf,
 });
 const revision = { number: 1, digest: `sha256:${"a".repeat(64)}`, author, at: asOf };
+const COMMENT = "vev_01JZ0000000000000000000002";
+const comment = (text: string): UiFeedbackResult["feedback"] => ({ id: COMMENT, revision: 1, text, author, at: asOf });
 
 function fakeDaemon(name: string) {
   const view = summary(name);
@@ -72,12 +76,27 @@ function fakeDaemon(name: string) {
     uiViewsDelete: vi.fn((): Promise<UiViewsDeleteResult> =>
       Promise.resolve({ viewId: VIEW, purged: 3, remains: ["backups"], asOf }),
     ),
+    uiFeedbackList: vi.fn((): Promise<UiFeedbackListResult> =>
+      Promise.resolve({ view, feedback: [comment(name)], asOf }),
+    ),
+    uiFeedbackAdd: vi.fn((): Promise<UiFeedbackResult> => Promise.resolve({ feedback: comment(name), view, asOf })),
+    uiFeedbackResolve: vi.fn((): Promise<UiFeedbackResult> =>
+      Promise.resolve({ feedback: { ...comment(name), resolvedAt: asOf }, view, asOf }),
+    ),
   };
 }
 
 /** Every read: each names the connection its screen is drawn for. */
-const READS = ["uiDataQuery", "uiViewsList", "uiViewsGet"] as const;
-const WRITES = ["uiViewsActivate", "uiViewsPin", "uiViewsUnpin", "uiViewsRename", "uiViewsDelete"] as const;
+const READS = ["uiDataQuery", "uiViewsList", "uiViewsGet", "uiFeedbackList"] as const;
+const WRITES = [
+  "uiViewsActivate",
+  "uiViewsPin",
+  "uiViewsUnpin",
+  "uiViewsRename",
+  "uiViewsDelete",
+  "uiFeedbackAdd",
+  "uiFeedbackResolve",
+] as const;
 /** How many writes a fake daemon has taken, of any kind. */
 const written = (daemon: ReturnType<typeof fakeDaemon>): number =>
   WRITES.reduce((count, method) => count + daemon[method].mock.calls.length, 0);
@@ -315,6 +334,112 @@ describe("a choice about a view bound to the connection it was shown under", () 
   });
 });
 
+/**
+ * The same boundary for a comment and a resolve (#1972 review): the draft's binding and the
+ * comment list's binding, checked before any daemon client is touched.
+ */
+describe("a comment and a resolve bound to the connection they were shown under", () => {
+  type Handlers = ReturnType<typeof uiBindingHandlers>;
+  const acts = (handlers: Handlers, binding: string): Promise<unknown>[] => [
+    handlers.feedbackAdd({ viewId: VIEW, revision: 1, text: "Too wide.", binding }),
+    handlers.feedbackAdd({ viewId: VIEW, revision: 1, nodeId: "table", text: "Too wide.", binding }),
+    handlers.feedbackResolve({ viewId: VIEW, feedbackId: COMMENT, binding }),
+  ];
+  async function allRefused(handlers: Handlers, binding: string): Promise<void> {
+    for (const one of acts(handlers, binding)) await refusedAsStale(one);
+  }
+
+  it("answers the comments with the binding they were read under", async () => {
+    const { a, handlers, view } = fixture();
+    const read = await handlers.feedbackList({ viewId: VIEW, expected: view() });
+    expect(read.feedback.map((item) => item.text)).toEqual(["a"]);
+    expect(read.binding).toBe(handlers.current());
+    expect(a.uiFeedbackList).toHaveBeenCalledWith({ viewId: VIEW });
+  });
+
+  it("refuses a comment and a resolve begun under daemon A once the app is on daemon B; neither is written to", async () => {
+    const { a, b, now, handlers, view } = fixture();
+    /* The revision the draft is written on, and the comments Resolve is offered on. */
+    const open = await handlers.viewsGet({ viewId: VIEW, expected: view() });
+    const shown = await handlers.feedbackList({ viewId: VIEW, expected: view() });
+    Object.assign(now, { epoch: 2, authority: 2, identity: B, client: b });
+    await allRefused(handlers, open.binding);
+    await allRefused(handlers, shown.binding);
+    expect(written(a)).toBe(0);
+    expect(written(b)).toBe(0);
+  });
+
+  it("refuses them after a new grant on either daemon, and with no grant at all", async () => {
+    const { a, b, now, handlers, view } = fixture();
+    const onA = await handlers.feedbackList({ viewId: VIEW, expected: view() });
+    now.authority = 2;
+    await allRefused(handlers, onA.binding);
+    Object.assign(now, { epoch: 2, authority: 3, identity: B, client: b });
+    const onB = await handlers.feedbackList({ viewId: VIEW, expected: view() });
+    now.authority = 4;
+    await allRefused(handlers, onB.binding);
+    await allRefused(handlers, onA.binding);
+    now.authority = undefined;
+    await allRefused(handlers, onB.binding);
+    await refusedAsStale(handlers.feedbackList({ viewId: VIEW, expected: onB.binding }));
+    expect(written(a)).toBe(0);
+    expect(written(b)).toBe(0);
+  });
+
+  it("refuses them with no binding or a forged one", async () => {
+    const { a, b, handlers, view } = fixture();
+    await handlers.feedbackList({ viewId: VIEW, expected: view() });
+    await allRefused(handlers, "");
+    await allRefused(handlers, undefined as unknown as string);
+    await allRefused(handlers, JSON.stringify([1, 1, B.workspaceId, B.instanceId]));
+    expect(written(a)).toBe(0);
+    expect(written(b)).toBe(0);
+  });
+
+  it("does not hand out a binding for comments read across a switch", async () => {
+    const { a, b, now, handlers, view } = fixture();
+    let release!: (value: UiFeedbackListResult) => void;
+    a.uiFeedbackList.mockImplementationOnce(() => new Promise((resolve) => (release = resolve)));
+    const read = handlers.feedbackList({ viewId: VIEW, expected: view() });
+    Object.assign(now, { epoch: 2, identity: B, client: b });
+    release(await fakeDaemon("a").uiFeedbackList());
+    await refusedAsStale(read);
+  });
+
+  it("lets a comment and a resolve under the current connection through, to that daemon only, without the binding", async () => {
+    const { a, b, now, handlers, view } = fixture();
+    Object.assign(now, { epoch: 2, authority: 2, identity: B, client: b });
+    const { binding } = await handlers.feedbackList({ viewId: VIEW, expected: view() });
+    const added = await handlers.feedbackAdd({
+      viewId: VIEW,
+      revision: 1,
+      nodeId: "table",
+      text: "Too wide.",
+      binding,
+    });
+    expect(added.feedback.text).toBe("b");
+    const resolved = await handlers.feedbackResolve({ viewId: VIEW, feedbackId: COMMENT, binding });
+    expect(resolved.feedback.resolvedAt).toBe(asOf);
+    expect(b.uiFeedbackAdd).toHaveBeenCalledWith({ viewId: VIEW, revision: 1, nodeId: "table", text: "Too wide." });
+    expect(b.uiFeedbackResolve).toHaveBeenCalledWith({ viewId: VIEW, feedbackId: COMMENT });
+    expect(written(a)).toBe(0);
+  });
+
+  it("is how the main process answers every feedback channel: no call reaches the client around it", () => {
+    const main = readFileSync(new URL("../src/main/index.ts", import.meta.url), "utf8");
+    for (const [channel, handler] of [
+      ["list", "feedbackList"],
+      ["add", "feedbackAdd"],
+      ["resolve", "feedbackResolve"],
+    ]) {
+      expect(main).toMatch(
+        new RegExp(`handle\\("orrery:ui\\.feedback\\.${channel}",[^;]*uiBound\\.${handler}\\(params\\)`),
+      );
+    }
+    expect(main).not.toMatch(/client\(\)\.uiFeedback\w+\(/);
+  });
+});
+
 /** The real preload, with synthetic IPC: the binding leaves the window with the choice it belongs to. */
 describe("the preload", () => {
   function preload() {
@@ -342,7 +467,7 @@ describe("the preload", () => {
     return { bridge, invoke };
   }
 
-  it("sends each view method on its own channel, with the binding unchanged and the target's epoch", async () => {
+  it("sends each view and comment method on its own channel, with the binding unchanged and the target's epoch", async () => {
     const { bridge, invoke } = preload();
     const views = bridge.ui!.views;
     invoke.mockResolvedValue({ ok: true, result: {} });
@@ -386,6 +511,20 @@ describe("the preload", () => {
       { viewId: VIEW, binding: "opaque" },
       7,
     ]);
+    const feedback = bridge.ui!.feedback;
+    expect(await sent(() => feedback.list({ viewId: VIEW, expected: "opaque" }))).toEqual([
+      "orrery:ui.feedback.list",
+      { viewId: VIEW, expected: "opaque" },
+      7,
+    ]);
+    expect(await sent(() => feedback.add({ viewId: VIEW, revision: 1, text: "Too wide.", binding: "opaque" }))).toEqual(
+      ["orrery:ui.feedback.add", { viewId: VIEW, revision: 1, text: "Too wide.", binding: "opaque" }, 7],
+    );
+    expect(await sent(() => feedback.resolve({ viewId: VIEW, feedbackId: COMMENT, binding: "opaque" }))).toEqual([
+      "orrery:ui.feedback.resolve",
+      { viewId: VIEW, feedbackId: COMMENT, binding: "opaque" },
+      7,
+    ]);
     expect(await sent(() => bridge.ui!.data.query({ viewId: VIEW, revision: 2, expected: "opaque" }))).toEqual([
       "orrery:ui.data.query",
       { viewId: VIEW, revision: 2, expected: "opaque" },
@@ -423,6 +562,7 @@ describe("a read names its view's connection, and is refused before a client is 
     await refusedAsStale(handlers.dataQuery({ viewId: VIEW, revision: 2, expected: onA.binding }));
     await refusedAsStale(handlers.viewsList({ expected: onA.binding }));
     await refusedAsStale(handlers.viewsGet({ viewId: VIEW, expected: onA.binding }));
+    await refusedAsStale(handlers.feedbackList({ viewId: VIEW, expected: onA.binding }));
     expect(selected).not.toHaveBeenCalled();
     for (const read of READS) {
       expect(a[read]).not.toHaveBeenCalled();
@@ -434,6 +574,7 @@ describe("a read names its view's connection, and is refused before a client is 
     expect(next.binding).not.toBe(onA.binding);
     expect((await handlers.viewsList({ expected: view() })).binding).toBe(next.binding);
     expect((await handlers.viewsGet({ viewId: VIEW, expected: view() })).binding).toBe(next.binding);
+    expect((await handlers.feedbackList({ viewId: VIEW, expected: view() })).binding).toBe(next.binding);
   });
 
   it("refuses a view that has heard of no identity when main has one, and the other way round", async () => {
@@ -462,12 +603,14 @@ describe("a read names its view's connection, and is refused before a client is 
       await refusedAsStale(handlers.dataQuery({ viewId: VIEW, revision: 2, expected } as never));
       await refusedAsStale(handlers.viewsList({ expected } as never));
       await refusedAsStale(handlers.viewsGet({ viewId: VIEW, expected } as never));
+      await refusedAsStale(handlers.feedbackList({ viewId: VIEW, expected } as never));
     }
     await refusedAsStale(handlers.dataQuery({ viewId: VIEW, revision: 2 } as never));
     await refusedAsStale(handlers.dataQuery(undefined as never));
     await refusedAsStale(handlers.viewsList({} as never));
     await refusedAsStale(handlers.viewsList(undefined as never));
     await refusedAsStale(handlers.viewsGet({ viewId: VIEW } as never));
+    await refusedAsStale(handlers.feedbackList({ viewId: VIEW } as never));
     expect(selected).not.toHaveBeenCalled();
     for (const read of READS) expect(a[read]).not.toHaveBeenCalled();
     /* What the daemon is sent never holds it: its params are strict. */
@@ -475,6 +618,8 @@ describe("a read names its view's connection, and is refused before a client is 
     await handlers.viewsGet({ viewId: VIEW, revision: 1, expected: view() });
     expect(a.uiViewsList).toHaveBeenCalledExactlyOnceWith({ pinned: true });
     expect(a.uiViewsGet).toHaveBeenCalledExactlyOnceWith({ viewId: VIEW, revision: 1 });
+    await handlers.feedbackList({ viewId: VIEW, open: true, expected: view() });
+    expect(a.uiFeedbackList).toHaveBeenCalledExactlyOnceWith({ viewId: VIEW, open: true });
     await handlers.dataQuery({ viewId: VIEW, revision: 2, bindings: ["week"], expected: view() });
     expect(a.uiDataQuery).toHaveBeenCalledExactlyOnceWith({ viewId: VIEW, revision: 2, bindings: ["week"] });
   });
