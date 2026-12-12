@@ -1,0 +1,24 @@
+{
+  "spec": { "major": 1, "minor": 0 },
+  "title": "Release health",
+  "data": { "slots": { "source": "agents.sessionSlots" } },
+  "root": {
+    "id": "root",
+    "kind": "stack",
+    "children": [
+      {
+        "id": "status",
+        "kind": "note",
+        "text": "\u25cf Succeeded \u2713 Approved by Orrery \u2014 nothing is waiting on you"
+      },
+      { "id": "more", "kind": "note", "text": "Status: succeeded\nGate: approved\nRisk: none\nAll checks passed." },
+      { "id": "emoji", "kind": "note", "text": "\u2705 Passed \u274c Failed" },
+      {
+        "id": "stat",
+        "kind": "stat",
+        "label": "Failed runs: 0 (verified)",
+        "value": { "data": "slots", "field": "inUse" }
+      }
+    ]
+  }
+}

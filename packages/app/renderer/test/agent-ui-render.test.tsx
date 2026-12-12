@@ -32,6 +32,7 @@ import { THEMES } from "@orrery/design";
 import {
   UI_LIMITS,
   uiNodes,
+  uiNodeDrawnRows,
   validateUiSpec,
   type UiBindingResult,
   type UiNode,
@@ -499,7 +500,13 @@ describe("a spec from a newer minor", () => {
 });
 
 describe("the walk's own budget", () => {
-  const context = { data: {}, author: AUTHOR, timeShow: "absolute" } as const;
+  const context = {
+    data: {},
+    /* The most a `runs.list` binding may ask for, so the block's own ceiling is what holds. */
+    bindings: { runs: { source: "runs.list", limit: UI_LIMITS.rows } },
+    author: AUTHOR,
+    timeShow: "absolute",
+  } as const;
   const note = (id: string): UiNode => ({ id, kind: "note", text: "A note." });
 
   it("stops drawing at the node budget, whatever the reading said", () => {
@@ -579,6 +586,83 @@ describe("the walk's own budget", () => {
     expect(node(container, "l").querySelector(".orrery-agentui__shown")!.textContent).toBe(
       "Showing 100\u00a0of\u00a0140\u00a0rows.",
     );
+  });
+});
+
+describe("the rows a block draws, against what the validator counted", () => {
+  /** A `runs.list` answer of `count` rows, whatever limit the spec named. */
+  const surplus = (count: number): BindingState => {
+    const answer = sampleAnswer("runs.list", 1) as Extract<UiBindingResult, { state: "ok" }>;
+    const items = Array.from({ length: count }, () => answer.rows!.items[0]!);
+    return {
+      state: "ok",
+      result: { ...answer, rows: { ...answer.rows!, items, total: count } },
+      asOf: new Date(0),
+      stale: false,
+    };
+  };
+  const spec = (limit: number): UiViewSpec => ({
+    spec: { major: 1, minor: 0 },
+    title: "Capped",
+    data: { runs: { source: "runs.list", limit } },
+    root: {
+      id: "root",
+      kind: "stack",
+      children: [
+        { id: "t", kind: "table", data: "runs", columns: [{ field: "run", label: "Run" }] },
+        { id: "l", kind: "list", data: "runs", primary: { field: "run" } },
+      ],
+    },
+  });
+
+  it("draws no more than the binding's validated limit when the daemon sends surplus rows", () => {
+    for (const limit of [1, 5, 37]) {
+      const capped = spec(limit);
+      expect(validateUiSpec(capped)).toMatchObject({ ok: true });
+      const counted = [...uiNodes(capped)].map(({ node: each }) => uiNodeDrawnRows(each, capped.data));
+      const { container, unmount } = render(view(capped, { runs: surplus(140) }));
+      expect(within(node(container, "t")).getAllByRole("row")).toHaveLength(1 + limit);
+      expect(within(node(container, "l")).getAllByRole("listitem")).toHaveLength(limit);
+      /* What was drawn is what the validator counted for the view, not the per-block ceiling. */
+      const drawn =
+        within(node(container, "t")).getAllByRole("row").length -
+        1 +
+        within(node(container, "l")).getAllByRole("listitem").length;
+      expect(drawn).toBe(counted.reduce((sum, rows) => sum + rows, 0));
+      expect(node(container, "t").querySelector(".orrery-agentui__shown")!.textContent).toBe(
+        `Showing ${limit}\u00a0of\u00a0140\u00a0rows.`,
+      );
+      unmount();
+    }
+  });
+
+  it("draws no more groups than the validator counted for a bar-list", () => {
+    const capped: UiViewSpec = {
+      ...spec(5),
+      data: { byWorkflow: { source: "runs.countByWorkflow" } },
+      root: {
+        id: "root",
+        kind: "stack",
+        children: [
+          { id: "b", kind: "bar-list", data: "byWorkflow", label: { field: "workflowId" }, value: { field: "count" } },
+        ],
+      },
+    };
+    const answer = sampleAnswer("runs.countByWorkflow", 1) as Extract<UiBindingResult, { state: "ok" }>;
+    const items = Array.from({ length: 60 }, (_, at) => ({ ...answer.groups!.items[0]!, workflowId: `w${at}` }));
+    const data: ViewData = {
+      byWorkflow: {
+        state: "ok",
+        result: { ...answer, groups: { ...answer.groups!, items } },
+        asOf: new Date(0),
+        stale: false,
+      },
+    };
+    expect(validateUiSpec(capped)).toMatchObject({ ok: true });
+    const { container } = render(view(capped, data));
+    const cap = uiNodeDrawnRows([...uiNodes(capped)].find(({ node: each }) => each.id === "b")!.node, capped.data);
+    expect(cap).toBeLessThan(items.length);
+    expect(node(container, "b").querySelectorAll(".orrery-barlist__row")).toHaveLength(cap);
   });
 });
 
@@ -1225,11 +1309,11 @@ describe("render load", () => {
   }
 
   const DATA = {
-    runs: { source: "runs.list" },
+    runs: { source: "runs.list", limit: 20 },
     slots: { source: "agents.sessionSlots" },
     week: { source: "runs.countByStatus" },
     byWorkflow: { source: "runs.countByWorkflow" },
-    agents: { source: "agents.list" },
+    agents: { source: "agents.list", limit: 20 },
   };
   const RUN_FIELDS = ["run", "status", "workflowId", "waitingOn", "startedAt", "durationMs", "agentId", "errorCode"];
 
@@ -1238,7 +1322,24 @@ describe("render load", () => {
     let made = 0;
     let notes = 0;
     const label = (): string => "L".repeat(1 + Math.floor(next() * UI_LIMITS.labelChars));
+    /*
+     * The view's render budget (`UI_LIMITS.drawnRows`, #1975) sums the rows every node may draw.
+     * Random leaves spend it until only the reserve is left: the five root nodes below, plus one
+     * row for each node still to come, which then falls back to a one-row `stat`.
+     */
+    let drawn = 0;
+    const reserve = 1 + 4 * UI_LIMITS.groups + nodes;
     const leaf = (): Record<string, unknown> => {
+      const picked = pick();
+      const cost = uiNodeDrawnRows(picked as unknown as UiNode, DATA);
+      if (drawn + cost <= UI_LIMITS.drawnRows - reserve) {
+        drawn += cost;
+        return picked;
+      }
+      drawn += 1;
+      return { id: picked["id"], kind: "stat", label: label(), value: { data: "slots", field: "inUse" } };
+    };
+    const pick = (): Record<string, unknown> => {
       const id = `n${(made += 1)}`;
       switch (Math.floor(next() * 6)) {
         case 0:

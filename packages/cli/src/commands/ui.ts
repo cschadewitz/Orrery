@@ -41,7 +41,7 @@ import {
   UiViewsSaveResultSchema,
   UiViewsValidateResultSchema,
   uiInertText,
-  type UiSpecIssue,
+  type UiSpecIssueRead,
   type UiViewRevisionInfo,
   type UiViewSummary,
 } from "@orrery/protocol";
@@ -137,7 +137,7 @@ export function inertJson(value: unknown): string {
     .join("\n");
 }
 
-const issueLine = (issue: UiSpecIssue): string =>
+const issueLine = (issue: UiSpecIssueRead): string =>
   `${issue.path ? inertLine(issue.path) : "(spec)"}: ${issue.code}: ${inertLine(issue.message)}`;
 
 const who = (author: UiViewRevisionInfo["author"]): string => {

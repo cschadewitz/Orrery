@@ -1,0 +1,6 @@
+{
+  "spec": { "major": 1, "minor": 0 },
+  "title": "Broken \ud83d",
+  "data": {},
+  "root": { "id": "root", "kind": "stack", "children": [{ "id": "note-1", "kind": "note", "text": "x" }] }
+}

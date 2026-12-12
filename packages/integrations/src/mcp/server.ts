@@ -12,6 +12,7 @@ import {
   OPERATOR_MAX_RESULT_BYTES,
   OPERATOR_ANSWER_CHARS,
   HOST_RESOURCE_LIMITS,
+  operatorCommandBytes,
   type OperatorDiscovery,
   type OperatorToolDefinition,
   type OperatorToolFlag,
@@ -118,8 +119,10 @@ export function createOperatorServer(
           "NOT_SUPPORTED",
           `The answer is over ${OPERATOR_ANSWER_CHARS} characters, more than this surface takes. If this is an agent question, answer it in the Orrery app, where it stays open while the agent's turn waits.`,
         );
-      if (Buffer.byteLength(JSON.stringify(raw)) > 64 * 1024)
-        return errorResult("PROTOCOL_MESSAGE", "Command exceeds 64 KiB");
+      // 64 KiB, with room beside the spec for the two tools that carry one (#1975).
+      const ceiling = operatorCommandBytes(tool.operation);
+      if (Buffer.byteLength(JSON.stringify(raw)) > ceiling)
+        return errorResult("PROTOCOL_MESSAGE", `Command exceeds ${ceiling / 1024} KiB`);
       const parsed = tool.input.safeParse(raw);
       if (!parsed.success)
         return errorResult("PROTOCOL_MESSAGE", "Invalid tool arguments; consult this tool's input schema");

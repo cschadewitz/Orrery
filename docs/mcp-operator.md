@@ -208,9 +208,14 @@ caller: a view belongs to the principal whose credential saved it, so the tools 
 - **What comes back is untrusted data.** A spec, title or note read through these tools was
   written by an agent or a person, and the tool descriptions say so. The validator's text
   rules bound what a string can hold; they do not make it an instruction.
-- **Bounds.** A spec is at most 64 KiB by the validator. Over MCP the whole command, envelope
-  and JSON escaping included, has the 64 KiB ceiling below as well, so a spec close to the
-  validator's limit does not fit a proposal here.
+- **Bounds.** A spec is at most 64 KiB by the validator. The two tools that carry a spec,
+  `validate_ui_view` and `propose_ui_view`, take a command of 72 KiB: the spec and 8 KiB beside
+  it for the view id, the note, the comment ids and the envelope (`operatorCommandBytes`). So the
+  largest spec a person can save can also be checked and proposed here, and a spec past the
+  limit is answered with the validator's `too-large` issue instead of a transport refusal.
+  Every other tool keeps the 64 KiB ceiling below. The Streamable HTTP entry point still holds
+  a whole request body to 64 KiB and answers 413 past it, so over HTTP a spec and its envelope
+  must fit in that; the room beside the spec is for stdio and in-process callers.
 
 ¹ Protocol 2.84 (#1882), behind the incubating `coordinator` flag. The adapter publishes these
 tools, and `list_runs`'s optional `status` filter (display statuses), only while the flag is on
@@ -288,7 +293,8 @@ valid stored version may remain launchable through admission while unavailable t
 ## Bounds, freshness and non-secret projections
 
 Page default: **50**, maximum **100**. Each MCP tool result, including text and structured
-content, is capped at **256 KiB**. Commands are capped at **64 KiB**. Artifact text is limited
+content, is capped at **256 KiB**. Commands are capped at **64 KiB** (72 KiB for the two
+agent-ui tools that carry a view spec; an HTTP request body stays at 64 KiB). Artifact text is limited
 to **16 KiB**, with existing binary/sensitivity rules; no range or arbitrary-file escape hatch.
 Oversized rows become `{id, kind, runId?, omitted:["oversized-item"]}`. The ID is preserved,
 although this first version does not offer arbitrary byte-range expansion of an omitted row.

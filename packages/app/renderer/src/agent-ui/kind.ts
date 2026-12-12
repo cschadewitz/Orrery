@@ -1,6 +1,6 @@
 /** What every component in the registry is handed. */
 import type { ReactNode } from "react";
-import type { UiNode } from "@orrery/protocol";
+import type { UiNode, UiViewSpec } from "@orrery/protocol";
 import type { CellContext } from "./cells.js";
 import type { ViewData } from "./view-data.js";
 
@@ -8,6 +8,12 @@ import type { ViewData } from "./view-data.js";
 export interface ViewContext extends CellContext {
   /** Each binding's state, by binding id. */
   readonly data: ViewData;
+  /**
+   * The bindings of the spec being drawn, as the validator read them. What a node may draw is
+   * counted from these (`drawnCap`), the same count the validator held the view's row budget
+   * to, so a daemon that answers more rows than a binding asked for cannot spend more.
+   */
+  readonly bindings: UiViewSpec["data"];
   /** Who designed the revision shown, as the daemon recorded it: "the coordinator". */
   readonly author: string;
 }

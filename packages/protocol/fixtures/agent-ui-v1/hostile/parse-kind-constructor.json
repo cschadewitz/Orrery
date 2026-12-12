@@ -1,0 +1,6 @@
+{
+  "spec": { "major": 1, "minor": 0 },
+  "title": "A kind",
+  "data": {},
+  "root": { "id": "root", "kind": "stack", "children": [{ "id": "n", "kind": "constructor" }] }
+}
