@@ -424,6 +424,13 @@ export function makeSessionFactory(
      * `ORRERY_EXPERIMENTAL` names it.
      */
     experimental?: (() => Readonly<Record<string, boolean>> | undefined) | undefined;
+    /**
+     * Offer the peer tools' stdio shim (#1855, `orrery mcp --toolset peers`) to an ACP agent without
+     * MCP over ACP on a local host (`relayLocalOnly.stdioFallback`). Off unless this answers true,
+     * and nothing in `orrery serve` sets it: the shim's session token is visible to the agent
+     * process, a boundary still under review. Tests turn it on.
+     */
+    peerStdioFallback?: (() => boolean) | undefined;
   },
   open: SessionFactory = openAcpSession,
   hook: {
@@ -530,7 +537,15 @@ export function makeSessionFactory(
       (options.localMcpServers ?? []).some((server) => server.name === ORRERY_PEERS_SERVER);
     const bound = {
       ...options,
-      ...(peersOffered ? { relayLocalOnly: { servers: [ORRERY_PEERS_SERVER], agent: () => true } } : {}),
+      ...(peersOffered
+        ? {
+            relayLocalOnly: {
+              servers: [ORRERY_PEERS_SERVER],
+              agent: () => true,
+              ...(layout.peerStdioFallback?.() === true ? { stdioFallback: true } : {}),
+            },
+          }
+        : {}),
       permissionFiles,
       protectedPaths,
       ...(memory && Object.keys(memory.env).length > 0 ? { env: { ...(options.env ?? {}), ...memory.env } } : {}),

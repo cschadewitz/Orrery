@@ -40,9 +40,11 @@
  *
  * Load figures state the test's size and make no latency promise.
  *
- * Wiring (for the A and B branches): pass `restart` to rebuild the service over the same journal
- * (A4's `JournalPeerService` with a `JsonlMailboxJournal`) and the driver kills the daemon at
- * admission, claim, receipt and acknowledgment; pass `dropTunnel` once B6's bridge exists.
+ * Wiring: pass `restart` to rebuild the service over the same journal (A4's `JournalPeerService`
+ * with a `JsonlMailboxJournal`) and the driver kills the daemon at admission, claim, receipt and
+ * acknowledgment; pass `dropTunnel` with B6's bridge, and `delegateOrigin` naming the real
+ * participant on the second daemon the delegate mirrors. With both, and `level: "durable"`, a
+ * run can reach `passed` (`packages/daemon/test/peers-five-agents-durable-1856.test.ts`).
  */
 import { writeFile } from "node:fs/promises";
 import {
@@ -90,8 +92,24 @@ export interface FiveAgentsOptions {
   limits?: PeerLimits;
   /** Rebuild the service over the same durable journal, as a daemon restart would. */
   restart?: () => Promise<PeerService>;
-  /** Drop the delegation tunnel to the second daemon (B6). */
-  dropTunnel?: () => Promise<void>;
+  /**
+   * Drop the delegation tunnel to the second daemon (B6). Answering a `FiveAgentsTunnel` lets the
+   * driver prove the drop loses and doubles nothing: a message to the delegate stays pending while
+   * the tunnel is down, and crosses once after it is restored, however often the bridge pumps.
+   */
+  dropTunnel?: () => Promise<void | FiveAgentsTunnel>;
+  /**
+   * The delegate's origin: the real participant on the second daemon it mirrors (B6), so the bridge
+   * recognises it. Default: a synthetic origin no bridge serves.
+   */
+  delegateOrigin?: { workspaceId: string; remoteParticipantId: string };
+  /** What the run proves (`FiveAgentsLevel`). Default `synthetic`. */
+  level?: FiveAgentsLevel;
+  /**
+   * The daemon's sweeper pass over the scope, as it runs on time (expiry is written by it on a
+   * journal-backed service). Called after the driver moves the clock for expiry.
+   */
+  sweep?: (scopeId: string) => Promise<unknown>;
   /** Restrict the faults, in the order given (still applied in seeded order when omitted). */
   faults?: readonly FiveAgentFault[];
 }
@@ -112,11 +130,24 @@ export interface FiveAgentFaultRecord {
 /** `failed`: an invariant broke. `incomplete`: none broke, but a required case was skipped. */
 export type FiveAgentsStatus = "passed" | "failed" | "incomplete";
 
+/** The delegation tunnel, dropped (B6): what the `drop-tunnel` case drives once it is down. */
+export interface FiveAgentsTunnel {
+  /** One bridge pass: forward what waits for mirrors on each side. Never throws for a dropped tunnel. */
+  forward(): Promise<void>;
+  /** Bring the tunnel back. */
+  restore(): Promise<void>;
+  /** How many copies of the home message `messageId` reached the delegate's real participant. */
+  copies(messageId: string): Promise<number>;
+}
+
 /**
  * What the evidence proves. `synthetic`: a driver against a `PeerService`, no agents, transport
- * or tunnel. An installed qualification is a different run with its own level.
+ * or tunnel. `durable`: the same driver against A's `JournalPeerService` over a JSONL journal
+ * (rebuilt from the file for the restart case), with the delegate served across B6's delegation
+ * bridge from a second service, its tunnel dropped and restored; still no agent processes or
+ * daemon transport. An installed qualification is a different run with its own level.
  */
-export type FiveAgentsLevel = "synthetic";
+export type FiveAgentsLevel = "synthetic" | "durable";
 
 export interface FiveAgentInvariant {
   name: string;
@@ -201,7 +232,10 @@ export async function runFiveAgents(options: FiveAgentsOptions): Promise<FiveAge
     scribe: base("scribe", "scribe", { deliveryMode: "checkpoint" }),
     "ssh-worker": base("ssh-worker", "ssh-worker"),
     delegate: base("delegate", "delegate", {
-      bridged: { workspaceId: "second-daemon", remoteParticipantId: "ppt_0000000000000000000000DGTE" },
+      bridged: options.delegateOrigin ?? {
+        workspaceId: "second-daemon",
+        remoteParticipantId: "ppt_0000000000000000000000DGTE",
+      },
     }),
   };
   const callers = {} as Record<FiveAgentLabel, PeerCaller>;
@@ -290,13 +324,28 @@ export async function runFiveAgents(options: FiveAgentsOptions): Promise<FiveAge
     return pool.length ? pool[Math.floor(random() * pool.length)] : undefined;
   };
   const tools = (label: FiveAgentLabel) => records[label].deliveryMode === "tools";
+  /**
+   * An open sender other than `not`, picked by the seed: never a checkpoint-only participant, which
+   * has no tools to send with (the journal's reducer refuses it; #1856 integration). When no local
+   * one is left, the delegate, unless `orDelegate` is false (it is the recipient): its mirror sends
+   * here what the remote agent sends, as the bridge does.
+   */
+  const pickSender = (
+    not: FiveAgentLabel[],
+    candidates: readonly FiveAgentLabel[] = FIVE_AGENT_LABELS,
+    orDelegate = true,
+  ): FiveAgentLabel | undefined =>
+    pick(
+      [...not, "delegate"],
+      candidates.filter((label) => records[label].deliveryMode !== "checkpoint"),
+    ) ?? (orDelegate && open("delegate") && !not.includes("delegate") ? "delegate" : undefined);
 
   for (const fault of chosen) {
     mark = invariants.length;
     try {
       switch (fault) {
         case "replay-send": {
-          const sender = pick(["delegate"]);
+          const sender = pickSender([]);
           const to = sender && pick([sender, "delegate"]);
           if (!sender || !to) {
             skipped(fault, "no open sender and recipient pair left");
@@ -348,7 +397,7 @@ export async function runFiveAgents(options: FiveAgentsOptions): Promise<FiveAge
         }
         case "kill-recipient-at-claim": {
           const recipient = pick(["scribe", "delegate"]);
-          const sender = recipient && pick([recipient, "delegate"]);
+          const sender = recipient && pickSender([recipient]);
           if (!recipient || !sender || !tools(recipient)) {
             skipped(fault, "no open tools recipient with a sender left");
             break;
@@ -391,7 +440,7 @@ export async function runFiveAgents(options: FiveAgentsOptions): Promise<FiveAge
           });
           records.scribe = next;
           callers.scribe = { ...callers.scribe, generation: next.generation };
-          const sender = pick(["scribe", "delegate"]);
+          const sender = pickSender(["scribe"]);
           if (!sender) {
             skipped(fault, "no open sender for the replaced scribe");
             break;
@@ -408,7 +457,7 @@ export async function runFiveAgents(options: FiveAgentsOptions): Promise<FiveAge
         case "revoke-mid-delivery": {
           // ssh-worker only, for the same reason as kill-sender's planner-a.
           const recipient = pick([], ["ssh-worker"]);
-          const sender = recipient && pick([recipient, "delegate"]);
+          const sender = recipient && pickSender([recipient]);
           if (!recipient || !sender) {
             skipped(fault, "ssh-worker is closed, or no sender is left");
             break;
@@ -428,13 +477,14 @@ export async function runFiveAgents(options: FiveAgentsOptions): Promise<FiveAge
           break;
         }
         case "expire": {
-          const sender = pick(["delegate"]);
+          const sender = pickSender(["delegate"], FIVE_AGENT_LABELS, false);
           if (!sender || !open("delegate")) {
             skipped(fault, "no open sender, or the delegate is closed");
             break;
           }
           const sent = await send(sender, ["delegate"], "read this within the hour");
           options.advance(limits.ttlMs + 1_000);
+          await options.sweep?.(scope.scopeId);
           const after = await service.message(scope.scopeId, sent.messageId);
           check(
             "an unread message expires at its time to live",
@@ -446,7 +496,7 @@ export async function runFiveAgents(options: FiveAgentsOptions): Promise<FiveAge
         case "cancel-during-delivery": {
           // The first recipient takes it with tools before the cancel, so it is picked from those.
           const first = pick(["delegate"], FIVE_AGENT_LABELS.filter(tools));
-          const sender = first && pick([first, "delegate"]);
+          const sender = first && pickSender([first]);
           const second = first && sender && pick([sender, first]);
           if (!sender || !first || !second) {
             skipped(fault, "not enough open participants");
@@ -472,7 +522,7 @@ export async function runFiveAgents(options: FiveAgentsOptions): Promise<FiveAge
         }
         case "fill-mailbox": {
           const recipient = pick(["planner-a", "planner-b", "delegate"]);
-          const sender = recipient && pick([recipient, "delegate"]);
+          const sender = recipient && pickSender([recipient]);
           if (!recipient || !sender) {
             skipped(fault, "no open pair left");
             break;
@@ -503,7 +553,7 @@ export async function runFiveAgents(options: FiveAgentsOptions): Promise<FiveAge
           break;
         }
         case "steer": {
-          const sender = pick(["planner-b", "delegate"]);
+          const sender = pickSender(["planner-b"]);
           if (!open("planner-b") || !sender) {
             skipped(fault, "planner-b, which accepts steering, is closed");
             break;
@@ -539,8 +589,34 @@ export async function runFiveAgents(options: FiveAgentsOptions): Promise<FiveAge
             skipped(fault, "needs the delegation bridge (B6)");
             break;
           }
-          await options.dropTunnel();
-          applied(fault, "the tunnel to the second daemon was dropped");
+          const sender = open("delegate")
+            ? pickSender(["delegate"], ["planner-b", "scribe", "planner-a"], false)
+            : undefined;
+          const sent = sender ? await send(sender, ["delegate"], "Across the bridge: the API is on 8080.") : undefined;
+          const tunnel = await options.dropTunnel();
+          if (!tunnel || !sent) {
+            applied(fault, "the tunnel to the second daemon was dropped");
+            break;
+          }
+          const state = async () => (await service.message(scope.scopeId, sent.messageId))?.deliveries[id("delegate")];
+          await tunnel.forward();
+          const down = await state();
+          check(
+            "a dropped tunnel holds a delivery to the delegate pending, and nothing crosses",
+            down?.state === "pending" && (await tunnel.copies(sent.messageId)) === 0,
+            `${down?.state}`,
+          );
+          await tunnel.restore();
+          await tunnel.forward();
+          await tunnel.forward();
+          const up = await state();
+          const copies = await tunnel.copies(sent.messageId);
+          check(
+            "once the tunnel is back the message crosses exactly once",
+            (up?.state === "received" || up?.state === "acknowledged") && copies === 1,
+            `${up?.state}, ${copies} copies`,
+          );
+          applied(fault, `dropped and restored; ${sender} to delegate crossed ${copies} time(s)`);
           break;
         }
       }
@@ -594,7 +670,7 @@ export async function runFiveAgents(options: FiveAgentsOptions): Promise<FiveAge
   return {
     kind: "orrery.peer-five-agents.evidence",
     version: 2,
-    level: "synthetic",
+    level: options.level ?? "synthetic",
     seed: options.seed,
     scopeId: scope.scopeId,
     size: { agents: 5, messages: all.length, deliveries, faults: faults.filter((f) => f.applied).length },
@@ -619,10 +695,15 @@ export async function runFiveAgents(options: FiveAgentsOptions): Promise<FiveAge
 
 /** Write evidence as the JSON file C6's report reads (version 2: runs carry `level`, `status` and per-case results). */
 export async function writeFiveAgentEvidence(path: string, runs: readonly FiveAgentsEvidence[]): Promise<void> {
+  const durable = runs.length > 0 && runs.every((run) => run.level === "durable");
   const document = {
     kind: "orrery.peer-five-agents.report-input",
     version: 2,
-    note: "Synthetic proof against a PeerService, not a native five-agent qualification. Test size only; these figures make no latency promise.",
+    note: `${
+      durable
+        ? "Durable proof against a journal-backed PeerService and the delegation bridge"
+        : "Synthetic proof against a PeerService"
+    }, not a native five-agent qualification. Test size only; these figures make no latency promise.`,
     runs,
   };
   await writeFile(path, `${JSON.stringify(document, null, 2)}\n`, "utf8");

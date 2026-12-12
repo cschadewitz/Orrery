@@ -11,9 +11,11 @@
  *   `agent.peer.delivered` step event in `EVENT_TYPES_SINCE`.
  * - 2.101 (C4, registered): `peers.messages.cancel` under `runs.control`, audited, and the peer
  *   error codes on the wire (`PEER_WIRE_ERROR_CODES`).
- * - 2.102 (B6, A6): the delegation bridge's methods and `peers.tool.call`, the shim's token-scoped
- *   tool call (#1855).
- * - 2.103 (B7): steer outcomes on views and events (#1854).
+ * - 2.102 (B6, A6, registered): the delegation bridge's remote end (`PEERS_BRIDGE_METHODS`, under
+ *   `runs.control` on the delegated run) and `peers.tool.call`, the shim's token-scoped tool call
+ *   on `/session-rpc` only (#1855).
+ * - 2.103 (B7, registered): `peers.steer`, an operator's guidance into a step's running turn
+ *   through the step's live delivery, under `runs.control` and audited (#1854).
  *
  * Every method is answered only with the flag on; with it off they answer as unknown methods. A
  * participant or message the caller may not see answers exactly as one that does not exist.
@@ -24,7 +26,12 @@ import { z } from "zod";
 // The node-free subpath, not the package root: the renderer bundles this package. See runs.ts.
 import {
   PEER_ERROR_CODES,
+  PEER_LIMIT_CEILINGS,
+  PeerActionSchema,
   PeerArtifactRefSchema,
+  PeerClaimIdSchema,
+  PeerGroupNameSchema,
+  PeerIdempotencyKeySchema,
   PeerDeliveredViaSchema,
   PeerDeliveryModeSchema,
   PeerDeliveryStateSchema,
@@ -55,8 +62,37 @@ export const PEER_READ_METHODS = [
   PEERS_MESSAGES_LIST_METHOD,
   PEERS_MESSAGES_GET_METHOD,
 ] as const;
+/**
+ * 2.102 (#376): the delegation bridge's remote end. The parent daemon's delegation session calls
+ * these on the daemon running its delegated run, to mirror participants both ways and forward
+ * what waits for a mirror (`createPeerBridge`). Each names the delegated run and the bridged group;
+ * the scope is the run tree's on that daemon.
+ */
+export const PEERS_BRIDGE_PARTICIPANTS_METHOD = "peers.bridge.participants";
+export const PEERS_BRIDGE_MIRROR_METHOD = "peers.bridge.mirror";
+export const PEERS_BRIDGE_CLOSE_MIRROR_METHOD = "peers.bridge.closeMirror";
+export const PEERS_BRIDGE_CLAIM_METHOD = "peers.bridge.claim";
+export const PEERS_BRIDGE_CONFIRM_METHOD = "peers.bridge.confirm";
+export const PEERS_BRIDGE_RELEASE_METHOD = "peers.bridge.release";
+export const PEERS_BRIDGE_SEND_METHOD = "peers.bridge.send";
+export const PEERS_BRIDGE_COUNTERPARTS_METHOD = "peers.bridge.counterparts";
+/** `runs.control` on the delegated run. */
+export const PEERS_BRIDGE_METHODS = [
+  PEERS_BRIDGE_PARTICIPANTS_METHOD,
+  PEERS_BRIDGE_MIRROR_METHOD,
+  PEERS_BRIDGE_CLOSE_MIRROR_METHOD,
+  PEERS_BRIDGE_CLAIM_METHOD,
+  PEERS_BRIDGE_CONFIRM_METHOD,
+  PEERS_BRIDGE_RELEASE_METHOD,
+  PEERS_BRIDGE_SEND_METHOD,
+  PEERS_BRIDGE_COUNTERPARTS_METHOD,
+] as const;
+
+/** 2.103: an operator's guidance into a step's running turn (#1854). */
+export const PEERS_STEER_METHOD = "peers.steer";
+
 /** `runs.control` on the scope's root run; audited. */
-export const PEER_CONTROL_METHODS = [PEERS_MESSAGES_CANCEL_METHOD] as const;
+export const PEER_CONTROL_METHODS = [PEERS_MESSAGES_CANCEL_METHOD, PEERS_STEER_METHOD] as const;
 
 /**
  * Peer collaboration's refusals as a client sees them (2.101): `error.code` on a failed response
@@ -204,6 +240,155 @@ export const PeersToolCallResultSchema = z.object({
   isError: z.boolean(),
 });
 
+/** The delegated run and the bridged group every bridge method names. */
+const BridgeTarget = { runId: RunId, group: PeerGroupNameSchema };
+/** A mirror the bridge acts as, at its generation. Only a mirror: the remote refuses anyone else. */
+export const PeerBridgeCallerSchema = z
+  .object({
+    scopeId: z.string().min(1).max(200),
+    participantId: PeerParticipantIdSchema,
+    generation: z.number().int().min(1),
+  })
+  .strict();
+/** A participant as the bridge sees it: what a mirror copies, and what tells a mirror from a real one. */
+export const PeerBridgeParticipantSchema = z.object({
+  participantId: PeerParticipantIdSchema,
+  scopeId: z.string(),
+  generation: z.number().int().min(1),
+  label: z.string(),
+  role: z.string().optional(),
+  groups: z.array(z.string()),
+  can: z.array(PeerActionSchema),
+  state: PeerParticipantStateSchema,
+  bridged: z.object({ workspaceId: z.string(), remoteParticipantId: z.string() }).optional(),
+});
+/** A message as handed to a mirror: what the bridge forwards. */
+export const PeerBridgeHandedMessageSchema = z.object({
+  messageId: PeerMessageIdSchema,
+  sender: z.object({ participantId: z.string(), label: z.string(), role: z.string().optional() }),
+  kind: PeerMessageKindSchema,
+  priority: PeerPrioritySchema,
+  intent: PeerIntentSchema,
+  createdAt: z.string(),
+  inReplyTo: z.string().optional(),
+  threadId: z.string().optional(),
+  body: z.string(),
+  artifactRefs: z.array(PeerArtifactRefSchema),
+  droppedRefs: z.number().int().min(0),
+  redelivery: z.boolean(),
+});
+
+export const PeersBridgeParticipantsParamsSchema = z.object(BridgeTarget).strict();
+export const PeersBridgeParticipantsResultSchema = z.object({
+  participants: z.array(PeerBridgeParticipantSchema).max(1_000),
+});
+export const PeersBridgeMirrorParamsSchema = z
+  .object({
+    ...BridgeTarget,
+    of: z
+      .object({
+        participantId: PeerParticipantIdSchema,
+        label: z.string().min(1).max(200),
+        role: z.string().min(1).max(200).optional(),
+        can: z.array(PeerActionSchema).max(3),
+      })
+      .strict(),
+    fromWorkspaceId: z.string().min(1).max(200),
+  })
+  .strict();
+export const PeersBridgeMirrorResultSchema = z.object({ caller: PeerBridgeCallerSchema });
+export const PeersBridgeCloseMirrorParamsSchema = z
+  .object({ ...BridgeTarget, mirror: PeerBridgeCallerSchema })
+  .strict();
+export const PeersBridgeClaimParamsSchema = z
+  .object({
+    ...BridgeTarget,
+    as: PeerBridgeCallerSchema,
+    maxMessages: z.number().int().min(1).max(PEER_LIMIT_CEILINGS.maxBatchMessages),
+    maxBytes: z.number().int().min(1).max(PEER_LIMIT_CEILINGS.maxBatchBytes),
+  })
+  .strict();
+export const PeersBridgeClaimResultSchema = z.object({
+  claimId: PeerClaimIdSchema.optional(),
+  messages: z.array(PeerBridgeHandedMessageSchema).max(PEER_LIMIT_CEILINGS.maxBatchMessages),
+  remaining: z.number().int().min(0),
+});
+export const PeersBridgeConfirmParamsSchema = z
+  .object({ ...BridgeTarget, as: PeerBridgeCallerSchema, claimId: PeerClaimIdSchema })
+  .strict();
+export const PeersBridgeReleaseParamsSchema = z
+  .object({ ...BridgeTarget, as: PeerBridgeCallerSchema, claimId: PeerClaimIdSchema, mayHaveReached: z.boolean() })
+  .strict();
+export const PeersBridgeSendParamsSchema = z
+  .object({
+    ...BridgeTarget,
+    as: PeerBridgeCallerSchema,
+    input: z
+      .object({
+        to: z.array(PeerParticipantIdSchema).min(1).max(PEER_LIMIT_CEILINGS.maxFanOut),
+        body: z.string().max(PEER_LIMIT_CEILINGS.maxBodyBytes),
+        kind: PeerMessageKindSchema.optional(),
+        priority: PeerPrioritySchema.optional(),
+        intent: PeerIntentSchema.optional(),
+        inReplyTo: PeerMessageIdSchema.optional(),
+        threadId: PeerMessageIdSchema.optional(),
+        idempotencyKey: PeerIdempotencyKeySchema,
+      })
+      .strict(),
+  })
+  .strict();
+export const PeersBridgeSendResultSchema = z.object({
+  messageId: PeerMessageIdSchema,
+  replayed: z.boolean(),
+  recipients: z.number().int().min(0),
+  expiresAt: z.string(),
+});
+export const PeersBridgeCounterpartsParamsSchema = z.object(BridgeTarget).strict();
+/**
+ * Every message this side admitted as a forwarded copy (`bridge:<original id>`), as
+ * `[copy, original]`: how a restarted parent translates `inReplyTo` and `threadId` again without a
+ * map of its own. Bounded; the newest are kept.
+ */
+export const PeersBridgeCounterpartsResultSchema = z.object({
+  pairs: z.array(z.tuple([PeerMessageIdSchema, z.string()])).max(10_000),
+});
+/** An empty answer, for the bridge's settling methods. */
+export const PeersBridgeOkResultSchema = z.object({}).strict();
+
+/** The most guidance one `peers.steer` carries, in UTF-8 bytes (as `runs.controlSession`'s steer). */
+export const PEERS_STEER_MAX_BYTES = 16_384;
+
+/**
+ * `peers.steer` (2.103, #1854): an operator's guidance into the running turn of one step whose node
+ * opted in to steering (`collaboration.steer`), through the same live delivery its peers' steer
+ * requests take, so the per-step and per-minute bounds and the audit are shared. Never a second
+ * prompt: a route with no native steer, or a step between turns, holds it for the next prompt.
+ */
+export const PeersSteerParamsSchema = z
+  .object({
+    runId: RunId,
+    stepRunId: z.string().trim().min(1).max(200),
+    text: z
+      .string()
+      .min(1)
+      .refine((t) => new TextEncoder().encode(t).length <= PEERS_STEER_MAX_BYTES, {
+        message: `steer text is at most ${PEERS_STEER_MAX_BYTES} bytes`,
+      }),
+  })
+  .strict();
+export const PeersSteerResultSchema = z.object({
+  /**
+   * `steered`: the running turn took it (`uncertain` says when the route could not confirm).
+   * `queued-for-checkpoint`: it goes with the step's next prompt. `refused`: it goes nowhere.
+   */
+  outcome: z.enum(["steered", "queued-for-checkpoint", "refused"]),
+  /** Why, in the daemon's words, for `queued-for-checkpoint` and `refused`. */
+  reason: z.string().max(2_000).optional(),
+  /** For `refused`: `NOT_SUPPORTED`, `PEER_LIMIT`, `RUN_STATE` or `PEER_UNSUPPORTED`. */
+  code: z.string().max(64).optional(),
+  uncertain: z.string().max(2_000).optional(),
+});
+
 /**
  * `peers.changed`: a scoped invalidation, like `plan.changed`. Something about the run's peers
  * changed; a holder re-reads. Sent only to a subscriber that can read the run. Names no participant
@@ -235,3 +420,12 @@ export type PeersMessagesCancelResult = z.infer<typeof PeersMessagesCancelResult
 export type PeersToolCallParams = z.infer<typeof PeersToolCallParamsSchema>;
 export type PeersToolCallResult = z.infer<typeof PeersToolCallResultSchema>;
 export type PeersChangedParams = z.infer<typeof PeersChangedParamsSchema>;
+export type PeersSteerParams = z.infer<typeof PeersSteerParamsSchema>;
+export type PeerBridgeCaller = z.infer<typeof PeerBridgeCallerSchema>;
+export type PeerBridgeParticipant = z.infer<typeof PeerBridgeParticipantSchema>;
+export type PeersBridgeMirrorParams = z.infer<typeof PeersBridgeMirrorParamsSchema>;
+export type PeersBridgeClaimParams = z.infer<typeof PeersBridgeClaimParamsSchema>;
+export type PeersBridgeClaimResult = z.infer<typeof PeersBridgeClaimResultSchema>;
+export type PeersBridgeSendParams = z.infer<typeof PeersBridgeSendParamsSchema>;
+export type PeersBridgeSendResult = z.infer<typeof PeersBridgeSendResultSchema>;
+export type PeersSteerResult = z.infer<typeof PeersSteerResultSchema>;

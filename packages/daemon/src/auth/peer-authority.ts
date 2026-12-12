@@ -124,3 +124,49 @@ export function peerAuditSink(audit: AuditSink): (fact: PeerAuditFact) => void {
       ...(fact.reason ? { reason: fact.reason } : {}),
     });
 }
+
+/** One live delivery attempt (#1854), as the engine's `LiveAuditEntry` reports it: never the text. */
+export interface PeerLiveAuditFact {
+  readonly stepRunId: string;
+  readonly nodeId: string;
+  readonly source: "peer" | "operator";
+  readonly principalId?: string | undefined;
+  readonly participantId?: string | undefined;
+  readonly turnId?: string | undefined;
+  readonly outcome: "steered" | "queued-for-checkpoint" | "refused";
+  readonly reason?: string | undefined;
+  readonly messageIds: readonly string[];
+  readonly redeliveries?: number | undefined;
+  readonly bytes: number;
+}
+
+/**
+ * The orchestrator's live delivery audit (#1854) into the daemon's audit log: every attempt to
+ * reach a running turn, by a peer's steer request or an operator's guidance, with ids, counts and
+ * the outcome. An operator's attempt names its principal as the actor; a peer's names none (the
+ * sender is on the message, whose admission was audited).
+ */
+export function peerLiveAuditSink(audit: AuditSink): (fact: PeerLiveAuditFact) => void {
+  return (fact) =>
+    audit.record({
+      at: new Date().toISOString(),
+      event: "peer.mailbox",
+      transport: "engine",
+      ...(fact.source === "operator" && fact.principalId
+        ? { actor: { principal: fact.principalId, kind: "credential" as const } }
+        : {}),
+      operation: `peers.steer.${fact.source}`,
+      target: {
+        stepRunId: fact.stepRunId,
+        nodeId: fact.nodeId,
+        ...(fact.participantId ? { participantId: fact.participantId } : {}),
+        ...(fact.turnId ? { turnId: fact.turnId } : {}),
+        outcome: fact.outcome,
+        messages: String(fact.messageIds.length),
+        ...(fact.redeliveries ? { redeliveries: String(fact.redeliveries) } : {}),
+        bytes: String(fact.bytes),
+      },
+      outcome: fact.outcome === "refused" ? "denied" : "succeeded",
+      ...(fact.reason ? { reason: fact.reason } : {}),
+    });
+}

@@ -78,6 +78,9 @@ import {
   peerTokenLifecycle,
   SessionTokenStore,
   peerAuditSink,
+  peerLiveAuditSink,
+  peerShimLauncher,
+  peersToolset,
   plainRuleJudgeSource,
   inspectJudgeBudget,
   existingJudgeBudget,
@@ -121,6 +124,7 @@ import {
   type OrreryConfig,
   type RunState,
   consoleLogger,
+  PEER_COLLABORATION_FLAG,
 } from "@orrery/core";
 import { readFile } from "node:fs/promises";
 import { stringify as stringifyYaml } from "yaml";
@@ -143,6 +147,7 @@ import {
   createRevisionInputServices,
   readAdmissionExecutionStatus,
   createPeerRuntime,
+  directRunPeerRefusal,
 } from "@orrery/engine";
 import { AgentRegistry } from "@orrery/agents";
 import { RequestSubmissionModel } from "@orrery/daemon";
@@ -539,7 +544,19 @@ export const commands: Record<string, Command> = {
       if (!workflowId) throw new OrreryError("CONFIG_INVALID", "run needs a workflow id");
       const vars = parseVars(ctx.flags.var as string[] | undefined, ctx.flags["var-json"] as string[] | undefined);
       const app = await bootstrap({ cwd: ctx.cwd, ...(ctx.configPath ? { configPath: ctx.configPath } : {}) });
-      app.workflows.get(workflowId);
+      const definition = app.workflows.get(workflowId);
+      // Peer collaboration (#376) needs a daemon to serve its mailbox: refused here, before anything
+      // starts, rather than run with its steps quietly not collaborating. Inert with the flag off.
+      if (featureEnabled(PEER_COLLABORATION_FLAG)) {
+        const refusal = directRunPeerRefusal(
+          workflowId,
+          Object.entries(definition.nodes).map(([id, node]) => ({
+            id,
+            ...(node.type === "agent" && node.collaboration ? { collaboration: node.collaboration } : {}),
+          })),
+        );
+        if (refusal) throw refusal;
+      }
       const overrides = selectionOverrides(ctx, {
         agents: app.agents,
         workflows: app.workflows,
@@ -1305,14 +1322,27 @@ async function serveDaemon(ctx: CommandContext, installedPluginRelease?: Install
   // is driven again. Not built with the flag off or on a read-only daemon; refused on a store that
   // cannot keep a mailbox durably.
   // Session capability tokens for the stdio shim (#1855): in memory, digests only; a participant's
-  // new generation or close revokes its tokens. Served on /session-rpc once the peer tool handlers
-  // are wired beside it.
+  // new generation or close revokes its tokens. Served on /session-rpc beside the peer tools.
   const sessionTokens = new SessionTokenStore();
   app.sessionTokens = sessionTokens;
+  /** This daemon's loopback URL once it listens, for the shim; set below, after `startDaemon`. */
+  const shimAddress: { endpoint?: string | undefined } = {};
   app.peers = readOnly
     ? undefined
     : createPeerRuntime({
         onLifecycle: peerTokenLifecycle(sessionTokens),
+        // The stdio shim (#1855): `orrery mcp --toolset peers` with a session token for the step's
+        // participant, for an ACP agent without MCP over ACP. Offered to such an agent only where
+        // the session factory opts in (`peerStdioFallback`, off by default): the token boundary is
+        // still under review, so nothing launches it yet.
+        shim: peerShimLauncher({
+          tokens: sessionTokens,
+          endpoint: () => shimAddress.endpoint,
+          ...shimCommand(),
+          ...(process.env.ORRERY_INCUBATING ? { env: { ORRERY_INCUBATING: process.env.ORRERY_INCUBATING } } : {}),
+        }),
+        // A message's artifact reference is handed over only to a run that may read it (#375).
+        artifactVisible: (ref, viewer) => app.orchestrator.peerArtifactVisible(ref, viewer),
         stores: app.orchestrator.stores,
         orchestrator: app.orchestrator,
         collaboration: () => app.generations.effectiveConfig().collaboration,
@@ -1334,7 +1364,10 @@ async function serveDaemon(ctx: CommandContext, installedPluginRelease?: Install
   if (app.peers) {
     const recovered = await app.peers.start();
     if (recovered.swept || recovered.closed) app.logger.info("peer mailboxes recovered", { ...recovered });
+    // Every attempt to reach a running turn, by a peer's steer or an operator's guidance (#1854).
+    if (authDir) app.orchestrator.peerLiveAudit = peerLiveAuditSink(authDir.audit);
   }
+  const peerRuntime = app.peers;
   // The plain-rule review judge (#701): prepared per session from the judge config, the run
   // owner's key and disclosure grants and the qualified budget, from each run's pinned judge
   // settings while they match the active generation's. Token mode only: loopback keeps no
@@ -1455,6 +1488,40 @@ async function serveDaemon(ctx: CommandContext, installedPluginRelease?: Install
         })
       : undefined;
   const daemon = await startDaemon({
+    // Peer collaboration (#373, #377, #1854, #1855; incubating `peer-collaboration`): the operator
+    // reads and cancel, `peers.steer`, and the stdio shim's toolset on /session-rpc. Only with the
+    // runtime, which exists only with the flag on and a writable daemon.
+    ...(peerRuntime
+      ? {
+          peersSource: {
+            service: peerRuntime.service,
+            warn: (message: string) => app.logger.warn(message),
+          },
+          peerSteer: async (params, principalId) => {
+            const outcome = await app.orchestrator.peerOperatorSteer({ ...params, principalId });
+            switch (outcome.outcome) {
+              case "steered":
+                return { outcome: "steered", ...(outcome.uncertain ? { uncertain: outcome.uncertain } : {}) };
+              case "queued-for-checkpoint":
+                return { outcome: "queued-for-checkpoint", reason: outcome.reason };
+              case "refused":
+                return { outcome: "refused", code: outcome.code, reason: outcome.reason };
+            }
+          },
+          sessionTools: {
+            tokens: sessionTokens,
+            ...(authDir ? { audit: authDir.audit } : {}),
+            toolsets: {
+              peers: peersToolset({
+                // The step session's own handlers, so a shim call is held to the node's limits and
+                // its receipts settle at that session's turn end.
+                handlers: (binding) => peerRuntime.seam.handlersOf(binding),
+                turnId: (binding) => peerRuntime.seam.turnOf(binding),
+              }),
+            },
+          },
+        }
+      : {}),
     runtimeIdle: liveRuntime,
     ...(feedbackTriggerReads ? { triggersSource: feedbackTriggerReads.source } : {}),
     // Secret reference metadata from the current configuration generation (#336).
@@ -1646,6 +1713,8 @@ async function serveDaemon(ctx: CommandContext, installedPluginRelease?: Install
     // the same boundary the run feed has just above.
     planSource: app.orchestrator.stores.plan.journal,
   });
+  // The shim reaches this daemon on loopback only (#1855): a listener bound elsewhere gets none.
+  shimAddress.endpoint = loopbackEndpoint(daemon.host, daemon.port);
   try {
     if (authDir && !isClosedUpdateBootstrap()) await bootstrapLocalOwner(authDir);
   } catch (error) {
@@ -1837,4 +1906,28 @@ function usesAgent(def: unknown): boolean {
   if (Array.isArray(def)) return def.some(usesAgent);
   if (!def || typeof def !== "object") return false;
   return Object.entries(def).some(([key, value]) => (key === "agent" && value !== undefined) || usesAgent(value));
+}
+
+/**
+ * How this process starts the CLI again, for the stdio shim (#1855): the same node binary and CLI
+ * entry, with any module loader flags it was started with (a source checkout runs through `tsx`).
+ */
+function shimCommand(): { command: string; args: string[] } {
+  const loaders: string[] = [];
+  const argv = process.execArgv;
+  for (let i = 0; i < argv.length; i++) {
+    const arg = argv[i]!;
+    if (/^--(import|loader|experimental-loader|require)=/.test(arg)) loaders.push(arg);
+    else if (/^--(import|loader|experimental-loader|require)$/.test(arg) && argv[i + 1] !== undefined)
+      loaders.push(arg, argv[++i]!);
+  }
+  return { command: process.execPath, args: [...loaders, ...(process.argv[1] ? [process.argv[1]] : [])] };
+}
+
+/** The loopback URL of a listener on `host`, or undefined when it does not listen on loopback. */
+export function loopbackEndpoint(host: string, port: number): string | undefined {
+  const bare = host.replace(/^\[|\]$/g, "");
+  if (bare === "127.0.0.1" || bare === "localhost" || bare === "0.0.0.0") return `http://127.0.0.1:${port}`;
+  if (bare === "::1" || bare === "::") return `http://[::1]:${port}`;
+  return undefined;
 }

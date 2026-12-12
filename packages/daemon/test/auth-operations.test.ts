@@ -78,6 +78,8 @@ function everyAnsweredMethod(): string[] {
     remotes: present,
     memory: present,
     peers: present,
+    peerSteer: present,
+    peerBridge: present,
     dashboardReads: present,
     dashboardOwner: present,
     coordinator: present,

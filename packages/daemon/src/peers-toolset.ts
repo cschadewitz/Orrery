@@ -106,8 +106,13 @@ export function peerTokenLifecycle(tokens: SessionTokenStore) {
 }
 
 export interface PeersToolsetOptions {
-  /** The peer tool handlers every route shares (workstream B's `peerToolHandlers`). */
-  readonly handlers: PeerToolHandlers;
+  /**
+   * The peer tool handlers every route shares (workstream B's `peerToolHandlers`), or, per call, the
+   * handlers behind the step session's own `orrery-peers` server (`PeerStepSeam.handlersOf`), so a
+   * shim call is held to the node's limits and its receipts settle at that session's turn end.
+   * Undefined for a binding whose step holds no session here: the call is refused as outside a turn.
+   */
+  readonly handlers: PeerToolHandlers | ((binding: PeerToolBinding) => PeerToolHandlers | undefined);
   /**
    * The participant's live turn, for the handlers' "only during a live turn" rule. Undefined when
    * its step has no turn running: every call is then refused as outside a turn.
@@ -138,6 +143,8 @@ export function peersToolset(options: PeersToolsetOptions): SessionToolset {
         signal,
       };
       if (signal.aborted) return { text: PEER_TOOL_REFUSALS.tokenInvalid, isError: true };
+      const handlers = typeof options.handlers === "function" ? options.handlers(binding) : options.handlers;
+      if (!handlers) return { text: PEER_TOOL_REFUSALS.noTurn, isError: true };
       // Checked under the journal's lock before each event the call writes: the captured token,
       // still live for the same claims, and the captured turn, still the live one.
       const fence = () => {
@@ -147,7 +154,7 @@ export function peersToolset(options: PeersToolsetOptions): SessionToolset {
           throw new OrreryError("PEER_STALE", "the turn this call belongs to is over");
       };
       const tool = params.tool;
-      const outcome = await withPeerWriteFence(fence, () => callHandler(options.handlers, tool, parsed.data, context));
+      const outcome = await withPeerWriteFence(fence, () => callHandler(handlers, tool, parsed.data, context));
       // Checked against the turn captured at the start: an answer goes only to the turn that asked.
       // A send that went through stays deduplicated under its idempotency key if it is retried.
       if (options.turnId(binding) !== context.turnId) return { text: PEER_TOOL_REFUSALS.noTurn, isError: true };

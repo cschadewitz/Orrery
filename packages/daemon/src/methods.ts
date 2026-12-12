@@ -142,9 +142,30 @@ import {
 import type { RemotesModel } from "./delegation/remotes-model.js";
 import type { MemoryModel } from "./memory-model.js";
 import type { PeersModel } from "./peers-model.js";
+import type { PeerBridgeModel } from "./delegation/peer-bridge-remote.js";
 import { LOCAL_PRINCIPAL } from "./auth/principal.js";
 import {
   PEERS_MESSAGES_CANCEL_METHOD,
+  PEERS_STEER_METHOD,
+  PEERS_BRIDGE_PARTICIPANTS_METHOD,
+  PEERS_BRIDGE_MIRROR_METHOD,
+  PEERS_BRIDGE_CLOSE_MIRROR_METHOD,
+  PEERS_BRIDGE_CLAIM_METHOD,
+  PEERS_BRIDGE_CONFIRM_METHOD,
+  PEERS_BRIDGE_RELEASE_METHOD,
+  PEERS_BRIDGE_SEND_METHOD,
+  PEERS_BRIDGE_COUNTERPARTS_METHOD,
+  PeersBridgeParticipantsParamsSchema,
+  PeersBridgeMirrorParamsSchema,
+  PeersBridgeCloseMirrorParamsSchema,
+  PeersBridgeClaimParamsSchema,
+  PeersBridgeConfirmParamsSchema,
+  PeersBridgeReleaseParamsSchema,
+  PeersBridgeSendParamsSchema,
+  PeersBridgeCounterpartsParamsSchema,
+  PeersSteerParamsSchema,
+  type PeersSteerParams,
+  type PeersSteerResult,
   PEERS_MESSAGES_GET_METHOD,
   PEERS_MESSAGES_LIST_METHOD,
   PEERS_PARTICIPANTS_LIST_METHOD,
@@ -437,6 +458,14 @@ export interface MethodContext {
    * on the named run before a call reaches the model.
    */
   peers?: PeersModel | undefined;
+  /**
+   * `peers.steer` (#1854, protocol 2.103): an operator's guidance into a step's running turn through
+   * the engine's live delivery. Present only with the flag on and a peer runtime; a control, so a
+   * `--read-only` daemon has no such method.
+   */
+  peerSteer?: ((params: PeersSteerParams, principalId: string) => Promise<PeersSteerResult>) | undefined;
+  /** 2.102: the delegation bridge's remote end (#376), present with `peers` and control. */
+  peerBridge?: PeerBridgeModel | undefined;
   /**
    * The daemon dashboard's read facade (#2004, #2005), present only while the incubating
    * `daemon-dashboard` flag is on: every `dashboard.*` method, each built from the caller's own
@@ -1359,6 +1388,56 @@ export function methodsFor(ctx: MethodContext): MethodTable {
         handle: (p: z.infer<typeof PeersMessagesCancelParamsSchema>, call) =>
           peers.cancel(p, call.mutationActor?.principalId ?? LOCAL_PRINCIPAL.id),
       };
+      // 2.103: an operator's guidance into a step's running turn, audited as a mutation here and
+      // by the engine's live delivery audit as the attempt it was (#1854).
+      if (ctx.peerSteer) {
+        const steer = ctx.peerSteer;
+        table[PEERS_STEER_METHOD] = {
+          params: PeersSteerParamsSchema,
+          handle: (p: z.infer<typeof PeersSteerParamsSchema>, call) =>
+            steer(p, call.mutationActor?.principalId ?? LOCAL_PRINCIPAL.id),
+        };
+      }
+      // 2.102: the delegation bridge's remote end (#376). A parent daemon's bridge mirrors this
+      // run's participants on its side and its own here; every call is a control of the delegated
+      // run, and the model lets the caller act only as one of the mirrors it registered itself.
+      if (ctx.peerBridge) {
+        const bridge = ctx.peerBridge;
+        const who = (call: { mutationActor?: { principalId: string } | undefined }) =>
+          call.mutationActor?.principalId ?? LOCAL_PRINCIPAL.id;
+        table[PEERS_BRIDGE_PARTICIPANTS_METHOD] = {
+          params: PeersBridgeParticipantsParamsSchema,
+          handle: (p: z.infer<typeof PeersBridgeParticipantsParamsSchema>, call) => bridge.participants(p, who(call)),
+        };
+        table[PEERS_BRIDGE_MIRROR_METHOD] = {
+          params: PeersBridgeMirrorParamsSchema,
+          handle: (p: z.infer<typeof PeersBridgeMirrorParamsSchema>, call) => bridge.mirror(p, who(call)),
+        };
+        table[PEERS_BRIDGE_CLOSE_MIRROR_METHOD] = {
+          params: PeersBridgeCloseMirrorParamsSchema,
+          handle: (p: z.infer<typeof PeersBridgeCloseMirrorParamsSchema>, call) => bridge.closeMirror(p, who(call)),
+        };
+        table[PEERS_BRIDGE_CLAIM_METHOD] = {
+          params: PeersBridgeClaimParamsSchema,
+          handle: (p: z.infer<typeof PeersBridgeClaimParamsSchema>, call) => bridge.claim(p, who(call)),
+        };
+        table[PEERS_BRIDGE_CONFIRM_METHOD] = {
+          params: PeersBridgeConfirmParamsSchema,
+          handle: (p: z.infer<typeof PeersBridgeConfirmParamsSchema>, call) => bridge.confirm(p, who(call)),
+        };
+        table[PEERS_BRIDGE_RELEASE_METHOD] = {
+          params: PeersBridgeReleaseParamsSchema,
+          handle: (p: z.infer<typeof PeersBridgeReleaseParamsSchema>, call) => bridge.release(p, who(call)),
+        };
+        table[PEERS_BRIDGE_SEND_METHOD] = {
+          params: PeersBridgeSendParamsSchema,
+          handle: (p: z.infer<typeof PeersBridgeSendParamsSchema>, call) => bridge.send(p, who(call)),
+        };
+        table[PEERS_BRIDGE_COUNTERPARTS_METHOD] = {
+          params: PeersBridgeCounterpartsParamsSchema,
+          handle: (p: z.infer<typeof PeersBridgeCounterpartsParamsSchema>, call) => bridge.counterparts(p, who(call)),
+        };
+      }
     }
   }
   if (ctx.dashboardReads) Object.assign(table, dashboardMethods(ctx.dashboardReads));

@@ -78,6 +78,8 @@ import {
   protocolError,
   SESSION_RPC_PATH,
   socketUrlFor,
+  type PeersSteerParams,
+  type PeersSteerResult,
   type ProtocolError,
   type ResponseMessage,
 } from "@orrery/protocol";
@@ -95,6 +97,7 @@ import { remotesModel, type RemotesSource } from "./delegation/remotes-model.js"
 import { memoryModel, type MemoryModelOptions } from "./memory-model.js";
 import { sessionBearer, sessionRpc, sessionRpcRefusal, type SessionRpcOptions } from "./session-rpc.js";
 import { peersModel, type PeersModelOptions } from "./peers-model.js";
+import { peerBridgeModel } from "./delegation/peer-bridge-remote.js";
 import { stubCoordinatorModel, type CoordinatorModel, type StubCoordinatorOptions } from "./coordinator-model.js";
 import { triggersModel, type TriggersReadSource } from "./triggers-model.js";
 import { intakeModel, type IntakeReadSource } from "./intake-model.js";
@@ -204,6 +207,11 @@ export interface DaemonOptions extends MethodContext {
    * `run.created` in `source`.
    */
   peersSource?: Omit<PeersModelOptions, "run"> & Partial<Pick<PeersModelOptions, "run">>;
+  /**
+   * `peers.steer` (#1854, protocol 2.103): the engine's live delivery for an operator's guidance.
+   * Served only with `peersSource`, the flag on and control (not `--read-only`).
+   */
+  peerSteer?: (params: PeersSteerParams, principalId: string) => Promise<PeersSteerResult>;
   /**
    * The coordinator's methods and notifications (#1880): mounted only while the `coordinator`
    * flag is on: the stub service over the thread journal until the host session lands (#1881), or
@@ -960,6 +968,25 @@ export async function startDaemon(opts: DaemonOptions): Promise<DaemonHandle> {
         return first?.type === "run.created" ? { parentRunId: first.payload.parentRunId } : undefined;
       });
     ctx.peers = peersModel({ ...opts.peersSource, run });
+    if (opts.peerSteer) ctx.peerSteer = opts.peerSteer;
+    if (identity) {
+      const workspaceId = identity.workspaceId;
+      ctx.peerBridge = peerBridgeModel({
+        service: opts.peersSource.service,
+        workspaceId,
+        rootOf: async (runId) => {
+          // Up the tree to its root; bounded, as a corrupt log must not loop.
+          let current = runId;
+          for (let depth = 0; depth < 64; depth += 1) {
+            const found = await run(current);
+            if (!found) return depth === 0 ? undefined : current;
+            if (!found.parentRunId) return current;
+            current = found.parentRunId;
+          }
+          return undefined;
+        },
+      });
+    }
   }
   // The coordinator's gateway calls the guarded table as the thread's owner (#1881); the table is
   // built below, so the call is bound once it exists.

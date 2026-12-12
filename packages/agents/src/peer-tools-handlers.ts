@@ -119,7 +119,7 @@ export function peerToolHandlers(
     `${c.scopeId}\u0000${c.participantId}\u0000${c.generation}`;
   /** The verified caller, or the refusal for a call that has none or is outside a live turn. */
   const callerOf = (context: PeerToolCallContext): PeerCaller | PeerToolRefusal => {
-    if (!context.binding) return { refused: true, code: "PEER_FORBIDDEN", text: PEER_TOOL_REFUSALS.notParticipant };
+    if (!context.binding) return peerRefusal("PEER_NOT_PARTICIPANT");
     if (context.turnId === undefined) return peerRefusal("PEER_NO_TURN");
     const { scopeId, participantId, generation } = context.binding;
     return { scopeId, participantId, generation };
@@ -194,7 +194,8 @@ export function peerToolHandlers(
             : {}),
           idempotencyKey:
             args.idempotency_key ??
-            derivedPeerIdempotencyKey(caller.participantId, caller.generation, context.toolCallId),
+            // The turn too: a route's call id may repeat in another turn (#376 integration).
+            derivedPeerIdempotencyKey(caller.participantId, caller.generation, context.toolCallId, context.turnId),
         });
         const steer = args.steer
           ? context.binding && options.steerAvailable?.(context.binding)

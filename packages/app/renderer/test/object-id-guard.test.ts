@@ -140,7 +140,7 @@ const NEVER_DISPLAYED: Readonly<Record<string, string>> = {
   psc: "A peer collaboration scope is its root run's; the run is what a screen names (#377).",
   pcl: "A delivery claim is the mailbox's lease; a screen shows the delivery state, not the claim.",
   ptk: "A participant capability token is a credential: no screen ever shows one, not even its id.",
-  stk: "A session capability token's id is a credential's handle; it is never shown.",
+  stk: "A session capability token is a credential: no screen ever shows one, not even its id.",
   cev: "A coordinator journal entry is shown as what it recorded: a message, a tool row.",
   turn: "A coordinator turn is shown as the messages and tool rows it wrote, never by its id.",
   call: "A coordinator tool call is shown as its tool row (the tool and what it touched), never by its id.",

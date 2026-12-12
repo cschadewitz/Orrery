@@ -133,6 +133,12 @@ _Filled in by pull request B7 (#1854)._ A message marked `steer` reaches a runni
 the recipient node set `collaboration.steer: true` and its session has a native steer; otherwise it
 is delivered at the next checkpoint.
 
+An operator can steer such a step too: `peers.steer` (`{ runId, stepRunId, text }`, protocol
+2.103) needs `runs.control` on the run, is audited as a mutation (never with its text), and goes
+through the same live delivery as a peer's steer, with the same per-step and per-minute bounds. It
+answers `steered`, `queued-for-checkpoint` or a refusal; a step this daemon is not driving is
+`RUN_STATE`.
+
 ## Delegated and remote agents
 
 _The bridge's mechanism is filled in by pull request B6 (#376)._ What an operator needs to know
@@ -291,6 +297,11 @@ missing.
 This is **fixture evidence** (level `synthetic`): the driver calls the mailbox service directly.
 It is not a native five-agent qualification of an installed Orrery; that needs the same cases run
 through real agents, the journal and the bridge, reported at its own level.
+
+A second run, level `durable` (`packages/daemon/test/peers-five-agents-durable-1856.test.ts`),
+drives the same cases over the JSONL mailbox journal, restarting the service over it, with the
+delegate behind the delegation bridge and its tunnel dropped and restored; it reaches `passed`.
+It still calls the service directly, not real agents.
 
 | Route | Exercised by this evidence |
 | --- | --- |

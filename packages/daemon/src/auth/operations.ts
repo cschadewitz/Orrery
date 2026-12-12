@@ -405,6 +405,21 @@ export const OPERATIONS: Readonly<Record<string, OperationSpec>> = {
   // 2.101: an operator cancels a message's deliveries not yet received. A control of the run, so
   // `runs.control` on it, audited like `runs.cancel`.
   "peers.messages.cancel": { permission: "runs.control", resource: "run", audit: "mutation" },
+  // 2.103: an operator's guidance into one step's running turn (#1854), through the engine's live
+  // delivery. A control of the run the step is in, audited; answered only with the flag on and for
+  // a step whose node opted in to steering.
+  "peers.steer": { permission: "runs.control", resource: "run", audit: "mutation" },
+  // 2.102: the delegation bridge's remote end (#376), a parent daemon's bridge acting on the
+  // delegated run's mailbox through mirrors only. A control of the run; the writes are audited.
+  "peers.bridge.participants": { permission: "runs.control", resource: "run" },
+  "peers.bridge.mirror": { permission: "runs.control", resource: "run", audit: "mutation" },
+  "peers.bridge.closeMirror": { permission: "runs.control", resource: "run", audit: "mutation" },
+  // A claim is the bridge's poll (a lease a confirm or a release settles): not audited each pass.
+  "peers.bridge.claim": { permission: "runs.control", resource: "run" },
+  "peers.bridge.confirm": { permission: "runs.control", resource: "run", audit: "mutation" },
+  "peers.bridge.release": { permission: "runs.control", resource: "run", audit: "mutation" },
+  "peers.bridge.send": { permission: "runs.control", resource: "run", audit: "mutation" },
+  "peers.bridge.counterparts": { permission: "runs.control", resource: "run" },
   // The coordinator (#1880, incubating flag `coordinator`): answered only with the flag on. The
   // service decides whose thread it is from the exact credential; another principal's thread is
   // not found. Workspace-wide, as the coordinator reads the whole workspace for its person.

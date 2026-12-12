@@ -25,15 +25,24 @@ import {
   type PeerCloseReason,
   type PeerCollaborationConfig,
   type PeerDeliveryMode,
-  type PeerLimits,
   type PeerParticipant,
   type PeerService,
   type ResolvedNodeCollaboration,
 } from "@orrery/core";
-import type { AgentSession, LocalMcpServer, LocalMcpStdioFallback } from "@orrery/agents";
+import {
+  ORRERY_PEERS_SERVER,
+  type AgentSession,
+  type LocalMcpServer,
+  type LocalMcpStdioFallback,
+  type PeerToolBinding,
+  type PeerToolHandlersWithReceipts,
+} from "@orrery/agents";
+import type { StepPeerDelivery } from "./checkpoint.js";
+import { peerSessionRefusal } from "./refusals.js";
+import { peerDeliveryMode, peerSessionTools, type PeerSessionTools } from "./tool-server.js";
 
-/** The session server name workstream B serves the peer tools under (`ORRERY_PEERS_SERVER`). */
-export const PEER_TOOLS_SERVER_NAME = "orrery-peers";
+/** The one server the peer tools are served under, on every route (`ORRERY_PEERS_SERVER`). */
+export const PEER_TOOLS_SERVER_NAME = ORRERY_PEERS_SERVER;
 
 /** The participant a step's session acts as, as the engine holds it now (B's `StepPeerSeat`). */
 export interface PeerStepSeat {
@@ -55,15 +64,36 @@ export interface PeerSessionServersInput {
   /** The participant now; undefined before it registered and once the step let go of it. */
   readonly seat: () => PeerStepSeat | undefined;
   readonly collaboration: ResolvedNodeCollaboration;
+  /**
+   * The generation the session about to open holds once it opened: undefined until the seam
+   * registered or advanced the participant for this open. A server binds its calls to it, never
+   * to whatever generation the participant reaches later (`PeerSessionToolsOptions.enrolled`).
+   */
+  readonly enrolled: () => number | undefined;
 }
 
-/** A step's participant for checkpoint delivery (B's `StepPeerDelivery`). */
-export interface PeerStepDelivery {
-  readonly service: PeerService;
-  readonly caller: () => PeerCaller | undefined;
-  readonly inboxTurns: number;
-  readonly limits: Pick<PeerLimits, "maxBatchMessages" | "maxBatchBytes">;
-  readonly now?: () => number;
+/** A step's participant for checkpoint delivery: workstream B's `StepPeerDelivery`. */
+export type PeerStepDelivery = StepPeerDelivery;
+
+/**
+ * The step session's peer tools by default: workstream B's `peerSessionTools`, the one
+ * `orrery-peers` server every route adapts (the relay serves it, the Claude Agent SDK and Codex
+ * app-server carry its handlers in process, and the stdio shim reaches the same handlers through
+ * `PeerStepSeam.handlersOf`).
+ */
+export function defaultPeerSessionServers(input: PeerSessionServersInput): LocalMcpServer[] {
+  return [
+    peerSessionTools({
+      service: input.service,
+      seat: input.seat,
+      enrolled: input.enrolled,
+      can: input.collaboration.can,
+      limits: input.collaboration.limits,
+      // A steer request is always taken: the service delivers it in-turn where the recipient opted
+      // in and its route can steer, at the checkpoint otherwise (#1854).
+      steerAvailable: () => true,
+    }),
+  ];
 }
 
 export interface PeerStepSeamOptions {
@@ -73,16 +103,19 @@ export interface PeerStepSeamOptions {
    * generation. A run pinned to one always uses its generation's.
    */
   readonly collaboration?: () => PeerCollaborationConfig | undefined;
-  /** The step session's tool servers (workstream B's `peerSessionTools`). Absent: none (checkpoint only). */
+  /**
+   * The step session's tool servers. Default: `defaultPeerSessionServers` (workstream B's
+   * `peerSessionTools`). Tests may pass their own.
+   */
   readonly servers?: (input: PeerSessionServersInput) => readonly LocalMcpServer[];
   /**
-   * How the open session can receive (workstream B's `peerDeliveryMode`). Default: `tools` when
-   * it reports serving `orrery-peers`, `checkpoint` otherwise, `none` without `receive`.
+   * How the open session can receive. Default: workstream B's `peerDeliveryMode`: `tools` when it
+   * reports serving `orrery-peers`, `checkpoint` otherwise, `none` without `receive`.
    */
   readonly deliveryMode?: (session: AgentSession, can: readonly PeerAction[]) => PeerDeliveryMode;
   /**
-   * Refuse a session that cannot do what the node asks (workstream B's `peerSessionRefusal`).
-   * Default: a node that may `send` or `discover` needs `tools`.
+   * Refuse a session that cannot do what the node asks. Default: workstream B's
+   * `peerSessionRefusal` (a node that may `send` or `discover` needs `tools`).
    */
   readonly refusal?: (input: {
     nodeId: string;
@@ -127,30 +160,6 @@ export interface PeerStepInput {
   readonly collaboration: ResolvedNodeCollaboration;
 }
 
-/** The default delivery mode reading, as workstream B's `peerDeliveryMode`. */
-export function servedPeerDeliveryMode(session: AgentSession, can: readonly PeerAction[]): PeerDeliveryMode {
-  if (!can.includes("receive")) return "none";
-  const served = (session as { readonly servedLocalMcpServers?: readonly string[] }).servedLocalMcpServers;
-  return served?.includes(PEER_TOOLS_SERVER_NAME) ? "tools" : "checkpoint";
-}
-
-function defaultRefusal(input: {
-  nodeId: string;
-  agentId: string;
-  can: readonly PeerAction[];
-  mode: PeerDeliveryMode;
-}): Error | undefined {
-  if (input.mode === "tools") return undefined;
-  const needs = input.can.filter((action) => action === "send" || action === "discover");
-  if (needs.length === 0) return undefined;
-  return new OrreryError(
-    "PEER_UNSUPPORTED",
-    `step ${input.nodeId} may ${needs.join(" and ")} in its collaboration group, but agent ${input.agentId}'s ` +
-      `session cannot carry Orrery's peer tools`,
-    { nodeId: input.nodeId, agentId: input.agentId, needs },
-  );
-}
-
 export class PeerStepSeam {
   /** The participants whose step holds an open session in this process, by participant id. */
   private readonly open = new Map<string, PeerStepParticipant>();
@@ -184,6 +193,21 @@ export class PeerStepSeam {
     if (!held || !now || now.generation !== seat.generation || now.stepRunId !== seat.stepRunId) return undefined;
     return held.liveTurn();
   }
+
+  /**
+   * The handlers behind the step session's `orrery-peers` server, for a shim call of `binding`
+   * (#1855): the same handlers the relay and the in-process routes use, so the shim's
+   * `inbox_read` receipts settle at that session's turn end too, under the node's own limits.
+   * Undefined unless the step holds its session in this process at that generation and step.
+   */
+  handlersOf(
+    binding: Pick<PeerToolBinding, "participantId" | "generation" | "stepRunId">,
+  ): PeerToolHandlersWithReceipts | undefined {
+    const held = this.open.get(binding.participantId);
+    const now = held?.seat();
+    if (!held || !now || now.generation !== binding.generation || now.stepRunId !== binding.stepRunId) return undefined;
+    return held.tools()?.handlers;
+  }
 }
 
 export class PeerStepParticipant {
@@ -195,6 +219,10 @@ export class PeerStepParticipant {
   private session: AgentSession | undefined;
   /** The shim launched for the session about to open, if the agent asked for one. */
   private launch: PeerShimLaunch | undefined;
+  /** What the last `servers()` offered the session about to open, enrolled by `opened`. */
+  private offered: { enrolled: number | undefined; servers: readonly LocalMcpServer[] } | undefined;
+  /** The open session's `orrery-peers` server, once it opened with one. */
+  private served: PeerSessionTools | undefined;
 
   constructor(
     private readonly options: PeerStepSeamOptions,
@@ -226,15 +254,25 @@ export class PeerStepParticipant {
     return seat ? { scopeId: seat.scopeId, participantId: seat.participantId, generation: seat.generation } : undefined;
   }
 
-  /** The servers to offer the session about to open (the seat answers once it registered). */
+  /**
+   * The servers to offer the session about to open. They answer only once `opened` enrolled them
+   * at the generation the open registered: before that, every call is `PEER_NOT_PARTICIPANT`.
+   */
   servers(): LocalMcpServer[] {
+    const offered: { enrolled: number | undefined; servers: readonly LocalMcpServer[] } = {
+      enrolled: undefined,
+      servers: [],
+    };
     const servers = [
-      ...(this.options.servers?.({
+      ...(this.options.servers ?? defaultPeerSessionServers)({
         service: this.options.service,
         seat: () => this.seat(),
         collaboration: this.input.collaboration,
-      }) ?? []),
+        enrolled: () => offered.enrolled,
+      }),
     ];
+    offered.servers = servers;
+    this.offered = offered;
     const shim = this.options.shim;
     if (shim)
       for (const server of servers)
@@ -280,9 +318,16 @@ export class PeerStepParticipant {
     // revoked if the open does not go through.
     const launch = this.launch;
     this.launch = undefined;
+    const offered = this.offered;
+    this.offered = undefined;
     try {
       const participant = await this.register(session, agentId);
       if (launch) launch.bind(participant.generation);
+      // The servers offered to this open now answer, as this generation only.
+      if (offered) {
+        offered.enrolled = participant.generation;
+        this.served = offered.servers.find(isPeerSessionTools);
+      }
       this.session = session;
       this.registry.set(this.participantId, this);
       return participant;
@@ -303,11 +348,16 @@ export class PeerStepParticipant {
     if (this.session === session) this.session = undefined;
   }
 
+  /** The open session's `orrery-peers` server, while the step holds it. */
+  tools(): PeerSessionTools | undefined {
+    return this.session && !this.closed ? this.served : undefined;
+  }
+
   private async register(session: AgentSession, agentId: string): Promise<PeerParticipant> {
     if (this.closed) throw new OrreryError("PEER_CLOSED", "the step let go of its participant");
     const { collaboration } = this.input;
-    const mode = (this.options.deliveryMode ?? servedPeerDeliveryMode)(session, collaboration.can);
-    const refusal = (this.options.refusal ?? defaultRefusal)({
+    const mode = (this.options.deliveryMode ?? ((s, can) => peerDeliveryMode(s, can)))(session, collaboration.can);
+    const refusal = (this.options.refusal ?? peerSessionRefusal)({
       nodeId: this.input.nodeId,
       agentId,
       can: collaboration.can,
@@ -365,6 +415,9 @@ export class PeerStepParticipant {
       caller: () => this.caller(),
       inboxTurns: this.input.collaboration.inboxTurns,
       limits: { maxBatchMessages: limits.maxBatchMessages, maxBatchBytes: limits.maxBatchBytes },
+      // What the session's peer tools (relay, in process or shim) handed out in a turn and the
+      // agent never acknowledged goes back as possibly delivered at that turn's end (#376).
+      settleReceipts: () => this.served?.settleReceipts() ?? Promise.resolve(),
       ...(this.options.now ? { now: this.options.now } : {}),
     };
   }
@@ -394,4 +447,10 @@ export class PeerStepParticipant {
     this.launch = undefined;
     if (this.registry.get(this.participantId) === this) this.registry.delete(this.participantId);
   }
+}
+
+function isPeerSessionTools(server: LocalMcpServer): server is PeerSessionTools {
+  return (
+    server.name === PEER_TOOLS_SERVER_NAME && typeof (server as Partial<PeerSessionTools>).settleReceipts === "function"
+  );
 }
