@@ -17,6 +17,13 @@ export * from "./memory/service.js";
 export * from "./memory/memory-tools.js";
 export * from "./memory/consolidation.js";
 export * from "./memory/consolidation-run.js";
+export * from "./triggers/router.js";
+export * from "./triggers/enrollment.js";
+export * from "./triggers/profile.js";
+export * from "./triggers/batcher.js";
+export * from "./triggers/dispatcher.js";
+export * from "./triggers/recovery.js";
+export * from "./triggers/trusted-command.js";
 
 export * from "./configuration-generation.js";
 export * from "./configuration-provenance.js";
@@ -57,6 +64,10 @@ export * from "./checkpoint-admission.js";
 export * from "./dry-run.js";
 export * from "./hook-telemetry-ingest.js";
 export * from "./live-sessions.js";
+export * from "./triggers/address-feedback.js";
+export * from "./triggers/address-feedback-candidate.js";
+export * from "./triggers/verify-inputs.js";
+export * from "./triggers/publish/index.js";
 
 // The lifecycle bus and gates (#1932, incubating flag `hooks`).
 export * from "./lifecycle/index.js";

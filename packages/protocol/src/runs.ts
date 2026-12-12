@@ -13,7 +13,7 @@ import { RunProvenanceSchema } from "@orrery/core/schemas";
 import { z } from "zod";
 // The node-free subpath, not the package root: the renderer bundles this package, and the
 // root would drag `node:crypto` and `node:fs` into that bundle. See packages/core/src/schemas.ts.
-import { RunOutcomeSchema, WorkspaceSchema, OrreryEventSchema } from "@orrery/core/schemas";
+import { CoordinatorViaSchema, RunOutcomeSchema, WorkspaceSchema, OrreryEventSchema } from "@orrery/core/schemas";
 import { DisplayStatusSchema } from "./status.js";
 import { ArtifactViewSchema, ViewErrorSchema, WorkItemViewSchema } from "./views.js";
 import { ProtocolVersionSchema } from "./version.js";
@@ -122,6 +122,21 @@ export const RunSummaryViewSchema = z.object({
   /** A delegated run (#883, protocol 2.6): the parent workspace, run and step it was started for. */
   origin: z.object({ workspaceId: z.string(), runId: z.string(), stepRunId: z.string().optional() }).optional(),
   /**
+   * Protocol 2.87 (#1893, flag `coordinator`): the coordinator workspace, thread and action this run
+   * was admitted through, from its `run.created`, with how this daemon knows it. `verified`: this
+   * daemon's own coordinator made the call for an approved action. `caller-reported`: the admitting
+   * caller (a linked daemon's coordinator) stated it and nothing has verified it; a client shows it
+   * as that caller's report, never as a run started through the coordinator. Never authority.
+   */
+  coordinator: z
+    .object({
+      workspaceId: z.string(),
+      threadId: z.string(),
+      actionId: z.string(),
+      attribution: z.enum(["verified", "caller-reported"]),
+    })
+    .optional(),
+  /**
    * A dry run (#183, protocol 2.8): simulated with fixtures, never work. The exact definition
    * and draft revision it simulated, so a client can tell when later edits made it stale.
    */
@@ -130,10 +145,26 @@ export const RunSummaryViewSchema = z.object({
    * Protocol 2.14 (#365): the verified principal that started this run, from its
    * `run.created`. Absent when nobody authenticated started it (a run the CLI ran in process,
    * a child run, a log from before 2.14) - never a guess. A principal id, never a credential.
+   * Protocol 2.85 (#1885): `via` names the coordinator thread and action when the daemon made the
+   * call for an approved coordinator action; the principal is the person who approved it.
    */
-  startedBy: z.object({ principalId: z.string() }).optional(),
+  startedBy: z.object({ principalId: z.string(), via: CoordinatorViaSchema.optional() }).optional(),
   /** Protocol 2.14 (#365): the verified principal that cancelled this run, likewise. */
-  cancelledBy: z.object({ principalId: z.string() }).optional(),
+  cancelledBy: z.object({ principalId: z.string(), via: CoordinatorViaSchema.optional() }).optional(),
+  /**
+   * Protocol 2.81 (#1852, flag `feedback-triggers`): the feedback batch this run was admitted
+   * for, from the dispatch intent that recorded its run id. Never read from the run's own vars or
+   * its principal's name, so a run that merely looks like one carries none. Ids only.
+   */
+  trigger: z
+    .object({
+      bindingId: z.string().min(1),
+      repositoryId: z.number().int().positive(),
+      prNumber: z.number().int().positive(),
+      batchId: z.string().min(1),
+    })
+    .strict()
+    .optional(),
 });
 export type RunSummaryView = z.infer<typeof RunSummaryViewSchema>;
 

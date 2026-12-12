@@ -25,6 +25,8 @@ import { withFileLock } from "@orrery/store";
 import {
   PRESETS,
   MEMORY_PERMISSIONS,
+  COORDINATOR_PERMISSIONS,
+  TRIGGER_PERMISSIONS,
   HOOK_PERMISSIONS,
   ownerPresetPermissions,
   PermissionSchema,
@@ -43,7 +45,10 @@ import {
   type SecretGrant,
   type CapabilityGrant,
   type DisclosureGrant,
+  FeedbackSecretGrantSchema,
+  type FeedbackSecretGrant,
 } from "./principal.js";
+import { linkProof } from "./link-proof.js";
 
 export const TOKEN_PREFIX = "orca1";
 const TOKEN_RE = /^orca1\.([A-Za-z0-9_-]{12})\.([A-Za-z0-9_-]{43})$/;
@@ -72,6 +77,18 @@ export const CredentialRecordSchema = z.object({
    */
   memoryPermissions: z.array(z.enum(["memory.read", "memory.write"])).optional(),
   /**
+   * The coordinator's grant (#1880), kept apart from `permissions` like `memoryPermissions`, for the
+   * same reason: a release from before it reads the record as holding no coordinator grant rather
+   * than refusing the file. Honoured only on an unrestricted scope.
+   */
+  coordinatorPermissions: z.array(z.enum(["coordinator.use"])).optional(),
+  /**
+   * Feedback triggers' grants (#1852), kept apart like `memoryPermissions` and for the same reason:
+   * a reader from before them drops this key and grants neither. Honoured only on an unrestricted
+   * scope.
+   */
+  triggerPermissions: z.array(z.enum(["triggers.read", "triggers.manage"])).optional(),
+  /**
    * The hooks grant (#1934, incubating flag `hooks`), kept apart from `permissions` like
    * `memoryPermissions` so a release from before it still reads the file and sees no grant.
    * Honoured only on an unrestricted scope.
@@ -83,6 +100,11 @@ export const CredentialRecordSchema = z.object({
   capabilities: CapabilityGrantSchema.optional(),
   /** What this credential's principal's runs may disclose to a plain-rule review judge (#701). Absent: nothing. */
   disclosures: DisclosureGrantSchema.optional(),
+  /**
+   * The feedback-trigger tokens Orrery may read for this credential's principal (#1852). Absent:
+   * none. A reader from before it drops the key and reads the record as granting none.
+   */
+  feedbackSecrets: FeedbackSecretGrantSchema.optional(),
   createdAt: z.string(),
   expiresAt: z.string().optional(),
   revokedAt: z.string().optional(),
@@ -117,11 +139,22 @@ export interface IssueOptions {
   capabilities?: CapabilityGrant | undefined;
   /** What its runs may disclose to a plain-rule review judge (#701). Never from a preset. */
   disclosures?: DisclosureGrant | undefined;
+  /** The feedback-trigger tokens it may have read (#1852). Never from a preset. */
+  feedbackSecrets?: FeedbackSecretGrant | undefined;
   /** An absolute expiry; or `ttlMs` from now. Neither means it lasts until revoked. */
   expiresAt?: Date | undefined;
   ttlMs?: number | undefined;
   bootstrap?: boolean | undefined;
 }
+
+/** The credentials as an issuing transaction holds them, after its reload (`CredentialStore.issue`). */
+export interface HeldCredentials {
+  /** As `CredentialStore.current`, over the transaction's records. */
+  current(credentialId: string): CredentialCheck;
+}
+
+/** Decides an issue inside its transaction: the options to issue with, or a throw to refuse. */
+export type IssueGuard = (held: HeldCredentials, opts: IssueOptions) => IssueOptions;
 
 export interface CredentialStoreOptions {
   /** The credentials file. Absent keeps credentials in memory - for tests and embedders. */
@@ -156,12 +189,29 @@ export function parseToken(token: string): { id: string; secret: string } | unde
 
 /** Every permission a record grants: its `permissions`, and its plan grants beside a plan list. */
 export function grantedPermissions(
-  record: Pick<CredentialRecord, "permissions" | "planPermissions" | "memoryPermissions" | "hookPermissions" | "scope">,
+  record: Pick<
+    CredentialRecord,
+    | "permissions"
+    | "planPermissions"
+    | "memoryPermissions"
+    | "coordinatorPermissions"
+    | "triggerPermissions"
+    | "hookPermissions"
+    | "scope"
+  >,
 ): Permission[] {
   return [
-    ...record.permissions.filter((p) => !MEMORY_PERMISSIONS.includes(p) && !HOOK_PERMISSIONS.includes(p)),
+    ...record.permissions.filter(
+      (p) =>
+        !MEMORY_PERMISSIONS.includes(p) &&
+        !COORDINATOR_PERMISSIONS.includes(p) &&
+        !TRIGGER_PERMISSIONS.includes(p) &&
+        !HOOK_PERMISSIONS.includes(p),
+    ),
     ...(plansRestricted(record.scope) ? (record.planPermissions ?? []) : []),
     ...(isUnrestricted(record.scope) ? (record.memoryPermissions ?? []) : []),
+    ...(isUnrestricted(record.scope) ? (record.coordinatorPermissions ?? []) : []),
+    ...(isUnrestricted(record.scope) ? (record.triggerPermissions ?? []) : []),
     ...(isUnrestricted(record.scope) ? (record.hookPermissions ?? []) : []),
   ];
 }
@@ -183,6 +233,8 @@ export class CredentialStore {
   private seen: string | undefined;
   /** Set when the file could not be read or parsed: everything is refused until it can be. */
   private broken = false;
+  /** Keys the workspace proof of an id this store does not hold (`linkProof`). Never leaves it. */
+  private readonly unheld = randomBytes(32);
 
   constructor(opts: CredentialStoreOptions = {}) {
     this.file = opts.file;
@@ -193,9 +245,18 @@ export class CredentialStore {
     }
   }
 
-  /** Issue a credential. The token is returned once and is not recoverable afterwards. */
-  async issue(opts: IssueOptions): Promise<{ token: string; credential: CredentialInfo }> {
-    return this.mutate(() => this.create(opts));
+  /**
+   * Issue a credential. The token is returned once and is not recoverable afterwards.
+   *
+   * `guard`, when given, decides inside the write's transaction: under the credentials lock,
+   * after the file is reloaded and before anything is persisted. It reads the credentials as
+   * that transaction holds them and returns the options to issue with (narrowed, say an earlier
+   * expiry), or throws to refuse; refused, nothing is written and its error is the call's. A
+   * revocation or narrowing that another writer made while this call waited for the lock is
+   * therefore seen.
+   */
+  async issue(opts: IssueOptions, guard?: IssueGuard): Promise<{ token: string; credential: CredentialInfo }> {
+    return this.mutate(() => this.create(guard ? guard({ current: (id) => this.held(id) }, opts) : opts));
   }
 
   private create(opts: IssueOptions): { token: string; credential: CredentialInfo } {
@@ -210,6 +271,7 @@ export class CredentialStore {
     const capabilities = opts.capabilities ?? (preset && "capabilities" in preset ? preset.capabilities : undefined);
     // Never from a preset: a disclosure is granted only by naming it.
     const disclosures = opts.disclosures;
+    const feedbackSecrets = opts.feedbackSecrets;
     if (!scope) throw new CredentialError("a credential needs a preset or an explicit scope");
     if (permissions.length === 0) throw new CredentialError("a credential needs at least one permission");
     const parsedScope = ResourceScopeSchema.parse(scope);
@@ -229,10 +291,19 @@ export class CredentialStore {
     const planGrants = plansRestricted(parsedScope) ? permissions.filter((p) => PLAN_PERMISSIONS.includes(p)) : [];
     // Memory grants likewise, so a release from before them still reads the file (#1395).
     const memoryGrants = permissions.filter((p) => MEMORY_PERMISSIONS.includes(p));
+    // And the coordinator's (#1880).
+    const coordinatorGrants = permissions.filter((p) => COORDINATOR_PERMISSIONS.includes(p));
+    // And the trigger grants (#1852).
+    const triggerGrants = permissions.filter((p) => TRIGGER_PERMISSIONS.includes(p));
     // And the hooks grant (#1934).
     const hookGrants = permissions.filter((p) => HOOK_PERMISSIONS.includes(p));
     const stored = permissions.filter(
-      (p) => !planGrants.includes(p) && !memoryGrants.includes(p) && !hookGrants.includes(p),
+      (p) =>
+        !planGrants.includes(p) &&
+        !memoryGrants.includes(p) &&
+        !coordinatorGrants.includes(p) &&
+        !triggerGrants.includes(p) &&
+        !hookGrants.includes(p),
     );
     const id = newCredentialId();
     const secret = randomBytes(32).toString("base64url");
@@ -245,10 +316,13 @@ export class CredentialStore {
       scope: parsedScope,
       ...(planGrants.length ? { planPermissions: planGrants as ("plan.read" | "plan.write")[] } : {}),
       ...(memoryGrants.length ? { memoryPermissions: memoryGrants as ("memory.read" | "memory.write")[] } : {}),
+      ...(coordinatorGrants.length ? { coordinatorPermissions: coordinatorGrants as "coordinator.use"[] } : {}),
+      ...(triggerGrants.length ? { triggerPermissions: triggerGrants as ("triggers.read" | "triggers.manage")[] } : {}),
       ...(hookGrants.length ? { hookPermissions: hookGrants as "hooks.trust"[] } : {}),
       ...(secrets !== undefined ? { secrets: SecretGrantSchema.parse(secrets) } : {}),
       ...(capabilities !== undefined ? { capabilities: CapabilityGrantSchema.parse(capabilities) } : {}),
       ...(disclosures !== undefined ? { disclosures: DisclosureGrantSchema.parse(disclosures) } : {}),
+      ...(feedbackSecrets !== undefined ? { feedbackSecrets: FeedbackSecretGrantSchema.parse(feedbackSecrets) } : {}),
       createdAt: this.now().toISOString(),
       ...(expiresAt ? { expiresAt: expiresAt.toISOString() } : {}),
       ...(opts.bootstrap ? { bootstrap: true as const } : {}),
@@ -286,6 +360,7 @@ export class CredentialStore {
         secrets: old.secrets,
         capabilities: old.capabilities,
         disclosures: old.disclosures,
+        feedbackSecrets: old.feedbackSecrets,
         expiresAt: opts.expiresAt,
         ttlMs: opts.ttlMs,
         bootstrap: old.bootstrap,
@@ -353,11 +428,34 @@ export class CredentialStore {
   }
 
   /**
+   * The workspace proof for one of this store's credentials (#2011, link-proof.ts): an HMAC over
+   * the id, the asker's nonce and `workspaceId`, keyed with the record's secret hash, which the
+   * credential's holder can compute and compare. The hash itself is never returned. A revoked
+   * or expired record still proves: holding it is what is proven, not that it is usable. An id
+   * this store does not hold, or a file it cannot read, is answered under a key of its own, so
+   * the answer does not say whether a credential exists.
+   */
+  linkProof(credentialId: string, nonce: string, workspaceId: string): string {
+    this.reload();
+    const record = this.broken ? undefined : this.records.find((r) => r.id === credentialId);
+    const key = record ? Buffer.from(record.secretSha256, "hex") : this.unheld;
+    return linkProof(key, { credentialId, nonce, workspaceId });
+  }
+
+  /**
    * Re-check a credential that was verified earlier - an open socket asks this before every
    * message and notification, so a revocation or expiry ends the connection's authority.
    */
   current(credentialId: string): CredentialCheck {
     this.reload();
+    if (this.broken) return { ok: false, reason: "unavailable", credentialId };
+    const record = this.records.find((r) => r.id === credentialId);
+    if (!record) return { ok: false, reason: "unknown", credentialId };
+    return this.check(record);
+  }
+
+  /** `current` over the records as last read, without reading the file again: for a transaction's guard. */
+  private held(credentialId: string): CredentialCheck {
     if (this.broken) return { ok: false, reason: "unavailable", credentialId };
     const record = this.records.find((r) => r.id === credentialId);
     if (!record) return { ok: false, reason: "unknown", credentialId };
@@ -379,6 +477,7 @@ export class CredentialStore {
         ...(record.secrets !== undefined ? { secrets: record.secrets } : {}),
         ...(record.capabilities !== undefined ? { capabilities: record.capabilities } : {}),
         ...(record.disclosures !== undefined ? { disclosures: record.disclosures } : {}),
+        ...(record.feedbackSecrets !== undefined ? { feedbackSecrets: record.feedbackSecrets } : {}),
         ...(record.expiresAt !== undefined ? { expiresAt: record.expiresAt } : {}),
       },
     };

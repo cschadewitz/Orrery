@@ -1,0 +1,1169 @@
+{
+  "session": {
+    "schema": {
+      "major": 1,
+      "minor": 0
+    },
+    "kind": "session",
+    "context": {
+      "workspaceId": "11111111-1111-4111-8111-111111111111",
+      "instanceId": "22222222-2222-4222-8222-222222222222",
+      "principalId": "synthetic-viewer-a"
+    },
+    "asOf": "2026-10-04T12:00:05Z",
+    "revision": "synthetic-session-revision-1",
+    "data": {
+      "protocol": {
+        "major": 2,
+        "minor": 92
+      },
+      "mode": "read-only",
+      "role": "standalone",
+      "scope": {
+        "runs": "all",
+        "workflows": "*",
+        "workflowsCompleteness": "complete"
+      },
+      "sections": {
+        "runs": "ok",
+        "attention": "ok",
+        "sessions": "ok",
+        "agents": "ok",
+        "host": "ok"
+      },
+      "limits": {
+        "pageSize": 50,
+        "maxPageSize": 100,
+        "textBytes": 16384,
+        "packetBytes": 262144
+      },
+      "credentialExpiresAt": "2026-11-03T10:00:00Z"
+    }
+  },
+  "overview": {
+    "schema": {
+      "major": 1,
+      "minor": 0
+    },
+    "kind": "overview",
+    "context": {
+      "workspaceId": "11111111-1111-4111-8111-111111111111",
+      "instanceId": "22222222-2222-4222-8222-222222222222",
+      "principalId": "synthetic-viewer-a"
+    },
+    "asOf": "2026-10-04T12:00:05Z",
+    "revision": "synthetic-overview-revision-1",
+    "data": {
+      "daemon": {
+        "name": "Synthetic build daemon",
+        "release": "0.0.0-synthetic",
+        "protocol": {
+          "major": 2,
+          "minor": 92
+        },
+        "startedAt": "2026-10-04T09:00:00Z",
+        "readOnly": false,
+        "draining": false
+      },
+      "runs": {
+        "state": "ok",
+        "value": {
+          "counts": {
+            "running": 3,
+            "waiting": 2,
+            "succeeded": 21,
+            "failed": 4,
+            "cancelled": 1,
+            "blocked": 1,
+            "held": 0,
+            "stale": 1
+          },
+          "total": 33
+        }
+      },
+      "attention": {
+        "state": "ok",
+        "value": {
+          "waiting": 2
+        }
+      },
+      "sessions": {
+        "state": "ok",
+        "value": {
+          "inUse": 3,
+          "cap": 4,
+          "queued": 1
+        }
+      },
+      "agents": {
+        "state": "ok",
+        "value": {
+          "health": {
+            "unknown": 1,
+            "ok": 2,
+            "degraded": 0,
+            "down": 1
+          },
+          "total": 4
+        }
+      },
+      "host": {
+        "state": "ok",
+        "value": {
+          "version": 1,
+          "target": "daemon-machine",
+          "daemonInstanceId": "22222222-2222-4222-8222-222222222222",
+          "hostId": "10000000-0000-4000-8000-000000000002",
+          "hostIdentityScope": "collector-instance",
+          "bootId": {
+            "status": "available",
+            "value": "10000000-0000-4000-8000-000000000003",
+            "observedAt": "2026-10-04T12:00:00.000Z",
+            "ageMs": 0,
+            "source": "linux-boot-id",
+            "precision": "exact"
+          },
+          "sequence": 1,
+          "collectedAt": "2026-10-04T12:00:00.000Z",
+          "ageMs": 0,
+          "refreshAfterMs": 5000,
+          "expiresAfterMs": 15000,
+          "observationScope": "os-visible-machine",
+          "physicalHostCapacity": "unknown",
+          "configuredLimits": "not-collected",
+          "capabilities": ["cpu", "memory", "swap", "swapActivity", "cpuLimit", "memoryLimit", "storage"],
+          "cpu": {
+            "status": "available",
+            "value": {
+              "utilizationRatio": 0.2,
+              "intervalMs": 5000,
+              "logicalCores": 8
+            },
+            "observedAt": "2026-10-04T12:00:00.000Z",
+            "ageMs": 0,
+            "source": "linux-proc-stat",
+            "precision": "counter"
+          },
+          "cpuLimit": {
+            "status": "available",
+            "value": {
+              "effectiveCores": 2,
+              "quotaCores": 2,
+              "cpusetCores": 8,
+              "scope": "visible-cgroup-hierarchy"
+            },
+            "observedAt": "2026-10-04T12:00:00.000Z",
+            "ageMs": 0,
+            "source": "linux-cgroup-v2",
+            "precision": "counter"
+          },
+          "memory": {
+            "status": "available",
+            "value": {
+              "totalBytes": 16000000000,
+              "availableBytes": 8000000000,
+              "freeBytes": 50000000
+            },
+            "observedAt": "2026-10-04T12:00:00.000Z",
+            "ageMs": 0,
+            "source": "linux-proc-meminfo",
+            "precision": "estimate"
+          },
+          "memoryLimit": {
+            "status": "available",
+            "value": {
+              "limitBytes": 4000000000,
+              "currentBytes": 1000000000,
+              "headroomBytes": 3000000000,
+              "scope": "visible-cgroup-hierarchy"
+            },
+            "observedAt": "2026-10-04T12:00:00.000Z",
+            "ageMs": 0,
+            "source": "linux-cgroup-v2",
+            "precision": "counter"
+          },
+          "swap": {
+            "status": "available",
+            "value": {
+              "totalBytes": 2000000000,
+              "usedBytes": 1000000000
+            },
+            "observedAt": "2026-10-04T12:00:00.000Z",
+            "ageMs": 0,
+            "source": "linux-proc-meminfo",
+            "precision": "estimate"
+          },
+          "swapActivity": {
+            "status": "available",
+            "value": {
+              "inBytesPerSecond": 0,
+              "outBytesPerSecond": 0,
+              "intervalMs": 5000
+            },
+            "observedAt": "2026-10-04T12:00:00.000Z",
+            "ageMs": 0,
+            "source": "linux-proc-vmstat",
+            "precision": "counter"
+          },
+          "storage": [
+            {
+              "role": "store",
+              "measurement": {
+                "status": "available",
+                "value": {
+                  "totalBytes": 100000000000,
+                  "availableBytes": 50000000000,
+                  "backing": "disk",
+                  "backingId": "fs-1",
+                  "capacityRelation": "filesystem-only"
+                },
+                "observedAt": "2026-10-04T12:00:00.000Z",
+                "ageMs": 0,
+                "source": "node-statfs",
+                "precision": "exact"
+              }
+            },
+            {
+              "role": "workspace",
+              "measurement": {
+                "status": "available",
+                "value": {
+                  "totalBytes": 100000000000,
+                  "availableBytes": 50000000000,
+                  "backing": "disk",
+                  "backingId": "fs-1",
+                  "capacityRelation": "filesystem-only"
+                },
+                "observedAt": "2026-10-04T12:00:00.000Z",
+                "ageMs": 0,
+                "source": "node-statfs",
+                "precision": "exact"
+              }
+            },
+            {
+              "role": "temp",
+              "measurement": {
+                "status": "available",
+                "value": {
+                  "totalBytes": 100000000000,
+                  "availableBytes": 50000000000,
+                  "backing": "disk",
+                  "backingId": "fs-1",
+                  "capacityRelation": "filesystem-only"
+                },
+                "observedAt": "2026-10-04T12:00:00.000Z",
+                "ageMs": 0,
+                "source": "node-statfs",
+                "precision": "exact"
+              }
+            }
+          ],
+          "workstreams": {
+            "status": "unavailable",
+            "source": "runtime-ownership",
+            "reason": "scope-unverified"
+          },
+          "warnings": []
+        }
+      }
+    }
+  },
+  "runs": {
+    "schema": {
+      "major": 1,
+      "minor": 1
+    },
+    "kind": "runs",
+    "context": {
+      "workspaceId": "11111111-1111-4111-8111-111111111111",
+      "instanceId": "22222222-2222-4222-8222-222222222222",
+      "principalId": "synthetic-viewer-a"
+    },
+    "asOf": "2026-10-04T12:00:05Z",
+    "revision": "synthetic-runs-revision-1",
+    "data": {
+      "runs": {
+        "state": "ok",
+        "value": {
+          "items": [
+            {
+              "runId": "synthetic-run-waiting",
+              "workflowId": "synthetic-workflow",
+              "status": "waiting",
+              "title": "Synthetic waiting example",
+              "updatedAt": "2026-10-04T11:40:00Z",
+              "observedSeq": 12,
+              "steps": [],
+              "artifacts": [],
+              "detailCompleteness": {
+                "steps": "omitted",
+                "artifacts": "omitted"
+              },
+              "createdAt": "2026-10-04T11:30:00Z",
+              "startedAt": "2026-10-04T11:30:01Z",
+              "currentStep": {
+                "agent": {
+                  "agentId": "synthetic-agent-a",
+                  "hostId": "synthetic-host-a"
+                },
+                "waitingOn": "human-input",
+                "waitingSince": "2026-10-04T11:40:00Z"
+              }
+            },
+            {
+              "runId": "synthetic-run-running",
+              "workflowId": "synthetic-workflow",
+              "status": "running",
+              "title": "Synthetic running example",
+              "updatedAt": "2026-10-04T11:59:30Z",
+              "observedSeq": 31,
+              "steps": [],
+              "artifacts": [],
+              "detailCompleteness": {
+                "steps": "omitted",
+                "artifacts": "omitted"
+              },
+              "createdAt": "2026-10-04T11:20:00Z",
+              "startedAt": "2026-10-04T11:20:02Z",
+              "currentStep": {
+                "agent": {
+                  "agentId": "synthetic-agent-b",
+                  "hostId": "synthetic-host-a"
+                }
+              },
+              "parentRunId": "synthetic-run-waiting"
+            },
+            {
+              "runId": "synthetic-run-failed",
+              "workflowId": "synthetic-workflow-2",
+              "status": "failed",
+              "title": "Synthetic failed example",
+              "updatedAt": "2026-10-04T10:05:00Z",
+              "observedSeq": 44,
+              "steps": [],
+              "artifacts": [],
+              "detailCompleteness": {
+                "steps": "omitted",
+                "artifacts": "omitted"
+              },
+              "createdAt": "2026-10-04T10:00:00Z",
+              "startedAt": "2026-10-04T10:00:01Z",
+              "finishedAt": "2026-10-04T10:05:00Z",
+              "failure": {
+                "code": "STEP_TIMEOUT"
+              }
+            },
+            {
+              "runId": "synthetic-run-delegated",
+              "workflowId": "synthetic-workflow",
+              "status": "succeeded",
+              "title": "Synthetic delegated example",
+              "updatedAt": "2026-10-04T09:30:00Z",
+              "observedSeq": 18,
+              "steps": [],
+              "artifacts": [],
+              "detailCompleteness": {
+                "steps": "omitted",
+                "artifacts": "omitted"
+              },
+              "createdAt": "2026-10-04T09:00:00Z",
+              "startedAt": "2026-10-04T09:00:01Z",
+              "finishedAt": "2026-10-04T09:30:00Z",
+              "delegatedBy": {
+                "workspaceId": "33333333-3333-4333-8333-333333333333",
+                "runId": "synthetic-remote-run",
+                "stepRunId": "synthetic-remote-step"
+              }
+            }
+          ],
+          "nextCursor": null,
+          "truncated": false,
+          "restartRequired": false
+        }
+      }
+    }
+  },
+  "run": {
+    "schema": {
+      "major": 1,
+      "minor": 1
+    },
+    "kind": "run",
+    "context": {
+      "workspaceId": "11111111-1111-4111-8111-111111111111",
+      "instanceId": "22222222-2222-4222-8222-222222222222",
+      "principalId": "synthetic-viewer-a"
+    },
+    "asOf": "2026-10-04T12:00:05Z",
+    "revision": "synthetic-run-revision-1",
+    "data": {
+      "run": {
+        "state": "ok",
+        "value": {
+          "runId": "synthetic-run-waiting",
+          "workflowId": "synthetic-workflow",
+          "status": "waiting",
+          "title": "Synthetic waiting example",
+          "updatedAt": "2026-10-04T11:40:00Z",
+          "observedSeq": 12,
+          "steps": [
+            {
+              "stepRunId": "synthetic-step-1",
+              "nodeId": "plan",
+              "status": "succeeded",
+              "updatedAt": "2026-10-04T11:32:00Z",
+              "nodeType": "agent",
+              "attempt": 1,
+              "agent": {
+                "agentId": "synthetic-agent-a",
+                "hostId": "synthetic-host-a"
+              },
+              "scheduledAt": "2026-10-04T11:30:01Z",
+              "startedAt": "2026-10-04T11:30:02Z",
+              "finishedAt": "2026-10-04T11:32:00Z"
+            },
+            {
+              "stepRunId": "synthetic-step-2",
+              "nodeId": "build",
+              "status": "failed",
+              "updatedAt": "2026-10-04T11:35:00Z",
+              "nodeType": "agent",
+              "attempt": 1,
+              "iteration": 1,
+              "agent": {
+                "agentId": "synthetic-agent-a",
+                "hostId": "synthetic-host-a"
+              },
+              "scheduledAt": "2026-10-04T11:32:00Z",
+              "startedAt": "2026-10-04T11:32:01Z",
+              "finishedAt": "2026-10-04T11:35:00Z",
+              "failure": {
+                "code": "AGENT_TIMEOUT"
+              }
+            },
+            {
+              "stepRunId": "synthetic-step-2b",
+              "nodeId": "build",
+              "status": "succeeded",
+              "updatedAt": "2026-10-04T11:39:00Z",
+              "nodeType": "agent",
+              "attempt": 2,
+              "iteration": 1,
+              "agent": {
+                "agentId": "synthetic-agent-a",
+                "hostId": "synthetic-host-a"
+              },
+              "scheduledAt": "2026-10-04T11:35:00Z",
+              "startedAt": "2026-10-04T11:35:01Z",
+              "finishedAt": "2026-10-04T11:39:00Z"
+            },
+            {
+              "stepRunId": "synthetic-step-3",
+              "nodeId": "approve",
+              "status": "waiting",
+              "updatedAt": "2026-10-04T11:40:00Z",
+              "nodeType": "gate",
+              "attempt": 1,
+              "scheduledAt": "2026-10-04T11:39:00Z",
+              "startedAt": "2026-10-04T11:40:00Z",
+              "waitingOn": "human-input"
+            }
+          ],
+          "artifacts": [],
+          "detailCompleteness": {
+            "steps": "complete",
+            "artifacts": "omitted"
+          },
+          "createdAt": "2026-10-04T11:30:00Z",
+          "startedAt": "2026-10-04T11:30:01Z",
+          "currentStep": {
+            "stepRunId": "synthetic-step-3",
+            "nodeId": "approve",
+            "waitingOn": "human-input",
+            "waitingSince": "2026-10-04T11:40:00Z"
+          }
+        }
+      },
+      "attention": {
+        "state": "ok",
+        "value": {
+          "items": [
+            {
+              "source": "gate",
+              "runId": "synthetic-run-waiting",
+              "stepRunId": "synthetic-step-3",
+              "requestId": "synthetic-input-1",
+              "lifetime": "durable",
+              "state": "pending",
+              "summary": "Synthetic waiting example",
+              "openedAt": "2026-10-04T11:40:00Z",
+              "owner": "available",
+              "evidence": {
+                "completeness": "omitted",
+                "artifactIds": []
+              },
+              "nodeId": "approve"
+            }
+          ],
+          "completeness": "complete"
+        }
+      }
+    }
+  },
+  "attention": {
+    "schema": {
+      "major": 1,
+      "minor": 1
+    },
+    "kind": "attention",
+    "context": {
+      "workspaceId": "11111111-1111-4111-8111-111111111111",
+      "instanceId": "22222222-2222-4222-8222-222222222222",
+      "principalId": "synthetic-viewer-a"
+    },
+    "asOf": "2026-10-04T12:00:05Z",
+    "revision": "synthetic-attention-revision-1",
+    "data": {
+      "attention": {
+        "state": "ok",
+        "value": {
+          "items": [
+            {
+              "source": "gate",
+              "runId": "synthetic-run-waiting",
+              "stepRunId": "synthetic-step-3",
+              "requestId": "synthetic-input-1",
+              "lifetime": "durable",
+              "state": "pending",
+              "summary": "Synthetic waiting example",
+              "openedAt": "2026-10-04T11:40:00Z",
+              "owner": "available",
+              "evidence": {
+                "completeness": "omitted",
+                "artifactIds": []
+              },
+              "nodeId": "approve"
+            },
+            {
+              "source": "permission",
+              "runId": "synthetic-run-running",
+              "stepRunId": "synthetic-step-9",
+              "requestId": "synthetic-input-2",
+              "lifetime": "live",
+              "state": "pending",
+              "summary": "Synthetic running example",
+              "openedAt": "2026-10-04T11:58:00Z",
+              "owner": "available",
+              "evidence": {
+                "completeness": "omitted",
+                "artifactIds": []
+              },
+              "nodeId": "build",
+              "agent": {
+                "agentId": "synthetic-agent-b",
+                "hostId": "synthetic-host-a"
+              }
+            },
+            {
+              "source": "failure",
+              "runId": "synthetic-run-failed",
+              "lifetime": "durable",
+              "state": "pending",
+              "summary": "Synthetic failed example",
+              "openedAt": "2026-10-04T10:05:00Z",
+              "owner": "available",
+              "evidence": {
+                "completeness": "omitted",
+                "artifactIds": []
+              },
+              "failure": {
+                "code": "STEP_TIMEOUT"
+              }
+            }
+          ],
+          "waiting": 2,
+          "nextCursor": null,
+          "truncated": false,
+          "restartRequired": false
+        }
+      }
+    }
+  },
+  "agents": {
+    "schema": {
+      "major": 1,
+      "minor": 1
+    },
+    "kind": "agents",
+    "context": {
+      "workspaceId": "11111111-1111-4111-8111-111111111111",
+      "instanceId": "22222222-2222-4222-8222-222222222222",
+      "principalId": "synthetic-viewer-a"
+    },
+    "asOf": "2026-10-04T12:00:05Z",
+    "revision": "synthetic-agents-revision-1",
+    "data": {
+      "agents": {
+        "state": "ok",
+        "value": {
+          "completeness": "complete",
+          "items": [
+            {
+              "agentId": "synthetic-agent-a",
+              "name": "Synthetic builder",
+              "kind": "claude",
+              "hostId": "synthetic-host-a",
+              "roles": ["build", "fix"],
+              "rolesCompleteness": "complete",
+              "health": "ok",
+              "lastHandshakeAt": "2026-10-04T11:30:02Z",
+              "sessions": {
+                "inUse": 1,
+                "cap": 2
+              }
+            },
+            {
+              "agentId": "synthetic-agent-b",
+              "kind": "codex",
+              "hostId": "synthetic-host-a",
+              "roles": ["review"],
+              "rolesCompleteness": "complete",
+              "health": "degraded",
+              "lastHandshakeAt": "2026-10-04T11:20:02Z",
+              "sessions": {
+                "inUse": 1
+              }
+            },
+            {
+              "agentId": "synthetic-agent-c",
+              "kind": "custom",
+              "hostId": "synthetic-host-b",
+              "roles": [],
+              "rolesCompleteness": "complete",
+              "health": "down",
+              "lastHandshakeAt": "2026-10-04T08:00:00Z",
+              "failure": {
+                "code": "AGENT_SPAWN"
+              },
+              "sessions": {
+                "inUse": 0
+              }
+            },
+            {
+              "agentId": "synthetic-agent-d",
+              "kind": "orrery-daemon",
+              "hostId": "synthetic-host-b",
+              "roles": ["delegate"],
+              "rolesCompleteness": "complete",
+              "health": "unknown",
+              "sessions": {
+                "inUse": 0
+              }
+            }
+          ]
+        }
+      },
+      "sessions": {
+        "state": "ok",
+        "value": {
+          "inUse": 2,
+          "cap": 4,
+          "queued": 0
+        }
+      },
+      "liveSessions": {
+        "state": "ok",
+        "value": {
+          "completeness": "complete",
+          "items": [
+            {
+              "agent": {
+                "agentId": "synthetic-agent-b",
+                "hostId": "synthetic-host-a"
+              },
+              "runId": "synthetic-run-running",
+              "stepRunId": "synthetic-step-9",
+              "nodeId": "build",
+              "status": "running",
+              "since": "2026-10-04T11:21:00Z"
+            }
+          ]
+        }
+      }
+    }
+  },
+  "fleet": {
+    "schema": {
+      "major": 1,
+      "minor": 2
+    },
+    "kind": "fleet",
+    "context": {
+      "workspaceId": "11111111-1111-4111-8111-111111111111",
+      "instanceId": "22222222-2222-4222-8222-222222222222",
+      "principalId": "synthetic-viewer-a"
+    },
+    "asOf": "2026-10-04T12:00:05Z",
+    "revision": "synthetic-fleet-revision-1",
+    "data": {
+      "members": [
+        {
+          "id": "member-a",
+          "name": "Synthetic member A",
+          "link": "ssh",
+          "state": "current",
+          "lastHeardAt": "2026-10-04T12:00:03Z",
+          "overview": {
+            "asOf": "2026-10-04T12:00:03Z",
+            "revision": "synthetic-member-a-revision-1",
+            "data": {
+              "daemon": {
+                "name": "Synthetic member daemon",
+                "release": "0.0.0-synthetic",
+                "protocol": {
+                  "major": 2,
+                  "minor": 96
+                },
+                "startedAt": "2026-10-04T08:00:00Z",
+                "readOnly": false,
+                "draining": false
+              },
+              "runs": {
+                "state": "ok",
+                "value": {
+                  "counts": {
+                    "running": 3,
+                    "waiting": 2,
+                    "succeeded": 21,
+                    "failed": 4,
+                    "cancelled": 1,
+                    "blocked": 1,
+                    "held": 0,
+                    "stale": 1
+                  },
+                  "total": 33
+                }
+              },
+              "attention": {
+                "state": "ok",
+                "value": {
+                  "waiting": 2
+                }
+              },
+              "sessions": {
+                "state": "ok",
+                "value": {
+                  "inUse": 3,
+                  "cap": 4,
+                  "queued": 1
+                }
+              },
+              "agents": {
+                "state": "ok",
+                "value": {
+                  "health": {
+                    "unknown": 1,
+                    "ok": 2,
+                    "degraded": 0,
+                    "down": 1
+                  },
+                  "total": 4
+                }
+              },
+              "host": {
+                "state": "ok",
+                "value": {
+                  "version": 1,
+                  "target": "daemon-machine",
+                  "daemonInstanceId": "22222222-2222-4222-8222-222222222222",
+                  "hostId": "10000000-0000-4000-8000-000000000002",
+                  "hostIdentityScope": "collector-instance",
+                  "bootId": {
+                    "status": "available",
+                    "value": "10000000-0000-4000-8000-000000000003",
+                    "observedAt": "2026-10-04T12:00:00.000Z",
+                    "ageMs": 0,
+                    "source": "linux-boot-id",
+                    "precision": "exact"
+                  },
+                  "sequence": 1,
+                  "collectedAt": "2026-10-04T12:00:00.000Z",
+                  "ageMs": 0,
+                  "refreshAfterMs": 5000,
+                  "expiresAfterMs": 15000,
+                  "observationScope": "os-visible-machine",
+                  "physicalHostCapacity": "unknown",
+                  "configuredLimits": "not-collected",
+                  "capabilities": ["cpu", "memory", "swap", "swapActivity", "cpuLimit", "memoryLimit", "storage"],
+                  "cpu": {
+                    "status": "available",
+                    "value": {
+                      "utilizationRatio": 0.2,
+                      "intervalMs": 5000,
+                      "logicalCores": 8
+                    },
+                    "observedAt": "2026-10-04T12:00:00.000Z",
+                    "ageMs": 0,
+                    "source": "linux-proc-stat",
+                    "precision": "counter"
+                  },
+                  "cpuLimit": {
+                    "status": "available",
+                    "value": {
+                      "effectiveCores": 2,
+                      "quotaCores": 2,
+                      "cpusetCores": 8,
+                      "scope": "visible-cgroup-hierarchy"
+                    },
+                    "observedAt": "2026-10-04T12:00:00.000Z",
+                    "ageMs": 0,
+                    "source": "linux-cgroup-v2",
+                    "precision": "counter"
+                  },
+                  "memory": {
+                    "status": "available",
+                    "value": {
+                      "totalBytes": 16000000000,
+                      "availableBytes": 8000000000,
+                      "freeBytes": 50000000
+                    },
+                    "observedAt": "2026-10-04T12:00:00.000Z",
+                    "ageMs": 0,
+                    "source": "linux-proc-meminfo",
+                    "precision": "estimate"
+                  },
+                  "memoryLimit": {
+                    "status": "available",
+                    "value": {
+                      "limitBytes": 4000000000,
+                      "currentBytes": 1000000000,
+                      "headroomBytes": 3000000000,
+                      "scope": "visible-cgroup-hierarchy"
+                    },
+                    "observedAt": "2026-10-04T12:00:00.000Z",
+                    "ageMs": 0,
+                    "source": "linux-cgroup-v2",
+                    "precision": "counter"
+                  },
+                  "swap": {
+                    "status": "available",
+                    "value": {
+                      "totalBytes": 2000000000,
+                      "usedBytes": 1000000000
+                    },
+                    "observedAt": "2026-10-04T12:00:00.000Z",
+                    "ageMs": 0,
+                    "source": "linux-proc-meminfo",
+                    "precision": "estimate"
+                  },
+                  "swapActivity": {
+                    "status": "available",
+                    "value": {
+                      "inBytesPerSecond": 0,
+                      "outBytesPerSecond": 0,
+                      "intervalMs": 5000
+                    },
+                    "observedAt": "2026-10-04T12:00:00.000Z",
+                    "ageMs": 0,
+                    "source": "linux-proc-vmstat",
+                    "precision": "counter"
+                  },
+                  "storage": [
+                    {
+                      "role": "store",
+                      "measurement": {
+                        "status": "available",
+                        "value": {
+                          "totalBytes": 100000000000,
+                          "availableBytes": 50000000000,
+                          "backing": "disk",
+                          "backingId": "fs-1",
+                          "capacityRelation": "filesystem-only"
+                        },
+                        "observedAt": "2026-10-04T12:00:00.000Z",
+                        "ageMs": 0,
+                        "source": "node-statfs",
+                        "precision": "exact"
+                      }
+                    },
+                    {
+                      "role": "workspace",
+                      "measurement": {
+                        "status": "available",
+                        "value": {
+                          "totalBytes": 100000000000,
+                          "availableBytes": 50000000000,
+                          "backing": "disk",
+                          "backingId": "fs-1",
+                          "capacityRelation": "filesystem-only"
+                        },
+                        "observedAt": "2026-10-04T12:00:00.000Z",
+                        "ageMs": 0,
+                        "source": "node-statfs",
+                        "precision": "exact"
+                      }
+                    },
+                    {
+                      "role": "temp",
+                      "measurement": {
+                        "status": "available",
+                        "value": {
+                          "totalBytes": 100000000000,
+                          "availableBytes": 50000000000,
+                          "backing": "disk",
+                          "backingId": "fs-1",
+                          "capacityRelation": "filesystem-only"
+                        },
+                        "observedAt": "2026-10-04T12:00:00.000Z",
+                        "ageMs": 0,
+                        "source": "node-statfs",
+                        "precision": "exact"
+                      }
+                    }
+                  ],
+                  "workstreams": {
+                    "status": "unavailable",
+                    "source": "runtime-ownership",
+                    "reason": "scope-unverified"
+                  },
+                  "warnings": []
+                }
+              }
+            }
+          }
+        },
+        {
+          "id": "member-b",
+          "link": "tailnet",
+          "state": "stale",
+          "reason": "unreachable",
+          "lastHeardAt": "2026-10-04T11:58:00Z",
+          "overview": {
+            "asOf": "2026-10-04T11:58:00Z",
+            "revision": "synthetic-member-b-revision-1",
+            "data": {
+              "daemon": {
+                "name": "Synthetic second member",
+                "release": "0.0.0-synthetic",
+                "protocol": {
+                  "major": 2,
+                  "minor": 96
+                },
+                "startedAt": "2026-10-04T08:00:00Z",
+                "readOnly": false,
+                "draining": false
+              },
+              "runs": {
+                "state": "ok",
+                "value": {
+                  "counts": {
+                    "running": 3,
+                    "waiting": 2,
+                    "succeeded": 21,
+                    "failed": 4,
+                    "cancelled": 1,
+                    "blocked": 1,
+                    "held": 0,
+                    "stale": 1
+                  },
+                  "total": 33
+                }
+              },
+              "attention": {
+                "state": "ok",
+                "value": {
+                  "waiting": 2
+                }
+              },
+              "sessions": {
+                "state": "ok",
+                "value": {
+                  "inUse": 3,
+                  "cap": 4,
+                  "queued": 1
+                }
+              },
+              "agents": {
+                "state": "ok",
+                "value": {
+                  "health": {
+                    "unknown": 1,
+                    "ok": 2,
+                    "degraded": 0,
+                    "down": 1
+                  },
+                  "total": 4
+                }
+              },
+              "host": {
+                "state": "ok",
+                "value": {
+                  "version": 1,
+                  "target": "daemon-machine",
+                  "daemonInstanceId": "22222222-2222-4222-8222-222222222222",
+                  "hostId": "10000000-0000-4000-8000-000000000002",
+                  "hostIdentityScope": "collector-instance",
+                  "bootId": {
+                    "status": "available",
+                    "value": "10000000-0000-4000-8000-000000000003",
+                    "observedAt": "2026-10-04T12:00:00.000Z",
+                    "ageMs": 0,
+                    "source": "linux-boot-id",
+                    "precision": "exact"
+                  },
+                  "sequence": 1,
+                  "collectedAt": "2026-10-04T12:00:00.000Z",
+                  "ageMs": 0,
+                  "refreshAfterMs": 5000,
+                  "expiresAfterMs": 15000,
+                  "observationScope": "os-visible-machine",
+                  "physicalHostCapacity": "unknown",
+                  "configuredLimits": "not-collected",
+                  "capabilities": ["cpu", "memory", "swap", "swapActivity", "cpuLimit", "memoryLimit", "storage"],
+                  "cpu": {
+                    "status": "available",
+                    "value": {
+                      "utilizationRatio": 0.2,
+                      "intervalMs": 5000,
+                      "logicalCores": 8
+                    },
+                    "observedAt": "2026-10-04T12:00:00.000Z",
+                    "ageMs": 0,
+                    "source": "linux-proc-stat",
+                    "precision": "counter"
+                  },
+                  "cpuLimit": {
+                    "status": "available",
+                    "value": {
+                      "effectiveCores": 2,
+                      "quotaCores": 2,
+                      "cpusetCores": 8,
+                      "scope": "visible-cgroup-hierarchy"
+                    },
+                    "observedAt": "2026-10-04T12:00:00.000Z",
+                    "ageMs": 0,
+                    "source": "linux-cgroup-v2",
+                    "precision": "counter"
+                  },
+                  "memory": {
+                    "status": "available",
+                    "value": {
+                      "totalBytes": 16000000000,
+                      "availableBytes": 8000000000,
+                      "freeBytes": 50000000
+                    },
+                    "observedAt": "2026-10-04T12:00:00.000Z",
+                    "ageMs": 0,
+                    "source": "linux-proc-meminfo",
+                    "precision": "estimate"
+                  },
+                  "memoryLimit": {
+                    "status": "available",
+                    "value": {
+                      "limitBytes": 4000000000,
+                      "currentBytes": 1000000000,
+                      "headroomBytes": 3000000000,
+                      "scope": "visible-cgroup-hierarchy"
+                    },
+                    "observedAt": "2026-10-04T12:00:00.000Z",
+                    "ageMs": 0,
+                    "source": "linux-cgroup-v2",
+                    "precision": "counter"
+                  },
+                  "swap": {
+                    "status": "available",
+                    "value": {
+                      "totalBytes": 2000000000,
+                      "usedBytes": 1000000000
+                    },
+                    "observedAt": "2026-10-04T12:00:00.000Z",
+                    "ageMs": 0,
+                    "source": "linux-proc-meminfo",
+                    "precision": "estimate"
+                  },
+                  "swapActivity": {
+                    "status": "available",
+                    "value": {
+                      "inBytesPerSecond": 0,
+                      "outBytesPerSecond": 0,
+                      "intervalMs": 5000
+                    },
+                    "observedAt": "2026-10-04T12:00:00.000Z",
+                    "ageMs": 0,
+                    "source": "linux-proc-vmstat",
+                    "precision": "counter"
+                  },
+                  "storage": [
+                    {
+                      "role": "store",
+                      "measurement": {
+                        "status": "available",
+                        "value": {
+                          "totalBytes": 100000000000,
+                          "availableBytes": 50000000000,
+                          "backing": "disk",
+                          "backingId": "fs-1",
+                          "capacityRelation": "filesystem-only"
+                        },
+                        "observedAt": "2026-10-04T12:00:00.000Z",
+                        "ageMs": 0,
+                        "source": "node-statfs",
+                        "precision": "exact"
+                      }
+                    },
+                    {
+                      "role": "workspace",
+                      "measurement": {
+                        "status": "available",
+                        "value": {
+                          "totalBytes": 100000000000,
+                          "availableBytes": 50000000000,
+                          "backing": "disk",
+                          "backingId": "fs-1",
+                          "capacityRelation": "filesystem-only"
+                        },
+                        "observedAt": "2026-10-04T12:00:00.000Z",
+                        "ageMs": 0,
+                        "source": "node-statfs",
+                        "precision": "exact"
+                      }
+                    },
+                    {
+                      "role": "temp",
+                      "measurement": {
+                        "status": "available",
+                        "value": {
+                          "totalBytes": 100000000000,
+                          "availableBytes": 50000000000,
+                          "backing": "disk",
+                          "backingId": "fs-1",
+                          "capacityRelation": "filesystem-only"
+                        },
+                        "observedAt": "2026-10-04T12:00:00.000Z",
+                        "ageMs": 0,
+                        "source": "node-statfs",
+                        "precision": "exact"
+                      }
+                    }
+                  ],
+                  "workstreams": {
+                    "status": "unavailable",
+                    "source": "runtime-ownership",
+                    "reason": "scope-unverified"
+                  },
+                  "warnings": []
+                }
+              }
+            }
+          }
+        },
+        {
+          "id": "member-c",
+          "link": "ssh",
+          "state": "never",
+          "reason": "not-read-yet"
+        }
+      ]
+    }
+  }
+}

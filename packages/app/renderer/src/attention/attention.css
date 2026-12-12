@@ -225,3 +225,11 @@
   gap: var(--space-1);
   color: var(--ink-primary);
 }
+
+/* A held or uncertain pull request of a feedback trigger (#1852), with its run. */
+.orrery-attn__trigger-lane {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+}

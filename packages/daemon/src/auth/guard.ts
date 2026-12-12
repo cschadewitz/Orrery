@@ -22,7 +22,7 @@
  * owner sees exactly the daemon it always saw.
  */
 import type { ScopedRuleGrantAuthority } from "@orrery/agents";
-import { featureEnabled, OrreryError, isOrreryError } from "@orrery/core";
+import { featureEnabled, OrreryError, isOrreryError, type CoordinatorVia } from "@orrery/core";
 import {
   AGENT_CHANGED,
   AGENT_UPDATE,
@@ -33,6 +33,9 @@ import {
   INPUT_OPENED,
   PLAN_CHANGED,
   MEMORY_CHANGED,
+  COORDINATOR_CHANGED,
+  COORDINATOR_UPDATE,
+  TRIGGERS_CHANGED,
   HOOKS_CHANGED,
   RUN_CHANGED,
   STEP_CHANGED,
@@ -94,9 +97,20 @@ import {
 import { RunAccess, type ResourceResolver } from "./resources.js";
 
 export interface RequestMeta {
-  transport: "http" | "socket";
+  /**
+   * `dashboard`: a browser session's request under `/dashboard/` (#2006). `coordinator`: the
+   * coordinator's gateway, reading on behalf of a thread's owner (#1881), or the daemon making an
+   * approved coordinator action's call as its approver (#1885, with `via`).
+   */
+  transport: "http" | "socket" | "dashboard" | "coordinator";
   /** The peer address, or the client address a trusted proxy forwarded. */
   remote?: string | undefined;
+  /**
+   * Set only by the daemon's coordinator execution path (`startDaemon`), never from a request: the
+   * thread and action an approved call is made for. It rides on the bound actor (`mutationActor`)
+   * into the events the call writes, and on every audit record of the call.
+   */
+  via?: CoordinatorVia | undefined;
 }
 
 interface Binding {
@@ -401,6 +415,7 @@ export class Authorizer {
               mutationActor: {
                 principalId: principal.id,
                 ...(principal.credentialId ? { credentialId: principal.credentialId } : {}),
+                ...(meta.via ? { via: { ...meta.via } } : {}),
               },
               // A plan read that would look inside an item's run asks first (#366).
               ...(seesEveryRun(principal) ? {} : { planRunVisible: (runId: string) => this.seesRun(principal, runId) }),
@@ -948,6 +963,14 @@ export class Authorizer {
       // whose entries they touched (`MemoryModel.changesFor`, #1397).
       case MEMORY_CHANGED:
         return holds(principal, "memory.read");
+      // Only ever about the subscriber's own threads: which changes reach it at all is decided
+      // before this, by whose thread they touched (`CoordinatorModel.changesFor`, #1880).
+      case COORDINATOR_CHANGED:
+      case COORDINATOR_UPDATE:
+        return holds(principal, "coordinator.use");
+      // Ids only (#1852); every binding in the workspace is visible to a holder of the grant.
+      case TRIGGERS_CHANGED:
+        return holds(principal, "triggers.read");
       // Names no hook: the daemon's hooks may have changed (#1938). Read as `hooks.list` is.
       case HOOKS_CHANGED:
         return holds(principal, "config.read");
@@ -1011,6 +1034,7 @@ export class Authorizer {
       code,
       reason,
       remote: meta.remote,
+      ...(meta.via ? { via: { ...meta.via } } : {}),
     });
   }
 
@@ -1023,6 +1047,55 @@ export class Authorizer {
       code,
       reason,
       ...(credentialId ? { target: { credentialId } } : {}),
+      remote: meta.remote,
+    });
+  }
+
+  /**
+   * A dashboard browser session opened or closed (#2006): the credential id, the listener and the
+   * client address. Never the credential or the cookie, which nothing here is handed.
+   */
+  dashboardSession(
+    event: "session.opened" | "session.closed",
+    principal: Principal | { id: string; credentialId: string },
+    meta: RequestMeta,
+    listener: string,
+    reason?: string,
+    /** The session's public id (#2017), never its cookie. */
+    session?: string,
+  ): void {
+    this.record({
+      event,
+      transport: meta.transport,
+      actor:
+        "kind" in principal
+          ? actorOf(principal)
+          : { principal: principal.id, kind: "credential", credential: principal.credentialId },
+      target: { listener, ...(session ? { session } : {}) },
+      outcome: "succeeded",
+      ...(reason ? { reason } : {}),
+      remote: meta.remote,
+    });
+  }
+
+  /**
+   * A browser asked to sign in with the owner's approval, or such a request ended unclaimed
+   * (#2018): the listener and the client address, and why it ended. Never the code, the
+   * pre-session cookie or a token, none of which this is handed. The approval itself is the
+   * owner's `operation` record, and a claimed one is `session.opened` with reason `approved`.
+   */
+  dashboardSignIn(
+    event: "signin.requested" | "signin.ended",
+    meta: RequestMeta,
+    listener: string,
+    reason?: string,
+  ): void {
+    this.record({
+      event,
+      transport: meta.transport,
+      target: { listener },
+      outcome: "succeeded",
+      ...(reason ? { reason } : {}),
       remote: meta.remote,
     });
   }
@@ -1067,6 +1140,7 @@ export class Authorizer {
       outcome,
       ...(code ? { code } : {}),
       remote: meta.remote,
+      ...(meta.via ? { via: { ...meta.via } } : {}),
     });
   }
 }
@@ -1078,6 +1152,12 @@ function operationTarget(
   result?: unknown,
   legacyExtra?: Record<string, string | undefined>,
 ): Record<string, string> | undefined {
+  // An approved dashboard sign-in (#2018) is recorded by the credential it issued: never the code,
+  // and never a token, which nothing here is handed.
+  if (name === "dashboard.signin.approve") {
+    const issued = (result as { credentialId?: unknown } | undefined)?.credentialId;
+    return targetOf(undefined, typeof issued === "string" ? { credentialId: issued } : undefined);
+  }
   if (
     !name ||
     ![

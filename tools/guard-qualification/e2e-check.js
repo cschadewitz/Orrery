@@ -47,15 +47,19 @@ export function verifierTestReceipt(receipt, matrix = loadMatrix(), catalogue = 
 }
 
 /**
- * The checker's findings for `agentId` at `tier` with only `file` (under `root`) as its receipt.
+ * The checker's findings for the receipt's agent at `tier` with only `file` (under `root`) as its
+ * receipt, with no other row in the matrix.
  * `verify` is injectable for tests.
  */
 export function checkAt(root, file, tier, verify = (f, r) => attestationProblems(root, f, r)) {
   const receipt = JSON.parse(readFileSync(join(root, file), "utf8"));
   const pinned = recordReceipts(loadMatrix(), [{ file, receipt }], () => ({}));
+  // Only the receipt's own row is under test. Another row's receipts are not laid out under
+  // `root`, so the check would read files that are not there (the Claude ACP row's receipt when
+  // the SDK row's is checked, #1128).
   const matrix = {
     ...pinned,
-    agents: pinned.agents.map((a) => (a.id === receipt.agent ? { ...a, tier, receipts: [file] } : a)),
+    agents: pinned.agents.filter((a) => a.id === receipt.agent).map((a) => ({ ...a, tier, receipts: [file] })),
   };
   return checkSupportMatrix(
     matrix,

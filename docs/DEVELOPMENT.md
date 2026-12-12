@@ -212,6 +212,41 @@ need no prior build. Its tests live in `packages/app/renderer/test/**/*.test.{ts
 they compile against that project; `vitest.config.ts` includes both globs.
 `renderer/test/harness.tsx` sets up what `main.tsx` installs above React.
 
+## The dashboard web bundle
+
+`packages/dashboard` (`@orrery/dashboard`) is the daemon dashboard's page (#2008), behind the
+incubating `daemon-dashboard` flag. It is written as React (JSX and hooks) on `@orrery/design`
+and runs on Preact: its Vite build and its tests resolve `react`, `react-dom` and
+`react/jsx-runtime` to `preact/compat` and Preact's JSX runtime (`REACT_TO_PREACT` in its
+`vite.config.ts`, and the `orrery-dashboard-preact` plugin in the root `vitest.config.ts`, which
+applies to files under `packages/dashboard/` only). That keeps React DOM's ~200 KiB out of the
+embedded page. It is built by Vite like the renderer, but it is served by the daemon, not loaded
+by Electron. Development reloads the page on a change instead of hot-replacing components.
+
+- **What it may import:** `@orrery/protocol` and `@orrery/design`, nothing else from the
+  workspace, in its tests too (`dashboardImportBoundary` in `tools/eslint-config/index.js`;
+  `packages/dashboard/test/import-boundary.test.ts` checks it). Its CSS is under `lint:css`.
+- **The build:** `pnpm run build` ends with `pnpm --filter @orrery/dashboard run build`: `vite
+  build` writes content-hashed files to `dist/web/`, then `scripts/embed.js` folds them into
+  `dist/embedded.js` (`@orrery/dashboard/embedded`): each path's bytes, content type and
+  SHA-256. The CLI passes it to `startDaemon`, and `build-daemon.js` inlines it, so the
+  single-file daemon serves `/dashboard/` with nothing beside it. `build-daemon.js` refuses to
+  build without it; a source run without it answers 503 there.
+- **The served policy:** `default-src 'none'`, scripts, styles and fonts from the page's own
+  origin, no inline script or style, no `eval` (`packages/daemon/src/dashboard/headers.ts`).
+  `embed.js` refuses a build that would break it, and `pnpm run dashboard:policy` loads the
+  page in Electron's Chromium with the policy enforced and fails on any violation.
+- **The size budget:** `EMBEDDED_BUDGET_BYTES` in `embed.js` caps `dist/embedded.js`, which is
+  what the dashboard adds to the daemon bundle and each desktop package. Over it, the build
+  fails. Raise it on purpose, in the pull request that needs it, and say by how much.
+- **Development:** `pnpm --filter @orrery/dashboard dev` serves the page at
+  `http://127.0.0.1:5274/dashboard/`, reloading on a change, and proxies `/dashboard/api/` to a daemon
+  (`ORRERY_DASHBOARD_DAEMON`, default `http://127.0.0.1:6722`). `dev:fixtures` plays back
+  `packages/protocol/fixtures/dashboard-v1/` instead. To have `orrery serve` serve the built
+  page, set `ORRERY_INCUBATING=daemon-dashboard` and run `orrery serve --dashboard`. Add
+  `--dashboard-lan <address>:<port>` to serve it on the local network too, over the daemon's own
+  TLS listener (docs/daemon-security.md, "The local network listener").
+
 ### Demo workspaces
 
 `demo --dir <path>`, or `demo --keep` to keep the temp workspace, leaves an `orrery.config.yaml`
@@ -731,3 +766,28 @@ deterministic and LLM-free. Try it with
   are recovered by owner token and PID; live, unknown, malformed or empty owners are never
   removed for age. There is no cross-host or PID-namespace recovery. Tests:
   `packages/testing/test/scripted-agent-state.test.ts`.
+
+## The fake GitHub and the bare remote
+
+Two fixtures in `packages/testing` stand in for GitHub in the feedback-trigger tests (part of
+#1852). Neither touches the network.
+
+- **`@orrery/testing/fake-github`.** `startFakeGitHub()` serves the REST subset the feature reads
+  and writes on `127.0.0.1` at an ephemeral port: the authenticated user, a repository by ID or
+  name, pull requests, reviews, review comments and issue comments, and creating an issue
+  comment. Responses carry `Link` paging, weak `ETag` with `304` on `If-None-Match` and
+  `x-ratelimit-*` headers. The test scripts the state (edits, dismissals, deletions, a moved
+  head, a closed pull request, a renamed repository) and queues faults with `fail` (401, 403,
+  429 with `retry-after`, 5xx, a reset connection, or a lost answer to a write that took
+  effect). `requests` logs every request. IDs and timestamps are deterministic. It implements
+  only that subset; it is not a model of GitHub's behaviour beyond it, and fails closed outside
+  it: an unknown route is 404, a query parameter a route does not implement (`sort`, `since`, …)
+  is 422. A renamed repository redirects a read with 301 and a write with 307; `renameUser`
+  frees a login for another user, for tests that bind reviewers by numeric id.
+- **`@orrery/testing/bare-remote`.** `createBareRemote()` makes a bare repository with real
+  `git`, a seeded default branch and no ambient git configuration. `commit` creates or moves a
+  branch as another pusher would; a test pushes to `url` and reads the result with `head`, which
+  resolves the exact branch name (a nested `a/b` never answers for `a`).
+  `openPullRequestOnRemote` and `syncHead` keep a fake pull request's head on its branch.
+
+Tests: `packages/testing/test/fake-github.test.ts`, `packages/testing/test/bare-remote.test.ts`.

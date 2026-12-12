@@ -428,7 +428,28 @@ export class MemoryService {
     place: MemorySessionPlace,
     options: Omit<BriefOptions, "now"> = {},
   ): Promise<MemoryBrief | undefined> {
-    const person = await this.personForRun(runId);
+    return this.briefOf(await this.personForRun(runId), place, options);
+  }
+
+  /**
+   * The brief for a coordinator thread of `actor` in `place` (#1905): the same brief a step of a
+   * run working for `actor`'s person gets, from shared entries and that person's own. An actor that
+   * maps to no person is told shared entries only.
+   */
+  async briefForActor(
+    actor: MutationActor,
+    place: MemorySessionPlace,
+    options: Omit<BriefOptions, "now"> = {},
+  ): Promise<MemoryBrief | undefined> {
+    this.open();
+    return this.briefOf(this.personOf(actor), place, options);
+  }
+
+  private async briefOf(
+    person: string | undefined,
+    place: MemorySessionPlace,
+    options: Omit<BriefOptions, "now">,
+  ): Promise<MemoryBrief | undefined> {
     const scoped = selectMemory(await this.entriesFor(person), { person, place });
     const counts = await this.countsOrNone(person);
     const brief = composeBrief(scoped.entries, { ...options, now: this.clock.isoNow(), ...(counts ? { counts } : {}) });
@@ -445,7 +466,27 @@ export class MemoryService {
     place: MemorySessionPlace,
     options: Omit<MemorySearchOptions, "now">,
   ): Promise<MemorySearchResult> {
-    const person = await this.personForRun(runId);
+    return this.searchOf(await this.personForRun(runId), place, options);
+  }
+
+  /**
+   * A search by a coordinator thread of `actor` in `place` (#1905): over exactly what its brief
+   * could draw on (`briefForActor`), private entries only with `allowPrivate`.
+   */
+  async searchForActor(
+    actor: MutationActor,
+    place: MemorySessionPlace,
+    options: Omit<MemorySearchOptions, "now">,
+  ): Promise<MemorySearchResult> {
+    this.open();
+    return this.searchOf(this.personOf(actor), place, options);
+  }
+
+  private async searchOf(
+    person: string | undefined,
+    place: MemorySessionPlace,
+    options: Omit<MemorySearchOptions, "now">,
+  ): Promise<MemorySearchResult> {
     const scoped = selectMemory(await this.entriesFor(person), { person, place });
     const counts = await this.countsOrNone(person);
     const result = searchMemory(scoped.entries, {
@@ -755,6 +796,80 @@ export class MemoryService {
       [entry.owner],
     );
     return (event as Extract<MemoryEvent, { type: "memory.added" }>).payload.entry;
+  }
+
+  /**
+   * A note a coordinator thread of `actor` proposes with `memory_propose` (#1905): like a step's
+   * (`proposeFromRun`), always a proposal, private, inferred, the own entry of `actor`'s person and
+   * placed where the thread works (the repo when its scope names one, else the project). It is
+   * sourced to the thread's tool call (`event`, `<threadId>/<callId>`), so the journal can be asked
+   * whether a write whose answer was lost landed (`coordinatorProposal`). Nothing here admits it:
+   * it waits for a person under every `memory.admission` method. An actor that maps to no person
+   * cannot propose. The text is the agent's and untrusted: `options.secrets` are redacted from the
+   * text and why by the journal, and a topic holding one is dropped. `options.guard` runs under the
+   * journal's lock just before the write.
+   */
+  async proposeFromCoordinator(
+    actor: MutationActor,
+    from: { threadId: string; callId: string; agentId?: string | undefined },
+    place: MemorySessionPlace,
+    write: { kind: MemoryKind; text: string; why?: string | undefined; topic?: string | undefined },
+    options: MemoryAppendOptions = {},
+  ): Promise<MemoryEntry> {
+    this.open();
+    const kind = MemoryKindSchema.parse(write.kind);
+    const parsedTopic = write.topic === undefined ? undefined : MemoryTopicSchema.parse(write.topic);
+    const secrets = options.secrets ?? [];
+    const topic =
+      parsedTopic !== undefined && secrets.some((secret) => secretIn(parsedTopic, secret)) ? undefined : parsedTopic;
+    const person = this.personOf(actor);
+    if (person === undefined)
+      return refuse("not-a-person", "only a coordinator working for a person may propose a note", {
+        threadId: from.threadId,
+      });
+    const now = this.clock.isoNow();
+    const origin = { kind: "agent" as const, ...(from.agentId !== undefined ? { actor: from.agentId } : {}) };
+    const entry: MemoryEntry = {
+      id: newId("mem", this.clock.now()),
+      kind,
+      owner: { kind: "user", principal: person },
+      place:
+        place.repo !== undefined ? { kind: "repo", repo: place.repo } : { kind: "project", workspace: place.workspace },
+      text: write.text,
+      ...(write.why !== undefined ? { why: write.why } : {}),
+      ...(topic !== undefined ? { topic } : {}),
+      sources: [{ kind: "event", ref: coordinatorSourceRef(from.threadId, from.callId), at: now }],
+      trust: "inferred",
+      level: "L1",
+      status: "proposed",
+      visibility: "private",
+      validFrom: now,
+      supersedes: [],
+      copies: [],
+      origin,
+      createdAt: now,
+      updatedAt: now,
+    };
+    const event = await this.append(
+      this.options.workspace,
+      { type: "memory.added", origin, payload: { entry } },
+      options,
+      [entry.owner],
+    );
+    return (event as Extract<MemoryEvent, { type: "memory.added" }>).payload.entry;
+  }
+
+  /**
+   * The entry the workspace journal holds as proposed by coordinator call `callId` of thread
+   * `threadId`, if any: how a proposal whose write failed after it may have landed is reconciled.
+   */
+  async coordinatorProposal(threadId: string, callId: string): Promise<MemoryEntry | undefined> {
+    this.open();
+    const ref = coordinatorSourceRef(threadId, callId);
+    for (const event of await this.journal.read(this.options.workspace))
+      if (event.type === "memory.added" && event.payload.entry.sources.some((s) => s.kind === "event" && s.ref === ref))
+        return event.payload.entry;
+    return undefined;
   }
 
   /**
@@ -1560,6 +1675,11 @@ export class MemoryService {
 }
 
 /** Whether `secret`, as run redaction sees it, appears in `text`. */
+/** The source a coordinator's proposal cites: the thread and the tool call that made it (#1905). */
+export function coordinatorSourceRef(threadId: string, callId: string): string {
+  return `${threadId}/${callId}`;
+}
+
 function secretIn(text: string, secret: unknown): boolean {
   if (typeof secret === "string") return secret.length > 0 && text.includes(secret);
   if (typeof secret === "number" || typeof secret === "boolean") return text.includes(String(secret));
