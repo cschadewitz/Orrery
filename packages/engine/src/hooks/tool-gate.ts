@@ -63,13 +63,18 @@ import {
   type ToolPreAnswer,
   type ToolPreQuery,
 } from "@orrery/agents";
-import type { HookTrustStore } from "@orrery/store";
 import { gateEvent, hookText, type LifecycleEventOf } from "../lifecycle/event.js";
 import { runGates, type Gate } from "../lifecycle/gates.js";
 import { hookDeliveryId } from "./delivery-id.js";
 import type { HookCommandRunner } from "./dispatcher.js";
 import { buildHookEnvelope, type HookEnvelopeContext, type HookEnvelopeDaemon } from "./envelope.js";
-import { hookHttpLaunch, hookHttpRequest, judgeHookHttpGateResult, type HookHttpSettings } from "./http.js";
+import {
+  hookHttpLaunch,
+  hookHttpRequest,
+  judgeHookHttpGateResult,
+  type HookHttpSettings,
+  type HookTrustReader,
+} from "./http.js";
 import { hookLaunch } from "./launch.js";
 import { hookMatches } from "./match.js";
 
@@ -95,7 +100,7 @@ export interface HookToolGateOptions {
    * pooled session moves from step to step. `undefined` when it cannot be found: every hook fails.
    */
   readonly context: () => NonNullable<HookEnvelopeContext["run"]> | undefined;
-  readonly trust: Pick<HookTrustStore, "check">;
+  readonly trust: HookTrustReader;
   /** Every directory agents can write now for the run. Asked at every launch. */
   readonly writableRoots: () => Promise<readonly HookRefusedRoot[]>;
   readonly daemon: HookEnvelopeDaemon;
@@ -412,6 +417,7 @@ export class HookToolGate implements ToolHooks {
         {
           secrets: this.options.secrets,
           signal,
+          confirmTrust: launch.confirmTrust,
           ...(this.options.http?.tls !== undefined ? { tls: this.options.http.tls } : {}),
         },
       );

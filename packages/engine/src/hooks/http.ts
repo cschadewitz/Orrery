@@ -3,9 +3,14 @@
  * dispatcher and the gates share for `http` hooks.
  *
  * - **Trust** (`hookHttpLaunch`): `HookTrustStore.check` afresh at every send; only `trusted`
- *   goes on. An `http` hook's trust hash covers its whole definition as written: the URL, each
- *   header's literal value or secret id (never a secret's value) and the signing key's secret id,
- *   so a change to any of them ends trust. There is no program to pin and no writable-root check.
+ *   goes on. The send is then bound to that trust at its outbound boundary: the launch's
+ *   `confirmTrust`, which the runner calls synchronously as the last thing before the connection is
+ *   opened, reads the hook's record again (`HookTrustStore.currentSync`) and refuses unless it is
+ *   the very record the check saw. A revocation, a re-trust (to any digest) or a record gone in
+ *   between sends nothing and fails `untrusted`, final. An `http` hook's trust hash covers its
+ *   whole definition as written: the URL, each header's literal value or secret id (never a
+ *   secret's value) and the signing key's secret id, so a change to any of them ends trust. There
+ *   is no program to pin and no writable-root check.
  * - **Gates** (`askHookHttp`): the envelope is built by `buildHookEnvelope` only, posted once
  *   (`runHookHttp`) under a fresh delivery id, and the answer taken only when a whole answer came
  *   back and the event takes it. Anything else is a failure, by fixed code, which the gate counts
@@ -34,6 +39,7 @@ import {
   type HookHttpOptions,
   type HookHttpRequest,
   type HookHttpResult,
+  type HookHttpTrustConfirmation,
   type HookSecrets,
 } from "@orrery/agents";
 import {
@@ -41,6 +47,7 @@ import {
   type HookHttpEffectOutbox,
   type HookHttpEffectView,
   type HookSkipReason,
+  type HookTrustRecord,
   type HookTrustStore,
   type InboxWriteOptions,
 } from "@orrery/store";
@@ -60,27 +67,72 @@ export interface HookHttpSettings {
   readonly tls?: HookHttpOptions["tls"] | undefined;
 }
 
+/**
+ * What the hook paths read trust through: `HookTrustStore`, or a test's. `currentSync` is the
+ * synchronous read an `http` send is bound to at its outbound boundary (#1942); without it no
+ * `http` hook is posted (`trust-check-failed`). Command hooks read only `check`.
+ */
+export type HookTrustReader = Pick<HookTrustStore, "check"> & Partial<Pick<HookTrustStore, "currentSync">>;
+
 export type HookHttpLaunch =
-  | { readonly ok: true }
+  | {
+      readonly ok: true;
+      /**
+       * The runner's `confirmTrust`: synchronous, `true` only while the hook's trust record is
+       * still the one this launch's check saw (same trust hash, same grant).
+       */
+      readonly confirmTrust: () => HookHttpTrustConfirmation;
+    }
   | { readonly ok: false; readonly skip: HookSkipReason }
   | { readonly ok: false; readonly failure: "trust-check-failed" };
 
-/** Whether `hook`'s `http` handler may be posted to now: trusted, afresh. */
+/** The same grant: one trust of one definition. A revocation and re-trust is another grant. */
+function sameGrant(a: HookTrustRecord, b: HookTrustRecord): boolean {
+  return a.ref === b.ref && a.trustHash === b.trustHash && a.trustedAt === b.trustedAt && a.by === b.by;
+}
+
+/**
+ * Whether `hook`'s `http` handler may be posted to now: trusted, afresh. When it may, the grant
+ * the check saw is read back at once (synchronously) and held; `confirmTrust` compares the record
+ * as it is at the send with it.
+ */
 export async function hookHttpLaunch(
   hook: DeclaredHook,
-  options: { readonly trust: Pick<HookTrustStore, "check">; readonly variables: HookCommandVariables },
+  options: { readonly trust: HookTrustReader; readonly variables: HookCommandVariables },
 ): Promise<HookHttpLaunch> {
   if (!hook.definition.http) return { ok: false, skip: "handler-unavailable" };
+  const current = options.trust.currentSync?.bind(options.trust);
   let check;
+  let granted: HookTrustRecord | undefined;
   try {
     check = await options.trust.check(hook, options.variables);
+    if (check.trusted && current) granted = current(hook.ref);
   } catch {
     return { ok: false, failure: "trust-check-failed" };
   }
   if (!check.trusted) return { ok: false, skip: check.reason };
   // An http hook has no program: a check that names one is not this hook's.
   if (check.program !== undefined) return { ok: false, skip: "definition-changed" };
-  return { ok: true };
+  // Without a synchronous read the send cannot be bound to trust: never posted.
+  if (!current) return { ok: false, failure: "trust-check-failed" };
+  // Trust changed while it was being checked: revoked, or re-trusted to another definition.
+  if (!granted) return { ok: false, skip: "untrusted" };
+  if (granted.trustHash !== check.trustHash) return { ok: false, skip: "definition-changed" };
+  const held = granted;
+  const ref = hook.ref;
+  return {
+    ok: true,
+    confirmTrust: () => {
+      let now: HookTrustRecord | undefined;
+      try {
+        now = current(ref);
+      } catch {
+        return { untrusted: "trust-check-failed" };
+      }
+      if (!now) return { untrusted: "untrusted" };
+      return sameGrant(now, held) ? true : { untrusted: "definition-changed" };
+    },
+  };
 }
 
 /** The request for `hook`'s `http` handler. */
@@ -115,7 +167,7 @@ export type HookHttpGateAnswer<E extends HookGateEvent> =
   { readonly ok: true; readonly answer: HookDecision<E> } | { readonly ok: false; readonly reason: string };
 
 export interface HookHttpGateAsk {
-  readonly trust: Pick<HookTrustStore, "check">;
+  readonly trust: HookTrustReader;
   readonly variables: HookCommandVariables;
   readonly allowedUrls: readonly string[] | undefined;
   readonly daemon: HookEnvelopeDaemon;
@@ -172,6 +224,7 @@ export async function askHookHttp<E extends HookGateEvent>(
       (ask.http?.runner ?? runHookHttp)(request, {
         secrets: ask.secrets,
         signal: stop.signal,
+        confirmTrust: launch.confirmTrust,
         ...(ask.http?.tls !== undefined ? { tls: ask.http.tls } : {}),
       }),
       new Promise<"deadline">((resolve) => {
@@ -216,6 +269,7 @@ export function judgeHookHttpGateResult<E extends HookGateEvent>(result: HookHtt
 /** Failures no later attempt changes: the definition or the configuration must change first. */
 const FINAL_HTTP_FAILURES: ReadonlySet<string> = new Set<HookHttpFailure>([
   "refused",
+  "untrusted",
   "url-not-allowed",
   "secret",
   "redirect",

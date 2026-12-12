@@ -17,12 +17,17 @@
  *    headers. A value Node refuses (a line break) is `refused`, and its error is not kept.
  * 5. `beforeSend`, awaited: where a durable delivery records its intent. If it throws nothing is
  *    sent (`intent-unrecorded`).
- * 6. One request over a fresh connection (no agent, no proxy, no keep-alive). TLS verifies the
+ * 6. `confirmTrust`, called synchronously as the last thing before the connection is opened, with
+ *    no await between it and the request: the caller's check that the hook's trust is still the
+ *    one its trust check saw. Anything but `true` (a throw included) sends nothing and is
+ *    `untrusted` with `sent: "no"`, after `beforeSend` too. A request that already left is not
+ *    affected by a later revocation.
+ * 7. One request over a fresh connection (no agent, no proxy, no keep-alive). TLS verifies the
  *    peer against the system's roots (and `tls.ca` when the caller adds one); a handshake that
  *    fails is `tls`, never a retry over plain http. A plain-http connection whose peer is not a
  *    loopback address is cut before a byte is written (`url-not-allowed`). Redirects are never
  *    followed: a 3xx is `redirect`.
- * 7. The answer: at most 64 KiB of body is read (`Content-Length` over it, or more bytes arriving,
+ * 8. The answer: at most 64 KiB of body is read (`Content-Length` over it, or more bytes arriving,
  *    is `response-over-bound`). At a gate, `200` with an empty body or one decision object the
  *    event's schema takes (the command hook's parse), or `204`, is the hook's answer; on an observe
  *    event any `2xx` is. Anything else is a failure.
@@ -104,6 +109,13 @@ export interface HookHttpOptions {
    */
   readonly beforeSend?: (() => Promise<void>) | undefined;
   /**
+   * Called synchronously as the last thing before the connection is opened: after the secrets are
+   * read and `beforeSend` has returned, with no await between it and the request. Anything but
+   * `true` (a throw included) sends nothing: the result is `untrusted`, `sent: "no"`. A caller that
+   * posts a trusted hook binds the send to the trust its check saw here (#1942).
+   */
+  readonly confirmTrust?: (() => HookHttpTrustConfirmation) | undefined;
+  /**
    * Trust anchors added to the system's for https (a private CA). Daemon configuration, never a
    * hook's; there is no way to turn verification off.
    */
@@ -111,6 +123,9 @@ export interface HookHttpOptions {
 }
 
 export type HookHttpSent = "no" | "unknown" | "answered";
+
+/** `confirmTrust`'s answer: `true`, or why the hook is not trusted now, by fixed code. */
+export type HookHttpTrustConfirmation = true | { readonly untrusted: string };
 
 export interface HookHttpResult<E extends HookEventName = HookEventName> {
   /** As a command hook's: `ok` and `blocked` are its own answer; `failed` and `timeout` count as the failure decision. */
@@ -264,7 +279,7 @@ export async function runHookHttp<E extends HookEventName>(
     }
     if (stopped.aborted) return stopFailure("before sending");
 
-    // 6 and 7.
+    // 6, 7 and 8.
     return await exchange(url, headers, body);
   } finally {
     clearTimeout(timer);
@@ -284,6 +299,19 @@ export async function runHookHttp<E extends HookEventName>(
       };
       const onAbort = () => settle(stopFailure(connected ? "after connecting" : "before connecting"));
       const https = target.protocol === "https:";
+      // 6. Trust, now: synchronously, the last thing before the connection is opened.
+      if (options.confirmTrust) {
+        let confirmed: HookHttpTrustConfirmation | undefined;
+        try {
+          confirmed = options.confirmTrust();
+        } catch {
+          confirmed = undefined;
+        }
+        if (confirmed !== true) {
+          resolve(failed("untrusted", "the hook is not trusted at the send; nothing was sent"));
+          return;
+        }
+      }
       try {
         req = (https ? httpsRequest : httpRequest)(target, {
           method: "POST",

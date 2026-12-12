@@ -3,7 +3,8 @@
  * go through the effect outbox: the intent before the request, one outcome after, and a restart
  * during a delivery gives at most one redelivery under the same `Orrery-Delivery` id. A header
  * secret is put to the use check (audited as `secret.use`) and found in no journal, outbox, event
- * or report. A gate's answer only ever tightens.
+ * or report. A gate's answer only ever tightens. Every send is bound to the trust its check saw at the
+ * outbound boundary: a revocation or re-trust between the check and the send sends nothing.
  */
 import { createHash } from "node:crypto";
 import { mkdir, mkdtemp, readFile, readdir, realpath, rm } from "node:fs/promises";
@@ -29,8 +30,10 @@ import {
   InMemoryEventStore,
   JsonlDurableInbox,
   openHookJournal,
+  openHookTrustStore,
   type HookJournal,
   type HookTrustCheck,
+  type HookTrustRecord,
 } from "@orrery/store";
 import {
   gateEvent,
@@ -41,8 +44,10 @@ import {
   replayLifecycle,
   type HookDispatcherOptions,
   type HookDispatchProblem,
+  type HookGateFailure,
   type HookHttpRunner,
   type HookRan,
+  type HookTrustReader,
   type LifecycleDelivery,
 } from "../src/index.js";
 import { created, RUN, runLog, scheduled, STEP } from "./lifecycle-fixtures.js";
@@ -92,9 +97,11 @@ async function sink(answer: Answer) {
     });
   });
   servers.push(server);
+  const connections = { count: 0 };
+  server.on("connection", () => void connections.count++);
   await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
   const { port } = server.address() as AddressInfo;
-  return { received, url: `http://127.0.0.1:${port}/hook` };
+  return { received, connections, url: `http://127.0.0.1:${port}/hook` };
 }
 const status =
   (code: number, body?: unknown): Answer =>
@@ -117,6 +124,54 @@ const trusted = async (h: DeclaredHook): Promise<HookTrustCheck> => ({
   ref: h.ref,
   trustHash: sha("t"),
 });
+const GRANTED_AT = "2026-12-11T00:00:00.000Z";
+const record = (ref: string, trustHash = sha("t"), trustedAt = GRANTED_AT): HookTrustRecord => ({
+  ref,
+  trustHash,
+  trustedAt,
+  by: "owner",
+});
+/** Every hook trusted, by one unchanging grant. */
+const trustAll: HookTrustReader = { check: trusted, currentSync: (ref) => record(ref) };
+
+/**
+ * A trust store stub at the authorization seam: grants by reference, read by `check` and, at the
+ * send, synchronously by `currentSync`. The held definitions' trust hash is `sha("t")`.
+ */
+interface Grants {
+  readonly trust: HookTrustReader;
+  grant(h: DeclaredHook, trustHash?: string, trustedAt?: string): void;
+  revoke(h: DeclaredHook): void;
+}
+
+function grants(...hooks: DeclaredHook[]): Grants {
+  const records = new Map<string, HookTrustRecord>();
+  const grant = (h: DeclaredHook, trustHash = sha("t"), trustedAt = GRANTED_AT) =>
+    void records.set(h.ref, record(h.ref, trustHash, trustedAt));
+  for (const h of hooks) grant(h);
+  const trust: HookTrustReader = {
+    check: async (h) => {
+      const r = records.get(h.ref);
+      if (!r) return { trusted: false, ref: h.ref, reason: "untrusted" };
+      if (r.trustHash !== sha("t")) return { trusted: false, ref: h.ref, reason: "definition-changed" };
+      return { trusted: true, ref: h.ref, trustHash: r.trustHash };
+    },
+    currentSync: (ref) => records.get(ref),
+  };
+  return { trust, grant, revoke: (h: DeclaredHook) => void records.delete(h.ref) };
+}
+
+/** `runHookHttp`, with `change` made right after the caller's `beforeSend` has recorded the intent. */
+const changingAfterIntent =
+  (change: () => void | Promise<void>): HookHttpRunner =>
+  (request, options) =>
+    runHookHttp(request, {
+      ...options,
+      beforeSend: async () => {
+        await options.beforeSend?.();
+        await change();
+      },
+    });
 
 const catalog: SecretsConfig = {
   tok: { host: "local", provider: "env", name: "HOOK_TOKEN" },
@@ -179,7 +234,7 @@ async function harness(
   const { httpRunner, allowedUrls, withOutbox, events: _events, ...rest } = options;
   const dispatcher = new HookDispatcher({
     journal: openHookJournal(storeDir),
-    trust: { check: trusted },
+    trust: trustAll,
     scope: async (event) => {
       const ids = event as { runId?: string };
       return {
@@ -409,9 +464,15 @@ describe("gates take an http hook's answer only to tighten (#1942)", () => {
     { inputNames: [], origin: "local" },
   );
 
-  function gates(hooks: DeclaredHook[], allowedUrls: readonly string[] | undefined = ALLOWED) {
+  function gates(
+    hooks: DeclaredHook[],
+    allowedUrls: readonly string[] | undefined = ALLOWED,
+    extra: { trust?: HookTrustReader; secrets?: HookSecrets; failed?: (f: HookGateFailure) => void } = {},
+  ) {
     return new HookGates({
-      trust: { check: trusted },
+      trust: extra.trust ?? trustAll,
+      ...(extra.secrets ? { secrets: extra.secrets } : {}),
+      ...(extra.failed ? { failed: extra.failed } : {}),
       scope: async () => ({
         hooks,
         variables: hookCommandVariables(join(base, "config"), "posix"),
@@ -455,7 +516,7 @@ describe("gates take an http hook's answer only to tighten (#1942)", () => {
     expect(s.received).toEqual([]);
   });
 
-  function toolGate(hooks: DeclaredHook[]) {
+  function toolGate(hooks: DeclaredHook[], extra: { trust?: HookTrustReader; secrets?: HookSecrets } = {}) {
     const ran: HookRanPayload[] = [];
     const gate = new HookToolGate({
       hooks,
@@ -466,7 +527,8 @@ describe("gates take an http hook's answer only to tighten (#1942)", () => {
         step: { id: STEP, nodeId: "build", nodeType: "agent", attempt: 1, agentId: "claude", hostId: "local" },
         secrets: redaction,
       }),
-      trust: { check: trusted },
+      trust: extra.trust ?? trustAll,
+      ...(extra.secrets ? { secrets: extra.secrets } : {}),
       writableRoots: async () => [],
       daemon: DAEMON,
       workspaceRoot: join(base, "workspace"),
@@ -507,4 +569,265 @@ describe("gates take an http hook's answer only to tighten (#1942)", () => {
     );
     expect(answer).toEqual({ decision: "continue" });
   });
+});
+
+describe("trust is bound to the send at the outbound boundary (#1942)", () => {
+  const RUN_ID = RUN;
+  const variables = () => hookCommandVariables(join(base, "config"), "posix");
+  const runContext = {
+    run: { id: RUN_ID, rootRunId: RUN_ID, workflowId: "flow", workflowVersion: "1" },
+    secrets: redaction,
+  };
+
+  /** A use check that makes `change` after deciding the use: after the trust check, before the send. */
+  function changingInAuthorize(change: () => void): HookSecrets {
+    return {
+      catalog,
+      hostId: "local",
+      authorize: async () => change(),
+      read: async (id) => (id === "tok" ? CANARY : SIGNING),
+    };
+  }
+  const withSecret = (id: string, event: string, url: string) =>
+    hook(id, { event, http: { url, headers: { "X-Token": { secret: "tok" } } } });
+
+  it("a revocation after the intent sends nothing: failed untrusted, final, and never redelivered", async () => {
+    const s = await sink(status(204));
+    const notify = hook("notify", { event: "run.started", http: { url: s.url } });
+    const g = grants(notify);
+    const a = await harness([notify], { trust: g.trust, httpRunner: changingAfterIntent(() => g.revoke(notify)) });
+    await a.dispatcher.accept(started(a.deliveries));
+    await a.dispatcher.settled();
+    expect(s.received).toEqual([]);
+    expect(s.connections.count).toBe(0);
+    expect(await journalDeliveries()).toMatchObject([{ state: "failed", reason: "untrusted", attempts: 1 }]);
+    // The intent was recorded; its one outcome says nothing was sent. Never `uncertain`.
+    expect(await effects()).toMatchObject([
+      { state: "failed", intent: { attempt: 1 }, outcome: { outcome: "failed", reason: "untrusted" } },
+    ]);
+    expect(a.ran).toEqual([expect.objectContaining({ handler: "http" })]);
+
+    // A restart, with the hook trusted again, sends nothing for it.
+    g.grant(notify);
+    const b = await harness([notify], { bootId: "boot-2", events: a.events, trust: g.trust });
+    await b.dispatcher.recover();
+    await b.dispatcher.settled();
+    expect(s.connections.count).toBe(0);
+    expect(await journalDeliveries()).toMatchObject([{ state: "failed", reason: "untrusted", attempts: 1 }]);
+  });
+
+  it("recovery takes the unsent outcome as final when the daemon died before the journal heard of it", async () => {
+    const s = await sink(status(204));
+    const notify = hook("notify", { event: "run.started", http: { url: s.url } });
+    const g = grants(notify);
+    const journal = openHookJournal(storeDir);
+    const dying: HookJournal = {
+      ...journal,
+      open: (...args) => journal.open(...args),
+      start: (...args) => journal.start(...args),
+      retry: (...args) => journal.retry(...args),
+      reopen: (...args) => journal.reopen(...args),
+      read: (id) => journal.read(id),
+      deliveries: (id) => journal.deliveries(id),
+      list: () => journal.list(),
+      settle: () => new Promise(() => undefined),
+    };
+    const a = await harness([notify], {
+      journal: dying,
+      trust: g.trust,
+      httpRunner: changingAfterIntent(() => g.revoke(notify)),
+    });
+    void a.dispatcher.accept(started(a.deliveries));
+    await vi.waitUntil(async () => (await effects())[0]?.state === "failed");
+    expect(await journalDeliveries()).toMatchObject([{ state: "running", attempts: 1 }]);
+
+    g.grant(notify);
+    const b = await harness([notify], { bootId: "boot-2", events: a.events, trust: g.trust });
+    await b.dispatcher.recover();
+    await b.dispatcher.settled();
+    expect(s.received).toEqual([]);
+    expect(s.connections.count).toBe(0);
+    expect(await journalDeliveries()).toMatchObject([
+      { state: "failed", reason: "untrusted", attempts: 1, redeliveries: 0 },
+    ]);
+    expect(await effects()).toHaveLength(1);
+  });
+
+  it("a re-trust to a different digest after the intent sends nothing", async () => {
+    const s = await sink(status(204));
+    const notify = hook("notify", { event: "run.started", http: { url: s.url } });
+    const g = grants(notify);
+    const h = await harness([notify], {
+      trust: g.trust,
+      httpRunner: changingAfterIntent(() => g.grant(notify, sha("another definition"), "2026-12-11T00:00:01.000Z")),
+    });
+    await h.dispatcher.accept(started(h.deliveries));
+    await h.dispatcher.settled();
+    expect(s.connections.count).toBe(0);
+    expect(await journalDeliveries()).toMatchObject([{ state: "failed", reason: "untrusted", attempts: 1 }]);
+    expect(await effects()).toMatchObject([{ state: "failed", outcome: { reason: "untrusted" } }]);
+  });
+
+  it("the trust store itself: a re-trust of another definition under the same reference sends nothing", async () => {
+    const s = await sink(status(204));
+    const store = openHookTrustStore(storeDir);
+    const subject = (h: DeclaredHook) => ({ hook: h, variables: variables(), roots: [] });
+    const trustIt = async (h: DeclaredHook) =>
+      store.trust({ ...subject(h), reviewed: await store.inspect(subject(h)), by: "owner" });
+    const notify = hook("notify", { event: "run.started", http: { url: s.url } });
+    const edited = hook("notify", { event: "run.started", http: { url: `${s.url}/edited` } });
+    await trustIt(notify);
+    const h = await harness([notify], {
+      trust: store,
+      httpRunner: changingAfterIntent(async () => void (await trustIt(edited))),
+    });
+    await h.dispatcher.accept(started(h.deliveries));
+    await h.dispatcher.settled();
+    expect(s.connections.count).toBe(0);
+    expect(await journalDeliveries()).toMatchObject([{ state: "failed", reason: "untrusted", attempts: 1 }]);
+    // And with the definition it holds trusted throughout, the same store lets it through.
+    await trustIt(notify);
+    const again = hook("again", { event: "run.started", http: { url: s.url } });
+    await trustIt(again);
+    const ok = await harness([again], { trust: store, journal: openHookJournal(join(base, "store-2")) });
+    await ok.dispatcher.accept(started(ok.deliveries));
+    await ok.dispatcher.settled();
+    expect(s.received).toHaveLength(1);
+  });
+
+  it("a request that already left before a revocation is unaffected", async () => {
+    const notify = hook("notify", { event: "run.started", http: { url: "http://placeholder" } });
+    const g = grants(notify);
+    const s = await sink((res, n) => {
+      g.revoke(notify);
+      status(204)(res, n);
+    });
+    const live = hook("notify", { event: "run.started", http: { url: s.url } });
+    const h = await harness([live], { trust: g.trust });
+    await h.dispatcher.accept(started(h.deliveries));
+    await h.dispatcher.settled();
+    expect(s.received).toHaveLength(1);
+    expect(await journalDeliveries()).toMatchObject([{ state: "succeeded", attempts: 1 }]);
+    expect(await effects()).toMatchObject([{ state: "success" }]);
+  });
+
+  const admit = gateEvent(
+    "run.admit",
+    "2026-12-11T00:00:00.000Z",
+    { runId: RUN_ID },
+    { inputNames: [], origin: "local" },
+  );
+
+  it.each([
+    ["revoked", (g: Grants, h: DeclaredHook) => g.revoke(h)],
+    ["re-trusted to another digest", (g: Grants, h: DeclaredHook) => g.grant(h, sha("other"))],
+  ] as const)("run.admit: %s after the trust check, nothing is sent and the gate fails closed", async (_n, change) => {
+    const s = await sink(status(204));
+    const gated = withSecret("g", "run.admit", s.url);
+    const g = grants(gated);
+    const failures: HookGateFailure[] = [];
+    const gate = new HookGates({
+      trust: g.trust,
+      secrets: changingInAuthorize(() => change(g, gated)),
+      failed: (f) => void failures.push(f),
+      scope: async () => ({ hooks: [gated], variables: variables(), allowedUrls: ALLOWED, run: runContext }),
+      writableRoots: async () => [],
+      daemon: DAEMON,
+      workspaceRoot: join(base, "workspace"),
+      slots: hookProcessSlots(4),
+      graceMs: 50,
+    });
+    expect((await gate.decide(admit, "continue")).decision).toBe("block");
+    expect(s.received).toEqual([]);
+    expect(s.connections.count).toBe(0);
+    expect(failures).toMatchObject([{ hookId: "g", reason: "untrusted", counted: "block" }]);
+  });
+
+  function tools(gated: DeclaredHook, trust: HookTrustReader, secrets: HookSecrets) {
+    const ran: HookRanPayload[] = [];
+    const gate = new HookToolGate({
+      hooks: [gated],
+      variables: variables(),
+      allowedUrls: ALLOWED,
+      context: () => ({
+        run: { id: RUN_ID, rootRunId: RUN_ID, workflowId: "ai-sdlc", workflowVersion: "3" },
+        step: { id: STEP, nodeId: "build", nodeType: "agent", attempt: 1, agentId: "claude", hostId: "local" },
+        secrets: redaction,
+      }),
+      trust,
+      secrets,
+      writableRoots: async () => [],
+      daemon: DAEMON,
+      workspaceRoot: join(base, "workspace"),
+      slots: hookProcessSlots(4),
+      ran: async (_runId, payload) => void ran.push(payload),
+    });
+    return { gate, ran };
+  }
+  const call = {
+    toolCallId: "tc_1",
+    tool: "Bash",
+    kind: "execute",
+    title: "psql",
+    paths: [],
+    basis: "default",
+  } as const;
+
+  it("tool.pre: revoked after the trust check, nothing is sent and the call is denied, unsent", async () => {
+    const s = await sink(status(204));
+    const gated = withSecret("t", "tool.pre", s.url);
+    const g = grants(gated);
+    const { gate, ran } = tools(
+      gated,
+      g.trust,
+      changingInAuthorize(() => g.revoke(gated)),
+    );
+    const result = await gate.toolPre({ ...call, decision: "allow" }, new AbortController().signal);
+    expect(result.decision).toBe("deny");
+    expect(s.connections.count).toBe(0);
+    expect(ran).toEqual([
+      expect.objectContaining({ handler: "http", outcome: "failed", reasonCode: "untrusted", attempts: 0 }),
+    ]);
+  });
+
+  it("permission.request: re-trusted to another digest after the trust check, nothing is sent; the ask stays the human's", async () => {
+    const s = await sink(status(204));
+    const gated = withSecret("p", "permission.request", s.url);
+    const g = grants(gated);
+    const { gate, ran } = tools(
+      gated,
+      g.trust,
+      changingInAuthorize(() => g.grant(gated, sha("other"))),
+    );
+    const answer = await gate.permissionRequest(
+      { ...call, options: [{ id: "allow_once", label: "Allow once" }] },
+      new AbortController().signal,
+    );
+    // Its failure decision: no answer from the hook, so the ask goes to the human as it was.
+    expect(answer).toEqual({ decision: "continue" });
+    expect(s.connections.count).toBe(0);
+    expect(ran).toEqual([
+      expect.objectContaining({ handler: "http", outcome: "failed", reasonCode: "untrusted", attempts: 0 }),
+    ]);
+  });
+
+  it("without a synchronous trust read no http hook is posted", async () => {
+    const s = await sink(status(204));
+    const gated = hook("g", { event: "run.admit", http: { url: s.url } });
+    const gate = gates([gated], ALLOWED, { trust: { check: trusted } });
+    expect((await gate.decide(admit, "continue")).decision).toBe("block");
+    expect(s.connections.count).toBe(0);
+  });
+
+  function gates(hooks: DeclaredHook[], allowedUrls: readonly string[], extra: { trust: HookTrustReader }): HookGates {
+    return new HookGates({
+      trust: extra.trust,
+      scope: async () => ({ hooks, variables: variables(), allowedUrls, run: runContext }),
+      writableRoots: async () => [],
+      daemon: DAEMON,
+      workspaceRoot: join(base, "workspace"),
+      slots: hookProcessSlots(4),
+      graceMs: 50,
+    });
+  }
 });

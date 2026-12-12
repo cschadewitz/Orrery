@@ -43,8 +43,9 @@
  * **`http` hooks (#1942)** go through the effect outbox (`HookHttpEffects`, given as `http.effects`;
  * without one they are `skipped: handler-unavailable` and nothing is sent). Each attempt is started
  * in the journal, then the runner checks the URL against `hooks.http.allowedUrls` as the scope holds
- * them now and reads the secrets, then the attempt's intent is made durable in the outbox, and only
- * then is the request made. Its one outcome goes to the outbox before the journal records the
+ * them now and reads the secrets, then the attempt's intent is made durable in the outbox, then the
+ * hook's trust record is read again synchronously and must be the grant its launch saw (else nothing
+ * is sent: `failed: untrusted`, final), and only then is the request made. Its one outcome goes to the outbox before the journal records the
  * attempt's end: `success` for a whole answer the event takes, `failed` for one it does not or for a
  * request that never left, `uncertain` when it may have reached the receiver and no whole answer
  * came back. An outcome that cannot be recorded breaks the lane, as a journal write does, and
@@ -100,7 +101,6 @@ import {
   type HookJournalCursor,
   type HookJournalWrite,
   type HookSkipReason,
-  type HookTrustStore,
 } from "@orrery/store";
 import { checkLifecycleEvent, type RawLifecycleEvent } from "../lifecycle/event.js";
 import { logKey, type LifecycleCursor, type LifecycleDelivery, type LifecycleLog } from "../lifecycle/cursor.js";
@@ -113,6 +113,7 @@ import {
   hookHttpRetryable,
   type HookHttpEffects,
   type HookHttpSettings,
+  type HookTrustReader,
 } from "./http.js";
 import { hookLaunch } from "./launch.js";
 import { hookMatches } from "./match.js";
@@ -163,7 +164,7 @@ export interface HookBacklogAttention {
 
 export interface HookDispatcherOptions {
   readonly journal: HookJournal;
-  readonly trust: Pick<HookTrustStore, "check">;
+  readonly trust: HookTrustReader;
   /** The event's hooks and context; `undefined` when they cannot be found. Asked at open and at every attempt. */
   readonly scope: (event: RawLifecycleEvent) => Promise<HookEventScope | undefined>;
   /**
@@ -682,6 +683,9 @@ export class HookDispatcher {
           secrets: this.options.secrets,
           signal: this.abort.signal,
           ...(http.tls !== undefined ? { tls: http.tls } : {}),
+          // Bound to the trust the launch saw, at the outbound boundary: after the intent, with no
+          // await before the request. A refusal there sends nothing and is `untrusted`, final.
+          confirmTrust: launch.confirmTrust,
           beforeSend: async () => {
             try {
               await http.effects.intent(effect, bytes);

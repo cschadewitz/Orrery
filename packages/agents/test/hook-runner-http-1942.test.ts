@@ -47,9 +47,11 @@ async function sink(answer: Answer, tls?: { key: string; cert: string }) {
   };
   const server = tls ? createTlsServer(tls, handler) : createServer(handler);
   servers.push(server);
+  const connections = { count: 0 };
+  server.on("connection", () => void connections.count++);
   await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
   const { port } = server.address() as AddressInfo;
-  return { received, url: `${tls ? "https" : "http"}://127.0.0.1:${port}/hook`, port };
+  return { received, connections, url: `${tls ? "https" : "http"}://127.0.0.1:${port}/hook`, port };
 }
 
 const json =
@@ -245,6 +247,58 @@ describe("runHookHttp (#1942)", () => {
     });
     expect(refused).toMatchObject({ failure: "intent-unrecorded", sent: "no" });
     expect(JSON.stringify(refused)).not.toContain(CANARY);
+    expect(s.received).toHaveLength(1);
+  });
+
+  it("binds the send to trust at the outbound boundary: refused after the intent, nothing is sent", async () => {
+    const s = await sink(json(200, { decision: "block" }));
+    const { value } = secrets();
+    let current = true;
+    const order: string[] = [];
+    const options = {
+      secrets: value,
+      // The revocation lands after the intent is recorded, before the send.
+      beforeSend: async () => {
+        order.push("intent");
+        current = false;
+      },
+      confirmTrust: () => {
+        order.push("confirm");
+        return current ? (true as const) : { untrusted: "untrusted" };
+      },
+    };
+    for (const event of ["daemon.started", "tool.pre", "run.admit"] as const) {
+      const result = await runHookHttp(
+        request(event, s.url, { headers: { "X-Token": { secret: "tok" } }, signingKey: { secret: "sign" } }),
+        options,
+      );
+      expect(result).toMatchObject({ outcome: "failed", failure: "untrusted", sent: "no" });
+      expect(result.httpStatus).toBeUndefined();
+      expect(JSON.stringify(result)).not.toContain(CANARY);
+    }
+    expect(order).toEqual(["intent", "confirm", "intent", "confirm", "intent", "confirm"]);
+    // A throw is a refusal too.
+    const thrown = await runHookHttp(request("tool.pre", s.url), {
+      confirmTrust: () => {
+        throw new Error(CANARY);
+      },
+    });
+    expect(thrown).toMatchObject({ failure: "untrusted", sent: "no", decision: "deny" });
+    expect(JSON.stringify(thrown)).not.toContain(CANARY);
+    expect(s.received).toEqual([]);
+    expect(s.connections.count).toBe(0);
+  });
+
+  it("a request already sent is not affected by a revocation after it left", async () => {
+    let current = true;
+    const s = await sink((req, res, body) => {
+      current = false;
+      json(200, { decision: "deny" })(req, res, body);
+    });
+    const confirm = vi.fn(() => (current ? (true as const) : { untrusted: "untrusted" }));
+    const result = await runHookHttp(request("tool.pre", s.url), { confirmTrust: confirm });
+    expect(result).toMatchObject({ outcome: "blocked", decision: "deny", sent: "answered", httpStatus: 200 });
+    expect(confirm).toHaveBeenCalledTimes(1);
     expect(s.received).toHaveLength(1);
   });
 

@@ -38,10 +38,16 @@
  * points now, and checks the pinned copy. Only then does it hand out the pinned copy's path,
  * which is the only file that runs: changing the original after the check changes nothing.
  *
+ * **The outbound boundary** (`currentSync`, #1942): a synchronous read of one reference's record,
+ * by the same reader rule, that an `http` send compares with the record its `check` saw as the
+ * last thing before the request is made, with no await in between. A revocation, or a re-trust
+ * to anything, between the check and the send ends that send.
+ *
  * Windows needs the privacy backend (the packaged first-run boundary) for the directories and
  * the pinned copies; without it the store is refused, never used unverified.
  */
 import { randomUUID } from "node:crypto";
+import { readFileSync } from "node:fs";
 import { mkdir, open, readFile } from "node:fs/promises";
 import { join } from "node:path";
 import { z } from "zod";
@@ -241,6 +247,15 @@ async function readIfPresent(path: string): Promise<string | undefined> {
   }
 }
 
+function readIfPresentSync(path: string): string | undefined {
+  try {
+    return readFileSync(path, "utf8");
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === "ENOENT") return undefined;
+    throw error;
+  }
+}
+
 function parseJson(text: string, what: string): unknown {
   try {
     return JSON.parse(text);
@@ -252,6 +267,32 @@ function parseJson(text: string, what: string): unknown {
 function apply(records: Map<string, HookTrustRecord>, entry: JournalEntry): void {
   if (entry.op === "trust") records.set(entry.record.ref, entry.record);
   else records.delete(entry.ref);
+}
+
+/** The state the journal's and checkpoint's text, read in that order, commit to. */
+function parseState(journal: string | undefined, checkpoint: string | undefined): TrustState {
+  let seq = 0;
+  const records = new Map<string, HookTrustRecord>();
+  if (checkpoint !== undefined) {
+    const parsed = CheckpointSchema.safeParse(parseJson(checkpoint, HOOK_TRUST_FILE));
+    if (!parsed.success) throw damaged(`${HOOK_TRUST_FILE} does not match its schema`);
+    seq = parsed.data.seq;
+    for (const record of parsed.data.records) {
+      if (records.has(record.ref)) throw damaged(`${HOOK_TRUST_FILE} names ${record.ref} twice`);
+      records.set(record.ref, record);
+    }
+  }
+  // Only complete lines: a crash may have torn the last one, which was never committed.
+  const lines = (journal ?? "").split("\n").slice(0, -1);
+  for (const line of lines) {
+    const parsed = JournalEntrySchema.safeParse(parseJson(line, HOOK_TRUST_JOURNAL));
+    if (!parsed.success) throw damaged(`a line of ${HOOK_TRUST_JOURNAL} does not match its schema`);
+    if (parsed.data.seq <= seq) continue;
+    if (parsed.data.seq !== seq + 1) throw damaged(`${HOOK_TRUST_JOURNAL} skips from ${seq} to ${parsed.data.seq}`);
+    apply(records, parsed.data);
+    seq = parsed.data.seq;
+  }
+  return { seq, records, journalUsed: (journal ?? "") !== "" };
 }
 
 export class HookTrustStore {
@@ -333,6 +374,18 @@ export class HookTrustStore {
       programDigest: record.programDigest,
       ...(record.interpreterPath !== undefined ? { interpreter: record.interpreterPath } : {}),
     };
+  }
+
+  /**
+   * `ref`'s trust record as committed now, read synchronously; `undefined` when it has none
+   * (never trusted, or revoked). Never writes. A damaged store throws, as `check` does. The seam
+   * an `http` send binds to at its outbound boundary (#1942): compared with the record its `check`
+   * saw, with no await between this read and the request.
+   */
+  currentSync(ref: string): HookTrustRecord | undefined {
+    const journal = readIfPresentSync(join(this.dir, HOOK_TRUST_JOURNAL));
+    const checkpoint = readIfPresentSync(join(this.dir, HOOK_TRUST_FILE));
+    return parseState(journal, checkpoint).records.get(ref);
   }
 
   /** `check` for each of `hooks`, in order. */
@@ -479,28 +532,7 @@ export class HookTrustStore {
   private async readState(): Promise<TrustState> {
     const journal = await readIfPresent(join(this.dir, HOOK_TRUST_JOURNAL));
     const checkpoint = await readIfPresent(join(this.dir, HOOK_TRUST_FILE));
-    let seq = 0;
-    const records = new Map<string, HookTrustRecord>();
-    if (checkpoint !== undefined) {
-      const parsed = CheckpointSchema.safeParse(parseJson(checkpoint, HOOK_TRUST_FILE));
-      if (!parsed.success) throw damaged(`${HOOK_TRUST_FILE} does not match its schema`);
-      seq = parsed.data.seq;
-      for (const record of parsed.data.records) {
-        if (records.has(record.ref)) throw damaged(`${HOOK_TRUST_FILE} names ${record.ref} twice`);
-        records.set(record.ref, record);
-      }
-    }
-    // Only complete lines: a crash may have torn the last one, which was never committed.
-    const lines = (journal ?? "").split("\n").slice(0, -1);
-    for (const line of lines) {
-      const parsed = JournalEntrySchema.safeParse(parseJson(line, HOOK_TRUST_JOURNAL));
-      if (!parsed.success) throw damaged(`a line of ${HOOK_TRUST_JOURNAL} does not match its schema`);
-      if (parsed.data.seq <= seq) continue;
-      if (parsed.data.seq !== seq + 1) throw damaged(`${HOOK_TRUST_JOURNAL} skips from ${seq} to ${parsed.data.seq}`);
-      apply(records, parsed.data);
-      seq = parsed.data.seq;
-    }
-    return { seq, records, journalUsed: (journal ?? "") !== "" };
+    return parseState(journal, checkpoint);
   }
 
   /** One change under the lock, committed by its journal line and then checkpointed. */

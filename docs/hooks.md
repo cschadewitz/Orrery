@@ -1057,7 +1057,14 @@ a problem report.
 **Trust.** An `http` hook's trust hash is the same `hookTrustHash` over its whole definition as
 written: the URL, each header's literal value or secret id (never a secret's value) and the
 signing key's secret id, so a change to any of them ends trust. There is no program to pin. Every
-send asks `HookTrustStore.check` afresh.
+send asks `HookTrustStore.check` afresh, and is then bound to that answer at the outbound boundary:
+the runner's `confirmTrust`, called synchronously as the last thing before the connection is opened
+(after the secrets are read and the intent is recorded, with no await in between), reads the hook's
+record again (`HookTrustStore.currentSync`) and sends nothing unless it is the very grant the check
+saw. A revocation, a re-trust (to any digest) or a missing record fails the attempt `untrusted`
+with nothing sent: a gate takes its failure decision, and an observe delivery's outbox outcome is
+`failed` (never `uncertain`) and its journal entry `failed: untrusted`, final, never redelivered. A
+request that had already left before a revocation is not affected.
 
 **Durable observe deliveries.** An observe delivery to an `http` hook goes through the effect
 outbox (`EffectOutbox`, #1852; `HookHttpEffects` over `<store>/hook-effects/<journalId>.jsonl`),
@@ -1081,7 +1088,7 @@ lane as a journal write does. After a restart `recover` reads the outbox for eac
 
 An `uncertain` attempt stays uncertain: a webhook cannot be read back, and the next attempt under
 the same id is its only reconciliation. Failures no later attempt changes (`refused`,
-`url-not-allowed`, `secret`, `redirect`, `decision-invalid`) are not retried. A dispatcher given no
+`url-not-allowed`, `untrusted`, `secret`, `redirect`, `decision-invalid`) are not retried. A dispatcher given no
 outbox records `http` deliveries `skipped: handler-unavailable` and sends nothing. `http` hooks take
 no process slot.
 

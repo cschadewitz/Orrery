@@ -130,6 +130,7 @@ export const HOOK_RUNNER_FAILURES = [
 export const HOOK_HTTP_RUNNER_FAILURES = [
   "url-not-allowed",
   "intent-unrecorded",
+  "untrusted",
   "connect",
   "tls",
   "connection-lost",

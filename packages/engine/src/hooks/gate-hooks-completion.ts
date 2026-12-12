@@ -58,7 +58,6 @@ import {
   type HookProcessSlots,
   type HookSecrets,
 } from "@orrery/agents";
-import type { HookTrustStore } from "@orrery/store";
 import type { LifecycleEventOf } from "../lifecycle/event.js";
 import {
   GATE_FAILURE_CODES,
@@ -72,7 +71,7 @@ import {
 } from "../lifecycle/gates.js";
 import type { HookCommandRunner } from "./dispatcher.js";
 import { buildHookEnvelope, type HookEnvelopeContext, type HookEnvelopeDaemon } from "./envelope.js";
-import { askHookHttp, type HookHttpSettings } from "./http.js";
+import { askHookHttp, type HookHttpSettings, type HookTrustReader } from "./http.js";
 import { hookLaunch } from "./launch.js";
 import { hookMatches } from "./match.js";
 
@@ -105,7 +104,7 @@ export interface HookCompletionGateFailure {
 }
 
 export interface HookCompletionGatesOptions {
-  readonly trust: Pick<HookTrustStore, "check">;
+  readonly trust: HookTrustReader;
   /** The event's hooks and context; `undefined` (or a throw) when they cannot be found. */
   readonly scope: (event: LifecycleEventOf<HookCompletionGate>) => Promise<HookCompletionGateScope | undefined>;
   /** Whether any hook could apply at `name`: a decision point with none builds no event. Default: yes. */

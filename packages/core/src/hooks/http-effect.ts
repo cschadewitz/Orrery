@@ -20,6 +20,8 @@ export const HOOK_HTTP_EFFECT_KIND = "hook.http" as const;
  *   connection's peer was not a loopback address.
  * - `secret`: a secret it names in a header or as its signing key could not be delivered.
  * - `intent-unrecorded`: the durable intent could not be written, so nothing was sent.
+ * - `untrusted`: the hook's trust record, read again as the last thing before the request, is not
+ *   the one its trust check saw (revoked, re-trusted, or gone), so nothing was sent.
  * - `connect`: no connection was made; nothing was sent.
  * - `tls`: the TLS handshake failed (an untrusted or mismatched certificate included); nothing was
  *   sent. Never retried over plain http.
@@ -36,6 +38,7 @@ export const HOOK_HTTP_FAILURES = [
   "url-not-allowed",
   "secret",
   "intent-unrecorded",
+  "untrusted",
   "connect",
   "tls",
   "timeout",
