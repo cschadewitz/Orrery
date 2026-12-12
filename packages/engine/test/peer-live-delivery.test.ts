@@ -536,4 +536,128 @@ describe("live delivery: an operator's guidance (#1854)", () => {
     await end();
     expect(live.steers()).toBe(1);
   });
+
+  it("counts steered, session-held and queued guidance against one per-visit budget; the next is refused", async () => {
+    const audits: LiveAuditEntry[] = [];
+    const live = createLiveDelivery(
+      { stepRunId: "s", nodeId: "n", steer: true },
+      { limits: { steersPerStep: 3, steersPerMinute: 10 }, audit: (e) => audits.push(e) },
+    );
+    const answers: SteerResult[] = [
+      { outcome: "steered" },
+      { outcome: "next-prompt", reason: "the turn is wrapping up" },
+      { outcome: "not-steered", reason: "between tool calls" },
+    ];
+    const { session, steer } = steering(() => answers.shift() ?? { outcome: "steered" });
+    const end = live.turn(session, "turn-1");
+    await expect(live.deliver(operator("one"))).resolves.toMatchObject({ outcome: "steered" });
+    await expect(live.deliver(operator("two"))).resolves.toMatchObject({ outcome: "queued-for-checkpoint" });
+    await expect(live.deliver(operator("three"))).resolves.toMatchObject({ outcome: "queued-for-checkpoint" });
+    // Three admitted (one steered, one the session holds, one queued here): the fourth goes nowhere.
+    await expect(live.deliver(operator("four"))).resolves.toMatchObject({
+      outcome: "refused",
+      code: "PEER_LIMIT",
+      reason: expect.stringContaining("steersPerStep"),
+    });
+    await end();
+    expect(steer).toHaveBeenCalledTimes(3);
+    expect(live.takeQueued()).toEqual(["A person sent you this guidance while you work: three"]);
+    // Held guidance is admitted, not a steer; taking it into a prompt does not give its share back.
+    expect(live.steers()).toBe(1);
+    const next = live.turn(steering(() => ({ outcome: "steered" })).session, "turn-2");
+    await expect(live.deliver(operator("five"))).resolves.toMatchObject({ outcome: "refused", code: "PEER_LIMIT" });
+    await next();
+    expect(audits.map((a) => a.outcome)).toEqual([
+      "steered",
+      "queued-for-checkpoint",
+      "queued-for-checkpoint",
+      "refused",
+      "refused",
+    ]);
+  });
+
+  it("bounds a route with no native steer: queued guidance stops at steersPerStep", async () => {
+    const live = createLiveDelivery(
+      { stepRunId: "s", nodeId: "n", steer: true },
+      { limits: { steersPerStep: 2, steersPerMinute: 10 } },
+    );
+    live.turn({}, "turn-1");
+    await expect(live.deliver(operator("a"))).resolves.toMatchObject({ outcome: "queued-for-checkpoint" });
+    await expect(live.deliver(operator("b"))).resolves.toMatchObject({ outcome: "queued-for-checkpoint" });
+    await expect(live.deliver(operator("c"))).resolves.toMatchObject({
+      outcome: "refused",
+      code: "PEER_LIMIT",
+      reason: expect.stringContaining("steersPerStep"),
+    });
+    expect(live.takeQueued()).toHaveLength(2);
+    await expect(live.deliver(operator("d"))).resolves.toMatchObject({ outcome: "refused", code: "PEER_LIMIT" });
+    expect(live.takeQueued()).toEqual([]);
+  });
+
+  it("bounds queued and native guidance together per minute, on the step's clock", async () => {
+    let clock = 5_000_000;
+    const live = createLiveDelivery(
+      { stepRunId: "s", nodeId: "n", steer: true },
+      { limits: { steersPerStep: 10, steersPerMinute: 2 }, now: () => clock },
+    );
+    // Queued before any turn runs, then steered into one: two in the minute.
+    await expect(live.deliver(operator("queued"))).resolves.toMatchObject({ outcome: "queued-for-checkpoint" });
+    const end = live.turn(steering(() => ({ outcome: "steered" })).session, "turn-1");
+    clock += 30_000;
+    await expect(live.deliver(operator("steered"))).resolves.toMatchObject({ outcome: "steered" });
+    await expect(live.deliver(operator("over"))).resolves.toMatchObject({
+      outcome: "refused",
+      reason: expect.stringContaining("steersPerMinute"),
+    });
+    // The queued one's share leaves the minute; the steered one's is still in it.
+    clock += 30_001;
+    await expect(live.deliver(operator("again"))).resolves.toMatchObject({ outcome: "steered" });
+    await expect(live.deliver(operator("over again"))).resolves.toMatchObject({ outcome: "refused" });
+    await end();
+    expect(live.takeQueued()).toEqual(["A person sent you this guidance while you work: queued"]);
+  });
+
+  it("gives the share back for guidance that surely went nowhere", async () => {
+    const live = createLiveDelivery(
+      { stepRunId: "s", nodeId: "n", steer: true },
+      { limits: { steersPerStep: 1, steersPerMinute: 10 } },
+    );
+    const answers: Array<() => SteerResult> = [
+      () => {
+        throw new OrreryError("RUN_STATE", "closed", { promptSent: false });
+      },
+      () => {
+        throw new OrreryError("AGENT_PROTOCOL", "no answer", { promptSent: false });
+      },
+      () => ({ outcome: "not-steered" }),
+    ];
+    const { session } = steering(() => answers.shift()!());
+    const end = live.turn(session, "turn-1");
+    await expect(live.deliver(operator("   "))).resolves.toMatchObject({ outcome: "refused", code: "NOT_SUPPORTED" });
+    await expect(live.deliver(operator("closed"))).resolves.toMatchObject({ outcome: "refused", code: "RUN_STATE" });
+    await expect(live.deliver(operator("lost"))).rejects.toMatchObject({ code: "AGENT_PROTOCOL" });
+    // None of those were admitted: the one share is still free, and this one takes it.
+    await expect(live.deliver(operator("held"))).resolves.toMatchObject({ outcome: "queued-for-checkpoint" });
+    await expect(live.deliver(operator("over"))).resolves.toMatchObject({ outcome: "refused", code: "PEER_LIMIT" });
+    await end();
+  });
+
+  it("shares the budget with peer steer requests: held guidance leaves a peer steer for the checkpoint", async () => {
+    const t = await setup({ steersPerStep: 1, steersPerMinute: 10 });
+    // Held before the turn: it takes the visit's one share.
+    await expect(t.live.deliver(operator("wait for review"))).resolves.toMatchObject({
+      outcome: "queued-for-checkpoint",
+    });
+    const { session, steer } = steering(() => ({ outcome: "steered" }));
+    const end = t.live.turn(session, "turn-1");
+    await t.send("urgent");
+    await settled();
+    await end();
+    // The peer's steer request was never claimed: it waits, pending, for the checkpoint.
+    expect(steer).not.toHaveBeenCalled();
+    expect((await t.deliveries()).map((d) => d.state)).toEqual(["pending"]);
+    expect(t.audits.filter((a) => a.source === "peer").map((a) => [a.outcome, a.reason])).toEqual([
+      ["queued-for-checkpoint", expect.stringContaining("steersPerStep")],
+    ]);
+  });
 });

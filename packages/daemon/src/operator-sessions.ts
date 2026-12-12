@@ -141,6 +141,12 @@ export function createOperatorSessionMethods(ctx: MethodContext): MethodTable {
           bindPrincipal({ ...call, liveControlRoute: route }, binding.principal, binding.meta),
         ),
       );
+      // #1888: the step's live delivery refused the words, so nothing was sent or held. An answer,
+      // like any other undeliverable message, never an error.
+      if (applied.delivery?.outcome === "not-deliverable") {
+        await composition.current(invocation, "operator.controlSession");
+        return notDelivered(applied.delivery, session.sessionId);
+      }
       // The control has been dispatched. A grant changed while it ran withholds its result, but
       // must not read as a refusal: the steer or setting may already have reached the session.
       try {

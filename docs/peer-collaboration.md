@@ -135,7 +135,10 @@ is delivered at the next checkpoint.
 
 An operator can steer such a step too: `peers.steer` (`{ runId, stepRunId, text }`, protocol
 2.103) needs `runs.control` on the run, is audited as a mutation (never with its text), and goes
-through the same live delivery as a peer's steer, with the same per-step and per-minute bounds. It
+through the same live delivery as a peer's steer, with the same per-step and per-minute bounds.
+Guidance held for the step's next prompt (`queued-for-checkpoint`) counts against those bounds just
+as guidance steered into the turn does, and shares them with the step's peer steers; only guidance
+that went nowhere gives its share back. Over the bounds an operator's guidance is refused. It
 answers `steered`, `queued-for-checkpoint` or a refusal; a step this daemon is not driving is
 `RUN_STATE`.
 
