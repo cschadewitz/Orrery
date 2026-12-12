@@ -805,6 +805,27 @@ export interface OrreryBridge {
       params: Omit<RemotesEnrollParams, "hostKeys" | "expect"> & { expect: string },
     ) => Promise<BridgeResult<RemotesEnrollResult & { advertised: { machine: string; fingerprints: string[] } }>>;
   };
+  /**
+   * The daemon dashboard's owner methods (#2017, #2018; incubating flag `daemon-dashboard`):
+   * present in an app that knows them, and offered by Settings › Dashboard only while
+   * `hello.methods` lists each. The daemon decides who may: `status`, `sessions` and `pending`
+   * need `config.read`, `revoke` and `deny` `config.write`, and `approve` `permissions.grant` and
+   * `config.write`. No answer carries a token.
+   */
+  dashboard?: {
+    status: () => Promise<BridgeResult<import("@orrery/protocol").DashboardStatusResult>>;
+    sessions: () => Promise<BridgeResult<import("@orrery/protocol").DashboardSessionsListResult>>;
+    revokeSession: (
+      params: import("@orrery/protocol").DashboardSessionsRevokeParams,
+    ) => Promise<BridgeResult<import("@orrery/protocol").DashboardSessionsRevokeResult>>;
+    pending: () => Promise<BridgeResult<import("@orrery/protocol").DashboardSignInPendingResult>>;
+    approve: (
+      params: import("@orrery/protocol").DashboardSignInApproveParams,
+    ) => Promise<BridgeResult<import("@orrery/protocol").DashboardSignInApproveResult>>;
+    deny: (
+      params: import("@orrery/protocol").DashboardSignInDenyParams,
+    ) => Promise<BridgeResult<import("@orrery/protocol").DashboardSignInDenyResult>>;
+  };
   /** Optional until the integration owner registers the typed template IPC dispatcher. */
   templates?: TemplateBridge;
   scopedPermissions?: ScopedPermissionBridge;

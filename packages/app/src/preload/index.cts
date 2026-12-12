@@ -548,6 +548,16 @@ const bridge: OrreryBridge = {
         }
       : {}),
   },
+  // The daemon dashboard's owner methods (#2017, #2018): offered by the renderer only while
+  // `hello.methods` lists each; the daemon decides who may.
+  dashboard: {
+    status: () => call("orrery:dashboard.status", {}),
+    sessions: () => call("orrery:dashboard.sessions.list", {}),
+    revokeSession: (params) => call("orrery:dashboard.sessions.revoke", params),
+    pending: () => call("orrery:dashboard.signin.pending", {}),
+    approve: (params) => call("orrery:dashboard.signin.approve", params),
+    deny: (params) => call("orrery:dashboard.signin.deny", params),
+  },
   notifications: {
     // The one channel the main process pushes on rather than answers on. Each renderer
     // listener gets its own `ipcRenderer` listener so that unsubscribing one cannot silence
