@@ -23,7 +23,7 @@ import {
   type DeviceView,
 } from "@orrery/protocol";
 import type { z } from "zod";
-import { hello, startDaemon, type DaemonHandle } from "@orrery/daemon";
+import { CredentialStore, OwnershipStore, hello, startDaemon, type DaemonHandle } from "@orrery/daemon";
 import { DaemonClient, DaemonClientError } from "../src/client/daemon-client.js";
 
 const AS_OF = "2026-12-10T10:00:00.000Z";
@@ -179,11 +179,27 @@ describe("#472 the devices methods on DaemonClient", () => {
 describe("#472 the devices methods against a daemon whose credential lacks devices.manage", () => {
   let d: DaemonHandle;
   let reached = 0;
+  let token = "";
   beforeAll(async () => {
+    // A real token credential without `devices.manage`. Not the loopback mode: its principal is
+    // the owner preset, which carries `devices.manage` whenever `mobile-companion` is on.
+    const credentials = new CredentialStore();
+    token = (await credentials.issue({ principal: "operator", preset: "operator" })).token;
     d = await startDaemon({
       orreryVersion: "0.1.0-test",
       capabilities: ["runs.read"],
-      auth: { mode: "loopback-unauthenticated" },
+      auth: {
+        mode: "token",
+        credentials,
+        ownership: new OwnershipStore(),
+        resolver: {
+          run: async () => undefined,
+          inputRun: async () => undefined,
+          artifactRun: async () => undefined,
+          claimRun: async () => undefined,
+          workflowExists: () => false,
+        },
+      },
       methods: {
         [HELLO_METHOD]: hello,
         [DEVICES_LIST_METHOD]: {
@@ -199,7 +215,10 @@ describe("#472 the devices methods against a daemon whose credential lacks devic
   });
 
   it("surfaces the refusal as a DaemonClientError with AUTH_FORBIDDEN, before any handler runs", async () => {
-    const client = new DaemonClient(d.url);
+    const client = new DaemonClient(d.url, fetch, {
+      requireAuthentication: true,
+      auth: { read: () => token, refresh: () => false },
+    });
     for (const call of [
       () => client.devicesList(),
       () => client.devicesPairBegin({ label: "Work phone", endpoint: "https://box.tail1234.ts.net" }),
