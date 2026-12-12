@@ -141,6 +141,8 @@ const NEVER_DISPLAYED: Readonly<Record<string, string>> = {
   turn: "A coordinator turn is shown as the messages and tool rows it wrote, never by its id.",
   call: "A coordinator tool call is shown as its tool row (the tool and what it touched), never by its id.",
   act: "No screen shows a coordinator action yet; the approval cards (#1886) decide how one is named.",
+  wch: "A coordinator watch is shown by the run it watches and its condition, never by its id (#1895).",
+  fire: "A watch fire is shown as the wake-up turn it started, never by its id (#1895).",
   mnd: "A coordinator mandate is shown by its summary, scope and remaining uses, never by its id (#1894).",
 };
 
