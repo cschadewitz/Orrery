@@ -51,6 +51,11 @@ import {
   type CoordinatorChangedParams,
   type CoordinatorUpdateParams,
 } from "./coordinator.js";
+import {
+  COORDINATOR_RELAY_CALL,
+  CoordinatorRelayCallParamsSchema,
+  type CoordinatorRelayCallParams,
+} from "./coordinator-relay.js";
 import { ConfigDocumentSchema } from "./config.js";
 import {
   DASHBOARD_INVALIDATED,
@@ -104,6 +109,7 @@ export const NOTIFICATION_METHODS = [
   "triggers.changed",
   "dashboard.invalidated",
   "dashboard.signin.changed",
+  "coordinator.relay.call",
 ] as const;
 export const NotificationMethodSchema = z.enum(NOTIFICATION_METHODS);
 export type NotificationMethod = z.infer<typeof NotificationMethodSchema>;
@@ -467,6 +473,11 @@ export type TriggersChangedParams = z.infer<typeof TriggersChangedParamsSchema>;
  * session on the dashboard's event stream, and it carries no `subscriptionId`: dashboard.ts has
  * its params and its rules. Naming it in `subscribe.methods` is accepted and sends nothing.
  *
+ * `coordinator.relay.call` (#1903, protocol 2.90; incubating flag `coordinator`) is likewise never a
+ * subscription's: the coordinator's daemon sends it only on the connection that offered an app relay
+ * (`coordinator.relay.offer`), and no store-wide or run subscription ever carries it (the guard
+ * withholds it). coordinator-relay.ts has its params and its rules.
+ *
  * `dashboard.signin.changed` (#2018, protocol 2.106; incubating flag `daemon-dashboard`) is an
  * ordinary store-wide push: the waiting approve-in-app sign-ins changed, so re-read
  * `dashboard.signin.pending`. Only to a subscriber holding `config.read`, only by a daemon that
@@ -493,6 +504,7 @@ export const NOTIFICATION_PARAMS = {
   [TRIGGERS_CHANGED]: TriggersChangedParamsSchema,
   [DASHBOARD_INVALIDATED]: DashboardInvalidatedParamsSchema,
   [DASHBOARD_SIGNIN_CHANGED]: DashboardSignInChangedParamsSchema,
+  [COORDINATOR_RELAY_CALL]: CoordinatorRelayCallParamsSchema,
 } as const satisfies Record<NotificationMethod, z.ZodType>;
 
 /** Method name to params type, for a client that switches on the method. */
@@ -515,6 +527,7 @@ export interface NotificationParamsByMethod {
   "triggers.changed": TriggersChangedParams;
   "dashboard.invalidated": DashboardInvalidatedParams;
   "dashboard.signin.changed": DashboardSignInChangedParams;
+  "coordinator.relay.call": CoordinatorRelayCallParams;
 }
 
 /** A parsed notification: a discriminated union, so `switch (n.method)` narrows `n.params`. */

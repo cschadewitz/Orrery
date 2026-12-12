@@ -465,11 +465,14 @@ export interface CoordinatorGatewayOptions {
 
 /** What routing (#1899) needs of the linked daemons (`LinkedDaemons`). */
 export interface CoordinatorLinkedRoutes {
-  /** The ids `coordinator.linkedDaemons` names now. */
-  ids: () => readonly string[];
   /**
-   * The principal who enrolled the link to `id`, as its record names them now; undefined when none is
-   * recorded (`LinkedDaemons.enrolledBy`). Synchronous; sends nothing.
+   * The ids `coordinator.linkedDaemons` names now, then the app relays (#1903) `owner` offered: another
+   * person's relay is never named to them.
+   */
+  ids: (owner: string | undefined) => readonly string[];
+  /**
+   * The principal who enrolled the link to `id`, as its record names them now (for an app relay, who
+   * offered it); undefined when none is recorded (`LinkedDaemons.enrolledBy`). Synchronous; sends nothing.
    */
   enrolledBy: (id: string) => string | undefined;
   /**
@@ -1165,7 +1168,8 @@ export class CoordinatorGateway {
     const tool = CoordinatorGateway.routable(name);
     if (!tool)
       return refuse("denied", "NOT_SUPPORTED", `the coordinator offers no tool ${JSON.stringify(name).slice(0, 140)}`);
-    if (!REF.test(daemon) || !linked.ids().includes(daemon))
+    const caller = scope?.owner !== undefined && scope.owner === actor.principalId ? scope.owner : undefined;
+    if (!REF.test(daemon) || !linked.ids(caller).includes(daemon))
       return refuse(
         "denied",
         "NOT_SUPPORTED",
@@ -1392,7 +1396,7 @@ export class CoordinatorGateway {
       };
     };
     const linked = await Promise.all(
-      this.options.linked!.ids().map(async (daemon) => {
+      this.options.linked!.ids(scope?.owner === actor.principalId ? scope.owner : undefined).map(async (daemon) => {
         // Another person's link, or one with no verified owner: refused, never offered for approval,
         // and nothing is sent to it (ADR 0014).
         const owner = scope?.owner !== undefined && scope.owner === actor.principalId ? scope.owner : undefined;
@@ -1451,7 +1455,7 @@ export class CoordinatorGateway {
     );
     if (typeof daemon !== "string" || !target.success)
       return refused("NOT_EXECUTABLE", "the approval names no linked daemon and store; nothing was approved");
-    if (!this.options.linked!.ids().includes(daemon))
+    if (!this.options.linked!.ids(approver.principalId).includes(daemon))
       return refused("NOT_SUPPORTED", `${daemon} is no longer a linked daemon`);
     // The approver owns the thread (the service checks); the link must be theirs too (ADR 0014).
     const notOwned = this.linkRefusal(daemon, approver.principalId);
@@ -1507,7 +1511,7 @@ export class CoordinatorGateway {
       return refused("NOT_EXECUTABLE", "this call is not made on a linked daemon");
     if (!this.mayRoute(approver, tool))
       return refused("AUTH_FORBIDDEN", "the approver may no longer make this call, or it is no longer offered");
-    if (!this.options.linked.ids().includes(daemon))
+    if (!this.options.linked.ids(approver.principalId).includes(daemon))
       return refused("NOT_SUPPORTED", `${daemon} is no longer a linked daemon`);
     // The approver owns the thread (the service checks); the link must be theirs too (ADR 0014).
     const notOwned = this.linkRefusal(daemon, approver.principalId);

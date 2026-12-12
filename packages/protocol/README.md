@@ -53,6 +53,7 @@ current handshake version. See [release history](../../CHANGELOG.md).
 | 2.87 | the coordinator's run tools and admit field, behind the `coordinator` flag: `start_workflow`, `submit_request`, `cancel_run`, `continue_run`, the reconcile tools and the coordinator-only `resume_run` (over `runs.resume`) as approved actions; an optional `coordinator: { workspaceId, threadId, actionId }` on `runs.admit`, listed as `coordinator` in `hello.admitFields`; recorded on `run.created` and `RunSummaryView.coordinator` with the daemon's `attribution` (`verified` for its own coordinator's approved action, from `via`, or `caller-reported` for a `runs.admit` caller's statement). The public `operator.admitRun` and `operator.submitRequest` commands (and the MCP tools over them) do not take it (#1893) |
 | 2.88 | mandates, behind the `coordinator` flag: `coordinator.mandates.list` and `coordinator.mandates.revoke` under `coordinator.use`; the coordinator-only `request_mandate` tool (always a card, `kind: "mandate"` on its action, approvable `narrow`ed, refusal reason `not-narrower`); the optional `mandates` on a thread summary, `mandateId` on a tool call's answer and `mandate` on `via` (verified actor, run views, audit). A covered call is decided by the mandate and made at once as its approver, rechecked at execution against the approver's current credential and the mandate's state; uncovered, expired, used-up, revoked or excluded calls are ordinary cards. Never publishing, answers, revisions, continuations, drafts or a linked daemon (#1894) |
 | 2.89 | linked daemons, behind the `coordinator` flag: `coordinator.daemons.list` under `coordinator.use` (this daemon and each `coordinator.linkedDaemons` remote enrolled for the coordinator, with link, reachability, last heard, protocol, credential expiry and the tools each offers, reached over the pinned route with the remote's own coordinator credential), and `coordinator` as an enrollment purpose: `purpose: "coordinator"` on `remotes.enroll` (issued by the remote from the `coordinator` preset, read-only, 90-day expiry, never pasted) and `purposes.coordinator` on `remotes.list` rows, both from 2.95's purposes. The outside MCP `list_daemons` is unchanged (#1898); from the coordinator's block, landing after the dashboard block (2.92–2.99): a client finds it by `hello.methods` and a row's `purposes`, never by the minor |
+| 2.90 | the app relay to the bundled daemon, behind the `coordinator` flag: `coordinator.relay.offer` and `coordinator.relay.result` under `coordinator.use`, socket-only, and the `coordinator.relay.call` notification, sent only on the offering connection. The app's connection becomes a linked daemon (`link: "relay"`) usable only by the offering person's coordinator threads while it lasts; it carries only `COORDINATOR_RELAY_METHODS` with a `coordinator` preset credential the bundled daemon issued, checked through the relay on every session. No listener is added (#1903); from the coordinator's block, landing after 2.106: a client finds it by `hello.methods`, never by the minor |
 | 2.92 | the daemon dashboard's read contract, behind the `daemon-dashboard` flag: the packet envelope and section states (`dashboard.ts`), `dashboard.session` and `dashboard.overview` (#2004). The first of the dashboard block, 2.92–2.99 (#2002): numbered 2.150–2.158 on its feature branch and renumbered when it landed (#2020), above the coordinator's block 2.83–2.90 (2.89 and 2.90 still reserved then) and its watches minor 2.91 |
 | 2.93 | the dashboard's row reads, behind the same flag: `dashboard.runs`, `dashboard.run`, `dashboard.attention` and `dashboard.agents`, the `RATE_LIMITED` refusal, and packet schema minor 1 (#2005) |
 | 2.94 | the dashboard's invalidations, behind the same flag: `dashboard.watch` on the socket, the `dashboard.invalidated` notification and the `WATCH_LIMITED` refusal (#2007) |
@@ -65,7 +66,7 @@ current handshake version. See [release history](../../CHANGELOG.md).
 | 2.106 | the `dashboard.signin.changed` notification, behind the same flag: the waiting approve-in-app sign-ins changed, so re-read `dashboard.signin.pending`. Store-wide subscriptions, `config.read`, only where `pending` is answered; no code, listener or address. Numbered after 2.100–2.105, which were reserved for peer collaboration and landed after it (#2018) |
 
 **A minor is not always an order.** 2.83 was numbered while 2.78–2.82 were held for another
-workstream, so a daemon at 2.83 does not by that alone have what those minors add (2.78–2.81 landed after it; ask `hello.admitFields` or `hello.methods`). Likewise the dashboard block (2.92–2.99) landed while 2.89–2.91 were still held for the coordinator, so a daemon at 2.92 or above does not by that alone have them (2.89 landed after it; ask `hello.methods`), and 2.106 was numbered while 2.100–2.105 were held for peer collaboration. The 2.30–2.41 block was numbered on a branch held apart
+workstream, so a daemon at 2.83 does not by that alone have what those minors add (2.78–2.81 landed after it; ask `hello.admitFields` or `hello.methods`). Likewise the dashboard block (2.92–2.99) landed while 2.89–2.91 were still held for the coordinator, so a daemon at 2.92 or above does not by that alone have them (2.89 and 2.90 landed after it; ask `hello.methods`), and 2.106 was numbered while 2.100–2.105 were held for peer collaboration. The 2.30–2.41 block was numbered on a branch held apart
 from main, which went on to 2.74 without it. A daemon at 2.42–2.74 is main from before the
 landing and has none of that block; a client that gates a block feature on the version asks
 for 2.75.
@@ -1261,7 +1262,7 @@ daemons this daemon's coordinator can reach, and is what the coordinator's own `
 returns: `here` from the caller's narrowed discovery, then each id in `coordinator.linkedDaemons`, a
 `remotes[]` entry enrolled with `purpose: "coordinator"` (`orrery remote enroll <id> --coordinator`,
 or `remotes.enroll` from Settings). Each row has `id`, `name` (this daemon's name for it), `link`
-(`here`, `dial`; `relay` is reserved for the app relay), `reachable`, `lastHeardAt`, `checkedAt`,
+(`here`, `dial`, or `relay` for the app relay, 2.90 below), `reachable`, `lastHeardAt`, `checkedAt`,
 `target`, `protocol`, `orreryVersion`, `credentialExpiresAt` (set at issue), `tools` (the
 coordinator's read tools that daemon offers now, from its own `hello.methods` and discovery, so a
 daemon one release behind offers fewer) and, when it is not reachable, `problem: { reason, message }`.
@@ -1276,6 +1277,24 @@ workspace stays refused, undialled, until it is enrolled again. What a linked da
 only ids, the protocol, a version-shaped `orreryVersion` and this daemon's own tool names reach the row.
 `remotes.list` rows carry `coordinator`, the coordinator enrollment's own view (with `expiresAt`),
 only with the flag on. The outside MCP `list_daemons` tool still lists this daemon alone.
+
+**The app relay (2.90, #1903).** A coordinator on another daemon reaches the desktop app's bundled
+daemon (loopback only, gone when the app quits) through the open app. On its socket to the
+coordinator's daemon the app calls `coordinator.relay.offer { target, name }` (`coordinator.use`;
+`{ withdraw: true }` takes it back), answered `{ relay: { daemon, principalId } }`: the relay's
+linked-daemon id (`app-` and twelve hex digits of the bundled workspace id) and the principal the
+bundled daemon must have issued the relay's `coordinator` preset credential to. The daemon then sends
+`coordinator.relay.call { relay, call, method, params }` on that connection only, and the app answers
+each with `coordinator.relay.result { relay, call, outcome, result | error }` (`{ accepted }`). Only
+`COORDINATOR_RELAY_METHODS` are ever carried: `hello`, `operator.discover` and the read methods behind
+the coordinator's read tools. The relay is a `link: "relay"` row of `coordinator.daemons.list`, shown
+and usable only for the person who offered it, and routed exactly like a dialled link: before each
+call the relay, its offering credential (still good, still holding `coordinator.use`) and the thread
+owner are checked again, and every session asks `hello` and discovery through it, which must name the
+offered store, `coordinator-<this workspace id>` and exactly the `coordinator` preset's reads. A call
+with no answer in time, or a relay whose connection closes, is lost and said so; the bundled daemon is
+then unreachable, never empty. Both methods are refused over `/rpc`. Off unless the person turns the
+relay on in the app for that remote.
 
 ### `triggers.changed` — a feedback trigger moved
 

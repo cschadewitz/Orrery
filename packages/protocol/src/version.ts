@@ -619,6 +619,24 @@ export type ProtocolVersion = z.infer<typeof ProtocolVersionSchema>;
  * coordinator's mandates (#1894).
  */
 /**
+ * 2.90 (#1903, the coordinator workstream #1875; the app relay, landing after 2.106 like 2.89, so
+ * below main's version) adds the app relay to the bundled daemon, behind the incubating
+ * `coordinator` flag (coordinator-relay.ts): `coordinator.relay.offer` and `coordinator.relay.result`,
+ * both under `coordinator.use` and both the socket's own (refused `NOT_SUPPORTED` over `/rpc`, like
+ * `subscribe`), and the `coordinator.relay.call` notification, which joins `NOTIFICATION_METHODS` but
+ * is sent only on the connection that offered the relay, never on a subscription. An offer makes the
+ * app's connection a linked daemon (`link: "relay"`, id `app-<twelve hex digits of the bundled
+ * workspace id>`) usable only by the offering person's coordinator threads, for as long as the
+ * connection lasts or until it is withdrawn; it carries only `COORDINATOR_RELAY_METHODS` (the
+ * handshake and the read methods behind the coordinator's read tools), and each relayed session must
+ * find, through it, the offered store and exactly the `coordinator` preset's reads for
+ * `coordinator-<this workspace id>`, so the app carries only such a credential. No listener is added.
+ * A daemon without it (2.89 and before, any 2.92-2.106 from before it landed, or the flag off) lists
+ * none of the methods; a client finds them in `hello.methods`, never by the minor, and an earlier
+ * client's `parseNotification` drops the notification as a method it does not know. 2.89 is linked
+ * daemons (#1898).
+ */
+/**
  * 2.92 to 2.99 are the daemon dashboard's block (#2002), behind the incubating `daemon-dashboard`
  * flag. It was numbered 2.150 to 2.158 on the held `feature/daemon-dashboard` branch and
  * renumbered when the branch landed on main (#2020): above the coordinator's block 2.83-2.90
@@ -629,7 +647,7 @@ export type ProtocolVersion = z.infer<typeof ProtocolVersionSchema>;
  * numbers, and the minor it held for a later write mode (2.157) was never used, so none is kept.
  * With the flag off, a 2.99 daemon sends and answers what a 2.88 daemon does, but for the version
  * it states. As with 2.78-2.82 below 2.83, the coordinator's 2.89, 2.90 and 2.91 may land after this
- * block (2.89 above; 2.90 and 2.91 still reserved), so a daemon at 2.92 or above does not by that
+ * block (2.89 and 2.90 above; 2.91 still reserved), so a daemon at 2.92 or above does not by that
  * alone have them: a client asks `hello.methods`.
  *
  * 2.92 (#2004) adds the dashboard's read contract (dashboard.ts) and its first two methods,

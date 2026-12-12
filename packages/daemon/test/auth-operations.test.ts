@@ -85,6 +85,8 @@ function everyAnsweredMethod(): string[] {
     dashboardOwner: present,
     // The service answers `coordinator.daemons.list` (#1898); the stub does not.
     coordinator: { daemonsList: () => undefined } as never,
+    // The app relay's methods (#1903), the socket's own, listed beside the coordinator's linked daemons.
+    coordinatorRelays: present,
     triggers: present,
     intake: present,
     triggersControl: present,

@@ -29,6 +29,7 @@ export * from "./memory.js";
 export * from "./peers.js";
 export * from "./session-tools.js";
 export * from "./coordinator.js";
+export * from "./coordinator-relay.js";
 export * from "./triggers.js";
 export * from "./intake.js";
 export * from "./control.js";

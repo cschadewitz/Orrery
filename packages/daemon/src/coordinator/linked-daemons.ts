@@ -77,6 +77,7 @@ import {
   formatProtocolVersion,
   HelloResultSchema,
   helloOffer,
+  type HelloResult,
   LINKED_DAEMON_VERSION,
   OPERATOR_TOOLS,
   OperatorDiscoverySchema,
@@ -190,7 +191,7 @@ interface Probe {
 const UNLINKED = Symbol("unlinked");
 
 /** A refusal or failure, in this daemon's words. */
-class Refused extends Error {
+export class Refused extends Error {
   constructor(
     readonly reason: LinkedDaemonProblem,
     message: string,
@@ -202,6 +203,65 @@ class Refused extends Error {
 /** A remote's error code, only when it is code-shaped. */
 function codeOf(error: RemoteFault): string {
   return /^[A-Z_]{1,64}$/.test(error.code) ? error.code : "an error";
+}
+
+/**
+ * `hello`, then discovery, on one connection (`call`), each checked before anything more is asked: a
+ * protocol this daemon reaches, the expected workspace (else `otherWorkspace`, which throws), the
+ * expected principal, and exactly the `coordinator` preset's reads (`checkCoordinatorAuthority`).
+ * Throws `Refused` in this daemon's words. Shared by dialled links and the app relay (#1903).
+ */
+export async function coordinatorHandshake(
+  id: string,
+  call: (method: string, params: unknown) => Promise<unknown>,
+  expected: { workspaceId: string; principalId: string },
+  otherWorkspace: () => never,
+): Promise<{ hello: HelloResult; discovery: OperatorDiscovery }> {
+  const hello = HelloResultSchema.safeParse(
+    await call("hello", { client: "orrery-daemon/coordinator", ...helloOffer() }),
+  );
+  if (!hello.success)
+    throw new Refused("protocol", `The daemon on ${id} did not answer hello as an Orrery daemon does.`);
+  if (!daemonRelation(hello.data.protocol))
+    throw new Refused(
+      "protocol",
+      `The daemon on ${id} speaks protocol ${formatProtocolVersion(hello.data.protocol)}, which this daemon cannot reach.`,
+    );
+  if (hello.data.identity?.workspaceId !== expected.workspaceId) otherWorkspace();
+  const raw = await call("operator.discover", {});
+  const discovery = OperatorDiscoverySchema.safeParse(raw);
+  if (!discovery.success)
+    throw new Refused("protocol", `The daemon on ${id} did not answer discovery as an Orrery daemon does.`);
+  if (discovery.data.target.workspaceId !== expected.workspaceId) otherWorkspace();
+  if (discovery.data.principalId !== expected.principalId)
+    throw new Refused(
+      "authority-changed",
+      `The daemon on ${id} reads the coordinator credential as another principal. Nothing more was asked.`,
+    );
+  const problem = checkCoordinatorAuthority(hello.data, discovery.data, expected.principalId);
+  if (problem)
+    throw new Refused(
+      "authority-changed",
+      `The coordinator credential for ${id} is not exactly the coordinator preset there now: ${problem}. Nothing more was asked.`,
+    );
+  return { hello: hello.data, discovery: discovery.data };
+}
+
+/** What a failed exchange with a linked daemon means, in this daemon's words: a `Refused`, or `error` itself. */
+export function linkFailure(id: string, error: unknown): unknown {
+  if (error instanceof Refused) return error;
+  if (error instanceof RemoteFault)
+    return error.code.startsWith("AUTH_")
+      ? new Refused(
+          "refused",
+          `The daemon on ${id} refused the coordinator credential (${codeOf(error)}). Enroll it again for the coordinator.`,
+        )
+      : error.code === "PROTOCOL_METHOD" || error.code === "NOT_SUPPORTED"
+        ? new Refused("protocol", `The daemon on ${id} does not answer what the coordinator reads (${codeOf(error)}).`)
+        : new Refused("unreachable", `The daemon on ${id} answered ${codeOf(error)}.`);
+  if (error instanceof RemoteUnreachable)
+    return new Refused("unreachable", `The connection to ${id} was lost or timed out; nothing it said is used.`);
+  return error;
 }
 
 /**
@@ -659,35 +719,11 @@ export class LinkedDaemons {
           if (!(await bound())) throw superseded();
           return send(method, params, options);
         };
-        const hello = HelloResultSchema.safeParse(
-          await call("hello", { client: "orrery-daemon/coordinator", ...helloOffer() }),
+        const { hello, discovery } = await coordinatorHandshake(id, call, record, () =>
+          this.changedWorkspace(id, record),
         );
-        if (!hello.success)
-          throw new Refused("protocol", `The daemon on ${id} did not answer hello as an Orrery daemon does.`);
-        if (!daemonRelation(hello.data.protocol))
-          throw new Refused(
-            "protocol",
-            `The daemon on ${id} speaks protocol ${formatProtocolVersion(hello.data.protocol)}, which this daemon cannot reach.`,
-          );
-        if (hello.data.identity?.workspaceId !== record.workspaceId) this.changedWorkspace(id, record);
-        const raw = await call("operator.discover", {});
-        const discovery = OperatorDiscoverySchema.safeParse(raw);
-        if (!discovery.success)
-          throw new Refused("protocol", `The daemon on ${id} did not answer discovery as an Orrery daemon does.`);
-        if (discovery.data.target.workspaceId !== record.workspaceId) this.changedWorkspace(id, record);
-        if (discovery.data.principalId !== record.principalId)
-          throw new Refused(
-            "authority-changed",
-            `The daemon on ${id} reads the coordinator credential as another principal. Nothing more was asked.`,
-          );
-        const problem = checkCoordinatorAuthority(hello.data, discovery.data, record.principalId);
-        if (problem)
-          throw new Refused(
-            "authority-changed",
-            `The coordinator credential for ${id} is not exactly the coordinator preset there now: ${problem}. Nothing more was asked.`,
-          );
-        const version = discovery.data.orreryVersion;
-        const tools = linkedDaemonTools(hello.data, discovery.data);
+        const version = discovery.orreryVersion;
+        const tools = linkedDaemonTools(hello, discovery);
         if (use) {
           // A routed call's own calls, on this verified connection: the binding is asked again before
           // each one, and `onSend` is told just before a call is on the wire.
@@ -697,39 +733,21 @@ export class LinkedDaemons {
             return send(method, params);
           };
           try {
-            return await use(
-              { discovery: discovery.data, methods: [...(hello.data.methods ?? [])], tools },
-              sessionCall,
-            );
+            return await use({ discovery, methods: [...(hello.methods ?? [])], tools }, sessionCall);
           } catch (error) {
             throw error instanceof Refused ? error : new InSession(error);
           }
         }
         return {
-          target: discovery.data.target,
-          protocol: { major: hello.data.protocol.major, minor: hello.data.protocol.minor },
+          target: discovery.target,
+          protocol: { major: hello.protocol.major, minor: hello.protocol.minor },
           ...(LINKED_DAEMON_VERSION.test(version) ? { orreryVersion: version } : {}),
           tools,
         };
       });
     } catch (error) {
       if (error instanceof InSession) throw error.inner;
-      if (error instanceof Refused) throw error;
-      if (error instanceof RemoteFault)
-        throw error.code.startsWith("AUTH_")
-          ? new Refused(
-              "refused",
-              `The daemon on ${id} refused the coordinator credential (${codeOf(error)}). Enroll it again for the coordinator.`,
-            )
-          : error.code === "PROTOCOL_METHOD" || error.code === "NOT_SUPPORTED"
-            ? new Refused(
-                "protocol",
-                `The daemon on ${id} does not answer what the coordinator reads (${codeOf(error)}).`,
-              )
-            : new Refused("unreachable", `The daemon on ${id} answered ${codeOf(error)}.`);
-      if (error instanceof RemoteUnreachable)
-        throw new Refused("unreachable", `The connection to ${id} was lost or timed out; nothing it said is used.`);
-      throw error;
+      throw linkFailure(id, error);
     } finally {
       client.close();
       await tunnel.close().catch(() => undefined);

@@ -74,6 +74,7 @@ import {
   DASHBOARD_SIGNIN_LIMITS,
   isProtocolFault,
   LINK_PROOF_PATH,
+  LINKED_DAEMONS_MAX,
   parseMessage,
   protocolError,
   SESSION_RPC_PATH,
@@ -126,6 +127,7 @@ import {
   type CoordinatorToolTransport,
   LinkedDaemons,
   type LinkedDaemonsOptions,
+  CoordinatorRelays,
 } from "./coordinator/index.js";
 import type { CoordinatorJournal } from "@orrery/store";
 import type { JudgeKeyState } from "@orrery/protocol";
@@ -1049,6 +1051,15 @@ export async function startDaemon(opts: DaemonOptions): Promise<DaemonHandle> {
             })
           : undefined;
       const linked = svc.linkedDaemons ? new LinkedDaemons(svc.linkedDaemons) : undefined;
+      // The app relay (#1903, 2.90): beside the dialled links, on the same terms, reached through the
+      // connection that offered it. Never under a dialled link's id.
+      const relays =
+        linked && svc.linkedDaemons
+          ? new CoordinatorRelays({
+              workspaceId: svc.linkedDaemons.workspaceId,
+              reserved: () => linked.ids(),
+            })
+          : undefined;
       coordinatorService = new CoordinatorService({
         journal: svc.journal,
         config: svc.config,
@@ -1064,13 +1075,20 @@ export async function startDaemon(opts: DaemonOptions): Promise<DaemonHandle> {
           ...(linked
             ? {
                 // Each link as the asking principal may use it: only their own (#1899, ADR 0014).
-                linkedDaemons: (actor) => linked.list(actor.principalId),
+                linkedDaemons: async (actor) => {
+                  const rows = [
+                    ...(await linked.list(actor.principalId)),
+                    ...(relays ? await relays.list(actor.principalId) : []),
+                  ];
+                  return rows.slice(0, LINKED_DAEMONS_MAX);
+                },
                 // Routing (#1899): each routed call on a verified connection of its own, for the
-                // thread's owner, who must have enrolled the link.
+                // thread's owner, who must have enrolled the link (or offered the relay, #1903).
                 linked: {
-                  ids: () => linked.ids(),
-                  enrolledBy: (id) => linked.enrolledBy(id),
-                  session: (id, owner, use) => linked.session(id, owner, use),
+                  ids: (owner) => [...linked.ids(), ...(relays ? relays.ids(owner) : [])],
+                  enrolledBy: (id) => (relays?.has(id) ? relays.offeredBy(id) : linked.enrolledBy(id)),
+                  session: (id, owner, use) =>
+                    relays?.has(id) ? relays.session(id, owner, use) : linked.session(id, owner, use),
                 },
               }
             : {}),
@@ -1092,6 +1110,7 @@ export async function startDaemon(opts: DaemonOptions): Promise<DaemonHandle> {
         ...(svc.clock !== undefined ? { clock: svc.clock } : {}),
       });
       ctx.coordinator = coordinatorService;
+      if (relays) ctx.coordinatorRelays = relays;
       // 2.104 (#1890): the thread as a principal participant, over the one peer service, with both
       // flags on and only where the peers model is mounted (the peer flag, a peer service).
       if (ctx.peers && opts.peerPrincipalSource && opts.peersSource && peerParticipationEnabled()) {
