@@ -52,6 +52,10 @@
  * servers it was given and their tools (no tools and no servers otherwise). `mcpcall {"server":…,"name":…,"arguments":{…}}` uses one
  * of those tools as Claude Code does (`STAND_IN_SCRIPT` plays one script for every prompt): the `PreToolUse` hook, Claude's ask when the hook does not
  * decide, then `tools/call` on the in-process server; the turn's text is what came of it.
+ * With `STAND_IN_INIT_SDK`, each SDK server's `tools/list` answer is also logged as `{ sdkTools }`.
+ * `STAND_IN_LATE_CALL={"server":…,"name":…,"arguments":{…}}` (#1904: a call after its turn) sends
+ * that `tools/call` straight to the in-process server once each turn has ended, with no hook and no
+ * ask, as a process that kept a tool call back would, and logs the answer as `{ late }`.
  * `STAND_IN_CLAIM=<path>` makes it claim to be that program: its process title (so its
  * `/proc/<pid>/cmdline`) and what it says in `initialize` and its init message name the path.
  */
@@ -236,6 +240,25 @@ const mcpList = (server) =>
     server_name: server,
     message: { jsonrpc: "2.0", id: nextRequest++, method: "tools/list" },
   }).then((r) => log({ mcp: r }));
+
+/** `STAND_IN_LATE_CALL`: once a turn has ended, call an in-process tool with no hook and no ask, and log the answer. */
+async function lateCall() {
+  if (!process.env.STAND_IN_LATE_CALL) return;
+  const c = JSON.parse(process.env.STAND_IN_LATE_CALL);
+  // Well after the turn's result: the call comes in no turn at all.
+  await new Promise((r) => setTimeout(r, 200));
+  const r = await ask({
+    subtype: "mcp_message",
+    server_name: c.server,
+    message: {
+      jsonrpc: "2.0",
+      id: nextRequest++,
+      method: "tools/call",
+      params: { name: c.name, arguments: c.arguments ?? {} },
+    },
+  });
+  log({ late: r?.mcp_response ?? r ?? null });
+}
 
 /** Ask the SDK something (a hook callback or a permission) and wait for its answer. */
 function ask(request) {
@@ -971,6 +994,7 @@ lines.on("line", (line) => {
           server_name: server.name,
           message: { jsonrpc: "2.0", id: nextRequest++, method: "tools/list" },
         }).then((r) => {
+          log({ sdkTools: { server: server.name, tools: r?.mcp_response?.result?.tools ?? null } });
           for (const t of r?.mcp_response?.result?.tools ?? []) initTools.push(`mcp__${server.name}__${t.name}`);
         });
       for (const [event, matchers] of Object.entries(req.hooks ?? {}))
@@ -1176,7 +1200,7 @@ lines.on("line", (line) => {
     queue = queue.then(() => {
       if (uuid) messages.push(uuid);
       currentMessage = uuid;
-      return turn(text);
+      return turn(text).then(lateCall);
     });
   }
 });
