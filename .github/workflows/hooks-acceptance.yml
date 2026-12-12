@@ -202,6 +202,7 @@ jobs:
             packages/engine/test/hooks-acceptance-canary.test.ts
             # #1950: a real `orrery serve` with the flag on (and off), its own dispatcher and gates.
             packages/cli/test/hooks-serve-1950.test.ts
+            packages/cli/test/hooks-serve-admitted-roots-1950.test.ts
             # H3 trust and TOCTOU.
             packages/core/test/hooks-trust-hash-1933.test.ts
             packages/core/test/hooks-program-location-1933.test.ts

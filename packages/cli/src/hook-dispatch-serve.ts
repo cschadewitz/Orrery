@@ -131,6 +131,29 @@ export interface ServeHookDispatch {
 }
 
 /** The directories of every agent session this process has open, by the factory that opens them. */
+/**
+ * The generation each run event was admitted under, carried with that event object itself: the
+ * dispatcher hands the same `entry.event` to `scope` and then to `writableRoots` within an attempt,
+ * so no other dispatch work can evict it between scope resolution and root validation (a run-ID
+ * cache could). A miss re-resolves; if the run's generation is unavailable it throws, so the launch
+ * check fails closed instead of validating against current roots only.
+ */
+export class AdmittedGenerations<G> {
+  private readonly byEvent = new WeakMap<object, G>();
+
+  remember(event: unknown, generation: G): void {
+    this.byEvent.set(event as object, generation);
+  }
+
+  async admitted(event: unknown, resolve: () => Promise<G | undefined>): Promise<G> {
+    const remembered = this.byEvent.get(event as object);
+    if (remembered !== undefined) return remembered;
+    const resolved = await resolve();
+    if (resolved === undefined) throw new Error("hook dispatch: the run's admitted generation is unavailable");
+    return resolved;
+  }
+}
+
 export class SessionRoots {
   private readonly open = new Map<number, readonly string[]>();
   private next = 0;
@@ -267,7 +290,7 @@ export function serveHookDispatch(options: ServeHookDispatchOptions): ServeHookD
       allowedUrls: config.hooks?.http?.allowedUrls,
     };
   };
-  const generationOf = new Map<string, GenerationMaterial>();
+  const generationOf = new AdmittedGenerations<GenerationMaterial>();
   const dispatcher = new HookDispatcher({
     journal,
     trust,
@@ -276,8 +299,7 @@ export function serveHookDispatch(options: ServeHookDispatchOptions): ServeHookD
       if (runId === undefined) return daemonScope();
       const found = await runContext(runId, stepRunId, name);
       if (!found) return undefined;
-      generationOf.set(runId, found.scope.generation);
-      if (generationOf.size > 1024) generationOf.delete(generationOf.keys().next().value!);
+      generationOf.remember(event, found.scope.generation);
       return {
         hooks: found.scope.hooks,
         variables,
@@ -288,7 +310,8 @@ export function serveHookDispatch(options: ServeHookDispatchOptions): ServeHookD
     },
     writableRoots: async (event) => {
       const { runId } = ids(event);
-      return writableRoots(runId === undefined ? undefined : generationOf.get(runId));
+      if (runId === undefined) return writableRoots(undefined);
+      return writableRoots(await generationOf.admitted(event, async () => (await scopes.run(runId))?.generation));
     },
     replay: (log) => bus.replay(log),
     daemon,
