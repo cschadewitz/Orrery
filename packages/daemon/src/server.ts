@@ -91,7 +91,7 @@ import { attachSocket } from "./socket.js";
 import { Authorizer, bindPrincipal, principalOf, type RequestMeta } from "./auth/guard.js";
 import { SecretsReadModel, type SecretsSource } from "./secrets-model.js";
 import { directAdmissionAuthority } from "./admission-retry.js";
-import { holds, peerParticipationEnabled, type Principal } from "./auth/principal.js";
+import { holds, peerParticipationEnabled, type Permission, type Principal } from "./auth/principal.js";
 import type { JudgeBudgetInspection } from "./judge-budget.js";
 import { judgeKeyStatus, judgeStatus } from "./judge-status.js";
 import { remotesModel, type RemotesSource } from "./delegation/remotes-model.js";
@@ -114,6 +114,8 @@ import {
   COORDINATOR_DRAFT_CHECKED_METHODS,
   COORDINATOR_READ_PERMISSIONS,
   COORDINATOR_PEER_PERMISSIONS,
+  COORDINATOR_SCOPED_READ_GRANTS,
+  coordinatorReadGrants,
   inProcessToolTransport,
   type CoordinatorApprovals,
   type CoordinatorHostOptions,
@@ -1081,8 +1083,8 @@ export async function startDaemon(opts: DaemonOptions): Promise<DaemonHandle> {
         journal: svc.journal,
         config: svc.config,
         gateway: new CoordinatorGateway({
-          invoke: (actor, method, params, thread) => coordinatorInvoke(actor, method, params, thread),
-          current: (actor, method) => coordinatorCurrent(actor, method),
+          invoke: (actor, method, params, thread, grants) => coordinatorInvoke(actor, method, params, thread, grants),
+          current: (actor, method, grants) => coordinatorCurrent(actor, method, grants),
           approvals: () => svc.config()?.approvals,
           mandates: () => svc.config()?.mandates,
           memory,
@@ -1304,6 +1306,15 @@ export async function startDaemon(opts: DaemonOptions): Promise<DaemonHandle> {
         const current = async () => {
           const check = auth.credentials.current(credentialId);
           if (!check.ok) throw authInvalid();
+          // The coordinator's gateway binds the person narrowed (#1881, #1875): its operator reads
+          // see no grant the binding left out, so a read is never wider than the coordinator's.
+          if (binding.meta.transport === "coordinator")
+            return {
+              ...check.principal,
+              permissions: new Set(
+                [...check.principal.permissions].filter((p) => binding.principal.permissions.has(p)),
+              ),
+            };
           return check.principal;
         };
         const checkBoundaryRun = async (params: OperatorPageParams, row?: OperatorRow) => {
@@ -1607,21 +1618,28 @@ export async function startDaemon(opts: DaemonOptions): Promise<DaemonHandle> {
       },
     ]),
   );
-  /** As the person, narrowed to the coordinator's reads: never more than the person holds now. */
-  const coordinatorNarrowed = (principal: Principal): Principal => ({
+  /**
+   * As the person, narrowed to the coordinator's reads, plus a scoped read's grants (#1875,
+   * `coordinatorReadGrants`) for that read alone: never more than the person holds now.
+   */
+  const coordinatorNarrowed = (principal: Principal, grants: readonly Permission[] = []): Principal => ({
     ...principal,
     permissions: new Set(
       [...principal.permissions].filter(
-        (p) => COORDINATOR_READ_PERMISSIONS.includes(p) || COORDINATOR_PEER_PERMISSIONS.includes(p),
+        (p) =>
+          COORDINATOR_READ_PERMISSIONS.includes(p) || COORDINATOR_PEER_PERMISSIONS.includes(p) || grants.includes(p),
       ),
     ),
   });
   if (coordinatorService) {
-    coordinatorCurrent = (actor, method) => {
+    coordinatorCurrent = (actor, method, grants = []) => {
       if (auth.mode !== "token" || !actor.credentialId) return false;
+      // Only a scoped read's own grants, every one of which the person still holds (fail closed).
+      if (grants.some((g) => !COORDINATOR_SCOPED_READ_GRANTS.includes(g))) return false;
       const latest = auth.credentials.current(actor.credentialId);
       if (!latest.ok || latest.principal.id !== actor.principalId) return false;
-      return authorizer.permittedMethods(coordinatorNarrowed(latest.principal), [method]).length === 1;
+      if (grants.some((g) => !holds(latest.principal, g))) return false;
+      return authorizer.permittedMethods(coordinatorNarrowed(latest.principal, grants), [method]).length === 1;
     };
     // Memory is not among the narrowed reads: its tools ask the owner's current credential for
     // `memory.read` or `memory.write` itself (#1905). Token authentication only, like the reads.
@@ -1630,14 +1648,17 @@ export async function startDaemon(opts: DaemonOptions): Promise<DaemonHandle> {
       const latest = auth.credentials.current(actor.credentialId);
       return latest.ok && latest.principal.id === actor.principalId && holds(latest.principal, permission);
     };
-    coordinatorInvoke = async (actor, name, params, thread) => {
+    coordinatorInvoke = async (actor, name, params, thread, grants = []) => {
       // Only a person's credential: a loopback daemon has no operator reads to offer anyway.
       if (auth.mode !== "token" || !actor.credentialId)
         throw new OrreryError("NOT_SUPPORTED", "the coordinator's tools need token authentication");
+      // A scoped read's grants are only those its method (and collection) is listed with (#1875).
+      const allowed = coordinatorReadGrants(name, (params as { collection?: unknown } | undefined)?.collection);
+      if (grants.some((g) => !allowed.includes(g))) throw authForbidden();
       const latest = auth.credentials.current(actor.credentialId);
       if (!latest.ok) throw authInvalid();
       if (latest.principal.id !== actor.principalId) throw authForbidden();
-      const narrowed = coordinatorNarrowed(latest.principal);
+      const narrowed = coordinatorNarrowed(latest.principal, grants);
       const meta: RequestMeta = { transport: "coordinator" };
       const method = Object.hasOwn(methods, name) ? methods[name] : undefined;
       authorizer.checkOperation(narrowed, name, method !== undefined, meta);

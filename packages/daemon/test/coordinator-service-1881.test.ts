@@ -321,7 +321,8 @@ describe("coordinator service", () => {
     expect(await readdir(options.cwd)).toEqual([]);
     expect(options.localMcpServers?.map((m) => m.name)).toEqual([COORDINATOR_MCP_SERVER]);
     expect(await options.askPermission?.({} as never)).toBeUndefined();
-    // Reads only, and only those within the coordinator's narrowed grants.
+    // Reads only, and only those within the coordinator's narrowed grants. The scoped launch reads
+    // (#1875) need sources this daemon has none of; host resources are never offered.
     const tools = options.localMcpServers![0]!.tools.map((t) => t.name);
     expect(tools).toEqual(expect.arrayContaining(["list_runs", "list_steps", "get_events", "discover_orrery"]));
     for (const absent of [

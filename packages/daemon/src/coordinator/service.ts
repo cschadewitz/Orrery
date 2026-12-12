@@ -1457,7 +1457,8 @@ export class CoordinatorService implements CoordinatorModel {
     // that the journal has the result. Nothing is awaited between this check and the return.
     const ended =
       this.withheld(live, turn, binding) ??
-      (answer.method !== undefined && !this.options.gateway.holds(turn.actor, answer.method, answer.authority)
+      (answer.method !== undefined &&
+      !this.options.gateway.holds(turn.actor, answer.method, answer.authority, answer.grants)
         ? ("AUTH_INVALID" as const)
         : undefined);
     if (!landed) return late(ended ?? "turn-ended");
