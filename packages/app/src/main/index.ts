@@ -140,6 +140,7 @@ import { storeRoot, Workspace } from "./workspace.js";
 import { Fleet, alertScope, labelAlerts, type FleetTarget, type FocusedMachine } from "./fleet.js";
 import { shownBindings, TailnetPresenceWatch } from "./tailnet-presence.js";
 import { triggersBindingHandlers } from "./triggers-binding.js";
+import { hooksBindingHandlers } from "./hooks-binding.js";
 import { serverTemplateDigests } from "@orrery/protocol/server-workflows";
 import { HostWorkflows } from "./host-workflows.js";
 import { enrollFromTailnet } from "./remote-tailnet-enroll.js";
@@ -847,10 +848,32 @@ const triggersBound = triggersBindingHandlers({
   },
   client: () => client(),
 });
+// Hooks (#1946, incubating flag `hooks`): the list and the owner's acts, each offered by the
+// renderer only while `hello.methods` lists it; the daemon decides who holds `hooks.trust`.
+// The list answers with the binding it was read under, and Trust, Revoke and Retry are refused
+// before any client is touched unless they carry that binding and it is still current: an act
+// from a screen read under another daemon or an earlier grant never lands on this one.
+const hooksBound = hooksBindingHandlers({
+  connection: () => {
+    const target = workspace.connectionTarget;
+    return {
+      epoch: target.epoch,
+      authority: connection.authority,
+      ...(target.identity ? { identity: target.identity } : {}),
+    };
+  },
+  client: () => client(),
+});
 handle("orrery:triggers.list", (params: Parameters<typeof triggersBound.list>[0]) => triggersBound.list(params));
 handle("orrery:triggers.get", (params: Parameters<typeof triggersBound.get>[0]) => triggersBound.get(params));
 handle("orrery:triggers.setEnabled", (params: Parameters<typeof triggersBound.setEnabled>[0]) =>
   triggersBound.setEnabled(params),
+);
+handle("orrery:hooks.list", (params: Parameters<typeof hooksBound.list>[0]) => hooksBound.list(params));
+handle("orrery:hooks.trust", (params: Parameters<typeof hooksBound.trust>[0]) => hooksBound.trust(params));
+handle("orrery:hooks.revoke", (params: Parameters<typeof hooksBound.revoke>[0]) => hooksBound.revoke(params));
+handle("orrery:hooks.deliveries.retry", (params: Parameters<typeof hooksBound.retryDelivery>[0]) =>
+  hooksBound.retryDelivery(params),
 );
 handle("orrery:runs.cancel", (params: Parameters<DaemonClient["runsCancel"]>[0]) => client().runsCancel(params));
 handle("orrery:runs.resume", (params: Parameters<DaemonClient["runsResume"]>[0]) => client().runsResume(params));
