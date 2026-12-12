@@ -1306,8 +1306,10 @@ before that. The app keeps its own deadline, fixed at receipt: that `expiresAt`,
 `COORDINATOR_RELAY_START_WAIT_MS - COORDINATOR_RELAY_START_MARGIN_MS` after the request arrived; it
 answers `expired` at it, whether the request is still waiting its turn or its prompt is open. The app
 shows it to the person with every detail, whole (a request it cannot show whole, such as inputs too
-long for its prompt, is `refused` with `too-large-to-review` before anything is asked or looked
-up) and, only if they approve in the app, admits the run on its bundled daemon with its own
+long for its review, is `refused` with `too-large-to-review` before anything is asked or looked
+up; with no app window to ask in, it is `refused` with `no-window`) and, only if they approve in the
+app what it showed them (an approval of anything else is `refused` with `not-what-was-shown`), admits
+the run on its bundled daemon with its own
 credential: `runs.admit` under
 `relayStartKey(relay, actionId)`, with `coordinator` stated (recorded `caller-reported`). It answers
 `{ decision: "started", replayed, admission }`, `denied`, `expired`, `refused` (an app reason code,

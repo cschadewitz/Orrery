@@ -229,9 +229,11 @@ issues the relay's credential from its own daemon, keeps it in its main process 
 relayed call again (the method, the store, the switch, the focused remote), and revokes the credential
 when the relay ends. A relay that drops is reported with a notification and tried again. When the
 coordinator asks to start a workflow on this computer (after you approved the action in its thread),
-the app asks you again in a dialog that names the remote, the thread, the action, the workflow and its
-inputs; only if you choose **Start workflow** does the app start it, with its own credential, recording
-which coordinator asked. Deny, Escape and letting it expire start nothing.
+the app asks you again in a review laid over its window that names the remote, the thread, the action,
+the workflow and all of its inputs. **Start workflow** is available once you have scrolled to the end of
+the request; only if you choose it does the app start exactly what it showed you, with its own
+credential, recording which coordinator asked. Deny, Escape, closing the window and letting it expire
+start nothing. With no app window open, the request is refused rather than asked.
 
 What to expect:
 

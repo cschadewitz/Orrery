@@ -29,7 +29,9 @@ import {
   type CoordinatorRelayDeps,
   type RelayLocal,
   type RelayRemote,
+  relayStartSnapshot,
   type RelayStartPrompt,
+  type RelayStartReview,
 } from "../src/main/coordinator-relay.js";
 
 const REMOTE = { workspaceId: "0b3e4d6a-6f0e-4f43-9d7b-1d2c3e4f5a6b", instanceId: randomUUID() };
@@ -164,9 +166,12 @@ function relayFor(
   l: ReturnType<typeof localSide>,
   overrides: Partial<CoordinatorRelayDeps> & {
     on?: { value: boolean };
-    confirm?: (p: RelayStartPrompt, s: AbortSignal) => Promise<boolean>;
+    /** A boolean is the person's Start (approving what was shown) or Deny. */
+    confirm?: (p: RelayStartPrompt, s: AbortSignal) => Promise<boolean | RelayStartReview>;
+    window?: { live: boolean };
   } = {},
 ) {
+  const window = overrides.window ?? { live: true };
   const on = overrides.on ?? { value: true };
   const world = { epoch: 1, local: l.local as RelayLocal | undefined, remote: true };
   const dropped: string[] = [];
@@ -177,16 +182,19 @@ function relayFor(
     local: () => world.local,
     isOn: (workspaceId) => on.value && workspaceId === REMOTE.workspaceId,
     computerName: "Casey's <b>laptop</b>",
+    canAsk: () => window.live,
     confirmStart: async (prompt, signal) => {
       prompts.push(prompt);
-      return overrides.confirm ? overrides.confirm(prompt, signal) : true;
+      const answer = overrides.confirm ? await overrides.confirm(prompt, signal) : true;
+      if (typeof answer !== "boolean") return answer;
+      return answer ? { decision: "approved", snapshot: prompt.snapshot } : { decision: "denied" };
     },
     dropped: (message) => dropped.push(message),
     retryMs: 60_000,
     ...overrides,
   });
   relays.push(relay);
-  return { relay, world, on, dropped, prompts };
+  return { relay, world, on, dropped, prompts, window };
 }
 
 async function live(r: ReturnType<typeof remoteSide>, l: ReturnType<typeof localSide>, overrides = {}) {
@@ -466,6 +474,7 @@ describe("a relayed start (#1903, part 2: the app starts it with its own key)", 
         configGeneration: "gen-1",
         inputs: JSON.stringify({ branch: "main" }, null, 2),
         expiresAt: start.params.expiresAt,
+        snapshot: expect.stringMatching(/^[0-9a-f]{64}$/),
       },
     ]);
     const key = relayStartKey(RELAY, ACTION);
@@ -835,6 +844,83 @@ describe("the app's own deadline for a relayed start (#1903, review)", () => {
     await vi.waitFor(() => expect(r.results()).toHaveLength(2));
     await new Promise((resolve) => setTimeout(resolve, 10));
     expect(t.prompts).toHaveLength(1);
+    expect(l.calls.map((c) => c.method)).not.toContain("runs.admit");
+  });
+});
+
+describe("a relayed start with no live window to ask in (#1903, review round 2)", () => {
+  it("is refused no-window before anything is shown, and never admitted", async () => {
+    const r = remoteSide();
+    const l = localSide();
+    const t = await live(r, l, { window: { live: false } });
+    r.push(startCall());
+    await vi.waitFor(() => expect(r.results()).toHaveLength(1));
+    expect(r.results()[0]!.result).toEqual({ decision: "refused", code: "no-window" });
+    expect(t.prompts).toEqual([]);
+    expect(l.calls.map((c) => c.method)).not.toContain("runs.admit");
+  });
+
+  it("is refused no-window when the window goes while the request waits its turn: never shown", async () => {
+    const r = remoteSide();
+    const l = localSide();
+    let release: (() => void) | undefined;
+    const t = await live(r, l, {
+      confirm: () => new Promise<boolean>((resolve) => (release = () => resolve(false))),
+    });
+    r.push(startCall());
+    await vi.waitFor(() => expect(t.prompts).toHaveLength(1));
+    r.push(startCall());
+    await new Promise((resolve) => setTimeout(resolve, 10));
+    // The window closes under the first prompt (which the review then answers denied).
+    t.window.live = false;
+    release!();
+    await vi.waitFor(() => expect(r.results()).toHaveLength(2));
+    expect(r.results().map((x) => x.result)).toEqual([
+      { decision: "denied" },
+      { decision: "refused", code: "no-window" },
+    ]);
+    expect(t.prompts).toHaveLength(1);
+    expect(l.calls.map((c) => c.method)).not.toContain("runs.admit");
+  });
+
+  it("is refused no-window when the review itself finds no window", async () => {
+    const r = remoteSide();
+    const l = localSide();
+    await live(r, l, { confirm: async () => ({ decision: "no-window" }) });
+    r.push(startCall());
+    await vi.waitFor(() => expect(r.results()).toHaveLength(1));
+    expect(r.results()[0]!.result).toEqual({ decision: "refused", code: "no-window" });
+    expect(l.calls.map((c) => c.method)).not.toContain("runs.admit");
+  });
+});
+
+describe("an approval is bound to the snapshot it showed (#1903, review round 2)", () => {
+  it("names a hash of what is shown and of the exact admission sent", async () => {
+    const r = remoteSide();
+    const l = localSide();
+    const t = await live(r, l);
+    r.push(startCall());
+    await vi.waitFor(() => expect(r.results()).toHaveLength(1));
+    const { snapshot, ...shown } = t.prompts[0]!;
+    const admitted = l.calls.find((c) => c.method === "runs.admit")!.params;
+    expect(snapshot).toMatch(/^[0-9a-f]{64}$/);
+    expect(relayStartSnapshot(shown, JSON.stringify(admitted))).toBe(snapshot);
+    // Anything else shown, or admitted, is another snapshot.
+    expect(relayStartSnapshot({ ...shown, inputs: "{}" }, JSON.stringify(admitted))).not.toBe(snapshot);
+    expect(relayStartSnapshot(shown, JSON.stringify({ ...(admitted as object), vars: {} }))).not.toBe(snapshot);
+    expect(r.results()[0]!.result).toMatchObject({ decision: "started" });
+  });
+
+  it.each([
+    ["another request's snapshot", { decision: "approved", snapshot: "0".repeat(64) }],
+    ["no snapshot", { decision: "approved" }],
+  ])("refuses an approval naming %s, and admits nothing", async (_why, review) => {
+    const r = remoteSide();
+    const l = localSide();
+    await live(r, l, { confirm: async () => review as RelayStartReview });
+    r.push(startCall());
+    await vi.waitFor(() => expect(r.results()).toHaveLength(1));
+    expect(r.results()[0]!.result).toEqual({ decision: "refused", code: "not-what-was-shown" });
     expect(l.calls.map((c) => c.method)).not.toContain("runs.admit");
   });
 });

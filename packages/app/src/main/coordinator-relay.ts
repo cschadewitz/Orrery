@@ -32,14 +32,19 @@
  * Starting a workflow (Casey's decision for #1903: the app starts it with its own key). A start request
  * (`COORDINATOR_RELAY_START`) comes only after the person approved the action in the remote's thread;
  * it must name the remote's verified workspace, the offered store and a deadline still ahead. The app
- * then asks the person, in the app, with every detail (`confirmStart`): which remote, thread and action
- * ask, which workflow, version and revision, and its inputs. Nothing is approved for them: deny,
- * dismiss and expiry start nothing, and a mandate cannot reach here. The person sees all of it or is
- * not asked: a request whose details do not fit the prompt whole (`relayStartReviewable`: inputs over
- * `RELAY_START_INPUTS_MAX_CHARS` or `RELAY_START_INPUTS_MAX_LINES`, any other field over
- * `RELAY_START_FIELD_MAX_CHARS` or not one plain line) is refused (`too-large-to-review`) before
- * anything is asked or looked up, and what is admitted is the copy taken at receipt that the prompt was
- * made from, never the request object again. The deadline is the app's own, fixed at receipt
+ * then asks the person, in the app, with every detail (`confirmStart`; the app's review surface is
+ * `relay-review.ts`): which remote, thread and action ask, which workflow, version and revision, and its
+ * inputs. Nothing is approved for them: deny, dismiss and expiry start nothing, and a mandate cannot
+ * reach here. The person sees all of it or is not asked: a request whose details do not fit the review
+ * whole (`relayStartReviewable`: inputs over `RELAY_START_INPUTS_MAX_CHARS` or
+ * `RELAY_START_INPUTS_MAX_LINES`, any other field over `RELAY_START_FIELD_MAX_CHARS` or not one plain
+ * line) is refused (`too-large-to-review`) before anything is asked or looked up. With no live window to
+ * ask in (`canAsk`, and again when its turn comes), the request is refused (`no-window`), never asked
+ * in a prompt nothing can close. What is admitted is the copy taken at receipt that the review was made
+ * from, never the request object again, and an approval counts only for that copy: the prompt carries
+ * its `snapshot` (a hash of what is shown and of the exact admission it leads to,
+ * `relayStartSnapshot`), the review answers with the snapshot it showed, and anything else is refused
+ * (`not-what-was-shown`). The deadline is the app's own, fixed at receipt
  * (`relayStartDeadline`): the remote's `expiresAt`, but never later than `RELAY_START_WINDOW_MS` after
  * the request arrived; it bounds the wait in the queue, closes the prompt, and is checked again just
  * before admission. Only after they approve, with every check above made again, does the app admit
@@ -79,6 +84,7 @@ import {
   type HelloResult,
   type ProtocolError,
 } from "@orrery/protocol";
+import { createHash } from "node:crypto";
 import { z } from "zod";
 import { DaemonClientError } from "../client/daemon-client.js";
 import type { SocketHandle, SocketHandlers } from "../client/subscription.js";
@@ -95,9 +101,13 @@ export const RELAY_PROMPTS_MAX = 4;
  * margin left for the admission's answer).
  */
 export const RELAY_START_WINDOW_MS = COORDINATOR_RELAY_START_WAIT_MS - COORDINATOR_RELAY_START_MARGIN_MS;
-/** The most of a start's inputs the prompt shows whole; a request with more is refused, never cut. */
-export const RELAY_START_INPUTS_MAX_CHARS = 4000;
-export const RELAY_START_INPUTS_MAX_LINES = 60;
+/**
+ * The most of a start's inputs the review shows whole; a request with more is refused, never cut. The
+ * review scrolls (`relay-review.ts`), so this bounds how much a person is asked to read, not what fits
+ * on a screen; the App smoke test reads the last line of a request at this limit in the smallest window.
+ */
+export const RELAY_START_INPUTS_MAX_CHARS = 16_000;
+export const RELAY_START_INPUTS_MAX_LINES = 400;
 /** The longest any other detail of the prompt may be; each is one plain line. */
 export const RELAY_START_FIELD_MAX_CHARS = 200;
 
@@ -122,7 +132,7 @@ const UNSHOWABLE = /[\u0000-\u0009\u000b-\u001f\u007f-\u009f\u200e\u200f\u2028-\
  * Whether the prompt can show every detail the remote stated in `prompt` whole (file comment). The
  * remote's name and verified workspace are the app's own and are not judged here.
  */
-export function relayStartReviewable(prompt: RelayStartPrompt): boolean {
+export function relayStartReviewable(prompt: RelayStartShown): boolean {
   const { inputs, remote: _remote, ...stated } = prompt;
   if (inputs.length > RELAY_START_INPUTS_MAX_CHARS) return false;
   if (inputs.split("\n").length > RELAY_START_INPUTS_MAX_LINES || UNSHOWABLE.test(inputs)) return false;
@@ -159,7 +169,7 @@ export interface RelayLocal {
 }
 
 /** What the person is shown before a relayed start. All of it, as the remote's daemon stated it. */
-export interface RelayStartPrompt {
+export interface RelayStartShown {
   remote: { name: string; workspaceId: string };
   thread: string;
   action: string;
@@ -175,6 +185,28 @@ export interface RelayStartPrompt {
   expiresAt: string;
 }
 
+/** The prompt: what is shown, and the snapshot an approval of it must name. */
+export interface RelayStartPrompt extends RelayStartShown {
+  /** `relayStartSnapshot` of what is shown and of the admission it leads to. */
+  snapshot: string;
+}
+
+/**
+ * The person's answer. `approved` names the snapshot the review showed; `no-window` is a review that
+ * could not be opened because the app has no live window to open it in.
+ */
+export type RelayStartReview = { decision: "approved"; snapshot: string } | { decision: "denied" | "no-window" };
+
+/**
+ * What a relayed start's approval is bound to: a SHA-256 of what the person is shown and of the exact
+ * text of the admission (`runs.admit` params) it leads to. Either changing is another snapshot.
+ */
+export function relayStartSnapshot(shown: RelayStartShown, admission: string): string {
+  return createHash("sha256")
+    .update(JSON.stringify([shown, admission]))
+    .digest("hex");
+}
+
 export interface CoordinatorRelayDeps {
   remote(): RelayRemote | undefined;
   local(): RelayLocal | undefined;
@@ -182,8 +214,10 @@ export interface CoordinatorRelayDeps {
   isOn(workspaceId: string): boolean;
   /** This computer's name, as the remote's coordinator will label it (`relayName` makes it fit). */
   computerName: string;
-  /** Ask the person, in the app; true only when they approved. `signal` aborts it at expiry. */
-  confirmStart(prompt: RelayStartPrompt, signal: AbortSignal): Promise<boolean>;
+  /** Whether there is a live window to ask the person in now; without one a start is refused. */
+  canAsk(): boolean;
+  /** Ask the person, in the app (`RelayStartReview`). `signal` aborts it at expiry, closing the review. */
+  confirmStart(prompt: RelayStartPrompt, signal: AbortSignal): Promise<RelayStartReview>;
   /** A relay that was live dropped, in words for the person. */
   dropped(message: string): void;
   /** The relay's state changed (for the menu). */
@@ -581,7 +615,7 @@ export class CoordinatorRelayClient {
     if (first) return refused(first);
     if (deadline === undefined) return refused("unreadable-expiry");
     if (!(deadline > this.now())) return decided({ decision: "expired" });
-    const prompt: RelayStartPrompt = {
+    const shown: RelayStartShown = {
       remote: { name: session.remote.name, workspaceId: session.remote.identity.workspaceId },
       thread: coordinator.threadId,
       action: coordinator.actionId,
@@ -595,8 +629,11 @@ export class CoordinatorRelayClient {
       expiresAt: new Date(deadline).toISOString(),
     };
     // All of it can be shown, or the person is not asked and nothing is looked up or started.
-    if (!relayStartReviewable(prompt)) return refused("too-large-to-review");
+    if (!relayStartReviewable(shown)) return refused("too-large-to-review");
     const key = relayStartKey(relay, coordinator.actionId);
+    // The admission, as text, fixed now: what an approval's snapshot names, and exactly what is sent.
+    const admission = JSON.stringify({ ...command, idempotencyKey: key, coordinator });
+    const prompt: RelayStartPrompt = { ...shown, snapshot: relayStartSnapshot(shown, admission) };
     // The same action asked again: answered with what its key already admitted, never asked twice.
     try {
       const found = await session.local.client.call(
@@ -617,6 +654,8 @@ export class CoordinatorRelayClient {
     } catch {
       return refused("computer-daemon-unreadable");
     }
+    // No live window to ask in: refused now, never queued for a prompt nothing could close.
+    if (!this.deps.canAsk()) return refused("no-window");
     if (session.queued >= RELAY_PROMPTS_MAX) return refused("too-many-waiting");
     session.queued += 1;
     // Waiting its turn is bounded by the same deadline: at it, the request is answered expired, and
@@ -641,27 +680,27 @@ export class CoordinatorRelayClient {
       );
       lapse.unref?.();
     });
-    let approved: boolean | "expired";
+    let review: RelayStartReview | "expired";
     try {
-      approved = await Promise.race([turn, lapsed]);
+      review = await Promise.race([turn, lapsed]);
     } finally {
       clearTimeout(lapse);
     }
-    if (approved === "expired") return decided({ decision: "expired" });
-    if (!approved) return decided({ decision: "denied" });
+    if (review === "expired") return decided({ decision: "expired" });
+    if (review.decision === "no-window") return refused("no-window");
+    if (review.decision !== "approved") return decided({ decision: "denied" });
+    // An approval counts only for the snapshot this prompt showed.
+    if (review.snapshot !== prompt.snapshot) return refused("not-what-was-shown");
     // Every check again, after the person answered: nothing they approved may land elsewhere or late.
     const again = check();
     if (again) return refused(again);
     if (ticket.lapsed || !(deadline > this.now())) return decided({ decision: "expired" });
-    // What is admitted is what was shown.
+    // What is admitted is what was shown, and what the approval's snapshot names.
     if (JSON.stringify(command.vars, null, 2) !== prompt.inputs) return refused("too-large-to-review");
+    if (relayStartSnapshot(shown, admission) !== review.snapshot) return refused("not-what-was-shown");
     try {
-      const admission = await session.local.client.call(
-        RUNS_ADMIT_METHOD,
-        { ...command, idempotencyKey: key, coordinator },
-        RunsAdmitResultSchema,
-      );
-      decided({ decision: "started", replayed: false, admission });
+      const admitted = await session.local.client.call(RUNS_ADMIT_METHOD, JSON.parse(admission), RunsAdmitResultSchema);
+      decided({ decision: "started", replayed: false, admission: admitted });
     } catch (error) {
       // Refused by the bundled daemon: its code. Sent and not answered: unknown, never a refusal.
       if (error instanceof DaemonClientError)
@@ -674,26 +713,28 @@ export class CoordinatorRelayClient {
   }
 
   /**
-   * The prompt itself: true when approved, false when denied, `expired` when the app's deadline came
-   * first (before its turn, or while it was open: the prompt is closed then).
+   * The prompt itself: the person's review, or `expired` when the app's deadline came first (before its
+   * turn, or while it was open: the prompt is closed then). A thrown review is a denial.
    */
   private async ask(
     session: Session,
     prompt: RelayStartPrompt,
     ticket: { deadline: number; lapsed: boolean },
-  ): Promise<boolean | "expired"> {
+  ): Promise<RelayStartReview | "expired"> {
     const left = ticket.deadline - this.now();
     if (session.ended || !this.current(session) || ticket.lapsed || left <= 0) return "expired";
+    // The window may have gone while this waited its turn.
+    if (!this.deps.canAsk()) return { decision: "no-window" };
     const controller = new AbortController();
     session.prompts.add(controller);
     const timer = setTimeout(() => controller.abort(), left);
     timer.unref?.();
     try {
-      const approved = await this.deps.confirmStart(prompt, controller.signal);
+      const review = await this.deps.confirmStart(prompt, controller.signal);
       if (controller.signal.aborted || ticket.lapsed || !(ticket.deadline > this.now())) return "expired";
-      return approved === true;
+      return review;
     } catch {
-      return controller.signal.aborted ? "expired" : false;
+      return controller.signal.aborted ? "expired" : { decision: "denied" };
     } finally {
       clearTimeout(timer);
       session.prompts.delete(controller);

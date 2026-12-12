@@ -1288,3 +1288,191 @@ test("the coordinator panel opens a thread, sends a message and follows a tool r
   // The thread is still open beside the run.
   await expect(conversation.getByText("get_run")).toBeVisible();
 });
+
+/**
+ * A relayed start's review (#1903, review round 2), in the real app: the built `relay-review.js` over
+ * the app's own window, at the app's smallest window (560×380, `MIN_WINDOW_SIZE`) and a request at the
+ * supported limit (`RELAY_START_INPUTS_MAX_LINES` lines, within `RELAY_START_INPUTS_MAX_CHARS`). The
+ * person scrolls with the wheel; the last input line comes into view, and only then is Start enabled.
+ * Without a live window nothing opens. Synthetic values only.
+ */
+interface RelayReviewSmokeMain {
+  orreryRelayReview?: { answer?: unknown; abort?: () => void };
+}
+
+async function openRelayReview(parent: "window" | "none"): Promise<{ snapshot: string; lines: number }> {
+  return app.evaluate(
+    ({ app: electronApp, BrowserWindow }, { parent, dir }) => {
+      const requireFromApp = process
+        .getBuiltinModule("module")
+        .createRequire(process.getBuiltinModule("path").join(electronApp.getAppPath(), "package.json"));
+      const relay = requireFromApp(
+        `${dir}/coordinator-relay.js`,
+      ) as typeof import("../../src/main/coordinator-relay.js");
+      const review = requireFromApp(`${dir}/relay-review.js`) as typeof import("../../src/main/relay-review.js");
+      // At the limit: the most lines, each as long as the character limit allows, one an unbroken token.
+      const keys = relay.RELAY_START_INPUTS_MAX_LINES - 2;
+      const width = Math.floor(relay.RELAY_START_INPUTS_MAX_CHARS / relay.RELAY_START_INPUTS_MAX_LINES) - 18;
+      const vars = Object.fromEntries(
+        Array.from({ length: keys }, (_, i) => [`k${String(i).padStart(3, "0")}`, `${i}`.padEnd(width, "x")]),
+      );
+      vars.k000 = "t".repeat(width * 4);
+      vars[`k${String(keys - 1).padStart(3, "0")}`] = "the last input line";
+      const shown = {
+        remote: { name: "smoke-remote", workspaceId: "0b3e4d6a-6f0e-4f43-9d7b-1d2c3e4f5a6b" },
+        thread: "thr_smoke",
+        action: "act_smoke",
+        workflowId: "build",
+        workflowVersion: "1",
+        revision: "rev-1",
+        configGeneration: "gen-1",
+        inputs: JSON.stringify(vars, null, 2),
+        expiresAt: new Date(Date.now() + 120_000).toISOString(),
+      };
+      if (!relay.relayStartReviewable(shown)) throw new Error("the smoke's request is over the supported limit");
+      const prompt = { ...shown, snapshot: relay.relayStartSnapshot(shown, JSON.stringify({ vars })) };
+      const controller = new AbortController();
+      const state: NonNullable<RelayReviewSmokeMain["orreryRelayReview"]> = { abort: () => controller.abort() };
+      (globalThis as RelayReviewSmokeMain).orreryRelayReview = state;
+      void review
+        .reviewRelayStart(parent === "window" ? BrowserWindow.getAllWindows()[0] : undefined, prompt, controller.signal)
+        .then((answer) => (state.answer = answer));
+      return { snapshot: prompt.snapshot, lines: shown.inputs.split("\n").length };
+    },
+    { parent, dir: join(appDir, "dist/main") },
+  );
+}
+
+async function relayReviewAnswer(): Promise<unknown> {
+  return app.evaluate(() => (globalThis as RelayReviewSmokeMain).orreryRelayReview?.answer);
+}
+
+/** The review's own page: its view's contents, a `data:` document beside the app's window. */
+async function relayReviewPage(): Promise<Page> {
+  let found: Page | undefined;
+  await expect
+    .poll(
+      () => {
+        found = app
+          .context()
+          .pages()
+          .find((candidate) => candidate.url().startsWith("data:text/html"));
+        return found !== undefined;
+      },
+      { message: "the review's page opens over the window" },
+    )
+    .toBe(true);
+  await found!.waitForLoadState("domcontentloaded");
+  return found!;
+}
+
+test.describe("a relayed start's review at the supported limit, in the smallest window (#1903)", () => {
+  test.beforeAll(async () => {
+    await setWindowSize(560, 380);
+  });
+
+  test.afterAll(async () => {
+    await app.evaluate(() => (globalThis as RelayReviewSmokeMain).orreryRelayReview?.abort?.());
+    await setWindowSize(1200, 800);
+  });
+
+  test("opens nothing without a live window, and answers no-window", async () => {
+    const before = app.context().pages().length;
+    await openRelayReview("none");
+    await expect.poll(relayReviewAnswer).toEqual({ decision: "no-window" });
+    expect(app.context().pages().length).toBe(before);
+    expect(
+      app
+        .context()
+        .pages()
+        .some((candidate) => candidate.url().startsWith("data:")),
+    ).toBe(false);
+  });
+
+  test("the last input line is scrolled into view before Start is enabled; Start approves that snapshot", async () => {
+    const { snapshot, lines } = await openRelayReview("window");
+    const review = await relayReviewPage();
+    const layout = () =>
+      review.evaluate(() => {
+        const details = document.getElementById("details")!;
+        const box = details.getBoundingClientRect();
+        const last = document.querySelectorAll("#inputs .line");
+        const lastBox = last[last.length - 1]!.getBoundingClientRect();
+        const start = document.getElementById("start") as HTMLButtonElement;
+        const startBox = start.getBoundingClientRect();
+        return {
+          viewport: { width: window.innerWidth, height: window.innerHeight },
+          lines: last.length,
+          lastText: last[last.length - 1]!.textContent,
+          keyText: last[last.length - 2]!.textContent,
+          lastVisible: lastBox.top >= box.top - 2 && lastBox.bottom <= box.bottom + 2,
+          reachedEnd: details.scrollTop + details.clientHeight >= details.scrollHeight - 1,
+          horizontalOverflow: details.scrollWidth > details.clientWidth + 1,
+          regionHeight: box.height,
+          startOnScreen:
+            startBox.top >= 0 && startBox.bottom <= window.innerHeight && startBox.right <= window.innerWidth,
+          startDisabled: start.disabled,
+          focused: document.activeElement?.id,
+        };
+      });
+    const first = await layout();
+    expect(first.viewport.width).toBeLessThanOrEqual(564);
+    expect(first.viewport.height).toBeLessThanOrEqual(384);
+    expect(first.lines).toBe(lines);
+    expect(first.lastText).toBe("}");
+    expect(first.keyText).toContain("the last input line");
+    // Nothing hidden sideways, a region to read in, and both answers on screen at this size.
+    expect(first.horizontalOverflow).toBe(false);
+    expect(first.regionHeight).toBeGreaterThanOrEqual(96);
+    expect(first.startOnScreen).toBe(true);
+    expect(first.lastVisible).toBe(false);
+    expect(first.startDisabled).toBe(true);
+    expect(first.focused).toBe("deny");
+    const body = await review.screenshot({ path: test.info().outputPath("relay-review-top.png") });
+    await test.info().attach("relay-review-top.png", { body, contentType: "image/png" });
+
+    // Read it the way a person does: the wheel over the details, until the end.
+    const details = review.locator("#details");
+    await details.hover();
+    let halfway = false;
+    for (let step = 0; step < 400; step++) {
+      const now = await layout();
+      if (now.reachedEnd) break;
+      if (!halfway && step === 5) {
+        // Part way down, Start still waits.
+        expect(now.startDisabled).toBe(true);
+        halfway = true;
+      }
+      await review.mouse.wheel(0, 300);
+    }
+    expect(halfway).toBe(true);
+    await expect.poll(async () => (await layout()).lastVisible).toBe(true);
+    await expect(review.locator("#start")).toBeEnabled();
+    const end = await review.screenshot({ path: test.info().outputPath("relay-review-end.png") });
+    await test.info().attach("relay-review-end.png", { body: end, contentType: "image/png" });
+
+    await review.locator("#start").click();
+    await expect.poll(relayReviewAnswer).toEqual({ decision: "approved", snapshot });
+    // The review is gone, and the app's window is back in front of the person.
+    await expect
+      .poll(() =>
+        app
+          .context()
+          .pages()
+          .some((candidate) => candidate.url().startsWith("data:")),
+      )
+      .toBe(false);
+  });
+
+  test("Escape denies, before the end", async () => {
+    await openRelayReview("window");
+    const review = await relayReviewPage();
+    await expect(review.locator("#start")).toBeDisabled();
+    // The main process closes the review on the key's way down, so the press's key-up has no page left.
+    await review.keyboard.press("Escape").catch((error: unknown) => {
+      if (!review.isClosed()) throw error;
+    });
+    await expect.poll(relayReviewAnswer).toEqual({ decision: "denied" });
+    await expect.poll(() => review.isClosed()).toBe(true);
+  });
+});

@@ -130,6 +130,7 @@ import { hostname } from "node:os";
 import { appMenuTemplate, type RelayMenuItem } from "./app-menu.js";
 import { CoordinatorRelayClient, type RelayLocal, type RelayRemote } from "./coordinator-relay.js";
 import { RelaySwitches } from "./coordinator-relay-switch.js";
+import { liveReviewParent, reviewRelayStart } from "./relay-review.js";
 import { hasTitleBarOverlay, MIN_WINDOW_SIZE, titleBarOverlay, windowChrome } from "./window-chrome.js";
 import { gtkThemeFor } from "./linux-gtk-theme.js";
 import { createAlerts, type AlertTier } from "./alerts.js";
@@ -2015,10 +2016,17 @@ ipcMain.handle("orrery:profiles.hostRepositories", (_event, id: unknown) =>
  * coordinator reaches this computer's bundled daemon through the app, only while the person's
  * switch for that remote is on (`coordinator-relay-switch.ts`, off by default) and the bundled
  * daemon is running behind it. Everything is in the main process: the switch is a File menu item,
- * and a relayed start is asked in a native dialog; nothing crosses the preload bridge, so no page in
- * the window can turn the relay on or approve a start. The relay's coordinator credential and the
- * app's own stay here (`coordinator-relay.ts`).
+ * and a relayed start is asked in the app's review (`relay-review.ts`), a view of its own over the
+ * live window, never in a window-less prompt; nothing crosses the app window's preload bridge, so no
+ * page in the window can turn the relay on or approve a start. The relay's coordinator credential and
+ * the app's own stay here (`coordinator-relay.ts`).
  */
+/** The app's window, when one is live to ask in (`relay-review.ts`); without one nothing is asked. */
+function relayReviewParent(): BrowserWindow | undefined {
+  return BrowserWindow.getAllWindows()
+    .map((win) => liveReviewParent(win))
+    .find((win) => win !== undefined);
+}
 const relaySwitches = new RelaySwitches({ file: join(app.getPath("userData"), "coordinator-relay.json") });
 function refreshRelay(): void {
   if (!relayStarted) return;
@@ -2066,36 +2074,8 @@ const coordinatorRelay = new CoordinatorRelayClient({
   local: relayLocal,
   isOn: (workspaceId) => relaySwitches.isOn(workspaceId),
   computerName: hostname(),
-  confirmStart: async (prompt, signal) => {
-    const lines = [
-      `Asked by: the coordinator on ${prompt.remote.name} (workspace ${prompt.remote.workspaceId})`,
-      `Thread: ${prompt.thread}`,
-      `Action: ${prompt.action}`,
-      `Workflow: ${prompt.workflowId}, version ${prompt.workflowVersion}, revision ${prompt.revision}`,
-      `Configuration generation: ${prompt.configGeneration}`,
-      ...(prompt.requestId ? [`Request: ${prompt.requestId}`] : []),
-      ...(prompt.workItemId ? [`Work item: ${prompt.workItemId}`] : []),
-      // Whole: the relay refuses, before asking, a request whose inputs do not fit here (`relayStartReviewable`).
-      `Inputs:\n${prompt.inputs}`,
-      "",
-      `It runs on this computer, started with this app's own credential. This question closes at ${prompt.expiresAt}.`,
-    ];
-    const parent = BrowserWindow.getAllWindows()[0];
-    const options = {
-      type: "question" as const,
-      title: "Start a workflow on this computer?",
-      message: `The coordinator on ${prompt.remote.name} asks to start ${prompt.workflowId} on this computer.`,
-      detail: lines.join("\n"),
-      buttons: ["Deny", "Start workflow"],
-      // Never approved by default: Return and Escape both deny.
-      defaultId: 0,
-      cancelId: 0,
-      noLink: true,
-      signal,
-    };
-    const { response } = parent ? await dialog.showMessageBox(parent, options) : await dialog.showMessageBox(options);
-    return response === 1 && !signal.aborted;
-  },
+  canAsk: () => relayReviewParent() !== undefined,
+  confirmStart: (prompt, signal) => reviewRelayStart(relayReviewParent(), prompt, signal),
   dropped: (message) => {
     console.error(message);
     if (Notification.isSupported()) new Notification({ title: "Coordinator relay dropped", body: message }).show();
@@ -2135,10 +2115,10 @@ function relayMenuItem(): RelayMenuItem | undefined {
           cancelId: 0,
           noLink: true,
         };
-        const parent = BrowserWindow.getAllWindows()[0];
-        const { response } = parent
-          ? await dialog.showMessageBox(parent, options)
-          : await dialog.showMessageBox(options);
+        // Asked only in a live window, like a relayed start: never in a prompt nothing can close.
+        const parent = relayReviewParent();
+        if (!parent) return;
+        const { response } = await dialog.showMessageBox(parent, options);
         // Only for the remote still focused, as verified now.
         const now = relayRemote();
         if (response === 1 && now && now.identity.workspaceId === remote.identity.workspaceId)
