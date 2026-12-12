@@ -117,6 +117,15 @@ export interface IssueOptions {
   bootstrap?: boolean | undefined;
 }
 
+/** The credentials as an issuing transaction holds them, after its reload (`CredentialStore.issue`). */
+export interface HeldCredentials {
+  /** As `CredentialStore.current`, over the transaction's records. */
+  current(credentialId: string): CredentialCheck;
+}
+
+/** Decides an issue inside its transaction: the options to issue with, or a throw to refuse. */
+export type IssueGuard = (held: HeldCredentials, opts: IssueOptions) => IssueOptions;
+
 export interface CredentialStoreOptions {
   /** The credentials file. Absent keeps credentials in memory - for tests and embedders. */
   file?: string | undefined;
@@ -188,9 +197,18 @@ export class CredentialStore {
     }
   }
 
-  /** Issue a credential. The token is returned once and is not recoverable afterwards. */
-  async issue(opts: IssueOptions): Promise<{ token: string; credential: CredentialInfo }> {
-    return this.mutate(() => this.create(opts));
+  /**
+   * Issue a credential. The token is returned once and is not recoverable afterwards.
+   *
+   * `guard`, when given, decides inside the write's transaction: under the credentials lock,
+   * after the file is reloaded and before anything is persisted. It reads the credentials as
+   * that transaction holds them and returns the options to issue with (narrowed, say an earlier
+   * expiry), or throws to refuse; refused, nothing is written and its error is the call's. A
+   * revocation or narrowing that another writer made while this call waited for the lock is
+   * therefore seen.
+   */
+  async issue(opts: IssueOptions, guard?: IssueGuard): Promise<{ token: string; credential: CredentialInfo }> {
+    return this.mutate(() => this.create(guard ? guard({ current: (id) => this.held(id) }, opts) : opts));
   }
 
   private create(opts: IssueOptions): { token: string; credential: CredentialInfo } {
@@ -363,6 +381,14 @@ export class CredentialStore {
    */
   current(credentialId: string): CredentialCheck {
     this.reload();
+    if (this.broken) return { ok: false, reason: "unavailable", credentialId };
+    const record = this.records.find((r) => r.id === credentialId);
+    if (!record) return { ok: false, reason: "unknown", credentialId };
+    return this.check(record);
+  }
+
+  /** `current` over the records as last read, without reading the file again: for a transaction's guard. */
+  private held(credentialId: string): CredentialCheck {
     if (this.broken) return { ok: false, reason: "unavailable", credentialId };
     const record = this.records.find((r) => r.id === credentialId);
     if (!record) return { ok: false, reason: "unknown", credentialId };

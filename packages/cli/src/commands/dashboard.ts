@@ -9,10 +9,28 @@
  * `orrery dashboard sessions` lists the open browser sessions (`dashboard.sessions.list`) and
  * `orrery dashboard sessions revoke <id>` ends one (`dashboard.sessions.revoke`) without touching
  * the credential it was made from (#2017). A session is named by its public id, never its cookie.
+ *
+ * Approve-in-app sign-in (#2018, protocol 2.156): `orrery dashboard pending` lists the browsers
+ * waiting for approval (`dashboard.signin.pending`), `orrery dashboard approve <code>` approves one
+ * (`dashboard.signin.approve`: a fresh read-only credential bound to that browser, whose token
+ * nobody sees) and `orrery dashboard deny <code>` refuses one (`dashboard.signin.deny`).
  */
 import { resolve } from "node:path";
 import { OrreryError } from "@orrery/core";
 import {
+  DASHBOARD_SIGNIN_APPROVE_METHOD,
+  DASHBOARD_SIGNIN_DENY_METHOD,
+  DASHBOARD_SIGNIN_PENDING_METHOD,
+  DASHBOARD_SIGNIN_PRESETS,
+  DashboardSignInApproveResultSchema,
+  DashboardSignInCodeSchema,
+  DashboardSignInDenyResultSchema,
+  DashboardSignInPendingResultSchema,
+  formatSignInCode,
+  normalizeSignInCode,
+  type DashboardSignInApproveResult,
+  type DashboardSignInPreset,
+  type DashboardSignInRequest,
   DASHBOARD_SESSION_METHOD,
   DASHBOARD_SESSIONS_LIST_METHOD,
   DASHBOARD_SESSIONS_REVOKE_METHOD,
@@ -125,14 +143,133 @@ async function ownerCall(
   params: unknown,
   call: typeof daemonCall,
   alive: (pid: number) => boolean,
+  needs = "protocol 2.155 and the daemon-dashboard flag",
 ): Promise<unknown> {
   const result = await call(ctx, await runningDaemon(ctx, alive), method, params);
   if (result === undefined)
-    throw new OrreryError(
-      "NOT_SUPPORTED",
-      `the daemon did not answer ${method} (it needs protocol 2.155 and the daemon-dashboard flag)`,
-    );
+    throw new OrreryError("NOT_SUPPORTED", `the daemon did not answer ${method} (it needs ${needs})`);
   return result;
+}
+
+/** What approve-in-app sign-in needs of the daemon. */
+const SIGNIN_NEEDS = "protocol 2.156, the daemon-dashboard flag and a daemon that is not --read-only";
+
+/** `dashboard.signin.pending`, read and checked: the browsers waiting for approval (#2018). */
+export async function pendingSignIns(
+  ctx: Pick<CommandContext, "cwd" | "configPath">,
+  call: typeof daemonCall = daemonCall,
+  alive: (pid: number) => boolean = processAlive,
+): Promise<DashboardSignInRequest[]> {
+  const parsed = DashboardSignInPendingResultSchema.safeParse(
+    await ownerCall(ctx, DASHBOARD_SIGNIN_PENDING_METHOD, {}, call, alive, SIGNIN_NEEDS),
+  );
+  if (!parsed.success)
+    throw new OrreryError("NOT_SUPPORTED", "the daemon's waiting sign-ins are not a list this CLI reads");
+  return parsed.data.requests;
+}
+
+function checkedCode(code: string): string {
+  if (!DashboardSignInCodeSchema.safeParse(code).success)
+    throw new OrreryError("CONFIG_INVALID", "a sign-in code is 8 characters, as the browser shows it (ABCD-EFGH)");
+  return code;
+}
+
+/** `dashboard.signin.approve` (#2018): the credential issued for the browser, never its token. */
+export async function approveSignIn(
+  ctx: Pick<CommandContext, "cwd" | "configPath">,
+  code: string,
+  options: { preset?: DashboardSignInPreset | undefined; expiresAt?: string | undefined } = {},
+  call: typeof daemonCall = daemonCall,
+  alive: (pid: number) => boolean = processAlive,
+): Promise<DashboardSignInApproveResult> {
+  const params = {
+    code: checkedCode(code),
+    ...(options.preset ? { preset: options.preset } : {}),
+    ...(options.expiresAt ? { expiresAt: options.expiresAt } : {}),
+  };
+  const parsed = DashboardSignInApproveResultSchema.safeParse(
+    await ownerCall(ctx, DASHBOARD_SIGNIN_APPROVE_METHOD, params, call, alive, SIGNIN_NEEDS),
+  );
+  if (!parsed.success)
+    throw new OrreryError("NOT_SUPPORTED", "the daemon's answer to the approval is not one this CLI reads");
+  return parsed.data;
+}
+
+/** `dashboard.signin.deny` (#2018): whether a waiting request had that code. */
+export async function denySignIn(
+  ctx: Pick<CommandContext, "cwd" | "configPath">,
+  code: string,
+  call: typeof daemonCall = daemonCall,
+  alive: (pid: number) => boolean = processAlive,
+): Promise<boolean> {
+  const parsed = DashboardSignInDenyResultSchema.safeParse(
+    await ownerCall(ctx, DASHBOARD_SIGNIN_DENY_METHOD, { code: checkedCode(code) }, call, alive, SIGNIN_NEEDS),
+  );
+  if (!parsed.success)
+    throw new OrreryError("NOT_SUPPORTED", "the daemon's answer to the denial is not one this CLI reads");
+  return parsed.data.denied;
+}
+
+/** `--expires-at` as an ISO time, if given. */
+function expiresFlag(ctx: CommandContext): string | undefined {
+  const raw = ctx.flags["expires-at"];
+  if (raw === undefined) return undefined;
+  const at = typeof raw === "string" ? Date.parse(raw) : NaN;
+  if (Number.isNaN(at)) throw new OrreryError("CONFIG_INVALID", "--expires-at must be a date and time");
+  return new Date(at).toISOString();
+}
+
+async function signInCommand(
+  ctx: CommandContext,
+  sub: "pending" | "approve" | "deny",
+  args: string[],
+): Promise<number> {
+  if (sub === "pending") {
+    if (args.length) throw new OrreryError("CONFIG_INVALID", "dashboard pending expects nothing");
+    const requests = await pendingSignIns(ctx);
+    if (ctx.flags.json) ctx.out(JSON.stringify(requests, null, 2));
+    else if (!requests.length) ctx.out("no browser is waiting to sign in");
+    else
+      for (const row of requests)
+        ctx.out(
+          [
+            row.code,
+            `listener=${row.listener}`,
+            `from=${row.remote ?? "-"}`,
+            `since=${row.createdAt}`,
+            `ends=${row.expiresAt}`,
+          ].join(" "),
+        );
+    return 0;
+  }
+  const [code, ...extra] = args;
+  if (code === undefined || extra.length) throw new OrreryError("CONFIG_INVALID", `dashboard ${sub} expects one code`);
+  const normalized = normalizeSignInCode(code);
+  const shown = normalized ? formatSignInCode(normalized) : code;
+  if (sub === "deny") {
+    const denied = await denySignIn(ctx, code);
+    if (ctx.flags.json) ctx.out(JSON.stringify({ denied }, null, 2));
+    else if (denied) ctx.out(`denied ${shown}`);
+    else ctx.err(`no browser is waiting with ${shown}`);
+    return denied ? 0 : 1;
+  }
+  const preset = ctx.flags.preset as string | undefined;
+  if (preset !== undefined && !(DASHBOARD_SIGNIN_PRESETS as readonly string[]).includes(preset))
+    throw new OrreryError(
+      "CONFIG_INVALID",
+      `--preset must be one of ${DASHBOARD_SIGNIN_PRESETS.join(", ")} (read only)`,
+    );
+  const result = await approveSignIn(ctx, code, {
+    preset: preset as DashboardSignInPreset | undefined,
+    expiresAt: expiresFlag(ctx),
+  });
+  if (ctx.flags.json) ctx.out(JSON.stringify(result, null, 2));
+  else if (result.approved)
+    ctx.out(
+      `approved ${shown}: credential ${result.credentialId} (${result.principal}, ${result.preset}) until ${result.expiresAt}; revoke it with 'orrery auth revoke ${result.credentialId}'`,
+    );
+  else ctx.err(`no browser is waiting with ${shown} (three wrong codes void a waiting request)`);
+  return result.approved ? 0 : 1;
 }
 
 /** `dashboard.sessions.list`, read and checked. */
@@ -205,7 +342,9 @@ async function sessionsCommand(ctx: CommandContext, args: string[]): Promise<num
 export async function dashboardCommand(ctx: CommandContext): Promise<number> {
   const [sub = "status", ...extra] = ctx.positionals;
   if (sub === "sessions") return sessionsCommand(ctx, extra);
-  if (sub !== "status" || extra.length) throw new OrreryError("CONFIG_INVALID", "dashboard expects status or sessions");
+  if (sub === "pending" || sub === "approve" || sub === "deny") return signInCommand(ctx, sub, extra);
+  if (sub !== "status" || extra.length)
+    throw new OrreryError("CONFIG_INVALID", "dashboard expects status, sessions, pending, approve or deny");
   const status = await dashboardStatus(ctx);
   if (ctx.flags.json) {
     ctx.out(JSON.stringify(status, null, 2));

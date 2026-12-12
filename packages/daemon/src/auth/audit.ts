@@ -23,6 +23,8 @@ export type AuditEvent =
   | "connection.closed"
   | "session.opened"
   | "session.closed"
+  | "signin.requested"
+  | "signin.ended"
   | "secret.use"
   | "capability.use"
   | "judge.disclosure";

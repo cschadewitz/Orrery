@@ -57,6 +57,7 @@ import { createServer as createTlsServer } from "node:https";
 import type { AddressInfo } from "node:net";
 import { describeError, describeErrorForClient } from "@orrery/core";
 import {
+  DASHBOARD_SIGNIN_LIMITS,
   isProtocolFault,
   LINK_PROOF_PATH,
   parseMessage,
@@ -110,6 +111,7 @@ import {
 import { DASHBOARD_FACADE_READS, fleetWatchSource } from "./dashboard/facade.js";
 import { lanHosts, lanUrl } from "./dashboard/lan.js";
 import { isDashboardPath, routeDashboard, type DashboardRuntime } from "./dashboard/routes.js";
+import { DashboardSignIns } from "./dashboard/signin.js";
 import { setDashboardHeaders } from "./dashboard/headers.js";
 import { DashboardSessions, SignInLimiter } from "./dashboard/sessions.js";
 import { DashboardInvalidations } from "./dashboard/invalidations.js";
@@ -1191,6 +1193,8 @@ export async function startDaemon(opts: DaemonOptions): Promise<DaemonHandle> {
       credentials: auth.credentials,
       authorizer,
       maxSessions: (dashboard?.sessions ?? DASHBOARD_SESSION_LIMITS).maxSessions,
+      // Approve-in-app sign-in (#2018): the browsers waiting, where the routes exist.
+      signIns: () => dashboardRuntime?.signInRequests?.table,
     };
   }
   // The workspace proof (#2011): answered under the same three conditions as the reads a hub
@@ -1258,6 +1262,29 @@ export async function startDaemon(opts: DaemonOptions): Promise<DaemonHandle> {
         ),
       ),
       signIns: new SignInLimiter(),
+      // Approve-in-app sign-in (#2018): only on a daemon that writes, since an approval issues a
+      // credential. Every new request passes its own limiter first. A request that ends without
+      // being claimed is audited, and the credential an unclaimed approval issued is revoked.
+      ...(ctx.control
+        ? {
+            signInRequests: {
+              table: new DashboardSignIns(DASHBOARD_SIGNIN_LIMITS, Date.now, (request, why) => {
+                authorizer.dashboardSignIn(
+                  "signin.ended",
+                  { transport: "dashboard", remote: request.remote },
+                  request.listener,
+                  request.credentialId ? `${why}-unclaimed` : why,
+                );
+                if (request.credentialId) void auth.credentials.revoke(request.credentialId).catch(() => undefined);
+              }),
+              starts: new SignInLimiter({
+                perAddress: DASHBOARD_SIGNIN_LIMITS.startsPerAddress,
+                perDaemon: DASHBOARD_SIGNIN_LIMITS.startsPerDaemon,
+                windowMs: 60_000,
+              }),
+            },
+          }
+        : {}),
       credentials: auth.credentials,
       authorizer,
       // The event stream (#2007), where the facade and so the watchers exist.

@@ -4,7 +4,7 @@
  * and each answer reduced to a fixed word.
  */
 import { describe, expect, it } from "vitest";
-import { daemonClient } from "../src/client.js";
+import { daemonClient, readAsked, readAwaited } from "../src/client.js";
 
 interface Sent {
   url: string;
@@ -91,5 +91,55 @@ describe("daemonClient", () => {
     expect(await client.call("dashboard.overview", {})).toEqual({ ok: false, kind: "offline" });
     reply = new Response("not json", { status: 200 });
     expect(await client.call("dashboard.overview", {})).toEqual({ ok: false, kind: "offline" });
+  });
+
+  it("asks the owner with an empty JSON body and no credential, and reads the code (#2018)", async () => {
+    const asked = { code: "K7QM-4XRT", expiresAt: "2026-12-11T12:05:00.000Z", pollMs: 2000 };
+    const { client, sent } = fake(() => json(200, asked));
+    expect(await client.askOwner!()).toEqual({ ok: true, value: asked });
+    const [{ url, init }] = sent as [Sent];
+    expect(url).toBe("/dashboard/api/signin");
+    expect(init.method).toBe("POST");
+    expect(init.headers).toEqual({ "x-orrery-dashboard": "1", "content-type": "application/json" });
+    expect(JSON.parse(init.body as string)).toEqual({});
+    expect(await fake(() => json(429, {}, { "retry-after": "60" })).client.askOwner!()).toEqual({
+      ok: false,
+      kind: "rate-limited",
+      retryAfterMs: 60_000,
+    });
+  });
+
+  it("waits for the owner, reading only waiting or a signed-in answer (#2018)", async () => {
+    const { client, sent } = fake(() => json(200, { state: "waiting", expiresAt: "2026-12-11T12:05:00.000Z" }));
+    expect(await client.awaitOwner!()).toEqual({
+      ok: true,
+      value: { state: "waiting", expiresAt: "2026-12-11T12:05:00.000Z" },
+    });
+    expect(sent[0]!.url).toBe("/dashboard/api/signin/wait");
+    expect(await fake(() => json(401, {})).client.awaitOwner!()).toEqual({ ok: false, kind: "signed-out" });
+    expect(
+      await fake(() => json(200, { state: "approved", session: { principal: "browser-main-x", credentialId: "c" } }))
+        .client.awaitOwner!(),
+    ).toEqual({ ok: true, value: { state: "approved", who: { principal: "browser-main-x" } } });
+  });
+
+  it("refuses an answer that is not a code or a wait it reads (#2018)", () => {
+    const at = "2026-12-11T12:05:00.000Z";
+    for (const code of ["k7qm-4xrt", "K7QM4XRT", "K7QM-4XR0", "K7QM-4XRT-", 12345678, undefined])
+      expect(readAsked({ code, expiresAt: at, pollMs: 2000 }).ok, String(code)).toBe(false);
+    expect(readAsked({ code: "K7QM-4XRT", expiresAt: "soon" }).ok).toBe(false);
+    // A poll interval out of bounds falls back to the contract's.
+    expect(readAsked({ code: "K7QM-4XRT", expiresAt: at, pollMs: 1 })).toEqual({
+      ok: true,
+      value: { code: "K7QM-4XRT", expiresAt: at, pollMs: 2000 },
+    });
+    for (const value of [
+      { state: "waiting" },
+      { state: "approved" },
+      { state: "approved", session: { principal: "" } },
+      { state: "denied" },
+      null,
+    ])
+      expect(readAwaited(value).ok, JSON.stringify(value)).toBe(false);
   });
 });
