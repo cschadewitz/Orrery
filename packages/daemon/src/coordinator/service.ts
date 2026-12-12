@@ -35,6 +35,14 @@
  * `turn.finished`: one with no result yet as an error result, one whose result is being journaled
  * as `withheld` once it lands; their answers are then dropped.
  *
+ * Nothing is settled at delivery. A read that hands something over durably does it before it
+ * answers, so before every one of these checks, and in a form a withheld result cannot strand: a
+ * principal participant's inbox (#1890, `peers-principal.ts`) marks its batch received when it reads
+ * it, and every read by the same authorized thread returns its received, unacknowledged messages
+ * again (same ids, flagged `redelivery`) until the thread acknowledges them. So a result withheld
+ * here, or lost with the daemon after its journal write, leaves the batch to the next read, and the
+ * last check stays synchronous and immediately before the return.
+ *
  * Restart: the journal is read back first (`ready`). A turn still marked running was cut off when
  * the daemon went away: it is written `turn.interrupted` (`daemon-restart`), after its unanswered
  * tool calls are written as errors (`interrupted`) and its results with no delivery record as

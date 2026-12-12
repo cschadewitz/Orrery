@@ -750,7 +750,21 @@ export type ProtocolVersion = z.infer<typeof ProtocolVersionSchema>;
  * are shared; it never starts a second prompt. The answer is `steered`, `queued-for-checkpoint`
  * (the step's next prompt carries it) or `refused` with a code. Operator-initiated sends will set
  * the audit record's `via` once the coordinator thread adds it. A new method name: an addition.
- * 2.104 is reserved for the coordinator-agent thread (principal participants); 2.105 is spare.
+ * 2.104 is the coordinator-agent thread's (principal participants, below); 2.105 is spare.
+ */
+/**
+ * 2.104 (#1890, the same held block; incubating flags `peer-collaboration` and `coordinator`, so it
+ * lands below main's version like 2.100-2.103) makes a daemon's coordinator thread a principal
+ * participant in peer collaboration (peers.ts, `PEER_PRINCIPAL_METHODS`): `peers.join`,
+ * `peers.send`, `peers.inbox` and `peers.ack`, each under the new `peers.participate` grant on a
+ * run of the scope (`runs.control` beside it to join or send, `runs.read` to read or acknowledge),
+ * answered only with both flags on and only for a call the daemon makes for a coordinator thread
+ * (the participant is derived from the verified caller and that thread, never named); and
+ * `principals` beside `participants` in `peers.participants.list`, so the rows a client parsed
+ * before are unchanged. The coordinator reaches them through four coordinator-only tools of the
+ * operator registry, never published over MCP: joining and sending are approved actions, made with
+ * `via` and audited. New method names and an optional result field: additions. A client asks
+ * `hello.methods`, never the minor.
  */
 /**
  * 2.106 (#2018, the daemon dashboard's, assigned after its 2.92-2.99 block landed) adds the

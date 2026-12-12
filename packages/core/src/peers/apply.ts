@@ -415,11 +415,18 @@ class Rules {
       refuse("PEER_INVALID", event, "a participant registers open");
     if (new Set(participant.groups).size !== participant.groups.length)
       refuse("PEER_INVALID", event, "a group is listed twice");
+    // A principal participant (#1890) receives by `pull` and nothing else does; it is never bridged.
+    if ((participant.binding.kind === "principal") !== (participant.deliveryMode === "pull"))
+      refuse("PEER_INVALID", event, "only a principal participant receives by pull, and it always does");
+    if (participant.binding.kind === "principal" && participant.bridged)
+      refuse("PEER_INVALID", event, "a principal participant is never bridged");
     this.draft.setParticipant(participant);
   }
 
   generation(event: Of<"participant.generation">): void {
     const current = this.open(event.participantId);
+    if ((current.binding.kind === "principal") !== (event.deliveryMode === "pull"))
+      refuse("PEER_INVALID", event, "only a principal participant receives by pull, and it always does");
     if (event.generation !== current.generation + 1)
       refuse("PEER_STALE", event, `generation ${event.generation} does not follow ${current.generation}`, {
         generation: event.generation,
@@ -527,8 +534,11 @@ class Rules {
     const recipient = this.current(event.recipient, event.generation);
     if (!recipient.can.includes("receive") || recipient.deliveryMode === "none")
       refuse("PEER_FORBIDDEN", event, "the participant does not receive messages");
-    if (event.via === "tools" && recipient.deliveryMode !== "tools")
+    // A principal participant (#1890) pulls its inbox through the daemon's tools, and only so.
+    if (event.via === "tools" && recipient.deliveryMode !== "tools" && recipient.deliveryMode !== "pull")
       refuse("PEER_UNSUPPORTED", event, "the participant has no tools");
+    if (recipient.deliveryMode === "pull" && event.via !== "tools")
+      refuse("PEER_UNSUPPORTED", event, "a principal participant reads only through the daemon's tools");
     if (!(ms(event.deadline) > ms(event.at))) refuse("PEER_INVALID", event, "the claim's deadline has passed");
     if (this.limits && ms(event.deadline) - ms(event.at) > this.limits.claimTtlMs) limitReached(event, "claimTtlMs");
     if (new Set(event.messageIds).size !== event.messageIds.length)
