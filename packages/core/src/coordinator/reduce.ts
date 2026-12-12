@@ -53,6 +53,11 @@
  * keeps a fire out of every prompt: one no turn answered, or one the running watch turn answers,
  * before that turn sends it (dispatch); once withheld, no turn answers it.
  *
+ * Watches on linked daemons (#1900): `watch.set` may name a `daemon` and the `target` store it was set
+ * against, both or neither; a thread holds one active watch per run on each daemon. `watch.link`
+ * records a change of whether such a watch reaches its daemon, once per change. Such a watch alone
+ * ends `link-changed` or `relay-ended`, and it ends `unreachable` only while recorded unreachable.
+ *
  * A purged journal (coordinator/purge.ts) replays to the closed thread with its content gone.
  */
 import { OrreryError } from "../errors.js";
@@ -636,7 +641,8 @@ function apply(state: Draft, event: CoordinatorEvent): void {
     }
     case "watch.set": {
       by("daemon");
-      const { watchId, callId, turnId, runId, until, credentialId, after, maxFires, expiresAt } = event.payload;
+      const { watchId, callId, turnId, runId, until, credentialId, after, maxFires, expiresAt, daemon, target } =
+        event.payload;
       const call = thread.toolCalls[callId] ?? refuse(`no call ${callId}`, { callId });
       if (call.tool !== COORDINATOR_WATCH_TOOL) refuse(`call ${callId} was to ${call.tool}`, { callId });
       if (call.turnId !== turnId) refuse(`call ${callId} was made in turn ${call.turnId}`, { callId });
@@ -650,7 +656,11 @@ function apply(state: Draft, event: CoordinatorEvent): void {
       const active = Object.values(thread.watches).filter((w) => w.status === "active");
       if (active.length >= COORDINATOR_WATCHES_ACTIVE_MAX)
         refuse(`a thread holds at most ${COORDINATOR_WATCHES_ACTIVE_MAX} active watches`, { watchId });
-      if (active.some((w) => w.runId === runId)) refuse(`run ${runId} is already watched in this thread`, { watchId });
+      // A watch on a linked daemon (#1900) names it and the store it was set against, both or neither.
+      if ((daemon === undefined) !== (target === undefined))
+        refuse("a watch on a linked daemon names it and its store", { watchId });
+      if (active.some((w) => w.runId === runId && w.daemon === daemon))
+        refuse(`run ${runId} is already watched in this thread`, { watchId });
       if (new Set(until).size !== until.length) refuse("a condition is named once", { watchId });
       const expires = time(expiresAt, "expiresAt");
       if (expires <= now()) refuse("a watch expires after it is set", { watchId });
@@ -671,6 +681,22 @@ function apply(state: Draft, event: CoordinatorEvent): void {
         status: "active",
         fires: [],
         cursor: after,
+        ...(daemon !== undefined && target !== undefined ? { daemon, target: { ...target } } : {}),
+      };
+      break;
+    }
+    case "watch.link": {
+      by("daemon");
+      const { watchId, state, lastHeardAt } = event.payload;
+      const watch = thread.watches[watchId] ?? refuse(`no watch ${watchId}`, { watchId });
+      if (watch.status !== "active") refuse(`watch ${watchId} ended`, { watchId });
+      if (watch.daemon === undefined) refuse(`watch ${watchId} is on this daemon`, { watchId });
+      // One record per change: unreachable once, then reachable once it answers again.
+      if ((watch.link?.state ?? "reachable") === state) refuse(`watch ${watchId} is already ${state}`, { watchId });
+      if (state === "reachable" && lastHeardAt !== undefined) refuse("a reachable daemon was heard now", { watchId });
+      thread.watches[watchId] = {
+        ...watch,
+        link: { state, since: at, ...(lastHeardAt !== undefined ? { lastHeardAt } : {}) },
       };
       break;
     }
@@ -718,6 +744,11 @@ function apply(state: Draft, event: CoordinatorEvent): void {
           refuse(`watch ${watchId} holds until ${watch.expiresAt}`, { watchId });
         if (reason === "exhausted" && watch.fires.length < watch.maxFires)
           refuse(`watch ${watchId} has fires left`, { watchId });
+        // A linked daemon's watch (#1900) alone ends for its link, and unreachable only once recorded so.
+        if ((reason === "link-changed" || reason === "relay-ended") && watch.daemon === undefined)
+          refuse(`watch ${watchId} is on this daemon`, { watchId });
+        if (reason === "unreachable" && watch.link?.state !== "unreachable")
+          refuse(`watch ${watchId} was not recorded unreachable`, { watchId });
       }
       thread.watches[watchId] = { ...watch, status: "ended", endedAt: at, endReason: reason };
       break;
@@ -728,6 +759,8 @@ function apply(state: Draft, event: CoordinatorEvent): void {
       const watch = thread.watches[watchId] ?? refuse(`no watch ${watchId}`, { watchId });
       const fire = watch.fires.find((f) => f.id === fireId) ?? refuse(`watch ${watchId} has no fire ${fireId}`);
       if (fire.withheld !== undefined) refuse(`fire ${fireId} was already withheld`, { fireId });
+      if (reason === "link-changed" && watch.daemon === undefined)
+        refuse(`watch ${watchId} is on this daemon`, { watchId });
       // Before a turn answers it, or by the running turn that answers it, before that turn sends it.
       if (fire.turnId !== turnId) refuse(`fire ${fireId} is not ${turnId ? `turn ${turnId}'s` : "unanswered"}`);
       if (turnId !== undefined && thread.runningTurn !== turnId) refuse(`turn ${turnId} is not running`, { turnId });

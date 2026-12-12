@@ -225,6 +225,57 @@ describe("the thread view's watches (2.91)", () => {
   });
 });
 
+describe("the thread view's watches on a linked daemon (#1900 with 2.91)", () => {
+  const LINKED: CoordinatorWatchView = {
+    ...ARMED,
+    daemon: "box",
+    link: { state: "unreachable", since: NOW, lastHeardAt: EARLIER },
+  };
+
+  it("labels the row with its daemon, says it cannot be reached, and cancels it like a local one", async () => {
+    window.localStorage.setItem(SEEN_KEY, JSON.stringify({ [THREAD]: 9 }));
+    mount(METHODS, {
+      ...VIEW,
+      watches: [LINKED, { ...CANCELLED, daemon: "box", endReason: "unreachable", state: "ended" }],
+    });
+    const cancel = vi.fn(() => ({
+      ok: true as const,
+      result: {
+        watch: { ...LINKED, state: "cancelled" as const, endReason: "cancelled" as const },
+        cancelled: true,
+        asOf: NOW,
+      },
+    }));
+    fake.script({ "coordinator.watches.cancel": cancel });
+    act(() => fake.link(coordinatorUrl(THREAD)));
+    const region = await panel();
+    const watches = await within(region).findByRole("region", { name: "Watches" });
+    const [armed, ended] = within(watches).getAllByRole("listitem");
+    expect(within(armed!).getByText("on box")).toBeTruthy();
+    expect(within(armed!).getByText(/box cannot be reached; last heard/)).toBeTruthy();
+    // A run on box is named, never opened on this daemon.
+    expect(within(armed!).queryByRole("button", { name: /run JH7X8P/ })).toBeNull();
+    expect(armed!.textContent).toContain("JH7X8P");
+    expect(within(ended!).getByText("on box")).toBeTruthy();
+    expect(within(ended!).getByText(/box could not be reached; nothing is known of the run since/)).toBeTruthy();
+    // Only an armed watch says it cannot be reached now.
+    expect(within(ended!).queryByText(/cannot be reached; last heard/)).toBeNull();
+
+    fireEvent.click(within(armed!).getByRole("button", { name: "Cancel" }));
+    fireEvent.click(within(watches).getByRole("button", { name: /Cancel watch/ }));
+    await waitFor(() => expect(cancel).toHaveBeenCalledWith({ threadId: THREAD, watchId: LINKED.id }));
+    expect(await within(region).findByText(/Watch cancelled/)).toBeTruthy();
+  });
+
+  it("says a linked daemon never heard since this one started", async () => {
+    window.localStorage.setItem(SEEN_KEY, JSON.stringify({ [THREAD]: 9 }));
+    mount(METHODS, { ...VIEW, watches: [{ ...LINKED, link: { state: "unreachable", since: NOW } }] });
+    act(() => fake.link(coordinatorUrl(THREAD)));
+    const watches = await within(await panel()).findByRole("region", { name: "Watches" });
+    expect(within(watches).getByText(/box cannot be reached; not heard since this daemon started/)).toBeTruthy();
+  });
+});
+
 describe("the thread view's watches, more (2.91)", () => {
   const FIRED: CoordinatorWatchView = {
     ...ARMED,

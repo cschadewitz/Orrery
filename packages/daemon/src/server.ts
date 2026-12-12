@@ -337,6 +337,8 @@ export interface CoordinatorServiceSource {
   watches?: boolean;
   retentionSweepMs?: number;
   summaryTimeoutMs?: number;
+  /** How often a watch on a linked daemon polls it (#1900). Default 30 s. */
+  linkedWatchPollMs?: number;
   /** The service's clock: deadlines, expiries and mandates are read against it. The system's by default. */
   clock?: Clock;
   /**
@@ -1127,6 +1129,7 @@ export async function startDaemon(opts: DaemonOptions): Promise<DaemonHandle> {
         ...(svc.retention !== undefined ? { retention: svc.retention } : {}),
         ...(svc.retentionSweepMs !== undefined ? { retentionSweepMs: svc.retentionSweepMs } : {}),
         ...(svc.summaryTimeoutMs !== undefined ? { summaryTimeoutMs: svc.summaryTimeoutMs } : {}),
+        ...(svc.linkedWatchPollMs !== undefined ? { linkedWatchPollMs: svc.linkedWatchPollMs } : {}),
         ...(svc.clock !== undefined ? { clock: svc.clock } : {}),
       });
       ctx.coordinator = coordinatorService;

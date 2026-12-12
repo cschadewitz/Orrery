@@ -349,10 +349,12 @@ export const COORDINATOR_THREAD_NOTIFICATIONS_MAX = 50;
  * Where a watch stands (2.91, #1895), in one word a screen can say: `armed` (it may still fire),
  * `fired` (it ended on its own after firing: its run finished, or it fired its most times),
  * `withheld` (it ended because its owner's credential no longer held or could no longer read the
- * run, so what it found was kept from the agent), `expired` (its time passed, whether or not the
+ * run, or, on a linked daemon (#1900), the link it was set through no longer held or its app relay
+ * ended, so what it found was kept from the agent), `expired` (its time passed, whether or not the
  * daemon has recorded that yet), `cancelled` (turned off by the agent, cancelled by its owner, ended
  * by `coordinator.stop` or the thread's close) or `ended` (its run finished without meeting its
- * conditions). `endReason` says exactly which.
+ * conditions, or its linked daemon could not be reached for long enough: `unreachable`, never that
+ * the run finished). `endReason` says exactly which.
  */
 export const CoordinatorWatchStateSchema = z.enum(["armed", "fired", "withheld", "expired", "cancelled", "ended"]);
 export type CoordinatorWatchState = z.infer<typeof CoordinatorWatchStateSchema>;
@@ -401,6 +403,18 @@ export const CoordinatorWatchViewSchema = z.object({
   fireCount: z.number().int().nonnegative(),
   /** At most `COORDINATOR_WATCH_FIRES_SHOWN`, oldest first. */
   fires: z.array(CoordinatorWatchFireViewSchema),
+  /**
+   * A watch on a linked daemon (#1900): that daemon's id as the thread names it (a row of
+   * `coordinator.daemons.list`). Its `runId` is a run there, not on this daemon. Absent for a run of
+   * this daemon, and from a daemon without linked watches.
+   */
+  daemon: z.string().optional(),
+  /**
+   * A watch on a linked daemon (#1900) whose polls last found it unreachable: since when, and when it
+   * was last heard (absent: not since this daemon started or the link changed). Absent while it
+   * answers. Never that the run finished: nothing is known of the run since it was last heard.
+   */
+  link: z.object({ state: z.literal("unreachable"), since: z.string(), lastHeardAt: z.string().optional() }).optional(),
 });
 export type CoordinatorWatchView = z.infer<typeof CoordinatorWatchViewSchema>;
 

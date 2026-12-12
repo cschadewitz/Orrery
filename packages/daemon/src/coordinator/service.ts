@@ -164,6 +164,20 @@
  * thread; after a restart they catch up from the journal, and unanswered fires wake the thread. A
  * `--read-only` daemon runs none.
  *
+ * Watches on linked daemons (#1900). `watch_run` with `daemon` (a linked daemon this thread approved;
+ * the first use is a card, as for any routed call, and never one from a watch's turn) reads the run
+ * there through `LinkedDaemons.session` (a verified connection of its own, the binding checked again
+ * before each call) and records the daemon and the store it was read from on `watch.set`. Such a watch
+ * is polled (`pollLinked`), never by a probe and never by this daemon's feed: the read is made outside
+ * the thread's lock and recorded under it. A daemon that cannot be reached is the watch's state
+ * (`watch.link`, once per change, with when it was last heard), polled again with backoff, never the
+ * run's end; it ends `unreachable` after `COORDINATOR_LINKED_WATCH_UNREACHABLE_MINUTES`, and once the
+ * daemon answers again the run is read on from the cursor, so each event fires once. A link, store,
+ * ownership or approval that no longer holds ends it (`link-changed`, `relay-ended`, `authority`), and
+ * an app relay's watch ends when the relay does. Each fire is checked as a local one is: the owner's
+ * grant and the link's ownership before it is recorded, at wake (with the thread's approval of the
+ * daemon and its store), and synchronously at dispatch (`linkedWatchRefusal`).
+ *
  * The wire `coordinator.tools.call` is the stdio tool host's door (#1855), and that host's session
  * token does not exist yet, so the method refuses every caller (`session-credential-required`):
  * no person's credential makes a call on the agent's behalf. `coordinator.tools.list` answers the
@@ -190,6 +204,7 @@ import {
   COORDINATOR_SUMMARY_MAX,
   CoordinatorMandateRequestSchema,
   coordinatorDeadlinePassed,
+  COORDINATOR_LINKED_WATCH_UNREACHABLE_MINUTES,
   coordinatorInstant,
   coordinatorMandateCovers,
   coordinatorPurgeBlocker,
@@ -205,6 +220,8 @@ import {
   type CoordinatorMandate,
   type CoordinatorThread,
   type CoordinatorFireWithheldReason,
+  type CoordinatorWatchRunArgs,
+  type CoordinatorWatchTarget,
   type CoordinatorWatch,
   type CoordinatorWatchEndReason,
   type CoordinatorWatchFire,
@@ -258,7 +275,15 @@ import { CoordinatorHost, COORDINATOR_NO_SLOT, type CoordinatorHostConfig, type 
 import type { CoordinatorMemory, CoordinatorMemoryBrief } from "./memory.js";
 import type { GatewaySessionBinding } from "./transport.js";
 import { isCoordinatorMemoryTool } from "./memory.js";
-import { WATCH_REPLAY_PAGE, wakePrompt, watchSignal, type CoordinatorWatchSource } from "./watches.js";
+import {
+  LINKED_WATCH_BACKOFF_MAX_MS,
+  LINKED_WATCH_POLL_MS,
+  linkedWatchSignal,
+  WATCH_REPLAY_PAGE,
+  wakePrompt,
+  watchSignal,
+  type CoordinatorWatchSource,
+} from "./watches.js";
 
 /** The `coordinator:` config section the service reads. Absent fields take the config's defaults. */
 export type CoordinatorServiceConfig = CoordinatorHostConfig & {
@@ -305,6 +330,8 @@ export interface CoordinatorServiceOptions {
   watchSource?: CoordinatorWatchSource | undefined;
   /** Run watches and their turns. False on a `--read-only` daemon. Default true. */
   watches?: boolean;
+  /** How often a watch on a linked daemon polls it while it answers (#1900). Default 30 s. */
+  linkedWatchPollMs?: number;
 }
 
 const DEFAULT_UPDATE_MS = 100;
@@ -431,6 +458,11 @@ function produced(result: { outcome: string; code?: string }): boolean {
   return !(result.outcome === "error" && result.code !== undefined && WITHHELD_CODES.has(result.code));
 }
 
+/** Whether two stores are the same one (#1900). */
+function sameStore(a: CoordinatorWatchTarget, b: CoordinatorWatchTarget): boolean {
+  return a.workspaceId === b.workspaceId && a.instanceId === b.instanceId;
+}
+
 function clip(text: string, max: number): string {
   return text.length <= max ? text : text.slice(0, max);
 }
@@ -473,6 +505,14 @@ export class CoordinatorService implements CoordinatorModel {
   private readonly watchSeen = new Map<string, number>();
   /** Watch catch-ups waiting for their thread's action lock: one per thread and run is enough. */
   private readonly watchQueued = new Set<string>();
+  /**
+   * The polls of watches on linked daemons (#1900), by watch id: the next poll's timer, how many polls
+   * in a row found the daemon unreachable (the backoff), and when a poll last had every check pass.
+   */
+  private readonly linkedPolls = new Map<
+    string,
+    { threadId: string; timer?: ReturnType<typeof setTimeout> | undefined; misses: number; heardAt?: string }
+  >();
   /** A thread's next wake-up, once its wake-up rate allows one. */
   private readonly wakeTimers = new Map<string, ReturnType<typeof setTimeout>>();
   private unsubscribeWatches: (() => void) | undefined;
@@ -843,6 +883,7 @@ export class CoordinatorService implements CoordinatorModel {
     this.sweeper = undefined;
     this.unsubscribeWatches?.();
     this.unsubscribeWatches = undefined;
+    for (const watchId of [...this.linkedPolls.keys()]) this.dropLinked(watchId);
     for (const timer of this.wakeTimers.values()) clearTimeout(timer);
     this.wakeTimers.clear();
     await this.ready.catch(() => undefined);
@@ -2401,16 +2442,28 @@ export class CoordinatorService implements CoordinatorModel {
    * has not finished (a finished run answers so, and nothing is set). Its cursor is the run log's
    * last event as the read saw it; events between that read and the watch's record are caught up.
    */
-  private async watchRun(live: Live, turn: RunningTurn, callId: string, args: unknown): Promise<GatewayAnswer> {
+  private async watchRun(
+    live: Live,
+    turn: RunningTurn,
+    callId: string,
+    args: unknown,
+  ): Promise<GatewayAnswer | GatedCall> {
     const denied = (code: string, message: string): GatewayAnswer => ({ outcome: "denied", code, message, refs: [] });
-    // A watch is on a run of this daemon only (#1895; watches on a linked daemon are #1900).
-    if (args && typeof args === "object" && !Array.isArray(args) && Object.hasOwn(args, "daemon")) {
-      const { daemon, ...rest } = args as Record<string, unknown>;
-      if (daemon !== HERE)
-        return denied(
-          "NOT_SUPPORTED",
-          `${COORDINATOR_WATCH_TOOL} watches runs on this daemon only; it takes no linked daemon`,
-        );
+    // A watch on a linked daemon (#1900) names it; `here` is this daemon.
+    const asked = args && typeof args === "object" && !Array.isArray(args) ? (args as Record<string, unknown>) : {};
+    let daemon: string | undefined;
+    if (Object.hasOwn(asked, "daemon")) {
+      const { daemon: named, ...rest } = asked;
+      if (named !== HERE) {
+        if (typeof named !== "string")
+          return {
+            outcome: "error",
+            code: "PROTOCOL_MESSAGE",
+            message: "invalid arguments; consult this tool's input schema",
+            refs: [],
+          };
+        daemon = named;
+      }
       args = rest;
     }
     const parsed = CoordinatorWatchRunArgsSchema.safeParse(args ?? {});
@@ -2424,19 +2477,22 @@ export class CoordinatorService implements CoordinatorModel {
     const { runId, until, off, expiresInMinutes } = parsed.data;
     if (!this.watching() || !this.options.gateway.watchesOffered(turn.actor))
       return denied("NOT_SUPPORTED", `the coordinator offers no tool ${COORDINATOR_WATCH_TOOL} here`);
+    const on = daemon !== undefined ? { daemon } : {};
     if (off)
       return this.actionLocked(live.threadId, async (): Promise<GatewayAnswer> => {
         const thread = (await this.options.journal.state(live.threadId)).thread;
-        const watch = thread && Object.values(thread.watches).find((w) => w.status === "active" && w.runId === runId);
+        const watch =
+          thread &&
+          Object.values(thread.watches).find((w) => w.status === "active" && w.runId === runId && w.daemon === daemon);
         if (!thread || !watch)
           return {
             outcome: "ok",
-            result: { runId, watching: false },
-            resultDigest: coordinatorDigest({ runId }),
+            result: { runId, ...on, watching: false },
+            resultDigest: coordinatorDigest({ runId, ...on }),
             refs: [runId],
           };
         await this.endWatch(thread, watch, "off");
-        const result = { runId, watchId: watch.id, watching: false };
+        const result = { runId, ...on, watchId: watch.id, watching: false };
         return { outcome: "ok", result, resultDigest: coordinatorDigest(result), refs: [runId, watch.id] };
       });
     if (turn.cause !== "message")
@@ -2445,7 +2501,7 @@ export class CoordinatorService implements CoordinatorModel {
     if (credentialId === undefined) return denied("NOT_SUPPORTED", "a watch needs the owner's token credential");
     const thread = (await this.options.journal.state(live.threadId)).thread;
     const active = Object.values(thread?.watches ?? {}).filter((w) => w.status === "active");
-    const existing = active.find((w) => w.runId === runId);
+    const existing = active.find((w) => w.runId === runId && w.daemon === daemon);
     if (existing)
       return denied(
         "COORDINATOR_INVALID",
@@ -2453,6 +2509,7 @@ export class CoordinatorService implements CoordinatorModel {
       );
     if (active.length >= COORDINATOR_WATCHES_ACTIVE_MAX)
       return denied("COORDINATOR_INVALID", `a thread holds at most ${COORDINATOR_WATCHES_ACTIVE_MAX} active watches`);
+    if (daemon !== undefined) return this.watchLinkedRun(live, turn, callId, asked, thread, daemon, parsed.data);
     // The run as the owner may read it now: the guarded table's scope and visibility checks apply.
     const read = await this.options.gateway.watchRead(turn.actor, runId);
     if (!read.ok)
@@ -2498,6 +2555,80 @@ export class CoordinatorService implements CoordinatorModel {
       resultDigest: coordinatorDigest(result),
       refs: [runId, watchId],
       method: "runs.get",
+    };
+  }
+
+  /**
+   * `watch_run` naming linked daemon `daemon` (#1900), in a person's turn: the link must be the
+   * thread owner's and approved in this thread (a first use is a card, as for any routed call). The
+   * run is read there on a verified connection (`LinkedDaemons.session`), and the watch records the
+   * last event that read saw and the store it was read from. From then on it is polled.
+   */
+  private async watchLinkedRun(
+    live: Live,
+    turn: RunningTurn,
+    callId: string,
+    asked: Record<string, unknown>,
+    thread: CoordinatorThread | undefined,
+    daemon: string,
+    args: CoordinatorWatchRunArgs,
+  ): Promise<GatewayAnswer | GatedCall> {
+    const { runId, until, expiresInMinutes } = args;
+    const credentialId = turn.actor.credentialId!;
+    if (!thread || thread.status !== "open")
+      return { outcome: "denied", code: "RUN_STATE", message: "the thread is not open; nothing is watched", refs: [] };
+    const started = await this.options.gateway.linkedWatchStart(turn.actor, daemon, runId, asked, {
+      threadId: live.threadId,
+      owner: thread.owner,
+      draftGrant: () => undefined,
+      daemonGrant: (d) => daemonGrant(thread, d),
+      ...(turn.cause === "watch" ? { watchTurn: true } : {}),
+    });
+    if ("outcome" in started) return started;
+    if (started.events.some((e) => linkedWatchSignal(e)?.terminal)) {
+      const result = { runId, daemon, watching: false, finished: true };
+      return { outcome: "ok", result, resultDigest: coordinatorDigest(result), refs: [runId], method: "operator.page" };
+    }
+    const watchId = newId("wch", this.clock.now());
+    const minutes = expiresInMinutes ?? COORDINATOR_WATCH_MINUTES_MAX;
+    const expiresAt = new Date(this.clock.now() + minutes * 60_000).toISOString();
+    try {
+      await this.actionLocked(live.threadId, () =>
+        this.durable(live.threadId, live.owner, {
+          type: "watch.set",
+          origin: { kind: "daemon" },
+          payload: {
+            watchId,
+            callId,
+            turnId: turn.id,
+            runId,
+            until: [...until!],
+            credentialId,
+            after: started.lastSeq,
+            maxFires: COORDINATOR_WATCH_FIRES_MAX,
+            expiresAt,
+            daemon,
+            target: started.target,
+          },
+        }),
+      );
+    } catch (error) {
+      return {
+        outcome: "denied",
+        code: errorCode(error),
+        message: "the watch could not be recorded; nothing is watched",
+        refs: [],
+      };
+    }
+    this.linkedPolls.set(watchId, { threadId: live.threadId, misses: 0, heardAt: this.clock.isoNow() });
+    this.scheduleLinked(live.threadId, watchId, this.linkedPollMs());
+    const result = { watchId, runId, daemon, until, expiresAt, watching: true };
+    return {
+      outcome: "ok",
+      result,
+      resultDigest: coordinatorDigest(result),
+      refs: [runId, watchId],
+      method: "operator.page",
     };
   }
 
@@ -2706,7 +2837,10 @@ export class CoordinatorService implements CoordinatorModel {
         const thread = (await this.options.journal.state(threadId)).thread;
         if (!thread || thread.status !== "open") continue;
         for (const watch of Object.values(thread.watches))
-          if (watch.status === "active") {
+          if (watch.status !== "active") continue;
+          // A watch on a linked daemon (#1900) is polled from its cursor; a local one reads the feed.
+          else if (watch.daemon !== undefined) this.scheduleLinked(threadId, watch.id, 0);
+          else {
             this.index(threadId, watch.runId);
             this.catchUp(threadId, watch.runId);
           }
@@ -2732,6 +2866,7 @@ export class CoordinatorService implements CoordinatorModel {
     const timer = this.wakeTimers.get(threadId);
     if (timer) clearTimeout(timer);
     this.wakeTimers.delete(threadId);
+    for (const [watchId, poll] of this.linkedPolls) if (poll.threadId === threadId) this.dropLinked(watchId);
   }
 
   /** A live run-log event: catch up every thread watching its run. Cheap when nobody watches it. */
@@ -2767,7 +2902,8 @@ export class CoordinatorService implements CoordinatorModel {
     let thread = (await this.options.journal.state(threadId)).thread;
     if (!thread || thread.status !== "open") return this.unwatchThread(threadId);
     for (const initial of Object.values(thread.watches)) {
-      if (initial.status !== "active" || initial.runId !== runId) continue;
+      // A watch on a linked daemon (#1900) is never fired by this daemon's run of the same id.
+      if (initial.status !== "active" || initial.runId !== runId || initial.daemon !== undefined) continue;
       let watch: CoordinatorWatch = initial;
       const actor: MutationActor = { principalId: watch.owner, credentialId: watch.credentialId };
       let seen = Math.max(watch.cursor, this.watchSeen.get(watch.id) ?? -1);
@@ -2830,8 +2966,217 @@ export class CoordinatorService implements CoordinatorModel {
     if (fired) this.wakeSoon(threadId);
   }
 
-  /** End `watch` for `reason`, durably, and drop it from the index. */
-  /** End `watch` durably; true when this call wrote the end (a racing end lands once). */
+  // ------------------------------------------------------------------- linked watches (#1900)
+
+  private linkedPollMs(): number {
+    return this.options.linkedWatchPollMs ?? LINKED_WATCH_POLL_MS;
+  }
+
+  /** Poll the watch `watchId` on a linked daemon after `delayMs`; one poll per watch at a time. */
+  private scheduleLinked(threadId: string, watchId: string, delayMs: number): void {
+    if (!this.watching()) return;
+    const entry = this.linkedPolls.get(watchId) ?? { threadId, misses: 0 };
+    if (entry.timer) clearTimeout(entry.timer);
+    entry.timer = setTimeout(() => {
+      entry.timer = undefined;
+      void this.pollLinked(threadId, watchId).catch((error: unknown) => {
+        this.options.logger?.warn("coordinator could not poll a linked daemon's watch", {
+          threadId,
+          watchId,
+          error: String(error),
+        });
+        // A poll that failed here (the journal, say) is tried again, as a miss.
+        entry.misses++;
+        this.scheduleLinked(threadId, watchId, this.linkedBackoff(entry.misses));
+      });
+    }, delayMs);
+    entry.timer.unref?.();
+    this.linkedPolls.set(watchId, entry);
+  }
+
+  /** Stop polling `watchId`. */
+  private dropLinked(watchId: string): void {
+    const entry = this.linkedPolls.get(watchId);
+    if (entry?.timer) clearTimeout(entry.timer);
+    this.linkedPolls.delete(watchId);
+  }
+
+  /** The wait before the next poll after `misses` unreachable polls in a row: doubling, bounded. */
+  private linkedBackoff(misses: number): number {
+    const base = this.linkedPollMs();
+    return Math.min(base * 2 ** Math.min(misses, 16), Math.max(base, LINKED_WATCH_BACKOFF_MAX_MS));
+  }
+
+  /**
+   * One poll of a watch on a linked daemon (#1900). The read is made outside the thread's lock, on a
+   * verified connection of its own (`linkedWatchRead`: ownership, approval, binding and store checked
+   * before anything is sent; the binding, and the owner's authority, the link's ownership and this
+   * poll's approval, again before each page); what it found is recorded under the lock, against the
+   * journal as it is then:
+   *
+   * - expired: a poll due after the watch's deadline opens no read, and a read the deadline passes
+   *   sends no further page (the deadline is asked with the approval before each page); either way the
+   *   watch ends `expired`, with nothing else recorded from the read.
+   * - unreachable: recorded once (`watch.link`, with when it was last heard), then polled with backoff;
+   *   after `COORDINATOR_LINKED_WATCH_UNREACHABLE_MINUTES` unreachable the watch ends `unreachable`.
+   *   Never the run's end, and nothing fires for it.
+   * - reachable again: recorded once, and the run is read on from the watch's cursor, so an event
+   *   missed while it was away fires once.
+   * - incomplete (the log kept moving under the pages): the events read in order before it stopped
+   *   are acted on as below and the cursor moves past them only; no recovery is recorded, the backoff
+   *   grows as for a miss, and the run is read on from there at the next poll.
+   * - a link, store, ownership or authority that no longer holds: the watch ends for it, fail closed.
+   * - events: as a local watch's, in order, with the owner's authority and the link's ownership asked
+   *   again, synchronously, before each fire.
+   */
+  private async pollLinked(threadId: string, watchId: string): Promise<void> {
+    if (!this.watching()) return this.dropLinked(watchId);
+    const entry = this.linkedPolls.get(watchId) ?? { threadId, misses: 0 };
+    this.linkedPolls.set(watchId, entry);
+    const first = (await this.options.journal.state(threadId)).thread;
+    const set = first?.watches[watchId];
+    if (!first || first.status !== "open" || !set || set.status !== "active" || set.daemon === undefined)
+      return this.dropLinked(watchId);
+    // A poll that comes due after the watch's deadline (a backoff timer, say) opens no read: the
+    // watch ends `expired`, under the lock, against the journal as it is then.
+    if (coordinatorDeadlinePassed(set.expiresAt, this.clock.isoNow())) {
+      await this.actionLocked(threadId, async () => {
+        const thread = (await this.options.journal.state(threadId)).thread;
+        const watch = thread?.watches[watchId];
+        if (thread && thread.status === "open" && watch && watch.status === "active")
+          await this.endWatch(thread, watch, "expired");
+      });
+      return this.dropLinked(watchId);
+    }
+    const actor: MutationActor = { principalId: set.owner, credentialId: set.credentialId };
+    const after = Math.max(set.cursor, this.watchSeen.get(watchId) ?? -1);
+    const approved = daemonGrant(first, set.daemon);
+    // Set once the watch's deadline passes while it is read: the read stops and the watch ends
+    // `expired`, never for its authority or link, and nothing it read is recorded.
+    let lapsed = false;
+    // Asked before each page is sent: the approval holds while the watch's deadline has not passed
+    // and this poll is still the watch's own (a watch ended, a thread closed or the service stopping
+    // drops it), synchronously.
+    const read = await this.options.gateway.linkedWatchRead(
+      actor,
+      first.owner,
+      set.daemon,
+      set.runId,
+      after,
+      approved,
+      () => {
+        if (coordinatorDeadlinePassed(set.expiresAt, this.clock.isoNow())) {
+          lapsed = true;
+          return undefined;
+        }
+        return this.watching() && this.linkedPolls.get(watchId) === entry ? approved : undefined;
+      },
+    );
+    let next: number | undefined;
+    let fired = false;
+    await this.actionLocked(threadId, async () => {
+      let thread = (await this.options.journal.state(threadId)).thread;
+      let watch = thread?.watches[watchId];
+      if (!thread || thread.status !== "open" || !watch || watch.status !== "active") return;
+      const daemon = watch.daemon!;
+      // Expiry first: a read the deadline stopped (or that returned after it) ends the watch `expired`,
+      // with no link state, recovery or fire recorded from it.
+      if (lapsed || coordinatorDeadlinePassed(watch.expiresAt, this.clock.isoNow()))
+        return this.endWatch(thread, watch, "expired");
+      if (!read.ok && read.state === "ended") return this.endWatch(thread, watch, read.reason);
+      if (!read.ok && read.state === "unreachable") {
+        const link = watch.link;
+        if (link?.state !== "unreachable") {
+          const lastHeardAt = read.lastHeardAt ?? entry.heardAt;
+          await this.appendWatchRecord(thread, {
+            type: "watch.link",
+            origin: { kind: "daemon" },
+            payload: { watchId, state: "unreachable", ...(lastHeardAt !== undefined ? { lastHeardAt } : {}) },
+          });
+        } else if (
+          coordinatorInstant(link.since) + COORDINATOR_LINKED_WATCH_UNREACHABLE_MINUTES * 60_000 <=
+          this.clock.now()
+        )
+          return this.endWatch(thread, watch, "unreachable");
+        entry.misses++;
+        next = this.linkedBackoff(entry.misses);
+        return;
+      }
+      // The store must still be the one the watch was set against.
+      if (watch.target && !sameStore(read.target, watch.target)) return this.endWatch(thread, watch, "link-changed");
+      // The owner's authority and the link's ownership as they stand now: no await before the first record.
+      const why = this.options.gateway.linkedWatchRefusal(actor, daemon, thread.owner, read.grant);
+      if (why) return this.endWatch(thread, watch, why);
+      // A read that stopped short is no recovery: the link's state and the backoff stay as they were
+      // (one more miss), and the cursor moves only past the events it read in order.
+      const complete = read.ok;
+      if (complete) {
+        entry.misses = 0;
+        entry.heardAt = this.clock.isoNow();
+      }
+      if (complete && watch.link?.state === "unreachable") {
+        await this.appendWatchRecord(thread, {
+          type: "watch.link",
+          origin: { kind: "daemon" },
+          payload: { watchId, state: "reachable" },
+        });
+        thread = (await this.options.journal.state(threadId)).thread!;
+        watch = thread.watches[watchId]!;
+      }
+      for (const event of read.events) {
+        if (event.seq <= watch.cursor || event.seq <= (this.watchSeen.get(watchId) ?? -1)) continue;
+        const signal = linkedWatchSignal(event);
+        const met = signal?.conditions.find((c) => watch!.until.includes(c));
+        if (signal && (met || signal.terminal)) {
+          // Asked again before each record: a grant or link that changed meanwhile ends the watch.
+          const still = this.options.gateway.linkedWatchRefusal(actor, daemon, thread.owner, read.grant);
+          if (still) return this.endWatch(thread, watch, still);
+          if (met) {
+            await this.durable(threadId, thread.owner, {
+              type: "watch.fired",
+              origin: { kind: "daemon" },
+              payload: {
+                watchId,
+                fireId: newId("fire", this.clock.now()),
+                eventSeq: event.seq,
+                condition: met,
+                event: signal.event,
+                ...(signal.stepRunId !== undefined ? { stepRunId: signal.stepRunId } : {}),
+                ...(signal.detail !== undefined ? { detail: signal.detail } : {}),
+              },
+            });
+            fired = true;
+            thread = (await this.options.journal.state(threadId)).thread!;
+            watch = thread.watches[watchId]!;
+          }
+          this.watchSeen.set(watchId, event.seq);
+          if (signal.terminal) return this.endWatch(thread, watch, "run-finished");
+          if (watch.fires.length >= watch.maxFires) return this.endWatch(thread, watch, "exhausted");
+          continue;
+        }
+        this.watchSeen.set(watchId, event.seq);
+      }
+      if (complete) next = this.linkedPollMs();
+      else {
+        entry.misses++;
+        next = this.linkedBackoff(entry.misses);
+      }
+    });
+    if (fired) this.wakeSoon(threadId);
+    if (next !== undefined) this.scheduleLinked(threadId, watchId, next);
+    else if (!this.linkedPolls.get(watchId)?.timer) this.dropLinked(watchId);
+  }
+
+  /** Journal a watch's non-durable record (`watch.link`) for `thread`'s owner. With the action lock held. */
+  private async appendWatchRecord(thread: CoordinatorThread, input: CoordinatorEventInput): Promise<void> {
+    const event = await this.options.journal.append(thread.id, input);
+    this.publish(thread.owner, { kind: "changed", threadId: thread.id, seq: event.seq, status: "open", at: event.at });
+  }
+
+  /**
+   * End `watch` for `reason`, durably, and drop it from the index (or, on a linked daemon, stop its
+   * polls). True when this call wrote the end (a racing end lands once).
+   */
   private async endWatch(
     thread: CoordinatorThread,
     watch: CoordinatorWatch,
@@ -2844,8 +3189,14 @@ export class CoordinatorService implements CoordinatorModel {
       payload: { watchId: watch.id, reason },
     });
     this.watchSeen.delete(watch.id);
+    // A watch on a linked daemon (#1900) is polled, never indexed: ending it, for any reason (a
+    // person's cancel included), stops its polls.
+    if (watch.daemon !== undefined) {
+      this.dropLinked(watch.id);
+      return written.fresh;
+    }
     const still = Object.values((await this.options.journal.state(thread.id)).thread?.watches ?? {}).some(
-      (w) => w.status === "active" && w.runId === watch.runId,
+      (w) => w.status === "active" && w.runId === watch.runId && w.daemon === undefined,
     );
     if (!still) {
       const threads = this.watched.get(watch.runId);
@@ -2929,15 +3280,43 @@ export class CoordinatorService implements CoordinatorModel {
       }
       // Each fire's run, read again as the credential stands now: a fire was checked when it was
       // recorded, and its turn may start much later. A run no longer theirs to read is withheld.
+      // A watch on a linked daemon (#1900) is checked here without a connection: the owner's grant,
+      // the link still theirs and still one they may name, and the thread's approval of that daemon
+      // still naming the store the watch was set against. Its run was read on a verified connection
+      // when it fired, and the grant is asked again at dispatch.
       const grants = new Map<string, string>();
-      const refused: { fires: typeof batch; reason: CoordinatorFireWithheldReason }[] = [];
-      for (const runId of new Set(batch.map((p) => p.watch.runId))) {
-        const read = await this.options.gateway.watchRead(actor, runId);
-        if (read.ok) grants.set(runId, read.grant);
-        else refused.push({ fires: batch.filter((p) => p.watch.runId === runId), reason: read.reason });
+      const refused: {
+        fires: typeof batch;
+        reason: CoordinatorFireWithheldReason;
+        end?: CoordinatorWatchEndReason;
+      }[] = [];
+      const where = (w: CoordinatorWatch) => `${w.daemon ?? ""}
+${w.runId}`;
+      for (const key of new Set(batch.map((p) => where(p.watch)))) {
+        const fires = batch.filter((p) => where(p.watch) === key);
+        const { daemon, runId, target } = fires[0]!.watch;
+        if (daemon === undefined) {
+          const read = await this.options.gateway.watchRead(actor, runId);
+          if (read.ok) grants.set(key, read.grant);
+          else refused.push({ fires, reason: read.reason });
+          continue;
+        }
+        const grant = this.options.gateway.watchGrant(actor);
+        const approved = daemonGrant(thread, daemon);
+        const why =
+          !approved || !target || !sameStore(approved.target, target)
+            ? "link-changed"
+            : this.options.gateway.linkedWatchRefusal(actor, daemon, thread.owner, grant);
+        if (why === undefined && grant !== undefined) grants.set(key, grant);
+        else
+          refused.push({
+            fires,
+            reason: why === "link-changed" || why === "relay-ended" ? "link-changed" : "authority",
+            end: why ?? "authority",
+          });
       }
       if (refused.length) {
-        for (const { fires, reason } of refused) await this.withholdUnanswered(threadId, fires, reason);
+        for (const { fires, reason, end } of refused) await this.withholdUnanswered(threadId, fires, reason, end);
         // The rest wake the thread afresh, from the journal as it is now.
         again = true;
         return;
@@ -2961,7 +3340,7 @@ export class CoordinatorService implements CoordinatorModel {
         outstanding: new Map(),
         settling: [],
         ended: false,
-        wake: { fires: batch.map((p) => ({ ...p, grant: grants.get(p.watch.runId)! })), notices },
+        wake: { fires: batch.map((p) => ({ ...p, grant: grants.get(where(p.watch))! })), notices },
       };
       live.turn = turn;
       if (live.idle) clearTimeout(live.idle);
@@ -2980,6 +3359,7 @@ export class CoordinatorService implements CoordinatorModel {
     threadId: string,
     fires: readonly { watch: CoordinatorWatch; fire: CoordinatorWatchFire }[],
     reason: CoordinatorFireWithheldReason,
+    end: CoordinatorWatchEndReason = reason,
   ): Promise<void> {
     await this.actionLocked(threadId, async () => {
       const thread = (await this.options.journal.state(threadId)).thread;
@@ -2993,7 +3373,7 @@ export class CoordinatorService implements CoordinatorModel {
           payload: { watchId: watch.id, fireId: fire.id, reason },
         });
       }
-      await this.endWatchesOf(threadId, fires, reason);
+      await this.endWatchesOf(threadId, fires, end);
     });
   }
 
@@ -3001,7 +3381,7 @@ export class CoordinatorService implements CoordinatorModel {
   private async endWatchesOf(
     threadId: string,
     fires: readonly { watch: CoordinatorWatch }[],
-    reason: CoordinatorFireWithheldReason,
+    reason: CoordinatorWatchEndReason,
   ): Promise<void> {
     for (const watchId of new Set(fires.map((p) => p.watch.id))) {
       const thread = (await this.options.journal.state(threadId)).thread;
@@ -3018,7 +3398,12 @@ export class CoordinatorService implements CoordinatorModel {
   private firesWithheld(turn: RunningTurn): WakeFire[] {
     return (turn.wake?.fires ?? []).filter(
       (p) =>
-        !this.options.gateway.ownerInForce(turn.actor) || !this.options.gateway.watchGrantHolds(turn.actor, p.grant),
+        !this.options.gateway.ownerInForce(turn.actor) ||
+        !this.options.gateway.watchGrantHolds(turn.actor, p.grant) ||
+        // A watch on a linked daemon (#1900): the link still the owner's, and still one they may name.
+        (p.watch.daemon !== undefined &&
+          this.options.gateway.linkedWatchRefusal(turn.actor, p.watch.daemon, turn.actor.principalId, p.grant) !==
+            undefined),
     );
   }
 
@@ -3032,13 +3417,25 @@ export class CoordinatorService implements CoordinatorModel {
     if (turn.wake) turn.wake.fires = turn.wake.fires.filter((p) => !ids.has(p.fire.id));
     try {
       await this.actionLocked(live.threadId, async () => {
-        for (const { watch, fire } of fires)
+        for (const { watch, fire, grant } of fires) {
+          // A linked daemon's link that changed is said so (#1900); anything else is the owner's authority.
+          const link =
+            watch.daemon !== undefined
+              ? this.options.gateway.linkedWatchRefusal(turn.actor, watch.daemon, turn.actor.principalId, grant)
+              : undefined;
+          const reason = link === "link-changed" || link === "relay-ended" ? link : "authority";
           await this.durable(live.threadId, live.owner, {
             type: "watch.withheld",
             origin: { kind: "daemon" },
-            payload: { watchId: watch.id, fireId: fire.id, reason: "authority", turnId: turn.id },
+            payload: {
+              watchId: watch.id,
+              fireId: fire.id,
+              reason: reason === "authority" ? "authority" : "link-changed",
+              turnId: turn.id,
+            },
           });
-        await this.endWatchesOf(live.threadId, fires, "authority");
+          await this.endWatchesOf(live.threadId, [{ watch }], reason);
+        }
       });
     } catch (error) {
       this.options.logger?.warn("coordinator could not record a withheld fire", {

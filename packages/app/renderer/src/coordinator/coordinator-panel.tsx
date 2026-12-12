@@ -549,6 +549,11 @@ function WatchItem({
       onBlur={onBlur}
     >
       <Ref target={row.run} onOpen={onOpen} />
+      {row.daemon !== undefined && (
+        <Text style="caption" className="orrery-truncate" title={row.daemon} data-watch-daemon={row.daemon}>
+          {`on ${row.daemon}`}
+        </Text>
+      )}
       <Text style="caption">{row.until}</Text>
       <Text style="label-strong">{row.word}</Text>
       <Text style="caption" className="orrery-faint">
@@ -584,6 +589,20 @@ function WatchItem({
           {row.why !== undefined && (
             <Text style="caption" as="p" className="orrery-coord__watch-note">
               {row.why}
+            </Text>
+          )}
+          {row.state === "armed" && row.unreachable !== undefined && (
+            <Text style="caption" as="p" className="orrery-coord__watch-note" data-watch-unreachable="">
+              {`${row.daemon ?? "Its daemon"} cannot be reached; `}
+              {row.unreachable.lastHeardAt !== undefined ? (
+                <>
+                  {"last heard "}
+                  <Time at={new Date(row.unreachable.lastHeardAt)} show="relative" />
+                </>
+              ) : (
+                "not heard since this daemon started"
+              )}
+              {". Nothing is known of the run since."}
             </Text>
           )}
           {row.fires !== undefined && (

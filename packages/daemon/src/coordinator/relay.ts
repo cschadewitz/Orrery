@@ -299,8 +299,9 @@ export class CoordinatorRelays {
           methods: [...(hello.methods ?? [])],
           discovery,
           tools: linkedDaemonTools(hello, discovery),
-          call: (method, params) =>
+          call: (method, params, beforeSend) =>
             this.call(relay, owner, method, params, () => {
+              beforeSend?.();
               sent = true;
             }),
           start: (request) => this.start(relay, owner, request, () => (sent = true)),
@@ -424,6 +425,8 @@ export class CoordinatorRelays {
     if (refused) throw refused;
     if (relay.pending.size >= COORDINATOR_RELAY_PENDING_MAX)
       throw new Refused("unreachable", `The app relay ${relay.id} has too many calls waiting; nothing was sent.`);
+    // The caller's own last check (`beforeSend`) may refuse here: nothing is pending or sent then.
+    onSend();
     const call = randomUUID();
     return new Promise<unknown>((resolve, reject) => {
       const timer = setTimeout(
@@ -434,7 +437,6 @@ export class CoordinatorRelays {
       );
       timer.unref?.();
       relay.pending.set(call, { method, owner, resolve, reject, timer });
-      onSend();
       const written = relay.connection.send({
         kind: "notification",
         method: COORDINATOR_RELAY_CALL,
