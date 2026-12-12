@@ -211,6 +211,7 @@ jobs:
             packages/engine/test/hooks-tool-gate-1939.e2e.test.ts
             packages/engine/test/hooks-gates-1940.test.ts
             packages/engine/test/hooks-gates-1941.test.ts
+            packages/engine/test/hooks-peers-prompt-gate.test.ts
             # H11 http.
             packages/core/test/hooks-http-url-1942.test.ts
             packages/agents/test/hook-runner-http-1942.test.ts

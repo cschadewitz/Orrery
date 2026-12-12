@@ -86,7 +86,8 @@ export interface StepContext {
   readonly memoryBrief?: (() => Promise<import("@orrery/core").MemoryBrief | undefined>) | undefined;
   /**
    * The `prompt.pre` gate (#1940, incubating flag `hooks`; docs/hooks.md): asked before each prompt
-   * an agent turn sends, first (`followUp` 0) and follow-ups. Set only when a gate is registered
+   * an agent turn sends, first (`followUp` 0), follow-ups and peer inbox turns, on the prompt as
+   * composed, with a count in place of any peer messages (`gateTurnPrompt` in agent-step.ts). Set only when a gate is registered
    * there; unset, prompts are sent as before. `blocked` fails the step with its error, not retried;
    * otherwise `prompt` is what to send (the original, with any context gates added appended in
    * labelled blocks) and `blocks` names each block for the turn's record.
