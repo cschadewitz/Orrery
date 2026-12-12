@@ -994,7 +994,13 @@ export async function startDaemon(opts: DaemonOptions): Promise<DaemonHandle> {
           mayAct: (actor, method) => coordinatorMayAct(actor, method),
           execute: (approver, method, params, via, due, draftInstance) =>
             coordinatorExecute(approver, method, params, via, due, draftInstance),
-          ...(linked ? { linkedDaemons: () => linked.list() } : {}),
+          ...(linked
+            ? {
+                linkedDaemons: () => linked.list(),
+                // Routing (#1899): each routed call on a verified connection of its own.
+                linked: { ids: () => linked.ids(), session: (id, use) => linked.session(id, use) },
+              }
+            : {}),
         }),
         memory,
         ...(hostOptions

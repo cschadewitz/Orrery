@@ -262,7 +262,9 @@ rollback reads it as the same read-only grant. It is read-only because the coord
 approved action, bound by its argument digest; never a permission ask) are kept on the enrolling
 side, and this daemon cannot check them yet: a plain `runs.start`, `runs.control` or `inputs.answer`
 would let the holder start, control and answer anything here, whatever the other side promised.
-Write grants come in a follow-up with the linked-daemon work (#1898, #1899), with a boundary this
+The enrolling side routes its coordinator's tools here (#1899) through its own action gate, with the
+target and this daemon's id bound into the approval, but proposes no change while this credential is
+read-only. Write grants come in a follow-up, with a boundary this
 daemon enforces itself and under a grant an older release cannot read as a plain write grant. The peer-collaboration workstream (#1853) reserves
 `peers.participate` for this preset; it will be stored apart from `permissions`, like
 `coordinatorPermissions`, so an older release reads the record as without it. Revoke it here with

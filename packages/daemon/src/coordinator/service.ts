@@ -185,11 +185,16 @@ import {
   type CoordinatorModel,
 } from "../coordinator-model.js";
 import {
+  actionCall,
   argumentRefs,
   coordinatorDigest,
   coordinatorIdempotencyKey,
   errorCode,
   parseDraftReceipt,
+  parseLinkReceipt,
+  routedDaemonOf,
+  isFirstUse,
+  type CoordinatorDaemonGrant,
   type CoordinatorDraftGrant,
   type CoordinatorGateway,
   type CoordinatorMandateLimits,
@@ -197,8 +202,7 @@ import {
   type GatedCall,
   type GatewayAnswer,
 } from "./gateway.js";
-import { actionAgentArgs } from "./answers.js";
-import { agentPublishArgs, parsePublishReceipt } from "./publish.js";
+import { parsePublishReceipt } from "./publish.js";
 import { CoordinatorHost, COORDINATOR_NO_SLOT, type CoordinatorHostConfig, type HostedSession } from "./host.js";
 import type { CoordinatorMemory, CoordinatorMemoryBrief } from "./memory.js";
 import type { GatewaySessionBinding } from "./transport.js";
@@ -633,7 +637,7 @@ export class CoordinatorService implements CoordinatorModel {
         if (action.args === undefined || coordinatorDigest(action.args) !== action.argsDigest)
           throw refuse("not-executable", `action ${params.actionId} cannot be run`);
         // The decider holds `coordinator.use` and the method's own permission now, or nothing is recorded.
-        if (!this.options.gateway.mayDecide(who, action.tool)) throw authForbidden();
+        if (!this.options.gateway.mayDecide(who, action.tool, action.args)) throw authForbidden();
         if (params.narrow !== undefined && action.tool !== COORDINATOR_REQUEST_MANDATE_TOOL)
           throw refuse("not-narrower", `action ${params.actionId} is not a mandate request; nothing narrows it`);
         if (action.tool === COORDINATOR_REQUEST_MANDATE_TOOL) {
@@ -1138,6 +1142,7 @@ export class CoordinatorService implements CoordinatorModel {
           threadId: live.threadId,
           draftGrant: (workflowId) =>
             thread && thread.status !== "closed" ? draftGrant(thread, workflowId) : undefined,
+          daemonGrant: (daemon) => (thread && thread.status !== "closed" ? daemonGrant(thread, daemon) : undefined),
           inForce: (grant) =>
             (this.draftEpochs.get(key(grant.workflowId)) ?? 0) === (epochs.get(key(grant.workflowId)) ?? 0),
           ended: stopped,
@@ -1605,6 +1610,8 @@ export class CoordinatorService implements CoordinatorModel {
           argsDigest: coordinatorDigest(record),
           ...(gated.args ? { callArgsDigest: coordinatorDigest(call) } : {}),
           args: record,
+          // A linked daemon's id (#1899): on the card, and never covered by a mandate.
+          ...(gated.daemon !== undefined ? { daemon: gated.daemon } : {}),
           expiresAt,
         },
       });
@@ -1885,17 +1892,18 @@ export class CoordinatorService implements CoordinatorModel {
       // The exact call that was approved: the arguments still hash to what the call, the proposal and
       // the approval named.
       const call = thread.toolCalls[action.callId];
+      // The agent's call, without the daemon's snapshot of the input an answer carries (#1889), the
+      // review a publish carries (#1892) or the store a routed change names (#1899); for a first use of
+      // a linked daemon, the call it was asked in place of.
+      const asked = actionCall(action);
       if (
         !call ||
-        call.tool !== action.tool ||
+        call.tool !== asked.tool ||
         action.args === undefined ||
         coordinatorDigest(action.args) !== action.argsDigest ||
-        // The agent's call, without the daemon's snapshot of the input an answer carries (#1889) or the
-        // review a publish carries (#1892).
-        call.argsDigest !==
-          coordinatorDigest(
-            action.tool === DRAFT_PUBLISH_TOOL ? agentPublishArgs({ ...action.args }) : actionAgentArgs(action),
-          )
+        call.argsDigest !== coordinatorDigest(asked.args) ||
+        // The daemon the card named is the one the arguments name (#1899).
+        action.daemon !== routedDaemonOf(action.args)
       )
         return undefined;
       // A draft action about to be made ends, for any covered call still in flight, the approval it
@@ -2138,6 +2146,9 @@ export class CoordinatorService implements CoordinatorModel {
               ? Object.values(thread.mandates).find((m) => m.actionId === action.id)
               : undefined;
           const published = action.outcome === "ok" ? parsePublishReceipt(action.receipt) : undefined;
+          const link =
+            isFirstUse(action.args) && action.outcome === "ok" ? parseLinkReceipt(action.receipt) : undefined;
+          const on = action.daemon !== undefined ? ` on linked daemon ${action.daemon}` : "";
           const publishTool = action.tool === DRAFT_PUBLISH_TOOL;
           const under = action.mandateId !== undefined ? ` under mandate ${action.mandateId}, with no card` : "";
           lines.push(
@@ -2151,21 +2162,25 @@ export class CoordinatorService implements CoordinatorModel {
                   }. Runs already started keep the version and generation they started with. The draft is gone; another change needs open_workflow_draft again.${note}`
                 : publishTool && action.code !== undefined && NOT_PUBLISHED[action.code] !== undefined
                   ? `${head} approved, but not published: ${NOT_PUBLISHED[action.code]}; nothing was written. Review the draft again and ask again.${note}`
-                  : draft && draftGrant(thread, draft.workflowId)?.actionId === action.id
-                    ? `${head} approved and made as the person: their draft of workflow ${draft.workflowId} (created ${draft.createdAt}). Open, edit, review and dry-run of this draft now run as the person without asking again in this thread; call open_workflow_draft to read its current revision. Nothing is published.${note}`
-                    : action.outcome === "ok"
-                      ? `${head} approved and made as the person${under}: ok (receipt ${action.receipt ?? "none"}).${note}`
-                      : action.outcome === "unknown"
-                        ? action.code === "receipt-malformed"
-                          ? `${head} approved and made, but its answer did not fit the tool's contract: the outcome is unconfirmed and it may have taken effect. It was not repeated; reconcile it by key ${action.idempotencyKey ?? coordinatorIdempotencyKey(action.id)}.`
-                          : `${head} approved and started, but the daemon stopped before its answer: the outcome is unknown. It was not repeated; reconcile it by key ${action.idempotencyKey ?? coordinatorIdempotencyKey(action.id)}.`
-                        : action.code !== undefined && NOT_APPLIED[action.code] !== undefined
-                          ? `${head} approved, but not applied: ${NOT_APPLIED[action.code]}; nothing was answered.${note}`
-                          : action.attempted === false && action.code === "lapsed"
-                            ? `${head} approved, but the approval lapsed before the call was dispatched; nothing was done.${note}`
-                            : action.attempted === false
-                              ? `${head} approved, but the call was refused before it was made: ${action.code ?? "failed"}; nothing was done.${note}`
-                              : `${head} approved, and the call was refused: ${action.code ?? "failed"}.${note}`,
+                  : link
+                    ? `${head} approved: this thread may now use linked daemon ${link.daemon}, which serves workspace ${link.target.workspaceId} (instance ${link.target.instanceId}). Make the call again with daemon "${link.daemon}". If that daemon ever serves another store, its calls are refused and the person is asked again.${note}`
+                    : draft && draftGrant(thread, draft.workflowId)?.actionId === action.id
+                      ? `${head} approved and made as the person: their draft of workflow ${draft.workflowId} (created ${draft.createdAt}). Open, edit, review and dry-run of this draft now run as the person without asking again in this thread; call open_workflow_draft to read its current revision. Nothing is published.${note}`
+                      : action.outcome === "ok"
+                        ? `${head} approved and made${on ? `${on}, with the coordinator credential there` : " as the person"}${under}: ok (receipt ${action.receipt ?? "none"}).${note}`
+                        : action.outcome === "unknown"
+                          ? action.code === "connection-lost"
+                            ? `${head} approved and sent${on}, but the connection was lost before its answer: the outcome is unknown and it may have taken effect there. It was not repeated; reconcile it on that daemon by key ${action.idempotencyKey ?? coordinatorIdempotencyKey(action.id)}.`
+                            : action.code === "receipt-malformed"
+                              ? `${head} approved and made, but its answer did not fit the tool's contract: the outcome is unconfirmed and it may have taken effect. It was not repeated; reconcile it by key ${action.idempotencyKey ?? coordinatorIdempotencyKey(action.id)}.`
+                              : `${head} approved and started, but the daemon stopped before its answer: the outcome is unknown. It was not repeated; reconcile it by key ${action.idempotencyKey ?? coordinatorIdempotencyKey(action.id)}.`
+                          : action.code !== undefined && NOT_APPLIED[action.code] !== undefined
+                            ? `${head} approved, but not applied: ${NOT_APPLIED[action.code]}; nothing was answered.${note}`
+                            : action.attempted === false && action.code === "lapsed"
+                              ? `${head} approved, but the approval lapsed before the call was dispatched; nothing was done.${note}`
+                              : action.attempted === false
+                                ? `${head} approved, but the call was refused before it was made: ${action.code ?? "failed"}; nothing was done.${note}`
+                                : `${head} approved, and the call was refused: ${action.code ?? "failed"}.${note}`,
           );
           break;
         }
@@ -2286,6 +2301,30 @@ export function draftGrant(thread: CoordinatorThread, workflowId: string): Coord
       continue;
     const draft = parseDraftReceipt(action.receipt);
     if (draft?.workflowId === workflowId) grant = { actionId: action.id, workflowId, createdAt: draft.createdAt };
+  }
+  return grant;
+}
+
+/**
+ * The first-use approval of linked daemon `daemon` in `thread` (#1899): the latest executed, ok
+ * first use of it (`isFirstUse`), decided by the thread's owner, with the store its receipt names (the one
+ * its call verified there). Every routed call checks that daemon still names that store.
+ */
+export function daemonGrant(thread: CoordinatorThread, daemon: string): CoordinatorDaemonGrant | undefined {
+  let grant: CoordinatorDaemonGrant | undefined;
+  const executed = Object.values(thread.actions)
+    .filter(
+      (a) =>
+        isFirstUse(a.args) &&
+        a.status === "executed" &&
+        a.outcome === "ok" &&
+        a.daemon === daemon &&
+        a.decidedBy === thread.owner,
+    )
+    .sort((a, b) => (a.startedAt ?? "").localeCompare(b.startedAt ?? ""));
+  for (const action of executed) {
+    const link = parseLinkReceipt(action.receipt);
+    if (link?.daemon === daemon) grant = { actionId: action.id, daemon, target: link.target };
   }
   return grant;
 }

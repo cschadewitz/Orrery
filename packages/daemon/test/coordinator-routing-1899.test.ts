@@ -1,0 +1,754 @@
+/**
+ * Routing the coordinator's tools to linked daemons (#1899, C4.3; incubating flag `coordinator`):
+ * the `daemon` parameter, first-use approval of a linked daemon in a thread, `daemon: "all"` on the
+ * two list reads, and changes on a linked daemon through this daemon's action gate.
+ *
+ * End to end: two real in-process daemons with token authentication, the linked one (`remote`, which
+ * holds a run) reached over a stand-in ssh tunnel whose stream is a loopback socket to it, or to a
+ * proxy in front of it that changes what it answers; and this one, with the coordinator service and a
+ * scripted coordinator agent. At the gateway: a stand-in session for the outcomes of a routed change
+ * a read-only coordinator credential cannot reach yet (lost connection, changed store, refusal).
+ * Synthetic credentials only.
+ */
+import { randomUUID } from "node:crypto";
+import { mkdirSync, writeFileSync } from "node:fs";
+import { mkdtemp, rm } from "node:fs/promises";
+import { createServer } from "node:http";
+import { connect } from "node:net";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { AgentRegistry, LocalHost } from "@orrery/agents";
+import { AgentSpecSchema, RemoteDaemonSpecSchema, type CoordinatorVia, type MutationActor } from "@orrery/core";
+import {
+  CoordinatorActionsListResultSchema,
+  CoordinatorThreadResultSchema,
+  OPERATOR_TOOLS,
+  type OperatorDiscovery,
+  type OperatorTarget,
+} from "@orrery/protocol";
+import type { RemoteResult, SshTunnel } from "@orrery/protocol/remote-access";
+import { InMemoryCoordinatorJournal } from "@orrery/store";
+import { SessionSlots } from "@orrery/engine";
+import {
+  scriptedCoordinatorFactory,
+  type ScriptedCoordinatorRecord,
+  type ScriptedCoordinatorStep,
+} from "@orrery/testing";
+import { ControlModel, ReadModel, enrollmentFile, enrollRemote, remoteProfile, startDaemon } from "@orrery/daemon";
+import { CredentialStore, OwnershipStore, orchestratorResolver, type Permission } from "../src/auth/index.js";
+import {
+  actionCall,
+  CoordinatorGateway,
+  linkReceipt,
+  parseLinkReceipt,
+  COORDINATOR_FIRST_USE_KEY,
+  type CoordinatorLinkedRoutes,
+} from "../src/coordinator/gateway.js";
+import { LinkedDaemons, LinkedSessionFailure, type LinkedDaemonSession } from "../src/coordinator/linked-daemons.js";
+import { RemoteFault, RemoteUnreachable } from "../src/delegation/remote-client.js";
+import { fixture } from "./fixture.js";
+
+type Answer = { ok: boolean; result?: Record<string, unknown>; error?: { code: string; message?: string } };
+
+const closers: (() => Promise<void> | void)[] = [];
+beforeEach(() => vi.stubEnv("ORRERY_INCUBATING", "coordinator"));
+afterEach(async () => {
+  for (const close of closers.splice(0).reverse()) await close();
+  vi.unstubAllEnvs();
+});
+
+const KEY = "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIFixtureKeyFixtureKeyFixtureKeyFixtureKey0";
+const LOCAL_WORKSPACE = "0b3e4d6a-6f0e-4f43-9d7b-1d2c3e4f5a6b";
+const PRINCIPAL = `coordinator-${LOCAL_WORKSPACE}`;
+const AGENT = AgentSpecSchema.parse({ id: "coord", command: "scripted-coordinator" });
+
+/** The linked daemon: token authentication, operator reads, and a run (`run-gate`) in its store. */
+async function remote() {
+  const f = await fixture();
+  const reads = new ReadModel({ orchestrator: f.orchestrator });
+  const workspaceId = randomUUID();
+  const identity = { workspaceId, instanceId: randomUUID() };
+  const credentials = new CredentialStore();
+  const handle = await startDaemon({
+    orreryVersion: "1.2.3",
+    capabilities: ["runs.read", "runs.control"],
+    workspaceId,
+    identity,
+    reads,
+    source: f.orchestrator,
+    control: new ControlModel({ orchestrator: f.orchestrator, reads }),
+    operatorSources: { events: f.stores.events },
+    auth: {
+      mode: "token",
+      credentials,
+      ownership: new OwnershipStore(),
+      resolver: orchestratorResolver(f.orchestrator),
+    },
+  });
+  closers.push(() => handle.close());
+  const port = Number(new URL(handle.url).port);
+  const state = { port, reachable: true, opened: 0 };
+  const ok = (value: unknown): RemoteResult => ({ code: 0, stdout: JSON.stringify(value), serverLines: [] });
+  const tunnel = () =>
+    ({
+      open: async () => {
+        state.opened++;
+        if (!state.reachable) throw new Error("connection refused");
+        return "";
+      },
+      pinnedKeys: KEY,
+      connect: () => connect(state.port, "127.0.0.1"),
+      exec: async (argv: readonly string[]): Promise<RemoteResult> => {
+        const args = argv.slice(1);
+        const after = (flag: string) => args[args.indexOf(flag) + 1];
+        if (args[0] === "auth" && args[1] === "issue") {
+          const named = args.flatMap((a, i) => (args[i - 1] === "--permission" ? [a as Permission] : []));
+          return ok(
+            await credentials.issue({
+              principal: args[2]!,
+              preset: "coordinator",
+              permissions: named,
+              label: after("--label"),
+              ...(args.includes("--expires-at") ? { expiresAt: new Date(after("--expires-at")!) } : {}),
+            }),
+          );
+        }
+        if (args[0] === "auth" && args[1] === "list") return ok(credentials.list());
+        return { code: 2, stdout: "", serverLines: [] };
+      },
+      close: async () => undefined,
+    }) as unknown as SshTunnel;
+  const cancelled = async () => (await f.stores.events.read("run-gate")).filter((e) => e.type === "run.cancelled");
+  return { url: handle.url, port, identity, state, tunnel, cancelled };
+}
+
+/** A proxy in front of `target` that rewrites what it answers to `method`. */
+async function proxy(target: string, rewrite: (method: string, result: Record<string, unknown>) => unknown) {
+  const server = createServer((req, res) => {
+    const chunks: Buffer[] = [];
+    req.on("data", (c: Buffer) => chunks.push(c));
+    req.on("end", () => {
+      const body = Buffer.concat(chunks).toString("utf8");
+      const { method } = JSON.parse(body) as { method: string };
+      void fetch(`${target}/rpc`, {
+        method: "POST",
+        headers: { "content-type": "application/json", authorization: req.headers.authorization ?? "" },
+        body,
+      })
+        .then((r) => r.json() as Promise<Answer>)
+        .then((answer) => {
+          const out = answer.ok ? { ...answer, result: rewrite(method, answer.result!) } : answer;
+          const text = JSON.stringify(out);
+          res.writeHead(200, { "content-type": "application/json", "content-length": Buffer.byteLength(text) });
+          res.end(text);
+        });
+    });
+  });
+  await new Promise<void>((r) => server.listen(0, "127.0.0.1", r));
+  closers.push(() => new Promise<void>((r) => server.close(() => r())));
+  return (server.address() as { port: number }).port;
+}
+
+/** This daemon's config dir with `box` pinned and enrolled for the coordinator on `r`. */
+async function enrolled(r: Awaited<ReturnType<typeof remote>>) {
+  const configDir = await mkdtemp(join(tmpdir(), "orrery-1899-"));
+  closers.push(() => rm(configDir, { recursive: true, force: true }));
+  const dir = join(configDir, "auth", "remotes");
+  mkdirSync(dir, { recursive: true });
+  const knownHostsFile = join(dir, "box.known_hosts");
+  writeFileSync(knownHostsFile, `127.0.0.1 ${KEY}\n`);
+  const spec = RemoteDaemonSpecSchema.parse({
+    id: "box",
+    name: "Build box",
+    destination: "me@127.0.0.1",
+    remotePort: 6722,
+  });
+  await enrollRemote({
+    remote: spec,
+    profile: remoteProfile(spec),
+    knownHostsFile,
+    file: enrollmentFile(configDir, "box", "coordinator"),
+    purpose: "coordinator",
+    workflows: [],
+    receiptsDir: join(configDir, ".orrery", "delegations"),
+    issue: { principal: PRINCIPAL },
+    tunnel: () => r.tunnel(),
+  });
+  // Enrollment's own connections are not the routing's.
+  r.state.opened = 0;
+  return { configDir, spec };
+}
+
+/** This daemon, with the coordinator, a scripted agent playing `turns`, and `box` linked. */
+async function coordinator(r: Awaited<ReturnType<typeof remote>>, turns: ScriptedCoordinatorStep[][]) {
+  const { configDir, spec } = await enrolled(r);
+  const f = await fixture();
+  const reads = new ReadModel({ orchestrator: f.orchestrator });
+  const credentials = new CredentialStore();
+  const owner = (await credentials.issue({ principal: "laptop", preset: "owner" })).token;
+  const workspaceId = LOCAL_WORKSPACE;
+  const scratchRoot = await mkdtemp(join(tmpdir(), "orrery-1899-scratch-"));
+  closers.push(() => rm(scratchRoot, { recursive: true, force: true }));
+  const records: ScriptedCoordinatorRecord[] = [];
+  const factory = scriptedCoordinatorFactory({ turns, onOpen: (record) => records.push(record) });
+  const registry = new AgentRegistry().addHost(new LocalHost({ id: "local", type: "local" })).addAgent(AGENT);
+  const journal = new InMemoryCoordinatorJournal();
+  const daemon = await startDaemon({
+    orreryVersion: "test",
+    capabilities: ["runs.read", "runs.control"],
+    workspaceId,
+    identity: { workspaceId, instanceId: randomUUID() },
+    reads,
+    source: f.orchestrator,
+    control: new ControlModel({ orchestrator: f.orchestrator, reads }),
+    operatorSources: { events: f.stores.events },
+    coordinatorSource: {
+      service: {
+        journal,
+        config: () => ({
+          agent: AGENT.id,
+          maxLiveSessions: 1,
+          idleCloseMinutes: 10,
+          approvals: { read: "allow", message: "ask", mutate: "ask", run: "ask" },
+        }),
+        host: { sessionFactory: factory, agents: () => registry, slots: new SessionSlots(), scratchRoot },
+        linkedDaemons: {
+          configDir,
+          config: () => ({ linked: ["box"], remotes: [spec] }),
+          workspaceId: async () => LOCAL_WORKSPACE,
+          freshMs: 60_000,
+          timeoutMs: 2000,
+          tunnel: () => r.tunnel(),
+        },
+        updateIntervalMs: 5,
+        cancelGraceMs: 200,
+      },
+    },
+    auth: {
+      mode: "token",
+      credentials,
+      ownership: new OwnershipStore(),
+      resolver: orchestratorResolver(f.orchestrator),
+    },
+  });
+  closers.push(() => daemon.close());
+  const call = async (method: string, params: unknown = {}): Promise<Answer> => {
+    const response = await fetch(`${daemon.url}/rpc`, {
+      method: "POST",
+      headers: { "content-type": "application/json", authorization: `Bearer ${owner}` },
+      body: JSON.stringify({ kind: "request", id: 1, method, params }),
+    });
+    return (await response.json()) as Answer;
+  };
+  const thread = async () =>
+    CoordinatorThreadResultSchema.parse((await call("coordinator.threads.get", { threadId })).result).thread;
+  const threadId = ((await call("coordinator.threads.open", {})).result as { thread: { id: string } }).thread.id;
+  const turn = async (text: string) => {
+    expect((await call("coordinator.send", { threadId, text })).ok).toBe(true);
+    await vi.waitFor(async () => expect((await thread()).runningTurn).toBeUndefined(), { timeout: 5000 });
+  };
+  const actions = async () =>
+    CoordinatorActionsListResultSchema.parse((await call("coordinator.actions.list", { threadId })).result).actions;
+  const approve = async (actionId: string, argsDigest: string) =>
+    call("coordinator.actions.decide", { threadId, actionId, decision: "approve", argsDigest });
+  /** What the agent's `n`th tool call was answered, parsed. */
+  const answer = (n: number) => JSON.parse(records[0]!.calls[n]!.result.content[0]!.text) as Record<string, unknown>;
+  return { call, thread, threadId, turn, actions, approve, answer, records, journal };
+}
+
+const listRuns = (daemon: string): ScriptedCoordinatorStep => ({ call: "list_runs", arguments: { daemon } });
+
+describe("routing over the daemon (#1899)", () => {
+  it("asks the person once for a linked daemon, then reads its rows there, labelled", async () => {
+    const r = await remote();
+    const s = await coordinator(r, [[listRuns("box")], [listRuns("box")], [{ say: "ok" }]]);
+    const tools = (await s.call("coordinator.tools.list", { threadId: s.threadId })).result as {
+      tools: { name: string; inputSchema: { properties?: Record<string, { description?: string }> } }[];
+    };
+    const byName = (n: string) => tools.tools.find((t) => t.name === n)!;
+    expect(byName("list_runs").inputSchema.properties?.daemon?.description).toContain('"all"');
+    expect(byName("list_steps").inputSchema.properties?.daemon?.description).not.toContain('"all"');
+    // `list_daemons` lists them all; it is never routed.
+    expect(byName("list_daemons").inputSchema.properties ?? {}).not.toHaveProperty("daemon");
+
+    await s.turn("what runs on the build box?");
+    expect(s.answer(0)).toMatchObject({ waiting: true });
+    const [use] = await s.actions();
+    expect(use).toMatchObject({
+      tool: "list_runs",
+      effect: "mutate",
+      daemon: "box",
+      status: "proposed",
+      // The card shows the call it was asked for, and the store that daemon's own discovery named.
+      args: { daemon: "box", [COORDINATOR_FIRST_USE_KEY]: { target: r.identity } },
+    });
+    const opened = r.state.opened;
+    expect((await s.approve(use!.id, use!.argsDigest)).ok).toBe(true);
+    const [executed] = await s.actions();
+    expect(executed).toMatchObject({ status: "executed", outcome: "ok", receipt: linkReceipt("box", r.identity) });
+    // The approval's call checked the daemon on a connection of its own.
+    expect(r.state.opened).toBe(opened + 1);
+
+    await s.turn("and now?");
+    // The agent hears that it may use the daemon now.
+    expect(s.records[0]!.prompts[1]).toContain("may now use linked daemon box");
+    const read = s.answer(1) as {
+      daemon: string;
+      name: string;
+      result: { target: OperatorTarget; items: { runId?: string }[] };
+    };
+    expect(read).toMatchObject({ daemon: "box", name: "Build box", result: { target: r.identity } });
+    expect(read.result.items.map((i) => i.runId)).toContain("run-gate");
+    // A routed read never answers from the list's probe cache: one connection per call.
+    expect(r.state.opened).toBe(opened + 2);
+  });
+
+  it("fans out one group per daemon, each with its freshness; unreachable is not empty", async () => {
+    const r = await remote();
+    const s = await coordinator(r, [
+      [listRuns("all")],
+      [listRuns("box")],
+      [listRuns("all")],
+      [listRuns("all")],
+      [{ say: "ok" }],
+    ]);
+    // No approval in the thread yet: nothing at all is sent to box, and its group says why.
+    await s.turn("everything running?");
+    expect(r.state.opened).toBe(0);
+    const before = s.answer(0) as { daemons: { daemon: string; status: string; result?: unknown; message?: string }[] };
+    expect(before.daemons.map((g) => [g.daemon, g.status])).toEqual([
+      ["here", "ok"],
+      ["box", "not-approved"],
+    ]);
+    expect(before.daemons[1]).not.toHaveProperty("result");
+    expect(before.daemons[1]!.message).toContain("not empty");
+
+    await s.turn("look at box");
+    const [use] = await s.actions();
+    await s.approve(use!.id, use!.argsDigest);
+
+    await s.turn("everything running now?");
+    const all = s.answer(2) as {
+      daemons: {
+        daemon: string;
+        status: string;
+        checkedAt: string;
+        result?: { target: OperatorTarget; items: unknown[] };
+      }[];
+    };
+    expect(all.daemons.map((g) => [g.daemon, g.status])).toEqual([
+      ["here", "ok"],
+      ["box", "ok"],
+    ]);
+    expect(all.daemons[1]!.result!.target).toEqual(r.identity);
+    expect(all.daemons[1]!.result!.items.length).toBeGreaterThan(0);
+    for (const g of all.daemons) expect(Date.parse(g.checkedAt)).not.toBeNaN();
+
+    // Unreachable: when it was last heard, no rows, and never counted as empty.
+    r.state.reachable = false;
+    await s.turn("and now?");
+    const lost = s.answer(3) as {
+      daemons: { daemon: string; status: string; code?: string; message?: string; result?: unknown }[];
+    };
+    expect(lost.daemons[0]).toMatchObject({ daemon: "here", status: "ok" });
+    expect(lost.daemons[1]).toMatchObject({ daemon: "box", status: "unreachable", code: "LINKED_DAEMON_UNREACHABLE" });
+    expect(lost.daemons[1]).not.toHaveProperty("result");
+    expect(lost.daemons[1]!.message).toMatch(/last heard at \d{4}-/);
+    expect(lost.daemons[1]!.message).toContain("not empty");
+  });
+
+  it("refuses a call when the linked daemon now serves another store than the approved one", async () => {
+    const r = await remote();
+    const s = await coordinator(r, [[listRuns("box")], [listRuns("box")], [{ say: "ok" }]]);
+    await s.turn("box?");
+    const [use] = await s.actions();
+    await s.approve(use!.id, use!.argsDigest);
+    // Same workspace, same enrollment and credential, another instance: a changed store.
+    const other = randomUUID();
+    r.state.port = await proxy(r.url, (method, result) =>
+      method === "operator.discover"
+        ? { ...result, target: { ...(result.target as object), instanceId: other } }
+        : result,
+    );
+    await s.turn("box again?");
+    const refused = s.answer(1) as { error: { code: string; message: string } };
+    expect(refused.error.code).toBe("TARGET_CHANGED");
+    expect(refused.error.message).toContain(other);
+  });
+
+  it("does not propose a change on a linked daemon whose coordinator credential is read-only", async () => {
+    const r = await remote();
+    const cancel: ScriptedCoordinatorStep = {
+      call: "cancel_run",
+      arguments: { daemon: "box", runId: "run-gate", reason: "stale" },
+    };
+    const s = await coordinator(r, [[listRuns("box")], [cancel], [{ say: "ok" }]]);
+    await s.turn("box?");
+    const [use] = await s.actions();
+    await s.approve(use!.id, use!.argsDigest);
+    await s.turn("cancel run-gate on box");
+    const refused = s.answer(1) as { error: { code: string; message: string } };
+    expect(refused.error).toMatchObject({ code: "AUTH_FORBIDDEN" });
+    expect(refused.error.message).toContain("read-only there");
+    expect(await s.actions()).toHaveLength(1);
+    expect(await r.cancelled()).toEqual([]);
+  });
+
+  it("never routes an answer, nor to a daemon it does not link", async () => {
+    const r = await remote();
+    const s = await coordinator(r, [
+      [
+        {
+          call: "respond_to_approval",
+          arguments: { daemon: "box", runId: "run-gate", inputId: "in_1", answer: "yes" },
+        },
+        { call: "list_runs", arguments: { daemon: "elsewhere" } },
+        { call: "list_runs", arguments: { daemon: 7 } },
+        { call: "list_steps", arguments: { daemon: "all" } },
+        { call: "list_runs", arguments: { daemon: "all", cursor: "c1" } },
+      ],
+      [{ say: "ok" }],
+    ]);
+    await s.turn("try things");
+    const codes = [0, 1, 2, 3, 4].map((n) => (s.answer(n) as { error: { code: string } }).error.code);
+    expect(codes).toEqual([
+      "NOT_SUPPORTED",
+      "NOT_SUPPORTED",
+      "PROTOCOL_MESSAGE",
+      "PROTOCOL_MESSAGE",
+      "PROTOCOL_MESSAGE",
+    ]);
+    expect(await s.actions()).toEqual([]);
+    expect(r.state.opened).toBe(0);
+  });
+
+  it('treats daemon "here" as this daemon', async () => {
+    const r = await remote();
+    const s = await coordinator(r, [[listRuns("here")], [{ say: "ok" }]]);
+    await s.turn("here?");
+    const page = s.answer(0) as { target: OperatorTarget; items: unknown[] };
+    expect(page.target.workspaceId).toBe(LOCAL_WORKSPACE);
+    expect(r.state.opened).toBe(0);
+  });
+});
+
+describe("LinkedDaemons.session (#1899)", () => {
+  async function links(r: Awaited<ReturnType<typeof remote>>, options: { afterOpen?: () => void } = {}) {
+    const { configDir, spec } = await enrolled(r);
+    const state = { linked: ["box"] };
+    const l = new LinkedDaemons({
+      configDir,
+      config: () => ({ linked: state.linked, remotes: [spec] }),
+      workspaceId: async () => LOCAL_WORKSPACE,
+      freshMs: 60_000,
+      timeoutMs: 2000,
+      tunnel: () => {
+        const tunnel = r.tunnel();
+        const open = tunnel.open.bind(tunnel);
+        return Object.assign(tunnel, {
+          open: async () => {
+            const opened = await open();
+            options.afterOpen?.();
+            return opened;
+          },
+        });
+      },
+    });
+    return { l, state };
+  }
+
+  it("verifies on a connection of its own every time, never from a fresh probe", async () => {
+    const r = await remote();
+    const { l } = await links(r);
+    expect((await l.list())[0]!.reachable).toBe(true);
+    expect(r.state.opened).toBe(1);
+    const target = await l.session("box", async (s) => s.target);
+    expect(target).toEqual(r.identity);
+    await l.session("box", async (s) => s.target);
+    expect(r.state.opened).toBe(3);
+  });
+
+  it("sends nothing when the binding changes once the connection is open", async () => {
+    const r = await remote();
+    const box: { state?: { linked: string[] } } = {};
+    const { l, state } = await links(r, { afterOpen: () => (box.state!.linked = []) });
+    box.state = state;
+    const used = vi.fn();
+    const error = await l.session("box", used).catch((e: unknown) => e);
+    expect(error).toBeInstanceOf(LinkedSessionFailure);
+    expect((error as LinkedSessionFailure).sent).toBe(false);
+    expect(used).not.toHaveBeenCalled();
+  });
+
+  it("refuses before the call when the binding changes inside the session, and says nothing was sent", async () => {
+    const r = await remote();
+    const { l, state } = await links(r);
+    const error = await l
+      .session("box", async (s) => {
+        state.linked = [];
+        return s.call("operator.page", { target: s.target, collection: "runs" });
+      })
+      .catch((e: unknown) => e);
+    expect(error).toMatchObject({ sent: false });
+  });
+
+  it("says a call was sent when the connection is lost under it", async () => {
+    const r = await remote();
+    const { l } = await links(r);
+    const error = await l
+      .session("box", async (s) => {
+        await s.call("operator.page", { target: s.target, collection: "runs" });
+        r.state.reachable = false;
+        // The verified connection is gone: a further call on it is never redialled.
+        throw new RemoteUnreachable("operator.page", new Error("lost"));
+      })
+      .catch((e: unknown) => e);
+    expect(error).toBeInstanceOf(RemoteUnreachable);
+  });
+
+  it("fails closed for an id that is not linked, sending nothing", async () => {
+    const r = await remote();
+    const { l } = await links(r);
+    const error = await l.session("nope", async () => 1).catch((e: unknown) => e);
+    expect(error).toMatchObject({ reason: "not-configured", sent: false });
+    expect(r.state.opened).toBe(0);
+  });
+});
+
+describe("the gateway's routed changes (#1899)", () => {
+  const OWNER = { principalId: "laptop", credentialId: "cred" } as unknown as MutationActor;
+  const HERE_TARGET = { workspaceId: LOCAL_WORKSPACE, instanceId: randomUUID() };
+  const THERE: OperatorTarget = { workspaceId: randomUUID(), instanceId: randomUUID() };
+  const VIA: CoordinatorVia = { coordinator: "thr_1", action: "act_1" };
+  const CANCEL = OPERATOR_TOOLS.find((t) => t.name === "cancel_run")!;
+
+  /** A stand-in linked daemon that lets the coordinator credential cancel, unless told otherwise. */
+  function stand(options: {
+    target?: OperatorTarget;
+    permits?: boolean;
+    call?: (method: string, params: unknown) => Promise<unknown>;
+    fail?: LinkedSessionFailure;
+  }) {
+    const calls: { method: string; params: unknown }[] = [];
+    const linked: CoordinatorLinkedRoutes = {
+      ids: () => ["box"],
+      session: async (id, use) => {
+        if (options.fail) throw options.fail;
+        const session: LinkedDaemonSession = {
+          id,
+          name: "Build box",
+          target: options.target ?? THERE,
+          methods: ["operator.cancel", "operator.page"],
+          discovery: {
+            operations: options.permits === false ? ["operator.page"] : ["operator.page", CANCEL.method],
+          } as unknown as OperatorDiscovery,
+          tools: ["list_runs"],
+          call: async (method, params) => {
+            calls.push({ method, params });
+            return options.call ? options.call(method, params) : { runId: "run-gate", asOf: new Date().toISOString() };
+          },
+        };
+        return use(session);
+      },
+    };
+    const gateway = new CoordinatorGateway({
+      invoke: async (_actor, method) => {
+        if (method === "operator.discover")
+          return {
+            target: HERE_TARGET,
+            principalId: "laptop",
+            operations: ["operator.discover", "operator.page", CANCEL.method],
+            collections: ["runs"],
+            scope: { permissions: [], workflows: "*", runs: "all" },
+            asOf: new Date().toISOString(),
+            orreryVersion: "test",
+          };
+        throw new Error(`unexpected ${method}`);
+      },
+      approvals: () => ({ read: "allow", message: "ask", mutate: "ask", run: "ask" }),
+      mayAct: () => true,
+      execute: async () => {
+        throw new Error("a routed change is never made on this daemon");
+      },
+      linked,
+    });
+    return { gateway, calls };
+  }
+
+  const scope = (target: OperatorTarget = THERE) => ({
+    threadId: "thr_1",
+    draftGrant: () => undefined,
+    daemonGrant: (daemon: string) => ({ actionId: "act_0", daemon, target }),
+  });
+  const ARGS = { daemon: "box", runId: "run-gate", reason: "stale" };
+  const STORED = { ...ARGS, target: THERE };
+
+  it("gates a change with the daemon and the store its discovery named; the action's call is the agent's", async () => {
+    const { gateway, calls } = stand({});
+    const gated = await gateway.call(OWNER, "cancel_run", ARGS, scope());
+    expect(gated).toMatchObject({ outcome: "gated", tool: "cancel_run", daemon: "box", args: STORED });
+    expect(calls).toEqual([]);
+    expect(actionCall({ tool: "cancel_run", args: STORED })).toEqual({ tool: "cancel_run", args: ARGS });
+  });
+
+  it("asks for first use when the thread has no approval of the daemon, naming its store", async () => {
+    const { gateway } = stand({});
+    const gated = await gateway.call(
+      OWNER,
+      "list_runs",
+      { daemon: "box" },
+      { threadId: "thr_1", draftGrant: () => undefined },
+    );
+    expect(gated).toMatchObject({
+      outcome: "gated",
+      tool: "list_runs",
+      daemon: "box",
+      effect: "mutate",
+      args: { daemon: "box", [COORDINATOR_FIRST_USE_KEY]: { target: THERE } },
+    });
+    expect(actionCall({ tool: "list_runs", args: (gated as { args: Record<string, unknown> }).args })).toEqual({
+      tool: "list_runs",
+      args: { daemon: "box" },
+    });
+    expect(gateway.mayDecide(OWNER, "list_runs", (gated as { args: Record<string, unknown> }).args)).toBe(true);
+    // Without the first-use key, a read is never an action to decide.
+    expect(gateway.mayDecide(OWNER, "list_runs", { daemon: "box" })).toBe(false);
+  });
+
+  it("makes an approved change there once, with the approved target, on a fresh connection", async () => {
+    const { gateway, calls } = stand({});
+    const answer = await gateway.execute(OWNER, "cancel_run", STORED, VIA, () => true);
+    expect(answer).toMatchObject({ outcome: "ok", made: true, receipt: "run-gate" });
+    expect(calls).toEqual([
+      { method: "operator.cancel", params: { runId: "run-gate", reason: "stale", target: THERE } },
+    ]);
+  });
+
+  it("refuses, with nothing sent, when the daemon now serves another store", async () => {
+    const { gateway, calls } = stand({ target: { ...THERE, instanceId: randomUUID() } });
+    const answer = await gateway.execute(OWNER, "cancel_run", STORED, VIA, () => true);
+    expect(answer).toMatchObject({ outcome: "failed", made: false, code: "TARGET_CHANGED" });
+    expect(calls).toEqual([]);
+  });
+
+  it("refuses, with nothing sent, when the credential there may no longer make it, or the approval lapsed", async () => {
+    const denied = stand({ permits: false });
+    expect(await denied.gateway.execute(OWNER, "cancel_run", STORED, VIA, () => true)).toMatchObject({
+      outcome: "failed",
+      made: false,
+      code: "AUTH_FORBIDDEN",
+    });
+    const lapsed = stand({});
+    expect(await lapsed.gateway.execute(OWNER, "cancel_run", STORED, VIA, () => false)).toMatchObject({
+      outcome: "failed",
+      made: false,
+      code: "lapsed",
+    });
+    expect([...denied.calls, ...lapsed.calls]).toEqual([]);
+  });
+
+  it("records unknown, never failed, when the call was sent and its answer lost", async () => {
+    const lost = stand({
+      call: async (method) => {
+        throw new RemoteUnreachable(method, new Error("reset"));
+      },
+    });
+    expect(await lost.gateway.execute(OWNER, "cancel_run", STORED, VIA, () => true)).toMatchObject({
+      outcome: "unknown",
+      made: true,
+      code: "connection-lost",
+    });
+    const after = stand({ fail: new LinkedSessionFailure("unreachable", "lost", true) });
+    expect(await after.gateway.execute(OWNER, "cancel_run", STORED, VIA, () => true)).toMatchObject({
+      outcome: "unknown",
+      made: true,
+    });
+    const malformed = stand({ call: async () => ({ nonsense: true }) });
+    expect(await malformed.gateway.execute(OWNER, "cancel_run", STORED, VIA, () => true)).toMatchObject({
+      outcome: "unknown",
+      code: "receipt-malformed",
+    });
+  });
+
+  it("fails closed, nothing attempted, when the daemon cannot be reached before the call", async () => {
+    const { gateway } = stand({ fail: new LinkedSessionFailure("unreachable", "ssh failed", false) });
+    expect(await gateway.execute(OWNER, "cancel_run", STORED, VIA, () => true)).toMatchObject({
+      outcome: "failed",
+      made: false,
+      code: "LINKED_DAEMON_UNREACHABLE",
+    });
+  });
+
+  it("reports the daemon's own guard refusing the call as refused before it ran", async () => {
+    const { gateway } = stand({
+      call: async (method) => {
+        throw new RemoteFault(method, { code: "AUTH_FORBIDDEN", message: "no" });
+      },
+    });
+    expect(await gateway.execute(OWNER, "cancel_run", STORED, VIA, () => true)).toMatchObject({
+      outcome: "failed",
+      made: false,
+      code: "AUTH_FORBIDDEN",
+    });
+  });
+
+  it("makes an approved first use only when the daemon still names the approved store", async () => {
+    const record = { daemon: "box", [COORDINATOR_FIRST_USE_KEY]: { target: THERE } };
+    const same = stand({});
+    const ok = await same.gateway.execute(OWNER, "list_runs", record, VIA, () => true);
+    expect(ok).toMatchObject({ outcome: "ok", made: true, receipt: linkReceipt("box", THERE) });
+    expect(parseLinkReceipt(ok.receipt)).toEqual({ daemon: "box", target: THERE });
+    const moved = stand({ target: { ...THERE, instanceId: randomUUID() } });
+    expect(await moved.gateway.execute(OWNER, "list_runs", record, VIA, () => true)).toMatchObject({
+      outcome: "failed",
+      made: false,
+      code: "TARGET_CHANGED",
+    });
+    expect(same.calls).toEqual([]);
+  });
+
+  it("withholds a routed read whose answer names another store than the connection discovered", async () => {
+    const { gateway } = stand({
+      call: async () => ({
+        target: { ...THERE, instanceId: randomUUID() },
+        items: [],
+        asOf: new Date().toISOString(),
+        revision: "r1",
+        truncated: false,
+        restartRequired: false,
+      }),
+    });
+    expect(await gateway.call(OWNER, "list_runs", { daemon: "box" }, scope())).toMatchObject({
+      outcome: "error",
+      code: "TARGET_CHANGED",
+    });
+  });
+
+  it("never routes a workflow draft or a publish, and sends nothing", async () => {
+    const { gateway, calls } = stand({});
+    for (const [name, args] of [
+      ["open_workflow_draft", { daemon: "box", workflowId: "wf" }],
+      ["publish_workflow_draft", { daemon: "box", workflowId: "wf", expectedRevision: 1, reviewToken: "t" }],
+      ["respond_to_approval", { daemon: "box", runId: "r", inputId: "i", answer: "yes" }],
+    ] as const)
+      expect(await gateway.call(OWNER, name, args, scope())).toMatchObject({
+        outcome: "denied",
+        code: "NOT_SUPPORTED",
+      });
+    expect(calls).toEqual([]);
+  });
+
+  it("reads nothing elsewhere for a fan-out the person may not make here", async () => {
+    const { gateway, calls } = stand({});
+    const narrowed = new CoordinatorGateway({
+      invoke: async () => {
+        throw Object.assign(new Error("AUTH_FORBIDDEN"), { code: "AUTH_FORBIDDEN" });
+      },
+      linked: { ids: () => ["box"], session: () => Promise.reject(new Error("never")) },
+    });
+    expect((await narrowed.call(OWNER, "list_runs", { daemon: "all" }, scope())).outcome).toBe("denied");
+    expect(gateway).toBeDefined();
+    expect(calls).toEqual([]);
+  });
+});

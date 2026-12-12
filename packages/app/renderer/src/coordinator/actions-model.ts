@@ -92,8 +92,28 @@ const TOOL_WORDS: Readonly<Record<string, string>> = {
 /** The tool whose card draws the reviewed diff it would publish (#1892). */
 const PUBLISH_TOOL = "publish_workflow_draft";
 
+/**
+ * The key of a first-use action's arguments (#1899): the daemon stores the linked daemon's store under
+ * it, beside the call the coordinator asked to make there. Approving it lets the thread use that
+ * daemon; the call itself is made later, when the coordinator asks again.
+ */
+const FIRST_USE_KEY = "firstUse";
+
+/** Whether the action asks to let the thread use a linked daemon for the first time (#1899). */
+export function isFirstUseAction(action: Pick<CoordinatorActionView, "daemon"> & { args?: unknown }): boolean {
+  const args = action.args;
+  return (
+    action.daemon !== undefined &&
+    args !== null &&
+    typeof args === "object" &&
+    !Array.isArray(args) &&
+    Object.hasOwn(args, FIRST_USE_KEY)
+  );
+}
+
 /** The card's question: what the action would do, in the app's words. */
-export function actionQuestion(action: Pick<CoordinatorActionView, "tool">): string {
+export function actionQuestion(action: Pick<CoordinatorActionView, "tool" | "daemon"> & { args?: unknown }): string {
+  if (isFirstUseAction(action)) return "Let the coordinator use a linked daemon in this thread";
   return TOOL_WORDS[action.tool] ?? `Call ${action.tool}`;
 }
 

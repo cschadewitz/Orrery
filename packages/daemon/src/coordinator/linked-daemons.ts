@@ -47,6 +47,16 @@
  * numbers and a version-shaped `orreryVersion` are kept; its tools are this daemon's own registry
  * names, chosen by the methods and collections it advertises; a refusal is reported by this daemon's
  * own words and, at most, the remote's error code. No text a remote wrote reaches the model.
+ *
+ * Routed calls (#1899). `session` is how the coordinator's gateway makes a call on a linked daemon,
+ * and it never answers from a probe: every session runs the local checks now, opens its own pinned
+ * connection, and asks `hello` and discovery on it with every check above (the same `ask`), before
+ * the gateway may make any call on that connection. The binding is checked again before each of the
+ * gateway's calls, as before the probe's own, so a call is never sent under a link, route, enrollment,
+ * credential or workspace other than the one the session was opened under. Whether a call was sent
+ * is tracked: a session that fails after a call was sent says so (`LinkedSessionFailure.sent`), so a
+ * change can be recorded `unknown` rather than guessed. Every call is made with the coordinator
+ * credential, and the daemon there authorizes it with its own guard, as any call.
  */
 import { createHash } from "node:crypto";
 import type { Duplex } from "node:stream";
@@ -101,6 +111,57 @@ export interface LinkedDaemonsOptions {
   /** Test seam: the tunnel for a remote (pinned-only, expecting the enrolled keys). */
   tunnel?: (remote: RemoteDaemonSpec, enrollment: Enrollment) => LinkedDaemonTunnel;
   now?: () => number;
+}
+
+/**
+ * A verified connection to one linked daemon (#1899): what `hello` and discovery said on it, after
+ * every check, and `call` for the gateway's calls on that same connection. Only valid inside the
+ * `session` callback.
+ */
+export interface LinkedDaemonSession {
+  id: string;
+  /** This daemon's name for it: `remotes[].name`, or its id. */
+  name: string;
+  /** The store it serves, from its discovery on this connection. */
+  target: OperatorDiscovery["target"];
+  /** Its methods, from `hello` on this connection. */
+  methods: readonly string[];
+  /** What the coordinator credential may do there, from discovery on this connection. */
+  discovery: OperatorDiscovery;
+  /** The coordinator's read tools it offers now (`linkedDaemonTools`). */
+  tools: readonly string[];
+  /**
+   * One call on this connection with the coordinator credential. The binding is checked again first;
+   * when it changed nothing is sent and this throws `LinkedSessionFailure` with `sent: false`. Throws
+   * `RemoteFault` when the daemon answered with a refusal and `RemoteUnreachable` when it did not
+   * answer (the call may have been made).
+   */
+  call(method: string, params: unknown): Promise<unknown>;
+}
+
+/**
+ * A routed call (#1899) that did not get an answer it could use: refused before anything was sent
+ * (`sent: false`), or lost after a call was sent on the session (`sent: true`: the remote may have
+ * acted on it). The message is this daemon's own words. `lastHeardAt` is when the daemon last answered
+ * every check under the binding in force, when it ever has.
+ */
+export class LinkedSessionFailure extends Error {
+  override readonly name = "LinkedSessionFailure";
+  constructor(
+    readonly reason: LinkedDaemonProblem,
+    message: string,
+    readonly sent: boolean,
+    readonly lastHeardAt?: string,
+  ) {
+    super(message);
+  }
+}
+
+/** What the session callback threw, carried through `ask` untouched. */
+class InSession extends Error {
+  constructor(readonly inner: unknown) {
+    super("in session");
+  }
 }
 
 /** What one probe found. */
@@ -181,6 +242,16 @@ interface Checked {
   binding: string;
 }
 
+/** What `hello` and discovery proved on a routed call's connection. */
+interface Verified {
+  discovery: OperatorDiscovery;
+  methods: string[];
+  tools: string[];
+}
+
+/** A routed call's own call on the verified connection; `onSend` is told just before it is sent. */
+type SessionCall = (method: string, params: unknown, onSend: () => void) => Promise<unknown>;
+
 export class LinkedDaemons {
   /** Each daemon's last probe, with the binding it was made under: reused only under that binding. */
   private readonly probes = new Map<string, { binding: string; probe: Probe }>();
@@ -208,6 +279,70 @@ export class LinkedDaemons {
     const ids = [...new Set(this.options.config().linked)];
     const rows = await Promise.all(ids.map((id) => this.row(id)));
     return rows.filter((row): row is CoordinatorDaemonView => row !== undefined);
+  }
+
+  /** The ids `coordinator.linkedDaemons` names now, each once, in configuration order. */
+  ids(): string[] {
+    return [...new Set(this.options.config().linked)];
+  }
+
+  /**
+   * A routed call's connection (#1899): the local checks now, then a pinned connection of its own on
+   * which `hello` and discovery pass every check, then `use` with that connection. Never a probe's
+   * answer, fresh or running: what the gateway acts on was checked on the connection it uses. Throws
+   * `LinkedSessionFailure` when the daemon is not linked, is refused or cannot be reached, or when the
+   * connection is lost (`sent` says whether one of `use`'s calls had been sent); rethrows what `use`
+   * threw otherwise (a `RemoteFault` its call got, say).
+   */
+  async session<T>(id: string, use: (session: LinkedDaemonSession) => Promise<T>): Promise<T> {
+    const checked = await this.current(id);
+    if (checked === UNLINKED)
+      throw new LinkedSessionFailure("not-configured", `coordinator.linkedDaemons does not name ${id}.`, false);
+    if (!("binding" in checked)) {
+      const problem = checked.problem!;
+      throw new LinkedSessionFailure(problem.reason, problem.message, false);
+    }
+    const heard = () => {
+      const last = this.heard.get(id);
+      return last && last.binding === checked.binding ? new Date(last.at).toISOString() : undefined;
+    };
+    let sent = false;
+    try {
+      return await this.ask(
+        checked,
+        () => this.stillBound(id, checked.binding),
+        async (found, call) => {
+          // Every check passed on this connection: heard now, under this binding.
+          this.heard.set(id, { binding: checked.binding, at: this.now() });
+          return use({
+            id,
+            name: (checked.remote.name ?? id).slice(0, 200),
+            target: found.discovery.target,
+            methods: found.methods,
+            discovery: found.discovery,
+            tools: found.tools,
+            call: async (method, params) => {
+              // `call` checks the binding before it sends; past it, the call is on the wire.
+              return call(method, params, () => {
+                sent = true;
+              });
+            },
+          });
+        },
+      );
+    } catch (error) {
+      if (error instanceof LinkedSessionFailure) throw error;
+      if (error instanceof Refused)
+        throw new LinkedSessionFailure(error.reason, error.message.slice(0, 500), sent, heard());
+      if (error instanceof RemoteUnreachable && !sent)
+        throw new LinkedSessionFailure(
+          "unreachable",
+          `The connection to ${id} was lost or timed out before the call was sent; nothing was sent.`,
+          false,
+          heard(),
+        );
+      throw error;
+    }
   }
 
   /** Whether `coordinator.linkedDaemons` names the id now. */
@@ -434,10 +569,17 @@ export class LinkedDaemons {
    * Once the tunnel is open, and before each call (so before the credential is sent), `bound` must
    * find the binding the probe was made under still in force; if not, nothing is sent.
    */
-  private async ask(
+  private async ask(checked: Checked, bound: () => Promise<boolean>): Promise<Omit<Probe, "at" | "reachable">>;
+  private async ask<T>(
+    checked: Checked,
+    bound: () => Promise<boolean>,
+    use: (found: Verified, call: SessionCall) => Promise<T>,
+  ): Promise<T>;
+  private async ask<T>(
     { remote, record, token, profile }: Checked,
     bound: () => Promise<boolean>,
-  ): Promise<Omit<Probe, "at" | "reachable">> {
+    use?: (found: Verified, call: SessionCall) => Promise<T>,
+  ): Promise<Omit<Probe, "at" | "reachable"> | T> {
     const id = remote.id;
     const superseded = () =>
       new Refused(
@@ -501,14 +643,33 @@ export class LinkedDaemons {
             `The coordinator credential for ${id} is not exactly the coordinator preset there now: ${problem}. Nothing more was asked.`,
           );
         const version = discovery.data.orreryVersion;
+        const tools = linkedDaemonTools(hello.data, discovery.data);
+        if (use) {
+          // A routed call's own calls, on this verified connection: the binding is asked again before
+          // each one, and `onSend` is told just before a call is on the wire.
+          const sessionCall: SessionCall = async (method, params, onSend) => {
+            if (!(await bound())) throw superseded();
+            onSend();
+            return send(method, params);
+          };
+          try {
+            return await use(
+              { discovery: discovery.data, methods: [...(hello.data.methods ?? [])], tools },
+              sessionCall,
+            );
+          } catch (error) {
+            throw error instanceof Refused ? error : new InSession(error);
+          }
+        }
         return {
           target: discovery.data.target,
           protocol: { major: hello.data.protocol.major, minor: hello.data.protocol.minor },
           ...(LINKED_DAEMON_VERSION.test(version) ? { orreryVersion: version } : {}),
-          tools: linkedDaemonTools(hello.data, discovery.data),
+          tools,
         };
       });
     } catch (error) {
+      if (error instanceof InSession) throw error.inner;
       if (error instanceof Refused) throw error;
       if (error instanceof RemoteFault)
         throw error.code.startsWith("AUTH_")
