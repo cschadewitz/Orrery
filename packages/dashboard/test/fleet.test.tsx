@@ -182,6 +182,19 @@ describe("the Fleet screen", () => {
     expect(within(z).getByRole("navigation", { name: "Synthetic member Z: its rows" })).toBeTruthy();
   });
 
+  it("shows an unsupported member's release without bidirectional or zero-width characters (#2016)", () => {
+    const packet = casePacket("fleet-member-unsupported") as {
+      data: { members: { id: string; name?: string; release?: string }[] };
+    };
+    const member = packet.data.members[2]!;
+    member.name = "Synthetic member Y";
+    member.release = "8.8.8\u202E-old\u200B";
+    showFleet(packet);
+    const y = card("Synthetic member Y");
+    expect(words(y)).toContain("It runs 8.8.8-old.");
+    expect(words(y)).not.toMatch(/[\u061C\u200B-\u200F\u202A-\u202E\u2060-\u2064\u2066-\u2069\uFEFF]/);
+  });
+
   it("names the member a row screen is on without bidirectional or zero-width characters (#2016)", () => {
     render(<DaemonLine route={{ screen: "runs", daemon: "member\u202E-z\u200B" }} />);
     const line = screen.getByRole("navigation", { name: "Daemon" });

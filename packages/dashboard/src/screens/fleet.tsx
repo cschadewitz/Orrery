@@ -82,7 +82,7 @@ export function memberStanding(member: FleetMember): Standing {
       return {
         look: "mismatch",
         word: "This daemon does not serve a dashboard yet",
-        why: member.release ? `It runs ${member.release}.` : why,
+        why: member.release ? `It runs ${plain(member.release)}.` : why,
       };
     case "forbidden":
       return { look: undefined, word: "No access", why };
