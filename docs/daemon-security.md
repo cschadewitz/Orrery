@@ -631,6 +631,13 @@ applies at once.
   with `Retry-After`. Every invalid credential gets the same answer. Each attempt takes a slot
   before its body is read and holds it until it succeeds or fails, so attempts in flight count
   against the same limits and concurrent requests cannot all pass the check.
+- A sign-in or rpc body must arrive whole within 10 seconds of its route starting to read it
+  (#2016). A slower one gets 408 and its connection is closed, so a client that trickles its body
+  holds neither a socket nor a sign-in slot past that; the slot counts as a failed sign-in. A
+  sign-in body over 4 KiB and an rpc body over 64 KiB get 413, also closed.
+- On the loopback listener the dashboard also needs the socket's own peer to be a loopback
+  address (#2016). The bind already makes that so; the rule makes the route say it rather than
+  assume it, and refuses (`dashboard-peer-not-loopback`) anything else.
 
 ## Deployment
 
@@ -927,9 +934,10 @@ either method, whatever its credential holds: neither is in the dashboard's allo
 are still memory only, and a restart still ends them all.
 
 **Not yet qualified on a live tailnet.** The tailnet route is tested with a synthetic listener
-harness that speaks as `tailscale serve` over the Unix socket, not against a live tailnet. Live
-tailnet qualification is tracked separately in #2016. Orrery never runs `tailscale serve` or
-edits tailnet policy.
+harness that speaks as `tailscale serve` over the Unix socket, not against a live tailnet; the
+local network listener with a synthetic interface and simulated peers, not on a real network.
+Live qualification of both is on the landing checklist below (#2020). Orrery never runs
+`tailscale serve` or edits tailnet policy.
 
 ### The local network listener (#2015)
 
@@ -1007,6 +1015,67 @@ requests carry no relay header the daemon can see. Authentication is still requi
 case: a peer that passes every network rule gets only the sign-in page until it presents a
 credential. Firewall rules and discovery (mDNS) are not Orrery's; nothing opens a port in the
 firewall.
+
+### Dashboard threat model (#2016)
+
+What the dashboard defends against, how, and the test that fails if the defence is removed. Every
+test named here is in `packages/daemon/test/dashboard-security-2016.test.ts` unless another file
+is given; that suite walks each case on every listener that carries the dashboard (loopback,
+the tailnet ingress through a synthetic `tailscale serve` harness, and the local network
+listener with simulated peers) and every route under `/dashboard/`. The origin, host, clamp,
+revocation, peer, body deadline, sign-in limiter, Funnel, URL credential, custom header, content
+type, static path and policy header cases were mutation-checked: removing the check in the source
+makes its named test fail.
+
+| Threat | Mitigation | Tested by |
+| --- | --- | --- |
+| The page is reachable from the internet | No public bind; Funnel refused; the local network listener binds one private address and admits only peers in its ranges; forwarding headers refused off a declared proxy; loopback requires a loopback peer; sign-in needed regardless | "refuses forwarding and relay headers from a peer nobody declared, and Funnel everywhere"; "refuses a non-loopback peer on the loopback listener"; "refuses a public, tailnet or out-of-subnet peer on the local network listener"; bind refusals in `dashboard-lan-2015.test.ts` |
+| Someone on the same network without a credential | Every data route needs a session; the cookie is 256 random bits kept only as a hash; forged, malformed, doubled and other listeners' cookies are no session; 5 failed sign-ins a minute per address and 30 per daemon, reserved before the body is read | "refuses every data route with no cookie"; "never turns a forged, malformed or doubled cookie into a session"; "refuses a cookie made on another listener on every one"; the two sign-in flood tests |
+| A web page in the person's browser calls the dashboard (CSRF) | `SameSite=Strict`; exact `Origin` (required on every write; `Referer` never stands in); `Sec-Fetch-Site: same-origin` when sent; `X-Orrery-Dashboard: 1`; JSON content type; no CORS and no preflight answer | the five tests under "cross-site requests" |
+| DNS rebinding | `Host` must be a loopback name on loopback, the configured tailnet name (`X-Forwarded-Host`) on the ingress, the address or a configured name on the local network listener; checked even when the rebound page's `Origin` agrees with its `Host` | "refuses a Host the listener does not answer to, on every route" |
+| A credential where it can leak | Never in a URL on any route; never echoed in a body, a header, an audit record or a log line, and neither is a cookie or the hash of either | "refuses a credential in the query on every route of every listener"; "never echoes a token, a secret, a cookie or its hash …" |
+| Cookie theft or a credential that should no longer work | `HttpOnly`, `Secure` off loopback, idle and absolute limits; every request re-reads the credential: revocation, expiry and a narrowed grant apply on the next request and end open streams; the owner can revoke one session (#2017) | "refuses the next request of every session once its credential is revoked"; "ends a session, and its open event stream, when its credential is revoked mid-stream"; "ends a session at its credential's expiry"; "ends a stream with one session event when the credential's scope is narrowed mid-stream"; `dashboard-lifecycle-2006.test.ts` (a read pending at revocation is withheld); `dashboard-session-management-2017.test.ts` |
+| A signed-in browser escalates to a write | The cookie route dispatches only the seven `DASHBOARD_METHODS` reads, whatever the credential holds; `/rpc` and `/socket` ignore the cookie; the local network listener has neither | "refuses every OPERATIONS entry outside the allowlist to owner, operator, viewer, client and dashboard sessions"; "refuses a write hidden in a batch, a duplicated key or a notification envelope"; "does not take the cookie as a credential on /rpc or /socket" |
+| Script injection through titles, workflow or agent names | Every daemon string is a text node; strict CSP with no inline script on every response; bidirectional controls and zero-width characters removed from shown names | "puts the strict policy headers on every response under /dashboard/, refusals included"; `packages/dashboard/test/deceptive-text-2016.test.tsx`; `row-screens.test.tsx` ("renders a title made of markup as text") |
+| Path tricks on the static files | No decoding or normalising: `%`, `\`, empty, `.` and `..` segments and anything outside a small character set are 404 before the bundle is asked | "answers 404 to every unusual path on every listener …" |
+| Load: slow or large bodies, many streams, many sessions, sign-in floods | 10 second body deadline (408, connection closed, slot released as a failure); 4 KiB sign-in and 64 KiB rpc bodies (413); 4 streams a session; 32 sessions a daemon, least recently used ended; per-session read limit | "answers 408 and closes a sign-in or rpc whose body is slower than the deadline"; the deadline tests on a moved clock; "answers 413 …"; "holds a session to four event streams …"; "holds the daemon to its session cap …"; read limit in `dashboard-sessions-2006.test.ts` |
+| Malformed input to the parsers | The cookie parser and the packet decoders never throw and accept nothing malformed | the two fuzzing tests |
+| A hub, or a member, that is not what it says | Read-only, independently revocable member credentials; pinned host keys; workspace proof before the credential is sent; member packets checked by the same strict schemas | `link-proof-2011.test.ts`, `dashboard-fleet-2012.test.ts`, `dashboard-hub-lifecycle-2012.test.ts`; two daemons end to end in #2014 |
+
+**Residual risks.** What the daemon cannot see or prevent, said plainly:
+
+- **A self-made certificate's first visit.** On the local network listener without an owner
+  certificate, the browser warns on the first visit; the person must compare the SHA-256
+  fingerprint `orrery dashboard status` prints before accepting. A person who accepts a warning
+  without comparing can be intercepted on that network.
+- **A port tunnelled out by hand.** An SSH reverse forward, a VPN or a tunnelling agent on the same
+  machine or subnet makes outside traffic arrive from a peer address that looks local, with no
+  relay header to refuse. Authentication is still required.
+- **Cookies are not port-scoped on loopback.** Another local service on `127.0.0.1` can read the
+  `orrery-dash` cookie a browser holds for the daemon's port. Do not run a loopback daemon beside
+  untrusted local users or local web services you do not trust.
+- **The tailnet ingress trusts `tailscale serve`.** It relies on serve's `X-Forwarded-*` and
+  `Tailscale-Funnel-Request` headers on the owner-only Unix socket; the suite drives a synthetic
+  harness that speaks as serve, not a live tailnet.
+- **Not run against live networks.** Neither route has been qualified on a live tailnet or a real
+  local network with a real browser; that is on the checklist below.
+
+**Review checklist for landing (#2020).** Before the branch lands on `main` and the flag is
+promoted:
+
+- [ ] `dashboard-security-2016.test.ts` passes in the normal and incubating CI jobs on the
+      landing head, and no case in it is skipped on Linux.
+- [ ] Every new browser-reachable method or route since this suite has a row above and a test in
+      the suite (allowlist changes are separately reviewed; see `dashboard/methods.ts`).
+- [ ] The mutation checks above are re-run on the landing head for the origin, host, clamp and
+      revocation cases.
+- [ ] Live tailnet qualification: through a real `tailscale serve`, the page signs in from a
+      tailnet device; a Funnel request, a wrong host name and another tailnet device without a
+      credential are refused.
+- [ ] Live local network qualification: from a second device on the subnet, the fingerprint matches
+      `orrery dashboard status`; a device outside the ranges and a request through a proxy are
+      refused.
+- [ ] This threat model is reviewed by someone other than its author.
 
 ## Audit
 

@@ -286,6 +286,12 @@ export class TransportGate {
     if (!listener.ok) return listener;
     if (!this.ingress && !listener.viaProxy && forwarded(req))
       return refuse(403, "AUTH_FORBIDDEN", "forwarded-by-undeclared-proxy");
+    // The dashboard rides the TCP listener only while it is loopback-only with no proxy (#2003),
+    // so its socket peer is this machine. Held to that here too (#2016): a peer address that is
+    // not loopback means the listener is not what the mount was told, and the request is refused
+    // rather than trusted to the bind alone.
+    if (transport === "dashboard" && !this.ingress && !this.lan && !isLoopbackAddress(meta.remote))
+      return refuse(403, "AUTH_FORBIDDEN", "dashboard-peer-not-loopback");
     return this.refuseUrlCredential(req, refuse) ?? { ok: true, meta };
   }
 
