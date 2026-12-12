@@ -67,7 +67,13 @@ export function runIntakeJournalConformance(backend: ConformanceBackend): void {
       const first = await journal.observe(reviewObservation(1));
       expect(first.fresh).toBe(true);
       expect(first.event).toMatchObject({
-        eventId: intakeEventId({ repositoryId: REPO, kind: "review", nativeId: 1, contentDigest: digest(1) }),
+        eventId: intakeEventId({
+          repositoryId: REPO,
+          bindingId: "b1",
+          kind: "review",
+          nativeId: 1,
+          contentDigest: digest(1),
+        }),
         observationSeq: 0,
         observedAt: b.clock.isoNow(),
         state: "accepted",
@@ -80,6 +86,28 @@ export function runIntakeJournalConformance(backend: ConformanceBackend): void {
       expect(edit.event.eventId).not.toBe(first.event.eventId);
       expect((await journal.history(REPO, "review", 1)).map((e) => e.contentDigest)).toEqual([digest(1), digest(2)]);
       expect((await journal.events(REPO)).map((e) => e.seq)).toEqual([0, 1]);
+    });
+
+    it("keeps each binding's observations of one repository apart", async () => {
+      const journal = journalOf(await create());
+      const other = { provider: "github" as const, bindingId: "b2", repositoryId: REPO };
+      const mine = await journal.observe(reviewObservation(1));
+      const theirs = await journal.observe(reviewObservation(1, 1, { source: other, state: "baseline" }));
+      // The same provider item and content: a new observation for the other binding, its own state.
+      expect(theirs.fresh).toBe(true);
+      expect(theirs.event.eventId).not.toBe(mine.event.eventId);
+      expect((await journal.history(REPO, "review", 1, "b1")).map((e) => e.state)).toEqual(["accepted"]);
+      expect((await journal.history(REPO, "review", 1, "b2")).map((e) => e.state)).toEqual(["baseline"]);
+      // A tombstone is one binding's: the other still observes the event.
+      await journal.tombstone({
+        repositoryId: REPO,
+        bindingId: "b1",
+        kind: "review",
+        nativeId: 1,
+        reason: "event-deleted",
+      });
+      expect((await journal.observe(reviewObservation(1, 2, { source: other, state: "baseline" }))).fresh).toBe(true);
+      await expect(journal.observe(reviewObservation(1, 2))).rejects.toMatchObject({ code: "RETRY_CONFLICT" });
     });
 
     it("refuses the same identity with another subject or actor, and an envelope the schema refuses", async () => {
@@ -121,11 +149,18 @@ export function runIntakeJournalConformance(backend: ConformanceBackend): void {
     it("tombstones the last observation of a deleted event, keeps its identity, and observes nothing after", async () => {
       const journal = journalOf(await create());
       expect(
-        await journal.tombstone({ repositoryId: REPO, kind: "review", nativeId: 1, reason: "event-deleted" }),
+        await journal.tombstone({
+          repositoryId: REPO,
+          bindingId: "b1",
+          kind: "review",
+          nativeId: 1,
+          reason: "event-deleted",
+        }),
       ).toBe(undefined);
       await journal.observe(reviewObservation(1, 2));
       const gone = await journal.tombstone({
         repositoryId: REPO,
+        bindingId: "b1",
         kind: "review",
         nativeId: 1,
         reason: "event-deleted",
@@ -135,6 +170,7 @@ export function runIntakeJournalConformance(backend: ConformanceBackend): void {
       expect(gone?.event).not.toHaveProperty("payloadRef");
       const replay = await journal.tombstone({
         repositoryId: REPO,
+        bindingId: "b1",
         kind: "review",
         nativeId: 1,
         reason: "event-deleted",
@@ -170,6 +206,7 @@ export function runIntakeJournalConformance(backend: ConformanceBackend): void {
       });
       const gone = await new InboxIntakeJournal(hooked).tombstone({
         repositoryId: REPO,
+        bindingId: "b1",
         kind: "review",
         nativeId: 1,
         reason: "event-deleted",
@@ -195,7 +232,7 @@ export function runIntakeJournalConformance(backend: ConformanceBackend): void {
       await expect(journal.observe(reviewObservation(3), { expectedSeq: read })).rejects.toMatchObject(stale);
       await expect(
         journal.tombstone(
-          { repositoryId: REPO, kind: "review", nativeId: 1, reason: "event-deleted" },
+          { repositoryId: REPO, bindingId: "b1", kind: "review", nativeId: 1, reason: "event-deleted" },
           {
             expectedSeq: read,
           },
@@ -213,7 +250,7 @@ export function runIntakeJournalConformance(backend: ConformanceBackend): void {
       expect(
         (
           await journal.tombstone(
-            { repositoryId: REPO, kind: "review", nativeId: 1, reason: "event-deleted" },
+            { repositoryId: REPO, bindingId: "b1", kind: "review", nativeId: 1, reason: "event-deleted" },
             {
               expectedSeq: now + 1,
             },
@@ -266,6 +303,43 @@ export function runIntakeJournalConformance(backend: ConformanceBackend): void {
       expect(await journalOf(b).state(REPO)).toMatchObject({ generation: 1 });
     });
 
+    it("writes a binding's baseline once, after its observations, and adopts only below its number", async () => {
+      const b = await create();
+      const journal = journalOf(b);
+      expect(await journal.baseline(REPO, "b1")).toBeUndefined();
+      await expect(journal.adopt({ repositoryId: REPO, bindingId: "b1", prNumber: 3 })).rejects.toMatchObject({
+        code: "INBOX_INVALID",
+        details: { reason: "no-baseline" },
+      });
+      await journal.observe(reviewObservation(1, 1, { state: "baseline" }));
+      const input = {
+        repositoryId: REPO,
+        bindingId: "b1",
+        maxPrNumber: 9,
+        prNumbers: [7, 5, 7],
+        completedAt: b.clock.isoNow(),
+      };
+      const first = await journal.writeBaseline(input);
+      expect(first).toMatchObject({ fresh: true, baseline: { v: 1, prNumbers: [5, 7], maxPrNumber: 9 } });
+      // Taken again on resume: the same baseline, whenever it finished, is a replay.
+      const again = await journalOf(b).writeBaseline({ ...input, completedAt: new Date(0).toISOString() });
+      expect(again).toEqual({ fresh: false, baseline: first.baseline });
+      await expect(journalOf(b).writeBaseline({ ...input, maxPrNumber: 10 })).rejects.toMatchObject({
+        code: "RETRY_CONFLICT",
+      });
+      expect(await journal.adopt({ repositoryId: REPO, bindingId: "b1", prNumber: 3 })).toEqual({ fresh: true });
+      expect(await journalOf(b).adopt({ repositoryId: REPO, bindingId: "b1", prNumber: 3 })).toEqual({ fresh: false });
+      for (const prNumber of [7, 10])
+        await expect(journal.adopt({ repositoryId: REPO, bindingId: "b1", prNumber })).rejects.toMatchObject({
+          details: { reason: "not-adoptable" },
+        });
+      expect(await journalOf(b).baseline(REPO, "b1")).toEqual({ ...first.baseline, adopted: [3] });
+      // Another binding of the repository has none; baselines are neither observations nor checkpoints.
+      expect(await journal.baseline(REPO, "b2")).toBeUndefined();
+      expect(await journal.state(REPO)).toMatchObject({ observations: 1, generation: 0 });
+      expect(await journal.events(REPO)).toHaveLength(1);
+    });
+
     it("gives each consumer its own cursor over observations only", async () => {
       const b = await create();
       const journal = journalOf(b);
@@ -313,6 +387,32 @@ export function runIntakeJournalConformance(backend: ConformanceBackend): void {
       const text = await readFile(fileOf(b), "utf8");
       await writeFile(fileOf(b), text.slice(0, -1));
     };
+
+    it.runIf(durable)(
+      "settles another writer's unterminated baseline, then replays it and adopts behind it",
+      async () => {
+        const b = await create();
+        const input = {
+          repositoryId: REPO,
+          bindingId: "b1",
+          maxPrNumber: 9,
+          prNumbers: [5],
+          completedAt: b.clock.isoNow(),
+        };
+        await journalOf(b).observe(reviewObservation(1, 1, { state: "baseline" }));
+        const first = await journalOf(b).writeBaseline(input);
+        await unsettledTail(b);
+        // Not committed: readers do not see it yet.
+        expect(await journalOf(b).baseline(REPO, "b1")).toBeUndefined();
+        expect(await journalOf(b).writeBaseline(input)).toEqual({ fresh: false, baseline: first.baseline });
+        // Another writer's unterminated observation: an adoption settles it and is appended after it.
+        await journalOf(b).observe(reviewObservation(2, 1, { state: "baseline" }));
+        await unsettledTail(b);
+        expect(await journalOf(b).adopt({ repositoryId: REPO, bindingId: "b1", prNumber: 3 })).toEqual({ fresh: true });
+        expect(await journalOf(b).baseline(REPO, "b1")).toEqual({ ...first.baseline, adopted: [3] });
+        expect(await journalOf(b).events(REPO)).toHaveLength(2);
+      },
+    );
 
     it.runIf(durable)(
       "settles another writer's unterminated observation, then replays or writes behind it",
@@ -425,6 +525,7 @@ export function runIntakeJournalConformance(backend: ConformanceBackend): void {
       await journal.pending(REPO, "router");
       await journal.history(REPO, "review", 1);
       await journal.checkpoint(REPO);
+      await journal.baseline(REPO, "b1");
       await journal.events(9_999);
       await journal.checkpoint(9_999);
       expect(await journal.state(REPO)).toEqual(before);

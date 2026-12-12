@@ -264,14 +264,23 @@ export class CommentPublisher {
    * pull request is returned open, with `blocked`, and nothing is read.
    */
   async reconcile(intent: FeedbackCommentIntent, body: string, scope: CommentScope): Promise<PublishResult> {
-    const view = await this.o.outbox.get(this.o.outboxId, intent.effectId);
-    if (!view)
-      throw new OrreryError("INBOX_INVALID", `no intent for effect ${intent.effectId}`, { reason: "effect-unknown" });
+    return this.reconcileStored(intent.effectId, scope, body);
+  }
+
+  /**
+   * `reconcile` for the stored intent of `effectId` alone, when the caller no longer has its body
+   * (the text would render differently now). The match needs nothing the caller gives: the stored
+   * digest, the publisher's verified account and the tag for this effect on the intent's own pull
+   * request decide, exactly as in `reconcile`. Never posts.
+   */
+  async reconcileStored(effectId: string, scope: CommentScope, body?: string): Promise<PublishResult> {
+    const view = await this.o.outbox.get(this.o.outboxId, effectId);
+    if (!view) throw new OrreryError("INBOX_INVALID", `no intent for effect ${effectId}`, { reason: "effect-unknown" });
     if (view.outcome) return { state: view.state, outcome: view.outcome };
     if (view.intent.kind !== "comment")
-      throw new OrreryError("INBOX_INVALID", `effect ${intent.effectId} is not a comment`, { reason: "effect-kind" });
+      throw new OrreryError("INBOX_INVALID", `effect ${effectId} is not a comment`, { reason: "effect-kind" });
     const stored = view.intent;
-    this.checkBody(stored, body);
+    if (body !== undefined) this.checkBody(stored, body);
     const access = this.access(stored, scope, await scope.authority(stored));
     if (access.level === "none")
       return { state: view.state, ...(view.uncertain ? { outcome: view.uncertain } : {}), blocked: access.reason };

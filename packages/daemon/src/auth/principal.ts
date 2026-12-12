@@ -557,12 +557,51 @@ export const PRESETS = {
     ],
     scope: { workflows: "*", runs: "owned" },
   },
+  /**
+   * A coordinator on another daemon (#1897, incubating flag `coordinator`): the credential this
+   * daemon issues when another workspace's coordinator enrolls it as a linked daemon. Read runs,
+   * artifacts, workflows, plans and agents, and nothing else: no start, control or answer, and no
+   * configuration, standing rule, secret, memory, maintenance, telemetry, plan write, claim or
+   * agent ping grant. Every permission here is one a release from before the coordinator already
+   * knows by the same name, so an older daemon reads such a record as exactly these reads and
+   * never as more.
+   *
+   * Read-only on purpose: the coordinator's rules (an approved action, bound by digest; never a
+   * permission ask) are kept on the enrolling side, and nothing on this daemon can check them
+   * yet. A write grant here would let the holder start, control and answer anything in this
+   * workspace at this daemon's own API, whatever the other side promised. `runs.start`,
+   * `runs.control` and `inputs.answer` come with a boundary this daemon enforces itself, in a
+   * follow-up with the linked-daemon work (#1898, #1899), and under a grant an older release
+   * cannot read as a plain write grant.
+   *
+   * The peer-collaboration workstream (#1853) reserves `peers.participate` for this preset. When it
+   * lands it is stored apart from `permissions` like `COORDINATOR_PERMISSIONS`, so a release from
+   * before it reads the record as holding none of it rather than refusing the credentials file.
+   */
+  coordinator: {
+    permissions: ["runs.read", "artifacts.read", "workflows.read", "plan.read", "agents.read"],
+    scope: UNRESTRICTED,
+  },
 } as const satisfies Record<
   string,
   { permissions: readonly Permission[]; scope: ResourceScope; secrets?: SecretGrant; capabilities?: CapabilityGrant }
 >;
 export type PresetName = keyof typeof PRESETS;
 export const PRESET_NAMES = Object.keys(PRESETS) as PresetName[];
+
+/** Presets offered only while their incubating flag is on. */
+const FLAGGED_PRESETS: Partial<Record<PresetName, string>> = { coordinator: "coordinator" };
+
+/** Whether `preset` may be issued now: every preset, and `coordinator` only with its flag on. */
+export function presetAvailable(preset: PresetName): boolean {
+  const flag = FLAGGED_PRESETS[preset];
+  return flag === undefined || featureEnabled(flag);
+}
+
+/** The presets that may be issued now (`presetAvailable`), in declaration order. */
+export function availablePresetNames(): PresetName[] {
+  return PRESET_NAMES.filter(presetAvailable);
+}
 
 /**
  * The principal the explicit loopback compatibility mode speaks for. It is the owner, because

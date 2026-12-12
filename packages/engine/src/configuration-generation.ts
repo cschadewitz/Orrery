@@ -405,6 +405,7 @@ export class ConfigurationGenerations {
         directAdmissionId,
         admissionRunId,
         origin,
+        coordinator,
         gitRef,
         gitRefObject,
         allowedGitRef,
@@ -459,6 +460,7 @@ export class ConfigurationGenerations {
         ...(parentStepRunId ? { parentStepRunId } : {}),
         ...(overrides ? { overrides: structuredClone(overrides) } : {}),
         ...(origin ? { origin: structuredClone(origin) } : {}),
+        ...(coordinator ? { coordinator: structuredClone(coordinator) } : {}),
         ...(gitRef !== undefined ? { gitRef } : {}),
         ...(gitRefObject !== undefined ? { gitRefObject } : {}),
         ...(allowedGitRef !== undefined

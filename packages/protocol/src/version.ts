@@ -544,7 +544,63 @@ export type ProtocolVersion = z.infer<typeof ProtocolVersionSchema>;
  * the new operator tools (`list_daemons`, `get_workflow_draft`, `get_dry_run_report`) call
  * methods that exist. A 2.83 client strips the row fields and never sends the filters.
  */
-export const PROTOCOL_VERSION: ProtocolVersion = { major: 2, minor: 84 };
+/**
+ * 2.85 (#1885, the coordinator workstream #1875) adds the action gate, behind the incubating
+ * `coordinator` flag: `coordinator.actions.list` (a read) and `coordinator.actions.decide` (absent on
+ * `--read-only`), both under `coordinator.use`, deciding also needing the permission of the method
+ * the action calls. A coordinator tool that changes anything now answers `waiting` with an
+ * `actionId`. The optional `via: { coordinator, action }` on the verified actor of run events and on
+ * `RunSummaryView.startedBy` and `cancelledBy` names the thread and action a call was made for; an
+ * older client strips it. The optional `idempotencyKey` on an action view, likewise. With the flag
+ * off a daemon lists neither method and answers them as unknown methods; a client finds them in
+ * `hello.methods`, never by the minor.
+ */
+/**
+ * 2.86 (#1887, the coordinator workstream #1875) adds the operator's live session methods, behind
+ * the incubating `coordinator` flag and absent on `--read-only`: `operator.liveSession` (a read,
+ * with `absent` saying why a step has no session here) and `operator.controlSession` (a message as
+ * a `steer`, or a `model`, `effort` or `stop-task` setting; never `permission-mode` or the MCP
+ * kinds), over `runs.liveSession` and `runs.controlSession`; an optional `delivery` on the
+ * `runs.controlSession` result for a steer (`steered`, `next-prompt`, `not-deliverable` or
+ * `unknown`); and an optional `route` on `agent.session.controlled`. Additions by this file's rule:
+ * an older client never calls the methods, strips `delivery` and `route`, and finds the methods in
+ * `hello.methods`, never by the minor. 2.85 is the action gate (#1885).
+ */
+/**
+ * 2.87 (#1893, the coordinator workstream #1875) adds the coordinator's run tools and the
+ * coordinator admit field, behind the incubating `coordinator` flag. `start_workflow`,
+ * `submit_request`, `cancel_run`, `continue_run`, the reconcile tools and the new coordinator-only
+ * `resume_run` (over `runs.resume`, which exists) reach the daemon only as approved actions, made as
+ * the approver. A run admitted through the coordinator records `coordinator: { workspaceId, threadId,
+ * actionId, attribution }` on `run.created` and on `RunSummaryView.coordinator`. The daemon derives
+ * it (`verified`) from its own coordinator's guard-bound `via`; the public `operator.admitRun` and
+ * `operator.submitRequest` commands, and the MCP tools over them, take no such field. `runs.admit`
+ * takes an optional caller statement `coordinator: { workspaceId, threadId, actionId }`: a daemon that
+ * takes it lists `coordinator` in `hello.admitFields` (only with the flag on), and a caller sends it
+ * only to a daemon that lists it, never by the minor; with the flag off a daemon refuses it. It is a
+ * record, never authority: under `via` it must match the thread and action executed for, no other
+ * caller may name this daemon's workspace in it, and any other caller's statement is recorded
+ * `caller-reported`. A caller never sends the `attribution`. An older client strips the view
+ * field. 2.86 is the operator's live session methods (#1887).
+ */
+/**
+ * 2.88 (#1894, the coordinator workstream #1875) adds mandates, behind the incubating `coordinator`
+ * flag: `coordinator.mandates.list` (a read) and `coordinator.mandates.revoke` (absent on
+ * `--read-only`), both under `coordinator.use`; the coordinator-only `request_mandate` tool, always
+ * an ordinary action card (`kind: "mandate"` on the action view), whose approval may carry `narrow`
+ * (`not-narrower` when it would widen); the optional `mandates` on a thread summary (the active
+ * ones, with what is left); the optional `mandateId` on a tool call's answer; and the optional
+ * `mandate` on `via` (verified actor, run views, audit), naming the mandate that decided an action.
+ * A mandate is the approver's bounded standing approval: named tools and exact targets, a most
+ * actions and an expiry within `coordinator.mandates`. Each covered call is checked again at
+ * execution against the approver's credential as it stands and the mandate as it stands, and
+ * anything uncovered, expired, used up, revoked or no longer authorised is an ordinary card. It never
+ * covers publishing, an answer (a permission ask least of all), a revision, a continuation, a draft
+ * or a linked daemon. Additions by this file's rule: an older client never calls the methods and
+ * strips the fields, and finds the methods in `hello.methods`, never by the minor. 2.87 is the run
+ * tools and admit field (#1893); 2.89 (linked daemons, #1898) and 2.90 (app relay) land in other PRs.
+ */
+export const PROTOCOL_VERSION: ProtocolVersion = { major: 2, minor: 88 };
 
 /**
  * The previous major this build still speaks, as its last minor, or `undefined` when there is
