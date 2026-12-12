@@ -261,6 +261,9 @@ export function attachSocket(server: Server, opts: SocketOptions): () => Promise
                   }),
                 }
               : {}),
+            // Peer collaboration's invalidations (#377), present only with the flag on. Each frame
+            // names a root run and is gated like a run notification (`peers.changed` in guard.ts).
+            ...(opts.ctx.peers ? { peers: opts.ctx.peers.changes } : {}),
             // The coordinator's seam (#1880), present only with the flag on, and only this
             // caller's own threads: read as each change lands, so a revoked credential hears nothing.
             ...(opts.ctx.coordinator

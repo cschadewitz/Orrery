@@ -57,9 +57,11 @@ import {
   featureEnabled,
   isOrreryError,
   OrreryError,
+  PEER_COLLABORATION_FLAG,
+  type OrreryConfig,
+  type OrreryEvent,
   type Clock,
   type MutationActor,
-  type OrreryConfig,
 } from "@orrery/core";
 import type { createRevisionInputServices, createRevisionRuntime } from "@orrery/engine";
 import { createDaemonIdentity } from "./daemon-identity.js";
@@ -74,7 +76,10 @@ import {
   LINK_PROOF_PATH,
   parseMessage,
   protocolError,
+  SESSION_RPC_PATH,
   socketUrlFor,
+  type PeersSteerParams,
+  type PeersSteerResult,
   type ProtocolError,
   type ResponseMessage,
 } from "@orrery/protocol";
@@ -90,6 +95,9 @@ import type { JudgeBudgetInspection } from "./judge-budget.js";
 import { judgeKeyStatus, judgeStatus } from "./judge-status.js";
 import { remotesModel, type RemotesSource } from "./delegation/remotes-model.js";
 import { memoryModel, type MemoryModelOptions } from "./memory-model.js";
+import { sessionBearer, sessionRpc, sessionRpcRefusal, type SessionRpcOptions } from "./session-rpc.js";
+import { peersModel, type PeersModelOptions } from "./peers-model.js";
+import { peerBridgeModel } from "./delegation/peer-bridge-remote.js";
 import { stubCoordinatorModel, type CoordinatorModel, type StubCoordinatorOptions } from "./coordinator-model.js";
 import { triggersModel, type TriggersReadSource } from "./triggers-model.js";
 import { intakeModel, type IntakeReadSource } from "./intake-model.js";
@@ -189,6 +197,22 @@ export interface DaemonOptions extends MethodContext {
    * `project-memory` flag is on (the CLI passes it only when it constructed the memory service).
    */
   memorySource?: MemoryModelOptions;
+  /**
+   * Session toolsets (#1855): the session capability tokens and the toolsets they may call, on
+   * `POST /session-rpc` only, from a loopback peer on the TCP listener. Absent: that path is 404.
+   */
+  sessionTools?: SessionRpcOptions;
+  /**
+   * Peer collaboration's operator reads and `peers.changed` (#377): served only while the
+   * `peer-collaboration` flag is on, whatever is passed here. `run` defaults to the run's
+   * `run.created` in `source`.
+   */
+  peersSource?: Omit<PeersModelOptions, "run"> & Partial<Pick<PeersModelOptions, "run">>;
+  /**
+   * `peers.steer` (#1854, protocol 2.103): the engine's live delivery for an operator's guidance.
+   * Served only with `peersSource`, the flag on and control (not `--read-only`).
+   */
+  peerSteer?: (params: PeersSteerParams, principalId: string) => Promise<PeersSteerResult>;
   /**
    * The coordinator's methods and notifications (#1880): mounted only while the `coordinator`
    * flag is on: the stub service over the thread journal until the host session lands (#1881), or
@@ -947,6 +971,39 @@ export async function startDaemon(opts: DaemonOptions): Promise<DaemonHandle> {
   }
   if (opts.remotesSource) ctx.remotes = remotesModel(opts.remotesSource);
   if (opts.memorySource) ctx.memory = memoryModel(opts.memorySource);
+  if (opts.peersSource && featureEnabled(PEER_COLLABORATION_FLAG)) {
+    const source = opts.source;
+    const run: PeersModelOptions["run"] =
+      opts.peersSource.run ??
+      (async (runId) => {
+        // The engine's log reads take a limit (`EventRange`); a test source that ignores it still
+        // answers with `run.created` first.
+        const read = source?.eventsRange.bind(source) as
+          ((id: string, range: { limit: number }) => Promise<OrreryEvent[]>) | undefined;
+        const [first] = read ? await read(runId, { limit: 1 }) : [];
+        return first?.type === "run.created" ? { parentRunId: first.payload.parentRunId } : undefined;
+      });
+    ctx.peers = peersModel({ ...opts.peersSource, run });
+    if (opts.peerSteer) ctx.peerSteer = opts.peerSteer;
+    if (identity) {
+      const workspaceId = identity.workspaceId;
+      ctx.peerBridge = peerBridgeModel({
+        service: opts.peersSource.service,
+        workspaceId,
+        rootOf: async (runId) => {
+          // Up the tree to its root; bounded, as a corrupt log must not loop.
+          let current = runId;
+          for (let depth = 0; depth < 64; depth += 1) {
+            const found = await run(current);
+            if (!found) return depth === 0 ? undefined : current;
+            if (!found.parentRunId) return current;
+            current = found.parentRunId;
+          }
+          return undefined;
+        },
+      });
+    }
+  }
   // The coordinator's gateway calls the guarded table as the thread's owner (#1881); the table is
   // built below, so the call is bound once it exists.
   let coordinatorInvoke: CoordinatorInvoke = async () => {
@@ -1620,6 +1677,24 @@ export async function startDaemon(opts: DaemonOptions): Promise<DaemonHandle> {
         return sendJson(res, 404, notFound(), { connection: "close" });
       }
       if (req.method === "GET" && path === "/health") return sendJson(res, 200, { ok: true });
+      // A session capability token's one path (#1855): never a principal's, never through ingress.
+      if (req.method === "POST" && path === SESSION_RPC_PATH && opts.sessionTools) {
+        const refused = sessionRpcRefusal(req, { viaIngress: name === "tailnet-ingress" });
+        if (refused) {
+          req.resume();
+          return sendJson(res, refused.status, refused.body, { connection: "close" });
+        }
+        let body: string;
+        try {
+          body = await readBody(req);
+        } catch (e) {
+          return sendJson(res, 413, { kind: "response", id: 0, ok: false, error: describeErrorForClient(e) });
+        }
+        const aborted = new AbortController();
+        res.once("close", () => aborted.abort());
+        const answer = await sessionRpc(sessionBearer(req), body, opts.sessionTools, aborted.signal);
+        return sendJson(res, answer.status, answer.body);
+      }
       // The workspace proof: no credential, so its own peer rule and bound, then the listener's
       // rules, then the route's own. Only the TCP listener carries it, and only to a loopback
       // peer (a hub reaches a member through ssh to its loopback port); it reads headers and

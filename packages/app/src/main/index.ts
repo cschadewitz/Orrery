@@ -799,6 +799,16 @@ handle("orrery:memory.pin", (params: Parameters<DaemonClient["memoryPin"]>[0]) =
 handle("orrery:memory.declinePin", (params: Parameters<DaemonClient["memoryDeclinePin"]>[0]) =>
   client().memoryDeclinePin(params),
 );
+// Peer collaboration's reads (#377, incubating `peer-collaboration`): offered by the renderer
+// only while `hello.methods` lists them; the daemon decides what the credential may read.
+handle("orrery:peers.participants", (params: Parameters<DaemonClient["peersParticipants"]>[0]) =>
+  client().peersParticipants(params),
+);
+handle("orrery:peers.messages", (params: Parameters<DaemonClient["peersMessages"]>[0]) =>
+  client().peersMessages(params),
+);
+handle("orrery:peers.message", (params: Parameters<DaemonClient["peersMessage"]>[0]) => client().peersMessage(params));
+handle("orrery:peers.cancel", (params: Parameters<DaemonClient["peersCancel"]>[0]) => client().peersCancel(params));
 // The coordinator (#1883, incubating flag `coordinator`): the focused daemon's threads, offered
 // by the renderer only while `hello.methods` lists them. `client()` is the focused daemon, so a
 // thread is always read from the daemon it belongs to; the renderer fences what it holds by epoch.

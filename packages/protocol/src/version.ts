@@ -680,6 +680,60 @@ export type ProtocolVersion = z.infer<typeof ProtocolVersionSchema>;
  * behind the `daemon-dashboard` flag; a client gates on `hello.methods`, never on the minor.
  */
 /**
+ * 2.100 (#377, held branch `feature/peer-collaboration`, which numbers its changes from the
+ * reserved block 2.100-2.105 so they never collide with main's; main skipped the block, so they
+ * keep these numbers on main, where they land after 2.106; incubating flag `peer-collaboration`)
+ * adds peer collaboration's operator reads:
+ * `peers.participants.list`, `peers.messages.list` and `peers.messages.get`, answered under
+ * `runs.read` on the scope's root run and listed in `hello.methods` only while the flag is on;
+ * the `peers.changed` notification, a scoped invalidation like `plan.changed` sent only to a
+ * subscriber that can read the run; and the `agent.peer.delivered` step event, withheld from a
+ * client reading events in 2.99 or earlier (`EVENT_TYPES_SINCE`), keeping cursors. New method
+ * names, one notification a 2.77 client drops as unknown, one withheld event: additions.
+ * The rest of the block: 2.101 cancel and the peer error codes, 2.102 the delegation bridge and
+ * `peers.tool.call`, 2.103 peer steering, 2.104 the coordinator-agent thread, 2.105 spare.
+ */
+/**
+ * 2.101 (#377, the same held block and flag) adds `peers.messages.cancel`: an operator cancels
+ * every delivery of a message not yet received, under `runs.control` on the run and audited as a
+ * mutation; receipt wins a race, and the answer is the message's metadata after the cancel. And it
+ * makes peer collaboration's refusals part of the wire: `PEER_WIRE_ERROR_CODES` (peers.ts) is the
+ * list a client branches on, each arriving as `error.code` with the message and details the
+ * daemon raised. The codes already travelled as engine codes; naming them here is what a client
+ * may rely on. A new method name and a documented list: additions.
+ */
+/**
+ * 2.102 (#376, #1855, the same held block and flag) adds the delegation bridge and the stdio
+ * shim's tool call. The bridge's remote end: `peers.bridge.participants`, `peers.bridge.mirror`,
+ * `peers.bridge.closeMirror`, `peers.bridge.claim`, `peers.bridge.confirm`, `peers.bridge.release`,
+ * `peers.bridge.send` and `peers.bridge.counterparts`, each under `runs.control` on the delegated
+ * run (the parent daemon's enrolled principal admitted it) and answered only with the flag on, a
+ * peer service and control, so a parent's `DaemonSession` can mirror participants both ways and
+ * forward what waits for a mirror. The caller acts only as one of the bridge's registered mirrors
+ * (any other participant is `PEER_NOT_FOUND`); `counterparts` lists forwarded copies' ids so a
+ * restarted parent threads replies again. The
+ * `collaboration` admit field (`hello.admitFields` lists it once a daemon registers from it, never
+ * inferred from the minor):
+ * `{ group, workspaceId, scopeId }` on `runs.admit` for a delegated step in a collaboration group,
+ * so the remote registers the delegated run's agents into a scope of its own that the parent
+ * bridges. And `peers.tool.call`, which is not on `/rpc` at all: it is taken only on
+ * `SESSION_RPC_PATH` (`/session-rpc`) with a session capability token for the `peers` toolset
+ * (`session-tools.ts`), beside `session.tools.list`; a principal credential there, or that token
+ * anywhere else, is `AUTH_INVALID`. New method names and an admit field a client opts into by
+ * `admitFields`: additions.
+ */
+/**
+ * 2.103 (#1854, the same held block and flag) adds peer steering's operator entry point:
+ * `peers.steer` (`{ runId, stepRunId, text }`), an operator's guidance into the running turn of one
+ * step whose node opted in to steering (`collaboration.steer`), under `runs.control` on the run and
+ * audited as a mutation. It goes through the engine's one live delivery (`LiveDelivery.deliver`
+ * with an operator source), the same one peers' `steer` messages take, so the bounds and the audit
+ * are shared; it never starts a second prompt. The answer is `steered`, `queued-for-checkpoint`
+ * (the step's next prompt carries it) or `refused` with a code. Operator-initiated sends will set
+ * the audit record's `via` once the coordinator thread adds it. A new method name: an addition.
+ * 2.104 is reserved for the coordinator-agent thread (principal participants); 2.105 is spare.
+ */
+/**
  * 2.106 (#2018, the daemon dashboard's, assigned after its 2.92-2.99 block landed) adds the
  * `dashboard.signin.changed` notification (dashboard-signin.ts), which joins `NOTIFICATION_METHODS`:
  * the waiting approve-in-app sign-ins changed (one was made, approved, denied, voided or replaced,

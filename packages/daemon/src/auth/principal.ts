@@ -74,6 +74,13 @@ export const PERMISSIONS = [
   "triggers.read",
   /** Feedback trigger mutations (#1852): pause and resume a binding. Nothing answers under it in 2.79. */
   "triggers.manage",
+  /**
+   * The principal's runs may collaborate as peers (#373, incubating flag `peer-collaboration`):
+   * their agent steps may join collaboration groups and exchange messages. Issued only while the
+   * flag is on, and counted only while it is on (`grantedPermissions`). Stored here; the peer
+   * service is what asks for it at each operation.
+   */
+  "peers.use",
 ] as const;
 export type Permission = (typeof PERMISSIONS)[number];
 export const PermissionSchema = z.enum(PERMISSIONS);
@@ -100,16 +107,32 @@ export const COORDINATOR_PERMISSIONS: readonly Permission[] = ["coordinator.use"
  */
 export const TRIGGER_PERMISSIONS: readonly Permission[] = ["triggers.read", "triggers.manage"];
 
+/**
+ * Peer collaboration's grant (#373). Like the memory grants it is kept in a field of its own on a
+ * credential (`peerPermissions`) and given by the owner preset only while `peer-collaboration`
+ * is on, so a release from before it still reads the credentials file. It is not a workspace
+ * grant: a restricted principal's own runs may collaborate.
+ */
+export const PEER_PERMISSIONS: readonly Permission[] = ["peers.use"];
+
+/**
+ * Reserved (#373, ADR 0013 "Compatibility with a daemon-level coordinator"): a principal may itself
+ * be a participant. A different trust from `peers.use`; not grantable in this release.
+ */
+export const PEER_PARTICIPATE_PERMISSION = "peers.participate";
+
 /** Grants the owner preset holds only while their flag is on. */
 const FLAGGED_PERMISSIONS: readonly Permission[] = [
   ...MEMORY_PERMISSIONS,
   ...COORDINATOR_PERMISSIONS,
   ...TRIGGER_PERMISSIONS,
+  ...PEER_PERMISSIONS,
 ];
 
 /**
  * The owner preset's permissions as issued now: the memory grants only with `project-memory` on,
- * the coordinator's only with `coordinator` on, the trigger grants only with `feedback-triggers` on.
+ * the coordinator's only with `coordinator` on, the trigger grants only with `feedback-triggers`
+ * on, the peer grant only with `peer-collaboration` on.
  */
 export function ownerPresetPermissions(): Permission[] {
   return [
@@ -117,6 +140,7 @@ export function ownerPresetPermissions(): Permission[] {
     ...(featureEnabled("project-memory") ? MEMORY_PERMISSIONS : []),
     ...(featureEnabled("coordinator") ? COORDINATOR_PERMISSIONS : []),
     ...(featureEnabled("feedback-triggers") ? TRIGGER_PERMISSIONS : []),
+    ...(featureEnabled("peer-collaboration") ? PEER_PERMISSIONS : []),
   ];
 }
 

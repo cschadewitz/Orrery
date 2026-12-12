@@ -15,9 +15,13 @@ name: Two daemons
 
 on:
   pull_request:
+    # And the held feature branches (#1856): peer collaboration's delegation bridge (B6) lands on
+    # `feature/peer-collaboration`, where a delegation regression would otherwise go unseen. This
+    # runs the existing two-daemon delegation test only; it does not run the five-agent fixture,
+    # whose evidence stays `synthetic` until a run with the journal and the bridge wired exists.
     # The daemon dashboard's feature branch too (#2014): its hub is only established between two
     # real daemons, so its pull requests run this job as main's do.
-    branches: [main, feature/daemon-dashboard]
+    branches: [main, "feature/**"]
     paths:
       - packages/testing/machine/**
       - packages/testing/test/two-daemons.test.ts

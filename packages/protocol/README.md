@@ -60,7 +60,8 @@ current handshake version. See [release history](../../CHANGELOG.md).
 | 2.97 | the rest of the hub, behind the same flag: an optional `daemon` on `dashboard.runs`, `dashboard.run`, `dashboard.attention` and `dashboard.agents`, which a hub answers by making that one read of that member, with `member` beside the packet (packet schema minor 3); and `fleet` invalidations with `daemon` on `dashboard.watch` (#2012) |
 | 2.98 | the owner's dashboard methods, behind the same flag: `dashboard.status` and `dashboard.sessions.list` (`config.read`), and `dashboard.sessions.revoke` (`config.write`, absent on `--read-only`): the dashboard's listeners and URLs, its role and members, and the open browser sessions by a public id that is never the cookie. Not a browser session's. A client reads `hello.methods`, not the minor (#2017) |
 | 2.99 | approve-in-app sign-in, behind the same flag: `dashboard.signin.pending` (`config.read`), `dashboard.signin.deny` (`config.write`, audited) and `dashboard.signin.approve` (`permissions.grant` and `config.write`, every grant it issues and an unrestricted scope, rechecked inside the issuing transaction, under the credentials lock; audited), and the browser's `POST /dashboard/api/signin` and `/dashboard/api/signin/wait` routes. A browser shows a short code; the owner approves it, and the daemon issues a read-only credential bound to that browser's session, never sending a token anywhere. Absent on `--read-only`; not a browser session's. A client reads `hello.methods`, not the minor (#2018) |
-| 2.106 | the `dashboard.signin.changed` notification, behind the same flag: the waiting approve-in-app sign-ins changed, so re-read `dashboard.signin.pending`. Store-wide subscriptions, `config.read`, only where `pending` is answered; no code, listener or address. Numbered after 2.100–2.105, which are reserved for peer collaboration and land later (#2018) |
+| 2.100–2.105 | peer collaboration, numbered on the `feature/peer-collaboration` branch, landing after 2.106, behind the `peer-collaboration` flag: the reads `peers.participants.list`, `peers.messages.list`, `peers.messages.get`, the `peers.changed` notification and the `agent.peer.delivered` event (2.100, #377); `peers.messages.cancel` and the peer error codes `PEER_WIRE_ERROR_CODES` (2.101, #377); the delegation bridge's `peers.bridge.*` methods, the `collaboration` admit field and `peers.tool.call` on `/session-rpc` only (2.102, #376, #1855); `peers.steer`, an operator's guidance into a step's running turn (2.103, #1854); 2.104 reserved for the coordinator-agent thread; 2.105 spare |
+| 2.106 | the `dashboard.signin.changed` notification, behind the same flag: the waiting approve-in-app sign-ins changed, so re-read `dashboard.signin.pending`. Store-wide subscriptions, `config.read`, only where `pending` is answered; no code, listener or address. Numbered after 2.100–2.105, which were reserved for peer collaboration and landed after it (#2018) |
 
 **A minor is not always an order.** 2.83 was numbered while 2.78–2.82 were held for another
 workstream, so a daemon at 2.83 does not by that alone have what those minors add (2.78–2.81 landed after it; ask `hello.admitFields` or `hello.methods`). Likewise the dashboard block (2.92–2.99) landed while 2.89–2.91 were still held for the coordinator, so a daemon at 2.92 or above does not by that alone have them, and 2.106 was numbered while 2.100–2.105 were held for peer collaboration. The 2.30–2.41 block was numbered on a branch held apart
@@ -382,6 +383,10 @@ The conditions use these words:
 | `remotes.enroll` | `config.write` and `config.read` | a remotes source, which `orrery serve` supplies only when writable |
 | `memory.list`, `memory.get`, `memory.digest` | `memory.read` | a memory source, which `orrery serve` builds only with flag `project-memory` |
 | `memory.add`, `memory.supersede`, `memory.pin`, `memory.unpin`, `memory.forget`, `memory.accept`, `memory.reject`, `memory.undo`, `memory.declinePin` | `memory.write` | writable, a memory source (flag `project-memory`) |
+| `peers.participants.list`, `peers.messages.list`, `peers.messages.get` | `runs.read` | a peer source, flag `peer-collaboration`; `runId` names any run of the scope, access is its root run's |
+| `peers.messages.cancel` | `runs.control` | as the reads; cancels as an operator every delivery not yet received, audited; `PEER_STATE` when none is (2.101) |
+| `peers.bridge.participants`, `peers.bridge.mirror`, `peers.bridge.closeMirror`, `peers.bridge.claim`, `peers.bridge.confirm`, `peers.bridge.release`, `peers.bridge.send`, `peers.bridge.counterparts` | `runs.control` | a peer source, control, flag `peer-collaboration`; the delegated run's scope on the remote, for the parent's delegation bridge; the caller acts only as one of its mirrors (2.102) |
+| `peers.steer` | `runs.control` | a peer source and control, flag `peer-collaboration`; a step this daemon drives whose node opted in to steering, audited (2.103) |
 | `coordinator.threads.list`, `coordinator.threads.get`, `coordinator.tools.list`, `coordinator.actions.list` | `coordinator.use` | a coordinator source, which `orrery serve` builds only with flag `coordinator` |
 | `coordinator.threads.open`, `coordinator.threads.close`, `coordinator.send`, `coordinator.cancelTurn`, `coordinator.stop`, `coordinator.tools.call` | `coordinator.use` | writable, a coordinator source (flag `coordinator`) |
 | `coordinator.actions.decide` | `coordinator.use`, and the permission of the method the action calls, held at the decision and again at the call | writable, the coordinator service (flag `coordinator`) |
@@ -969,7 +974,7 @@ result: { stopped }
 ```
 
 `runId` absent means every authorized run in the store. `methods` absent or empty
-means all fifteen notification methods, subject to current per-notification authority.
+means all sixteen notification methods, subject to current per-notification authority.
 `since` is a resume cursor and **requires `runId`** — see below. `stopped: false` means the
 id was not live; unsubscribing twice is not an error, and closing the socket ends every
 subscription on it.
@@ -978,7 +983,7 @@ Over `/rpc` these answer `NOT_SUPPORTED` — there is nowhere to push to. When t
 subscription source is installed, they join the method table; authenticated discovery
 and each call still apply current authority. The coarse capability is `runs.subscribe`.
 
-### The fifteen notifications
+### The sixteen notifications
 
 Six are derived from a run log. Each carries `subscriptionId` (one connection may hold several),
 `runId`, `seq` — the sequence number, within that run, of the event behind it, and therefore
@@ -993,7 +998,9 @@ journal's* sequence number, which is not something `subscribe({ since })` takes,
 `coordinator.changed` and `coordinator.update` are about the caller's own coordinator threads
 and are sent only with the coordinator on, `triggers.changed` is about feedback triggers
 and is sent only with that feature on, and `dashboard.signin.changed` is about browsers waiting to
-sign in to the daemon dashboard and is sent only with that feature on. Each has its own section below.
+sign in to the daemon dashboard and is sent only with that feature on. `peers.changed` (2.100, behind `peer-collaboration`)
+names a run but carries no `seq`: its `mailboxSeq` is the mailbox journal's, not a run cursor.
+Each has its own section below.
 
 - **`run.changed`** — `status`, the `run.*` `event`, and `outcome?` / `reason?` / `error?`.
 - **`step.changed`** — `stepRunId`, `status`, `event`, plus `nodeId`/`nodeType`/`attempt` on
@@ -1259,6 +1266,32 @@ the flag on and a triggers source sends it, only on store-wide subscriptions, an
 subscriber holding `triggers.read`. It carries ids, never reviewer text, and has no cursor; `at`
 is the daemon's clock. A client re-reads `triggers.get`. A 2.78 client drops it as a method it
 does not know.
+### `peers.changed` — a run's peer collaboration moved
+
+```ts
+params: { subscriptionId; runId; mailboxSeq }
+```
+
+Added in **2.100** (#377), behind the incubating `peer-collaboration` flag. A scoped
+invalidation like `plan.changed`: something about the peers of the run tree rooted at `runId`
+changed (a participant registered, advanced or closed, a message was admitted, delivered,
+acknowledged, cancelled or expired). It names no participant or message. `mailboxSeq` is the
+scope's mailbox journal sequence. It is not a run cursor, and is deliberately not called `seq`, so
+a client that takes `runId` with `seq` as its cursor never folds it in. Gated like a run notification: `runs.read` and the
+run visible. A store-wide subscription hears every scope, each named by its root run. A
+run-scoped subscription hears the scope of the tree its run is in, even when it subscribed to a
+child run, and the frame names the run it subscribed to, never the root. A client re-reads `peers.participants.list` and `peers.messages.list`. A 2.99 client drops it as
+a method it does not know.
+
+### Peer refusals — `PEER_WIRE_ERROR_CODES`
+
+Added in **2.101** (#377). A peer method that refuses answers `error.code` from
+`PEER_WIRE_ERROR_CODES` (`peers.ts`; the list is core's `PEER_ERROR_CODES`) with the daemon's
+message and details, and `isPeerWireError` tells one apart. A client branches on the code, never
+the message. `PEER_NOT_FOUND` is a participant or message that does not exist *or* that the
+caller may not see, with the same message and details either way. `PEER_STATE` is a request the
+message is past, such as `peers.messages.cancel` after every delivery was received;
+`details.states` lists each delivery's state. A run the caller cannot read stays `RUN_NOT_FOUND`.
 
 ### `dashboard.signin.changed` — the browsers waiting to sign in moved
 

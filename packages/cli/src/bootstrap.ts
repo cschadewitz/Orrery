@@ -55,6 +55,7 @@ import {
   hostIpcCaveat,
   hostIpcInventory,
   CLAUDE_ADAPTER_NAMES,
+  ORRERY_PEERS_SERVER,
   claudeModePin,
   claudeCodeSessionMeta,
   nativeToolHookNotQualified,
@@ -86,12 +87,14 @@ import {
   type OpenSessionOptions,
   type ProtectedPaths,
   offeredOrreryMemoryTools,
+  offeredOrreryPeerTools,
 } from "@orrery/agents";
 import {
   consoleLogger,
   silentLogger,
   experimentalOptIns,
   featureEnabled,
+  PEER_COLLABORATION_FLAG,
   featuresAt,
   featureWarning,
   literalEnv,
@@ -120,6 +123,7 @@ import {
   PausingHumanInput,
   PlanService,
   type MemoryService,
+  type PeerRuntime,
   ProgramService,
   type HumanInputPort,
   type OrreryPlugin,
@@ -133,7 +137,13 @@ import {
   type PluginRestorationIdentityVerifier,
 } from "@orrery/engine";
 import { KeplerTaskWorkspaceProvider } from "@orrery/integrations";
-import { delegatingSessionFactory, receiptMember, RemoteCapacity, validateRemotes } from "@orrery/daemon";
+import {
+  delegatingSessionFactory,
+  receiptMember,
+  RemoteCapacity,
+  validateRemotes,
+  type SessionTokenStore,
+} from "@orrery/daemon";
 import {
   adoptLegacyStoreDir,
   fileStores,
@@ -232,6 +242,10 @@ export interface OrreryApp {
   plan: PlanService;
   /** Project memory's one writer (#1395); set by `orrery serve`, and only with `project-memory` on. */
   memory?: MemoryService | undefined;
+  /** Peer collaboration's service, step seam and sweeper (#373); set by `orrery serve`, and only with `peer-collaboration` on. */
+  peers?: PeerRuntime | undefined;
+  /** Session capability tokens for the stdio shim (#1855); set by `orrery serve`. */
+  sessionTokens?: SessionTokenStore | undefined;
   workflows: WorkflowRegistry;
   templates: TemplateRegistry;
   agents: AgentRegistry;
@@ -410,6 +424,13 @@ export function makeSessionFactory(
      * `ORRERY_EXPERIMENTAL` names it.
      */
     experimental?: (() => Readonly<Record<string, boolean>> | undefined) | undefined;
+    /**
+     * Offer the peer tools' stdio shim (#1855, `orrery mcp --toolset peers`) to an ACP agent without
+     * MCP over ACP on a local host (`relayLocalOnly.stdioFallback`). Off unless this answers true,
+     * and nothing in `orrery serve` sets it: the shim's session token is visible to the agent
+     * process, a boundary still under review. Tests turn it on.
+     */
+    peerStdioFallback?: (() => boolean) | undefined;
   },
   open: SessionFactory = openAcpSession,
   hook: {
@@ -504,8 +525,27 @@ export function makeSessionFactory(
             daemonEnv: process.env,
           })
         : undefined;
+    // Orrery's peer tools (#376, incubating `peer-collaboration`): served over the relay to any agent
+    // that offers MCP over ACP, not only Claude's adapter, while the configured servers keep going to
+    // `session/new` as before. An agent without MCP over ACP goes without them: its participant is
+    // then checkpoint-only (`servedLocalMcpServers`). The plan's "and whose provider profile allows
+    // it" has nothing to read yet: Orrery has no per-provider profile, so the agent's own MCP over
+    // ACP capability is the whole gate until one exists.
+    const peersOffered =
+      featureEnabled(PEER_COLLABORATION_FLAG) &&
+      options.relayMcpServers === undefined &&
+      (options.localMcpServers ?? []).some((server) => server.name === ORRERY_PEERS_SERVER);
     const bound = {
       ...options,
+      ...(peersOffered
+        ? {
+            relayLocalOnly: {
+              servers: [ORRERY_PEERS_SERVER],
+              agent: () => true,
+              ...(layout.peerStdioFallback?.() === true ? { stdioFallback: true } : {}),
+            },
+          }
+        : {}),
       permissionFiles,
       protectedPaths,
       ...(memory && Object.keys(memory.env).length > 0 ? { env: { ...(options.env ?? {}), ...memory.env } } : {}),
@@ -608,6 +648,12 @@ export function makeSessionFactory(
       // Asked last, immediately before Claude starts and is handed its servers (#337, #1125).
       await options.authorizeCapabilityDelivery?.();
       return openClaudeSdkSession({
+        // Orrery's peer tools (#376), in process on this route, local or SSH host alike.
+        ...(peersOffered
+          ? { peerTools: options.localMcpServers!.find((server) => server.name === ORRERY_PEERS_SERVER) }
+          : {}),
+        // In-turn steering (#1854), only for a node that opted in: it costs the session a spare.
+        ...(featureEnabled(PEER_COLLABORATION_FLAG) && options.liveSteer === true ? { liveSteer: true } : {}),
         agent: options.agent,
         hostId: options.host.id,
         cwd: options.cwd,
@@ -766,6 +812,7 @@ export function makeSessionFactory(
       additionalDirectories: options.additionalDirectories,
       protectedPaths,
       memoryTools: offeredOrreryMemoryTools(options.localMcpServers),
+      peerTools: offeredOrreryPeerTools(options.localMcpServers),
       contextDir,
       runtime: hook.runtime,
       script: hook.script,

@@ -159,6 +159,7 @@ entries naming the catalog MCP servers and skills its principal's runs may be gi
 | `coordinator.use`    | The coordinator: `coordinator.threads.list`, `coordinator.threads.get`, `coordinator.threads.open`, `coordinator.threads.close`, `coordinator.send`, `coordinator.cancelTurn`, `coordinator.stop`, `coordinator.tools.list`, `coordinator.tools.call`, `coordinator.actions.list`, `coordinator.actions.decide`, `coordinator.mandates.list`, `coordinator.mandates.revoke`, `coordinator.changed`, `coordinator.update` (#1880, #1885, #1894; incubating flag `coordinator`). Only the caller's own threads, sessions, turns and mandates. Workspace-wide; given with the owner preset only while the flag is on, and stored in the record's separate `coordinatorPermissions` so a release from before it reads the file and grants no coordinator access. |
 | `triggers.read`      | Feedback trigger reads: `triggers.list`, `triggers.get`, `triggers.changed`, and the intake journal's `intake.list` and `intake.get` (#1852; incubating flag `feedback-triggers`). Ids, logins for display, object ids, digests, counts and reason codes; never reviewer text (except `intake.get` with `payload`, which also needs `artifacts.read`), a token, a secret id or a command line. Workspace-wide; given with the owner preset only while the flag is on, and stored in the record's separate `triggerPermissions` so a release from before it reads the file and grants no trigger access. |
 | `triggers.manage`    | Feedback trigger mutations: `triggers.setEnabled` (#1852; incubating). Stored like `triggers.read`. |
+| `peers.use`          | The principal's runs may collaborate as peers: their agent steps may join the collaboration groups a workflow names and exchange messages (#373; incubating flag `peer-collaboration`). Asked of the run owner's current credential at every registration and participant operation, so revoking it stops delivery: the next operation is refused and the participant is closed as `revoked`, its queued deliveries undeliverable. A refusal is audited as `peer.use`; admitted, refused and cancelled messages and revoked participants as `peer.mailbox`, with ids and codes only, never a body. Not workspace-wide: a restricted principal's own runs may hold it. Issued only while the flag is on: by the owner preset, by `orrery auth issue --peers` or `--permission peers.use`, or by any other `CredentialStore.issue`; each of them is refused with the flag off. A stored grant counts only while the flag is on; rotation copies it verbatim without making it live. Kept in the record's separate `peerPermissions`, so a release from before it reads the file and grants none. `peers.participate` (a principal itself as a participant) is reserved and not grantable. |
 
 `config.read` authorizes legacy unredacted editor bytes. Every `config.set` form,
 including empty patch/structured edits and `validateOnly`, returns those bytes and
@@ -421,6 +422,19 @@ that the two match. A method that is missing from the table is refused with
 | `memory.reject` | `memory.write` | as `memory.accept`, over a proposal; forgotten and purged as `memory.forget` (#1403) | mutation |
 | `memory.undo` | `memory.write` | flag on; absent on `--read-only`; the daemon owner only, over their own note the admission policy made active and nobody has changed since; forgotten and purged as `memory.forget` (#1403) | mutation |
 | `memory.declinePin` | `memory.write` | flag on; absent on `--read-only`; the daemon owner only, over an active unpinned note that is theirs or shared; kept beside the journal with the read counters, so no entry changes; the policy neither suggests nor pins the note again until later work confirms it (#1404) | mutation |
+| `peers.participants.list` | `runs.read` | the run, whose root's collaboration scope is read; only with the `peer-collaboration` flag on and a peer service; participants with presence, delivery mode, generation and queue figures (`null` when unknown), no credentials, sessions or content (#377) | — |
+| `peers.messages.list` | `runs.read` | as `peers.participants.list`; metadata and per-recipient delivery state, never bodies; a participant filter outside the scope answers an empty page (#377) | — |
+| `peers.messages.get` | `runs.read` | as `peers.participants.list`; one message with its body; a message outside the scope answers `PEER_NOT_FOUND` as an unknown id; artifact references only with `artifacts.read`; for a restricted credential, only those whose artifact the store places in a run the caller can read, and whose claimed run (if any) the caller can also read; `artifactRefCount` stays the message's own, so a withheld reference is counted, never named (#377) | — |
+| `peers.messages.cancel` | `runs.control` | the run and, separately, its tree's root, whose whole mailbox it changes; only with the `peer-collaboration` flag on and a peer service; cancels, as an operator, every delivery of the message not yet received (`PEER_STATE` when none is); a message outside the scope answers `PEER_NOT_FOUND` as an unknown id; the answer is the message's metadata, never its body (#377) | mutation |
+| `peers.steer` | `runs.control` | the run the step is in; only with the `peer-collaboration` flag on, a peer service and control; an operator's guidance into the running turn of a step this daemon drives whose node opted in to steering, through the engine's live delivery (the same bounds and audit as a peer's steer request); `RUN_STATE` for a step not running here; never a second prompt (#1854, 2.103) | mutation |
+| `peers.bridge.participants` | `runs.control` | the delegated run; only with the `peer-collaboration` flag on, a peer service and control; the delegated run, whose tree's collaboration scope the parent daemon's bridge (#376) reaches; its participants and their grants as the bridge mirrors them, and of the mirrors only the caller's own, no credentials, sessions or content (2.102) | — |
+| `peers.bridge.mirror` | `runs.control` | as `peers.bridge.participants`; registers a mirror (`bridged`) of a parent-side participant in the bridged group, owned by the caller and bound to the delegated run, its grants no wider than asked; an origin another bridge already mirrors answers `PEER_NOT_FOUND` (2.102) | mutation |
+| `peers.bridge.closeMirror` | `runs.control` | as `peers.bridge.participants`; closes one of the bridge's mirrors; `runs.control` alone is not enough: any participant that is not a mirror the caller registered for this run (another principal's mirror included) answers `PEER_NOT_FOUND` as an unknown one (2.102) | mutation |
+| `peers.bridge.claim` | `runs.control` | as `peers.bridge.closeMirror`; claims a mirror's deliveries, bodies included, for the parent to forward; the bridge's poll, so not audited each pass: its `confirm` or `release` is (2.102) | — |
+| `peers.bridge.confirm` | `runs.control` | as `peers.bridge.closeMirror`; confirms a claim once its copies are admitted on the parent (2.102) | mutation |
+| `peers.bridge.release` | `runs.control` | as `peers.bridge.closeMirror`; releases a claim the parent could not forward (2.102) | mutation |
+| `peers.bridge.send` | `runs.control` | as `peers.bridge.closeMirror`; sends as a mirror under its own grants, keyed `bridge:<original id>` so a repeat is replayed, never doubled (2.102) | mutation |
+| `peers.bridge.counterparts` | `runs.control` | as `peers.bridge.participants`; the forwarded copies' `[copy, original]` ids that the caller's own mirrors sent, bounded, so a restarted parent translates replies again (2.102) | — |
 | `coordinator.threads.list` | `coordinator.use` | workspace-wide; only with the `coordinator` flag on; the caller's own threads only, decided from the principal of the exact credential (#1880) | — |
 | `coordinator.threads.get` | `coordinator.use` | as `coordinator.threads.list`; another principal's thread answers as one that does not exist (#1880) | — |
 | `coordinator.threads.open` | `coordinator.use` | flag on; absent on `--read-only`; the thread's owner is the caller's principal, never a param; starts no process (#1880) | mutation |
@@ -482,6 +496,7 @@ that moment, before it is written to the socket:
 | Notification                                                                                   | Needs                                                  |
 | ---------------------------------------------------------------------------------------------- | ------------------------------------------------------ |
 | `run.changed`, `step.changed`, `agent.update`, `input.opened`, `input.answered`, `input.invalidated`, `event.appended` | `runs.read`, and the run visible                       |
+| `peers.changed`                                                                                | `runs.read`, and the run it names visible: the root on a store-wide subscription, the subscribed run on a run-scoped one (only with the `peer-collaboration` flag on) |
 | `agent.changed`                                                                                | `agents.read`                                          |
 | `config.changed`                                                                               | `config.read`                                          |
 | `plan.changed`                                                                                 | `plan.read`, and the plan in the plan scope            |
@@ -598,6 +613,46 @@ workspace, and its response shape does not say whether a credential exists. A pe
 loopback, or that is a trusted proxy, is refused with 403, and past 60 proofs a minute across
 every asker the answer is 429; neither reads the credentials file. With the flag off the path is
 not found.
+
+### Session toolsets `/session-rpc`
+
+`POST /session-rpc` (#1855; incubating, for the `peers` toolset `peer-collaboration`) is the
+one path a **session capability token** is taken on. Orrery issues such a token to the stdio
+MCP server it starts beside an agent session that cannot take its tools over ACP
+(`orrery mcp --toolset peers`). A session token is not a principal credential, and the agent
+still holds none:
+
+- It is bound to one subject (for peers, one participant at one generation) and one toolset.
+  It may call that toolset's methods (`session.tools.list` and, for peers, `peers.tool.call`)
+  and nothing else. It is refused on `/rpc` and `/socket`, for any other method, and once it
+  is expired or revoked. Every refusal is the same `401 AUTH_INVALID`, and the reason goes
+  only to the audit log (`session.tool`).
+- It is taken only from a loopback peer on the TCP listener, never through a proxy or the
+  tailnet ingress, with no `Origin`, and only in `Authorization: Bearer`. An agent on an SSH
+  host reaches it through that host's tunnel.
+- It lives ten minutes unless renewed. Its subject's next generation revokes it, and so does
+  the subject's end (the participant closing). A token handed to a shim before its session
+  opens is provisional: until the open binds it to the generation that open reserved, it can
+  list its toolset's tools and nothing else, it is not renewed, and it is revoked if the open
+  fails or no listing comes. The session takes a listing made with the token as readiness: it
+  shows that a process holding the bearer reached this endpoint, not which process that was, so
+  it is not evidence of the shim's identity or isolation. The daemon keeps only its digest, in
+  memory: a restart ends every token.
+- It is handed over in `ORRERY_SESSION_TOKEN` or an inherited descriptor
+  (`ORRERY_SESSION_TOKEN_FD`), never written to the workspace. The stdio server reads it once
+  and removes it from its environment.
+- It grants nothing by itself. Each peer tool call still checks the run owner's live
+  `peers.use`, the participant's grant and its generation, exactly as on every other route.
+- It is checked for the whole of a call, not only at its start. A call runs under a fence that
+  aborts when the token is revoked (so a pending `inbox_wait` stops), and its answer, result or
+  error, is released only if the token is still live for the same subject and generation when
+  the call returns. Otherwise the caller gets the same `401 AUTH_INVALID` and nothing of the
+  outcome (audit reason `revoked-in-flight`). A peer call's answer also goes only to the turn
+  that was live when it arrived: if the step's turn changed meanwhile, the answer is refused.
+- It holds at the durable write too. Every mailbox event a peer call writes is checked under the
+  journal's lock, beside the run's lease, against the call's token (still live for the same
+  claims: not revoked by id, subject or generation, and not expired) and its captured turn
+  (still the live one). A write already under way when either ends appends nothing.
 
 ### WebSocket `/socket`
 

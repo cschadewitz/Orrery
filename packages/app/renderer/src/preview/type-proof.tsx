@@ -327,6 +327,8 @@ const SAMPLE_IDS: Record<(typeof OBJECT_KINDS)[number], string> = {
   step: "step_01M4M899NFEG7WR79H3HC6SE2Q",
   gate: "hi_01M4M9GJ07FBCJC9NNGJQBY7RQ",
   event: "evt_01M4M9G8FA79TQJVJ8GR4BFJ1C",
+  peer: "ppt_01M4MA2C1V0Q8XG3D9K6T5R4WE",
+  message: "msg_01M4MA2F7N3B6YH8J1P4S9C2ZD",
   thread: "thr_01M4MA2C7QZ8Y5D3N0K6WXR4TB",
 };
 const SAMPLE_NAMES: Record<(typeof OBJECT_KINDS)[number], string> = {
@@ -336,6 +338,8 @@ const SAMPLE_NAMES: Record<(typeof OBJECT_KINDS)[number], string> = {
   step: "design · attempt 2",
   gate: "Signed cookies or a server-side store?",
   event: "#148",
+  peer: "reviewer",
+  message: "question to reviewer",
   thread: "Why did the build fail?",
 };
 

@@ -6,11 +6,12 @@
  * The factory routes every local session for the driver here (#1154); it is experimental and
  * not qualified (#1165).
  */
-import { OrreryError, systemClock } from "@orrery/core";
+import { featureEnabled, OrreryError, PEER_COLLABORATION_FLAG, systemClock } from "@orrery/core";
 import {
   codexAgentUsageLimits,
   codexLimitBucket,
   ENV_SECRET_DELIVERY,
+  ORRERY_PEERS_SERVER,
   type CodexRateLimits,
   type OpenCodexAppServerSessionOptions,
   type OpenSessionOptions,
@@ -29,6 +30,10 @@ export function codexAppServerSessionOptions(
   orreryVersion: string,
 ): OpenCodexAppServerSessionOptions {
   const agent = options.agent;
+  // The peer tools (#376; incubating `peer-collaboration`), when the step's participant was offered them.
+  const peers = featureEnabled(PEER_COLLABORATION_FLAG)
+    ? options.localMcpServers?.find((server) => server.name === ORRERY_PEERS_SERVER)
+    : undefined;
   const refuse = (what: string, issue?: string) =>
     new OrreryError(
       "NOT_SUPPORTED",
@@ -106,7 +111,13 @@ export function codexAppServerSessionOptions(
     // Orrery's own step tools (#1173) in an ordinary session: the step's plan and its
     // deliverables. Not Orrery's read, which is admitted explicitly only (#1638 review). A code
     // review's session gets none (#1176).
-    ...(options.readOnly ? {} : { orreryTools: {} }),
+    // The peer tools (#376; incubating `peer-collaboration`) join them in the `orrery` namespace when
+    // the step's participant was offered them.
+    ...(options.readOnly
+      ? {}
+      : {
+          orreryTools: peers ? { peers } : {},
+        }),
     // Run-level redaction: every secret value the app-server is given, before it says anything.
     ...(options.onSecretValues ? { onSecretValues: options.onSecretValues } : {}),
     ...(options.resumeSessionId ? { resumeThreadId: options.resumeSessionId } : {}),

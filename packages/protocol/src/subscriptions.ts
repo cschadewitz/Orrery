@@ -1,8 +1,9 @@
 /**
- * `subscribe` / `unsubscribe` and the eleven notifications a subscription produces: six derived from
+ * `subscribe` / `unsubscribe` and the thirteen notifications a subscription produces: six derived from
  * a run log; ephemeral `input.invalidated`, about an owner-local callback; `agent.changed`, `workflows.changed` and `config.changed`, which are pushes about
  * the process and about the workspace's files rather than about a run; and `plan.changed`,
- * which is about the plan that outlives every run in it.
+ * which is about the plan that outlives every run in it. `memory.changed` and `peers.changed` (a
+ * scoped invalidation of one root run's peer collaboration, peers.ts) are behind incubating flags.
  *
  * Everything else in this package is request/response. This is the other direction: the
  * daemon pushes, so a client renders a transition when it happens instead of asking five
@@ -67,6 +68,7 @@ import { LiveDecisionTargetSchema } from "./live-input.js";
 import { DisplayStatusSchema } from "./status.js";
 import { withoutTrailingSlashes } from "./url-text.js";
 import { ViewErrorSchema } from "./views.js";
+import { PEERS_CHANGED, PeersChangedParamsSchema, type PeersChangedParams } from "./peers.js";
 
 export const SUBSCRIBE_METHOD = "subscribe";
 export const UNSUBSCRIBE_METHOD = "unsubscribe";
@@ -96,6 +98,7 @@ export const NOTIFICATION_METHODS = [
   "config.changed",
   "plan.changed",
   "memory.changed",
+  "peers.changed",
   "coordinator.changed",
   "coordinator.update",
   "triggers.changed",
@@ -117,6 +120,7 @@ export const WORKFLOWS_CHANGED = "workflows.changed";
 export const CONFIG_CHANGED = "config.changed";
 export const PLAN_CHANGED = "plan.changed";
 export const MEMORY_CHANGED = "memory.changed";
+// `PEERS_CHANGED` (#377, protocol 2.100) is declared in peers.ts with the rest of peer collaboration's wire.
 // `COORDINATOR_CHANGED` and `COORDINATOR_UPDATE` are in coordinator.ts, with their schemas (#1880).
 export const TRIGGERS_CHANGED = "triggers.changed";
 
@@ -483,6 +487,7 @@ export const NOTIFICATION_PARAMS = {
   [CONFIG_CHANGED]: ConfigChangedParamsSchema,
   [PLAN_CHANGED]: PlanChangedParamsSchema,
   [MEMORY_CHANGED]: MemoryChangedParamsSchema,
+  [PEERS_CHANGED]: PeersChangedParamsSchema,
   [COORDINATOR_CHANGED]: CoordinatorChangedParamsSchema,
   [COORDINATOR_UPDATE]: CoordinatorUpdateParamsSchema,
   [TRIGGERS_CHANGED]: TriggersChangedParamsSchema,
@@ -504,6 +509,7 @@ export interface NotificationParamsByMethod {
   "config.changed": ConfigChangedParams;
   "plan.changed": PlanChangedParams;
   "memory.changed": MemoryChangedParams;
+  "peers.changed": PeersChangedParams;
   "coordinator.changed": CoordinatorChangedParams;
   "coordinator.update": CoordinatorUpdateParams;
   "triggers.changed": TriggersChangedParams;

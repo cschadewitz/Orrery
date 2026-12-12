@@ -27,7 +27,13 @@ export type AuditEvent =
   | "signin.ended"
   | "secret.use"
   | "capability.use"
-  | "judge.disclosure";
+  | "judge.disclosure"
+  /** A peer participant operation refused by the run owner's live grant (#373). */
+  | "peer.use"
+  /** A peer mailbox fact: a message admitted, refused or cancelled, a participant revoked (#375). */
+  | "peer.mailbox"
+  /** A call made with a session capability token (#1855): its toolset, subject and outcome. */
+  | "session.tool";
 
 export interface AuditActor {
   principal: string;
