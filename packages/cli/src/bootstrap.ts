@@ -137,7 +137,14 @@ import {
   LifecycleRegistry,
 } from "@orrery/engine";
 import { KeplerTaskWorkspaceProvider } from "@orrery/integrations";
-import { delegatingSessionFactory, receiptMember, RemoteCapacity, validateRemotes } from "@orrery/daemon";
+import {
+  delegatingSessionFactory,
+  receiptMember,
+  RemoteCapacity,
+  validateRemotes,
+  type RemoteChange,
+} from "@orrery/daemon";
+import { remoteChangedRecord } from "./hook-daemon-records.js";
 import {
   adoptLegacyStoreDir,
   fileStores,
@@ -1252,6 +1259,9 @@ export async function bootstrap(opts: BootstrapOptions = {}): Promise<OrreryApp>
   let currentRemotes = () => config.remotes;
   // Each remote daemon's session cap, as its hello reports it (#884), for the slot queue.
   const remoteCapacity = new RemoteCapacity();
+  // Hooks (#1947, incubating flag `hooks`): a remote's reachability and refused steps as the daemon's
+  // `remote.changed` record, published on the lifecycle bus once there is one (only with the flag on).
+  const remoteChanges: { publish?: ((change: RemoteChange) => void) | undefined } = {};
   const delegating = (base: SessionFactory): SessionFactory =>
     delegatingSessionFactory(base, {
       remotes: () => currentRemotes(),
@@ -1259,6 +1269,7 @@ export async function bootstrap(opts: BootstrapOptions = {}): Promise<OrreryApp>
       receiptsDir: resolve(configDir, config.storeDir, "delegations"),
       workspaceId: () => workspaceIdentity(resolve(configDir, config.storeDir)),
       capacity: remoteCapacity,
+      onRemoteChanged: (change) => remoteChanges.publish?.(change),
     });
   // Experimental opt-ins (`experimental:`), read at each open like the remotes above.
   let currentExperimental = () => experimentalOptIns(config);
@@ -1316,6 +1327,8 @@ export async function bootstrap(opts: BootstrapOptions = {}): Promise<OrreryApp>
         }),
     }).start();
     if (lifecycle.observing) lifecycleBus.subscribe(lifecycle.consumer());
+    const bus = lifecycleBus;
+    remoteChanges.publish = (change) => bus.publishDaemon(remoteChangedRecord(change));
   }
   const generations = new ConfigurationGenerations({
     store: stores.execution,

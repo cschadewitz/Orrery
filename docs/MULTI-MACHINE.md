@@ -197,6 +197,22 @@ Limits: text artifacts only. The worker needs the repository, or an allowed `git
 fetch. Windows parents do not issue credentials during enrollment, so save one by hand
 ([details](WORKFLOWS.md#delegating-steps-to-another-daemon)).
 
+### Hooks on other machines (incubating, #1947)
+
+Hooks ([docs/hooks.md](hooks.md#delegated-runs-and-ssh-hosts-1947)) run only on the host of the
+daemon whose run they belong to:
+
+- **SSH hosts (setup 2):** the agent runs on the SSH host, but its `tool.pre` and
+  `permission.request` hooks run on the daemon's machine, as the daemon's account. A hook is shown
+  the call's paths relative to the workspace on the SSH host; a path outside it is `<outside>`, even
+  to a `payload: full` hook. The host's address and user are never in a hook's payload.
+- **Delegation (setup 4):** the worker runs its own hooks for the delegated run, from its own
+  configuration and trust. The parent's hooks see the parent's own events for that step, and
+  `remote.changed` when a remote becomes reachable or unreachable or refuses a step.
+- **No hook definition leaves its daemon.** Nothing on the delegation link, in a workflow's view or
+  in the hub's reads carries one, and a workflow that declares hooks is not offered when you copy
+  workflows to a server. Declare and trust hooks on each machine that should run them.
+
 ### SSH host or delegation?
 
 | You want… | Use |
@@ -927,6 +943,12 @@ Both jobs run on pull requests that change the paths listed in that workflow:
 the daemon, CLI, protocol, engine, core, store and agent sources, the testing fixtures, the
 bundle build, and the lockfile and package manifests. A change outside those paths does not
 start them.
+
+The **Hooks acceptance** workflow's `reach` job (`.github/workflows/hooks-acceptance.yml`, also on
+dispatch from any branch) runs a parent and a real remote `orrery serve` with hooks on each, a wire
+capture of the delegation link (`packages/cli/test/hooks-two-daemons-1947.test.ts`), and `tool.pre`
+on a Claude Agent SDK session on a loopback SSH host (`packages/cli/test/hooks-tool-pre-ssh-1947.test.ts`),
+with sshd required.
 
 This container test is not release acceptance. It installs an unsigned bundle built from the
 checkout and does not verify a signature or a native install. Signed bundles and installs on

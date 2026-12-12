@@ -24,7 +24,9 @@
  * - **Paths** (`payload.paths`) become workspace-relative, by the rule the permission policy
  *   matches paths with (`workspaceRelativePath`), and a path outside the workspace becomes
  *   `<outside>` unless `payload: full`, where it is kept, normalised to `/`. Then they are
- *   redacted like any free string.
+ *   redacted like any free string. For an agent on another host (an SSH host, #1947) the workspace
+ *   is the one there, and a path outside it is `<outside>` whatever the payload mode: that host's
+ *   own layout never reaches a hook.
  *
  * Along the way it notes every value the envelope's size bound may later leave out whole
  * (`envelope-bounds.ts`). It reads no clock, no file and no environment.
@@ -67,6 +69,8 @@ export interface FieldOptions {
   full: boolean;
   /** The workspace's root, absolute. */
   workspaceRoot: string;
+  /** The paths are on another host than the daemon's (#1947): one outside the workspace is never kept. */
+  remotePaths?: boolean | undefined;
   /** The run's secret redaction for one string; the identity for an event outside any run. */
   redact: (text: string) => string;
   /** Paths of the text fields cut to their bound, in the order they were met. */
@@ -194,5 +198,7 @@ function pathList(value: unknown, path: string, options: FieldOptions): unknown 
 function envelopePath(path: string, options: FieldOptions): string {
   const relative = workspaceRelativePath(path, options.workspaceRoot);
   if (relative !== undefined) return options.redact(relative === "" ? "." : relative);
-  return options.full ? options.redact(normalizePermissionPath(path)) : HOOK_OUTSIDE_PATH;
+  return options.full && options.remotePaths !== true
+    ? options.redact(normalizePermissionPath(path))
+    : HOOK_OUTSIDE_PATH;
 }

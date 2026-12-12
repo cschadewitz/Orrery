@@ -34,8 +34,12 @@ import {
   type WorkflowView,
 } from "@orrery/protocol";
 
-/** The base fields every node has; they are lifted onto the view, so they are not `fields`. */
-const BASE_NODE_KEYS = new Set(["type", "name", "description", "meta", "maxAttempts"]);
+/**
+ * The base fields every node has; they are lifted onto the view or never sent, so they are not
+ * `fields`. `hooks` (#1933) is never sent: a hook definition stays on its daemon, so neither the
+ * app nor a daemon that delegates here and reads the workflow (#1947) is ever given one.
+ */
+const BASE_NODE_KEYS = new Set(["type", "name", "description", "meta", "maxAttempts", "hooks"]);
 
 function edgeView(e: Edge): WorkflowEdgeView {
   return { from: e.from, to: e.to, ...(e.when ? { when: e.when } : {}), ...(e.label ? { label: e.label } : {}) };

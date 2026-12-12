@@ -69,6 +69,11 @@ export interface HookEnvelopeContext {
   /** The workspace's root, absolute. Paths inside it become relative to it. */
   workspaceRoot: string;
   /**
+   * The event's paths are on another host than the daemon's (#1947: an agent on an SSH host), and
+   * `workspaceRoot` is the workspace there. A path outside it is `<outside>` in every payload mode.
+   */
+  remotePaths?: boolean | undefined;
+  /**
    * The run and step the event belongs to, and the run's redaction. Required exactly when the
    * event names a run (`runId`), and `step` exactly when it names a step (`stepRunId`); the ids
    * must agree. An event outside any run carries no text from a run, so there is nothing of a
@@ -137,6 +142,7 @@ export function buildHookEnvelope(event: LifecycleEvent, context: HookEnvelopeCo
   const options: FieldOptions = {
     full: payloadMode === "full",
     workspaceRoot: context.workspaceRoot,
+    remotePaths: context.remotePaths === true,
     redact,
     truncated,
     omissible,

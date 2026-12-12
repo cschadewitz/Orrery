@@ -12,6 +12,9 @@
  * file: one already there is used only if it has exactly the same bytes. The files do nothing
  * there until the server's config lists them; that is a reviewed config edit, not this.
  *
+ * A workflow that declares hooks (#1933) is never offered or copied (#1947): hook definitions stay on
+ * the daemon whose owner wrote and trusted them, and a server runs its own.
+ *
  * Behind the experimental `tailnet-hosts` flag: nothing calls it while the flag is off.
  */
 import { constants } from "node:fs";
@@ -20,6 +23,7 @@ import { tmpdir } from "node:os";
 import { basename, dirname, join } from "node:path";
 import {
   expandPatterns,
+  isOrreryError,
   parseFrontMatter,
   parseOrreryConfig,
   parsePromptTemplate,
@@ -100,6 +104,31 @@ function uses(definition: unknown): { templates: Set<string>; workflows: Set<str
   return { templates, workflows };
 }
 
+/**
+ * Whether a workflow file's text declares hooks (#1933): on the workflow, on a node, or by the
+ * `capabilities: { hooks: true }` marker. Read with the hooks flag off too, where such a file is
+ * refused for exactly that reason. Text that is not a workflow at all declares none.
+ */
+export function workflowDeclaresHooks(text: string): boolean {
+  let definition;
+  try {
+    definition = parseWorkflow(text);
+  } catch (error) {
+    const issues = isOrreryError(error) ? (error.details as { issues?: unknown }).issues : undefined;
+    return (
+      Array.isArray(issues) &&
+      issues.some(
+        (issue: { path?: unknown }) => typeof issue.path === "string" && issue.path.split(".").includes("hooks"),
+      )
+    );
+  }
+  return (
+    definition.capabilities?.hooks === true ||
+    (definition.hooks?.length ?? 0) > 0 ||
+    Object.values(definition.nodes).some((node) => (node.hooks?.length ?? 0) > 0)
+  );
+}
+
 /** A source's text and the sha256 of its bytes, read once (see `readSource`). */
 async function readBounded(file: string): Promise<{ text: string; digest: string } | undefined> {
   const bytes = await readSource(file);
@@ -148,6 +177,8 @@ export async function workflowCatalog(configPath: string, parsed: unknown): Prom
       continue;
     }
     if (!WORKFLOW_ID.test(definition.id)) continue;
+    // Hook definitions never leave this daemon (#1947): such a workflow is not offered.
+    if (workflowDeclaresHooks(text)) continue;
     const used = uses(definition);
     // The partials the named templates include, and theirs, as far as this workspace has them.
     const needed = [...used.templates];
@@ -328,6 +359,11 @@ export async function copyWorkflowFiles(
     const bytes = await readSource(file.file);
     if (bytes === undefined || sha256(bytes) !== file.sha256)
       throw new WorkflowCopyRefused(`${file.file} changed on this computer since it was listed. Nothing was copied.`);
+    // Checked on the bytes that would be sent, whatever the catalog offered (#1947).
+    if (dirname(file.dest).endsWith(`/${COPIED_WORKFLOWS}`) && workflowDeclaresHooks(bytes.toString("utf8")))
+      throw new WorkflowCopyRefused(
+        `${file.file} declares hooks, which stay on this computer's daemon; a server runs its own. Nothing was copied.`,
+      );
     checked.push({ file, bytes, name });
   }
   if (new Set(checked.map((entry) => entry.name)).size !== checked.length)
