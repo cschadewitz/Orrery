@@ -5,6 +5,9 @@
 # runner has no sshd; this job, on a GitHub-hosted Linux runner, installs it and sets
 # ORRERY_REQUIRE_SSHD=1 so a missing or broken sshd fails instead of skipping.
 #
+# The smoke job also runs the daemon dashboard's hub matrix (#2014), and runs for pull requests into
+# feature/daemon-dashboard as well as main.
+#
 # The machines job (#885 phase 2) runs the same delegation across separate machines: it builds
 # this checkout's server bundle, installs it in Ubuntu 24.04 containers on a private Docker
 # network, and has a parent daemon delegate to a worker over the worker's own sshd.
@@ -12,13 +15,16 @@ name: Two daemons
 
 on:
   pull_request:
-    branches: [main]
+    # The daemon dashboard's feature branch too (#2014): its hub is only established between two
+    # real daemons, so its pull requests run this job as main's do.
+    branches: [main, feature/daemon-dashboard]
     paths:
       - packages/testing/machine/**
       - packages/testing/test/two-daemons.test.ts
       - packages/cli/test/delegation-883.test.ts
       - packages/cli/test/remote-enroll-app-workspace-1206.test.ts
       - packages/cli/test/delegation-machines-885.test.ts
+      - packages/cli/test/dashboard-two-daemons-2014.test.ts
       # What a daemon runs: shared schemas (agents, remotes), the store (admissions, receipts,
       # locks) and the engine (slots, orchestrator), plus how the bundle is built and locked.
       - packages/core/src/**
@@ -88,6 +94,13 @@ jobs:
         env:
           ORRERY_REQUIRE_SSHD: "1"
         run: pnpm exec vitest run packages/cli/test/delegation-883.test.ts packages/cli/test/remote-enroll-app-workspace-1206.test.ts
+      # A dashboard hub and its members over the same sshd (#2014): enrollment for the dashboard,
+      # then each row of the matrix (stopped, restarted, revoked, expired, renewed, hub restarted,
+      # store replaced, a member without the dashboard) read through the hub's browser routes.
+      - name: Dashboard hub and members over loopback ssh
+        env:
+          ORRERY_REQUIRE_SSHD: "1"
+        run: pnpm exec vitest run packages/cli/test/dashboard-two-daemons-2014.test.ts
 
   machines:
     name: two machines in containers
