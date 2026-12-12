@@ -67,6 +67,7 @@ it("sends each dashboard method on its own channel, with the params unchanged", 
 it("is handled by the main process through the bound dashboard handlers", () => {
   const main = readFileSync(new URL("../src/main/index.ts", import.meta.url), "utf8");
   expect(main).toMatch(/const dashboardBound = dashboardBindingHandlers\(actionsBinding, client\);/);
+  const escapeRegExp = (text: string): string => text.replace(/[\\^$.*+?()[\]{}|]/g, "\\$&");
   for (const [channel, handler] of [
     ["dashboard.status", "status"],
     ["dashboard.sessions.list", "sessions"],
@@ -76,7 +77,7 @@ it("is handled by the main process through the bound dashboard handlers", () => 
     ["dashboard.signin.deny", "deny"],
   ] as const)
     expect(main).toMatch(
-      new RegExp(`handle\\("orrery:${channel.replace(/\./g, "\\.")}",[^;]*dashboardBound\\.${handler}\\(params\\)`),
+      new RegExp(`handle\\("orrery:${escapeRegExp(channel)}",[^;]*dashboardBound\\.${handler}\\(params\\)`),
     );
   // No dashboard channel reaches the focused client directly.
   expect(main).not.toMatch(/client\(\)\.dashboard/);
