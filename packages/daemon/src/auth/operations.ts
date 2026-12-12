@@ -478,6 +478,9 @@ export const OPERATIONS: Readonly<Record<string, OperationSpec>> = {
   // `request_mandate` action above; a mandate's use is the call it covers, audited with its `via`.
   "coordinator.mandates.list": { permission: "coordinator.use", resource: "none" },
   "coordinator.mandates.revoke": { permission: "coordinator.use", resource: "none", audit: "decision" },
+  // Watches (#1895, 2.91): the owner's cancel of one of their thread's watches, from the thread view.
+  // The agent turns its own watches off through `watch_run`; this is never one of its tools.
+  "coordinator.watches.cancel": { permission: "coordinator.use", resource: "none", audit: "decision" },
   // Feedback triggers (#1852, incubating flag `feedback-triggers`): answered only with the flag on
   // and the trigger stores wired. Read from the stores alone; no reviewer text, token or secret id.
   // Workspace-wide grants, so only an unrestricted scope holds them.

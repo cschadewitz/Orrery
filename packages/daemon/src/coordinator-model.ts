@@ -22,6 +22,7 @@ import {
   COORDINATOR_REQUEST_MANDATE_TOOL,
   coordinatorDeadlinePassed,
   coordinatorInstant,
+  coordinatorWatchWakes,
   newId,
   OrreryError,
   reduceCoordinatorThread,
@@ -30,7 +31,9 @@ import {
   type CoordinatorAction,
   type CoordinatorEvent,
   type CoordinatorMandate,
+  type CoordinatorNotification,
   type CoordinatorThread,
+  type CoordinatorWatch,
   type CoordinatorThreadState,
   type MutationActor,
 } from "@orrery/core";
@@ -39,6 +42,9 @@ import {
   COORDINATOR_THREADS_LIST_MAX,
   COORDINATOR_THREAD_PAGE_BYTES,
   COORDINATOR_THREAD_PAGE_DEFAULT,
+  COORDINATOR_THREAD_NOTIFICATIONS_MAX,
+  COORDINATOR_THREAD_WATCHES_MAX,
+  COORDINATOR_WATCH_FIRES_SHOWN,
   type CoordinatorCancelTurnParams,
   type CoordinatorCancelTurnResult,
   type CoordinatorSendParams,
@@ -75,6 +81,12 @@ import {
   type CoordinatorUpdateItem,
   type CoordinatorDaemonsListParams,
   type CoordinatorDaemonsListResult,
+  type CoordinatorFireState,
+  type CoordinatorNotificationView,
+  type CoordinatorWatchesCancelParams,
+  type CoordinatorWatchesCancelResult,
+  type CoordinatorWatchState,
+  type CoordinatorWatchView,
 } from "@orrery/protocol";
 import type { CoordinatorJournal } from "@orrery/store";
 
@@ -129,6 +141,14 @@ export interface CoordinatorModel {
     params: CoordinatorMandatesRevokeParams,
     actor: MutationActor | undefined,
   ): Promise<CoordinatorMandatesRevokeResult>;
+  /**
+   * End one of the caller's thread's watches (#1895, 2.91): the owner's cancel from the thread view,
+   * never the agent's. Durable before it answers; idempotent.
+   */
+  watchesCancel(
+    params: CoordinatorWatchesCancelParams,
+    actor: MutationActor | undefined,
+  ): Promise<CoordinatorWatchesCancelResult>;
   /**
    * The change seam for one subscriber: only changes to threads `viewer` (read as each change
    * lands) owns. Another principal's thread is not heard of at all, not even that it moved.
@@ -264,10 +284,106 @@ export function mandateView(mandate: CoordinatorMandate, now: string): Coordinat
   };
 }
 
+/**
+ * Where `watch` stands at `now` (2.91), in the wire's one word: an active watch past its expiry is
+ * `expired` whether or not the sweep has recorded it, and one that ended on its own is `fired` only
+ * when it did fire.
+ */
+export function watchState(watch: CoordinatorWatch, now: string): CoordinatorWatchState {
+  if (watch.status === "active") return coordinatorDeadlinePassed(watch.expiresAt, now) ? "expired" : "armed";
+  switch (watch.endReason) {
+    case "expired":
+      return "expired";
+    case "authority":
+    case "unreadable":
+      return "withheld";
+    case "run-finished":
+    case "exhausted":
+      return watch.fires.length > 0 ? "fired" : "ended";
+    default:
+      // Turned off by the agent, cancelled by the owner, stopped, or ended by the thread's close.
+      return "cancelled";
+  }
+}
+
+/** Where one fire of `watch` stands: told, withheld, still waiting for a turn, or dropped with its watch. */
+function fireState(watch: CoordinatorWatch, fire: CoordinatorWatch["fires"][number]): CoordinatorFireState {
+  if (fire.withheld !== undefined) return "withheld";
+  if (fire.turnId !== undefined) return "told";
+  return coordinatorWatchWakes(watch) ? "waiting" : "dropped";
+}
+
+/**
+ * A watch as its owner reads it (2.91): the run, the conditions, where it stands and its latest
+ * fires as the daemon classified them. The credential it was set under, its cursor and the call
+ * that set it stay in the journal.
+ */
+export function watchView(watch: CoordinatorWatch, now: string): CoordinatorWatchView {
+  return {
+    id: watch.id,
+    runId: watch.runId,
+    until: [...watch.until],
+    setAt: watch.setAt,
+    expiresAt: watch.expiresAt,
+    state: watchState(watch, now),
+    ...(watch.endedAt !== undefined ? { endedAt: watch.endedAt } : {}),
+    ...(watch.endReason !== undefined ? { endReason: watch.endReason } : {}),
+    maxFires: watch.maxFires,
+    fireCount: watch.fires.length,
+    fires: watch.fires.slice(-COORDINATOR_WATCH_FIRES_SHOWN).map((fire) => ({
+      id: fire.id,
+      at: fire.at,
+      condition: fire.condition,
+      event: fire.event,
+      ...(fire.stepRunId !== undefined ? { stepRunId: fire.stepRunId } : {}),
+      ...(fire.detail !== undefined ? { detail: fire.detail } : {}),
+      state: fireState(watch, fire),
+      ...(fire.withheld !== undefined ? { withheld: fire.withheld } : {}),
+    })),
+  };
+}
+
+/** The watches a thread view carries: every armed one, then the latest ended, newest set first. */
+function watchViews(thread: CoordinatorThread, now: string): CoordinatorWatchView[] {
+  const views = Object.values(thread.watches ?? {}).map((w) => watchView(w, now));
+  const armed = views.filter((w) => w.state === "armed");
+  const rest = views.filter((w) => w.state !== "armed");
+  const newest = (a: CoordinatorWatchView, b: CoordinatorWatchView) =>
+    coordinatorInstant(b.setAt) - coordinatorInstant(a.setAt) || (a.id < b.id ? 1 : a.id > b.id ? -1 : 0);
+  return [...armed.sort(newest), ...rest.sort(newest)].slice(0, Math.max(armed.length, COORDINATOR_THREAD_WATCHES_MAX));
+}
+
+/** A notification as its owner reads it: the agent's words, inert, and the id-only link. */
+function notificationView(n: CoordinatorNotification): CoordinatorNotificationView {
+  return {
+    seq: n.seq,
+    at: n.at,
+    turnId: n.turnId,
+    title: n.title,
+    ...(n.body !== undefined ? { body: n.body } : {}),
+    ...(n.link !== undefined ? { link: { ...n.link } } : {}),
+  };
+}
+
+/** What a thread view carries of its watches and notifications (2.91): absent when it has none. */
+function watchesAndNotices(
+  thread: CoordinatorThread,
+  now: string,
+): Pick<CoordinatorThreadView, "watches" | "notifications"> {
+  const watches = watchViews(thread, now);
+  const notifications = (thread.notifications ?? []).slice(-COORDINATOR_THREAD_NOTIFICATIONS_MAX).map(notificationView);
+  return {
+    ...(watches.length ? { watches } : {}),
+    ...(notifications.length ? { notifications } : {}),
+  };
+}
+
 function summary(thread: CoordinatorThread, nextSeq: number, now: string): CoordinatorThreadSummaryView {
   const active = Object.values(thread.mandates ?? {})
     .map((m) => mandateView(m, now))
     .filter((m) => m.state === "active");
+  const watching = Object.values(thread.watches ?? {}).filter((w) => watchState(w, now) === "armed").length;
+  const last = thread.notifications?.at(-1);
   return {
     id: thread.id,
     owner: thread.owner,
@@ -281,6 +397,8 @@ function summary(thread: CoordinatorThread, nextSeq: number, now: string): Coord
     ...(thread.runningTurn !== undefined ? { runningTurn: thread.runningTurn } : {}),
     pendingActions: Object.values(thread.actions).filter((a) => a.status === "proposed").length,
     ...(active.length ? { mandates: active } : {}),
+    ...(watching > 0 ? { watching } : {}),
+    ...(last !== undefined ? { lastNotification: { seq: last.seq, at: last.at } } : {}),
     lastSeq: Math.max(0, nextSeq - 1),
   };
 }
@@ -414,6 +532,8 @@ function page(
     turns: [],
     toolCalls: [],
     actions: [],
+    // Whole on every page, never paged: bounded by their own limits (2.91).
+    ...watchesAndNotices(thread, now),
   };
   let bytes = 0;
   let taken = 0;
@@ -540,6 +660,43 @@ export async function revokeCoordinatorMandate(
   }
   const asOf = now();
   return { mandate: { ...mandateView(await read(), asOf), threadId: params.threadId }, revoked, asOf };
+}
+
+/**
+ * Cancel `watchId` in the caller's thread (2.91): a durable `watch.ended` (`cancelled`) by the owner
+ * when it is still armed, else the watch as it is (one already ended, or past its expiry, is not
+ * cancelled). `end` writes the record; whoever calls this holds the thread's action lock where there
+ * is one, so a cancel lands between a fire and the next.
+ */
+export async function cancelCoordinatorWatch(
+  journal: CoordinatorJournal,
+  who: MutationActor,
+  params: CoordinatorWatchesCancelParams,
+  now: () => string,
+  end: (thread: CoordinatorThread, watch: CoordinatorWatch) => Promise<boolean>,
+): Promise<CoordinatorWatchesCancelResult> {
+  const read = async () => {
+    let thread: CoordinatorThread | undefined;
+    try {
+      thread = (await journal.state(params.threadId)).thread;
+    } catch (error) {
+      if (error instanceof OrreryError && error.code === "COORDINATOR_INVALID") throw notFound(params.threadId);
+      throw error;
+    }
+    if (!thread || thread.id !== params.threadId || thread.owner !== who.principalId) throw notFound(params.threadId);
+    const watch = thread.watches?.[params.watchId];
+    if (!watch)
+      throw new OrreryError("COORDINATOR_INVALID", `no watch ${params.watchId} in this thread`, {
+        threadId: params.threadId,
+        watchId: params.watchId,
+        reason: COORDINATOR_THREAD_NOT_FOUND,
+      });
+    return { thread, watch };
+  };
+  const { thread, watch } = await read();
+  const cancelled = watchState(watch, now()) === "armed" ? await end(thread, watch) : false;
+  const asOf = now();
+  return { watch: watchView((await read()).watch, asOf), cancelled, asOf };
 }
 
 /** The `seq` of the last event that changed each action of `thread`. */
@@ -789,6 +946,18 @@ export function stubCoordinatorModel(options: StubCoordinatorOptions): Coordinat
       return revokeCoordinatorMandate(journal, who, params, now, (event) =>
         announce(who.principalId, params.threadId, event, "open"),
       );
+    },
+    async watchesCancel(params, actor) {
+      const who = required(actor);
+      return cancelCoordinatorWatch(journal, who, params, now, async (thread, watch) => {
+        const written = await journal.appendDurable(thread.id, {
+          type: "watch.ended",
+          origin: person(who),
+          payload: { watchId: watch.id, reason: "cancelled" },
+        });
+        if (written.fresh) announce(who.principalId, thread.id, written.event, "open");
+        return written.fresh;
+      });
     },
     async actionsDecide(params, actor) {
       await owned(params.threadId, required(actor));

@@ -651,3 +651,116 @@ describe("a fire's authority is carried to the prompt (#1895)", () => {
     expect((await base.journal.read(base.threadId!)).some((e) => e.type === "watch.withheld")).toBe(false);
   });
 });
+
+describe("watches and notifications on the thread view (2.91)", () => {
+  it("shows each watch by its run, conditions and state, and the coordinator's notifications", async () => {
+    const s = await setup();
+    await s.turn([
+      { call: "watch_run", arguments: WATCH },
+      {
+        call: "notify_user",
+        arguments: {
+          title: "Watching run-gate",
+          body: "I'll say when it ends.",
+          link: { kind: "run", id: "run-gate" },
+        },
+      },
+    ]);
+    const armed = await s.thread();
+    expect(armed.watching).toBe(1);
+    expect(armed.watches).toEqual([
+      expect.objectContaining({ runId: "run-gate", until: ["finished"], state: "armed", fireCount: 0, fires: [] }),
+    ]);
+    expect(armed.notifications).toEqual([
+      expect.objectContaining({
+        title: "Watching run-gate",
+        body: "I'll say when it ends.",
+        link: { kind: "run", id: "run-gate" },
+      }),
+    ]);
+    expect(armed.lastNotification).toEqual({ seq: armed.notifications![0]!.seq, at: armed.notifications![0]!.at });
+    // The credential a watch was set under, and its run-log cursor, stay in the journal.
+    const wire = JSON.stringify(armed);
+    expect(wire).not.toContain(s.owner.credential.id);
+    expect(wire).not.toContain("credentialId");
+    // The list says the same in brief, for a client that has not read the thread.
+    const listed = (await s.call("coordinator.threads.list", {})).result!.threads as Record<string, unknown>[];
+    expect(listed[0]).toMatchObject({ watching: 1, lastNotification: armed.lastNotification });
+    // Whole on every page, not paged: a read from the journal's end still carries them.
+    const tail = CoordinatorThreadResultSchema.parse(
+      (await s.call("coordinator.threads.get", { threadId: s.threadId, afterSeq: armed.lastSeq })).result,
+    ).thread;
+    expect(tail.messages).toEqual([]);
+    expect(tail.watches).toEqual(armed.watches);
+    expect(tail.notifications).toEqual(armed.notifications);
+
+    s.script([{ say: "It finished." }]);
+    await s.append({ type: "run.completed", runId: "run-gate", payload: { outcome: "success" } });
+    await s.woken(1);
+    const done = await s.thread();
+    expect(done.watching).toBeUndefined();
+    expect(done.watches).toEqual([
+      expect.objectContaining({
+        runId: "run-gate",
+        state: "fired",
+        endReason: "run-finished",
+        fireCount: 1,
+        fires: [
+          expect.objectContaining({ condition: "finished", event: "run.completed", detail: "success", state: "told" }),
+        ],
+      }),
+    ]);
+  });
+
+  it("lets the owner cancel a watch: durably theirs, idempotent, and the run no longer wakes the thread", async () => {
+    const s = await setup();
+    await s.turn([{ call: "watch_run", arguments: { runId: "run-gate", until: ["step-change"] } }]);
+    const [watch] = (await s.thread()).watches!;
+    const params = { threadId: s.threadId, watchId: watch!.id };
+
+    // Another person's call names nothing of this thread, and an unknown watch is not found.
+    const tyler = await s.credentials.issue({ principal: "tyler", preset: "owner" });
+    s.useToken(tyler.token);
+    expect(await s.call("coordinator.watches.cancel", params)).toMatchObject({
+      ok: false,
+      error: { code: "COORDINATOR_INVALID" },
+    });
+    s.useToken(s.owner.token);
+    expect(await s.call("coordinator.watches.cancel", { ...params, watchId: "wch_unknown" })).toMatchObject({
+      ok: false,
+      error: { code: "COORDINATOR_INVALID" },
+    });
+    expect((await s.journaled()).watches[watch!.id]!.status).toBe("active");
+
+    const first = await s.call("coordinator.watches.cancel", params);
+    expect(first.ok, JSON.stringify(first)).toBe(true);
+    expect(first.result).toMatchObject({ cancelled: true, watch: { runId: "run-gate", state: "cancelled" } });
+    expect((first.result!.watch as { endReason: string }).endReason).toBe("cancelled");
+    const events = await s.journal.read(s.threadId);
+    expect(events.filter((e) => e.type === "watch.ended")).toEqual([
+      expect.objectContaining({
+        origin: { kind: "person", principal: "laptop" },
+        payload: { watchId: watch!.id, reason: "cancelled" },
+      }),
+    ]);
+    // A second cancel answers it as it is.
+    expect((await s.call("coordinator.watches.cancel", params)).result).toMatchObject({
+      cancelled: false,
+      watch: { state: "cancelled" },
+    });
+
+    await s.stepStarts();
+    await new Promise((r) => setTimeout(r, 100));
+    expect(await s.watchTurns()).toEqual([]);
+    expect((await s.thread()).watching).toBeUndefined();
+  });
+
+  it("is a person's call, never one of the coordinator's tools", async () => {
+    const s = await setup();
+    const tools = (await s.call("coordinator.tools.list", { threadId: s.threadId })).result!.tools as {
+      name: string;
+    }[];
+    expect(tools.map((t) => t.name).filter((name) => /cancel.*watch|watch.*cancel/.test(name))).toEqual([]);
+    expect(OPERATOR_TOOLS.map((t) => t.name).filter((name) => /watch/.test(name))).toEqual([]);
+  });
+});

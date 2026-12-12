@@ -99,6 +99,8 @@ interface SmokeWindow {
   };
   liveInputProbe?: {
     notifications: NotificationMessage[];
+    /** When (renderer `performance.now()`) each push that can move Attention's list arrived. */
+    listMoves: number[];
     connections: SmokeConnection[];
     stop: () => void;
   };
@@ -261,7 +263,9 @@ test("the window comes up on the built renderer with a bridge in it", async () =
     "config",
     "connection",
     // #1883's coordinator panel (incubating): the focused daemon's threads, a person's message and
-    // a stop for the running turn. Offered only while the daemon lists the methods.
+    // a stop for the running turn. Offered only while the daemon lists the methods. #1895 (2.91)
+    // adds `coordinator.watchesCancel` inside it: the person's cancel of one of their thread's
+    // watches, taking only the thread and watch ids; no new top-level key.
     "coordinator",
     "daemonConnection",
     // #1368's "Restart daemon now": read, subscribe, dismiss, and a restart that carries only an
@@ -518,6 +522,13 @@ for (const surface of AUDITED) {
  * rather than in `pnpm test`.
  */
 const SHORT_WINDOW = { width: 1280, height: 340 } as const;
+
+/**
+ * Attention's reconcile (`RECONCILE_MS` in `renderer/src/attention/use-attention.ts`): one full
+ * `inputs.list` this long after a push that can move its list, with later pushes folded into one
+ * already pending. Not imported: that module is the renderer's, React and all.
+ */
+const ATTENTION_RECONCILE_MS = 750;
 
 /** What one scroll region measured, after being scrolled to its end. */
 interface ScrollProof {
@@ -807,11 +818,33 @@ test("a connected live permission expires without dispatching a stale answer", a
     const orrery = target.orrery!;
     const snapshot = orrery.connection.read();
     const notifications: NotificationMessage[] = [];
+    const listMoves: number[] = [];
     const connections = [snapshot];
-    const offNotifications = orrery.notifications.subscribe((message) => notifications.push(message));
+    // The pushes use-attention.ts reconciles on: an ask opened, answered or invalidated, a step
+    // waiting on a person, and a run that pauses or ends.
+    const movesList = (message: NotificationMessage): boolean => {
+      const params = (message.params ?? {}) as { waitingOn?: unknown; event?: unknown };
+      switch (message.method) {
+        case "input.opened":
+        case "input.answered":
+        case "input.invalidated":
+          return true;
+        case "step.changed":
+          return params.waitingOn === "human-input";
+        case "run.changed":
+          return ["run.paused", "run.completed", "run.failed", "run.cancelled"].includes(String(params.event));
+        default:
+          return false;
+      }
+    };
+    const offNotifications = orrery.notifications.subscribe((message) => {
+      notifications.push(message);
+      if (movesList(message)) listMoves.push(performance.now());
+    });
     const offConnection = orrery.connection.subscribe((next) => connections.push(next));
     target.liveInputProbe = {
       notifications,
+      listMoves,
       connections,
       stop: () => {
         offNotifications();
@@ -894,6 +927,23 @@ test("a connected live permission expires without dispatching a stale answer", a
       contentType: "image/png",
     });
 
+    // The ask's own opening scheduled a reconcile. Were it still pending at the cancel, its full
+    // read could land at any point after it and, rightly, drop the cancelled run's ask: the card
+    // would go mid-assertion (App smoke run 49020997059, line "await expect(answer).toBeDisabled()"
+    // after the gate check). Let it run and answer first, so the only read after the cancel is the
+    // one the cancel's own pushes schedule, a whole reconcile interval after them.
+    await expect
+      .poll(
+        () =>
+          page.evaluate(() => {
+            const moves = (window as unknown as SmokeWindow).liveInputProbe!.listMoves;
+            return moves.length === 0 ? 0 : performance.now() - Math.max(...moves);
+          }),
+        { timeout: 10_000 },
+      )
+      .toBeGreaterThan(ATTENTION_RECONCILE_MS * 2);
+    await expect(answer).toBeEnabled();
+
     // Cancel at the owning daemon while leaving the window and socket alone. Awaiting
     // the original runs.start also proves its interpreter has finished, not just that
     // the read model has briefly painted an expired state.
@@ -929,6 +979,15 @@ test("a connected live permission expires without dispatching a stale answer", a
       resume: true,
     });
     expect(stale).toMatchObject({ ok: false, error: { code: "RUN_STATE", details: { liveInputState: "expired" } } });
+    // Checked while the expired card is still drawn, before the cancel's own reconcile is due.
+    await expect(answer).toBeDisabled();
+    // A disabled-click/keyboard regression would expose its rejected dispatch here;
+    // the direct stale bridge call above deliberately does not invoke card handlers.
+    await expect(card.locator('.orrery-card__hint[role="status"]')).toHaveCount(0);
+    await test.info().attach("live-permission-expired.png", {
+      body: await page.screenshot(),
+      contentType: "image/png",
+    });
 
     const events = RunsEventsResultSchema.parse(
       await daemon.rpc("runs.events", { runId: input.runId, limit: 500 }),
@@ -949,14 +1008,10 @@ test("a connected live permission expires without dispatching a stale answer", a
     await expect(page.locator(".orrery-statusbar .orrery-conn--live")).toBeVisible();
     const gate = attention.getByRole("region", { name: `gate, ${FIXTURE.gate.question}`, exact: true });
     await expect(gate.getByRole("button", { name: "Answer", exact: true })).toBeEnabled();
-    await expect(answer).toBeDisabled();
-    // A disabled-click/keyboard regression would expose its rejected dispatch here;
-    // the direct stale bridge call above deliberately does not invoke card handlers.
-    await expect(card.locator('.orrery-card__hint[role="status"]')).toHaveCount(0);
-    await test.info().attach("live-permission-expired.png", {
-      body: await page.screenshot(),
-      contentType: "image/png",
-    });
+    // Then the cancel's reconcile reads the daemon's list, which no longer holds the cancelled
+    // run's ask: the expired card goes, unanswered, and the gate stays answerable.
+    await expect(card).toHaveCount(0);
+    await expect(gate.getByRole("button", { name: "Answer", exact: true })).toBeEnabled();
   } finally {
     if (live && !cancelled) await live.cancel();
     await setWindowSize(1200, 800);

@@ -216,6 +216,7 @@ export type MethodName =
   | "coordinator.threads.close"
   | "coordinator.send"
   | "coordinator.cancelTurn"
+  | "coordinator.watches.cancel"
   | "coordinator.actions.list"
   | "coordinator.actions.decide"
   | "coordinator.daemons.list"
@@ -324,6 +325,9 @@ export interface Handlers {
   "coordinator.cancelTurn": (
     params: import("@orrery/protocol").CoordinatorCancelTurnParams,
   ) => Answer<import("@orrery/protocol").CoordinatorCancelTurnResult>;
+  "coordinator.watches.cancel": (
+    params: import("@orrery/protocol").CoordinatorWatchesCancelParams,
+  ) => Answer<import("@orrery/protocol").CoordinatorWatchesCancelResult>;
   "coordinator.actions.list": (
     params: Partial<import("@orrery/protocol").CoordinatorActionsListParams>,
   ) => Answer<import("@orrery/protocol").CoordinatorActionsListResult>;
@@ -973,6 +977,8 @@ const defaults: Handlers = {
   "coordinator.threads.close": ({ threadId }) => err("COORDINATOR_INVALID", `no coordinator thread ${threadId}`),
   "coordinator.send": ({ threadId }) => err("COORDINATOR_INVALID", `no coordinator thread ${threadId}`),
   "coordinator.cancelTurn": ({ threadId }) => err("COORDINATOR_INVALID", `no coordinator thread ${threadId}`),
+  // A watch's cancel (#1895, 2.91): not in `HELLO.methods`, so no thread offers it.
+  "coordinator.watches.cancel": ({ threadId }) => err("COORDINATOR_INVALID", `no coordinator thread ${threadId}`),
   // The action gate (#1886): nothing proposed. Not in `HELLO.methods` either.
   "coordinator.actions.list": () => ok({ actions: [], total: 0, asOf: AS_OF }),
   "coordinator.actions.decide": ({ threadId }) => err("COORDINATOR_INVALID", `no coordinator thread ${threadId}`),
@@ -1192,6 +1198,10 @@ export function fakeBridge(options: FakeBridgeOptions = {}): FakeBridge {
       cancelTurn: (params) =>
         call("coordinator.cancelTurn", params) as Promise<
           BridgeResult<import("@orrery/protocol").CoordinatorCancelTurnResult>
+        >,
+      watchesCancel: (params) =>
+        call("coordinator.watches.cancel", params) as Promise<
+          BridgeResult<import("@orrery/protocol").CoordinatorWatchesCancelResult>
         >,
       // The main process's half (#1886): the real binding module, so a list carries the binding it
       // was read under and a decision on a moved target or grant never reaches a handler.

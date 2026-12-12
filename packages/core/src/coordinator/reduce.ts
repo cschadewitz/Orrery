@@ -48,7 +48,8 @@
  * still wake the thread, and at most `COORDINATOR_WAKEUPS_PER_HOUR` such turns start in an hour. In such a turn no person
  * approves an action (only a mandate does), and the daemon withdraws what no mandate covered
  * (`action.withdrawn`). `user.notified` is a `notify_user` call of the running turn, at most
- * `COORDINATOR_NOTIFICATIONS_PER_HOUR` an hour. Closing a thread ends its watches. `watch.withheld`
+ * `COORDINATOR_NOTIFICATIONS_PER_HOUR` an hour. Closing a thread ends its watches; its owner may end
+ * one (`cancelled`, 2.91), and no one else writes that reason. `watch.withheld`
  * keeps a fire out of every prompt: one no turn answered, or one the running watch turn answers,
  * before that turn sends it (dispatch); once withheld, no turn answers it.
  *
@@ -709,6 +710,8 @@ function apply(state: Draft, event: CoordinatorEvent): void {
       const watch = thread.watches[watchId] ?? refuse(`no watch ${watchId}`, { watchId });
       if (watch.status !== "active") refuse(`watch ${watchId} already ended`, { watchId });
       if (reason === "stopped") ownerOrDaemon();
+      // A person's cancel from the thread view (2.91): the owner's alone, never the agent's or the daemon's.
+      else if (reason === "cancelled") owner();
       else {
         by("daemon");
         if (reason === "expired" && now() < time(watch.expiresAt, "expiresAt"))
