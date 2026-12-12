@@ -26,7 +26,7 @@
  * configuration writer lock, re-checking the base file, then activates a generation exactly
  * as `templates.publish` does. A refused activation restores the previous file.
  */
-import { readdir, lstat, mkdir, readFile, realpath, unlink } from "node:fs/promises";
+import { readdir, lstat, mkdir, readFile, realpath, rmdir, unlink } from "node:fs/promises";
 import { isDeepStrictEqual } from "node:util";
 import { basename, dirname, isAbsolute, join, posix, relative, resolve, sep } from "node:path";
 import {
@@ -86,6 +86,7 @@ import {
   type WorkflowDraftCreateParams,
   type WorkflowDraftListNewResult,
   type WorkflowDraftReview,
+  type WorkflowDraftWrites,
   type WorkflowDraftView,
   type WorkflowDeleteParams,
   type WorkflowDeleteResult,
@@ -143,6 +144,13 @@ export interface DraftInstance {
   workflowId: string;
   owner: string;
   createdAt: string;
+  /**
+   * For a publish alone (#1892): the token of the review publish made inside the lock, from the
+   * draft, the workflow file and the templates as they are then: what a covered publish binds to.
+   */
+  reviewToken?: string;
+  /** For a publish alone (#1892): every other file it is about to write, exactly as it writes it. */
+  writes?: WorkflowDraftWrites;
 }
 
 /** Who is asking, and the two authority checks the guard hands every configuration method. */
@@ -156,9 +164,23 @@ export interface DraftCaller {
    * for a call that writes nothing, with the very record its answer is made from), with the
    * caller's draft as it is then, or undefined when there is none. It throws to refuse, and then
    * nothing is written. Create and open never make a draft under it: with no draft there is
-   * nothing it covers.
+   * nothing it covers. A coordinator's approved publish (#1892) carries one too, asked before the
+   * first filesystem change (a folder included) with the review publish made in the lock
+   * (`reviewToken`) and the files it is about to write (`writes`).
    */
   instance?: (draft: DraftInstance | undefined) => void;
+}
+
+/** Whether anything is at `path`; a missing parent is nothing there. Only reads. */
+async function present(path: string): Promise<boolean> {
+  return lstat(path).then(
+    () => true,
+    (error: unknown) => {
+      const code = (error as { code?: string }).code;
+      if (code === "ENOENT" || code === "ENOTDIR") return false;
+      throw error;
+    },
+  );
 }
 
 function instanceOf(record: DraftRecord): DraftInstance {
@@ -389,7 +411,8 @@ export class WorkflowDraftService {
     await caller.write();
     const source = await this.editable(params.workflowId);
     const record = await this.ownDraft(source, params, caller);
-    const review = this.prepareReview(record, source, await this.templatePlan(record, source));
+    const plan = await this.templatePlan(record, source);
+    const review = this.prepareReview(record, source, plan, (await this.publishWrites(record, source)).writes);
     await caller.write();
     // Writes nothing: bound to the very record the review was made from.
     caller.instance?.(instanceOf(record));
@@ -403,129 +426,147 @@ export class WorkflowDraftService {
     return this.options.exclusive(async () => {
       await caller.write();
       const source = await this.editable(params.workflowId);
-      return this.locked(source, params.workflowId, async () => {
-        const record = await this.ownDraft(source, params, caller);
-        const review = this.prepareReview(record, source, await this.templatePlan(record, source));
-        if (review.reviewToken !== params.reviewToken)
-          refuse(
-            "The draft, the workflow or the templates it brings changed after review. Review the new diff before publishing.",
+      // Everything up to the effect boundary below only reads: a publish refused there, or before
+      // it, leaves the configuration directory as it found it, folders included (#1892). The draft
+      // lock alone is taken, inside the drafts folder the draft lives in, and never makes that folder.
+      return this.locked(
+        source,
+        params.workflowId,
+        async () => {
+          const record = await this.ownDraft(source, params, caller);
+          const plan = await this.templatePlan(record, source);
+          const planned = await this.publishWrites(record, source);
+          const review = this.prepareReview(record, source, plan, planned.writes);
+          if (review.reviewToken !== params.reviewToken)
+            refuse(
+              "The draft, the workflow or the templates it brings changed after review. Review the new diff before publishing.",
+            );
+          const errors = this.issues(review.text, params.workflowId, pendingTemplates(record)).filter(
+            (issue) => issue.severity === "error",
           );
-        const errors = this.issues(review.text, params.workflowId, pendingTemplates(record)).filter(
-          (issue) => issue.severity === "error",
-        );
-        if (errors.length) invalid(`Fix ${plural(errors.length, "validation error")} before publishing.`);
-        const config = await this.options.readConfig();
-        if (!config.generation) throw new OrreryError("NOT_SUPPORTED", "Publishing needs configuration generations.");
-        const created = source.created;
-        if (created && !created.covered) invalid(uncovered(created.path, created.pattern));
-        if (created && uncoveredTemplate(created)) invalid(uncoveredTemplate(created)!);
-        /* A starter's templates still to write (#1377): every one not kept, and not since
-           appeared - a template already in the workspace is never overwritten. */
-        const toWrite = (record.templates ?? []).filter(
-          (template) =>
-            template.text !== undefined && created?.templates?.find((t) => t.id === template.id)?.kept === false,
-        );
-        const templatePaths = toWrite.map((template) => resolve(this.options.baseDir, ...template.path.split("/")));
-        // Every path publish writes, the workflow file, its `.layout` sidecar and a starter's
-        // templates, may not exist yet: each is verified to be inside the configuration
-        // directory, reached without a symlink, before anything is created, so a refusal changes nothing.
-        const layoutPath = this.layoutPath(source.path, params.workflowId);
-        await this.contained(source.path, "The workflow");
-        await this.contained(layoutPath, "The workflow's layout file");
-        for (const path of templatePaths) await this.contained(path, "A starter's template");
-        if (created) await mkdir(dirname(source.path), { recursive: true });
-        await this.writable(source.path);
-        await caller.write();
+          if (errors.length) invalid(`Fix ${plural(errors.length, "validation error")} before publishing.`);
+          const config = await this.options.readConfig();
+          if (!config.generation) throw new OrreryError("NOT_SUPPORTED", "Publishing needs configuration generations.");
+          const created = source.created;
+          if (created && !created.covered) invalid(uncovered(created.path, created.pattern));
+          if (created && uncoveredTemplate(created)) invalid(uncoveredTemplate(created)!);
+          // Every path publish writes was verified inside the configuration directory, reached
+          // without a symlink, by `publishWrites`, which only reads. A new workflow's folder may not
+          // exist yet: it is made after the effect boundary, and verified again once it is.
+          const { toWrite, templatePaths, layoutPath, previousLayout, layoutText } = planned;
+          if (!created || (await present(dirname(source.path)))) await this.writable(source.path);
+          await caller.write();
 
-        const previousLayout = await readBounded(layoutPath).catch(missingAsUndefined);
-        const layoutText = layoutFileText(params.workflowId, record.layout);
-        /* What this attempt has written, so a failure at any later step undoes exactly that,
+          // The effect boundary (#1892): nothing is awaited between this check and the first change
+          // to the filesystem, a folder included. A coordinator's publish is refused here unless this
+          // is still the draft and the review the person approved, it would write exactly the files
+          // they were shown, and they may still make it; then nothing is written, and nothing made.
+          caller.instance?.({ ...instanceOf(record), reviewToken: review.reviewToken, writes: planned.writes });
+          /* What this attempt has written, so a failure at any later step undoes exactly that,
            and only while the bytes on disk are still the ones it wrote: a file somebody else
            has replaced since is theirs. The draft is kept until activation succeeds, so a
            failed publish can be retried from it. */
-        let wroteFile = false;
-        let wroteLayout = false;
-        const wroteTemplates: { path: string; text: string }[] = [];
-        const owned = async (path: string, text: string) =>
-          (await readBounded(path).catch(missingAsUndefined)) === text;
-        /* Undo one write. A step that cannot be undone is not swallowed: the refusal says which
+          let wroteFile = false;
+          let wroteLayout = false;
+          const wroteTemplates: { path: string; text: string }[] = [];
+          /* The folders this attempt made, removed again on failure while they are still empty. */
+          const madeDirs: string[] = [];
+          const makeDir = async (dir: string) => {
+            const first = await mkdir(dir, { recursive: true });
+            if (first === undefined) return;
+            for (let at = resolve(dir); ; at = dirname(at)) {
+              madeDirs.push(at);
+              if (at === resolve(first) || dirname(at) === at) break;
+            }
+          };
+          const owned = async (path: string, text: string) =>
+            (await readBounded(path).catch(missingAsUndefined)) === text;
+          /* Undo one write. A step that cannot be undone is not swallowed: the refusal says which
            file is left behind, so nobody mistakes a half-published workflow for a clean one. */
-        const left: string[] = [];
-        const undo = async (path: string, text: string, previous: string | undefined) => {
+          const left: string[] = [];
+          const undo = async (path: string, text: string, previous: string | undefined) => {
+            try {
+              if (!(await owned(path, text))) return;
+              if (previous === undefined) await unlink(path);
+              else await atomicSource(path, previous, false);
+            } catch (error) {
+              left.push(`${this.shown(path)} (${error instanceof Error ? error.message : String(error)})`);
+            }
+          };
+          const restore = async (cause: unknown): Promise<never> => {
+            for (const template of wroteTemplates) await undo(template.path, template.text, undefined);
+            if (wroteFile) await undo(source.path, review.text, created ? undefined : source.text);
+            if (wroteLayout) await undo(layoutPath, layoutText, previousLayout);
+            // Deepest first; a folder somebody else has put a file in since is theirs, and stays.
+            for (const dir of [...madeDirs].sort((a, b) => b.length - a.length)) await rmdir(dir).catch(() => {});
+            if (left.length)
+              throw new OrreryError(
+                "CONFIG_INVALID",
+                `Publishing failed (${cause instanceof Error ? cause.message : String(cause)}) and could not undo its own writes: ${left.join("; ")}. Put ${left.length === 1 ? "that file" : "those files"} right by hand before publishing again.`,
+              );
+            throw cause;
+          };
+          let apply: ConfigApplyResult;
           try {
-            if (!(await owned(path, text))) return;
-            if (previous === undefined) await unlink(path);
-            else await atomicSource(path, previous, false);
-          } catch (error) {
-            left.push(`${this.shown(path)} (${error instanceof Error ? error.message : String(error)})`);
-          }
-        };
-        const restore = async (cause: unknown): Promise<never> => {
-          for (const template of wroteTemplates) await undo(template.path, template.text, undefined);
-          if (wroteFile) await undo(source.path, review.text, created ? undefined : source.text);
-          if (wroteLayout) await undo(layoutPath, layoutText, previousLayout);
-          if (left.length)
-            throw new OrreryError(
-              "CONFIG_INVALID",
-              `Publishing failed (${cause instanceof Error ? cause.message : String(cause)}) and could not undo its own writes: ${left.join("; ")}. Put ${left.length === 1 ? "that file" : "those files"} right by hand before publishing again.`,
-            );
-          throw cause;
-        };
-        let apply: ConfigApplyResult;
-        try {
-          // A new workflow is an exclusive create: a file that appeared at its path is never replaced.
-          await atomicSource(source.path, review.text, created !== undefined).catch((error: unknown) => {
-            if (created && (error as { code?: string }).code === "EEXIST") invalid(fileExists(created.path));
-            throw error;
-          });
-          wroteFile = true;
-          for (const [index, template] of toWrite.entries()) {
-            const path = templatePaths[index]!;
-            await mkdir(dirname(path), { recursive: true });
-            await this.writable(path);
-            // Exclusive: one that appeared since review is somebody's. It is never overwritten,
-            // and publish stops for a new review rather than keep it on a plan nobody saw.
-            await atomicSource(path, template.text!, true).catch((error: unknown) => {
-              if ((error as { code?: string }).code === "EEXIST")
-                refuse(
-                  `The template '${template.id}' appeared at ${template.path} after review. Review the workflow again.`,
-                );
+            if (created) {
+              await makeDir(dirname(source.path));
+              await this.writable(source.path);
+            }
+            // A new workflow is an exclusive create: a file that appeared at its path is never replaced.
+            await atomicSource(source.path, review.text, created !== undefined).catch((error: unknown) => {
+              if (created && (error as { code?: string }).code === "EEXIST") invalid(fileExists(created.path));
               throw error;
             });
-            wroteTemplates.push({ path, text: template.text! });
+            wroteFile = true;
+            for (const [index, template] of toWrite.entries()) {
+              const path = templatePaths[index]!;
+              await makeDir(dirname(path));
+              await this.writable(path);
+              // Exclusive: one that appeared since review is somebody's. It is never overwritten,
+              // and publish stops for a new review rather than keep it on a plan nobody saw.
+              await atomicSource(path, template.text, true).catch((error: unknown) => {
+                if ((error as { code?: string }).code === "EEXIST")
+                  refuse(
+                    `The template '${template.id}' appeared at ${template.path} after review. Review the workflow again.`,
+                  );
+                throw error;
+              });
+              wroteTemplates.push({ path, text: template.text });
+            }
+            await makeDir(dirname(layoutPath));
+            await atomicSource(layoutPath, layoutText, previousLayout === undefined);
+            wroteLayout = true;
+            apply = await this.options.applyLocked(
+              {
+                expectedRevision: config.config.revision,
+                expectedGeneration: config.generation.activeGeneration,
+                validateOnly: false,
+              },
+              async () => {
+                await caller.write();
+                const now = await readBounded(source.path);
+                if (sha256(now) !== sha256(review.text)) refuse("The workflow file changed during publication.");
+              },
+            );
+          } catch (error) {
+            return restore(error);
           }
-          await mkdir(dirname(layoutPath), { recursive: true });
-          await atomicSource(layoutPath, layoutText, previousLayout === undefined);
-          wroteLayout = true;
-          apply = await this.options.applyLocked(
-            {
-              expectedRevision: config.config.revision,
-              expectedGeneration: config.generation.activeGeneration,
-              validateOnly: false,
-            },
-            async () => {
-              await caller.write();
-              const now = await readBounded(source.path);
-              if (sha256(now) !== sha256(review.text)) refuse("The workflow file changed during publication.");
-            },
-          );
-        } catch (error) {
-          return restore(error);
-        }
-        if (apply.outcome === "invalid") {
-          const first = apply.validation.errors[0];
-          return restore(
-            new OrreryError(
-              "CONFIG_INVALID",
-              first
-                ? `Activation refused the published workflow: ${first.path}: ${first.message}`
-                : "Activation refused the published workflow.",
-            ),
-          );
-        }
-        await unlink(this.draftPath(source, params.workflowId, record.owner)).catch(() => {});
-        return { workflowId: params.workflowId, version: review.nextVersion, apply };
-      });
+          if (apply.outcome === "invalid") {
+            const first = apply.validation.errors[0];
+            return restore(
+              new OrreryError(
+                "CONFIG_INVALID",
+                first
+                  ? `Activation refused the published workflow: ${first.path}: ${first.message}`
+                  : "Activation refused the published workflow.",
+              ),
+            );
+          }
+          await unlink(this.draftPath(source, params.workflowId, record.owner)).catch(() => {});
+          return { workflowId: params.workflowId, version: review.nextVersion, apply };
+        },
+        { make: false },
+      );
     });
   }
 
@@ -1145,7 +1186,45 @@ export class WorkflowDraftService {
     );
   }
 
-  private prepareReview(record: DraftRecord, source: WorkflowSource, plan: string[][] = []): WorkflowDraftReview {
+  /**
+   * Every file publish writes besides the workflow's text (#1892), as it would write it now: a
+   * starter's templates still to write (every one not kept, and not since appeared - a template
+   * already in the workspace is never overwritten) and the layout sidecar, with the bytes there now.
+   * Only reads: each path, the workflow file's included, is verified inside the configuration
+   * directory, reached without a symlink, though it may not exist yet. Review shows it and binds it
+   * into the token; publish writes exactly it.
+   */
+  private async publishWrites(record: DraftRecord, source: WorkflowSource) {
+    const created = source.created;
+    const toWrite = (record.templates ?? []).filter(
+      (template): template is { id: string; path: string; text: string } =>
+        template.text !== undefined && created?.templates?.find((t) => t.id === template.id)?.kept === false,
+    );
+    const templatePaths = toWrite.map((template) => resolve(this.options.baseDir, ...template.path.split("/")));
+    const layoutPath = this.layoutPath(source.path, record.workflowId);
+    await this.contained(source.path, "The workflow");
+    await this.contained(layoutPath, "The workflow's layout file");
+    for (const path of templatePaths) await this.contained(path, "A starter's template");
+    const previousLayout = await readBounded(layoutPath).catch(missingAsUndefined);
+    const layoutText = layoutFileText(record.workflowId, record.layout);
+    const writes: WorkflowDraftWrites = {
+      path: this.shown(source.path),
+      templates: toWrite.map((template, index) => ({
+        id: template.id,
+        path: this.shown(templatePaths[index]!),
+        text: template.text,
+      })),
+      layout: { path: this.shown(layoutPath), before: previousLayout ?? null, after: layoutText },
+    };
+    return { writes, toWrite, templatePaths, layoutPath, previousLayout, layoutText };
+  }
+
+  private prepareReview(
+    record: DraftRecord,
+    source: WorkflowSource,
+    plan: string[][],
+    writes: WorkflowDraftWrites,
+  ): WorkflowDraftReview {
     if (source.revision !== record.base.revision)
       refuse(
         source.created
@@ -1170,8 +1249,17 @@ export class WorkflowDraftService {
           record.base.revision,
           sha256(text),
           ...(plan.length ? [plan] : []),
+          // Where each file goes, and the layout sidecar's bytes now and as publish writes them (#1892).
+          [
+            writes.path,
+            writes.templates.map((t) => [t.id, t.path, sha256(t.text)]),
+            writes.layout.path,
+            writes.layout.before === null ? null : sha256(writes.layout.before),
+            sha256(writes.layout.after),
+          ],
         ]),
       ),
+      writes,
     };
   }
 
@@ -1467,9 +1555,17 @@ export class WorkflowDraftService {
   }
 
   /** One lock per workflow: the draft's revision check and its write happen inside it. */
-  private async locked<T>(source: WorkflowSource, workflowId: string, command: () => Promise<T>): Promise<T> {
+  private async locked<T>(
+    source: WorkflowSource,
+    workflowId: string,
+    command: () => Promise<T>,
+    options: { make?: boolean } = {},
+  ): Promise<T> {
     const dir = await this.verifiedDrafts(source);
-    await mkdir(dir, { recursive: true });
+    // A command that needs a draft never makes the folder one would live in (#1892): none there, no draft.
+    if (options.make === false) {
+      if (!(await present(dir))) refuse("This draft no longer exists. Open the workflow again.");
+    } else await mkdir(dir, { recursive: true });
     return withFileLock(join(dir, `${workflowId}.lock`), command);
   }
 

@@ -4,14 +4,16 @@ This page is for contributors building the feature and for reviewers. It describ
 will pick up a pull request review on an enrolled GitHub repository and address it without a
 person starting, approving or publishing the run.
 
-**Status: incubating, not a certified guard, and not wired end to end in `orrery serve`.**
-Everything is behind the incubating flag `feedback-triggers` (tracking issue #1852) and is off
-unless the process runs with `ORRERY_INCUBATING=feedback-triggers`. With the flag on,
-`orrery serve` polls enrolled repositories into the intake journal (the poller row below) and
-does nothing else with them: the batcher, dispatcher, recovery sweep and publisher are built and
-tested, and the acceptance tests compose them (see "Acceptance evidence"), but `serve` does not
-start them yet. Even composed, no batch is ever published: every push is held (see "Limits"). The
-design may change before the flag is promoted.
+**Status: incubating, and not a certified guard.** Everything is behind the incubating flag
+`feedback-triggers` (tracking issue #1852) and is off unless the process runs with
+`ORRERY_INCUBATING=feedback-triggers`. With the flag on, `orrery serve` (not `--read-only`, with
+an auth directory) runs the intake poller and, beside it, the batcher, dispatcher, recovery sweep
+and publishing sweep (the "Daemon" row below). They hold no lease and do nothing while no
+repository is enrolled. A batch is published only on input-bound verify evidence, which only a
+composition that gives verify a host able to bind its inputs produces (Linux with the system's
+bubblewrap). `serve` does not give verify that host yet, so under `serve` every push is held; the
+acceptance tests compose one (see "Limits" and "Acceptance evidence"). The design may change
+before the flag is promoted.
 
 This page replaces the architecture note on the `codex/triggered-workflows-proposal` branch
 (`docs/preparation/triggered-workflows/architecture.md`). That note stays on its branch as history.
@@ -30,7 +32,7 @@ open, is not a draft, and has its head branch in the same repository. The review
 3. lets the agent edit files only, then runs the fixed verify commands as `command` steps;
 4. commits as trusted daemon code if verification passed, pushes to the pull request's own
    branch with an exact expected-head lease, and posts one summary comment that mentions the
-   reviewer. In v1 the push is always held (see "Limits").
+   reviewer. The push is held unless verify ran on bound inputs (see "Limits").
 
 A person is needed only to enroll a repository, to rotate a token, and when Orrery holds a
 batch by rule.
@@ -59,21 +61,33 @@ may change with the slice that implements each:
 V1 dispatches only on reviews and their inline comments. Approvals, pending reviews,
 conversation comments, pushes and check results do not trigger a run.
 
-**V1 publication is held.** Verify runs in a fresh checkout of the agent's snapshot, but that
-checkout is writable while the commands run, ignored files they read (prepare's outputs among
-them) are not bound, and a tree that is the same before and after a command does not show what
-the command read. So every verify receipt and every candidate is recorded as
-`assurance: "provisional"` (candidate artifact `v: 2`), and is not publication authority.
-Publication reads such a candidate, and an unmarked earlier one (`v: 1`) the same way, and holds
-the push with `verify-provisional`: the effect is `held`, the lane holds with an Attention item,
-nothing is pushed, and the summary comment says why and makes no claim about verification. No
-batch is published until verify inputs are independently bound (read-only snapshot inputs and
-isolated scratch outputs). A push already open in the outbox (pending or uncertain after a crash)
-is never sent again on provisional evidence either: the sweep reads the remote and records a push
-that did land, but one that never did stays open, blocked with `verify-provisional`. The same holds
-when the run's report or its candidate is missing (`no-candidate`): the open push is read first, and
-the lane and its summary comment wait until it is settled. That is follow-up work under #453 (the isolated address-feedback
-workspace), not part of v1.
+**Publication needs bound verify inputs.** When the daemon gives the address-feedback source a
+host that can bind them (`systemFeedbackVerifyIsolation`: Linux, the system's bubblewrap, a
+toolchain it names, and a probe that passes), verify does not use a checkout. It writes the
+agent's snapshot tree by object id into a fresh directory, proves the directory against the tree
+file by file, runs prepare there in a namespace of its own (writable, no network), proves the
+tracked files again and digests the whole directory, then runs each verify command there
+read-only with scratch of its own (see "Verify inputs" below). A receipt says
+`assurance: "input-bound"`, with the inputs it ran on, only when Orrery's own runner ran it and
+the directory's digest did not change; the candidate says so only when every receipt does, on
+the same inputs. The publication evidence reader takes that mark only from the run's own verify
+and candidate steps, and the gate also requires one inputs digest across every receipt.
+
+Anywhere else (no bubblewrap, not Linux, a toolchain or probe refused, or a snapshot with a
+submodule) verify runs as before in a fresh, writable checkout of the snapshot, and every receipt
+and the candidate are recorded as `assurance: "provisional"` (candidate artifact `v: 2`): ignored
+files the commands read (prepare's outputs among them) are not bound, and a tree that is the same
+before and after a command does not show what the command read. Provisional evidence is not
+publication authority. Publication reads such a candidate, and an unmarked earlier one (`v: 1`)
+the same way, and holds the push with `verify-provisional`: the effect is `held`, the lane holds
+with an Attention item, nothing is pushed, and the summary comment says why and makes no claim
+about verification. A push already open in the outbox (pending or uncertain after a crash) is
+never sent again on provisional evidence either: the sweep reads the remote and records a push
+that did land, but one that never did stays open, blocked with `verify-provisional`. The same
+holds when the run's report or its candidate is missing (`no-candidate`): the open push is read
+first, and the lane and its summary comment wait until it is settled. `orrery serve` runs these
+stages but does not give verify a host that binds its inputs yet, so under `serve` every
+candidate is provisional and every push is held.
 
 ## What it is not
 
@@ -83,10 +97,13 @@ workspace), not part of v1.
   [agent-support.md](agent-support.md) certifies no agent at tier C. The hard boundary for what
   lands on a branch is the publisher's rules below, not the agent's sandbox.
 - **Verify commands run code the agent just edited.** `pnpm test` and the like execute the
-  workspace's scripts and tests after the agent changed them, on the host, before any publisher
-  gate. Fixed argv does not make what they run trusted. Isolating them from the daemon's
-  environment and credentials is owned by #449 and #453 and is not provided yet; until it is,
-  treat the verify step as running untrusted code with the daemon's rights.
+  workspace's scripts and tests after the agent changed them, before any publisher gate. Fixed
+  argv does not make what they run trusted. On a host that binds verify inputs they run in a
+  bubblewrap namespace with no network, no capabilities, a cleared environment and of the host
+  only the toolchain named under "Verify inputs"; that toolchain is named, not digested, and a
+  command's output is returned, so it is not a secret boundary for what an administrator put
+  there. Anywhere else they run on the host with the daemon's rights, and full isolation from the
+  daemon's environment and credentials stays with #449 and #453.
 - **It never merges** and never approves, dismisses, resolves, closes or edits a pull request.
   It never force-pushes, deletes a ref or pushes a tag. It pushes only to the enrolled pull
   request's own head branch, and never to the default branch or a protected branch pattern
@@ -99,18 +116,20 @@ workspace), not part of v1.
 | Part | Rule |
 | --- | --- |
 | Identity | Decisions use provider numeric ids: the repository, the reviewers, the token's own account, and each review and comment. They also use git object ids. Logins and names are for display, never used to grant or select anything. The one comparison only fails closed: if the repository's name stops matching the workspace's fetch remote, the binding suspends. A fork's pull request is excluded because its head repository id differs. |
-| Enrollment | One binding per repository per workspace. Enrollment resolves ids, checks both tokens, verifies the execution profile, records its digest, and issues a restricted trigger principal. It takes a baseline before it enables the binding. |
+| Enrollment | One binding per repository per workspace. Enrollment resolves ids, checks both tokens, verifies the execution profile, records its digest, and issues a restricted trigger principal. The principal's credential carries the token grant (`feedbackSecrets`) for exactly the binding's two secrets, each as the catalog pins it then; a secret that is not pinned for its role refuses enrollment before anything is stored, and a credential whose grant names any other use is not the trigger's (`principal-revoked`). It takes a baseline before it enables the binding. A credential issued before the grant existed, or a grant for a secret re-pinned since, reads no token. `orrery triggers enroll --update` does not fix that: it re-verifies the profile and keeps the credential it has. Only a new enrollment issues a credential: `orrery triggers disable`, then `orrery triggers unenroll` (which revokes the old credential), then `orrery triggers enroll github …` (a new grant and a new baseline; nothing from before it is dispatched). |
 | Baseline | Reviews that exist at enrollment are recorded as `baseline` and never dispatched. There is no backfill. A binding with a partial baseline stays `enrolling`; if enrollment stops (a token revoked, the baseline cannot complete), it is `suspended` with the reason and no baseline, and a person can disable it before its baseline completes. Only an `enabled` binding needs a complete baseline. `baselineRepository` in `@orrery/integrations/github` takes it: every review and inline comment on the open pull requests, from any account, as ids and digests without text. It then writes a baseline record with those pull requests and the highest pull request number of any state. An edit of a baselined item stays `baseline`. A pull request at or below that number that was not in the baseline (closed at enrollment) has what it holds baselined the first time a scan reads it in full. Feedback that arrives during the baseline scan is either in it or new afterwards. |
 | Profile digest | The digest covers the workflow, agent, driver, sandbox, permission rules, workspace settings and the prepare and verify vectors. It is checked again at sealing and before admission. If it changed, the binding suspends with `profile-changed` until `orrery triggers enroll --update` accepts the new digest. |
 | GitHub client | `@orrery/integrations/github`: a transport and a read-only client that only sends `GET`. It reads repositories, pull requests, reviews and comments by numeric id (`/repositories/{id}/…`); names are resolved to ids once, at enrollment. It reads the token at each request and never sends it off the configured endpoint, including through a paging link or a redirect. It does not retry. A failure has a kind and, for a rate limit, the provider's `retryAt`. Lists stop at a bound and report `complete: false` past it. An answer that does not match the API fails the call. |
 | Tokens | The read and publish tokens are `secrets:` entries with `provider: env` on a local host, pinned to a `destination` with `purpose: feedback-source` or `feedback-publisher` ([secret-use-authority.md](secret-use-authority.md)). They are read for one principal only, and only when one of its current credentials has a `feedbackSecrets` entry for exactly that use. Each read checks the grant and the catalog again. That read is an eligibility check; the destination is enforced where the value is handed to the network: `GitHubTransport` reads the token per request (paging links and redirects included) only for a URL on its endpoint and, when scoped, inside one repository, and `feedbackSecretToken` checks that endpoint against the pin. A pin is a canonical endpoint URL (`https://api.github.com`). Agents never receive them, and a judge refuses them. Incubating; not a certified guard. |
 | Intake journal | The ninth store seam, `IntakeJournal` on `DurableInbox` ([store contracts](contracts/store-contracts-v1.md#9-intake-journal-intakejournal-incubating-flag-feedback-triggers)). The payload is synced first, then the record, then the checkpoint. A record is unique on `(repositoryId, bindingId, kind, nativeId, contentDigest)`, so each binding of a repository keeps its own observations and baseline. Reviewer text lives only in protected storage. Reader paths never write. |
 | Reconciler | `reconcileRepository` in `@orrery/integrations/github` scans one repository once. It refuses a binding without a baseline. It reads the repository by id and stops with `repository-mismatch` if the name changed. It skips fork pull requests, and drops items from accounts that are not enrolled reviewers without journaling them. It routes each observation **before** journaling it, through an injected router (the engine's, which must fail closed): only what the router accepts is journaled `accepted`, with its payload; the rest is `suppressed` with the router's reason, or dropped. So a consumer of `accepted` rows never sees one whose routing is not already in the same record; the verdict is recorded once per observation. An edit is a new observation, a dismissal (of a review, or of an inline comment's review) is `suppressed` with `review-dismissed`, an inline comment whose review was not read as submitted is skipped until it is, and text over 64 KiB is `suppressed` with `batch-too-large`. An item is tombstoned as `event-deleted` only when it is missing from a list that was read in full. A list over its bound or a failed request implies nothing, and the scan then writes no checkpoint. A checkpoint follows the generation read before the scan began, so a scan that another one overtook is refused instead of writing over a newer checkpoint. |
-| Poller | `FeedbackIntakePoller` in `@orrery/integrations/github`, started by `orrery serve` only with the flag on, when it may write its store and has an auth directory. It holds the `feedback-intake` lease, so a second daemon on the store stands by. Each holding of the lease is a tenure: a scan captures it, and takes a repository's journal fence, writes a journal record, or enables or suspends a binding only inside the lease store's exclusion for that tenure (`withOwnership`), held from the proof that the tenure is still current until the write is durable, so no takeover comes between the two. The lock order is the lease store's, then the journal's; the journal's guard checks only the process's own view of the tenure. A worker whose tenure ended while it waited (a token lookup, a request) takes no fence and commits nothing, and its requests in flight are aborted. Every 60 seconds with jitter it scans at most 10 due enabled or enrolling bindings, round-robin. An enrolling binding gets its baseline and is then enabled. The source token is checked per request, for the binding's trigger principal, with the transport's endpoint as the destination and the transport scoped to the binding's repository. Before anything is journaled `accepted`, the engine's router decides on the binding as the store has it now; a binding gone or at another revision suppresses. Orrery's own comments are not yet known to the router here (the effect outbox is not wired), which is safe only while conversation comments are not read. A rate limit waits for the provider's retry time; other failures back off exponentially up to 30 minutes. A renamed repository, or an enabled binding whose journal has no baseline, suspends the binding. Each binding's health (state, reason, last scan, last complete scan, next scan, failures, counts, saturation) is kept in memory; nothing reads it over the protocol yet. |
+| Poller | `FeedbackIntakePoller` in `@orrery/integrations/github`, started by `orrery serve` only with the flag on, when it may write its store and has an auth directory. It holds the `feedback-intake` lease, so a second daemon on the store stands by. Each holding of the lease is a tenure: a scan captures it, and takes a repository's journal fence, writes a journal record, or enables or suspends a binding only inside the lease store's exclusion for that tenure (`withOwnership`), held from the proof that the tenure is still current until the write is durable, so no takeover comes between the two. The lock order is the lease store's, then the journal's; the journal's guard checks only the process's own view of the tenure. A worker whose tenure ended while it waited (a token lookup, a request) takes no fence and commits nothing, and its requests in flight are aborted. Every 60 seconds with jitter it scans at most 10 due enabled or enrolling bindings, round-robin. An enrolling binding gets its baseline and is then enabled. The source token is checked per request, for the binding's trigger principal, with the transport's endpoint as the destination and the transport scoped to the binding's repository. Before anything is journaled `accepted`, the engine's router decides on the binding as the store has it now; a binding gone or at another revision suppresses. Orrery's own comments are not yet known to the router here (the effect outbox is not wired), which is safe only while conversation comments are not read. A rate limit waits for the provider's retry time; other failures back off exponentially up to 30 minutes. A renamed repository, or an enabled binding whose journal has no baseline, suspends the binding. Each binding's health (state, reason, last scan, last complete scan, next scan, failures, counts, saturation) is kept in memory; nothing reads it over the protocol yet. The batcher's journal cursor is written through the poller (`advanceCursor`), the same way: inside the current tenure, with its journal fence for the repository, so a daemon that does not poll a source moves no cursor on it (`REVISION_STALE`, `fenced`). One tenure takes each repository's fence once, so a scan and a cursor write never replace each other's. |
+| Daemon | `startFeedbackTriggers` (`packages/cli/src/feedback-pipeline.ts`), from `orrery serve`: the poller, and the stages after it on the same token service, journal and binding store (`createFeedbackPipeline`). Every 30 seconds, while this process holds the `feedback-dispatch` lease and no other live process polls the store, it runs the batcher and the dispatcher for each enabled binding of the workspace, then one recovery sweep and one publishing sweep. Each holding of the lease takes the next lane fence from a durable counter (`<store>/feedback/dispatch.json`), so a daemon that lost the lease writes no lane its successor wrote, and fences each repository's effect outbox for that holding. Reads and the summary comment use the binding's own tokens, read for its trigger principal at each request. The publish token is never given to git: no push is sent in v1, so reading an open push's remote uses no credential. Lanes, batches and intents are under `<store>/feedback`, outboxes under `<store>/effects`, and the comment tag key is `auth/feedback-effect-key` (32 bytes, created once, never replaced). A binding's failure is logged by id and leaves the others to run. Incubating; not a certified guard. |
 | Router | A pure function with a rule version. It returns accept, suppress or drop, each with a reason code. |
 | Lane and batch | One lane per `(workspaceId, repositoryId, prNumber)`. A lane is written only by compare-and-swap under the dispatcher lease's fence. A sealed batch cannot change, and its id is the digest of its content. Feedback that arrives during a run goes to the next batch. If the head moves before admission, the batch is superseded. |
 | Dispatch | The intent (the exact admission command and an idempotency key from the batch id) is persisted before the call. A replay gets the original admission back. The launch vars must name the intent's own batch, repository and pull request. An unknown outcome keeps the lane occupied with its batch (`uncertain`), and no timeout frees it. A claim that a later pass finds still unfinished under the key (a daemon killed mid-admission) is left `uncertain` for the recovery sweep, which reconciles the original admission and never admits another. |
-| Publisher gates | Before a push, all of these must hold: every verify step exited 0; its receipts and the candidate are not provisional (none is yet, so every push is held with `verify-provisional`); the candidate's parent is the batch head; no protected path is touched (`.github/**`, Orrery config and permission files, and any paths the binding adds); the diff is within its bound and holds no configured secret value; the binding is current. If any fails, the batch is `held` with an Attention item. |
+| Verify inputs | `packages/engine/src/triggers/verify-inputs.ts`, used by the verify step only when the source carries `verifyIsolation`. The snapshot tree is written by object id (`git checkout-index` from a private index, no hook, filter or attribute conversion, no `.git`) and proved against the tree independently, every file hashed as a git blob. Commands run through the system's bubblewrap: user, pid, ipc, uts and network namespaces of their own (loopback only), no capabilities, a cleared environment, the work directory read-only (writable for prepare), `HOME` and `/tmp` on tmpfs, a read-only root. Of the host only the system's program and library roots (with `/usr/local` covered empty), the dynamic linker's and alternatives' entries of `/etc`, and the toolchain directories the daemon names (never `/etc`, `/opt`, `/usr` or `/usr/local` whole, a home, `/var`, `/tmp` or `/run`) are there, read-only. A probe shows the mount table holds exactly those, read-only, before the host is offered. Not covered: the toolchain is named, not digested; a process of the same user outside the namespace could change the work directory while a command runs (it is digested again afterwards, which shows a lasting change only); Linux only. |
+| Publisher gates | Before a push, all of these must hold: every verify step exited 0; its receipts and the candidate are `input-bound` on one inputs digest, as recorded by the run's own verify and candidate steps (otherwise the push is held with `verify-provisional`); the candidate's parent is the batch head; no protected path is touched (`.github/**`, Orrery config and permission files, and any paths the binding adds); the diff is within its bound and holds no configured secret value (the catalog's values are read only for this check, once every check before it passed, so a push already held opens no secret; values that cannot be read hold the push as `secret-in-diff`); the binding is current. If any fails, the batch is `held` with an Attention item. |
 | Effect outbox | Each push or comment intent is synced before the call. Each gets one outcome: `success`, `failed`, `uncertain` or `held`. A push is decided by object identity after a lost reply. A comment carries a hidden HMAC tag, and the tag is checked before any retry. Orrery recognises its own effects by that tag and by recorded ids, never by account. |
 
 Record shapes are in `packages/core/src/model/feedback-triggers.ts`. Those include the event
@@ -121,8 +140,11 @@ envelope, batch, lane, binding, dispatch intent, effect intent and outcome, and 
 
 What CI proves, and where. All of it runs in the required `check` job of every pull request
 (each test turns the flag on for itself), and again with every incubating flag on under
-`incubating.yml`, which runs on pushes to `main` and nightly, not on pull requests. Nothing needs a
-live GitHub, a credential or a person:
+`incubating.yml`, which runs on pushes to `main` and nightly, not on pull requests. The cases that
+publish need a host that binds verify inputs, and run only where one is offered: on a host
+without it they are skipped, not passed on other evidence. `feedback-verify-inputs.yml` runs them
+on Linux with bubblewrap, requires the host to be offered, and fails if any test is skipped.
+Nothing needs a live GitHub, a credential or a person:
 the provider is `FakeGitHub` (`@orrery/testing/fake-github`), the remote is a local bare
 repository with real `git` (`@orrery/testing/bare-remote`), and the agent is scripted in process
 as the Codex app-server driver's stand-in (its `command/exec` runs only on a step's per-run grant).
@@ -130,14 +152,16 @@ as the Codex app-server driver's stand-in (its `command/exec` runs only on a ste
 The end-to-end tests (`packages/cli/test/feedback-acceptance-1852.test.ts`) compose the shipped
 components over one store directory, the way a daemon would
 (`packages/cli/test/feedback-pipeline-fixture.ts`): the intake poller `serve` starts, then the
-batcher, the dispatcher with in-process admission as the trigger principal on the production
-`AdmissionRetryModel`, the shipped `address-feedback` workflow in an owned root worktree, the
-recovery sweep and the publishing sweep.
+stages after it as `serve` composes them (`createFeedbackPipeline`: the batcher, the dispatcher
+with in-process admission as the trigger principal on the production `AdmissionRetryModel`, the
+recovery sweep and the publishing sweep), and the shipped `address-feedback` workflow in an owned
+root worktree. The fixture injects only the fake provider's endpoint and push remote, the token
+values, a skewed clock, the lane fence of each daemon, and observers at the named crash points.
 
 | Case | What is asserted |
 | --- | --- |
 | Hold path, production evidence | A review is baselined around, then journaled `accepted`, sealed against the pull request's head, admitted once under the batch's idempotency key, run in an owned root worktree of that head, verified and committed as a provisional candidate. Publication reads the run's evidence through `triggerPublicationRuns` and holds the push with `verify-provisional`: the effect is `held`, the lane is `held` (Attention), the remote branch was never updated (counted from its reflog, not inferred), and exactly one tagged summary comment says why without claiming any verification. Further cycles add no run, push or comment. |
-| Push path, test-only evidence | Only this case marks the run's evidence input-bound, in the test composition, as the C6b cross-check does; no production path can. The candidate is pushed once with the batch's head as its lease and parent, one comment mentions the reviewer, Orrery's own push and comment start nothing, a second review starts a second round on the new head, and an approval from the enrolled reviewer resets the round count with no run. |
+| Push path, production evidence | The composition gives verify the host's bound inputs (`systemFeedbackVerifyIsolation`, with the toolchain of the Node.js running the test), and nothing else marks the evidence: the verify step's own receipt is `input-bound` on its recorded inputs (no network, no prepare), and so is the candidate. The candidate is pushed once with the batch's head as its lease and parent, one comment mentions the reviewer, Orrery's own push and comment start nothing, a second review starts a second round on the new head, and an approval from the enrolled reviewer resets the round count with no run. |
 
 The failure matrix (`packages/cli/test/feedback-failure-matrix-1852.test.ts`) runs on the same
 composition. For a crash, a daemon process (`feedback-pipeline-child.ts`) is SIGKILLed at a named
@@ -145,13 +169,15 @@ point, so no `catch` or `finally` runs and no lease or lock is released; a daemo
 fence then runs over the same store. After every crash three invariants are checked: every
 accepted event is in a sealed batch or still pending in its lane; no batch has a second run; and
 no effect is published twice (pushes counted from the remote's reflog, comments by their effect
-tag). Each point also has its expected end state:
+tag). Each point also has its expected end state. The push-path points, and the protected-path,
+loop and two-daemon cases below, publish, so they need bound verify inputs (see above); the hold
+path runs everywhere:
 
 | Crash point | End state after restart |
 | --- | --- |
 | After the payload, the journal record, the checkpoint, the batch, the dispatch intent, or the admission's answer | Published once (push path) |
-| Inside admission, claim bound and material stored, no run yet | Published once: the dispatcher finds the claim unfinished and leaves the lane `uncertain`, and the recovery sweep reconciles it, which creates the reserved run |
-| Inside admission, after the run was created and before its execution policy was published | **Not recovered.** Reconciling fails closed (the policy is not written after the fact), so the lane stays `uncertain` (`admission-uncertain`), the run is never driven, and nothing is published. A person has to look. See "Known gaps" below |
+| Inside admission, claim bound and material stored, or the run's execution policy reserved, no run yet | Published once: the dispatcher finds the claim unfinished and leaves the lane `uncertain`, and the recovery sweep reconciles it, which creates the reserved run |
+| Inside admission, after the run was created and before its execution policy was published | Published once: admission reserved the policy before it created the run, so reconciling publishes exactly that reservation for the same run, then accepts it |
 | After the candidate commit, mid-run | The run is interrupted: the lane is held `run-interrupted` without its batch, nothing is published |
 | After the push intent, before or after the push, after its outcome | Pushed once, one comment |
 | After the comment intent, before the comment | Pushed once, no comment: an open comment with nothing found is never posted again on its own, so it stays `uncertain` and the lane stays `publishing` |
@@ -172,27 +198,31 @@ store: only the lease holder polls (the other stands by) or writes a lane, and a
 back with a lower fence after a higher one wrote holds the lease and still seals, runs and
 publishes nothing.
 
-Two parts of the composition are stand-ins, and say so in the fixture: the secret catalog's grant
-check (`feedbackSecrets`, tested on its own) is replaced by a check that the trigger principal
-still has a current credential, and the batcher's journal cursor is written under the intake
-poller's journal fence, because no shipped code hands the batcher that fence yet.
+The composition uses the production checks for both of these (#2152): the source token is read
+through `feedbackSecrets`, against the secret catalog (pinned to the fake GitHub) and the token
+grant enrollment issues on the trigger principal, with only the value reader replaced so nothing
+reads the environment; and the batcher's journal cursor moves through the poller
+(`FeedbackIntakePoller.advanceCursor`), under its tenure and its journal fence. A credential without
+the token grant reads no token, so its source is blocked with nothing journaled.
 
 ### Known gaps
 
-- **A daemon killed inside admission after the run was created** leaves a run that is never
-  driven and a lane that stays `uncertain` (`admission-uncertain`). Direct admission publishes the
-  run's execution policy only after the run exists, and reconciling does not write a missing one.
-  Checkpoint attempts reserve the policy before the run (`reserveAdmissionExecutionPolicy`), so
-  reconciling can finish them; direct admission does not yet. No event is lost and nothing runs
-  twice, but the lane is occupied until a person acts.
+- **A run created without a policy reservation** is still never driven, and its lane stays
+  `uncertain` (`admission-uncertain`) until a person acts. Direct admission reserves the run's
+  execution policy (`reserveAdmissionExecutionPolicy`) before it creates the run, and
+  reconciling publishes only a policy reserved that way, never one written after the fact. A run
+  that an Orrery from before the reservation (#2151) created and left without its policy, or one
+  whose reservation names a different binding, has neither, so it fails closed.
 - **An open effect after a crash keeps the lane occupied**: a comment intent with no comment
   found, and on the hold path a push intent, are never retried on their own. That is the design
   (no second publication), and it needs a person.
 
 What this evidence is not: it does not exercise the real Codex app-server binary (that is the
 optional real-driver job in the plan), it does not prove GitHub's own handling of the push lease
-or of conditional requests (that needs the optional live canary), and it does not show that
-`orrery serve` composes the stages after intake, because it does not yet.
+or of conditional requests (that needs the optional live canary), and it does not run the
+`orrery serve` process itself: it runs the composition `serve` starts
+(`packages/cli/test/feedback-pipeline-2152.test.ts` covers the flag, idling without an enrolled
+repository, standing by, and the lane fence counter).
 
 ## Operator visibility
 
@@ -246,10 +276,10 @@ because a trigger blocks no run.
 
 ## Promotion
 
-Not yet. Before the flag can leave incubating, `orrery serve` must compose the stages after intake,
-the failure matrix (a crash at each boundary, revocation, two daemons on one store) must pass on
-that composition, and verify inputs must be bound independently so that a push can be published
-at all. Then one
+Not yet. Before the flag can leave incubating, the failure matrix (a crash at each boundary,
+revocation, two daemons on one store) must keep passing on the composition `serve` runs, and that
+composition must give verify a host that binds its inputs, without which no push is published.
+Then one
 pull request moves the flag to `experimental` with a warning: the profile is not a certified
 guard, and Orrery will push to your branches. It does not go to `stable` until a route is
 certified (#1026). `WORKFLOWS.md`, `daemon-security.md` and `ROADMAP.md` already describe the

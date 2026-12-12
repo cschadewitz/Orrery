@@ -19,7 +19,14 @@
  * Command vectors are JSON arrays of strings (`--verify '["pnpm","test"]'`), never a shell line
  * split by a guess.
  */
-import { featureEnabled, FeedbackArgvSchema, OrreryError, type FeedbackArgv, type FeedbackBinding } from "@orrery/core";
+import {
+  featureEnabled,
+  FeedbackArgvSchema,
+  OrreryError,
+  type FeedbackArgv,
+  type FeedbackBinding,
+  type OrreryConfig,
+} from "@orrery/core";
 import {
   enrollFeedbackRepository,
   setFeedbackBindingEnabled,
@@ -30,7 +37,10 @@ import {
   type FeedbackTriggerPrincipals,
 } from "@orrery/engine";
 import {
+  feedbackSecretGrantEntry,
+  FeedbackSecretRefused,
   issueTriggerPrincipal,
+  type FeedbackSecretGrant,
   openAuthDirectory,
   reconcileTriggerPrincipals,
   revokeTriggerPrincipalsFor,
@@ -74,11 +84,49 @@ export interface WorkspaceTriggerPrincipals extends FeedbackTriggerPrincipals {
   reconcile?(bindings: FeedbackBindingStore): Promise<string[]>;
 }
 
-/** Trigger principals in the workspace's own credentials file, which the daemon re-reads. */
-export function workspaceTriggerPrincipals(configDir: string): WorkspaceTriggerPrincipals {
+/**
+ * The token grant for a binding's two secrets as `config` pins them now (`feedbackSecretGrantEntry`):
+ * refused, with the reason, for a secret the daemon could not read for that use.
+ */
+export function triggerTokenGrant(
+  config: Pick<OrreryConfig, "secrets" | "hosts">,
+  binding: Pick<FeedbackBinding, "sourceSecret" | "publishSecret">,
+): FeedbackSecretGrant {
+  const host = (id: string) => config.hosts.find((h) => h.id === id);
+  const uses = [
+    [binding.sourceSecret, "feedback-source"],
+    [binding.publishSecret, "feedback-publisher"],
+  ] as const;
+  return uses.map(([id, purpose]) => {
+    const refused = (code: string) =>
+      new OrreryError(
+        "CONFIG_INVALID",
+        `'${id}' cannot be a feedback trigger token (${code}): pin it to the provider's API endpoint ` +
+          `with purpose ${purpose}, provider env, on a local host`,
+      );
+    let entry: FeedbackSecretGrant[number];
+    try {
+      entry = feedbackSecretGrantEntry(config.secrets, host, id);
+    } catch (error) {
+      if (error instanceof FeedbackSecretRefused) throw refused(error.code);
+      throw error;
+    }
+    if (entry.purpose !== purpose) throw refused("wrong-purpose");
+    return entry;
+  });
+}
+
+/**
+ * Trigger principals in the workspace's own credentials file, which the daemon re-reads. Each is
+ * issued with its binding's token grant (`triggerTokenGrant`), which the daemon's token reads check.
+ */
+export function workspaceTriggerPrincipals(
+  configDir: string,
+  config: Pick<OrreryConfig, "secrets" | "hosts">,
+): WorkspaceTriggerPrincipals {
   const { credentials } = openAuthDirectory(join(configDir, "auth"));
   return {
-    issue: (binding) => issueTriggerPrincipal(credentials, binding),
+    issue: (binding) => issueTriggerPrincipal(credentials, binding, triggerTokenGrant(config, binding)),
     revokeForBinding: (binding) => revokeTriggerPrincipalsFor(credentials, binding),
     reconcile: (bindings) => reconcileTriggerPrincipals(credentials, bindings),
   };
@@ -140,7 +188,7 @@ export async function triggersCommand(
   if (sub === "status") return triggersStatusCommand(ctx, args, daemonAddress(ctx));
   const { config, configDir } = await loadConfig(ctx.cwd, ctx.configPath);
   const store = deps.store?.(configDir) ?? FileFeedbackBindingStore.forConfigDir(configDir);
-  const principals = () => deps.principals?.(configDir) ?? workspaceTriggerPrincipals(configDir);
+  const principals = () => deps.principals?.(configDir) ?? workspaceTriggerPrincipals(configDir, config);
   const oneId = () => {
     if (args.length !== 1) throw new OrreryError("CONFIG_INVALID", `triggers ${sub} takes one binding id`);
     return args[0]!;
@@ -170,6 +218,8 @@ export async function triggersCommand(
           throw new OrreryError("CONFIG_INVALID", `'${id}' is not a configured secret (secrets: in the config)`);
       if (sourceSecret === publishSecret)
         throw new OrreryError("CONFIG_INVALID", "the source and publish secrets are two different secrets");
+      // Refused here, before anything is stored, when the daemon could not read either for its use.
+      triggerTokenGrant(config, { sourceSecret, publishSecret });
       const verify = strings(ctx.flags.verify).map((text) => parseArgv("verify", text));
       if (!verify.length) throw new OrreryError("CONFIG_INVALID", "triggers enroll needs at least one --verify");
       const prepareText = single(ctx, "prepare");

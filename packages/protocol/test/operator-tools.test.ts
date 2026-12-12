@@ -1,6 +1,7 @@
 /** The operator tool registry's own invariants; the published MCP bytes are pinned in integrations. */
 import { describe, expect, it } from "vitest";
 import { z } from "zod";
+import { COORDINATOR_ASK_ALWAYS_TOOLS } from "@orrery/core";
 import {
   COORDINATOR_MANDATE_NEVER_COVERS,
   COORDINATOR_MANDATE_TOOLS,
@@ -72,10 +73,10 @@ describe("operator tool registry", () => {
     }
   });
 
-  it("pins each tool's approval: reads auto, answers and revisions ask-always, other writes ask", () => {
-    // #1875 decision 2 / ADR 0014: every answer always asks and a mandate never covers it.
+  it("pins each tool's approval: reads auto, answers, revisions and publishing ask-always, other writes ask", () => {
+    // #1875 decision 2 / ADR 0014: every answer always asks and a mandate never covers it; nor a publish (#1892).
     // continue_run can carry an exact durable answer in the same intent, so it always asks too.
-    const askAlways = ["continue_run", "respond_to_approval", "revise_input"];
+    const askAlways = ["continue_run", "publish_workflow_draft", "respond_to_approval", "revise_input"];
     const ask = [
       "cancel_run",
       "create_workflow_draft",
@@ -164,6 +165,7 @@ describe("operator tool registry", () => {
       "dryRunWorkflowDraft",
       "editWorkflowDraft",
       "openWorkflowDraft",
+      "publishWorkflowDraft",
       "resume",
       "reviewWorkflowDraft",
       "workflowDraft",
@@ -198,7 +200,7 @@ describe("operator tool registry", () => {
       OPERATOR_TOOLS.filter((t) => t.audience !== "all")
         .map((t) => [t.name, t.audience])
         .sort(),
-    ).toEqual([...DRAFT_TOOLS, "resume_run"].map((name) => [name, "coordinator"]).sort());
+    ).toEqual([...DRAFT_TOOLS, "publish_workflow_draft", "resume_run"].map((name) => [name, "coordinator"]).sort());
   });
 
   it("authors workflow drafts through the coordinator under its flag, with one approval per draft (#1891)", () => {
@@ -221,10 +223,10 @@ describe("operator tool registry", () => {
       dry_run_workflow_draft: "workflowDrafts.dryRun",
       discard_workflow_draft: "workflowDrafts.discard",
     });
-    // Nothing publishes, deletes, renames, undoes or redoes.
+    // No draft tool publishes; nothing deletes, renames, undoes or redoes.
+    expect(tools.map((t) => t.method)).not.toContain("workflowDrafts.publish");
     const methods = OPERATOR_TOOLS.map((t) => t.method);
     for (const method of [
-      "workflowDrafts.publish",
       "workflowDrafts.deleteWorkflow",
       "workflowDrafts.renameWorkflow",
       "workflowDrafts.undo",
@@ -249,6 +251,52 @@ describe("operator tool registry", () => {
     };
     expect(Object.keys(dryRun.shape)).toEqual(expect.arrayContaining(["runId", "run", "report"]));
     expect(Object.keys(dryRun.shape)).not.toContain("simulatedPrompts");
+  });
+
+  it("publishes a reviewed draft only as an ask-always action of the coordinator's, under its flag (#1892)", () => {
+    const publish = byName(OPERATOR_TOOLS, "publish_workflow_draft");
+    expect(publish).toMatchObject({
+      method: "workflowDrafts.publish",
+      effect: "mutate",
+      approval: "ask-always",
+      audience: "coordinator",
+      flag: "coordinator",
+    });
+    // No draft approval covers it, and it grants none.
+    expect(publish.draftApproval).toBeUndefined();
+    expect(OPERATOR_TOOLS.filter((t) => t.method === "workflowDrafts.publish")).toEqual([publish]);
+    expect(operatorToolsWith(() => false).map((t) => t.name)).not.toContain("publish_workflow_draft");
+    expect(operatorToolsWith((flag) => flag === "coordinator").map((t) => t.name)).toContain("publish_workflow_draft");
+    // It names the revision and the review's token, and nothing else: the daemon stores the diff.
+    const args = { target, workflowId: "w", expectedRevision: 2, reviewToken: "t" };
+    expect(publish.input.safeParse(args).success).toBe(true);
+    expect(publish.input.safeParse({ ...args, reviewToken: undefined }).success).toBe(false);
+    expect(publish.input.safeParse({ ...args, reviewed: { text: "x" } }).success).toBe(false);
+    expect(
+      publish.output.safeParse({
+        workflowId: "w",
+        version: "3",
+        apply: {
+          outcome: "applied",
+          status: {
+            savedRevision: "r",
+            activeGeneration: "g",
+            activeRevision: "r",
+            state: "active",
+            restartRequired: [],
+          },
+          validation: { errors: [] },
+        },
+      }).success,
+    ).toBe(true);
+  });
+
+  it("names as never covered by a mandate exactly the ask-always tools (#1892)", () => {
+    expect([...COORDINATOR_ASK_ALWAYS_TOOLS].sort()).toEqual(
+      OPERATOR_TOOLS.filter((t) => t.approval === "ask-always")
+        .map((t) => t.name)
+        .sort(),
+    );
   });
 
   it("offers resume_run to the coordinator alone, under its flag (#1893)", () => {
@@ -387,7 +435,7 @@ describe("operator tool registry", () => {
       OPERATOR_TOOLS.filter((t) => t.audience !== "all" && t.effect !== "read")
         .map((t) => t.name)
         .sort(),
-    ).toEqual([...DRAFT_TOOLS, "resume_run"].sort());
+    ).toEqual([...DRAFT_TOOLS, "publish_workflow_draft", "resume_run"].sort());
   });
 });
 
@@ -404,8 +452,12 @@ describe("the tools a coordinator mandate may cover (#1894)", () => {
     expect(OPERATOR_TOOLS.map((t) => t.name)).not.toContain(COORDINATOR_REQUEST_MANDATE_TOOL);
     // What a mandate never covers stays out of what it may cover.
     for (const name of COORDINATOR_MANDATE_NEVER_COVERS) expect(COORDINATOR_MANDATE_TOOLS).not.toContain(name);
+    // One list (#1892, #1894): every ask-always tool of the registry, and the mandate request.
+    expect([...COORDINATOR_MANDATE_NEVER_COVERS].sort()).toEqual(
+      [...COORDINATOR_ASK_ALWAYS_TOOLS, COORDINATOR_REQUEST_MANDATE_TOOL].sort(),
+    );
     expect(COORDINATOR_MANDATE_NEVER_COVERS).toEqual(
-      expect.arrayContaining(["respond_to_approval", "request_mandate"]),
+      expect.arrayContaining(["respond_to_approval", "publish_workflow_draft", "request_mandate"]),
     );
   });
 });

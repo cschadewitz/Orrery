@@ -202,12 +202,15 @@ guard).** Enrolling a repository (`orrery triggers enroll`) issues one restricte
 it: only the daemon acts as it, in process, to admit and look up that binding's runs. Every
 authorization step re-reads the binding (enabled, at the revision the batch was sealed under) and
 the credential (exactly that grant); revoking the credential fails admission closed, and the
-binding is suspended with `principal-revoked`. The source and publisher GitHub tokens are not
-grants of this principal or of any agent: they are `secrets:` entries with a purpose pin
-(`feedback-source`, `feedback-publisher`) and a destination, read by the poller and the publisher
-at the moment of use ([feedback-triggers.md](feedback-triggers.md)). The publisher may push only to
+binding is suspended with `principal-revoked`. The source and publisher GitHub tokens are
+`secrets:` entries with a purpose pin (`feedback-source`, `feedback-publisher`) and a destination,
+never given to an agent. The daemon reads them for this principal only, at the moment of use, and
+only while its credential carries the token grant (`feedbackSecrets`) that enrollment issues for
+exactly the binding's two secrets as the catalog pins them then; a credential whose grant names any
+other use is not the trigger's ([feedback-triggers.md](feedback-triggers.md)). The publisher may push only to
 an enrolled pull request's own head branch with an exact expected-head lease, never force, never a
-protected branch; in v1 it holds every push (`verify-provisional`).
+protected branch; it holds every push (`verify-provisional`) whose verify did not run on bound
+inputs ([feedback triggers](feedback-triggers.md)).
 
 The one exception is a scope that names its plans. It may hold `plan.read` and `plan.write`,
 and they apply to the plan methods below for those plans only:
@@ -653,8 +656,8 @@ again.
 Workflow drafts take one approval per draft (#1891). The draft tools are coordinator-only (the MCP
 operator adapter does not publish them) and are the only actions that may need the configuration
 grants (`config.read`, `config.write`), and only for the draft methods `workflowDrafts.get`,
-`create`, `open`, `apply`, `review`, `dryRun` and `discard`; publishing, deleting and renaming a
-workflow are not coordinator tools. `create_workflow_draft` and `open_workflow_draft` are actions
+`create`, `open`, `apply`, `review`, `dryRun`, `discard` and `publish` (below); deleting and
+renaming a workflow are not coordinator tools. `create_workflow_draft` and `open_workflow_draft` are actions
 like any other. When one is approved and its call, made as the approver, answers with the
 approver's own draft, its receipt names that draft (`workflow-draft:<id>@<createdAt>`), and the
 approval covers it in that thread: a later open, edit (`workflowDrafts.apply`), review or dry run
@@ -677,6 +680,44 @@ covered call that passed its check is journaled with what it came to even if its
 meanwhile (the turn's end waits for it); only its delivery is withheld. The call's `tool.result` names the covering action
 (`coveredBy`), and its delivery is checked against the person's authority to act. A stale
 revision is answered `CONFIG_STALE`, as in the editor.
+
+Publishing a workflow (`publish_workflow_draft`, #1892) is an `ask-always` action: no draft approval
+covers it, and the journal's reducer refuses a mandate's approval of it, as of an answer
+(`COORDINATOR_ASK_ALWAYS_TOOLS`). The agent names the draft's revision and the `reviewToken` its
+review answered. Before anything is proposed, the gateway reviews the draft again itself, as the
+person, through the draft's approval in this thread (a covered `workflowDrafts.review`, which writes
+nothing and is bound to the very draft the approval made or opened), and refuses the publish unless
+that review is at the same revision with the same token: a draft, workflow file or template that
+changed since the agent's review is answered `CONFIG_STALE`, and a thread with no approval of the
+person's draft is answered `AUTH_FORBIDDEN`. The action stores that review beside the agent's
+arguments under `reviewed` (the published text, exactly the bytes publish writes, the versions, the
+draft's `createdAt`, the token, and `writes`: the workflow file's path, each template a starter
+brings that publish creates, with its whole text, and the `.layout` sidecar as it is now and as
+publish writes it), so the card draws every file publish writes from the daemon's own review and the
+person's approval binds all of it by `argsDigest`. The review token binds the same write set,
+including the layout file's current bytes. A review that does not say what else publish writes is
+never proposed; a draft whose writes would not fit an action's arguments (64 KiB) or bring more new
+templates than a card draws (`COORDINATOR_PUBLISH_TEMPLATES_MAX`, 16) is refused (`PUBLISH_IN_APP`)
+for the person to publish in the editor, and the app offers no approval on a publish card that does
+not draw every argument. The approved call is made as the approver with only the agent's arguments,
+and every check is made again: the execute path refuses `workflowDrafts.publish` without an
+effect-boundary check, and publish asks it inside its own critical section (the configuration writer
+lock and the draft's lock), after its last await and before its first change to the filesystem, with
+the draft, the review and the write set publish made there. Everything before it only reads: the
+paths are verified inside the configuration directory without making them, the drafts folder is
+never made for a publish (the draft's lock alone is taken inside it, and released), and a new
+workflow's folder is made only past the check (and removed again, while empty, if publish then
+fails). It refuses, and nothing is written and no folder made (`attempted: false`), unless the
+approval is still before its `executeBy`, the approvals still offer the call and the approver's
+current credential still holds `coordinator.use` and `config.write`, and the draft is still the
+approver's, the same draft (`createdAt`, so one discarded and made again to the same bytes is
+refused as `DRAFT_REPLACED`), with the same review (`REVIEW_CHANGED`), about to write exactly the
+files the card showed (`WRITES_CHANGED`). Publish's own checks (its token comparison and the guard's
+configuration authority, asked again under the lock and at activation) still apply. A publish that
+answered without asking the check is recorded `unknown`, never `ok`. An executed publish ends the
+draft's approval. Its receipt names the workflow, the version published, how activation came out and
+the generation then active (`workflow-published:<id>@<version>/<outcome>/<generation>`); a run
+admitted before it keeps the generation and version it captured.
 
 A read is checked again when it completes, before its result is used. If the person's credential
 was revoked, rotated or expired meanwhile, or no longer allows the method, the result is withheld

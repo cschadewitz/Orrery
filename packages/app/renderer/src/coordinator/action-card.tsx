@@ -21,15 +21,20 @@
  *   false, so one action is never said twice at once.
  */
 import { useCallback, useId, useLayoutEffect, useRef, useState, type JSX } from "react";
-import { Button, Card, ObjectId, Text, Time, textClass } from "../ui/index.js";
+import { Button, Card, ObjectId, Text, Time, counted, textClass, unit } from "../ui/index.js";
 import { MachineText } from "../ui/object-id.js";
+import { useMemo } from "react";
+import { diffText, gutterFor } from "../artifacts/diff.js";
+import type { CoordinatorReviewedPublish } from "@orrery/protocol";
 import {
   ARG_ROWS_MAX,
   actionKindLabel,
   actionQuestion,
-  argRows,
+  cardRows,
   mandateScope,
   mirroredInput,
+  publishUnshown,
+  reviewedPublish,
   type BoundCoordinatorAction,
   type MandateScopeView,
 } from "./actions-model.js";
@@ -154,7 +159,8 @@ export function ActionCard({
   }, [id, leaving]);
   const [note, setNote] = useState("");
   const noteId = useId();
-  const rows = action.args ? argRows(action.args) : [];
+  const rows = cardRows(action);
+  const reviewed = reviewedPublish(action);
   const shown = rows.slice(0, ARG_ROWS_MAX);
   const input = mirroredInput(action);
   const question = actionQuestion(action);
@@ -168,7 +174,7 @@ export function ActionCard({
         ? "The thread and the action list disagree about this action. Read it again before approving."
         : mandate !== undefined && !mandate.ok
           ? mandate.reason
-          : undefined);
+          : publishUnshown(action));
   const decide = (decision: "approve" | "deny") => {
     focus?.deciding(id);
     onDecide(action, decision, note);
@@ -228,6 +234,7 @@ export function ActionCard({
               )}
             </div>
           )}
+          {reviewed !== undefined && reviewed !== "invalid" && <ReviewedDiff reviewed={reviewed} />}
           {action.args === undefined ? (
             <Text style="caption" as="p">
               The daemon has no arguments for this action.
@@ -308,5 +315,73 @@ export function ActionCard({
         </figure>
       )}
     </div>
+  );
+}
+
+/**
+ * Everything a publish would write (#1892), drawn from the review the daemon stored in the action's
+ * arguments: the workflow file's diff, exactly the bytes publish writes; each new template a starter
+ * brings, whole; and the layout sidecar's change. All of it is what the approval binds, so all of it
+ * is inside the card, as text, gutters and all.
+ */
+function ReviewedDiff({ reviewed }: { reviewed: CoordinatorReviewedPublish }): JSX.Element {
+  const diff = useMemo(() => diffText(reviewed.baseText, reviewed.text), [reviewed]);
+  const layout = useMemo(() => diffText(reviewed.writes.layout.before ?? "", reviewed.writes.layout.after), [reviewed]);
+  const creates = reviewed.baseText === "";
+  const { writes } = reviewed;
+  const layoutSame = writes.layout.before === writes.layout.after;
+  return (
+    <>
+      <figure className="orrery-coord-action__review" aria-label="The reviewed diff it would publish">
+        <figcaption className={textClass("caption")}>
+          {creates
+            ? `Creates ${reviewed.workflowId} at v${reviewed.nextVersion} in ${writes.path}: ${unit(diff.added, "added")}.`
+            : `${reviewed.workflowId} v${reviewed.baseVersion} to v${reviewed.nextVersion} in ${writes.path}: ${unit(diff.added, "added")}, ${unit(diff.removed, "removed")}. Runs already started keep v${reviewed.baseVersion}.`}
+        </figcaption>
+        <DiffLines diff={diff} />
+      </figure>
+      {writes.templates.map((template) => (
+        <figure
+          key={template.path}
+          className="orrery-coord-action__review"
+          aria-label={`A new template it would write, ${template.id}`}
+        >
+          <figcaption className={textClass("caption")}>
+            {`Creates the template ${template.id} at ${template.path}: ${counted(lineCount(template.text), "line")}.`}
+          </figcaption>
+          <DiffLines diff={diffText("", template.text)} />
+        </figure>
+      ))}
+      <figure className="orrery-coord-action__review" aria-label="The layout it would write">
+        <figcaption className={textClass("caption")}>
+          {writes.layout.before === null
+            ? `Creates the layout file ${writes.layout.path}.`
+            : layoutSame
+              ? `Rewrites the layout file ${writes.layout.path} unchanged.`
+              : `Changes the layout file ${writes.layout.path}: ${unit(layout.added, "added")}, ${unit(layout.removed, "removed")}.`}
+        </figcaption>
+        {!layoutSame && <DiffLines diff={layout} />}
+      </figure>
+    </>
+  );
+}
+
+function lineCount(text: string): number {
+  return text === "" ? 0 : text.split("\n").length - (text.endsWith("\n") ? 1 : 0);
+}
+
+function DiffLines({ diff }: { diff: ReturnType<typeof diffText> }): JSX.Element {
+  return (
+    <pre className={`orrery-coord-action__diff ${textClass("mono-log")}`}>
+      {diff.coarse && "The files are too far apart to line up; this is the whole new file.\n"}
+      {diff.lines.map((line, index) => (
+        <span
+          key={index}
+          className={`orrery-diff__line${line.op === "add" ? " orrery-diff__line--add" : line.op === "del" ? " orrery-diff__line--del" : ""}`}
+        >
+          {`${gutterFor(line.op)} ${line.text}\n`}
+        </span>
+      ))}
+    </pre>
   );
 }

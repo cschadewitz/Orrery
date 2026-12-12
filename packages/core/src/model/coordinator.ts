@@ -76,6 +76,19 @@ export const COORDINATOR_BRIEF_ENTRIES_MAX = 500;
 export const COORDINATOR_BRIEF_WITHHELD_REASONS = ["authority", "scope", "turn-ended"] as const;
 export type CoordinatorBriefWithheldReason = (typeof COORDINATOR_BRIEF_WITHHELD_REASONS)[number];
 
+/**
+ * The tools a mandate never covers (ADR 0014; the registry's `ask-always` tools, #1892): an answer
+ * is always the person's own choice, and publishing a workflow changes stored configuration for
+ * every later run, so each is decided by a person, every time. The reducer refuses a mandate's
+ * approval of any of them, whatever the daemon's mandate code says.
+ */
+export const COORDINATOR_ASK_ALWAYS_TOOLS: readonly string[] = Object.freeze([
+  "respond_to_approval",
+  "revise_input",
+  "continue_run",
+  "publish_workflow_draft",
+]);
+
 /** The most bytes of arguments one action keeps, as the gateway bounds a call (64 KiB). */
 export const COORDINATOR_ACTION_ARGS_MAX = 64 * 1024;
 
@@ -194,20 +207,19 @@ export const COORDINATOR_MANDATE_TOOLS = [
 ] as const;
 export type CoordinatorMandateTool = (typeof COORDINATOR_MANDATE_TOOLS)[number];
 
-/**
- * Tools a mandate never covers, named so a reader (and a test) can see the rule. The allowlist above
- * is what decides; this list is the part of the rule the issue and ADR 0014 name.
- */
-export const COORDINATOR_MANDATE_NEVER_COVERS = [
-  "publish_workflow_draft",
-  "respond_to_approval",
-  "revise_input",
-  "continue_run",
-  "request_mandate",
-] as const;
-
 /** The coordinator-only tool that asks a person for a mandate. Always a card. */
 export const COORDINATOR_REQUEST_MANDATE_TOOL = "request_mandate";
+
+/**
+ * The one list of tools a mandate never covers (#1892, #1894): every `ask-always` tool
+ * (`COORDINATOR_ASK_ALWAYS_TOOLS`, pinned to the registry) and the mandate request itself. Both
+ * `coordinatorMandateCovers` and the reducer's refusal of a mandate's approval read this list; the
+ * coverable allowlist above never names any of it.
+ */
+export const COORDINATOR_MANDATE_NEVER_COVERS: readonly string[] = Object.freeze([
+  ...COORDINATOR_ASK_ALWAYS_TOOLS,
+  COORDINATOR_REQUEST_MANDATE_TOOL,
+]);
 
 /** The most actions one mandate may ever cover, whatever `coordinator.mandates.maxActions` says. */
 export const COORDINATOR_MANDATE_ACTIONS_MAX = 200;
@@ -744,7 +756,7 @@ export function coordinatorMandateCovers(
   const tool = action.tool;
   if (
     !(COORDINATOR_MANDATE_TOOLS as readonly string[]).includes(tool) ||
-    (COORDINATOR_MANDATE_NEVER_COVERS as readonly string[]).includes(tool) ||
+    COORDINATOR_MANDATE_NEVER_COVERS.includes(tool) ||
     !(mandate.scope.tools as readonly string[]).includes(tool)
   )
     return "tool";

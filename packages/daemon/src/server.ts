@@ -92,6 +92,7 @@ import {
   CoordinatorMemory,
   CoordinatorService,
   COORDINATOR_DRAFT_BOUND_METHODS,
+  COORDINATOR_DRAFT_CHECKED_METHODS,
   COORDINATOR_READ_PERMISSIONS,
   inProcessToolTransport,
   type CoordinatorApprovals,
@@ -1337,6 +1338,11 @@ export async function startDaemon(opts: DaemonOptions): Promise<DaemonHandle> {
       // any other method with one is refused, never made without it.
       if (draftInstance && !COORDINATOR_DRAFT_BOUND_METHODS.includes(name)) {
         authorizer.deny(latest.principal, meta, name, params, "AUTH_FORBIDDEN", "coordinator-draft-check-unbound");
+        throw authForbidden();
+      }
+      // A publish is made only bound to the reviewed draft (#1892): never without its check.
+      if (!draftInstance && COORDINATOR_DRAFT_CHECKED_METHODS.includes(name)) {
+        authorizer.deny(latest.principal, meta, name, params, "AUTH_FORBIDDEN", "coordinator-draft-check-missing");
         throw authForbidden();
       }
       const method = Object.hasOwn(methods, name) ? methods[name] : undefined;

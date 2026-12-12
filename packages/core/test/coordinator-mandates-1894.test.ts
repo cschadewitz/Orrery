@@ -199,9 +199,10 @@ describe("mandates in the coordinator journal (#1894)", () => {
     expect(refusal([...granting, ...runCall("act_1", "call_1", "resume_run", "run_old"), byMandate("act_1")])).toMatch(
       /\(tool\)/,
     );
-    for (const tool of ["respond_to_approval", "revise_input", "request_mandate", "continue_run"])
+    // The one never-covered list (ask-always tools and the mandate request) is refused by name.
+    for (const tool of COORDINATOR_MANDATE_NEVER_COVERS)
       expect(refusal([...granting, ...runCall("act_1", "call_1", tool, "run_old"), byMandate("act_1")])).toMatch(
-        /\(tool\)/,
+        new RegExp(`a mandate never covers ${tool}`),
       );
     // A linked daemon: the mandate names none.
     expect(

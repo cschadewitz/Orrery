@@ -249,3 +249,14 @@
   list-style: none;
   padding: var(--space-2) 0;
 }
+/* A publish's reviewed diff (#1892): the exact bytes it writes, inside the card it binds. */
+.orrery-coord-action__review {
+  margin: var(--space-2) 0;
+}
+/* type: mono-log */
+.orrery-coord-action__diff {
+  margin: var(--space-1) 0 0;
+  padding: var(--space-2) 0;
+  background: var(--surface-sunken);
+  color: var(--ink-primary);
+}

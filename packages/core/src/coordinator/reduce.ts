@@ -45,6 +45,7 @@
 import { OrreryError } from "../errors.js";
 import {
   COORDINATOR_MANDATES_ACTIVE_MAX,
+  COORDINATOR_MANDATE_NEVER_COVERS,
   COORDINATOR_MANDATE_WORKFLOW_TOOLS,
   COORDINATOR_REQUEST_MANDATE_TOOL,
   CoordinatorMandateRequestSchema,
@@ -390,8 +391,12 @@ function apply(state: Draft, event: CoordinatorEvent): void {
         if (mandateId !== undefined) {
           by("daemon");
           if (decision !== "approved") refuse("a mandate only approves");
+          // An answer, a publish or a mandate request is the person's own decision, every time
+          // (#1892, #1894): the one never-covered list, ahead of any mandate's own scope.
+          if (COORDINATOR_MANDATE_NEVER_COVERS.includes(current.tool))
+            refuse(`a mandate never covers ${current.tool}; a person decides it`, { actionId });
           // The one coverage rule (#1894), at the decision's own time: active, unexpired, a use
-          // left, a tool and target it names, on this daemon. Never a mandate request.
+          // left, a tool and target it names, on this daemon.
           const mandate = thread.mandates[mandateId] ?? refuse(`no mandate ${mandateId}`, { actionId, mandateId });
           if (mandate.approver !== thread.owner) refuse(`mandate ${mandateId} is not the owner's`, { mandateId });
           const miss = coordinatorMandateCovers(mandate, current, at);

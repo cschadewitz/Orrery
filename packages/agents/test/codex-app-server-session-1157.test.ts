@@ -4368,6 +4368,46 @@ describe("command steps (#1180)", () => {
       expect(s.peer.received.some((m) => m.method === "command/exec")).toBe(false);
       await session.close();
     });
+
+    it("runs an allowed command with the grant's runner, not command/exec (#2150)", async () => {
+      const s = scriptedHost(executing({ exitCode: 0, stdout: "codex", stderr: "" }));
+      const session = await open(s.host, { agent: policy });
+      const calls: { timeoutMs?: number }[] = [];
+      const run = async (options: { timeoutMs?: number }) => (
+        calls.push(options),
+        { exitCode: 3, stdout: "bound", stderr: "e" }
+      );
+      await expect(
+        session.runCommand!(["pnpm", "test"], { turn, timeoutMs: 5000, trustedStep: grant({ run }) }),
+      ).resolves.toMatchObject({ outcome: "ran", exitCode: 3, stdout: "bound", stderr: "e" });
+      expect(calls).toEqual([expect.objectContaining({ timeoutMs: 5000 })]);
+      expect(s.peer.received.some((m) => m.method === "command/exec")).toBe(false);
+      await session.close();
+    });
+
+    it("never calls the runner of a command that is not allowed, and passes on a runner's stop", async () => {
+      const s = scriptedHost(executing({ exitCode: 0, stdout: "", stderr: "" }));
+      const session = await open(s.host, { agent: policy });
+      let ran = 0;
+      const run = async () => (ran++, { exitCode: 0, stdout: "", stderr: "" });
+      await expect(
+        session.runCommand!(["pnpm", "test"], { turn, trustedStep: grant({ run, confirm: async () => false }) }),
+      ).resolves.toMatchObject({ outcome: "denied", decision: "trusted-step:refused" });
+      await expect(
+        session.runCommand!(["rm", "-rf", "src"], { turn, trustedStep: grant({ run, argv: ["rm", "-rf", "src"] }) }),
+      ).resolves.toMatchObject({ outcome: "denied", decision: "deny" });
+      expect(ran).toBe(0);
+      const stopped = new OrreryErrorClass("CANCELLED", "stopped", { cancel: "confirmed" });
+      await expect(
+        session.runCommand!(["pnpm", "test"], { turn, trustedStep: grant({ run: () => Promise.reject(stopped) }) }),
+      ).rejects.toBe(stopped);
+      // The session is still usable: the runner said the command ended.
+      await expect(session.runCommand!(["pnpm", "test"], { turn, trustedStep: grant({ run }) })).resolves.toMatchObject(
+        { outcome: "ran" },
+      );
+      expect(s.peer.received.some((m) => m.method === "command/exec")).toBe(false);
+      await session.close();
+    });
   });
 
   it("terminates a command the step stops, and takes no prompt while one runs", async () => {

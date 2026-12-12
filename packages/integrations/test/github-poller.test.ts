@@ -389,6 +389,63 @@ describe("FeedbackIntakePoller", () => {
     expect(await leases.get(FEEDBACK_INTAKE_LEASE)).toBeUndefined();
   });
 
+  it("moves a consumer's cursor only under its own tenure and journal fence (#2152)", async () => {
+    const [repo] = repos as [FakeRepository];
+    const pr = gh.openPullRequest(repo.id, { head: { ref: "feature", sha: SHA_A } });
+    sources.add("b1", repo, [reviewer.id], "enrolling");
+    const a = poller("daemon-a");
+    const b = poller("daemon-b");
+    const fenced = { code: "REVISION_STALE", details: { reason: "fenced" } };
+    // Before any tenure: nothing moves.
+    await expect(a.advanceCursor(repo.id, "batcher:x", 0)).rejects.toMatchObject(fenced);
+    expect((await a.tick()).status).toBe("ran");
+    review(repo, pr.number, "new");
+    gh.advanceClock(MINUTE);
+    expect((await a.tick()).status).toBe("ran");
+    const [entry] = await journal.pending(repo.id, "batcher:x");
+    // The holder moves it, with the fence its scans present.
+    await a.advanceCursor(repo.id, "batcher:x", entry!.seq);
+    const state = await journal.state(repo.id);
+    expect(state.cursors["batcher:x"]).toBe(entry!.seq);
+    expect(state.fence).toMatchObject({ holder: "daemon-a" });
+    // A poller standing by moves nothing.
+    expect(await b.tick()).toEqual({ status: "standby" });
+    await expect(b.advanceCursor(repo.id, "batcher:y", entry!.seq)).rejects.toMatchObject(fenced);
+
+    // b takes the lease and the fence; a, which still believes it holds its tenure, is refused.
+    await leases.forceRelease(FEEDBACK_INTAKE_LEASE);
+    gh.advanceClock(MINUTE);
+    expect((await b.tick()).status).toBe("ran");
+    await expect(a.advanceCursor(repo.id, "batcher:a", entry!.seq)).rejects.toMatchObject({ code: "REVISION_STALE" });
+    await b.advanceCursor(repo.id, "batcher:b", entry!.seq);
+    expect((await journal.state(repo.id)).cursors).toMatchObject({ "batcher:x": entry!.seq, "batcher:b": entry!.seq });
+    expect((await journal.state(repo.id)).cursors["batcher:a"]).toBeUndefined();
+  });
+
+  it("takes one journal fence for a scan and a cursor write that ask together (#2152)", async () => {
+    const [repo] = repos as [FakeRepository];
+    sources.add("b1", repo, [reviewer.id], "enrolling");
+    expect((await poller("daemon-a").tick()).status).toBe("ran");
+    const before = (await journal.state(repo.id)).fence!.token;
+    await leases.forceRelease(FEEDBACK_INTAKE_LEASE);
+    // A new tenure whose scan waits on its token while the cursor write takes the fence.
+    let release!: () => void;
+    const gate = new Promise<void>((resolve) => (release = resolve));
+    const c = poller("daemon-c", {
+      token: async () => {
+        await gate;
+        return async () => "t-source";
+      },
+    });
+    const ticking = c.tick();
+    await expect.poll(async () => (await leases.get(FEEDBACK_INTAKE_LEASE))?.holder).toBe("daemon-c");
+    await c.advanceCursor(repo.id, "batcher:x", 0).catch(() => undefined);
+    release();
+    // The scan presents the same fence: it is not refused as stale, and no second fence was taken.
+    expect(await ticking).toEqual({ status: "ran", scanned: ["b1"] });
+    expect((await journal.state(repo.id)).fence).toEqual({ holder: "daemon-c", token: before + 1 });
+  });
+
   it("runs cycles on its own from start() until close(), and then releases the lease", async () => {
     const [repo] = repos as [FakeRepository];
     sources.add("b1", repo, [reviewer.id], "enrolling");
