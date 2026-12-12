@@ -94,6 +94,50 @@
   color: var(--ink-secondary);
 }
 
+/* The thread header's watches (#1895, 2.91): a summary line and one wrapping row per watch, under
+   the linked daemons. It keeps to a quarter of the panel and scrolls inside that. */
+.orrery-coord__watches {
+  flex: none;
+  max-height: 25%;
+  overflow-y: auto;
+  padding: 0 var(--space-3) var(--space-2);
+  border-bottom: var(--stroke-hairline) solid var(--border-hairline);
+}
+.orrery-coord__watch-list {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.orrery-coord__watch {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: var(--space-1) var(--space-2);
+  min-width: 0;
+}
+.orrery-coord__watch > .orrery-btn,
+.orrery-coord__watch-ask {
+  flex: none;
+}
+.orrery-coord__watch-ask {
+  display: inline-flex;
+  gap: var(--space-1);
+}
+/* The row asking whether to cancel: the danger tone marks it beside the words, never alone. */
+.orrery-coord__watch--armed {
+  border-left: var(--stroke-hairline) solid var(--status-failed);
+  padding-left: var(--space-2);
+}
+/* type: caption. Why it ended, its fires, or what a cancel does: its own line. */
+.orrery-coord__watch-note {
+  flex-basis: 100%;
+  margin: 0;
+  color: var(--ink-secondary);
+}
+
 /* The list view's scroll region. */
 .orrery-coord__scroll {
   flex: 1;

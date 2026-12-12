@@ -246,6 +246,7 @@ import {
   listCoordinatorActions,
   listCoordinatorMandates,
   revokeCoordinatorMandate,
+  cancelCoordinatorWatch,
   stubCoordinatorModel,
   type CoordinatorChange,
   type CoordinatorModel,
@@ -664,6 +665,27 @@ export class CoordinatorService implements CoordinatorModel {
             status: "open",
             at: event.at,
           }),
+      ),
+    );
+  }
+
+  /**
+   * `coordinator.watches.cancel` (2.91): the owner ends one of their thread's watches from the thread
+   * view. Under the action lock, so a fire being recorded or a wake reading its fires finishes first,
+   * and the next sees it ended: its fires that no turn was told of are dropped with it (fail closed).
+   * A person's call alone; the agent turns its own watch off through `watch_run`.
+   */
+  async watchesCancel(...[params, actor]: Parameters<CoordinatorModel["watchesCancel"]>) {
+    await this.ready;
+    const who = required(actor);
+    await this.owned(params.threadId, who);
+    return this.actionLocked(params.threadId, () =>
+      cancelCoordinatorWatch(
+        this.options.journal,
+        who,
+        params,
+        () => this.clock.isoNow(),
+        (thread, watch) => this.endWatch(thread, watch, "cancelled", who.principalId),
       ),
     );
   }
@@ -3125,20 +3147,28 @@ export class CoordinatorService implements CoordinatorModel {
     this.publish(thread.owner, { kind: "changed", threadId: thread.id, seq: event.seq, status: "open", at: event.at });
   }
 
-  /** End `watch` for `reason`, durably, and drop it from the index. */
+  /**
+   * End `watch` for `reason`, durably, and drop it from the index (or, on a linked daemon, stop its
+   * polls). True when this call wrote the end (a racing end lands once).
+   */
   private async endWatch(
     thread: CoordinatorThread,
     watch: CoordinatorWatch,
     reason: CoordinatorWatchEndReason,
     by?: string,
-  ): Promise<void> {
-    await this.durable(thread.id, thread.owner, {
+  ): Promise<boolean> {
+    const written = await this.durable(thread.id, thread.owner, {
       type: "watch.ended",
       origin: by !== undefined ? { kind: "person", principal: by } : { kind: "daemon" },
       payload: { watchId: watch.id, reason },
     });
     this.watchSeen.delete(watch.id);
-    if (watch.daemon !== undefined) return this.dropLinked(watch.id);
+    // A watch on a linked daemon (#1900) is polled, never indexed: ending it, for any reason (a
+    // person's cancel included), stops its polls.
+    if (watch.daemon !== undefined) {
+      this.dropLinked(watch.id);
+      return written.fresh;
+    }
     const still = Object.values((await this.options.journal.state(thread.id)).thread?.watches ?? {}).some(
       (w) => w.status === "active" && w.runId === watch.runId && w.daemon === undefined,
     );
@@ -3147,6 +3177,7 @@ export class CoordinatorService implements CoordinatorModel {
       threads?.delete(thread.id);
       if (threads && !threads.size) this.watched.delete(watch.runId);
     }
+    return written.fresh;
   }
 
   /** Wake `threadId` for its unanswered fires, without waiting. Never throws. */

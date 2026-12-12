@@ -446,6 +446,8 @@ export const CoordinatorWatchEndReasonSchema = z.enum([
   "link-changed",
   /** A watch through an app relay (#1900, #1903): the relay ended (the app closed, or switched it off). */
   "relay-ended",
+  /** The thread's owner cancelled it from the thread view (`coordinator.watches.cancel`, 2.91). */
+  "cancelled",
 ]);
 export type CoordinatorWatchEndReason = z.infer<typeof CoordinatorWatchEndReasonSchema>;
 
@@ -1197,9 +1199,9 @@ export interface CoordinatorThread {
   readonly actions: Readonly<Record<string, CoordinatorAction>>;
   /** Mandates by id (#1894), active and ended. */
   readonly mandates: Readonly<Record<string, CoordinatorMandate>>;
-  /** Watches by id (#1895), active and ended. Journal-only: no thread view carries them yet. */
+  /** Watches by id (#1895), active and ended. The thread view carries them from 2.91. */
   readonly watches: Readonly<Record<string, CoordinatorWatch>>;
-  /** `notify_user` notifications (#1895), in journal order. Journal-only, like the watches. */
+  /** `notify_user` notifications (#1895), in journal order. The thread view carries them from 2.91. */
   readonly notifications: readonly CoordinatorNotification[];
   /** The latest model-written summary, if one was made. Never part of a purged thread. */
   readonly summary?: CoordinatorThreadSummary;

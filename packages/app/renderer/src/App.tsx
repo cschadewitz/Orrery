@@ -64,6 +64,8 @@ import { Button, ObjectHeader, ObjectId, StateView, Text, textClass, type Crumb 
 import { onSurfaceRequest } from "./surface-requests.js";
 import { CoordinatorPanel } from "./coordinator/coordinator-panel.js";
 import { useCoordinatorActions } from "./coordinator/use-coordinator-actions.js";
+import { useCoordinatorNotices } from "./coordinator/use-coordinator-notices.js";
+import { noticeAlertItems } from "./coordinator/notices-model.js";
 import { actionAlertItems } from "./coordinator/actions-model.js";
 import { PaletteCoordinator } from "./coordinator/palette-coordinator.js";
 
@@ -204,9 +206,16 @@ export function App(): JSX.Element {
      toward the waiting number, added to the daemon's own count of inputs, never a recount. */
   const coordinatorActions = useCoordinatorActions();
   const actionsWaiting = coordinatorActions.state.phase === "ready" ? coordinatorActions.state.total : 0;
+  /* The coordinator's new notifications (#1895): an OS notification for a window in the background,
+     a card in Attention, and seen once the panel shows their thread. They ask nothing, so they add
+     nothing to the waiting number. */
+  const coordinatorNotices = useCoordinatorNotices();
   const coordinatorAlerts = useMemo(
-    () => ({ waiting: actionsWaiting, items: actionAlertItems(coordinatorActions.pending) }),
-    [actionsWaiting, coordinatorActions.pending],
+    () => ({
+      waiting: actionsWaiting,
+      items: [...actionAlertItems(coordinatorActions.pending), ...noticeAlertItems(coordinatorNotices.unseen)],
+    }),
+    [actionsWaiting, coordinatorActions.pending, coordinatorNotices.unseen],
   );
   const attention = useAttention(coordinatorAlerts);
   // Zero until the daemon has answered, which both bars render as nothing at all: a count
@@ -406,6 +415,7 @@ export function App(): JSX.Element {
               connection={connection.state}
               feed={attention}
               coordinatorActions={coordinatorActions}
+              coordinatorNotices={coordinatorNotices}
               onOpenInput={(inputId) => navigate(gateUrl(inputId))}
               onOpenThread={(threadId) => navigate(coordinatorUrl(threadId))}
               onOpenRun={(runId) => navigate(runUrl(runId))}
@@ -532,6 +542,7 @@ export function App(): JSX.Element {
                         onSelect={setCoordinatorThread}
                         onOpen={navigate}
                         actions={coordinatorActions}
+                        notices={coordinatorNotices}
                         // Attention announces the same cards while it is on screen: never twice at once.
                         announceCards={activeSurface.id !== "attention"}
                       />

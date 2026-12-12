@@ -17,6 +17,7 @@ import {
   COORDINATOR_THREADS_GET_METHOD,
   COORDINATOR_THREADS_LIST_METHOD,
   COORDINATOR_THREADS_OPEN_METHOD,
+  COORDINATOR_WATCHES_CANCEL_METHOD,
 } from "@orrery/protocol";
 import type { OrreryBridge } from "../src/bridge.js";
 import { DaemonClient } from "../src/client/daemon-client.js";
@@ -254,4 +255,40 @@ it("sends coordinator.daemons.list on its own channel, main handles it, and the 
   const result = await client.coordinatorDaemonsList();
   expect(seen).toEqual([{ method: COORDINATOR_DAEMONS_LIST_METHOD, params: {} }]);
   expect(result.daemons[1]!.problem!.reason).toBe("not-enrolled");
+});
+
+it("sends a watch's cancel on its own channel, main handles it, and DaemonClient parses the answer (#1895)", async () => {
+  const { bridge, invoke } = preload();
+  invoke.mockResolvedValue({ ok: true, result: {} });
+  const params = { threadId: THREAD, watchId: "wch_1" };
+  await bridge.coordinator!.watchesCancel!(params);
+  expect(invoke.mock.calls.at(-1)?.slice(0, 2)).toEqual(["orrery:coordinator.watches.cancel", params]);
+  const main = readFileSync(new URL("../src/main/index.ts", import.meta.url), "utf8");
+  expect(main).toContain(`handle("orrery:coordinator.watches.cancel"`);
+
+  const client = new DaemonClient("ws://127.0.0.1:1");
+  const watch = {
+    id: "wch_1",
+    runId: "run_1",
+    until: ["finished"],
+    setAt: AT,
+    expiresAt: AT,
+    state: "cancelled",
+    endedAt: AT,
+    endReason: "cancelled",
+    maxFires: 50,
+    fireCount: 0,
+    fires: [],
+  };
+  const seen: { method: string; params: unknown }[] = [];
+  vi.spyOn(client, "call").mockImplementation(
+    (method: string, sent: unknown, schema?: { parse: (v: unknown) => unknown }) => {
+      seen.push({ method, params: sent });
+      const answer = { watch, cancelled: true, asOf: AT };
+      return Promise.resolve().then(() => (schema ? schema.parse(answer) : answer));
+    },
+  );
+  const answer = await client.coordinatorWatchesCancel(params);
+  expect(answer).toMatchObject({ cancelled: true, watch: { state: "cancelled" } });
+  expect(seen).toEqual([{ method: COORDINATOR_WATCHES_CANCEL_METHOD, params }]);
 });

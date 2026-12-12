@@ -665,6 +665,114 @@ describe("watches on a linked daemon (#1900)", () => {
   });
 });
 
+describe("linked watches on the thread view, and the owner's cancel (#1900 with 2.91)", () => {
+  it("labels the watch with its daemon, and says when its polls stopped reaching it", async () => {
+    const s = await setup();
+    const watchId = await s.armed();
+    const [armed] = (await s.thread()).watches!;
+    expect(armed).toMatchObject({ id: watchId, runId: "run-gate", daemon: "box", state: "armed" });
+    // Reachable is the default: no link state is carried while its polls reach the daemon.
+    expect(armed!.link).toBeUndefined();
+    expect((await s.thread()).watching).toBe(1);
+
+    s.r.state.reachable = false;
+    await vi.waitFor(async () => expect((await s.thread()).watches![0]!.link).toBeDefined(), { timeout: 5000 });
+    const away = (await s.thread()).watches![0]!;
+    const recorded = (await s.journaled()).watches[watchId]!.link!;
+    expect(away).toMatchObject({
+      daemon: "box",
+      state: "armed",
+      link: { state: "unreachable", since: recorded.since, lastHeardAt: recorded.lastHeardAt },
+    });
+    expect(away.link!.lastHeardAt).toEqual(expect.any(String));
+
+    // Past the bound it ends `unreachable`: `ended`, never `fired` and never the run finishing.
+    s.clock.advance(COORDINATOR_LINKED_WATCH_UNREACHABLE_MINUTES * 60_000 + 1000);
+    await vi.waitFor(async () => expect((await s.thread()).watches![0]!.state).toBe("ended"), { timeout: 5000 });
+    expect((await s.thread()).watches![0]).toMatchObject({
+      daemon: "box",
+      endReason: "unreachable",
+      fireCount: 0,
+      link: { state: "unreachable" },
+    });
+    expect((await s.thread()).watching).toBeUndefined();
+  });
+
+  it("says a watch ended for its link as withheld", async () => {
+    const s = await setup();
+    const watchId = await s.armed();
+    s.links.ids = [];
+    await vi.waitFor(
+      async () => expect((await s.thread()).watches![0]).toMatchObject({ id: watchId, state: "withheld" }),
+      { timeout: 5000 },
+    );
+    expect((await s.thread()).watches![0]).toMatchObject({ daemon: "box", endReason: "link-changed" });
+  });
+
+  it("lets the owner cancel a linked watch: it stops polling, and the run finishing wakes nothing", async () => {
+    const s = await setup();
+    const watchId = await s.armed(["finished", "step-change"]);
+    await vi.waitFor(() => expect(s.r.state.opened).toBeGreaterThan(0), { timeout: 5000 });
+
+    const params = { threadId: s.threadId, watchId };
+    const first = await s.call("coordinator.watches.cancel", params);
+    expect(first.ok, JSON.stringify(first)).toBe(true);
+    expect(first.result).toMatchObject({
+      cancelled: true,
+      watch: { id: watchId, daemon: "box", state: "cancelled", endReason: "cancelled" },
+    });
+    expect(await s.events("watch.ended")).toEqual([
+      expect.objectContaining({
+        origin: { kind: "person", principal: "laptop" },
+        payload: { watchId, reason: "cancelled" },
+      }),
+    ]);
+    // No poll goes to the linked daemon after the cancel (one already reading when it landed settles).
+    await sleep(2 * POLL_MS);
+    const opened = s.r.state.opened;
+    await s.r.append(finish);
+    await sleep(8 * POLL_MS);
+    expect(s.r.state.opened).toBe(opened);
+    expect((await s.journaled()).watches[watchId]!.fires).toEqual([]);
+    expect(await s.watchTurns()).toEqual([]);
+    // Idempotent: a second cancel answers the watch as it is.
+    expect((await s.call("coordinator.watches.cancel", params)).result).toMatchObject({
+      cancelled: false,
+      watch: { state: "cancelled", daemon: "box" },
+    });
+    expect(await s.events("watch.ended")).toHaveLength(1);
+  });
+
+  it("stops the backoff polls of an unreachable linked watch on cancel", async () => {
+    const s = await setup();
+    const watchId = await s.armed();
+    s.r.state.reachable = false;
+    await vi.waitFor(
+      async () => expect((await s.journaled()).watches[watchId]!.link).toMatchObject({ state: "unreachable" }),
+      { timeout: 5000 },
+    );
+    const cancelled = await s.call("coordinator.watches.cancel", { threadId: s.threadId, watchId });
+    expect(cancelled.result).toMatchObject({
+      cancelled: true,
+      watch: { state: "cancelled", daemon: "box", link: { state: "unreachable" } },
+    });
+    await sleep(2 * POLL_MS);
+    const opened = s.r.state.opened;
+    s.r.state.reachable = true;
+    await s.r.append(finish);
+    // Past the unreachable bound too: nothing more is written for a cancelled watch.
+    s.clock.advance(COORDINATOR_LINKED_WATCH_UNREACHABLE_MINUTES * 60_000 + 1000);
+    await sleep(12 * POLL_MS);
+    expect(s.r.state.opened).toBe(opened);
+    expect(await s.events("watch.link")).toHaveLength(1);
+    expect((await s.journaled()).watches[watchId]).toMatchObject({
+      status: "ended",
+      endReason: "cancelled",
+      fires: [],
+    });
+  });
+});
+
 describe("the gateway's linked watch reads (#1900)", () => {
   const OWNER = { principalId: "laptop", credentialId: "cred" } as unknown as MutationActor;
   const RELAY = "app-0123456789ab";

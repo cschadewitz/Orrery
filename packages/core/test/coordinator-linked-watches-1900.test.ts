@@ -116,3 +116,27 @@ describe("linked watches in the journal (#1900)", () => {
     }
   });
 });
+
+describe("a person's cancel of a linked watch (#1900 with 2.91)", () => {
+  const cancel = (origin: CoordinatorOrigin): CoordinatorEventInput => ({
+    type: "watch.ended",
+    origin,
+    payload: { watchId: "wch_1", reason: "cancelled" },
+  });
+
+  it("is the owner's, reachable or not, and no link record follows it", () => {
+    expect(fold(...head, set("wch_1", "call_1"), cancel(casey)).watches.wch_1).toMatchObject({
+      status: "ended",
+      endReason: "cancelled",
+      daemon: "box",
+    });
+    const away = fold(...head, set("wch_1", "call_1"), link("unreachable"), cancel(casey)).watches.wch_1!;
+    expect(away).toMatchObject({ status: "ended", endReason: "cancelled", link: { state: "unreachable" } });
+    expect(refusal([...head, set("wch_1", "call_1"), cancel(daemon)])).toMatch(/owner/);
+    expect(refusal([...head, set("wch_1", "call_1"), cancel(agent)])).toMatch(/owner/);
+    expect(refusal([...head, set("wch_1", "call_1"), cancel(casey), link("unreachable")])).toContain("ended");
+    expect(
+      refusal([...head, set("wch_1", "call_1"), link("unreachable"), cancel(casey), ended("unreachable")]),
+    ).toContain("already ended");
+  });
+});
