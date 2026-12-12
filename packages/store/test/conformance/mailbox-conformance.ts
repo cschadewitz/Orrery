@@ -68,6 +68,7 @@ const LOST = () => {
 const itemLine = (seq: number, body: object, digest = `d${seq}`) =>
   JSON.stringify({
     type: "inbox.item",
+    v: 1,
     seq,
     at: at(9),
     key: `seq:${seq}`,
@@ -309,7 +310,7 @@ export function runMailboxConformance(backend: ConformanceBackend): void {
           // A record that is not a journal item fails closed too.
           await writeFile(
             elsewhere,
-            `${itemLine(0, opened(other))}\n${JSON.stringify({ type: "inbox.cursor", seq: 1, at: at(9), consumer: "c", after: 0 })}\n`,
+            `${itemLine(0, opened(other))}\n${JSON.stringify({ type: "inbox.cursor", v: 1, seq: 1, at: at(9), consumer: "c", after: 0 })}\n`,
           );
           await expect(again().state(other)).rejects.toMatchObject({ code: "PEER_INVALID" });
         });
@@ -333,7 +334,7 @@ export function runMailboxConformance(backend: ConformanceBackend): void {
       });
 
     if (durable)
-      it("leaves the bytes alone when its guard refuses, even over another writer's unterminated last line", async () => {
+      it("never makes another writer's unterminated event reader-visible from a refused write", async () => {
         await withJournal(async (journal, again, dir) => {
           if (!dir) return;
           await seeded(journal);
@@ -342,16 +343,36 @@ export function runMailboxConformance(backend: ConformanceBackend): void {
           // A writer crashed after writing its whole event but before the newline.
           await appendFile(file, itemLine(3, register(C), "crashed"));
           const before = await readFile(file);
-          await expect(again().append(scopeId, (s) => admit(s, 1), { guard: LOST })).rejects.toMatchObject({
-            code: "LEASE_NOT_FOUND",
-          });
-          expect(await readFile(file)).toEqual(before);
-          expect(await again().read(scopeId)).toHaveLength(3);
-          // The next writer that holds the lease settles it: the complete event is adopted (its
-          // outcome was unknown, not refused) and the new one follows it.
-          const { event } = await again().append(scopeId, (s) => admit(s, 1));
+          const unchanged = async () => {
+            expect(await readFile(file)).toEqual(before);
+            expect(await again().read(scopeId)).toHaveLength(3);
+            expect(Object.keys((await again().state(scopeId)).participants)).not.toContain(C);
+          };
+          await unchanged();
+          // A guard that refuses before the journal is touched, under the lock on the append, or
+          // under the lock on the settle that would commit the tail: each changes no byte.
+          for (const refuseAt of [1, 2, 3]) {
+            let calls = 0;
+            const guard = () => {
+              if (++calls >= refuseAt) LOST();
+            };
+            await expect(
+              again().append(scopeId, (s) => admit(s, 1), { guard }),
+              `call ${refuseAt}`,
+            ).rejects.toMatchObject({ code: "LEASE_NOT_FOUND" });
+            expect(calls).toBe(refuseAt);
+            await unchanged();
+          }
+          // The next writer whose guard passes settles it (its outcome was unknown, not refused),
+          // decides again against it, and its own event follows.
+          let calls = 0;
+          const { event } = await again().append(scopeId, (s) => admit(s, 1), { guard: () => void calls++ });
           expect(event?.seq).toBe(4);
+          // Before the journal and under the lock on the refused append, on the settle, then both
+          // again for the append that wrote.
+          expect(calls).toBe(5);
           expect(Object.keys((await again().state(scopeId)).participants)).toContain(C);
+          expect((await readFile(file, "utf8")).endsWith("}\n")).toBe(true);
         });
       });
 
@@ -363,6 +384,16 @@ export function runMailboxConformance(backend: ConformanceBackend): void {
           const file = join(dir, MAILBOX_JOURNAL_DIR, `${mailboxInboxId(scopeId)}.jsonl`);
           await appendFile(file, '{"type":"inbox.item","seq":3');
           expect((await again().read(scopeId)).length).toBe(3);
+          // A write refused under the lock leaves even the torn line in place.
+          const before = await readFile(file);
+          let calls = 0;
+          const guard = () => {
+            if (++calls >= 2) LOST();
+          };
+          await expect(again().append(scopeId, (s) => admit(s, 1), { guard })).rejects.toMatchObject({
+            code: "LEASE_NOT_FOUND",
+          });
+          expect(await readFile(file)).toEqual(before);
           // The next append settles the torn line and writes at seq 3.
           const { event } = await again().append(scopeId, (s) => admit(s, 1));
           expect(event?.seq).toBe(3);
