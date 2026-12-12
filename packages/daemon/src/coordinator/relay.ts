@@ -208,7 +208,14 @@ export class CoordinatorRelays {
     // call was out refuses it (the call was sent, so the caller is told so), and nothing it said is used.
     const refused = this.authorized(relay, pending.owner);
     if (refused) {
-      pending.reject(refused);
+      // The pre-send wording ("nothing was sent") is wrong here: the request went out, and only its
+      // answer is discarded.
+      pending.reject(
+        new Refused(
+          refused.reason,
+          `The request through the app relay ${relay.id} was sent, but its answer was discarded because the offering credential's authority changed while it was out.`,
+        ),
+      );
       return { accepted: false };
     }
     if (params.outcome === "ok") pending.resolve(params.result);

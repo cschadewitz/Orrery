@@ -589,7 +589,10 @@ describe("authority at the send boundary (#1903)", () => {
         return read;
       })
       .catch((e: unknown) => e);
-    expect(await outcome).toMatchObject({ reason: "authority-changed", sent: true });
+    const refusal = (await outcome) as Error;
+    expect(refusal).toMatchObject({ reason: "authority-changed", sent: true });
+    expect(refusal.message).toMatch(/was sent, but its answer was discarded/);
+    expect(refusal.message).not.toMatch(/nothing was sent/);
   });
 
   it("answers the gateway with a refusal, never an empty result, when the grant lapses mid-call", async () => {
