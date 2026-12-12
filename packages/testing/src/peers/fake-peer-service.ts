@@ -128,10 +128,13 @@ export class FakePeerService implements PeerService {
   async register(input: PeerRegistration): Promise<PeerParticipant> {
     if (!PEER_SUPPORTED_SCOPE_KINDS.includes(input.scope.kind))
       refuse("PEER_UNSUPPORTED", `scope kind "${input.scope.kind}" is reserved`);
+    // A principal participant (#1890) is the daemon's, over the journal-backed service; the fake models steps.
     if (!PEER_SUPPORTED_BINDING_KINDS.includes(input.binding.kind) || input.binding.kind !== "step")
-      return refuse("PEER_UNSUPPORTED", `binding kind "${input.binding.kind}" is reserved`);
+      return refuse("PEER_UNSUPPORTED", `binding kind "${input.binding.kind}" is not modelled by the fake`);
     if (!PEER_SUPPORTED_DELIVERY_MODES.includes(input.deliveryMode))
       refuse("PEER_UNSUPPORTED", `delivery mode "${input.deliveryMode}" is reserved`);
+    // As the service: only a principal participant receives by pull (#1890).
+    if (input.deliveryMode === "pull") refuse("PEER_INVALID", "only a principal participant receives by pull");
     if (input.scope.kind === "run" && input.scope.scopeId !== peerRunScopeId(input.scope.rootRunId))
       refuse("PEER_INVALID", "the scope id is not the one its root run derives");
     const scope = this.openScope(input.scope);
@@ -392,12 +395,23 @@ export class FakePeerService implements PeerService {
     this.changed(scope);
   }
 
-  async release(caller: PeerCaller, claimId: string, options: { mayHaveReached: boolean }): Promise<void> {
+  async release(
+    caller: PeerCaller,
+    claimId: string,
+    options: { mayHaveReached: boolean; unused?: boolean },
+  ): Promise<void> {
     const { scope, participant } = this.caller(caller);
     const held = this.claimed(scope, participant.participantId, claimId);
     if (held.length === 0) refuse("PEER_STALE", "the claim is unknown, lapsed or of another generation");
-    for (const delivery of held) this.lapse(delivery, options.mayHaveReached);
+    for (const delivery of held)
+      this.lapse(delivery, options.mayHaveReached, options.unused && !options.mayHaveReached);
     this.changed(scope, participant.participantId);
+  }
+
+  /** As the service: only a `pull` (principal, #1890) participant reads its received batch again; the fake models none. */
+  async unacknowledged(caller: PeerCaller): Promise<{ messages: PeerHandedMessage[]; remaining: number }> {
+    this.caller(caller);
+    return refuse("PEER_UNSUPPORTED", "only a principal participant reads its unacknowledged messages again");
   }
 
   async acknowledge(caller: PeerCaller, messageIds: readonly string[]): Promise<PeerAckResult> {
@@ -567,8 +581,8 @@ export class FakePeerService implements PeerService {
       if (changes[key] === undefined) delete (delivery as Partial<PeerDelivery>)[key];
   }
 
-  private lapse(delivery: PeerDelivery, mayHaveReached: boolean): void {
-    const backoff = (this.options.backoffMs ?? 0) * Math.max(delivery.attempts, 1);
+  private lapse(delivery: PeerDelivery, mayHaveReached: boolean, unused = false): void {
+    const backoff = unused ? 0 : (this.options.backoffMs ?? 0) * Math.max(delivery.attempts, 1);
     this.set(delivery, {
       state: "pending",
       claim: undefined,

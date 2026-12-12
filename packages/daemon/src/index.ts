@@ -67,6 +67,7 @@ export * from "./admission-retry.js";
 export * from "./memory-people.js";
 export * from "./memory-model.js";
 export * from "./peers-model.js";
+export * from "./peers-principal.js";
 export * from "./coordinator-model.js";
 export * from "./coordinator/index.js";
 export * from "./triggers-model.js";

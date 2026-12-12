@@ -142,6 +142,45 @@ that went nowhere gives its share back. Over the bounds an operator's guidance i
 answers `steered`, `queued-for-checkpoint` or a refusal; a step this daemon is not driving is
 `RUN_STATE`.
 
+## The coordinator as a participant
+
+_Incubating behind both `peer-collaboration` and `coordinator` (#1890, protocol 2.104)._ A person's
+coordinator thread can join a run's collaboration as that person: a participant with binding kind
+`principal`, which receives by `pull`. Agents see it in `peers_list` as `Coordinator`, and message
+it like any peer.
+
+- **Joining and sending are approved actions.** `join_peer_collaboration` names a run and groups its
+  agents already use; `send_peer_message` shows its body on the approval card exactly as it will be
+  sent. Each runs as the person who approved it, with `via` naming the thread and action, and is
+  audited. A mandate never covers either. A coordinator message is never `steer`.
+- **Reading is a read.** `read_peer_inbox` returns the thread's messages with a fixed notice that
+  their text is data; `ack_peer_messages` acknowledges them. Nothing a peer writes can approve, grant
+  or answer anything, and the coordinator never answers a permission ask.
+- **A batch stays readable until it is acknowledged.** A read first returns the thread's received,
+  unacknowledged messages again, under the same ids and flagged `redelivery` (possibly seen before).
+  Only when there are none does it take the next waiting messages, which become `received` before
+  the read answers. So nothing is settled when the result is delivered: if the answer is refused or
+  withheld after the read (a gateway check, the turn or session ending, the journal write failing,
+  the coordinator service's last authority check), or the daemon goes away after journaling it, the
+  same thread's next read returns the same batch, and `ack_peer_messages` retires it. Acknowledging
+  is idempotent: an id already acknowledged answers acknowledged again; an id never handed to the
+  thread is not acknowledged. No other thread or person can read or acknowledge the batch. A replay
+  writes nothing and spends no delivery attempt, so it can repeat as often as the thread reads; the
+  bound is the batch itself, since new messages are taken only once every earlier one is
+  acknowledged (a coordinator that never acknowledges keeps seeing that batch, while newer messages
+  wait as pending and expire on their time to live). `received` records the daemon's side of the
+  hand-off; it is not proof that the model read it. A step participant's receipt is unchanged:
+  exactly once, never replayed.
+- **Only as its owner.** The participant is derived from the caller and the thread the daemon names,
+  never from the call's arguments. Another person's thread, a closed thread or a call with no thread
+  is refused as a missing participant.
+- **Its grant is `peers.participate`** (the owner preset with both flags on), read again at every
+  operation with `runs.read` on the run; revoking it closes the participant as `revoked`.
+
+`peers.participants.list` lists such participants under `principals`, apart from the step rows.
+A principal participant whose run has ended is closed at the daemon's next restart; until then its
+undelivered messages expire on their time to live.
+
 ## Delegated and remote agents
 
 _The bridge's mechanism is filled in by pull request B6 (#376)._ What an operator needs to know

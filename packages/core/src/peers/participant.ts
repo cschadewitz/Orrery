@@ -20,9 +20,11 @@ import { PEER_LIMIT_CEILINGS } from "./limits.js";
  *   first attempt's step run id, the same for every retry of the visit; the participant id is
  *   derived from it (`peerParticipantId`, address.ts). `runId` is the run the step belongs to,
  *   which may be a child of the scope's root run.
- * - `principal`: reserved for a principal-bound participant (a daemon-level coordinator, or a
- *   person sending from the app), whose authority is its verified credential, not a run. It
- *   parses; the reducer refuses it with `PEER_UNSUPPORTED` in this release.
+ * - `principal` (#1890, protocol 2.104): a principal-bound participant, whose authority is its
+ *   verified credential (`peers.participate`, read again at every operation), not a run. This
+ *   release registers one only for a daemon's coordinator thread: `threadId` is the thread, and
+ *   `principalId` its owner, the only principal that thread may participate as. A person sending
+ *   from the app with no thread stays reserved. It always receives by `pull`; nothing else does.
  */
 export const PeerBindingSchema = z.discriminatedUnion("kind", [
   z.object({
@@ -36,12 +38,14 @@ export const PeerBindingSchema = z.discriminatedUnion("kind", [
   z.object({
     kind: z.literal("principal"),
     principalId: z.string().min(1),
+    /** The coordinator thread it is bound to (#1890). Absent: reserved (a person with no thread). */
+    threadId: z.string().min(1).max(200).optional(),
   }),
 ]);
 export type PeerBinding = z.infer<typeof PeerBindingSchema>;
 export type PeerBindingKind = PeerBinding["kind"];
 /** The binding kinds this release implements. Any other is reserved and refused. */
-export const PEER_SUPPORTED_BINDING_KINDS: readonly PeerBindingKind[] = ["step"];
+export const PEER_SUPPORTED_BINDING_KINDS: readonly PeerBindingKind[] = ["step", "principal"];
 
 /**
  * How a participant receives, as its open session actually supports it (never from the agent's
@@ -49,12 +53,12 @@ export const PEER_SUPPORTED_BINDING_KINDS: readonly PeerBindingKind[] = ["step"]
  * - `tools`: it reads its inbox through the peer tools, and also gets checkpoint delivery.
  * - `checkpoint`: only at prompt boundaries (the block before a prompt, inbox turns). It cannot send.
  * - `none`: it does not receive (its node does not grant `receive`).
- * - `pull`: reserved for a principal participant that reads through the daemon API and
- *   `peers.changed`. Refused by the reducer in this release.
+ * - `pull`: a principal participant's (#1890), which reads through the daemon API
+ *   (`peers.inbox`) and `peers.changed`. Only a principal participant has it, and it always has it.
  */
 export const PeerDeliveryModeSchema = z.enum(["tools", "checkpoint", "none", "pull"]);
 export type PeerDeliveryMode = z.infer<typeof PeerDeliveryModeSchema>;
-export const PEER_SUPPORTED_DELIVERY_MODES: readonly PeerDeliveryMode[] = ["tools", "checkpoint", "none"];
+export const PEER_SUPPORTED_DELIVERY_MODES: readonly PeerDeliveryMode[] = ["tools", "checkpoint", "none", "pull"];
 
 /**
  * Presence, computed when read from the live process and never stored or guessed from history:
@@ -78,14 +82,17 @@ export const PeerCloseReasonSchema = z.enum([
   "cancelled",
   /** The run ended while the participant was still registered. */
   "run-ended",
-  /** The run owner's `peers.use` was revoked. */
+  /** The run owner's `peers.use` (a principal participant's own `peers.participate`) was revoked. */
   "revoked",
 ]);
 export type PeerCloseReason = z.infer<typeof PeerCloseReasonSchema>;
 
 /** The current attempt. Attributes only, never authority; replaced as a whole on a new generation. */
 export const PeerAttemptSchema = z.object({
-  /** The current attempt's step run. */
+  /**
+   * The current attempt's step run. A principal participant has no step: for it this is the
+   * coordinator thread it is bound to (`binding.threadId`), an attribute like the rest.
+   */
   stepRunId: z.string().min(1),
   sessionId: z.string().min(1).optional(),
   agentId: z.string().min(1).optional(),
@@ -121,7 +128,11 @@ export const PeerParticipantSchema = z.object({
   role: z.string().min(1).max(64).optional(),
   /** A display label, such as the node's title. An attribute. */
   label: z.string().min(1).max(120),
-  /** The root run's recorded starter (#365): whose `peers.use` grant this participant runs under. */
+  /**
+   * The root run's recorded starter (#365): whose `peers.use` grant this participant runs under.
+   * A principal participant's is its own principal (`binding.principalId`), whose
+   * `peers.participate` it runs under.
+   */
   ownerPrincipalId: z.string().min(1),
   /** Starts at 1; advances on every new attempt and every replaced session. */
   generation: z.number().int().min(1),

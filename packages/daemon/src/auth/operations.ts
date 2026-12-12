@@ -420,6 +420,25 @@ export const OPERATIONS: Readonly<Record<string, OperationSpec>> = {
   "peers.bridge.release": { permission: "runs.control", resource: "run", audit: "mutation" },
   "peers.bridge.send": { permission: "runs.control", resource: "run", audit: "mutation" },
   "peers.bridge.counterparts": { permission: "runs.control", resource: "run" },
+  // 2.104 (#1890, incubating flags `peer-collaboration` and `coordinator`): a coordinator thread as
+  // a principal participant, under its owner's `peers.participate`. Joining and sending put the
+  // thread's words in front of the run's agents, so they also need `runs.control` on the run (and,
+  // for a restricted principal, on its root), and are audited; reading and acknowledging its own
+  // inbox need `runs.read`. Each answers only for a call the daemon makes for a coordinator thread.
+  "peers.join": {
+    permission: "peers.participate",
+    additionalPermissions: ["runs.control"],
+    resource: "run",
+    audit: "mutation",
+  },
+  "peers.send": {
+    permission: "peers.participate",
+    additionalPermissions: ["runs.control"],
+    resource: "run",
+    audit: "mutation",
+  },
+  "peers.inbox": { permission: "peers.participate", additionalPermissions: ["runs.read"], resource: "run" },
+  "peers.ack": { permission: "peers.participate", additionalPermissions: ["runs.read"], resource: "run" },
   // The coordinator (#1880, incubating flag `coordinator`): answered only with the flag on. The
   // service decides whose thread it is from the exact credential; another principal's thread is
   // not found. Workspace-wide, as the coordinator reads the whole workspace for its person.
