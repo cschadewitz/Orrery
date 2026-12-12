@@ -118,5 +118,57 @@ export const RunsControlSessionParamsSchema = z.strictObject({
   control: LiveSessionControlSchema,
 });
 export type RunsControlSessionParams = z.infer<typeof RunsControlSessionParamsSchema>;
-export const RunsControlSessionResultSchema = z.object({ record: z.string(), asOf: z.string() });
+/**
+ * Why a message or control did not reach a step's agent (#1887), with what does work instead:
+ *
+ * - `finished`: the run has ended.
+ * - `owner-unavailable`: another process drives the run; its sessions are not in this daemon.
+ * - `parked`: the run waits at a gate or a wait and no session is open. `use` names what does
+ *   work: answer the gate, revise it where revision is enabled, or continue the run.
+ * - `no-live-session`: the step holds no session this daemon can steer (it is not running, or
+ *   its agent offers no live controls).
+ * - `not-supported`: the step's session does not take this control.
+ * - `session-changed`: the step holds a different session from the one the caller named.
+ */
+export const SessionNotDeliverableReasonSchema = z.enum([
+  "finished",
+  "owner-unavailable",
+  "parked",
+  "no-live-session",
+  "not-supported",
+  "session-changed",
+]);
+export type SessionNotDeliverableReason = z.infer<typeof SessionNotDeliverableReasonSchema>;
+/** The operator tools that do work for a run that cannot take a live message. */
+export const SessionAlternativeSchema = z.enum(["respond_to_approval", "revise_input", "continue_run"]);
+export const SessionNotDeliverableSchema = z.object({
+  outcome: z.literal("not-deliverable"),
+  reason: SessionNotDeliverableReasonSchema,
+  /** Orrery's own sentence; nothing in it is the agent's text. */
+  message: Label,
+  use: z.array(SessionAlternativeSchema).optional(),
+});
+export type SessionNotDeliverable = z.infer<typeof SessionNotDeliverableSchema>;
+/**
+ * Where a person's words went (#1887), as the route answered and never more than that:
+ * `steered` only when the agent confirmed the running turn took them; `next-prompt` when they go
+ * first in the session's next prompt; `unknown` when the agent gave no usable answer (they may have
+ * reached the turn and are not sent again); `not-deliverable` when nothing was sent.
+ */
+export const SessionDeliverySchema = z.discriminatedUnion("outcome", [
+  z.object({ outcome: z.literal("steered") }),
+  z.object({ outcome: z.literal("next-prompt") }),
+  z.object({ outcome: z.literal("unknown") }),
+  SessionNotDeliverableSchema,
+]);
+export type SessionDelivery = z.infer<typeof SessionDeliverySchema>;
+/**
+ * `delivery` (2.86, #1887): for a `steer`, where the words went. Absent for every other control,
+ * and from a daemon before 2.86.
+ */
+export const RunsControlSessionResultSchema = z.object({
+  record: z.string(),
+  asOf: z.string(),
+  delivery: SessionDeliverySchema.optional(),
+});
 export type RunsControlSessionResult = z.infer<typeof RunsControlSessionResultSchema>;

@@ -50,6 +50,15 @@ const { values } = parseArgs({
 });
 
 const cliDist = fileURLToPath(new URL("../../cli/dist/", import.meta.url));
+
+// The daemon dashboard's web bundle (#2008). The CLI imports `@orrery/dashboard/embedded` and
+// esbuild inlines it, so this one file serves `/dashboard/` with nothing beside it. A source run
+// without it answers 503 there; a bundle never ships without it, so its absence is a build error.
+const embeddedDashboard = fileURLToPath(new URL("../../dashboard/dist/embedded.js", import.meta.url));
+if (!existsSync(embeddedDashboard)) {
+  console.error("build-daemon: packages/dashboard/dist/embedded.js is missing; run `pnpm run build` first");
+  process.exit(1);
+}
 const outfile = values.outfile ?? fileURLToPath(new URL("../dist/daemon/orrery-daemon.mjs", import.meta.url));
 
 const result = await build({
@@ -141,6 +150,15 @@ if (values.server) {
 
 const bytes = Object.values(result.metafile.outputs).reduce((total, out) => total + out.bytes, 0);
 console.log(`daemon bundle: ${outfile.replace(repoRoot, "")} (${(bytes / 1024 / 1024).toFixed(1)} MiB)`);
+const dashboardBytes = Object.values(result.metafile.outputs)
+  .flatMap((out) => Object.entries(out.inputs))
+  .filter(([input]) => input.endsWith("dashboard/dist/embedded.js"))
+  .reduce((total, [, input]) => total + input.bytesInOutput, 0);
+if (dashboardBytes === 0) {
+  console.error("build-daemon: the bundle does not carry the dashboard's web bundle");
+  process.exit(1);
+}
+console.log(`  of which the dashboard's web bundle: ${(dashboardBytes / 1024).toFixed(1)} KiB`);
 console.log(`run it with: node ${outfile.replace(appDir, "")} --cwd <workspace> serve`);
 
 // The fixed daemon loader resolves only beside this exact bundle. Windows first-run

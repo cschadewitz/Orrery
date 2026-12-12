@@ -141,6 +141,11 @@ const NEVER_DISPLAYED: Readonly<Record<string, string>> = {
   pcl: "A delivery claim is the mailbox's lease; a screen shows the delivery state, not the claim.",
   ptk: "A participant capability token is a credential: no screen ever shows one, not even its id.",
   stk: "A session capability token's id is a credential's handle; it is never shown.",
+  cev: "A coordinator journal entry is shown as what it recorded: a message, a tool row.",
+  turn: "A coordinator turn is shown as the messages and tool rows it wrote, never by its id.",
+  call: "A coordinator tool call is shown as its tool row (the tool and what it touched), never by its id.",
+  act: "No screen shows a coordinator action yet; the approval cards (#1886) decide how one is named.",
+  mnd: "A coordinator mandate is shown by its summary, scope and remaining uses, never by its id (#1894).",
 };
 
 /** The members of `IdPrefix`, read out of core's source: `| "req" // Request`. */

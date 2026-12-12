@@ -198,6 +198,7 @@ orrery://prompts/sdlc/review             the Prompts tab, that prompt template s
 orrery://prompts?new                     the Prompts tab with the New prompt template sheet open (#1379)
 orrery://agent/claude-local              agents, that agent's card scrolled to, focused and selected
 orrery://agent/claude-local/permissions  agents, that agent's permissions open (#1365)
+orrery://coordinator/thr_01M4MA2C…       the docked panel beside any surface, that coordinator thread (#1883; incubating)
 ```
 
 Three of those lines are corrections made when the table was implemented (#165), and each
@@ -275,7 +276,9 @@ yet, so a search is a bounded scan rather than a lookup.
 ## What the app deliberately does not have
 
 - **No dashboard.** There is no screen of aggregate charts. Every number in the status bar is
-  a count you can click into.
+  a count you can click into. The app still has none. The daemon's web page (the
+  [daemon dashboard](../daemon-dashboard.md), incubating) is a separate, read-only surface in a
+  browser, served by the daemon itself; it is not part of the app.
 - **No global search screen.** Search lives in the palette and in per-surface filter fields.
 - **No settings screen separate from Settings.** Application preferences (theme, one density for
   every surface, automatic updates, which notification tiers notify, and one Reset layout for

@@ -80,6 +80,7 @@ import { codexExecGateRefused } from "./codex-exec-gate-session.js";
 import { codexAppServerRefused } from "./codex-app-server.js";
 import { normalizeConfigOption, normalizeSessionConfig } from "./config-options.js";
 import { isHostFileMissing, type AgentHost, type AgentProcessHandle, type RemoteOwnedFs } from "./host.js";
+import { toolOnlyRefused } from "./tool-only.js";
 import {
   decidePermission,
   explainPermission,
@@ -263,6 +264,15 @@ export interface OpenSessionOptions {
     /** `judged`: the judge's advice on the form (#1152), where a route asks one; never an answer. */
     about: { toolCallId?: string; judged?: JudgedDecision },
   ) => Promise<ElicitationAnswer | undefined>;
+  /**
+   * The caller needs an agent with no tools of its own (#1881, the coordinator's host session):
+   * no commands, edits, reads, search or network of the agent's, only the tools Orrery serves it
+   * (`localMcpServers`). A route that cannot take them away at the agent itself refuses the open
+   * before anything starts (`toolOnlyRefusal`): a policy that denies every call, or an empty
+   * working directory, is not taking them away. A session that did take them away says so with
+   * `AgentSession.ownTools`, and the caller checks that too.
+   */
+  ownTools?: "none" | undefined;
   /** Explicit opt-in only. Loading context never restores a pending tool callback. */
   resumeSessionId?: string;
   /**
@@ -506,6 +516,8 @@ function withinRoots(path: string, roots: string[]): boolean {
 }
 
 export async function openAcpSession(opts: OpenSessionOptions): Promise<AgentSession> {
+  // An ACP agent keeps its own tools (#1881): a caller that needs none is refused before any spawn.
+  if (opts.ownTools === "none") throw toolOnlyRefused(opts.agent);
   // Orrery's Codex gate route (#1026) admits nothing yet, so no launch takes it, with session
   // metadata or without: metadata is not an admission.
   const gateRefused = codexExecGateRefused(opts.agent, "launch");

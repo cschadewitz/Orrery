@@ -17,6 +17,7 @@ import type {
   HostFileSystem,
   OpenSessionSubagent,
   SessionUpdateEvent,
+  TrustedCommandGrant,
   TurnContext,
 } from "@orrery/agents";
 import type { StepFork } from "../orchestrator.js";
@@ -40,6 +41,7 @@ import {
   type StepCommand,
   type StepOutput,
   type StepReview,
+  type Workspace,
 } from "@orrery/core";
 import {
   completed,
@@ -848,7 +850,27 @@ export async function runReviewTurn(
  */
 export async function runCommandStep(
   ctx: StepContext,
-  spec: { agent: AgentSelector; command: StepCommand; completion: CompletionPolicy },
+  spec: {
+    agent: AgentSelector;
+    command: StepCommand;
+    completion: CompletionPolicy;
+    /**
+     * Trusted engine code only (a feedback trigger's prepare and verify steps, #1852): a grant
+     * for exactly `command.run` in this run, re-checked by `confirm` just before it runs, in
+     * place of a config allow rule. An ordinary command step never has one.
+     */
+    trusted?: { source: string; confirm(): Promise<boolean>; run?: TrustedCommandGrant["run"] };
+    /**
+     * Trusted engine code only (#1852): the checkout the command runs in, in place of the run's
+     * own (a session of its own is opened there, never a pooled one).
+     */
+    workspace?: Workspace;
+    /**
+     * Trusted engine code only (#1852): fields to record with the command's result, read once the
+     * command has exited (a feedback verify check's exact argv and the tree it checked).
+     */
+    receipt?: () => Promise<Record<string, unknown>>;
+  },
 ): Promise<AgentTurnOutcome> {
   const fail = (code: string, message: string, details: Record<string, unknown> = {}): AgentTurnOutcome => ({
     kind: "failed",
@@ -858,11 +880,15 @@ export async function runCommandStep(
   if (ctx.revisionInput)
     return fail("NOT_SUPPORTED", `step ${ctx.nodeId} is a command step (command), which cannot take a revision`);
   await ctx.emit({ type: "step.waiting", payload: { stepRunId: ctx.step.id, on: "agent-turn" } });
-  const { session, release } = await ctx.openSession(spec.agent);
+  const { session, release } = await ctx.openSession(
+    spec.agent,
+    spec.workspace ? { workspace: spec.workspace } : undefined,
+  );
   const recorder = new UpdateRecorder(ctx, session.id, session.agentId);
   const unsubscribe = session.onUpdate(recorder.handle);
   const { agent } = ctx.agents.resolve(spec.agent);
   const timeoutMs = spec.completion.timeoutMs ?? agent.turnTimeoutMs;
+  const trusted = spec.trusted;
   try {
     if (!session.runCommand)
       return fail(
@@ -889,6 +915,18 @@ export async function runCommandStep(
       result = await session.runCommand(spec.command.run, {
         signal: ctx.signal,
         ...(timeoutMs ? { timeoutMs } : {}),
+        ...(trusted
+          ? {
+              trustedStep: {
+                runId: ctx.run.id,
+                argv: [...spec.command.run],
+                source: trusted.source,
+                confirm: () => trusted.confirm(),
+                // The runner trusted code bound the command's inputs with (#2150), if any.
+                ...(trusted.run ? { run: trusted.run } : {}),
+              },
+            }
+          : {}),
         turn: {
           runId: ctx.run.id,
           stepRunId: ctx.step.id,
@@ -955,7 +993,16 @@ export async function runCommandStep(
         mediaType: "application/json",
         required: true,
       },
-      JSON.stringify({ exitCode: result.exitCode, stdout: result.stdout, stderr: result.stderr }, null, 2),
+      JSON.stringify(
+        {
+          ...(spec.receipt ? await spec.receipt() : {}),
+          exitCode: result.exitCode,
+          stdout: result.stdout,
+          stderr: result.stderr,
+        },
+        null,
+        2,
+      ),
       { parents: [], agentSessionId: session.id, agentId: session.agentId },
     );
     if (result.exitCode !== 0)

@@ -326,13 +326,35 @@ A pin moves only by a reviewed change with an acceptance run on the new pair.
 
 One session is one Claude Code process, started by the SDK from the executable checked above,
 with your login and the environment described in section 1. Orrery starts it in its own process
-group. When the session closes, or a turn has to be stopped, Orrery ends Claude's input, waits
-briefly, then kills that whole group, and kills it again once Claude has exited, so what Claude
-started in its group goes with it. A process that leaves the group on purpose (for example with
-`setsid`) is not covered.
+group.
+
+**What survives a close.** When the session closes normally, Orrery ends Claude's input and waits
+5 seconds for Claude Code to exit. If it has not, Orrery sends it SIGTERM, and SIGKILL 2 seconds
+later if it is still running. Only Claude Code's own process is signalled: a dev server, watcher or
+other background command Claude started keeps running after the session, as it does on the ACP
+route.
+
+**When the whole group is stopped.** In these cases Orrery also SIGKILLs Claude Code's whole
+process group, at once if Claude has not exited within those 5 seconds (no SIGTERM first), and
+again once it has exited, so what Claude started in its group goes with it:
+
+- a host grant is revoked (below): the group is killed straight away, and Orrery checks that it
+  is empty before the session restarts;
+- a turn does not end within the agent's `cancelGraceMs` of an interrupt;
+- the session fails: its permission answerer fails; the SDK session fails (for example Claude
+  Code exits with an error, or its output ends while a turn is running, even with a clean exit); Claude Code refuses to undo part of a model or effort change, does
+  not confirm a permission mode Orrery set, or retries a turn on a model nobody approved; or a
+  live control cannot be put back when its step ends;
+- the session never opens, or a prewarmed Claude Code cannot take it (below). A prewarmed Claude
+  Code that no session took also ends with its whole group.
+
+A process that leaves the group on purpose (for example with `setsid`) is not covered by a group
+kill. On an SSH host (above) the local `ssh` process's group is killed at every close, as before,
+and what runs on the remote machine is stopped there as described above.
 
 **Linux and macOS only for now.** On Windows the session is refused before anything starts:
-Orrery does not yet own the whole process tree there. Leave `driver` out to run Claude over ACP.
+Orrery cannot yet stop the whole process tree there when a session needs it. Leave `driver` out
+to run Claude over ACP.
 
 Orrery starts Claude with a fixed setup:
 
@@ -886,6 +908,36 @@ session does. Claude's use of them is not asked about, and they answer only in a
 
 Because Orrery serves its tools under the name `orrery`, an agent's own MCP server may not be named
 `orrery` on this route; such a config is refused before the session starts.
+
+### The coordinator's session: no tools of its own
+
+With the `coordinator` incubating flag on as well as this route's experimental setting, this route
+can host the coordinator's session (#1881, #1904): an agent named in `coordinator.agent` with
+`driver: claude-agent-sdk`, on Orrery's own machine. It is the only route that can. Such a session
+has no tools of its own, which Orrery enforces in three places:
+
+- **At launch.** Claude Code starts with no built-in tools (`--tools=`), every built-in tool name
+  denied as well, no settings files (whatever `claudeCode.settingSources` says), no plugins or
+  subagents, and only the coordinator's tools as MCP (`--strict-mcp-config`). Its tools are an
+  in-process server, `orrery-coordinator`, answered in the daemon: no token or credential is in
+  Claude Code's environment or arguments. Orrery's step tools and read, the agent's MCP servers,
+  prewarmed spares, file checkpoints and Claude Code's own memory are left out. A session asked for
+  a typed result, role subagents or a fork is refused before Claude Code starts.
+- **Before any call, and each turn.** Claude Code's `system/init` lists the tools, MCP servers and
+  plugins the turn runs with. The coordinator's tools answer nothing until this Claude Code process
+  has reported exactly them, the `orrery-coordinator` server and no plugin. If a report lists
+  anything else, leaves out one of those lists or the coordinator's server, or a turn runs before
+  any report, the turn fails and Claude Code is stopped. A restarted or replaced Claude Code starts
+  unverified.
+- **Each call.** Any other tool (`Bash`, `Edit`, `Read`, `TodoWrite`, a question) is denied before
+  your permission rules are read, in the hook and at Claude's ask.
+
+A person's message that starts with `/` is sent after a short lead-in, so Claude Code never runs it
+as a slash command. With either setting off, or on an SSH host, the coordinator refuses the agent
+before anything starts.
+
+This has been checked against a stand-in for Claude Code only. Until it is proven against an
+installed Claude Code, treat the route as experimental, not as a qualified coordinator host.
 
 ### Orrery's read (`claudeCode.read: orrery`)
 

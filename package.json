@@ -9,7 +9,7 @@
   },
   "packageManager": "pnpm@12.4.2",
   "scripts": {
-    "build": "tsc -b tsconfig.build.json && pnpm --filter @orrery/app run build:renderer",
+    "build": "tsc -b tsconfig.build.json && pnpm --filter @orrery/app run build:renderer && pnpm --filter @orrery/dashboard run build",
     "clean": "rm -rf packages/*/dist packages/*/tsconfig.tsbuildinfo",
     "test": "vitest run",
     "test:watch": "vitest",
@@ -20,13 +20,14 @@
     "app:type-proof": "playwright test --config packages/app/test/smoke/playwright.config.ts --project=type-proof",
     "app:admission-intents": "playwright test --config packages/app/test/smoke/playwright.config.ts --project=admission-intents",
     "app:revision-workflow": "playwright test --config packages/app/test/smoke/playwright.config.ts --project=revision-workflow",
+    "dashboard:policy": "playwright test --config packages/app/test/smoke/playwright.config.ts --project=dashboard-policy",
     "app:linux-native": "playwright test --config packages/app/test/smoke/playwright.config.ts --project=linux-native",
     "app:layout": "playwright test --config packages/app/test/smoke/playwright.config.ts --project=layout",
     "app:windows-update": "playwright test --config packages/app/test/smoke/playwright.config.ts --project=windows-update",
     "app:windows-store-upgrade": "playwright test --config packages/app/test/smoke/playwright.config.ts --project=windows-store-upgrade",
     "app:type-proof:update": "playwright test --config packages/app/test/smoke/playwright.config.ts --project=type-proof --update-snapshots",
     "lint": "node tools/lint.js && pnpm run lint:css",
-    "lint:css": "node tools/eslint-config/bin/check-css-tokens.js packages/app/renderer packages/design/css/components.css",
+    "lint:css": "node tools/eslint-config/bin/check-css-tokens.js packages/app/renderer packages/dashboard/src packages/design/css/components.css",
     "lint:fix": "eslint . --fix",
     "format": "prettier --write .",
     "format:check": "node tools/format-check.js",
@@ -36,7 +37,7 @@
     "orrery": "tsx packages/cli/src/main.ts",
     "demo": "tsx packages/cli/src/main.ts demo",
     "demo:seed": "node tools/demo-seed/build.mjs && node tools/demo-seed/dist/orrery-demo-seed/seed.mjs",
-    "typecheck": "tsc -p tsconfig.json --noEmit && pnpm --filter @orrery/app run typecheck:renderer"
+    "typecheck": "tsc -p tsconfig.json --noEmit && pnpm --filter @orrery/app run typecheck:renderer && pnpm --filter @orrery/dashboard run typecheck"
   },
   "devDependencies": {
     "@axe-core/playwright": "^4.14.1",
