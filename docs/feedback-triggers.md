@@ -215,7 +215,9 @@ the token grant reads no token, so its source is blocked with nothing journaled.
   whose reservation names a different binding, has neither, so it fails closed.
 - **An open effect after a crash keeps the lane occupied**: a comment intent with no comment
   found, and on the hold path a push intent, are never retried on their own. That is the design
-  (no second publication), and it needs a person.
+  (no second publication), and it needs a person: the publishing sweep names it on the lane,
+  which stays `publishing` with the reason (`effect-uncertain`, or why the push is blocked, such
+  as `verify-provisional`), and Attention lists it. Orrery has no command that settles it yet.
 
 What this evidence is not: it does not exercise the real Codex app-server binary (that is the
 optional real-driver job in the plan), it does not prove GitHub's own handling of the push lease
@@ -254,8 +256,16 @@ object ids, digests, counts and reason codes. They never carry tokens, secret id
 lines, and only `intake.get` with `payload` carries reviewer text. A read moves no consumer
 cursor. `triggers.read` and `triggers.manage` are workspace-wide grants. The owner preset gets
 them only while the flag is on. They are stored apart from the other permissions
-(`triggerPermissions`), so a release from before them grants neither. The stores behind these
-methods are still being built, so `orrery serve` does not offer them yet.
+(`triggerPermissions`), so a release from before them grants neither.
+
+`orrery serve` answers `triggers.list`, `triggers.get` and `triggers.changed` with the flag on,
+where it runs the pipeline (it may write its store and has an auth directory): `feedbackReads`
+(`packages/cli/src/feedback-reads.ts`) reads the binding store, the lane, batch and intent
+documents, the effect outbox and the intake journal, each whole and read-only, with the poller's
+health from this process (`unknown` until it has polled) and a `lane` change for each lane a
+pipeline cycle moved. It does not yet offer `intake.list`, `intake.get` or `triggers.setEnabled`;
+their stores need a read of one consistent state, and cancel needs the trigger's runs, that are
+not built. Incubating, not a certified guard: each read costs what the stores hold.
 
 In the app, **Runs** has a **Triggers** view beside **Board** when the daemon lists
 `triggers.list` and `triggers.get`. It shows each binding with its source, intake counts and
@@ -270,8 +280,10 @@ when it is opened and again on `triggers.changed`; it never polls. It follows th
 bindings and says when there are more than it read.
 
 **Attention** has a **Feedback triggers** section when the daemon lists the reads. It lists each
-suspended binding with what clears it, and each held or uncertain pull request with its reason
-and, when the dispatch receipt names one, its run. It is not counted in the waiting badge,
+suspended binding with what clears it, and each held or uncertain pull request, or one still
+publishing with an effect left open, with its reason and, when the dispatch receipt names one, its
+run. Which publishing lanes ask for a person is known only from their detail, so it follows a
+binding's lane pages (up to five) and says when it read fewer than all of them. It is not counted in the waiting badge,
 because a trigger blocks no run.
 
 ## Promotion

@@ -181,9 +181,18 @@ export function pauseAction(view: Pick<TriggerSummaryView, "state">): "pause" | 
   return undefined;
 }
 
-/** The lanes of a binding that ask for a person: held or uncertain, as `triggers.get` sent them. */
+/**
+ * The lanes of a binding that ask for a person, as `triggers.get` sent them: held or uncertain, or
+ * publishing with an effect left open (the lane then carries a reason).
+ */
 export function attentionLanes(view: TriggerDetailView): TriggerLaneView[] {
-  return view.laneViews.filter((lane) => lane.state === "held" || lane.state === "uncertain");
+  return view.laneViews.filter(
+    (lane) =>
+      lane.state === "held" ||
+      lane.state === "uncertain" ||
+      // An effect left open that will not settle on its own: the daemon names why (#2152).
+      (lane.state === "publishing" && lane.reason !== undefined),
+  );
 }
 
 /** The run of the batch a lane is working on, only when its dispatch receipt names one. */
