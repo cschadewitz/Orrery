@@ -235,6 +235,22 @@ describe.each([
   });
 });
 
+describe("the durable keys of mandate records (#1894)", () => {
+  it("keys a grant and an end by the mandate, a use by the mandate and its action, and nothing else", () => {
+    const mandateId = "mnd_1";
+    expect(coordinatorActionKey({ type: "mandate.granted", payload: { mandateId } })).toBe("mnd_1/mandate.granted");
+    expect(coordinatorActionKey({ type: "mandate.ended", payload: { mandateId, reason: "revoked" } })).toBe(
+      "mnd_1/mandate.ended",
+    );
+    expect(coordinatorActionKey({ type: "mandate.used", payload: { mandateId, actionId: "act_2" } })).toBe(
+      "mnd_1/mandate.used/act_2",
+    );
+    // A record without the ids it is keyed by has no key, so it is never taken as a repeat.
+    expect(coordinatorActionKey({ type: "mandate.used", payload: { mandateId } })).toBeUndefined();
+    expect(coordinatorActionKey({ type: "mandate.granted", payload: {} })).toBeUndefined();
+  });
+});
+
 describe("the durable action append's files (#1885)", () => {
   it("is on disk for a fresh reader the moment it returns, and keys survive a new process", async () => {
     const first = new JsonlCoordinatorJournal(dir, { features: ON });

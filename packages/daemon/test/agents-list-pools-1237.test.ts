@@ -199,7 +199,7 @@ describe("agents.list with tailnet-hosts on", () => {
       h.ctx,
     );
     if (!res.ok) throw new Error(res.error.message);
-    expect(HelloResultSchema.parse(res.result).protocol).toEqual({ major: 2, minor: 87 });
+    expect(HelloResultSchema.parse(res.result).protocol).toEqual({ major: 2, minor: 88 });
   });
 });
 

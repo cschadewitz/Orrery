@@ -113,15 +113,41 @@
  * changed, or the turn ended, the prompt goes without the brief and the journal records
  * `memory.withheld`. A session the route loaded already holds its brief and gets none.
  *
+ * Mandates (#1894, protocol 2.88). `request_mandate` is an action like any change, so asking for a
+ * mandate is always a card. Approving it (possibly narrowed) is carried out like any approved call:
+ * `action.started`, then, with the approver's credential, the request and the limits checked again,
+ * `mandate.granted` (the approver and the credential they approved with), then `action.executed`.
+ * Afterwards, every call that changes something is proposed as an action as before, and then, under
+ * the thread's action lock, checked against the thread's active mandates as the journal has them now
+ * (`coordinatorMandateCovers`, the reducer's own rule) and against the mandate approver's credential
+ * as it stands now (`CoordinatorGateway.mayUseMandate`). A covered action is decided by the mandate
+ * (`action.decided` with `mandateId`, which the journal counts as a use, with an `executeBy` no later
+ * than the mandate's expiry) and made at once through the same execute path as an approved card,
+ * as the approver, with `via.mandate`; its answer goes back to the agent in the same call, after the
+ * same delivery checks as a read. `mandate.used` records what it started (the runs its run tools may
+ * then act on). Anything not covered, or whose approver may no longer make the call, is an ordinary
+ * card: a mandate fails closed. Revoking (`coordinator.mandates.revoke`), `coordinator.stop` and
+ * closing the thread end mandates under the same lock, so they take effect at the next call. An
+ * expiry and the last use are recorded (`mandate.ended`) by the sweep and after the use, but coverage
+ * never waits for those records. A restart that finds a grant started and not finished records it
+ * `ok` if the mandate was granted and `failed` (nothing attempted) if not: the journal is its only
+ * effect.
+ *
  * The wire `coordinator.tools.call` is the stdio tool host's door (#1855), and that host's session
  * token does not exist yet, so the method refuses every caller (`session-credential-required`):
  * no person's credential makes a call on the agent's behalf. `coordinator.tools.list` answers the
  * thread's owner with what the gateway offers them.
  */
 import {
+  COORDINATOR_MANDATE_WORKFLOW_TOOLS,
+  COORDINATOR_MANDATES_ACTIVE_MAX,
   COORDINATOR_MESSAGE_MAX,
+  COORDINATOR_REQUEST_MANDATE_TOOL,
   COORDINATOR_SUMMARY_MAX,
+  CoordinatorMandateRequestSchema,
   coordinatorDeadlinePassed,
+  coordinatorInstant,
+  coordinatorMandateCovers,
   coordinatorPurgeBlocker,
   type CoordinatorPurgeBlocker,
   newId,
@@ -132,6 +158,7 @@ import {
   type CoordinatorAction,
   type CoordinatorEventInput,
   type CoordinatorBriefWithheldReason,
+  type CoordinatorMandate,
   type CoordinatorThread,
   type Logger,
   type MutationActor,
@@ -139,6 +166,7 @@ import {
 import {
   COORDINATOR_THREAD_NOT_FOUND,
   OPERATOR_TOOLS,
+  type CoordinatorActionsDecideParams,
   type CoordinatorActionsDecideResult,
   type CoordinatorToolsCallResult,
   type CoordinatorUpdateItem,
@@ -150,6 +178,8 @@ import {
   actionDetailView,
   CoordinatorChangeHub,
   listCoordinatorActions,
+  listCoordinatorMandates,
+  revokeCoordinatorMandate,
   stubCoordinatorModel,
   type CoordinatorChange,
   type CoordinatorModel,
@@ -162,6 +192,8 @@ import {
   parseDraftReceipt,
   type CoordinatorDraftGrant,
   type CoordinatorGateway,
+  type CoordinatorMandateLimits,
+  type ExecutedAnswer,
   type GatedCall,
   type GatewayAnswer,
 } from "./gateway.js";
@@ -177,6 +209,8 @@ export type CoordinatorServiceConfig = CoordinatorHostConfig & {
   retentionDays?: number | undefined;
   /** How long a proposed action waits for a person; 24 hours when unset. */
   actionExpiryMinutes?: number | undefined;
+  /** `coordinator.mandates` (#1894). Absent: mandates are off. */
+  mandates?: CoordinatorMandateLimits | undefined;
 };
 
 export interface CoordinatorServiceOptions {
@@ -468,7 +502,72 @@ export class CoordinatorService implements CoordinatorModel {
     const who = required(actor);
     // Only the caller's own threads: another principal's sessions and turns are neither stopped nor counted.
     const { sessions, turns } = await this.closeAll("stopped", who.principalId);
-    return { sessionsClosed: sessions, turnsCancelled: turns, mandatesEnded: 0, asOf: this.clock.isoNow() };
+    const mandates = await this.endMandates(who);
+    return { sessionsClosed: sessions, turnsCancelled: turns, mandatesEnded: mandates, asOf: this.clock.isoNow() };
+  }
+
+  async mandatesList(...[params, actor]: Parameters<CoordinatorModel["mandatesList"]>) {
+    await this.ready;
+    const who = required(actor);
+    if (params.threadId !== undefined) await this.owned(params.threadId, who);
+    return listCoordinatorMandates(this.options.journal, who, params, this.clock.isoNow());
+  }
+
+  async mandatesRevoke(...[params, actor]: Parameters<CoordinatorModel["mandatesRevoke"]>) {
+    await this.ready;
+    const who = required(actor);
+    // Under the action lock: a call the mandate is deciding or making finishes first, and the next
+    // one sees it ended.
+    return this.actionLocked(params.threadId, () =>
+      revokeCoordinatorMandate(
+        this.options.journal,
+        who,
+        params,
+        () => this.clock.isoNow(),
+        (event) =>
+          this.publish(who.principalId, {
+            kind: "changed",
+            threadId: params.threadId,
+            seq: event.seq,
+            status: "open",
+            at: event.at,
+          }),
+      ),
+    );
+  }
+
+  /** `coordinator.stop`: end every active mandate `who` granted, each under its thread's lock. */
+  private async endMandates(who: MutationActor): Promise<number> {
+    let ended = 0;
+    let ids: string[];
+    try {
+      ids = await this.options.journal.list();
+    } catch (error) {
+      this.options.logger?.warn("coordinator stop could not list threads", { error: String(error) });
+      return 0;
+    }
+    for (const threadId of ids)
+      ended += await this.actionLocked(threadId, async () => {
+        let thread: CoordinatorThread | undefined;
+        try {
+          thread = (await this.options.journal.state(threadId)).thread;
+        } catch {
+          return 0;
+        }
+        if (!thread || thread.status !== "open" || thread.owner !== who.principalId) return 0;
+        let n = 0;
+        for (const mandate of Object.values(thread.mandates))
+          if (mandate.status === "active" && mandate.approver === who.principalId) {
+            const written = await this.durable(threadId, thread.owner, {
+              type: "mandate.ended",
+              origin: { kind: "person", principal: who.principalId },
+              payload: { mandateId: mandate.id, reason: "stopped" },
+            });
+            if (written.fresh) n++;
+          }
+        return n;
+      });
+    return ended;
   }
 
   async toolsList(...[params, actor]: Parameters<CoordinatorModel["toolsList"]>) {
@@ -517,6 +616,7 @@ export class CoordinatorService implements CoordinatorModel {
         await this.settleExpired(thread, action);
         throw refuse("expired", `action ${params.actionId} expired at ${action.expiresAt}`);
       }
+      let narrowed: Record<string, unknown> | undefined;
       if (params.decision === "approve") {
         // The approval binds the exact call the person read; a changed call is another action.
         if (params.argsDigest !== action.argsDigest)
@@ -525,6 +625,17 @@ export class CoordinatorService implements CoordinatorModel {
           throw refuse("not-executable", `action ${params.actionId} cannot be run`);
         // The decider holds `coordinator.use` and the method's own permission now, or nothing is recorded.
         if (!this.options.gateway.mayDecide(who, action.tool)) throw authForbidden();
+        if (params.narrow !== undefined && action.tool !== COORDINATOR_REQUEST_MANDATE_TOOL)
+          throw refuse("not-narrower", `action ${params.actionId} is not a mandate request; nothing narrows it`);
+        if (action.tool === COORDINATOR_REQUEST_MANDATE_TOOL) {
+          // The mandate as it would be granted: the request, narrowed. It must fit the limits in
+          // force, and name only tools this person may approve now (checked again at the grant).
+          narrowed = narrowRequest(action.args, params.narrow);
+          if (!narrowed) throw refuse("not-narrower", "a narrowed mandate is at most what was asked");
+          const refusal = this.options.gateway.mandateRefusal(who, narrowed);
+          if (refusal?.reason === "authority") throw authForbidden();
+          if (refusal) throw refuse("not-narrower", `${refusal.message}; approve it narrowed, or deny it`);
+        }
       }
       const note = params.note !== undefined && params.note.length > 0 ? { note: params.note } : {};
       const executeBy = new Date(this.clock.now() + (this.options.executeWithinMs ?? DEFAULT_EXECUTE_WITHIN_MS));
@@ -544,7 +655,7 @@ export class CoordinatorService implements CoordinatorModel {
       });
       if (params.decision === "deny")
         await this.answerCall(thread.id, thread.owner, action.callId, { outcome: "denied", code: "denied" });
-      else await this.execute(params.threadId, action.id, who);
+      else await this.execute(params.threadId, action.id, who, narrowed);
       return this.actionResult(params.threadId, action.id);
     });
   }
@@ -719,19 +830,41 @@ export class CoordinatorService implements CoordinatorModel {
    * whose action settled gets the result that settlement means.
    */
   private async reconcileActions(thread: CoordinatorThread): Promise<void> {
-    for (const action of Object.values(thread.actions))
-      if (action.status === "approved" && action.startedAt !== undefined)
+    for (const action of Object.values(thread.actions)) {
+      if (action.status !== "approved" || action.startedAt === undefined) continue;
+      // A grant's only effect is the journal (#1894): granted if `mandate.granted` landed, else not.
+      if (action.tool === COORDINATOR_REQUEST_MANDATE_TOOL) {
+        const mandate = Object.values(thread.mandates).find((m) => m.actionId === action.id);
         await this.durable(thread.id, thread.owner, {
           type: "action.executed",
           origin: { kind: "daemon" },
           payload: {
             actionId: action.id,
             startedAt: action.startedAt,
-            outcome: "unknown",
-            receipt: action.idempotencyKey ?? coordinatorIdempotencyKey(action.id),
-            code: "no-receipt",
+            ...(mandate
+              ? { outcome: "ok" as const, receipt: mandate.id, attempted: true }
+              : {
+                  outcome: "failed" as const,
+                  receipt: action.idempotencyKey ?? coordinatorIdempotencyKey(action.id),
+                  code: "not-granted",
+                  attempted: false,
+                }),
           },
         });
+        continue;
+      }
+      await this.durable(thread.id, thread.owner, {
+        type: "action.executed",
+        origin: { kind: "daemon" },
+        payload: {
+          actionId: action.id,
+          startedAt: action.startedAt,
+          outcome: "unknown",
+          receipt: action.idempotencyKey ?? coordinatorIdempotencyKey(action.id),
+          code: "no-receipt",
+        },
+      });
+    }
     const now = (await this.options.journal.state(thread.id)).thread!;
     for (const action of Object.values(now.actions)) await this.settleCall(now, action);
   }
@@ -1447,6 +1580,10 @@ export class CoordinatorService implements CoordinatorModel {
     const record = gated.args ?? call;
     const minutes = this.options.config()?.actionExpiryMinutes ?? DEFAULT_ACTION_EXPIRY_MINUTES;
     const expiresAt = new Date(this.clock.now() + minutes * 60_000).toISOString();
+    // Settles once the action is decided by a mandate or waits on a person: from then on its action
+    // answers the call, and a turn that ends meanwhile records nothing for it.
+    let decided!: () => void;
+    const settled = new Promise<void>((resolve) => (decided = resolve));
     const proposal = (async () => {
       await this.durable(live.threadId, live.owner, {
         type: "action.proposed",
@@ -1462,15 +1599,16 @@ export class CoordinatorService implements CoordinatorModel {
           expiresAt,
         },
       });
-      await this.answerCall(live.threadId, live.owner, callId, { outcome: "waiting" });
+      // A mandate may decide it now (#1894); otherwise it waits on a person, as a card.
+      return this.decideByMandateOrWait(live.threadId, live.owner, actionId, callId, decided);
     })();
-    // A turn that ends meanwhile records nothing for this call: its action answers it.
-    entry.journaled = proposal.then(
+    entry.journaled = Promise.race([settled, proposal]).then(
       () => false,
       () => false,
     );
+    let covered: MandateDecision | undefined;
     try {
-      await proposal;
+      covered = await proposal;
     } catch (error) {
       turn.outstanding.delete(callId);
       this.options.logger?.warn("coordinator action could not be proposed", {
@@ -1485,6 +1623,7 @@ export class CoordinatorService implements CoordinatorModel {
         asOf: this.clock.isoNow(),
       };
     }
+    if (covered) return this.deliverCovered(live, turn, binding, callId, actionId, gated, covered);
     turn.outstanding.delete(callId);
     return {
       callId,
@@ -1497,18 +1636,243 @@ export class CoordinatorService implements CoordinatorModel {
   }
 
   /**
+   * Under the thread's action lock: decide the proposed `actionId` by the first active mandate that
+   * covers it now and whose approver may still make the call now, and make it; or, when none does,
+   * answer its call `waiting` for a person's card. `decided` is told once either is durable.
+   */
+  private decideByMandateOrWait(
+    threadId: string,
+    owner: string,
+    actionId: string,
+    callId: string,
+    decided: () => void,
+  ): Promise<MandateDecision | undefined> {
+    return this.actionLocked(threadId, async () => {
+      let covered: MandateDecision | undefined;
+      try {
+        covered = await this.decideByMandate(threadId, actionId, decided);
+      } catch (error) {
+        // Never covered by accident: a mandate that cannot be checked or recorded leaves the card.
+        this.options.logger?.warn("coordinator mandate check failed; the action waits for a person", {
+          threadId,
+          actionId,
+          error: String(error),
+        });
+      }
+      if (covered) return covered;
+      const thread = (await this.options.journal.state(threadId)).thread;
+      // Answered meanwhile (a person decided it already, or the thread closed): its action answers it.
+      if (thread?.toolCalls[callId]?.result === undefined && thread?.actions[actionId]?.status === "proposed")
+        await this.answerCall(threadId, owner, callId, { outcome: "waiting" });
+      decided();
+      return undefined;
+    });
+  }
+
+  /**
+   * The mandate decision (#1894), with the action lock held: undefined (nothing written) unless an
+   * active mandate of the thread covers the proposed action at this moment (`coordinatorMandateCovers`,
+   * the reducer's own rule), its approver is the thread's owner, and that approver's credential as
+   * it stands now may still make the call (`mayUseMandate`). Then the decision is journaled durably
+   * (counted as a use), the call is made exactly as an approved card's is, and its use recorded.
+   */
+  private async decideByMandate(
+    threadId: string,
+    actionId: string,
+    decided: () => void,
+  ): Promise<MandateDecision | undefined> {
+    const thread = (await this.options.journal.state(threadId)).thread;
+    const action = thread?.actions[actionId];
+    if (!thread || thread.status !== "open" || !action || action.status !== "proposed") return undefined;
+    if (action.args === undefined || coordinatorDigest(action.args) !== action.argsDigest) return undefined;
+    const now = this.clock.isoNow();
+    if (coordinatorDeadlinePassed(action.expiresAt, now)) return undefined;
+    const mandates = Object.values(thread.mandates)
+      .filter((m) => m.status === "active")
+      .sort((a, b) => coordinatorInstant(a.grantedAt) - coordinatorInstant(b.grantedAt) || (a.id < b.id ? -1 : 1));
+    for (const mandate of mandates) {
+      if (coordinatorMandateCovers(mandate, action, now) !== undefined) continue;
+      if (mandate.approver !== thread.owner) continue;
+      const approver = mandateApprover(mandate);
+      // The approver's credential as it stands now, and the approvals in force: else a card.
+      if (!this.options.gateway.mayUseMandate(approver, action.tool)) continue;
+      const within = this.clock.now() + (this.options.executeWithinMs ?? DEFAULT_EXECUTE_WITHIN_MS);
+      const executeBy = new Date(Math.min(within, coordinatorInstant(mandate.expiresAt))).toISOString();
+      if (coordinatorDeadlinePassed(executeBy, now)) continue;
+      await this.durable(threadId, thread.owner, {
+        type: "action.decided",
+        origin: { kind: "daemon" },
+        payload: {
+          actionId,
+          decision: "approved",
+          mandateId: mandate.id,
+          argsDigest: action.argsDigest,
+          executeBy,
+        },
+      });
+      decided();
+      const answer = await this.execute(threadId, actionId, approver);
+      await this.recordUse(threadId, thread.owner, mandate.id, actionId, answer);
+      return { mandateId: mandate.id, approver, answer };
+    }
+    return undefined;
+  }
+
+  /**
+   * After a mandate's covered call (#1894): `mandate.used` with the runs it admitted, and
+   * `mandate.ended` (`exhausted`) once its last use is spent. Never throws: coverage counts uses from
+   * the decisions themselves and never waits for these records.
+   */
+  private async recordUse(
+    threadId: string,
+    owner: string,
+    mandateId: string,
+    actionId: string,
+    answer: ExecutedAnswer | undefined,
+  ): Promise<void> {
+    try {
+      const thread = (await this.options.journal.state(threadId)).thread;
+      const action = thread?.actions[actionId];
+      if (!thread || action?.status !== "executed") return;
+      const runs =
+        action.outcome === "ok" && (COORDINATOR_MANDATE_WORKFLOW_TOOLS as readonly string[]).includes(action.tool)
+          ? admittedRun(answer?.result)
+          : [];
+      await this.durable(threadId, owner, {
+        type: "mandate.used",
+        origin: { kind: "daemon" },
+        payload: { mandateId, actionId, runs },
+      });
+      const mandate = (await this.options.journal.state(threadId)).thread?.mandates[mandateId];
+      if (mandate?.status === "active" && mandate.actions.length >= mandate.maxActions)
+        await this.durable(threadId, owner, {
+          type: "mandate.ended",
+          origin: { kind: "daemon" },
+          payload: { mandateId, reason: "exhausted" },
+        });
+    } catch (error) {
+      this.options.logger?.warn("coordinator could not record a mandate's use", {
+        threadId,
+        mandateId,
+        actionId,
+        error: String(error),
+      });
+    }
+  }
+
+  /**
+   * Hand a mandate-covered call's answer to the agent in the same call, after the same last check as
+   * a read: the turn and session are still current and the approver may still make the call. If not,
+   * nothing is recorded as delivered, and the agent hears how it came out at its next turn.
+   */
+  private async deliverCovered(
+    live: Live,
+    turn: RunningTurn,
+    binding: SessionBinding,
+    callId: string,
+    actionId: string,
+    gated: GatedCall,
+    covered: MandateDecision,
+  ): Promise<CoordinatorToolsCallResult> {
+    const entry = turn.outstanding.get(callId);
+    const thread = (await this.options.journal.state(live.threadId)).thread;
+    const action = thread?.actions[actionId];
+    const answered = thread?.toolCalls[callId]?.result;
+    const mine = entry !== undefined && turn.outstanding.get(callId) === entry;
+    if (mine) turn.outstanding.delete(callId);
+    const asOf = this.clock.isoNow();
+    const by = `mandate ${covered.mandateId}`;
+    // Decided by the mandate, but its call never started (the approval lapses, never runs late).
+    if (!action || action.status !== "executed" || !answered || answered.outcome === "waiting")
+      return {
+        callId,
+        outcome: "waiting",
+        actionId,
+        mandateId: covered.mandateId,
+        message: `Decided under ${by}, but the call did not start; nothing was done yet. You will hear how it came out at the start of a later turn. Do not call it again.`,
+        asOf,
+      };
+    const ended =
+      (mine ? undefined : "turn-ended") ??
+      this.withheld(live, turn, binding) ??
+      (covered.answer?.made && !this.options.gateway.holds(covered.approver, gated.method, "act")
+        ? ("AUTH_INVALID" as const)
+        : undefined);
+    if (ended)
+      return {
+        ...this.refused(
+          ended === "AUTH_INVALID" ? "AUTH_INVALID" : "RUN_STATE",
+          `The call was made under ${by}, but its answer is withheld (${ended}); you will hear how it came out at the start of a later turn. Do not call it again.`,
+        ),
+        callId,
+        actionId,
+        mandateId: covered.mandateId,
+      };
+    turn.settling.push(
+      this.append(live, {
+        type: "tool.delivered",
+        origin: { kind: "daemon" },
+        payload: { callId, delivery: "delivered" },
+      }).catch((error: unknown) =>
+        this.options.logger?.warn("coordinator tool delivery could not be journaled", {
+          threadId: live.threadId,
+          error: String(error),
+        }),
+      ),
+    );
+    const ok = action.outcome === "ok";
+    return {
+      callId,
+      outcome: ok ? "ok" : "error",
+      ...(ok && covered.answer?.result !== undefined ? { result: covered.answer.result } : {}),
+      actionId,
+      mandateId: covered.mandateId,
+      ...(answered.code !== undefined ? { code: answered.code } : {}),
+      message: ok
+        ? `Made at once as the person under ${by}, with no card.`
+        : action.outcome === "unknown"
+          ? `Made under ${by}, but the outcome is unconfirmed; it was not repeated. Reconcile it by key ${action.idempotencyKey ?? coordinatorIdempotencyKey(actionId)}.`
+          : `Decided under ${by}, and the call was refused: ${action.code ?? "failed"}.`,
+      asOf,
+    };
+  }
+
+  /**
    * Make an approved action's call as `approver`, at most once (see the file comment). Called with
    * the thread's action lock held. Never throws: a journal that refuses leaves the action to the
    * sweep (an unstarted approval lapses) or to recovery (a started call becomes `unknown`).
    */
-  private async execute(threadId: string, actionId: string, approver: MutationActor): Promise<void> {
+  private async execute(
+    threadId: string,
+    actionId: string,
+    approver: MutationActor,
+    /** A mandate request's approval only (#1894): the request as narrowed by the person. */
+    narrowed?: Record<string, unknown>,
+  ): Promise<ExecutedAnswer | undefined> {
     try {
       const thread = (await this.options.journal.state(threadId)).thread;
       const action = thread?.actions[actionId];
-      if (!thread || !action || action.status !== "approved" || action.startedAt !== undefined) return;
+      if (!thread || !action || action.status !== "approved" || action.startedAt !== undefined) return undefined;
       // Only as the person who approved it, who owns the thread; only before its execution deadline.
-      if (thread.owner !== approver.principalId || action.decidedBy !== approver.principalId) return;
-      if (coordinatorDeadlinePassed(action.executeBy!, this.clock.isoNow())) return;
+      if (thread.owner !== approver.principalId || action.decidedBy !== approver.principalId) return undefined;
+      if (coordinatorDeadlinePassed(action.executeBy!, this.clock.isoNow())) return undefined;
+      // A mandate's decision (#1894) is made only as the mandate's approver, with the credential they
+      // granted it with, while the mandate has not ended: asked again here, under the same lock as
+      // a revocation, so a revoked mandate never starts a call.
+      let mandateId: string | undefined;
+      if (action.mandateId !== undefined) {
+        const mandate = thread.mandates[action.mandateId];
+        if (
+          !mandate ||
+          mandate.status !== "active" ||
+          mandate.approver !== approver.principalId ||
+          mandate.credentialId !== approver.credentialId ||
+          coordinatorDeadlinePassed(mandate.expiresAt, this.clock.isoNow()) ||
+          !this.options.gateway.mayUseMandate(approver, action.tool)
+        )
+          return undefined;
+        mandateId = mandate.id;
+      }
       // The exact call that was approved: the arguments still hash to what the call, the proposal and
       // the approval named.
       const call = thread.toolCalls[action.callId];
@@ -1524,7 +1888,7 @@ export class CoordinatorService implements CoordinatorModel {
             action.tool === DRAFT_PUBLISH_TOOL ? agentPublishArgs({ ...action.args }) : actionAgentArgs(action),
           )
       )
-        return;
+        return undefined;
       // A draft action about to be made ends, for any covered call still in flight, the approval it
       // read (#1891): told before the call can have any effect, synchronously.
       const workflowId = (action.args as { workflowId?: unknown }).workflowId;
@@ -1538,17 +1902,20 @@ export class CoordinatorService implements CoordinatorModel {
         payload: { actionId, idempotencyKey: coordinatorIdempotencyKey(actionId) },
       });
       // Another writer started it first: it is theirs to finish, never made twice.
-      if (!started.fresh) return;
+      if (!started.fresh) return undefined;
       // The deadline travels with the call to its dispatch: the durable start above, and the
       // gateway's discovery and checks, can take long enough for `executeBy` to pass, and then the
       // handler is not invoked (`attempted: false` below).
       const executeBy = action.executeBy!;
       const due = () => !coordinatorDeadlinePassed(executeBy, this.clock.isoNow());
+      // A mandate request's call is the grant itself: made here, never through the gateway.
+      if (action.tool === COORDINATOR_REQUEST_MANDATE_TOOL)
+        return await this.grant(thread, action, approver, narrowed ?? action.args, started.event.at, due);
       const answer = await this.options.gateway.execute(
         approver,
         action.tool,
         action.args,
-        { coordinator: threadId, action: actionId },
+        { coordinator: threadId, action: actionId, ...(mandateId !== undefined ? { mandate: mandateId } : {}) },
         due,
       );
       // An answer is `ok` only when it was made; one refused before dispatch is never `unknown`.
@@ -1572,13 +1939,112 @@ export class CoordinatorService implements CoordinatorModel {
         refs: outcome === "unknown" ? [] : answer.refs,
         ...(outcome === "unknown" ? { code: "outcome-unknown" } : answer.code ? { code: answer.code } : {}),
       });
+      return answer;
     } catch (error) {
       this.options.logger?.warn("coordinator action could not be completed", {
         threadId,
         actionId,
         error: String(error),
       });
+      return undefined;
     }
+  }
+
+  /**
+   * Carry out an approved mandate request (#1894), its `action.started` written: check it again as
+   * the approver now (the request as narrowed still fits `coordinator.mandates`, names only tools the
+   * approver's credential, as it stands, may approve, and the thread has room for another active
+   * mandate, before the approval lapses), then journal `mandate.granted` and the action's execution.
+   * A refusal grants nothing (`failed`, nothing attempted). Throws only when the journal does.
+   */
+  private async grant(
+    thread: CoordinatorThread,
+    action: CoordinatorAction,
+    approver: MutationActor,
+    request: Readonly<Record<string, unknown>> | undefined,
+    startedAt: string,
+    due: () => boolean,
+  ): Promise<ExecutedAnswer> {
+    const key = coordinatorIdempotencyKey(action.id);
+    const parsed = CoordinatorMandateRequestSchema.safeParse(request);
+    const active = Object.values(thread.mandates).filter((m) => m.status === "active").length;
+    const refused = parsed.success ? this.options.gateway.mandateRefusal(approver, parsed.data) : undefined;
+    const refusal =
+      approver.credentialId === undefined
+        ? { code: "AUTH_INVALID", message: "a mandate is granted only with a credential" }
+        : !parsed.success
+          ? { code: "PROTOCOL_MESSAGE", message: "the approved request no longer fits request_mandate" }
+          : refused !== undefined
+            ? { code: refused.reason === "authority" ? "AUTH_FORBIDDEN" : "not-narrower", message: refused.message }
+            : active >= COORDINATOR_MANDATES_ACTIVE_MAX
+              ? { code: "too-many-mandates", message: `this thread already holds ${active} active mandates` }
+              : !due()
+                ? { code: "lapsed", message: "the approval lapsed before the mandate was granted" }
+                : undefined;
+    let mandateId: string | undefined;
+    if (!refusal && parsed.success) {
+      mandateId = newId("mnd", this.clock.now());
+      try {
+        await this.durable(thread.id, thread.owner, {
+          type: "mandate.granted",
+          origin: { kind: "daemon" },
+          payload: {
+            mandateId,
+            actionId: action.id,
+            approver: approver.principalId,
+            credentialId: approver.credentialId!,
+            summary: parsed.data.summary,
+            scope: { tools: parsed.data.tools, workflows: parsed.data.workflows, runs: parsed.data.runs },
+            maxActions: parsed.data.maxActions,
+            expiresAt: new Date(this.clock.now() + parsed.data.expiresInMinutes * 60_000).toISOString(),
+          },
+        });
+      } catch (error) {
+        this.options.logger?.warn("coordinator could not grant a mandate", {
+          threadId: thread.id,
+          actionId: action.id,
+          error: String(error),
+        });
+        mandateId = undefined;
+      }
+    }
+    const granted = mandateId !== undefined;
+    const answer: ExecutedAnswer = granted
+      ? {
+          outcome: "ok",
+          made: true,
+          result: { mandateId },
+          resultDigest: coordinatorDigest({ mandateId }),
+          refs: [mandateId!],
+          receipt: mandateId!,
+        }
+      : {
+          outcome: "failed",
+          made: false,
+          refs: [],
+          receipt: key,
+          code: refusal?.code ?? "not-granted",
+          message: refusal?.message ?? "the mandate could not be recorded; nothing was granted",
+        };
+    await this.durable(thread.id, thread.owner, {
+      type: "action.executed",
+      origin: { kind: "daemon" },
+      payload: {
+        actionId: action.id,
+        startedAt,
+        outcome: answer.outcome,
+        receipt: clip(answer.receipt, 256),
+        ...(answer.code ? { code: clip(answer.code, 64) } : {}),
+        attempted: answer.made,
+      },
+    });
+    await this.answerCall(thread.id, thread.owner, action.callId, {
+      outcome: granted ? "ok" : "error",
+      ...(granted ? { resultDigest: answer.resultDigest! } : {}),
+      refs: answer.refs,
+      ...(answer.code ? { code: answer.code } : {}),
+    });
+    return answer;
   }
 
   /** Expire `action` (never into a yes) and answer its call `denied`. Called with the action lock held. */
@@ -1608,6 +2074,14 @@ export class CoordinatorService implements CoordinatorModel {
             coordinatorDeadlinePassed(action.executeBy!, now));
         if (due) await this.settleExpired(thread, action);
       }
+      // An expired mandate already covers nothing; the record says so for its readers (#1894).
+      for (const mandate of Object.values(thread.mandates))
+        if (mandate.status === "active" && coordinatorDeadlinePassed(mandate.expiresAt, now))
+          await this.durable(thread.id, thread.owner, {
+            type: "mandate.ended",
+            origin: { kind: "daemon" },
+            payload: { mandateId: mandate.id, reason: "expired" },
+          });
     }).catch((error: unknown) =>
       this.options.logger?.warn("coordinator expiry skipped a thread", { threadId, error: String(error) }),
     );
@@ -1650,32 +2124,39 @@ export class CoordinatorService implements CoordinatorModel {
           break;
         case "executed": {
           const draft = action.outcome === "ok" ? parseDraftReceipt(action.receipt) : undefined;
+          const granted =
+            action.tool === COORDINATOR_REQUEST_MANDATE_TOOL && action.outcome === "ok"
+              ? Object.values(thread.mandates).find((m) => m.actionId === action.id)
+              : undefined;
           const published = action.outcome === "ok" ? parsePublishReceipt(action.receipt) : undefined;
           const publishTool = action.tool === DRAFT_PUBLISH_TOOL;
+          const under = action.mandateId !== undefined ? ` under mandate ${action.mandateId}, with no card` : "";
           lines.push(
-            published
-              ? `${head} approved and made as the person: workflow ${published.workflowId} published as version ${published.version}; ${
-                  published.activation === "applied"
-                    ? `configuration generation ${published.generation} is active`
-                    : `activation answered ${published.activation}, and generation ${published.generation} is the active one`
-                }. Runs already started keep the version and generation they started with. The draft is gone; another change needs open_workflow_draft again.${note}`
-              : publishTool && action.code !== undefined && NOT_PUBLISHED[action.code] !== undefined
-                ? `${head} approved, but not published: ${NOT_PUBLISHED[action.code]}; nothing was written. Review the draft again and ask again.${note}`
-                : draft && draftGrant(thread, draft.workflowId)?.actionId === action.id
-                  ? `${head} approved and made as the person: their draft of workflow ${draft.workflowId} (created ${draft.createdAt}). Open, edit, review and dry-run of this draft now run as the person without asking again in this thread; call open_workflow_draft to read its current revision. Nothing is published.${note}`
-                  : action.outcome === "ok"
-                    ? `${head} approved and made as the person: ok (receipt ${action.receipt ?? "none"}).${note}`
-                    : action.outcome === "unknown"
-                      ? action.code === "receipt-malformed"
-                        ? `${head} approved and made, but its answer did not fit the tool's contract: the outcome is unconfirmed and it may have taken effect. It was not repeated; reconcile it by key ${action.idempotencyKey ?? coordinatorIdempotencyKey(action.id)}.`
-                        : `${head} approved and started, but the daemon stopped before its answer: the outcome is unknown. It was not repeated; reconcile it by key ${action.idempotencyKey ?? coordinatorIdempotencyKey(action.id)}.`
-                      : action.code !== undefined && NOT_APPLIED[action.code] !== undefined
-                        ? `${head} approved, but not applied: ${NOT_APPLIED[action.code]}; nothing was answered.${note}`
-                        : action.attempted === false && action.code === "lapsed"
-                          ? `${head} approved, but the approval lapsed before the call was dispatched; nothing was done.${note}`
-                          : action.attempted === false
-                            ? `${head} approved, but the call was refused before it was made: ${action.code ?? "failed"}; nothing was done.${note}`
-                            : `${head} approved, and the call was refused: ${action.code ?? "failed"}.${note}`,
+            granted
+              ? `${head} approved: mandate ${granted.id} granted. It covers ${granted.scope.tools.join(", ")}${granted.scope.workflows.length ? ` on workflows ${granted.scope.workflows.join(", ")}` : ""}${granted.scope.runs.length ? ` for runs ${granted.scope.runs.join(", ")}` : ""}${granted.scope.workflows.length ? " (and the runs its admissions start)" : ""}, at most ${granted.maxActions} actions, until ${granted.expiresAt}. Those calls now run as the person at once; anything else still asks. The person may revoke it at any time.${note}`
+              : published
+                ? `${head} approved and made as the person: workflow ${published.workflowId} published as version ${published.version}; ${
+                    published.activation === "applied"
+                      ? `configuration generation ${published.generation} is active`
+                      : `activation answered ${published.activation}, and generation ${published.generation} is the active one`
+                  }. Runs already started keep the version and generation they started with. The draft is gone; another change needs open_workflow_draft again.${note}`
+                : publishTool && action.code !== undefined && NOT_PUBLISHED[action.code] !== undefined
+                  ? `${head} approved, but not published: ${NOT_PUBLISHED[action.code]}; nothing was written. Review the draft again and ask again.${note}`
+                  : draft && draftGrant(thread, draft.workflowId)?.actionId === action.id
+                    ? `${head} approved and made as the person: their draft of workflow ${draft.workflowId} (created ${draft.createdAt}). Open, edit, review and dry-run of this draft now run as the person without asking again in this thread; call open_workflow_draft to read its current revision. Nothing is published.${note}`
+                    : action.outcome === "ok"
+                      ? `${head} approved and made as the person${under}: ok (receipt ${action.receipt ?? "none"}).${note}`
+                      : action.outcome === "unknown"
+                        ? action.code === "receipt-malformed"
+                          ? `${head} approved and made, but its answer did not fit the tool's contract: the outcome is unconfirmed and it may have taken effect. It was not repeated; reconcile it by key ${action.idempotencyKey ?? coordinatorIdempotencyKey(action.id)}.`
+                          : `${head} approved and started, but the daemon stopped before its answer: the outcome is unknown. It was not repeated; reconcile it by key ${action.idempotencyKey ?? coordinatorIdempotencyKey(action.id)}.`
+                        : action.code !== undefined && NOT_APPLIED[action.code] !== undefined
+                          ? `${head} approved, but not applied: ${NOT_APPLIED[action.code]}; nothing was answered.${note}`
+                          : action.attempted === false && action.code === "lapsed"
+                            ? `${head} approved, but the approval lapsed before the call was dispatched; nothing was done.${note}`
+                            : action.attempted === false
+                              ? `${head} approved, but the call was refused before it was made: ${action.code ?? "failed"}; nothing was done.${note}`
+                              : `${head} approved, and the call was refused: ${action.code ?? "failed"}.${note}`,
           );
           break;
         }
@@ -1798,6 +2279,48 @@ export function draftGrant(thread: CoordinatorThread, workflowId: string): Coord
     if (draft?.workflowId === workflowId) grant = { actionId: action.id, workflowId, createdAt: draft.createdAt };
   }
   return grant;
+}
+
+/** A proposed action a mandate decided and had made (#1894), with what the call came to. */
+interface MandateDecision {
+  mandateId: string;
+  approver: MutationActor;
+  /** Undefined when the call did not start. */
+  answer: ExecutedAnswer | undefined;
+}
+
+/** The actor a mandate's calls are made as: its approver, with the credential they granted it with. */
+function mandateApprover(mandate: CoordinatorMandate): MutationActor {
+  return { principalId: mandate.approver, credentialId: mandate.credentialId };
+}
+
+/**
+ * A mandate request narrowed by the person's approval (#1894): the same series with at most the
+ * count and time asked; undefined when `narrow` asks for more, or the request cannot be read.
+ */
+function narrowRequest(
+  args: Readonly<Record<string, unknown>> | undefined,
+  narrow: Extract<CoordinatorActionsDecideParams, { decision: "approve" }>["narrow"],
+): Record<string, unknown> | undefined {
+  const request = CoordinatorMandateRequestSchema.safeParse(args);
+  if (!request.success) return undefined;
+  const maxActions = narrow?.maxActions ?? request.data.maxActions;
+  const expiresInMinutes = narrow?.expiresInMinutes ?? request.data.expiresInMinutes;
+  if (maxActions > request.data.maxActions || expiresInMinutes > request.data.expiresInMinutes) return undefined;
+  return { ...request.data, maxActions, expiresInMinutes };
+}
+
+/** The run an admission's answer names, once it was accepted: what a mandate's run tools may act on. */
+function admittedRun(result: unknown): string[] {
+  if (!result || typeof result !== "object") return [];
+  const r = result as { state?: unknown; result?: unknown; runId?: unknown };
+  const inner =
+    r.state === "resolved" && r.result && typeof r.result === "object"
+      ? (r.result as { state?: unknown; runId?: unknown })
+      : r;
+  return inner.state === "accepted" && typeof inner.runId === "string" && /^[^\s]{1,256}$/.test(inner.runId)
+    ? [inner.runId]
+    : [];
 }
 
 /** What one retention sweep did: the threads it purged, and those past retention it kept, with why. */

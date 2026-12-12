@@ -583,7 +583,24 @@ export type ProtocolVersion = z.infer<typeof ProtocolVersionSchema>;
  * `caller-reported`. A caller never sends the `attribution`. An older client strips the view
  * field. 2.86 is the operator's live session methods (#1887).
  */
-export const PROTOCOL_VERSION: ProtocolVersion = { major: 2, minor: 87 };
+/**
+ * 2.88 (#1894, the coordinator workstream #1875) adds mandates, behind the incubating `coordinator`
+ * flag: `coordinator.mandates.list` (a read) and `coordinator.mandates.revoke` (absent on
+ * `--read-only`), both under `coordinator.use`; the coordinator-only `request_mandate` tool, always
+ * an ordinary action card (`kind: "mandate"` on the action view), whose approval may carry `narrow`
+ * (`not-narrower` when it would widen); the optional `mandates` on a thread summary (the active
+ * ones, with what is left); the optional `mandateId` on a tool call's answer; and the optional
+ * `mandate` on `via` (verified actor, run views, audit), naming the mandate that decided an action.
+ * A mandate is the approver's bounded standing approval: named tools and exact targets, a most
+ * actions and an expiry within `coordinator.mandates`. Each covered call is checked again at
+ * execution against the approver's credential as it stands and the mandate as it stands, and
+ * anything uncovered, expired, used up, revoked or no longer authorised is an ordinary card. It never
+ * covers publishing, an answer (a permission ask least of all), a revision, a continuation, a draft
+ * or a linked daemon. Additions by this file's rule: an older client never calls the methods and
+ * strips the fields, and finds the methods in `hello.methods`, never by the minor. 2.87 is the run
+ * tools and admit field (#1893); 2.89 (linked daemons, #1898) and 2.90 (app relay) land in other PRs.
+ */
+export const PROTOCOL_VERSION: ProtocolVersion = { major: 2, minor: 88 };
 
 /**
  * The previous major this build still speaks, as its last minor, or `undefined` when there is
