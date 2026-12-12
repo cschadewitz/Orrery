@@ -19,8 +19,8 @@
  *   only with `payload: full`).
  * - **What counts.** A command hook's answer is taken only through `requireVerifiedCompletion`: on a
  *   host whose route cannot verify the end of everything the hook started (`observed`, `unknown`),
- *   the hook's answer is never read and the hook counts as failed. An `http` hook has no handler yet
- *   (#1942) and fails.
+ *   the hook's answer is never read and the hook counts as failed. An `http` hook's answer (#1942)
+ *   is taken only from a whole answer its event takes (`judgeHookHttpGateResult`).
  * - **Closed by default.** A hook that fails counts as `hookFailureDecision(event, onFailure)`:
  *   `fail` at `step.completing` and `hold` at `memory.admitting`, unless the hook set
  *   `onFailure: continue`. A failure never counts as `retry`: only a hook's own verified answer asks
@@ -58,7 +58,6 @@ import {
   type HookProcessSlots,
   type HookSecrets,
 } from "@orrery/agents";
-import type { HookTrustStore } from "@orrery/store";
 import type { LifecycleEventOf } from "../lifecycle/event.js";
 import {
   GATE_FAILURE_CODES,
@@ -72,6 +71,7 @@ import {
 } from "../lifecycle/gates.js";
 import type { HookCommandRunner } from "./dispatcher.js";
 import { buildHookEnvelope, type HookEnvelopeContext, type HookEnvelopeDaemon } from "./envelope.js";
+import { askHookHttp, type HookHttpSettings, type HookTrustReader } from "./http.js";
 import { hookLaunch } from "./launch.js";
 import { hookMatches } from "./match.js";
 
@@ -89,6 +89,8 @@ export interface HookCompletionGateScope {
    * `step.completing`; a `memory.admitting` asked from a consolidation run); absent otherwise.
    */
   readonly run?: HookEnvelopeContext["run"];
+  /** `hooks.http.allowedUrls` of the configuration the hooks were loaded from (#1942); nothing is allowed when absent. */
+  readonly allowedUrls?: readonly string[] | undefined;
 }
 
 /** One hook that failed at a gate, by fixed code, and what its failure counted as. */
@@ -102,7 +104,7 @@ export interface HookCompletionGateFailure {
 }
 
 export interface HookCompletionGatesOptions {
-  readonly trust: Pick<HookTrustStore, "check">;
+  readonly trust: HookTrustReader;
   /** The event's hooks and context; `undefined` (or a throw) when they cannot be found. */
   readonly scope: (event: LifecycleEventOf<HookCompletionGate>) => Promise<HookCompletionGateScope | undefined>;
   /** Whether any hook could apply at `name`: a decision point with none builds no event. Default: yes. */
@@ -114,6 +116,8 @@ export interface HookCompletionGatesOptions {
   readonly slots: HookProcessSlots;
   readonly secrets?: HookSecrets | undefined;
   readonly runner?: HookCommandRunner | undefined;
+  /** How `http` hooks are posted (#1942): the runner and trust anchors. */
+  readonly http?: HookHttpSettings | undefined;
   readonly rules?: HookPathRules | undefined;
   readonly realPathOf?: RealPathOf | undefined;
   /** Keep hooks' reasons in `decidedBy` (`Gate.retainReason`). Off by default. */
@@ -258,6 +262,29 @@ export class HookCompletionGates implements LifecycleGateRunner {
       throw new HookCompletionGateFailed();
     };
 
+    if (hook.definition.http) {
+      const answered = await askHookHttp(hook, event, {
+        trust: this.options.trust,
+        variables: scope.variables,
+        allowedUrls: scope.allowedUrls,
+        daemon: this.options.daemon,
+        workspaceRoot: this.options.workspaceRoot,
+        ...(scope.run ? { run: scope.run } : {}),
+        secrets: this.options.secrets,
+        http: this.options.http,
+        deliveryId: gateDeliveryId(),
+        seconds,
+        graceMs: this.options.graceMs ?? 5_000,
+        signal,
+      });
+      if (!answered.ok) return fail(answered.reason);
+      const { answer } = answered;
+      // As a command hook's: `continue` is no objection and is not sent as a decision.
+      return {
+        ...(answer.decision === undefined || answer.decision === "continue" ? {} : { decision: answer.decision }),
+        ...(answer.reason !== undefined ? { reason: answer.reason } : {}),
+      };
+    }
     const command = hook.definition.command;
     if (!command) return fail("handler-unavailable");
     const launch = await hookLaunch(hook, {

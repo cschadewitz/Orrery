@@ -6,7 +6,10 @@
  * - a workflow's and its nodes' secret references against the configuration's `secrets`
  *   (`hookSecretIssues`; the daemon's own are checked by `OrreryConfigSchema`);
  * - every command hook's program and absolute interpreter against the directories agents can
- *   write (`hookProgramLocationIssues`).
+ *   write (`hookProgramLocationIssues`);
+ * - a workflow's and its nodes' `http` hook URLs against the configuration's
+ *   `hooks.http.allowedUrls` (`hookHttpUrlRefusal`, #1942; the daemon's own are checked by
+ *   `OrreryConfigSchema`).
  *
  * Paths are written as `hooks.list[2].command.program` for the daemon's hooks and
  * `workflows.<id>.hooks[0]…` or `workflows.<id>.nodes.<node>.hooks[0]…` for a workflow's.
@@ -18,6 +21,7 @@ import { formatHookIssuePath } from "./issue-path.js";
 import { hookProgramLocationIssues, hookRefusedRoots } from "./program-location.js";
 import { hookPathRules, type HookPathRules, type RealPathOf } from "./real-path.js";
 import { hookSecretIssues } from "./secret-refs.js";
+import { hookHttpUrlMessage, hookHttpUrlRefusal } from "./http-url.js";
 import { hookCommandVariables } from "./variables.js";
 
 export interface HookLoadInput {
@@ -52,6 +56,15 @@ export async function hookLoadIssues(input: HookLoadInput): Promise<{ path: stri
         located.push({ path: [...base, i], definition });
         for (const issue of hookSecretIssues(definition, input.config))
           issues.push({ path: formatHookIssuePath([...base, i, ...issue.path]), message: issue.message });
+        // A workflow's http hook posts only where the daemon's configuration allows (#1942).
+        const refusal = definition.http
+          ? hookHttpUrlRefusal(definition.http.url, input.config.hooks?.http?.allowedUrls)
+          : undefined;
+        if (refusal)
+          issues.push({
+            path: formatHookIssuePath([...base, i, "http", "url"]),
+            message: hookHttpUrlMessage(refusal),
+          });
       });
   }
   if (!located.some(({ definition }) => definition.command)) return issues;

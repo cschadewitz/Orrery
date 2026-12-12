@@ -14,6 +14,8 @@ export const HOOK_LIMITS = {
   envelopeFullBytes: 1024 * 1024,
   /** The most bytes of a command hook's stdout; more is a failure. */
   stdoutBytes: 64 * 1024,
+  /** The most bytes of an `http` hook's response body (#1942); more is a failure. */
+  responseBytes: 64 * 1024,
   /** The characters of stderr kept as an exit-2 reason. */
   stderrChars: 2_000,
   /** A decision's `reason`, in characters. */

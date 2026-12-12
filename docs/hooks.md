@@ -148,6 +148,13 @@ on three kinds of Ubuntu 24.04 host (cgroup, pid namespace, neither) and on Wind
 case checks the refusal. They cover the cases they name, within the limits
 [Containment](#containment) states.
 
+**The `http` handler (#1942)** is `runHookHttp` beside the command runner, with what the dispatcher
+and the gates share in `packages/engine/src/hooks/http.ts`: the allow-list (`hooks.http.allowedUrls`,
+empty by default) checked at validation and at every send, HTTPS except loopback, no redirects,
+`Orrery-Delivery` and `Orrery-Signature` headers, answers of at most 64 KiB, header secrets through
+the `secret.use` check, and observe deliveries through the effect outbox, so a restart redelivers
+an unknown outcome once under the same id (see [The `http` handler](#the-http-handler-1942)).
+
 **Trust (#1934).** No hook runs until its definition and program are trusted (see
 [Trust](#trust)). Nothing runs hooks yet: the runner (#1935) must start a process only for a
 `trusted` answer from `HookTrustStore.check`, and only the pinned copy it names.
@@ -217,7 +224,8 @@ service yet hands out. What it does:
   (configuration roots and every live session's, directories a session added included); inside one
   is `skipped: program-in-writable-root`. Then it builds the envelope (`buildHookEnvelope`, the only
   bytes a hook gets), starts the attempt in the journal, and only then launches the hook. `http`
-  hooks are `skipped: handler-unavailable` until #1942.
+  hooks go through the effect outbox ([The `http` handler](#the-http-handler-1942)); a dispatcher
+  given no outbox records them `skipped: handler-unavailable` and sends nothing.
 - **What counts.** A command hook's answer is read only through `requireVerifiedCompletion`
   (`judgeHookCommandResult`). Only the pid-namespace route shows a `verified` end (#2073), so on
   any other host a delivery whose program started ends `failed: completion-unverified`, never
@@ -251,22 +259,22 @@ written by the tool gates (#1939, below); the lifecycle bus carries the rule's `
 
 **The completion and memory gates (#1941).** `HookCompletionGates`
 (`packages/engine/src/hooks/gate-hooks-completion.ts`, exported from `@orrery/engine`) runs
-configured command hooks as the gates of `step.completing` and `memory.admitting`, case for case
-as the admission gates of #1940 run theirs: a `LifecycleGateRunner` whose every answer goes through
+configured command hooks as the gates of `step.completing` and `memory.admitting`, case for case as
+the admission gates of #1940 run theirs: a `LifecycleGateRunner` whose every answer goes through
 `runGates`, so it only makes a decision stricter; trust asked afresh, only the pinned copy, writable
 roots checked, only `buildHookEnvelope`'s bytes, a fresh delivery id per ask, and a hook's answer
 read only through `requireVerifiedCompletion`. A hook fails when it is untrusted or its trust check
-throws, is refused at launch, is an `http` hook (no handler until #1942), did not start, exited
-other than 0 or 2, timed out, answered something its event does not take, or ran to an end the
-runner could not verify (`observed`, `unknown`); a failure counts as `fail` at `step.completing`
-and `hold` at `memory.admitting`, recorded as `HOOK_GATE_THREW` against the hook's id, unless the
-hook sets `onFailure: continue`. A failure never counts as `retry`. Hooks that cannot be found count
-as the strongest decision (`gateId: hooks`). A hook's `continue` is no objection, so it never reads
-as weaker than another hook's `retry`. `step.completing`'s `artifactKind` matcher takes the event
-when any collected artifact's kind matches, never when none was collected. It refuses to be
-constructed with the flag off, and **nothing in `orrery serve` constructs it**. The decision points
-(`packages/engine/src/lifecycle/completion-gates.ts`) ask whatever gate runner they are given, so
-with the flag on they ask plugins' gates (`api.lifecycle.gate`) too:
+throws, is refused at launch, is an `http` hook without a whole answer its event takes (#1942), did
+not start, exited other than 0 or 2, timed out, answered something its event does not take, or ran
+to an end the runner could not verify (`observed`, `unknown`); a failure counts as `fail` at
+`step.completing` and `hold` at `memory.admitting`, recorded as `HOOK_GATE_THREW` against the hook's
+id, unless the hook sets `onFailure: continue`. A failure never counts as `retry`. Hooks that cannot
+be found count as the strongest decision (`gateId: hooks`). A hook's `continue` is no objection, so
+it never reads as weaker than another hook's `retry`. `step.completing`'s `artifactKind` matcher
+takes the event when any collected artifact's kind matches, never when none was collected. It
+refuses to be constructed with the flag off, and **nothing in `orrery serve` constructs it**. The
+decision points (`packages/engine/src/lifecycle/completion-gates.ts`) ask whatever gate runner they
+are given, so with the flag on they ask plugins' gates (`api.lifecycle.gate`) too:
 
 - **`step.completing`** is asked in `runAgentTurn` once the deliverables are collected and pass
   Orrery's own checks (a typed result is checked and recorded first), before the step completes,
@@ -398,11 +406,11 @@ dispatch on is a separate decision. What holds wherever it is set:
   nobody to ask): a `deny` refuses the call, anything else leaves the ask as it was; a hook never
   answers it, and an allow stays a one-time option. Nothing a hook says writes the sidecar.
 - **Fixed fail-closed.** An untrusted, revoked or edited hook, one in a writable directory, an
-  `http` hook (no handler until #1942), a refusal to run (no containment), a runner error, a
-  timeout, invalid output, an end that is not `completion: verified` (`requireVerifiedCompletion`),
-  a `hook.ran` that cannot be recorded, and the whole gate outlasting `deadlineMs` (each hook's
-  timeout plus 3 s) count as `deny` at `tool.pre` and as `continue` (the ask unchanged) at
-  `permission.request`.
+  `http` hook without a whole answer its event takes (#1942), a refusal to run (no containment), a
+  runner error, a timeout, invalid output, an end that is not `completion: verified`
+  (`requireVerifiedCompletion`), a `hook.ran` that cannot be recorded, and the whole gate outlasting
+  `deadlineMs` (each hook's timeout plus 3 s) count as `deny` at `tool.pre` and as `continue` (the
+  ask unchanged) at `permission.request`.
 - **What is recorded.** `hook.ran` for each hook run, awaited before its answer is applied; the
   `agent.permission` event's `rule.hooks` (reference, id, `ask` or `deny`) for the hooks that made
   the decision stricter, with the decision `deny:hook` (or `deny:hook-failed`); and on an ask a
@@ -457,14 +465,14 @@ answer `tool.pre` or `permission.request` (#1939).
   `buildHookEnvelope`'s bytes on stdin. Each ask is a fresh delivery id; a gate is never
   redelivered.
 - **Closed by default.** A hook counts as failed when it is untrusted or refused at launch, is an
-  `http` hook (no handler until #1942), did not start, exited other than 0 or 2, timed out, answered
-  something its event does not take, or **ran to an end the runner could not verify**: its answer is
-  read only through `requireVerifiedCompletion`, so on a host without the pid-namespace route every
-  command hook at these gates fails. A failure counts as `block`, recorded as `HOOK_GATE_THREW`
-  against the hook's id, unless the hook sets `onFailure: continue`, when it objects to nothing. The
-  hook's own reason code (`untrusted`, `completion-unverified`, `exit-code`, …) goes to the
-  runner's `failed` listener. If the hooks that apply cannot be found at all, the decision is
-  `block` (`gateId: hooks`).
+  `http` hook without a whole answer its event takes (#1942), did not start, exited other than 0 or
+  2, timed out, answered something its event does not take, or **ran to an end the runner could not
+  verify**: its answer is read only through `requireVerifiedCompletion`, so on a host without the
+  pid-namespace route every command hook at these gates fails. A failure counts as `block`, recorded
+  as `HOOK_GATE_THREW` against the hook's id, unless the hook sets `onFailure: continue`, when it
+  objects to nothing. The hook's own reason code (`untrusted`, `completion-unverified`, `exit-code`,
+  …) goes to the runner's `failed` listener. If the hooks that apply cannot be found at all, the
+  decision is `block` (`gateId: hooks`).
 - **`run.admit`** is asked in `Orchestrator.startRun` after every read-only check and before
   anything of the run is written: no stored definition, inputs record, workspace or `run.created`.
   A block throws `HOOK_REFUSED` with fixed text (`run.admit gate <id> refused the run`, or `... failed
@@ -996,6 +1004,118 @@ The command line and environment rules for Windows are kept for when it has a ro
 Orrery quotes the command line itself and refuses a program path or argument holding `"`, `%` or
 a line break.
 
+## The `http` handler (#1942)
+
+`runHookHttp` (`packages/agents/src/hook-runner/http.ts`) posts one delivery's envelope to one
+`http` hook, once. The dispatcher and the gates call it through `packages/engine/src/hooks/http.ts`.
+Like the rest, nothing in `orrery serve` constructs them: no `http` hook is sent by a daemon yet.
+
+**Where it may post.** `hookHttpUrlRefusal` (`packages/core/src/hooks/http-url.ts`) allows a URL
+only when it parses, names no user or password, is `https` (or `http` to `localhost`, an address in
+127.0.0.0/8 or `[::1]`), and matches an entry of `hooks.http.allowedUrls`, which is empty by
+default, so nothing is allowed until the owner lists it. An entry is `<scheme>://<authority><rest>`;
+the scheme must be equal, the authority is matched against the URL's host and port and `<rest>`
+(`/` when empty) against its path and query, each as the URL standard writes them (lower-case host,
+default port left out, dot segments resolved), each on its own, with `*` for any run of characters.
+A `*` in the authority cannot reach the path, and one in the path cannot change the host. It is
+checked when the configuration is validated (a daemon hook by `OrreryConfigSchema`, a workflow's or
+node's by `hookLoadIssues` against the daemon's list) and again at every send against the list as
+the hook's generation holds it. A plain-`http` connection whose peer is not a loopback address is
+cut before a byte is written.
+
+| Request | Contract |
+| --- | --- |
+| Method and body | `POST`; the body is the envelope's bytes exactly as `buildHookEnvelope` made them (`Content-Type: application/json`). |
+| `Orrery-Delivery` | The delivery's id: the same on every attempt and redelivery, so a receiver can de-duplicate. |
+| `Orrery-Signature` | With a `signingKey`: `sha256=<hex>`, the HMAC-SHA256 of the exact body under the secret's value. The body holds the delivery id and `at`, so a replayed body is the same delivery. |
+| The hook's `headers` | Literals as written; `{ secret: <id> }` read at the send. |
+| Connection | A fresh one per request: no agent, no keep-alive, no proxy. TLS 1.2 or later, verified against the system's roots (and a daemon-configured CA, never a hook's); there is no way to turn verification off. |
+| Redirects | Never followed: a 3xx is a failure (`redirect`). |
+| Timeout | The hook's `timeout`, over everything from the secret reads to the end of the answer. |
+
+| Answer | Counts as |
+| --- | --- |
+| Gate, `200`, empty body | `continue` |
+| Gate, `200`, one JSON object | The decision, read by the same schema as a command hook's stdout (`hookDecisionSchema(event)`): a field or value the event does not take, `allow` included, is `decision-invalid`. |
+| Gate, `204` | `continue` |
+| Gate, anything else (`202` included) | A failure (`http-status`, `response-invalid`) |
+| Observe event, any `2xx` | Delivered; the body is not read as a decision |
+| A body over 64 KiB (`Content-Length` or bytes read) | A failure (`response-over-bound`) |
+| A TLS handshake that fails | A failure (`tls`), never a retry over plain http |
+
+A gate counts a failure as its event's failure decision, as for a command hook, and every answer
+goes through `runGates`, so an `http` hook only ever tightens. What the receiver wrote is never
+recorded: a decision's `reason`, `context` and `note` are redacted of every secret value read for
+the send and then kept only as the contract allows a command hook's.
+
+**Secrets.** Every `{ secret: <id> }` in `headers` and the `signingKey` goes to the caller's use
+check in one call before anything is read (`resolveHookSecretEnv`, the command runner's `env`
+path), which decides and audits each use as `secret.use` by ids. Without a use check none is read
+and the hook fails `secret`. Values are never in a result, a journal or outbox record, an event or
+a problem report.
+
+**Trust.** An `http` hook's trust hash is the same `hookTrustHash` over its whole definition as
+written: the URL, each header's literal value or secret id (never a secret's value) and the
+signing key's secret id, so a change to any of them ends trust. There is no program to pin. Every
+send asks `HookTrustStore.check` afresh, and is then bound to that answer at the outbound boundary:
+the runner's `confirmTrust`, called synchronously as the last thing before the connection is opened
+(after the secrets are read and the intent is recorded, with no await in between), reads the hook's
+record again (`HookTrustStore.currentSync`) and sends nothing unless it is the very grant the check
+saw. A revocation, a re-trust (to any digest) or a missing record fails the attempt `untrusted`
+with nothing sent: a gate takes its failure decision, and an observe delivery's outbox outcome is
+`failed` (never `uncertain`) and its journal entry `failed: untrusted`, final, never redelivered.
+
+Plain http (loopback only) holds the request until the peer is verified as a loopback address, so
+there the check runs twice: before the connection is opened, and again as the last thing before
+the first request byte is handed to the socket. A connection that is open is not a request that
+was sent: until those first bytes are handed off nothing of the request has left, so a grant
+revoked or changed in between still fails the attempt `untrusted` with `sent: "no"`, and a
+connection that fails in that window is `connect` (not sent), never `connection-lost`. Over https
+the request is handed over before the handshake, so only the first check applies, and a connection
+whose handshake completed counts as possibly sent. A request whose bytes had already been handed
+off before a revocation is not affected.
+
+**Durable observe deliveries.** An observe delivery to an `http` hook goes through the effect
+outbox (`EffectOutbox`, #1852; `HookHttpEffects` over `<store>/hook-effects/<journalId>.jsonl`),
+one effect per attempt (`<deliveryId>.<attempt>`). The journal starts the attempt; the runner then
+checks the URL and reads the secrets; then the attempt's intent (delivery id, attempt, hook
+reference, event, the body's digest and size) is made durable, and only then is the request made.
+A refusal before that (the URL, a secret) leaves no effect. After the answer, exactly one outcome
+is recorded before the journal hears of it: `success`, `failed` (a whole answer the event does not
+take, or a request that never left: `connect`, `tls`), or `uncertain` (the request may have
+reached the receiver and no whole answer came back). An outcome that cannot be written breaks the
+lane as a journal write does. After a restart `recover` reads the outbox for each attempt still
+`running`:
+
+- an outcome there settles the delivery, or retries it, as it says, with no request;
+- an intent with no outcome is recorded `uncertain` (`interrupted`), once, and the delivery goes
+  again under the same `Orrery-Delivery` id with `redelivery: true`: one redelivery per unknown
+  outcome, within the five attempts;
+- no intent means nothing left, and it goes again the same way;
+- an outbox that cannot be read leaves the delivery `running` and is reported (`outbox-failed`),
+  never re-sent blind.
+
+An `uncertain` attempt stays uncertain: a webhook cannot be read back, and the next attempt under
+the same id is its only reconciliation. Failures no later attempt changes (`refused`,
+`url-not-allowed`, `untrusted`, `secret`, `redirect`, `decision-invalid`) are not retried. A dispatcher given no
+outbox records `http` deliveries `skipped: handler-unavailable` and sends nothing. `http` hooks take
+no process slot.
+
+Not built: `hooks.test` still refuses an `http` hook (`handler-unavailable`); its result carries a
+command's completion and exit code, and an `http` one would need a protocol addition. The journal
+and outbox keep the answer's status (`httpStatus`), which no protocol view carries yet.
+
+`packages/agents/test/hook-runner-http-1942.test.ts` runs the runner against local sinks (a
+self-signed certificate made with `openssl`, skipped where it is missing):
+the signature verifies, a redirect is refused and followed nowhere, a URL off the list is refused at
+the send before the intent, an answer over 64 KiB and a TLS failure are failures, and a gate's
+answer is read only from `200` and `204`. `packages/engine/test/hooks-http-1942.test.ts` drives the
+dispatcher over a file journal and outbox: intent before request and one outcome, a restart during a
+delivery giving exactly one redelivery with the same `Orrery-Delivery`, a restart after the outcome
+sending nothing, a header secret audited as `secret.use` and found in no store file, event or
+report, and the gates only tightening. `packages/core/test/hooks-http-url-1942.test.ts` covers the
+allow-list and its checks at validation.
+
 ## Configuration
 
 Hooks are to live in three scopes, all merged; none can remove or override another's hook.
@@ -1099,9 +1219,12 @@ program needs `shell: cmd`, and a `.ps1` program `pwsh` or `powershell`. `args` 
 arguments. No other `${…}` reference is accepted. There is no inline command string: the script
 a hook runs is the program file that trust pins.
 
-**`http`:** `url` (`http` or `https`; the allow-list and "HTTPS except loopback" come with the
-handler, #1942), `signingKey` (a secret reference), and `headers` whose values are literals or
-secret references. `Orrery-*` header names are Orrery's and are refused.
+**`http`:** `url` (`https`, or `http` to a loopback host; it must match `hooks.http.allowedUrls`
+and carry no user or password; see [The `http` handler](#the-http-handler-1942)), `signingKey` (a
+secret reference), and `headers` (at most 32) whose values are literals (one line of visible ASCII)
+secret references. `Orrery-*` header names are Orrery's, and the headers that frame the request
+(`Host`, `Content-Length`, `Content-Type`, `Transfer-Encoding`, `Connection` and the like) are
+Node's; both are refused.
 
 **Older releases.** A config with `hooks:` must declare `version: 3`, as command rules required
 `version: 2`, so a release that does not know hooks refuses the file instead of silently
@@ -1214,7 +1337,7 @@ tool call -> protected paths -> config rules -> sidecar -> defaults -> judge (if
 | Type | When | What it does |
 | --- | --- | --- |
 | `command` | first | A process on the daemon's host ([contract](#the-command-handlers-contract)). |
-| `http` | first | Posts the envelope as JSON; a 200 response body is the decision. URL from `hooks.http.allowedUrls`; HTTPS except loopback; no redirects; `Orrery-Signature: sha256=<HMAC>` and `Orrery-Delivery: <deliveryId>` headers; response at most 64 KiB. |
+| `http` | first (#1942) | Posts the envelope as JSON; at a gate a 200 response body is the decision. URL from `hooks.http.allowedUrls`; HTTPS except loopback; no redirects; `Orrery-Signature: sha256=<HMAC>` and `Orrery-Delivery: <deliveryId>` headers; response at most 64 KiB; observe deliveries through the effect outbox ([The `http` handler](#the-http-handler-1942)). |
 | `mcp` | second | Calls a tool on an MCP server from the capability catalog granted to the hook's owner; input from a fixed template of envelope fields. |
 | `orrery` | second | Calls a tool from the coordinator's shared operator registry: read tools, plus `cancel_run` and `pause` on the triggering run; audited with `via: { hook, delivery }`. |
 
@@ -1248,6 +1371,8 @@ payload.
   one run are serial and in log order.
 - **At least once.** A crash between running a hook and recording its outcome redelivers it with
   `redelivery: true` and the same `deliveryId`. That is the one duplicate window.
+  An `http` hook's attempts also go through the effect outbox, so a crash after its answer was
+  recorded redelivers nothing ([The `http` handler](#the-http-handler-1942)).
 - **Limits:** `hooks.limits.maxConcurrent` processes per daemon (default 16); at most 8 hooks per
   gate; a gate waiting for a slot spends its own timeout; `queuePerHook` (default 1,000) pending
   deliveries, after which new ones are recorded `skipped: backlog` and an attention item is

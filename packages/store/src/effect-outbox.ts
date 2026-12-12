@@ -31,9 +31,13 @@ import { z, type ZodType } from "zod";
 import {
   FeedbackEffectIntentSchema,
   FeedbackEffectOutcomeSchema,
+  HookHttpEffectIntentSchema,
+  HookHttpEffectOutcomeSchema,
   OrreryError,
   type FeedbackEffectIntent,
   type FeedbackEffectOutcome,
+  type HookHttpEffectIntent,
+  type HookHttpEffectOutcome,
 } from "@orrery/core";
 import { inboxDigest, type DurableInbox, type InboxAppend, type InboxWriteOptions } from "./durable-inbox.js";
 
@@ -299,4 +303,27 @@ export function feedbackOutboxId(repositoryId: number): string {
       reason: "inbox-id",
     });
   return `github-${repositoryId}`;
+}
+
+// ------------------------------------------------------------- hooks
+
+/** The directory under a store root that holds `http` hooks' effect outboxes (#1942). */
+export const HOOK_EFFECT_OUTBOX_DIR = "hook-effects";
+
+export type HookHttpEffectRecord = EffectRecord<HookHttpEffectIntent, HookHttpEffectOutcome>;
+export type HookHttpEffectView = EffectView<HookHttpEffectIntent, HookHttpEffectOutcome>;
+export type HookHttpEffectOutbox = EffectOutbox<HookHttpEffectIntent, HookHttpEffectOutcome>;
+
+/** The item schema of the hooks' outbox, for the inbox it is built on. */
+export const HookHttpEffectRecordSchema: ZodType<HookHttpEffectRecord> = effectRecordSchema(
+  HookHttpEffectIntentSchema,
+  HookHttpEffectOutcomeSchema,
+);
+
+/**
+ * One outbox per hook journal (`hookJournalId`): the effects of the deliveries that journal holds.
+ * The journal id is already a portable file name, the inbox's own rule.
+ */
+export function hookOutboxId(journalId: string): string {
+  return journalId;
 }

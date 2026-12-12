@@ -11,9 +11,10 @@
  * 1. is launched only after `hookLaunch` passes it now: trusted (afresh, its pinned copy and digest
  *    only), its program and interpreter outside every directory agents can write;
  * 2. is given only `buildHookEnvelope`'s bytes (redacted by the run's redaction, bounded);
- * 3. counts only through `requireVerifiedCompletion`: a result whose end was not verified, a hook
- *    that could not run, an untrusted hook, an `http` hook (no handler yet, #1942), a timeout or an
- *    error all count as the event's fixed failure decision: `deny` at `tool.pre`, `continue` at
+ * 3. counts only through `requireVerifiedCompletion` (an `http` hook, #1942: only a whole answer
+ *    its event takes, `judgeHookHttpGateResult`): a result whose end was not verified, a hook
+ *    that could not run, an untrusted hook, a timeout or an error all count as the event's fixed
+ *    failure decision: `deny` at `tool.pre`, `continue` at
  *    `permission.request` (the ask reaches the person unchanged; it is never answered);
  * 4. is recorded as `hook.ran` in the run log, awaited, before its answer is applied. A record that
  *    cannot be written counts as the hook's failure.
@@ -47,6 +48,8 @@ import {
   HookCompletionUnverified,
   requireVerifiedCompletion,
   runHookCommand,
+  runHookHttp,
+  type HookHttpResult,
   type HookCommandRequest,
   type HookCommandResult,
   type HookProcessSlots,
@@ -60,12 +63,18 @@ import {
   type ToolPreAnswer,
   type ToolPreQuery,
 } from "@orrery/agents";
-import type { HookTrustStore } from "@orrery/store";
 import { gateEvent, hookText, type LifecycleEventOf } from "../lifecycle/event.js";
 import { runGates, type Gate } from "../lifecycle/gates.js";
 import { hookDeliveryId } from "./delivery-id.js";
 import type { HookCommandRunner } from "./dispatcher.js";
 import { buildHookEnvelope, type HookEnvelopeContext, type HookEnvelopeDaemon } from "./envelope.js";
+import {
+  hookHttpLaunch,
+  hookHttpRequest,
+  judgeHookHttpGateResult,
+  type HookHttpSettings,
+  type HookTrustReader,
+} from "./http.js";
 import { hookLaunch } from "./launch.js";
 import { hookMatches } from "./match.js";
 
@@ -91,7 +100,7 @@ export interface HookToolGateOptions {
    * pooled session moves from step to step. `undefined` when it cannot be found: every hook fails.
    */
   readonly context: () => NonNullable<HookEnvelopeContext["run"]> | undefined;
-  readonly trust: Pick<HookTrustStore, "check">;
+  readonly trust: HookTrustReader;
   /** Every directory agents can write now for the run. Asked at every launch. */
   readonly writableRoots: () => Promise<readonly HookRefusedRoot[]>;
   readonly daemon: HookEnvelopeDaemon;
@@ -99,6 +108,10 @@ export interface HookToolGateOptions {
   readonly slots: HookProcessSlots;
   readonly secrets?: HookSecrets | undefined;
   readonly runner?: HookCommandRunner | undefined;
+  /** `hooks.http.allowedUrls` of the run's admitted configuration (#1942); nothing is allowed when absent. */
+  readonly allowedUrls?: readonly string[] | undefined;
+  /** How `http` hooks are posted (#1942): the runner and trust anchors. */
+  readonly http?: HookHttpSettings | undefined;
   readonly clock?: Clock | undefined;
   readonly rules?: HookPathRules | undefined;
   readonly realPathOf?: RealPathOf | undefined;
@@ -290,6 +303,7 @@ export class HookToolGate implements ToolHooks {
       });
       return { decision: failure, failed: true };
     };
+    if (hook.definition.http) return this.runHttp(hook, event, context, deliveryId, signal, failed);
     const command = hook.definition.command;
     if (!command) return failed("handler-unavailable");
     const launch = await hookLaunch(hook, {
@@ -360,6 +374,77 @@ export class HookToolGate implements ToolHooks {
       decision,
       attempts: 1,
       ...resultFields(verified),
+    });
+    return { decision, failed: false };
+  }
+
+  /** One `http` hook, once (#1942): trusted afresh, the allow-list at the send, a whole answer only. */
+  private async runHttp(
+    hook: DeclaredHook,
+    event: LifecycleEventOf<ToolGateEvent>,
+    context: NonNullable<HookEnvelopeContext["run"]>,
+    deliveryId: string,
+    signal: AbortSignal,
+    failed: (reasonCode: string, result?: HookCommandResult, outcome?: "failed" | "timeout") => Promise<HookRun>,
+  ): Promise<HookRun> {
+    const name = event.name;
+    const launch = await hookHttpLaunch(hook, { trust: this.options.trust, variables: this.options.variables });
+    if (!launch.ok) return failed("skip" in launch ? launch.skip : launch.failure);
+    let bytes: Uint8Array;
+    try {
+      const built = buildHookEnvelope(event, {
+        hook: { id: hook.definition.id, payload: hook.definition.payload },
+        delivery: { id: deliveryId, redelivery: false },
+        daemon: this.options.daemon,
+        workspaceRoot: this.options.workspaceRoot,
+        run: context,
+      });
+      if (!built.ok) return failed("envelope-too-large");
+      bytes = built.bytes;
+    } catch {
+      return failed("context-unavailable");
+    }
+    let result: HookHttpResult<ToolGateEvent>;
+    try {
+      result = await (this.options.http?.runner ?? runHookHttp)(
+        hookHttpRequest(hook, {
+          event: name,
+          deliveryId,
+          envelope: bytes,
+          timeoutSeconds: hook.definition.timeout ?? hookTimeoutSeconds(name).default,
+          allowedUrls: this.options.allowedUrls,
+        }),
+        {
+          secrets: this.options.secrets,
+          signal,
+          confirmTrust: launch.confirmTrust,
+          ...(this.options.http?.tls !== undefined ? { tls: this.options.http.tls } : {}),
+        },
+      );
+    } catch {
+      return failed("handler-error");
+    }
+    const durationMs = Math.max(0, Math.round(result.durationMs));
+    const judged = judgeHookHttpGateResult(result);
+    if (!judged.ok) {
+      const failure = hookFailureDecision(name);
+      await this.record(hook, name, context, {
+        deliveryId,
+        outcome: result.outcome === "timeout" ? "timeout" : "failed",
+        decision: failure,
+        reasonCode: judged.reason,
+        attempts: result.sent === "no" ? 0 : 1,
+        durationMs,
+      });
+      return { decision: failure, failed: true };
+    }
+    const decision = (judged.answer.decision ?? "continue") as HookEventDecision<ToolGateEvent>;
+    await this.record(hook, name, context, {
+      deliveryId,
+      outcome: decision === "continue" ? "ok" : "blocked",
+      decision,
+      attempts: 1,
+      durationMs,
     });
     return { decision, failed: false };
   }
