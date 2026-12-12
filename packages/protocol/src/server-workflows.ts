@@ -12,6 +12,12 @@
  * file: one already there is used only if it has exactly the same bytes. The files do nothing
  * there until the server's config lists them; that is a reviewed config edit, not this.
  *
+ * Hook definitions stay on the daemon whose owner wrote and trusted them, and a server runs its own
+ * (#1947). So a workflow is offered and copied only once its exact bytes are shown to be a valid,
+ * hook-free workflow (`classifyWorkflowForCopy`); anything else, a file that does not parse or that
+ * cannot be classified included, is neither offered nor copied. Templates are not workflows and
+ * are not classified so.
+ *
  * Behind the experimental `tailnet-hosts` flag: nothing calls it while the flag is off.
  */
 import { constants } from "node:fs";
@@ -24,16 +30,31 @@ import {
   parseOrreryConfig,
   parsePromptTemplate,
   parseWorkflow,
+  parseWorkflowDocument,
   sha256,
   templateReferences,
 } from "@orrery/core";
+import type { WorkflowDefinition } from "@orrery/core";
 import type { HostWorkflowsView, HostWorkflowTemplateView } from "./host-config-plans.js";
 import { CourierRefused, dropCourier, pushCourier, type CourierTransport } from "./server-courier.js";
 import { SERVER_ROOT_FROM_HOME } from "./server-repository.js";
 
+/**
+ * The fixed code a workflow is refused with when its bytes are not shown to be a valid, hook-free
+ * workflow (#1947): it declares hooks, or it could not be classified at all.
+ */
+export const WORKFLOW_NOT_HOOK_FREE = "WORKFLOW_NOT_HOOK_FREE";
+
 /** Thrown when files cannot be copied; nothing on the server changed unless it says so. */
 export class WorkflowCopyRefused extends Error {
   override readonly name = "WorkflowCopyRefused";
+  constructor(
+    message: string,
+    /** A fixed code, when the refusal has one. */
+    readonly code?: typeof WORKFLOW_NOT_HOOK_FREE,
+  ) {
+    super(message);
+  }
 }
 
 /** The most bytes one workflow or template file may have to be offered. */
@@ -100,10 +121,59 @@ function uses(definition: unknown): { templates: Set<string>; workflows: Set<str
   return { templates, workflows };
 }
 
-/** A source's text and the sha256 of its bytes, read once (see `readSource`). */
-async function readBounded(file: string): Promise<{ text: string; digest: string } | undefined> {
+/** What `classifyWorkflowForCopy` made of a workflow file's bytes. */
+export type WorkflowCopyClass =
+  { kind: "hook-free"; definition: WorkflowDefinition } | { kind: "refused"; code: typeof WORKFLOW_NOT_HOOK_FREE };
+
+const NOT_HOOK_FREE: WorkflowCopyClass = { kind: "refused", code: WORKFLOW_NOT_HOOK_FREE };
+
+/**
+ * Whether any object in a parsed document has a `hooks` key: the workflow, every node (inline
+ * graphs' too) and everything else, so a key the schema would drop or a node it would reject is
+ * still seen. Data that merely names `hooks` as a key counts too: this errs toward refusing.
+ */
+function mentionsHooks(document: unknown): boolean {
+  const seen = new Set<object>();
+  const walk = (value: unknown): boolean => {
+    if (!value || typeof value !== "object" || seen.has(value)) return false;
+    seen.add(value);
+    if (Array.isArray(value)) return value.some(walk);
+    return Object.entries(value).some(([key, child]) => key === "hooks" || walk(child));
+  };
+  return walk(document);
+}
+
+/**
+ * Whether a workflow file's exact bytes may be copied to a managed server (#1947), failing
+ * closed. Only bytes that are UTF-8, parse as YAML (as the server reads a copied `.yaml`), are
+ * valid against the workflow schema, and have no hooks anywhere (no `hooks` key in the document,
+ * none on the workflow or any node, no `capabilities: { hooks: true }` marker) are `hook-free`.
+ * Anything else, a validator that throws included, is `refused` with the one fixed code: what any
+ * validator said is never used to decide that a file has no hooks.
+ */
+export function classifyWorkflowForCopy(bytes: Uint8Array): WorkflowCopyClass {
+  try {
+    const text = new TextDecoder("utf-8", { fatal: true }).decode(bytes);
+    if (mentionsHooks(parseWorkflowDocument(text))) return NOT_HOOK_FREE;
+    const definition = parseWorkflow(text);
+    if (
+      !isRecord(definition) ||
+      !isRecord(definition.nodes) ||
+      definition.capabilities?.hooks !== undefined ||
+      definition.hooks !== undefined ||
+      Object.values(definition.nodes).some((node) => !isRecord(node) || node.hooks !== undefined)
+    )
+      return NOT_HOOK_FREE;
+    return { kind: "hook-free", definition };
+  } catch {
+    return NOT_HOOK_FREE;
+  }
+}
+
+/** A source's bytes, its text and the sha256 of its bytes, read once (see `readSource`). */
+async function readBounded(file: string): Promise<{ bytes: Buffer; text: string; digest: string } | undefined> {
   const bytes = await readSource(file);
-  return bytes === undefined ? undefined : { text: bytes.toString("utf8"), digest: sha256(bytes) };
+  return bytes === undefined ? undefined : { bytes, text: bytes.toString("utf8"), digest: sha256(bytes) };
 }
 
 /**
@@ -140,13 +210,11 @@ export async function workflowCatalog(configPath: string, parsed: unknown): Prom
   for (const file of await expandPatterns(config.workflows, base)) {
     const read = await readBounded(file);
     if (read === undefined) continue;
-    const { text, digest } = read;
-    let definition;
-    try {
-      definition = parseWorkflow(text, file);
-    } catch {
-      continue;
-    }
+    const { bytes, digest } = read;
+    // Offered only as what the copy will send (#1947): bytes shown to be a valid, hook-free workflow.
+    const classified = classifyWorkflowForCopy(bytes);
+    if (classified.kind !== "hook-free") continue;
+    const { definition } = classified;
     if (!WORKFLOW_ID.test(definition.id)) continue;
     const used = uses(definition);
     // The partials the named templates include, and theirs, as far as this workspace has them.
@@ -323,11 +391,32 @@ export async function copyWorkflowFiles(
   const checked: { file: WorkflowFileCopy; bytes: Buffer; name: string }[] = [];
   for (const file of files) {
     const name = basename(file.dest);
-    if (!COPY_NAME.test(name) || !SHA256.test(file.sha256) || !name.includes(file.sha256.slice(0, 16)))
+    const dir = dirname(file.dest);
+    // A workflow goes to `copied/workflows` as `.yaml`, a template to `copied/templates` as `.md`;
+    // which one a file is decides how it is checked, so nothing else is a place to copy to.
+    const kind =
+      dir.endsWith(`/${COPIED_WORKFLOWS}`) && name.endsWith(".yaml")
+        ? "workflow"
+        : dir.endsWith(`/${COPIED_TEMPLATES}`) && name.endsWith(".md")
+          ? "template"
+          : undefined;
+    if (
+      kind === undefined ||
+      !COPY_NAME.test(name) ||
+      !SHA256.test(file.sha256) ||
+      !name.includes(file.sha256.slice(0, 16))
+    )
       throw new WorkflowCopyRefused(`${file.dest} is not a place Orrery copies workflows to. Nothing was copied.`);
     const bytes = await readSource(file.file);
     if (bytes === undefined || sha256(bytes) !== file.sha256)
       throw new WorkflowCopyRefused(`${file.file} changed on this computer since it was listed. Nothing was copied.`);
+    // On the exact bytes that would be sent, whatever the catalog offered (#1947): only a valid,
+    // hook-free workflow goes, and nothing goes before every workflow has been shown to be one.
+    if (kind === "workflow" && classifyWorkflowForCopy(bytes).kind !== "hook-free")
+      throw new WorkflowCopyRefused(
+        `${file.file} is not a workflow shown to have no hooks; hooks stay on this computer's daemon and a server runs its own. Nothing was copied.`,
+        WORKFLOW_NOT_HOOK_FREE,
+      );
     checked.push({ file, bytes, name });
   }
   if (new Set(checked.map((entry) => entry.name)).size !== checked.length)

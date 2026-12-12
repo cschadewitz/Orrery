@@ -246,6 +246,13 @@ export interface ToolHookSessionScope {
   readonly rc: RunContext;
   readonly agent: AgentSpec;
   readonly hostId: string;
+  /**
+   * The host's type (`local`, `ssh`, …) and the session's working directory there (#1947). On an
+   * SSH host the directory is on that host: a gate built from this scope makes the calls' paths
+   * relative to it (`HookToolGateOptions.agentHost`), while its hooks run on the daemon's host.
+   */
+  readonly hostType: string;
+  readonly cwd: string;
   /** The step the session works on now: a pooled session moves from step to step. */
   readonly step: () => StepRun;
 }
@@ -4123,7 +4130,14 @@ export class Orchestrator {
     }
     const current = { step };
     // The owner's `tool.pre` and `permission.request` hooks (#1939), only when any is declared.
-    const hookGate = this.toolHooks?.({ rc, agent, hostId: host.spec.id, step: () => current.step });
+    const hookGate = this.toolHooks?.({
+      rc,
+      agent,
+      hostId: host.spec.id,
+      hostType: host.spec.type,
+      cwd,
+      step: () => current.step,
+    });
     const toolHooks = hookGate?.active ? hookGate : undefined;
     // A hook with `coverage: required` is admitted only where every class of call is shown to it or
     // proven absent, as this session's configuration says, never by the route's name alone.

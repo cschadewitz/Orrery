@@ -7,13 +7,20 @@ import { WorkflowDefinitionSchema, type WorkflowDefinition } from "../model/work
 import { expandPatterns } from "../util/glob.js";
 import { validateWorkflow, type ValidationContext } from "./validate.js";
 
-export function parseWorkflow(text: string, sourceName = "<inline>"): WorkflowDefinition {
-  let raw: unknown;
+/**
+ * A workflow file's text as the document `parseWorkflow` reads, before the schema: JSON for a
+ * `.json` source, YAML otherwise. Throws `WORKFLOW_INVALID` when it does not parse.
+ */
+export function parseWorkflowDocument(text: string, sourceName = "<inline>"): unknown {
   try {
-    raw = sourceName.endsWith(".json") ? JSON.parse(text) : parseYaml(text);
+    return sourceName.endsWith(".json") ? JSON.parse(text) : parseYaml(text);
   } catch (e) {
     throw new OrreryError("WORKFLOW_INVALID", `cannot parse ${sourceName}: ${(e as Error).message}`, {}, { cause: e });
   }
+}
+
+export function parseWorkflow(text: string, sourceName = "<inline>"): WorkflowDefinition {
+  const raw = parseWorkflowDocument(text, sourceName);
   const parsed = WorkflowDefinitionSchema.safeParse(raw);
   if (!parsed.success) {
     throw new OrreryError("WORKFLOW_INVALID", `${sourceName} does not match the workflow schema`, {

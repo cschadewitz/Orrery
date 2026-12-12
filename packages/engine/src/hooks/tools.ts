@@ -457,6 +457,8 @@ export interface HookToolGateAsk {
   readonly variables: HookCommandVariables;
   readonly daemon: HookEnvelopeDaemon;
   readonly workspaceRoot: string;
+  /** The paths are on the agent's SSH host, in its workspace `workspaceRoot` (#1947). */
+  readonly remotePaths?: boolean | undefined;
   readonly run?: HookEnvelopeContext["run"];
   readonly mcp?: HookMcpSettings | undefined;
   readonly orrery?: HookOrrerySettings | undefined;
@@ -485,6 +487,7 @@ export async function askHookTool<E extends HookGateEvent>(
     delivery: { id: ask.deliveryId, redelivery: false },
     daemon: ask.daemon,
     workspaceRoot: ask.workspaceRoot,
+    ...(ask.remotePaths === true ? { remotePaths: true } : {}),
     ...(ask.run ? { run: ask.run } : {}),
   });
   if (!built.ok) return fail(built.reason);

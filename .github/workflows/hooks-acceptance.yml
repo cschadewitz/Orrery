@@ -27,6 +27,12 @@
 # (the pinned Claude Code on the Claude Agent SDK route, a scripted stand-in for the model, no
 # secret) with a tool.pre hook and an observe http hook built in the test harness, on the
 # pid-namespace host. No secrets are used.
+#
+# The reach job (#1947) runs hooks across daemons and SSH hosts on a GitHub-hosted Linux runner with
+# sshd installed and ORRERY_REQUIRE_SSHD=1, so a missing sshd fails rather than skips: a parent and a
+# real remote `orrery serve`, each daemon's own hook firing once on it, with a wire capture of the
+# delegation link showing no hook definition crosses it; and `tool.pre` on a Claude Agent SDK session
+# on a loopback SSH host, run on the daemon's host.
 name: Hooks acceptance
 
 on:
@@ -312,3 +318,50 @@ jobs:
             if (r.numTotalTests === 0 || r.numPendingTests > 0 || r.numPassedTests !== r.numTotalTests)
               throw new Error(`expected every end-to-end test to run and pass: ${JSON.stringify({total: r.numTotalTests, passed: r.numPassedTests, skipped: r.numPendingTests})}`);
           ' "$RUNNER_TEMP/e2e.json"
+
+  # #1947: hooks across daemons and SSH hosts.
+  reach:
+    name: hooks across daemons and SSH hosts
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+          cache: pnpm
+
+      - run: pnpm install --frozen-lockfile
+        env:
+          ELECTRON_SKIP_BINARY_DOWNLOAD: "1"
+
+      - name: Install sshd
+        run: command -v /usr/sbin/sshd >/dev/null || { sudo apt-get update -q && sudo apt-get install -yq openssh-server; }
+
+      # The remote daemon is the compiled CLI, and the scripted agent the compiled testing package.
+      - run: pnpm exec tsc -b tsconfig.build.json
+
+      # Fails if any case is skipped: with ORRERY_REQUIRE_SSHD=1 a missing sshd is a failure.
+      - name: Two daemons and an SSH host
+        env:
+          ORRERY_REQUIRE_SSHD: "1"
+        run: |
+          set -euo pipefail
+          pnpm exec vitest run \
+            packages/cli/test/hooks-two-daemons-1947.test.ts \
+            packages/cli/test/hooks-tool-pre-ssh-1947.test.ts \
+            packages/cli/test/hook-remote-changed-1947.test.ts \
+            packages/engine/test/hooks-tool-gate-remote-1947.test.ts \
+            packages/daemon/test/workflow-view-hooks-1947.test.ts \
+            packages/protocol/test/server-workflows-hooks-1947.test.ts \
+            --reporter=default --reporter=json --outputFile.json="$RUNNER_TEMP/reach.json"
+          node -e '
+            const r = require(process.argv[1]);
+            const ran = r.numPassedTests, all = r.numTotalTests;
+            if (all < 10 || ran !== all) { console.error(`expected every case to run and pass: ${ran}/${all}`); process.exit(1); }
+          ' "$RUNNER_TEMP/reach.json"
