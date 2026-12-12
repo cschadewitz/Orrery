@@ -41,7 +41,8 @@ export interface RunFacts {
 /** The run a root Orrery started borrows its readers from, from its `run.created`; see `RunFacts`. */
 export function audienceOf(created: Extract<OrreryEvent, { type: "run.created" }>): string | undefined {
   const p = created.payload;
-  if (p.parentRunId !== undefined || p.actor !== undefined || p.origin !== undefined) return undefined;
+  if (p.parentRunId !== undefined || p.actor !== undefined || p.origin !== undefined || p.coordinator !== undefined)
+    return undefined;
   const launch = (p.vars as Record<string, unknown> | undefined)?.[MEMORY_CONSOLIDATION_VAR] as
     { runId?: unknown } | undefined;
   return typeof launch?.runId === "string" && launch.runId !== created.runId ? launch.runId : undefined;

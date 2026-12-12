@@ -23,7 +23,9 @@ import {
   type OrreryConfig,
   type RemoteDaemonSpec,
 } from "@orrery/core";
+import { REMOTE_ENROLLMENT_PURPOSES } from "@orrery/protocol";
 import type {
+  RemoteEnrollmentPurpose,
   RemoteEnrollmentView,
   RemotePurposeEnrollmentView,
   RemotesBindingParams,
@@ -50,7 +52,6 @@ import { parseRemoteCredential, readRemoteCredential, remoteFiles, remoteProfile
 import {
   assertPurposeEnabled,
   DEFAULT_PURPOSE,
-  ENROLLMENT_PURPOSES,
   PURPOSES,
   type EnrollmentPurpose,
   type NamedPurpose,
@@ -223,9 +224,12 @@ function purposeView(configDir: string, remote: RemoteDaemonSpec, purpose: Named
   };
 }
 
-/** The purposes other than delegation this daemon can enroll now: those whose flag is on. */
+/**
+ * The purposes other than delegation this daemon can enroll over `remotes.enroll` now: those the
+ * protocol names whose flag is on. The coordinator's (#1897) is the CLI's alone and never listed.
+ */
 function offeredPurposes(): NamedPurpose[] {
-  return ENROLLMENT_PURPOSES.filter((purpose): purpose is NamedPurpose => {
+  return REMOTE_ENROLLMENT_PURPOSES.filter((purpose): purpose is NamedPurpose & RemoteEnrollmentPurpose => {
     if (purpose === DEFAULT_PURPOSE) return false;
     const flag = PURPOSES[purpose].flag;
     return flag === undefined || featureEnabled(flag);

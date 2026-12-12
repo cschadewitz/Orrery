@@ -7,6 +7,7 @@
 import { RunProvenanceSchema } from "./run-provenance.js";
 import { z } from "zod";
 import { ArtifactSchema } from "./artifact.js";
+import { CoordinatorThreadIdSchema, CoordinatorViaSchema } from "./coordinator.js";
 
 export const RunStatusSchema = z.enum(["created", "running", "waiting", "paused", "completed", "failed", "cancelled"]);
 export type RunStatus = z.infer<typeof RunStatusSchema>;
@@ -195,6 +196,44 @@ export const RunOriginSchema = z
   })
   .strict();
 export type RunOrigin = z.infer<typeof RunOriginSchema>;
+
+/**
+ * What a caller states about the coordinator a run is admitted through (#1893, protocol 2.87): the
+ * workspace of the daemon whose coordinator proposed it, the thread and the approved action. The
+ * `coordinator` field `runs.admit` and the operator admission and Request commands take. A caller
+ * never states whether it is verified: that is the daemon's to record (`RunCoordinatorSchema`).
+ */
+export const RunCoordinatorStatementSchema = z
+  .object({
+    workspaceId: z.string().regex(CANONICAL_WORKSPACE_ID),
+    threadId: CoordinatorThreadIdSchema,
+    actionId: z.string().min(1).max(256),
+  })
+  .strict();
+export type RunCoordinatorStatement = z.infer<typeof RunCoordinatorStatementSchema>;
+
+/**
+ * How the daemon that admitted a run knows the coordinator it records (#1893):
+ *
+ * - `verified`: this daemon's own coordinator execution path made the call for an approved action
+ *   (the guard bound `via`), so the record is that thread and action, under this daemon's workspace.
+ * - `caller-reported`: any other caller (a linked daemon's coordinator, through the credential it
+ *   holds here) stated it. Nothing has verified it; it is that caller's word, like `origin`, and a
+ *   surface shows it as such, never as a run started through the coordinator.
+ */
+export const RUN_COORDINATOR_ATTRIBUTIONS = ["verified", "caller-reported"] as const;
+export const RunCoordinatorAttributionSchema = z.enum(RUN_COORDINATOR_ATTRIBUTIONS);
+export type RunCoordinatorAttribution = z.infer<typeof RunCoordinatorAttributionSchema>;
+
+/**
+ * The coordinator a run was admitted through, as the admitting daemon records it on `run.created`
+ * (#1893, protocol 2.87): the statement and its `attribution`, which only the daemon sets. It is a
+ * record, never authority: it grants nothing and changes no check.
+ */
+export const RunCoordinatorSchema = RunCoordinatorStatementSchema.extend({
+  attribution: RunCoordinatorAttributionSchema,
+}).strict();
+export type RunCoordinator = z.infer<typeof RunCoordinatorSchema>;
 
 /**
  * A dry run (#183): a simulation of one exact definition with deterministic fixtures in place of
@@ -452,9 +491,11 @@ export type RunCheckpoint = z.infer<typeof RunCheckpointSchema>;
 /**
  * Who did something to a run, as its public log and views say it (#365): a verified principal
  * id, never a credential id or secret. Absent where nobody authenticated did it - a run the
- * CLI started in process, an answer given there - rather than a guessed name.
+ * CLI started in process, an answer given there - rather than a guessed name. `via` names the
+ * coordinator thread and action when the daemon made the call for an approved coordinator action
+ * (#1885); the principal is still the person who approved it.
  */
-export const RunActorSchema = z.object({ principalId: z.string() });
+export const RunActorSchema = z.object({ principalId: z.string(), via: CoordinatorViaSchema.optional() });
 export type RunActor = z.infer<typeof RunActorSchema>;
 
 export const RunSchema = z.object({
@@ -476,6 +517,8 @@ export const RunSchema = z.object({
   checkpoint: StepOriginSchema.optional(),
   /** A delegated run's parent workspace, run and step (#883). */
   origin: RunOriginSchema.optional(),
+  /** The coordinator thread and action the run was admitted through (#1893). */
+  coordinator: RunCoordinatorSchema.optional(),
   /** A simulated run (#183): never work, whatever its status says. */
   dryRun: DryRunSchema.optional(),
   /** The verified principal that started the run, from `run.created.actor` (#365). */
@@ -507,6 +550,7 @@ export const RunSummarySchema = RunSchema.pick({
   provenance: true,
   checkpoint: true,
   origin: true,
+  coordinator: true,
   dryRun: true,
   startedBy: true,
   cancelledBy: true,

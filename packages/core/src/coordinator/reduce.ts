@@ -1,0 +1,465 @@
+/**
+ * Folding a coordinator thread's journal into the thread (incubating flag `coordinator`; ADR 0014).
+ *
+ * Pure: `applyCoordinatorEvent` never changes the state it is given, so a reader may keep a state,
+ * fold further events onto it later, and get exactly what a replay of the whole journal gives. An
+ * event that does not apply to the state it follows throws `COORDINATOR_INVALID`; the store checks
+ * an event this way before appending it, so a journal on disk replays cleanly.
+ *
+ * The rules a journal keeps: it starts with `thread.opened` by the person who owns it; only the
+ * owner writes the person's messages; the agent writes its messages and tool calls inside the one
+ * running turn, as the session that turn was started for; the daemon starts, ends and interrupts
+ * turns, answers calls and records whether each answer reached the agent; a call is answered once, unless its answer was `waiting`, and a call
+ * with an action is answered for good only once the action is settled (`denied` after a denial,
+ * expiry or withdrawal; `ok` or `error` after its execution); an action goes proposed, decided,
+ * started and executed (approved only); and nothing follows `thread.closed`, which withdraws the actions still
+ * waiting and is refused while an approved action has neither run nor lapsed, so its outcome can
+ * always be journaled.
+ *
+ * An action is the exact call that asked for it: its tool and its argument digest match the
+ * recorded call, and an approval that names a digest must name that one. Only the thread's owner
+ * decides an action as a person. Its two deadlines are checked against event time, so no expiry
+ * event has to win a race: an approval at or after `expiresAt` is refused, and so is an
+ * `action.started` at or after the approval's `executeBy`. The daemon may expire a proposed action
+ * only from `expiresAt`, and an approved one only from `executeBy` and only if its call never
+ * started: a started call is always settled by `action.executed` (its outcome `unknown` when a
+ * restart lost it, or `failed` with `attempted: false` when the daemon refused it at dispatch),
+ * never lapsed. `action.executed` follows `action.started` and repeats its time.
+ * Every time in the journal is an ISO 8601 instant with an offset (the schema refuses anything
+ * else), compared as instants (`coordinatorInstant`), so these comparisons are exact.
+ *
+ * The daemon may journal a model-written summary of the thread so far (`thread.summarized`), each
+ * covering more than the last; the thread keeps the latest.
+ *
+ * A purged journal (coordinator/purge.ts) replays to the closed thread with its content gone.
+ */
+import { OrreryError } from "../errors.js";
+import {
+  COORDINATOR_ASK_ALWAYS_TOOLS,
+  coordinatorInstant,
+  type CoordinatorAction,
+  type CoordinatorEvent,
+  type CoordinatorMessage,
+  type CoordinatorThread,
+  type CoordinatorToolCall,
+  type CoordinatorTurn,
+} from "../model/coordinator.js";
+
+export interface CoordinatorThreadState {
+  /** The `seq` the next event must carry. */
+  readonly nextSeq: number;
+  /** Absent until `thread.opened`. */
+  readonly thread?: CoordinatorThread;
+}
+
+export const EMPTY_COORDINATOR_STATE: CoordinatorThreadState = Object.freeze({ nextSeq: 0 });
+
+type Mutable<T> = { -readonly [K in keyof T]: T[K] };
+interface Draft {
+  nextSeq: number;
+  thread?: Mutable<CoordinatorThread> & {
+    messages: CoordinatorMessage[];
+    turns: Record<string, CoordinatorTurn>;
+    toolCalls: Record<string, CoordinatorToolCall>;
+    actions: Record<string, CoordinatorAction>;
+  };
+}
+
+/** Fold `events` onto `state` (the empty state by default). `state` itself is never changed. */
+export function reduceCoordinatorThread(
+  events: Iterable<CoordinatorEvent>,
+  state: CoordinatorThreadState = EMPTY_COORDINATOR_STATE,
+): CoordinatorThreadState {
+  // One copy for the whole fold, so a long journal replays in linear time.
+  const draft = structuredClone(state) as Draft;
+  for (const event of events) apply(draft, event);
+  return draft;
+}
+
+/** `state` with `event` folded on; throws `COORDINATOR_INVALID` when it does not apply. */
+export function applyCoordinatorEvent(state: CoordinatorThreadState, event: CoordinatorEvent): CoordinatorThreadState {
+  return reduceCoordinatorThread([event], state);
+}
+
+/** What a purge leaves of `thread`: its id, owner and times, closed, with no content. */
+export function purgedCoordinatorThread(thread: CoordinatorThread, purgedAt: string): CoordinatorThread {
+  return {
+    id: thread.id,
+    owner: thread.owner,
+    status: "closed",
+    openedAt: thread.openedAt,
+    updatedAt: thread.updatedAt,
+    ...(thread.closedAt !== undefined ? { closedAt: thread.closedAt } : {}),
+    purgedAt,
+    messages: [],
+    turns: {},
+    toolCalls: {},
+    actions: {},
+  };
+}
+
+function apply(state: Draft, event: CoordinatorEvent): void {
+  const refuse = (message: string, details: Record<string, unknown> = {}): never => {
+    throw new OrreryError("COORDINATOR_INVALID", `coordinator journal #${event.seq} (${event.type}): ${message}`, {
+      seq: event.seq,
+      type: event.type,
+      ...details,
+    });
+  };
+  if (event.seq !== state.nextSeq) refuse(`expected sequence number ${state.nextSeq}`);
+  const at = event.at;
+  const origin = event.origin;
+
+  if (event.type === "thread.opened" || (event.type === "thread.redacted" && event.payload.was === "thread.opened")) {
+    if (state.thread) refuse(`thread ${state.thread.id} is already open`);
+    const payload = event.payload as { threadId: string; owner: string; title?: string; purgedAt?: string };
+    if (event.type === "thread.opened" && (origin.kind !== "person" || origin.principal !== payload.owner))
+      refuse("a thread is opened by the person who owns it");
+    state.thread = {
+      id: payload.threadId,
+      owner: payload.owner,
+      ...(payload.title !== undefined ? { title: payload.title } : {}),
+      status: "open",
+      openedAt: at,
+      updatedAt: at,
+      ...(payload.purgedAt !== undefined ? { purgedAt: payload.purgedAt } : {}),
+      messages: [],
+      turns: {},
+      toolCalls: {},
+      actions: {},
+    };
+    state.nextSeq++;
+    return;
+  }
+
+  const thread = state.thread ?? refuse("a journal starts with thread.opened");
+  if (thread.status === "closed") refuse(`thread ${thread.id} is closed`);
+  if ((event.type === "thread.redacted") !== (thread.purgedAt !== undefined))
+    refuse(thread.purgedAt !== undefined ? "a purged thread holds only redacted events" : "only a purge redacts");
+
+  const owner = () => {
+    if (origin.kind !== "person" || origin.principal !== thread.owner) refuse("only the thread's owner writes this");
+  };
+  const ownerOrDaemon = () => {
+    if (origin.kind !== "daemon") owner();
+  };
+  const by = (kind: "agent" | "daemon") => {
+    if (origin.kind !== kind) refuse(`written by the ${kind}, not ${origin.kind}`);
+  };
+  const inRunningTurn = (turnId: string) => {
+    if (thread.runningTurn !== turnId) refuse(`turn ${turnId} is not the running turn`, { turnId });
+  };
+  /** The agent writing into `turnId` is the session that turn was started for. */
+  const asTurnSession = (turnId: string) => {
+    inRunningTurn(turnId);
+    const sessionId = thread.turns[turnId]!.sessionId;
+    if (origin.kind !== "agent" || origin.sessionId !== sessionId)
+      refuse(`turn ${turnId} belongs to session ${sessionId}`, { turnId });
+  };
+  const endTurn = (turnId: string, status: CoordinatorTurn["status"], code: string | undefined) => {
+    inRunningTurn(turnId);
+    thread.turns[turnId] = {
+      ...thread.turns[turnId]!,
+      status,
+      endedAt: at,
+      ...(code !== undefined ? { code } : {}),
+    };
+    delete thread.runningTurn;
+  };
+  const action = (actionId: string): CoordinatorAction =>
+    thread.actions[actionId] ?? refuse(`no action ${actionId}`, { actionId });
+  /** A journal time as epoch milliseconds; refuses one that does not parse. */
+  const time = (value: string, what: string): number => {
+    const ms = coordinatorInstant(value);
+    if (Number.isNaN(ms)) refuse(`${what} is not a time: ${value}`);
+    return ms;
+  };
+  const now = (): number => time(at, "the event time");
+
+  switch (event.type) {
+    case "thread.renamed":
+      ownerOrDaemon();
+      thread.title = event.payload.title;
+      break;
+    case "thread.closed": {
+      ownerOrDaemon();
+      if (thread.runningTurn !== undefined) refuse(`turn ${thread.runningTurn} is still running; end it first`);
+      // An approved call may be running now: its outcome must still be recordable after this.
+      const pending = Object.values(thread.actions).find((a) => a.status === "approved");
+      if (pending)
+        refuse(`action ${pending.id} is approved and has neither run nor lapsed; record that first`, {
+          actionId: pending.id,
+        });
+      thread.status = "closed";
+      thread.closedAt = at;
+      for (const [id, waiting] of Object.entries(thread.actions))
+        if (waiting.status === "proposed") thread.actions[id] = { ...waiting, status: "withdrawn", decidedAt: at };
+      break;
+    }
+    case "message.user":
+      owner();
+      thread.messages.push({ seq: event.seq, at, role: "user", text: event.payload.text });
+      break;
+    case "message.agent":
+      by("agent");
+      asTurnSession(event.payload.turnId);
+      thread.messages.push({
+        seq: event.seq,
+        at,
+        role: "agent",
+        text: event.payload.text,
+        turnId: event.payload.turnId,
+      });
+      break;
+    case "turn.started": {
+      by("daemon");
+      const { turnId, cause, sessionId } = event.payload;
+      if (thread.runningTurn !== undefined) refuse(`turn ${thread.runningTurn} is still running`);
+      if (thread.turns[turnId]) refuse(`turn ${turnId} already ran`, { turnId });
+      thread.turns[turnId] = { id: turnId, cause, sessionId, status: "running", startedAt: at };
+      thread.runningTurn = turnId;
+      break;
+    }
+    case "turn.finished":
+      by("daemon");
+      endTurn(event.payload.turnId, event.payload.outcome, event.payload.code);
+      break;
+    case "turn.interrupted":
+      by("daemon");
+      endTurn(event.payload.turnId, "interrupted", event.payload.reason);
+      break;
+    case "tool.called": {
+      by("agent");
+      const { turnId, callId, tool, argsDigest, refs } = event.payload;
+      asTurnSession(turnId);
+      if (thread.toolCalls[callId]) refuse(`call ${callId} was already made`, { callId });
+      thread.toolCalls[callId] = { id: callId, turnId, tool, argsDigest, refs, calledAt: at };
+      break;
+    }
+    case "tool.result": {
+      by("daemon");
+      const { callId, outcome, resultDigest, refs, code, coveredBy } = event.payload;
+      const call = thread.toolCalls[callId] ?? refuse(`no call ${callId}`, { callId });
+      if (call.result && call.result.outcome !== "waiting") refuse(`call ${callId} was already answered`, { callId });
+      const gated = Object.values(thread.actions).find((a) => a.callId === callId);
+      if (coveredBy !== undefined) {
+        // Covered by an approval that was made and came out ok; never a call that is an action itself.
+        const cover = thread.actions[coveredBy];
+        if (!cover || cover.status !== "executed" || cover.outcome !== "ok")
+          refuse(`call ${callId} names ${coveredBy}, which is no executed approval`, { callId, actionId: coveredBy });
+        if (gated) refuse(`call ${callId} is an action; no other approval covers it`, { callId, actionId: gated.id });
+      }
+      if (gated) {
+        // A gated call's answer follows its action: waiting while it is open, then what it came to.
+        const allowed: Record<CoordinatorAction["status"], readonly string[]> = {
+          proposed: ["waiting"],
+          approved: ["waiting"],
+          denied: ["denied"],
+          expired: ["denied"],
+          withdrawn: ["denied"],
+          executed: ["ok", "error"],
+        };
+        if (!allowed[gated.status].includes(outcome))
+          refuse(`call ${callId}'s action is ${gated.status}; its answer cannot be ${outcome}`, {
+            callId,
+            actionId: gated.id,
+          });
+      }
+      // A later answer to a `waiting` call is delivered (or not) on its own: no earlier record carries over.
+      const { delivery: _earlier, ...answered } = call;
+      thread.toolCalls[callId] = {
+        ...answered,
+        result: {
+          outcome,
+          ...(resultDigest !== undefined ? { resultDigest } : {}),
+          refs,
+          ...(code !== undefined ? { code } : {}),
+          ...(coveredBy !== undefined ? { coveredBy } : {}),
+          at,
+        },
+      };
+      break;
+    }
+    case "tool.delivered": {
+      by("daemon");
+      const { callId, delivery, code } = event.payload;
+      const call = thread.toolCalls[callId] ?? refuse(`no call ${callId}`, { callId });
+      if (!call.result) refuse(`call ${callId} has no result to deliver`, { callId });
+      if (call.delivery) refuse(`call ${callId}'s delivery was already recorded`, { callId });
+      thread.toolCalls[callId] = {
+        ...call,
+        delivery: { outcome: delivery, ...(code !== undefined ? { code } : {}), at },
+      };
+      break;
+    }
+    case "memory.briefed": {
+      by("daemon");
+      const { turnId, sessionId, hash, entries, bytes } = event.payload;
+      inRunningTurn(turnId);
+      if (thread.turns[turnId]!.sessionId !== sessionId)
+        refuse(`turn ${turnId} belongs to session ${thread.turns[turnId]!.sessionId}`, { turnId });
+      const briefs = thread.briefs ?? [];
+      if (briefs.some((b) => b.turnId === turnId)) refuse(`turn ${turnId} was already briefed`, { turnId });
+      thread.briefs = [...briefs, { turnId, sessionId, hash, entries: entries.map((e) => ({ ...e })), bytes, at }];
+      break;
+    }
+    case "memory.withheld": {
+      by("daemon");
+      const { turnId, sessionId, hash, reason } = event.payload;
+      inRunningTurn(turnId);
+      const briefs = thread.briefs ?? [];
+      const i = briefs.findIndex((b) => b.turnId === turnId);
+      if (i < 0) refuse(`turn ${turnId} was not briefed`, { turnId });
+      const brief = briefs[i]!;
+      if (brief.sessionId !== sessionId || brief.hash !== hash)
+        refuse(`turn ${turnId} was briefed with another brief`, { turnId });
+      if (brief.withheld) refuse(`turn ${turnId}'s brief was already withheld`, { turnId });
+      thread.briefs = briefs.map((b, j) => (j === i ? { ...b, withheld: { reason, at } } : b));
+      break;
+    }
+    case "action.proposed": {
+      by("daemon");
+      const { actionId, callId, tool, effect, argsDigest, callArgsDigest, args, daemon, expiresAt } = event.payload;
+      const call = thread.toolCalls[callId] ?? refuse(`no call ${callId}`, { callId });
+      if (call.tool !== tool) refuse(`call ${callId} was to ${call.tool}, not ${tool}`, { callId });
+      if (call.argsDigest !== (callArgsDigest ?? argsDigest))
+        refuse(`call ${callId} was made with other arguments than the action names`, { callId });
+      if (time(expiresAt, "expiresAt") <= now()) refuse("an action expires after it is proposed", { actionId });
+      if (call.result && call.result.outcome !== "waiting") refuse(`call ${callId} was already answered`, { callId });
+      if (thread.actions[actionId]) refuse(`action ${actionId} already exists`, { actionId });
+      if (Object.values(thread.actions).some((a) => a.callId === callId))
+        refuse(`call ${callId} already has an action`, { callId });
+      thread.actions[actionId] = {
+        id: actionId,
+        callId,
+        tool,
+        effect,
+        argsDigest,
+        ...(args !== undefined ? { args } : {}),
+        ...(daemon !== undefined ? { daemon } : {}),
+        expiresAt,
+        status: "proposed",
+        proposedAt: at,
+      };
+      break;
+    }
+    case "action.decided": {
+      const { actionId, decision, mandateId, note, executeBy, argsDigest } = event.payload;
+      const current = action(actionId);
+      if (decision === "expired") {
+        by("daemon");
+        if (mandateId !== undefined || note !== undefined || executeBy !== undefined || argsDigest !== undefined)
+          refuse("an expiry names no mandate, no note, no deadline and no digest");
+      }
+      if (decision === "expired" && current.status === "approved") {
+        // A started call is settled by its execution record, never lapsed under it.
+        if (current.startedAt !== undefined)
+          refuse(`action ${actionId}'s call was started; record how it ended`, { actionId });
+        // The execution deadline: an approval nobody acted on lapses, never into a late execution.
+        if (now() < time(current.executeBy!, "executeBy"))
+          refuse(`action ${actionId} may run until ${current.executeBy}`, { actionId });
+        thread.actions[actionId] = { ...current, status: "expired", lapsedAt: at };
+        break;
+      }
+      if (current.status !== "proposed") refuse(`action ${actionId} is ${current.status}`, { actionId });
+      const deadline = time(current.expiresAt, "expiresAt");
+      if (decision === "expired") {
+        if (now() < deadline) refuse(`action ${actionId} is open until ${current.expiresAt}`, { actionId });
+      } else {
+        if (mandateId !== undefined) {
+          by("daemon");
+          if (decision !== "approved") refuse("a mandate only approves");
+          // An answer or a publish is the person's own decision, every time (#1892).
+          if (COORDINATOR_ASK_ALWAYS_TOOLS.includes(current.tool))
+            refuse(`a mandate never covers ${current.tool}; a person decides it`, { actionId });
+        } else if (origin.kind !== "person") refuse("a person decides an action, or a mandate approves it");
+        else owner();
+        if (argsDigest !== undefined && decision !== "approved")
+          refuse("only an approval names the digest it approved");
+        if (argsDigest !== undefined && argsDigest !== current.argsDigest)
+          refuse(`action ${actionId} was proposed with other arguments than the approval names`, { actionId });
+        if (decision === "approved") {
+          if (now() >= deadline) refuse(`action ${actionId} expired at ${current.expiresAt}`, { actionId });
+          const executeDeadline = executeBy ?? refuse("an approval sets an execution deadline (executeBy)");
+          if (time(executeDeadline, "executeBy") <= now()) refuse("an execution deadline falls after the approval");
+        } else if (executeBy !== undefined) refuse("only an approval sets an execution deadline");
+      }
+      thread.actions[actionId] = {
+        ...current,
+        status: decision,
+        decidedAt: at,
+        ...(origin.kind === "person" ? { decidedBy: origin.principal } : {}),
+        ...(mandateId !== undefined ? { mandateId } : {}),
+        ...(note !== undefined ? { note } : {}),
+        ...(executeBy !== undefined ? { executeBy } : {}),
+      };
+      break;
+    }
+    case "action.started": {
+      by("daemon");
+      const { actionId, idempotencyKey } = event.payload;
+      const current = action(actionId);
+      if (current.status !== "approved") refuse(`action ${actionId} is ${current.status}, not approved`, { actionId });
+      if (current.startedAt !== undefined) refuse(`action ${actionId}'s call was already started`, { actionId });
+      if (now() < time(current.decidedAt!, "decidedAt")) refuse("a call starts after its approval", { actionId });
+      if (now() >= time(current.executeBy!, "executeBy"))
+        refuse(`action ${actionId} had to start before ${current.executeBy}`, { actionId });
+      thread.actions[actionId] = { ...current, startedAt: at, idempotencyKey };
+      break;
+    }
+    case "action.executed": {
+      by("daemon");
+      const { actionId, startedAt, outcome, receipt, code, attempted } = event.payload;
+      const current = action(actionId);
+      if (current.status !== "approved") refuse(`action ${actionId} is ${current.status}, not approved`, { actionId });
+      // Only a call whose start was journaled first is ever recorded as made.
+      if (current.startedAt === undefined) refuse(`action ${actionId}'s call was never started`, { actionId });
+      if (time(startedAt, "startedAt") !== time(current.startedAt!, "startedAt"))
+        refuse(`action ${actionId}'s call started at ${current.startedAt}`, { actionId });
+      // A call that never reached the method did nothing: it cannot be ok, nor of unknown effect.
+      if (attempted === false && outcome !== "failed")
+        refuse(`action ${actionId}'s call was not attempted, so it cannot be ${outcome}`, { actionId });
+      thread.actions[actionId] = {
+        ...current,
+        status: "executed",
+        startedAt,
+        executedAt: at,
+        outcome,
+        ...(receipt !== undefined ? { receipt } : {}),
+        ...(code !== undefined ? { code } : {}),
+        ...(attempted !== undefined ? { attempted } : {}),
+      };
+      break;
+    }
+    case "thread.summarized": {
+      // The model wrote it; the daemon journals it, labelled as the model's.
+      by("daemon");
+      const { throughSeq, writtenBy, agentId, turnId, text } = event.payload;
+      if (throughSeq >= event.seq) refuse("a summary covers only events before it");
+      if (thread.summary && throughSeq <= thread.summary.throughSeq)
+        refuse(`a summary covers more than the last one (through #${thread.summary.throughSeq})`);
+      if (turnId !== undefined && !thread.turns[turnId]) refuse(`no turn ${turnId}`, { turnId });
+      thread.summary = {
+        seq: event.seq,
+        at,
+        throughSeq,
+        writtenBy,
+        ...(agentId !== undefined ? { agentId } : {}),
+        ...(turnId !== undefined ? { turnId } : {}),
+        text,
+      };
+      break;
+    }
+    case "thread.redacted":
+      // Only what replay needs is left: the close. Everything else advances the sequence.
+      if (event.payload.was === "thread.closed") {
+        thread.status = "closed";
+        thread.closedAt = at;
+      }
+      break;
+    default:
+      refuse("an unknown event");
+  }
+  thread.updatedAt = at;
+  state.nextSeq++;
+}

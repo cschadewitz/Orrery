@@ -1,0 +1,435 @@
+/** The operator tool registry's own invariants; the published MCP bytes are pinned in integrations. */
+import { describe, expect, it } from "vitest";
+import { z } from "zod";
+import { COORDINATOR_ASK_ALWAYS_TOOLS } from "@orrery/core";
+import {
+  OPERATOR_OPERATIONS,
+  OPERATOR_TOOL_APPROVALS,
+  OPERATOR_TOOL_AUDIENCES,
+  OPERATOR_TOOL_EFFECTS,
+  OPERATOR_TOOLS,
+  OperatorCollectionSchema,
+  OperatorMutationContracts,
+  LinkedDaemonsResultSchema,
+  linkedDaemonsOf,
+  operatorToolsWith,
+  toolCollection,
+  toolCollections,
+  untargetedOperation,
+  type OperatorOperation,
+  type OperatorToolDefinition,
+} from "@orrery/protocol";
+
+const target = {
+  workspaceId: "40000000-0000-4000-8000-000000000001",
+  instanceId: "40000000-0000-4000-8000-000000000002",
+};
+const DRAFT_TOOLS = [
+  "create_workflow_draft",
+  "open_workflow_draft",
+  "edit_workflow_draft",
+  "review_workflow_draft",
+  "dry_run_workflow_draft",
+  "discard_workflow_draft",
+];
+const byName = (tools: readonly OperatorToolDefinition[], name: string) => tools.find((t) => t.name === name)!;
+
+describe("operator tool registry", () => {
+  it("names every tool once and calls the daemon method of its operation", () => {
+    expect(new Set(OPERATOR_TOOLS.map((t) => t.name)).size).toBe(OPERATOR_TOOLS.length);
+    for (const tool of OPERATOR_TOOLS) {
+      expect(tool.method).toBe(OPERATOR_OPERATIONS[tool.operation].method);
+      expect(tool.output).toBe(OPERATOR_OPERATIONS[tool.operation].output);
+    }
+  });
+
+  it("gives each page collection one tool whose arguments cannot name another collection", () => {
+    const pages = OPERATOR_TOOLS.filter((t) => t.operation === "page");
+    expect(pages.flatMap((t) => toolCollections(t)).sort()).toEqual([...OperatorCollectionSchema.options].sort());
+    for (const tool of pages) {
+      expect(Object.keys((tool.input as unknown as { shape: object }).shape)).not.toContain("collection");
+    }
+    // The two live session writes (#1887) each take a narrower input that the operation accepts.
+    const narrowed = ["message_agent", "set_session_control"];
+    for (const tool of OPERATOR_TOOLS.filter((t) => t.operation !== "page")) {
+      expect(tool.collection).toBeUndefined();
+      if (!narrowed.includes(tool.name)) expect(tool.input).toBe(OPERATOR_OPERATIONS[tool.operation].input);
+    }
+  });
+
+  it("uses only declared metadata values, and tools sharing an operation share its effect", () => {
+    const effects = new Map<string, string>();
+    for (const tool of OPERATOR_TOOLS) {
+      expect(OPERATOR_TOOL_EFFECTS).toContain(tool.effect);
+      expect(OPERATOR_TOOL_APPROVALS).toContain(tool.approval);
+      expect(OPERATOR_TOOL_AUDIENCES).toContain(tool.audience);
+      expect(effects.get(tool.operation) ?? tool.effect).toBe(tool.effect);
+      effects.set(tool.operation, tool.effect);
+    }
+  });
+
+  it("pins each tool's approval: reads auto, answers, revisions and publishing ask-always, other writes ask", () => {
+    // #1875 decision 2 / ADR 0014: every answer always asks and a mandate never covers it; nor a publish (#1892).
+    // continue_run can carry an exact durable answer in the same intent, so it always asks too.
+    const askAlways = ["continue_run", "publish_workflow_draft", "respond_to_approval", "revise_input"];
+    const ask = [
+      "cancel_run",
+      "create_workflow_draft",
+      "discard_workflow_draft",
+      "dry_run_workflow_draft",
+      "edit_workflow_draft",
+      "message_agent",
+      "open_workflow_draft",
+      "reconcile_admission",
+      "reconcile_continuation",
+      "resume_run",
+      "review_workflow_draft",
+      "set_session_control",
+      "start_workflow",
+      "submit_request",
+    ];
+    const byApproval = (approval: string) =>
+      OPERATOR_TOOLS.filter((t) => t.approval === approval)
+        .map((t) => t.name)
+        .sort();
+    expect(byApproval("ask-always")).toEqual(askAlways);
+    expect(byApproval("ask")).toEqual(ask);
+    expect(byApproval("auto")).toEqual(
+      OPERATOR_TOOLS.filter((t) => t.effect === "read")
+        .map((t) => t.name)
+        .sort(),
+    );
+  });
+
+  it("publishes, with every flag off, the tools and arguments it published before the coordinator flag", () => {
+    const off = operatorToolsWith(() => false);
+    expect(off.map((t) => t.name)).not.toEqual(
+      expect.arrayContaining(["list_daemons", "list_agents", "get_plan", "get_schedule", "get_workflow_draft"]),
+    );
+    expect(off.some((t) => t.flag)).toBe(false);
+    const runs = byName(off, "list_runs");
+    expect(Object.keys((runs.input as unknown as { shape: object }).shape)).not.toContain("status");
+    for (const tool of off.filter((t) => t.operation === "page"))
+      for (const key of ["status", "planId", "itemId"])
+        expect(Object.keys((tool.input as unknown as { shape: object }).shape)).not.toContain(key);
+  });
+
+  it("adds the coordinator's reads under its flag, each a read whose approval is auto (#1882)", () => {
+    const on = operatorToolsWith((flag) => flag === "coordinator");
+    const added = [
+      "list_daemons",
+      "list_agents",
+      "get_plan",
+      "get_schedule",
+      "get_workflow_draft",
+      "get_dry_run_report",
+    ];
+    for (const name of added) {
+      const tool = byName(on, name);
+      expect(tool).toMatchObject({ effect: "read", approval: "auto", audience: "all", flag: "coordinator" });
+    }
+    expect(on.length).toBe(OPERATOR_TOOLS.length);
+    expect(byName(on, "list_runs").input.safeParse({ target, status: ["running", "waiting"] }).success).toBe(true);
+    expect(byName(on, "list_runs").input.safeParse({ target, status: ["done"] }).success).toBe(false);
+    // Only the tools that use a 2.84 filter take it.
+    expect(byName(on, "list_steps").input.safeParse({ target, runId: "r", status: ["running"] }).success).toBe(false);
+    expect(byName(on, "get_schedule").input.safeParse({ target }).success).toBe(false);
+    expect(byName(on, "get_schedule").input.safeParse({ target, planId: "p", itemId: "auth-api" }).success).toBe(true);
+    expect(byName(on, "list_agents").input.safeParse({ target, runId: "r" }).success).toBe(false);
+  });
+
+  it("reads a plan's items through get_plan only when the call names the plan", () => {
+    const getPlan = byName(OPERATOR_TOOLS, "get_plan");
+    expect(toolCollections(getPlan)).toEqual(["plans", "planItems"]);
+    expect(toolCollection(getPlan, { target })).toBe("plans");
+    expect(toolCollection(getPlan, { target, planId: "sso" })).toBe("planItems");
+    expect(toolCollection(byName(OPERATOR_TOOLS, "list_runs"), { target, planId: "sso" })).toBe("runs");
+  });
+
+  it("takes a target on every tool but discovery's, and drops it only for methods that take none", () => {
+    for (const tool of OPERATOR_TOOLS) {
+      const keys = Object.keys((tool.input as unknown as { shape: object }).shape);
+      if (tool.operation === "discover" || tool.operation === "daemons") expect(keys).not.toContain("target");
+      else expect(keys).toContain("target");
+    }
+    const untargeted = (Object.keys(OPERATOR_OPERATIONS) as OperatorOperation[]).filter(untargetedOperation);
+    expect(untargeted.sort()).toEqual([
+      "createWorkflowDraft",
+      "discardWorkflowDraft",
+      "dryRunReport",
+      "dryRunWorkflowDraft",
+      "editWorkflowDraft",
+      "openWorkflowDraft",
+      "publishWorkflowDraft",
+      "resume",
+      "reviewWorkflowDraft",
+      "workflowDraft",
+    ]);
+  });
+
+  it("lists this daemon alone as the linked daemons, from its discovery", () => {
+    const result = linkedDaemonsOf({
+      target,
+      protocol: { major: 2, minor: 85 },
+      orreryVersion: "0.10.0",
+      asOf: "2026-12-10T00:00:00.000Z",
+    });
+    expect(LinkedDaemonsResultSchema.parse(result)).toEqual({
+      daemons: [
+        {
+          id: "here",
+          link: "here",
+          target,
+          reachable: true,
+          lastHeardAt: "2026-12-10T00:00:00.000Z",
+          protocol: { major: 2, minor: 85 },
+          orreryVersion: "0.10.0",
+        },
+      ],
+      asOf: "2026-12-10T00:00:00.000Z",
+    });
+  });
+
+  it("offers every tool to every audience but the coordinator's draft tools and resume_run; peer tools are reserved", () => {
+    expect(
+      OPERATOR_TOOLS.filter((t) => t.audience !== "all")
+        .map((t) => [t.name, t.audience])
+        .sort(),
+    ).toEqual([...DRAFT_TOOLS, "publish_workflow_draft", "resume_run"].map((name) => [name, "coordinator"]).sort());
+  });
+
+  it("authors workflow drafts through the coordinator under its flag, with one approval per draft (#1891)", () => {
+    const tools = DRAFT_TOOLS.map((name) => byName(OPERATOR_TOOLS, name));
+    for (const tool of tools)
+      expect(tool).toMatchObject({ effect: "mutate", approval: "ask", audience: "coordinator", flag: "coordinator" });
+    expect(Object.fromEntries(tools.map((t) => [t.name, t.draftApproval]))).toEqual({
+      create_workflow_draft: "grants",
+      open_workflow_draft: "grants",
+      edit_workflow_draft: "covered",
+      review_workflow_draft: "covered",
+      dry_run_workflow_draft: "covered",
+      discard_workflow_draft: undefined,
+    });
+    expect(Object.fromEntries(tools.map((t) => [t.name, t.method]))).toEqual({
+      create_workflow_draft: "workflowDrafts.create",
+      open_workflow_draft: "workflowDrafts.open",
+      edit_workflow_draft: "workflowDrafts.apply",
+      review_workflow_draft: "workflowDrafts.review",
+      dry_run_workflow_draft: "workflowDrafts.dryRun",
+      discard_workflow_draft: "workflowDrafts.discard",
+    });
+    // No draft tool publishes; nothing deletes, renames, undoes or redoes.
+    expect(tools.map((t) => t.method)).not.toContain("workflowDrafts.publish");
+    const methods = OPERATOR_TOOLS.map((t) => t.method);
+    for (const method of [
+      "workflowDrafts.deleteWorkflow",
+      "workflowDrafts.renameWorkflow",
+      "workflowDrafts.undo",
+      "workflowDrafts.redo",
+    ])
+      expect(methods).not.toContain(method);
+    expect(operatorToolsWith(() => false).map((t) => t.name)).not.toEqual(expect.arrayContaining([DRAFT_TOOLS[0]]));
+    // An edit is 1 to 200 semantic operations, at the revision it was made against.
+    const edit = byName(OPERATOR_TOOLS, "edit_workflow_draft").input;
+    const op = { op: "setStart", id: "s" };
+    expect(edit.safeParse({ target, workflowId: "w", expectedRevision: 0, ops: [op] }).success).toBe(true);
+    expect(edit.safeParse({ target, workflowId: "w", expectedRevision: 0, ops: [] }).success).toBe(false);
+    expect(edit.safeParse({ target, workflowId: "w", expectedRevision: 0, ops: Array(201).fill(op) }).success).toBe(
+      false,
+    );
+    expect(edit.safeParse({ target, workflowId: "w", ops: [op] }).success).toBe(false);
+    // The parsed copies of the YAML and the rendered prompts are not part of what a tool answers.
+    const view = byName(OPERATOR_TOOLS, "open_workflow_draft").output as unknown as { shape: Record<string, unknown> };
+    expect(Object.keys(view.shape)).not.toContain("document");
+    const dryRun = byName(OPERATOR_TOOLS, "dry_run_workflow_draft").output as unknown as {
+      shape: Record<string, unknown>;
+    };
+    expect(Object.keys(dryRun.shape)).toEqual(expect.arrayContaining(["runId", "run", "report"]));
+    expect(Object.keys(dryRun.shape)).not.toContain("simulatedPrompts");
+  });
+
+  it("publishes a reviewed draft only as an ask-always action of the coordinator's, under its flag (#1892)", () => {
+    const publish = byName(OPERATOR_TOOLS, "publish_workflow_draft");
+    expect(publish).toMatchObject({
+      method: "workflowDrafts.publish",
+      effect: "mutate",
+      approval: "ask-always",
+      audience: "coordinator",
+      flag: "coordinator",
+    });
+    // No draft approval covers it, and it grants none.
+    expect(publish.draftApproval).toBeUndefined();
+    expect(OPERATOR_TOOLS.filter((t) => t.method === "workflowDrafts.publish")).toEqual([publish]);
+    expect(operatorToolsWith(() => false).map((t) => t.name)).not.toContain("publish_workflow_draft");
+    expect(operatorToolsWith((flag) => flag === "coordinator").map((t) => t.name)).toContain("publish_workflow_draft");
+    // It names the revision and the review's token, and nothing else: the daemon stores the diff.
+    const args = { target, workflowId: "w", expectedRevision: 2, reviewToken: "t" };
+    expect(publish.input.safeParse(args).success).toBe(true);
+    expect(publish.input.safeParse({ ...args, reviewToken: undefined }).success).toBe(false);
+    expect(publish.input.safeParse({ ...args, reviewed: { text: "x" } }).success).toBe(false);
+    expect(
+      publish.output.safeParse({
+        workflowId: "w",
+        version: "3",
+        apply: {
+          outcome: "applied",
+          status: {
+            savedRevision: "r",
+            activeGeneration: "g",
+            activeRevision: "r",
+            state: "active",
+            restartRequired: [],
+          },
+          validation: { errors: [] },
+        },
+      }).success,
+    ).toBe(true);
+  });
+
+  it("names as never covered by a mandate exactly the ask-always tools (#1892)", () => {
+    expect([...COORDINATOR_ASK_ALWAYS_TOOLS].sort()).toEqual(
+      OPERATOR_TOOLS.filter((t) => t.approval === "ask-always")
+        .map((t) => t.name)
+        .sort(),
+    );
+  });
+
+  it("offers resume_run to the coordinator alone, under its flag (#1893)", () => {
+    expect(byName(OPERATOR_TOOLS, "resume_run")).toMatchObject({
+      method: "runs.resume",
+      effect: "run",
+      approval: "ask",
+      audience: "coordinator",
+      flag: "coordinator",
+    });
+    // Never offered with the flag off; its model input names one run and nothing else.
+    expect(operatorToolsWith(() => false).map((t) => t.name)).not.toContain("resume_run");
+    const input = byName(OPERATOR_TOOLS, "resume_run").input;
+    expect(input.safeParse({ target, runId: "run-1" }).success).toBe(true);
+    expect(input.safeParse({ target, runId: "run-1", resume: false }).success).toBe(false);
+  });
+
+  it("keeps the coordinator record off the public start_workflow and submit_request inputs (#1893)", () => {
+    const command = {
+      workflowId: "w",
+      workflowVersion: "1",
+      expectedWorkflowRevision: "rev",
+      expectedConfigGeneration: "gen",
+    };
+    const coordinator = { workspaceId: target.workspaceId, threadId: "thr_1", actionId: "act_1" };
+    for (const [name, cmd] of [
+      ["start_workflow", command],
+      ["submit_request", { ...command, title: "T", body: "B" }],
+    ] as const) {
+      const tool = byName(OPERATOR_TOOLS, name);
+      const published = z.toJSONSchema(tool.input, { io: "input" }) as unknown as {
+        properties: { command: { properties: Record<string, unknown> } };
+      };
+      expect(Object.keys(published.properties.command.properties)).not.toContain("coordinator");
+      const args = { target, command: cmd, retry: { idempotencyKey: "k" } };
+      expect(tool.input.safeParse(args).success).toBe(true);
+      // The strict command refuses the field rather than stripping it, with or without an attribution.
+      for (const stated of [coordinator, { ...coordinator, attribution: "verified" }])
+        expect(tool.input.safeParse({ ...args, command: { ...cmd, coordinator: stated } }).success).toBe(false);
+    }
+  });
+
+  it("freezes the registry and its entries, which several hosts in one process share", () => {
+    expect(Object.isFrozen(OPERATOR_TOOLS)).toBe(true);
+    for (const tool of OPERATOR_TOOLS) expect(Object.isFrozen(tool)).toBe(true);
+  });
+
+  it("adds the live session tools under the coordinator flag, the writes asking first (#1887)", () => {
+    const on = operatorToolsWith((flag) => flag === "coordinator");
+    expect(byName(on, "get_agent_session")).toMatchObject({
+      effect: "read",
+      approval: "auto",
+      method: "operator.liveSession",
+      flag: "coordinator",
+    });
+    for (const name of ["message_agent", "set_session_control"])
+      expect(byName(on, name)).toMatchObject({
+        effect: "message",
+        approval: "ask",
+        method: "operator.controlSession",
+        flag: "coordinator",
+      });
+    // The card shows the message exactly; nothing else in the registry is shown verbatim.
+    expect(OPERATOR_TOOLS.filter((t) => t.verbatim).map((t) => [t.name, t.verbatim])).toEqual([
+      ["message_agent", ["text"]],
+    ]);
+    const off = operatorToolsWith(() => false).map((t) => t.name);
+    for (const name of ["get_agent_session", "message_agent", "set_session_control"]) expect(off).not.toContain(name);
+    const operation = OPERATOR_OPERATIONS.controlSession.input;
+    const message = byName(on, "message_agent").input;
+    const args = { target, runId: "r", stepRunId: "s", text: "use the staging database" };
+    expect(message.safeParse(args).success).toBe(true);
+    expect(operation.safeParse(args).success).toBe(true);
+    // 16 KiB of UTF-8 at most, the existing steer bound; never empty.
+    expect(message.safeParse({ ...args, text: "x".repeat(16_384) }).success).toBe(true);
+    expect(message.safeParse({ ...args, text: "x".repeat(16_385) }).success).toBe(false);
+    expect(message.safeParse({ ...args, text: "é".repeat(8_193) }).success).toBe(false);
+    expect(message.safeParse({ ...args, text: "   " }).success).toBe(false);
+    expect(message.safeParse({ ...args, control: { kind: "model", model: "m" } }).success).toBe(false);
+    const setting = byName(on, "set_session_control").input;
+    for (const control of [
+      { kind: "model", model: "gpt-5" },
+      { kind: "effort", effort: "high" },
+      { kind: "stop-task", taskId: "t1" },
+    ]) {
+      expect(setting.safeParse({ target, runId: "r", stepRunId: "s", control }).success).toBe(true);
+      expect(operation.safeParse({ target, runId: "r", stepRunId: "s", control }).success).toBe(true);
+    }
+    // Never permission-mode, the MCP kinds, or a steer disguised as a setting, on either surface.
+    for (const control of [
+      { kind: "permission-mode", mode: "default" },
+      { kind: "mcp-reconnect", server: "x" },
+      { kind: "mcp-enabled", server: "x", enabled: false },
+      { kind: "steer", text: "hi" },
+    ]) {
+      expect(setting.safeParse({ target, runId: "r", stepRunId: "s", control }).success).toBe(false);
+      expect(operation.safeParse({ target, runId: "r", stepRunId: "s", control }).success).toBe(false);
+    }
+    // The method takes exactly one of text or control.
+    expect(operation.safeParse({ target, runId: "r", stepRunId: "s" }).success).toBe(false);
+    expect(
+      operation.safeParse({ target, runId: "r", stepRunId: "s", text: "a", control: { kind: "effort", effort: "low" } })
+        .success,
+    ).toBe(false);
+  });
+
+  it("treats exactly the audited mutation aliases and their writes as the non-reads every audience sees", () => {
+    // Every write any surface may publish goes through an audited operator alias. resume_run and the
+    // workflow draft tools are the coordinator's alone: only an approved action calls them (#1891, #1893).
+    // `operator.controlSession` (#1887) is audited as a mutation in the daemon's inventory too.
+    const audited = new Set([...Object.keys(OperatorMutationContracts), "operator.controlSession"]);
+    const shared = OPERATOR_TOOLS.filter((t) => t.audience === "all");
+    for (const tool of shared) {
+      if (tool.effect !== "read") expect(audited.has(tool.method)).toBe(true);
+    }
+    expect(
+      shared
+        .filter((t) => t.effect !== "read")
+        .map((t) => t.name)
+        .sort(),
+    ).toEqual(
+      [
+        "cancel_run",
+        "continue_run",
+        "message_agent",
+        "reconcile_admission",
+        "reconcile_continuation",
+        "respond_to_approval",
+        "revise_input",
+        "set_session_control",
+        "start_workflow",
+        "submit_request",
+      ].sort(),
+    );
+    expect(
+      OPERATOR_TOOLS.filter((t) => t.audience !== "all" && t.effect !== "read")
+        .map((t) => t.name)
+        .sort(),
+    ).toEqual([...DRAFT_TOOLS, "publish_workflow_draft", "resume_run"].sort());
+  });
+});

@@ -96,6 +96,11 @@ static int filename(const wchar_t *name,int writing) {
     for(unsigned i=14;i<20;++i)if(name[i]<L'0'||name[i]>L'9')return 0;
     return 1;
   }
+  /* A reviewed config bound after a settled attempt (#1839): config-rebind-settled-NNNNNN.json. */
+  if(wcslen(name)==33 && !wcsncmp(name,L"config-rebind-settled-",22) && !wcscmp(name+28,L".json")) {
+    for(unsigned i=22;i<28;++i)if(name[i]<L'0'||name[i]>L'9')return 0;
+    return 1;
+  }
   /* A compaction checkpoint is written aside, then renamed to checkpoint-NNNNNN.json. */
   if(wcslen(name)==25 && !wcsncmp(name,L"checkpoint-",11) && !wcscmp(name+17,L".pending")) {
     for(unsigned i=11;i<17;++i)if(name[i]<L'0'||name[i]>L'9')return 0;

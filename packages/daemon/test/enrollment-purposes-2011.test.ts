@@ -375,7 +375,10 @@ async function read(
 
 describe("the purposes", () => {
   it("has a spec for every purpose the protocol names, and delegation is the default", () => {
-    expect(Object.keys(PURPOSES).sort()).toEqual([...REMOTE_ENROLLMENT_PURPOSES].sort());
+    // The protocol's purposes, and the coordinator's (#1897), which only the CLI enrolls.
+    expect(Object.keys(PURPOSES).sort()).toEqual([...REMOTE_ENROLLMENT_PURPOSES, "coordinator"].sort());
+    expect(REMOTE_ENROLLMENT_PURPOSES).not.toContain("coordinator");
+    expect(PURPOSES.coordinator).toMatchObject({ preset: "coordinator", takesSaved: false, flag: "coordinator" });
     expect(RemotesEnrollParamsSchema.parse({ id: "member" }).purpose).toBeUndefined();
     expect(PURPOSES.delegation).toMatchObject({ takesSaved: true, bindsDelegations: true });
     expect(PURPOSES.delegation.flag).toBeUndefined();

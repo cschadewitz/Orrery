@@ -36,6 +36,7 @@ the [archive](archive/README.md).
 | [Agent questions](agent-questions.md) | answer a question an agent asks mid-turn |
 | [Plain-language rules](plain-language-rules.md) | write permission rules as sentences and set up the rule judge |
 | [Project memory](PROJECT-MEMORY.md) | let Orrery remember facts across runs (incubating) |
+| [Feedback-triggered workflows](feedback-triggers.md) | see how review feedback on enrolled pull requests will be addressed unattended (incubating, not built) |
 | [Running across machines](MULTI-MACHINE.md) | run agents over SSH, watch several daemons, delegate steps to remote daemons, see several daemons from a hub's dashboard (incubating), and grow a pool over your tailnet (experimental) |
 | [Real-agent test](REAL-AGENT-TEST.md) | run a workflow against real agents |
 

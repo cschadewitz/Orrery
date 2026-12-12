@@ -1,0 +1,255 @@
+/* What the coordinator panel (#1883) adds on top of the component layer, and no more.
+
+   The panel's content is its own split layout inside `.orrery-panel__body` (AGENTS.md, "Say where
+   your screen scrolls"): `height: 100%` reads the dock's height the way `.orrery-artifact` does, so
+   the dock's own scroller never moves, and the one region with long content scrolls: the thread
+   list in list view, the conversation in thread view. The host line, the bar and the composer
+   keep their height. Every value is a token. */
+
+.orrery-coord {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  min-height: 0;
+}
+
+/* The machine that hosts the thread, and its connection: one line that gives way at its end. */
+.orrery-coord__host {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: var(--space-2);
+  padding: var(--space-2) var(--space-3);
+  border-bottom: var(--stroke-hairline) solid var(--border-hairline);
+  min-width: 0;
+}
+.orrery-coord__host > .orrery-conn {
+  flex: none;
+}
+/* type: caption */
+.orrery-coord__agent {
+  margin-left: auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* The list's or the thread's bar: its controls keep their width, the title gives way. */
+.orrery-coord__bar {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: var(--space-2);
+  padding: var(--space-2) var(--space-3);
+  min-width: 0;
+}
+.orrery-coord__bar > .orrery-btn {
+  flex: none;
+}
+.orrery-coord__title {
+  min-width: 0;
+}
+
+/* The list view's scroll region. */
+.orrery-coord__scroll {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+}
+
+.orrery-coord__threads {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+/* A row: `--row-h` tall, one line, the name cut at its end and the facts after it (rule 9). */
+/* type: label */
+.orrery-coord__thread {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  width: 100%;
+  height: var(--row-h);
+  padding: 0 var(--space-3);
+  text-align: start;
+  white-space: nowrap;
+  min-width: 0;
+}
+.orrery-coord__thread:hover {
+  background: var(--surface-hover);
+}
+.orrery-coord__thread-name {
+  flex: 1;
+  min-width: 0;
+}
+/* type: caption */
+.orrery-coord__thread-meta {
+  display: flex;
+  flex: none;
+  gap: var(--space-2);
+  color: var(--ink-tertiary);
+  font-variant-numeric: tabular-nums;
+}
+
+/* The thread view's scroll region: the conversation, oldest first. */
+.orrery-coord__transcript {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  padding: var(--space-2) var(--space-3);
+  border-top: var(--stroke-hairline) solid var(--border-hairline);
+}
+.orrery-coord__empty {
+  margin: 0;
+}
+.orrery-coord__entries {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+}
+
+/* A message is prose, not a row: it wraps. Sans, because the design page sets the person's text
+   and the coordinator's prose in sans; tool rows are mono. */
+.orrery-coord__msg {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+  padding: var(--space-2) var(--space-3);
+  border-radius: var(--radius-md);
+}
+.orrery-coord__msg--user {
+  background: var(--surface-sunken);
+}
+.orrery-coord__msg--agent {
+  background: var(--surface-raised);
+  border: var(--stroke-hairline) solid var(--border-hairline);
+}
+/* type: caption */
+.orrery-coord__who {
+  display: flex;
+  gap: var(--space-2);
+  color: var(--ink-tertiary);
+}
+/* type: body */
+.orrery-coord__text {
+  margin: 0;
+  color: var(--ink-primary);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+/* A tool call: `.orrery-tool`'s head, one line, the ids cut at its end. */
+.orrery-coord__tool + .orrery-coord__tool {
+  margin-top: 0;
+}
+.orrery-coord__refs {
+  display: flex;
+  gap: var(--space-2);
+  flex: 1;
+}
+.orrery-coord__ref {
+  flex: none;
+}
+/* type: mono-id */
+.orrery-coord__ref--link {
+  color: var(--accent);
+  text-decoration: underline;
+}
+
+.orrery-coord__composer {
+  display: flex;
+  flex: none;
+  flex-direction: column;
+  gap: var(--space-2);
+  padding: var(--space-2) var(--space-3);
+  border-top: var(--stroke-hairline) solid var(--border-hairline);
+}
+.orrery-coord__composer > p {
+  margin: 0;
+}
+/* A person's prose, so sans and several lines: `.orrery-input` is a one-line field for machine
+   text (mono, `control-md` tall), and this keeps its border, ground and ink. */
+/* type: body */
+.orrery-coord__field {
+  width: 100%;
+  height: auto;
+  padding: var(--space-1) var(--space-2);
+  font-family: var(--font-sans);
+  resize: none;
+}
+.orrery-coord__actions {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  min-width: 0;
+}
+.orrery-coord__actions > .orrery-btn {
+  flex: none;
+}
+/* type: caption */
+.orrery-coord__report {
+  margin: 0;
+  padding: 0 var(--space-3);
+  color: var(--ink-secondary);
+}
+.orrery-coord__actions > .orrery-coord__report {
+  padding: 0;
+}
+.orrery-coord__report--failed {
+  color: var(--status-failed);
+}
+
+/* An approval card (#1886): the card, then the coordinator's words beside it, apart from it. */
+.orrery-coord-action {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+}
+/* An argument's value is the agent's exact text: whitespace kept, long tokens broken. */
+.orrery-coord-action__value {
+  white-space: pre-wrap;
+}
+/* type: caption */
+.orrery-coord-action__digest {
+  margin: var(--space-2) 0;
+  color: var(--ink-secondary);
+}
+.orrery-coord-action__hash {
+  overflow-wrap: anywhere;
+}
+.orrery-coord-action__note {
+  display: block;
+  margin-bottom: var(--space-1);
+}
+.orrery-coord-action__note + .orrery-input {
+  width: 100%;
+  margin-bottom: var(--space-2);
+}
+.orrery-coord-action__words {
+  margin: 0;
+  color: var(--ink-secondary);
+}
+.orrery-coord-action__quote {
+  margin: var(--space-1) 0 0;
+  white-space: pre-wrap;
+}
+/* The pending actions of a thread, inline in its conversation, and a settled one's line. */
+.orrery-coord__action {
+  list-style: none;
+  padding: var(--space-2) 0;
+}
+/* A publish's reviewed diff (#1892): the exact bytes it writes, inside the card it binds. */
+.orrery-coord-action__review {
+  margin: var(--space-2) 0;
+}
+/* type: mono-log */
+.orrery-coord-action__diff {
+  margin: var(--space-1) 0 0;
+  padding: var(--space-2) 0;
+  background: var(--surface-sunken);
+  color: var(--ink-primary);
+}

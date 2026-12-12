@@ -1,0 +1,627 @@
+/**
+ * The coordinator's daemon methods (#1880, protocol 2.83; incubating flag `coordinator`, ADR 0014).
+ *
+ * `CoordinatorModel` is what `MethodContext.coordinator` holds: every method of the wire surface,
+ * each naming the verified actor the guard bound to the call (`MethodContext.mutationActor`). A
+ * thread belongs to the principal that opened it, and every read and write is checked against
+ * that: another principal's thread answers exactly as a thread that does not exist does. Nothing
+ * here takes an owner or a principal from the params.
+ *
+ * `stubCoordinatorModel` is the model this minor ships: the thread journal (#1879) behind the
+ * methods, and no agent. It opens, reads, lists and closes threads and records a person's
+ * messages; `coordinator.send` starts no turn, `coordinator.cancelTurn` ends only the turn it names
+ * and only while that one runs, `coordinator.stop` has nothing of the caller's to end, and the tool
+ * gateway offers no tool and refuses every call. `coordinator.threads.get` answers one bounded page
+ * (protocol coordinator.ts, "Paging a thread"). A close or send that loses a race with another
+ * writer answers from the journal as it then is: a close stays idempotent, and a send to a thread
+ * closed under it is refused with `reason: "closed"`. The real service and host session (#1881)
+ * replace it behind the same interface. Constructed only while the flag is on, so with it off the
+ * methods are not in the table at all and answer as unknown methods do.
+ */
+import {
+  coordinatorInstant,
+  newId,
+  OrreryError,
+  reduceCoordinatorThread,
+  systemClock,
+  type Clock,
+  type CoordinatorAction,
+  type CoordinatorEvent,
+  type CoordinatorThread,
+  type CoordinatorThreadState,
+  type MutationActor,
+} from "@orrery/core";
+import {
+  COORDINATOR_THREAD_NOT_FOUND,
+  COORDINATOR_THREADS_LIST_MAX,
+  COORDINATOR_THREAD_PAGE_BYTES,
+  COORDINATOR_THREAD_PAGE_DEFAULT,
+  type CoordinatorCancelTurnParams,
+  type CoordinatorCancelTurnResult,
+  type CoordinatorSendParams,
+  type CoordinatorSendResult,
+  type CoordinatorStopResult,
+  type CoordinatorThreadResult,
+  type CoordinatorThreadsCloseParams,
+  type CoordinatorThreadsGetParams,
+  type CoordinatorThreadsListParams,
+  type CoordinatorThreadsListResult,
+  type CoordinatorActionView,
+  type CoordinatorActionDetailView,
+  type CoordinatorActionsDecideParams,
+  type CoordinatorActionsDecideResult,
+  type CoordinatorActionsListParams,
+  type CoordinatorActionsListResult,
+  type CoordinatorMessageView,
+  type CoordinatorToolCallView,
+  type CoordinatorTurnView,
+  type CoordinatorThreadsOpenParams,
+  type CoordinatorThreadSummaryView,
+  type CoordinatorThreadView,
+  type CoordinatorToolsCallParams,
+  type CoordinatorToolsCallResult,
+  type CoordinatorToolsListParams,
+  type CoordinatorToolsListResult,
+  type CoordinatorUpdateItem,
+} from "@orrery/protocol";
+import type { CoordinatorJournal } from "@orrery/store";
+
+/** One change a subscriber may hear about, already narrowed to its own threads. */
+export type CoordinatorChange =
+  | { kind: "changed"; threadId: string; seq: number; status: "open" | "closed"; at: string }
+  | { kind: "update"; threadId: string; turnId: string; updates: CoordinatorUpdateItem[]; at: string };
+
+/** What a subscription needs to push `coordinator.changed` and `coordinator.update`. */
+export interface CoordinatorChangeSource {
+  onChange(listener: (change: CoordinatorChange) => void): () => void;
+}
+
+export interface CoordinatorModel {
+  list(params: CoordinatorThreadsListParams, actor: MutationActor | undefined): Promise<CoordinatorThreadsListResult>;
+  get(params: CoordinatorThreadsGetParams, actor: MutationActor | undefined): Promise<CoordinatorThreadResult>;
+  open(params: CoordinatorThreadsOpenParams, actor: MutationActor | undefined): Promise<CoordinatorThreadResult>;
+  close(params: CoordinatorThreadsCloseParams, actor: MutationActor | undefined): Promise<CoordinatorThreadResult>;
+  send(params: CoordinatorSendParams, actor: MutationActor | undefined): Promise<CoordinatorSendResult>;
+  cancelTurn(
+    params: CoordinatorCancelTurnParams,
+    actor: MutationActor | undefined,
+  ): Promise<CoordinatorCancelTurnResult>;
+  stop(actor: MutationActor | undefined): Promise<CoordinatorStopResult>;
+  toolsList(params: CoordinatorToolsListParams, actor: MutationActor | undefined): Promise<CoordinatorToolsListResult>;
+  toolsCall(params: CoordinatorToolsCallParams, actor: MutationActor | undefined): Promise<CoordinatorToolsCallResult>;
+  /** The caller's actions, with their exact arguments (#1885). */
+  actionsList(
+    params: CoordinatorActionsListParams,
+    actor: MutationActor | undefined,
+  ): Promise<CoordinatorActionsListResult>;
+  /** Approve or deny one of the caller's proposed actions; an approval's call is made as the caller (#1885). */
+  actionsDecide(
+    params: CoordinatorActionsDecideParams,
+    actor: MutationActor | undefined,
+  ): Promise<CoordinatorActionsDecideResult>;
+  /**
+   * The change seam for one subscriber: only changes to threads `viewer` (read as each change
+   * lands) owns. Another principal's thread is not heard of at all, not even that it moved.
+   */
+  changesFor(viewer: () => MutationActor | undefined): CoordinatorChangeSource;
+}
+
+/**
+ * Where changes are published and heard, each with the thread owner it may reach. The stub and the
+ * service (#1881) publish into one hub, so a subscriber hears both through `changesFor`.
+ */
+export class CoordinatorChangeHub {
+  private readonly listeners = new Set<(change: CoordinatorChange, owner: string) => void>();
+
+  publish(change: CoordinatorChange, owner: string): void {
+    for (const listener of this.listeners) {
+      try {
+        listener(change, owner);
+      } catch {
+        // A subscriber's failure is its own; the write has happened.
+      }
+    }
+  }
+
+  /** The changes to threads `viewer` (read as each change lands) owns, and no others. */
+  source(viewer: () => MutationActor | undefined): CoordinatorChangeSource {
+    return {
+      onChange: (listener) => {
+        const relay = (change: CoordinatorChange, owner: string) => {
+          // Only the change leaves, and only to its owner.
+          if (viewer()?.principalId === owner) listener(change);
+        };
+        this.listeners.add(relay);
+        return () => this.listeners.delete(relay);
+      },
+    };
+  }
+}
+
+export interface StubCoordinatorOptions {
+  /** The thread journal (`JsonlCoordinatorJournal` under the store, #1879). */
+  journal: CoordinatorJournal;
+  clock?: Clock;
+  /** The hub changes are published into; a private one when absent. */
+  changes?: CoordinatorChangeHub;
+}
+
+/** No bound actor is no call: the guard always binds one, so this is an embedder's mistake. */
+function required(actor: MutationActor | undefined): MutationActor {
+  if (!actor) throw new OrreryError("NOT_SUPPORTED", "the coordinator needs an authenticated caller");
+  return actor;
+}
+
+function notFound(threadId: string): OrreryError {
+  return new OrreryError("COORDINATOR_INVALID", `no coordinator thread ${threadId}`, {
+    threadId,
+    reason: COORDINATOR_THREAD_NOT_FOUND,
+  });
+}
+
+function closedError(threadId: string): OrreryError {
+  return new OrreryError("COORDINATOR_INVALID", `coordinator thread ${threadId} is closed`, {
+    threadId,
+    reason: "closed",
+  });
+}
+
+/**
+ * A thread's place in `threads.list`: its `updatedAt` as an instant (epoch milliseconds), then its
+ * id. Journal times may carry any offset, and two strings for one instant (or a later instant
+ * with a smaller offset) do not sort by text, so the order never compares the raw strings.
+ */
+interface ListPosition {
+  readonly at: number;
+  readonly id: string;
+}
+const listPosition = (t: { updatedAt: string; id: string }): ListPosition => ({
+  at: Date.parse(t.updatedAt),
+  id: t.id,
+});
+/**
+ * The one list order, newest first: the later instant first, then the larger id (by code unit,
+ * never by locale). The sort and the cursor both use it, so a page continues exactly where the
+ * previous one stopped.
+ */
+function newestFirst(a: ListPosition, b: ListPosition): number {
+  if (a.at !== b.at) return b.at - a.at;
+  return a.id === b.id ? 0 : a.id < b.id ? 1 : -1;
+}
+/** A list position as a cursor: the instant in UTC and the id of the last thread a page returned. */
+const listCursor = (p: ListPosition) => `${new Date(p.at).toISOString()}~${p.id}`;
+function decodeListCursor(cursor: string): ListPosition {
+  const split = cursor.lastIndexOf("~");
+  const at = split < 0 ? Number.NaN : Date.parse(cursor.slice(0, split));
+  if (!Number.isFinite(at))
+    throw new OrreryError("COORDINATOR_INVALID", "not a coordinator thread list cursor", { reason: "cursor" });
+  return { at, id: cursor.slice(split + 1) };
+}
+
+function summary(thread: CoordinatorThread, nextSeq: number): CoordinatorThreadSummaryView {
+  return {
+    id: thread.id,
+    owner: thread.owner,
+    ...(thread.title !== undefined ? { title: thread.title } : {}),
+    status: thread.status,
+    openedAt: thread.openedAt,
+    updatedAt: thread.updatedAt,
+    ...(thread.closedAt !== undefined ? { closedAt: thread.closedAt } : {}),
+    ...(thread.purgedAt !== undefined ? { purgedAt: thread.purgedAt } : {}),
+    messageCount: thread.messages.length,
+    ...(thread.runningTurn !== undefined ? { runningTurn: thread.runningTurn } : {}),
+    pendingActions: Object.values(thread.actions).filter((a) => a.status === "proposed").length,
+    lastSeq: Math.max(0, nextSeq - 1),
+  };
+}
+
+/** The four collections a page holds, in the order a group of one `changedSeq` lists them. */
+const KINDS = ["messages", "turns", "toolCalls", "actions"] as const;
+type Kind = (typeof KINDS)[number];
+type Item =
+  | { kind: "messages"; seq: number; id: string; view: CoordinatorMessageView }
+  | { kind: "turns"; seq: number; id: string; view: CoordinatorTurnView }
+  | { kind: "toolCalls"; seq: number; id: string; view: CoordinatorToolCallView }
+  | { kind: "actions"; seq: number; id: string; view: CoordinatorActionView };
+
+/** A page position: after every item ordered at or before (`seq`, `rank`, `id`); no `id` = after all of `seq`. */
+interface Cursor {
+  seq: number;
+  rank?: number;
+  id?: string;
+}
+
+const encodeCursor = (c: Cursor): string => (c.id === undefined ? `${c.seq}` : `${c.seq}.${c.rank}.${c.id}`);
+
+function decodeCursor(raw: string): Cursor {
+  const first = raw.indexOf(".");
+  if (first < 0) return { seq: Number(raw) };
+  const second = raw.indexOf(".", first + 1);
+  return { seq: Number(raw.slice(0, first)), rank: Number(raw.slice(first + 1, second)), id: raw.slice(second + 1) };
+}
+
+/** Whether `item` is ordered after `cursor`. */
+function afterCursor(item: Item, cursor: Cursor): boolean {
+  if (item.seq !== cursor.seq) return item.seq > cursor.seq;
+  if (cursor.id === undefined) return false;
+  const rank = KINDS.indexOf(item.kind);
+  if (rank !== cursor.rank) return rank > cursor.rank!;
+  return item.id > cursor.id;
+}
+
+/**
+ * Every item of the journal with the `seq` of the last event that changed it. Recomputed from the
+ * events so the reducer's thread needs no positions of its own.
+ */
+function itemsOf(events: readonly CoordinatorEvent[], thread: CoordinatorThread): Item[] {
+  const changed: Record<Exclude<Kind, "messages">, Map<string, number>> = {
+    turns: new Map(),
+    toolCalls: new Map(),
+    actions: new Map(),
+  };
+  for (const event of events) {
+    switch (event.type) {
+      case "turn.started":
+      case "turn.finished":
+      case "turn.interrupted":
+        changed.turns.set(event.payload.turnId, event.seq);
+        break;
+      case "tool.called":
+      case "tool.result":
+      case "tool.delivered":
+        changed.toolCalls.set(event.payload.callId, event.seq);
+        break;
+      case "action.proposed":
+      case "action.decided":
+      case "action.started":
+      case "action.executed":
+        changed.actions.set(event.payload.actionId, event.seq);
+        break;
+      case "thread.closed":
+        // A close withdraws what was still waiting: those actions changed here.
+        for (const action of Object.values(thread.actions))
+          if (action.status === "withdrawn") changed.actions.set(action.id, event.seq);
+        break;
+      default:
+        break;
+    }
+  }
+  const at = (kind: Exclude<Kind, "messages">, id: string) => changed[kind].get(id) ?? 0;
+  const items: Item[] = [
+    ...thread.messages.map((m): Item => ({ kind: "messages", seq: m.seq, id: String(m.seq), view: { ...m } })),
+    // The agent session a turn ran in is the journal's binding, not part of the wire view.
+    ...Object.values(thread.turns).map(({ sessionId: _session, ...t }): Item => ({
+      kind: "turns",
+      seq: at("turns", t.id),
+      id: t.id,
+      view: { ...t, changedSeq: at("turns", t.id) },
+    })),
+    // Whether a result reached the agent is the journal's record of the service, not part of the wire view.
+    ...Object.values(thread.toolCalls).map(({ result, refs, delivery: _delivery, ...call }): Item => {
+      const seq = at("toolCalls", call.id);
+      return {
+        kind: "toolCalls",
+        seq,
+        id: call.id,
+        view: {
+          ...call,
+          changedSeq: seq,
+          refs: [...refs],
+          ...(result ? { result: { ...result, refs: [...result.refs] } } : {}),
+        },
+      };
+    }),
+    // An action's arguments are read through `coordinator.actions.list`, not in every thread page.
+    ...Object.values(thread.actions).map(({ args: _args, ...a }): Item => ({
+      kind: "actions",
+      seq: at("actions", a.id),
+      id: a.id,
+      view: { ...a, changedSeq: at("actions", a.id) },
+    })),
+  ];
+  return items.sort(
+    (a, b) =>
+      a.seq - b.seq || KINDS.indexOf(a.kind) - KINDS.indexOf(b.kind) || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0),
+  );
+}
+
+/**
+ * One bounded page of `thread`: the items changed after `cursor`, at most `limit` of them and at
+ * most `COORDINATOR_THREAD_PAGE_BYTES` as JSON (always at least one when any is left).
+ */
+function page(
+  events: readonly CoordinatorEvent[],
+  thread: CoordinatorThread,
+  nextSeq: number,
+  cursor: Cursor,
+  limit: number,
+): { thread: CoordinatorThreadView; nextCursor: string; complete: boolean } {
+  const pending = itemsOf(events, thread).filter((item) => afterCursor(item, cursor));
+  const view: CoordinatorThreadView = {
+    ...summary(thread, nextSeq),
+    messages: [],
+    turns: [],
+    toolCalls: [],
+    actions: [],
+  };
+  let bytes = 0;
+  let taken = 0;
+  let last: Item | undefined;
+  for (const item of pending) {
+    if (taken >= limit) break;
+    const size = Buffer.byteLength(JSON.stringify(item.view), "utf8") + 1;
+    if (taken > 0 && bytes + size > COORDINATOR_THREAD_PAGE_BYTES) break;
+    (view[item.kind] as unknown[]).push(item.view);
+    bytes += size;
+    taken++;
+    last = item;
+  }
+  const complete = taken === pending.length;
+  const nextCursor = complete
+    ? // Everything up to the journal's end: a follower reads on from there.
+      encodeCursor({ seq: Math.max(0, nextSeq - 1) })
+    : // Mid-journal: after the last item returned, even inside one event's group.
+      encodeCursor({ seq: last!.seq, rank: KINDS.indexOf(last!.kind), id: last!.id });
+  return { thread: view, nextCursor, complete };
+}
+
+/** The coordinator over its journal, with no agent: see the file comment. */
+/** An action as the person deciding it reads it: the view, its thread, and its exact arguments. */
+export function actionDetailView(
+  threadId: string,
+  action: CoordinatorAction,
+  changedSeq: number,
+): CoordinatorActionDetailView {
+  const { args, ...rest } = action;
+  return { ...rest, changedSeq, threadId, ...(args !== undefined ? { args: structuredClone({ ...args }) } : {}) };
+}
+
+/** The `seq` of the last event that changed each action of `thread`. */
+export function actionChangedSeqs(events: readonly CoordinatorEvent[], thread: CoordinatorThread): Map<string, number> {
+  const out = new Map<string, number>();
+  for (const item of itemsOf(events, thread)) if (item.kind === "actions") out.set(item.id, item.seq);
+  return out;
+}
+
+/**
+ * `coordinator.actions.list` over `journal`: the caller's actions (one thread's, or every thread the
+ * caller owns), most recently proposed first. Another principal's thread is not found, as for a read.
+ */
+export async function listCoordinatorActions(
+  journal: CoordinatorJournal,
+  who: MutationActor,
+  params: CoordinatorActionsListParams,
+  asOf: string,
+): Promise<CoordinatorActionsListResult> {
+  const ids = params.threadId !== undefined ? [params.threadId] : await journal.list();
+  const found: CoordinatorActionDetailView[] = [];
+  for (const id of ids) {
+    let events: CoordinatorEvent[];
+    let thread: CoordinatorThread | undefined;
+    try {
+      events = await journal.read(id);
+      thread = reduceCoordinatorThread(events).thread;
+    } catch (error) {
+      if (!(error instanceof OrreryError) || error.code !== "COORDINATOR_INVALID") throw error;
+      if (params.threadId !== undefined) throw notFound(id);
+      continue;
+    }
+    if (!thread || thread.id !== id || thread.owner !== who.principalId) {
+      if (params.threadId !== undefined) throw notFound(id);
+      continue;
+    }
+    const seqs = actionChangedSeqs(events, thread);
+    for (const action of Object.values(thread.actions))
+      if (!params.status || params.status.includes(action.status))
+        found.push(actionDetailView(id, action, seqs.get(action.id) ?? 0));
+  }
+  found.sort(
+    (a, b) =>
+      coordinatorInstant(b.proposedAt) - coordinatorInstant(a.proposedAt) || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0),
+  );
+  return { actions: found.slice(0, params.limit), total: found.length, asOf };
+}
+
+export function stubCoordinatorModel(options: StubCoordinatorOptions): CoordinatorModel {
+  const { journal } = options;
+  const clock = options.clock ?? systemClock;
+  const now = () => clock.isoNow();
+  const hub = options.changes ?? new CoordinatorChangeHub();
+
+  const announce = (owner: string, threadId: string, event: CoordinatorEvent, status: "open" | "closed") =>
+    hub.publish({ kind: "changed", threadId, seq: event.seq, status, at: event.at }, owner);
+
+  /** The caller's thread, or not found: an unknown id and another principal's answer alike. */
+  const owned = async (
+    threadId: string,
+    actor: MutationActor,
+  ): Promise<{ state: CoordinatorThreadState; thread: CoordinatorThread; events: CoordinatorEvent[] }> => {
+    const events = await journal.read(threadId);
+    const state = reduceCoordinatorThread(events);
+    const thread = state.thread;
+    // A journal answers only for the thread it is named after (a copied file lends no owner).
+    if (!thread || thread.id !== threadId || thread.owner !== actor.principalId) throw notFound(threadId);
+    return { state, thread, events };
+  };
+  const person = (actor: MutationActor) => ({ kind: "person" as const, principal: actor.principalId });
+  /** A bounded page of the caller's thread from `cursor` (the beginning by default). */
+  const result = async (
+    threadId: string,
+    actor: MutationActor,
+    cursor: Cursor = { seq: -1 },
+    limit = COORDINATOR_THREAD_PAGE_DEFAULT,
+  ): Promise<CoordinatorThreadResult> => {
+    const { state, thread, events } = await owned(threadId, actor);
+    return { ...page(events, thread, state.nextSeq, cursor, limit), asOf: now() };
+  };
+
+  /**
+   * Append `input` to the caller's thread. When the journal refuses it because the thread moved
+   * under this call (another writer closed it), answer as the thread now is: `onClosed` decides.
+   */
+  const appendOrAnswer = async <T>(
+    threadId: string,
+    actor: MutationActor,
+    input: Parameters<CoordinatorJournal["append"]>[1],
+    onClosed: () => Promise<T>,
+  ): Promise<CoordinatorEvent | T> => {
+    try {
+      return await journal.append(threadId, input);
+    } catch (error) {
+      if (!(error instanceof OrreryError) || error.code !== "COORDINATOR_INVALID") throw error;
+      const { thread } = await owned(threadId, actor);
+      if (thread.status === "closed") return onClosed();
+      throw error;
+    }
+  };
+
+  return {
+    async list(params, actor) {
+      const who = required(actor);
+      // The cursor is checked before any journal is read.
+      const after = params.cursor !== undefined ? decodeListCursor(params.cursor) : undefined;
+      const mine: CoordinatorThreadSummaryView[] = [];
+      for (const id of await journal.list()) {
+        let state: CoordinatorThreadState;
+        try {
+          state = await journal.state(id);
+        } catch (error) {
+          // One unreadable journal (not an event, or another thread's copy) hides only itself.
+          if (error instanceof OrreryError && error.code === "COORDINATOR_INVALID") continue;
+          throw error;
+        }
+        const thread = state.thread;
+        if (!thread || thread.owner !== who.principalId) continue;
+        if (params.status && thread.status !== params.status) continue;
+        mine.push(summary(thread, state.nextSeq));
+      }
+      const placed = mine.map((view) => ({ view, pos: listPosition(view) })).sort((a, b) => newestFirst(a.pos, b.pos));
+      const limit = Math.min(params.limit, COORDINATOR_THREADS_LIST_MAX);
+      const rest = after ? placed.filter((t) => newestFirst(after, t.pos) < 0) : placed;
+      const page = rest.slice(0, limit);
+      return {
+        threads: page.map((t) => t.view),
+        total: mine.length,
+        ...(rest.length > limit ? { nextCursor: listCursor(page.at(-1)!.pos) } : {}),
+        asOf: now(),
+      };
+    },
+    async get(params, actor) {
+      const who = required(actor);
+      if (params.afterSeq !== undefined && params.cursor !== undefined)
+        throw new OrreryError("COORDINATOR_INVALID", "name afterSeq or cursor, not both", {
+          threadId: params.threadId,
+          reason: "cursor",
+        });
+      const cursor = params.cursor !== undefined ? decodeCursor(params.cursor) : { seq: params.afterSeq ?? -1 };
+      return result(params.threadId, who, cursor, params.limit);
+    },
+    async open(params, actor) {
+      const who = required(actor);
+      const threadId = newId("thr", clock.now());
+      const event = await journal.append(threadId, {
+        type: "thread.opened",
+        origin: person(who),
+        payload: { threadId, owner: who.principalId, ...(params.title !== undefined ? { title: params.title } : {}) },
+      });
+      announce(who.principalId, threadId, event, "open");
+      return result(threadId, who);
+    },
+    async close(params, actor) {
+      const who = required(actor);
+      const { thread } = await owned(params.threadId, who);
+      if (thread.status === "open") {
+        // A close that loses to another close is still a close: idempotent either way.
+        const event = await appendOrAnswer(
+          params.threadId,
+          who,
+          {
+            type: "thread.closed",
+            origin: person(who),
+            payload: params.reason !== undefined ? { reason: params.reason } : {},
+          },
+          async () => undefined,
+        );
+        if (event) announce(who.principalId, params.threadId, event, "closed");
+      }
+      return result(params.threadId, who);
+    },
+    async send(params, actor) {
+      const who = required(actor);
+      const { thread } = await owned(params.threadId, who);
+      if (thread.status === "closed") throw closedError(params.threadId);
+      const event = await appendOrAnswer(
+        params.threadId,
+        who,
+        { type: "message.user", origin: person(who), payload: { text: params.text } },
+        () => Promise.reject(closedError(params.threadId)),
+      );
+      announce(who.principalId, params.threadId, event, "open");
+      // No agent behind the stub: the message is recorded and no turn starts.
+      return { threadId: params.threadId, seq: event.seq, asOf: now() };
+    },
+    async cancelTurn(params, actor) {
+      const who = required(actor);
+      const { thread } = await owned(params.threadId, who);
+      // Only the named turn, and only while it is the running one: a turn that ended, or another
+      // that started since, is never touched. The stub starts no turn itself, but ends one its
+      // journal holds as running (a journal written by an earlier service) the way the service will.
+      if (thread.runningTurn === params.turnId) {
+        const event = await journal.append(params.threadId, {
+          type: "turn.finished",
+          origin: { kind: "daemon" },
+          payload: { turnId: params.turnId, outcome: "cancelled" },
+        });
+        announce(who.principalId, params.threadId, event, "open");
+        return {
+          threadId: params.threadId,
+          turnId: params.turnId,
+          cancelled: true,
+          turnStatus: "cancelled",
+          asOf: now(),
+        };
+      }
+      const turn = thread.turns[params.turnId];
+      return {
+        threadId: params.threadId,
+        turnId: params.turnId,
+        cancelled: false,
+        reason: turn ? "ended" : "unknown",
+        ...(turn ? { turnStatus: turn.status } : {}),
+        asOf: now(),
+      };
+    },
+    async stop(actor) {
+      // Only the caller's own sessions, turns and mandates are ever stopped; the stub has none.
+      required(actor);
+      return { sessionsClosed: 0, turnsCancelled: 0, mandatesEnded: 0, asOf: now() };
+    },
+    async toolsList(params, actor) {
+      await owned(params.threadId, required(actor));
+      return { tools: [], asOf: now() };
+    },
+    async toolsCall(params, actor) {
+      const { thread } = await owned(params.threadId, required(actor));
+      // Calls are made inside a running turn, and the stub runs none.
+      if (thread.runningTurn !== params.turnId)
+        throw new OrreryError("COORDINATOR_INVALID", `turn ${params.turnId} is not the running turn`, {
+          threadId: params.threadId,
+          turnId: params.turnId,
+          reason: "turn-not-running",
+        });
+      throw new OrreryError("NOT_SUPPORTED", "this daemon's coordinator offers no tools yet");
+    },
+    async actionsList(params, actor) {
+      return listCoordinatorActions(journal, required(actor), params, now());
+    },
+    async actionsDecide(params, actor) {
+      await owned(params.threadId, required(actor));
+      // No gateway behind the stub: nothing could make the call, so nothing is decided.
+      throw new OrreryError("NOT_SUPPORTED", "this daemon's coordinator makes no calls", {
+        threadId: params.threadId,
+        reason: "not-executable",
+      });
+    },
+    changesFor: (viewer) => hub.source(viewer),
+  };
+}

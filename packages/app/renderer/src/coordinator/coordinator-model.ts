@@ -1,0 +1,276 @@
+/**
+ * The coordinator panel's arithmetic (#1883; incubating flag `coordinator`, ADR 0014), kept plain
+ * so it has a plain test: what the daemon offers, the conversation as one ordered list, the
+ * running turn's streamed output folded in, and the identifiers a tool call named turned into
+ * links the route table opens.
+ *
+ * Nothing here reads the bridge or React. `use-coordinator.ts` holds the data and the fences;
+ * `coordinator-panel.tsx` draws it.
+ */
+import {
+  COORDINATOR_CANCEL_TURN_METHOD,
+  COORDINATOR_SEND_METHOD,
+  COORDINATOR_THREADS_GET_METHOD,
+  COORDINATOR_THREADS_LIST_METHOD,
+  COORDINATOR_THREADS_OPEN_METHOD,
+  type CoordinatorThreadSummaryView,
+  type CoordinatorThreadView,
+  type CoordinatorUpdateParams,
+} from "@orrery/protocol";
+import type { ObjectKind } from "@orrery/design";
+import { kindOf } from "../ui/object-id-model.js";
+import { gateUrl, itemUrl, runUrl } from "../route-table.js";
+
+/** What the focused daemon answers of the coordinator, from `hello.methods`. */
+export interface CoordinatorSupport {
+  /** It lists and reads threads: the panel has something to show. */
+  read: boolean;
+  /** It opens threads. */
+  open: boolean;
+  /** It takes a person's message. */
+  send: boolean;
+  /** It ends a running turn. */
+  cancel: boolean;
+}
+
+export function coordinatorSupport(methods: readonly string[]): CoordinatorSupport {
+  const has = (method: string) => methods.includes(method);
+  return {
+    read: has(COORDINATOR_THREADS_LIST_METHOD) && has(COORDINATOR_THREADS_GET_METHOD),
+    open: has(COORDINATOR_THREADS_OPEN_METHOD),
+    send: has(COORDINATOR_SEND_METHOD),
+    cancel: has(COORDINATOR_CANCEL_TURN_METHOD),
+  };
+}
+
+/**
+ * Why the panel has nothing to show on this daemon, or undefined when it has. Only a daemon that
+ * has answered `hello` can be said not to list the methods: before that the connection says why.
+ */
+export function unavailableReason(daemonVersion: string | undefined, support: CoordinatorSupport): string | undefined {
+  if (support.read) return undefined;
+  const daemon = daemonVersion === undefined ? "This daemon" : `orrery-daemon ${daemonVersion}`;
+  return (
+    `${daemon} does not list the coordinator methods. The coordinator is incubating: a daemon ` +
+    "serves it only when started with the coordinator flag on (ORRERY_INCUBATING=coordinator)."
+  );
+}
+
+/** Why the composer is off on a daemon that reads threads, or undefined when it takes messages. */
+export function sendReason(support: CoordinatorSupport): string | undefined {
+  return support.send ? undefined : "This daemon reads coordinator threads but does not take messages (read-only).";
+}
+
+/** A thread's name: its title, or what a thread with none is called. */
+export function threadName(thread: Pick<CoordinatorThreadSummaryView, "title">): string {
+  return thread.title ?? "Untitled thread";
+}
+
+/* ------------------------------------------------------------------ paging a thread */
+
+/** The most pages one read follows before it shows what it holds: the next change reads on. */
+export const THREAD_PAGES_PER_READ = 20;
+
+/**
+ * Fold one page of `coordinator.threads.get` into the thread held so far (protocol "Paging a
+ * thread"): the summary is the page's, messages are kept once each by `seq`, and turns, tool calls
+ * and actions are upserted by id, because one that changes again comes again with its new state.
+ * Each collection stays in journal order.
+ */
+export function mergeThreadPage(
+  held: CoordinatorThreadView | undefined,
+  page: CoordinatorThreadView,
+): CoordinatorThreadView {
+  if (held === undefined || held.id !== page.id) return page;
+  const bySeq = new Map(held.messages.map((m) => [m.seq, m]));
+  for (const message of page.messages) bySeq.set(message.seq, message);
+  const upsert = <T extends { id: string; changedSeq: number }>(before: readonly T[], after: readonly T[]): T[] => {
+    const byId = new Map(before.map((item) => [item.id, item]));
+    for (const item of after) byId.set(item.id, item);
+    return [...byId.values()];
+  };
+  return {
+    ...page,
+    messages: [...bySeq.values()].sort((a, b) => a.seq - b.seq),
+    turns: upsert(held.turns, page.turns).sort((a, b) => a.startedAt.localeCompare(b.startedAt)),
+    toolCalls: upsert(held.toolCalls, page.toolCalls).sort((a, b) => a.calledAt.localeCompare(b.calledAt)),
+    actions: upsert(held.actions, page.actions).sort((a, b) => a.proposedAt.localeCompare(b.proposedAt)),
+  };
+}
+
+/* ------------------------------------------------------------------ streamed output */
+
+/** A running turn's output as `coordinator.update` streamed it, before the journal has it. */
+export interface LiveTurn {
+  threadId: string;
+  turnId: string;
+  /** The agent's text so far, joined as it arrived. Data: drawn inert. */
+  text: string;
+  /** Tool calls the agent made, in order, by call id. */
+  tools: { callId: string; tool: string }[];
+}
+
+/** Fold one `coordinator.update` frame into what the thread on screen is streaming. */
+export function foldUpdate(live: LiveTurn | undefined, params: CoordinatorUpdateParams): LiveTurn {
+  const same = live !== undefined && live.threadId === params.threadId && live.turnId === params.turnId;
+  let text = same ? live.text : "";
+  const tools = same ? [...live.tools] : [];
+  for (const item of params.updates) {
+    if (item.kind === "text") text += item.text;
+    else if (!tools.some((t) => t.callId === item.callId)) tools.push({ callId: item.callId, tool: item.tool });
+  }
+  return { threadId: params.threadId, turnId: params.turnId, text, tools };
+}
+
+/**
+ * Whether the journal has caught up with a streamed turn, so the stream can go: the turn is no
+ * longer running, or its answer is in the journal. Until then the stream is what is on screen.
+ */
+export function streamSettled(thread: CoordinatorThreadView, live: LiveTurn): boolean {
+  if (thread.id !== live.threadId) return true;
+  if (thread.messages.some((m) => m.role === "agent" && m.turnId === live.turnId)) return true;
+  const turn = thread.turns.find((t) => t.id === live.turnId);
+  return turn !== undefined && turn.status !== "running";
+}
+
+/* ------------------------------------------------------------------ the conversation */
+
+/** One identifier a tool call named, as the panel draws it. */
+export interface ToolRef {
+  id: string;
+  /** The kind `ObjectId` draws, when the id's prefix names one. */
+  kind?: ObjectKind;
+  /** Where following it goes, when the route table can open it on this daemon. */
+  url?: string;
+}
+
+/**
+ * What a call named and what its answer named, once each, in order, as links. A run, a gate and a
+ * work item open themselves; a step opens the run it belongs to when the call named exactly one
+ * run (a step is addressed by its node within a run, which a step run id alone does not give).
+ * Anything else is drawn as machine text and opens nothing: the app does not guess what it is.
+ */
+export function toolRefs(refs: readonly string[]): ToolRef[] {
+  const unique = [...new Set(refs)];
+  const runs = unique.filter((id) => kindOf(id) === "run");
+  return unique.map((id): ToolRef => {
+    const kind = kindOf(id);
+    const url =
+      kind === "run"
+        ? runUrl(id)
+        : kind === "gate"
+          ? gateUrl(id)
+          : kind === "workItem"
+            ? itemUrl(id)
+            : kind === "step" && runs.length === 1
+              ? runUrl(runs[0]!)
+              : undefined;
+    return { id, ...(kind !== undefined ? { kind } : {}), ...(url !== undefined ? { url } : {}) };
+  });
+}
+
+/** How a tool call came out, as the row says it. `running` is a call with no answer yet. */
+export type ToolRowState = "running" | "ok" | "error" | "denied" | "waiting";
+
+export type TranscriptEntry =
+  | {
+      kind: "message";
+      key: string;
+      role: "user" | "agent";
+      /** As written. Drawn as text, never as markup. */
+      text: string;
+      at: string;
+      /** The running turn's text, still arriving. */
+      streaming?: boolean;
+    }
+  | {
+      kind: "tool";
+      key: string;
+      /** The call's id: where the actions it proposed are drawn (#1886). */
+      callId: string;
+      tool: string;
+      refs: ToolRef[];
+      state: ToolRowState;
+      at?: string;
+    };
+
+/**
+ * The thread as one list: messages and tool calls in the order they happened, then whatever the
+ * running turn has streamed that the journal does not hold yet.
+ *
+ * Messages carry a journal sequence number and tool calls a time, so the two are merged by time
+ * and, within one instant, messages first in journal order: a tool call is made after the
+ * message that asked for it.
+ */
+export function transcript(thread: CoordinatorThreadView, live?: LiveTurn): TranscriptEntry[] {
+  const messages = thread.messages.map((m) => ({
+    order: [m.at, 0, m.seq] as const,
+    entry: { kind: "message", key: `m${m.seq}`, role: m.role, text: m.text, at: m.at } satisfies TranscriptEntry,
+  }));
+  const tools = thread.toolCalls.map((call, index) => ({
+    order: [call.calledAt, 1, index] as const,
+    entry: {
+      kind: "tool",
+      key: `t${call.id}`,
+      callId: call.id,
+      tool: call.tool,
+      refs: toolRefs([...call.refs, ...(call.result?.refs ?? [])]),
+      state: call.result?.outcome ?? "running",
+      at: call.calledAt,
+    } satisfies TranscriptEntry,
+  }));
+  const entries: TranscriptEntry[] = [...messages, ...tools]
+    .sort((a, b) => a.order[0].localeCompare(b.order[0]) || a.order[1] - b.order[1] || a.order[2] - b.order[2])
+    .map((item) => item.entry);
+
+  if (live === undefined || streamSettled(thread, live)) return entries;
+  const recorded = new Set(thread.toolCalls.map((call) => call.id));
+  for (const call of live.tools)
+    if (!recorded.has(call.callId))
+      entries.push({
+        kind: "tool",
+        key: `t${call.callId}`,
+        callId: call.callId,
+        tool: call.tool,
+        refs: [],
+        state: "running",
+      });
+  if (live.text !== "")
+    entries.push({
+      kind: "message",
+      key: `live${live.turnId}`,
+      role: "agent",
+      text: live.text,
+      at: "",
+      streaming: true,
+    });
+  return entries;
+}
+
+/* ------------------------------------------------------------------ the host */
+
+/** What the panel header needs of the focused connection to name the machine. */
+export interface HostFacts {
+  /** The focused machine's name on the Machines surface, when the app watches more than one. */
+  fleetName?: string;
+  /** An app-managed SSH profile's name. */
+  profileName?: string;
+  /** How the connection was made: `bundled` and `development` are this computer's daemon. */
+  source?: string;
+  url?: string;
+}
+
+/** Which machine hosts the coordinator: the focused daemon, by the name the app already uses. */
+export function hostName(facts: HostFacts): string {
+  if (facts.fleetName) return facts.fleetName;
+  if (facts.profileName) return facts.profileName;
+  if (facts.source === "bundled") return "This computer";
+  if (facts.url) {
+    try {
+      return new URL(facts.url).host;
+    } catch {
+      return facts.url;
+    }
+  }
+  return "The focused daemon";
+}
