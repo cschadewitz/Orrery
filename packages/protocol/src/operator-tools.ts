@@ -179,6 +179,11 @@ export const OPERATOR_OPERATIONS = {
     "workflowDrafts.discard",
     WORKFLOW_DRAFT_METHOD_CONTRACTS["workflowDrafts.discard"].result,
   ),
+  // #1892: publishing the person's reviewed draft, an `ask-always` action bound to the reviewed diff.
+  publishWorkflowDraft: draftOperation(
+    "workflowDrafts.publish",
+    WORKFLOW_DRAFT_METHOD_CONTRACTS["workflowDrafts.publish"].result,
+  ),
   // Protocol 2.86 (#1887): a step's live session, and a person's words or one setting for it.
   liveSession: {
     method: "operator.liveSession",
@@ -223,7 +228,8 @@ export type OperatorToolApproval = (typeof OPERATOR_TOOL_APPROVALS)[number];
 /**
  * Who may be offered the tool: `all` (every surface, the MCP operator adapter included), or only
  * the daemon's `coordinator` agent, or only an `agent-peer` in a collaboration scope. `resume_run`
- * (#1893) and the workflow draft tools (#1891) are `coordinator` tools; `agent-peer` is reserved.
+ * (#1893), the workflow draft tools (#1891) and `publish_workflow_draft` (#1892) are `coordinator`
+ * tools; `agent-peer` is reserved.
  * Only `all` tools are published over MCP.
  */
 export const OPERATOR_TOOL_AUDIENCES = ["all", "coordinator", "agent-peer"] as const;
@@ -241,7 +247,8 @@ export type OperatorToolFlag = (typeof OPERATOR_TOOL_FLAGS)[number];
  * approval covers the draft: the `grants` tools and the `covered` tools (edit, review, dry run) on
  * the same draft, in the same coordinator thread, run as the person without asking again, while
  * that draft is still the one the approval made or opened. A `covered` tool is never asked for on
- * its own: without such an approval it is refused. Publishing is not a draft tool (#1892).
+ * its own: without such an approval it is refused. Publishing is neither (#1892): it is an
+ * `ask-always` action of its own, whose card shows the reviewed diff, that no draft approval covers.
  */
 export const OPERATOR_TOOL_DRAFT_APPROVALS = ["grants", "covered"] as const;
 export type OperatorToolDraftApproval = (typeof OPERATOR_TOOL_DRAFT_APPROVALS)[number];
@@ -636,6 +643,16 @@ export const OPERATOR_TOOLS: readonly OperatorToolDefinition[] = Object.freeze([
     flag: "coordinator",
     description:
       "Ask the person to discard their draft of a workflow at expectedRevision. Always asks; the published workflow is untouched.",
+  }),
+  tool({
+    name: "publish_workflow_draft",
+    operation: "publishWorkflowDraft",
+    effect: "mutate",
+    approval: "ask-always",
+    audience: "coordinator",
+    flag: "coordinator",
+    description:
+      "Ask the person to publish their approved draft at expectedRevision, naming the reviewToken review_workflow_draft answered for that revision. Always asks: the person approves the exact reviewed diff, and nothing covers it for them. Refused if the draft, the workflow or its templates changed since that review: review again. Publishing writes the next version and activates a new configuration generation; runs already started keep the version and generation they started with.",
   }),
 ]);
 

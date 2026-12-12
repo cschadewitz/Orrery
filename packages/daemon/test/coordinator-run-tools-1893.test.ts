@@ -142,6 +142,7 @@ async function setup() {
           maxLiveSessions: 1,
           idleCloseMinutes: 10,
           approvals: { read: "allow", message: "ask", mutate: "ask", run: "ask" },
+          mandates: { maxActions: 20, maxHours: 24 },
         }),
         host: {
           sessionFactory: scriptedCoordinatorFactory({
@@ -216,7 +217,21 @@ async function setup() {
     }
     return out;
   };
-  return { call, value, target, command, threadId, turn, actions, approve, created, roots, workspaceId, records };
+  return {
+    call,
+    value,
+    target,
+    command,
+    threadId,
+    turn,
+    actions,
+    approve,
+    created,
+    roots,
+    workspaceId,
+    records,
+    turns,
+  };
 }
 
 describe("the coordinator's run tools (#1893)", () => {
@@ -368,6 +383,61 @@ describe("the coordinator's run tools (#1893)", () => {
     expect(event.payload.actor?.via).toBeUndefined();
     const view = RunsGetResultSchema.parse(s.value(await s.call("runs.get", { runId: direct.runId }))).run;
     expect(view.coordinator).toEqual({ ...linked, attribution: "caller-reported" });
+  });
+
+  it("a mandate admits a named workflow without a card, and covers the run it started (#1894)", async () => {
+    const s = await setup();
+    /** One turn in the same session, whatever its prompt count. */
+    const turn = async (steps: ScriptedCoordinatorStep[]) => {
+      s.turns.splice(0, s.turns.length, steps);
+      expect((await s.call("coordinator.send", { threadId: s.threadId, text: "go" })).ok).toBe(true);
+      await vi.waitFor(
+        async () =>
+          expect(
+            CoordinatorThreadResultSchema.parse(
+              s.value(await s.call("coordinator.threads.get", { threadId: s.threadId })),
+            ).thread.runningTurn,
+          ).toBeUndefined(),
+        { timeout: 5000 },
+      );
+    };
+    await turn([
+      {
+        call: "request_mandate",
+        arguments: {
+          summary: "Start program and cancel it if it stalls.",
+          tools: ["start_workflow", "cancel_run"],
+          workflows: [s.command.workflowId],
+          maxActions: 2,
+          expiresInMinutes: 60,
+        },
+      },
+    ]);
+    const [request] = await s.actions();
+    expect(await s.approve(request!)).toMatchObject({ status: "executed", outcome: "ok", kind: "mandate" });
+    const mandateId = request!.id && ((await s.actions()).find((a) => a.id === request!.id)!.receipt as string);
+
+    await turn([{ call: "start_workflow", arguments: { command: s.command } }]);
+    const [runId] = await s.roots();
+    expect(runId).toBeDefined();
+    const admitted = (await s.actions()).find((a) => a.tool === "start_workflow")!;
+    expect(admitted).toMatchObject({ status: "executed", outcome: "ok", mandateId, decidedBy: "owner" });
+    // Recorded verified, from the guard-bound `via`, and started by the approver.
+    expect((await s.created(runId!)).payload.coordinator).toMatchObject({
+      actionId: admitted.id,
+      attribution: "verified",
+    });
+    const mandate = s.value(await s.call("coordinator.mandates.list", { threadId: s.threadId })).mandates as {
+      startedRuns: string[];
+      used: number;
+    }[];
+    expect(mandate[0]).toMatchObject({ startedRuns: [runId], used: 1 });
+
+    // The run it started is covered for its run tools; any other workflow still asks.
+    await turn([{ call: "cancel_run", arguments: { runId, reason: "stalled" } }]);
+    expect((await s.actions()).find((a) => a.tool === "cancel_run")).toMatchObject({ status: "executed", mandateId });
+    const view = RunsGetResultSchema.parse(s.value(await s.call("runs.get", { runId }))).run;
+    expect(view.cancelledBy).toMatchObject({ principalId: "owner", via: { mandate: mandateId } });
   });
 
   it("resume_run is an action like the others: proposed, never called on the agent's say-so", async () => {

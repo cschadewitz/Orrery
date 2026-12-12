@@ -15,6 +15,7 @@ it("fills its defaults and is absent unless written", () => {
     actionExpiryMinutes: 1440,
     approvals: { read: "allow", message: "ask", mutate: "ask", run: "ask" },
     linkedDaemons: [],
+    mandates: { maxActions: 20, maxHours: 24 },
   });
 });
 
@@ -42,4 +43,10 @@ it("refuses an agent not in agents[], an unknown key, and an approval that allow
   // An action waits a day by default and at most a week (#1885).
   expect(issues({ actionExpiryMinutes: 7 * 24 * 60 + 1 })).toEqual(["coordinator.actionExpiryMinutes"]);
   expect(issues({ actionExpiryMinutes: 0 })).toEqual(["coordinator.actionExpiryMinutes"]);
+  // Mandates (#1894): 20 actions and a day by default; 0 actions turns them off; at most a week.
+  expect(issues({ mandates: { maxActions: 0, maxHours: 1 } })).toEqual([]);
+  expect(issues({ mandates: { maxActions: 201 } })).toEqual(["coordinator.mandates.maxActions"]);
+  expect(issues({ mandates: { maxHours: 7 * 24 + 1 } })).toEqual(["coordinator.mandates.maxHours"]);
+  expect(issues({ mandates: { maxHours: 0 } })).toEqual(["coordinator.mandates.maxHours"]);
+  expect(issues({ mandates: { standing: true } })).toEqual(["coordinator.mandates"]);
 });

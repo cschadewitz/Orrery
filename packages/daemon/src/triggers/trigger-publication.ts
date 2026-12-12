@@ -37,7 +37,7 @@ export function triggerPublicationRuns(orchestrator: Pick<Orchestrator, "getSumm
     },
     evidence: async (runId, batch) => {
       const state = await orchestrator.getState(runId);
-      return feedbackRunEvidence(batch, runId, Object.values(state.artifacts));
+      return feedbackRunEvidence(batch, runId, Object.values(state.artifacts), Object.values(state.steps));
     },
   };
 }

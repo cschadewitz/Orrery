@@ -434,6 +434,25 @@ export const OrreryConfigSchema = z
           .array(z.string().regex(/^[a-z0-9][a-z0-9-]{0,62}$/, "a remotes[] id"))
           .max(16)
           .default([]),
+        /**
+         * The limits of a mandate (#1894): the most actions one may cover and the longest it may
+         * last. A mandate request over either is refused, and a person can only narrow one. A
+         * mandate covers only what an `ask` class above offers, and never an answer, a revision,
+         * publishing or a draft. `maxActions: 0` turns mandates off: `request_mandate` is not
+         * offered and no mandate covers anything, so every change is an ordinary card.
+         */
+        mandates: z
+          .object({
+            maxActions: z.number().int().min(0).max(200).default(20),
+            maxHours: z
+              .number()
+              .int()
+              .positive()
+              .max(7 * 24)
+              .default(24),
+          })
+          .strict()
+          .default({ maxActions: 20, maxHours: 24 }),
       })
       .strict()
       .optional(),

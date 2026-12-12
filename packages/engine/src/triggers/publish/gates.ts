@@ -11,15 +11,15 @@
  *    command step recorded (never the agent's words, never the report's summary): the exact argv
  *    of that vector, exit code 0. A missing, extra, reordered or changed check is held.
  *    `verify-provisional`: and the run's receipts and candidate are publication authority
- *    (`inputsBound`). Nothing records that yet: B10 marks every receipt and candidate
- *    `provisional` (its verify inputs are a writable checkout, not independently bound), so every
- *    candidate is held here until verify inputs are bound (#453).
+ *    (`inputsBound`). Only the bound verify path (#2150) records that, and `feedbackRunEvidence`
+ *    says so only for receipts and a candidate that path's own steps recorded; a receipt of the
+ *    checkout path is `provisional` (a writable checkout, ignored inputs not bound), and its
+ *    candidate is held here.
  *    `verify-failed` again: every receipt also states the explicit assurance `input-bound`
- *    (`FEEDBACK_PUBLISHABLE_VERIFY_ASSURANCE`). A receipt whose assurance is missing, unknown or
- *    `provisional` is held, whatever an upstream reader made of it (including `inputsBound`). No
- *    producer records `input-bound` yet (a separate checkout and an unchanged tree do not prove
- *    which bytes the command read), so today this gate holds every candidate and nothing is
- *    published.
+ *    (`FEEDBACK_PUBLISHABLE_VERIFY_ASSURANCE`) and the digest of the inputs it ran on, one digest
+ *    for all of them. A receipt whose assurance is missing, unknown or `provisional`, or without
+ *    that digest or with another, is held, whatever an upstream reader made of it (including
+ *    `inputsBound`).
  * 2. `no-candidate`, `candidate-mismatch`: the run recorded a candidate; the intent pushes exactly
  *    it over exactly the batch's head; in git the candidate is a commit with exactly one parent,
  *    that head; and every verify receipt names the candidate's own tree, so what was verified is
@@ -79,7 +79,7 @@ export const FEEDBACK_GATE_DEFAULTS = { maxFiles: 300, maxBytes: 4 * 1024 * 1024
 
 /**
  * The only verify assurance the gates accept: evidence bound to the exact inputs the command
- * consumed. Nothing records it yet, so no candidate passes gate 1 today.
+ * consumed, which only the bound verify path records (#2150).
  */
 export const FEEDBACK_PUBLISHABLE_VERIFY_ASSURANCE = "input-bound";
 
@@ -95,6 +95,8 @@ export interface FeedbackVerifyReceipt {
    * `FEEDBACK_PUBLISHABLE_VERIFY_ASSURANCE` passes; missing, unknown or `provisional` is held.
    */
   assurance?: string;
+  /** With `input-bound`: the digest of the inputs it ran on (`FeedbackVerifyInputs.work`). */
+  inputs?: string;
 }
 
 /** What the run recorded, read from its artifacts by the caller. */
@@ -106,8 +108,8 @@ export interface FeedbackPublicationEvidence {
   /**
    * The verify receipts and the candidate were made from independently bound inputs (read-only
    * snapshot inputs, isolated scratch outputs), so they are publication authority. False holds the
-   * push (`verify-provisional`). `feedbackRunEvidence` always says false today: every receipt and
-   * candidate B10 records is `provisional`, and an unmarked (earlier) one is no better.
+   * push (`verify-provisional`). `feedbackRunEvidence` says true only for the bound verify path's
+   * own receipts and candidate (#2150); a `provisional` or unmarked one is not.
    */
   inputsBound: boolean;
 }
@@ -122,8 +124,12 @@ export interface FeedbackGateInput {
   /** The pull request as just read from the provider. */
   pr: FeedbackPullRequestFacts;
   evidence: FeedbackPublicationEvidence;
-  /** The values of the secrets the daemon can read, read now. Empty values are ignored. */
-  secrets: readonly string[];
+  /**
+   * The values of the secrets the daemon can read, read now. Called only for gate 6, once gates 1
+   * to 5 have passed, so a push held before then opens no secret. Empty values are ignored; a
+   * read that fails holds the push (`secret-in-diff`), since the scan cannot run.
+   */
+  secrets: () => Promise<readonly string[]>;
   /** The object directory that holds the candidate. */
   objectsDir: string;
 }
@@ -189,7 +195,7 @@ function parseRawDiff(raw: Buffer): DiffEntry[] | undefined {
  * Gate 1 alone: why `evidence` is not verify authority for a binding whose verify vectors are
  * `vectors`, or `undefined` when it is. One passing receipt per vector, by its exact argv, in
  * order (`verify-failed`); the run's inputs bound (`verify-provisional`); and every receipt
- * stating `FEEDBACK_PUBLISHABLE_VERIFY_ASSURANCE` (`verify-failed`). The gates use it for a new
+ * stating `FEEDBACK_PUBLISHABLE_VERIFY_ASSURANCE` with one inputs digest (`verify-failed`). The gates use it for a new
  * intent, and publication uses it again before an open push is ever sent a second time.
  */
 export function feedbackVerifyRefusal(
@@ -207,6 +213,9 @@ export function feedbackVerifyRefusal(
   if (evidence.inputsBound !== true) return "verify-provisional";
   // And each receipt must itself say it is input-bound, independently of the reader's `inputsBound`.
   if (evidence.verify.some((v) => v.assurance !== FEEDBACK_PUBLISHABLE_VERIFY_ASSURANCE)) return "verify-failed";
+  // All on the same bound inputs, which each receipt names.
+  const inputs = evidence.verify[0]?.inputs;
+  if (!inputs || evidence.verify.some((v) => v.inputs !== inputs)) return "verify-failed";
   return undefined;
 }
 
@@ -257,8 +266,6 @@ export async function checkFeedbackPublicationGates(
       ...(stdin === undefined ? {} : { input: stdin }),
     });
   const whole = (r: GitResult) => r.code === 0 && !r.truncated;
-  const secrets = [...new Set(input.secrets.filter((s) => s !== ""))].map((s) => Buffer.from(s, "utf8"));
-  const leaks = (bytes: Buffer) => secrets.some((secret) => bytes.includes(secret));
 
   const content = await withScratchRepository(
     {
@@ -324,7 +331,15 @@ export async function checkFeedbackPublicationGates(
         if (total > maxBytes) return held("diff-too-large");
       }
 
-      // 6: secret values, byte for byte.
+      // 6: secret values, byte for byte. Read only now; a scan that cannot run holds the push.
+      let values: readonly string[];
+      try {
+        values = await input.secrets();
+      } catch {
+        return held("secret-in-diff");
+      }
+      const secrets = [...new Set(values.filter((s) => s !== ""))].map((s) => Buffer.from(s, "utf8"));
+      const leaks = (bytes: Buffer) => secrets.some((secret) => bytes.includes(secret));
       if (secrets.length === 0) return { ok: true };
       if (leaks(commit.raw) || entries.some((entry) => leaks(Buffer.from(entry.path, "utf8"))))
         return held("secret-in-diff");

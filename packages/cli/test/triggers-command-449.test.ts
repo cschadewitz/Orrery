@@ -38,8 +38,9 @@ beforeEach(async () => {
       "workflows: []",
       "templates: []",
       "secrets:",
-      "  gh-read: { host: local, provider: env, name: GH_READ }",
-      "  gh-write: { host: local, provider: env, name: GH_WRITE }",
+      '  gh-read: { host: local, provider: env, name: GH_READ, destination: "https://api.github.com", purpose: feedback-source }',
+      '  gh-write: { host: local, provider: env, name: GH_WRITE, destination: "https://api.github.com", purpose: feedback-publisher }',
+      "  plain: { host: local, provider: env, name: PLAIN }",
       "",
     ].join("\n"),
   );
@@ -95,6 +96,11 @@ describe("orrery triggers", () => {
     const credential = openAuthDirectory(join(dir, "auth")).credentials.list()[0]!;
     expect(binding!.principal).toEqual({ id: `feedback-trigger.${binding!.bindingId}`, credentialId: credential.id });
     expect(credential.scope).toEqual({ workflows: ["address-feedback"], runs: "owned" });
+    // With the token grant for exactly its two secrets, each as the catalog pins it (#2152).
+    expect(credential.feedbackSecrets?.map((g) => [g.secret, g.purpose, g.destination])).toEqual([
+      ["gh-read", "feedback-source", "https://api.github.com"],
+      ["gh-write", "feedback-publisher", "https://api.github.com"],
+    ]);
     out = [];
     expect(await run(["list"])).toBe(0);
     expect(out[0]).toContain(`${binding!.bindingId}  acme/widgets (#7001)  enrolling`);
@@ -110,6 +116,22 @@ describe("orrery triggers", () => {
     await expect(
       run(["enroll", "github", "acme/widgets"], { ...enrollFlags, "publish-secret": "gh-read" }),
     ).rejects.toThrow(/two different secrets/);
+  });
+
+  it("refuses a secret the daemon could not read for its use, before anything is stored (#2152)", async () => {
+    await expect(
+      run(["enroll", "github", "acme/widgets"], { ...enrollFlags, "publish-secret": "plain" }),
+    ).rejects.toThrow(/'plain' cannot be a feedback trigger token \(not-pinned\)/);
+    // Each pinned for the other role is the wrong purpose.
+    await expect(
+      run(["enroll", "github", "acme/widgets"], {
+        ...enrollFlags,
+        "source-secret": "gh-write",
+        "publish-secret": "gh-read",
+      }),
+    ).rejects.toThrow(/cannot be a feedback trigger token \(wrong-purpose\)/);
+    expect(await FileFeedbackBindingStore.forConfigDir(dir).list()).toEqual([]);
+    expect(openAuthDirectory(join(dir, "auth")).credentials.list()).toEqual([]);
   });
 
   it("takes command vectors only as JSON arrays of strings", () => {

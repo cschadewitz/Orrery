@@ -39,6 +39,18 @@
  *   by default, `coordinator.actionExpiryMinutes`) is returned to the agent as the call's result,
  *   with the person's note; an expiry is never a yes. A call whose answer a restart lost is recorded
  *   `unknown` under its key, never made again. The coordinator never answers a permission ask.
+ * - `coordinator.mandates.list` and `coordinator.mandates.revoke` (2.88, #1894): mandates. The agent
+ *   asks for one with the coordinator-only tool `request_mandate` (always an ordinary action card,
+ *   `kind: "mandate"`): a bounded, named series of actions (the tools, the workflows and runs they may
+ *   act on, a most-actions count and an expiry, within `coordinator.mandates`). The owner approves it,
+ *   possibly narrowed (`narrow`), and it is granted as theirs. A later call it covers is decided by
+ *   it (`mandateId`, decided by its approver) and made at once as the approver, without a card: every
+ *   check of an approved action is made again at the call, against the approver's credential as it
+ *   stands then and the mandate as it stands then, and anything uncovered, expired, used up, revoked
+ *   or no longer authorised is an ordinary card. A mandate never covers publishing, an answer, a
+ *   revision, a continuation, a draft, another mandate request or a linked daemon, and is never a
+ *   permission grant. Revoking (or `coordinator.stop`, or closing the thread) takes effect at the next
+ *   call. Active mandates, with what is left of each, are on the thread summary (`mandates`).
  *
  * The methods are in `hello.methods` only while the flag is on: with it off they answer as an
  * unknown method does, so an older client (2.77 or earlier) and a newer daemon with the flag off see nothing new, and a
@@ -64,8 +76,11 @@
 import { z } from "zod";
 // The node-free subpath, not the package root: the renderer bundles this package. See runs.ts.
 import {
+  COORDINATOR_MANDATE_ACTIONS_MAX,
+  COORDINATOR_MANDATE_MINUTES_MAX,
   COORDINATOR_MESSAGE_MAX,
   CoordinatorActionEffectSchema,
+  CoordinatorMandateScopeSchema,
   CoordinatorActionOutcomeSchema,
   CoordinatorActionStatusSchema,
   CoordinatorThreadIdSchema,
@@ -73,6 +88,23 @@ import {
   CoordinatorTurnCauseSchema,
   CoordinatorTurnStatusSchema,
 } from "@orrery/core/schemas";
+
+/**
+ * A mandate request's schema and limits (2.88, #1894), re-exported so a renderer's mandate card
+ * checks the arguments against the same rule the daemon enforces before it offers Approve, and
+ * draws every part of the scope it would grant.
+ */
+export {
+  COORDINATOR_MANDATE_ACTIONS_MAX,
+  COORDINATOR_MANDATE_MINUTES_MAX,
+  COORDINATOR_MANDATE_RUNS_MAX,
+  COORDINATOR_MANDATE_RUN_TOOLS,
+  COORDINATOR_MANDATE_TOOLS,
+  COORDINATOR_MANDATE_WORKFLOWS_MAX,
+  COORDINATOR_MANDATE_WORKFLOW_TOOLS,
+  CoordinatorMandateRequestSchema,
+} from "@orrery/core/schemas";
+export type { CoordinatorMandateRequest } from "@orrery/core/schemas";
 
 export const COORDINATOR_THREADS_LIST_METHOD = "coordinator.threads.list";
 export const COORDINATOR_THREADS_GET_METHOD = "coordinator.threads.get";
@@ -85,6 +117,8 @@ export const COORDINATOR_TOOLS_LIST_METHOD = "coordinator.tools.list";
 export const COORDINATOR_TOOLS_CALL_METHOD = "coordinator.tools.call";
 export const COORDINATOR_ACTIONS_LIST_METHOD = "coordinator.actions.list";
 export const COORDINATOR_ACTIONS_DECIDE_METHOD = "coordinator.actions.decide";
+export const COORDINATOR_MANDATES_LIST_METHOD = "coordinator.mandates.list";
+export const COORDINATOR_MANDATES_REVOKE_METHOD = "coordinator.mandates.revoke";
 
 /** What a read-only daemon still answers. */
 export const COORDINATOR_READ_METHODS = [
@@ -92,6 +126,7 @@ export const COORDINATOR_READ_METHODS = [
   COORDINATOR_THREADS_GET_METHOD,
   COORDINATOR_TOOLS_LIST_METHOD,
   COORDINATOR_ACTIONS_LIST_METHOD,
+  COORDINATOR_MANDATES_LIST_METHOD,
 ] as const;
 /** What writes a journal or acts: never on a `--read-only` daemon. */
 export const COORDINATOR_WRITE_METHODS = [
@@ -102,6 +137,7 @@ export const COORDINATOR_WRITE_METHODS = [
   COORDINATOR_STOP_METHOD,
   COORDINATOR_TOOLS_CALL_METHOD,
   COORDINATOR_ACTIONS_DECIDE_METHOD,
+  COORDINATOR_MANDATES_REVOKE_METHOD,
 ] as const;
 export const COORDINATOR_METHODS = [...COORDINATOR_READ_METHODS, ...COORDINATOR_WRITE_METHODS] as const;
 
@@ -123,6 +159,47 @@ const RefId = z
 
 // ----------------------------------------------------------------------------------------- views
 
+/**
+ * Where a mandate stands (2.88, #1894): `active` covers calls; `expired` and `exhausted` cover none
+ * (whether or not the daemon has recorded it yet); `revoked`, `stopped` and `thread-closed` were ended
+ * by the owner or the thread's close.
+ */
+export const CoordinatorMandateStateSchema = z.enum([
+  "active",
+  "expired",
+  "exhausted",
+  "revoked",
+  "stopped",
+  "thread-closed",
+]);
+export type CoordinatorMandateState = z.infer<typeof CoordinatorMandateStateSchema>;
+
+/** A mandate as its owner reads it: what it covers, and what is left of it. */
+export const CoordinatorMandateViewSchema = z.object({
+  id: z.string(),
+  /** The `request_mandate` action it was granted on. */
+  actionId: z.string(),
+  /** The principal whose approval it is: the thread's owner. */
+  approver: z.string(),
+  /** The agent's words for the series. Agent text: shown inert. */
+  summary: z.string(),
+  scope: CoordinatorMandateScopeSchema,
+  /** The runs its covered admissions started, which its run tools may also act on. */
+  startedRuns: z.array(z.string()),
+  maxActions: z.number().int().positive(),
+  /** Actions it decided so far. */
+  used: z.number().int().nonnegative(),
+  /** Actions it may still decide: 0 once it is not `active`. */
+  remaining: z.number().int().nonnegative(),
+  grantedAt: z.string(),
+  expiresAt: z.string(),
+  state: CoordinatorMandateStateSchema,
+  endedAt: z.string().optional(),
+  /** The actions it decided, in order. */
+  actions: z.array(z.string()),
+});
+export type CoordinatorMandateView = z.infer<typeof CoordinatorMandateViewSchema>;
+
 /** A thread as a list shows it: no messages, only counts. */
 export const CoordinatorThreadSummaryViewSchema = z.object({
   id: ThreadId,
@@ -140,6 +217,12 @@ export const CoordinatorThreadSummaryViewSchema = z.object({
   runningTurn: z.string().optional(),
   /** Actions proposed and waiting on a person. */
   pendingActions: z.number().int().nonnegative(),
+  /**
+   * The thread's mandates that still cover calls, with what is left of each (2.88, #1894): what the
+   * thread header shows. At most `COORDINATOR_MANDATES_ACTIVE_MAX`. Every mandate, ended ones too, is
+   * read through `coordinator.mandates.list`. Absent from a daemon before 2.88.
+   */
+  mandates: z.array(CoordinatorMandateViewSchema).optional(),
   /** The journal's last sequence number: what `coordinator.changed` and `afterSeq` count in. */
   lastSeq: z.number().int().nonnegative(),
 });
@@ -195,6 +278,11 @@ export const CoordinatorActionViewSchema = z.object({
   changedSeq: ChangedSeq,
   callId: z.string(),
   tool: z.string(),
+  /**
+   * 2.88 (#1894): `mandate` for a `request_mandate` action, whose card asks for a mandate (its
+   * arguments are the series, the most actions and the expiry asked for); absent for any other call.
+   */
+  kind: z.literal("mandate").optional(),
   effect: CoordinatorActionEffectSchema,
   argsDigest: z.string(),
   daemon: z.string().optional(),
@@ -211,7 +299,9 @@ export const CoordinatorActionViewSchema = z.object({
   startedAt: z.string().optional(),
   /** The idempotency key the call was made under, derived from the action id (2.85). */
   idempotencyKey: z.string().optional(),
+  /** Who decided it: for an action a mandate decided, that mandate's approver. */
   decidedBy: z.string().optional(),
+  /** The mandate that decided it, without a card (2.88, #1894). */
   mandateId: z.string().optional(),
   note: z.string().optional(),
   executedAt: z.string().optional(),
@@ -413,8 +503,10 @@ export const CoordinatorToolsCallResultSchema = z.object({
   outcome: CoordinatorToolOutcomeSchema,
   /** The tool's answer, for `ok`. */
   result: z.unknown().optional(),
-  /** For `waiting`: the action a person decides. */
+  /** For `waiting`: the action a person decides; for a call a mandate covered, its action. */
   actionId: z.string().optional(),
+  /** The mandate that decided the call and had it made at once (2.88, #1894). */
+  mandateId: z.string().optional(),
   code: z.string().optional(),
   message: z.string().optional(),
   asOf: z.string(),
@@ -439,10 +531,61 @@ export const CoordinatorActionDetailViewSchema = CoordinatorActionViewSchema.ext
    * answers as the daemon read it: the question, options or form, live turn or revision boundary,
    * its Attention link (`orrery://gate/<inputId>`), the agent's answer as `suggested`, and a
    * fingerprint the call is checked against (#1889). Not part of the call the daemon makes.
+   * A publish's (`publish_workflow_draft`) hold, under `reviewed`, the review the daemon made of
+   * the draft when the action was proposed (`CoordinatorReviewedPublishSchema`, #1892): the diff
+   * the card shows and the approval binds.
    */
   args: z.record(z.string(), z.unknown()).optional(),
 });
 export type CoordinatorActionDetailView = z.infer<typeof CoordinatorActionDetailViewSchema>;
+
+/**
+ * The most new templates one publish card shows (#1892): every argument row of a publish card is
+ * drawn, so a starter bringing more is published in the workflow editor instead.
+ */
+export const COORDINATOR_PUBLISH_TEMPLATES_MAX = 16;
+
+/** The key of a publish action's arguments that holds the daemon's review of the draft (#1892). */
+export const COORDINATOR_REVIEWED_KEY = "reviewed";
+
+/**
+ * The review a `publish_workflow_draft` action stores beside the agent's arguments (#1892): the
+ * daemon's own review of the person's draft at the revision and token the agent named, read as the
+ * person when the action was proposed. The card draws the diff from `baseText` to `text` (exactly
+ * the bytes publish writes); the approval binds all of it by `argsDigest`; the call is refused
+ * unless publish, inside the draft's lock, finds this same draft (`draftCreatedAt`) with this same
+ * review (`reviewToken`, which binds the revision, the workflow file, the written bytes, the
+ * templates and the layout) and the same write set (`writes`). Data the daemon read, never the
+ * agent's words.
+ */
+export const CoordinatorReviewedPublishSchema = z.strictObject({
+  workflowId: z.string().min(1),
+  revision: z.number().int().nonnegative(),
+  /** Which draft it is: the person's draft made at this time (a discarded and re-made one differs). */
+  draftCreatedAt: z.string().min(1),
+  baseVersion: z.string(),
+  nextVersion: z.string(),
+  /** The published file now; empty for a workflow publish will create. */
+  baseText: z.string(),
+  /** Exactly the bytes publish will write. */
+  text: z.string(),
+  reviewToken: z.string().min(1).max(128),
+  /**
+   * Every other file publish writes, which the card shows too and the approval binds: where the
+   * workflow file is, a starter's new templates with exactly their bytes, and the layout sidecar as
+   * it is now (`null`: none) and as publish writes it. Publish is refused unless, at its effect
+   * boundary, it would write exactly these. A draft with more new templates than a card draws is
+   * published in the workflow editor instead.
+   */
+  writes: z.strictObject({
+    path: z.string().min(1),
+    templates: z
+      .array(z.strictObject({ id: z.string().min(1), path: z.string().min(1), text: z.string() }))
+      .max(COORDINATOR_PUBLISH_TEMPLATES_MAX),
+    layout: z.strictObject({ path: z.string().min(1), before: z.string().nullable(), after: z.string() }),
+  }),
+});
+export type CoordinatorReviewedPublish = z.infer<typeof CoordinatorReviewedPublishSchema>;
 
 export const CoordinatorActionsListParamsSchema = z
   .object({
@@ -474,6 +617,17 @@ export const CoordinatorActionsDecideParamsSchema = z.discriminatedUnion("decisi
       /** The `argsDigest` the caller read and approves: refused unless it is the action's. */
       argsDigest: Digest,
       note: z.string().max(4_096).optional(),
+      /**
+       * A mandate request only (2.88, #1894): grant less than was asked. Each value must be at most
+       * the request's (`not-narrower` otherwise); the series itself is approved as read.
+       */
+      narrow: z
+        .object({
+          maxActions: z.number().int().min(1).max(COORDINATOR_MANDATE_ACTIONS_MAX).optional(),
+          expiresInMinutes: z.number().int().min(1).max(COORDINATOR_MANDATE_MINUTES_MAX).optional(),
+        })
+        .strict()
+        .optional(),
     })
     .strict(),
   z
@@ -492,10 +646,17 @@ export type CoordinatorActionsDecideParams = z.infer<typeof CoordinatorActionsDe
  * `details.reason` of a refused decision: the action is no longer `proposed` (`not-pending`), its
  * decision deadline passed (`expired`, now recorded so), the approval named another digest
  * (`args-changed`), or the action cannot run (`not-executable`: proposed without its arguments, or
- * an answer to a permission ask). A caller without the underlying method's permission is refused
- * `AUTH_FORBIDDEN` and nothing is recorded.
+ * an answer to a permission ask). `narrow` on anything but a mandate request, or wider than the
+ * request or the configured limits, is `not-narrower` (2.88). A caller without the underlying
+ * method's permission is refused `AUTH_FORBIDDEN` and nothing is recorded.
  */
-export const CoordinatorDecideRefusalSchema = z.enum(["not-pending", "expired", "args-changed", "not-executable"]);
+export const CoordinatorDecideRefusalSchema = z.enum([
+  "not-pending",
+  "expired",
+  "args-changed",
+  "not-executable",
+  "not-narrower",
+]);
 
 export const CoordinatorActionsDecideResultSchema = z.object({
   /** The action after the decision, and after its call when it was approved and made. */
@@ -503,6 +664,47 @@ export const CoordinatorActionsDecideResultSchema = z.object({
   asOf: z.string(),
 });
 export type CoordinatorActionsDecideResult = z.infer<typeof CoordinatorActionsDecideResultSchema>;
+
+// ------------------------------------------------------------------------------------- mandates
+
+/** The most mandates one `coordinator.mandates.list` answers. */
+export const COORDINATOR_MANDATES_LIST_MAX = 200;
+
+/** A mandate with the thread it belongs to. */
+export const CoordinatorMandateDetailViewSchema = CoordinatorMandateViewSchema.extend({ threadId: ThreadId });
+export type CoordinatorMandateDetailView = z.infer<typeof CoordinatorMandateDetailViewSchema>;
+
+export const CoordinatorMandatesListParamsSchema = z
+  .object({
+    /** One of the caller's threads. Absent: every thread the caller owns. */
+    threadId: ThreadId.optional(),
+    /** Only mandates in these states. Absent: every state. */
+    state: z.array(CoordinatorMandateStateSchema).min(1).optional(),
+    limit: z.number().int().min(1).max(COORDINATOR_MANDATES_LIST_MAX).default(50),
+  })
+  .strict();
+export type CoordinatorMandatesListParams = z.infer<typeof CoordinatorMandatesListParamsSchema>;
+export const CoordinatorMandatesListResultSchema = z.object({
+  /** Most recently granted first. */
+  mandates: z.array(CoordinatorMandateDetailViewSchema),
+  total: z.number().int().nonnegative(),
+  asOf: z.string(),
+});
+export type CoordinatorMandatesListResult = z.infer<typeof CoordinatorMandatesListResultSchema>;
+
+export const CoordinatorMandatesRevokeParamsSchema = z.object({ threadId: ThreadId, mandateId: RefId }).strict();
+export type CoordinatorMandatesRevokeParams = z.infer<typeof CoordinatorMandatesRevokeParamsSchema>;
+/**
+ * The mandate after the call. `revoked` is true only when this call ended it; revoking one that
+ * already ended (or stopped covering by itself) answers it as it is. An unknown mandate is
+ * `COORDINATOR_INVALID` with `details.reason: "not-found"`, as another principal's thread is.
+ */
+export const CoordinatorMandatesRevokeResultSchema = z.object({
+  mandate: CoordinatorMandateDetailViewSchema,
+  revoked: z.boolean(),
+  asOf: z.string(),
+});
+export type CoordinatorMandatesRevokeResult = z.infer<typeof CoordinatorMandatesRevokeResultSchema>;
 
 // --------------------------------------------------------------------------------- notifications
 

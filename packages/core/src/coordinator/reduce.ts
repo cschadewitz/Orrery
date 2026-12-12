@@ -31,12 +31,28 @@
  * The daemon may journal a model-written summary of the thread so far (`thread.summarized`), each
  * covering more than the last; the thread keeps the latest.
  *
+ * Mandates (#1894): `mandate.granted` is written by the daemon while an approved `request_mandate`
+ * action of the owner's is being carried out (after its `action.started`), never wider than what
+ * that request asked. An `action.decided` that names a mandate must be covered by it at the
+ * decision's own time (`coordinatorMandateCovers`: active, unexpired, a use left, a tool and target it
+ * names, on this daemon), and is counted as a use there, so a use is never lost; the action is then
+ * decided by the mandate's approver, and its call must start before the mandate expires.
+ * `mandate.used` records what a covered call started; `mandate.ended` is the owner's revocation or
+ * stop, or the daemon's record of an expiry or the last use. Closing a thread ends its mandates.
+ *
  * A purged journal (coordinator/purge.ts) replays to the closed thread with its content gone.
  */
 import { OrreryError } from "../errors.js";
 import {
+  COORDINATOR_MANDATES_ACTIVE_MAX,
+  COORDINATOR_MANDATE_NEVER_COVERS,
+  COORDINATOR_MANDATE_WORKFLOW_TOOLS,
+  COORDINATOR_REQUEST_MANDATE_TOOL,
+  CoordinatorMandateRequestSchema,
   coordinatorInstant,
+  coordinatorMandateCovers,
   type CoordinatorAction,
+  type CoordinatorMandate,
   type CoordinatorEvent,
   type CoordinatorMessage,
   type CoordinatorThread,
@@ -61,6 +77,7 @@ interface Draft {
     turns: Record<string, CoordinatorTurn>;
     toolCalls: Record<string, CoordinatorToolCall>;
     actions: Record<string, CoordinatorAction>;
+    mandates: Record<string, CoordinatorMandate>;
   };
 }
 
@@ -94,6 +111,7 @@ export function purgedCoordinatorThread(thread: CoordinatorThread, purgedAt: str
     turns: {},
     toolCalls: {},
     actions: {},
+    mandates: {},
   };
 }
 
@@ -126,6 +144,7 @@ function apply(state: Draft, event: CoordinatorEvent): void {
       turns: {},
       toolCalls: {},
       actions: {},
+      mandates: {},
     };
     state.nextSeq++;
     return;
@@ -193,6 +212,10 @@ function apply(state: Draft, event: CoordinatorEvent): void {
       thread.closedAt = at;
       for (const [id, waiting] of Object.entries(thread.actions))
         if (waiting.status === "proposed") thread.actions[id] = { ...waiting, status: "withdrawn", decidedAt: at };
+      // A thread's mandates end with it (#1894).
+      for (const [id, mandate] of Object.entries(thread.mandates))
+        if (mandate.status === "active")
+          thread.mandates[id] = { ...mandate, status: "ended", endedAt: at, endReason: "thread-closed" };
       break;
     }
     case "message.user":
@@ -368,6 +391,20 @@ function apply(state: Draft, event: CoordinatorEvent): void {
         if (mandateId !== undefined) {
           by("daemon");
           if (decision !== "approved") refuse("a mandate only approves");
+          // An answer, a publish or a mandate request is the person's own decision, every time
+          // (#1892, #1894): the one never-covered list, ahead of any mandate's own scope.
+          if (COORDINATOR_MANDATE_NEVER_COVERS.includes(current.tool))
+            refuse(`a mandate never covers ${current.tool}; a person decides it`, { actionId });
+          // The one coverage rule (#1894), at the decision's own time: active, unexpired, a use
+          // left, a tool and target it names, on this daemon.
+          const mandate = thread.mandates[mandateId] ?? refuse(`no mandate ${mandateId}`, { actionId, mandateId });
+          if (mandate.approver !== thread.owner) refuse(`mandate ${mandateId} is not the owner's`, { mandateId });
+          const miss = coordinatorMandateCovers(mandate, current, at);
+          if (miss !== undefined)
+            refuse(`mandate ${mandateId} does not cover action ${actionId} (${miss})`, { actionId, mandateId, miss });
+          // A covered call must start while the mandate holds.
+          if (executeBy !== undefined && time(executeBy, "executeBy") > time(mandate.expiresAt, "expiresAt"))
+            refuse(`a covered call must start before mandate ${mandateId} expires`, { actionId, mandateId });
         } else if (origin.kind !== "person") refuse("a person decides an action, or a mandate approves it");
         else owner();
         if (argsDigest !== undefined && decision !== "approved")
@@ -380,11 +417,17 @@ function apply(state: Draft, event: CoordinatorEvent): void {
           if (time(executeDeadline, "executeBy") <= now()) refuse("an execution deadline falls after the approval");
         } else if (executeBy !== undefined) refuse("only an approval sets an execution deadline");
       }
+      if (mandateId !== undefined) {
+        const mandate = thread.mandates[mandateId]!;
+        thread.mandates[mandateId] = { ...mandate, actions: [...mandate.actions, actionId] };
+      }
       thread.actions[actionId] = {
         ...current,
         status: decision,
         decidedAt: at,
         ...(origin.kind === "person" ? { decidedBy: origin.principal } : {}),
+        // A mandate's decision is its approver's, given earlier (#1894).
+        ...(mandateId !== undefined ? { decidedBy: thread.mandates[mandateId]!.approver } : {}),
         ...(mandateId !== undefined ? { mandateId } : {}),
         ...(note !== undefined ? { note } : {}),
         ...(executeBy !== undefined ? { executeBy } : {}),
@@ -425,6 +468,93 @@ function apply(state: Draft, event: CoordinatorEvent): void {
         ...(code !== undefined ? { code } : {}),
         ...(attempted !== undefined ? { attempted } : {}),
       };
+      break;
+    }
+    case "mandate.granted": {
+      by("daemon");
+      const { mandateId, actionId, approver, credentialId, summary, scope, maxActions, expiresAt } = event.payload;
+      const request = action(actionId);
+      if (request.tool !== COORDINATOR_REQUEST_MANDATE_TOOL)
+        refuse(`action ${actionId} is no mandate request`, { actionId });
+      // Granted only while the approved request is being carried out: after its start, before its end.
+      if (request.status !== "approved" || request.startedAt === undefined)
+        refuse(`action ${actionId} is not an approved request being carried out`, { actionId });
+      if (request.decidedBy !== approver || approver !== thread.owner)
+        refuse(`mandate ${mandateId} is granted by the request's approver, the thread's owner`, { mandateId });
+      if (thread.mandates[mandateId]) refuse(`mandate ${mandateId} already exists`, { mandateId });
+      if (Object.values(thread.mandates).some((m) => m.actionId === actionId))
+        refuse(`action ${actionId} already granted a mandate`, { actionId });
+      const active = Object.values(thread.mandates).filter((m) => m.status === "active").length;
+      if (active >= COORDINATOR_MANDATES_ACTIVE_MAX)
+        refuse(`a thread holds at most ${COORDINATOR_MANDATES_ACTIVE_MAX} active mandates`, { mandateId });
+      if (time(expiresAt, "expiresAt") <= now()) refuse("a mandate expires after it is granted", { mandateId });
+      // Never wider than the request the person read: the same series, at most its count and time.
+      const asked = CoordinatorMandateRequestSchema.safeParse(request.args);
+      if (!asked.success) refuse(`action ${actionId}'s request cannot be read`, { actionId });
+      const req = asked.data!;
+      const within = (granted: readonly string[], requested: readonly string[]) =>
+        granted.every((x) => requested.includes(x));
+      if (
+        summary !== req.summary ||
+        !within(scope.tools, req.tools) ||
+        !within(scope.workflows, req.workflows) ||
+        !within(scope.runs, req.runs) ||
+        maxActions > req.maxActions ||
+        time(expiresAt, "expiresAt") > now() + req.expiresInMinutes * 60_000
+      )
+        refuse(`mandate ${mandateId} is wider than the request it carries out`, { mandateId, actionId });
+      thread.mandates[mandateId] = {
+        id: mandateId,
+        actionId,
+        approver,
+        credentialId,
+        summary,
+        scope: { tools: [...scope.tools], workflows: [...scope.workflows], runs: [...scope.runs] },
+        maxActions,
+        grantedAt: at,
+        expiresAt,
+        status: "active",
+        actions: [],
+        startedRuns: [],
+      };
+      break;
+    }
+    case "mandate.used": {
+      by("daemon");
+      const { mandateId, actionId, runs } = event.payload;
+      const mandate = thread.mandates[mandateId] ?? refuse(`no mandate ${mandateId}`, { mandateId });
+      const used = action(actionId);
+      if (used.mandateId !== mandateId || !mandate.actions.includes(actionId))
+        refuse(`action ${actionId} was not decided by mandate ${mandateId}`, { actionId, mandateId });
+      if (used.status !== "executed") refuse(`action ${actionId} has not been executed`, { actionId });
+      if ((mandate.recorded ?? []).includes(actionId))
+        refuse(`action ${actionId}'s use was already recorded`, { actionId, mandateId });
+      // Only an admission that came out ok started a run the mandate may then act on.
+      if (
+        runs.length > 0 &&
+        (used.outcome !== "ok" || !(COORDINATOR_MANDATE_WORKFLOW_TOOLS as readonly string[]).includes(used.tool))
+      )
+        refuse(`action ${actionId} started no run`, { actionId, mandateId });
+      thread.mandates[mandateId] = {
+        ...mandate,
+        recorded: [...(mandate.recorded ?? []), actionId],
+        startedRuns: [...mandate.startedRuns, ...runs.filter((r) => !mandate.startedRuns.includes(r))],
+      };
+      break;
+    }
+    case "mandate.ended": {
+      const { mandateId, reason } = event.payload;
+      const mandate = thread.mandates[mandateId] ?? refuse(`no mandate ${mandateId}`, { mandateId });
+      if (mandate.status !== "active") refuse(`mandate ${mandateId} already ended`, { mandateId });
+      if (reason === "revoked" || reason === "stopped") owner();
+      else {
+        by("daemon");
+        if (reason === "expired" && now() < time(mandate.expiresAt, "expiresAt"))
+          refuse(`mandate ${mandateId} holds until ${mandate.expiresAt}`, { mandateId });
+        if (reason === "exhausted" && mandate.actions.length < mandate.maxActions)
+          refuse(`mandate ${mandateId} has uses left`, { mandateId });
+      }
+      thread.mandates[mandateId] = { ...mandate, status: "ended", endedAt: at, endReason: reason };
       break;
     }
     case "thread.summarized": {

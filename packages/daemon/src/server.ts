@@ -47,7 +47,14 @@ import type { EventStore, LeaseStore } from "@orrery/store";
  * before its body is read, and every method runs behind the guard. `GET /health` is the one
  * unauthenticated answer, and all it ever says is `{ "ok": true }`.
  */
-import { featureEnabled, isOrreryError, OrreryError, type MutationActor, type OrreryConfig } from "@orrery/core";
+import {
+  featureEnabled,
+  isOrreryError,
+  OrreryError,
+  type Clock,
+  type MutationActor,
+  type OrreryConfig,
+} from "@orrery/core";
 import type { createRevisionInputServices, createRevisionRuntime } from "@orrery/engine";
 import { createDaemonIdentity } from "./daemon-identity.js";
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from "node:http";
@@ -85,6 +92,7 @@ import {
   CoordinatorMemory,
   CoordinatorService,
   COORDINATOR_DRAFT_BOUND_METHODS,
+  COORDINATOR_DRAFT_CHECKED_METHODS,
   COORDINATOR_READ_PERMISSIONS,
   inProcessToolTransport,
   type CoordinatorApprovals,
@@ -232,6 +240,8 @@ export interface CoordinatorServiceSource {
   retention?: boolean;
   retentionSweepMs?: number;
   summaryTimeoutMs?: number;
+  /** The service's clock: deadlines, expiries and mandates are read against it. The system's by default. */
+  clock?: Clock;
   /**
    * This daemon's project memory for the coordinator (#1905): set only when the `project-memory`
    * flag constructed the memory service. The daemon adds the credential check.
@@ -899,6 +909,7 @@ export async function startDaemon(opts: DaemonOptions): Promise<DaemonHandle> {
           invoke: (actor, method, params) => coordinatorInvoke(actor, method, params),
           current: (actor, method) => coordinatorCurrent(actor, method),
           approvals: () => svc.config()?.approvals,
+          mandates: () => svc.config()?.mandates,
           memory,
           mayAct: (actor, method) => coordinatorMayAct(actor, method),
           execute: (approver, method, params, via, due, draftInstance) =>
@@ -919,6 +930,7 @@ export async function startDaemon(opts: DaemonOptions): Promise<DaemonHandle> {
         ...(svc.retention !== undefined ? { retention: svc.retention } : {}),
         ...(svc.retentionSweepMs !== undefined ? { retentionSweepMs: svc.retentionSweepMs } : {}),
         ...(svc.summaryTimeoutMs !== undefined ? { summaryTimeoutMs: svc.summaryTimeoutMs } : {}),
+        ...(svc.clock !== undefined ? { clock: svc.clock } : {}),
       });
       ctx.coordinator = coordinatorService;
     } else ctx.coordinator = "model" in source ? source.model : stubCoordinatorModel(source);
@@ -1335,6 +1347,11 @@ export async function startDaemon(opts: DaemonOptions): Promise<DaemonHandle> {
       // any other method with one is refused, never made without it.
       if (draftInstance && !COORDINATOR_DRAFT_BOUND_METHODS.includes(name)) {
         authorizer.deny(latest.principal, meta, name, params, "AUTH_FORBIDDEN", "coordinator-draft-check-unbound");
+        throw authForbidden();
+      }
+      // A publish is made only bound to the reviewed draft (#1892): never without its check.
+      if (!draftInstance && COORDINATOR_DRAFT_CHECKED_METHODS.includes(name)) {
+        authorizer.deny(latest.principal, meta, name, params, "AUTH_FORBIDDEN", "coordinator-draft-check-missing");
         throw authForbidden();
       }
       const method = Object.hasOwn(methods, name) ? methods[name] : undefined;

@@ -156,7 +156,7 @@ entries naming the catalog MCP servers and skills its principal's runs may be gi
 | `secrets.read`       | Secret reference metadata (`secrets.list`, `secrets.check`), never a value. Workspace-wide. |
 | `memory.read`        | Project memory reads: `memory.list`, `memory.get`, `memory.digest`, `memory.changed` (#1395, #1397, #1403; incubating flag `project-memory`). Workspace-wide; given with the owner preset only while the flag is on, and stored in the record's separate `memoryPermissions` so a release from before it reads the file and grants no memory access. |
 | `memory.write`       | Project memory writes: `memory.add`, `memory.supersede`, `memory.pin`, `memory.unpin`, `memory.forget`, `memory.accept`, `memory.reject`, `memory.undo`, `memory.declinePin` (#1395, #1397, #1403, #1404; incubating). Workspace-wide; given with the owner preset only while the flag is on, and stored in the record's separate `memoryPermissions` so a release from before it reads the file and grants no memory access. |
-| `coordinator.use`    | The coordinator: `coordinator.threads.list`, `coordinator.threads.get`, `coordinator.threads.open`, `coordinator.threads.close`, `coordinator.send`, `coordinator.cancelTurn`, `coordinator.stop`, `coordinator.tools.list`, `coordinator.tools.call`, `coordinator.actions.list`, `coordinator.actions.decide`, `coordinator.daemons.list`, `coordinator.changed`, `coordinator.update` (#1880, #1885, #1898; incubating flag `coordinator`). Only the caller's own threads, sessions, turns and mandates. Workspace-wide; given with the owner preset only while the flag is on, and stored in the record's separate `coordinatorPermissions` so a release from before it reads the file and grants no coordinator access. |
+| `coordinator.use`    | The coordinator: `coordinator.threads.list`, `coordinator.threads.get`, `coordinator.threads.open`, `coordinator.threads.close`, `coordinator.send`, `coordinator.cancelTurn`, `coordinator.stop`, `coordinator.tools.list`, `coordinator.tools.call`, `coordinator.actions.list`, `coordinator.actions.decide`, `coordinator.mandates.list`, `coordinator.mandates.revoke`, `coordinator.daemons.list`, `coordinator.changed`, `coordinator.update` (#1880, #1885, #1894, #1898; incubating flag `coordinator`). Only the caller's own threads, sessions, turns and mandates. Workspace-wide; given with the owner preset only while the flag is on, and stored in the record's separate `coordinatorPermissions` so a release from before it reads the file and grants no coordinator access. |
 | `triggers.read`      | Feedback trigger reads: `triggers.list`, `triggers.get`, `triggers.changed`, and the intake journal's `intake.list` and `intake.get` (#1852; incubating flag `feedback-triggers`). Ids, logins for display, object ids, digests, counts and reason codes; never reviewer text (except `intake.get` with `payload`, which also needs `artifacts.read`), a token, a secret id or a command line. Workspace-wide; given with the owner preset only while the flag is on, and stored in the record's separate `triggerPermissions` so a release from before it reads the file and grants no trigger access. |
 | `triggers.manage`    | Feedback trigger mutations: `triggers.setEnabled` (#1852; incubating). Stored like `triggers.read`. |
 
@@ -202,12 +202,15 @@ guard).** Enrolling a repository (`orrery triggers enroll`) issues one restricte
 it: only the daemon acts as it, in process, to admit and look up that binding's runs. Every
 authorization step re-reads the binding (enabled, at the revision the batch was sealed under) and
 the credential (exactly that grant); revoking the credential fails admission closed, and the
-binding is suspended with `principal-revoked`. The source and publisher GitHub tokens are not
-grants of this principal or of any agent: they are `secrets:` entries with a purpose pin
-(`feedback-source`, `feedback-publisher`) and a destination, read by the poller and the publisher
-at the moment of use ([feedback-triggers.md](feedback-triggers.md)). The publisher may push only to
+binding is suspended with `principal-revoked`. The source and publisher GitHub tokens are
+`secrets:` entries with a purpose pin (`feedback-source`, `feedback-publisher`) and a destination,
+never given to an agent. The daemon reads them for this principal only, at the moment of use, and
+only while its credential carries the token grant (`feedbackSecrets`) that enrollment issues for
+exactly the binding's two secrets as the catalog pins them then; a credential whose grant names any
+other use is not the trigger's ([feedback-triggers.md](feedback-triggers.md)). The publisher may push only to
 an enrolled pull request's own head branch with an exact expected-head lease, never force, never a
-protected branch; in v1 it holds every push (`verify-provisional`).
+protected branch; it holds every push (`verify-provisional`) whose verify did not run on bound
+inputs ([feedback triggers](feedback-triggers.md)).
 
 The one exception is a scope that names its plans. It may hold `plan.read` and `plan.write`,
 and they apply to the plan methods below for those plans only:
@@ -413,11 +416,13 @@ that the two match. A method that is missing from the table is refused with
 | `coordinator.threads.close` | `coordinator.use` | flag on; absent on `--read-only`; the caller's own thread; idempotent (#1880) | mutation |
 | `coordinator.send` | `coordinator.use` | flag on; absent on `--read-only`; the caller's own open thread; the message is journaled as the person's (#1880) | mutation |
 | `coordinator.cancelTurn` | `coordinator.use` | flag on; absent on `--read-only`; the caller's own thread (#1880) | mutation |
-| `coordinator.stop` | `coordinator.use` | flag on; absent on `--read-only`; stops only the caller's own work: closes the live sessions of the caller's threads and cancels their running turns, and will end the mandates the caller granted (mandates arrive with #1894); another principal's are untouched and uncounted; threads stay readable (#1880, #1881) | mutation |
+| `coordinator.stop` | `coordinator.use` | flag on; absent on `--read-only`; stops only the caller's own work: closes the live sessions of the caller's threads and cancels their running turns, and ends the mandates the caller granted (#1894); another principal's are untouched and uncounted; threads stay readable (#1880, #1881) | mutation |
 | `coordinator.tools.list` | `coordinator.use` | flag on; the caller's own thread; the tools the gateway offers that thread (#1880) | — |
 | `coordinator.tools.call` | `coordinator.use` | flag on; absent on `--read-only`; the caller's own thread. Answered only for a coordinator session's own tool credential, never a person's: refused to every credential (`NOT_SUPPORTED`, `details.reason: "session-credential-required"`) until the stdio tool host's per-session token exists (#1855); the host session reaches the gateway in process (#1881). Writes wait on the action gate (#1885) | mutation |
 | `coordinator.actions.list` | `coordinator.use` | flag on; the caller's own threads only; each action with its exact arguments, which an approval binds by digest (#1885) | — |
 | `coordinator.actions.decide` | `coordinator.use` | flag on; absent on `--read-only`; the caller's own thread. Approving also needs the permission of the method the action calls (`runs.start`, `runs.control`, `inputs.answer`, `plan.write`), held by the deciding credential at the decision and again when the call is made; a caller without it is refused and nothing is recorded. The approval names the argument digest it approves. The call is made as the approver through the guarded table with `via` (#1885) | decision |
+| `coordinator.mandates.list` | `coordinator.use` | flag on; the caller's own threads only; each mandate with its scope, what is left of it and its state, never the credential it was granted with (#1894) | — |
+| `coordinator.mandates.revoke` | `coordinator.use` | flag on; absent on `--read-only`; the caller's own mandate; durable before it answers, and idempotent; it covers nothing from the next call on (#1894) | decision |
 | `coordinator.daemons.list` | `coordinator.use` | flag on; answered by the coordinator service only; this daemon as the caller's narrowed discovery sees it, then each `coordinator.linkedDaemons` remote enrolled for the coordinator, read there with the coordinator credential that remote issued, under its own checks. Refused before any credential is sent when a linked daemon is not enrolled, its record or credential is missing, unreadable or expired, or its route or this workspace changed; fails closed on a lost connection (#1898) | — |
 | `triggers.list` | `triggers.read` | workspace-wide; only with the `feedback-triggers` flag on and a triggers source; a page of bindings with their state, source health, intake counts and lane counts; at most 256 KiB an answer; read from the stores alone, never writes (#1852) | — |
 | `triggers.get` | `triggers.read` | as `triggers.list`; one binding with a page of its lanes, recent batches, dispatch receipts and effects, every list capped and its omissions counted; never reviewer text, secret ids or command lines (#1852) | — |
@@ -605,6 +610,20 @@ or make such an answer, reading the input's kind from this daemon's own record, 
 their method, `operator.controlSession`, needs `runs.control` and `runs.read`, and each waits for
 the owner's decision like any other. `get_agent_session` is a read and is offered as one.
 
+A mandate (#1894) is the owner's bounded standing approval, asked for with the coordinator-only
+tool `request_mandate`, which is always an ordinary card and is never covered by a mandate. Approved
+(possibly narrowed, never widened), the daemon grants it as the approver, recording the credential
+they approved with. It names its tools (`start_workflow`, `submit_request`, `cancel_run`,
+`resume_run`, `message_agent`, `set_session_control`), the exact workflows and runs they may act on
+(and the runs its covered admissions start), a count and an expiry within `coordinator.mandates`. A
+later call it covers is decided by it and made at once, without a card, only if every check of an
+approved action passes again at the call: the mandate still active, unexpired and with a use left,
+the approver's credential still the one the mandate was granted with, still in force and still
+holding `coordinator.use` and the method's permission. Anything else is an ordinary card. The call's
+records carry `via.mandate` beside the thread and action. A mandate never covers a permission
+answer, `respond_to_approval`, `revise_input`, `continue_run`, `publish_workflow_draft` or a call
+to a linked daemon; revoking it, `coordinator.stop` and closing the thread end it.
+
 An answer through the coordinator (`respond_to_approval`, `revise_input`, both `ask-always`; #1889)
 carries only the person's own choice. At the proposal the gateway reads the input from this
 daemon's own record (`inputs.list`, as the owner) and stores it in the action's arguments under
@@ -642,8 +661,8 @@ again.
 Workflow drafts take one approval per draft (#1891). The draft tools are coordinator-only (the MCP
 operator adapter does not publish them) and are the only actions that may need the configuration
 grants (`config.read`, `config.write`), and only for the draft methods `workflowDrafts.get`,
-`create`, `open`, `apply`, `review`, `dryRun` and `discard`; publishing, deleting and renaming a
-workflow are not coordinator tools. `create_workflow_draft` and `open_workflow_draft` are actions
+`create`, `open`, `apply`, `review`, `dryRun`, `discard` and `publish` (below); deleting and
+renaming a workflow are not coordinator tools. `create_workflow_draft` and `open_workflow_draft` are actions
 like any other. When one is approved and its call, made as the approver, answers with the
 approver's own draft, its receipt names that draft (`workflow-draft:<id>@<createdAt>`), and the
 approval covers it in that thread: a later open, edit (`workflowDrafts.apply`), review or dry run
@@ -666,6 +685,44 @@ covered call that passed its check is journaled with what it came to even if its
 meanwhile (the turn's end waits for it); only its delivery is withheld. The call's `tool.result` names the covering action
 (`coveredBy`), and its delivery is checked against the person's authority to act. A stale
 revision is answered `CONFIG_STALE`, as in the editor.
+
+Publishing a workflow (`publish_workflow_draft`, #1892) is an `ask-always` action: no draft approval
+covers it, and the journal's reducer refuses a mandate's approval of it, as of an answer
+(`COORDINATOR_ASK_ALWAYS_TOOLS`). The agent names the draft's revision and the `reviewToken` its
+review answered. Before anything is proposed, the gateway reviews the draft again itself, as the
+person, through the draft's approval in this thread (a covered `workflowDrafts.review`, which writes
+nothing and is bound to the very draft the approval made or opened), and refuses the publish unless
+that review is at the same revision with the same token: a draft, workflow file or template that
+changed since the agent's review is answered `CONFIG_STALE`, and a thread with no approval of the
+person's draft is answered `AUTH_FORBIDDEN`. The action stores that review beside the agent's
+arguments under `reviewed` (the published text, exactly the bytes publish writes, the versions, the
+draft's `createdAt`, the token, and `writes`: the workflow file's path, each template a starter
+brings that publish creates, with its whole text, and the `.layout` sidecar as it is now and as
+publish writes it), so the card draws every file publish writes from the daemon's own review and the
+person's approval binds all of it by `argsDigest`. The review token binds the same write set,
+including the layout file's current bytes. A review that does not say what else publish writes is
+never proposed; a draft whose writes would not fit an action's arguments (64 KiB) or bring more new
+templates than a card draws (`COORDINATOR_PUBLISH_TEMPLATES_MAX`, 16) is refused (`PUBLISH_IN_APP`)
+for the person to publish in the editor, and the app offers no approval on a publish card that does
+not draw every argument. The approved call is made as the approver with only the agent's arguments,
+and every check is made again: the execute path refuses `workflowDrafts.publish` without an
+effect-boundary check, and publish asks it inside its own critical section (the configuration writer
+lock and the draft's lock), after its last await and before its first change to the filesystem, with
+the draft, the review and the write set publish made there. Everything before it only reads: the
+paths are verified inside the configuration directory without making them, the drafts folder is
+never made for a publish (the draft's lock alone is taken inside it, and released), and a new
+workflow's folder is made only past the check (and removed again, while empty, if publish then
+fails). It refuses, and nothing is written and no folder made (`attempted: false`), unless the
+approval is still before its `executeBy`, the approvals still offer the call and the approver's
+current credential still holds `coordinator.use` and `config.write`, and the draft is still the
+approver's, the same draft (`createdAt`, so one discarded and made again to the same bytes is
+refused as `DRAFT_REPLACED`), with the same review (`REVIEW_CHANGED`), about to write exactly the
+files the card showed (`WRITES_CHANGED`). Publish's own checks (its token comparison and the guard's
+configuration authority, asked again under the lock and at activation) still apply. A publish that
+answered without asking the check is recorded `unknown`, never `ok`. An executed publish ends the
+draft's approval. Its receipt names the workflow, the version published, how activation came out and
+the generation then active (`workflow-published:<id>@<version>/<outcome>/<generation>`); a run
+admitted before it keeps the generation and version it captured.
 
 A read is checked again when it completes, before its result is used. If the person's credential
 was revoked, rotated or expired meanwhile, or no longer allows the method, the result is withheld
@@ -800,8 +857,9 @@ line has this shape:
 `transport` is `http` or `socket` for a call, `engine` for a decision the daemon makes for a run,
 and `coordinator` for a read the coordinator's gateway made on behalf of a thread's owner (#1881)
 or a call the daemon made as the approver of a coordinator action (#1885). Such a call's records
-(the operation and any denial) carry `via: { coordinator: <threadId>, action: <actionId> }`; the
-actor is the approver. The same `via` rides on the verified `actor` of the run events the call
+(the operation and any denial) carry `via: { coordinator: <threadId>, action: <actionId> }`, with
+`mandate: <mandateId>` when a mandate rather than a card decided it (#1894); the actor is the
+approver. The same `via` rides on the verified `actor` of the run events the call
 writes and on `RunSummaryView.startedBy` and `cancelledBy`. A decision on an action is audited as a
 `coordinator.actions.decide` decision, with the thread and action ids as its target.
 

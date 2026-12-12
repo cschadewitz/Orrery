@@ -584,6 +584,23 @@ export type ProtocolVersion = z.infer<typeof ProtocolVersionSchema>;
  * field. 2.86 is the operator's live session methods (#1887).
  */
 /**
+ * 2.88 (#1894, the coordinator workstream #1875) adds mandates, behind the incubating `coordinator`
+ * flag: `coordinator.mandates.list` (a read) and `coordinator.mandates.revoke` (absent on
+ * `--read-only`), both under `coordinator.use`; the coordinator-only `request_mandate` tool, always
+ * an ordinary action card (`kind: "mandate"` on the action view), whose approval may carry `narrow`
+ * (`not-narrower` when it would widen); the optional `mandates` on a thread summary (the active
+ * ones, with what is left); the optional `mandateId` on a tool call's answer; and the optional
+ * `mandate` on `via` (verified actor, run views, audit), naming the mandate that decided an action.
+ * A mandate is the approver's bounded standing approval: named tools and exact targets, a most
+ * actions and an expiry within `coordinator.mandates`. Each covered call is checked again at
+ * execution against the approver's credential as it stands and the mandate as it stands, and
+ * anything uncovered, expired, used up, revoked or no longer authorised is an ordinary card. It never
+ * covers publishing, an answer (a permission ask least of all), a revision, a continuation, a draft
+ * or a linked daemon. Additions by this file's rule: an older client never calls the methods and
+ * strips the fields, and finds the methods in `hello.methods`, never by the minor. 2.87 is the run
+ * tools and admit field (#1893); 2.90 (app relay) lands in another PR.
+ */
+/**
  * 2.89 (#1898, the coordinator workstream #1875) adds linked daemons, behind the incubating
  * `coordinator` flag: `coordinator.daemons.list` (a read under `coordinator.use`), the daemons this
  * daemon's coordinator can reach (`here`, then each `coordinator.linkedDaemons` id, a `remotes[]`
@@ -593,8 +610,7 @@ export type ProtocolVersion = z.infer<typeof ProtocolVersionSchema>;
  * enrolled view, which only a coordinator enrollment has). The method is in `hello.methods` only with
  * the flag on; the row field is sent only with the flag on; `remotes.enroll` params are strict, so a
  * client sends `purpose` only for a row that carries `coordinator`, and an older daemon refuses it.
- * The outside MCP `list_daemons` tool is unchanged. 2.88 is the coordinator's mandates (#1894),
- * which land in their own pull request.
+ * The outside MCP `list_daemons` tool is unchanged. 2.88 is the coordinator's mandates (#1894).
  */
 export const PROTOCOL_VERSION: ProtocolVersion = { major: 2, minor: 89 };
 

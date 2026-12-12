@@ -16,6 +16,12 @@
 import {
   COORDINATOR_ACTIONS_DECIDE_METHOD,
   COORDINATOR_ACTIONS_LIST_METHOD,
+  COORDINATOR_MANDATE_RUN_TOOLS,
+  COORDINATOR_MANDATE_WORKFLOW_TOOLS,
+  CoordinatorMandateRequestSchema,
+  COORDINATOR_REVIEWED_KEY,
+  CoordinatorReviewedPublishSchema,
+  type CoordinatorReviewedPublish,
   type CoordinatorActionDetailView,
   type CoordinatorActionView,
   type CoordinatorThreadView,
@@ -78,11 +84,156 @@ const TOOL_WORDS: Readonly<Record<string, string>> = {
   continue_run: "Continue a run",
   reconcile_continuation: "Reconcile a continuation",
   revise_input: "Revise a waiting input",
+  // #1894: a bounded standing approval, never itself covered by one.
+  request_mandate: "Grant a mandate for a series of actions",
+  publish_workflow_draft: "Publish a workflow",
 };
+
+/** The tool whose card draws the reviewed diff it would publish (#1892). */
+const PUBLISH_TOOL = "publish_workflow_draft";
 
 /** The card's question: what the action would do, in the app's words. */
 export function actionQuestion(action: Pick<CoordinatorActionView, "tool">): string {
   return TOOL_WORDS[action.tool] ?? `Call ${action.tool}`;
+}
+
+/**
+ * The card's eyebrow (#1894): a mandate request says so, because approving it lets later calls in
+ * its scope go ahead without a card.
+ */
+export function actionKindLabel(action: Pick<CoordinatorActionView, "kind">): string {
+  return action.kind === "mandate" ? "Coordinator mandate" : "Coordinator action";
+}
+
+/** The app's words for each tool a mandate can cover (#1894): what a mandate card lists. */
+const MANDATE_TOOL_WORDS: Readonly<Record<string, string>> = {
+  start_workflow: "Start a workflow",
+  submit_request: "Submit a request",
+  cancel_run: "Cancel a run",
+  resume_run: "Resume a run",
+  message_agent: "Message a run's agent",
+  set_session_control: "Change a run session's control",
+};
+
+/**
+ * A mandate request's whole scope and limits as its card draws them (#1894): every tool, every
+ * workflow id, every run id, the most actions and how long it lasts. Strings are the arguments'
+ * own, exactly as written: the very values the card's digest binds.
+ */
+export interface MandateScopeView {
+  /** The agent's words for the series: shown inert, as the coordinator's. */
+  summary: string;
+  tools: { tool: string; words: string }[];
+  workflows: string[];
+  runs: string[];
+  maxActions: number;
+  expiresInMinutes: number;
+  /** `expiresInMinutes` in words: "90 minutes (1 hour 30 minutes)". */
+  duration: string;
+  /**
+   * Its run tools, when it also has a workflow tool: those may act on runs the mandate's own
+   * admissions start later, which no list here can name yet. Empty otherwise.
+   */
+  runToolsOnStartedRuns: string[];
+}
+
+const plural = (n: number, word: string) => `${n} ${word}${n === 1 ? "" : "s"}`;
+
+/** A whole number of minutes in words: "45 minutes", "1440 minutes (1 day)". */
+export function minutesInWords(minutes: number): string {
+  const days = Math.floor(minutes / 1440);
+  const hours = Math.floor((minutes % 1440) / 60);
+  const mins = minutes % 60;
+  const parts = [
+    ...(days > 0 ? [plural(days, "day")] : []),
+    ...(hours > 0 ? [plural(hours, "hour")] : []),
+    ...(mins > 0 ? [plural(mins, "minute")] : []),
+  ];
+  const exact = plural(minutes, "minute");
+  return minutes < 60 ? exact : `${exact} (${parts.join(" ")})`;
+}
+
+/**
+ * A mandate request's scope for its card, or why it cannot be drawn in full. The arguments are
+ * checked against the very schema the daemon grants by (strict: no field it would not show, every
+ * list within its bound); anything else, including a request this build cannot read, is not drawn
+ * and not offered for approval, because approving it would grant what the person never saw.
+ */
+export function mandateScope(
+  args: Readonly<Record<string, unknown>> | undefined,
+): { ok: true; scope: MandateScopeView } | { ok: false; reason: string } {
+  const parsed = CoordinatorMandateRequestSchema.safeParse(args);
+  if (!parsed.success)
+    return {
+      ok: false,
+      reason:
+        "This mandate request cannot be shown in full: its arguments are not a mandate this app can draw. Deny it, or let it expire.",
+    };
+  const request = parsed.data;
+  const raw = args as { summary: string; workflows?: string[]; runs?: string[] };
+  const workflowTool = request.tools.some((t) => (COORDINATOR_MANDATE_WORKFLOW_TOOLS as readonly string[]).includes(t));
+  return {
+    ok: true,
+    scope: {
+      summary: raw.summary,
+      tools: request.tools.map((tool) => ({ tool, words: MANDATE_TOOL_WORDS[tool] ?? `Call ${tool}` })),
+      workflows: [...(raw.workflows ?? [])],
+      runs: [...(raw.runs ?? [])],
+      maxActions: request.maxActions,
+      expiresInMinutes: request.expiresInMinutes,
+      duration: minutesInWords(request.expiresInMinutes),
+      runToolsOnStartedRuns: workflowTool
+        ? request.tools.filter((t) => (COORDINATOR_MANDATE_RUN_TOOLS as readonly string[]).includes(t))
+        : [],
+    },
+  };
+}
+
+/**
+ * What a publish action would publish (#1892): the daemon's review stored beside the agent's
+ * arguments, from which the card draws the diff. `undefined` for any other action; `invalid` for a
+ * publish whose review is missing or does not parse, which the card does not offer for approval.
+ */
+export function reviewedPublish(
+  action: Pick<CoordinatorActionDetailView, "tool" | "args">,
+): CoordinatorReviewedPublish | "invalid" | undefined {
+  if (action.tool !== PUBLISH_TOOL || action.args === undefined) return undefined;
+  const parsed = CoordinatorReviewedPublishSchema.safeParse(action.args[COORDINATOR_REVIEWED_KEY]);
+  return parsed.success ? parsed.data : "invalid";
+}
+
+/**
+ * The rows a card draws beside a publish's diffs: every argument but the texts the diffs show (the
+ * workflow's, each new template's, and the layout sidecar's before and after). Any other action's
+ * rows are all of its arguments.
+ */
+export function cardRows(action: Pick<CoordinatorActionDetailView, "tool" | "args">): ArgRow[] {
+  const rows = action.args ? argRows(action.args) : [];
+  const reviewed = reviewedPublish(action);
+  if (reviewed === undefined || reviewed === "invalid") return rows;
+  const key = COORDINATOR_REVIEWED_KEY;
+  const drawn = new Set([
+    `${key}.baseText`,
+    `${key}.text`,
+    `${key}.writes.layout.before`,
+    `${key}.writes.layout.after`,
+    ...reviewed.writes.templates.map((_, index) => `${key}.writes.templates[${index}].text`),
+  ]);
+  return rows.filter((row) => !drawn.has(row.path));
+}
+
+/**
+ * Why a publish's card cannot be approved (#1892): it does not draw every file the publish writes.
+ * A publish whose review is missing, or whose rows do not all fit on the card, is denied or left to
+ * expire; the person publishes such a draft in the workflow editor. Undefined for any other action.
+ */
+export function publishUnshown(action: Pick<CoordinatorActionDetailView, "tool" | "args">): string | undefined {
+  const reviewed = reviewedPublish(action);
+  if (reviewed === undefined) return undefined;
+  if (reviewed === "invalid") return "This publish carries no diff this app can show. Deny it, or let it expire.";
+  if (cardRows(action).length > ARG_ROWS_MAX)
+    return "This publish writes more than this card can show. Deny it, and publish the draft in the workflow editor.";
+  return undefined;
 }
 
 /** One argument as a card shows it. */
@@ -168,9 +319,23 @@ export function explanationOf(thread: CoordinatorThreadView, callId: string): st
 
 /** What a decided or settled action came to, in words: the line that replaces its card. */
 export function actionOutcome(
-  action: Pick<CoordinatorActionView, "status" | "outcome" | "decidedBy" | "code" | "attempted">,
+  action: Pick<CoordinatorActionView, "status" | "outcome" | "decidedBy" | "code" | "attempted" | "mandateId">,
 ): string {
   const by = action.decidedBy !== undefined ? ` by ${action.decidedBy}` : "";
+  // #1894: decided by a mandate the person granted earlier, not by a card.
+  if (action.mandateId !== undefined) {
+    const from = action.decidedBy !== undefined ? ` from ${action.decidedBy}` : "";
+    const covered = `Covered by a mandate${from}, without a card`;
+    // A mandate only ever approves: the action is approved until its call is made, then executed.
+    if (action.status !== "executed") return covered;
+    return action.outcome === "ok"
+      ? `${covered}, and done`
+      : action.outcome === "failed"
+        ? action.attempted === false
+          ? `${covered}, but the call was refused before it was made; nothing was done`
+          : `${covered}; the call failed`
+        : `${covered}; whether the call took effect is unknown`;
+  }
   switch (action.status) {
     case "proposed":
       return "Waiting for a decision";

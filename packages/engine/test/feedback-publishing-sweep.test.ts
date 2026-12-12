@@ -165,14 +165,43 @@ describe("FeedbackPublishingSweep", () => {
   it("keeps the lane publishing while an effect is pending or uncertain; a later sweep settles it", async () => {
     const t = setup();
     const { key } = await t.lane(1);
-    for (const result of [results.pushUncertain!, results.commentPending!]) {
-      t.state.result = result;
-      expect(await t.sweep.sweep()).toEqual([{ key, kind: "pending", result }]);
-      expect(await t.lanes.get(key)).toMatchObject({ state: "publishing", generation: 0 });
-    }
+    const pending = results.commentPending!;
+    t.state.result = pending;
+    expect(await t.sweep.sweep()).toEqual([{ key, kind: "pending", result: pending }]);
+    expect(await t.lanes.get(key)).toMatchObject({ state: "publishing", generation: 0 });
+    expect((await t.lanes.get(key))?.reason).toBeUndefined();
     t.state.result = results.pushed!;
     expect(await t.sweep.sweep()).toEqual([{ key, kind: "ended" }]);
-    expect(t.published).toHaveLength(3);
+    expect(t.published).toHaveLength(2);
+  });
+
+  it("names an effect left open for a person on the lane, once, and clears it when it no longer is (#2152)", async () => {
+    const t = setup();
+    const { key } = await t.lane(1);
+    const uncertain = results.pushUncertain!;
+    t.state.result = uncertain;
+    expect(await t.sweep.sweep()).toEqual([
+      { key, kind: "pending", result: uncertain, reason: "effect-uncertain", marked: true },
+    ]);
+    expect(await t.lanes.get(key)).toMatchObject({ state: "publishing", reason: "effect-uncertain", generation: 1 });
+    // The same reason again: nothing is written.
+    expect(await t.sweep.sweep()).toEqual([{ key, kind: "pending", result: uncertain, reason: "effect-uncertain" }]);
+    expect(await t.lanes.get(key)).toMatchObject({ generation: 1 });
+    // A push whose resend is refused is open for its own reason.
+    const blocked = { complete: false, push: { state: "pending", blocked: "verify-provisional" } } as const;
+    t.state.result = blocked;
+    expect(await t.sweep.sweep()).toEqual([
+      { key, kind: "pending", result: blocked, reason: "verify-provisional", marked: true },
+    ]);
+    expect(await t.lanes.get(key)).toMatchObject({ reason: "verify-provisional", generation: 2 });
+    // Pending again without either: the reason is cleared.
+    const pending = results.commentPending!;
+    t.state.result = pending;
+    expect(await t.sweep.sweep()).toEqual([{ key, kind: "pending", result: pending, marked: true }]);
+    expect(await t.lanes.get(key)).toMatchObject({ state: "publishing", generation: 3 });
+    expect((await t.lanes.get(key))?.reason).toBeUndefined();
+    t.state.result = results.pushed!;
+    expect(await t.sweep.sweep()).toEqual([{ key, kind: "ended" }]);
   });
 
   it("holds the lane with the reason of a held or refused push, and frees it when the branch moved", async () => {
@@ -247,7 +276,7 @@ describe("FeedbackPublishingSweep", () => {
     expect(await t.lanes.get(broken.key)).toMatchObject({ state: "publishing", generation: 0 });
   });
 
-  it("reads at most `limit` lanes, and rotates past lanes that stay uncertain without writing them", async () => {
+  it("reads at most `limit` lanes, and rotates past lanes that stay uncertain, writing each one's reason once", async () => {
     const t = setup();
     // Lanes 1 and 2 stay uncertain on every sweep; lane 3, later in the order, is ready.
     const stuck = [await t.lane(1), await t.lane(2)];
@@ -277,7 +306,7 @@ describe("FeedbackPublishingSweep", () => {
     ]);
     expect(await t.lanes.get(ready.key)).toMatchObject({ state: "idle" });
     for (const { key } of stuck)
-      expect(await t.lanes.get(key)).toMatchObject({ state: "publishing", generation: 0, updatedAt: at });
+      expect(await t.lanes.get(key)).toMatchObject({ state: "publishing", reason: "effect-uncertain", generation: 1 });
     expect((await sweep.sweep()).map((o) => o.key.prNumber)).toEqual([2, 1]);
     expect(published).toEqual([1, 2, 3, 1, 2, 1]);
   });

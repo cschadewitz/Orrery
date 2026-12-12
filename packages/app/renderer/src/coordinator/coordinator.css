@@ -213,6 +213,13 @@
 .orrery-coord-action__value {
   white-space: pre-wrap;
 }
+/* A mandate's tools, workflows and runs (#1894): every item on its own line, none cut short. */
+.orrery-coord-action__list {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  overflow-wrap: anywhere;
+}
 /* type: caption */
 .orrery-coord-action__digest {
   margin: var(--space-2) 0;
@@ -241,4 +248,15 @@
 .orrery-coord__action {
   list-style: none;
   padding: var(--space-2) 0;
+}
+/* A publish's reviewed diff (#1892): the exact bytes it writes, inside the card it binds. */
+.orrery-coord-action__review {
+  margin: var(--space-2) 0;
+}
+/* type: mono-log */
+.orrery-coord-action__diff {
+  margin: var(--space-1) 0 0;
+  padding: var(--space-2) 0;
+  background: var(--surface-sunken);
+  color: var(--ink-primary);
 }

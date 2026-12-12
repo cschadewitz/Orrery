@@ -315,7 +315,8 @@ describe("workflow drafts through the coordinator (#1891)", () => {
         "discard_workflow_draft",
       ]),
     );
-    expect(names.filter((n) => n.includes("publish"))).toEqual([]);
+    // Publishing is its own always-asked action (#1892), never one of the draft's covered calls.
+    expect(names.filter((n) => n.includes("publish"))).toEqual(["publish_workflow_draft"]);
 
     await s.turn("make the gated workflow's name clearer");
     const opened = s.answer(0);
@@ -763,7 +764,7 @@ describe("a covered draft call's check (#1891)", () => {
     expect(effects).toBe(0);
   });
 
-  it("is honoured by the draft methods alone, and never by publishing, deleting or renaming", () => {
+  it("is honoured by the draft methods alone (publish with it, #1892), and never by deleting or renaming", () => {
     expect([...COORDINATOR_DRAFT_BOUND_METHODS].sort()).toEqual(
       [
         "workflowDrafts.apply",
@@ -771,6 +772,7 @@ describe("a covered draft call's check (#1891)", () => {
         "workflowDrafts.discard",
         "workflowDrafts.dryRun",
         "workflowDrafts.open",
+        "workflowDrafts.publish",
         "workflowDrafts.review",
       ].sort(),
     );

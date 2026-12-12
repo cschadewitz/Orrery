@@ -17,6 +17,7 @@ import type {
   HostFileSystem,
   OpenSessionSubagent,
   SessionUpdateEvent,
+  TrustedCommandGrant,
   TurnContext,
 } from "@orrery/agents";
 import type { StepFork } from "../orchestrator.js";
@@ -776,7 +777,7 @@ export async function runCommandStep(
      * for exactly `command.run` in this run, re-checked by `confirm` just before it runs, in
      * place of a config allow rule. An ordinary command step never has one.
      */
-    trusted?: { source: string; confirm(): Promise<boolean> };
+    trusted?: { source: string; confirm(): Promise<boolean>; run?: TrustedCommandGrant["run"] };
     /**
      * Trusted engine code only (#1852): the checkout the command runs in, in place of the run's
      * own (a session of its own is opened there, never a pooled one).
@@ -839,6 +840,8 @@ export async function runCommandStep(
                 argv: [...spec.command.run],
                 source: trusted.source,
                 confirm: () => trusted.confirm(),
+                // The runner trusted code bound the command's inputs with (#2150), if any.
+                ...(trusted.run ? { run: trusted.run } : {}),
               },
             }
           : {}),

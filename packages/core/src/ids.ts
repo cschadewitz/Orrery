@@ -54,7 +54,8 @@ export type IdPrefix =
   | "cev" // Coordinator journal event
   | "turn" // Coordinator turn
   | "call" // Coordinator tool call
-  | "act"; // Coordinator action
+  | "act" // Coordinator action
+  | "mnd"; // Coordinator mandate
 
 export function newId(prefix: IdPrefix, now?: number): string {
   return `${prefix}_${ulid(now)}`;

@@ -103,14 +103,29 @@ effect was attempted. Every time is an ISO 8601 instant with an offset, compared
 as an instant (`coordinatorInstant`, `coordinatorDeadlinePassed`). A gated call's final `tool.result` follows its action
 (`denied` after a denial, expiry or withdrawal; `ok` or `error` after its execution). A call that
 is no action of its own but was covered by an executed, ok approval (a workflow draft's, #1891)
-names it in its `tool.result` as `coveredBy`. A thread
+names it in its `tool.result` as `coveredBy`. A publish action's `args` (#1892) hold, under
+`reviewed`, the daemon's review of the draft it publishes (the diff the card shows, and under
+`reviewed.writes` every other file publish writes: a starter's new templates and the layout
+sidecar); its `callArgsDigest` is then the agent's call. `action.decided` with a `mandateId` is refused for the
+`ask-always` tools (`COORDINATOR_ASK_ALWAYS_TOOLS`): answers, `continue_run` and publishing. A thread
 does not close while an approved action has neither run nor lapsed. The journal's ordinary appends
 are plain; the `action.*` events go through `appendDurable`, keyed by the action id and the record's
 kind and fsynced with the directory before it returns, and a key already present is answered as it
 is (`fresh: false`) rather than written twice. The daemon makes an approved call only after the
 approval and `action.started` are durable, and only the writer that lands `action.started` fresh
 makes it. The verified actor on run events (`MutationActor`, and `RunActor` in views) may carry
-`via: { coordinator, action }` when the call was made for a coordinator action. `turn.started` names the agent
+`via: { coordinator, action }` when the call was made for a coordinator action, and `via.mandate` (2.88)
+when a mandate rather than a card decided it. A mandate (`mnd_…`, #1894) is a bounded standing
+approval from the thread's owner: `mandate.granted` is written by the daemon while carrying out an
+approved `request_mandate` action, and records the approver, the credential they approved with, a
+scope (tools, exact workflow ids, exact run ids), `maxActions` and `expiresAt`. A use is an
+`action.decided` that names the `mandateId`; the reducer checks coverage at event time
+(`coordinatorMandateCovers`: active, unexpired, a use left, a coverable tool on a named workflow or
+run, no linked `daemon`) and records the approver as the decider. `mandate.used` lists the runs a
+covered admission started, which the mandate then covers for its run tools; `mandate.ended` closes
+it (`revoked`, `stopped`, `expired`, `exhausted`), and `thread.closed` ends what is left. A mandate
+never covers a permission answer, an input revision, a continuation, publishing a draft or another
+`request_mandate`. The `mandate.*` events are durable keyed appends. `turn.started` names the agent
 session it was started for, and only that session writes the turn's messages and calls. Stored as
 `coordinator/<threadId>.jsonl` through `JsonlLogDir` (`packages/store/src/coordinator-store.ts`);
 reads see only newline-terminated events, refuse a journal that opens another thread, and never

@@ -3,10 +3,14 @@
  * fake GitHub, through the intake journal, a sealed batch, admission as the trigger principal, an
  * owned root worktree, a scripted edit, verify and the trusted candidate, to publication.
  *
- * Main holds every push as `verify-provisional` (verify inputs are not bound independently yet), so
- * the first case asserts that hold through the production evidence path. The second case marks the
- * run's evidence input-bound in the test composition only (`inputBound`, as the C6b cross-check
- * does) to show the push and comment path to the end: two rounds, then an approval ends the loop.
+ * Without bound verify inputs the run's evidence is provisional and every push is held as
+ * `verify-provisional`: the first case asserts that hold. The second runs verify on bound inputs
+ * (`bound`: the production `systemFeedbackVerifyIsolation` given to the trusted nodes), so the run's
+ * own steps record input-bound evidence and publication reads it as the daemon does, with nothing
+ * marked in the test: the push and comment path to the end, two rounds, then an approval ends the
+ * loop. It needs a host that offers bound verify inputs (Linux with a usable system bubblewrap):
+ * elsewhere it does not run, and where `ORRERY_REQUIRE_VERIFY_ISOLATION=1` (the feedback verify
+ * inputs workflow) its absence fails it.
  */
 import { execFileSync } from "node:child_process";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -17,7 +21,9 @@ import { syncHead } from "@orrery/testing/bare-remote";
 import { createFeedbackIntake } from "../src/feedback-intake.js";
 import {
   BRANCH,
+  VERIFY,
   createFeedbackWorld,
+  feedbackVerifyOffer,
   openFeedbackDaemon,
   type FeedbackDaemon,
   type FeedbackWorld,
@@ -54,13 +60,21 @@ const tagged = (w: FeedbackWorld) =>
   w.github.issueComments(w.repositoryId, w.prNumber).filter((c) => c.body.includes("orrery-effect"));
 
 const SLOW = 120_000;
+/** Whether the push case runs here: the host offers bound verify inputs, or the run requires them. */
+const pushes = (await feedbackVerifyOffer()) !== undefined || process.env["ORRERY_REQUIRE_VERIFY_ISOLATION"] === "1";
 
 describe("feedback triggers end to end, with the flag on", () => {
   it(
     "holds the push as verify-provisional through the production evidence path, and says so once",
     async () => {
       const w = await world();
-      const d = await daemon(w, { fence: 1 });
+      // A held push opens no catalog value: one that cannot be read does not stop the hold.
+      const d = await daemon(w, {
+        fence: 1,
+        catalogValue: async () => {
+          throw new Error("an unrelated secret file that cannot be read");
+        },
+      });
       const head = (await w.remote.head(BRANCH))!;
 
       // Enrollment's baseline, then the binding is enabled; nothing before it is dispatched.
@@ -125,15 +139,16 @@ describe("feedback triggers end to end, with the flag on", () => {
       expect(tagged(w)).toHaveLength(1);
       expect(branchLog(w)).toEqual([head]);
       expect(d.failedExecutions).toEqual([]);
+      expect(d.catalogReads()).toBe(0);
     },
     SLOW,
   );
 
-  it(
-    "with test-only input-bound evidence: pushes and comments once per round, a second round, then an approval ends the loop",
+  it.runIf(pushes)(
+    "on bound verify inputs: pushes and comments once per round, a second round, then an approval ends the loop",
     async () => {
       const w = await world();
-      const d = await daemon(w, { fence: 1, inputBound: true });
+      const d = await daemon(w, { fence: 1, bound: true });
       const head = (await w.remote.head(BRANCH))!;
       await d.cycle();
 
@@ -161,8 +176,26 @@ describe("feedback triggers end to end, with the flag on", () => {
         head,
       );
       expect(branchLog(w)).toEqual([head, pushed1]);
+      // The run's own steps recorded the evidence: a receipt and a candidate that say input-bound,
+      // with what verify could read; nothing in this test marked it.
+      const [run1] = await d.runs();
+      const recorded = Object.values((await d.app.orchestrator.getState(run1!.id)).artifacts);
+      expect(recorded.find((a) => a.kind === "feedback-verify")?.data).toMatchObject({
+        argv: VERIFY,
+        exitCode: 0,
+        assurance: "input-bound",
+        inputs: { network: "none", prepare: [], work: expect.stringMatching(/^sha256:[0-9a-f]{64}$/) },
+      });
+      expect(recorded.find((a) => a.kind === "feedback-candidate")?.data).toMatchObject({
+        assurance: "input-bound",
+        candidate: pushed1,
+      });
+      // A push that passed the earlier gates was scanned for the catalog's values.
+      expect(d.catalogReads()).toBeGreaterThan(0);
       expect(tagged(w)).toHaveLength(1);
       expect(tagged(w)[0]!.body).toContain("@cal");
+      // On input-bound evidence, the comment says verification passed.
+      expect(tagged(w)[0]!.body).toContain("verify-1 passed");
       expect(await d.lanes.get(d.key())).toMatchObject({ state: "idle", rounds: 1 });
 
       // GitHub moves the pull request's head to the pushed commit. Orrery's own push and comment

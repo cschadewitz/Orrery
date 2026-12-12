@@ -26,9 +26,17 @@ import { admissionRetryOptions } from "./admission-retry.js";
 
 import { admissionsCommand } from "./admissions.js";
 import { revisionsCommand } from "./revisions.js";
-import { FileContinuationLocatorStore, JsonlCoordinatorJournal, workspaceIdentity } from "@orrery/store";
+import {
+  FileContinuationLocatorStore,
+  FileFeedbackBindingStore,
+  JsonlCoordinatorJournal,
+  jsonlIntakeJournal,
+  workspaceIdentity,
+} from "@orrery/store";
 import { daemonMemoryHome } from "../memory-home.js";
-import { startFeedbackIntake } from "../feedback-intake.js";
+import { startFeedbackTriggers } from "../feedback-pipeline.js";
+import { feedbackReads } from "../feedback-reads.js";
+import { workspaceProfileCheck } from "../feedback-profile.js";
 import {
   localSubmissionAuthority,
   localDirectAdmissionAuthority,
@@ -43,6 +51,7 @@ import { isAbsolute, join, resolve as resolvePath } from "node:path";
 import { agentProfileFindings, openAcpSession, permissionPolicyPath, withProviderGuards } from "@orrery/agents";
 import {
   AgentModel,
+  Authorizer,
   ConfigModel,
   ControlModel,
   PlanControlModel,
@@ -1363,8 +1372,21 @@ async function serveDaemon(ctx: CommandContext, installedPluginRelease?: Install
         })
       : undefined;
   if (revisionServices && app.retryClaims) revisionServices.register(app.retryClaims);
+  // Feedback triggers' reads (#1852, #2152; incubating flag `feedback-triggers`): over the stores the
+  // pipeline below writes, only where it runs. Reads only; the poller and pipeline fill in health
+  // and changes once they start.
+  const feedbackTriggerReads =
+    !readOnly && authDir && featureEnabled("feedback-triggers")
+      ? feedbackReads({
+          storeDir,
+          workspaceId,
+          bindings: FileFeedbackBindingStore.forConfigDir(app.configDir),
+          journal: jsonlIntakeJournal(storeDir, { logger: app.logger }),
+        })
+      : undefined;
   const daemon = await startDaemon({
     runtimeIdle: liveRuntime,
+    ...(feedbackTriggerReads ? { triggersSource: feedbackTriggerReads.source } : {}),
     // Secret reference metadata from the current configuration generation (#336).
     secretsSource: () => app.orchestrator.generations?.current.agents ?? app.agents,
     // Where the plain-language rule judge's setup stands (#701): the active generation's
@@ -1623,10 +1645,13 @@ async function serveDaemon(ctx: CommandContext, installedPluginRelease?: Install
       }),
     );
   }
-  // Feedback triggers' intake (#1852, incubating flag `feedback-triggers`): off unless the flag is on.
-  const feedbackIntake =
+  // Feedback triggers (#1852, #2152; incubating flag `feedback-triggers`): off unless the flag is on.
+  // The intake poller and the stages after it (batching, dispatch, recovery, publication), which
+  // hold no lease and do nothing while no repository is enrolled. Every push is held in v1.
+  const feedbackProfile = workspaceProfileCheck(ctx.cwd, ctx.configPath);
+  const feedbackTriggers =
     !readOnly && authDir
-      ? startFeedbackIntake({
+      ? startFeedbackTriggers({
           configDir: app.configDir,
           storeDir,
           workspaceId,
@@ -1636,6 +1661,24 @@ async function serveDaemon(ctx: CommandContext, installedPluginRelease?: Install
           leases: app.orchestrator.stores.leases,
           holder: `orrery-serve@${hostname()}:${process.pid}`,
           logger: app.logger,
+          orchestrator: app.orchestrator,
+          admissions: admissionRetries,
+          ...(feedbackTriggerReads ? { reads: feedbackTriggerReads } : {}),
+          authorizer: new Authorizer({
+            ownership: authDir.ownership,
+            resolver: orchestratorResolver(app.orchestrator),
+            audit: authDir.audit,
+          }),
+          // Recomputed from the configuration as it reads now; a profile it refuses is not current.
+          profileDigest: async (binding) =>
+            (
+              await feedbackProfile({
+                workflowId: binding.workflowId,
+                agentId: binding.agentId,
+                ...(binding.prepare ? { prepare: binding.prepare } : {}),
+                verify: binding.verify,
+              }).catch(() => undefined)
+            )?.profileDigest,
         })
       : undefined;
   ctx.out(
@@ -1678,7 +1721,7 @@ async function serveDaemon(ctx: CommandContext, installedPluginRelease?: Install
     process.once("SIGTERM", stop);
   });
   if (continuationTimer) clearInterval(continuationTimer);
-  await feedbackIntake?.close();
+  await feedbackTriggers?.close();
   consolidator?.close();
   await recoveringContinuations;
   liveRuntime?.close();

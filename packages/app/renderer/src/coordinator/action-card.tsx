@@ -21,9 +21,23 @@
  *   false, so one action is never said twice at once.
  */
 import { useCallback, useId, useLayoutEffect, useRef, useState, type JSX } from "react";
-import { Button, Card, ObjectId, Text, Time, textClass } from "../ui/index.js";
+import { Button, Card, ObjectId, Text, Time, counted, textClass, unit } from "../ui/index.js";
 import { MachineText } from "../ui/object-id.js";
-import { ARG_ROWS_MAX, actionQuestion, argRows, mirroredInput, type BoundCoordinatorAction } from "./actions-model.js";
+import { useMemo } from "react";
+import { diffText, gutterFor } from "../artifacts/diff.js";
+import type { CoordinatorReviewedPublish } from "@orrery/protocol";
+import {
+  ARG_ROWS_MAX,
+  actionKindLabel,
+  actionQuestion,
+  cardRows,
+  mandateScope,
+  mirroredInput,
+  publishUnshown,
+  reviewedPublish,
+  type BoundCoordinatorAction,
+  type MandateScopeView,
+} from "./actions-model.js";
 import type { CardFocus } from "./use-card-focus.js";
 
 export interface ActionCardProps {
@@ -48,6 +62,67 @@ export interface ActionCardProps {
   onOpenThread?: ((threadId: string) => void) | undefined;
   /** The list's focus keeper: where focus goes once this card leaves holding it. */
   focus?: CardFocus | undefined;
+}
+
+/**
+ * A mandate request's whole scope and limits (#1894): every tool, every workflow id, every run id,
+ * the most actions and how long it lasts, each a text node exactly as the arguments hold it. Never
+ * cut short: the schema bounds every list, and a request that does not fit it is not drawn here.
+ */
+function MandateScope({ scope }: { scope: MandateScopeView }): JSX.Element {
+  const value = `orrery-kv__value orrery-kv__value--line orrery-coord-action__value ${textClass("mono-body")}`;
+  const name = `orrery-kv__name ${textClass("mono-id")}`;
+  const list = (label: string, items: readonly string[], none: string) => (
+    <div className="orrery-kv__item" data-mandate-part={label}>
+      <dt className={name}>{label}</dt>
+      <dd className={value}>
+        {items.length === 0 ? (
+          <Text style="caption">{none}</Text>
+        ) : (
+          <ul className="orrery-coord-action__list" aria-label={label}>
+            {items.map((item) => (
+              <li key={item}>{item}</li>
+            ))}
+          </ul>
+        )}
+      </dd>
+    </div>
+  );
+  return (
+    <>
+      <dl className="orrery-kv orrery-coord-action__args" aria-label="What the mandate would cover, exactly">
+        <div className="orrery-kv__item" data-mandate-part="summary">
+          <dt className={name}>summary (the coordinator&apos;s words)</dt>
+          <dd className={value}>{scope.summary}</dd>
+        </div>
+        <div className="orrery-kv__item" data-mandate-part="tools">
+          <dt className={name}>tools</dt>
+          <dd className={value}>
+            <ul className="orrery-coord-action__list" aria-label="tools">
+              {scope.tools.map((t) => (
+                <li key={t.tool}>{`${t.tool} (${t.words})`}</li>
+              ))}
+            </ul>
+          </dd>
+        </div>
+        {list("workflows", scope.workflows, "none")}
+        {list("runs", scope.runs, "none named")}
+        <div className="orrery-kv__item" data-mandate-part="maxActions">
+          <dt className={name}>at most</dt>
+          <dd className={value}>{scope.maxActions === 1 ? "1 action" : `${scope.maxActions} actions`}</dd>
+        </div>
+        <div className="orrery-kv__item" data-mandate-part="expiresInMinutes">
+          <dt className={name}>for</dt>
+          <dd className={value}>{`${scope.duration} from approval`}</dd>
+        </div>
+      </dl>
+      {scope.runToolsOnStartedRuns.length > 0 && (
+        <Text style="caption" as="p" data-mandate-part="startedRuns">
+          {`It can also start workflows, so its run tools (${scope.runToolsOnStartedRuns.join(", ")}) can act on the runs its own starts create later. Those runs are not listed above, because they do not exist yet.`}
+        </Text>
+      )}
+    </>
+  );
 }
 
 export function ActionCard({
@@ -84,17 +159,22 @@ export function ActionCard({
   }, [id, leaving]);
   const [note, setNote] = useState("");
   const noteId = useId();
-  const rows = action.args ? argRows(action.args) : [];
+  const rows = cardRows(action);
+  const reviewed = reviewedPublish(action);
   const shown = rows.slice(0, ARG_ROWS_MAX);
   const input = mirroredInput(action);
   const question = actionQuestion(action);
+  // A mandate request is a standing grant: its card draws all of it, or offers Deny only (#1894).
+  const mandate = action.kind === "mandate" && action.args !== undefined ? mandateScope(action.args) : undefined;
   const cannotApprove =
     cannotDecide ??
     (action.args === undefined
       ? "Proposed without its arguments: it cannot run. Deny it, or let it expire."
       : mismatch
         ? "The thread and the action list disagree about this action. Read it again before approving."
-        : undefined);
+        : mandate !== undefined && !mandate.ok
+          ? mandate.reason
+          : publishUnshown(action));
   const decide = (decision: "approve" | "deny") => {
     focus?.deciding(id);
     onDecide(action, decision, note);
@@ -108,7 +188,7 @@ export function ActionCard({
         className="orrery-coord-action__card"
         eyebrow={
           <>
-            <span>Coordinator action</span>
+            <span>{actionKindLabel(action)}</span>
             <Time at={new Date(action.proposedAt)} show="relative" />
           </>
         }
@@ -131,6 +211,12 @@ export function ActionCard({
             {" · expires "}
             <Time at={new Date(action.expiresAt)} show="relative" />
           </div>
+          {action.kind === "mandate" && (
+            <Text style="caption" as="p">
+              Approving lets the coordinator make the calls listed below without asking again, on exactly the workflows
+              and runs listed, until its count or time runs out or you revoke it. It never answers a permission ask.
+            </Text>
+          )}
           {input !== undefined && (
             <div className="orrery-card__refs">
               <Text style="caption">Answers the input</Text>
@@ -148,10 +234,13 @@ export function ActionCard({
               )}
             </div>
           )}
+          {reviewed !== undefined && reviewed !== "invalid" && <ReviewedDiff reviewed={reviewed} />}
           {action.args === undefined ? (
             <Text style="caption" as="p">
               The daemon has no arguments for this action.
             </Text>
+          ) : mandate?.ok ? (
+            <MandateScope scope={mandate.scope} />
           ) : (
             <dl className="orrery-kv orrery-coord-action__args" aria-label="What it would do, exactly">
               {shown.map((row) => (
@@ -226,5 +315,73 @@ export function ActionCard({
         </figure>
       )}
     </div>
+  );
+}
+
+/**
+ * Everything a publish would write (#1892), drawn from the review the daemon stored in the action's
+ * arguments: the workflow file's diff, exactly the bytes publish writes; each new template a starter
+ * brings, whole; and the layout sidecar's change. All of it is what the approval binds, so all of it
+ * is inside the card, as text, gutters and all.
+ */
+function ReviewedDiff({ reviewed }: { reviewed: CoordinatorReviewedPublish }): JSX.Element {
+  const diff = useMemo(() => diffText(reviewed.baseText, reviewed.text), [reviewed]);
+  const layout = useMemo(() => diffText(reviewed.writes.layout.before ?? "", reviewed.writes.layout.after), [reviewed]);
+  const creates = reviewed.baseText === "";
+  const { writes } = reviewed;
+  const layoutSame = writes.layout.before === writes.layout.after;
+  return (
+    <>
+      <figure className="orrery-coord-action__review" aria-label="The reviewed diff it would publish">
+        <figcaption className={textClass("caption")}>
+          {creates
+            ? `Creates ${reviewed.workflowId} at v${reviewed.nextVersion} in ${writes.path}: ${unit(diff.added, "added")}.`
+            : `${reviewed.workflowId} v${reviewed.baseVersion} to v${reviewed.nextVersion} in ${writes.path}: ${unit(diff.added, "added")}, ${unit(diff.removed, "removed")}. Runs already started keep v${reviewed.baseVersion}.`}
+        </figcaption>
+        <DiffLines diff={diff} />
+      </figure>
+      {writes.templates.map((template) => (
+        <figure
+          key={template.path}
+          className="orrery-coord-action__review"
+          aria-label={`A new template it would write, ${template.id}`}
+        >
+          <figcaption className={textClass("caption")}>
+            {`Creates the template ${template.id} at ${template.path}: ${counted(lineCount(template.text), "line")}.`}
+          </figcaption>
+          <DiffLines diff={diffText("", template.text)} />
+        </figure>
+      ))}
+      <figure className="orrery-coord-action__review" aria-label="The layout it would write">
+        <figcaption className={textClass("caption")}>
+          {writes.layout.before === null
+            ? `Creates the layout file ${writes.layout.path}.`
+            : layoutSame
+              ? `Rewrites the layout file ${writes.layout.path} unchanged.`
+              : `Changes the layout file ${writes.layout.path}: ${unit(layout.added, "added")}, ${unit(layout.removed, "removed")}.`}
+        </figcaption>
+        {!layoutSame && <DiffLines diff={layout} />}
+      </figure>
+    </>
+  );
+}
+
+function lineCount(text: string): number {
+  return text === "" ? 0 : text.split("\n").length - (text.endsWith("\n") ? 1 : 0);
+}
+
+function DiffLines({ diff }: { diff: ReturnType<typeof diffText> }): JSX.Element {
+  return (
+    <pre className={`orrery-coord-action__diff ${textClass("mono-log")}`}>
+      {diff.coarse && "The files are too far apart to line up; this is the whole new file.\n"}
+      {diff.lines.map((line, index) => (
+        <span
+          key={index}
+          className={`orrery-diff__line${line.op === "add" ? " orrery-diff__line--add" : line.op === "del" ? " orrery-diff__line--del" : ""}`}
+        >
+          {`${gutterFor(line.op)} ${line.text}\n`}
+        </span>
+      ))}
+    </pre>
   );
 }
