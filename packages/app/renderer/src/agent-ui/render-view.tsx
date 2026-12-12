@@ -99,7 +99,7 @@ export function RenderView({ spec, data, author, onOpen, timeShow = "both" }: Re
     const { title, body } = REFUSALS[reading.reason];
     return <StateView kind="error" title={title} body={body} />;
   }
-  return <ViewTree root={reading.spec.root} view={{ data, author, onOpen, timeShow }} />;
+  return <ViewTree root={reading.spec.root} view={{ data, bindings: reading.spec.data, author, onOpen, timeShow }} />;
 }
 
 /**
