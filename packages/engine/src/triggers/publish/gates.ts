@@ -122,8 +122,12 @@ export interface FeedbackGateInput {
   /** The pull request as just read from the provider. */
   pr: FeedbackPullRequestFacts;
   evidence: FeedbackPublicationEvidence;
-  /** The values of the secrets the daemon can read, read now. Empty values are ignored. */
-  secrets: readonly string[];
+  /**
+   * The values of the secrets the daemon can read, read now. Called only for gate 6, once gates 1
+   * to 5 have passed, so a push held before then opens no secret. Empty values are ignored; a
+   * read that fails holds the push (`secret-in-diff`), since the scan cannot run.
+   */
+  secrets: () => Promise<readonly string[]>;
   /** The object directory that holds the candidate. */
   objectsDir: string;
 }
@@ -257,8 +261,6 @@ export async function checkFeedbackPublicationGates(
       ...(stdin === undefined ? {} : { input: stdin }),
     });
   const whole = (r: GitResult) => r.code === 0 && !r.truncated;
-  const secrets = [...new Set(input.secrets.filter((s) => s !== ""))].map((s) => Buffer.from(s, "utf8"));
-  const leaks = (bytes: Buffer) => secrets.some((secret) => bytes.includes(secret));
 
   const content = await withScratchRepository(
     {
@@ -324,7 +326,15 @@ export async function checkFeedbackPublicationGates(
         if (total > maxBytes) return held("diff-too-large");
       }
 
-      // 6: secret values, byte for byte.
+      // 6: secret values, byte for byte. Read only now; a scan that cannot run holds the push.
+      let values: readonly string[];
+      try {
+        values = await input.secrets();
+      } catch {
+        return held("secret-in-diff");
+      }
+      const secrets = [...new Set(values.filter((s) => s !== ""))].map((s) => Buffer.from(s, "utf8"));
+      const leaks = (bytes: Buffer) => secrets.some((secret) => bytes.includes(secret));
       if (secrets.length === 0) return { ok: true };
       if (leaks(commit.raw) || entries.some((entry) => leaks(Buffer.from(entry.path, "utf8"))))
         return held("secret-in-diff");

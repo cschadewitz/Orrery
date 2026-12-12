@@ -74,7 +74,11 @@ const enrolled: FeedbackBinding = FeedbackBindingSchema.parse({
 });
 
 async function setUp(
-  options: { git?: GitRunner; evidence?: (f: PublishFixture) => Promise<FeedbackRunEvidence | undefined> } = {},
+  options: {
+    git?: GitRunner;
+    evidence?: (f: PublishFixture) => Promise<FeedbackRunEvidence | undefined>;
+    secretValues?: () => Promise<readonly string[]>;
+  } = {},
 ) {
   const f = await publishFixture();
   cleanup.push(() => f.remote.close());
@@ -117,13 +121,17 @@ async function setUp(
       };
   // The binding as stored now: a test may disable, replace or remove it mid-publication.
   const current: { binding: FeedbackBinding | undefined; login: string } = { binding: enrolled, login: "cal" };
+  let secretReads = 0;
   const source: FeedbackPublicationSource = {
     binding: async () => current.binding,
     profileDigest: async () => digest("d"),
     evidence: async () => evidence,
     pullRequest: async () => pr,
     reviewers: async () => [{ id: 5001, login: current.login }],
-    secretValues: async () => ["a-secret-value-nobody-wrote"],
+    secretValues: async () => {
+      secretReads++;
+      return options.secretValues ? options.secretValues() : ["a-secret-value-nobody-wrote"];
+    },
     publisherToken: async () => undefined,
     publisherAccountId: async () => PUBLISHER,
     pushTarget: async () => ({ remoteUrl: f.remote.url, objectsDir: f.objectsDir }),
@@ -164,6 +172,7 @@ async function setUp(
     end,
     current,
     lists: () => lists,
+    secretReads: () => secretReads,
     loseComment: () => (loseNextComment = true),
   };
 }
@@ -233,8 +242,12 @@ describe("feedback publication", () => {
 
   it("holds a provisional candidate: no push, a held effect, and a comment that claims no verification", async () => {
     const spy = spyGit();
-    const { f, outbox, publication, comments, end } = await setUp({
+    const { f, outbox, publication, comments, end, secretReads } = await setUp({
       git: spy.git,
+      // A held push opens no secret: an unreadable one does not stop the hold being recorded.
+      secretValues: async () => {
+        throw new Error("an unrelated secret that cannot be read");
+      },
       evidence: async (f) => ({
         verify: await passed(f, f.candidate),
         verifyLabels: ["test"],
@@ -257,6 +270,23 @@ describe("feedback publication", () => {
     expect(comments).toHaveLength(1);
     expect(comments[0]!.body).toContain("No commit was pushed (`verify-provisional`).");
     expect(comments[0]!.body).not.toMatch(/Verification|passed/);
+    expect(secretReads()).toBe(0);
+  });
+
+  it("holds a push that passed every other gate when the secret values cannot be read (#2152)", async () => {
+    const { f, outbox, publication, end, secretReads } = await setUp({
+      secretValues: async () => {
+        throw new Error("a secret file that cannot be read");
+      },
+    });
+    expect(await publication.publish(end)).toMatchObject({
+      complete: true,
+      push: { state: "held", outcome: { reason: "secret-in-diff" } },
+      reason: "secret-in-diff",
+    });
+    expect(secretReads()).toBe(1);
+    expect(await f.remote.head("feature")).toBe(f.head);
+    expect(await outbox.get("github-42", feedbackEffectIds(end.batch.batchId).push)).toMatchObject({ state: "held" });
   });
 
   it("comments without a push when verification failed", async () => {

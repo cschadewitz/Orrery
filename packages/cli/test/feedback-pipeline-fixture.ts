@@ -42,28 +42,15 @@ import {
   parseOrreryConfig,
   silentLogger,
   type Clock,
-  type FeedbackBatch,
   type FeedbackBinding,
   type FeedbackEvent,
   type FeedbackLaneKey,
-  type FeedbackReasonCode,
   type HostSpec,
   type SecretsConfig,
 } from "@orrery/core";
 import {
-  bindAddressFeedback,
-  bindAddressFeedbackCandidate,
   feedbackCandidateExecutor,
   FEEDBACK_PUBLISHABLE_VERIFY_ASSURANCE,
-  FeedbackBatcher,
-  FeedbackDispatcher,
-  FeedbackPublication,
-  FeedbackPublishingSweep,
-  FeedbackRecoverySweep,
-  feedbackPullRequestIneligibility,
-  workflowRevision,
-  type AddressFeedbackItem,
-  type FeedbackPullRequestFacts,
   type FeedbackRunEvidence,
 } from "@orrery/engine";
 import {
@@ -75,28 +62,16 @@ import {
   issueTriggerPrincipal,
   openAuthDirectory,
   orchestratorResolver,
-  resolveTriggerPrincipal,
-  triggerAdmission,
-  triggerLookup,
   triggerPublicationRuns,
-  triggerRecovery,
 } from "@orrery/daemon";
-import { GitHubCommentWriter, GitHubReadClient, feedbackCommentPort } from "@orrery/integrations/github";
 import {
-  EFFECT_OUTBOX_DIR,
   EffectOutbox,
-  FeedbackEffectRecordSchema,
-  FeedbackLaneStore,
   FileFeedbackBindingStore,
   JsonFileDocumentStore,
-  JsonlDurableInbox,
   jsonlIntakeJournal,
   ProtectedIntakePayloadStore,
   StoredFeedbackBatchSchema,
-  StoredFeedbackIntentSchema,
-  StoredFeedbackLaneSchema,
   feedbackOutboxId,
-  type FeedbackLaneWriter,
 } from "@orrery/store";
 import { createBareRemote, openPullRequestOnRemote, type BareRemote } from "@orrery/testing/bare-remote";
 import { startFakeGitHub, type FakeGitHub } from "@orrery/testing/fake-github";
@@ -104,6 +79,12 @@ import { startFakeGitHub, type FakeGitHub } from "@orrery/testing/fake-github";
 import { spawnGit } from "../../engine/src/triggers/publish/git-publisher.js";
 import { bootstrap } from "../src/bootstrap.js";
 import { createFeedbackIntake } from "../src/feedback-intake.js";
+import {
+  createFeedbackPipeline,
+  feedbackLaneStore,
+  feedbackOutboxInbox,
+  type FeedbackPipelineCycle,
+} from "../src/feedback-pipeline.js";
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "../../..");
 export const WORKSPACE_ID = "ws_feedback";
@@ -272,8 +253,11 @@ export async function readFeedbackWorld(root: string): Promise<FeedbackWorldFact
 export type ScriptedEdit = "edit" | "protected-path" | "nothing";
 
 export interface FeedbackDaemonOptions {
-  /** The fence token of this daemon's `feedback-dispatch` lease; a restart takes a higher one. */
-  fence: number;
+  /**
+   * The fence token of this daemon's `feedback-dispatch` lease, instead of the next one from the
+   * store's durable counter (the production default); a restart takes a higher one.
+   */
+  fence?: number;
   holder?: string;
   /** Test only: mark the run's evidence input-bound, as no production path can (see the module comment). */
   inputBound?: boolean;
@@ -284,6 +268,11 @@ export interface FeedbackDaemonOptions {
   skewMs?: number;
   /** Called at named points, so a child process can die exactly there. */
   at?: (point: string) => void;
+  /**
+   * The catalog value reader behind the secret-value gate (`readSecret` of the pipeline), in place
+   * of the one the token reads use; every call is counted (`catalogReads`).
+   */
+  catalogValue?: (id: string) => Promise<string>;
 }
 
 export type FeedbackDaemon = Awaited<ReturnType<typeof openFeedbackDaemon>>;
@@ -291,7 +280,7 @@ export type FeedbackDaemon = Awaited<ReturnType<typeof openFeedbackDaemon>>;
 /** One daemon over the world's store, composed from the production components. */
 export async function openFeedbackDaemon(world: FeedbackWorldFacts, options: FeedbackDaemonOptions) {
   const at = options.at ?? (() => {});
-  const holder = options.holder ?? `daemon-${options.fence}`;
+  const holder = options.holder ?? `daemon-${options.fence ?? "next"}`;
   const { configDir, repositoryId } = world;
   const config = parseOrreryConfig({
     storeDir: "store",
@@ -362,11 +351,8 @@ export async function openFeedbackDaemon(world: FeedbackWorldFacts, options: Fee
     at("after-payload");
     return written;
   };
-  const lanes = new FeedbackLaneStore(
-    new JsonFileDocumentStore(join(storeDir, "feedback/lanes.json"), StoredFeedbackLaneSchema),
-    new JsonFileDocumentStore(join(storeDir, "feedback/batches.json"), StoredFeedbackBatchSchema),
-    new JsonFileDocumentStore(join(storeDir, "feedback/intents.json"), StoredFeedbackIntentSchema),
-  );
+  // The production lane store and outbox over the store, observed at their writes.
+  const lanes = feedbackLaneStore(storeDir);
   const putBatch = lanes.putBatch.bind(lanes);
   lanes.putBatch = async (...args) => {
     const sealed = await putBatch(...args);
@@ -379,7 +365,7 @@ export async function openFeedbackDaemon(world: FeedbackWorldFacts, options: Fee
     at("after-intent");
     return stored;
   };
-  const outbox = new EffectOutbox(new JsonlDurableInbox(join(storeDir, EFFECT_OUTBOX_DIR), FeedbackEffectRecordSchema));
+  const outbox = new EffectOutbox(feedbackOutboxInbox(storeDir));
   const recordIntent = outbox.recordIntent.bind(outbox);
   outbox.recordIntent = async (...args) => {
     const recorded = await recordIntent(...args);
@@ -393,45 +379,31 @@ export async function openFeedbackDaemon(world: FeedbackWorldFacts, options: Fee
     return recorded;
   };
   const outboxId = feedbackOutboxId(repositoryId);
+  // Around the dispatcher's admission call.
+  const admitRetry = admissions.admitRetry.bind(admissions);
+  admissions.admitRetry = async (...args) => {
+    at("before-admission");
+    const answer = await admitRetry(...args);
+    at("after-admission");
+    return answer;
+  };
 
-  // The writer every lane write goes through: this daemon's lease, checked at each write.
   const leases = app.orchestrator.stores.leases;
-  const lease = await leases.acquire({ resource: "feedback-dispatch", holder, ttlMs: 60_000 });
-  const leased = lease.holder === holder;
-  const writer: FeedbackLaneWriter = { fence: options.fence, guard: (write) => leases.withOwnership(lease, write) };
-
   let skew = options.skewMs ?? 0;
   const clock: Clock = { now: () => Date.now() + skew, isoNow: () => new Date(Date.now() + skew).toISOString() };
   const profileDigest = options.profileDigest ?? (() => world.profileDigest);
-  const profileCurrent = async (binding: FeedbackBinding) => binding.profileDigest === profileDigest();
-  const suspend = async (binding: FeedbackBinding, reason: FeedbackReasonCode) => {
-    await bindings.update(binding.bindingId, binding.revision, (b) => ({ ...b, state: "suspended", reason }));
-  };
-  const reader = (token: string) =>
-    new GitHubReadClient({ baseUrl: world.githubUrl, token: async () => token, scope: { repositoryId } });
-  const facts = async (prNumber: number): Promise<FeedbackPullRequestFacts> => {
-    const read = reader(SOURCE_TOKEN);
-    const [pr, repository] = await Promise.all([
-      read.pullRequest(repositoryId, prNumber),
-      read.repository(repositoryId),
-    ]);
-    return {
-      repositoryId: pr.base.repositoryId,
-      prNumber: pr.number,
-      prNodeId: pr.nodeId,
-      state: pr.state,
-      draft: pr.draft,
-      headRepositoryId: pr.head.repositoryId,
-      headBranch: pr.head.ref,
-      defaultBranch: repository.defaultBranch,
-      labelIds: pr.labels.map((label) => label.id),
-    };
-  };
   const events = async (): Promise<FeedbackEvent[]> => (await journal.events(repositoryId)).map((entry) => entry.event);
-  const eventsOf = async (batch: FeedbackBatch) => {
-    const byId = new Map((await events()).map((event) => [event.eventId, event]));
-    return batch.events.map((e) => byId.get(e.eventId)!);
-  };
+  // The production token service: the catalog and the trigger principal's grant, checked at every
+  // read. Only the value comes from here rather than the daemon's environment.
+  const readSecret = async (id: string) => ({ "gh-read": SOURCE_TOKEN, "gh-write": PUBLISH_TOKEN })[id] ?? "";
+  let catalogReads = 0;
+  const secrets = feedbackSecrets({
+    secrets: () => app.config.secrets,
+    host: (id) => app.config.hosts.find((h) => h.id === id),
+    principals: (id) => auth.credentials.currentForPrincipal(id),
+    read: readSecret,
+    enabled: () => true,
+  });
 
   // Intake: the poller `serve` starts, its source secret read for the trigger principal.
   const intake = createFeedbackIntake({
@@ -449,134 +421,67 @@ export async function openFeedbackDaemon(world: FeedbackWorldFacts, options: Fee
     payloads: observedPayloads,
     store: bindings,
     baseUrl: world.githubUrl,
-    // The production token service: the catalog and the trigger principal's grant, checked at
-    // every read. Only the value comes from here rather than the daemon's environment.
-    secrets: feedbackSecrets({
-      secrets: () => app.config.secrets,
-      host: (id) => app.config.hosts.find((h) => h.id === id),
-      principals: (id) => auth.credentials.currentForPrincipal(id),
-      read: async (id) => ({ "gh-read": SOURCE_TOKEN, "gh-write": PUBLISH_TOKEN })[id] ?? "",
-      enabled: () => true,
-    }),
+    secrets,
   })!;
 
-  const batcher = new FeedbackBatcher({
-    lanes,
-    // The batcher's cursor moves through the poller, under its tenure and journal fence: a daemon
-    // that does not poll the source moves nothing.
-    intake: {
-      pending: (id, consumer) => journal.pending(id, consumer),
-      advance: (id, consumer, seq) => intake.advanceCursor(id, consumer, seq),
-    },
-    bindings,
-    clock,
-    writer,
-    profileCurrent,
-    suspend,
-    revalidate: async (binding, key, pending) => {
-      const pr = await facts(key.prNumber);
-      const reason = feedbackPullRequestIneligibility(binding, pr);
-      if (reason) return { eligible: false, reason };
-      const reviews = await reader(SOURCE_TOKEN).reviews(repositoryId, key.prNumber);
-      const live = new Set(reviews.items.filter((r) => r.state !== "DISMISSED").map((r) => r.id));
-      const all = await events();
-      const current = new Map<string, FeedbackEvent>();
-      for (const id of pending) {
-        const event = all.find((e) => e.eventId === id);
-        if (!event || event.state !== "accepted") continue;
-        if (event.kind === "review" && !live.has(event.nativeId)) continue;
-        current.set(`${event.kind}:${event.nativeId}`, event);
-      }
-      const head = (await reader(SOURCE_TOKEN).pullRequest(repositoryId, key.prNumber)).head.sha;
-      return {
-        eligible: true,
-        headSha: head,
-        events: [...current.values()].map((e) => ({
-          eventId: e.eventId,
-          kind: e.kind,
-          nativeId: e.nativeId,
-          contentDigest: e.contentDigest,
-        })),
-      };
-    },
-  });
-
-  const admissionOptions = {
+  // The stages after intake, as `serve` composes them (`createFeedbackPipeline`).
+  const runs = triggerPublicationRuns(app.orchestrator);
+  const pipeline = createFeedbackPipeline({
+    storeDir,
     workspaceId: WORKSPACE_ID,
+    orchestrator: app.orchestrator,
+    admissions,
+    authorizer,
     credentials: auth.credentials,
     bindings,
-    authorizer,
-    admissions,
-  };
-  const admit = triggerAdmission(admissionOptions);
-  const dispatcher = new FeedbackDispatcher({
-    lanes,
+    intake,
+    journal,
+    payloads,
+    secrets,
+    catalog: () => app.config,
+    profileDigest: async () => profileDigest(),
+    authDir: join(configDir, "auth"),
+    workspaceRepo: () => world.repo,
+    leases,
+    holder,
+    logger: silentLogger,
+    enabled: () => true,
+    baseUrl: world.githubUrl,
+    pushRemote: async () => world.remoteUrl,
+    readSecret: async (id) => {
+      catalogReads++;
+      return (options.catalogValue ?? readSecret)(id);
+    },
     clock,
-    writer,
-    bindings,
-    profileCurrent,
-    suspend,
-    pullRequest: async (binding, key) => {
-      const pr = await facts(key.prNumber);
-      const reason = feedbackPullRequestIneligibility(binding, pr);
-      if (reason) return { eligible: false, reason };
-      const head = (await reader(SOURCE_TOKEN).pullRequest(repositoryId, key.prNumber)).head.sha;
-      return { eligible: true, headSha: head, headBranch: pr.headBranch };
-    },
-    principalCurrent: async (binding) => resolveTriggerPrincipal(auth.credentials, binding).ok,
-    workflowRevision: async (binding) => {
-      const definition = app.orchestrator.workflows.list().find((w) => w.id === binding.workflowId);
-      return definition ? workflowRevision(definition) : undefined;
-    },
-    lookup: triggerLookup(admissionOptions),
-    admit: async (binding, intent, boundary) => {
-      at("before-admission");
-      const answer = await admit(binding, intent, boundary);
-      at("after-admission");
-      return answer;
-    },
-  });
-  const recovery = new FeedbackRecoverySweep({
     lanes,
-    clock,
-    writer,
-    binding: async (key) => {
-      const binding = await bindings.get(BINDING_ID);
-      return binding?.repositoryId === key.repositoryId && binding.workspaceId === key.workspaceId
-        ? binding
-        : undefined;
+    outbox,
+    ...(options.fence !== undefined ? { fence: options.fence } : {}),
+    runs: {
+      runEnd: (intent) => runs.runEnd(intent),
+      evidence: async (runId, batch) => {
+        const evidence = await runs.evidence(runId, batch);
+        return options.inputBound && evidence ? inputBound(evidence) : evidence;
+      },
     },
-    ...triggerRecovery({
-      ...admissionOptions,
-      orchestrator: app.orchestrator,
+    comments: (port) => ({
+      ...port,
+      create: async (target, body) => {
+        const created = await port.create(target, body);
+        at("after-comment");
+        return created;
+      },
     }),
-  });
+    git: async (call) => {
+      if (call.args[0] === "push") at("before-push");
+      const result = await spawnGit(call);
+      if (call.args[0] === "push") at("after-push");
+      return result;
+    },
+  })!;
+  const leased = await pipeline.hold();
 
-  // The run's trusted nodes read the sealed batch and its protected payloads.
-  const source = {
-    triggerBinding: async (actor: { principalId: string; credentialId?: string | undefined }) => {
-      const binding = await bindings.get(BINDING_ID);
-      if (!binding?.principal || binding.principal.id !== actor.principalId) return undefined;
-      if (binding.principal.credentialId !== actor.credentialId) return undefined;
-      return resolveTriggerPrincipal(auth.credentials, binding).ok ? binding : undefined;
-    },
-    batch: async (bindingId: string, batchId: string) => {
-      const batch = await lanes.getBatch(batchId);
-      if (!batch || batch.bindingId !== bindingId) return undefined;
-      const items: AddressFeedbackItem[] = [];
-      for (const event of await eventsOf(batch)) {
-        const payload = await payloads.get(event);
-        if (!payload) return undefined;
-        items.push({ eventId: event.eventId, reviewerLogin: event.actor.login, payload });
-      }
-      return { batch, items };
-    },
-    currentProfileDigest: async () => profileDigest(),
-  };
-  bindAddressFeedback(app.orchestrator.executors, source);
-  bindAddressFeedbackCandidate(app.orchestrator.executors, source);
   // The candidate node, stopped where a crash would leave its commit made and pinned, not recorded.
-  const candidateNode = feedbackCandidateExecutor(source);
+  const candidateNode = feedbackCandidateExecutor(pipeline.nodeSource);
   app.orchestrator.executors.register({
     type: candidateNode.type,
     execute(ctx) {
@@ -604,60 +509,6 @@ export async function openFeedbackDaemon(world: FeedbackWorldFacts, options: Fee
     if (event.type === "run.created") at("after-run-created");
     return appended;
   };
-
-  // Publication, with the run's evidence as the daemon reads it.
-  const runs = triggerPublicationRuns(app.orchestrator);
-  const objectsDir = join(world.repo, ".git", "objects");
-  const commentPort = feedbackCommentPort(
-    reader(PUBLISH_TOKEN),
-    new GitHubCommentWriter({ baseUrl: world.githubUrl, token: async () => PUBLISH_TOKEN, scope: { repositoryId } }),
-  );
-  const publication = new FeedbackPublication({
-    outbox,
-    outboxId,
-    clock,
-    effectKey: Buffer.alloc(32, 7),
-    scratchRoot: join(world.root, "scratch"),
-    comments: {
-      ...commentPort,
-      create: async (target, body) => {
-        const created = await commentPort.create(target, body);
-        at("after-comment");
-        return created;
-      },
-    },
-    git: async (call) => {
-      if (call.args[0] === "push") at("before-push");
-      const result = await spawnGit(call);
-      if (call.args[0] === "push") at("after-push");
-      return result;
-    },
-    source: {
-      binding: (id) => bindings.get(id),
-      profileDigest: async () => profileDigest(),
-      evidence: async (runId, batch) => {
-        const evidence = await runs.evidence(runId, batch);
-        return options.inputBound && evidence ? inputBound(evidence) : evidence;
-      },
-      pullRequest: async (_repositoryId, prNumber) => facts(prNumber),
-      reviewers: async (batch) => {
-        const seen = new Map<number, string>();
-        for (const event of await eventsOf(batch)) seen.set(event.actor.id, event.actor.login);
-        return [...seen].map(([id, login]) => ({ id, login }));
-      },
-      secretValues: async () => [SOURCE_TOKEN, PUBLISH_TOKEN],
-      publisherToken: async () => undefined,
-      publisherAccountId: async () => (await reader(PUBLISH_TOKEN).authenticatedUser()).id,
-      pushTarget: async () => ({ remoteUrl: world.remoteUrl, objectsDir }),
-    },
-  });
-  const publishing = new FeedbackPublishingSweep({
-    lanes,
-    clock,
-    writer,
-    publication,
-    runEnd: (intent) => runs.runEnd(intent),
-  });
 
   /**
    * Wait until this daemon has nothing in flight: no admission still attaching a run's execution
@@ -688,6 +539,8 @@ export async function openFeedbackDaemon(world: FeedbackWorldFacts, options: Fee
       (stored) => stored.batch,
     );
   const key = (prNumber = world.prNumber): FeedbackLaneKey => ({ workspaceId: WORKSPACE_ID, repositoryId, prNumber });
+  const ran = (c: FeedbackPipelineCycle) =>
+    c.status === "ran" ? c : { sealed: [], dispatched: [], recovered: [], published: [] };
 
   return {
     app,
@@ -698,37 +551,58 @@ export async function openFeedbackDaemon(world: FeedbackWorldFacts, options: Fee
     outbox,
     outboxId,
     leased,
-    writer,
     failedExecutions,
     intake,
-    batcher,
-    dispatcher,
-    recovery,
-    publishing,
+    pipeline,
+    get writer() {
+      return pipeline.stages().writer;
+    },
+    get batcher() {
+      return pipeline.stages().batcher;
+    },
+    get dispatcher() {
+      return pipeline.stages().dispatcher;
+    },
+    get recovery() {
+      return pipeline.stages().recovery;
+    },
+    get publishing() {
+      return pipeline.stages().publishing;
+    },
     binding,
     batches,
     key,
     events,
+    /** How many catalog values the secret-value gate has read. */
+    catalogReads: () => catalogReads,
     /** Move the batcher's clock on, as time passing would. */
     advance: (ms: number) => {
       skew += ms;
     },
     settleRuns,
     /**
-     * One daemon cycle, every stage once in order: intake, sealing (after the debounce), dispatch,
-     * the run, the recovery sweep (run ended: publishing), and publication.
+     * One daemon cycle: intake, then the production pipeline's cycles (`FeedbackPipeline.cycle`)
+     * around the debounce and the run. The first moves the new observations into lanes; past the
+     * debounce the second seals and dispatches; once the run settled the third recovers its lane
+     * to publishing and publishes it.
      */
     async cycle() {
       const tick = await intake.tick();
-      if ((await binding()).state === "enabled") await batcher.intake(await binding());
+      const first = ran(await pipeline.cycle());
       // Past the debounce, and past the poller's next scan of the source.
       skew += 120_000;
-      const sealed = (await binding()).state === "enabled" ? await batcher.pass(await binding()) : [];
-      const dispatched = (await binding()).state === "enabled" ? await dispatcher.pass(await binding()) : [];
+      const second = ran(await pipeline.cycle());
       await settleRuns();
-      const recovered = await recovery.sweep();
-      const published = await publishing.sweep();
-      return { tick, sealed, dispatched, recovered, published };
+      const third = ran(await pipeline.cycle());
+      // What each stage did at the point of the cycle a single pass would have reached it.
+      return {
+        tick,
+        intake: first,
+        sealed: second.sealed,
+        dispatched: second.dispatched,
+        recovered: third.recovered,
+        published: third.published,
+      };
     },
     /** The runs of the `address-feedback` workflow in the store. */
     async runs() {
@@ -737,9 +611,9 @@ export async function openFeedbackDaemon(world: FeedbackWorldFacts, options: Fee
     async close() {
       await intake.close();
       await settleRuns();
+      await pipeline.close();
       await admissions.close();
       runtime.close();
-      await leases.release(lease).catch(() => {});
     },
   };
 }
