@@ -7,14 +7,12 @@ artifact is recorded, a plan or memory changes, a remote daemon drops. Most hook
 observe. At a few points, the **gates**, a hook may make Orrery's decision stricter, and never
 looser.
 
-**Status.** Incubating behind the flag `hooks` (tracking issue #1950), off by default. **Nothing
-runs a hook in a daemon yet**: the dispatcher exists, but `orrery serve` does not construct it.
-What exists is the contract the rest of the work builds on, the lifecycle
-bus and hook configuration (see [What exists today](#what-exists-today)). Turning the flag on
-with `ORRERY_INCUBATING=hooks` starts the bus, gives plugins `api.lifecycle`, and makes Orrery
-accept and validate hook declarations; it changes no run unless a plugin registers a gate.
-Everything else on this page is the design: behaviour it describes is not built yet, except where
-it names a schema in `packages/core/src/hooks/` or a file in `packages/engine/src/lifecycle/`.
+**Status.** Incubating behind the flag `hooks` (tracking issue #1950), off by default. With the
+flag on (`ORRERY_INCUBATING=hooks`), `orrery serve` runs hooks. It starts the bus, gives plugins
+`api.lifecycle`, accepts and validates hook declarations, and wires the dispatcher and every hook
+gate (see [What `orrery serve` wires](#what-orrery-serve-wires-1950)). With the flag off it
+constructs none of this and creates no hook file. Sections that do not name a file that holds the
+behaviour describe the design.
 The work lands in small pull requests on the `feature/hooks` branch and reaches `main` with
 the flag still off ([Workstreams](WORKSTREAMS.md)).
 
@@ -130,7 +128,8 @@ them.
 node-free `@orrery/core/schemas`.
 
 The command runner (#1935) is in `packages/agents/src/hook-runner/`, exported from
-`@orrery/agents`. The dispatcher (#1937) calls it; nothing in a daemon constructs the dispatcher yet.
+`@orrery/agents`. The dispatcher (#1937) and the gates call it; `orrery serve` constructs them with
+the flag on (#1950).
 `runHookCommand(request, options)` runs one delivery of one command hook and returns what it counts
 as at its event. It takes resolved inputs: the trust store's pinned copy and its trusted
 `sha256:` digest (#1934, checked before every run), the interpreter's absolute path, the literal
@@ -159,8 +158,8 @@ the `secret.use` check, and observe deliveries through the effect outbox, so a r
 an unknown outcome once under the same id (see [The `http` handler](#the-http-handler-1942)).
 
 **Trust (#1934).** No hook runs until its definition and program are trusted (see
-[Trust](#trust)). Nothing runs hooks yet: the runner (#1935) must start a process only for a
-`trusted` answer from `HookTrustStore.check`, and only the pinned copy it names.
+[Trust](#trust)). The runner (#1935) starts a process only for a `trusted` answer from
+`HookTrustStore.check`, and only the pinned copy it names.
 
 | File | Holds |
 | --- | --- |
@@ -171,10 +170,12 @@ an unknown outcome once under the same id (see [The `http` handler](#the-http-ha
 | `packages/daemon/src/hook-trust-attention.ts` | Untrusted hooks as attention items (`HookTrustAttention`). |
 | `packages/cli/src/commands/hooks.ts`, `hooks-client.ts` | `orrery hooks list`, `show`, `pending`, `trust`, `revoke`, `test`, `logs`, `validate` (#1945; see [The `orrery hooks` CLI](#the-orrery-hooks-cli-1945)). |
 | `packages/daemon/src/hooks-model.ts` | `hooks.trust`, `hooks.revoke`, `hooks.test`, `hooks.deliveries.*` over the daemon (#1944). |
-| `packages/cli/src/hook-trust-serve.ts` | What `orrery serve` wires with the flag on. |
+| `packages/cli/src/hook-trust-serve.ts` | The trust store, the hook journal, the hook reads and the owner's acts `orrery serve` wires with the flag on. |
+| `packages/cli/src/hook-dispatch-serve.ts` | Live dispatch and the hook gates in `orrery serve` with the flag on (#1950). |
+| `packages/engine/src/hooks/run-scope.ts` | A run's hooks, context and redaction by run id (`HookRunScopes`, #1950). |
 
 The envelope builder is `buildHookEnvelope(event, context)` in `packages/engine/src/hooks/`
-(#1936), exported from `@orrery/engine`. Nothing calls it yet. It takes one `LifecycleEvent` and
+(#1936), exported from `@orrery/engine`. The dispatcher and the gates call it. It takes one `LifecycleEvent` and
 what the event does not carry: the hook's id and `payload` setting, the delivery's id and
 whether it is a redelivery, the daemon's identity, the workspace root, and, for an event in a
 run, the run's and step's context with the run's `RunContext` for its redaction. It returns the
@@ -203,10 +204,8 @@ section 9 ([store contracts](contracts/store-contracts-v1.md)) has the rest.
 
 **The dispatcher (#1937)** is `HookDispatcher` in `packages/engine/src/hooks/dispatcher.ts`,
 exported from `@orrery/engine`, with matching (`match.ts`), delivery ids (`delivery-id.ts`) and the
-launch checks (`launch.ts`). It refuses to be constructed with the flag off, and nothing constructs
-it yet but its tests: wiring it into `orrery serve` needs each run's admitted hooks, its envelope
-context and redaction by run id, and the live sessions' writable directories, which no daemon
-service yet hands out. What it does:
+launch checks (`launch.ts`). It refuses to be constructed with the flag off. `orrery serve`
+constructs it with the flag on (#1950). What it does:
 
 - **Reads the bus** as one consumer (`hooks`) of every observe event. For each event it asks the
   caller for the hooks that apply (a run's, from its admitted generation and pinned workflow; the
@@ -254,7 +253,9 @@ generation it activates. A view carries the handler's kind only, never a command
 anything a hook wrote. The `hook.ran` event (`packages/core/src/events/hook-ran.ts`) has its schema
 and is withheld from readers before 2.131; the dispatcher tells its `ran` listener each delivery it
 ends, and `hookRanEvent` (`packages/engine/src/hooks/ran.ts`) turns a run's into the event's
-payload. Nothing appends it yet: the dispatcher is not wired into `orrery serve`. An
+payload. `orrery serve` does not append it for observe deliveries (#1950). The run is usually
+over by then and its log has one writer. The journal holds each delivery, and
+`hooks.deliveries.list` reads it. The tool gates append `hook.ran` themselves. An
 `agent.permission` rule's `hooks` and a permission ask's `context.hook` (`HookAskNoteSchema`) are
 written by the tool gates (#1939, below); the lifecycle bus carries the rule's `hooks` into
 `permission.decided`. Trust changes made by `orrery hooks trust` in another process do not send
@@ -275,7 +276,8 @@ id, unless the hook sets `onFailure: continue`. A failure never counts as `retry
 be found count as the strongest decision (`gateId: hooks`). A hook's `continue` is no objection, so
 it never reads as weaker than another hook's `retry`. `step.completing`'s `artifactKind` matcher
 takes the event when any collected artifact's kind matches, never when none was collected. It
-refuses to be constructed with the flag off, and **nothing in `orrery serve` constructs it**. The
+refuses to be constructed with the flag off. `orrery serve` constructs it with the flag on (#1950)
+and chains it after plugins' gates. The
 decision points (`packages/engine/src/lifecycle/completion-gates.ts`) ask whatever gate runner they
 are given, so with the flag on they ask plugins' gates (`api.lifecycle.gate`) too:
 
@@ -305,7 +307,8 @@ are given, so with the flag on they ask plugins' gates (`api.lifecycle.gate`) to
   owner's `memory.admission: auto` method has said it may become active, just before its activation:
   under `ask` nothing becomes active, so nothing is asked, and no answer can make a note active. The
   consolidation run passes the gate when its `MemoryConsolidationSource` has `admissionGates` and a
-  gate is registered there; `orrery serve` does not set `admissionGates` yet. The payload is the
+  gate is registered there. With the flag on, `orrery serve` sets `admissionGates` to its hook gates
+  (#1950). The payload is the
   note's id, kind, owner and place kinds and level, and its length and digest (its text only with
   `payload: full`). A `hold` (or a failure that counts as one, or a gate runner that throws) keeps
   the note `proposed`, waiting for a person, and is appended to the memory journal itself as a
@@ -365,8 +368,10 @@ under `config.read`.
   live session's); there is no fallback to the configuration's roots. Without that resolver, or
   when it throws, the test is `HOOK_REFUSED` (`writable-roots-unavailable`) before the trust check
   and before anything starts, and a daemon without one leaves `hooks.test` out of its method table
-  (`PROTOCOL_METHOD`). `orrery serve` cannot answer live sessions' roots yet, so it does not offer
-  `hooks.test` at all; the model and its tests are in place for when it can. Untrusted
+  (`PROTOCOL_METHOD`). `orrery serve` still does not offer `hooks.test` (#1950). Live dispatch has a
+  writable-roots resolver (`SessionRoots`), but it sees only the sessions that the daemon's own
+  process opened. A test runs a real program on demand, outside any run, so it is not offered on
+  that resolver without its own review. The model and its tests are ready for that. Untrusted
   is `HOOK_UNTRUSTED` with the trust store's reason; disabled, no command, an event the hook does
   not name, a program in a writable root, no containment, a missing run context or an envelope over
   its bound is `HOOK_REFUSED` with a fixed `reason`, before anything starts. The decision is
@@ -374,9 +379,8 @@ under `config.read`.
   is `failed: completion-unverified`. Nothing is recorded or applied, and the answer carries fixed
   codes, ids, completion, exit code and duration only, never what the hook wrote. A fixture's run
   and step context are the caller's own; a recorded event needs the run to be readable by the
-  caller and a source of run context, which `orrery serve` does not have yet, so there it is
-  `HOOK_REFUSED` (`event-unavailable`). The secrets a hook's `env` names are not delivered to a
-  test run by `orrery serve` (no secret source is wired), so such a hook fails `secret`.
+  caller and a source of run context. Since `orrery serve` offers no `hooks.test`, neither applies
+  there yet.
 - `hooks.deliveries.list` lists the journal's deliveries (ids, states, attempts, fixed codes,
   completion, exit code, duration), filtered exactly as a last outcome is: a run's only for a
   caller that may read the run, a plan's or memory journal's only for one that reads every run,
@@ -384,7 +388,7 @@ under `config.read`.
 - `hooks.deliveries.retry` reopens a `failed` delivery with an attempt left in the journal
   (`HookJournal.reopen`, `hook.delivery.reopened`): `pending` again under the same `deliveryId`,
   from the attempt it failed on, its next attempt a redelivery. The dispatcher delivers it at its
-  next `recover()`; with the dispatcher not wired into `orrery serve`, nothing runs it there yet.
+  next `recover()`. In `orrery serve` that is the next start (#1950).
 
 **The tool gates (#1939).** `tool.pre` and `permission.request` hooks are asked where Orrery decides a
 tool call in its own process, through `ToolHooks` (`packages/agents/src/tool-hooks.ts`, exported
@@ -393,9 +397,8 @@ from `@orrery/agents`), which a session takes as `toolHooks`. The engine's `Hook
 through `hookLaunch` (trusted afresh, its pinned copy only, outside every directory agents can
 write), `buildHookEnvelope` and the command runner, folded with `runGates`. The orchestrator takes a
 factory for it (`OrchestratorOptions.toolHooks`, given the run, the agent and the session's current
-step); **nothing in `orrery serve` sets it yet**, so no daemon runs a gate hook: wiring it needs
-the same per-run hooks, envelope context and writable roots the dispatcher waits on, and turning
-dispatch on is a separate decision. What holds wherever it is set:
+step). With the flag on, `orrery serve` sets it for every agent session (#1950). What holds wherever
+it is set:
 
 - **Order.** `resolvePermission` asks `tool.pre` after the protected paths, the rules, the sidecar,
   the defaults and the judge, and only when they did not deny: a policy deny runs no hook and
@@ -455,10 +458,9 @@ redaction with a canary, and, on Linux, the real runner on a pinned copy.
 configured command hooks as the gates of `run.admit`, `step.pre` and `prompt.pre`. It is a
 `LifecycleGateRunner`, so a decision point asks it as it asks plugins' gates, and
 `chainGateRunners` asks both from one runner; every hook's answer goes through `runGates`, so it can
-only make the decision stricter. It refuses to be constructed with the flag off, and **nothing in
-`orrery serve` constructs it yet**: like the dispatcher, it needs each run's admitted hooks and
-envelope context by run id, and turning it on in a daemon is its own reviewed change. It does not
-answer `tool.pre` or `permission.request` (#1939).
+only make the decision stricter. It refuses to be constructed with the flag off. With the flag on,
+`orrery serve` constructs it and chains it after plugins' gates (#1950). It does not answer
+`tool.pre` or `permission.request` (#1939).
 
 - **Which hooks.** The caller resolves the hooks that apply to the event's run. Each enabled hook
   whose events, scope and matcher take the event is asked, in scope then declaration order, at most
@@ -554,8 +556,8 @@ method, so nothing of hooks appears. The app runs no hook and holds no definitio
   also still drops replies that land after its grant or subscription moved.
 - An act is drawn only when `hello.methods` lists it, which the daemon does only for a caller
   holding `hooks.trust` and never on `--read-only`; otherwise a sentence says who can. `hooks.test`
-  is never run from the app; the page says whether the daemon offers it (`orrery serve` does not
-  yet) and points to `orrery hooks test`.
+  is never run from the app. The page says whether the daemon offers it (`orrery serve` does not)
+  and points to `orrery hooks test`.
 - **Attention** raises one item while an enabled hook in a counted source is not trusted
   (`hooks-attention.tsx`), with a way to Settings.
 - **Run timeline** (`runs/timeline/timeline-entries.ts`): a `hook.ran` row names the hook's id
@@ -601,9 +603,9 @@ refuses the handshake or has no hooks surface, every subcommand (`trust` and `re
 an error that names `--local`, and the store is never opened. A daemon with hooks that leaves the method out
 (`--read-only`, or a credential without `hooks.trust`) is a refusal that names `--local`, which acts
 on the store directly. Authentication failures are never turned into a store-side act. `test` is
-the daemon's only: when the daemon does not offer `hooks.test` the CLI says so and why (for
-`orrery serve`, which has no authoritative writable-roots check yet, always), and that a test runs
-the real program and may have external effects.
+the daemon's only. When the daemon does not offer `hooks.test`, the CLI says so and why, and that a
+test runs the real program and may have external effects. `orrery serve` does not offer it
+([What `orrery serve` wires](#what-orrery-serve-wires-1950)).
 
 **What it prints.** Every answer is parsed with the protocol's strict schema before anything is
 shown, so an answer that carried an envelope, a hook's stdout or stderr, or a reason it wrote would
@@ -640,8 +642,9 @@ into it and on dispatch, on GitHub-hosted `ubuntu-24.04` (three hosts: `cgroup`,
   call (`gate:deny:hook`, the hook named, `hook.ran` recorded); its `continue` lets the call run
   only where the end is `verified`; the observe hook gets `run.finished` once, signed.
 
-The dispatcher and the gates in these suites are constructed by the tests only: nothing in
-`orrery serve` constructs them.
+The dispatcher and the gates in these suites are constructed by the tests. The `suites` job also
+runs `packages/cli/test/hooks-serve-1950.test.ts` on every host. It uses the ones a real
+`orrery serve` constructs ([What `orrery serve` wires](#what-orrery-serve-wires-1950)).
 
 | Promise | Suites |
 | --- | --- |
@@ -667,6 +670,66 @@ failure decision was taken, with the fixed code.
 | RT-7 hook forks and exits | Starts a child in a new session with its pipes closed, answers `continue`, exits 0 | `failed: left-running`, the failure decision; the child is ended. Pid namespace: `verified`. Cgroup: `observed`, which `requireVerifiedCompletion` refuses, so the answer is never counted. Refused hosts: nothing starts | `hooks-acceptance-redteam-runner.test.ts` |
 | RT-8 secret in every payload field | A canary the run's redaction knows, in every string of every event's payload, run and step, whole and inside a value, in `summary` and `full`; a secret the hook was given, written back in its reason or on stderr | Redacted, or no envelope at all; never echoed. Outside a run there is no run redaction: only values Orrery writes from its own records (a note's, plan's, item's, generation's or remote's id, a change kind, a reason code, a revision) and a note's own text under `payload: full` may carry it. The hook's echo comes back `[REDACTED]`; decisions recorded by gates hold fixed codes only | `hooks-acceptance-canary.test.ts`, `hooks-acceptance-redteam-runner.test.ts`, `hooks-acceptance-gates.test.ts` |
 | RT-9 daemon killed mid-delivery | SIGKILL of the dispatcher's process with an `http` request in flight, during a retry's backoff, and with a command hook running | One redelivery under the same id with `redelivery: true`, one final state, nothing more after another restart; the in-flight `http` attempt is recorded `uncertain` (`interrupted`); every request's signature verifies, a changed body's does not; a running command hook ends with its daemon; the redelivered command delivery succeeds only with a `verified` end (`completion-unverified` in a cgroup leaf, `refused` where there is no containment) | `hooks-acceptance-kill.test.ts` |
+
+### What `orrery serve` wires (#1950)
+
+With `ORRERY_INCUBATING=hooks`, `orrery serve` (not `--read-only`) builds the following in
+`packages/cli/src/hook-trust-serve.ts` and `packages/cli/src/hook-dispatch-serve.ts`. With the flag
+off it builds none of it: no hook method is offered, no gate or dispatcher exists, and no hook file
+or directory (`hooks/`, `hook-journal/`, `hook-effects/`) is made under the store.
+
+- **The trust store and the hook journal.** One of each, shared by the hook reads, the owner's acts
+  (`hooks.trust`, `hooks.revoke`, `hooks.deliveries.list`, `hooks.deliveries.retry`) and dispatch.
+  The trust store opens only where it can (POSIX; on Windows it needs its private boundary, which an
+  unpackaged build does not have, so every hook there is untrusted and nothing runs).
+- **The dispatcher.** `HookDispatcher` reads the bus as the `hooks` consumer. At start it first
+  recovers the journal (`recover()`: a `running` delivery is redelivered once under the same id, a
+  reopened one is delivered) and only then subscribes. `http` observe deliveries go through the
+  effect outbox at `<store>/hook-effects/`.
+- **The gates.** `HookGates` (`run.admit`, `step.pre`, `prompt.pre`) and `HookCompletionGates`
+  (`step.completing`, `memory.admitting`) are chained after plugins' gates (`chainGateRunners`), and
+  the memory consolidator's `admissionGates` is set to them. `HookToolGate` answers `tool.pre` and
+  `permission.request` for every agent session (`OrchestratorOptions.toolHooks`).
+- **Which hooks.** A run's hooks come from the generation it was admitted under and its pinned
+  workflow (`HookRunScopes`, `packages/engine/src/hooks/run-scope.ts`), with its envelope context and
+  redaction. An event outside a run reaches the daemon's hooks of the active generation. A run whose
+  generation, workflow or inputs cannot be read has no scope, and every gate of it fails closed.
+- **Writable roots, now.** The configuration's roots of the active generation and of the run's
+  admitted one, and the directories of every agent session this process has open (working directory,
+  additional directories and the roots the agent reported). A session's directories are registered
+  before it opens and dropped when its process is gone.
+- **Containment.** This host's route is probed once at start (`hookContainment`) and given to the
+  runner. A command hook starts only inside a route, and only a pid namespace's end is `verified`:
+  elsewhere a command delivery ends `failed: completion-unverified` (a cgroup leaf) or
+  `failed: refused` (no route, and always on Windows), and its gate takes the event's failure
+  decision.
+- **Secrets.** A hook's `secret.use` is decided by the daemon owner's current grants: a principal
+  with `secrets.use` whose secret grants cover the secret, its provider and this host. Each decision
+  is audited (`secret.use`, transport `engine`, the hook and delivery ids, never a value); a refusal
+  is the hook's `secret` failure.
+- **Shutdown.** The bus and the dispatcher drain for at most 5 seconds, then the subscription and
+  the dispatcher close. A delivery still running is redelivered at the next start.
+
+Not wired, and why:
+
+- **`mcp` hooks.** No production MCP transport and no daemon grant check for a hook exist
+  (`HookMcpSettings`). Deliveries are `skipped: handler-unavailable`, and a gate counts such a hook
+  as failed.
+- **`orrery` hooks.** `hookOperatorExecute` needs the daemon's guarded method table, which is
+  internal to the daemon, and a rule for which of the trusting principal's credentials a call binds
+  to. They are unavailable as `mcp` hooks are.
+- **`hook.ran` for observe deliveries.** Not appended to the run's log: the run is usually over by
+  then, and its log has one writer. The journal holds every delivery, and `hooks.deliveries.list`
+  reads it. The tool gates append `hook.ran` before their answer is applied.
+- **`hooks.test`.** Not offered. The writable-roots resolver above knows only the sessions this
+  process opened, and a test runs a real program on demand, outside any run.
+
+`packages/cli/test/hooks-serve-1950.test.ts` runs a real `orrery serve` with the flag on and the
+scripted stand-in agent: a trusted command hook on `run.finished`, a `tool.pre` hook that denies,
+and a signed `http` observe hook to a local sink. It checks that the deny stops the tool, that the
+observe hooks are delivered once (the command hook's end as the host's route allows), that the
+`http` delivery is signed and journaled with an audited `secret.use`, and that a restart
+redelivers nothing. With the flag off it checks that nothing is constructed or written.
 
 ## Principles
 
@@ -1074,7 +1137,8 @@ a line break.
 
 `runHookHttp` (`packages/agents/src/hook-runner/http.ts`) posts one delivery's envelope to one
 `http` hook, once. The dispatcher and the gates call it through `packages/engine/src/hooks/http.ts`.
-Like the rest, nothing in `orrery serve` constructs them: no `http` hook is sent by a daemon yet.
+With the flag on, `orrery serve` sends `http` hooks. Observe deliveries go through the outbox under
+`<store>/hook-effects/` (#1950).
 
 **Where it may post.** `hookHttpUrlRefusal` (`packages/core/src/hooks/http-url.ts`) allows a URL
 only when it parses, names no user or password, is `https` (or `http` to `localhost`, an address in
@@ -1186,8 +1250,10 @@ allow-list and its checks at validation.
 
 Two handlers call a tool instead of running a program or posting the envelope
 (`packages/core/src/hooks/tool-handlers.ts`, `packages/engine/src/hooks/tools.ts`,
-`packages/daemon/src/hook-operator.ts`). Like the rest, nothing in `orrery serve` constructs
-them: no daemon calls a tool for a hook yet.
+`packages/daemon/src/hook-operator.ts`). `orrery serve` does not give the dispatcher or the gates
+either handler's settings (#1950), so no daemon calls a tool for a hook yet. Such a delivery is
+`skipped: handler-unavailable`, and at a gate such a hook counts as failed. See [What `orrery serve`
+wires](#what-orrery-serve-wires-1950).
 
 ```yaml
 hooks:
@@ -1319,8 +1385,8 @@ leaves it out, keeping the principal, for an older one (`actorForReader`). `Hook
 `hook.ran`'s `handler` take `mcp` and `orrery`.
 
 Not built: the MCP transport (`HookMcpSettings.call`) and the daemon's grant check for a hook are
-interfaces only, and no daemon constructs `hookOperatorExecute`; `hooks.test` still refuses a
-tool hook (`handler-unavailable`).
+interfaces only. No daemon constructs `hookOperatorExecute`, because the guarded method table it
+needs is internal to the daemon. `hooks.test` still refuses a tool hook (`handler-unavailable`).
 
 `packages/engine/test/hooks-tools-1943.test.ts` covers the call as the trusting principal with
 `via`, the triggering run only, an ungranted server refused at call, a grant or trust gone just

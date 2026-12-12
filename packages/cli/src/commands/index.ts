@@ -46,6 +46,7 @@ import { startFeedbackTriggers } from "../feedback-pipeline.js";
 import { feedbackReads } from "../feedback-reads.js";
 import { workspaceProfileCheck } from "../feedback-profile.js";
 import { daemonHookTrust } from "../hook-trust-serve.js";
+import { serveHookDispatch } from "../hook-dispatch-serve.js";
 import { publishDaemonLifecycle } from "../hook-daemon-records.js";
 import {
   localSubmissionAuthority,
@@ -97,6 +98,7 @@ import {
   loopbackCapabilityUse,
   loopbackSecretUse,
   LOCAL_PRINCIPAL,
+  LOCAL_OWNER,
   validateDeployment,
   WorkflowInputsModel,
   orchestratorDefinitionResolver,
@@ -1449,6 +1451,32 @@ async function serveDaemon(ctx: CommandContext, installedPluginRelease?: Install
       (info) => app.logger.warn("plain-language rules are not judged in this session", info),
     );
   const identity = createDaemonIdentity(workspaceId);
+  // Hooks (#1950, incubating flag `hooks`): live dispatch and the hook gates, over the trust store
+  // and journal above, only with the flag on and only where this daemon drives runs (never
+  // --read-only). Constructed after the judge's wrapper, so every session it opens is registered for
+  // the writable-roots check; the dispatcher takes live events once `start` has recovered the journal.
+  const hookDispatch =
+    hookTrust && !readOnly
+      ? serveHookDispatch({
+          app,
+          storeDir,
+          trust: hookTrust.store,
+          journal: hookTrust.journal,
+          daemon: {
+            instanceId: identity.instanceId,
+            workspaceId,
+            orreryVersion: ORRERY_VERSION,
+            protocol: formatProtocolVersion(PROTOCOL_VERSION),
+          },
+          owner: authDir
+            ? {
+                id: LOCAL_OWNER,
+                principals: (id) => authDir.credentials.currentForPrincipal(id),
+                audit: authDir.audit,
+              }
+            : { id: LOCAL_PRINCIPAL.id, principals: () => [LOCAL_PRINCIPAL] },
+        })
+      : undefined;
   // Advisory daemon-machine resources (#490): sampled only when a credential holding
   // `host.telemetry.read` asks, never on a timer. Token daemons only; the read refuses others.
   const hostResources = authDir
@@ -1832,6 +1860,8 @@ async function serveDaemon(ctx: CommandContext, installedPluginRelease?: Install
           // The live configuration, and for a running consolidation the one it was admitted under too.
           place: (admitted) => consolidationPlace(workspaceId, app.generations.effectiveConfig().memory, admitted),
           settings: (admitted) => consolidationSettings(app.generations.effectiveConfig().memory, admitted),
+          // `memory.admitting` (#1941): the hook gates, only where live hook dispatch is wired.
+          ...(hookDispatch ? { admissionGates: () => hookDispatch.admissionGates } : {}),
           // A run nobody started by hand, admitted under the active configuration like `runs.start`.
           launch: async ({ workflowId, vars, overrides }) => {
             const release = app.orchestrator.runtimeActivity?.enter("dispatch", true);
@@ -1898,6 +1928,9 @@ async function serveDaemon(ctx: CommandContext, installedPluginRelease?: Install
       : undefined;
   // Hooks (#1937, incubating flag `hooks`): the daemon's own records on the lifecycle bus, which
   // exists only with the flag on.
+  // Live dispatch subscribes before `daemon.started` is published, and delivers nothing live until
+  // the journal's recovery is done.
+  void hookDispatch?.start();
   const daemonRecords = publishDaemonLifecycle(app);
   ctx.out(
     `orrery daemon ${ORRERY_VERSION} listening on ${daemon.url} (protocol ${formatProtocolVersion(PROTOCOL_VERSION)})`,
@@ -1978,6 +2011,8 @@ async function serveDaemon(ctx: CommandContext, installedPluginRelease?: Install
     process.once("SIGTERM", stop);
   });
   daemonRecords?.stopping();
+  // Let running deliveries finish (bounded), then stop: what is pending stays in the journal.
+  await hookDispatch?.close();
   clearDashboardStatus?.();
   if (continuationTimer) clearInterval(continuationTimer);
   await feedbackTriggers?.close();
