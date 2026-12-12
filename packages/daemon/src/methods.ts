@@ -105,7 +105,7 @@ import {
 import type { RequestSubmissionModel } from "./request-submission.js";
 import type { LiveAnswerAuthority, ExecutionResumeAuthority } from "@orrery/engine";
 import type { Maintenance } from "./maintenance.js";
-import { featureEnabled, OrreryError, type MutationActor } from "@orrery/core";
+import { featureEnabled, isHookVia, OrreryError, type MutationActor } from "@orrery/core";
 import { coordinatorToRecord, takesCoordinatorField } from "./coordinator/admit-field.js";
 import {
   REMOTES_ENROLL_METHOD,
@@ -1508,7 +1508,8 @@ export function methodsFor(ctx: MethodContext): MethodTable {
         const principals = ctx.principalPeers;
         const caller = (call: MethodContext): PrincipalPeersCaller => ({
           principalId: call.mutationActor?.principalId,
-          via: call.mutationActor?.via,
+          // A hook's `via` (2.135) is never a coordinator thread's: it names no participant.
+          via: isHookVia(call.mutationActor?.via) ? undefined : call.mutationActor?.via,
           thread: call.coordinatorThread,
         });
         table[PEERS_JOIN_METHOD] = {
