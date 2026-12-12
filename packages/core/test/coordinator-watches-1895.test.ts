@@ -376,3 +376,44 @@ describe("watches in the journal (#1895)", () => {
     ).toBe("ended");
   });
 });
+
+describe("withheld fires (#1895, review of #2181)", () => {
+  const withheld = (fireId: string, reason: "authority" | "unreadable", turnId?: string): TimedInput => ({
+    type: "watch.withheld",
+    origin: daemon,
+    payload: { watchId: "wch_1", fireId, reason, ...(turnId ? { turnId } : {}) },
+  });
+
+  it("keeps a fire no turn answered out of every later turn", () => {
+    const thread = fold(...watching, fired("wch_1", "fire_1", 5), withheld("fire_1", "unreadable"));
+    expect(thread.watches.wch_1!.fires[0]).toMatchObject({ id: "fire_1", withheld: "unreadable" });
+    expect(coordinatorPendingFires(thread)).toEqual([]);
+    expect(
+      refusal([
+        ...watching,
+        fired("wch_1", "fire_1", 5),
+        withheld("fire_1", "unreadable"),
+        started("turn_2", "watch", ["fire_1"]),
+      ]),
+    ).toMatch(/withheld/);
+  });
+
+  it("lets the running watch turn withhold a fire it answers, before it sends it, and nothing else", () => {
+    const base = [...watching, fired("wch_1", "fire_1", 5), started("turn_2", "watch", ["fire_1"])];
+    expect(fold(...base, withheld("fire_1", "authority", "turn_2")).watches.wch_1!.fires[0]).toMatchObject({
+      turnId: "turn_2",
+      withheld: "authority",
+    });
+    // Not as unanswered once a turn answers it, not by another turn, not once that turn ended, not twice.
+    expect(refusal([...base, withheld("fire_1", "authority")])).toMatch(/not unanswered/);
+    expect(refusal([...base, withheld("fire_1", "authority", "turn_9")])).toMatch(/not turn turn_9's/);
+    expect(refusal([...base, finished("turn_2"), withheld("fire_1", "authority", "turn_2")])).toMatch(/not running/);
+    expect(
+      refusal([...base, withheld("fire_1", "authority", "turn_2"), withheld("fire_1", "authority", "turn_2")]),
+    ).toMatch(/already withheld/);
+    // Only the daemon writes it.
+    expect(
+      refusal([...watching, fired("wch_1", "fire_1", 5), { ...withheld("fire_1", "authority"), origin: casey }]),
+    ).toBeTruthy();
+  });
+});

@@ -13,7 +13,7 @@ import { join } from "node:path";
 import { randomUUID } from "node:crypto";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { AgentRegistry, LocalHost } from "@orrery/agents";
-import { AgentSpecSchema, FakeClock, type OrreryEventInput } from "@orrery/core";
+import { AgentSpecSchema, FakeClock, type CoordinatorThreadState, type OrreryEventInput } from "@orrery/core";
 import { SessionSlots } from "@orrery/engine";
 import { CoordinatorActionsListResultSchema, CoordinatorThreadResultSchema, OPERATOR_TOOLS } from "@orrery/protocol";
 import { InMemoryCoordinatorJournal } from "@orrery/store";
@@ -38,11 +38,40 @@ afterEach(async () => {
 
 const AGENT = AgentSpecSchema.parse({ id: "coord", command: "scripted-coordinator" });
 
+/** A journal whose reads can be held (#1895): every `state` read while held waits for the release. */
+class HeldJournal extends InMemoryCoordinatorJournal {
+  private gate: Promise<void> | undefined;
+  private reach: (() => void) | undefined;
+
+  /** Hold every later read; `reached` once one waits. */
+  hold(): { reached: Promise<void>; release: () => void } {
+    let release!: () => void;
+    this.gate = new Promise((resolve) => (release = resolve));
+    const reached = new Promise<void>((resolve) => (this.reach = resolve));
+    return {
+      reached,
+      release: () => {
+        this.gate = undefined;
+        release();
+      },
+    };
+  }
+
+  override async state(threadId: string): Promise<CoordinatorThreadState> {
+    const gate = this.gate;
+    if (gate) {
+      this.reach?.();
+      await gate;
+    }
+    return super.state(threadId);
+  }
+}
+
 interface Shared {
   f: Fixture;
   credentials: CredentialStore;
   owner: Awaited<ReturnType<CredentialStore["issue"]>>;
-  journal: InMemoryCoordinatorJournal;
+  journal: HeldJournal;
   clock: FakeClock;
   threadId?: string;
 }
@@ -52,10 +81,19 @@ async function shared(): Promise<Shared> {
   const credentials = new CredentialStore();
   const owner = await credentials.issue({ principal: "laptop", preset: "owner" });
   const clock = new FakeClock(Date.now());
-  return { f, credentials, owner, journal: new InMemoryCoordinatorJournal({ clock }), clock };
+  return { f, credentials, owner, journal: new HeldJournal({ clock }), clock };
 }
 
-async function setup(base?: Shared, opts: { mandates?: boolean } = {}) {
+async function setup(
+  base?: Shared,
+  opts: {
+    mandates?: boolean;
+    /** Awaited before each agent session opens: holds the session's setup. */
+    opening?: () => Promise<void>;
+    /** Told once each agent session has opened, before the turn prepares its prompt. */
+    opened?: () => void;
+  } = {},
+) {
   const s = base ?? (await shared());
   const { f, credentials, journal, clock } = s;
   const reads = new ReadModel({ orchestrator: f.orchestrator });
@@ -86,7 +124,17 @@ async function setup(base?: Shared, opts: { mandates?: boolean } = {}) {
           approvals: { read: "allow", message: "ask", mutate: "ask", run: "ask" },
           ...(opts.mandates !== false ? { mandates: { maxActions: 20, maxHours: 24 } } : {}),
         }),
-        host: { sessionFactory: factory, agents: () => registry, slots: new SessionSlots(), scratchRoot },
+        host: {
+          sessionFactory: async (o) => {
+            await opts.opening?.();
+            const session = await factory(o);
+            opts.opened?.();
+            return session;
+          },
+          agents: () => registry,
+          slots: new SessionSlots(),
+          scratchRoot,
+        },
         updateIntervalMs: 5,
         cancelGraceMs: 200,
       },
@@ -212,6 +260,7 @@ async function setup(base?: Shared, opts: { mandates?: boolean } = {}) {
     grantCancel,
     cancelled,
     close,
+    records,
     /** Make later calls with another credential. */
     useToken: (value: string) => (token.value = value),
   };
@@ -407,5 +456,187 @@ describe("watches, wake-up turns and notify_user (#1895)", () => {
     const journal = await second.journaled();
     expect(journal.notifications.map((n) => n.title)).toEqual(["run-gate failed"]);
     expect(Object.values(journal.watches)[0]).toMatchObject({ status: "ended", endReason: "run-finished" });
+  });
+});
+
+/**
+ * Cal's review of #2181: a fire is checked when it is recorded, but its turn may start much later.
+ * The watch's credential is checked again for each fire's run when the turn is to start, and once
+ * more, synchronously, at dispatch: a fire whose run its owner may no longer read reaches no prompt.
+ * Synthetic run ids, scripted sessions, synthetic credentials.
+ */
+describe("a fire's authority is carried to the prompt (#1895)", () => {
+  type S = Awaited<ReturnType<typeof setup>>;
+  type Change = "narrowed" | "revoked";
+
+  /**
+   * The watch's credential changes as it stands now: `narrowed` keeps it in force with
+   * `coordinator.use` but without the run reads; `revoked` takes it away. Other credentials keep theirs.
+   */
+  const change = (s: Pick<Shared, "credentials" | "owner">, how: Change) => {
+    const current = s.credentials.current.bind(s.credentials);
+    const id = s.owner.credential.id;
+    return vi.spyOn(s.credentials, "current").mockImplementation((credentialId: string) => {
+      const latest = current(credentialId);
+      if (credentialId !== id || !latest.ok) return latest;
+      if (how === "revoked") return { ok: false, reason: "unknown", credentialId };
+      const permissions = new Set([...latest.principal.permissions].filter((p) => !p.startsWith("runs.")));
+      expect(permissions.has("coordinator.use")).toBe(true);
+      return { ...latest, principal: { ...latest.principal, permissions } };
+    });
+  };
+
+  const watchPrompts = (s: S, before: number) => s.prompts().slice(before).join("\n");
+
+  for (const [until, moves] of [
+    ["finished", (s: S) => s.append({ type: "run.completed", runId: "run-gate", payload: { outcome: "success" } })],
+    ["step-change", (s: S) => s.stepStarts()],
+  ] as const)
+    it(`withholds a pending ${until} fire whose run the owner can no longer read when the wake comes`, async () => {
+      const s = await setup();
+      const [set] = await s.turn([{ call: "watch_run", arguments: { runId: "run-gate", until: [until] } }]);
+      const watchId = set!.watchId as string;
+      // A turn the person started keeps the thread busy: the fire waits for it to end.
+      const other = await s.credentials.issue({ principal: "laptop", preset: "owner" });
+      s.useToken(other.token);
+      s.script([{ hang: true }]);
+      const sent = await s.call("coordinator.send", { threadId: s.threadId, text: "wait" });
+      expect(sent.ok, JSON.stringify(sent)).toBe(true);
+      await vi.waitFor(() => expect(s.records.at(-1)!.prompts).toHaveLength(2));
+      await moves(s);
+      await vi.waitFor(async () => expect((await s.journaled()).watches[watchId]!.fires).toHaveLength(1), {
+        timeout: 5000,
+      });
+      // Recorded under a credential that could read the run; narrowed before any turn tells of it.
+      const narrowed = change(s, "narrowed");
+      s.script([{ say: "Woken." }]);
+      const before = s.prompts().length;
+      const cancelled = await s.call("coordinator.cancelTurn", { threadId: s.threadId, turnId: sent.result!.turnId });
+      expect(cancelled.ok, JSON.stringify(cancelled)).toBe(true);
+      // Settled: the fire was either withheld or answered by a turn that has ended.
+      await vi.waitFor(
+        async () => {
+          const journal = await s.journaled();
+          const fire = journal.watches[watchId]!.fires[0]!;
+          expect(fire.withheld ?? fire.turnId).toBeDefined();
+          expect(journal.runningTurn).toBeUndefined();
+        },
+        { timeout: 5000 },
+      );
+      await new Promise((r) => setTimeout(r, 100));
+      narrowed.mockRestore();
+      const prompt = watchPrompts(s, before);
+      expect(prompt).not.toContain("run-gate");
+      expect(prompt).not.toContain("s-write-2");
+      expect(await s.watchTurns()).toEqual([]);
+      const watch = (await s.journaled()).watches[watchId]!;
+      const [fire] = watch.fires;
+      expect(fire!.turnId).toBeUndefined();
+      expect(["authority", "unreadable"]).toContain(fire!.withheld);
+      // An active watch ends for the same reason; one its run already ended stays as it ended.
+      expect(watch).toMatchObject(
+        until === "finished"
+          ? { status: "ended", endReason: "run-finished" }
+          : { status: "ended", endReason: fire!.withheld },
+      );
+      const events = await s.journal.read(s.threadId);
+      expect(events.filter((e) => e.type === "watch.withheld").map((e) => e.payload)).toEqual([
+        { watchId, fireId: fire!.id, reason: fire!.withheld },
+      ]);
+    });
+
+  for (const hold of ["session setup", "prompt preparation"] as const)
+    for (const how of ["narrowed", "revoked"] as const)
+      it(`sends no prompt of a fire whose credential was ${how} while its turn's ${hold} waited`, async () => {
+        const base = await shared();
+        const first = await setup(base);
+        const [set] = await first.turn([{ call: "watch_run", arguments: WATCH }]);
+        const watchId = set!.watchId as string;
+        await first.close();
+        // The run finishes while no daemon is listening; the next one wakes the thread at start.
+        await base.f.stores.events.append({
+          type: "run.completed",
+          runId: "run-gate",
+          payload: { outcome: "success" },
+        });
+        const other = await base.credentials.issue({ principal: "laptop", preset: "owner" });
+        let release!: () => void;
+        const gate = new Promise<void>((resolve) => (release = resolve));
+        let reach!: () => void;
+        const reached = new Promise<void>((resolve) => (reach = resolve));
+        const second = await setup(
+          base,
+          hold === "session setup"
+            ? {
+                opening: async () => {
+                  reach();
+                  await gate;
+                },
+              }
+            : {
+                opened: () => {
+                  const held = base.journal.hold();
+                  void held.reached.then(reach);
+                  void gate.then(held.release);
+                },
+              },
+        );
+        second.useToken(other.token);
+        second.script([{ say: "Woken." }]);
+        await reached;
+        // The wake read the run under the credential as it stood; it changes before the prompt goes.
+        const changed = change(base, how);
+        release();
+        await vi.waitFor(
+          async () => {
+            const turns = Object.values((await base.journal.state(base.threadId!)).thread!.turns).filter(
+              (t) => t.cause === "watch",
+            );
+            expect(turns).toHaveLength(1);
+            expect(turns[0]!.status).not.toBe("running");
+          },
+          { timeout: 5000 },
+        );
+        changed.mockRestore();
+        const prompts = second.records.flatMap((r) => r.prompts);
+        expect(prompts.join("\n")).not.toContain("run-gate");
+        expect(prompts).toEqual([]);
+        const thread = (await base.journal.state(base.threadId!)).thread!;
+        const [turn] = Object.values(thread.turns).filter((t) => t.cause === "watch");
+        expect(turn).toMatchObject({ status: "cancelled", code: "fires-withheld" });
+        const [fire] = thread.watches[watchId]!.fires;
+        expect(fire).toMatchObject({ turnId: turn!.id, withheld: "authority" });
+        const events = await base.journal.read(base.threadId!);
+        const types = events.map((e) => e.type);
+        expect(types.indexOf("turn.started")).toBeLessThan(types.indexOf("watch.withheld"));
+        expect(events.find((e) => e.type === "watch.withheld")!.payload).toEqual({
+          watchId,
+          fireId: fire!.id,
+          reason: "authority",
+          turnId: turn!.id,
+        });
+      });
+
+  it("with nothing changed while the session opened, the fire is told", async () => {
+    const base = await shared();
+    const first = await setup(base);
+    await first.turn([{ call: "watch_run", arguments: WATCH }]);
+    await first.close();
+    await base.f.stores.events.append({ type: "run.completed", runId: "run-gate", payload: { outcome: "success" } });
+    let release!: () => void;
+    const gate = new Promise<void>((resolve) => (release = resolve));
+    let reach!: () => void;
+    const reached = new Promise<void>((resolve) => (reach = resolve));
+    const second = await setup(base, {
+      opening: async () => {
+        reach();
+        await gate;
+      },
+    });
+    await reached;
+    release();
+    await second.woken(1);
+    expect(second.records.flatMap((r) => r.prompts).join("\n")).toContain("on run run-gate: finished");
+    expect((await base.journal.read(base.threadId!)).some((e) => e.type === "watch.withheld")).toBe(false);
   });
 });

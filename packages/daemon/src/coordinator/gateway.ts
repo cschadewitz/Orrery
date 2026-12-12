@@ -104,7 +104,9 @@
  * owner's credential holds `coordinator.use` and may read a run (`watchesOffered`). The service makes
  * them; the gateway answers whether the owner is still in force (`ownerInForce`) and reads a watched
  * run as the owner, narrowed, through the guarded table (`watchRead`), asking the credential again
- * after the read.
+ * after the read. Each read names the owner's grant as it stood across it (`grantKey`), so a fire's
+ * last check, at dispatch, can be synchronous: the credential still in force with that same grant
+ * (`watchGrantHolds`), or the fire is withheld.
  */
 import { createHash } from "node:crypto";
 import { z } from "zod";
@@ -396,11 +398,18 @@ export interface CoordinatorGatewayOptions {
   ownerInForce?: (actor: MutationActor) => boolean;
   /** Whether this daemon runs watches (#1895): false on a `--read-only` daemon. Absent: no. */
   watches?: () => boolean;
+  /**
+   * What decides which runs `actor`'s current credential may read, narrowed, as one string (#1895):
+   * its principal, coordinator read permissions and resource scope. Undefined when the credential
+   * is not in force or not theirs. Synchronous, never cached. Absent: never (no run is readable).
+   */
+  grantKey?: (actor: MutationActor) => string | undefined;
 }
 
 /** A run as a watch reads it (#1895): whether it finished, and its log's last sequence number. */
 export type WatchRead =
-  | { ok: true; finished: boolean; outcome?: string; lastSeq: number }
+  /** `grant`: the owner's `grantKey`, the same before and after the read. */
+  | { ok: true; finished: boolean; outcome?: string; lastSeq: number; grant: string }
   | { ok: false; reason: "authority" | "unreadable"; code: string };
 
 const WatchReadSchema = z.object({
@@ -794,6 +803,8 @@ export class CoordinatorGateway {
    */
   async watchRead(actor: MutationActor, runId: string): Promise<WatchRead> {
     if (!this.watchesOffered(actor)) return { ok: false, reason: "authority", code: "AUTH_FORBIDDEN" };
+    const grant = this.options.grantKey?.(actor);
+    if (grant === undefined) return { ok: false, reason: "authority", code: "AUTH_INVALID" };
     let raw: unknown;
     try {
       raw = await this.options.invoke(actor, "runs.get", { runId });
@@ -802,7 +813,7 @@ export class CoordinatorGateway {
       return { ok: false, reason: DENIALS.has(code) ? "authority" : "unreadable", code };
     }
     // The credential may have changed while the read ran: asked again, with no await before the answer.
-    if (!this.watchesOffered(actor)) return { ok: false, reason: "authority", code: "AUTH_INVALID" };
+    if (!this.watchGrantHolds(actor, grant)) return { ok: false, reason: "authority", code: "AUTH_INVALID" };
     const parsed = WatchReadSchema.safeParse(raw);
     if (!parsed.success) return { ok: false, reason: "unreadable", code: "PROTOCOL_MESSAGE" };
     const { run, lastSeq } = parsed.data;
@@ -811,7 +822,23 @@ export class CoordinatorGateway {
       finished: run.finishedAt !== undefined || run.outcome !== undefined,
       ...(run.outcome !== undefined ? { outcome: run.outcome } : {}),
       lastSeq,
+      grant,
     };
+  }
+
+  /**
+   * Whether a run `watchRead` answered under `grant` is still `actor`'s to read, as far as can be
+   * told without reading it again (#1895): watches are still offered to them and their credential's
+   * grant is exactly the one that read saw. Synchronous and never throws, so a watch's turn can ask
+   * it with no await between the answer and the prompt. Any change of the grant answers false: fail
+   * closed.
+   */
+  watchGrantHolds(actor: MutationActor, grant: string | undefined): boolean {
+    try {
+      return grant !== undefined && this.watchesOffered(actor) && this.options.grantKey?.(actor) === grant;
+    } catch {
+      return false;
+    }
   }
 
   /** The tools `actor`'s coordinator is offered now. */

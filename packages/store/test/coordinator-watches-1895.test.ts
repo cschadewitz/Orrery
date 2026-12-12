@@ -17,6 +17,12 @@ describe("watch records in the journal (#1895)", () => {
     expect(coordinatorActionKey({ type: "watch.fired", payload: { watchId: "wch_1", fireId: "a", eventSeq: 7 } })).toBe(
       "wch_1/watch.fired/7",
     );
+    expect(
+      coordinatorActionKey({
+        type: "watch.withheld",
+        payload: { watchId: "wch_1", fireId: "fire_1", reason: "authority" },
+      }),
+    ).toBe("wch_1/watch.withheld/fire_1");
     expect(coordinatorActionKey({ type: "action.withdrawn", payload: { actionId: "act_1" } })).toBe(
       "act_1/action.withdrawn",
     );

@@ -884,6 +884,8 @@ export async function startDaemon(opts: DaemonOptions): Promise<DaemonHandle> {
   let coordinatorMayAct: CoordinatorActAuthority = () => false;
   // Whether a thread owner's credential is in force, still theirs, with `coordinator.use` (#1895).
   let coordinatorOwnerInForce: (actor: MutationActor) => boolean = () => false;
+  // What decides which runs that credential may read, narrowed, as one string (#1895).
+  let coordinatorGrantKey: (actor: MutationActor) => string | undefined = () => undefined;
   let coordinatorExecute: CoordinatorExecute = async () => {
     throw new OrreryError("NOT_SUPPORTED", "the daemon is not ready");
   };
@@ -914,6 +916,7 @@ export async function startDaemon(opts: DaemonOptions): Promise<DaemonHandle> {
           execute: (approver, method, params, via, due, draftInstance) =>
             coordinatorExecute(approver, method, params, via, due, draftInstance),
           ownerInForce: (actor) => coordinatorOwnerInForce(actor),
+          grantKey: (actor) => coordinatorGrantKey(actor),
           watches: () => svc.watches !== false && opts.source !== undefined,
         }),
         ...(opts.source ? { watchSource: opts.source } : {}),
@@ -1317,6 +1320,21 @@ export async function startDaemon(opts: DaemonOptions): Promise<DaemonHandle> {
       return holds(latest.principal, "coordinator.use") ? latest.principal : undefined;
     };
     coordinatorOwnerInForce = (actor) => approverNow(actor) !== undefined;
+    coordinatorGrantKey = (actor) => {
+      if (auth.mode !== "token" || !actor.credentialId) return undefined;
+      const latest = auth.credentials.current(actor.credentialId);
+      if (!latest.ok || latest.principal.id !== actor.principalId) return undefined;
+      const { id, permissions, scope } = coordinatorNarrowed(latest.principal);
+      const list = (value: "*" | readonly string[] | undefined) => (Array.isArray(value) ? [...value].sort() : value);
+      return JSON.stringify([
+        id,
+        actor.credentialId,
+        [...permissions].sort(),
+        list(scope.workflows),
+        scope.runs,
+        list(scope.plans) ?? "*",
+      ]);
+    };
     coordinatorMayAct = (actor, method) => {
       const principal = approverNow(actor);
       return (

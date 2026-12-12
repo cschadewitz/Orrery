@@ -44,11 +44,13 @@
  * which a person's message started, within the thread's active-watch limit and the most a watch may
  * last. `watch.fired` must meet one of the watch's conditions, for a run-log event after the last it
  * fired for, while the watch is active, unexpired and has fires left. A turn with `cause: "watch"`
- * names the fires it answers, each answered once and only while its watch may still wake the thread,
- * and at most `COORDINATOR_WAKEUPS_PER_HOUR` such turns start in an hour. In such a turn no person
+ * names the fires it answers, each answered once, never one withheld, and only while its watch may
+ * still wake the thread, and at most `COORDINATOR_WAKEUPS_PER_HOUR` such turns start in an hour. In such a turn no person
  * approves an action (only a mandate does), and the daemon withdraws what no mandate covered
  * (`action.withdrawn`). `user.notified` is a `notify_user` call of the running turn, at most
- * `COORDINATOR_NOTIFICATIONS_PER_HOUR` an hour. Closing a thread ends its watches.
+ * `COORDINATOR_NOTIFICATIONS_PER_HOUR` an hour. Closing a thread ends its watches. `watch.withheld`
+ * keeps a fire out of every prompt: one no turn answered, or one the running watch turn answers,
+ * before that turn sends it (dispatch); once withheld, no turn answers it.
  *
  * A purged journal (coordinator/purge.ts) replays to the closed thread with its content gone.
  */
@@ -292,6 +294,7 @@ function apply(state: Draft, event: CoordinatorEvent): void {
           const fire = watch?.fires.find((f) => f.id === fireId);
           if (!watch || !fire) refuse(`no fire ${fireId}`, { turnId, fireId });
           if (fire!.turnId !== undefined) refuse(`fire ${fireId} was answered by turn ${fire!.turnId}`, { fireId });
+          if (fire!.withheld !== undefined) refuse(`fire ${fireId} was withheld (${fire!.withheld})`, { fireId });
           if (!coordinatorWatchWakes(watch!)) refuse(`watch ${watch!.id} ended (${watch!.endReason})`, { fireId });
           thread.watches[watch!.id] = {
             ...watch!,
@@ -714,6 +717,21 @@ function apply(state: Draft, event: CoordinatorEvent): void {
           refuse(`watch ${watchId} has fires left`, { watchId });
       }
       thread.watches[watchId] = { ...watch, status: "ended", endedAt: at, endReason: reason };
+      break;
+    }
+    case "watch.withheld": {
+      by("daemon");
+      const { watchId, fireId, reason, turnId } = event.payload;
+      const watch = thread.watches[watchId] ?? refuse(`no watch ${watchId}`, { watchId });
+      const fire = watch.fires.find((f) => f.id === fireId) ?? refuse(`watch ${watchId} has no fire ${fireId}`);
+      if (fire.withheld !== undefined) refuse(`fire ${fireId} was already withheld`, { fireId });
+      // Before a turn answers it, or by the running turn that answers it, before that turn sends it.
+      if (fire.turnId !== turnId) refuse(`fire ${fireId} is not ${turnId ? `turn ${turnId}'s` : "unanswered"}`);
+      if (turnId !== undefined && thread.runningTurn !== turnId) refuse(`turn ${turnId} is not running`, { turnId });
+      thread.watches[watchId] = {
+        ...watch,
+        fires: watch.fires.map((f) => (f.id === fireId ? { ...f, withheld: reason } : f)),
+      };
       break;
     }
     case "action.withdrawn": {

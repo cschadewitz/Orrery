@@ -142,8 +142,13 @@
  * whose check fails ends (`authority`, `unreadable`) instead of firing. A fire is journaled durably
  * under its run-log event, so a replay and the live feed never fire twice. The daemon then starts
  * one turn (`cause: "watch"`) for the fires no turn answered, once the thread is idle, within
- * `COORDINATOR_WAKEUPS_PER_HOUR`, as the credential the watches were set under (checked again), and
- * tells it only its own classification of the events (`wakePrompt`). That turn may only read, call
+ * `COORDINATOR_WAKEUPS_PER_HOUR`, as the credential the watches were set under (checked again, and
+ * each fire's run read again as it stands then), and tells it only its own classification of the
+ * events (`wakePrompt`). At dispatch, after the session's setup and the prompt's preparation, each
+ * fire is asked once more, synchronously, with no await before the prompt: the credential in force
+ * with the very grant its run was read under at wake (`watchGrantHolds`). A fire that fails either
+ * check is recorded withheld (`watch.withheld`), its watch ends (`authority`, `unreadable`), and no
+ * prompt names it; a turn left with no fire sends no prompt (`fires-withheld`). That turn may only read, call
  * `notify_user` and turn a watch off: anything else is refused before the gateway, and a change a
  * mandate can cover is decided by an active mandate under the action lock or refused, with nothing
  * left waiting as a card (`action.withdrawn` if the mandate stopped covering it while it was
@@ -191,8 +196,10 @@ import {
   type CoordinatorBriefWithheldReason,
   type CoordinatorMandate,
   type CoordinatorThread,
+  type CoordinatorFireWithheldReason,
   type CoordinatorWatch,
   type CoordinatorWatchEndReason,
+  type CoordinatorWatchFire,
   type Logger,
   type MutationActor,
   type OrreryEvent,
@@ -359,6 +366,19 @@ interface RunningTurn {
   readonly settling: Promise<unknown>[];
   /** Set as the turn starts to end: a call answered after this is withheld. */
   ended: boolean;
+  /**
+   * A watch's turn (#1895): the fires it is to tell the agent of, each with the owner's grant its
+   * run was last read under at wake (`watchRead`), and the action notices to put first. The prompt
+   * is composed from what remains of `fires` at dispatch, after the synchronous last check.
+   */
+  wake?: { fires: WakeFire[]; readonly notices: string | undefined };
+}
+
+/** A fire a watch's turn answers, and the owner's grant its run was read under when it woke (#1895). */
+interface WakeFire {
+  readonly watch: CoordinatorWatch;
+  readonly fire: CoordinatorWatchFire;
+  readonly grant: string;
 }
 
 interface Live {
@@ -1003,19 +1023,40 @@ export class CoordinatorService implements CoordinatorModel {
         said += u.content.text;
         this.queue(live, turn, { kind: "text", text: clip(u.content.text, COORDINATOR_MESSAGE_MAX) });
       });
-      let prompt = text;
+      let brief: CoordinatorMemoryBrief | undefined;
+      let compose: ((brief: CoordinatorMemoryBrief | undefined, message: string) => string) | undefined;
       if (fresh) {
-        const brief = await this.briefFor(live, turn);
-        const compose = await this.primed(live.threadId, text, turn.cause);
-        // Dispatch. The brief was composed and journaled under awaits; the owner's authority and the
-        // brief's scope are asked once more here, with no await between this answer and the prompt.
-        const why = brief ? this.briefWithheld(turn, brief) : undefined;
-        if (brief && why) await this.withholdBrief(live, turn, brief, why);
-        if (turn.abort.signal.aborted) throw new OrreryError("CANCELLED", "cancelled");
-        prompt = compose(why ? undefined : brief);
+        brief = await this.briefFor(live, turn);
+        compose = await this.primed(live.threadId, text, turn.cause);
       }
-      const result = await hosted.session.prompt(prompt, { signal: turn.abort.signal });
-      if (result.stopReason === "cancelled" || turn.abort.signal.aborted) outcome = "cancelled";
+      // Dispatch. The brief and a watch's fires were checked under awaits; the owner's authority, the
+      // brief's scope and each fire's run grant are asked once more here, and the prompt follows the
+      // last answer with no await between. What is withheld is recorded (an await), then asked again.
+      let prompt: string | undefined;
+      for (;;) {
+        const why = brief ? this.briefWithheld(turn, brief) : undefined;
+        const unsent = turn.wake ? this.firesWithheld(turn) : [];
+        if (why === undefined && unsent.length === 0) {
+          if (turn.wake && turn.wake.fires.length === 0) break;
+          const message = turn.wake ? this.wakeText(turn.wake) : text;
+          prompt = compose ? compose(brief, message) : message;
+          break;
+        }
+        if (brief && why) {
+          await this.withholdBrief(live, turn, brief, why);
+          brief = undefined;
+        }
+        if (unsent.length) await this.withholdFires(live, turn, unsent);
+        if (turn.abort.signal.aborted) throw new OrreryError("CANCELLED", "cancelled");
+      }
+      if (prompt === undefined) {
+        // Every fire was withheld: the agent is told nothing, and the turn ends without a prompt.
+        outcome = "cancelled";
+        code = "fires-withheld";
+      } else {
+        const result = await hosted.session.prompt(prompt, { signal: turn.abort.signal });
+        if (result.stopReason === "cancelled" || turn.abort.signal.aborted) outcome = "cancelled";
+      }
     } catch (error) {
       if (turn.abort.signal.aborted) outcome = "cancelled";
       else {
@@ -1479,7 +1520,7 @@ export class CoordinatorService implements CoordinatorModel {
     threadId: string,
     text: string,
     cause: RunningTurn["cause"] = "message",
-  ): Promise<(brief?: CoordinatorMemoryBrief) => string> {
+  ): Promise<(brief: CoordinatorMemoryBrief | undefined, message?: string) => string> {
     const thread = (await this.options.journal.state(threadId)).thread;
     const summary = thread?.summary;
     const after = summary?.throughSeq ?? -1;
@@ -1494,7 +1535,7 @@ export class CoordinatorService implements CoordinatorModel {
       lines.unshift(line);
       used += line.length;
     }
-    return (brief) =>
+    return (brief, message = text) =>
       [
         PREAMBLE,
         ...(brief ? ["", MEMORY_PREAMBLE, "", brief.text] : []),
@@ -1516,7 +1557,7 @@ export class CoordinatorService implements CoordinatorModel {
         "",
         // A watch's turn is Orrery's, never the person's (#1895).
         cause === "watch" ? "Orrery's wake-up, not a message from the person:" : "The person's new message:",
-        text,
+        message,
       ].join("\n");
   }
 
@@ -2737,8 +2778,10 @@ export class CoordinatorService implements CoordinatorModel {
   /**
    * Start a turn for `threadId`'s fires that no turn answered yet (#1895), if none is running: the
    * daemon's own turn, from its own journal. It runs as the owner's credential the watches were set
-   * under, checked again now (in force, still theirs, `coordinator.use`); fires of a watch whose
-   * credential no longer holds are dropped with the watch (`authority`). Within the thread's
+   * under, checked again now (in force, still theirs, `coordinator.use`, and each fire's run read
+   * again as it stands); a fire that fails is withheld (`watch.withheld`) and its watch ends
+   * (`authority`, `unreadable`). The turn's prompt is composed at dispatch (`runTurn`), after a last
+   * synchronous check of each fire. Within the thread's
    * wake-up rate: past it, the fires wait for the window to allow another turn. A turn already
    * running takes them when it ends.
    */
@@ -2783,6 +2826,8 @@ export class CoordinatorService implements CoordinatorModel {
       const batch = pending.filter((p) => p.watch.credentialId === credentialId);
       const actor: MutationActor = { principalId: thread.owner, credentialId };
       if (batch.some((p) => p.watch.owner !== thread.owner) || !this.options.gateway.ownerInForce(actor)) {
+        // The credential no longer holds: none of its fires reaches a prompt, and its watches end.
+        await this.withholdUnanswered(threadId, batch, "authority");
         await this.actionLocked(threadId, async () => {
           const now = (await this.options.journal.state(threadId)).thread;
           if (!now || now.status !== "open") return;
@@ -2790,9 +2835,23 @@ export class CoordinatorService implements CoordinatorModel {
             if (watch.status === "active" && watch.credentialId === credentialId)
               await this.endWatch(now, watch, "authority");
         });
-        // Fires of a watch that ended on its own still name this credential: they wait, unanswered,
-        // until the owner's next message; other credentials' fires get their own turn.
+        // Other credentials' fires get their own turn.
         again = pending.some((p) => p.watch.credentialId !== credentialId);
+        return;
+      }
+      // Each fire's run, read again as the credential stands now: a fire was checked when it was
+      // recorded, and its turn may start much later. A run no longer theirs to read is withheld.
+      const grants = new Map<string, string>();
+      const refused: { fires: typeof batch; reason: CoordinatorFireWithheldReason }[] = [];
+      for (const runId of new Set(batch.map((p) => p.watch.runId))) {
+        const read = await this.options.gateway.watchRead(actor, runId);
+        if (read.ok) grants.set(runId, read.grant);
+        else refused.push({ fires: batch.filter((p) => p.watch.runId === runId), reason: read.reason });
+      }
+      if (refused.length) {
+        for (const { fires, reason } of refused) await this.withholdUnanswered(threadId, fires, reason);
+        // The rest wake the thread afresh, from the journal as it is now.
+        again = true;
         return;
       }
       const turnId = newId("turn", this.clock.now());
@@ -2803,7 +2862,6 @@ export class CoordinatorService implements CoordinatorModel {
         payload: { turnId, cause: "watch", sessionId, fires: batch.map((p) => p.fire.id) },
       });
       const notices = await this.actionNotices(live);
-      const text = wakePrompt(batch);
       const turn: RunningTurn = {
         id: turnId,
         cause: "watch",
@@ -2815,12 +2873,97 @@ export class CoordinatorService implements CoordinatorModel {
         outstanding: new Map(),
         settling: [],
         ended: false,
+        wake: { fires: batch.map((p) => ({ ...p, grant: grants.get(p.watch.runId)! })), notices },
       };
       live.turn = turn;
       if (live.idle) clearTimeout(live.idle);
-      turn.done = this.runTurn(live, turn, config, notices ? `${notices}\n\n${text}` : text);
+      // The prompt is composed at dispatch, from the fires still readable then.
+      turn.done = this.runTurn(live, turn, config, "");
     });
     if (again) this.wakeSoon(threadId);
+  }
+
+  /**
+   * Keep `fires`, which no turn answered, out of every prompt (#1895): each is recorded withheld
+   * (`watch.withheld`), and its watch, if still active, ends for the same reason. Under the thread's
+   * action lock, from the journal as it is then.
+   */
+  private async withholdUnanswered(
+    threadId: string,
+    fires: readonly { watch: CoordinatorWatch; fire: CoordinatorWatchFire }[],
+    reason: CoordinatorFireWithheldReason,
+  ): Promise<void> {
+    await this.actionLocked(threadId, async () => {
+      const thread = (await this.options.journal.state(threadId)).thread;
+      if (!thread || thread.status !== "open") return;
+      for (const { watch, fire } of fires) {
+        const now = thread.watches[watch.id]?.fires.find((f) => f.id === fire.id);
+        if (!now || now.turnId !== undefined || now.withheld !== undefined) continue;
+        await this.durable(threadId, thread.owner, {
+          type: "watch.withheld",
+          origin: { kind: "daemon" },
+          payload: { watchId: watch.id, fireId: fire.id, reason },
+        });
+      }
+      await this.endWatchesOf(threadId, fires, reason);
+    });
+  }
+
+  /** End the still-active watches of `fires` for `reason`. With the thread's action lock held. */
+  private async endWatchesOf(
+    threadId: string,
+    fires: readonly { watch: CoordinatorWatch }[],
+    reason: CoordinatorFireWithheldReason,
+  ): Promise<void> {
+    for (const watchId of new Set(fires.map((p) => p.watch.id))) {
+      const thread = (await this.options.journal.state(threadId)).thread;
+      const watch = thread?.watches[watchId];
+      if (thread && watch?.status === "active") await this.endWatch(thread, watch, reason);
+    }
+  }
+
+  /**
+   * The fires of `turn`, a watch's, that may no longer be told to its agent (#1895): the owner's
+   * credential no longer in force, or its grant not the one each fire's run was read under at wake.
+   * Synchronous and never throws, so the prompt can follow its answer with no await between.
+   */
+  private firesWithheld(turn: RunningTurn): WakeFire[] {
+    return (turn.wake?.fires ?? []).filter(
+      (p) =>
+        !this.options.gateway.ownerInForce(turn.actor) || !this.options.gateway.watchGrantHolds(turn.actor, p.grant),
+    );
+  }
+
+  /**
+   * Records that `fires`, which `turn` answers, were left out of its prompt (`watch.withheld`,
+   * `authority`) and ends their watches; they are dropped from the turn either way. A record that
+   * cannot be written leaves the journal claiming more was told than was, never less.
+   */
+  private async withholdFires(live: Live, turn: RunningTurn, fires: readonly WakeFire[]): Promise<void> {
+    const ids = new Set(fires.map((p) => p.fire.id));
+    if (turn.wake) turn.wake.fires = turn.wake.fires.filter((p) => !ids.has(p.fire.id));
+    try {
+      await this.actionLocked(live.threadId, async () => {
+        for (const { watch, fire } of fires)
+          await this.durable(live.threadId, live.owner, {
+            type: "watch.withheld",
+            origin: { kind: "daemon" },
+            payload: { watchId: watch.id, fireId: fire.id, reason: "authority", turnId: turn.id },
+          });
+        await this.endWatchesOf(live.threadId, fires, "authority");
+      });
+    } catch (error) {
+      this.options.logger?.warn("coordinator could not record a withheld fire", {
+        threadId: live.threadId,
+        error: String(error),
+      });
+    }
+  }
+
+  /** A watch's turn's prompt body: its action notices, then the fires still to be told. */
+  private wakeText(wake: NonNullable<RunningTurn["wake"]>): string {
+    const text = wakePrompt(wake.fires);
+    return wake.notices ? `${wake.notices}\n\n${text}` : text;
   }
 
   // ------------------------------------------------------------------------------- journal

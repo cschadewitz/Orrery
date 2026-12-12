@@ -436,6 +436,14 @@ export const CoordinatorWatchEndReasonSchema = z.enum([
 export type CoordinatorWatchEndReason = z.infer<typeof CoordinatorWatchEndReasonSchema>;
 
 /**
+ * Why a fire was kept out of every prompt (#1895): the owner's credential no longer held, or its
+ * grant changed after the run was last read (`authority`), or the run was no longer theirs to read
+ * (`unreadable`). Checked when a turn is to start for the fire, and again at dispatch.
+ */
+export const CoordinatorFireWithheldReasonSchema = z.enum(["authority", "unreadable"]);
+export type CoordinatorFireWithheldReason = z.infer<typeof CoordinatorFireWithheldReasonSchema>;
+
+/**
  * The end reasons after which a watch's fires still wake the coordinator: it ended on its own, after
  * its last fire. Every other end (turned off, expired, its authority gone, stopped, the thread
  * closed) drops the fires that have not woken it yet: fail closed.
@@ -735,6 +743,22 @@ export const CoordinatorEventSchema = z.discriminatedUnion("type", [
   /** A watch ended (#1895). Nothing follows it for the watch. A thread's close ends its watches. */
   base("watch.ended", z.object({ watchId: RefId, reason: CoordinatorWatchEndReasonSchema })),
   /**
+   * A fire kept out of every prompt (#1895): before a turn told the agent of it, the owner's
+   * credential, as it stands then, no longer held or could no longer read the watched run. Written
+   * by the daemon when a turn is to start for the fire (no `turnId`; no turn answers it then), or at
+   * dispatch, with the watch's turn already started for it and still running (`turnId`: that turn,
+   * which then sends nothing of it). No turn answers a withheld fire.
+   */
+  base(
+    "watch.withheld",
+    z.object({
+      watchId: RefId,
+      fireId: RefId,
+      reason: CoordinatorFireWithheldReasonSchema,
+      turnId: RefId.optional(),
+    }),
+  ),
+  /**
    * A change a watch's turn asked for that no mandate covered (#1895): taken back by the daemon
    * instead of waiting as a card, since only a person's own message opens a card. Its call is
    * answered `denied`.
@@ -816,6 +840,7 @@ export const CoordinatorEventSchema = z.discriminatedUnion("type", [
           "watch.set",
           "watch.fired",
           "watch.ended",
+          "watch.withheld",
           "action.withdrawn",
           "user.notified",
           "thread.summarized",
@@ -969,6 +994,8 @@ export interface CoordinatorWatchFire {
   readonly detail?: string;
   /** The watch turn that answered it, once one did. */
   readonly turnId?: string;
+  /** Why it was kept out of every prompt (`watch.withheld`), if it was. */
+  readonly withheld?: CoordinatorFireWithheldReason;
 }
 
 /** A watch as the journal folds it (#1895). */
@@ -1018,13 +1045,15 @@ export function coordinatorWatchWakes(watch: CoordinatorWatch): boolean {
   );
 }
 
-/** The fires of `thread` no turn has answered yet whose watch may still wake it, oldest first. */
+/** The fires of `thread` no turn has answered yet, none withheld, whose watch may still wake it, oldest first. */
 export function coordinatorPendingFires(
   thread: Pick<CoordinatorThread, "watches">,
 ): { watch: CoordinatorWatch; fire: CoordinatorWatchFire }[] {
   return Object.values(thread.watches)
     .filter(coordinatorWatchWakes)
-    .flatMap((watch) => watch.fires.filter((f) => f.turnId === undefined).map((fire) => ({ watch, fire })))
+    .flatMap((watch) =>
+      watch.fires.filter((f) => f.turnId === undefined && f.withheld === undefined).map((fire) => ({ watch, fire })),
+    )
     .sort((a, b) => a.fire.seq - b.fire.seq);
 }
 

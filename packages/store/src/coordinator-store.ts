@@ -76,6 +76,7 @@ export type CoordinatorActionEventInput = Extract<
       | "watch.set"
       | "watch.fired"
       | "watch.ended"
+      | "watch.withheld"
       | "action.withdrawn";
   }
 >;
@@ -96,6 +97,13 @@ const ACTION_TYPES: ReadonlySet<string> = new Set([
 export function coordinatorActionKey(event: { type: string; payload: unknown }): string | undefined {
   // A watch's records (#1895) by the watch id and the kind, and a fire by the run-log event it fired
   // for, so a fire written twice (a restart, a replay racing the live feed) lands once.
+  if (event.type === "watch.withheld") {
+    // A withheld fire by its fire id: withheld once.
+    const payload = event.payload as { watchId?: unknown; fireId?: unknown };
+    return typeof payload?.watchId === "string" && typeof payload.fireId === "string"
+      ? `${payload.watchId}/${event.type}/${payload.fireId}`
+      : undefined;
+  }
   if (event.type === "watch.set" || event.type === "watch.ended" || event.type === "watch.fired") {
     const payload = event.payload as { watchId?: unknown; eventSeq?: unknown };
     if (typeof payload?.watchId !== "string") return undefined;
