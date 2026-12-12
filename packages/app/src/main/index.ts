@@ -105,6 +105,7 @@ import type {
   WorkspaceSnapshot,
 } from "../bridge.js";
 import { BindingRefusal, decideBound, listBound, type BindingSource } from "./coordinator-actions-binding.js";
+import { dashboardBindingHandlers } from "./dashboard-binding.js";
 import { DEFAULT_DAEMON_URL, DaemonClient, DaemonClientError } from "../client/daemon-client.js";
 import { callTemplate } from "../client/template-client.js";
 import type { TemplateMethod } from "../template-bridge.js";
@@ -883,6 +884,23 @@ handle("orrery:permissions.saveJudgedRule", (params: Parameters<DaemonClient["pe
 );
 // Protocol 2.12 (#701): where the judge's setup stands, read-only.
 handle("orrery:judge.status", () => client().judgeStatus());
+// The daemon dashboard's owner methods (#2017, #2018; incubating `daemon-dashboard`), offered by
+// Settings › Dashboard only while `hello.methods` lists each. Every read and act carries the
+// connection its row was drawn for and is refused, before `client()` is read, unless that is the
+// connection of the moment; the call is then made on that one client (`dashboard-binding.ts`).
+const dashboardBound = dashboardBindingHandlers(actionsBinding, client);
+handle("orrery:dashboard.status", (params: unknown) => dashboardBound.status(params));
+handle("orrery:dashboard.sessions.list", (params: unknown) => dashboardBound.sessions(params));
+handle("orrery:dashboard.sessions.revoke", (params: Parameters<typeof dashboardBound.revokeSession>[0]) =>
+  dashboardBound.revokeSession(params),
+);
+handle("orrery:dashboard.signin.pending", (params: unknown) => dashboardBound.pending(params));
+handle("orrery:dashboard.signin.approve", (params: Parameters<typeof dashboardBound.approve>[0]) =>
+  dashboardBound.approve(params),
+);
+handle("orrery:dashboard.signin.deny", (params: Parameters<typeof dashboardBound.deny>[0]) =>
+  dashboardBound.deny(params),
+);
 // Protocol 2.13 (#1206): delegation remotes, and enrollment by the daemon that owns the workspace.
 handle("orrery:remotes.list", () => client().remotesList());
 // The binding as the daemon reviews it: with the tailnet node where it answers that (#1229).
