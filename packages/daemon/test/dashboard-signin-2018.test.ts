@@ -8,7 +8,7 @@
  * last, so earlier requests have ended and the limiters' windows have passed.
  */
 import { request, type IncomingHttpHeaders, type IncomingMessage } from "node:http";
-import { chmod, mkdtemp, rm } from "node:fs/promises";
+import { chmod, mkdtemp, readFile, rm } from "node:fs/promises";
 import { Server, type Socket } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -26,9 +26,12 @@ import {
   type DashboardSignInApproveResult,
 } from "@orrery/protocol";
 import { startDaemon, type DaemonHandle } from "@orrery/daemon";
+import { withFileLock } from "@orrery/store";
 import {
   CredentialStore,
   MemoryAuditSink,
+  writePrivateFile,
+  type CredentialRecord,
   OwnershipStore,
   PRESETS,
   type Permission,
@@ -680,7 +683,7 @@ describe("who may approve a sign-in", () => {
     });
   });
 
-  it("is checked again right before the credential is minted, from the credential as it is then", async () => {
+  it("is checked before the code is looked at, from the credential as it is then", async () => {
     const credentials = new CredentialStore();
     const owner = (await credentials.issue({ principal: "owner", preset: "owner" })).credential;
     const table = new DashboardSignIns();
@@ -688,30 +691,12 @@ describe("who may approve a sign-in", () => {
     if (!started.ok) throw new Error("no request");
     const source = { credentials, signIns: () => table } as unknown as DashboardOwnerSource;
     const by = { principalId: "owner", credentialId: owner.id };
-
-    // Narrowed between the first check and the issue: refused, nothing minted, still waiting.
-    const real = credentials.current.bind(credentials);
-    let calls = 0;
-    const current = vi.spyOn(credentials, "current").mockImplementation((id) => {
-      const checked = real(id);
-      if (++calls < 2 || !checked.ok) return checked;
-      const permissions = new Set(checked.principal.permissions);
-      permissions.delete("permissions.grant");
-      return { ok: true, principal: { ...checked.principal, permissions } };
-    });
     const issue = vi.spyOn(credentials, "issue");
-    await expect(dashboardSignInApprove(source, { code: started.request.code }, by)).rejects.toMatchObject({
-      code: "AUTH_FORBIDDEN",
-    });
-    expect(calls).toBe(2);
-    expect(issue).not.toHaveBeenCalled();
-    expect(table.waiting()).toEqual([started.request]);
-    expect(started.request).toMatchObject({ state: "waiting", wrong: 0 });
-    current.mockRestore();
 
     // Revoked: refused before the code is looked at.
     const answer = vi.spyOn(table, "answer");
     await credentials.revoke(owner.id);
+    issue.mockClear();
     await expect(dashboardSignInApprove(source, { code: started.request.code }, by)).rejects.toMatchObject({
       code: "AUTH_INVALID",
     });
@@ -728,6 +713,81 @@ describe("who may approve a sign-in", () => {
     );
     expect(approved).toMatchObject({ approved: true, preset: "dashboard" });
     expect(issue).toHaveBeenCalledTimes(1);
+  });
+
+  describe("withdrawn while the issue waits for the credentials lock", () => {
+    let dir: string;
+    beforeEach(async () => {
+      dir = await mkdtemp(join(tmpdir(), "orrery-signin-issue-"));
+    });
+    afterEach(async () => {
+      await rm(dir, { recursive: true, force: true });
+    });
+
+    /**
+     * Approve with an owner credential while this test holds the store's lock, so the issue's
+     * transaction cannot start; change the owner's record in the file meanwhile, as another
+     * writer holding the lock would; then let the transaction run. Both checks outside the
+     * transaction have passed by then, against the record as it was.
+     */
+    async function approveWhile(change: (r: CredentialRecord) => CredentialRecord, ownerEnd?: Date) {
+      const file = join(dir, "credentials.json");
+      const credentials = new CredentialStore({ file });
+      const owner = (await credentials.issue({ principal: "owner", preset: "owner", expiresAt: ownerEnd })).credential;
+      const table = new DashboardSignIns();
+      const started = table.start("main", undefined, undefined);
+      if (!started.ok) throw new Error("no request");
+      const source = { credentials, signIns: () => table } as unknown as DashboardOwnerSource;
+      let approving: Promise<DashboardSignInApproveResult> | undefined;
+      await withFileLock(`${file}.lock`, async () => {
+        approving = dashboardSignInApprove(
+          source,
+          { code: started.request.code },
+          { principalId: "owner", credentialId: owner.id },
+        );
+        approving.catch(() => undefined);
+        // The code matched and the request is being approved: it is no longer waiting.
+        expect(table.waiting()).toEqual([]);
+        const parsed = JSON.parse(await readFile(file, "utf8")) as { version: 1; credentials: CredentialRecord[] };
+        parsed.credentials = parsed.credentials.map((r) => (r.id === owner.id ? change(r) : r));
+        writePrivateFile(file, JSON.stringify(parsed, null, 2));
+      });
+      const minted = () => new CredentialStore({ file }).list().filter((c) => c.principal !== "owner");
+      return { approving: approving!, table, request: started.request, minted };
+    }
+
+    const refusals: [string, (r: CredentialRecord) => CredentialRecord, string][] = [
+      ["revoked", (r) => ({ ...r, revokedAt: new Date().toISOString() }), "AUTH_INVALID"],
+      ["expired", (r) => ({ ...r, expiresAt: new Date(Date.now() - 1_000).toISOString() }), "AUTH_INVALID"],
+      [
+        "narrowed to config.write without permissions.grant",
+        (r) => ({ ...r, permissions: r.permissions.filter((p) => p !== "permissions.grant") }),
+        "AUTH_FORBIDDEN",
+      ],
+      [
+        "narrowed to a restricted scope",
+        (r) => ({ ...r, scope: { workflows: ["one"], runs: "all" } }),
+        "AUTH_FORBIDDEN",
+      ],
+    ];
+    for (const [why, change, code] of refusals)
+      it(`mints nothing for an approver ${why}, and the request waits again`, async () => {
+        const { approving, table, request, minted } = await approveWhile(change);
+        await expect(approving).rejects.toMatchObject({ code });
+        expect(minted()).toEqual([]);
+        expect(table.waiting()).toEqual([request]);
+        expect(request).toMatchObject({ state: "waiting", wrong: 0 });
+      });
+
+    it("ends the issued credential with an approver's end shortened meanwhile", async () => {
+      const near = new Date(Date.now() + 2 * 3_600_000);
+      const { approving, minted } = await approveWhile(
+        (r) => ({ ...r, expiresAt: near.toISOString() }),
+        new Date(Date.now() + 20 * 86_400_000),
+      );
+      expect(await approving).toMatchObject({ approved: true, expiresAt: near.toISOString() });
+      expect(minted().map((c) => c.expiresAt)).toEqual([near.toISOString()]);
+    });
   });
 });
 

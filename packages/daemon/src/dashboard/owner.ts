@@ -16,7 +16,8 @@
  *
  * An approval hands authority to a browser, so it is not an ordinary configuration write:
  * `signInIssuer` decides who may make one, from the approver's credential as the file holds it
- * now, before the code is looked at and again right before the credential is minted.
+ * now, before the code is looked at and again inside the transaction that mints the credential,
+ * under the credentials lock after the file is reloaded.
  *
  * What they show of a session is its public id (`DashboardSession.id`), never the cookie or its
  * hash: the table keys sessions by the hash, and the public id is drawn apart from both.
@@ -50,7 +51,7 @@ import {
   type DashboardStatusListener,
   type DashboardStatusResult,
 } from "@orrery/protocol";
-import type { CredentialStore } from "../auth/credentials.js";
+import type { CredentialStore, HeldCredentials } from "../auth/credentials.js";
 import { authForbidden, authInvalid, authRequired } from "../auth/errors.js";
 import { principalOf, type Authorizer, type RequestMeta } from "../auth/guard.js";
 import { holds, isUnrestricted, PRESETS, type Permission } from "../auth/principal.js";
@@ -235,9 +236,10 @@ export interface SignInApprover {
 export const DASHBOARD_SIGNIN_ISSUER_PERMISSION: Permission = "permissions.grant";
 
 /**
- * Whether `approver` may issue a `preset` credential now, read from its credential as the file
+ * Whether `approver` may issue a `preset` credential now, read from its credential as `credentials`
  * holds it at this moment (so one revoked, expired or narrowed since the call began is refused),
- * and the end the issued credential may not outlive. The rule:
+ * and the end the issued credential may not outlive. `credentials` is the store, or the records
+ * an issuing transaction reloaded under the lock (`CredentialStore.issue`'s guard). The rule:
  *
  * - it holds `permissions.grant` and `config.write`;
  * - its scope is unrestricted (no workflow, run or plan restriction), since every preset an
@@ -250,7 +252,7 @@ export const DASHBOARD_SIGNIN_ISSUER_PERMISSION: Permission = "permissions.grant
  * does not meet the rule.
  */
 export function signInIssuer(
-  source: Pick<DashboardOwnerSource, "credentials">,
+  source: { readonly credentials: HeldCredentials },
   approver: SignInApprover,
   preset: keyof typeof PRESETS,
 ): { approverEnd?: number } {
@@ -282,8 +284,11 @@ function approverOf(ctx: MethodContext): SignInApprover {
  * the audit record carry the credential id only.
  *
  * `approver` must meet `signInIssuer` before the code is looked at (so a refused approver touches
- * no request and learns nothing of the codes) and again right before the credential is minted;
- * refused there, the request waits again and nothing is issued.
+ * no request and learns nothing of the codes) and again inside the issuing transaction, after it
+ * has the credentials lock and has reloaded the file and before anything is written, where the
+ * issued expiry is also clamped to the approver's: an approver revoked, narrowed or shortened
+ * while the issue waited for the lock is judged as it is then. Refused there, nothing is written
+ * and the request waits again.
  */
 export async function dashboardSignInApprove(
   source: DashboardOwnerSource,
@@ -306,22 +311,30 @@ export async function dashboardSignInApprove(
   let credentialId: string;
   let principal: string;
   try {
-    // Rechecked at issue, after the code matched: the approver's credential as it is now.
-    const { approverEnd } = signInIssuer(source, approver, preset);
-    if (approverEnd !== undefined && approverEnd < expiresAt) expiresAt = approverEnd;
     principal = browserPrincipal(request.listener);
     // The token is dropped here: nothing holds it after this statement.
-    const { credential } = await source.credentials.issue({
-      principal,
-      label:
-        `dashboard sign-in approved for a browser on ${request.listener}${request.remote ? ` from ${request.remote}` : ""}`.slice(
-          0,
-          200,
-        ),
-      preset,
-      expiresAt: new Date(expiresAt),
-    });
+    const { credential } = await source.credentials.issue(
+      {
+        principal,
+        label:
+          `dashboard sign-in approved for a browser on ${request.listener}${request.remote ? ` from ${request.remote}` : ""}`.slice(
+            0,
+            200,
+          ),
+        preset,
+        expiresAt: new Date(expiresAt),
+      },
+      // Rechecked in the issuing transaction, after the code matched: the approver's credential
+      // as the reloaded file holds it, and the issued end no later than its own.
+      (held, opts) => {
+        const { approverEnd } = signInIssuer({ credentials: held }, approver, preset);
+        return approverEnd !== undefined && approverEnd < expiresAt
+          ? { ...opts, expiresAt: new Date(approverEnd) }
+          : opts;
+      },
+    );
     credentialId = credential.id;
+    expiresAt = Date.parse(credential.expiresAt!);
   } catch (e) {
     table.failed(request);
     throw e;
