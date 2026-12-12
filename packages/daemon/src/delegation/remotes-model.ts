@@ -10,7 +10,7 @@
  * never enroll one remote at once, and every later delegation trusts only the record either
  * leaves. Before it writes anything it requires the fence to be still held (`admitted`).
  *
- * `remotes.enroll` takes a purpose (#2011, protocol 2.153). For any purpose but delegation the
+ * `remotes.enroll` takes a purpose (#2011, protocol 2.95). For any purpose but delegation the
  * remote issues the credential, into that purpose's own record and generation file, under the
  * same lock and the same host-key checks; and each row lists those purposes' enrollment states.
  */
@@ -23,7 +23,9 @@ import {
   type OrreryConfig,
   type RemoteDaemonSpec,
 } from "@orrery/core";
+import { REMOTE_ENROLLMENT_PURPOSES } from "@orrery/protocol";
 import type {
+  RemoteEnrollmentPurpose,
   RemoteEnrollmentView,
   RemotePurposeEnrollmentView,
   RemotesBindingParams,
@@ -50,7 +52,6 @@ import { parseRemoteCredential, readRemoteCredential, remoteFiles, remoteProfile
 import {
   assertPurposeEnabled,
   DEFAULT_PURPOSE,
-  ENROLLMENT_PURPOSES,
   PURPOSES,
   type EnrollmentPurpose,
   type NamedPurpose,
@@ -223,9 +224,13 @@ function purposeView(configDir: string, remote: RemoteDaemonSpec, purpose: Named
   };
 }
 
-/** The purposes other than delegation this daemon can enroll now: those whose flag is on. */
+/**
+ * The purposes other than delegation this daemon can enroll over `remotes.enroll` now: those the
+ * protocol names whose flag is on: `dashboard` with `daemon-dashboard`, and `coordinator` (#1898)
+ * with `coordinator`.
+ */
 function offeredPurposes(): NamedPurpose[] {
-  return ENROLLMENT_PURPOSES.filter((purpose): purpose is NamedPurpose => {
+  return REMOTE_ENROLLMENT_PURPOSES.filter((purpose): purpose is NamedPurpose & RemoteEnrollmentPurpose => {
     if (purpose === DEFAULT_PURPOSE) return false;
     const flag = PURPOSES[purpose].flag;
     return flag === undefined || featureEnabled(flag);

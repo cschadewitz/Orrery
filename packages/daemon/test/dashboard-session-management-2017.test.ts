@@ -1,6 +1,6 @@
 /**
  * #2017: the owner's dashboard methods, `dashboard.status`, `dashboard.sessions.list` and
- * `dashboard.sessions.revoke` (protocol 2.155), on a real daemon in-process over 127.0.0.1.
+ * `dashboard.sessions.revoke` (protocol 2.98), on a real daemon in-process over 127.0.0.1.
  *
  * Synthetic data only. A client address other than the runner's own is simulated by setting
  * `remoteAddress` on the accepted socket (the #2011 pattern), so nothing depends on the runner's

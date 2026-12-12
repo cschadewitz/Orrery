@@ -5,7 +5,7 @@ both ends validate at the boundary and the TypeScript types fall out of them. It
 `@orrery/core` for the domain types and on nothing else — a client that depends only on this
 package cannot reach the engine, the stores or the transports (ADR 0008).
 
-Everything below is exported from the package root. Current main speaks protocol **2.158**
+Everything below is exported from the package root. Current main speaks protocol **2.106**
 (`PROTOCOL_VERSION` in [`version.ts`](src/version.ts), which also holds the history of every
 minor), store epoch `operator-journals-v4`.
 Protocol 2.0 requires coordinated client/daemon upgrade: old closed capability/event
@@ -41,17 +41,30 @@ current handshake version. See [release history](../../CHANGELOG.md).
 | 2.75 | the configuration branch's 2.30–2.41 block landing on main. No message changes |
 | 2.76 | the rename to Orrery: `orreryVersion` on `hello` and `operator.discover`, with the names from before the rename still sent and read until 0.10 |
 | 2.77 | the `RETRY_EXPIRED` error code for a compacted idempotency key (#399) |
-| 2.150 | the daemon dashboard's read contract, behind the `daemon-dashboard` flag: the packet envelope and section states (`dashboard.ts`), `dashboard.session` and `dashboard.overview` (#2004). Numbered from the block reserved for the dashboard workstream (2.150–2.159, #2002) |
-| 2.151 | the dashboard's row reads, behind the same flag: `dashboard.runs`, `dashboard.run`, `dashboard.attention` and `dashboard.agents`, the `RATE_LIMITED` refusal, and packet schema minor 1 (#2005) |
-| 2.152 | the dashboard's invalidations, behind the same flag: `dashboard.watch` on the socket, the `dashboard.invalidated` notification and the `WATCH_LIMITED` refusal (#2007) |
-| 2.153 | enrollment purposes on the remotes methods, behind the same flag: `purpose` (`delegation` or `dashboard`) and `expiresAt` on `remotes.enroll`, and a `purposes` record on `remotes.list` rows with each other purpose's enrollment state: credential id and expiry, never a token (#2011). No new method. Also the workspace proof, `POST /link/proof`: an uncredentialed request answered with a keyed value, so a daemon sends a credential it holds on another daemon only to the workspace that issued it |
-| 2.154 | the hub's fleet, behind the same flag: `dashboard.fleet` and its `fleet` packet (packet schema minor 2), answered only by a daemon whose configuration lists `dashboard.members`: each member's last overview, how fresh it is (`current`, `stale`, `never`, `refused`, `identity-changed`, `unsupported`, or `forbidden` for a restricted caller) and a fixed word saying why (#2012) |
-| 2.155 | the owner's dashboard methods, behind the same flag: `dashboard.status` and `dashboard.sessions.list` (`config.read`), and `dashboard.sessions.revoke` (`config.write`, absent on `--read-only`): the dashboard's listeners and URLs, its role and members, and the open browser sessions by a public id that is never the cookie. Not a browser session's. Landed after 2.158, so a client reads `hello.methods`, not the minor (#2017) |
-| 2.156 | approve-in-app sign-in, behind the same flag: `dashboard.signin.pending` (`config.read`), `dashboard.signin.deny` (`config.write`, audited) and `dashboard.signin.approve` (`permissions.grant` and `config.write`, every grant it issues and an unrestricted scope, rechecked inside the issuing transaction, under the credentials lock; audited), and the browser's `POST /dashboard/api/signin` and `/dashboard/api/signin/wait` routes. A browser shows a short code; the owner approves it, and the daemon issues a read-only credential bound to that browser's session, never sending a token anywhere. Absent on `--read-only`; not a browser session's. Landed after 2.158, so a client reads `hello.methods`, not the minor (#2018) |
-| 2.157 | reserved in the dashboard's plan: a later write mode |
-| 2.158 | the rest of the hub, behind the same flag: an optional `daemon` on `dashboard.runs`, `dashboard.run`, `dashboard.attention` and `dashboard.agents`, which a hub answers by making that one read of that member, with `member` beside the packet (packet schema minor 3); and `fleet` invalidations with `daemon` on `dashboard.watch` (#2012) |
+| 2.78 | `runs.admit` `expectedGitRefObject`, listed in `hello.admitFields` (#1852); from the feedback-triggers block, landing after 2.83 |
+| 2.79 | feedback triggers, behind the `feedback-triggers` flag: `triggers.list` and `triggers.get`, paged and bounded to 256 KiB an answer, and the `triggers.changed` notification, with the `triggers.read` and `triggers.manage` permissions (#1852); from the feedback-triggers block, landing after 2.83 |
+| 2.80 | the intake journal, behind the `feedback-triggers` flag: `intake.list` and `intake.get`, the feedback text only with `artifacts.read` as well (#1852); from the feedback-triggers block, landing after 2.83 |
+| 2.81 | feedback triggers, behind the `feedback-triggers` flag: `triggers.setEnabled` (pause, resume, optional cancel, at the revision the caller read) under `triggers.manage`, and the optional `trigger` provenance on `RunSummaryView` (#1852); from the feedback-triggers block, landing after 2.83 |
+| 2.82 | reserved for the feedback-triggers workstream, which may land after 2.83 |
+| 2.83 | the coordinator, behind the `coordinator` flag: the `coordinator.threads.*`, `coordinator.send`, `coordinator.cancelTurn`, `coordinator.stop` and `coordinator.tools.*` methods under `coordinator.use`, and the `coordinator.changed` and `coordinator.update` notifications (#1880) |
+| 2.84 | the coordinator's operator reads, behind the `coordinator` flag: a `status` filter on the `operator.page` runs collection, inputs across every visible run, the `agents`, `plans`, `planItems` and `schedule` collections with their `planId` and `itemId` filters and `OperatorRow` fields, and the `list_daemons`, `get_workflow_draft` and `get_dry_run_report` tools over existing methods (#1882) |
+| 2.85 | the coordinator's action gate, behind the `coordinator` flag: `coordinator.actions.list` and `coordinator.actions.decide` under `coordinator.use` (deciding also needs the action's own method permission), a coordinator tool that changes anything answering `waiting` with an `actionId`, and the optional `via: { coordinator, action }` on a verified actor and on `RunSummaryView.startedBy` and `cancelledBy` (#1885) |
+| 2.86 | the coordinator's messaging, behind the `coordinator` flag: `operator.liveSession` and `operator.controlSession` over the live session methods, `delivery` on the `runs.controlSession` result, `route` on `agent.session.controlled`, and the `get_agent_session`, `message_agent` and `set_session_control` tools (#1887) |
+| 2.87 | the coordinator's run tools and admit field, behind the `coordinator` flag: `start_workflow`, `submit_request`, `cancel_run`, `continue_run`, the reconcile tools and the coordinator-only `resume_run` (over `runs.resume`) as approved actions; an optional `coordinator: { workspaceId, threadId, actionId }` on `runs.admit`, listed as `coordinator` in `hello.admitFields`; recorded on `run.created` and `RunSummaryView.coordinator` with the daemon's `attribution` (`verified` for its own coordinator's approved action, from `via`, or `caller-reported` for a `runs.admit` caller's statement). The public `operator.admitRun` and `operator.submitRequest` commands (and the MCP tools over them) do not take it (#1893) |
+| 2.88 | mandates, behind the `coordinator` flag: `coordinator.mandates.list` and `coordinator.mandates.revoke` under `coordinator.use`; the coordinator-only `request_mandate` tool (always a card, `kind: "mandate"` on its action, approvable `narrow`ed, refusal reason `not-narrower`); the optional `mandates` on a thread summary, `mandateId` on a tool call's answer and `mandate` on `via` (verified actor, run views, audit). A covered call is decided by the mandate and made at once as its approver, rechecked at execution against the approver's current credential and the mandate's state; uncovered, expired, used-up, revoked or excluded calls are ordinary cards. Never publishing, answers, revisions, continuations, drafts or a linked daemon (#1894) |
+| 2.89 | linked daemons, behind the `coordinator` flag: `coordinator.daemons.list` under `coordinator.use` (this daemon and each `coordinator.linkedDaemons` remote enrolled for the coordinator, with link, reachability, last heard, protocol, credential expiry and the tools each offers, reached over the pinned route with the remote's own coordinator credential), and `coordinator` as an enrollment purpose: `purpose: "coordinator"` on `remotes.enroll` (issued by the remote from the `coordinator` preset, read-only, 90-day expiry, never pasted) and `purposes.coordinator` on `remotes.list` rows, both from 2.95's purposes. The outside MCP `list_daemons` is unchanged (#1898); from the coordinator's block, landing after the dashboard block (2.92–2.99): a client finds it by `hello.methods` and a row's `purposes`, never by the minor |
+| 2.92 | the daemon dashboard's read contract, behind the `daemon-dashboard` flag: the packet envelope and section states (`dashboard.ts`), `dashboard.session` and `dashboard.overview` (#2004). The first of the dashboard block, 2.92–2.99 (#2002): numbered 2.150–2.158 on its feature branch and renumbered when it landed (#2020), above the coordinator's block 2.83–2.90 (2.89 and 2.90 still reserved then) and its watches minor 2.91 |
+| 2.93 | the dashboard's row reads, behind the same flag: `dashboard.runs`, `dashboard.run`, `dashboard.attention` and `dashboard.agents`, the `RATE_LIMITED` refusal, and packet schema minor 1 (#2005) |
+| 2.94 | the dashboard's invalidations, behind the same flag: `dashboard.watch` on the socket, the `dashboard.invalidated` notification and the `WATCH_LIMITED` refusal (#2007) |
+| 2.95 | enrollment purposes on the remotes methods, behind the same flag: `purpose` (`delegation` or `dashboard`) and `expiresAt` on `remotes.enroll`, and a `purposes` record on `remotes.list` rows with each other purpose's enrollment state: credential id and expiry, never a token (#2011). No new method. Also the workspace proof, `POST /link/proof`: an uncredentialed request answered with a keyed value, so a daemon sends a credential it holds on another daemon only to the workspace that issued it |
+| 2.96 | the hub's fleet, behind the same flag: `dashboard.fleet` and its `fleet` packet (packet schema minor 2), answered only by a daemon whose configuration lists `dashboard.members`: each member's last overview, how fresh it is (`current`, `stale`, `never`, `refused`, `identity-changed`, `unsupported`, or `forbidden` for a restricted caller) and a fixed word saying why (#2012) |
+| 2.97 | the rest of the hub, behind the same flag: an optional `daemon` on `dashboard.runs`, `dashboard.run`, `dashboard.attention` and `dashboard.agents`, which a hub answers by making that one read of that member, with `member` beside the packet (packet schema minor 3); and `fleet` invalidations with `daemon` on `dashboard.watch` (#2012) |
+| 2.98 | the owner's dashboard methods, behind the same flag: `dashboard.status` and `dashboard.sessions.list` (`config.read`), and `dashboard.sessions.revoke` (`config.write`, absent on `--read-only`): the dashboard's listeners and URLs, its role and members, and the open browser sessions by a public id that is never the cookie. Not a browser session's. A client reads `hello.methods`, not the minor (#2017) |
+| 2.99 | approve-in-app sign-in, behind the same flag: `dashboard.signin.pending` (`config.read`), `dashboard.signin.deny` (`config.write`, audited) and `dashboard.signin.approve` (`permissions.grant` and `config.write`, every grant it issues and an unrestricted scope, rechecked inside the issuing transaction, under the credentials lock; audited), and the browser's `POST /dashboard/api/signin` and `/dashboard/api/signin/wait` routes. A browser shows a short code; the owner approves it, and the daemon issues a read-only credential bound to that browser's session, never sending a token anywhere. Absent on `--read-only`; not a browser session's. A client reads `hello.methods`, not the minor (#2018) |
+| 2.106 | the `dashboard.signin.changed` notification, behind the same flag: the waiting approve-in-app sign-ins changed, so re-read `dashboard.signin.pending`. Store-wide subscriptions, `config.read`, only where `pending` is answered; no code, listener or address. Numbered after 2.100–2.105, which are reserved for peer collaboration and land later (#2018) |
 
-**A minor is not always an order.** The 2.30–2.41 block was numbered on a branch held apart
+**A minor is not always an order.** 2.83 was numbered while 2.78–2.82 were held for another
+workstream, so a daemon at 2.83 does not by that alone have what those minors add (2.78–2.81 landed after it; ask `hello.admitFields` or `hello.methods`). Likewise the dashboard block (2.92–2.99) landed while 2.89–2.91 were still held for the coordinator, so a daemon at 2.92 or above does not by that alone have them (2.89 landed after it; ask `hello.methods`), and 2.106 was numbered while 2.100–2.105 were held for peer collaboration. The 2.30–2.41 block was numbered on a branch held apart
 from main, which went on to 2.74 without it. A daemon at 2.42–2.74 is main from before the
 landing and has none of that block; a client that gates a block feature on the version asks
 for 2.75.
@@ -128,7 +141,7 @@ The default daemon requires a bearer credential on `/rpc` and `/socket`. HTTP us
 `orrery.bearer.<token>`. Tokens must never be placed in URLs. `/health` remains an
 unauthenticated `{ok:true}` liveness response without resource or identity details.
 
-From 2.153, with the incubating `daemon-dashboard` flag on, a token-mode daemon also answers
+From 2.95, with the incubating `daemon-dashboard` flag on, a token-mode daemon also answers
 `POST /link/proof` (`LINK_PROOF_PATH`) without a credential, on its TCP listener: the workspace
 proof (#2011). The request names a credential's public id (`orrery-link-credential`) and a
 32-byte base64url nonce (`orrery-link-nonce`) in headers and has no body. The answer is
@@ -138,7 +151,7 @@ workspace id, joined by newlines. A daemon that holds a credential on another da
 against the workspace it enrolled before it sends the credential. The answer names no workspace
 and is the same response shape for an id the daemon does not hold. It is answered only to a
 loopback peer (anything else is 403) and at most 60 times a minute across every asker (past
-that, 429 `RATE_LIMITED` with `Retry-After`). With the flag off, and on a daemon before 2.153,
+that, 429 `RATE_LIMITED` with `Retry-After`). With the flag off, and on a daemon before 2.95,
 the path is not found.
 
 Missing credentials produce `AUTH_REQUIRED` (401). Invalid, malformed, expired and revoked
@@ -325,7 +338,7 @@ The conditions use these words:
   needs.
 - **operator**: token, identity and the operator projection sources, which `orrery serve`
   supplies.
-- **flag**: an incubating or experimental feature flag (`project-memory`, `tailnet-hosts`)
+- **flag**: an incubating or experimental feature flag (`project-memory`, `coordinator`, `tailnet-hosts`)
   is on. With it off the method is not installed.
 
 | Methods | Operation grant | Installed when |
@@ -370,6 +383,12 @@ The conditions use these words:
 | `remotes.enroll` | `config.write` and `config.read` | a remotes source, which `orrery serve` supplies only when writable |
 | `memory.list`, `memory.get`, `memory.digest` | `memory.read` | a memory source, which `orrery serve` builds only with flag `project-memory` |
 | `memory.add`, `memory.supersede`, `memory.pin`, `memory.unpin`, `memory.forget`, `memory.accept`, `memory.reject`, `memory.undo`, `memory.declinePin` | `memory.write` | writable, a memory source (flag `project-memory`) |
+| `coordinator.threads.list`, `coordinator.threads.get`, `coordinator.tools.list`, `coordinator.actions.list` | `coordinator.use` | a coordinator source, which `orrery serve` builds only with flag `coordinator` |
+| `coordinator.threads.open`, `coordinator.threads.close`, `coordinator.send`, `coordinator.cancelTurn`, `coordinator.stop`, `coordinator.tools.call` | `coordinator.use` | writable, a coordinator source (flag `coordinator`) |
+| `coordinator.actions.decide` | `coordinator.use`, and the permission of the method the action calls, held at the decision and again at the call | writable, the coordinator service (flag `coordinator`) |
+| `triggers.list`, `triggers.get` | `triggers.read` | a triggers source (flag `feedback-triggers`); nothing in `orrery serve` supplies one yet |
+| `intake.list`, `intake.get` | `triggers.read` (`intake.get` with `payload` also `artifacts.read`) | an intake source (flag `feedback-triggers`); nothing in `orrery serve` supplies one yet |
+| `triggers.setEnabled` | `triggers.manage` | writable, a triggers control source (flag `feedback-triggers`); nothing in `orrery serve` supplies one yet |
 | `operator.discover` | any authenticated principal | operator, or a host-resource source alone |
 | `operator.page` | any authenticated principal; each collection checks its own grant | operator |
 | `operator.config` | `config.read` | operator, a configuration status source |
@@ -385,6 +404,8 @@ The conditions use these words:
 | `operator.continuation` | `runs.read` | operator, the continuation service |
 | `operator.continueRun`, `operator.reconcileContinuation` | `runs.control` | operator, writable, the continuation service |
 | `operator.revise` | `inputs.answer` and `runs.control` | operator, writable, the revision services |
+| `operator.liveSession` | `runs.read` | operator, writable, the `coordinator` flag |
+| `operator.controlSession` | `runs.control` and `runs.read` | operator, writable, the `coordinator` flag |
 | `scopedPermissions.review` | `permissions.grant` and `inputs.answer` | never by `methodsFor`; see below |
 | `scopedPermissions.choose`, `scopedPermissions.cancel` | `inputs.answer` | never by `methodsFor`; see below |
 | `scopedPermissions.inspect` | `permissions.grant` | never by `methodsFor`; see below |
@@ -471,7 +492,7 @@ compatibility window is open. `PREVIOUS_PROTOCOL` is `undefined` for 2.x, so tod
 current major is served; 3.0 is the first major meant to ship with a window
 ([Updating](../../docs/UPDATING.md#protocol-compatibility-window)). Otherwise the daemon
 refuses with `NOT_SUPPORTED`, a message such as `client speaks protocol 1.10, daemon speaks
-2.77`, and `details: { client, fallback?, daemon, previous? }`, each `{ major, minor }`. It
+2.89`, and `details: { client, fallback?, daemon, previous? }`, each `{ major, minor }`. It
 never answers `PROTOCOL_VERSION`, which is a client-side code (see [Transport](#transport)).
 
 **`methods` is the check that matters, not `capabilities`.** `orrery serve --read-only` leaves
@@ -949,7 +970,7 @@ result: { stopped }
 ```
 
 `runId` absent means every authorized run in the store. `methods` absent or empty
-means all twelve notification methods, subject to current per-notification authority.
+means all fifteen notification methods, subject to current per-notification authority.
 `since` is a resume cursor and **requires `runId`** — see below. `stopped: false` means the
 id was not live; unsubscribing twice is not an error, and closing the socket ends every
 subscription on it.
@@ -958,19 +979,22 @@ Over `/rpc` these answer `NOT_SUPPORTED` — there is nowhere to push to. When t
 subscription source is installed, they join the method table; authenticated discovery
 and each call still apply current authority. The coarse capability is `runs.subscribe`.
 
-### The twelve notifications
+### The fifteen notifications
 
 Six are derived from a run log. Each carries `subscriptionId` (one connection may hold several),
 `runId`, `seq` — the sequence number, within that run, of the event behind it, and therefore
 **the cursor** — and `at`, the event's own timestamp rather than the moment the frame was
 sent. The seventh run-scoped method, `input.invalidated`, is ephemeral: it carries
 `runId` but no `seq`, is never replayed and never advances a run cursor. The other
-five are not about a run and carry no `runId`: `agent.changed`,
+nine are not about a run and carry no `runId`: `agent.changed`,
 `workflows.changed` and `config.changed` are about the process and about the workspace's
 files and have no cursor at all, `plan.changed` is about a plan and carries the *plan
-journal's* sequence number, which is not something `subscribe({ since })` takes, and
-`memory.changed` is about project memory and is sent only with that feature on. Each has its
-own section below.
+journal's* sequence number, which is not something `subscribe({ since })` takes,
+`memory.changed` is about project memory and is sent only with that feature on,
+`coordinator.changed` and `coordinator.update` are about the caller's own coordinator threads
+and are sent only with the coordinator on, `triggers.changed` is about feedback triggers
+and is sent only with that feature on, and `dashboard.signin.changed` is about browsers waiting to
+sign in to the daemon dashboard and is sent only with that feature on. Each has its own section below.
 
 - **`run.changed`** — `status`, the `run.*` `event`, and `outcome?` / `reason?` / `error?`.
 - **`step.changed`** — `stepRunId`, `status`, `event`, plus `nodeId`/`nodeType`/`attempt` on
@@ -1132,6 +1156,145 @@ the flag on sends it, only on store-wide subscriptions, and only to a subscriber
 only for a change that can alter what that subscriber sees: one touching a shared entry or
 their own person's. Like `plan.changed` it hears this process's writes. A client re-reads
 `memory.list`. A 2.14 client drops it as a method it does not know.
+
+### `coordinator.changed` and `coordinator.update` — a coordinator thread moved
+
+```ts
+"coordinator.changed": { subscriptionId; threadId; seq; status: "open" | "closed"; at }
+"coordinator.update": { subscriptionId; threadId; turnId; updates: ({ kind: "text"; text } | { kind: "tool"; callId; tool })[]; at }
+```
+
+Added in **2.83** (#1880), behind the incubating `coordinator` flag: only a daemon with the
+flag on sends them, only on store-wide subscriptions, only to a subscriber holding
+`coordinator.use`, and only about that subscriber's own threads; another principal's thread is
+not heard of at all. `coordinator.changed` says a thread's journal reached `seq`; a client
+re-reads `coordinator.threads.get` from the `nextCursor` of its last complete page.
+
+`coordinator.threads.get` (and the thread `coordinator.threads.open` and `.close` answer with)
+is one bounded page: the messages, turns, tool calls and actions changed after its `cursor` (or
+`afterSeq`; neither means from the beginning), ordered by `changedSeq` (a message's `seq`), at
+most `limit` items (default 200, at most 500) and at most `COORDINATOR_THREAD_PAGE_BYTES`
+(512 KiB) of them, always at least one when any is left. `nextCursor` continues it; `complete`
+says the page reached `thread.lastSeq`. A client upserts turns, calls and actions by id, reads
+on until `complete`, and counts itself current through `lastSeq` only then.
+`coordinator.cancelTurn` names the `turnId` it cancels and ends only that turn while it runs;
+otherwise it answers `cancelled: false` with `reason` `ended` or `unknown`. `coordinator.stop`
+stops only the caller's own work (the live sessions of the caller's threads, their running
+turns and the mandates the caller granted) and counts only that. `coordinator.threads.list`
+pages newest first by `cursor` and answers `nextCursor` while more threads match.
+`coordinator.tools.call` is the agent's tool server's door, answered only for a coordinator
+session's own tool credential; the stub refuses every call. `coordinator.update` streams a running
+turn's output, coalesced like `agent.update`, and is never replayed: once said, it is in the
+journal. Agent text is data: render it inert. An older client drops both as methods it does not
+know.
+
+**The action gate (2.85, #1885).** A coordinator tool that changes anything answers `waiting`
+with an `actionId`; nothing has happened. `coordinator.actions.list` reads the caller's actions
+with their exact `args`, and `coordinator.actions.decide` approves (naming the `argsDigest` it
+read) or denies (with an optional note the agent hears). The daemon makes an approved call as the
+approver, rechecking the approver's current credential, `coordinator.use` and the method's own
+permission at the call, under an idempotency key derived from the action id, and only after the
+approval and the call's start are durably journaled. Runs it starts are the approver's; their
+events carry `actor.via: { coordinator, action }`. A pending action expires (24 hours by default)
+into `expired`, never a yes; a call a restart left without an answer, or whose answer did not fit
+the tool's contract (`receipt-malformed`), is recorded `unknown`, never made again. An approval
+whose `executeBy` passes before the call reaches its handler is refused there: `failed`
+(`lapsed`) with `attempted: false` on the action view, nothing attempted. Permission asks are never answered through it.
+
+**Run tools and the admit field (2.87, #1893).** The tools that start or change runs
+(`start_workflow`, `submit_request`, `cancel_run`, `continue_run`, `resume_run`,
+`reconcile_admission`, `reconcile_continuation`) are actions like any other change. An admission's
+preflight guards (workflow version, revision and configuration generation) are part of the approved
+arguments and reach admission unchanged: a workflow or configuration that moved since is refused,
+never re-pinned. The daemon fills in the target and the retry key (`coordinator:<actionId>`, so a
+retried action replays its admission); the model can state neither. The run records the thread and
+action it came through as `coordinator: { workspaceId, threadId, actionId, attribution: "verified" }`,
+which the daemon derives from the call's `via` after it has checked the input: the public
+`operator.admitRun` and `operator.submitRequest` commands, and the `start_workflow` and
+`submit_request` tools over them, take no `coordinator` field, and one that carries it is refused.
+The record is never authority: admission runs under the approver's credential and guards exactly as
+without it. The daemon-to-daemon `runs.admit` takes an optional caller statement `coordinator:
+{ workspaceId, threadId, actionId }`, listed as `coordinator` in `hello.admitFields`: from a call
+made under `via` it must match it (and is filled in from it when absent) and is recorded `verified`;
+from any other caller it is recorded `attribution: "caller-reported"`, and naming this daemon's own
+workspace is refused. A caller never sends `attribution`: the statement has only `workspaceId`,
+`threadId` and `actionId`, and one that carries more is refused. A client shows a `caller-reported`
+record as that caller's unverified report, never as a run started through the coordinator. With the
+flag off a daemon does not list it and refuses it. `requests.submit` never takes it.
+
+**Mandates (2.88, #1894).** A mandate is one approved card that covers a bounded, named series of
+actions: the agent asks with the coordinator-only `request_mandate` tool (`summary`, `tools`,
+`workflows`, `runs`, `maxActions`, `expiresInMinutes`), which is always an ordinary action card
+(`kind: "mandate"`). Only `start_workflow` and `submit_request` (on the exact workflow ids named),
+and `cancel_run`, `resume_run`, `message_agent` and `set_session_control` (on the exact run ids
+named, and the runs the mandate's own admissions started) can be covered; never
+`publish_workflow_draft`, `respond_to_approval`, `revise_input`, `continue_run`, a draft tool,
+another `request_mandate`, or a linked daemon (a mandate names none). Names are exact, never
+patterns. A request over `coordinator.mandates` (`maxActions`, `maxHours`; `maxActions: 0` turns
+mandates off) is refused. The owner approves it with `coordinator.actions.decide`, optionally
+`narrow: { maxActions?, expiresInMinutes? }` (each at most what was asked, else `not-narrower`); the
+daemon grants it as theirs, bound to the credential they approved with, after checking again that
+they may approve every tool it names. Afterwards each call that changes something is proposed as
+before and then checked, under the thread's action lock, against the active mandates (active,
+unexpired, a use left, a tool and an exact target it names, on this daemon) and against the
+approver's credential as it stands now (in force, still theirs, holding `coordinator.use` and the
+method's permission, with the tool's class still `ask`). A covered action is decided by the mandate
+(`mandateId`, `decidedBy` its approver; counted as a use in the same durable record) and made at once
+through the same path as an approved card, as the approver, with `via: { coordinator, action,
+mandate }` on the run's events, views and audit records; the tool call answers with the result and
+`mandateId`. Anything else is an ordinary card: a mandate fails closed. `coordinator.mandates.revoke`,
+`coordinator.stop` and closing the thread end mandates between calls, so a revocation takes effect
+at the next call. A thread summary carries its active mandates with `used` and `remaining`
+(`mandates`); `coordinator.mandates.list` reads every mandate with its `state` (`active`, `expired`,
+`exhausted`, `revoked`, `stopped`, `thread-closed`). A mandate is never a permission grant and never
+answers anything.
+
+**Linked daemons (2.89, #1898).** `coordinator.daemons.list` (`coordinator.use`) answers the
+daemons this daemon's coordinator can reach, and is what the coordinator's own `list_daemons` tool
+returns: `here` from the caller's narrowed discovery, then each id in `coordinator.linkedDaemons`, a
+`remotes[]` entry enrolled with `purpose: "coordinator"` (`orrery remote enroll <id> --coordinator`,
+or `remotes.enroll` from Settings). Each row has `id`, `name` (this daemon's name for it), `link`
+(`here`, `dial`; `relay` is reserved for the app relay), `reachable`, `lastHeardAt`, `checkedAt`,
+`target`, `protocol`, `orreryVersion`, `credentialExpiresAt` (set at issue), `tools` (the
+coordinator's read tools that daemon offers now, from its own `hello.methods` and discovery, so a
+daemon one release behind offers fewer) and, when it is not reachable, `problem: { reason, message }`.
+A linked daemon is read with the coordinator credential it issued, under its own credential checks.
+Before the credential is sent, a daemon that is not enrolled, whose record is unreadable, whose route
+or this workspace changed, or whose credential is missing, another or expired is refused; the bearer
+goes only over a tunnel presenting the enrolled host keys. On that one connection its `hello` must
+name the enrolled workspace and a protocol this daemon speaks, and its discovery the enrolled
+principal and nothing broader than the `coordinator` preset. Any failure, a lost connection included,
+makes the row unreachable with no tools; it keeps only `lastHeardAt`. A daemon that names another
+workspace stays refused, undialled, until it is enrolled again. What a linked daemon answers is data:
+only ids, the protocol, a version-shaped `orreryVersion` and this daemon's own tool names reach the row.
+`remotes.list` rows carry `coordinator`, the coordinator enrollment's own view (with `expiresAt`),
+only with the flag on. The outside MCP `list_daemons` tool still lists this daemon alone.
+
+### `triggers.changed` — a feedback trigger moved
+
+```ts
+params: { subscriptionId; bindingId; kind: "binding" | "source" | "lane" | "effect"; prNumber?; batchId?; effectId?; at }
+```
+
+Added in **2.79** (#1852), behind the incubating `feedback-triggers` flag: only a daemon with
+the flag on and a triggers source sends it, only on store-wide subscriptions, and only to a
+subscriber holding `triggers.read`. It carries ids, never reviewer text, and has no cursor; `at`
+is the daemon's clock. A client re-reads `triggers.get`. A 2.78 client drops it as a method it
+does not know.
+
+### `dashboard.signin.changed` — the browsers waiting to sign in moved
+
+```ts
+params: { subscriptionId; at }
+```
+
+Added in **2.106** (#2018), behind the incubating `daemon-dashboard` flag: only a daemon that
+answers `dashboard.signin.pending` sends it (the flag on, token authentication, not
+`--read-only`), only on store-wide subscriptions, and only to a subscriber holding `config.read`.
+It fires when a request is made, approved, denied, voided or replaced, or ends, including by
+expiry, which the daemon times itself. It names no request: the code stays behind the read. A
+client re-reads `dashboard.signin.pending`. A browser session never receives it. An earlier client
+drops it as a method it does not know.
 
 ## The control methods
 
@@ -1305,6 +1468,13 @@ params schema itself holds `idempotencyKey` to 1–128 UTF-8 bytes, so a bad key
 `expectedScope`, when it is given, must name the caller's own verified principal and the
 daemon's workspace, or the call is `AUTH_FORBIDDEN` before anything is admitted. The
 resource guard applies `runs.start`'s `requestId` / `workItemId` grants.
+
+Since 2.78 (#1852), `expectedGitRefObject` goes with `gitRef`: the full lowercase hex id of the
+object the ref must name (for an annotated tag, the tag object). The daemon still checks the ref
+as for `gitRef` alone, then ends the admission with the final refusal `GIT_REF_MOVED` unless the
+ref names exactly that object. Like any `GIT_REF_MOVED`, it is final for the idempotency key, even
+if the ref moves back. Without `gitRef` it is `WORKFLOW_INPUT_INVALID`. Ask `hello.admitFields`
+for `expectedGitRefObject` before sending it; an older daemon refuses the field.
 
 `admissions.get` inspects and `admissions.reconcile` recovers a retained operation by
 `operationId`. Only the caller's own operations in this workspace are found; anything else
@@ -1543,7 +1713,8 @@ operator.discover    params: {}
                                scope: { runs; workflows; permissions }; operations: string[];
                                collections: string[]; asOf }
 operator.page        params: { target; collection; runId?; workflowId?; workflowVersion?; stepRunId?;
-                               requestId?; cursor?; limit = 50 }              // limit at most 100
+                               requestId?; status?; planId?; itemId?; cursor?;
+                               limit = 50 }                                   // limit at most 100
                      result: { target; items: OperatorRow[]; asOf; revision; nextCursor?;
                                truncated: boolean; restartRequired: boolean }
 operator.config      params: { target }
@@ -1581,6 +1752,17 @@ advisory host read in [host resources](../../docs/host-resources.md). A token-mo
 | `workflows`, `graph` | `workflows.read` | no, but a caller with a restricted workflow scope names `workflowId` or `runId` |
 | `requests`, `items` | `plan.read` | no |
 | `choices` | `config.read` | no |
+| `agents` ¹ | `agents.read` | no |
+| `plans` ¹ | `plan.read` | no; `planId` names one plan |
+| `planItems`, `schedule` ¹ | `plan.read` | no, but `planId` is required; `schedule` takes `itemId` |
+
+¹ Protocol 2.84 (#1882), paged only with the incubating `coordinator` flag on; with it off the
+daemon refuses them, and discovery lists none of them. With the flag on, `inputs` also takes no
+`runId` and then reads every run the caller can see, and `runs` takes `status`, a list of display
+statuses. A 2.84 filter given to any other collection is `PROTOCOL_MESSAGE`. `agents` rows carry
+health, host and session counts, then one `session-slots` row; `planItems` rows are a plan's
+work items in schedule order, then its open decisions and open risks; `schedule` rows are what
+the scheduler has ready, waiting, held or unschedulable, with its `reasons`.
 
 A page stops at `limit` rows, or earlier when its JSON would pass
 `(OPERATOR_MAX_RESULT_BYTES − 4096) / 3` bytes, `OPERATOR_MAX_RESULT_BYTES` being 256 KiB;
@@ -1616,6 +1798,8 @@ name.
 | `operator.continuation` | `continuations.get` | `runs.read` |
 | `operator.reconcileContinuation` | `continuations.reconcile` | `runs.control` |
 | `operator.revise` | `inputs.revise` | `inputs.answer` and `runs.control` |
+| `operator.liveSession` | `runs.liveSession` | `runs.read` |
+| `operator.controlSession` | `runs.liveSession`, then `runs.controlSession` | `runs.control` and `runs.read` |
 
 Where they differ from the methods they adapt:
 
@@ -1640,7 +1824,7 @@ Where they differ from the methods they adapt:
 - **`operator.admission`, `reconcileAdmission`, `continuation` and
   `reconcileContinuation`** take `{ target, operationId }` or `{ target, continuationId }`.
 
-## The dashboard reads (2.150 to 2.158)
+## The dashboard reads (2.92 to 2.99)
 
 Two reads for the daemon dashboard, behind the incubating flag `daemon-dashboard` and only
 on a token-mode daemon with a workspace identity. With the flag off neither is installed, so
@@ -1684,7 +1868,7 @@ Each section of the overview carries its own state, and a missing value is never
 | `ok` | `value` is present |
 | `forbidden` | the caller does not hold the section's grant; the read was not made |
 | `unavailable` | the daemon cannot supply it now: `reason` is `no-source`, `busy` or `failed`, never the error's text. A daemon with no host collector answers this for `host` |
-| `not-measured` | nothing on this daemon measures it. In the contract for later sections; no section or part answers it in 2.151 |
+| `not-measured` | nothing on this daemon measures it. In the contract for later sections; no section or part answers it in 2.93 |
 
 | Section | Grant | Value | Equals the caller's own |
 | --- | --- | --- | --- |
@@ -1706,7 +1890,7 @@ The row schemas the dashboard shares with other read clients (a run row, an atte
 page and text limits, the strict JSON reader) live in
 [`read-projections.ts`](src/read-projections.ts), which imports nothing from Node.
 
-### Rows: runs, one run, attention and agents (2.151)
+### Rows: runs, one run, attention and agents (2.93)
 
 Four more reads behind the same flag, installed under the same conditions. They list what the
 overview counts.
@@ -1785,7 +1969,7 @@ together, counted in memory per daemon process. Past it the answer is the error
 and no read is made; the same call succeeds after `retryAfterMs`. One caller's refusals do not
 touch another caller, or the refused caller's direct reads.
 
-### Invalidations: `dashboard.watch` and `dashboard.invalidated` (2.152)
+### Invalidations: `dashboard.watch` and `dashboard.invalidated` (2.94)
 
 A caller that shows these packets asks to be told when one went stale, so it rereads then and
 not on a timer. Behind the same flag, and only where the daemon can push: on `/socket`, with a
@@ -1891,7 +2075,7 @@ written, when the session or its credential ends; after a `session` event it end
 page rereads and asks again. A fifth stream on one session answers 429 with the `WATCH_LIMITED`
 error and `limit: "session"`.
 
-### A hub's members: `dashboard.fleet` (2.154)
+### A hub's members: `dashboard.fleet` (2.96)
 
 A daemon whose configuration lists `dashboard.members` (ids from its own `remotes:`, at most 16)
 is a hub: `dashboard.session` says `role: "hub"`, and it answers one more read. A standalone
@@ -1930,11 +2114,11 @@ reads the fleet, members are read every 5 seconds; otherwise every 60, with a 5 
 per call and a backoff from 2 to 60 seconds after a failure. `dashboard.fleet` is not among the
 methods a browser session may call.
 
-"While someone watches" is counted, not guessed (2.158): it is while at least one `dashboard.watch`
+"While someone watches" is counted, not guessed (2.97): it is while at least one `dashboard.watch`
 is open on the hub that can hear `fleet` (a credential with an unrestricted scope, on the socket).
 Reading the fleet without watching it does not speed the reads up.
 
-### Reading one member's rows through a hub: `daemon` (2.158)
+### Reading one member's rows through a hub: `daemon` (2.97)
 
 ```
 dashboard.runs       params: { status?; cursor?; limit?; since?; daemon? }
@@ -1963,12 +2147,12 @@ else. The answer is the hub's packet: the hub's `context` for this caller, the m
   show the hub, is `RUN_NOT_FOUND` as on any daemon.
 - **Refused**: `daemon` on a daemon that reads no members, or naming a member this hub does not
   read, is `NOT_SUPPORTED`. A browser session may name a member (#2013), under the same clamps. A
-  daemon before 2.158 refuses the unknown param.
+  daemon before 2.97 refuses the unknown param.
 - It counts against the caller's 120 `dashboard.*` reads a minute, and a hub makes at most 4
   relayed reads at once (more answer `unavailable`/`busy`). Writes are never relayed, and a hub
   never relays to another hub's members.
 
-### The owner's methods: status and browser sessions (2.155)
+### The owner's methods: status and browser sessions (2.98)
 
 ```
 dashboard.status          params: {}
@@ -2006,10 +2190,10 @@ its credential holds. They answer no packet, so they are not in `DASHBOARD_METHO
   the SHA-256 fingerprint of the certificate it serves. A hub lists each member's state and fixed
   reason, as `dashboard.fleet` says them, and nothing it read of them.
 
-They landed after 2.158 (the minor was reserved for them), so a 2.158 daemon may lack them: a
-client reads `hello.methods`. A daemon with the flag off lists none of them.
+A client reads `hello.methods` for them, not the minor. A daemon with the flag off lists none of
+them.
 
-### Approve-in-app sign-in (2.156)
+### Approve-in-app sign-in (2.99)
 
 ```
 POST /dashboard/api/signin       body: {}           answer: { code: "ABCD-EFGH"; expiresAt; pollMs }   + pre-session cookie
@@ -2067,7 +2251,7 @@ the session is.
   of the three methods is one a browser session may call, whatever its credential holds.
   `DASHBOARD_SIGNIN_METHODS` in [`dashboard-signin.ts`](src/dashboard-signin.ts).
 
-They landed after 2.158, like 2.155: a client reads `hello.methods`, not the minor.
+As with 2.98, a client reads `hello.methods`, not the minor.
 
 ## Template authoring — `templates.*`
 

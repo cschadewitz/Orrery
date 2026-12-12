@@ -33,7 +33,7 @@ describe("readPacket", () => {
     expect(CASES.filter((c) => c.base === "fleet").length).toBeGreaterThan(10);
   });
 
-  /** A row packet a hub relayed from a member (`member`, 2.158). */
+  /** A row packet a hub relayed from a member (`member`, 2.97). */
   const relayed = (c: (typeof CASES)[number]): boolean => c.changes.some((change) => change.path === "/member");
   const READ_CASES = CASES.filter((c) => includes(READ_KINDS, c.base));
 

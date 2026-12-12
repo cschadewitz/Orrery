@@ -129,6 +129,35 @@ it("keeps the old stream intact while a strict owned candidate fences competing 
   await f.workspace.close();
   expect(f.stop).toHaveBeenCalledOnce();
 });
+it("starts a workspace set up before the rename on its own config and store (#2192)", async () => {
+  const legacy = await mkdtemp(join(tmpdir(), "orrery-legacy-workspace-"));
+  try {
+    await writeFile(join(legacy, "orca.config.yaml"), "version: 1\nstoreDir: .orca\n"); // rename-keep: a 0.8 workspace
+    await writeFile(join(legacy, ".orca-first-run-ownership"), ""); // rename-keep: a 0.8 workspace
+    const f = rig();
+    f.start.mockResolvedValueOnce({
+      url: "http://127.0.0.1:7654",
+      pid: 123,
+      tokenFile: join(legacy, "auth", "local-client.token"),
+      exited: false,
+      stop: f.stop,
+    });
+    const candidate = await f.workspace.prepareFirstRunConnection(legacy);
+    expect(f.start.mock.calls[0]![0]).toMatchObject({ cwd: legacy, configPath: join(legacy, "orca.config.yaml") }); // rename-keep
+    // Its daemon answers with the store that config names; that is this workspace's daemon.
+    expect(() => candidate.activate({ ...hello(legacy), storeDir: join(legacy, ".orca") })).not.toThrow(); // rename-keep
+    await candidate.dispose();
+    await f.workspace.close();
+  } finally {
+    await rm(legacy, { recursive: true, force: true });
+  }
+});
+it("starts a new workspace on orrery.config.yaml even when no file is there yet", async () => {
+  const f = rig();
+  await f.workspace.prepareFirstRunConnection(selectedPath);
+  expect(f.start.mock.calls[0]![0]).toMatchObject({ configPath: join(selectedPath, "orrery.config.yaml") });
+  await f.workspace.close();
+});
 it("disposes only a failed candidate once, preserving the remote target", async () => {
   const f = rig({ savedUrl: "http://remote:6722" });
   await f.workspace.connect();

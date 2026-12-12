@@ -22,7 +22,8 @@ import {
   validateWorkflow,
   WorkflowRegistry,
 } from "@orrery/core";
-import { LocalWorkspaceProvider, Orchestrator } from "@orrery/engine";
+import { builtinExecutors, completed, LocalWorkspaceProvider, Orchestrator, type NodeExecutor } from "@orrery/engine";
+import { runCommandStep } from "../src/executors/agent-step.js";
 import { memoryStores } from "@orrery/store";
 
 const workflow = `
@@ -44,13 +45,25 @@ nodes:
 edges: [{ from: s, to: test }, { from: test, to: fix }, { from: fix, to: e }]
 `;
 
+const trustedWorkflow = `
+id: trusted
+name: Trusted
+start: s
+nodes:
+  s: { type: start }
+  t: { type: "custom:trusted-command" }
+  e: { type: end }
+edges: [{ from: s, to: t }, { from: t, to: e }]
+`;
+
 // A synthetic secret value, standing in for one a session of the run read (#336).
 const SECRET = "ghp_command-step-synthetic-secret-1180";
 
-function setup(result: CommandResult | undefined) {
+function setup(result: CommandResult | undefined, executors = builtinExecutors()) {
   const config = parseOrreryConfig({ agents: [{ id: "codex", command: "unused", roles: ["coder"] }] });
   const workflows = new WorkflowRegistry();
   workflows.register(parseWorkflow(workflow));
+  workflows.register(parseWorkflow(trustedWorkflow));
   const stores = memoryStores();
   const commands: { argv: readonly string[]; options: CommandOptions | undefined }[] = [];
   const prompts: string[] = [];
@@ -59,6 +72,7 @@ function setup(result: CommandResult | undefined) {
     agents: AgentRegistry.fromConfig(config),
     workflows,
     templates: new TemplateRegistry(),
+    executors,
     workspaceProvider: new LocalWorkspaceProvider(process.cwd()),
     secretUse: async () => {},
     clock: new FakeClock(Date.parse("2026-12-03T10:00:00.000Z")),
@@ -107,6 +121,28 @@ const ran = (exitCode: number, stdout: string, stderr = ""): CommandResult => ({
 });
 
 describe("a command step (#1180)", () => {
+  it("hands a trusted node's grant to the session for exactly its argv in exactly this run (#1852)", async () => {
+    const trustedNode: NodeExecutor = {
+      type: "custom:trusted-command",
+      async execute(ctx) {
+        const outcome = await runCommandStep(ctx, {
+          agent: { role: "coder" },
+          command: { run: ["pnpm", "test"], kind: "command" },
+          completion: { mode: "turn-end", maxFollowUps: 0, maxAttempts: 1 },
+          trusted: { source: "feedback-trigger:fb_1@4", confirm: async () => true },
+        });
+        return completed({ data: { kind: outcome.kind } });
+      },
+    };
+    const executors = builtinExecutors().register(trustedNode);
+    const { orchestrator, commands } = setup(ran(0, "ok"), executors);
+    const { run } = await orchestrator.startAndRun({ workflowId: "trusted" });
+    expect(run.status, JSON.stringify(run.error)).toBe("completed");
+    const grant = commands[0]!.options?.trustedStep;
+    expect(grant).toMatchObject({ runId: run.id, argv: ["pnpm", "test"], source: "feedback-trigger:fb_1@4" });
+    expect(await grant!.confirm()).toBe(true);
+  });
+
   it("runs the command without a prompt and records its output, which the next step reads", async () => {
     const { orchestrator, stores, commands, prompts } = setup(ran(0, "12 passed"));
     const { run } = await orchestrator.startAndRun({ workflowId: "cmd" });
@@ -114,6 +150,8 @@ describe("a command step (#1180)", () => {
     expect(commands).toHaveLength(1);
     expect(commands[0]!.argv).toEqual(["pnpm", "test"]);
     expect(commands[0]!.options?.turn).toMatchObject({ nodeId: "test", deliverables: [] });
+    // An ordinary command step carries no trusted grant: the policy alone decides it.
+    expect(commands[0]!.options?.trustedStep).toBeUndefined();
     // Only the next step was prompted.
     expect(prompts).toHaveLength(1);
     expect(prompts[0]).toContain("exit=0 out=12 passed");

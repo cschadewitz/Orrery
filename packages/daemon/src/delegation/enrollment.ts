@@ -31,6 +31,21 @@
  * its own record, credential generation file and pending-revoke journal, so one is renewed or
  * revoked without touching another. The host-key pins and the enrollment lock are per remote and
  * shared: every purpose verifies the same hops the same way.
+ *
+ * The coordinator's purpose (#1897, incubating flag `coordinator`) is one more: a coordinator
+ * credential, which this workspace's coordinator uses to reach the remote as a linked daemon. It
+ * is always issued over the pinned ssh, with the remote's `coordinator` preset narrowed by name to
+ * its reads (every workflow and run; read only: no start, control or answer until the remote can
+ * check an approved action itself, #1898/#1899), for the principal `coordinator-<this workspace
+ * id>`, and it is proven to be exactly that before it is saved: a credential the remote reads as
+ * anything broader (a write grant above all), or that may call a method the preset does not cover,
+ * is refused and revoked. It lives in `auth/remotes/<id>.coordinator.json` and its own token files
+ * (`<id>.coordinator.<credential id>.token`) with its own pending-revoke journal, so either one
+ * can be enrolled, rotated or revoked without touching the other. `unenrollRemote` takes it back:
+ * the record goes first (nothing here uses the credential after that), then the remote that issued
+ * it revokes it, proven as above, or it stays in the journal until it can. Neither name can be read
+ * as the other: a remote id has no dot, and a delegation record or token file never has the
+ * purpose in its name.
  */
 import { createHash, randomUUID } from "node:crypto";
 import {
@@ -48,7 +63,7 @@ import {
 import { hostname } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { z } from "zod";
-import { OrreryError, type RemoteDaemonSpec } from "@orrery/core";
+import { featureEnabled, OrreryError, type RemoteDaemonSpec } from "@orrery/core";
 import { HelloResultSchema, helloOffer, OperatorDiscoverySchema } from "@orrery/protocol";
 import {
   LEGACY_SERVER_COMMAND,
@@ -67,11 +82,14 @@ import {
   purposeRecordName,
   purposeTokenFileName,
   purposeTokenFilePattern,
+  isEnrollmentPurpose,
   type EnrollmentPurpose,
   type IssuedCredential,
   type NamedPurpose,
 } from "./purposes.js";
 import { askLinkProof } from "../auth/link-proof.js";
+
+export { checkCoordinatorAuthority } from "./purposes.js";
 import { DelegationReceipts } from "./receipts.js";
 import { RemoteDaemonClient, RemoteFault } from "./remote-client.js";
 
@@ -209,9 +227,25 @@ function enrollmentSchemaFor(purpose: EnrollmentPurpose): z.ZodType<Enrollment> 
   return purpose === DEFAULT_PURPOSE ? EnrollmentSchema : purposeEnrollmentSchema(purpose);
 }
 
-/** The delegation record's file. Its lock (`.lock`) is the remote's one enrollment lock. */
-export function enrollmentFile(configDir: string, remoteId: string): string {
-  return resolve(configDir, "auth", "remotes", `${remoteId}.json`);
+/**
+ * The enrollment record for `purpose`: `<id>.json` for delegation, `<id>.<purpose>.json` for any
+ * other. The delegation record's lock (`.lock`) is the remote's one enrollment lock.
+ */
+export function enrollmentFile(
+  configDir: string,
+  remoteId: string,
+  purpose: EnrollmentPurpose = DEFAULT_PURPOSE,
+): string {
+  return resolve(configDir, "auth", "remotes", purposeRecordName(remoteId, purpose));
+}
+
+/**
+ * The purpose a record or journal file belongs to, by its name (`<id>.<purpose>.json`), so a
+ * journal read without naming one is read under its own purpose's schema.
+ */
+function purposeOfFile(file: string): EnrollmentPurpose {
+  const named = /^[a-z0-9][a-z0-9-]{0,62}\.([a-z-]+)\.json(?:\.pending-revoke)?$/.exec(file.split(/[\\/]/).pop() ?? "");
+  return named && isEnrollmentPurpose(named[1]) ? named[1] : DEFAULT_PURPOSE;
 }
 
 /** A purpose's record file for a remote (#2011). Delegation's is `enrollmentFile`. */
@@ -226,7 +260,8 @@ export function credentialIdOf(token: string): string {
 
 /**
  * The enrollment record, or undefined when the remote was never enrolled. Unreadable refuses,
- * and so does a record of another purpose than the one asked for.
+ * and so does a record of another purpose than the one asked for: a coordinator record is never
+ * read as a delegation one, nor the reverse.
  */
 export function readEnrollment(file: string, purpose: EnrollmentPurpose = DEFAULT_PURPOSE): Enrollment | undefined {
   let text: string;
@@ -236,7 +271,15 @@ export function readEnrollment(file: string, purpose: EnrollmentPurpose = DEFAUL
     if ((error as NodeJS.ErrnoException).code === "ENOENT") return undefined;
     throw error;
   }
-  return enrollmentSchemaFor(purpose).parse(JSON.parse(text));
+  const json: unknown = JSON.parse(text);
+  const named = json !== null && typeof json === "object" ? (json as { purpose?: unknown }).purpose : undefined;
+  const recorded = named === undefined ? DEFAULT_PURPOSE : named;
+  if (recorded !== purpose)
+    throw new OrreryError(
+      "CONFIG_INVALID",
+      `${file} is a ${typeof recorded === "string" ? recorded : "malformed"} enrollment, not a ${purpose} one`,
+    );
+  return enrollmentSchemaFor(purpose).parse(json);
 }
 
 /**
@@ -466,7 +509,7 @@ export function pendingRevokeFile(file: string): string {
 }
 
 /** Credentials still to be revoked for this remote. Unreadable refuses, so none is forgotten. */
-export function readPendingRevokes(file: string, purpose: EnrollmentPurpose = DEFAULT_PURPOSE): PendingRevoke[] {
+export function readPendingRevokes(file: string, purpose: EnrollmentPurpose = purposeOfFile(file)): PendingRevoke[] {
   let text: string;
   try {
     text = readFileSync(pendingRevokeFile(file), "utf8");
@@ -623,6 +666,12 @@ export async function enrollRemote(options: EnrollOptions): Promise<Enrollment> 
     throw new OrreryError(
       "INTERNAL",
       "enrollRemote needs exactly one of a token, the stored credential or an issue request",
+    );
+  // Checked here, not only by the caller: no credential for a purpose behind a flag is asked for
+  // with the flag off.
+  if (spec.flag !== undefined && !featureEnabled(spec.flag))
+    throw refuse(
+      `Enrolling remote ${id} for ${spec.noun} needs the incubating ${spec.flag} feature (ORRERY_INCUBATING=${spec.flag}).`,
     );
   // A purpose that takes no saved credential holds only what the remote issued for it.
   if (!spec.takesSaved && !options.issue)
@@ -852,7 +901,20 @@ async function enrollLocked(
     // still bound to this very route and these keys and still grants exactly what the config
     // delegates; `--issue` (`rotate`), or any of those changing, issues a new one instead. One
     // that expires is reused only while it is not yet due for renewal, and never when a date is
-    // asked for: enrolling again before the expiry is how it is renewed (#2011).
+    // asked for: enrolling again before the expiry is how it is renewed (#2011). A renewal is said
+    // (#1898), so the person sees why the credential changed.
+    if (
+      options.issue &&
+      !options.issue.rotate &&
+      options.issue.expiresAt === undefined &&
+      previous?.issued &&
+      renewalDue(previous, spec.lifetimeMs, spec.renewWithinMs)
+    )
+      options.warn?.(
+        `The credential for ${spec.noun} issued for remote ${id} earlier ${
+          previous.expiresAt === undefined ? "has no recorded expiry" : `expires at ${previous.expiresAt}`
+        }; issuing a new one.`,
+      );
     if (
       options.issue &&
       !options.issue.rotate &&
@@ -867,7 +929,7 @@ async function enrollLocked(
       // purpose other than delegation the daemon proves that first, without the credential; a
       // daemon that does not is not sent it, and a new one is issued for what answers now.
       const sameWorkspace =
-        purpose === DEFAULT_PURPOSE || (await stillEnrolledWorkspace(previousToken, previous.workspaceId));
+        !spec.provesWorkspace || (await stillEnrolledWorkspace(previousToken, previous.workspaceId));
       const reused = sameWorkspace ? await prove(previousToken, { principal: options.issue.principal }) : undefined;
       if (reused && !reused.problem && reused.discovery.target.workspaceId === previous.workspaceId) {
         token = previousToken;
@@ -918,7 +980,7 @@ async function enrollLocked(
           purpose === DEFAULT_PURPOSE
             ? `The daemon on ${id} did not grant the credential it issued what delegation needs: ${fresh.problem}.`
             : `The credential remote ${id} issued for ${spec.noun} is not what ${spec.noun} may hold: ${fresh.problem}.`,
-          { reason: "credential-missing", profile: id },
+          { reason: "credential-missing", profile: id, ...(purpose === DEFAULT_PURPOSE ? {} : { purpose }) },
         );
       token = got.token;
       expiresAt = got.expiresAt;
@@ -1012,8 +1074,8 @@ async function enrollLocked(
     pending = await settlePending(tunnel, options, receipts, pending, { route, keys, workspaceId, credentialId });
     return record;
   } catch (error) {
-    // Delegation keeps the entry of a refused issue, as it did before purposes.
-    if (purpose !== DEFAULT_PURPOSE && error instanceof Error && answeredRefusals.has(error))
+    // Delegation and the coordinator keep the entry of a refused issue, as they did before purposes.
+    if (spec.forgetsRefusedIssue && error instanceof Error && answeredRefusals.has(error))
       refusedLabel = issuing?.label;
     throw error;
   } finally {
@@ -1021,7 +1083,7 @@ async function enrollLocked(
     // back only through the journal's proof of its issuer, like any other.
     if (issuing && !committed && publishing)
       options.warn?.(
-        `Enrollment of remote ${id} stopped while publishing its record, so whether credential ${issuing.credentialId ?? issuing.label} is now the active one is not known. It was left in ${pendingRevokeFile(options.file)}; the next \`orrery remote enroll ${id}\` settles it against whichever record is active.`,
+        `Enrollment of remote ${id} stopped while publishing its record, so whether credential ${issuing.credentialId ?? issuing.label} is now the active one is not known. It was left in ${pendingRevokeFile(options.file)}; the next \`orrery remote enroll ${id}${purpose === DEFAULT_PURPOSE ? "" : ` --${purpose}`}\` settles it against whichever record is active.`,
       );
     else if (issuing && !committed && keys && pending.includes(issuing)) {
       try {
@@ -1044,6 +1106,141 @@ async function enrollLocked(
   }
 }
 
+export interface UnenrollOptions {
+  remote: RemoteDaemonSpec;
+  profile: ConnectionProfile;
+  knownHostsFile: string;
+  /** The coordinator enrollment record (`enrollmentFile(configDir, id, "coordinator")`). */
+  file: string;
+  /** Only `coordinator` for now: taking back a delegation enrollment is not offered here. */
+  purpose: "coordinator";
+  warn?: (message: string) => void;
+  /** Test seam: the tunnel over the pin file. */
+  tunnel?: (knownHostsFile: string, pinnedOnly: boolean) => SshTunnel;
+}
+
+export interface Unenrolled {
+  /** The record that was removed, if there was one. */
+  removed: Enrollment | undefined;
+  /** Credentials still to be revoked on the remote, with why each is not yet. */
+  pending: PendingRevoke[];
+}
+
+/**
+ * Take back a coordinator enrollment (#1897), leaving the delegation enrollment of the same remote
+ * as it was. Under the enrollment's own lock: the active credential joins the pending-revoke
+ * journal first, then the record is removed (from then on nothing here uses it), then every
+ * journaled credential is revoked on the daemon that issued it, proven by its label over the
+ * pinned route and keys exactly as a re-enrollment would. The workspace is confirmed with the
+ * credential being revoked; when it cannot be (the remote is down, or already revoked it), the
+ * entry stays in the journal, the warning says so, and the next enrollment or unenrollment
+ * retries. Allowed with the flag off: taking authority back is never gated.
+ */
+export async function unenrollRemote(options: UnenrollOptions): Promise<Unenrolled> {
+  const id = options.remote.id;
+  const purpose = options.purpose;
+  if (purpose !== "coordinator")
+    throw new OrreryError("INTERNAL", "only a coordinator enrollment can be taken back here");
+  // The remote's one enrollment lock, as every purpose's enrollment takes it (#2011).
+  const unlock = lockEnrollment(enrollmentLockBase(options), id, true);
+  try {
+    const dir = dirname(options.file);
+    const previous = readEnrollment(options.file, purpose);
+    let pending = readPendingRevokes(options.file);
+    if (previous?.issued && previous.label && !pending.some((p) => p.label === previous.label))
+      pending = [
+        ...pending,
+        {
+          label: previous.label,
+          principal: previous.principalId,
+          credentialId: previous.credentialId,
+          ...(previous.tokenFile ? { tokenFile: previous.tokenFile } : {}),
+          route: previous.route,
+          keys: previous.keys,
+          workspaceId: previous.workspaceId,
+          reason: "unenrolled",
+          since: new Date().toISOString(),
+        },
+      ];
+    // Journaled before the record goes, so a crash between the two still finds the credential.
+    writePendingRevokes(options.file, pending);
+    if (previous) {
+      rmSync(options.file, { force: true });
+      syncDir(dir, true);
+    }
+    if (!pending.length) return { removed: previous, pending };
+    if (pinState(options.knownHostsFile) !== "pinned") {
+      const why = "the remote's host key is not pinned here, so the daemon that issued it cannot be proven";
+      pending = pending.map((p) => ({ ...p, unresolved: why }));
+      writePendingRevokes(options.file, pending);
+      options.warn?.(
+        `${pending.length} coordinator credential${pending.length === 1 ? "" : "s"} for remote ${id} not revoked yet: ${why}. Run \`orrery auth revoke <id>\` on that daemon.`,
+      );
+      return { removed: previous, pending };
+    }
+    const tunnel =
+      options.tunnel?.(options.knownHostsFile, true) ??
+      new SshTunnel({
+        profile: options.profile,
+        knownHostsFile: options.knownHostsFile,
+        pinnedOnly: true,
+        ...tailnetDial(options.profile),
+      });
+    try {
+      try {
+        await tunnel.open();
+      } catch (error) {
+        const why = `ssh to the remote failed (${error instanceof TunnelRefusal ? error.code : (error as Error).message})`;
+        pending = pending.map((p) => ({ ...p, unresolved: why }));
+        writePendingRevokes(options.file, pending);
+        options.warn?.(
+          `${pending.length} coordinator credential${pending.length === 1 ? "" : "s"} for remote ${id} not revoked yet: ${why}. They stay in ${pendingRevokeFile(options.file)}; run this again, or \`orrery auth revoke <id>\` on that daemon.`,
+        );
+        return { removed: previous, pending };
+      }
+      const keys = tunnel.pinnedKeys;
+      // The workspace, confirmed by a journaled credential that daemon still accepts.
+      let workspaceId: string | undefined;
+      for (const entry of pending) {
+        const token = entry.tokenFile ? readTokenFile(join(dir, entry.tokenFile), entry.credentialId) : undefined;
+        if (!token) continue;
+        const client = new RemoteDaemonClient({ connect: () => tunnel.connect(), token });
+        try {
+          const discovery = OperatorDiscoverySchema.parse(await client.call("operator.discover", {}));
+          workspaceId = discovery.target.workspaceId;
+          break;
+        } catch {
+          // Refused or unreachable: try the next, or leave the workspace unconfirmed.
+        } finally {
+          client.close();
+        }
+      }
+      if (!keys) return { removed: previous, pending };
+      pending = await settlePending(tunnel, { ...options }, undefined, pending, {
+        route: routeOf(options.profile),
+        keys,
+        ...(workspaceId ? { workspaceId } : {}),
+        credentialId: undefined,
+      });
+      return { removed: previous, pending };
+    } finally {
+      await tunnel.close().catch(() => undefined);
+    }
+  } finally {
+    unlock();
+  }
+}
+
+/** The token in a generation file, if it is the named credential's. */
+function readTokenFile(file: string, credentialId: string | undefined): string | undefined {
+  try {
+    const token = readFileSync(file, "utf8").trim();
+    return credentialId !== undefined && credentialIdOf(token) === credentialId ? token : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
 const RemoteCredentialsSchema = z.array(
   z.object({ id: z.string(), principal: z.string(), label: z.string().optional(), revokedAt: z.string().optional() }),
 );
@@ -1057,7 +1254,7 @@ const RemoteCredentialsSchema = z.array(
  */
 async function settlePending(
   tunnel: SshTunnel,
-  options: EnrollOptions,
+  options: Pick<EnrollOptions, "remote" | "file" | "warn" | "purpose">,
   receipts: DelegationReceipts | undefined,
   pending: readonly PendingRevoke[],
   here: {
@@ -1242,6 +1439,7 @@ async function issueOver(
     "--preset",
     spec.preset,
     ...(spec.scopedToWorkflows ? request.workflows.flatMap((w) => ["--workflow-scope", w]) : []),
+    ...(spec.issueArgs ?? []),
     ...(request.expiresAt !== undefined ? ["--expires-at", request.expiresAt] : []),
     "--label",
     label,
@@ -1303,6 +1501,8 @@ function issueRefusal(purpose: EnrollmentPurpose, cli: string, code: number, ser
   const spec = PURPOSES[purpose];
   if (purpose === DEFAULT_PURPOSE)
     return `\`${cli} auth issue\` exited ${code} (is Orrery installed there, and serverConfig right?)`;
+  if (purpose === "coordinator")
+    return `\`${cli} auth issue --preset coordinator\` exited ${code} (is a release with the coordinator preset installed there, with the incubating coordinator feature on for its ssh commands, and serverConfig right?)`;
   const said = (pattern: RegExp) => serverLines.some((line) => pattern.test(line));
   const ran = `\`${cli} auth issue --preset ${spec.preset}\` exited ${code} there`;
   if (said(/--preset must be one of/))

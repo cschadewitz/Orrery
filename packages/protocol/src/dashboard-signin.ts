@@ -1,5 +1,5 @@
 /**
- * Approve-in-app sign-in for the daemon dashboard (#2018, protocol 2.156, tracking #2002): a
+ * Approve-in-app sign-in for the daemon dashboard (#2018, protocol 2.99, tracking #2002): a
  * browser asks to sign in without a credential, shows a short code, and the daemon's owner
  * approves (or denies) that code from a terminal or the app.
  *
@@ -17,9 +17,9 @@
  *
  * - `dashboard.signin.pending` (`config.read`): the waiting requests, each with its code, the
  *   listener it arrived on, the client address the listener saw, and when it ends.
- * - `dashboard.signin.approve` (`config.write`, audited): issues a fresh credential from a
- *   read-only preset (`dashboard` by default, or `viewer`) for a principal that names the
- *   browser, and binds it to the waiting browser. No answer carries the token; the daemon
+ * - `dashboard.signin.approve` (`permissions.grant` and `config.write`, audited): issues a fresh
+ *   credential from a read-only preset (`dashboard` by default, or `viewer`) for a principal that
+ *   names the browser, and binds it to the waiting browser. No answer carries the token; the daemon
  *   discards it as it issues it, and the audit record names the credential id only. The credential
  *   is listed by `orrery auth list`, expires, and revoking it ends the session.
  * - `dashboard.signin.deny` (`config.write`, audited): ends a waiting request.
@@ -31,6 +31,11 @@
  * 3 × 5 guesses are ever tried. Each method is answered, and listed in `hello.methods`, only with
  * the incubating `daemon-dashboard` flag on, token authentication, and a daemon that writes: on
  * `--read-only` neither the methods nor the browser's routes exist.
+ *
+ * Protocol 2.106 adds `dashboard.signin.changed`, a pushed notification that the waiting requests
+ * changed (one was made, approved, denied, voided or replaced, or it ended), so an owner's client
+ * re-reads `dashboard.signin.pending` instead of asking it on a timer. It is an invalidation, not a
+ * patch: it carries no code, listener, address or count, only when the daemon saw the change.
  */
 import { z } from "zod";
 import { DashboardListenerNameSchema } from "./dashboard-sessions.js";
@@ -39,13 +44,34 @@ export const DASHBOARD_SIGNIN_PENDING_METHOD = "dashboard.signin.pending";
 export const DASHBOARD_SIGNIN_APPROVE_METHOD = "dashboard.signin.approve";
 export const DASHBOARD_SIGNIN_DENY_METHOD = "dashboard.signin.deny";
 
-/** The owner's sign-in methods (2.156). Not packet reads, and never a browser session's. */
+/** The owner's sign-in methods (2.99). Not packet reads, and never a browser session's. */
 export const DASHBOARD_SIGNIN_METHODS = [
   DASHBOARD_SIGNIN_PENDING_METHOD,
   DASHBOARD_SIGNIN_APPROVE_METHOD,
   DASHBOARD_SIGNIN_DENY_METHOD,
 ] as const;
 export type DashboardSignInMethod = (typeof DASHBOARD_SIGNIN_METHODS)[number];
+
+/**
+ * `dashboard.signin.changed` (2.106): the waiting sign-in requests changed; re-read
+ * `dashboard.signin.pending`. Sent on a store-wide `subscribe` only, only to a subscriber holding
+ * `config.read` (what `pending` needs), and only by a daemon that answers `pending` (the
+ * `daemon-dashboard` flag on, token authentication, not `--read-only`). Never on a browser
+ * session's event stream.
+ */
+export const DASHBOARD_SIGNIN_CHANGED = "dashboard.signin.changed";
+
+/**
+ * The frame names nothing about any request. A code is the one secret a waiting browser shares with
+ * the owner, so it stays behind the read (`config.read`, rate-limited like every `dashboard.*`
+ * method) rather than going out on every subscriber's stream; a client that wants the codes asks.
+ */
+export const DashboardSignInChangedParamsSchema = z.object({
+  subscriptionId: z.string(),
+  /** When the daemon saw the change, by its own clock. Not a cursor. */
+  at: z.iso.datetime(),
+});
+export type DashboardSignInChangedParams = z.infer<typeof DashboardSignInChangedParamsSchema>;
 
 /** The browser asks to sign in here (`POST`). */
 export const DASHBOARD_SIGNIN_PATH = "/dashboard/api/signin";

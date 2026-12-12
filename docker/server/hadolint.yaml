@@ -1,0 +1,6 @@
+# hadolint's rules for the server image and the egress example (#1864, .github/workflows/docker-image.yml).
+failure-threshold: info
+ignored:
+  # Debian packages are pinned by the base image digest, the snapshot.debian.org time it names and
+  # docker/server/debian-packages.lock, which the build checks, not by a version per apt argument.
+  - DL3008

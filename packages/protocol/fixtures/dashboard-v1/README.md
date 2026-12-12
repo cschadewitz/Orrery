@@ -14,7 +14,7 @@ All values are invented. No packet was captured from a daemon, an account or a m
 | --- | --- |
 | [packets.json](packets.json) | One canonical packet per kind, by id, every part `ok`. Each is the `result` of one `dashboard.*` method. |
 | [cases.json](cases.json) | Named variants of those packets: each part in each state, the `unchanged` answer, and the packets a consumer must refuse, with the reason. |
-| [invalidations.json](invalidations.json) | The params of `dashboard.invalidated` notifications (protocol 2.152): the ones a consumer reads, and the ones it must refuse, with the reason. |
+| [invalidations.json](invalidations.json) | The params of `dashboard.invalidated` notifications (protocol 2.94): the ones a consumer reads, and the ones it must refuse, with the reason. |
 
 | Packet id | Method |
 | --- | --- |
@@ -26,10 +26,10 @@ All values are invented. No packet was captured from a daemon, an account or a m
 | `agents` | `dashboard.agents` |
 | `fleet` | `dashboard.fleet` (a hub only) |
 
-`session` and `overview` are as protocol 2.150 introduced them (packet schema minor 0). The four
-row packets came with 2.151 and say schema minor 1; a daemon on 2.151 says minor 1 on all six.
+`session` and `overview` are as protocol 2.92 introduced them (packet schema minor 0). The four
+row packets came with 2.93 and say schema minor 1; a daemon on 2.93 says minor 1 on all six.
 
-`fleet` came with protocol 2.154 (#2012) and says schema minor 2: a hub's members, each with
+`fleet` came with protocol 2.96 (#2012) and says schema minor 2: a hub's members, each with
 its state (`current`, `stale`, `never`, `refused`, `identity-changed`, `unsupported`,
 `forbidden`), a fixed `reason` when it is not current, and the overview it last gave when it
 answered (its own `asOf` and `revision`, without its `context`). The `fleet-*` cases hold each
@@ -50,7 +50,7 @@ a row packet (`runs.runs`, `run.run`, `run.attention`, `attention.attention`, `a
 | `not-measured` | Nothing on this daemon measures it. | "Not measured". |
 
 An absent value is never zero. The cases hold each part in each state, so a screen can be checked
-against all of them. In protocol 2.150 a daemon answers `ok`, `forbidden` and `unavailable` for
+against all of them. In protocol 2.92 a daemon answers `ok`, `forbidden` and `unavailable` for
 whole parts; `not-measured` is part of the contract for a part nothing measures, and a host metric
 the platform does not supply keeps its own status inside the snapshot (`host-metric-unsupported`).
 

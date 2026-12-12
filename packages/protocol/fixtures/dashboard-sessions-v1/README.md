@@ -1,6 +1,6 @@
 # Daemon dashboard owner methods v1: shared fixtures
 
-The fixtures for the owner's dashboard methods (#2017, protocol 2.155, tracking #2002):
+The fixtures for the owner's dashboard methods (#2017, protocol 2.98, tracking #2002):
 `dashboard.status`, `dashboard.sessions.list` and `dashboard.sessions.revoke`. The contract in
 code is [`src/dashboard-sessions.ts`](../../src/dashboard-sessions.ts); `test/dashboard-sessions.test.ts`
 decodes every case. They answer no packet, so they are not in [`dashboard-v1`](../dashboard-v1).

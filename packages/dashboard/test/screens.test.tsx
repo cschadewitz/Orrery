@@ -69,7 +69,7 @@ describe("Overview", () => {
     expect(host).toContain("Store disk");
     const daemon = card("Daemon").textContent;
     expect(daemon).toContain("Synthetic build daemon");
-    expect(daemon).toContain("2.150");
+    expect(daemon).toContain("2.92");
     expect(daemon).toContain("3 h 0 min");
   });
 

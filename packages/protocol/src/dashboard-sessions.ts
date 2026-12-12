@@ -1,5 +1,5 @@
 /**
- * The daemon dashboard's owner methods (#2017, protocol 2.155, tracking #2002): what the owner of
+ * The daemon dashboard's owner methods (#2017, protocol 2.98, tracking #2002): what the owner of
  * a daemon reads about its dashboard, and how the owner ends one browser session without revoking
  * the credential behind it.
  *
@@ -26,7 +26,7 @@ export const DASHBOARD_STATUS_METHOD = "dashboard.status";
 export const DASHBOARD_SESSIONS_LIST_METHOD = "dashboard.sessions.list";
 export const DASHBOARD_SESSIONS_REVOKE_METHOD = "dashboard.sessions.revoke";
 
-/** The owner's dashboard methods (2.155). Not packet reads, and never a browser session's. */
+/** The owner's dashboard methods (2.98). Not packet reads, and never a browser session's. */
 export const DASHBOARD_OWNER_METHODS = [
   DASHBOARD_STATUS_METHOD,
   DASHBOARD_SESSIONS_LIST_METHOD,

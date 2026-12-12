@@ -31,6 +31,12 @@ import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import {
   DASHBOARD_EVENTS_PATH,
   DASHBOARD_METHODS as CONTRACT_METHODS,
+  DASHBOARD_SIGNIN_LIMITS,
+  DASHBOARD_SIGNIN_PATH,
+  DASHBOARD_SIGNIN_WAIT_PATH,
+  DashboardSignInPendingResultSchema,
+  DashboardSignInStartSchema,
+  DashboardSignInWaitSchema,
   parseDashboardInvalidated,
   parseDashboardPacket,
   type ResponseMessage,
@@ -44,7 +50,13 @@ import {
   OwnershipStore,
   type ResourceResolver,
 } from "../src/auth/index.js";
-import { cookieValue, LOOPBACK_COOKIE, SECURE_COOKIE } from "../src/dashboard/gate.js";
+import {
+  cookieValue,
+  LOOPBACK_COOKIE,
+  LOOPBACK_PENDING_COOKIE,
+  SECURE_COOKIE,
+  SECURE_PENDING_COOKIE,
+} from "../src/dashboard/gate.js";
 import { makeLanCertificate } from "../src/dashboard/lan-certificate.js";
 import { DASHBOARD_METHODS, isDashboardMethod } from "../src/dashboard/methods.js";
 import { DASHBOARD_SESSION_LIMITS, type DashboardListener, type DashboardMount } from "../src/dashboard/options.js";
@@ -273,6 +285,9 @@ const ROUTES: readonly { name: string; method: string; path: string; body?: () =
   { name: "sign-out", method: "DELETE", path: "/dashboard/api/session" },
   { name: "rpc", method: "POST", path: "/dashboard/api/rpc", body: () => rpcBody("dashboard.session") },
   { name: "events", method: "GET", path: DASHBOARD_EVENTS_PATH },
+  // Approve-in-app sign-in (#2018): asking the owner, and waiting for the answer.
+  { name: "signin", method: "POST", path: DASHBOARD_SIGNIN_PATH, body: () => "{}" },
+  { name: "signin-wait", method: "POST", path: DASHBOARD_SIGNIN_WAIT_PATH, body: () => "{}" },
   { name: "shell", method: "GET", path: "/dashboard/" },
   { name: "asset", method: "GET", path: `/dashboard/${ASSET}` },
 ];
@@ -435,7 +450,9 @@ describe("the suite's own footing", () => {
 describe("sessions: missing, forged, cross-listener, expired and revoked", () => {
   it("refuses every data route with no cookie: AUTH_REQUIRED", async () => {
     for (const target of targets)
-      for (const route of API_ROUTES.filter((r) => r.name !== "sign-in" && r.name !== "sign-out")) {
+      for (const route of API_ROUTES.filter(
+        (r) => !["sign-in", "sign-out", "signin", "signin-wait"].includes(r.name),
+      )) {
         const reply = await call(target, route);
         refused(reply, 401, "AUTH_REQUIRED", `${target.listener} ${route.name}`);
       }
@@ -939,6 +956,224 @@ describe("bodies: oversized and slow", () => {
   });
 });
 
+describe("approve-in-app sign-in at the browser boundary (#2018)", () => {
+  /** One waiting request, as the browser that asked holds it. */
+  interface Asked {
+    readonly code: string;
+    /** `name=value`, as the browser sends it back. */
+    readonly cookie: string;
+    readonly value: string;
+  }
+  const pendingName = (target: Target) =>
+    target.listener === "main" ? LOOPBACK_PENDING_COOKIE : SECURE_PENDING_COOKIE;
+  const sessionName = (target: Target) => (target.listener === "main" ? LOOPBACK_COOKIE : SECURE_COOKIE);
+  /** Each request asks from an address of its own, so the per-address limit on asking is not what refuses. */
+  let asker = 0;
+
+  async function ask(target: Target): Promise<Asked> {
+    asker += 1;
+    if (target.listener === "main") peers.main = `127.0.1.${asker}`;
+    if (target.listener === "lan") peers.lan = `192.168.1.${100 + asker}`;
+    try {
+      const extra = target.listener === "tailnet-ingress" ? { "x-forwarded-for": `100.64.1.${asker}` } : {};
+      const reply = await send(target, DASHBOARD_SIGNIN_PATH, { method: "POST", extra, body: "{}" });
+      expect(reply.status, `${target.listener} signin: ${reply.text}`).toBe(200);
+      const { code } = DashboardSignInStartSchema.parse(reply.json);
+      const cookie = cookieOf(reply);
+      expect(cookie.startsWith(`${pendingName(target)}=`), cookie).toBe(true);
+      return { code, cookie, value: cookie.slice(cookie.indexOf("=") + 1) };
+    } finally {
+      peers.main = undefined;
+      peers.lan = NEIGHBOUR;
+    }
+  }
+  const waitOn = (target: Target, cookie?: string, extra: Record<string, string | undefined> = {}) =>
+    send(target, DASHBOARD_SIGNIN_WAIT_PATH, {
+      method: "POST",
+      extra: { ...(cookie === undefined ? {} : { cookie }), ...extra },
+      body: "{}",
+    });
+  const owner = async (method: string, params: unknown) => {
+    const reply = await h.rpc(h.tokens.owner, method, params);
+    expect(reply.body.ok, `${method}: ${JSON.stringify(reply.body.error)}`).toBe(true);
+    return reply.body.result;
+  };
+  const waitingCodes = async () =>
+    DashboardSignInPendingResultSchema.parse(await owner("dashboard.signin.pending", {})).requests.map((r) => r.code);
+  const stillWaiting = async (target: Target, asked: Asked) => {
+    const reply = await waitOn(target, asked.cookie);
+    expect(reply.status, `${target.listener}: ${reply.text}`).toBe(200);
+    expect(DashboardSignInWaitSchema.parse(reply.json).state).toBe("waiting");
+  };
+
+  /** One waiting request per listener, made once: asking is limited, and these tests only read them. */
+  const held = new Map<DashboardListener, Asked>();
+  beforeAll(async () => {
+    for (const target of targets) held.set(target.listener, await ask(target));
+  });
+  afterAll(async () => {
+    for (const asked of held.values()) await owner("dashboard.signin.deny", { code: asked.code });
+  });
+
+  it("refuses a cross-site, Origin-less or rebound request to ask or to wait on every listener, and starts or answers nothing", async () => {
+    const rebound: Record<DashboardListener, Record<string, string>> = {
+      main: { host: "evil.example", origin: "http://evil.example" },
+      "tailnet-ingress": { "x-forwarded-host": "evil.example", origin: "https://evil.example" },
+      lan: { host: `evil.example:${lanPort}`, origin: `https://evil.example:${lanPort}` },
+    };
+    const before = await waitingCodes();
+    for (const target of targets) {
+      const asked = held.get(target.listener)!;
+      const hostile: Record<string, string | undefined>[] = [
+        { origin: "https://evil.example" },
+        { origin: "null" },
+        { origin: undefined },
+        { origin: undefined, referer: `${target.origin}/dashboard/` },
+        ...targets.filter((t) => t !== target).map((t) => ({ origin: t.origin })),
+        { "sec-fetch-site": "cross-site" },
+        { "x-orrery-dashboard": undefined },
+        { "content-type": "text/plain" },
+        { "content-type": "application/x-www-form-urlencoded" },
+        rebound[target.listener],
+      ];
+      for (const path of [DASHBOARD_SIGNIN_PATH, DASHBOARD_SIGNIN_WAIT_PATH])
+        for (const extra of hostile) {
+          // The wait carries the browser's own pre-session cookie: a cross-site page whose request
+          // the browser attached it to still learns nothing.
+          const reply = await send(target, path, {
+            method: "POST",
+            extra: { cookie: asked.cookie, ...extra },
+            body: "{}",
+          });
+          const what = `${target.listener} ${path} ${JSON.stringify(extra)}`;
+          // The one refusal every forbidden request gets: no state, no code, no cookie.
+          expect([reply.status, reply.json], what).toEqual([
+            403,
+            { kind: "response", id: 0, ok: false, error: { code: "AUTH_FORBIDDEN", message: "not permitted" } },
+          ]);
+          expect(reply.headers["set-cookie"], what).toBeUndefined();
+        }
+      await stillWaiting(target, asked);
+    }
+    // Nothing was asked by any of that, and nothing waiting was touched.
+    expect((await waitingCodes()).sort()).toEqual(before.sort());
+  });
+
+  it("takes a pre-session cookie for no session: no dashboard read, no event stream, no /rpc or /socket", async () => {
+    const sessionsBefore = opened();
+    for (const target of targets) {
+      const asked = held.get(target.listener)!;
+      // As the browser holds it, and renamed as this listener's session cookie.
+      const asSession = `${sessionName(target)}=${asked.value}`;
+      for (const method of DASHBOARD_METHODS) {
+        refused(await rpc(target, asked.cookie, method), 401, "AUTH_REQUIRED", `${target.listener} ${method}`);
+        refused(await rpc(target, asSession, method), 401, "AUTH_INVALID", `${target.listener} ${method} renamed`);
+      }
+      for (const cookie of [asked.cookie, asSession]) {
+        const who = await send(target, "/dashboard/api/session", { extra: { cookie } });
+        expect([who.status, who.json?.ok], `${target.listener} who-am-i ${cookie}`).toEqual([401, false]);
+        const events = await head(target, DASHBOARD_EVENTS_PATH, { extra: { cookie } });
+        expect([events.status, events.json?.ok], `${target.listener} events ${cookie}`).toEqual([401, false]);
+      }
+      // The bearer route reads no cookie, and no pre-session value is a bearer token.
+      for (const extra of [
+        { cookie: asked.cookie, origin: undefined },
+        { cookie: asSession, origin: undefined },
+        { authorization: `Bearer ${asked.value}`, origin: undefined },
+      ]) {
+        const bearerRoute = await send(target, "/rpc", { method: "POST", extra, body: rpcBody("dashboard.overview") });
+        if (target.listener === "lan") expect(bearerRoute.status).toBe(404);
+        else expect([bearerRoute.status, bearerRoute.json?.ok], `${target.listener} /rpc`).toEqual([401, false]);
+      }
+      await stillWaiting(target, asked);
+    }
+    const main = held.get("main")!;
+    for (const headers of [
+      { cookie: main.cookie },
+      { cookie: `${LOOPBACK_COOKIE}=${main.value}` },
+      { authorization: `Bearer ${main.value}` },
+    ]) {
+      const status = await new Promise<number>((resolve, reject) => {
+        const ws = new WebSocket(h.daemon.socketUrl!, ["orrery.v1"], { headers });
+        ws.on("unexpected-response", (_req, res) => resolve(res.statusCode ?? 0));
+        ws.on("open", () => reject(new Error("a pre-session cookie opened the socket")));
+        ws.on("error", () => undefined);
+      });
+      expect(status, JSON.stringify(Object.keys(headers))).toBe(401);
+    }
+    expect(opened()).toBe(sessionsBefore);
+  });
+
+  it("answers a wait with no cookie, or a forged, doubled or renamed one, as it answers none, and learns nothing", async () => {
+    for (const target of targets) {
+      const asked = held.get(target.listener)!;
+      const name = pendingName(target);
+      const other = name === LOOPBACK_PENDING_COOKIE ? SECURE_PENDING_COOKIE : LOOPBACK_PENDING_COOKIE;
+      const session = await signIn(target, tokenOf.viewer);
+      const none = await waitOn(target);
+      refused(none, 401, "AUTH_INVALID", `${target.listener} no cookie`);
+      const forged = [
+        `${name}=${randomBytes(32).toString("base64url")}`,
+        `${name}=${FIXTURE_SECRET}`,
+        `${name}=${asked.value.slice(0, -1)}${asked.value.endsWith("A") ? "B" : "A"}`,
+        `${name}=${createHash("sha256").update(asked.value).digest("hex")}`,
+        `${name}=${asked.value}x`,
+        `${name}=`,
+        `${name}=${asked.value}; ${name}=${randomBytes(32).toString("base64url")}`,
+        `${other}=${asked.value}`,
+        `${sessionName(target)}=${asked.value}`,
+        // A real session's value is no pre-session cookie either.
+        `${name}=${session.slice(session.indexOf("=") + 1)}`,
+        session,
+      ];
+      for (const cookie of forged) {
+        const reply = await waitOn(target, cookie);
+        refused(reply, 401, "AUTH_INVALID", `${target.listener} ${cookie.slice(0, 40)}`);
+        expect(reply.json, `${target.listener} ${cookie.slice(0, 40)}`).toEqual(none.json);
+        expect(reply.text).not.toContain(asked.code);
+      }
+      // None of it touched the request the real cookie names.
+      await stillWaiting(target, asked);
+      await send(target, "/dashboard/api/session", { method: "DELETE", extra: { cookie: session } });
+    }
+    expect(denials("dashboard-signin-malformed").length).toBeGreaterThan(0);
+    expect(denials("dashboard-signin-unknown").length).toBeGreaterThan(0);
+  });
+
+  it("honours a pre-session cookie only on the listener that issued it, before and after approval", async () => {
+    for (const from of targets) {
+      const asked = await ask(from);
+      const elsewhere = targets.filter((t) => t !== from);
+      const tryElsewhere = async (when: string) => {
+        for (const to of elsewhere) {
+          const before = denials("dashboard-signin-listener").length;
+          const sessions = opened();
+          const reply = await waitOn(to, `${pendingName(to)}=${asked.value}`);
+          refused(reply, 401, "AUTH_INVALID", `${from.listener} cookie on ${to.listener} ${when}`);
+          expect(denials("dashboard-signin-listener").length).toBe(before + 1);
+          expect(opened()).toBe(sessions);
+        }
+      };
+      await tryElsewhere("while waiting");
+      await stillWaiting(from, asked);
+      await owner("dashboard.signin.approve", { code: asked.code });
+      await tryElsewhere("once approved");
+      // The listener that issued it still claims it, once.
+      const claimed = await waitOn(from, asked.cookie);
+      expect(claimed.status, claimed.text).toBe(200);
+      expect(DashboardSignInWaitSchema.parse(claimed.json)).toMatchObject({
+        state: "approved",
+        session: { listener: from.listener },
+      });
+      const session = cookieOf(claimed);
+      expect(session.startsWith(`${sessionName(from)}=`)).toBe(true);
+      expect((await rpc(from, session, "dashboard.session")).json?.ok).toBe(true);
+      refused(await waitOn(from, asked.cookie), 401, "AUTH_INVALID", `${from.listener} claimed twice`);
+      await send(from, "/dashboard/api/session", { method: "DELETE", extra: { cookie: session } });
+    }
+  });
+});
+
 describe("the read-only clamp over the cookie, for every preset", () => {
   const outside = Object.keys(OPERATIONS).filter((name) => !isDashboardMethod(name));
   const writes = Object.entries(OPERATIONS)
@@ -1089,6 +1324,57 @@ describe("streams, sessions and sign-in floods", () => {
       expect(fresh.status).toBe(429);
       expect((await tryIn(main, f.tokens.viewer)).status).toBe(429);
       expect(f.audit.records.filter((r) => r.reason === "dashboard-sign-in-rate-limited").length).toBeGreaterThan(7);
+    });
+
+    it("answers a request to ask without reading its body, limits asking per address before the table, and holds five", async () => {
+      const ask = (target: Target, init: SendInit = {}) =>
+        send(target, DASHBOARD_SIGNIN_PATH, { method: "POST", body: "{}", ...init });
+      const waiting = async () => {
+        const reply = await f.rpc(f.tokens.owner, "dashboard.signin.pending", {});
+        return DashboardSignInPendingResultSchema.parse(reply.body.result).requests.length;
+      };
+      // A body that trickles and never ends holds nothing: the answer comes at once, not at the deadline.
+      for (const [target, peer] of [
+        [main, undefined],
+        [lan, "192.168.1.70"],
+      ] as const) {
+        if (peer) peers.lan = peer;
+        const began = Date.now();
+        const reply = await new Promise<Reply>((resolve, reject) => {
+          const headers = headersFor(target, { extra: { "content-length": "4096" } });
+          const late = setTimeout(
+            () => reject(new Error(`${target.listener}: no answer while the body trickles`)),
+            5_000,
+          );
+          const req = open(target, DASHBOARD_SIGNIN_PATH, "POST", headers, (res) =>
+            collect(target, DASHBOARD_SIGNIN_PATH, res, (r) => {
+              clearTimeout(late);
+              req.destroy();
+              resolve(r);
+            }),
+          );
+          req.on("error", () => undefined);
+          req.write('{"pad":"');
+        });
+        expect(reply.status, `${target.listener}: ${reply.text}`).toBe(200);
+        DashboardSignInStartSchema.parse(reply.json);
+        expect(Date.now() - began).toBeLessThan(BODY_DEADLINE_MS);
+      }
+      expect(await waiting()).toBe(2);
+      // Three a minute from one address, then 429 before the table is touched.
+      peers.lan = "192.168.1.71";
+      for (let i = 0; i < DASHBOARD_SIGNIN_LIMITS.startsPerAddress; i += 1) expect((await ask(lan)).status).toBe(200);
+      const limited = await ask(lan);
+      refused(limited, 429, "AUTH_INVALID", "fourth from one address");
+      expect(Number(limited.headers["retry-after"])).toBeGreaterThan(0);
+      expect(f.audit.records.at(-1)).toMatchObject({ event: "authn.denied", reason: "dashboard-signin-rate-limited" });
+      expect(await waiting()).toBe(DASHBOARD_SIGNIN_LIMITS.maxWaiting);
+      // Five waiting: another address is refused too, and nothing more is held.
+      peers.lan = "192.168.1.72";
+      refused(await ask(lan), 429, "AUTH_INVALID", "a sixth request");
+      expect(f.audit.records.at(-1)).toMatchObject({ event: "authn.denied", reason: "dashboard-signin-full" });
+      expect(await waiting()).toBe(DASHBOARD_SIGNIN_LIMITS.maxWaiting);
+      peers.lan = NEIGHBOUR;
     });
   });
 });

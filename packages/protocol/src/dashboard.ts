@@ -1,6 +1,6 @@
 /**
  * The daemon dashboard's read contract, v1 (#2004 and #2005, tracking #2002; incubating flag
- * `daemon-dashboard`; protocol 2.150 and 2.151).
+ * `daemon-dashboard`; protocol 2.92 and 2.93).
  *
  * A daemon says what it is doing through `dashboard.*` methods that answer one packet each. The
  * page, a hub reading a member, and the tests all hold a reply to this one module: the packet
@@ -9,14 +9,14 @@
  *
  * | Method | Answers | Since |
  * | --- | --- | --- |
- * | `dashboard.session {}` | `session` | 2.150 |
- * | `dashboard.overview { since? }` | `overview` | 2.150 |
- * | `dashboard.runs { status?, cursor?, limit?, since?, daemon? }` | `runs` | 2.151; `daemon` 2.158 |
- * | `dashboard.run { runId, since?, daemon? }` | `run` | 2.151; `daemon` 2.158 |
- * | `dashboard.attention { cursor?, limit?, since?, daemon? }` | `attention` | 2.151; `daemon` 2.158 |
- * | `dashboard.agents { since?, daemon? }` | `agents` | 2.151; `daemon` 2.158 |
- * | `dashboard.watch {}` | no packet: `{ collections, intervalMs }`, then `dashboard.invalidated` notifications | 2.152 |
- * | `dashboard.fleet {}` | `fleet`: a hub's members, each with its freshness and last overview | 2.154 |
+ * | `dashboard.session {}` | `session` | 2.92 |
+ * | `dashboard.overview { since? }` | `overview` | 2.92 |
+ * | `dashboard.runs { status?, cursor?, limit?, since?, daemon? }` | `runs` | 2.93; `daemon` 2.97 |
+ * | `dashboard.run { runId, since?, daemon? }` | `run` | 2.93; `daemon` 2.97 |
+ * | `dashboard.attention { cursor?, limit?, since?, daemon? }` | `attention` | 2.93; `daemon` 2.97 |
+ * | `dashboard.agents { since?, daemon? }` | `agents` | 2.93; `daemon` 2.97 |
+ * | `dashboard.watch {}` | no packet: `{ collections, intervalMs }`, then `dashboard.invalidated` notifications | 2.94 |
+ * | `dashboard.fleet {}` | `fleet`: a hub's members, each with its freshness and last overview | 2.96 |
  *
  * `daemon` names one of a hub's members (#2012): the hub makes that one read of that member, by
  * its fixed name, and answers it as its own packet with the member's freshness beside it
@@ -112,7 +112,7 @@ export const DASHBOARD_SCHEMA_MAJOR = 1;
 /**
  * The packet schema minor this build writes. Additions raise it: 1 added the `runs`, `run`,
  * `attention` and `agents` packets (#2005); 2 added the `fleet` packet (#2012); 3 added `member`
- * to the four row packets, on a read a hub relays to a member (#2012, protocol 2.158).
+ * to the four row packets, on a read a hub relays to a member (#2012, protocol 2.97).
  */
 export const DASHBOARD_SCHEMA_MINOR = 3;
 /** The daemon protocol major a packet must report. */
@@ -124,7 +124,7 @@ export const DASHBOARD_RUNS_METHOD = "dashboard.runs";
 export const DASHBOARD_RUN_METHOD = "dashboard.run";
 export const DASHBOARD_ATTENTION_METHOD = "dashboard.attention";
 export const DASHBOARD_AGENTS_METHOD = "dashboard.agents";
-/** A hub's members (#2012, protocol 2.154). Answered only by a daemon that reads members. */
+/** A hub's members (#2012, protocol 2.96). Answered only by a daemon that reads members. */
 export const DASHBOARD_FLEET_METHOD = "dashboard.fleet";
 /**
  * Every `dashboard.*` method that answers a packet, all of them reads. A daemon answers them only
@@ -344,7 +344,7 @@ export const DashboardOverviewDataSchema = z.object({
 export type DashboardOverviewData = z.infer<typeof DashboardOverviewDataSchema>;
 
 // ----------------------------------------------------------------------------------------------
-// Rows (#2005, protocol 2.151): runs, one run, what waits on a person, agents.
+// Rows (#2005, protocol 2.93): runs, one run, what waits on a person, agents.
 
 /**
  * The parts of each row packet, and the grant each needs, by the daemon's permission names.
@@ -575,7 +575,7 @@ export const DashboardAgentsDataSchema = z.object({
 export type DashboardAgentsData = z.infer<typeof DashboardAgentsDataSchema>;
 
 // ----------------------------------------------------------------------------------------------
-// The fleet (#2012, protocol 2.154): what a hub last read of each daemon it reads.
+// The fleet (#2012, protocol 2.96): what a hub last read of each daemon it reads.
 
 /** The most members one hub reads (`dashboard.members` in the configuration). */
 export const DASHBOARD_FLEET_MAX_MEMBERS = 16;
@@ -737,7 +737,7 @@ const packet = <K extends string, D extends z.ZodType>(kind: K, data: D) =>
   projectionPacket(DASHBOARD_SCHEMA_MAJOR, kind, DashboardContextSchema, data);
 
 /**
- * How the member a relayed read named answered it (protocol 2.158, #2012). A row read that names
+ * How the member a relayed read named answered it (protocol 2.97, #2012). A row read that names
  * `daemon` on a hub is made of that member at once, never from a held copy, so there are three
  * states, not the fleet's seven:
  *
@@ -859,7 +859,7 @@ export function isDashboardUnchanged<P extends { data: object }>(
  */
 const since = ProjectionIdSchema.optional();
 /**
- * On a hub, the member to make this read of (#2012, protocol 2.158): an id from the hub's
+ * On a hub, the member to make this read of (#2012, protocol 2.97): an id from the hub's
  * `dashboard.members`. The hub asks that member for this one method, by its fixed name, with
  * these params and nothing else, and answers with `member` beside the packet. A daemon that reads
  * no members, or a member it does not read, refuses it with `NOT_SUPPORTED`; so does a browser
@@ -897,7 +897,7 @@ export const DashboardFleetParamsSchema = z.strictObject({});
 export type DashboardFleetParams = z.infer<typeof DashboardFleetParamsSchema>;
 
 // ----------------------------------------------------------------------------------------------
-// Invalidations (#2007, protocol 2.152): what to reread, and nothing of it.
+// Invalidations (#2007, protocol 2.94): what to reread, and nothing of it.
 
 /**
  * `dashboard.watch {}`: start hearing `dashboard.invalidated` on this connection. Like

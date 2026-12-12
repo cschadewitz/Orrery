@@ -1,0 +1,171 @@
+# Retention for the server image's GHCR package, ghcr.io/cschadewitz/orrery-server (#1867).
+#
+# Report-only by default. Weekly (schedule) and on any dispatch, from main only, `plan` reads the
+# package (every version, its manifest and what refers to it) and every release's image record,
+# drafts included, and reports what retention would delete, with
+# tools/docker/ghcr-retention.mjs:
+#
+#   deleted  untagged images older than 14 days that no release record names (runs stopped before
+#            their record, reruns); an rc's image once its final has been published for 30 days,
+#            except the line's last rc
+#   kept     every final, every floating tag's target (latest, X.Y, preview), any other tag,
+#            anything a release record names (but for those rcs), and anything a kept image lists
+#            or refers to
+#
+# An image goes with its per-architecture manifests, signatures and attestations, never one of
+# them alone. The plan is kept as an artifact with the listing it came from and written to the
+# summary.
+#
+# Deleting is an explicitly approved maintenance action, never scheduled: the `delete` job runs
+# only on a workflow_dispatch from main with the `delete` input set, by someone who has read the
+# latest plan. A scheduled run, or a dispatch without `delete`, plans and reports and never
+# enters the delete job (its `if` and a guard in its step both require the dispatch and the
+# input). This stays so until every writer that can name a package version is inside one
+# enforced boundary; the queue below does not cover all of them.
+#
+# `delete`, the only job with packages: write, waits in the release-draft-writes queue. What the
+# queue covers: it is a GitHub Actions concurrency group, so it serializes only the jobs that
+# name it, in this repository: Release (server image) `record` (writes an image record) and
+# `tag` (the X.Y.Z tag), Release (image tags) `move` (the floating tags), and the release-note
+# writers of the other release workflows (tools/test/release-upgrade-check.test.js lists every
+# member). None of them runs during the delete window. What it does not cover: Release (server
+# image) `push`, `sign` and `attest` (they push images, signatures and attestations by digest,
+# outside the queue), any other workflow or repository, a person or token writing to the
+# package or to a release's notes through the web UI or the API, and GitHub itself. Inside the
+# queue, before deleting anything, the job collects the package, its manifests and every release
+# again and recomputes the whole plan once: if any planned version would no longer be deleted (a
+# new draft's record, a new kept index or signature holding it, a new tag) it deletes nothing and
+# fails. Then it deletes in the plan's order, re-reading each version (its tags) immediately
+# before its delete, and stops at the first change or failure; that per-version re-read cannot
+# see a new reference made elsewhere in the graph after the whole-plan recheck (for example a new
+# signature pushed by `sign`, outside the queue). The record job also checks, in the same queue,
+# that the index it records is still in the registry. A failure fails the run.
+#
+# One-time owner setting: GITHUB_TOKEN deletes package versions only when this repository has the
+# Admin role in the package's "Manage Actions access" (docs/RELEASING.md).
+name: GHCR retention
+
+on:
+  schedule:
+    - cron: "41 4 * * 2"
+  workflow_dispatch:
+    inputs:
+      delete:
+        description: >-
+          Delete the planned versions (an approved maintenance action; read the latest plan
+          first). Unset, the run only plans and reports, as the scheduled run always does.
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ghcr-retention
+  cancel-in-progress: false
+
+env:
+  IMAGE: ghcr.io/cschadewitz/orrery-server
+
+jobs:
+  plan:
+    name: plan (read-only)
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      # contents: write only to list draft releases, whose records protect their images.
+      contents: write
+      packages: read
+    outputs:
+      count: ${{ steps.plan.outputs.count }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+          package-manager-cache: false
+
+      - name: Read the package and the releases
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REGISTRY_USER: ${{ github.actor }}
+          REGISTRY_TOKEN: ${{ github.token }}
+        run: |
+          mkdir -p "$RUNNER_TEMP/retention"
+          node tools/docker/ghcr-retention.mjs collect --image "$IMAGE" --repo "$GITHUB_REPOSITORY" \
+            --out "$RUNNER_TEMP/retention/listing.json"
+
+      - name: Plan
+        id: plan
+        env:
+          DELETE: ${{ github.event_name == 'workflow_dispatch' && inputs.delete == true }}
+        run: |
+          set -euo pipefail
+          node tools/docker/ghcr-retention.mjs plan --listing "$RUNNER_TEMP/retention/listing.json" \
+            --out "$RUNNER_TEMP/retention/plan.json" --summary "$GITHUB_STEP_SUMMARY"
+          count=$(jq '.delete | length' "$RUNNER_TEMP/retention/plan.json")
+          echo "count=$count" >> "$GITHUB_OUTPUT"
+          if [ "$DELETE" = true ]; then
+            echo "Approved deletion (dispatched with delete): the delete job rechecks and deletes the $count planned version(s)." >> "$GITHUB_STEP_SUMMARY"
+          else
+            echo "Report only: nothing is deleted. To delete the $count planned version(s), dispatch GHCR retention from main with delete set." >> "$GITHUB_STEP_SUMMARY"
+          fi
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: ghcr-retention-plan
+          path: ${{ runner.temp }}/retention/
+          retention-days: 90
+          if-no-files-found: error
+
+  delete:
+    name: delete the planned versions
+    needs: plan
+    # Only an explicit dispatch with `delete`: a scheduled run never enters this job.
+    if: ${{ github.event_name == 'workflow_dispatch' && inputs.delete == true && github.ref == 'refs/heads/main' && needs.plan.outputs.count != '0' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    # The exclusion boundary with every image record and tag writer (see the header).
+    concurrency:
+      group: release-draft-writes
+      cancel-in-progress: false
+      queue: max
+    permissions:
+      # contents: write only to list draft releases again, whose records protect their images.
+      contents: write
+      packages: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+          package-manager-cache: false
+
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: ghcr-retention-plan
+          path: ${{ runner.temp }}/retention
+
+      - name: Recheck and delete
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REGISTRY_USER: ${{ github.actor }}
+          REGISTRY_TOKEN: ${{ github.token }}
+          DELETE_INPUT: ${{ inputs.delete }}
+        run: |
+          set -euo pipefail
+          # The job's `if` already requires this; the step refuses on its own too, so an edit to
+          # the `if` cannot let a scheduled run delete.
+          if [ "$GITHUB_EVENT_NAME" != workflow_dispatch ] || [ "$DELETE_INPUT" != true ]; then
+            echo "::error::deleting needs a workflow_dispatch with delete set (event: $GITHUB_EVENT_NAME); nothing deleted"
+            exit 1
+          fi
+          node tools/docker/ghcr-retention.mjs delete --image "$IMAGE" --repo "$GITHUB_REPOSITORY" \
+            --plan "$RUNNER_TEMP/retention/plan.json" --summary "$GITHUB_STEP_SUMMARY"

@@ -1,5 +1,5 @@
 /**
- * Enrollment purposes (#2011, protocol 2.153): a remote is enrolled once per purpose, each with
+ * Enrollment purposes (#2011, protocol 2.95): a remote is enrolled once per purpose, each with
  * its own credential on the remote, its own record and generation file, and its own pending-revoke
  * journal. `dashboard` is a hub's read-only credential on a member.
  *
@@ -375,7 +375,10 @@ async function read(
 
 describe("the purposes", () => {
   it("has a spec for every purpose the protocol names, and delegation is the default", () => {
+    // The protocol's purposes, the coordinator's (#1897) among them since #1898 (protocol 2.89).
     expect(Object.keys(PURPOSES).sort()).toEqual([...REMOTE_ENROLLMENT_PURPOSES].sort());
+    expect(REMOTE_ENROLLMENT_PURPOSES).toContain("coordinator");
+    expect(PURPOSES.coordinator).toMatchObject({ preset: "coordinator", takesSaved: false, flag: "coordinator" });
     expect(RemotesEnrollParamsSchema.parse({ id: "member" }).purpose).toBeUndefined();
     expect(PURPOSES.delegation).toMatchObject({ takesSaved: true, bindsDelegations: true });
     expect(PURPOSES.delegation.flag).toBeUndefined();
@@ -398,6 +401,51 @@ describe("the purposes", () => {
     // Nothing but what a remote command word allows, whatever the machine is called.
     const odd = issuingPrincipal("dashboard", { workspaceId: HUB_WORKSPACE, machineName: "Büro PC (2)" });
     expect(odd).toMatch(/^[A-Za-z0-9._:/-]{1,64}$/);
+  });
+
+  it("trims a machine name's dashes in linear time, as the regexes it replaced did (CodeQL 79)", () => {
+    // What the principal was before the hand trim, kept here as the oracle for short names.
+    const before = (machineName: string): string => {
+      const room = 64 - "dashboard".length - HUB_WORKSPACE.length - 2;
+      const name = machineName
+        .split(".")[0]!
+        .replace(/[^A-Za-z0-9-]+/g, "-")
+        .replace(/^-+|-+$/g, "")
+        .slice(0, Math.max(room, 0))
+        .replace(/-+$/, "");
+      return name ? `dashboard-${name}-${HUB_WORKSPACE}` : `dashboard-${HUB_WORKSPACE}`;
+    };
+    const principal = (machineName: string) =>
+      issuingPrincipal("dashboard", { workspaceId: HUB_WORKSPACE, machineName });
+    for (const name of [
+      "hub-box",
+      "-hub-box-",
+      "---",
+      "",
+      ".lan",
+      "a-b--c",
+      "--a--.lan",
+      "!!hub!!",
+      "a-------------------------------b",
+      "abcdefghijklmnop-qrstu",
+      "abcdefghijklmnopq-rstu",
+      "Büro PC (2)",
+      "-".repeat(40),
+      `x${"-".repeat(40)}y`,
+    ])
+      expect(principal(name), name).toBe(before(name));
+
+    // A long run of dashes (and of what turns into dashes) is the adversarial case: each must
+    // come back at once, with the answer the regexes gave.
+    const run = "-".repeat(200_000);
+    const started = performance.now();
+    expect(principal(run)).toBe(`dashboard-${HUB_WORKSPACE}`);
+    expect(principal(`${run}x`)).toBe(`dashboard-x-${HUB_WORKSPACE}`);
+    expect(principal(`a${run}b`)).toBe(`dashboard-a-${HUB_WORKSPACE}`);
+    expect(principal(`a${run}!`)).toBe(`dashboard-a-${HUB_WORKSPACE}`);
+    expect(principal(`${"-!".repeat(100_000)}.lan`)).toBe(`dashboard-${HUB_WORKSPACE}`);
+    expect(principal(`hub${"-".repeat(100_000)}box`)).toBe(`dashboard-hub-${HUB_WORKSPACE}`);
+    expect(performance.now() - started).toBeLessThan(1_000);
   });
 });
 
@@ -769,7 +817,7 @@ describe("the two credentials are independent", () => {
 });
 
 describe("a release from before purposes", () => {
-  // The enrollment parser as it was before purposes (protocol 2.152), kept here word for word:
+  // The enrollment parser as it was before purposes (protocol 2.94), kept here word for word:
   // what a rolled-back release reads `auth/remotes/<id>.json` and its journal with.
   const PreviousRouteSchema = z
     .object({
@@ -1292,7 +1340,7 @@ describe("the read scope is rechecked on every connection, before any read", () 
   });
 });
 
-describe("remotes.list and remotes.enroll with purposes (protocol 2.153)", () => {
+describe("remotes.list and remotes.enroll with purposes (protocol 2.95)", () => {
   function source(at: ReturnType<typeof hub>, member: Member | undefined, remotes = [spec()]) {
     const config = {
       remotes,
@@ -1318,9 +1366,9 @@ describe("remotes.list and remotes.enroll with purposes (protocol 2.153)", () =>
     return { model: remotesModel(s), asked, tunnels: () => tunnels };
   }
 
-  it("is version 2.153 or later", () => {
+  it("is version 2.95 or later", () => {
     expect(PROTOCOL_VERSION.major).toBe(2);
-    expect(PROTOCOL_VERSION.minor).toBeGreaterThanOrEqual(153);
+    expect(PROTOCOL_VERSION.minor).toBeGreaterThanOrEqual(95);
   });
 
   it("with the flag off, rows are what they were and the dashboard purpose is refused by name", async () => {
@@ -1414,7 +1462,11 @@ describe("remotes.list and remotes.enroll with purposes (protocol 2.153)", () =>
     expect(RemotesEnrollParamsSchema.safeParse({ id: "member", expiresAt: "2027-06-01T00:00:00.000Z" }).success).toBe(
       false,
     );
-    expect(RemotesEnrollParamsSchema.safeParse({ id: "member", purpose: "coordinator" }).success).toBe(false);
+    // The coordinator's purpose is on the wire since #1898 (2.89), and takes no pasted credential either.
+    expect(RemotesEnrollParamsSchema.safeParse({ id: "member", purpose: "coordinator" }).success).toBe(true);
+    expect(
+      RemotesEnrollParamsSchema.safeParse({ id: "member", purpose: "coordinator", credential: pasted }).success,
+    ).toBe(false);
     expect(
       RemotesEnrollParamsSchema.safeParse({ id: "member", purpose: "dashboard", expiresAt: "2027-06-01T00:00:00.000Z" })
         .success,

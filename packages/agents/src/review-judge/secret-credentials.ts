@@ -28,7 +28,7 @@
  */
 import { inspect } from "node:util";
 import type { SecretDefinition, SecretSource, SecretsConfig } from "@orrery/core";
-import { secretSource, sharesPinnedSource } from "@orrery/core";
+import { secretPurpose, secretSource, sharesPinnedSource } from "@orrery/core";
 import type { AgentHost } from "../host.js";
 import { readLocalSecret } from "../hosts/local-host.js";
 import { secretHostBinding, secretSourceBinding, type AuthorizeSecretUse, type SecretUse } from "../secrets.js";
@@ -144,7 +144,8 @@ export function secretJudgeCredentials(opts: SecretJudgeCredentialOptions): Judg
     Object.hasOwn(secrets, id) ? secrets[id] : undefined;
   const readable = (def: SecretDefinition) => def.host === host.id && host.spec.type === "local";
   /** Exactly where and for what a value is read; any difference between two reads of the catalog is a refusal. */
-  const identity = (def: SecretDefinition) => JSON.stringify([def.host, secretSource(def), def.destination ?? null]);
+  const identity = (def: SecretDefinition) =>
+    JSON.stringify([def.host, secretSource(def), def.destination ?? null, secretPurpose(def) ?? null]);
 
   const describe = async (ref: OpaqueCredentialRef, signal: AbortSignal): Promise<JudgeCredentialBinding | null> => {
     signal.throwIfAborted();
@@ -157,7 +158,11 @@ export function secretJudgeCredentials(opts: SecretJudgeCredentialOptions): Judg
       refId: ref.id,
       destination: def.destination ?? "",
       available:
-        def.destination !== undefined && def.provider === "env" && readable(def) && !sharesPinnedSource(secrets, id),
+        def.destination !== undefined &&
+        secretPurpose(def) === JUDGE_DISCLOSURE_PURPOSE &&
+        def.provider === "env" &&
+        readable(def) &&
+        !sharesPinnedSource(secrets, id),
     });
   };
 
@@ -176,6 +181,8 @@ export function secretJudgeCredentials(opts: SecretJudgeCredentialOptions): Judg
       const def = lookup(secrets, id);
       if (def === undefined) throw refuse("undefined");
       if (def.destination === undefined) throw refuse("not-pinned");
+      // A value pinned for another purpose (a feedback trigger's token) is never a judge's key.
+      if (secretPurpose(def) !== JUDGE_DISCLOSURE_PURPOSE) throw refuse("wrong-purpose");
       if (def.provider !== "env") throw refuse("file-unsupported");
       if (sharesPinnedSource(secrets, id)) throw refuse("aliased-source");
       if (use === null || typeof use !== "object" || use.purpose !== JUDGE_DISCLOSURE_PURPOSE)

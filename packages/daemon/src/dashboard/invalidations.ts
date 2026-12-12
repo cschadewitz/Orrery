@@ -1,5 +1,5 @@
 /**
- * The dashboard's invalidations (#2007, protocol 2.152, docs/adr/0015-daemon-dashboard.md): who is
+ * The dashboard's invalidations (#2007, protocol 2.94, docs/adr/0015-daemon-dashboard.md): who is
  * told that something they read went stale, and when.
  *
  * A watcher is one caller that asked to hear `dashboard.invalidated`: a bearer connection that

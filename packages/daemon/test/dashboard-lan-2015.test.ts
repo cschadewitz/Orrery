@@ -367,6 +367,8 @@ describe("startDaemon refuses a bad local network listener before any port opens
   });
 
   it("opens no listener with the flag off", async () => {
+    // Off explicitly: the incubating CI job runs every test with ORRERY_INCUBATING=all.
+    vi.stubEnv("ORRERY_INCUBATING", "");
     const listened: string[] = [];
     const daemon = await startDaemon({
       ...base,
