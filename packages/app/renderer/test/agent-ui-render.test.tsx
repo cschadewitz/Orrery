@@ -32,6 +32,7 @@ import { THEMES } from "@orrery/design";
 import {
   UI_LIMITS,
   uiNodes,
+  uiNodeDrawnRows,
   validateUiSpec,
   type UiBindingResult,
   type UiNode,
@@ -1164,11 +1165,11 @@ describe("render load", () => {
   }
 
   const DATA = {
-    runs: { source: "runs.list" },
+    runs: { source: "runs.list", limit: 20 },
     slots: { source: "agents.sessionSlots" },
     week: { source: "runs.countByStatus" },
     byWorkflow: { source: "runs.countByWorkflow" },
-    agents: { source: "agents.list" },
+    agents: { source: "agents.list", limit: 20 },
   };
   const RUN_FIELDS = ["run", "status", "workflowId", "waitingOn", "startedAt", "durationMs", "agentId", "errorCode"];
 
@@ -1177,7 +1178,24 @@ describe("render load", () => {
     let made = 0;
     let notes = 0;
     const label = (): string => "L".repeat(1 + Math.floor(next() * UI_LIMITS.labelChars));
+    /*
+     * The view's render budget (`UI_LIMITS.drawnRows`, #1975) sums the rows every node may draw.
+     * Random leaves spend it until only the reserve is left: the five root nodes below, plus one
+     * row for each node still to come, which then falls back to a one-row `stat`.
+     */
+    let drawn = 0;
+    const reserve = 1 + 4 * UI_LIMITS.groups + nodes;
     const leaf = (): Record<string, unknown> => {
+      const picked = pick();
+      const cost = uiNodeDrawnRows(picked as unknown as UiNode, DATA);
+      if (drawn + cost <= UI_LIMITS.drawnRows - reserve) {
+        drawn += cost;
+        return picked;
+      }
+      drawn += 1;
+      return { id: picked["id"], kind: "stat", label: label(), value: { data: "slots", field: "inUse" } };
+    };
+    const pick = (): Record<string, unknown> => {
       const id = `n${(made += 1)}`;
       switch (Math.floor(next() * 6)) {
         case 0:
