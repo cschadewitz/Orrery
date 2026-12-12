@@ -5,7 +5,7 @@ both ends validate at the boundary and the TypeScript types fall out of them. It
 `@orrery/core` for the domain types and on nothing else — a client that depends only on this
 package cannot reach the engine, the stores or the transports (ADR 0008).
 
-Everything below is exported from the package root. Current main speaks protocol **2.77**
+Everything below is exported from the package root. Current main speaks protocol **2.140**
 (`PROTOCOL_VERSION` in [`version.ts`](src/version.ts), which also holds the history of every
 minor), store epoch `operator-journals-v4`.
 Protocol 2.0 requires coordinated client/daemon upgrade: old closed capability/event
@@ -45,6 +45,7 @@ current handshake version. See [release history](../../CHANGELOG.md).
 | 2.79–2.82 | reserved for the feedback-triggers workstream, which may land after 2.83 |
 | 2.83 | the coordinator, behind the `coordinator` flag: the `coordinator.threads.*`, `coordinator.send`, `coordinator.cancelTurn`, `coordinator.stop` and `coordinator.tools.*` methods under `coordinator.use`, and the `coordinator.changed` and `coordinator.update` notifications (#1880) |
 | 2.84 | the coordinator's operator reads, behind the `coordinator` flag: a `status` filter on the `operator.page` runs collection, inputs across every visible run, the `agents`, `plans`, `planItems` and `schedule` collections with their `planId` and `itemId` filters and `OperatorRow` fields, and the `list_daemons`, `get_workflow_draft` and `get_dry_run_report` tools over existing methods (#1882) |
+| 2.140 | agent-designed UI, behind the `agent-ui` flag, numbered in its own block (2.140–2.149, #1963): view spec v1 with its component and data-source catalogs, `ui.catalog`, `ui.views.validate` and the permission `ui.read` (2.140, #1965) |
 
 **A minor is not always an order.** 2.83 was numbered while 2.78–2.82 were held for another
 workstream, so a daemon at 2.83 does not by that alone have what those minors add (2.78 landed after it; ask `hello.admitFields` or `hello.methods`). The 2.30–2.41 block was numbered on a branch held apart
@@ -355,6 +356,7 @@ The conditions use these words:
 | `memory.add`, `memory.supersede`, `memory.pin`, `memory.unpin`, `memory.forget`, `memory.accept`, `memory.reject`, `memory.undo`, `memory.declinePin` | `memory.write` | writable, a memory source (flag `project-memory`) |
 | `coordinator.threads.list`, `coordinator.threads.get`, `coordinator.tools.list` | `coordinator.use` | a coordinator source, which `orrery serve` builds only with flag `coordinator` |
 | `coordinator.threads.open`, `coordinator.threads.close`, `coordinator.send`, `coordinator.cancelTurn`, `coordinator.stop`, `coordinator.tools.call` | `coordinator.use` | writable, a coordinator source (flag `coordinator`) |
+| `ui.catalog`, `ui.views.validate` | `ui.read` | store, flag `agent-ui` |
 | `operator.discover` | any authenticated principal | operator, or a host-resource source alone |
 | `operator.page` | any authenticated principal; each collection checks its own grant | operator |
 | `operator.config` | `config.read` | operator, a configuration status source |
@@ -454,7 +456,7 @@ compatibility window is open. `PREVIOUS_PROTOCOL` is `undefined` for 2.x, so tod
 current major is served; 3.0 is the first major meant to ship with a window
 ([Updating](../../docs/UPDATING.md#protocol-compatibility-window)). Otherwise the daemon
 refuses with `NOT_SUPPORTED`, a message such as `client speaks protocol 1.10, daemon speaks
-2.77`, and `details: { client, fallback?, daemon, previous? }`, each `{ major, minor }`. It
+2.140`, and `details: { client, fallback?, daemon, previous? }`, each `{ major, minor }`. It
 never answers `PROTOCOL_VERSION`, which is a client-side code (see [Transport](#transport)).
 
 **`methods` is the check that matters, not `capabilities`.** `orrery serve --read-only` leaves
@@ -1871,6 +1873,56 @@ program settings in the configuration file, and the workflow's `id`, moves the f
 `.layout` sidecar, and applies one generation, putting every file back if activation is refused.
 The renamed workflow keeps its version; past runs keep the old id and read the definition their
 store recorded.
+
+## Agent-designed UI — `ui.*`
+
+Behind the incubating flag `agent-ui` (#1963,
+[ADR 0016](../../docs/adr/0016-agent-designed-ui.md)): a daemon with the flag off lists none of
+these methods. An agent designs a view as a **view spec**: plain JSON that names components
+from a fixed catalog and binds them to a fixed catalog of data sources. A spec carries no
+code, markup, style, URL or image, and it is untrusted wherever it came from: every reader
+runs `validateUiSpec` on it before using it.
+
+| Module | What it holds |
+| --- | --- |
+| [`agent-ui-limits.ts`](src/agent-ui-limits.ts) | `UI_SPEC_VERSION` (1.0), `UI_LIMITS` (64 KiB, 200 nodes, depth 8, 16 bindings and the rest), the text rules (`uiTextProblem`: NFC, trimmed, no control, bidirectional, zero-width or private-use characters) and `uiInertText` for drawing a string the rules were never applied to |
+| [`agent-ui-catalog.ts`](src/agent-ui-catalog.ts) | `UI_COMPONENTS`: ten kinds, each with strict props, whether it takes children and the data shapes it draws. `UI_DATA_SOURCES`: twelve sources, each naming the read method and permission it goes through, strict params, and an allowlist of fields with their types |
+| [`agent-ui-spec.ts`](src/agent-ui-spec.ts) | `UiViewSpecSchema` and `validateUiSpec(input, options?)`, which is pure, never throws, and answers `{ ok: true, spec, warnings }` or `{ ok: false, issues }`, each issue `{ path, code, message }` with a code from `UI_SPEC_ISSUE_CODES` |
+| [`agent-ui-data.ts`](src/agent-ui-data.ts) | the shapes a binding's data arrives in (`rows`, `record`, `groups`) and the four states it can be in (`ok`, `forbidden`, `not-found`, `unavailable`), for the data query a later minor adds |
+| [`agent-ui.ts`](src/agent-ui.ts) | the methods below |
+| [`fixtures/agent-ui-v1/`](fixtures/agent-ui-v1/manifest.json) | valid, invalid, limit and newer-minor specs with the issue codes each must answer, and canned data results; a second implementation of the validator or a renderer is tested against these |
+
+A spec's `spec.major` must be 1. A reader given a higher `spec.minor` may pass
+`{ newerMinor: "placeholder" }`: a well-formed node of a kind it does not know becomes a
+`$placeholder` node, and a binding to a source it does not know is kept unresolved, so one
+unknown component costs a placeholder and not the view. Authoring never does this: a save
+refuses what this daemon's catalog does not hold.
+
+### `ui.catalog` — what a view may be made of
+
+```ts
+params: {}
+result: { spec; minors; limits; dataLimits; presentations; idKinds; shapes; windows; countField;
+          components: { kind; since; summary; children; data?; props }[];
+          sources: { id; since; summary; method; permission; params; shapes; refreshOn }[];
+          example; asOf }
+```
+
+Added in **2.140** (#1965), under `ui.read`. The registries as data, with each props and
+params schema as JSON Schema, and one example spec that validates. It is the same for every
+caller and reads no store. `sources[].permission` says what a viewer needs for that source to
+fill in; holding `ui.read` grants none of them.
+
+### `ui.views.validate` — is this a spec
+
+```ts
+params: { spec }                       // any JSON; the validator decides
+result: { valid: true; spec; warnings; asOf } | { valid: false; issues; asOf }
+```
+
+Added in **2.140** (#1965), under `ui.read`. Runs the validator a save runs and writes
+nothing. An invalid spec is an answer, not an error: `issues` holds up to 50,
+and `warnings` is advice (sentence case, no emoji) that refuses nothing.
 
 ## Remaining capability and acceptance work
 

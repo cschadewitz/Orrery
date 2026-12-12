@@ -26,6 +26,7 @@ import {
   PRESETS,
   MEMORY_PERMISSIONS,
   COORDINATOR_PERMISSIONS,
+  UI_PERMISSIONS,
   ownerPresetPermissions,
   PermissionSchema,
   ResourceScopeSchema,
@@ -77,6 +78,12 @@ export const CredentialRecordSchema = z.object({
    * than refusing the file. Honoured only on an unrestricted scope.
    */
   coordinatorPermissions: z.array(z.enum(["coordinator.use"])).optional(),
+  /**
+   * Agent-designed UI's grants (#1965), kept apart from `permissions` for the same reason: a
+   * reader from before them reads the record as holding none. Honoured on any scope, because
+   * they cover only the principal's own views (`UI_PERMISSIONS`).
+   */
+  uiPermissions: z.array(z.enum(["ui.read"])).optional(),
   /** The secret references this credential's principal may use (#336). Absent: none. */
   secrets: SecretGrantSchema.optional(),
   /** The catalog capabilities this credential's principal's runs may be given (#337). Absent: none. */
@@ -158,14 +165,17 @@ export function parseToken(token: string): { id: string; secret: string } | unde
 export function grantedPermissions(
   record: Pick<
     CredentialRecord,
-    "permissions" | "planPermissions" | "memoryPermissions" | "coordinatorPermissions" | "scope"
+    "permissions" | "planPermissions" | "memoryPermissions" | "coordinatorPermissions" | "uiPermissions" | "scope"
   >,
 ): Permission[] {
   return [
-    ...record.permissions.filter((p) => !MEMORY_PERMISSIONS.includes(p) && !COORDINATOR_PERMISSIONS.includes(p)),
+    ...record.permissions.filter(
+      (p) => !MEMORY_PERMISSIONS.includes(p) && !COORDINATOR_PERMISSIONS.includes(p) && !UI_PERMISSIONS.includes(p),
+    ),
     ...(plansRestricted(record.scope) ? (record.planPermissions ?? []) : []),
     ...(isUnrestricted(record.scope) ? (record.memoryPermissions ?? []) : []),
     ...(isUnrestricted(record.scope) ? (record.coordinatorPermissions ?? []) : []),
+    ...(record.uiPermissions ?? []),
   ];
 }
 
@@ -234,8 +244,11 @@ export class CredentialStore {
     const memoryGrants = permissions.filter((p) => MEMORY_PERMISSIONS.includes(p));
     // And the coordinator's (#1880).
     const coordinatorGrants = permissions.filter((p) => COORDINATOR_PERMISSIONS.includes(p));
+    // And the view grants (#1965).
+    const uiGrants = permissions.filter((p) => UI_PERMISSIONS.includes(p));
     const stored = permissions.filter(
-      (p) => !planGrants.includes(p) && !memoryGrants.includes(p) && !coordinatorGrants.includes(p),
+      (p) =>
+        !planGrants.includes(p) && !memoryGrants.includes(p) && !coordinatorGrants.includes(p) && !uiGrants.includes(p),
     );
     const id = newCredentialId();
     const secret = randomBytes(32).toString("base64url");
@@ -249,6 +262,7 @@ export class CredentialStore {
       ...(planGrants.length ? { planPermissions: planGrants as ("plan.read" | "plan.write")[] } : {}),
       ...(memoryGrants.length ? { memoryPermissions: memoryGrants as ("memory.read" | "memory.write")[] } : {}),
       ...(coordinatorGrants.length ? { coordinatorPermissions: coordinatorGrants as "coordinator.use"[] } : {}),
+      ...(uiGrants.length ? { uiPermissions: uiGrants as "ui.read"[] } : {}),
       ...(secrets !== undefined ? { secrets: SecretGrantSchema.parse(secrets) } : {}),
       ...(capabilities !== undefined ? { capabilities: CapabilityGrantSchema.parse(capabilities) } : {}),
       ...(disclosures !== undefined ? { disclosures: DisclosureGrantSchema.parse(disclosures) } : {}),

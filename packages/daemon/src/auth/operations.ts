@@ -358,6 +358,12 @@ export const OPERATIONS: Readonly<Record<string, OperationSpec>> = {
   "coordinator.tools.list": { permission: "coordinator.use", resource: "none" },
   "coordinator.tools.call": { permission: "coordinator.use", resource: "none", audit: "mutation" },
 
+  // Agent-designed UI (#1965, incubating flag `agent-ui`): answered only with the flag on. Both
+  // read fixed registries and write nothing. A view's data is not read here: each binding is
+  // resolved as its caller through that source's own row in this table.
+  "ui.catalog": { permission: "ui.read", resource: "none" },
+  "ui.views.validate": { permission: "ui.read", resource: "none" },
+
   // Store-wide subscriptions are open to any principal: each notification is gated on its own
   // (guard.ts `notificationGate`). A run-scoped one needs `runs.read` and the run.
   subscribe: { permission: null, resource: "subscription" },

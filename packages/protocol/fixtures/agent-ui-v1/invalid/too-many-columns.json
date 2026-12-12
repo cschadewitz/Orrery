@@ -1,0 +1,61 @@
+{
+  "spec": {
+    "major": 1,
+    "minor": 0
+  },
+  "title": "Runs",
+  "data": {
+    "runs": {
+      "source": "runs.list"
+    }
+  },
+  "root": {
+    "id": "root",
+    "kind": "stack",
+    "children": [
+      {
+        "id": "runs-table",
+        "kind": "table",
+        "data": "runs",
+        "columns": [
+          {
+            "field": "run",
+            "label": "Run 0"
+          },
+          {
+            "field": "run",
+            "label": "Run 1"
+          },
+          {
+            "field": "run",
+            "label": "Run 2"
+          },
+          {
+            "field": "run",
+            "label": "Run 3"
+          },
+          {
+            "field": "run",
+            "label": "Run 4"
+          },
+          {
+            "field": "run",
+            "label": "Run 5"
+          },
+          {
+            "field": "run",
+            "label": "Run 6"
+          },
+          {
+            "field": "run",
+            "label": "Run 7"
+          },
+          {
+            "field": "run",
+            "label": "Run 8"
+          }
+        ]
+      }
+    ]
+  }
+}

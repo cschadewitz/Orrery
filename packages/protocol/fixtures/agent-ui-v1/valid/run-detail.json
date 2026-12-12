@@ -1,0 +1,133 @@
+{
+  "spec": {
+    "major": 1,
+    "minor": 0
+  },
+  "title": "One run",
+  "summary": "The steps of one run and what it is waiting on.",
+  "data": {
+    "steps": {
+      "source": "run.steps",
+      "params": {
+        "runId": "run_01JABCDEFGHJKMNPQRSTVWXYZ0"
+      }
+    },
+    "children": {
+      "source": "runs.list",
+      "params": {
+        "parentRunId": "run_01JABCDEFGHJKMNPQRSTVWXYZ0",
+        "outcome": ["failure", "cancelled"]
+      },
+      "limit": 25
+    },
+    "inputs": {
+      "source": "inputs.list",
+      "params": {
+        "runId": "run_01JABCDEFGHJKMNPQRSTVWXYZ0",
+        "kind": ["decision", "question"]
+      }
+    },
+    "workflows": {
+      "source": "workflows.list"
+    }
+  },
+  "root": {
+    "id": "root",
+    "kind": "stack",
+    "children": [
+      {
+        "id": "steps",
+        "kind": "table",
+        "data": "steps",
+        "columns": [
+          {
+            "field": "step",
+            "label": "Step"
+          },
+          {
+            "field": "status",
+            "label": "Status"
+          },
+          {
+            "field": "attempt",
+            "label": "Attempt",
+            "as": "count"
+          },
+          {
+            "field": "agentId",
+            "label": "Agent"
+          },
+          {
+            "field": "startedAt",
+            "label": "Started"
+          },
+          {
+            "field": "durationMs",
+            "label": "Elapsed"
+          }
+        ]
+      },
+      {
+        "id": "open-inputs",
+        "kind": "list",
+        "data": "inputs",
+        "primary": {
+          "field": "question",
+          "as": "text"
+        },
+        "meta": {
+          "field": "openedAt"
+        },
+        "empty": "This run is not waiting on anyone."
+      },
+      {
+        "id": "failed-children",
+        "kind": "list",
+        "data": "children",
+        "primary": {
+          "field": "run"
+        },
+        "status": {
+          "field": "status",
+          "as": "status"
+        },
+        "meta": {
+          "field": "errorCode"
+        }
+      },
+      {
+        "id": "child-count",
+        "kind": "stat",
+        "label": "Children that did not succeed",
+        "value": {
+          "data": "children",
+          "field": "$count"
+        },
+        "noun": "run"
+      },
+      {
+        "id": "workflows",
+        "kind": "table",
+        "data": "workflows",
+        "columns": [
+          {
+            "field": "workflow",
+            "label": "Workflow"
+          },
+          {
+            "field": "version",
+            "label": "Version"
+          },
+          {
+            "field": "nodeCount",
+            "label": "Nodes"
+          },
+          {
+            "field": "edgeCount",
+            "label": "Edges"
+          }
+        ]
+      }
+    ]
+  }
+}

@@ -1,0 +1,425 @@
+{
+  "viewId": "view_01JF2Q8ZK4M7N9P3R5T7V9XVW1",
+  "revision": 1,
+  "bindings": {
+    "waiting": {
+      "state": "ok",
+      "rows": {
+        "fields": {
+          "gate": {
+            "type": "id",
+            "idKind": "gate"
+          },
+          "kind": {
+            "type": "machine"
+          },
+          "run": {
+            "type": "id",
+            "idKind": "run"
+          },
+          "question": {
+            "type": "text"
+          },
+          "openedAt": {
+            "type": "time"
+          }
+        },
+        "items": [
+          {
+            "gate": {
+              "id": "hi_01JF2Q8ZK4M7N9P3R5T7V9X101"
+            },
+            "kind": "decision",
+            "run": {
+              "id": "run_01JF2Q8ZK4M7N9P3R5T7V9X002",
+              "name": "Database schema"
+            },
+            "question": "Approve the migration plan?",
+            "openedAt": "2026-12-10T13:41:00.000Z"
+          },
+          {
+            "gate": {
+              "id": "hi_01JF2Q8ZK4M7N9P3R5T7V9X102"
+            },
+            "kind": "permission",
+            "run": {
+              "id": "run_01JF2Q8ZK4M7N9P3R5T7V9X003",
+              "name": "Auth API"
+            },
+            "question": "Allow pnpm install in the worktree?",
+            "openedAt": "2026-12-10T13:55:10.000Z"
+          }
+        ],
+        "total": 2,
+        "truncated": false
+      },
+      "asOf": "2026-12-10T14:02:00.000Z",
+      "refreshOn": ["input.opened", "input.answered", "input.invalidated"]
+    },
+    "slots": {
+      "state": "ok",
+      "record": {
+        "fields": {
+          "inUse": {
+            "type": "count"
+          },
+          "queued": {
+            "type": "count"
+          },
+          "max": {
+            "type": "count"
+          }
+        },
+        "values": {
+          "inUse": 3,
+          "queued": 1,
+          "max": 4
+        }
+      },
+      "asOf": "2026-12-10T14:02:00.000Z",
+      "refreshOn": ["agent.changed"]
+    },
+    "week": {
+      "state": "ok",
+      "groups": {
+        "fields": {
+          "status": {
+            "type": "status"
+          },
+          "count": {
+            "type": "count"
+          }
+        },
+        "key": "status",
+        "items": [
+          {
+            "status": "running",
+            "count": 3
+          },
+          {
+            "status": "waiting",
+            "count": 2
+          },
+          {
+            "status": "succeeded",
+            "count": 41
+          },
+          {
+            "status": "failed",
+            "count": 4
+          },
+          {
+            "status": "cancelled",
+            "count": 1
+          },
+          {
+            "status": "blocked",
+            "count": 1
+          }
+        ],
+        "truncated": false
+      },
+      "asOf": "2026-12-10T14:02:00.000Z",
+      "refreshOn": ["run.changed"]
+    },
+    "active": {
+      "state": "ok",
+      "rows": {
+        "fields": {
+          "run": {
+            "type": "id",
+            "idKind": "run"
+          },
+          "status": {
+            "type": "status"
+          },
+          "outcome": {
+            "type": "machine"
+          },
+          "workflowId": {
+            "type": "machine"
+          },
+          "workflowVersion": {
+            "type": "machine"
+          },
+          "waitingOn": {
+            "type": "machine"
+          },
+          "waitingSince": {
+            "type": "time"
+          },
+          "createdAt": {
+            "type": "time"
+          },
+          "startedAt": {
+            "type": "time"
+          },
+          "finishedAt": {
+            "type": "time"
+          },
+          "durationMs": {
+            "type": "duration"
+          },
+          "agentId": {
+            "type": "machine"
+          },
+          "workItem": {
+            "type": "id",
+            "idKind": "workItem"
+          },
+          "errorCode": {
+            "type": "machine"
+          }
+        },
+        "items": [
+          {
+            "run": {
+              "id": "run_01JF2Q8ZK4M7N9P3R5T7V9X001",
+              "name": "Checkout flow"
+            },
+            "status": "running",
+            "workflowId": "ai-sdlc",
+            "workflowVersion": "3",
+            "createdAt": "2026-12-10T13:10:00.000Z",
+            "startedAt": "2026-12-10T13:10:02.000Z",
+            "durationMs": 3118000,
+            "agentId": "claude"
+          },
+          {
+            "run": {
+              "id": "run_01JF2Q8ZK4M7N9P3R5T7V9X002",
+              "name": "Database schema"
+            },
+            "status": "waiting",
+            "workflowId": "ai-sdlc",
+            "workflowVersion": "3",
+            "createdAt": "2026-12-10T13:10:00.000Z",
+            "startedAt": "2026-12-10T13:10:02.000Z",
+            "waitingOn": "human-input",
+            "waitingSince": "2026-12-10T13:41:00.000Z",
+            "durationMs": 3118000,
+            "agentId": "codex",
+            "workItem": {
+              "id": "wi_01JF2Q8ZK4M7N9P3R5T7V5M579G",
+              "name": "Database schema"
+            }
+          },
+          {
+            "run": {
+              "id": "run_01JF2Q8ZK4M7N9P3R5T7V9X003",
+              "name": "Auth API"
+            },
+            "status": "waiting",
+            "workflowId": "ai-sdlc",
+            "workflowVersion": "3",
+            "createdAt": "2026-12-10T13:10:00.000Z",
+            "startedAt": "2026-12-10T13:10:02.000Z",
+            "waitingOn": "human-input",
+            "waitingSince": "2026-12-10T13:55:10.000Z",
+            "durationMs": 3118000,
+            "agentId": "claude"
+          },
+          {
+            "run": {
+              "id": "run_01JF2Q8ZK4M7N9P3R5T7V9X004",
+              "name": "Nightly dependency review"
+            },
+            "status": "blocked",
+            "workflowId": "dependency-review",
+            "workflowVersion": "3",
+            "createdAt": "2026-12-10T13:10:00.000Z",
+            "startedAt": "2026-12-10T13:10:02.000Z",
+            "waitingOn": "dependencies",
+            "durationMs": 3118000
+          },
+          {
+            "run": {
+              "id": "run_01JF2Q8ZK4M7N9P3R5T7V9X005",
+              "name": "Billing export"
+            },
+            "status": "running",
+            "workflowId": "bugfix",
+            "workflowVersion": "3",
+            "createdAt": "2026-12-10T13:10:00.000Z",
+            "startedAt": "2026-12-10T13:10:02.000Z",
+            "durationMs": 412000,
+            "agentId": "gemini"
+          },
+          {
+            "run": {
+              "id": "run_01JF2Q8ZK4M7N9P3R5T7V9X006",
+              "name": "Search index rebuild"
+            },
+            "status": "held",
+            "workflowId": "ai-sdlc",
+            "workflowVersion": "3",
+            "createdAt": "2026-12-10T13:10:00.000Z",
+            "startedAt": "2026-12-10T13:10:02.000Z",
+            "waitingOn": "plan",
+            "durationMs": 3118000
+          }
+        ],
+        "total": 6,
+        "truncated": false
+      },
+      "asOf": "2026-12-10T14:02:00.000Z",
+      "refreshOn": ["run.changed"]
+    },
+    "byWorkflow": {
+      "state": "ok",
+      "groups": {
+        "fields": {
+          "workflowId": {
+            "type": "machine"
+          },
+          "count": {
+            "type": "count"
+          }
+        },
+        "key": "workflowId",
+        "items": [
+          {
+            "workflowId": "ai-sdlc",
+            "count": 3
+          },
+          {
+            "workflowId": "bugfix",
+            "count": 1
+          }
+        ],
+        "truncated": false
+      },
+      "asOf": "2026-12-10T14:02:00.000Z",
+      "refreshOn": ["run.changed"]
+    },
+    "agents": {
+      "state": "ok",
+      "rows": {
+        "fields": {
+          "agent": {
+            "type": "id",
+            "idKind": "agent"
+          },
+          "kind": {
+            "type": "machine"
+          },
+          "host": {
+            "type": "machine"
+          },
+          "health": {
+            "type": "health"
+          },
+          "defaultModel": {
+            "type": "machine"
+          }
+        },
+        "items": [
+          {
+            "agent": {
+              "id": "claude",
+              "name": "Claude Code"
+            },
+            "kind": "claude",
+            "host": "local",
+            "health": "ok",
+            "defaultModel": null
+          },
+          {
+            "agent": {
+              "id": "codex",
+              "name": "Codex"
+            },
+            "kind": "codex",
+            "host": "local",
+            "health": "degraded"
+          },
+          {
+            "agent": {
+              "id": "gemini"
+            },
+            "kind": "gemini",
+            "host": "build-box",
+            "health": "down"
+          }
+        ],
+        "total": 3,
+        "truncated": false
+      },
+      "asOf": "2026-12-10T14:02:00.000Z",
+      "refreshOn": ["agent.changed"]
+    },
+    "failed": {
+      "state": "ok",
+      "rows": {
+        "fields": {
+          "run": {
+            "type": "id",
+            "idKind": "run"
+          },
+          "status": {
+            "type": "status"
+          },
+          "outcome": {
+            "type": "machine"
+          },
+          "workflowId": {
+            "type": "machine"
+          },
+          "workflowVersion": {
+            "type": "machine"
+          },
+          "waitingOn": {
+            "type": "machine"
+          },
+          "waitingSince": {
+            "type": "time"
+          },
+          "createdAt": {
+            "type": "time"
+          },
+          "startedAt": {
+            "type": "time"
+          },
+          "finishedAt": {
+            "type": "time"
+          },
+          "durationMs": {
+            "type": "duration"
+          },
+          "agentId": {
+            "type": "machine"
+          },
+          "workItem": {
+            "type": "id",
+            "idKind": "workItem"
+          },
+          "errorCode": {
+            "type": "machine"
+          }
+        },
+        "items": [
+          {
+            "run": {
+              "id": "run_01JF2Q8ZK4M7N9P3R5T7V9X007",
+              "name": "Release notes"
+            },
+            "status": "failed",
+            "workflowId": "docs",
+            "workflowVersion": "3",
+            "createdAt": "2026-12-10T13:10:00.000Z",
+            "startedAt": "2026-12-10T13:10:02.000Z",
+            "outcome": "failure",
+            "errorCode": "AGENT_TURN_FAILED",
+            "finishedAt": "2026-12-10T09:12:44.000Z",
+            "durationMs": 95000
+          }
+        ],
+        "total": 1,
+        "truncated": false
+      },
+      "asOf": "2026-12-10T14:02:00.000Z",
+      "refreshOn": ["run.changed"]
+    }
+  },
+  "asOf": "2026-12-10T14:02:00.000Z"
+}

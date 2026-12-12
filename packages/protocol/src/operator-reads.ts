@@ -96,6 +96,9 @@ export const DISCOVERY_ADDED_AFTER_2_36: readonly string[] = [
   "coordinator.stop",
   "coordinator.tools.list",
   "coordinator.tools.call",
+  // Agent-designed UI (#1963, incubating flag `agent-ui`), from 2.140 on.
+  "ui.catalog",
+  "ui.views.validate",
 ];
 /** The legacy `operations` field: the permitted methods an earlier client knows. */
 export function legacyOperations(all: readonly string[]): string[] {

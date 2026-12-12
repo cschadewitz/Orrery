@@ -515,7 +515,18 @@ export type ProtocolVersion = z.infer<typeof ProtocolVersionSchema>;
  * the new operator tools (`list_daemons`, `get_workflow_draft`, `get_dry_run_report`) call
  * methods that exist. A 2.83 client strips the row fields and never sends the filters.
  */
-export const PROTOCOL_VERSION: ProtocolVersion = { major: 2, minor: 84 };
+/**
+ * 2.140 opens the block agent-designed UI numbers its minors in (2.140-2.149; #1963, ADR 0016),
+ * behind the incubating flag `agent-ui`. The gap below it is other workstreams' blocks, numbered
+ * on branches held apart from main like 2.30-2.41 above; nothing is implied about 2.85-2.139, and
+ * a client finds a feature by its method in `hello.methods`, never by the minor.
+ *
+ * 2.140 itself (#1965) adds view spec v1 with its component and data-source catalogs
+ * (agent-ui-spec.ts, agent-ui-catalog.ts) and two reads, `ui.catalog` and `ui.views.validate`,
+ * under the new permission `ui.read`. A daemon with the flag off lists neither, and an earlier
+ * client never calls a method it does not know.
+ */
+export const PROTOCOL_VERSION: ProtocolVersion = { major: 2, minor: 140 };
 
 /**
  * The previous major this build still speaks, as its last minor, or `undefined` when there is
