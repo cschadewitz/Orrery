@@ -5,7 +5,7 @@ both ends validate at the boundary and the TypeScript types fall out of them. It
 `@orrery/core` for the domain types and on nothing else — a client that depends only on this
 package cannot reach the engine, the stores or the transports (ADR 0008).
 
-Everything below is exported from the package root. Current main speaks protocol **2.99**
+Everything below is exported from the package root. Current main speaks protocol **2.106**
 (`PROTOCOL_VERSION` in [`version.ts`](src/version.ts), which also holds the history of every
 minor), store epoch `operator-journals-v4`.
 Protocol 2.0 requires coordinated client/daemon upgrade: old closed capability/event
@@ -60,10 +60,11 @@ current handshake version. See [release history](../../CHANGELOG.md).
 | 2.97 | the rest of the hub, behind the same flag: an optional `daemon` on `dashboard.runs`, `dashboard.run`, `dashboard.attention` and `dashboard.agents`, which a hub answers by making that one read of that member, with `member` beside the packet (packet schema minor 3); and `fleet` invalidations with `daemon` on `dashboard.watch` (#2012) |
 | 2.98 | the owner's dashboard methods, behind the same flag: `dashboard.status` and `dashboard.sessions.list` (`config.read`), and `dashboard.sessions.revoke` (`config.write`, absent on `--read-only`): the dashboard's listeners and URLs, its role and members, and the open browser sessions by a public id that is never the cookie. Not a browser session's. A client reads `hello.methods`, not the minor (#2017) |
 | 2.99 | approve-in-app sign-in, behind the same flag: `dashboard.signin.pending` (`config.read`), `dashboard.signin.deny` (`config.write`, audited) and `dashboard.signin.approve` (`permissions.grant` and `config.write`, every grant it issues and an unrestricted scope, rechecked inside the issuing transaction, under the credentials lock; audited), and the browser's `POST /dashboard/api/signin` and `/dashboard/api/signin/wait` routes. A browser shows a short code; the owner approves it, and the daemon issues a read-only credential bound to that browser's session, never sending a token anywhere. Absent on `--read-only`; not a browser session's. A client reads `hello.methods`, not the minor (#2018) |
-| 2.100–2.105 | peer collaboration, numbered on the held `feature/peer-collaboration` branch behind the `peer-collaboration` flag: the reads `peers.participants.list`, `peers.messages.list`, `peers.messages.get`, the `peers.changed` notification and the `agent.peer.delivered` event (2.100, #377); `peers.messages.cancel` and the peer error codes `PEER_WIRE_ERROR_CODES` (2.101, #377); the delegation bridge's `peers.bridge.*` methods, the `collaboration` admit field and `peers.tool.call` on `/session-rpc` only (2.102, #376, #1855); `peers.steer`, an operator's guidance into a step's running turn (2.103, #1854); 2.104 reserved for the coordinator-agent thread; 2.105 spare |
+| 2.100–2.105 | peer collaboration, numbered on the `feature/peer-collaboration` branch, landing after 2.106, behind the `peer-collaboration` flag: the reads `peers.participants.list`, `peers.messages.list`, `peers.messages.get`, the `peers.changed` notification and the `agent.peer.delivered` event (2.100, #377); `peers.messages.cancel` and the peer error codes `PEER_WIRE_ERROR_CODES` (2.101, #377); the delegation bridge's `peers.bridge.*` methods, the `collaboration` admit field and `peers.tool.call` on `/session-rpc` only (2.102, #376, #1855); `peers.steer`, an operator's guidance into a step's running turn (2.103, #1854); 2.104 reserved for the coordinator-agent thread; 2.105 spare |
+| 2.106 | the `dashboard.signin.changed` notification, behind the same flag: the waiting approve-in-app sign-ins changed, so re-read `dashboard.signin.pending`. Store-wide subscriptions, `config.read`, only where `pending` is answered; no code, listener or address. Numbered after 2.100–2.105, which were reserved for peer collaboration and landed after it (#2018) |
 
 **A minor is not always an order.** 2.83 was numbered while 2.78–2.82 were held for another
-workstream, so a daemon at 2.83 does not by that alone have what those minors add (2.78–2.81 landed after it; ask `hello.admitFields` or `hello.methods`). Likewise the dashboard block (2.92–2.99) landed while 2.89–2.91 were still held for the coordinator, so a daemon at 2.92 or above does not by that alone have them. The 2.30–2.41 block was numbered on a branch held apart
+workstream, so a daemon at 2.83 does not by that alone have what those minors add (2.78–2.81 landed after it; ask `hello.admitFields` or `hello.methods`). Likewise the dashboard block (2.92–2.99) landed while 2.89–2.91 were still held for the coordinator, so a daemon at 2.92 or above does not by that alone have them, and 2.106 was numbered while 2.100–2.105 were held for peer collaboration. The 2.30–2.41 block was numbered on a branch held apart
 from main, which went on to 2.74 without it. A daemon at 2.42–2.74 is main from before the
 landing and has none of that block; a client that gates a block feature on the version asks
 for 2.75.
@@ -989,14 +990,15 @@ Six are derived from a run log. Each carries `subscriptionId` (one connection ma
 **the cursor** — and `at`, the event's own timestamp rather than the moment the frame was
 sent. The seventh run-scoped method, `input.invalidated`, is ephemeral: it carries
 `runId` but no `seq`, is never replayed and never advances a run cursor. The other
-eight are not about a run and carry no `runId`: `agent.changed`,
+nine are not about a run and carry no `runId`: `agent.changed`,
 `workflows.changed` and `config.changed` are about the process and about the workspace's
 files and have no cursor at all, `plan.changed` is about a plan and carries the *plan
 journal's* sequence number, which is not something `subscribe({ since })` takes,
 `memory.changed` is about project memory and is sent only with that feature on,
 `coordinator.changed` and `coordinator.update` are about the caller's own coordinator threads
-and are sent only with the coordinator on, and `triggers.changed` is about feedback triggers
-and is sent only with that feature on. `peers.changed` (2.100, behind `peer-collaboration`)
+and are sent only with the coordinator on, `triggers.changed` is about feedback triggers
+and is sent only with that feature on, and `dashboard.signin.changed` is about browsers waiting to
+sign in to the daemon dashboard and is sent only with that feature on. `peers.changed` (2.100, behind `peer-collaboration`)
 names a run but carries no `seq`: its `mailboxSeq` is the mailbox journal's, not a run cursor.
 Each has its own section below.
 
@@ -1290,6 +1292,20 @@ the message. `PEER_NOT_FOUND` is a participant or message that does not exist *o
 caller may not see, with the same message and details either way. `PEER_STATE` is a request the
 message is past, such as `peers.messages.cancel` after every delivery was received;
 `details.states` lists each delivery's state. A run the caller cannot read stays `RUN_NOT_FOUND`.
+
+### `dashboard.signin.changed` — the browsers waiting to sign in moved
+
+```ts
+params: { subscriptionId; at }
+```
+
+Added in **2.106** (#2018), behind the incubating `daemon-dashboard` flag: only a daemon that
+answers `dashboard.signin.pending` sends it (the flag on, token authentication, not
+`--read-only`), only on store-wide subscriptions, and only to a subscriber holding `config.read`.
+It fires when a request is made, approved, denied, voided or replaced, or ends, including by
+expiry, which the daemon times itself. It names no request: the code stays behind the read. A
+client re-reads `dashboard.signin.pending`. A browser session never receives it. An earlier client
+drops it as a method it does not know.
 
 ## The control methods
 

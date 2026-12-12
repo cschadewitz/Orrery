@@ -304,7 +304,7 @@ that the two match. A method that is missing from the table is refused with
 | `dashboard.status` | `config.read` | Only with the `daemon-dashboard` flag on, token daemons. Whether the dashboard is served, each listener that carries it with its URL (and the local network listener's certificate fingerprint, when there is one), the role, how many browser sessions are open against the limit, and on a hub each member's state and fixed reason. No credential, cookie or address of a client. Not in the browser session's method list (2.98, #2017). | — |
 | `dashboard.sessions.list` | `config.read` | Only with the `daemon-dashboard` flag on, token daemons. The open browser sessions: a public id drawn apart from the cookie, the credential id and principal, the listener, the client address it signed in from, created, last seen, idle end, end, and open event streams. Never a cookie, a token or a hash of either. Each session's credential is read again first, and one that lapsed ends then (`session.closed`). Not in the browser session's method list (2.98, #2017). | — |
 | `dashboard.sessions.revoke` | `config.write` | Only with the `daemon-dashboard` flag on, token daemons; absent on `--read-only`. Ends one browser session by its public id (`revoked: false` when none is open with it): its next request is refused, a read it has in flight is withheld, and its event streams end at once. The credential is untouched and still signs in. The audit target is the public `id` only, and a `session.closed` record with `reason: "revoked"` follows. Not in the browser session's method list (2.98, #2017). | mutation |
-| `dashboard.signin.pending` | `config.read` | Only with the `daemon-dashboard` flag on, token daemons, and a daemon that writes (absent on `--read-only`). The browsers waiting for approve-in-app sign-in: each request's code, the listener it arrived on, the client address the listener saw, when it was made and when it ends. At most 5. Never a cookie or a token. Not in the browser session's method list (2.99, #2018). | — |
+| `dashboard.signin.pending` | `config.read` | Only with the `daemon-dashboard` flag on, token daemons, and a daemon that writes (absent on `--read-only`). The browsers waiting for approve-in-app sign-in: each request's code, the listener it arrived on, the client address the listener saw, when it was made and when it ends. At most 5. Never a cookie or a token. Not in the browser session's method list (2.99, #2018). A change to the list is pushed as `dashboard.signin.changed` (2.106) to subscribers holding the same grant, with no code in it (see Notifications). | — |
 | `dashboard.signin.approve` | `permissions.grant` | additionally `config.write`. On the same terms. An approval transfers authority, so it is not an ordinary configuration write: the approver needs `permissions.grant` (which only the owner preset holds), an unrestricted scope, and every grant of the preset it issues, read from its credential as the file holds it now, before the code is compared and again inside the transaction that mints the credential, under the credentials file's lock after the file is reloaded and before anything is written (so an approver revoked, narrowed or shortened while the issue waited for the lock is judged as it is then). Refused at either point (`AUTH_FORBIDDEN`, or `AUTH_INVALID` for a credential revoked or expired meanwhile), nothing is issued, no wrong answer is counted and the request keeps waiting. The issued credential ends no later than the approver's own, as read in that same transaction. Approves the waiting request a code names, compared in constant time with every waiting code: issues a fresh credential from a read-only preset (`dashboard`, or `viewer`) for a principal that names the browser, ending in 7 days unless `expiresAt` (at most 30) says otherwise, and binds it to that request. Its token is discarded as it is issued; only the browser holding the request's pre-session cookie claims a session from it. A code that matches no waiting request answers `approved: false` and counts a wrong answer against every waiting request; the third voids one. The audit target is the issued `credentialId` only, never the code. Not in the browser session's method list (2.99, #2018). | mutation |
 | `dashboard.signin.deny` | `config.write` | On the same terms. Ends the waiting request a code names (`denied: false` when none, which counts as a wrong answer too). Its browser's next wait is refused. A denial issues and transfers nothing, so `config.write` is enough. No target in the audit record. Not in the browser session's method list (2.99, #2018). | mutation |
 | `dashboard.runs` / `run` / `attention` / `agents` with `daemon` | any authenticated principal | Only on a hub, from a bearer caller on `/rpc` or `/socket` or a browser session through `POST /dashboard/api/rpc` (#2013); `daemon` on a standalone daemon or naming a member the hub does not read is `NOT_SUPPORTED`. The hub makes that one read of that member by its fixed name over the enrolled link (the same proof and authority checks as its polls), with only the params it parsed. A caller whose scope on the hub is restricted gets every part `forbidden` for any id, and nothing is asked of a member. Otherwise each part only under its grant on the hub, a run's or live session's host only with `agents.read` there, the hub's context, a revision over what this caller sees, and cursors re-sealed to this caller, member and filter. A member's failure is a fixed word. At most 4 relayed reads at once (2.97, #2012). | — |
@@ -505,6 +505,7 @@ that moment, before it is written to the socket:
 | `coordinator.changed`, `coordinator.update`                                                    | `coordinator.use`, and the thread is the caller's own (only with the `coordinator` flag on) |
 | `triggers.changed`                                                                             | `triggers.read` (only with the `feedback-triggers` flag on) |
 | `dashboard.invalidated`                                                                        | Sent only after `dashboard.watch` or on a dashboard session's event stream, never by `subscribe`. Each one stands for a notification above and needs what that one needs: `runs.read` and the run visible, or `agents.read` (only with the `daemon-dashboard` flag on) |
+| `dashboard.signin.changed`                                                                     | `config.read`, what `dashboard.signin.pending` needs. Sent only by a daemon that answers that read (the `daemon-dashboard` flag on, token authentication, not `--read-only`), and only on a store-wide `subscribe`; never on a dashboard session's event stream. Names no request: no code, listener, address or count (2.106, #2018) |
 | anything else                                                                                  | withheld                                               |
 
 `dashboard.invalidated` (incubating `daemon-dashboard` flag, #2007) is the one notification a
@@ -1009,6 +1010,70 @@ fixes in 2026 (TS-2026-005, TS-2026-016, TS-2026-017), so the minimum is Tailsca
 the CLI leaves the ingress disabled outside the vetted range (#1645). Windows hosts cannot use
 this route: serve does not proxy to Unix sockets there.
 
+### Proxy socket, behind a TLS sidecar (containers, Linux)
+
+A daemon in a container (#1863) has no `tailscaled` of its own and no SSH server, and publishing
+its TCP port would make it see Docker's bridge, not loopback. It is reached through the same
+second listener as the tailnet ingress, under the name **proxy socket**: a Unix socket in a
+directory that a TLS-terminating sidecar container shares as a volume. The sidecar is
+`tailscale serve` in a Tailscale container, or Caddy with your own certificate. The daemon
+container publishes no port.
+
+`startDaemon({ proxySocket: { socketPath } })` opens it. From a shell:
+`orrery serve --proxy-socket <socket>`, with the incubating `docker-images` feature
+(`ORRERY_INCUBATING=docker-images`). It differs from the tailnet ingress only in these ways:
+
+- `orrery serve` does not read a local Tailscale release (#1645): there is none in the daemon's
+  container. Pin the sidecar's image in whatever runs it.
+- There is no app capability gate. A proxy other than `tailscale serve` passes a client's own
+  `Tailscale-App-Capabilities` header through, so the daemon never reads it on this listener.
+- It cannot be combined with `--tailnet-ingress`: they are one listener.
+
+Everything else is the tailnet ingress's, above:
+
+- token authentication only, and Linux only;
+- the socket's directory must already exist, owned by the daemon's user with mode `0700`, with
+  no ancestor that another user could swap; a leftover socket is replaced only when it is a dead
+  socket of the daemon's user;
+- the socket is created with mode `0600`, so only root and the daemon's user can connect;
+- `X-Forwarded-Proto` must be `https` (403 `ingress-not-https`), a `Tailscale-Funnel-Request`
+  header is refused (403 `ingress-funnel`), the `Origin` and no-credential-in-URL rules apply,
+  and the bearer credential is the only identity;
+- `X-Forwarded-For` is the audit record's `remote`; the loopback `Host` rule does not apply,
+  because the sidecar forwards the client's `Host`.
+
+#### What the socket cannot prove: the sidecar's deployment requirements
+
+The daemon sees only what the sidecar forwards. Its checks on this socket establish that a
+caller reached the socket's directory and presented a valid bearer credential; they do not
+establish that the caller came from a private network. Refusing a request that carries
+Tailscale's Funnel marker says nothing about a public proxy that never sets it: a Caddy sidecar
+published on the internet passes every check above. The proxy socket's tests show the daemon's
+rules, not these properties. So whoever deploys the sidecar must make it:
+
+- **enforce private ingress itself.** Serve the daemon only on the network you mean (a tailnet
+  name with Funnel off, or a Caddy listener bound to a private address or behind a firewall).
+  Caddy's route can be internet-facing; nothing in the daemon stops that. Where the sidecar can
+  mark a request as public, as `tailscale serve` does with `Tailscale-Funnel-Request`, keep that
+  marker so the daemon can refuse it;
+- **set the forwarded scheme itself:** write `X-Forwarded-Proto: https` for the TLS it
+  terminated, and never pass a client's copy through;
+- **set the audit address itself:** the daemon records the last `X-Forwarded-For` entry, so that
+  entry must be the peer address the sidecar accepted the connection from. A sidecar that passes
+  a client's header through unchanged lets the client choose the audit record's `remote`;
+- **run as root or as the daemon's user**, the only users the `0600` socket admits, and share
+  the socket's directory with that container only.
+
+Caddy's `reverse_proxy` sets `X-Forwarded-Proto` and `X-Forwarded-For` from the connection by
+default and does not trust a client's copies unless `trusted_proxies` says otherwise;
+`tailscale serve` sets both and marks Funnel requests. Keep those defaults. Whatever the sidecar, bearer
+credentials stay mandatory and the only identity: nothing the sidecar forwards (a scheme, an
+address, a Tailscale header) admits a request without one.
+
+Pair the client with a credential the container issues,
+`docker exec <container> orrery auth issue <name> --preset client --expires-at <time>`,
+imported into a saved HTTPS connection
+([daemon connection](daemon-connection.md#saved-https-connections-1646)).
 ## Dashboard (incubating)
 
 The daemon dashboard is a read-only web page served by the daemon itself, behind the incubating

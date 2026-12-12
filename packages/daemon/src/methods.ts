@@ -388,6 +388,7 @@ import type { LiveInputChangeSource } from "./live-input-notifications.js";
 import { templateMethods } from "./template-methods.js";
 import { dashboardMethods, type DashboardFacadeSource } from "./dashboard/facade.js";
 import { dashboardOwnerMethods, type DashboardOwnerSource } from "./dashboard/owner.js";
+import type { DashboardSignInChangeSource } from "./subscriptions.js";
 import { workflowDraftMethods } from "./workflow-draft-methods.js";
 import { detectAgentCommands } from "./agent-detect.js";
 
@@ -478,6 +479,13 @@ export interface MethodContext {
    * only with the `daemon-dashboard` flag on and token authentication.
    */
   dashboardOwner?: DashboardOwnerSource | undefined;
+  /**
+   * The waiting approve-in-app sign-ins' change seam (#2018, protocol 2.106), for
+   * `dashboard.signin.changed`. Present only where `dashboard.signin.pending` is answered: the
+   * `daemon-dashboard` flag on, token authentication, a listener carrying the dashboard and a
+   * daemon that writes.
+   */
+  dashboardSignIns?: DashboardSignInChangeSource | undefined;
   /**
    * The coordinator (#1880), present only while the `coordinator` flag is on: its reads always,
    * its writes only beside `control` (never `--read-only`). Each call names the actor the guard

@@ -192,8 +192,28 @@ preset it issues, which in practice means an owner's credential. `pending` needs
 Limits: a request waits 5 minutes and is used once; at most 5 wait at once; one address may ask 3
 times a minute and the daemon takes 12 a minute in all; and a code that matches nothing counts as
 a wrong answer against every waiting request, the third of which voids it. A daemon started with
-`--read-only` offers none of this, and pasting a credential is then the only way in. Approving
-from the desktop app is not built yet.
+`--read-only` offers none of this, and pasting a credential is then the only way in.
+
+A client that wants to show the waiting browsers as they change subscribes to the
+`dashboard.signin.changed` notification (protocol 2.106), sent to a subscriber holding
+`config.read` whenever a request is made, approved, denied, voided or ends. It carries no code: the
+client reads `dashboard.signin.pending` again.
+
+### From the desktop app
+
+With the flag on, Settings has a **Dashboard** row. It shows whether the daemon serves the
+dashboard and where (each listener's address, and the local network listener's certificate
+fingerprint), the browsers waiting to sign in with the same code, listener, address and end as
+`orrery dashboard pending`, and the browser sessions open now. For each waiting browser, choose
+**Dashboard** or **Viewer** access and how long its credential lasts (1 day, 7 days or 30 days),
+then **Approve**, or **Deny** it. **Sign out** ends a browser session, as
+`orrery dashboard sessions revoke` does.
+
+The row refreshes when the daemon says the waiting list changed (`dashboard.signin.changed`) and
+when you press **Refresh**; it never asks on a timer. A request whose end has passed shows as
+ended and cannot be approved. Approving needs the same grants as `orrery dashboard approve`,
+checked against the credential the app connects with; when it lacks one, the daemon refuses
+(`AUTH_FORBIDDEN`) and the row says which grant is missing.
 
 ## See and end browser sessions
 

@@ -90,7 +90,10 @@ static int filename(const wchar_t *name,int writing) {
     L"selection.json",L".orrery-first-run-ownership.json",L"claim.json",L"writer.json",L"child.json",L"identity.json",
     L"terminal.json",L"recovery-request.json",L"recovery.json",L"ended-after-reboot.json",
     /* The plain-rule judge's daily budget and its anchor (#701), replaced like selection.json. */
-    L"budget.json",L"budget-anchor.json",NULL};
+    L"budget.json",L"budget-anchor.json",
+    /* A workspace set up before the rename keeps its own names (#2192). */
+    L"orca.config.yaml",L".orca-first-run-ownership.json", /* rename-keep: app workspaces set up before the rename */
+    NULL};
   for(unsigned i=0;names[i];++i)if(!wcscmp(name,names[i]))return 1;
   if(wcslen(name)==25 && !wcsncmp(name,L"config-rebind-",14) && !wcscmp(name+20,L".json")) {
     for(unsigned i=14;i<20;++i)if(name[i]<L'0'||name[i]>L'9')return 0;

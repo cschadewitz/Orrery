@@ -37,6 +37,7 @@ import {
   COORDINATOR_CHANGED,
   COORDINATOR_UPDATE,
   TRIGGERS_CHANGED,
+  DASHBOARD_SIGNIN_CHANGED,
   type AgentView,
   type ConfigDocument,
   type DaemonNotification,
@@ -123,6 +124,15 @@ export interface MemoryChangeSource {
   onChange(listener: (change: { at: string }) => void): () => void;
 }
 
+/**
+ * What a subscription needs to push `dashboard.signin.changed` (#2018, protocol 2.106): the
+ * waiting sign-ins' change seam. `DashboardSignIns` satisfies it; a change says when, and nothing
+ * about which request.
+ */
+export interface DashboardSignInChangeSource {
+  onChange(listener: (change: { at: string }) => void): () => void;
+}
+
 /** Where a subscription's frames go. The socket writes them; a test collects them. */
 export type SendNotification = (message: NotificationMessage) => void;
 
@@ -169,6 +179,12 @@ export interface SubscriptionOptions {
   coordinator?: CoordinatorChangeSource | undefined;
   /** Feedback trigger changes (#1852), when this daemon reads trigger stores (flag on). Store-wide only. */
   triggers?: TriggerChangeSource | undefined;
+  /**
+   * The waiting dashboard sign-ins (#2018, 2.106), where the daemon answers
+   * `dashboard.signin.pending`. Store-wide only; the socket's gate passes each frame only to a
+   * subscriber holding `config.read`.
+   */
+  dashboardSignIns?: DashboardSignInChangeSource | undefined;
   /** Owner-local expiry, scoped and authorized like other run notifications. */
   liveInputs?: LiveInputChangeSource | undefined;
   /** Overridable so a test can hold the batch window open or close it by hand. */
@@ -204,6 +220,7 @@ export class Subscription {
   private detachPeers: (() => void) | undefined;
   private detachCoordinator: (() => void) | undefined;
   private detachTriggers: (() => void) | undefined;
+  private detachSignIns: (() => void) | undefined;
   private detachLiveInputs: (() => void) | undefined;
   /** Events that arrived while the replay was still reading the log. */
   private buffered: OrreryEvent[] | undefined;
@@ -349,6 +366,14 @@ export class Subscription {
         this.emit({ method: TRIGGERS_CHANGED, params: { subscriptionId: this.id, ...change } });
       });
 
+    // Nor are the browsers waiting to sign in to the dashboard (#2018). No code travels; the
+    // answer is one `dashboard.signin.pending` away.
+    if (runId === undefined && this.opts.dashboardSignIns)
+      this.detachSignIns = this.opts.dashboardSignIns.onChange((change) => {
+        if (this.stopped) return;
+        this.emit({ method: DASHBOARD_SIGNIN_CHANGED, params: { subscriptionId: this.id, at: change.at } });
+      });
+
     let replayed = 0;
     let through = -1;
     if (runId !== undefined && since !== undefined) {
@@ -389,6 +414,8 @@ export class Subscription {
     this.detachCoordinator = undefined;
     this.detachTriggers?.();
     this.detachTriggers = undefined;
+    this.detachSignIns?.();
+    this.detachSignIns = undefined;
     this.detachLiveInputs?.();
     this.detachLiveInputs = undefined;
   }

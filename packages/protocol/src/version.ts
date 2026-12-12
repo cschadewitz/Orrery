@@ -681,8 +681,9 @@ export type ProtocolVersion = z.infer<typeof ProtocolVersionSchema>;
  */
 /**
  * 2.100 (#377, held branch `feature/peer-collaboration`, which numbers its changes from the
- * reserved block 2.100-2.105 so they never collide with main's; they move above main's when the
- * branch lands; incubating flag `peer-collaboration`) adds peer collaboration's operator reads:
+ * reserved block 2.100-2.105 so they never collide with main's; main skipped the block, so they
+ * keep these numbers on main, where they land after 2.106; incubating flag `peer-collaboration`)
+ * adds peer collaboration's operator reads:
  * `peers.participants.list`, `peers.messages.list` and `peers.messages.get`, answered under
  * `runs.read` on the scope's root run and listed in `hello.methods` only while the flag is on;
  * the `peers.changed` notification, a scoped invalidation like `plan.changed` sent only to a
@@ -732,7 +733,22 @@ export type ProtocolVersion = z.infer<typeof ProtocolVersionSchema>;
  * the audit record's `via` once the coordinator thread adds it. A new method name: an addition.
  * 2.104 is reserved for the coordinator-agent thread (principal participants); 2.105 is spare.
  */
-export const PROTOCOL_VERSION: ProtocolVersion = { major: 2, minor: 103 };
+/**
+ * 2.106 (#2018, the daemon dashboard's, assigned after its 2.92-2.99 block landed) adds the
+ * `dashboard.signin.changed` notification (dashboard-signin.ts), which joins `NOTIFICATION_METHODS`:
+ * the waiting approve-in-app sign-ins changed (one was made, approved, denied, voided or replaced,
+ * or it ended), so a subscriber re-reads `dashboard.signin.pending` instead of asking it on a timer.
+ * It carries no code, listener, address or count. Sent on store-wide subscriptions only, only to a
+ * subscriber holding `config.read`, and only by a daemon that answers `dashboard.signin.pending`
+ * (the `daemon-dashboard` flag on, token authentication, not `--read-only`); never on a browser
+ * session's event stream. With the flag off nothing on the wire changes. An addition by this file's
+ * rule: an earlier client's `parseNotification` drops it as a method it does not know.
+ *
+ * 2.100-2.105 are reserved for another workstream (peer collaboration) and land after this one,
+ * as 2.78-2.82 did after 2.83, and the coordinator's 2.89-2.91 may land after it too; so a daemon
+ * at 2.106 does not by that alone have them. A client asks `hello.methods`.
+ */
+export const PROTOCOL_VERSION: ProtocolVersion = { major: 2, minor: 106 };
 
 /**
  * The previous major this build still speaks, as its last minor, or `undefined` when there is
