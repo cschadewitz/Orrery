@@ -38,6 +38,9 @@ set -euo pipefail
 fail() { echo "::error::$*" >&2; exit 1; }
 # Notes go to stderr and the summary: `select`'s stdout is the step's GITHUB_OUTPUT.
 note() { echo "$*" | tee -a "${GITHUB_STEP_SUMMARY:-/dev/null}" >&2; }
+# A release body read from stdin as a PATCH payload. Never `jq --arg`: a final's notes run to
+# ~90,000 characters, past Windows' 32,767-character command line ("Argument list too long").
+body_json() { jq -Rs '{body: .}'; }
 records() { grep -oE "$1" || true; }
 
 # Release (server image)'s record (#1865) and this workflow's.
@@ -194,7 +197,7 @@ case "${1:-}" in
       body=$(grep -vE "^$ACCEPTED_RE\$" <<<"$body" || true)
       note "v$version (release \`$id\`): replacing the acceptance from ${found#* } (run ${found%% *})."
     fi
-    jq -n --arg body "$body"$'\n\n'"$marker" '{body: $body}' |
+    printf '%s\n\n%s' "$body" "$marker" | body_json |
       gh api -X PATCH "repos/$REPO/releases/$id" --input - >/dev/null
     [[ "$(gh api "repos/$REPO/releases/$id" --jq "[.draft, ((.body // \"\") | contains(\"$marker\"))] | map(tostring) | join(\" \")")" == "true true" ]] ||
       fail "draft $id does not read back with its image acceptance record"
@@ -212,7 +215,7 @@ case "${1:-}" in
       note "Draft $name (release \`$id\`) already publishes without its image."
       exit 0
     fi
-    jq -n --arg body "$body"$'\n\n'"$DROPPED" '{body: $body}' |
+    printf '%s\n\n%s' "$body" "$DROPPED" | body_json |
       gh api -X PATCH "repos/$REPO/releases/$id" --input - >/dev/null
     [[ "$(gh api "repos/$REPO/releases/$id" --jq "[.draft, ((.body // \"\") | contains(\"$DROPPED\"))] | map(tostring) | join(\" \")")" == "true true" ]] ||
       fail "draft $id does not read back with the drop decision"

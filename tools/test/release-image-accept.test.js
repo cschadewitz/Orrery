@@ -72,6 +72,9 @@ const acceptRun = (id, v, s, d, b, over = {}) => ({
 const imageRecord = (run, d) => `<!-- orrery-image-run: ${run} ${d} -->`;
 const acceptedRecord = (run, d, b) => `<!-- orrery-image-accepted: ${run} ${d} from ${b} -->`;
 
+// Over 200 KB of release notes, for the bodies that must not go through argv.
+const LONG_NOTES = `notes\n${"- a long line of release notes\n".repeat(7_000)}`;
+
 const dirs = [];
 afterEach(() => dirs.splice(0).forEach((d) => rmSync(d, { recursive: true, force: true })));
 
@@ -239,6 +242,17 @@ describe("accept", () => {
     expect(f.run("accept", "12", sha("c"), "0.9.1", "7", digest("4"), "v0.9.0 nonsense").status).not.toBe(0);
   });
 
+  it("records the acceptance on a final whose notes pass the command-line limit, through stdin", () => {
+    // Over 200 KB of notes: past Windows' 32,767-character command line and Linux's 131,072-byte
+    // single-argument limit, so `jq --arg body` fails on both (as release-attach.sh, #2172).
+    const draftBody = `${LONG_NOTES}\n${imageRecord(4, digest("4"))}`;
+    const f = setup(releases({ draftBody }));
+    const r = f.run("accept", "12", sha("c"), "0.9.1", "7", digest("4"), BASE_090);
+    expect(r.status, r.stderr).toBe(0);
+    expect(f.read().releases[2].body).toBe(`${draftBody}\n\n${acceptedRecord(7, digest("4"), BASE_090)}`);
+    expect(readFileSync(SCRIPT, "utf8")).not.toMatch(/--arg body/);
+  });
+
   it("replaces a stale acceptance instead of keeping two", () => {
     const f = setup(
       releases({ draftBody: `notes\n${imageRecord(4, digest("4"))}\n${acceptedRecord(5, digest("4"), FRESH)}` }),
@@ -260,6 +274,14 @@ describe("drop", () => {
     const body = read().releases[2].body;
     expect(body).toContain("<!-- orrery-image-dropped -->");
     expect(body).toContain(imageRecord(4, digest("4")));
+  });
+
+  it("records the decision on a final whose notes pass the command-line limit, through stdin", () => {
+    const draftBody = `${LONG_NOTES}\n${imageRecord(4, digest("4"))}`;
+    const f = setup(releases({ draftBody }));
+    const r = f.run("drop", "12");
+    expect(r.status, r.stderr).toBe(0);
+    expect(f.read().releases[2].body).toBe(`${draftBody}\n\n<!-- orrery-image-dropped -->`);
   });
 
   it("refuses a published release or a prerelease", () => {
