@@ -1,7 +1,7 @@
 // @vitest-environment happy-dom
 /**
  * The coordinator's enrollment of a remote on the Config surface (#1898): shown only for a row the
- * daemon sends with `coordinator` (the incubating flag on there); Enroll for the coordinator sends
+ * daemon sends with `purposes.coordinator` (the incubating flag on there); Enroll for the coordinator sends
  * `purpose: "coordinator"` with the reviewed binding and the typed host key, never a credential; and
  * nothing is offered where the remote cannot issue the credential.
  */
@@ -9,7 +9,7 @@ import { afterEach, describe, expect, it } from "vitest";
 import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import {
   RemotesListResultSchema,
-  type RemoteEnrollmentView,
+  type RemotePurposeEnrollmentView,
   type RemotesEnrollParams,
   type RemotesListResult,
   type RemoteView,
@@ -21,13 +21,12 @@ import { harness, installBridge } from "./harness.js";
 
 const KEY = `SHA256:${"k".repeat(43)}`;
 const BINDING = `sha256:${"b".repeat(64)}`;
-const ENROLLED: RemoteEnrollmentView = {
+const ENROLLED: RemotePurposeEnrollmentView = {
   state: "enrolled",
   workspaceId: "w-remote",
   principalId: "coordinator-w-here",
   credentialId: "abcdefghijkl",
   enrolledAt: "2026-12-11T06:00:00.000Z",
-  issued: true,
   routeCurrent: true,
   expiresAt: "2027-03-11T06:00:00.000Z",
 };
@@ -111,8 +110,8 @@ describe("#1898 the coordinator's enrollment on Remote daemons", () => {
   });
 
   it("enrolls with purpose coordinator and the typed key, never a credential, and shows the record", async () => {
-    const after = remote({ pinned: [KEY], coordinator: ENROLLED });
-    const { sent } = show(listing([remote({ coordinator: { state: "none" } })]), {
+    const after = remote({ pinned: [KEY], purposes: { coordinator: ENROLLED } });
+    const { sent } = show(listing([remote({ purposes: { coordinator: { state: "none" } } })]), {
       enrolled: after,
       warnings: ["an older credential is still to be revoked"],
     });
@@ -136,7 +135,7 @@ describe("#1898 the coordinator's enrollment on Remote daemons", () => {
   });
 
   it("enrolls the reviewed binding again with rotate, and shows a refusal on the form", async () => {
-    const enrolled = remote({ pinned: [KEY], coordinator: ENROLLED });
+    const enrolled = remote({ pinned: [KEY], purposes: { coordinator: ENROLLED } });
     const { sent } = show(listing([enrolled]), {
       methods: [...METHODS, "remotes.binding"],
       binding: "ok",
@@ -162,7 +161,7 @@ describe("#1898 the coordinator's enrollment on Remote daemons", () => {
   });
 
   it("asks for the jump host's key too, and waits on a binding that could not be read", async () => {
-    show(listing([remote({ jump: "jump.example", coordinator: { state: "none" } })]), {
+    show(listing([remote({ jump: "jump.example", purposes: { coordinator: { state: "none" } } })]), {
       methods: [...METHODS, "remotes.binding"],
       binding: "failed",
     });
@@ -177,7 +176,7 @@ describe("#1898 the coordinator's enrollment on Remote daemons", () => {
   });
 
   it("offers nothing where the remote cannot issue the credential", async () => {
-    show(listing([remote({ coordinator: { state: "none" } })], false));
+    show(listing([remote({ purposes: { coordinator: { state: "none" } } })], false));
     const r = await row();
     expect(within(r).getByText(/a coordinator credential is never pasted/)).toBeTruthy();
     expect(within(r).queryByRole("button", { name: /for the coordinator/ })).toBeNull();

@@ -6,20 +6,26 @@
  * verified ssh, with the read-only `coordinator` preset and an expiry. Delegation's enrollment is
  * never touched.
  *
- * Offered only for a row whose `remotes.list` view carries `coordinator`, which a daemon sends only
- * with the flag on; only then is `purpose: "coordinator"` sent. A coordinator credential is never
+ * Offered only for a row whose `remotes.list` view carries `purposes.coordinator` (2.95's enrollment
+ * purposes), which a daemon sends only with the flag on; only then is `purpose: "coordinator"` sent.
+ * Never gated on the minor: 2.89 landed after 2.92-2.99, so a daemon's version alone says nothing. A coordinator credential is never
  * pasted: where the daemon cannot have the remote issue it (`canIssue` false, on Windows) the form
  * says so and offers nothing. The linked daemon is then reached once it is listed under
  * `coordinator.linkedDaemons`.
  */
 import { useEffect, useState, type JSX } from "react";
-import type { RemoteEnrollmentView, RemotesBindingResult, RemoteView } from "@orrery/protocol";
+import type { RemotePurposeEnrollmentView, RemotesBindingResult, RemoteView } from "@orrery/protocol";
 import { useAnnounce } from "../a11y/announce-context.js";
 import { useWritability } from "../chrome/use-connection.js";
 import { Button, ConfigField, Text, textClass } from "../ui/index.js";
 
+/** The row's coordinator enrollment (`purposes.coordinator`), or undefined when the daemon offers none. */
+export function coordinatorEnrollment(remote: RemoteView): RemotePurposeEnrollmentView | undefined {
+  return remote.purposes?.coordinator;
+}
+
 /** The coordinator enrollment as a chip word. */
-export function coordinatorWord(view: RemoteEnrollmentView): string {
+export function coordinatorWord(view: RemotePurposeEnrollmentView): string {
   switch (view.state) {
     case "none":
       return "not enrolled";
@@ -31,7 +37,7 @@ export function coordinatorWord(view: RemoteEnrollmentView): string {
 }
 
 /** One sentence on where the coordinator's enrollment stands. */
-export function coordinatorLine(view: RemoteEnrollmentView): string {
+export function coordinatorLine(view: RemotePurposeEnrollmentView): string {
   if (view.state === "none")
     return "The coordinator does not reach it. Enroll it for the coordinator, then list it under coordinator.linkedDaemons.";
   if (view.state === "unreadable") return "The coordinator's enrollment record cannot be read. Enroll it again.";
@@ -77,7 +83,7 @@ export function CoordinatorEnrollForm({
   }, [binds, listed.id]);
   const binding = bound !== undefined && bound !== "failed" ? bound : undefined;
   const remote = binding?.remote ?? listed;
-  const view = remote.coordinator ?? { state: "none" as const };
+  const view = coordinatorEnrollment(remote) ?? { state: "none" as const };
   const needsKey = remote.pinned.length === 0;
   const needsJumpKey = remote.jump !== undefined && remote.jumpPinned.length === 0;
   const reason = !writable.can

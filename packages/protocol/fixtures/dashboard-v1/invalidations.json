@@ -1,0 +1,269 @@
+[
+  {
+    "id": "overview-changed",
+    "params": {
+      "collection": "overview",
+      "reason": "changed"
+    },
+    "decode": "accept",
+    "expectation": "Reread dashboard.overview."
+  },
+  {
+    "id": "runs-changed",
+    "params": {
+      "collection": "runs",
+      "reason": "changed"
+    },
+    "decode": "accept",
+    "expectation": "Reread the runs list."
+  },
+  {
+    "id": "runs-one-run",
+    "params": {
+      "collection": "runs",
+      "runId": "synthetic-run-running",
+      "seq": 42,
+      "reason": "changed"
+    },
+    "decode": "accept",
+    "expectation": "Reread the list; a screen showing this run rereads dashboard.run unless it holds observedSeq 42 or later."
+  },
+  {
+    "id": "runs-one-run-without-position",
+    "params": {
+      "collection": "runs",
+      "runId": "synthetic-run-running",
+      "reason": "changed"
+    },
+    "decode": "accept",
+    "expectation": "Reread this run: nothing says how far it has moved."
+  },
+  {
+    "id": "attention-one-run",
+    "params": {
+      "collection": "attention",
+      "runId": "synthetic-run-waiting",
+      "seq": 7,
+      "reason": "changed"
+    },
+    "decode": "accept",
+    "expectation": "Reread dashboard.attention, and dashboard.run where that run is shown."
+  },
+  {
+    "id": "attention-live-ask-lapsed",
+    "params": {
+      "collection": "attention",
+      "runId": "synthetic-run-waiting",
+      "reason": "changed"
+    },
+    "decode": "accept",
+    "expectation": "A live ask lapsed: no event position, and the word is still 'changed'."
+  },
+  {
+    "id": "agents-changed",
+    "params": {
+      "collection": "agents",
+      "reason": "changed"
+    },
+    "decode": "accept",
+    "expectation": "Reread dashboard.agents."
+  },
+  {
+    "id": "fleet-member-changed",
+    "params": {
+      "collection": "fleet",
+      "daemon": "synthetic-member-a",
+      "reason": "changed"
+    },
+    "decode": "accept",
+    "expectation": "A hub names the member to reread (#2012). A standalone daemon never sends it."
+  },
+  {
+    "id": "session-grant-changed",
+    "params": {
+      "collection": "session",
+      "reason": "grant-changed"
+    },
+    "decode": "accept",
+    "expectation": "The watch has ended: reread dashboard.session and everything shown, then watch again."
+  },
+  {
+    "id": "session-overflow",
+    "params": {
+      "collection": "session",
+      "reason": "overflow"
+    },
+    "decode": "accept",
+    "expectation": "The watch has ended: reread everything shown, then watch again."
+  },
+  {
+    "id": "unknown-field-dropped",
+    "params": {
+      "collection": "runs",
+      "runId": "synthetic-run-running",
+      "seq": 3,
+      "reason": "changed",
+      "title": "Synthetic title",
+      "status": "failed",
+      "text": "synthetic text",
+      "count": 9,
+      "at": "2026-12-01T00:00:00.000Z",
+      "subscriptionId": "sub-1"
+    },
+    "decode": "accept",
+    "kept": {
+      "collection": "runs",
+      "runId": "synthetic-run-running",
+      "seq": 3,
+      "reason": "changed"
+    },
+    "expectation": "A member the contract does not name is dropped: a title, a status, text, a count or a time never reaches a screen."
+  },
+  {
+    "id": "unknown-collection",
+    "params": {
+      "collection": "artifacts",
+      "reason": "changed"
+    },
+    "decode": "reject",
+    "reason": "invalid",
+    "path": "collection",
+    "expectation": "Not readable: reread everything."
+  },
+  {
+    "id": "unknown-reason",
+    "params": {
+      "collection": "runs",
+      "reason": "failed"
+    },
+    "decode": "reject",
+    "reason": "invalid",
+    "path": "reason",
+    "expectation": "A reason is one of the fixed words, never a status."
+  },
+  {
+    "id": "reason-text",
+    "params": {
+      "collection": "runs",
+      "reason": "The run failed: synthetic error text"
+    },
+    "decode": "reject",
+    "reason": "invalid",
+    "path": "reason",
+    "expectation": "A reason is never text."
+  },
+  {
+    "id": "position-without-run",
+    "params": {
+      "collection": "runs",
+      "seq": 4,
+      "reason": "changed"
+    },
+    "decode": "reject",
+    "reason": "invalid",
+    "path": "seq",
+    "expectation": "A position belongs to one run."
+  },
+  {
+    "id": "run-on-whole-collection",
+    "params": {
+      "collection": "overview",
+      "runId": "synthetic-run-running",
+      "reason": "changed"
+    },
+    "decode": "reject",
+    "reason": "invalid",
+    "path": "runId",
+    "expectation": "The overview is reread whole and names no run."
+  },
+  {
+    "id": "run-on-agents",
+    "params": {
+      "collection": "agents",
+      "runId": "synthetic-run-running",
+      "reason": "changed"
+    },
+    "decode": "reject",
+    "reason": "invalid",
+    "path": "runId",
+    "expectation": "Agents are reread whole and name no run."
+  },
+  {
+    "id": "session-changed",
+    "params": {
+      "collection": "session",
+      "reason": "changed"
+    },
+    "decode": "reject",
+    "reason": "invalid",
+    "path": "reason",
+    "expectation": "A session invalidation says why the watch ended."
+  },
+  {
+    "id": "runs-overflow",
+    "params": {
+      "collection": "runs",
+      "reason": "overflow"
+    },
+    "decode": "reject",
+    "reason": "invalid",
+    "path": "reason",
+    "expectation": "Only a session invalidation ends a watch."
+  },
+  {
+    "id": "null-run",
+    "params": {
+      "collection": "runs",
+      "runId": null,
+      "reason": "changed"
+    },
+    "decode": "reject",
+    "reason": "invalid",
+    "path": "runId",
+    "expectation": "An absent member is left out; null is refused."
+  },
+  {
+    "id": "fractional-position",
+    "params": {
+      "collection": "runs",
+      "runId": "synthetic-run-running",
+      "seq": 1.5,
+      "reason": "changed"
+    },
+    "decode": "reject",
+    "reason": "invalid",
+    "path": "seq",
+    "expectation": "A position is a whole number."
+  },
+  {
+    "id": "negative-position",
+    "params": {
+      "collection": "runs",
+      "runId": "synthetic-run-running",
+      "seq": -1,
+      "reason": "changed"
+    },
+    "decode": "reject",
+    "reason": "invalid",
+    "path": "seq",
+    "expectation": "A position is not negative."
+  },
+  {
+    "id": "missing-reason",
+    "params": {
+      "collection": "runs"
+    },
+    "decode": "reject",
+    "reason": "invalid",
+    "path": "reason",
+    "expectation": "Every invalidation says why."
+  },
+  {
+    "id": "not-an-object",
+    "params": "runs",
+    "decode": "reject",
+    "reason": "invalid",
+    "path": "",
+    "expectation": "Not readable: reread everything."
+  }
+]

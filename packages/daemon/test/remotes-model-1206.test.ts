@@ -54,7 +54,14 @@ describe("remotes model (#1206)", () => {
   it("lists the active configuration's remotes with their delegated workflows, none enrolled", () => {
     const s = source();
     const listed = remotesModel(s).list();
-    expect(listed.remotes).toEqual([
+    // While an incubating purpose's flag is on (the Incubating run), rows also carry `purposes`
+    // (#2011, covered in enrollment-purposes-2011.test.ts). Everything else is the same either way.
+    const rows = listed.remotes.map((row) => {
+      const rest = { ...row };
+      delete rest.purposes;
+      return rest;
+    });
+    expect(rows).toEqual([
       {
         id: "build-box",
         name: "build-box",

@@ -262,6 +262,8 @@ import {
   SCHEDULE_EXPLAIN_METHOD,
   SCHEDULE_GET_METHOD,
   SUBSCRIBE_METHOD,
+  DASHBOARD_WATCH_METHOD,
+  DashboardWatchParamsSchema,
   ScheduleExplainParamsSchema,
   ScheduleGetParamsSchema,
   SubscribeParamsSchema,
@@ -353,6 +355,8 @@ import type { PlanChangeSource, SubscriptionSource } from "./subscriptions.js";
 
 import type { LiveInputChangeSource } from "./live-input-notifications.js";
 import { templateMethods } from "./template-methods.js";
+import { dashboardMethods, type DashboardFacadeSource } from "./dashboard/facade.js";
+import { dashboardOwnerMethods, type DashboardOwnerSource } from "./dashboard/owner.js";
 import { workflowDraftMethods } from "./workflow-draft-methods.js";
 import { detectAgentCommands } from "./agent-detect.js";
 
@@ -417,6 +421,18 @@ export interface MethodContext {
    * the guard bound to it, never one from the params.
    */
   memory?: MemoryModel | undefined;
+  /**
+   * The daemon dashboard's read facade (#2004, #2005), present only while the incubating
+   * `daemon-dashboard` flag is on: every `dashboard.*` method, each built from the caller's own
+   * guarded reads. Absent means none of them is in the table or `hello.methods`.
+   */
+  dashboardReads?: DashboardFacadeSource | undefined;
+  /**
+   * The owner's dashboard methods (#2017, protocol 2.98): `dashboard.status`,
+   * `dashboard.sessions.list` and, where the daemon writes, `dashboard.sessions.revoke`. Present
+   * only with the `daemon-dashboard` flag on and token authentication.
+   */
+  dashboardOwner?: DashboardOwnerSource | undefined;
   /**
    * The coordinator (#1880), present only while the `coordinator` flag is on: its reads always,
    * its writes only beside `control` (never `--read-only`). Each call names the actor the guard
@@ -1304,6 +1320,15 @@ export function methodsFor(ctx: MethodContext): MethodTable {
       };
     }
   }
+  if (ctx.dashboardReads) Object.assign(table, dashboardMethods(ctx.dashboardReads));
+  if (ctx.dashboardOwner) Object.assign(table, dashboardOwnerMethods(ctx.dashboardOwner, Boolean(ctx.control)));
+  // Its invalidations (#2007) are the connection's, like a subscription: the socket answers
+  // `dashboard.watch`, and it is in the table so `hello.methods` lists it and `/rpc` says why not.
+  if (ctx.dashboardReads && ctx.source)
+    table[DASHBOARD_WATCH_METHOD] = {
+      params: DashboardWatchParamsSchema,
+      handle: () => socketOnly(DASHBOARD_WATCH_METHOD),
+    };
   if (ctx.coordinator) {
     const coordinator = ctx.coordinator;
     table[COORDINATOR_THREADS_LIST_METHOD] = {

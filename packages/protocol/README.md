@@ -5,7 +5,7 @@ both ends validate at the boundary and the TypeScript types fall out of them. It
 `@orrery/core` for the domain types and on nothing else — a client that depends only on this
 package cannot reach the engine, the stores or the transports (ADR 0008).
 
-Everything below is exported from the package root. Current main speaks protocol **2.89**
+Everything below is exported from the package root. Current main speaks protocol **2.99**
 (`PROTOCOL_VERSION` in [`version.ts`](src/version.ts), which also holds the history of every
 minor), store epoch `operator-journals-v4`.
 Protocol 2.0 requires coordinated client/daemon upgrade: old closed capability/event
@@ -52,10 +52,18 @@ current handshake version. See [release history](../../CHANGELOG.md).
 | 2.86 | the coordinator's messaging, behind the `coordinator` flag: `operator.liveSession` and `operator.controlSession` over the live session methods, `delivery` on the `runs.controlSession` result, `route` on `agent.session.controlled`, and the `get_agent_session`, `message_agent` and `set_session_control` tools (#1887) |
 | 2.87 | the coordinator's run tools and admit field, behind the `coordinator` flag: `start_workflow`, `submit_request`, `cancel_run`, `continue_run`, the reconcile tools and the coordinator-only `resume_run` (over `runs.resume`) as approved actions; an optional `coordinator: { workspaceId, threadId, actionId }` on `runs.admit`, listed as `coordinator` in `hello.admitFields`; recorded on `run.created` and `RunSummaryView.coordinator` with the daemon's `attribution` (`verified` for its own coordinator's approved action, from `via`, or `caller-reported` for a `runs.admit` caller's statement). The public `operator.admitRun` and `operator.submitRequest` commands (and the MCP tools over them) do not take it (#1893) |
 | 2.88 | mandates, behind the `coordinator` flag: `coordinator.mandates.list` and `coordinator.mandates.revoke` under `coordinator.use`; the coordinator-only `request_mandate` tool (always a card, `kind: "mandate"` on its action, approvable `narrow`ed, refusal reason `not-narrower`); the optional `mandates` on a thread summary, `mandateId` on a tool call's answer and `mandate` on `via` (verified actor, run views, audit). A covered call is decided by the mandate and made at once as its approver, rechecked at execution against the approver's current credential and the mandate's state; uncovered, expired, used-up, revoked or excluded calls are ordinary cards. Never publishing, answers, revisions, continuations, drafts or a linked daemon (#1894) |
-| 2.89 | linked daemons, behind the `coordinator` flag: `coordinator.daemons.list` under `coordinator.use` (this daemon and each `coordinator.linkedDaemons` remote enrolled for the coordinator, with link, reachability, last heard, protocol, credential expiry and the tools each offers, reached over the pinned route with the remote's own coordinator credential), `purpose: "coordinator"` on `remotes.enroll`, and an optional `coordinator` enrollment view (with `expiresAt`) on `remotes.list` rows. The outside MCP `list_daemons` is unchanged (#1898) |
+| 2.89 | linked daemons, behind the `coordinator` flag: `coordinator.daemons.list` under `coordinator.use` (this daemon and each `coordinator.linkedDaemons` remote enrolled for the coordinator, with link, reachability, last heard, protocol, credential expiry and the tools each offers, reached over the pinned route with the remote's own coordinator credential), and `coordinator` as an enrollment purpose: `purpose: "coordinator"` on `remotes.enroll` (issued by the remote from the `coordinator` preset, read-only, 90-day expiry, never pasted) and `purposes.coordinator` on `remotes.list` rows, both from 2.95's purposes. The outside MCP `list_daemons` is unchanged (#1898); from the coordinator's block, landing after the dashboard block (2.92–2.99): a client finds it by `hello.methods` and a row's `purposes`, never by the minor |
+| 2.92 | the daemon dashboard's read contract, behind the `daemon-dashboard` flag: the packet envelope and section states (`dashboard.ts`), `dashboard.session` and `dashboard.overview` (#2004). The first of the dashboard block, 2.92–2.99 (#2002): numbered 2.150–2.158 on its feature branch and renumbered when it landed (#2020), above the coordinator's block 2.83–2.90 (2.89 and 2.90 still reserved then) and its watches minor 2.91 |
+| 2.93 | the dashboard's row reads, behind the same flag: `dashboard.runs`, `dashboard.run`, `dashboard.attention` and `dashboard.agents`, the `RATE_LIMITED` refusal, and packet schema minor 1 (#2005) |
+| 2.94 | the dashboard's invalidations, behind the same flag: `dashboard.watch` on the socket, the `dashboard.invalidated` notification and the `WATCH_LIMITED` refusal (#2007) |
+| 2.95 | enrollment purposes on the remotes methods, behind the same flag: `purpose` (`delegation` or `dashboard`) and `expiresAt` on `remotes.enroll`, and a `purposes` record on `remotes.list` rows with each other purpose's enrollment state: credential id and expiry, never a token (#2011). No new method. Also the workspace proof, `POST /link/proof`: an uncredentialed request answered with a keyed value, so a daemon sends a credential it holds on another daemon only to the workspace that issued it |
+| 2.96 | the hub's fleet, behind the same flag: `dashboard.fleet` and its `fleet` packet (packet schema minor 2), answered only by a daemon whose configuration lists `dashboard.members`: each member's last overview, how fresh it is (`current`, `stale`, `never`, `refused`, `identity-changed`, `unsupported`, or `forbidden` for a restricted caller) and a fixed word saying why (#2012) |
+| 2.97 | the rest of the hub, behind the same flag: an optional `daemon` on `dashboard.runs`, `dashboard.run`, `dashboard.attention` and `dashboard.agents`, which a hub answers by making that one read of that member, with `member` beside the packet (packet schema minor 3); and `fleet` invalidations with `daemon` on `dashboard.watch` (#2012) |
+| 2.98 | the owner's dashboard methods, behind the same flag: `dashboard.status` and `dashboard.sessions.list` (`config.read`), and `dashboard.sessions.revoke` (`config.write`, absent on `--read-only`): the dashboard's listeners and URLs, its role and members, and the open browser sessions by a public id that is never the cookie. Not a browser session's. A client reads `hello.methods`, not the minor (#2017) |
+| 2.99 | approve-in-app sign-in, behind the same flag: `dashboard.signin.pending` (`config.read`), `dashboard.signin.deny` (`config.write`, audited) and `dashboard.signin.approve` (`permissions.grant` and `config.write`, every grant it issues and an unrestricted scope, rechecked inside the issuing transaction, under the credentials lock; audited), and the browser's `POST /dashboard/api/signin` and `/dashboard/api/signin/wait` routes. A browser shows a short code; the owner approves it, and the daemon issues a read-only credential bound to that browser's session, never sending a token anywhere. Absent on `--read-only`; not a browser session's. A client reads `hello.methods`, not the minor (#2018) |
 
 **A minor is not always an order.** 2.83 was numbered while 2.78–2.82 were held for another
-workstream, so a daemon at 2.83 does not by that alone have what those minors add (2.78–2.81 landed after it; ask `hello.admitFields` or `hello.methods`). The 2.30–2.41 block was numbered on a branch held apart
+workstream, so a daemon at 2.83 does not by that alone have what those minors add (2.78–2.81 landed after it; ask `hello.admitFields` or `hello.methods`). Likewise the dashboard block (2.92–2.99) landed while 2.89–2.91 were still held for the coordinator, so a daemon at 2.92 or above does not by that alone have them (2.89 landed after it; ask `hello.methods`). The 2.30–2.41 block was numbered on a branch held apart
 from main, which went on to 2.74 without it. A daemon at 2.42–2.74 is main from before the
 landing and has none of that block; a client that gates a block feature on the version asks
 for 2.75.
@@ -131,6 +139,19 @@ The default daemon requires a bearer credential on `/rpc` and `/socket`. HTTP us
 `Authorization: Bearer <token>`; WebSocket uses subprotocols `orrery.v1` and
 `orrery.bearer.<token>`. Tokens must never be placed in URLs. `/health` remains an
 unauthenticated `{ok:true}` liveness response without resource or identity details.
+
+From 2.95, with the incubating `daemon-dashboard` flag on, a token-mode daemon also answers
+`POST /link/proof` (`LINK_PROOF_PATH`) without a credential, on its TCP listener: the workspace
+proof (#2011). The request names a credential's public id (`orrery-link-credential`) and a
+32-byte base64url nonce (`orrery-link-nonce`) in headers and has no body. The answer is
+`{ "proof" }` (`LinkProofResultSchema`): HMAC-SHA256, base64url, keyed with the SHA-256 of that
+credential's secret half, over `orrery-link-proof-v1`, the id, the nonce and the daemon's
+workspace id, joined by newlines. A daemon that holds a credential on another daemon checks it
+against the workspace it enrolled before it sends the credential. The answer names no workspace
+and is the same response shape for an id the daemon does not hold. It is answered only to a
+loopback peer (anything else is 403) and at most 60 times a minute across every asker (past
+that, 429 `RATE_LIMITED` with `Retry-After`). With the flag off, and on a daemon before 2.95,
+the path is not found.
 
 Missing credentials produce `AUTH_REQUIRED` (401). Invalid, malformed, expired and revoked
 credentials produce the same `AUTH_INVALID` (401), without reason-specific details. An
@@ -373,6 +394,8 @@ The conditions use these words:
 | `operator.preflight` | `runs.start` | operator, generations |
 | `operator.artifact` | `artifacts.read` and `runs.read` | operator, an artifact source |
 | `operator.hostResources` | `host.telemetry.read` | token, identity, a host-resource source; token-mode `orrery serve` supplies one |
+| `dashboard.session`, `dashboard.overview` | any authenticated principal; each section checks its own grant | flag `daemon-dashboard`, token, identity |
+| `dashboard.runs`, `dashboard.run`, `dashboard.attention`, `dashboard.agents` | any authenticated principal; each part checks its own grant | flag `daemon-dashboard`, token, identity |
 | `operator.submitRequest` | `runs.start` and `plan.write` | operator, writable, the Request submission and admission retry services |
 | `operator.admitRun`, `operator.admission`, `operator.reconcileAdmission` | `runs.start` | operator, writable, the admission retry service |
 | `operator.cancel` | `runs.control` | operator, writable |
@@ -1784,6 +1807,435 @@ Where they differ from the methods they adapt:
   `{ runId, requestId, asOf }`.
 - **`operator.admission`, `reconcileAdmission`, `continuation` and
   `reconcileContinuation`** take `{ target, operationId }` or `{ target, continuationId }`.
+
+## The dashboard reads (2.92 to 2.99)
+
+Two reads for the daemon dashboard, behind the incubating flag `daemon-dashboard` and only
+on a token-mode daemon with a workspace identity. With the flag off neither is installed, so
+neither is in `hello.methods`. Both are read-only, take a bearer credential like every other
+method, and answer over HTTP and the socket. See [schemas](src/dashboard.ts), the fixtures in
+[`fixtures/dashboard-v1`](fixtures/dashboard-v1/README.md) and
+[ADR 0015](../../docs/adr/0015-daemon-dashboard.md).
+
+```
+dashboard.session    params: {}
+                     result: packet "session"  — data: { protocol; mode: "read-only";
+                               role: "standalone" | "hub"; scope; sections; limits;
+                               credentialExpiresAt? }
+dashboard.overview   params: { since? }
+                     result: packet "overview" — data: { daemon; runs; attention; sessions;
+                               agents; host }, or { unchanged: true } when `since` is
+                               the current revision
+```
+
+Every reply is one packet: `{ schema: { major, minor }, kind, context: { workspaceId,
+instanceId, principalId }, asOf, revision, data }`. A reader refuses a `schema.major` it does
+not know and ignores fields it does not know inside one it does. `revision` is opaque and
+bound to the daemon process, the caller and the counted values; it moves when a count, a
+health state, a section's state, the host sample or the daemon boot changes.
+
+`since` at the current revision answers `{ unchanged: true }`, which says that every count
+and every discrete state in the packet the caller holds is still current. For the host
+section that includes each metric's `status` and `reason`, whether the snapshot's own
+`ageMs` has reached `expiresAfterMs`, the capabilities and the warnings. A held sample is
+aged on every read, and a metric that crosses its expiry and turns `stale` moves the
+revision although the sample (`sequence`) is the same. Ages and clocks (`ageMs`,
+`observedAt`, `collectedAt`, `asOf`) are not in the revision, so time passing moves it only
+at such a boundary. A reader that shows an age adds the time between
+the held packet's `asOf` and the new one; it never derives a status from that age, because a
+status change always arrives as a full packet.
+
+Each section of the overview carries its own state, and a missing value is never a zero:
+
+| State | Meaning |
+| --- | --- |
+| `ok` | `value` is present |
+| `forbidden` | the caller does not hold the section's grant; the read was not made |
+| `unavailable` | the daemon cannot supply it now: `reason` is `no-source`, `busy` or `failed`, never the error's text. A daemon with no host collector answers this for `host` |
+| `not-measured` | nothing on this daemon measures it. In the contract for later sections; no section or part answers it in 2.93 |
+
+| Section | Grant | Value | Equals the caller's own |
+| --- | --- | --- | --- |
+| `runs` | `runs.read` | a count per status and their `total` | `runs.list` totals, one status at a time |
+| `attention` | `runs.read` | `waiting` | `inputs.list` |
+| `sessions` | none | `inUse`, `cap?`, `queued` | `hello.sessionSlots` |
+| `agents` | `agents.read` | a count per health state and their `total` | `agents.list` |
+| `host` | `host.telemetry.read` | the host-resource snapshot, without workstream counts | `operator.hostResources` |
+
+The daemon makes each of those reads as the caller, through the same guard, so a count is
+never larger than the one the caller could read directly, and a section the caller may not
+read costs no denial in the audit log. The sections, and the eight run counts inside `runs`,
+are separate reads and not one atomic snapshot: a run that changes status while they are
+taken can be counted under both statuses or under neither, and `total` is the sum of the
+eight as read. The next packet corrects it. Neither reply carries a run's variables, agent
+output, an artifact body, error text or configuration.
+
+The row schemas the dashboard shares with other read clients (a run row, an attention item,
+page and text limits, the strict JSON reader) live in
+[`read-projections.ts`](src/read-projections.ts), which imports nothing from Node.
+
+### Rows: runs, one run, attention and agents (2.93)
+
+Four more reads behind the same flag, installed under the same conditions. They list what the
+overview counts.
+
+```
+dashboard.runs       params: { status?: DisplayStatus[]; cursor?; limit?; since? }
+                     result: packet "runs"      — data: { runs: page of run rows }
+dashboard.run        params: { runId; since? }
+                     result: packet "run"       — data: { run: one run with its steps;
+                               attention: the open asks of that run }
+dashboard.attention  params: { cursor?; limit?; since? }
+                     result: packet "attention" — data: { attention: page of items, with
+                               the daemon's `waiting` count }
+dashboard.agents     params: { since? }
+                     result: packet "agents"    — data: { agents; sessions; liveSessions }
+```
+
+Each is the same packet envelope, with `schema.minor` 1, and each answers `{ unchanged: true }`
+for `since` at its current revision. Every part of `data` carries a state as an overview
+section does, under its own grant:
+
+| Packet | Part | Grant | Rows come from the caller's own |
+| --- | --- | --- | --- |
+| `runs` | `runs` | `runs.read` | `runs.list`, with the same `status` filter, order and cursor |
+| `run` | `run` | `runs.read` | `runs.get` |
+| `run` | `attention` | `runs.read` | `inputs.list { runId }` |
+| `attention` | `attention` | `runs.read` | `inputs.list`, then `runs.list { status: ["failed"] }` |
+| `agents` | `agents` | `agents.read` | `agents.list` |
+| `agents` | `sessions` | none | `hello.sessionSlots` |
+| `agents` | `liveSessions` | `runs.read` | `runs.list` of running and waiting runs, then `runs.get` for those with an agent session |
+
+The daemon makes those reads as the caller through the same guard, so a row is one the caller's
+direct read returns and a count is never larger. A run outside the caller's scope, a run that
+does not exist and a dry run all answer the one `RUN_NOT_FOUND` from `dashboard.run`; a caller
+without `runs.read` gets `forbidden` for every id alike.
+
+**What a row holds.** Status and structure only. A run row (`DashboardRunSchema`) has its id,
+workflow, one of the eight statuses, its public title, when it was created, started and
+finished, its last activity (`updatedAt`, `observedSeq`), where it is now (`currentStep`), its
+parent run, and for a delegated run the delegating daemon's workspace, run and step
+(`delegatedBy`). `dashboard.run` adds one row per step attempt: node, node type, attempt,
+iteration, agent, times, what it waits on. An attention item says what waits (`gate`,
+`permission` or `failure`), on which run, step and node, since when, whether it is `durable`
+or `live`, and whether anything would take an answer. An agent row has its id, name, kind,
+host, roles, health, last handshake and session use. A failure is `{ code }`, and `UNKNOWN`
+when the recorded code is not a machine word. No row carries a launch variable, a prompt,
+agent output, a tool call, an artifact or a reference to one, a gate's question or options, a
+path, configuration, or an error's message; an item's `summary` is its run's title. `hostId`
+beside an agent is present only when one of the caller's own reads names it: a caller without
+`agents.read` sees the agent and not its host.
+
+**Pages.** `dashboard.runs` lists newest created first, the order of `runs.list`; each row's
+`updatedAt` is its last activity. `dashboard.attention` lists open asks longest waiting first,
+then failed runs newest first; `waiting` is the daemon's count of the open asks and is on every
+page. `limit` is 50 by default and 100 at most, and a reply is 256 KiB at most: a page that
+stops at either says `truncated: true` and gives a `nextCursor`. A cursor is opaque, and good
+for one daemon boot, one caller with the authority it has now, and one `status` filter. Any
+other cursor answers `restartRequired: true` with no row: drop the cursors and read page one.
+A list that is not paged (`run.attention`, `agents.agents`, `agents.liveSessions`, a run's
+steps) says `complete` or `truncated`; a run with more than 100 step attempts keeps the latest.
+`liveSessions` reads at most 25 runs whole in one packet and is a view of the caller's own runs,
+not a census of agent processes.
+
+**Not one snapshot.** A page, the `waiting` count beside it and the parts of one packet are
+separate reads. A run that changes while they are taken is listed as one of them saw it, and a
+run that left the page's `status` filter in that time is left out; the next packet corrects it.
+
+**Revisions.** A row packet's revision covers what was asked (the filter, the cursor, the
+limit, the run id), the rows and each part's state. It holds no clock. A status that changes
+because time passed is a row field (a run whose lease lapsed turns `stale`, a live ask whose
+turn is gone turns `expired`), so it moves the revision with no new event.
+
+**Read limit.** Each credential may make 120 `dashboard.*` reads a minute, over the six methods
+together, counted in memory per daemon process. Past it the answer is the error
+`RATE_LIMITED` with `details: { retryable: true, retryAfterMs, limit: 120, windowMs: 60000 }`
+and no read is made; the same call succeeds after `retryAfterMs`. One caller's refusals do not
+touch another caller, or the refused caller's direct reads.
+
+### Invalidations: `dashboard.watch` and `dashboard.invalidated` (2.94)
+
+A caller that shows these packets asks to be told when one went stale, so it rereads then and
+not on a timer. Behind the same flag, and only where the daemon can push: on `/socket`, with a
+bearer credential. Over `/rpc` the method answers `NOT_SUPPORTED`.
+
+```
+dashboard.watch        params: {}
+                       result: { collections: DashboardCollection[]; intervalMs }
+dashboard.invalidated  notification params: { collection; runId?; daemon?; seq?; reason }
+```
+
+A connection holds one watch: asking again answers the same and starts no second one, and
+closing the connection ends it. `collections` is what this daemon announces (every collection
+but `fleet` on a daemon that reads no member) and `intervalMs` is 1000.
+
+| `collection` | Reread | `runId` |
+| --- | --- | --- |
+| `overview` | `dashboard.overview` | never |
+| `runs` | `dashboard.runs`; `dashboard.run` where that run is shown | the run that changed, with its `seq` |
+| `attention` | `dashboard.attention`; `dashboard.run` where that run is shown | the run the ask is in |
+| `agents` | `dashboard.agents` | never |
+| `fleet` | `dashboard.fleet` (#2012); never sent by a standalone daemon | never |
+| `session` | `dashboard.session`, then everything shown | never |
+
+**It names what to reread and carries nothing of it.** The params are two closed words
+(`collection`, `reason`), two ids (`runId`, and `daemon` for a hub's member) and one whole number
+(`seq`). There is no title, status, text, count, time or subscription id, and a member the
+contract does not name is dropped by `parseDashboardInvalidated`. `seq` is the run's own event
+position, the `observedSeq` of its row, and comes only with a `runId`: a caller that holds the
+run at that position or later rereads nothing. `reason` is `changed`, or on `session`
+`grant-changed` or `overflow`; it is for logs and is never shown.
+
+**Who is sent one.** The daemon derives invalidations from the notifications a `subscribe`
+sends (`run.changed`, `step.changed`, `input.opened`, `input.answered`, `input.invalidated`,
+`agent.changed`), and puts each to the same per-notification check as that subscriber would
+get, for this caller, before the watch holds anything of it and again immediately before the
+frame is written. So a change to a run reaches only a caller whose own reads show that run,
+and that includes the `overview` and `agents` invalidations the run caused; an agent's health
+reaches only a caller with `agents.read`. The caller's credential is read again before every
+frame. A change the caller may not see changes nothing about its watch: it is not held or
+counted for that caller, it sends no frame, and it cannot end the watch.
+
+**How often.** At most one invalidation for one collection and one run in a second. A burst of
+changes to one run is two: the first at once, the rest together when the second ends, carrying
+the latest `seq`. `overview` and `agents` are sent at most once a second however many runs
+caused them.
+
+**What ends a watch.** A revoked or expired credential closes the connection (`4401`), as it
+does for any socket. A credential whose permissions or scope changed, narrower or wider, gets
+one `{ collection: "session", reason: "grant-changed" }` and nothing more, at its next frame or
+on the connection's revalidation interval, whichever comes first. A watcher for which
+more than 256 runs that it may see changed inside a second gets `{ collection: "session",
+reason: "overflow" }` and nothing more, and so does one whose connection has stopped reading
+what it is sent. Runs the caller may not see are never counted toward that. After either, the
+caller rereads `dashboard.session` and what it shows, and calls `dashboard.watch` again.
+
+**What it does not do.** Nothing is replayed: a caller that connects, reconnects or watches
+again rereads. Nothing is sent because time passed: a run whose lease lapsed, a live ask whose
+turn is gone and a host metric that turned stale are not events, so a caller that shows them
+rereads on its own schedule, which `since` makes an `unchanged` answer. A caller that cannot
+decode an invalidation rereads everything.
+
+**Limits.** 16 watches for one credential and 128 for a daemon, counted in memory. Past either
+the answer is the error `WATCH_LIMITED` with `details: { retryable: true, limit: "credential" |
+"daemon" }` and no watch is started. A browser session's event stream counts against both, and
+has a limit of its own, `"session"`: 4 streams. Before any caller is asked about a change, the
+daemon holds it once for all of them, for at most 4096 runs at a time. A run that changes while
+that is full is announced to nobody: no frame is sent for it and no watch ends, so no watch
+shows that it happened. So a caller does not treat the stream as its only reason to reread: it
+rereads on its own schedule too, as it does for what only the clock changes.
+
+**A browser session reads it as an event stream, for the collections it can reread.** A page
+signed in with the dashboard's cookie cannot open the socket, so the daemon offers it
+`GET /dashboard/api/events` (`DASHBOARD_EVENTS_PATH`): a `text/event-stream` response, behind
+the same gate as the dashboard's other API routes.
+
+```
+: open
+
+event: dashboard.invalidated
+data: {"collection":"overview","reason":"changed"}
+
+: hb
+```
+
+Each event is named `dashboard.invalidated` and its one `data` line is the params above, with
+the same checks and coalescing. A stream names only the collections its session can reread
+through the methods a browser may call. Those are `dashboard.session`, `dashboard.overview`,
+`dashboard.runs`, `dashboard.run`, `dashboard.attention`, `dashboard.agents` and
+`dashboard.fleet`, so a stream names `session`, `overview`, `runs`, `attention`, `agents` and,
+on a hub, `fleet` (only to a session whose scope there is unrestricted); a `runId` and `seq`
+only for a run the session can see. An invalidation is a disclosure of its own, even of a name
+or an id, so a collection is announced to a browser only once its read is one a browser may
+call. The `session` events that end a stream, `overflow` included, are sent as on a socket. A comment arrives when the stream opens and at
+least every 15 seconds (`DASHBOARD_EVENTS_HEARTBEAT_MS`); a page that reads nothing for a few of
+those takes the stream as dropped. `dashboardEventDecoder()` reads the response text as it
+arrives, cut anywhere, and answers `{ kind: "invalidated", params }` for an event of this
+contract and `{ kind: "unreadable" }` for anything else (another event name, `data` that is not
+JSON, params the contract refuses, an event over 4096 characters). There is no event id and no
+`Last-Event-ID`: nothing is replayed. So a page rereads what it shows when the stream opens,
+when it opens again after a drop, and on `unreadable`. The response ends, with nothing more
+written, when the session or its credential ends; after a `session` event it ends too, and the
+page rereads and asks again. A fifth stream on one session answers 429 with the `WATCH_LIMITED`
+error and `limit: "session"`.
+
+### A hub's members: `dashboard.fleet` (2.96)
+
+A daemon whose configuration lists `dashboard.members` (ids from its own `remotes:`, at most 16)
+is a hub: `dashboard.session` says `role: "hub"`, and it answers one more read. A standalone
+daemon, or any daemon with the flag off, has no such method and does not list it.
+
+```
+dashboard.fleet      params: {}
+                     result: packet "fleet" — data: { members: [{ id; name?; link: "ssh" | "tailnet";
+                               state; reason?; lastHeardAt?; release?;
+                               overview?: { asOf; revision; data } }] }
+```
+
+The hub reads each member's `dashboard.overview` with the read-only credential
+`orrery remote enroll <id> --dashboard` issued, over the enrolled link: the member proves it is
+the enrolled workspace before the credential is sent, and its authority is checked before every
+read. It keeps each member's last overview in memory only and answers this read from that,
+without reaching a member. `state` is how the member stands now:
+
+| State | `overview` and `lastHeardAt` | Means |
+| --- | --- | --- |
+| `current` | yes | the last read succeeded, recently |
+| `stale` | the last ones it gave | it has not answered since (`reason`: `unreachable`, `timed-out`, `busy`, `late`, ...) |
+| `never` | none | not read since the hub started (`not-read-yet`, or why the first reads failed) |
+| `refused` | none | its credential was refused, expired, is not enrolled, or now holds more than reads |
+| `identity-changed` | none | the daemon behind the link is not the enrolled one; nothing was sent to it |
+| `unsupported` | none, `release` when known | it serves no dashboard (`no-dashboard`) or another protocol major |
+| `forbidden` | none | the caller's scope on the hub is restricted (`scope-restricted`) |
+
+`reason` is a fixed word (`DASHBOARD_MEMBER_REASONS`), never an error's text, a host name or an
+address. A member's overview carries its own `asOf` and `revision` and leaves out its `context`.
+Only a caller whose scope on the hub is unrestricted sees members, and each part of a member's
+overview only under the grant that part needs on the hub; any other part is `forbidden`. The hub
+adds up nothing: a consumer that shows a total counts `current` members and says how many it
+covers. The read counts against the caller's 120 `dashboard.*` reads a minute. While someone
+reads the fleet, members are read every 5 seconds; otherwise every 60, with a 5 second deadline
+per call and a backoff from 2 to 60 seconds after a failure. `dashboard.fleet` is not among the
+methods a browser session may call.
+
+"While someone watches" is counted, not guessed (2.97): it is while at least one `dashboard.watch`
+is open on the hub that can hear `fleet` (a credential with an unrestricted scope, on the socket).
+Reading the fleet without watching it does not speed the reads up.
+
+### Reading one member's rows through a hub: `daemon` (2.97)
+
+```
+dashboard.runs       params: { status?; cursor?; limit?; since?; daemon? }
+dashboard.run        params: { runId; since?; daemon? }
+dashboard.attention  params: { cursor?; limit?; since?; daemon? }
+dashboard.agents     params: { since?; daemon? }
+                     result: the same packet, and with `daemon`:
+                       member: { id; state: "current" | "unavailable" | "forbidden"; reason?; asOf? }
+```
+
+With `daemon` naming one of its members, a hub makes that read of that member, at once, over the
+member's enrolled link, and only that read: it asks for the method the caller called, by its fixed
+name, with the params it read from the request (`status`, `cursor`, `limit`, `runId`) and nothing
+else. The answer is the hub's packet: the hub's `context` for this caller, the member's rows, and
+`member` with the member's own `asOf`.
+
+- **Who sees it.** As for `dashboard.fleet`: a caller whose scope on the hub is restricted gets
+  every part `forbidden` and `member.state: "forbidden"` for any id, and nothing is asked of the
+  member. Any other caller sees each part only under its grant on the hub, and a run's or a live
+  session's host only with `agents.read` there.
+- **The revision is the hub's**, per caller, over what that caller sees; `since` works as on the
+  hub's own reads. A page's `nextCursor` is the hub's, sealed to this caller, this member and this
+  filter; a cursor from another caller, member, filter or hub boot answers `restartRequired`.
+- **When the member does not answer**, every part is `unavailable` and `member.state` is
+  `unavailable` with the fleet's fixed word for why. A run the member does not have, or does not
+  show the hub, is `RUN_NOT_FOUND` as on any daemon.
+- **Refused**: `daemon` on a daemon that reads no members, or naming a member this hub does not
+  read, is `NOT_SUPPORTED`. A browser session may name a member (#2013), under the same clamps. A
+  daemon before 2.97 refuses the unknown param.
+- It counts against the caller's 120 `dashboard.*` reads a minute, and a hub makes at most 4
+  relayed reads at once (more answer `unavailable`/`busy`). Writes are never relayed, and a hub
+  never relays to another hub's members.
+
+### The owner's methods: status and browser sessions (2.98)
+
+```
+dashboard.status          params: {}
+                          result: { served; listeners: [{ name: "main" | "tailnet-ingress" | "lan"; url; fingerprint? }];
+                                    role: "standalone" | "hub"; sessions: { open; max };
+                                    members: [{ id; name?; link; state; reason?; lastHeardAt? }] }
+dashboard.sessions.list   params: {}
+                          result: { sessions: [{ id; credentialId; principal; listener; remote?; createdAt;
+                                                 lastSeenAt; idleExpiresAt; expiresAt; streams }] }
+dashboard.sessions.revoke params: { id }
+                          result: { id; revoked }
+```
+
+For the daemon's owner (#2017), not for a page: `dashboard.status` and `dashboard.sessions.list`
+need `config.read`, and `dashboard.sessions.revoke` needs `config.write`, is audited as a mutation
+and is absent on a daemon started `--read-only`. A `viewer` or `dashboard` credential holds
+neither grant, and none of the three is among the methods a browser session may call, whatever
+its credential holds. They answer no packet, so they are not in `DASHBOARD_METHODS`; they are
+`DASHBOARD_OWNER_METHODS` in [`dashboard-sessions.ts`](src/dashboard-sessions.ts).
+
+- **A session's `id`** is `ds_` and 96 random bits the daemon draws at sign-in, apart from the
+  cookie: it says nothing about the cookie and cannot be turned into one. No answer carries a
+  cookie, a token, or a hash of either. The audit log names a session by the same id.
+- **The list** is the open sessions, the most recently used first, each with its credential read
+  again: a session whose credential lapsed ends as it is listed. `remote` is the client address
+  the listener saw at sign-in; `lastSeenAt` is its last request (an open event stream does not
+  count); `idleExpiresAt` is when it ends unless used again (12 hours by default), never after
+  `expiresAt` (7 days after sign-in, never past the credential's expiry).
+- **A revoke** ends one session: its next request is refused, a read it has in flight is
+  withheld, and its event streams end at once. The credential is untouched and still signs in.
+  `revoked: false` says no open session has that id (it ended already, or never was), so asking
+  twice is safe.
+- **`dashboard.status`**: `served` is whether any listener carries the dashboard; each listener
+  has the URL a browser opens (ending `/dashboard/`) and, on the local network listener (#2015),
+  the SHA-256 fingerprint of the certificate it serves. A hub lists each member's state and fixed
+  reason, as `dashboard.fleet` says them, and nothing it read of them.
+
+A client reads `hello.methods` for them, not the minor. A daemon with the flag off lists none of
+them.
+
+### Approve-in-app sign-in (2.99)
+
+```
+POST /dashboard/api/signin       body: {}           answer: { code: "ABCD-EFGH"; expiresAt; pollMs }   + pre-session cookie
+POST /dashboard/api/signin/wait  body: {}           answer: { state: "waiting"; expiresAt }
+                                                          | { state: "approved"; session: { principal; credentialId; mode; listener;
+                                                                                           permissions; expiresAt; idleExpiresAt } }
+                                                                                            + session cookie, once
+dashboard.signin.pending  params: {}                      result: { requests: [{ code; listener; remote?; createdAt; expiresAt }] }
+dashboard.signin.approve  params: { code; preset?; expiresAt? } result: { approved: true; credentialId; principal; preset; expiresAt }
+                                                                      | { approved: false }
+dashboard.signin.deny     params: { code }                result: { denied }
+```
+
+A person signs in to the dashboard without pasting a credential (#2018). The page asks
+`POST /dashboard/api/signin` (same cross-site checks as every dashboard data route) and shows
+the code it gets; the daemon sets a pre-session cookie (`orrery-dash-pending`, or
+`__Host-orrery-dash-pending` on an https listener; `HttpOnly`, `SameSite=Strict`, 5 minutes) that
+names the request. The owner sees it with `dashboard.signin.pending` (`config.read`) or
+`orrery dashboard pending`, and approves it with `dashboard.signin.approve` or
+`orrery dashboard approve <code>`. The page's next `signin/wait` gets a session cookie and who
+the session is.
+
+- **What approval makes.** A fresh credential from a read-only preset (`dashboard`, or `viewer`
+  if named) for a principal that names the browser (`browser-<listener>-<random>`), labelled with
+  the listener and client address, ending in 7 days unless `expiresAt` says otherwise (at most
+  30). Its token is discarded as it is issued: no answer, log line or audit record carries it,
+  and the audit record of the approval names the credential id only. The session made from it
+  is a session like any other: `dashboard.sessions.list` lists it, `dashboard.sessions.revoke`
+  ends it, and revoking the credential (`orrery auth revoke`) ends it and stops it signing in.
+- **Who may approve.** An approval hands a browser authority, so it is not an ordinary
+  configuration write. The approver needs `permissions.grant` (the grant that confers standing
+  authority, which only the owner preset holds) and `config.write`, an unrestricted scope, and
+  every grant of the preset it issues: an approval never hands out what the approver lacks. All
+  of it is read from the approver's credential as it is now, before the code is compared and
+  again right before the credential is minted; refused at either point (`AUTH_FORBIDDEN`, or
+  `AUTH_INVALID` for a credential revoked or expired meanwhile), nothing is issued, no wrong
+  answer is counted and the request keeps waiting. The issued credential ends no later than the
+  approver's own (the answer's `expiresAt` says when). A credential with `config.write` alone,
+  such as the zero-touch setup's, can see and deny requests but not approve one.
+  `dashboard.signin.deny` issues nothing and needs `config.write`.
+- **Only the browser that asked.** The code names the request to the owner; only the
+  pre-session cookie claims it. A browser that learned the code and asks `signin/wait` without
+  that cookie, or with its own, gets nothing of the approval.
+- **Limits.** A request lasts 5 minutes and is used once. At most 5 wait on one daemon, and a
+  client address may ask 3 times a minute (12 for the whole daemon); past either the answer is
+  `429` with `Retry-After`, decided before anything else is read. A code that matches no waiting
+  request counts as a wrong answer against every one waiting, and a request is voided at the
+  third. Codes are compared in constant time. An approval no browser claims in the request's
+  5 minutes is revoked.
+- **Ended requests** (denied, voided, expired, claimed, unknown) answer `signin/wait` with the
+  same `401` a refused sign-in gets, and clear the pre-session cookie. `waiting` says nothing
+  but when the request ends.
+- **Where.** Only with the `daemon-dashboard` flag on, token authentication and a daemon that
+  writes: on `--read-only`, or with the flag off, neither the routes nor the methods exist. None
+  of the three methods is one a browser session may call, whatever its credential holds.
+  `DASHBOARD_SIGNIN_METHODS` in [`dashboard-signin.ts`](src/dashboard-signin.ts).
+
+As with 2.98, a client reads `hello.methods`, not the minor.
 
 ## Template authoring — `templates.*`
 

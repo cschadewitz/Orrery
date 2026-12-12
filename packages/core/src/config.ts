@@ -227,6 +227,19 @@ export const OrreryConfigSchema = z
      * experimental flag `tailnet-hosts`).
      */
     pools: z.array(RemotePoolSpecSchema).default([]),
+    /**
+     * The daemon dashboard (#2012, incubating flag `daemon-dashboard`; read only with it on).
+     * `members` names the `remotes` this daemon reads for its dashboard, at most 16: with any, it
+     * is a hub, and its `dashboard.fleet` shows each member's last overview and how fresh it is.
+     * Each member is read with the credential `orrery remote enroll <id> --dashboard` issued, and
+     * with nothing else. Read when the daemon starts.
+     */
+    dashboard: z
+      .object({
+        members: z.array(z.string().min(1)).max(16).default([]),
+      })
+      .strict()
+      .optional(),
     /** Explicit role -> agent id mapping. Falls back to the first agent listing the role. */
     roles: z.record(z.string(), z.string()).default({}),
     /** Glob patterns (relative to the config file) for workflow YAML files. */
@@ -543,6 +556,22 @@ export const OrreryConfigSchema = z
           });
         draining.add(member);
       });
+    });
+    const members = new Set<string>();
+    config.dashboard?.members.forEach((member, i) => {
+      if (!remotes.has(member))
+        ctx.addIssue({
+          code: "custom",
+          path: ["dashboard", "members", i],
+          message: `no remotes[] entry has id ${member}`,
+        });
+      if (members.has(member))
+        ctx.addIssue({
+          code: "custom",
+          path: ["dashboard", "members", i],
+          message: `remote ${member} is listed twice in dashboard.members`,
+        });
+      members.add(member);
     });
     config.agents.forEach((agent, i) => {
       if (agent.type === "orrery-daemon" && agent.pool !== undefined && !pools.has(agent.pool))

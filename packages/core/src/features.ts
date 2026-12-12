@@ -71,6 +71,13 @@ export const FEATURES: readonly FeatureFlag[] = [
       "Address review feedback on enrolled GitHub pull requests unattended: poll, batch per pull request, run address-feedback, and publish the tested commit and one summary comment.",
   },
   {
+    name: "daemon-dashboard",
+    stage: "incubating",
+    issue: 2002,
+    summary:
+      "Let a daemon serve a read-only web dashboard of its work in progress under /dashboard/, never on a public address.",
+  },
+  {
     name: "project-memory",
     stage: "incubating",
     issue: 1387,

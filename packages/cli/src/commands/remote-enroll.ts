@@ -13,6 +13,12 @@
  * place of `--host-key` fingerprints read off its console. Enrollment still checks the key the
  * server presents against them, and refuses on a mismatch.
  *
+ * `--dashboard` (#2011, incubating `daemon-dashboard` flag) enrolls the remote for another
+ * purpose: as a member this daemon, the hub, reads for its dashboard. The hops are verified the
+ * same way against the same pins, and the remote then issues a separate credential from its
+ * `dashboard` preset: read-only, expiring, in its own generation file and record. The delegation
+ * enrollment is neither read nor changed.
+ *
  * With the incubating `coordinator` flag, `--coordinator` (#1897) enrolls the same remote for this
  * workspace's coordinator instead: the remote's CLI issues a `coordinator` preset credential for
  * `coordinator-<this workspace id>` over the same pinned ssh, proven to be exactly that preset, kept
@@ -22,15 +28,22 @@
 import { assertNoUnownedFirstRunMutation } from "@orrery/protocol/first-run-fence";
 import { existsSync } from "node:fs";
 import { resolve } from "node:path";
+import { hostname } from "node:os";
+import { dirname, resolve as resolvePath } from "node:path";
 import { featureEnabled, OrreryError, workflowsDelegatedTo } from "@orrery/core";
 import {
+  assertPurposeEnabled,
   enrolledCredentialFile,
   enrollmentFile,
   enrollRemote,
+  issuingPrincipal,
+  purposeEnrollmentFile,
+  PURPOSES,
   readRemoteCredential,
   remoteFiles,
   remoteProfile,
   unenrollRemote,
+  type NamedPurpose,
 } from "@orrery/daemon";
 import { workspaceIdentity } from "@orrery/store";
 import { advertisedEnrollmentKeys, readTailnet, TAILNET_TURN_ON, tailnetEnabled } from "@orrery/protocol/tailnet";
@@ -40,6 +53,8 @@ import type { CommandContext } from "./index.js";
 export async function remoteEnrollCommand(ctx: CommandContext): Promise<number> {
   const [, id, ...extra] = ctx.positionals;
   if (!id || extra.length) throw new OrreryError("CONFIG_INVALID", "remote enroll needs one remote id from remotes:");
+  if (ctx.flags.coordinator === true && ctx.flags.dashboard === true)
+    throw new OrreryError("CONFIG_INVALID", "--coordinator and --dashboard enroll different purposes: pass one");
   if (ctx.flags.coordinator === true) return enrollCoordinator(ctx, id);
   return enrollConfiguredRemote(ctx, id);
 }
@@ -168,6 +183,12 @@ export async function enrollConfiguredRemote(
   confirmedKeys?: readonly string[],
 ): Promise<number> {
   const { config, configDir } = await loadConfig(ctx.cwd, ctx.configPath);
+  // `--dashboard` names the purpose. Refused by name without its flag, before the remote is looked up.
+  const purpose: NamedPurpose | undefined = ctx.flags.dashboard === true ? "dashboard" : undefined;
+  if (purpose !== undefined) {
+    assertPurposeEnabled(purpose, (flag) => featureEnabled(flag));
+    if (confirmedKeys) throw new OrreryError("INTERNAL", "the zero-touch setup enrolls a remote for delegation only");
+  }
   try {
     assertNoUnownedFirstRunMutation(resolve(configDir));
   } catch (error) {
@@ -186,6 +207,50 @@ export async function enrollConfiguredRemote(
     ? [...confirmedKeys]
     : await enrollmentHostKeys(ctx, profile.destination, profile.tailnet?.node);
   const files = remoteFiles(configDir, remote);
+  if (purpose !== undefined) {
+    // Another purpose (#2011): the remote issues that purpose's credential, into its own record.
+    const file = purposeEnrollmentFile(configDir, id, purpose);
+    const expires = ctx.flags["expires-at"] as string | undefined;
+    const expiresAt = expires === undefined ? undefined : new Date(expires);
+    if (expiresAt !== undefined && !(expiresAt.getTime() > Date.now()))
+      throw new OrreryError("CONFIG_INVALID", "--expires-at must be a future ISO date/time");
+    const record = await enrollRemote({
+      remote,
+      profile,
+      purpose,
+      knownHostsFile: files.knownHostsFile,
+      file,
+      workflows: [],
+      receiptsDir: resolve(configDir, config.storeDir, "delegations"),
+      issue: {
+        principal: issuingPrincipal(purpose, {
+          workspaceId: await workspaceIdentity(resolve(configDir, config.storeDir)),
+          machineName: hostname(),
+        }),
+        rotate: ctx.flags.issue === true,
+        ...(expiresAt !== undefined ? { expiresAt } : {}),
+      },
+      hostKeys,
+      jumpHostKeys: (ctx.flags["jump-host-key"] as string[] | undefined) ?? [],
+      warn: (message) => ctx.err(message),
+    });
+    if (ctx.flags.json) ctx.out(JSON.stringify(record, null, 2));
+    else {
+      ctx.out(
+        `enrolled remote ${id} for ${PURPOSES[purpose].noun}: workspace ${record.workspaceId}, principal ${record.principalId}`,
+      );
+      ctx.out(
+        `read-only credential ${record.credentialId} issued there${record.expiresAt ? `, expires ${record.expiresAt}` : ""}, saved to ${resolvePath(dirname(file), record.tokenFile!)}`,
+      );
+      ctx.out(`host keys pinned in ${files.knownHostsFile}`);
+    }
+    return 0;
+  }
+  if (ctx.flags["expires-at"] !== undefined)
+    throw new OrreryError(
+      "CONFIG_INVALID",
+      "--expires-at goes with --dashboard: a delegation credential does not expire",
+    );
   // A saved credential is used as given. Without one the remote issues it: the credential an
   // earlier enrollment issued is reused while it is still bound to this route and host, and
   // `--issue` always replaces it.

@@ -42,7 +42,10 @@ import {
 import { CredentialStore, OwnershipStore, orchestratorResolver, PRESETS, type Permission } from "../src/auth/index.js";
 import { CoordinatorGateway } from "../src/coordinator/gateway.js";
 import { LinkedDaemons, linkedDaemonTools } from "../src/coordinator/linked-daemons.js";
-import { COORDINATOR_CREDENTIAL_DAYS } from "../src/delegation/enrollment.js";
+import { PURPOSES } from "../src/delegation/purposes.js";
+
+/** The coordinator credential's lifetime (#1898), in days. */
+const COORDINATOR_CREDENTIAL_DAYS = PURPOSES.coordinator.lifetimeMs! / 86_400_000;
 import { emptyFixture } from "./fixture.js";
 
 type Answer = { ok: boolean; result?: Record<string, unknown>; error?: { code: string; message?: string } };
@@ -252,7 +255,7 @@ describe("coordinator credential expiry (#1898)", () => {
     const real = r.credentials.issue.bind(r.credentials);
     r.credentials.issue = (opts) => real({ ...opts, expiresAt: undefined });
     const error = await enroll(l, r).catch((e: unknown) => e);
-    expect(isOrreryError(error) && error.message).toMatch(/did not set the expiry asked for/);
+    expect(isOrreryError(error) && error.message).toMatch(/other than the one asked for/);
     expect(readEnrollment(l.file, "coordinator")).toBeUndefined();
     expect(r.credentials.list().every((c) => c.revokedAt !== undefined)).toBe(true);
   });
@@ -274,7 +277,7 @@ describe("coordinator credential expiry (#1898)", () => {
     const r = await linked();
     const l = await local();
     const error = await enroll(l, r, { expiresAt: new Date(Date.now() - 1000) }).catch((e: unknown) => e);
-    expect(isOrreryError(error) && error.message).toMatch(/not in the future/);
+    expect(isOrreryError(error) && error.message).toMatch(/must be a future date/);
     expect(r.state.opened).toBe(0);
   });
 });
@@ -889,7 +892,7 @@ describe("coordinator.daemons.list and list_daemons (#1898)", () => {
       tunnel: () => r.tunnel(),
     });
     const hello = await d.call(d.owner, "hello", { client: "test", protocol: PROTOCOL_VERSION });
-    expect(hello.result!.protocol).toEqual({ major: 2, minor: 89 });
+    expect(hello.result!.protocol).toEqual(PROTOCOL_VERSION);
     expect(hello.result!.methods as string[]).toContain("coordinator.daemons.list");
     const answer = await d.call(d.owner, "coordinator.daemons.list");
     expect(answer.ok, JSON.stringify(answer)).toBe(true);
@@ -947,13 +950,12 @@ describe("coordinator.daemons.list and list_daemons (#1898)", () => {
 });
 
 describe("remotes.list and remotes.enroll for the coordinator (#1898)", () => {
-  function model(l: Awaited<ReturnType<typeof local>>, r: Awaited<ReturnType<typeof linked>>, coordinator = true) {
+  function model(l: Awaited<ReturnType<typeof local>>, r: Awaited<ReturnType<typeof linked>>) {
     return remotesModel({
       configDir: l.configDir,
       config: () => ({ remotes: [l.spec], agents: [] }),
       receiptsDir: join(l.configDir, ".orrery", "delegations"),
-      principal: async () => "delegate-ws",
-      ...(coordinator ? { coordinatorPrincipal: async () => PRINCIPAL } : {}),
+      principal: async (purpose) => (purpose === "coordinator" ? PRINCIPAL : "delegate-ws"),
       admitted: () => true,
       tunnel: () => r.tunnel(),
     });
@@ -963,33 +965,33 @@ describe("remotes.list and remotes.enroll for the coordinator (#1898)", () => {
     const r = await linked();
     const l = await local();
     const m = model(l, r);
-    expect(m.list().remotes[0]!.coordinator).toEqual({ state: "none" });
+    expect(m.list().remotes[0]!.purposes?.coordinator).toEqual({ state: "none" });
     const result = await m.enroll({ id: "box", purpose: "coordinator", hostKeys: [], jumpHostKeys: [] });
     const row = RemotesListResultSchema.parse(m.list()).remotes[0]!;
     expect(row.enrollment).toEqual({ state: "none" });
-    expect(row.coordinator).toMatchObject({
+    expect(row.purposes?.coordinator).toMatchObject({
       state: "enrolled",
       principalId: PRINCIPAL,
-      issued: true,
       routeCurrent: true,
     });
-    const view = row.coordinator!;
+    const view = row.purposes!.coordinator!;
     expect(view.state === "enrolled" && view.expiresAt).toBe(readEnrollment(l.file, "coordinator")!.expiresAt);
-    expect(result.remote.coordinator).toEqual(row.coordinator);
+    expect(result.remote.purposes?.coordinator).toEqual(row.purposes?.coordinator);
     expect(readEnrollment(enrollmentFile(l.configDir, "box"))).toBeUndefined();
   });
 
-  it("refuses a pasted credential, and a daemon without the coordinator principal", async () => {
+  it("refuses a pasted credential, and the purpose with the flag off", async () => {
     const r = await linked();
     const l = await local();
     const pasted = await model(l, r)
       .enroll({ id: "box", purpose: "coordinator", hostKeys: [], jumpHostKeys: [], credential: "orca1.x" })
       .catch((e: unknown) => e);
     expect(isOrreryError(pasted)).toBe(true);
-    const off = await model(l, r, false)
+    vi.stubEnv("ORRERY_INCUBATING", "");
+    const off = await model(l, r)
       .enroll({ id: "box", purpose: "coordinator", hostKeys: [], jumpHostKeys: [] })
       .catch((e: unknown) => e);
-    expect(isOrreryError(off) && off.message).toMatch(/needs the incubating coordinator feature/);
+    expect(isOrreryError(off) && off.message).toMatch(/needs the incubating 'coordinator' flag/);
     expect(r.commands).toEqual([]);
   });
 
@@ -1009,6 +1011,6 @@ describe("remotes.list and remotes.enroll for the coordinator (#1898)", () => {
     const r = await linked();
     const l = await local();
     vi.stubEnv("ORRERY_INCUBATING", "");
-    expect("coordinator" in model(l, r).list().remotes[0]!).toBe(false);
+    expect(model(l, r).list().remotes[0]!.purposes).toBeUndefined();
   });
 });

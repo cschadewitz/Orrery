@@ -1,9 +1,10 @@
 /** Local credential administration: only explicit issue/rotate output contains a bearer token. */
 import { assertNoUnownedFirstRunMutation } from "@orrery/protocol/first-run-fence";
 import { resolve } from "node:path";
-import { OrreryError, secretPurpose, secretSource, type OrreryConfig } from "@orrery/core";
+import { featureEnabled, OrreryError, secretPurpose, secretSource, type OrreryConfig } from "@orrery/core";
 import {
   availablePresetNames,
+  DASHBOARD_FLAG,
   openAuthDirectory,
   presetAvailable,
   PRESETS,
@@ -278,6 +279,12 @@ export async function authCommand(ctx: CommandContext): Promise<number> {
     case "issue": {
       if (!value) throw new OrreryError("CONFIG_INVALID", "auth issue needs a principal name");
       const preset = (ctx.flags.preset as PresetName | undefined) ?? "client";
+      // The dashboard preset (#2010) is for the incubating dashboard and is issued only with it on.
+      if (preset === "dashboard" && !featureEnabled(DASHBOARD_FLAG))
+        throw new OrreryError(
+          "CONFIG_INVALID",
+          `--preset dashboard needs the incubating '${DASHBOARD_FLAG}' flag: set ORRERY_INCUBATING=${DASHBOARD_FLAG}`,
+        );
       // `coordinator` (#1897) only with the incubating `coordinator` flag on.
       if (!PRESET_NAMES.includes(preset) || !presetAvailable(preset))
         throw new OrreryError("CONFIG_INVALID", `--preset must be one of ${availablePresetNames().join(", ")}`);

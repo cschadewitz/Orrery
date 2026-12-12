@@ -37,7 +37,12 @@ import { currentEditorTarget, sameEditorTarget } from "./configuration-adapter.j
 import { useConfigurationStudio } from "./configuration-studio-context.js";
 import { AddRemoteFromTailnet } from "./remote-add-from-tailnet.js";
 import { PoolMembersDraft } from "./pool-members-draft.js";
-import { CoordinatorEnrollForm, coordinatorLine, coordinatorWord } from "./remote-coordinator-enroll.js";
+import {
+  CoordinatorEnrollForm,
+  coordinatorEnrollment,
+  coordinatorLine,
+  coordinatorWord,
+} from "./remote-coordinator-enroll.js";
 import { onSurfaceRequest, takeRemoteFromTailnetRequest, type RemoteFromTailnetRequest } from "../surface-requests.js";
 
 const sameTarget = (a: ReturnType<typeof currentEditorTarget>, b: ReturnType<typeof currentEditorTarget>) =>
@@ -435,103 +440,106 @@ export function RemotesSection(): JSX.Element | null {
         </Text>
       ) : (
         <ul className="orrery-config__remotes" aria-label="Configured remotes">
-          {list.remotes.map((remote) => (
-            <li
-              key={remote.id}
-              className="orrery-config__remote"
-              data-remote={remote.id}
-              data-enrollment={remote.enrollment.state}
-            >
-              <div className="orrery-config__layer-head">
-                <Text style="label-strong">{remote.name}</Text>
-                <Chip>{stateWord(remote)}</Chip>
-              </div>
-              <span className={`orrery-config__path ${textClass("mono-id")}`}>
-                {remote.id} · {remote.destination}
-                {remote.sshPort !== undefined ? `:${remote.sshPort}` : ""}
-                {remote.jump !== undefined ? ` via ${remote.jump}` : ""}
-              </span>
-              <Text style="caption">{stateLine(remote)}</Text>
-              <Text style="caption">
-                {remote.workflows.length
-                  ? `Delegated workflows: ${remote.workflows.join(", ")}`
-                  : "No agent delegates to it yet, so the remote cannot issue a credential for it."}
-              </Text>
-              {remote.pinned.length > 0 && (
-                <span className={`orrery-config__path ${textClass("mono-id")}`} data-remote-pinned="">
-                  {remote.pinned.join(", ")}
+          {list.remotes.map((remote) => {
+            const coordinator = coordinatorEnrollment(remote);
+            return (
+              <li
+                key={remote.id}
+                className="orrery-config__remote"
+                data-remote={remote.id}
+                data-enrollment={remote.enrollment.state}
+              >
+                <div className="orrery-config__layer-head">
+                  <Text style="label-strong">{remote.name}</Text>
+                  <Chip>{stateWord(remote)}</Chip>
+                </div>
+                <span className={`orrery-config__path ${textClass("mono-id")}`}>
+                  {remote.id} · {remote.destination}
+                  {remote.sshPort !== undefined ? `:${remote.sshPort}` : ""}
+                  {remote.jump !== undefined ? ` via ${remote.jump}` : ""}
                 </span>
-              )}
-              {warnings?.id === remote.id &&
-                warnings.lines.map((line) => (
-                  <Text key={line} style="caption">
-                    {line}
-                  </Text>
-                ))}
-              {enrolls && open !== remote.id && (
-                <div className="orrery-config__remote-actions">
-                  <Button tone="ghost" size="sm" onClick={() => setOpen(remote.id)}>
-                    {remote.enrollment.state === "none" ? `Enroll ${remote.id}` : `Enroll ${remote.id} again`}
-                  </Button>
-                </div>
-              )}
-              {enrolls && open === remote.id && (
-                <EnrollForm
-                  remote={remote}
-                  canIssue={list.canIssue}
-                  binds={binds}
-                  onCancel={() => setOpen(undefined)}
-                  onEnrolled={(updated, lines) => {
-                    setOpen(undefined);
-                    setWarnings(lines.length ? { id: updated.id, lines } : undefined);
-                    setShown({
-                      failed: false,
-                      list: { ...list, remotes: list.remotes.map((r) => (r.id === updated.id ? updated : r)) },
-                    });
-                  }}
-                />
-              )}
-              {remote.coordinator !== undefined && (
-                <div className="orrery-config__remote-coordinator" data-remote-coordinator={remote.coordinator.state}>
-                  <div className="orrery-config__layer-head">
-                    <Text style="label">Coordinator</Text>
-                    <Chip>{coordinatorWord(remote.coordinator)}</Chip>
-                  </div>
-                  <Text style="caption">{coordinatorLine(remote.coordinator)}</Text>
-                  {enrolls && !list.canIssue && (
-                    <Text style="caption">
-                      On this computer the remote cannot issue the coordinator&apos;s credential during enrollment, and
-                      a coordinator credential is never pasted.
+                <Text style="caption">{stateLine(remote)}</Text>
+                <Text style="caption">
+                  {remote.workflows.length
+                    ? `Delegated workflows: ${remote.workflows.join(", ")}`
+                    : "No agent delegates to it yet, so the remote cannot issue a credential for it."}
+                </Text>
+                {remote.pinned.length > 0 && (
+                  <span className={`orrery-config__path ${textClass("mono-id")}`} data-remote-pinned="">
+                    {remote.pinned.join(", ")}
+                  </span>
+                )}
+                {warnings?.id === remote.id &&
+                  warnings.lines.map((line) => (
+                    <Text key={line} style="caption">
+                      {line}
                     </Text>
-                  )}
-                  {enrolls && list.canIssue && coordinatorOpen !== remote.id && (
-                    <div className="orrery-config__remote-actions">
-                      <Button tone="ghost" size="sm" onClick={() => setCoordinatorOpen(remote.id)}>
-                        {remote.coordinator.state === "none"
-                          ? `Enroll ${remote.id} for the coordinator`
-                          : `Enroll ${remote.id} for the coordinator again`}
-                      </Button>
+                  ))}
+                {enrolls && open !== remote.id && (
+                  <div className="orrery-config__remote-actions">
+                    <Button tone="ghost" size="sm" onClick={() => setOpen(remote.id)}>
+                      {remote.enrollment.state === "none" ? `Enroll ${remote.id}` : `Enroll ${remote.id} again`}
+                    </Button>
+                  </div>
+                )}
+                {enrolls && open === remote.id && (
+                  <EnrollForm
+                    remote={remote}
+                    canIssue={list.canIssue}
+                    binds={binds}
+                    onCancel={() => setOpen(undefined)}
+                    onEnrolled={(updated, lines) => {
+                      setOpen(undefined);
+                      setWarnings(lines.length ? { id: updated.id, lines } : undefined);
+                      setShown({
+                        failed: false,
+                        list: { ...list, remotes: list.remotes.map((r) => (r.id === updated.id ? updated : r)) },
+                      });
+                    }}
+                  />
+                )}
+                {coordinator !== undefined && (
+                  <div className="orrery-config__remote-coordinator" data-remote-coordinator={coordinator.state}>
+                    <div className="orrery-config__layer-head">
+                      <Text style="label">Coordinator</Text>
+                      <Chip>{coordinatorWord(coordinator)}</Chip>
                     </div>
-                  )}
-                  {enrolls && list.canIssue && coordinatorOpen === remote.id && (
-                    <CoordinatorEnrollForm
-                      remote={remote}
-                      binds={binds}
-                      onCancel={() => setCoordinatorOpen(undefined)}
-                      onEnrolled={({ remote: updated, warnings: lines }) => {
-                        setCoordinatorOpen(undefined);
-                        setWarnings(lines.length ? { id: updated.id, lines } : undefined);
-                        setShown({
-                          failed: false,
-                          list: { ...list, remotes: list.remotes.map((r) => (r.id === updated.id ? updated : r)) },
-                        });
-                      }}
-                    />
-                  )}
-                </div>
-              )}
-            </li>
-          ))}
+                    <Text style="caption">{coordinatorLine(coordinator)}</Text>
+                    {enrolls && !list.canIssue && (
+                      <Text style="caption">
+                        On this computer the remote cannot issue the coordinator&apos;s credential during enrollment,
+                        and a coordinator credential is never pasted.
+                      </Text>
+                    )}
+                    {enrolls && list.canIssue && coordinatorOpen !== remote.id && (
+                      <div className="orrery-config__remote-actions">
+                        <Button tone="ghost" size="sm" onClick={() => setCoordinatorOpen(remote.id)}>
+                          {coordinator.state === "none"
+                            ? `Enroll ${remote.id} for the coordinator`
+                            : `Enroll ${remote.id} for the coordinator again`}
+                        </Button>
+                      </div>
+                    )}
+                    {enrolls && list.canIssue && coordinatorOpen === remote.id && (
+                      <CoordinatorEnrollForm
+                        remote={remote}
+                        binds={binds}
+                        onCancel={() => setCoordinatorOpen(undefined)}
+                        onEnrolled={({ remote: updated, warnings: lines }) => {
+                          setCoordinatorOpen(undefined);
+                          setWarnings(lines.length ? { id: updated.id, lines } : undefined);
+                          setShown({
+                            failed: false,
+                            list: { ...list, remotes: list.remotes.map((r) => (r.id === updated.id ? updated : r)) },
+                          });
+                        }}
+                      />
+                    )}
+                  </div>
+                )}
+              </li>
+            );
+          })}
         </ul>
       )}
       {/* Pools are dark behind the same flag as adding from the tailnet (#1237). */}

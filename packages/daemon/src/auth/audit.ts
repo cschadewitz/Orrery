@@ -21,6 +21,10 @@ export type AuditEvent =
   | "authz.denied"
   | "operation"
   | "connection.closed"
+  | "session.opened"
+  | "session.closed"
+  | "signin.requested"
+  | "signin.ended"
   | "secret.use"
   | "capability.use"
   | "judge.disclosure";
@@ -39,7 +43,7 @@ export interface AuditRecord {
    * `coordinator` for a read the coordinator's gateway made on behalf of a thread's owner (#1881),
    * or for a call the daemon made as the approver of a coordinator action (#1885, with `via`).
    */
-  transport: "http" | "socket" | "engine" | "coordinator";
+  transport: "http" | "socket" | "dashboard" | "engine" | "coordinator";
   actor?: AuditActor | undefined;
   operation?: string | undefined;
   target?: Record<string, string> | undefined;
