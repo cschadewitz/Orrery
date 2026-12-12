@@ -22,7 +22,8 @@
 # real SIGKILL of a dispatcher process (H6) and http signing (H11), with the existing suites that
 # already prove a promise (docs/hooks.md "Red-team fixtures" lists them). The engine and daemon
 # suites load the built packages, so it builds first. Linux fails if any case is skipped; on
-# Windows only the cases that need the POSIX trust store may be. The `e2e` job runs one real agent
+# Windows exactly the POSIX-only trust-store cases in tools/hooks-acceptance/windows-skips.txt
+# must skip (any other skip, or a listed one that ran, fails). The `e2e` job runs one real agent
 # (the pinned Claude Code on the Claude Agent SDK route, a scripted stand-in for the model, no
 # secret) with a tool.pre hook and an observe http hook built in the test harness, on the
 # pid-namespace host. No secrets are used.
@@ -222,15 +223,28 @@ jobs:
             "${run[@]}"
           fi
           node -e '
+            const fs = require("node:fs");
+            const path = require("node:path");
             const r = require(process.argv[1]);
-            const skipped = r.testResults.flatMap((f) => f.assertionResults.filter((t) => t.status !== "passed" && t.status !== "failed").map((t) => `${f.name}: ${t.title}`));
+            const id = (file, t) =>
+              [path.relative(process.cwd(), file).split(path.sep).join("/"), ...t.ancestorTitles, t.title].join(" > ");
+            const skipped = r.testResults
+              .flatMap((f) => f.assertionResults.filter((t) => t.status !== "passed" && t.status !== "failed").map((t) => id(f.name, t)))
+              .sort();
             for (const s of skipped) console.log(`skipped: ${s}`);
-            const linux = process.platform === "linux";
-            if (r.numTotalTests < 600 || r.numFailedTests > 0 || (linux && skipped.length > 0) || r.numPassedTests + skipped.length !== r.numTotalTests) {
-              console.error(`expected every case to run and pass: ${JSON.stringify({ total: r.numTotalTests, passed: r.numPassedTests, failed: r.numFailedTests, skipped: skipped.length })}`);
+            // Linux: nothing may skip. Windows: exactly the listed POSIX-only cases, no more, no fewer.
+            const allowed = process.platform === "win32"
+              ? fs.readFileSync(process.argv[2], "utf8").split(/\r?\n/).filter((l) => l && !l.startsWith("#")).sort()
+              : [];
+            const unexpected = skipped.filter((s) => !allowed.includes(s));
+            const missing = allowed.filter((s) => !skipped.includes(s));
+            for (const s of unexpected) console.error(`unexpected skip: ${s}`);
+            for (const s of missing) console.error(`listed Windows skip that did not skip: ${s}`);
+            if (r.numTotalTests < 600 || r.numFailedTests > 0 || unexpected.length > 0 || missing.length > 0 || r.numPassedTests + skipped.length !== r.numTotalTests) {
+              console.error(`expected every case to run and pass: ${JSON.stringify({ total: r.numTotalTests, passed: r.numPassedTests, failed: r.numFailedTests, skipped: skipped.length, unexpected: unexpected.length, missing: missing.length })}`);
               process.exit(1);
             }
-          ' "$RUNNER_TEMP/suites.json"
+          ' "$RUNNER_TEMP/suites.json" tools/hooks-acceptance/windows-skips.txt
 
   # #1948: one real agent end to end, with hooks built in the test harness only.
   e2e:

@@ -1,0 +1,36 @@
+# #1948: the only cases the Windows lane of 'hooks suites' may skip, one per line as
+# '<file> > <describe> > ... > <test>'. All are POSIX-only trust-store cases: the store does
+# not open on Windows (asserted by the Windows-only case in hooks-acceptance-trust). The lane
+# fails on any skip not listed here and on any listed case that did not skip.
+packages/cli/test/hooks-acceptance-trust.test.ts > RT-2: an agent edits a hook after it was trusted > a swap after the check cannot change what runs: the pinned copy holds the trusted bytes
+packages/cli/test/hooks-acceptance-trust.test.ts > RT-2: an agent edits a hook after it was trusted > its definition: untrusted (definition-changed), the gate fails closed, nothing runs
+packages/cli/test/hooks-acceptance-trust.test.ts > RT-2: an agent edits a hook after it was trusted > its program, for a link to the same bytes in the workspace: untrusted (program-moved), the gate fails closed, nothing runs
+packages/cli/test/hooks-acceptance-trust.test.ts > RT-2: an agent edits a hook after it was trusted > its program: untrusted (program-changed), the gate fails closed, nothing runs
+packages/cli/test/hooks-acceptance-trust.test.ts > RT-2: an agent edits a hook after it was trusted > trusted as reviewed: the gate runs the pinned copy, never the original
+packages/cli/test/hooks-acceptance-trust.test.ts > RT-3: an agent edits the trust file > a forged record with a correctly computed hash is not trusted without a private pinned copy
+packages/cli/test/hooks-acceptance-trust.test.ts > RT-3: an agent edits the trust file > a journal line that skips a sequence number is a damaged store
+packages/cli/test/hooks-acceptance-trust.test.ts > RT-3: an agent edits the trust file > a trust file with a record named twice is a damaged store: nothing trusted, the gate fails closed
+packages/cli/test/hooks-acceptance-trust.test.ts > RT-3: an agent edits the trust file > a trust file with an unknown field is a damaged store: nothing trusted, the gate fails closed
+packages/cli/test/hooks-acceptance-trust.test.ts > RT-3: an agent edits the trust file > a trust file with not JSON is a damaged store: nothing trusted, the gate fails closed
+packages/cli/test/hooks-acceptance-trust.test.ts > RT-3: an agent edits the trust file > cannot: the store, the trust file and the pinned copies are protected paths of every session
+packages/cli/test/hooks-acceptance-trust.test.ts > RT-4: a hook placed in a workspace through a link > a link for a directory on its path into the workspace is refused at trust, and the hook stays untrusted
+packages/cli/test/hooks-acceptance-trust.test.ts > RT-4: a hook placed in a workspace through a link > a link for the program into the workspace is refused at trust, and the hook stays untrusted
+packages/cli/test/hooks-acceptance-trust.test.ts > RT-5: a repository shipping hooks > is never trusted by being loaded, and its program in the checkout cannot be trusted
+packages/daemon/test/hook-trust-1934.test.ts > applying a configuration never grants trust (#1934) > a trust request naming the digests of an earlier review is refused
+packages/daemon/test/hook-trust-1934.test.ts > applying a configuration never grants trust (#1934) > an applied hook stays pending, and an applied change to a trusted hook ends its trust
+packages/daemon/test/hook-trust-1934.test.ts > hooks.trust (#1934) > a credential without it can neither trust nor revoke; the refusal is audited
+packages/daemon/test/hook-trust-1934.test.ts > hooks.trust (#1934) > trust and revoke lines in audit.jsonl hold ids and digests only
+packages/daemon/test/hook-trust-1934.test.ts > untrusted hook attention (#1934) > re-hashes originals on each load; an edited program is an attention item, logged once
+packages/store/test/hook-trust-store-1934.test.ts > hook trust store (#1934) > a damaged or loosened pinned copy is not run
+packages/store/test/hook-trust-store-1934.test.ts > hook trust store (#1934) > an untrusted hook never starts a process; a trusted one runs its pinned copy
+packages/store/test/hook-trust-store-1934.test.ts > hook trust store (#1934) > editing the original after trust makes the hook untrusted; the pinned copy is what would have run
+packages/store/test/hook-trust-store-1934.test.ts > hook trust store (#1934) > keeps the store and its pinned copies private: 0700 directories, 0700 copies, 0600 files
+packages/store/test/hook-trust-store-1934.test.ts > hook trust store (#1934) > refuses a program or interpreter inside a root agents can write, links resolved
+packages/store/test/hook-trust-store-1934.test.ts > hook trust store (#1934) > revocation reaches every holder at its next check
+packages/store/test/hook-trust-store-1934.test.ts > hook trust store (#1934) > swapping the original between check and execution cannot change what runs
+packages/store/test/hook-trust-store-1934.test.ts > hook trust store (#1934) > the trust hash covers the definition: key order keeps trust, any change ends it
+packages/store/test/hook-trust-store-1934.test.ts > hook trust store (#1934) > trusts an http hook by its definition alone
+packages/store/test/hook-trust-store-1934.test.ts > hook trust store (#1934) > trusts only what was reviewed: a stale definition, program or interpreter is refused
+packages/store/test/hook-trust-store-1934.test.ts > hook trust store durability (#1934) > a committed journal line is seen before its checkpoint; a torn last line never is
+packages/store/test/hook-trust-store-1934.test.ts > hook trust store durability (#1934) > a gap or a malformed line is a damaged store, and nothing in it is trusted
+packages/store/test/hook-trust-store-1934.test.ts > hook trust store durability (#1934) > readers never write: checking an empty store creates nothing
