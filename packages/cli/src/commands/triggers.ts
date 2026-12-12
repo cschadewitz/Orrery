@@ -5,6 +5,7 @@
  *   triggers enroll github <owner>/<repo> --reviewer <login>... --source-secret <id>
  *       --publish-secret <id> --agent <id> --verify '<json argv>'... [--prepare '<json argv>']
  *       [--workflow address-feedback] [--protected-branch <pattern>]... [--opt-out-label <name>]
+ *   triggers enroll --update <bindingId>
  *   triggers list [--json]
  *   triggers disable <bindingId>
  *   triggers enable <bindingId>
@@ -18,17 +19,28 @@
  * Command vectors are JSON arrays of strings (`--verify '["pnpm","test"]'`), never a shell line
  * split by a guess.
  */
-import { featureEnabled, FeedbackArgvSchema, OrreryError, type FeedbackArgv, type FeedbackBinding } from "@orrery/core";
+import {
+  featureEnabled,
+  FeedbackArgvSchema,
+  OrreryError,
+  type FeedbackArgv,
+  type FeedbackBinding,
+  type OrreryConfig,
+} from "@orrery/core";
 import {
   enrollFeedbackRepository,
   setFeedbackBindingEnabled,
   unenrollFeedbackBinding,
+  updateFeedbackProfile,
   type FeedbackProfileCheck,
   type FeedbackProviderDirectory,
   type FeedbackTriggerPrincipals,
 } from "@orrery/engine";
 import {
+  feedbackSecretGrantEntry,
+  FeedbackSecretRefused,
   issueTriggerPrincipal,
+  type FeedbackSecretGrant,
   openAuthDirectory,
   reconcileTriggerPrincipals,
   revokeTriggerPrincipalsFor,
@@ -36,6 +48,7 @@ import {
 import { FileFeedbackBindingStore, workspaceIdentity, type FeedbackBindingStore } from "@orrery/store";
 import { join, resolve } from "node:path";
 import { loadConfig } from "../bootstrap.js";
+import { workspaceProfileCheck } from "../feedback-profile.js";
 import { daemonAddress, type CommandContext } from "./index.js";
 import { triggersStatusCommand } from "./triggers-status.js";
 
@@ -48,9 +61,10 @@ export const TRIGGERS_USAGE = `Incubating: needs ORRERY_INCUBATING=feedback-trig
       --source-secret <id> --publish-secret <id> --agent <id>
       --verify '<json argv>' [--verify ...] [--prepare '<json argv>']
       [--workflow address-feedback] [--protected-branch <pattern>...] [--opt-out-label <name>]
+  triggers enroll --update <bindingId>   re-verify the execution profile and accept its digest
   triggers list [--json]
   triggers status [<bindingId>] [--json]   where each binding stands, from the running daemon
-  triggers disable <bindingId>     stop intake and new runs; running work is left alone
+  triggers disable <bindingId>     stop intake and new runs; a started run's commands are refused
   triggers enable <bindingId>
   triggers unenroll <bindingId>    remove a disabled binding
 `;
@@ -59,7 +73,7 @@ export const TRIGGERS_USAGE = `Incubating: needs ORRERY_INCUBATING=feedback-trig
 export interface TriggersCommandDeps {
   /** The provider, read with the binding's source secret. */
   directory(input: { config: unknown; configDir: string; sourceSecret: string }): Promise<FeedbackProviderDirectory>;
-  checkProfile(input: { config: unknown; configDir: string }): FeedbackProfileCheck;
+  checkProfile(input: { cwd: string; configPath: string | undefined }): FeedbackProfileCheck;
   store?(configDir: string): FeedbackBindingStore;
   /** The workspace's credential store by default (`auth/` beside the config). */
   principals?(configDir: string): WorkspaceTriggerPrincipals;
@@ -70,24 +84,61 @@ export interface WorkspaceTriggerPrincipals extends FeedbackTriggerPrincipals {
   reconcile?(bindings: FeedbackBindingStore): Promise<string[]>;
 }
 
-/** Trigger principals in the workspace's own credentials file, which the daemon re-reads. */
-export function workspaceTriggerPrincipals(configDir: string): WorkspaceTriggerPrincipals {
+/**
+ * The token grant for a binding's two secrets as `config` pins them now (`feedbackSecretGrantEntry`):
+ * refused, with the reason, for a secret the daemon could not read for that use.
+ */
+export function triggerTokenGrant(
+  config: Pick<OrreryConfig, "secrets" | "hosts">,
+  binding: Pick<FeedbackBinding, "sourceSecret" | "publishSecret">,
+): FeedbackSecretGrant {
+  const host = (id: string) => config.hosts.find((h) => h.id === id);
+  const uses = [
+    [binding.sourceSecret, "feedback-source"],
+    [binding.publishSecret, "feedback-publisher"],
+  ] as const;
+  return uses.map(([id, purpose]) => {
+    const refused = (code: string) =>
+      new OrreryError(
+        "CONFIG_INVALID",
+        `'${id}' cannot be a feedback trigger token (${code}): pin it to the provider's API endpoint ` +
+          `with purpose ${purpose}, provider env, on a local host`,
+      );
+    let entry: FeedbackSecretGrant[number];
+    try {
+      entry = feedbackSecretGrantEntry(config.secrets, host, id);
+    } catch (error) {
+      if (error instanceof FeedbackSecretRefused) throw refused(error.code);
+      throw error;
+    }
+    if (entry.purpose !== purpose) throw refused("wrong-purpose");
+    return entry;
+  });
+}
+
+/**
+ * Trigger principals in the workspace's own credentials file, which the daemon re-reads. Each is
+ * issued with its binding's token grant (`triggerTokenGrant`), which the daemon's token reads check.
+ */
+export function workspaceTriggerPrincipals(
+  configDir: string,
+  config: Pick<OrreryConfig, "secrets" | "hosts">,
+): WorkspaceTriggerPrincipals {
   const { credentials } = openAuthDirectory(join(configDir, "auth"));
   return {
-    issue: (binding) => issueTriggerPrincipal(credentials, binding),
+    issue: (binding) => issueTriggerPrincipal(credentials, binding, triggerTokenGrant(config, binding)),
     revokeForBinding: (binding) => revokeTriggerPrincipalsFor(credentials, binding),
     reconcile: (bindings) => reconcileTriggerPrincipals(credentials, bindings),
   };
 }
 
-/** Not wired yet: the GitHub read client and the profile check are later slices of #1852. */
+/** The GitHub read client is not wired yet (a later slice of #1852); the profile check is. */
 export const DEFAULT_TRIGGERS_DEPS: TriggersCommandDeps = {
   directory: () =>
     Promise.reject(
       new OrreryError("NOT_SUPPORTED", "enrollment needs the GitHub read client, which this build does not have yet"),
     ),
-  checkProfile: () => () =>
-    Promise.reject(new OrreryError("NOT_SUPPORTED", "this build cannot verify an execution profile yet")),
+  checkProfile: ({ cwd, configPath }) => workspaceProfileCheck(cwd, configPath),
 };
 
 const strings = (value: unknown): string[] =>
@@ -137,13 +188,26 @@ export async function triggersCommand(
   if (sub === "status") return triggersStatusCommand(ctx, args, daemonAddress(ctx));
   const { config, configDir } = await loadConfig(ctx.cwd, ctx.configPath);
   const store = deps.store?.(configDir) ?? FileFeedbackBindingStore.forConfigDir(configDir);
-  const principals = () => deps.principals?.(configDir) ?? workspaceTriggerPrincipals(configDir);
+  const principals = () => deps.principals?.(configDir) ?? workspaceTriggerPrincipals(configDir, config);
   const oneId = () => {
     if (args.length !== 1) throw new OrreryError("CONFIG_INVALID", `triggers ${sub} takes one binding id`);
     return args[0]!;
   };
   switch (sub) {
     case "enroll": {
+      if (ctx.flags.update) {
+        const binding = await updateFeedbackProfile(
+          store,
+          deps.checkProfile({ cwd: ctx.cwd, configPath: ctx.configPath }),
+          oneId(),
+        );
+        ctx.out(describe(binding));
+        ctx.out(
+          `The execution profile is re-verified; its digest is ${binding.profileDigest}. ` +
+            "The digest detects a changed profile; it is not an enforcement or a certification.",
+        );
+        return 0;
+      }
       const [provider, repository, ...extra] = args;
       if (provider !== "github" || !repository || extra.length)
         throw new OrreryError("CONFIG_INVALID", "usage: triggers enroll github <owner>/<repo> ...");
@@ -154,6 +218,8 @@ export async function triggersCommand(
           throw new OrreryError("CONFIG_INVALID", `'${id}' is not a configured secret (secrets: in the config)`);
       if (sourceSecret === publishSecret)
         throw new OrreryError("CONFIG_INVALID", "the source and publish secrets are two different secrets");
+      // Refused here, before anything is stored, when the daemon could not read either for its use.
+      triggerTokenGrant(config, { sourceSecret, publishSecret });
       const verify = strings(ctx.flags.verify).map((text) => parseArgv("verify", text));
       if (!verify.length) throw new OrreryError("CONFIG_INVALID", "triggers enroll needs at least one --verify");
       const prepareText = single(ctx, "prepare");
@@ -178,7 +244,7 @@ export async function triggersCommand(
         {
           store,
           directory: await deps.directory({ config, configDir, sourceSecret }),
-          checkProfile: deps.checkProfile({ config, configDir }),
+          checkProfile: deps.checkProfile({ cwd: ctx.cwd, configPath: ctx.configPath }),
           principals: principals(),
         },
       );

@@ -5,7 +5,7 @@ both ends validate at the boundary and the TypeScript types fall out of them. It
 `@orrery/core` for the domain types and on nothing else — a client that depends only on this
 package cannot reach the engine, the stores or the transports (ADR 0008).
 
-Everything below is exported from the package root. Current main speaks protocol **2.84**
+Everything below is exported from the package root. Current main speaks protocol **2.88**
 (`PROTOCOL_VERSION` in [`version.ts`](src/version.ts), which also holds the history of every
 minor), store epoch `operator-journals-v4`.
 Protocol 2.0 requires coordinated client/daemon upgrade: old closed capability/event
@@ -48,6 +48,10 @@ current handshake version. See [release history](../../CHANGELOG.md).
 | 2.82 | reserved for the feedback-triggers workstream, which may land after 2.83 |
 | 2.83 | the coordinator, behind the `coordinator` flag: the `coordinator.threads.*`, `coordinator.send`, `coordinator.cancelTurn`, `coordinator.stop` and `coordinator.tools.*` methods under `coordinator.use`, and the `coordinator.changed` and `coordinator.update` notifications (#1880) |
 | 2.84 | the coordinator's operator reads, behind the `coordinator` flag: a `status` filter on the `operator.page` runs collection, inputs across every visible run, the `agents`, `plans`, `planItems` and `schedule` collections with their `planId` and `itemId` filters and `OperatorRow` fields, and the `list_daemons`, `get_workflow_draft` and `get_dry_run_report` tools over existing methods (#1882) |
+| 2.85 | the coordinator's action gate, behind the `coordinator` flag: `coordinator.actions.list` and `coordinator.actions.decide` under `coordinator.use` (deciding also needs the action's own method permission), a coordinator tool that changes anything answering `waiting` with an `actionId`, and the optional `via: { coordinator, action }` on a verified actor and on `RunSummaryView.startedBy` and `cancelledBy` (#1885) |
+| 2.86 | the coordinator's messaging, behind the `coordinator` flag: `operator.liveSession` and `operator.controlSession` over the live session methods, `delivery` on the `runs.controlSession` result, `route` on `agent.session.controlled`, and the `get_agent_session`, `message_agent` and `set_session_control` tools (#1887) |
+| 2.87 | the coordinator's run tools and admit field, behind the `coordinator` flag: `start_workflow`, `submit_request`, `cancel_run`, `continue_run`, the reconcile tools and the coordinator-only `resume_run` (over `runs.resume`) as approved actions; an optional `coordinator: { workspaceId, threadId, actionId }` on `runs.admit`, listed as `coordinator` in `hello.admitFields`; recorded on `run.created` and `RunSummaryView.coordinator` with the daemon's `attribution` (`verified` for its own coordinator's approved action, from `via`, or `caller-reported` for a `runs.admit` caller's statement). The public `operator.admitRun` and `operator.submitRequest` commands (and the MCP tools over them) do not take it (#1893) |
+| 2.88 | mandates, behind the `coordinator` flag: `coordinator.mandates.list` and `coordinator.mandates.revoke` under `coordinator.use`; the coordinator-only `request_mandate` tool (always a card, `kind: "mandate"` on its action, approvable `narrow`ed, refusal reason `not-narrower`); the optional `mandates` on a thread summary, `mandateId` on a tool call's answer and `mandate` on `via` (verified actor, run views, audit). A covered call is decided by the mandate and made at once as its approver, rechecked at execution against the approver's current credential and the mandate's state; uncovered, expired, used-up, revoked or excluded calls are ordinary cards. Never publishing, answers, revisions, continuations, drafts or a linked daemon (#1894) |
 
 **A minor is not always an order.** 2.83 was numbered while 2.78–2.82 were held for another
 workstream, so a daemon at 2.83 does not by that alone have what those minors add (2.78–2.81 landed after it; ask `hello.admitFields` or `hello.methods`). The 2.30–2.41 block was numbered on a branch held apart
@@ -356,8 +360,9 @@ The conditions use these words:
 | `remotes.enroll` | `config.write` and `config.read` | a remotes source, which `orrery serve` supplies only when writable |
 | `memory.list`, `memory.get`, `memory.digest` | `memory.read` | a memory source, which `orrery serve` builds only with flag `project-memory` |
 | `memory.add`, `memory.supersede`, `memory.pin`, `memory.unpin`, `memory.forget`, `memory.accept`, `memory.reject`, `memory.undo`, `memory.declinePin` | `memory.write` | writable, a memory source (flag `project-memory`) |
-| `coordinator.threads.list`, `coordinator.threads.get`, `coordinator.tools.list` | `coordinator.use` | a coordinator source, which `orrery serve` builds only with flag `coordinator` |
+| `coordinator.threads.list`, `coordinator.threads.get`, `coordinator.tools.list`, `coordinator.actions.list` | `coordinator.use` | a coordinator source, which `orrery serve` builds only with flag `coordinator` |
 | `coordinator.threads.open`, `coordinator.threads.close`, `coordinator.send`, `coordinator.cancelTurn`, `coordinator.stop`, `coordinator.tools.call` | `coordinator.use` | writable, a coordinator source (flag `coordinator`) |
+| `coordinator.actions.decide` | `coordinator.use`, and the permission of the method the action calls, held at the decision and again at the call | writable, the coordinator service (flag `coordinator`) |
 | `triggers.list`, `triggers.get` | `triggers.read` | a triggers source (flag `feedback-triggers`); nothing in `orrery serve` supplies one yet |
 | `intake.list`, `intake.get` | `triggers.read` (`intake.get` with `payload` also `artifacts.read`) | an intake source (flag `feedback-triggers`); nothing in `orrery serve` supplies one yet |
 | `triggers.setEnabled` | `triggers.manage` | writable, a triggers control source (flag `feedback-triggers`); nothing in `orrery serve` supplies one yet |
@@ -374,6 +379,8 @@ The conditions use these words:
 | `operator.continuation` | `runs.read` | operator, the continuation service |
 | `operator.continueRun`, `operator.reconcileContinuation` | `runs.control` | operator, writable, the continuation service |
 | `operator.revise` | `inputs.answer` and `runs.control` | operator, writable, the revision services |
+| `operator.liveSession` | `runs.read` | operator, writable, the `coordinator` flag |
+| `operator.controlSession` | `runs.control` and `runs.read` | operator, writable, the `coordinator` flag |
 | `scopedPermissions.review` | `permissions.grant` and `inputs.answer` | never by `methodsFor`; see below |
 | `scopedPermissions.choose`, `scopedPermissions.cancel` | `inputs.answer` | never by `methodsFor`; see below |
 | `scopedPermissions.inspect` | `permissions.grant` | never by `methodsFor`; see below |
@@ -460,7 +467,7 @@ compatibility window is open. `PREVIOUS_PROTOCOL` is `undefined` for 2.x, so tod
 current major is served; 3.0 is the first major meant to ship with a window
 ([Updating](../../docs/UPDATING.md#protocol-compatibility-window)). Otherwise the daemon
 refuses with `NOT_SUPPORTED`, a message such as `client speaks protocol 1.10, daemon speaks
-2.84`, and `details: { client, fallback?, daemon, previous? }`, each `{ major, minor }`. It
+2.88`, and `details: { client, fallback?, daemon, previous? }`, each `{ major, minor }`. It
 never answers `PROTOCOL_VERSION`, which is a client-side code (see [Transport](#transport)).
 
 **`methods` is the check that matters, not `capabilities`.** `orrery serve --read-only` leaves
@@ -1155,6 +1162,67 @@ turn's output, coalesced like `agent.update`, and is never replayed: once said, 
 journal. Agent text is data: render it inert. An older client drops both as methods it does not
 know.
 
+**The action gate (2.85, #1885).** A coordinator tool that changes anything answers `waiting`
+with an `actionId`; nothing has happened. `coordinator.actions.list` reads the caller's actions
+with their exact `args`, and `coordinator.actions.decide` approves (naming the `argsDigest` it
+read) or denies (with an optional note the agent hears). The daemon makes an approved call as the
+approver, rechecking the approver's current credential, `coordinator.use` and the method's own
+permission at the call, under an idempotency key derived from the action id, and only after the
+approval and the call's start are durably journaled. Runs it starts are the approver's; their
+events carry `actor.via: { coordinator, action }`. A pending action expires (24 hours by default)
+into `expired`, never a yes; a call a restart left without an answer, or whose answer did not fit
+the tool's contract (`receipt-malformed`), is recorded `unknown`, never made again. An approval
+whose `executeBy` passes before the call reaches its handler is refused there: `failed`
+(`lapsed`) with `attempted: false` on the action view, nothing attempted. Permission asks are never answered through it.
+
+**Run tools and the admit field (2.87, #1893).** The tools that start or change runs
+(`start_workflow`, `submit_request`, `cancel_run`, `continue_run`, `resume_run`,
+`reconcile_admission`, `reconcile_continuation`) are actions like any other change. An admission's
+preflight guards (workflow version, revision and configuration generation) are part of the approved
+arguments and reach admission unchanged: a workflow or configuration that moved since is refused,
+never re-pinned. The daemon fills in the target and the retry key (`coordinator:<actionId>`, so a
+retried action replays its admission); the model can state neither. The run records the thread and
+action it came through as `coordinator: { workspaceId, threadId, actionId, attribution: "verified" }`,
+which the daemon derives from the call's `via` after it has checked the input: the public
+`operator.admitRun` and `operator.submitRequest` commands, and the `start_workflow` and
+`submit_request` tools over them, take no `coordinator` field, and one that carries it is refused.
+The record is never authority: admission runs under the approver's credential and guards exactly as
+without it. The daemon-to-daemon `runs.admit` takes an optional caller statement `coordinator:
+{ workspaceId, threadId, actionId }`, listed as `coordinator` in `hello.admitFields`: from a call
+made under `via` it must match it (and is filled in from it when absent) and is recorded `verified`;
+from any other caller it is recorded `attribution: "caller-reported"`, and naming this daemon's own
+workspace is refused. A caller never sends `attribution`: the statement has only `workspaceId`,
+`threadId` and `actionId`, and one that carries more is refused. A client shows a `caller-reported`
+record as that caller's unverified report, never as a run started through the coordinator. With the
+flag off a daemon does not list it and refuses it. `requests.submit` never takes it.
+
+**Mandates (2.88, #1894).** A mandate is one approved card that covers a bounded, named series of
+actions: the agent asks with the coordinator-only `request_mandate` tool (`summary`, `tools`,
+`workflows`, `runs`, `maxActions`, `expiresInMinutes`), which is always an ordinary action card
+(`kind: "mandate"`). Only `start_workflow` and `submit_request` (on the exact workflow ids named),
+and `cancel_run`, `resume_run`, `message_agent` and `set_session_control` (on the exact run ids
+named, and the runs the mandate's own admissions started) can be covered; never
+`publish_workflow_draft`, `respond_to_approval`, `revise_input`, `continue_run`, a draft tool,
+another `request_mandate`, or a linked daemon (a mandate names none). Names are exact, never
+patterns. A request over `coordinator.mandates` (`maxActions`, `maxHours`; `maxActions: 0` turns
+mandates off) is refused. The owner approves it with `coordinator.actions.decide`, optionally
+`narrow: { maxActions?, expiresInMinutes? }` (each at most what was asked, else `not-narrower`); the
+daemon grants it as theirs, bound to the credential they approved with, after checking again that
+they may approve every tool it names. Afterwards each call that changes something is proposed as
+before and then checked, under the thread's action lock, against the active mandates (active,
+unexpired, a use left, a tool and an exact target it names, on this daemon) and against the
+approver's credential as it stands now (in force, still theirs, holding `coordinator.use` and the
+method's permission, with the tool's class still `ask`). A covered action is decided by the mandate
+(`mandateId`, `decidedBy` its approver; counted as a use in the same durable record) and made at once
+through the same path as an approved card, as the approver, with `via: { coordinator, action,
+mandate }` on the run's events, views and audit records; the tool call answers with the result and
+`mandateId`. Anything else is an ordinary card: a mandate fails closed. `coordinator.mandates.revoke`,
+`coordinator.stop` and closing the thread end mandates between calls, so a revocation takes effect
+at the next call. A thread summary carries its active mandates with `used` and `remaining`
+(`mandates`); `coordinator.mandates.list` reads every mandate with its `state` (`active`, `expired`,
+`exhausted`, `revoked`, `stopped`, `thread-closed`). A mandate is never a permission grant and never
+answers anything.
+
 ### `triggers.changed` — a feedback trigger moved
 
 ```ts
@@ -1669,6 +1737,8 @@ name.
 | `operator.continuation` | `continuations.get` | `runs.read` |
 | `operator.reconcileContinuation` | `continuations.reconcile` | `runs.control` |
 | `operator.revise` | `inputs.revise` | `inputs.answer` and `runs.control` |
+| `operator.liveSession` | `runs.liveSession` | `runs.read` |
+| `operator.controlSession` | `runs.liveSession`, then `runs.controlSession` | `runs.control` and `runs.read` |
 
 Where they differ from the methods they adapt:
 
