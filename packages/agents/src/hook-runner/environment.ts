@@ -80,6 +80,9 @@ export function hookEnvironment(o: {
   for (const [name, value] of Object.entries(o.hookEnv ?? {})) {
     if (name.toUpperCase().startsWith("ORRERY_"))
       throw new HookCommandRefused("a hook's env may not name an ORRERY_ variable; Orrery sets those");
+    // No operating system passes a NUL in the environment: refused before the holder starts (#1948).
+    if (name.includes("\0") || value.includes("\0"))
+      throw new HookCommandRefused("a hook's env may not hold a NUL character");
     set(name, value);
   }
   for (const [name, value] of Object.entries(orreryHookVariables(o.context))) set(name, value);

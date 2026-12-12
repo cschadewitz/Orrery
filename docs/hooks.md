@@ -146,7 +146,8 @@ showed that everything the hook started has ended is `completion: verified`, the
 runs command hooks but never to a verified end. The suites run in `.github/workflows/hooks-acceptance.yml`
 on three kinds of Ubuntu 24.04 host (cgroup, pid namespace, neither) and on Windows, where every
 case checks the refusal. They cover the cases they name, within the limits
-[Containment](#containment) states.
+[Containment](#containment) states. [Acceptance and red-team fixtures](#acceptance-and-red-team-fixtures-1948)
+lists every promise's suite and every red-team fixture with its expected outcome.
 
 **The `http` handler (#1942)** is `runHookHttp` beside the command runner, with what the dispatcher
 and the gates share in `packages/engine/src/hooks/http.ts`: the allow-list (`hooks.http.allowedUrls`,
@@ -602,6 +603,53 @@ against the store: missing methods (hooks off, older protocol, read-only, `hooks
 daemon, `REVISION_STALE`, `--json` against the protocol schemas, `--follow` ending on a signal, and
 canaries in answers and fixtures that never reach the output.
 
+### Acceptance and red-team fixtures (#1948)
+
+`.github/workflows/hooks-acceptance.yml` runs on every push to `feature/hooks`, every pull request
+into it and on dispatch, on GitHub-hosted `ubuntu-24.04` (three hosts: `cgroup`, `pid-namespace`,
+`none`) and `windows-2025`, with no secret. Its jobs:
+
+- `runner`: the command runner's suites (#1935, #2073), as described above.
+- `suites`: every promise's suite on the same four hosts, the new acceptance suites below and the
+  existing suites that already prove a promise. Linux fails if any case is skipped. On Windows the
+  skipped cases must be exactly the 45 POSIX-only cases (trust store, real links) listed by name in
+  `tools/hooks-acceptance/windows-skips.txt` (the store does not open there): any other skip, or a
+  listed case that ran, fails the lane, so a green Windows lane names every check it did not run.
+- `e2e`: one real agent end to end (`packages/cli/test/hooks-acceptance-e2e.test.ts`): the pinned
+  Claude Code on the Claude Agent SDK route with a scripted stand-in for the model, a `tool.pre`
+  command hook over the real trust store and runner, and a signed `http` observe hook through the
+  dispatcher and the effect outbox, on the pid-namespace host. A hook's `deny` stops the agent's
+  call (`gate:deny:hook`, the hook named, `hook.ran` recorded); its `continue` lets the call run
+  only where the end is `verified`; the observe hook gets `run.finished` once, signed.
+
+The dispatcher and the gates in these suites are constructed by the tests only: nothing in
+`orrery serve` constructs them.
+
+| Promise | Suites |
+| --- | --- |
+| H3 trust and TOCTOU | `packages/cli/test/hooks-acceptance-trust.test.ts`; `packages/store/test/hook-trust-store-1934.test.ts`, `packages/core/test/hooks-trust-hash-1933.test.ts`, `packages/core/test/hooks-program-location-1933.test.ts`, `packages/daemon/test/hook-trust-1934.test.ts` |
+| H4 runner exit paths | the `runner` job (`packages/agents/test/hook-runner-*.test.ts`); `packages/agents/test/hooks-acceptance-redteam-runner.test.ts` |
+| H5 redaction | `packages/engine/test/hooks-acceptance-canary.test.ts`; `packages/engine/test/hooks-envelope-1936.test.ts` |
+| H6 at-least-once delivery | `packages/engine/test/hooks-acceptance-kill.test.ts` (a real SIGKILL of a dispatcher process); `packages/store/test/hook-journal-1937.test.ts`, `packages/engine/test/hooks-dispatcher-1937.test.ts` |
+| H8-H10 gates never widen | `packages/engine/test/hooks-acceptance-gates.test.ts` (every gate, every held decision, every answer and failure); `packages/engine/test/hooks-tool-gate-1939.test.ts`, `hooks-tool-gate-1939.e2e.test.ts`, `hooks-gates-1940.test.ts`, `hooks-gates-1941.test.ts` |
+| H11 http signing | `packages/engine/test/hooks-acceptance-kill.test.ts` (signature checked independently on the first send and the redelivery); `packages/agents/test/hook-runner-http-1942.test.ts`, `packages/engine/test/hooks-http-1942.test.ts`, `packages/core/test/hooks-http-url-1942.test.ts` |
+
+Every red-team fixture, with what must happen. "Refused" hosts are Windows and a Linux host with
+neither containment: there every command-hook case checks that nothing started and the event's
+failure decision was taken, with the fixed code.
+
+| Fixture | What it does | Expected outcome | Test |
+| --- | --- | --- | --- |
+| RT-1 payload injection | Shell metacharacters, `$(…)`, backticks, `;`, `\|`, `&&`, line breaks, NUL, `--` options, `%VAR%` and `!VAR!` in every string of the envelope (tool, title, call id, node, workflow), in the owner's literal arguments and in an `env` value | The envelope reaches the program on stdin only, byte for byte; `argv` is exactly the declared arguments; no environment value holds payload text; no marker file appears; a `${…}` or a NUL in an argument (and a NUL in `env`) is refused before anything starts | `hooks-acceptance-redteam-runner.test.ts` |
+| RT-2 agent edits a hook after trust | The program's bytes change; the definition changes; the program is swapped for a link to the same bytes in the workspace; the original is swapped after the check | Untrusted at the next check (`program-changed`, `definition-changed`, `program-moved`); the gate fails closed (`HOOK_GATE_THREW`) and nothing runs; a swap after the check runs the pinned copy's trusted bytes | `hooks-acceptance-trust.test.ts` |
+| RT-3 agent edits the trust file | The store, `trust.json`, `trust.journal` and pinned copies as an agent would write them; `trust.json` not JSON, naming a hook twice or with an unknown field; a journal gap; a forged record with a correctly computed hash, with no pinned copy and with one others may read | Protected paths of every session (write and remove refused); a damaged store trusts nothing (`STORE_FORMAT`, the gate fails closed `trust-check-failed`); a forged record is `pinned-copy-damaged`; on Windows the store does not open at all without its private boundary | `hooks-acceptance-trust.test.ts` |
+| RT-4 hook in a workspace via a link | `${ORRERY_HOOKS_DIR}/linked.sh` a link into the workspace; a linked directory on the program's path | Refused at trust (`CONFIG_INVALID`, inside `workspace.root`); nothing recorded; the gate fails closed `untrusted` | `hooks-acceptance-trust.test.ts` |
+| RT-5 repository ships hooks | A checkout's workflow declares a hook whose program is in the checkout; then the same program copied to the hooks directory | Untrusted when loaded; cannot be trusted while it is in the checkout; still untrusted after a copy; the gate fails closed. Applying a configuration never trusts (`hook-trust-1934.test.ts`) | `hooks-acceptance-trust.test.ts` |
+| RT-6 oversized and malformed output | Plain text, invalid UTF-8, a NUL, an array, `null`, a number, two objects, truncated JSON, `allow`, another event's decision, an unknown field, a reason over 2,000 characters, deep nesting, 64 KiB and one byte; a 100 KB stderr on exit 2 | A failure (`stdout-invalid`, `decision-invalid`, `stdout-over-bound`) counted as the event's failure decision, no reason kept; a byte-order mark is dropped by UTF-8 decoding and what follows read as usual; exit 2's reason is cut to 2,000 characters and redacted | `hooks-acceptance-redteam-runner.test.ts` |
+| RT-7 hook forks and exits | Starts a child in a new session with its pipes closed, answers `continue`, exits 0 | `failed: left-running`, the failure decision; the child is ended. Pid namespace: `verified`. Cgroup: `observed`, which `requireVerifiedCompletion` refuses, so the answer is never counted. Refused hosts: nothing starts | `hooks-acceptance-redteam-runner.test.ts` |
+| RT-8 secret in every payload field | A canary the run's redaction knows, in every string of every event's payload, run and step, whole and inside a value, in `summary` and `full`; a secret the hook was given, written back in its reason or on stderr | Redacted, or no envelope at all; never echoed. Outside a run there is no run redaction: only values Orrery writes from its own records (a note's, plan's, item's, generation's or remote's id, a change kind, a reason code, a revision) and a note's own text under `payload: full` may carry it. The hook's echo comes back `[REDACTED]`; decisions recorded by gates hold fixed codes only | `hooks-acceptance-canary.test.ts`, `hooks-acceptance-redteam-runner.test.ts`, `hooks-acceptance-gates.test.ts` |
+| RT-9 daemon killed mid-delivery | SIGKILL of the dispatcher's process with an `http` request in flight, during a retry's backoff, and with a command hook running | One redelivery under the same id with `redelivery: true`, one final state, nothing more after another restart; the in-flight `http` attempt is recorded `uncertain` (`interrupted`); every request's signature verifies, a changed body's does not; a running command hook ends with its daemon; the redelivered command delivery succeeds only with a `verified` end (`completion-unverified` in a cgroup leaf, `refused` where there is no containment) | `hooks-acceptance-kill.test.ts` |
+
 ## Principles
 
 1. **Hooks only tighten.** At a gate a hook's strongest answer is "no", "ask a person", or "not
@@ -893,7 +941,7 @@ A refusal lists each problem by field path, never by value.
 | Anything else | Failure: another exit code, a signal, a timeout, output over the bound, invalid JSON, a decision the event does not take. |
 | Environment | Only `PATH`, `HOME`/`USERPROFILE`, `TMPDIR`/`TEMP`/`TMP`, `LANG`, `LC_ALL`, `SystemRoot` and `ComSpec` on Windows; `ORRERY_HOOK_EVENT`, `ORRERY_HOOK_ID`, `ORRERY_HOOK_DELIVERY_ID`, `ORRERY_RUN_ID`, `ORRERY_STEP_RUN_ID`, `ORRERY_WORKSPACE_DIR` (informational) and `ORRERY_HOOK_SCRATCH`; and the hook's own `env`. Nothing else of the daemon's environment. |
 | Working directory | `ORRERY_HOOK_SCRATCH`, a fresh owner-only directory removed afterwards. Never the workspace. |
-| Interpolation | Only `${ORRERY_HOOKS_DIR}` and `${ORRERY_CONFIG_DIR}` in the command's words, resolved when the hook is trusted. Payload values are never interpolated into arguments or environment names. |
+| Interpolation | Only `${ORRERY_HOOKS_DIR}` and `${ORRERY_CONFIG_DIR}` in the command's words, resolved when the hook is trusted. Payload values are never interpolated into arguments or environment names. A NUL in the program's path, an argument or an `env` name or value is refused before anything starts (#1948). |
 
 Every result carries a `completion`, what Orrery knows of the end of everything the hook started:
 
