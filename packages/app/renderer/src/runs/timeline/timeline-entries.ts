@@ -23,7 +23,12 @@
  *   unresolved one falls back to the step run id, which is at least addressable.
  */
 import type { RunStatus } from "@orrery/design";
-import type { AgentUpdateParams, RunsEventsResult } from "@orrery/protocol";
+import {
+  HOOK_REFUSAL_REASONS,
+  HookAskNoteSchema,
+  type AgentUpdateParams,
+  type RunsEventsResult,
+} from "@orrery/protocol";
 import { counted } from "../../ui/count.js";
 
 type OrreryEvent = RunsEventsResult["events"][number];
@@ -280,6 +285,84 @@ const updatesSummary = (subject: string, count: number): string =>
 /** `CODE: message`, the way a person reads an error they have to act on. */
 const said = (error: { code: string; message: string }): string => `${error.code}: ${error.message}`;
 
+/* ---------- hooks (#1946, incubating flag `hooks`) ----------
+ *
+ * Ids and fixed codes only, as the run log holds them (#1938): a hook's reference and id, the
+ * event, the outcome, the decision, a reason code, attempts. Never stdout, stderr, a reason or
+ * note a hook wrote, or an error's message: a hook-caused failure is named by its code and the
+ * gate that decided it, and its message and `details.reason` (a reason a gate kept) are not read.
+ */
+
+/** Code-shaped: no spaces, nothing a sentence could hide in. */
+const CODE = /^[A-Za-z0-9][A-Za-z0-9_./-]{0,127}$/;
+const code = (value: unknown): string | undefined =>
+  typeof value === "string" && CODE.test(value) ? value : undefined;
+
+/** The errors a hook gate raises (protocol 2.132). */
+export const HOOK_ERROR_CODES: ReadonlySet<string> = new Set(["HOOK_BLOCKED", "HOOK_REFUSED", "HOOK_UNTRUSTED"]);
+
+type HookRan = Extract<OrreryEvent, { type: "hook.ran" }>["payload"];
+
+/** `build, hook lint (workflow/ci/lint) blocked on tool.pre, decided deny, exit-2, attempt 2`. */
+export function hookRanSummary(subject: string, hook: HookRan): string {
+  const parts = [`${subject}, hook ${hook.hookId} (${hook.hookRef}) ${hook.outcome} on ${hook.event}`];
+  if (hook.decision !== undefined) parts.push(`decided ${hook.decision}`);
+  const reason = code(hook.reasonCode);
+  if (reason !== undefined) parts.push(reason);
+  if (hook.attempts > 1) parts.push(`attempt ${hook.attempts}`);
+  if (hook.redelivery) parts.push("redelivered");
+  return parts.join(", ");
+}
+
+/** `, made stricter by hook guard (daemon/guard): deny`, for each hook that did. */
+function stricterByHooks(hooks: readonly { hookRef: string; hookId: string; decision: string }[] | undefined): string {
+  if (!hooks?.length) return "";
+  return `, made stricter by ${hooks.map((h) => `hook ${h.hookId} (${h.hookRef}): ${h.decision}`).join("; ")}`;
+}
+
+/** `, asked because hook guard (daemon/guard) said ask`, when a hook turned an allow into this ask. */
+function askedByHooks(context: Record<string, unknown> | undefined): string {
+  const note = HookAskNoteSchema.safeParse(context?.["hook"]);
+  if (!note.success) return "";
+  return `, asked because ${note.data.hooks.map((h) => `hook ${h.hookId} (${h.hookRef})`).join(" and ")} said ask`;
+}
+
+/** `, with hook context from guard (120 bytes)`: ids and sizes, never the text added. */
+function hookContextOf(blocks: readonly { gate: string; bytes: number }[] | undefined): string {
+  if (!blocks?.length) return "";
+  return `, with hook context from ${blocks.map((b) => `${code(b.gate) ?? "a gate"} (${counted(b.bytes, "byte")})`).join(", ")}`;
+}
+
+/**
+ * An error, as `said` writes it, except a hook's: its code, the gate that decided and the failure's
+ * code, never the message (which can name a reason a gate kept) or `details.reason`.
+ */
+export function saidOrHook(error: {
+  code: string;
+  message: string;
+  details?: Record<string, unknown> | undefined;
+}): string {
+  if (!HOOK_ERROR_CODES.has(error.code)) return said(error);
+  const details = error.details ?? {};
+  const gate = code(details["gate"]) ?? code(details["hookRef"]);
+  const failure = code(details["failure"]);
+  // `details.reason` is a fixed refusal code from the hook methods, but a reason a gate kept on a
+  // `run.admit` refusal: only one of the fixed codes is ever shown.
+  const reason = details["reason"];
+  const refusal =
+    error.code === "HOOK_REFUSED" && (HOOK_REFUSAL_REASONS as readonly unknown[]).includes(reason)
+      ? (reason as string)
+      : undefined;
+  return [
+    error.code,
+    gate === undefined ? undefined : `by ${gate}`,
+    failure === undefined ? undefined : `gate failed ${failure}`,
+    refusal,
+  ]
+    .filter((part) => part !== undefined)
+    .join(" ");
+}
+
 /**
  * One line per event type, subject first. Sentence case, no exclamation, no emoji
  * (rule 13); nothing derived that the payload does not carry (rule 12).
@@ -297,7 +380,7 @@ export function summarise(event: OrreryEvent, subject: string): string {
     case "run.completed":
       return `Run completed, ${event.payload.outcome}`;
     case "run.failed":
-      return `Run failed, ${said(event.payload.error)}`;
+      return `Run failed, ${saidOrHook(event.payload.error)}`;
     case "run.cancelled":
       return event.payload.reason === undefined ? "Run cancelled" : `Run cancelled, ${event.payload.reason}`;
     case "vars.set":
@@ -316,7 +399,7 @@ export function summarise(event: OrreryEvent, subject: string): string {
     case "step.completed":
       return `${subject} completed`;
     case "step.failed":
-      return `${subject} failed, ${said(event.payload.error)}${event.payload.willRetry ? ", retrying" : ""}`;
+      return `${subject} failed, ${saidOrHook(event.payload.error)}${event.payload.willRetry ? ", retrying" : ""}`;
     case "step.cancelled":
       return `${subject} cancelled`;
     case "step.skipped":
@@ -345,7 +428,7 @@ export function summarise(event: OrreryEvent, subject: string): string {
     case "agent.session.opened":
       return `${subject} opened a session with ${event.payload.agentId}`;
     case "agent.turn.started":
-      return `${subject} prompted the agent, ${event.payload.promptPreview}`;
+      return `${subject} prompted the agent, ${event.payload.promptPreview}${hookContextOf(event.payload.hookContext)}`;
     case "agent.update":
       return updatesSummary(subject, 1);
     case "agent.session.controlled":
@@ -354,14 +437,11 @@ export function summarise(event: OrreryEvent, subject: string): string {
         ? `${subject} session: ${event.payload.record}`
         : `${subject} session: ${event.payload.record}, by ${event.payload.actor.principalId}`;
     case "agent.permission":
-      return `${subject} asked to ${event.payload.title}, ${event.payload.decision}`;
+      return `${subject} asked to ${event.payload.title}, ${event.payload.decision}${stricterByHooks(event.payload.rule?.hooks)}`;
     case "agent.memory.marked":
       return `${subject} left a mark: ${event.payload.label}`;
     case "hook.ran":
-      // Fixed codes and ids only (#1938): what the hook wrote never reaches the run log.
-      return `${subject} hook ${event.payload.hookRef} ${event.payload.outcome} on ${event.payload.event}${
-        event.payload.reasonCode === undefined ? "" : `, ${event.payload.reasonCode}`
-      }`;
+      return hookRanSummary(subject, event.payload);
     case "agent.fs.authorized":
       return `${subject} was authorized to ${event.payload.access} ${event.payload.display}, ${event.payload.decision}`;
     case "agent.fs.completed":
@@ -398,7 +478,7 @@ export function summarise(event: OrreryEvent, subject: string): string {
       return `${subject} skipped ${event.payload.branch}, ${event.payload.reason}`;
 
     case "human.requested":
-      return `${subject} asked, ${event.payload.question}`;
+      return `${subject} asked, ${event.payload.question}${askedByHooks(event.payload.context)}`;
     case "revision.recorded":
       return `Correction ${event.payload.state ?? "boundary recorded"}`;
     case "continuation.recorded":

@@ -180,6 +180,13 @@
   color: var(--ink-primary);
 }
 
+/* The hooks that turned an allow into this ask (#1946), under the judge's note's rule. */
+.orrery-attn__hooks {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
 /* An agent's question (#1133): the form that stands in for the option buttons. */
 .orrery-attn__form {
   display: flex;

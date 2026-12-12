@@ -176,6 +176,11 @@ export type ProtectedStorageStage = "before-send" | "after-send" | "unconfirmed"
  */
 type Params<T> = Partial<T>;
 
+/** A hooks act with the connection it was shown under (#1946): the `binding` its `hooks.list` read answered with. */
+export type HooksBound<P> = P & { binding: string };
+/** `hooks.list` as the bridge answers it: with the binding the read was made under. */
+export type HooksListBoundResult = import("@orrery/protocol").HooksListResult & { binding: string };
+
 /**
  * What the main process knows about the daemon connection, as one object. The state
  * machine behind it is `src/main/connection-state.ts`; this is only its wire shape, and it
@@ -492,6 +497,29 @@ export interface OrreryBridge {
     declinePin: (
       params: import("@orrery/protocol").MemoryDeclinePinParams,
     ) => Promise<BridgeResult<import("@orrery/protocol").MemoryDeclinePinResult>>;
+  };
+  /**
+   * Hooks (#1946, incubating flag `hooks`, protocol 2.130-2.134): present in an app that knows
+   * the methods, and each offered only while `hello.methods` lists it. A daemon with the flag
+   * off lists none, and the app then shows nothing of hooks.
+   */
+  hooks?: {
+    /**
+     * With `binding`: the opaque connection (target, grant and daemon identity) the list was read
+     * under. Keep it with what is shown; each act below sends it back, and the main process refuses
+     * the act (`CONNECTION_STALE`) unless it is still the current connection's.
+     */
+    list: (params?: import("@orrery/protocol").HooksListParams) => Promise<BridgeResult<HooksListBoundResult>>;
+    /** Without `reviewed`, trusts nothing and answers the review; with it, trusts exactly that. */
+    trust: (
+      params: HooksBound<import("@orrery/protocol").HooksTrustParams>,
+    ) => Promise<BridgeResult<import("@orrery/protocol").HooksTrustResult>>;
+    revoke: (
+      params: HooksBound<import("@orrery/protocol").HooksRevokeParams>,
+    ) => Promise<BridgeResult<import("@orrery/protocol").HooksRevokeResult>>;
+    retryDelivery: (
+      params: HooksBound<import("@orrery/protocol").HooksDeliveriesRetryParams>,
+    ) => Promise<BridgeResult<import("@orrery/protocol").HooksDeliveriesRetryResult>>;
   };
   inputs: {
     revise?: (

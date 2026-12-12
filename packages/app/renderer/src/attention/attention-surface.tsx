@@ -66,6 +66,7 @@ import type { AttentionFeed } from "./use-attention.js";
 import { useControls, type Controls } from "./use-controls.js";
 import { NoDaemonView } from "../first-run/no-daemon-view.js";
 import { MemorySection } from "./memory-section.js";
+import { HooksAttention } from "../hooks/hooks-attention.js";
 import { useMemoryReview } from "./use-memory-review.js";
 import "./attention.css";
 
@@ -284,6 +285,8 @@ export function AttentionSurface({ connection, onOpenRun, onOpenConfig, feed }: 
       )}
 
       <MemorySection review={memory} />
+
+      <HooksAttention onOpenConfig={onOpenConfig} />
 
       {failures.length > 0 && (
         <section className="orrery-attn__section orrery-attn__failures" aria-label="Failed runs">
