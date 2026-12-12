@@ -86,6 +86,7 @@ import {
 import {
   COORDINATOR_ACTIONS_DECIDE_METHOD,
   COORDINATOR_ACTIONS_LIST_METHOD,
+  COORDINATOR_DAEMONS_LIST_METHOD,
   COORDINATOR_CANCEL_TURN_METHOD,
   COORDINATOR_SEND_METHOD,
   COORDINATOR_THREADS_CLOSE_METHOD,
@@ -94,6 +95,7 @@ import {
   COORDINATOR_THREADS_OPEN_METHOD,
   CoordinatorActionsDecideResultSchema,
   CoordinatorActionsListResultSchema,
+  CoordinatorDaemonsListResultSchema,
   CoordinatorCancelTurnResultSchema,
   CoordinatorSendResultSchema,
   CoordinatorThreadResultSchema,
@@ -568,6 +570,13 @@ export class DaemonClient {
   }
   coordinatorActionsDecide(params: CoordinatorActionsDecideParams) {
     return this.call(COORDINATOR_ACTIONS_DECIDE_METHOD, params, CoordinatorActionsDecideResultSchema);
+  }
+  /**
+   * The daemons the caller's coordinator can reach (#1898, protocol 2.89; shown by #1901): only while
+   * `hello.methods` lists it. A read: each row is the daemon's own check of the link, for this caller.
+   */
+  coordinatorDaemonsList() {
+    return this.call(COORDINATOR_DAEMONS_LIST_METHOD, {}, CoordinatorDaemonsListResultSchema);
   }
   /** Project memory's digest and answers (#1403): only while `hello.methods` lists them. */
   memoryDigest(params: MemoryDigestParams = {}) {
