@@ -404,6 +404,13 @@ export interface AgentSession {
    * session and empty text.
    */
   steer?(text: string, options?: SteerOptions): Promise<SteerResult>;
+  /**
+   * The id of the turn running now, or undefined between turns (#1855): the same id the session
+   * gives the tool calls it relays for that turn, cleared the moment the turn ends. What Orrery's
+   * own routes into the session (the stdio peer shim) take as the live turn. Absent on a session
+   * that does not say: such routes then find no turn.
+   */
+  activeTurnId?(): string | undefined;
   onUpdate(listener: (e: SessionUpdateEvent) => void): () => void;
   /**
    * The config options the agent advertises (model, mode, …), as last reported: from

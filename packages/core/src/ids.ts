@@ -54,7 +54,8 @@ export type IdPrefix =
   | "ppt" // Peer participant
   | "msg" // Peer message
   | "pcl" // Peer delivery claim
-  | "ptk"; // Peer participant capability token
+  | "ptk" // Peer participant capability token
+  | "stk"; // Session capability token, of any subject kind (#1855)
 
 export function newId(prefix: IdPrefix, now?: number): string {
   return `${prefix}_${ulid(now)}`;

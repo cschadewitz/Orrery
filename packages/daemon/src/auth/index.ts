@@ -11,6 +11,8 @@ export * from "./operations.js";
 export * from "./audit.js";
 export * from "./guard.js";
 export * from "./secret-use.js";
+export * from "./peer-authority.js";
+export * from "./session-tokens.js";
 export * from "./judge-disclosure.js";
 export * from "./transport.js";
 export * from "./bootstrap.js";

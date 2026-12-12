@@ -156,7 +156,7 @@ entries naming the catalog MCP servers and skills its principal's runs may be gi
 | `secrets.read`       | Secret reference metadata (`secrets.list`, `secrets.check`), never a value. Workspace-wide. |
 | `memory.read`        | Project memory reads: `memory.list`, `memory.get`, `memory.digest`, `memory.changed` (#1395, #1397, #1403; incubating flag `project-memory`). Workspace-wide; given with the owner preset only while the flag is on, and stored in the record's separate `memoryPermissions` so a release from before it reads the file and grants no memory access. |
 | `memory.write`       | Project memory writes: `memory.add`, `memory.supersede`, `memory.pin`, `memory.unpin`, `memory.forget`, `memory.accept`, `memory.reject`, `memory.undo`, `memory.declinePin` (#1395, #1397, #1403, #1404; incubating). Workspace-wide; given with the owner preset only while the flag is on, and stored in the record's separate `memoryPermissions` so a release from before it reads the file and grants no memory access. |
-| `peers.use`          | The principal's runs may collaborate as peers: their agent steps may join the collaboration groups a workflow names and exchange messages (#373; incubating flag `peer-collaboration`). Stored with the credential; no operation checks it yet: the peer service adds the check of the run owner's current credential at each registration, admission, claim, acknowledgment, cancel and dereference (#373, #375). Not workspace-wide: a restricted principal's own runs may hold it. Issued only while the flag is on: by the owner preset, by `orrery auth issue --peers` or `--permission peers.use`, or by any other `CredentialStore.issue`; each of them is refused with the flag off. A stored grant counts only while the flag is on; rotation copies it verbatim without making it live. Kept in the record's separate `peerPermissions`, so a release from before it reads the file and grants none. `peers.participate` (a principal itself as a participant) is reserved and not grantable. |
+| `peers.use`          | The principal's runs may collaborate as peers: their agent steps may join the collaboration groups a workflow names and exchange messages (#373; incubating flag `peer-collaboration`). Asked of the run owner's current credential at every registration and participant operation, so revoking it stops delivery: the next operation is refused and the participant is closed as `revoked`, its queued deliveries undeliverable. A refusal is audited as `peer.use`; admitted, refused and cancelled messages and revoked participants as `peer.mailbox`, with ids and codes only, never a body. Not workspace-wide: a restricted principal's own runs may hold it. Issued only while the flag is on: by the owner preset, by `orrery auth issue --peers` or `--permission peers.use`, or by any other `CredentialStore.issue`; each of them is refused with the flag off. A stored grant counts only while the flag is on; rotation copies it verbatim without making it live. Kept in the record's separate `peerPermissions`, so a release from before it reads the file and grants none. `peers.participate` (a principal itself as a participant) is reserved and not grantable. |
 
 `config.read` authorizes legacy unredacted editor bytes. Every `config.set` form,
 including empty patch/structured edits and `validateOnly`, returns those bytes and
@@ -492,6 +492,46 @@ carry `WWW-Authenticate: Bearer realm="orrery"`. No auth error ever has `details
 credentials get one identical response; the reason appears only in the audit log.
 
 `GET /health` is unauthenticated and always answers exactly `{ "ok": true }`.
+
+### Session toolsets `/session-rpc`
+
+`POST /session-rpc` (#1855; incubating, for the `peers` toolset `peer-collaboration`) is the
+one path a **session capability token** is taken on. Orrery issues such a token to the stdio
+MCP server it starts beside an agent session that cannot take its tools over ACP
+(`orrery mcp --toolset peers`). A session token is not a principal credential, and the agent
+still holds none:
+
+- It is bound to one subject (for peers, one participant at one generation) and one toolset.
+  It may call that toolset's methods (`session.tools.list` and, for peers, `peers.tool.call`)
+  and nothing else. It is refused on `/rpc` and `/socket`, for any other method, and once it
+  is expired or revoked. Every refusal is the same `401 AUTH_INVALID`, and the reason goes
+  only to the audit log (`session.tool`).
+- It is taken only from a loopback peer on the TCP listener, never through a proxy or the
+  tailnet ingress, with no `Origin`, and only in `Authorization: Bearer`. An agent on an SSH
+  host reaches it through that host's tunnel.
+- It lives ten minutes unless renewed. Its subject's next generation revokes it, and so does
+  the subject's end (the participant closing). A token handed to a shim before its session
+  opens is provisional: until the open binds it to the generation that open reserved, it can
+  list its toolset's tools and nothing else, it is not renewed, and it is revoked if the open
+  fails or no listing comes. The session takes a listing made with the token as readiness: it
+  shows that a process holding the bearer reached this endpoint, not which process that was, so
+  it is not evidence of the shim's identity or isolation. The daemon keeps only its digest, in
+  memory: a restart ends every token.
+- It is handed over in `ORRERY_SESSION_TOKEN` or an inherited descriptor
+  (`ORRERY_SESSION_TOKEN_FD`), never written to the workspace. The stdio server reads it once
+  and removes it from its environment.
+- It grants nothing by itself. Each peer tool call still checks the run owner's live
+  `peers.use`, the participant's grant and its generation, exactly as on every other route.
+- It is checked for the whole of a call, not only at its start. A call runs under a fence that
+  aborts when the token is revoked (so a pending `inbox_wait` stops), and its answer, result or
+  error, is released only if the token is still live for the same subject and generation when
+  the call returns. Otherwise the caller gets the same `401 AUTH_INVALID` and nothing of the
+  outcome (audit reason `revoked-in-flight`). A peer call's answer also goes only to the turn
+  that was live when it arrived: if the step's turn changed meanwhile, the answer is refused.
+- It holds at the durable write too. Every mailbox event a peer call writes is checked under the
+  journal's lock, beside the run's lease, against the call's token (still live for the same
+  claims: not revoked by id, subject or generation, and not expired) and its captured turn
+  (still the live one). A write already under way when either ends appends nothing.
 
 ### WebSocket `/socket`
 
