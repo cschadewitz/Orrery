@@ -11,16 +11,20 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { act, cleanup, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import {
   COORDINATOR_SEND_METHOD,
+  COORDINATOR_THREAD_NOT_FOUND,
   COORDINATOR_THREADS_GET_METHOD,
   COORDINATOR_THREADS_LIST_METHOD,
   COORDINATOR_THREADS_OPEN_METHOD,
   COORDINATOR_WATCHES_CANCEL_METHOD,
   type CoordinatorThreadSummaryView,
+  type CoordinatorThreadsListResult,
   type CoordinatorThreadView,
   type CoordinatorWatchView,
 } from "@orrery/protocol";
-import type { ConnectionSnapshot } from "../../src/bridge.js";
+import type { BridgeResult, ConnectionSnapshot } from "../../src/bridge.js";
 import { coordinatorUrl } from "../src/route-table.js";
+import { NOTICE_WINDOW_MS } from "../src/coordinator/notices-model.js";
+import { NOTICE_SCAN_PAGE, NOTICE_SCAN_PAGES } from "../src/coordinator/use-coordinator-notices.js";
 import { HELLO } from "./fixtures.js";
 import { authoritativeDaemonTarget, type FakeBridge } from "./fake-bridge.js";
 import { harness, installBridge, renderChrome, stubMatchMedia, type Harness } from "./harness.js";
@@ -427,5 +431,146 @@ describe("the coordinator's notifications (2.91)", () => {
       }),
     );
     await waitFor(() => expect(notices()).toHaveLength(0));
+  });
+});
+
+describe("the coordinator's notifications, refused reads and later pages (2.91)", () => {
+  let pushed = 20;
+  const push = () =>
+    act(() =>
+      fake.notify({
+        kind: "notification",
+        method: "coordinator.changed",
+        params: { subscriptionId: "s", threadId: THREAD, seq: ++pushed, status: "open", at: NOW },
+      }),
+    );
+  const lists = () => fake.calls.filter((c) => c.method === "coordinator.threads.list");
+  const gets = () => fake.calls.filter((c) => c.method === "coordinator.threads.get");
+  const section = () => screen.queryByRole("region", { name: "Coordinator notifications" });
+  const SHORT = "Not every coordinator thread could be checked for new notifications.";
+  /** A thread with no notification, the `i`th of a page, updated at `at`. */
+  const quiet = (i: number, at = NOW): CoordinatorThreadSummaryView =>
+    summary({
+      id: `thr_01M4MA2C7QZ8Y5D3N0K6${String(i).padStart(4, "0")}`,
+      updatedAt: at,
+      lastNotification: undefined,
+      watching: 0,
+    });
+  const page = (from: number): CoordinatorThreadSummaryView[] =>
+    Array.from({ length: NOTICE_SCAN_PAGE }, (_, i) => quiet(from + i));
+  const CURSOR = `${NOW}~thr_01M4MA2C7QZ8Y5D3N0K6WXR4ZZ`;
+  /** Two pages: a full one of quiet threads, then the thread with news. */
+  type ListAnswer = BridgeResult<CoordinatorThreadsListResult>;
+  const twoPages = (second: () => ListAnswer) => ({
+    "coordinator.threads.list": (params: { cursor?: string | undefined }): ListAnswer =>
+      params.cursor === undefined
+        ? { ok: true, result: { threads: page(0), total: NOTICE_SCAN_PAGE + 1, nextCursor: CURSOR, asOf: NOW } }
+        : second(),
+  });
+  const secondPage = (): ListAnswer => ({
+    ok: true,
+    result: { threads: [summary()], total: NOTICE_SCAN_PAGE + 1, asOf: NOW },
+  });
+
+  it.each([
+    ["refuses access", { code: "AUTH_FORBIDDEN", message: "no" }],
+    [
+      "says the thread is no longer there",
+      { code: "COORDINATOR_INVALID", message: "gone", details: { reason: COORDINATOR_THREAD_NOT_FOUND } },
+    ],
+  ])("let go of a thread's notice when its read %s, while the list still has it", async (_, error) => {
+    mount();
+    await waitFor(() => expect(notices()).toHaveLength(1));
+    expect(section()).not.toBeNull();
+    const before = gets().length;
+    fake.script({ "coordinator.threads.get": () => ({ ok: false, error }) });
+    push();
+    await waitFor(() => expect(gets().length).toBeGreaterThan(before));
+    // The list still names the thread and its news: only the refused read decides.
+    await waitFor(() => expect(notices()).toHaveLength(0));
+    expect(section()).toBeNull();
+    expect(screen.queryByText(SHORT)).toBeNull();
+  });
+
+  it("keep a thread's notice through a passing read failure, and say the read fell short until one succeeds", async () => {
+    mount();
+    await waitFor(() => expect(notices()).toHaveLength(1));
+    expect(screen.queryByText(SHORT)).toBeNull();
+    fake.script({ "coordinator.threads.get": () => ({ ok: false, error: { code: "INTERNAL", message: "busy" } }) });
+    push();
+    expect(await screen.findByText(SHORT)).toBeTruthy();
+    expect(notices()).toHaveLength(1);
+    fake.script({
+      "coordinator.threads.get": () => ({
+        ok: true,
+        result: { thread: VIEW, nextCursor: "9", complete: true, asOf: NOW },
+      }),
+    });
+    fireEvent.click(within(section()!).getByRole("button", { name: "Check again" }));
+    await waitFor(() => expect(screen.queryByText(SHORT)).toBeNull());
+    expect(notices()).toHaveLength(1);
+  });
+
+  it("find a notice on a page after the first", async () => {
+    mount();
+    fake.script(twoPages(secondPage));
+    await waitFor(() => expect(notices().map((n) => n.id)).toEqual([`coordinator-notice:${THREAD}:9`]));
+    expect(lists().at(-1)?.params).toEqual({ limit: NOTICE_SCAN_PAGE, cursor: CURSOR });
+    expect(lists().at(-2)?.params).toEqual({ limit: NOTICE_SCAN_PAGE });
+    expect(gets().at(-1)?.params).toMatchObject({ threadId: THREAD });
+    expect(screen.queryByText(SHORT)).toBeNull();
+  });
+
+  it("keep a notice from a later page that fails in passing, saying so, and let go when that page refuses access", async () => {
+    mount();
+    fake.script(twoPages(secondPage));
+    await waitFor(() => expect(lists().some((c) => (c.params as { cursor?: string }).cursor === CURSOR)).toBe(true));
+    await waitFor(() => expect(notices()).toHaveLength(1));
+    fake.script(twoPages(() => ({ ok: false, error: { code: "INTERNAL", message: "busy" } })));
+    push();
+    expect(await screen.findByText(SHORT)).toBeTruthy();
+    expect(notices()).toHaveLength(1);
+    fake.script(twoPages(() => ({ ok: false, error: { code: "AUTH_FORBIDDEN", message: "no" } })));
+    push();
+    await waitFor(() => expect(notices()).toHaveLength(0));
+    expect(section()).toBeNull();
+  });
+
+  it("read at most NOTICE_SCAN_PAGES pages, and say the rest was not read rather than quiet", async () => {
+    mount();
+    await waitFor(() => expect(notices()).toHaveLength(1));
+    let served = 0;
+    fake.script({
+      "coordinator.threads.list": () => {
+        const threads = page(++served * NOTICE_SCAN_PAGE);
+        return { ok: true, result: { threads, total: 10_000, nextCursor: CURSOR, asOf: NOW } };
+      },
+    });
+    const before = lists().length;
+    push();
+    expect(await screen.findByText(SHORT)).toBeTruthy();
+    expect(lists().length - before).toBe(NOTICE_SCAN_PAGES);
+    // The thread found before is past the pages read this time: what was found for it stays.
+    expect(notices()).toHaveLength(1);
+  });
+
+  it("stop at a page whose last thread is older than the window, as complete", async () => {
+    window.localStorage.setItem(SEEN_KEY, JSON.stringify({ [THREAD]: 9 }));
+    mount();
+    await waitFor(() => expect(lists().length).toBeGreaterThan(0));
+    const old = new Date(Date.now() - NOTICE_WINDOW_MS - 60_000).toISOString();
+    fake.script({
+      "coordinator.threads.list": () => ({
+        ok: true,
+        result: { threads: [quiet(1), quiet(2, old)], total: 400, nextCursor: CURSOR, asOf: NOW },
+      }),
+    });
+    const before = lists().length;
+    push();
+    await waitFor(() => expect(lists().length).toBe(before + 1));
+    await new Promise((r) => setTimeout(r, 20));
+    expect(lists().length).toBe(before + 1);
+    expect(screen.queryByText(SHORT)).toBeNull();
+    expect(section()).toBeNull();
   });
 });

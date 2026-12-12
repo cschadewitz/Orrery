@@ -100,7 +100,8 @@ export interface CoordinatorNoticesSectionProps {
  * `notify_user` that the person has not seen. Each is the agent's words, inert and labelled as the
  * coordinator's, with its thread one click away and a Dismiss. It asks nothing, so it never counts
  * toward the waiting badge and never announces. A dismissed card's focus goes to its neighbour, or
- * to the section when none is left.
+ * to the section when none is left. When the last read did not reach every thread that could hold
+ * news, the section says so, with Check again, even when it has no card to show.
  */
 export function CoordinatorNoticesSection({
   notices,
@@ -109,12 +110,21 @@ export function CoordinatorNoticesSection({
   const region = useRef<HTMLElement>(null);
   const keys = notices.unseen.map(noticeAlertId);
   const focus = useCardFocus(keys, region);
-  if (notices.unseen.length === 0) return null;
+  if (notices.unseen.length === 0 && !notices.incomplete) return null;
   return (
     <section ref={region} tabIndex={-1} className="orrery-attn__section" aria-label="Coordinator notifications">
       <Text style="eyebrow" as="h2">
         From the coordinator
       </Text>
+      {notices.incomplete && (
+        // A read that fell short says so: an unread page is not a page with no news.
+        <div role="status">
+          <Text style="caption">Not every coordinator thread could be checked for new notifications.</Text>
+          <Button size="sm" onClick={notices.reload}>
+            Check again
+          </Button>
+        </div>
+      )}
       <div className="orrery-attn__cards">
         {notices.unseen.map((notice) => {
           const key = noticeAlertId(notice);

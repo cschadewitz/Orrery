@@ -101,7 +101,8 @@ const NO_THREAD: ThreadState = { phase: "none" };
 const LOADING_THREAD: ThreadState = { phase: "loading" };
 
 const say = (error: ProtocolError): string => `${error.code}: ${error.message}`;
-const notFound = (error: ProtocolError): boolean =>
+/** The daemon says the thread is not there for this caller: gone, purged, or never theirs. */
+export const notFound = (error: ProtocolError): boolean =>
   error.code === "COORDINATOR_INVALID" && error.details?.["reason"] === COORDINATOR_THREAD_NOT_FOUND;
 /** A refusal that says this caller may no longer read here at all: not a passing failure. */
 export const accessLost = (error: ProtocolError): boolean =>

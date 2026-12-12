@@ -20,7 +20,9 @@ import {
   newNotices,
   noticeAlertId,
   noticeAlertItems,
+  pastWindow,
   readSeen,
+  stillNew,
   threadsWithNews,
   writeSeen,
 } from "../src/coordinator/notices-model.js";
@@ -202,6 +204,21 @@ describe("which notifications are new", () => {
     expect(threadsWithNews([fresh], { [THREAD]: 4 }, NOW)).toEqual([fresh]);
     expect(threadsWithNews([fresh], {}, Date.parse(AT) + NOTICE_WINDOW_MS)).toEqual([]);
     expect(threadsWithNews([summary({ lastNotification: { seq: 9, at: "not a time" } })], {}, NOW)).toEqual([]);
+  });
+
+  it("stops a scan only at a thread last updated before the window, never at one that does not parse", () => {
+    expect(pastWindow(summary({}), NOW)).toBe(false);
+    expect(pastWindow(summary({}), Date.parse(AT) + NOTICE_WINDOW_MS - 1)).toBe(false);
+    expect(pastWindow(summary({}), Date.parse(AT) + NOTICE_WINDOW_MS)).toBe(true);
+    expect(pastWindow(summary({ updatedAt: "not a time" }), Date.parse(AT) + 10 * NOTICE_WINDOW_MS)).toBe(false);
+  });
+
+  it("keeps a notice found earlier only while it is unseen and recent", () => {
+    const [notice] = newNotices(thread({ notifications: [{ seq: 9, at: AT, turnId: "t", title: "x" }] }), {}, NOW);
+    expect(stillNew(notice!, {}, NOW)).toBe(true);
+    expect(stillNew(notice!, { [THREAD]: 9 }, NOW)).toBe(false);
+    expect(stillNew(notice!, { [THREAD]: 8 }, NOW)).toBe(true);
+    expect(stillNew(notice!, {}, Date.parse(AT) + NOTICE_WINDOW_MS)).toBe(false);
   });
 
   it("finds a thread's new ones, oldest first, and says them in the app's words", () => {

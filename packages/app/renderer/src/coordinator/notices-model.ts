@@ -53,6 +53,22 @@ export function threadsWithNews(
   );
 }
 
+/**
+ * Whether every thread listed after `thread` is too old to hold a new notification: the list is
+ * newest `updatedAt` first, and every journalled event, a notification included, moves a thread's
+ * `updatedAt` to its own time, so a thread last updated before the window has no recent
+ * notification, and neither has any thread after it. An `updatedAt` that does not parse says
+ * nothing: the scan reads on.
+ */
+export function pastWindow(thread: Pick<CoordinatorThreadSummaryView, "updatedAt">, now: number): boolean {
+  const when = Date.parse(thread.updatedAt);
+  return Number.isFinite(when) && now - when >= NOTICE_WINDOW_MS;
+}
+
+/** Whether a notice found earlier is still new: unseen, and inside the window. */
+export const stillNew = (notice: CoordinatorNotice, seen: SeenThrough, now: number): boolean =>
+  notice.notification.seq > (seen[notice.threadId] ?? -1) && recent(notice.notification.at, now);
+
 /** A thread's new notifications, oldest first. */
 export function newNotices(
   thread: Pick<CoordinatorThreadView, "id" | "title" | "notifications">,
