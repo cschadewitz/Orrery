@@ -39,10 +39,14 @@ interface Fixture {
 }
 
 /**
- * A step's session. `steer`: the route's native steer, answering `answer` (or throwing it);
- * omitted for an ACP session. `controls`: its own live controls (Codex-like), omitted for ACP.
+ * A step's session. `steer`: the route's native steer, answering `answer` (or throwing it; a list
+ * answers in turn); omitted for an ACP session. `controls`: its own live controls (Codex-like), omitted for ACP.
  */
-function sessionOf(opts: { steer?: SteerResult | Error; controls?: LiveSessionControl["kind"][]; turn?: string }) {
+function sessionOf(opts: {
+  steer?: SteerResult | Error | SteerResult[];
+  controls?: LiveSessionControl["kind"][];
+  turn?: string;
+}) {
   const steers: Fixture["steers"] = [];
   const applied: LiveSessionControl[] = [];
   const prompt = vi.fn();
@@ -56,6 +60,7 @@ function sessionOf(opts: { steer?: SteerResult | Error; controls?: LiveSessionCo
           steer: async (text: string, options?: SteerOptions): Promise<SteerResult> => {
             steers.push({ text, options });
             if (opts.steer instanceof Error) throw opts.steer;
+            if (Array.isArray(opts.steer)) return opts.steer.shift() ?? { outcome: "steered" };
             return opts.steer!;
           },
         }
@@ -203,6 +208,32 @@ describe("LiveSessions steers through the step's live delivery (#1888)", () => {
     expect(fx.steers).toHaveLength(1);
     expect(h.events).toHaveLength(1);
     expect(h.audit.map((a) => a.outcome)).toEqual(["steered", "refused"]);
+  });
+
+  it("bounds an ACP step's next-prompt guidance by the step's bounds: the one over is refused, unheld", async () => {
+    const fx = sessionOf({ turn: "turn_1" });
+    const h = held(fx, { limits: { steersPerStep: 2, steersPerMinute: 10 } });
+    expect((await h.steer("one")).delivery).toBe("next-prompt");
+    expect((await h.steer("two")).delivery).toBe("next-prompt");
+    const out = await h.steer("three");
+    expect(out.delivery).toBeUndefined();
+    expect(out.refused).toEqual({ code: "PEER_LIMIT", reason: expect.stringContaining("steersPerStep") });
+    // Only the two admitted wait for the next prompt; the refusal wrote nothing to the run's log.
+    expect(h.live.takeQueued()).toHaveLength(2);
+    expect(h.events).toHaveLength(2);
+    // Taking them into the prompt does not reopen the visit's budget.
+    expect((await h.steer("four")).refused).toMatchObject({ code: "PEER_LIMIT" });
+  });
+
+  it("counts steered and next-prompt outcomes of a native route together against the bounds", async () => {
+    const fx = sessionOf({ steer: [{ outcome: "next-prompt" }, { outcome: "steered" }, { outcome: "unknown" }] });
+    const h = held(fx, { limits: { steersPerStep: 3, steersPerMinute: 10 } });
+    expect((await h.steer("a")).delivery).toBe("next-prompt");
+    expect((await h.steer("b")).delivery).toBe("steered");
+    expect((await h.steer("c")).delivery).toBe("unknown");
+    expect((await h.steer("d")).refused).toMatchObject({ code: "PEER_LIMIT" });
+    expect(fx.steers).toHaveLength(3);
+    expect(h.audit.map((a) => a.outcome)).toEqual(["queued-for-checkpoint", "steered", "steered", "refused"]);
   });
 
   it("refuses when the route says the session can no longer take it (RUN_STATE)", async () => {
