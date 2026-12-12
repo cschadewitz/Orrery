@@ -79,6 +79,7 @@ export * from "./hooks/match.js";
 export * from "./hooks/gate-hooks-completion.js";
 export * from "./hooks/delivery-id.js";
 export * from "./hooks/launch.js";
+export * from "./hooks/http.js";
 export * from "./hooks/dispatcher.js";
 export * from "./hooks/ran.js";
 export * from "./hooks/tool-gate.js";

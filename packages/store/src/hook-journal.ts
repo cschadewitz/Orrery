@@ -44,6 +44,7 @@ import { isUtf8 } from "node:buffer";
 import { dirname, join } from "node:path";
 import { z } from "zod";
 import {
+  type HookHttpFailure,
   canonicalHookJson,
   HookEventNameSchema,
   isHookGateEvent,
@@ -99,7 +100,10 @@ export const HookSkipReasonSchema = z.enum([
   "program-in-writable-root",
   /** The hook is no longer among those that apply (a daemon hook removed from the configuration). */
   "hook-removed",
-  /** No handler of its kind runs yet (`http`, #1942). */
+  /**
+   * No handler of its kind runs here: an `http` hook in a dispatcher given no effect outbox
+   * (#1942), or a kind this release does not run.
+   */
   "handler-unavailable",
 ]);
 export type HookSkipReason = z.infer<typeof HookSkipReasonSchema>;
@@ -118,6 +122,22 @@ export const HOOK_RUNNER_FAILURES = [
   "exit-code",
   "signal",
 ] as const;
+
+/**
+ * The `http` runner's failure codes (`HOOK_HTTP_FAILURES`, #1942) that the command runner does not
+ * share; `refused`, `secret`, `timeout`, `cancelled` and `decision-invalid` are both runners'.
+ */
+export const HOOK_HTTP_RUNNER_FAILURES = [
+  "url-not-allowed",
+  "intent-unrecorded",
+  "connect",
+  "tls",
+  "connection-lost",
+  "redirect",
+  "http-status",
+  "response-over-bound",
+  "response-invalid",
+] as const satisfies readonly HookHttpFailure[];
 
 /** Why an attempt failed. Fixed codes only: never an error's message. */
 export const HookFailureReasonSchema = z.enum([
@@ -139,6 +159,8 @@ export const HookFailureReasonSchema = z.enum([
   /** The daemon stopped between starting the attempt and recording its end. */
   "interrupted",
   ...HOOK_RUNNER_FAILURES,
+  /** The `http` runner's failure codes (`HookHttpFailure`, #1942) not already above. */
+  ...HOOK_HTTP_RUNNER_FAILURES,
 ]);
 export type HookFailureReason = z.infer<typeof HookFailureReasonSchema>;
 
@@ -160,6 +182,8 @@ export const HookAttemptOutcomeSchema = z.strictObject({
   completion: z.enum(["verified", "observed", "unknown", "not-started"]).optional(),
   exitCode: z.number().int().nullable().optional(),
   durationMs: z.number().int().nonnegative().optional(),
+  /** An `http` hook's answer status, when a whole answer came (#1942). */
+  httpStatus: z.number().int().min(100).max(599).optional(),
 });
 export type HookAttemptOutcome = z.infer<typeof HookAttemptOutcomeSchema>;
 

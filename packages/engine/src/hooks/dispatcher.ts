@@ -38,7 +38,22 @@
  * `failed: completion-unverified`, never `succeeded`, and is not attempted again (a new attempt
  * would start another process whose end cannot be verified either); one that never
  * started ends with the runner's own reason, retried when that may pass (`spawn`, a slot wait's
- * `timeout`, `cancelled`). `http` hooks have no handler yet (#1942) and are skipped.
+ * `timeout`, `cancelled`).
+ *
+ * **`http` hooks (#1942)** go through the effect outbox (`HookHttpEffects`, given as `http.effects`;
+ * without one they are `skipped: handler-unavailable` and nothing is sent). Each attempt is started
+ * in the journal, then the runner checks the URL against `hooks.http.allowedUrls` as the scope holds
+ * them now and reads the secrets, then the attempt's intent is made durable in the outbox, and only
+ * then is the request made. Its one outcome goes to the outbox before the journal records the
+ * attempt's end: `success` for a whole answer the event takes, `failed` for one it does not or for a
+ * request that never left, `uncertain` when it may have reached the receiver and no whole answer
+ * came back. An outcome that cannot be recorded breaks the lane, as a journal write does, and
+ * recovery treats the attempt as interrupted. After a crash, `recover` reads the outbox for each
+ * `running` http attempt: a recorded outcome settles or retries the delivery as it says, with no
+ * request; an intent without one is recorded `uncertain` (`interrupted`) and the delivery goes again
+ * under the same `deliveryId` (the `Orrery-Delivery` header) with `redelivery: true`, one attempt
+ * per unknown outcome; no intent means nothing was sent, and it goes again the same way. A
+ * delivery whose outbox cannot be read is left `running` and reported, never re-sent blind.
  *
  * **What is recorded.** Fixed reason codes, attempt numbers, completion, exit code and duration;
  * never an envelope, stdout, stderr, a hook's reason or an error's message, so nothing a run or a
@@ -65,6 +80,8 @@ import {
   HookCompletionUnverified,
   requireVerifiedCompletion,
   runHookCommand,
+  runHookHttp,
+  type HookHttpResult,
   type HookCommandRequest,
   type HookCommandResult,
   type HookProcessSlots,
@@ -90,6 +107,13 @@ import { logKey, type LifecycleCursor, type LifecycleDelivery, type LifecycleLog
 import type { LifecycleConsumer } from "../lifecycle/subscription.js";
 import { hookDeliveryId } from "./delivery-id.js";
 import { buildHookEnvelope, type HookEnvelopeContext, type HookEnvelopeDaemon } from "./envelope.js";
+import {
+  hookHttpLaunch,
+  hookHttpRequest,
+  hookHttpRetryable,
+  type HookHttpEffects,
+  type HookHttpSettings,
+} from "./http.js";
 import { hookLaunch } from "./launch.js";
 import { hookMatches } from "./match.js";
 
@@ -107,6 +131,8 @@ export interface HookEventScope {
   readonly run?: HookEnvelopeContext["run"];
   /** `hooks.limits.queuePerHook`; `HOOK_CONFIG_DEFAULTS` when absent. */
   readonly queuePerHook?: number | undefined;
+  /** `hooks.http.allowedUrls` of the configuration the hooks were loaded from; nothing is allowed when absent. */
+  readonly allowedUrls?: readonly string[] | undefined;
 }
 
 /** The runner the dispatcher launches command hooks with: `runHookCommand`, or a test's. */
@@ -117,7 +143,13 @@ export type HookCommandRunner = <E extends HookEventName>(
 
 /** Something the dispatcher could not do, by fixed code and ids only. */
 export interface HookDispatchProblem {
-  readonly code: "scope-unavailable" | "journal-write-failed" | "recovery-failed" | "replay-failed";
+  readonly code:
+    | "scope-unavailable"
+    | "journal-write-failed"
+    | "recovery-failed"
+    | "replay-failed"
+    /** The effect outbox of an `http` delivery could not be written or read (#1942). */
+    | "outbox-failed";
   readonly journalId?: string | undefined;
   readonly deliveryId?: string | undefined;
   readonly hookRef?: string | undefined;
@@ -148,6 +180,11 @@ export interface HookDispatcherOptions {
   readonly slots: HookProcessSlots;
   readonly secrets?: HookSecrets | undefined;
   readonly runner?: HookCommandRunner | undefined;
+  /**
+   * `http` hooks (#1942): the effect outbox their deliveries go through, and the runner's settings.
+   * Without an outbox no `http` delivery is sent: each is `skipped: handler-unavailable`.
+   */
+  readonly http?: (HookHttpSettings & { readonly effects: HookHttpEffects }) | undefined;
   readonly clock?: Clock | undefined;
   /** Calls `wake` after `delayMs`; returns how to cancel. Default: an unref'd timer. */
   readonly schedule?: ((delayMs: number, wake: () => void) => () => void) | undefined;
@@ -354,7 +391,7 @@ export class HookDispatcher {
 
   private skipAtOpen(hook: DeclaredHook, queuePerHook: number): HookSkipReason | undefined {
     if (hook.definition.enabled === false) return "disabled";
-    if (!hook.definition.command) return "handler-unavailable";
+    if (!hook.definition.command && !(hook.definition.http && this.options.http)) return "handler-unavailable";
     if ((this.open.get(hook.ref) ?? 0) >= queuePerHook) {
       if (!this.backlogged.has(hook.ref)) {
         this.backlogged.add(hook.ref);
@@ -494,6 +531,7 @@ export class HookDispatcher {
     if (!hook) return this.finish(entry, last, { state: "skipped", reason: "hook-removed" });
     entry.handler = handlerOf(hook);
     if (hook.definition.enabled === false) return this.finish(entry, last, { state: "skipped", reason: "disabled" });
+    if (hook.definition.http && this.options.http) return this.stepHttp(entry, hook, scope, this.options.http);
     const command = hook.definition.command;
     if (!command) return this.finish(entry, last, { state: "skipped", reason: "handler-unavailable" });
 
@@ -585,6 +623,176 @@ export class HookDispatcher {
     return { next: "wait", ms: wait };
   }
 
+  /** One attempt of an `http` hook's delivery, through the effect outbox (#1942). */
+  private async stepHttp(
+    entry: Entry,
+    hook: DeclaredHook,
+    scope: HookEventScope,
+    http: HookHttpSettings & { readonly effects: HookHttpEffects },
+  ): Promise<Step> {
+    const { journal } = this.options;
+    const delivery = entry.delivery;
+    const last = delivery.attempts;
+    const launch = await hookHttpLaunch(hook, { trust: this.options.trust, variables: scope.variables });
+    if (!launch.ok)
+      return "skip" in launch
+        ? this.finish(entry, last, { state: "skipped", reason: launch.skip })
+        : this.finish(entry, last, { state: "failed", reason: launch.failure });
+
+    const attempt = last + 1;
+    let bytes: Uint8Array;
+    try {
+      const built = buildHookEnvelope(entry.event, {
+        hook: { id: hook.definition.id, payload: hook.definition.payload },
+        delivery: { id: delivery.deliveryId, redelivery: attempt > 1 },
+        daemon: this.options.daemon,
+        workspaceRoot: this.options.workspaceRoot,
+        run: scope.run,
+      });
+      if (!built.ok) return this.finish(entry, last, { state: "failed", reason: "envelope-too-large" });
+      bytes = built.bytes;
+    } catch {
+      return this.finish(entry, last, { state: "failed", reason: "context-unavailable" });
+    }
+
+    // Journal before acting, as for a command hook; then the outbox's intent, right before the request.
+    const started = await this.record(entry, () => journal.start(entry.journalId, delivery.deliveryId, attempt));
+    if (!started) return { next: "broken" };
+    if (!started.fresh) return this.recoverReplayedStart();
+
+    const effect = {
+      journalId: entry.journalId,
+      deliveryId: delivery.deliveryId,
+      attempt,
+      hookRef: hook.ref,
+      event: entry.event.name,
+    };
+    let intended = false;
+    let result: HookHttpResult;
+    try {
+      result = await (http.runner ?? runHookHttp)(
+        hookHttpRequest(hook, {
+          event: entry.event.name,
+          deliveryId: delivery.deliveryId,
+          envelope: bytes,
+          timeoutSeconds: hook.definition.timeout ?? hookTimeoutSeconds(entry.event.name).default,
+          allowedUrls: scope.allowedUrls,
+        }),
+        {
+          secrets: this.options.secrets,
+          signal: this.abort.signal,
+          ...(http.tls !== undefined ? { tls: http.tls } : {}),
+          beforeSend: async () => {
+            try {
+              await http.effects.intent(effect, bytes);
+            } catch (error) {
+              this.report({
+                code: "outbox-failed",
+                journalId: entry.journalId,
+                deliveryId: delivery.deliveryId,
+                hookRef: hook.ref,
+              });
+              throw error;
+            }
+            intended = true;
+          },
+        },
+      );
+    } catch {
+      // The runner threw. If the intent was recorded, nothing says whether the request left: the
+      // lane breaks with the attempt `running`, and recovery records it uncertain and sends again.
+      if (intended) return { next: "broken" };
+      return this.finish(entry, attempt, { state: "failed", reason: "handler-error" });
+    }
+    if (intended) {
+      try {
+        await http.effects.outcome(effect, result);
+      } catch {
+        this.report({
+          code: "outbox-failed",
+          journalId: entry.journalId,
+          deliveryId: delivery.deliveryId,
+          hookRef: hook.ref,
+        });
+        return { next: "broken" };
+      }
+    }
+    const outcome: HookAttemptOutcome = {
+      durationMs: result.durationMs,
+      ...(result.httpStatus !== undefined ? { httpStatus: result.httpStatus } : {}),
+    };
+    if (result.sent === "answered" && (result.outcome === "ok" || result.outcome === "blocked"))
+      return this.finish(entry, attempt, { state: "succeeded", outcome });
+    const reason: HookFailureReason = result.failure ?? "handler-error";
+    if (!hookHttpRetryable(reason) || attempt >= HOOK_DELIVERY_ATTEMPTS)
+      return this.finish(entry, attempt, { state: "failed", reason, outcome });
+    const wait = (this.options.backoffMs ?? hookRetryBackoffMs)(attempt);
+    const notBefore = new Date(this.clock.now() + wait).toISOString();
+    if (
+      !(await this.record(entry, () =>
+        journal.retry(entry.journalId, delivery.deliveryId, attempt, { reason, notBefore, outcome }),
+      ))
+    )
+      return { next: "broken" };
+    return { next: "wait", ms: wait };
+  }
+
+  /**
+   * After a crash, an `http` attempt still `running`: what its effect says. `settled` when the
+   * outbox held an outcome and the journal now records it; `retry` when the delivery goes again
+   * (`interrupted`); `unknown` when the outbox could not be read, so it is left as it is.
+   */
+  private async recoverHttp(
+    journalId: string,
+    delivery: HookDelivery,
+  ): Promise<{ readonly next: "settled" | "unknown" } | { readonly next: "retry"; readonly delivery: HookDelivery }> {
+    const { journal } = this.options;
+    const effects = this.options.http?.effects;
+    const attempt = { journalId, deliveryId: delivery.deliveryId, attempt: delivery.attempts };
+    let view;
+    try {
+      view = effects ? await effects.view(attempt) : undefined;
+      if (effects && view && !view.outcome && view.state === "pending") await effects.interrupted(attempt);
+    } catch {
+      this.report({ code: "outbox-failed", journalId, deliveryId: delivery.deliveryId, hookRef: delivery.hook.ref });
+      return { next: "unknown" };
+    }
+    const settled = view?.outcome;
+    if (settled) {
+      const outcome: HookAttemptOutcome = settled.httpStatus !== undefined ? { httpStatus: settled.httpStatus } : {};
+      if (settled.outcome === "success") {
+        const written = await journal.settle(journalId, delivery.deliveryId, delivery.attempts, {
+          state: "succeeded",
+          outcome,
+        });
+        if (written.fresh) this.told(written.delivery, "http");
+        return { next: "settled" };
+      }
+      const reason: HookFailureReason = settled.reason ?? "interrupted";
+      if (!hookHttpRetryable(reason) || delivery.attempts >= HOOK_DELIVERY_ATTEMPTS) {
+        const written = await journal.settle(journalId, delivery.deliveryId, delivery.attempts, {
+          state: "failed",
+          reason,
+          outcome,
+        });
+        if (written.fresh) this.told(written.delivery, "http");
+        return { next: "settled" };
+      }
+      return {
+        next: "retry",
+        delivery: (await journal.retry(journalId, delivery.deliveryId, delivery.attempts, { reason, outcome }))
+          .delivery,
+      };
+    }
+    // An intent with no outcome (now recorded uncertain), or no intent: nothing says the receiver
+    // has it. It goes again under the same id, once for this attempt.
+    return {
+      next: "retry",
+      delivery: (await journal.retry(journalId, delivery.deliveryId, delivery.attempts, { reason: "interrupted" }))
+        .delivery,
+    };
+  }
+
   private async recoverNow(logs: readonly LifecycleLog[]): Promise<void> {
     const { journal } = this.options;
     const replays = new Map<string, readonly LifecycleDelivery[] | undefined>();
@@ -628,7 +836,12 @@ export class HookDispatcher {
         }
         if (found.state !== "pending" && found.state !== "running") continue;
         let delivery = found;
-        if (delivery.state === "running")
+        if (delivery.state === "running" && this.options.http) {
+          // An http attempt's effect says whether it was answered (#1942); a command's has none.
+          const recovered = await this.recoverHttp(journalId, delivery);
+          if (recovered.next !== "retry") continue;
+          delivery = recovered.delivery;
+        } else if (delivery.state === "running")
           delivery = (await journal.retry(journalId, delivery.deliveryId, delivery.attempts, { reason: "interrupted" }))
             .delivery;
         const event = await eventOf(delivery);

@@ -35,6 +35,7 @@ function config(): OrreryConfig {
     version: 3,
     workspace: { provider: "local", root: "/work/hooks" },
     hooks: {
+      http: { allowedUrls: ["https://hooks.example.test/*"] },
       list: [
         {
           id: "notify",

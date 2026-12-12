@@ -22,6 +22,7 @@ import { FEATURES } from "./features.js";
 import { HooksConfigSchema } from "./hooks/config.js";
 import { HOOKS_FLAG_OFF_MESSAGE, hooksEnabled } from "./hooks/older-releases.js";
 import { hookSecretIssues } from "./hooks/secret-refs.js";
+import { hookHttpUrlMessage, hookHttpUrlRefusal } from "./hooks/http-url.js";
 
 /**
  * `experimental:` - the owner's opt-ins to `experimental` feature flags (packages/core/src/features.ts),
@@ -529,6 +530,14 @@ export const OrreryConfigSchema = z
         config.hooks?.list?.forEach((hook, i) => {
           for (const issue of hookSecretIssues(hook, config))
             ctx.addIssue({ code: "custom", path: ["hooks", "list", i, ...issue.path], message: issue.message });
+          // The allow-list, checked here and again at every send (#1942).
+          const refusal = hook.http ? hookHttpUrlRefusal(hook.http.url, config.hooks?.http?.allowedUrls) : undefined;
+          if (refusal)
+            ctx.addIssue({
+              code: "custom",
+              path: ["hooks", "list", i, "http", "url"],
+              message: hookHttpUrlMessage(refusal),
+            });
         });
     }
     const pools = new Set<string>();

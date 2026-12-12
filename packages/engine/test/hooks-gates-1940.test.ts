@@ -264,7 +264,7 @@ describe("HookGates (#1940)", () => {
       }
     }, 10_000);
 
-  it("fails closed on an http hook, which has no handler yet", async () => {
+  it("fails closed on an http hook its trust check does not take as one (#1942)", async () => {
     const http = {
       ...hook("web", { event: "step.pre" }),
       definition: HookDefinitionSchema.parse({
@@ -275,7 +275,8 @@ describe("HookGates (#1940)", () => {
     };
     const { gates: g, failed } = gates([http]);
     expect((await g.decide(stepPre, "continue")).decision).toBe("block");
-    expect(failed[0]?.reason).toBe("handler-unavailable");
+    // The stub trusts every hook with a pinned program, which an http hook never has.
+    expect(failed[0]?.reason).toBe("definition-changed");
   });
 
   it("fails closed when the hooks that apply cannot be found", async () => {

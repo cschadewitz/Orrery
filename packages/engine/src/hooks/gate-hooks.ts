@@ -15,7 +15,9 @@
  *   `buildHookEnvelope`'s bytes, redacted and bounded.
  * - **What counts.** A command hook's answer is taken only through `requireVerifiedCompletion`: on a
  *   host whose route cannot verify the end of everything the hook started, the hook's answer is
- *   never read and the hook counts as failed. An `http` hook has no handler yet (#1942) and fails.
+ *   never read and the hook counts as failed. An `http` hook's answer (#1942) is taken only from a
+ *   whole answer its event takes (`judgeHookHttpGateResult`): a `200` decision body or a `204`,
+ *   from a URL `hooks.http.allowedUrls` allows at that send; anything else fails.
  * - **Closed by default.** A hook that fails (untrusted, refused, not verified, timed out, exited
  *   other than 0 or 2, answered something its event does not take) counts as its event's failure
  *   decision, `hookFailureDecision(event, onFailure)`: the strongest decision unless the hook set
@@ -72,6 +74,7 @@ import {
 } from "../lifecycle/gates.js";
 import type { HookCommandRunner } from "./dispatcher.js";
 import { buildHookEnvelope, type HookEnvelopeContext, type HookEnvelopeDaemon } from "./envelope.js";
+import { askHookHttp, type HookHttpSettings } from "./http.js";
 import { hookLaunch } from "./launch.js";
 import { hookMatches } from "./match.js";
 
@@ -86,6 +89,8 @@ export interface HookGateScope {
   readonly variables: HookCommandVariables;
   /** The run (and step) and the run's redaction: every one of these gates is in a run. */
   readonly run: NonNullable<HookEnvelopeContext["run"]>;
+  /** `hooks.http.allowedUrls` of the configuration the hooks were loaded from (#1942); nothing is allowed when absent. */
+  readonly allowedUrls?: readonly string[] | undefined;
 }
 
 /** One hook that failed at a gate, by fixed code, and what its failure counted as. */
@@ -111,6 +116,8 @@ export interface HookGatesOptions {
   readonly slots: HookProcessSlots;
   readonly secrets?: HookSecrets | undefined;
   readonly runner?: HookCommandRunner | undefined;
+  /** How `http` hooks are posted (#1942): the runner and trust anchors. */
+  readonly http?: HookHttpSettings | undefined;
   readonly rules?: HookPathRules | undefined;
   readonly realPathOf?: RealPathOf | undefined;
   /** Keep hooks' reasons in the verdict (`Gate.retainReason`). Off by default. */
@@ -256,6 +263,31 @@ export class HookGates implements LifecycleGateRunner {
       throw new HookGateHookFailed();
     };
 
+    if (hook.definition.http) {
+      const answered = await askHookHttp(hook, event, {
+        trust: this.options.trust,
+        variables: scope.variables,
+        allowedUrls: scope.allowedUrls,
+        daemon: this.options.daemon,
+        workspaceRoot: this.options.workspaceRoot,
+        ...(scope.run ? { run: scope.run } : {}),
+        secrets: this.options.secrets,
+        http: this.options.http,
+        deliveryId: hookGateDeliveryId(),
+        seconds,
+        graceMs: this.options.graceMs ?? 5_000,
+        signal,
+      });
+      if (!answered.ok) return fail(answered.reason);
+      const { answer } = answered;
+      return {
+        decision: answer.decision,
+        ...(answer.reason !== undefined ? { reason: answer.reason } : {}),
+        ...(name === "prompt.pre" && "context" in answer && answer.context !== undefined
+          ? { context: answer.context }
+          : {}),
+      };
+    }
     const command = hook.definition.command;
     if (!command) return fail("handler-unavailable");
     const launch = await hookLaunch(hook, {

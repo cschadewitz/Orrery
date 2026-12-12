@@ -65,6 +65,7 @@ const raw = (ids: string[], program = join(hooksDir, "a.sh")) => ({
   version: 3,
   program: { workflow: "flow", itemWorkflow: "flow" },
   hooks: {
+    http: { allowedUrls: ["https://hooks.example.com/*"] },
     list: ids.map((id) => ({ id, event: "run.finished", command: { program } })),
   },
 });

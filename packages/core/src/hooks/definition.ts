@@ -94,20 +94,62 @@ export const HookCommandHandlerSchema = z
 export type HookCommandHandler = z.infer<typeof HookCommandHandlerSchema>;
 
 const HEADER = /^[A-Za-z0-9!#$%&'*+.^_`|~-]+$/;
+/** Headers that frame the request: Orrery sets them (or Node does), never a hook. */
+const FRAMING_HEADERS: ReadonlySet<string> = new Set([
+  "host",
+  "content-length",
+  "content-type",
+  "transfer-encoding",
+  "connection",
+  "keep-alive",
+  "upgrade",
+  "te",
+  "trailer",
+  "expect",
+  "proxy-authorization",
+  "proxy-connection",
+]);
+/** A literal header value: visible ASCII and spaces, no line break. */
+const HEADER_VALUE = /^[\t\x20-\x7e]*$/;
 
-/** An HTTP endpoint the envelope is posted to; its response body is the decision. */
+/**
+ * An HTTP endpoint the envelope is posted to; at a gate its 200 response body is the decision
+ * (docs/hooks.md "The `http` handler's contract", #1942). The URL must also match
+ * `hooks.http.allowedUrls`, and be https unless its host is loopback (`hookHttpUrlRefusal`), which
+ * is checked where the configuration is validated and again at every send.
+ */
 export const HookHttpHandlerSchema = z.strictObject({
-  url: z.url({ protocol: /^https?$/ }),
+  url: z.url({ protocol: /^https?$/ }).refine(
+    (url) => {
+      const parsed = new URL(url);
+      return parsed.username === "" && parsed.password === "";
+    },
+    { error: "a URL may not carry a user or password; send a credential in a header that names a secret" },
+  ),
   /** Signs the body (HMAC-SHA256); the key is a secret reference, never a literal. */
   signingKey: SecretRefSchema.optional(),
-  /** Extra request headers. `Orrery-*` names are Orrery's own and are refused. */
+  /**
+   * Extra request headers: a literal or `{ secret: <id> }`. `Orrery-*` names are Orrery's own, and
+   * the headers that frame the request are Node's; both are refused.
+   */
   headers: z
     .record(
       z
         .string()
         .regex(HEADER, "a header name")
-        .refine((name) => !name.toLowerCase().startsWith("orrery-"), { error: "Orrery-* headers are set by Orrery" }),
-      EnvValueSchema,
+        .refine((name) => !name.toLowerCase().startsWith("orrery-"), { error: "Orrery-* headers are set by Orrery" })
+        .refine((name) => !FRAMING_HEADERS.has(name.toLowerCase()), {
+          error: "this header frames the request and is set by Orrery",
+        }),
+      z.union([
+        z.string().max(8192).regex(HEADER_VALUE, "a header value is one line of visible ASCII"),
+        SecretRefSchema,
+      ]),
+    )
+    .refine((headers) => Object.keys(headers).length <= 32, { error: "at most 32 headers" })
+    .refine(
+      (headers) => new Set(Object.keys(headers).map((name) => name.toLowerCase())).size === Object.keys(headers).length,
+      { error: "a header is named twice" },
     )
     .optional(),
 });
