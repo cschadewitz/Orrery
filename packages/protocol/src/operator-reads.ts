@@ -107,6 +107,12 @@ export const DISCOVERY_ADDED_AFTER_2_36: readonly string[] = [
   "operator.controlSession",
   // The coordinator's linked daemons (2.89, #1898; incubating flag `coordinator`).
   "coordinator.daemons.list",
+  // A coordinator thread as a principal participant in peer collaboration (2.104, #1890;
+  // incubating flags `peer-collaboration` and `coordinator`).
+  "peers.join",
+  "peers.send",
+  "peers.inbox",
+  "peers.ack",
   // The daemon dashboard's reads (2.92, #2004), answered only with the `daemon-dashboard` flag on.
   "dashboard.session",
   "dashboard.overview",

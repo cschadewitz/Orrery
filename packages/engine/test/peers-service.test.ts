@@ -10,6 +10,7 @@ import {
   OrreryError,
   derivedPeerIdempotencyKey,
   peerRunScopeId,
+  principalPeerParticipantId,
   resolvePeerLimits,
   type Clock,
   type PeerCaller,
@@ -110,7 +111,7 @@ describe("JournalPeerService: the fake's contract", () => {
   it("refuses reserved kinds", async () => {
     const { join } = setup();
     expect(await code(join("coord", { binding: { kind: "principal", principalId: "p" } }))).toBe("PEER_UNSUPPORTED");
-    expect(await code(join("puller", { deliveryMode: "pull" }))).toBe("PEER_UNSUPPORTED");
+    expect(await code(join("puller", { deliveryMode: "pull" }))).toBe("PEER_INVALID");
   });
 
   it("discovers only members of shared groups, and hides the rest as missing", async () => {
@@ -675,5 +676,74 @@ describe("JournalPeerService", () => {
     const closing = service.wait(current, { timeoutMs: 60_000 });
     await service.close({ scopeId: scope.scopeId, participantId: b.participantId, reason: "step-completed" });
     expect(await code(closing)).toBe("PEER_CLOSED");
+  });
+});
+
+describe("JournalPeerService: principal participants (#1890)", () => {
+  const principal = (threadId = "thr_1", principalId = "casey"): Partial<PeerRegistration> => ({
+    binding: { kind: "principal", principalId, threadId },
+    ownerPrincipalId: principalId,
+    deliveryMode: "pull",
+    attempt: { stepRunId: threadId },
+    inboxTurns: 0,
+  });
+
+  it("joins an open scope at its thread's address, receives by pull and sends like any participant", async () => {
+    const checks: string[] = [];
+    const { service, join, send } = setup({
+      authorize: async (check) => {
+        checks.push(`${check.operation}:${check.binding ?? "step"}:${check.ownerPrincipalId}`);
+      },
+    });
+    const a = await join("api");
+    const coord = await join("coordinator", principal());
+    expect(coord.participantId).toBe(principalPeerParticipantId(scope.scopeId, "casey", "thr_1"));
+    // The same thread again is the same participant; another thread is another one.
+    expect((await join("coordinator", principal())).participantId).toBe(coord.participantId);
+    expect((await join("coordinator", principal("thr_2"))).participantId).not.toBe(coord.participantId);
+    expect(checks).toContain("register:principal:casey");
+
+    await send(a, [coord], "the schema changed");
+    // Only through the daemon's tools: never a checkpoint or a steer.
+    expect(await code(service.claim(coord, { via: "checkpoint" }))).toBe("PEER_UNSUPPORTED");
+    const batch = await service.claim(coord, { via: "tools" });
+    expect(batch.messages.map((m) => m.body)).toEqual(["the schema changed"]);
+    await service.confirm(coord, batch.claimId!);
+    expect(await service.acknowledge(coord, [batch.messages[0]!.messageId])).toMatchObject({
+      acknowledged: [batch.messages[0]!.messageId],
+    });
+    const reply = await send(coord, [a], "thanks, rebase on it");
+    expect(reply.replayed).toBe(false);
+    expect(checks).toContain("send:principal:casey");
+    const inbox = await service.claim(a, { via: "tools" });
+    expect(inbox.messages[0]).toMatchObject({ body: "thanks, rebase on it", sender: { label: "coordinator" } });
+  });
+
+  it("refuses a principal with no thread, under another principal, by another mode, or into no scope", async () => {
+    const { join } = setup();
+    expect(await code(join("c", principal()))).toBe("PEER_NOT_FOUND");
+    await join("api");
+    expect(await code(join("c", { ...principal(), binding: { kind: "principal", principalId: "casey" } }))).toBe(
+      "PEER_UNSUPPORTED",
+    );
+    expect(await code(join("c", { ...principal(), ownerPrincipalId: "someone-else" }))).toBe("PEER_INVALID");
+    expect(await code(join("c", { ...principal(), deliveryMode: "tools" }))).toBe("PEER_INVALID");
+  });
+
+  it("closes a principal participant whose own grant is gone, and says which grant", async () => {
+    let allowed = true;
+    const { service, join, audit } = setup({
+      authorize: async (check) => {
+        if (check.binding === "principal" && !allowed) throw new Error("peers.participate revoked");
+      },
+    });
+    await join("api");
+    const coord = await join("c", principal());
+    allowed = false;
+    expect(await code(service.claim(coord, { via: "tools" }))).toBe("PEER_FORBIDDEN");
+    expect(await code(service.claim(coord, { via: "tools" }))).toBe("PEER_CLOSED");
+    expect(audit).toContainEqual(
+      expect.objectContaining({ action: "revoked", reason: "peers.participate no longer granted" }),
+    );
   });
 });

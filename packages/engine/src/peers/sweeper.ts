@@ -165,8 +165,15 @@ export class PeerSweeper {
     let closed = 0;
     const statuses = new Map<string, PeerRunStatus>();
     for (const participant of Object.values(state.participants)) {
-      if (participant.state === "closed" || participant.binding.kind !== "step") continue;
-      const runId = participant.binding.runId;
+      if (participant.state === "closed") continue;
+      // A principal participant (#1890) has no run of its own: it stays while the scope's root does.
+      const runId =
+        participant.binding.kind === "step"
+          ? participant.binding.runId
+          : state.scope?.kind === "run"
+            ? state.scope.rootRunId
+            : undefined;
+      if (runId === undefined) continue;
       if (!statuses.has(runId)) statuses.set(runId, await this.options.runStatus(runId));
       const status = statuses.get(runId)!;
       if (status === "live") continue;

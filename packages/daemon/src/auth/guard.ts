@@ -580,13 +580,24 @@ export class Authorizer {
       case "run": {
         const runId = params.runId as string;
         // Reading a run may go through a borrowed audience; controlling or recovering it may not.
-        const access = spec.permission === "runs.read" || spec.permission === "artifacts.read" ? "read" : "act";
+        const access =
+          spec.permission === "runs.read" ||
+          spec.permission === "artifacts.read" ||
+          // A principal participant's own inbox (#1890) is a read of the run.
+          name === "peers.inbox" ||
+          name === "peers.ack"
+            ? "read"
+            : "act";
         if (restricted && !(await this.runs.allows(principal, runId, access)))
           throw new Denied(runNotFound(runId), "run-not-visible");
         // A peer cancel changes the whole tree's mailbox, not the run named (#377 review): it
         // needs control of the root itself, so a grant over one run never reaches its parent's or
         // siblings' messages. Judged at the root today anyway; this keeps it so if grants narrow.
-        if (restricted && name === "peers.messages.cancel" && !(await this.controlsRoot(principal, runId)))
+        if (
+          restricted &&
+          (name === "peers.messages.cancel" || name === "peers.join" || name === "peers.send") &&
+          !(await this.controlsRoot(principal, runId))
+        )
           throw new Denied(runNotFound(runId), "peer-root-not-controlled");
         const result = await (restricted
           ? rethrowAs(original(params), "RUN_NOT_FOUND", () => runNotFound(runId))

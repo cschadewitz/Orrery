@@ -22,7 +22,8 @@ afterEach(() => vi.unstubAllEnvs());
 describe("peers.use", () => {
   it("is a permission of its own, never a workspace grant and never in a preset but the owner's with the flag on", async () => {
     expect(PERMISSIONS).toContain("peers.use");
-    expect(PERMISSIONS).not.toContain("peers.participate");
+    // `peers.participate` is principal participation's own grant (#1890), never `peers.use`.
+    expect(PERMISSIONS).toContain("peers.participate");
     vi.stubEnv("ORRERY_INCUBATING", "");
     expect(ownerPresetPermissions()).not.toContain("peers.use");
     const off = await new CredentialStore().issue({ principal: "laptop", preset: "owner" });

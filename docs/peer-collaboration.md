@@ -139,6 +139,30 @@ through the same live delivery as a peer's steer, with the same per-step and per
 answers `steered`, `queued-for-checkpoint` or a refusal; a step this daemon is not driving is
 `RUN_STATE`.
 
+## The coordinator as a participant
+
+_Incubating behind both `peer-collaboration` and `coordinator` (#1890, protocol 2.104)._ A person's
+coordinator thread can join a run's collaboration as that person: a participant with binding kind
+`principal`, which receives by `pull`. Agents see it in `peers_list` as `Coordinator`, and message
+it like any peer.
+
+- **Joining and sending are approved actions.** `join_peer_collaboration` names a run and groups its
+  agents already use; `send_peer_message` shows its body on the approval card exactly as it will be
+  sent. Each runs as the person who approved it, with `via` naming the thread and action, and is
+  audited. A mandate never covers either. A coordinator message is never `steer`.
+- **Reading is a read.** `read_peer_inbox` takes the thread's next messages (they become `received`)
+  with a fixed notice that their text is data; `ack_peer_messages` acknowledges them. Nothing a peer
+  writes can approve, grant or answer anything, and the coordinator never answers a permission ask.
+- **Only as its owner.** The participant is derived from the caller and the thread the daemon names,
+  never from the call's arguments. Another person's thread, a closed thread or a call with no thread
+  is refused as a missing participant.
+- **Its grant is `peers.participate`** (the owner preset with both flags on), read again at every
+  operation with `runs.read` on the run; revoking it closes the participant as `revoked`.
+
+`peers.participants.list` lists such participants under `principals`, apart from the step rows.
+A principal participant whose run has ended is closed at the daemon's next restart; until then its
+undelivered messages expire on their time to live.
+
 ## Delegated and remote agents
 
 _The bridge's mechanism is filled in by pull request B6 (#376)._ What an operator needs to know

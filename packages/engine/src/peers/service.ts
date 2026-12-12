@@ -43,10 +43,12 @@ import {
   peerMessageInvolves,
   peerParticipantId,
   peerRunScopeId,
+  principalPeerParticipantId,
   resolvePeerLimits,
   sharedPeerGroups,
   type PeerAckResult,
   type PeerArtifactRef,
+  type PeerBindingKind,
   type PeerCaller,
   type PeerCancelActor,
   type PeerChange,
@@ -79,14 +81,22 @@ import { outsidePeerWriteFence, peerWriteFence } from "./write-fence.js";
 export type PeerOperation =
   "register" | "discover" | "send" | "claim" | "confirm" | "acknowledge" | "cancel" | "wait" | "dereference";
 
-/** What `authorize` is asked: may this scope's owner's runs still collaborate, for this operation. */
+/**
+ * What `authorize` is asked: may this scope's owner's runs still collaborate, for this operation;
+ * or, for a principal participant (#1890), may that principal still participate in this scope.
+ */
 export interface PeerAuthorityCheck {
   readonly operation: PeerOperation;
   readonly scopeId: string;
   readonly rootRunId: string;
-  /** The root run's recorded starter: whose `peers.use` the participant runs under. */
+  /**
+   * The root run's recorded starter: whose `peers.use` the participant runs under. For a principal
+   * participant, that principal itself, whose `peers.participate` it runs under.
+   */
   readonly ownerPrincipalId: string;
   readonly participantId?: string;
+  /** The participant's binding kind. Absent: `step`. */
+  readonly binding?: PeerBindingKind;
 }
 
 /** A bounded audit fact: ids, codes and reasons, never a body. */
@@ -187,7 +197,7 @@ export class JournalPeerService implements PeerService {
     if (!PEER_SUPPORTED_SCOPE_KINDS.includes(input.scope.kind))
       refuse("PEER_UNSUPPORTED", `scope kind "${input.scope.kind}" is reserved`);
     if (input.scope.kind !== "run") return notFound();
-    if (!PEER_SUPPORTED_BINDING_KINDS.includes(input.binding.kind) || input.binding.kind !== "step")
+    if (!PEER_SUPPORTED_BINDING_KINDS.includes(input.binding.kind))
       return refuse("PEER_UNSUPPORTED", `binding kind "${input.binding.kind}" is reserved`);
     if (!PEER_SUPPORTED_DELIVERY_MODES.includes(input.deliveryMode))
       refuse("PEER_UNSUPPORTED", `delivery mode "${input.deliveryMode}" is reserved`);
@@ -196,20 +206,35 @@ export class JournalPeerService implements PeerService {
     if (scopeId !== peerRunScopeId(rootRunId))
       refuse("PEER_INVALID", "the scope id is not the one its root run derives", { scopeId });
     const binding = input.binding;
+    if (binding.kind === "principal") {
+      // A principal participant (#1890): bound to a coordinator thread, under its own principal's
+      // grant, receiving by pull, never bridged, and only into a scope its steps already opened.
+      if (binding.threadId === undefined)
+        return refuse("PEER_UNSUPPORTED", "a principal participant with no coordinator thread is reserved");
+      if (input.ownerPrincipalId !== binding.principalId)
+        refuse("PEER_INVALID", "a principal participant runs under its own principal");
+      if (input.deliveryMode !== "pull" || input.bridged)
+        refuse("PEER_INVALID", "a principal participant receives by pull and is never bridged");
+      if (!(await this.options.journal.state(scopeId)).scope) return notFound();
+    } else if (input.deliveryMode === "pull") refuse("PEER_INVALID", "only a principal participant receives by pull");
     await this.authorize({
       operation: "register",
       scopeId,
       rootRunId,
       ownerPrincipalId: input.ownerPrincipalId,
+      ...(binding.kind === "principal" ? { binding: "principal" as const } : {}),
     });
-    const participantId = input.bridged
-      ? bridgedPeerParticipantId(scopeId, input.bridged.workspaceId, input.bridged.remoteParticipantId)
-      : peerParticipantId(scopeId, binding.delegationId);
+    const participantId =
+      binding.kind === "principal"
+        ? principalPeerParticipantId(scopeId, binding.principalId, binding.threadId!)
+        : input.bridged
+          ? bridgedPeerParticipantId(scopeId, input.bridged.workspaceId, input.bridged.remoteParticipantId)
+          : peerParticipantId(scopeId, binding.delegationId);
     this.seats.set(participantId, {
       limits: input.limits ?? this.limits,
       ...(input.maxParticipants ? { maxParticipants: input.maxParticipants } : {}),
     });
-    const guard = this.guardFor(binding.runId);
+    const guard = this.guardFor(binding.kind === "step" ? binding.runId : undefined);
     // The scope's first event, once.
     await this.options.journal.append(
       scopeId,
@@ -498,8 +523,11 @@ export class JournalPeerService implements PeerService {
     const { participant } = await this.caller(caller, "claim");
     if (!participant.can.includes("receive") || participant.deliveryMode === "none")
       refuse("PEER_FORBIDDEN", "this participant does not receive messages");
-    if (options.via === "tools" && participant.deliveryMode !== "tools")
+    if (options.via === "tools" && participant.deliveryMode !== "tools" && participant.deliveryMode !== "pull")
       refuse("PEER_UNSUPPORTED", "this participant has no tools");
+    // A principal participant (#1890) pulls its inbox through the daemon's tools, and only so.
+    if (participant.deliveryMode === "pull" && options.via !== "tools")
+      refuse("PEER_UNSUPPORTED", "a principal participant reads only through the daemon's tools");
     // In-turn steering (#1854) is only for a participant whose node opted in.
     if (options.via === "steer" && !participant.steer)
       refuse("PEER_FORBIDDEN", "this participant does not accept steering");
@@ -936,6 +964,7 @@ export class JournalPeerService implements PeerService {
         rootRunId: state.scope!.kind === "run" ? state.scope!.rootRunId : "",
         ownerPrincipalId: participant.ownerPrincipalId,
         participantId: participant.participantId,
+        ...(participant.binding.kind === "principal" ? { binding: "principal" as const } : {}),
       });
     } catch (error) {
       // The owner may no longer collaborate: the participant goes, and its queue with it, rather
@@ -969,7 +998,10 @@ export class JournalPeerService implements PeerService {
       scopeId,
       participantId: participant.participantId,
       principalId: participant.ownerPrincipalId,
-      reason: "peers.use no longer granted",
+      reason:
+        participant.binding.kind === "principal"
+          ? "peers.participate no longer granted"
+          : "peers.use no longer granted",
     });
     this.options.onLifecycle?.({
       kind: "closed",

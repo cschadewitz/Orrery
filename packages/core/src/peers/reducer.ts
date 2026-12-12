@@ -96,9 +96,11 @@ export function foldPeerEvents(
 }
 
 /**
- * Refuse an event that uses a reserved kind: a scope other than `run`, a participant bound to a
- * principal, or `pull` delivery. They parse, so a journal from a later release is recognised; this
+ * Refuse an event that uses a reserved kind: a scope other than `run`, or a principal participant
+ * bound to no coordinator thread. They parse, so a journal from a later release is recognised; this
  * release does not implement them, and the refusal is `PEER_UNSUPPORTED`, never a silent accept.
+ * A principal participant bound to a coordinator thread, receiving by `pull`, is implemented (#1890);
+ * a release from before it refuses such a journal here.
  */
 export function assertPeerEventSupported(event: PeerEvent): void {
   const refuse = (what: string): never => {
@@ -112,6 +114,7 @@ export function assertPeerEventSupported(event: PeerEvent): void {
   if (event.type === "participant.registered") {
     const { binding, deliveryMode } = event.participant;
     if (!PEER_SUPPORTED_BINDING_KINDS.includes(binding.kind)) refuse(`binding kind "${binding.kind}"`);
+    if (binding.kind === "principal" && binding.threadId === undefined) refuse("a principal binding with no thread");
     if (!PEER_SUPPORTED_DELIVERY_MODES.includes(deliveryMode)) refuse(`delivery mode "${deliveryMode}"`);
   }
   if (event.type === "participant.generation" && !PEER_SUPPORTED_DELIVERY_MODES.includes(event.deliveryMode))
