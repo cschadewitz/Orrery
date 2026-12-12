@@ -42,7 +42,20 @@ import { z } from "zod";
 // The node-free subpath, not the package root: the renderer bundles this package. See runs.ts.
 import { AgentUpdateSummarySchema, GateOptionSchema, OrreryEventSchema, RunOutcomeSchema } from "@orrery/core/schemas";
 import { AgentViewSchema } from "./agents.js";
+import {
+  COORDINATOR_CHANGED,
+  COORDINATOR_UPDATE,
+  CoordinatorChangedParamsSchema,
+  CoordinatorUpdateParamsSchema,
+  type CoordinatorChangedParams,
+  type CoordinatorUpdateParams,
+} from "./coordinator.js";
 import { ConfigDocumentSchema } from "./config.js";
+import {
+  DASHBOARD_INVALIDATED,
+  DashboardInvalidatedParamsSchema,
+  type DashboardInvalidatedParams,
+} from "./dashboard.js";
 import { ProtocolVersionSchema } from "./version.js";
 import { InputAgentSchema, InputKindSchema } from "./inputs.js";
 import { LiveDecisionTargetSchema } from "./live-input.js";
@@ -78,6 +91,10 @@ export const NOTIFICATION_METHODS = [
   "config.changed",
   "plan.changed",
   "memory.changed",
+  "coordinator.changed",
+  "coordinator.update",
+  "triggers.changed",
+  "dashboard.invalidated",
 ] as const;
 export const NotificationMethodSchema = z.enum(NOTIFICATION_METHODS);
 export type NotificationMethod = z.infer<typeof NotificationMethodSchema>;
@@ -94,6 +111,8 @@ export const WORKFLOWS_CHANGED = "workflows.changed";
 export const CONFIG_CHANGED = "config.changed";
 export const PLAN_CHANGED = "plan.changed";
 export const MEMORY_CHANGED = "memory.changed";
+// `COORDINATOR_CHANGED` and `COORDINATOR_UPDATE` are in coordinator.ts, with their schemas (#1880).
+export const TRIGGERS_CHANGED = "triggers.changed";
 
 /**
  * What every *run* notification carries: which subscription asked for it, which run it is
@@ -408,6 +427,37 @@ export const MemoryChangedParamsSchema = z.object({
 });
 export type MemoryChangedParams = z.infer<typeof MemoryChangedParamsSchema>;
 
+/**
+ * `triggers.changed` - a feedback trigger changed (#1852, protocol 2.79; incubating flag
+ * `feedback-triggers`). Store-wide subscriptions only, sent only to a subscriber holding
+ * `triggers.read`, and only by a daemon with the flag on and the trigger stores wired. `kind` says
+ * what changed: the binding itself, its source's health, one pull request's lane, or one effect.
+ * The frame carries ids only, never reviewer text; a client re-reads `triggers.get`. A coordinator
+ * follows a batch to its published commit by `batchId` and `effectId`. Like `plan.changed` it hears
+ * this process's writes. A 2.78 client drops it as a method it does not know.
+ */
+export const TriggersChangedParamsSchema = z.object({
+  subscriptionId: z.string(),
+  bindingId: z.string().min(1),
+  kind: z.enum(["binding", "source", "lane", "effect"]),
+  /** `lane` and `effect`: the pull request. */
+  prNumber: z.number().int().positive().optional(),
+  /** `lane` and `effect`: the batch, when the change concerns one. */
+  batchId: z.string().optional(),
+  /** `effect`: the effect. */
+  effectId: z.string().optional(),
+  /** When the change was made, by the daemon's clock. Not a cursor. */
+  at: z.string(),
+});
+export type TriggersChangedParams = z.infer<typeof TriggersChangedParamsSchema>;
+
+/**
+ * `dashboard.invalidated` (#2007, protocol 2.94; incubating flag `daemon-dashboard`) is the one
+ * method here no `subscribe` produces. A caller hears it after `dashboard.watch`, or a browser
+ * session on the dashboard's event stream, and it carries no `subscriptionId`: dashboard.ts has
+ * its params and its rules. Naming it in `subscribe.methods` is accepted and sends nothing.
+ */
+
 /** Each notification method's params schema, so a client can validate one it routed by name. */
 export const NOTIFICATION_PARAMS = {
   [RUN_CHANGED]: RunChangedParamsSchema,
@@ -422,6 +472,10 @@ export const NOTIFICATION_PARAMS = {
   [CONFIG_CHANGED]: ConfigChangedParamsSchema,
   [PLAN_CHANGED]: PlanChangedParamsSchema,
   [MEMORY_CHANGED]: MemoryChangedParamsSchema,
+  [COORDINATOR_CHANGED]: CoordinatorChangedParamsSchema,
+  [COORDINATOR_UPDATE]: CoordinatorUpdateParamsSchema,
+  [TRIGGERS_CHANGED]: TriggersChangedParamsSchema,
+  [DASHBOARD_INVALIDATED]: DashboardInvalidatedParamsSchema,
 } as const satisfies Record<NotificationMethod, z.ZodType>;
 
 /** Method name to params type, for a client that switches on the method. */
@@ -438,6 +492,10 @@ export interface NotificationParamsByMethod {
   "config.changed": ConfigChangedParams;
   "plan.changed": PlanChangedParams;
   "memory.changed": MemoryChangedParams;
+  "coordinator.changed": CoordinatorChangedParams;
+  "coordinator.update": CoordinatorUpdateParams;
+  "triggers.changed": TriggersChangedParams;
+  "dashboard.invalidated": DashboardInvalidatedParams;
 }
 
 /** A parsed notification: a discriminated union, so `switch (n.method)` narrows `n.params`. */

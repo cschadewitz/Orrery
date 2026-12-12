@@ -27,7 +27,7 @@ Closing it proposes the release.
 3. When the work is done, **close the milestone**. `release-prepare.yml` checks that no
    issue in it is still open, takes the highest bump label, computes the next version, and
    opens a `release: vX.Y.Z` pull request that bumps `package.json`, renders the fragments
-   into a dated changelog section and deletes them. The pull request targets the version's
+   into a dated changelog section and, for a final, deletes them (a candidate keeps them). The pull request targets the version's
    release line `release/X.Y`, which a new minor's first candidate creates from `main`
    ([Release lines](#release-lines)).
 4. Review that pull request. Its body is the release body verbatim — to change the notes,
@@ -588,7 +588,9 @@ final that only reached its draft, or whose acceptance failed, leaves `main` alo
 opens one pull request on `main`, `changelog: record vX.Y.Z` from the branch
 `release-sync/vX.Y.Z`, that adds the release's CHANGELOG section (`node tools/release.js sync`)
 and deletes the fragments the release commit consumed, each only where `main`'s copy is
-byte-identical to the released one; a differing copy is kept and named. It refuses to touch
+byte-identical to the released one; a differing copy is kept and named. The release commit is the
+one that added the version's section: when the tag sits on a later fix-forward commit, the sync walks
+back to it. A candidate consumes no fragments, so its pull request deletes none and says so. It refuses to touch
 anything else, and stops there: the pull request waits for `main`'s normal review and checks,
 and nothing merges it automatically. A rerun never pushes over that branch: the same change (even
 on a newer `main`) is reused with its pull request, and an edit or a different change stops the

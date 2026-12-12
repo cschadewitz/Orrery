@@ -1,5 +1,5 @@
 /** Vitest setup: `@orrery/*` resolves to package sources, so tests never depend on a build. */
-import { defineConfig } from "vitest/config";
+import { defineConfig, type Plugin } from "vitest/config";
 import { availableParallelism } from "node:os";
 import { fileURLToPath } from "node:url";
 
@@ -7,7 +7,33 @@ const src = (name: string, module: string) =>
   fileURLToPath(new URL(`./packages/${name}/src/${module}.ts`, import.meta.url));
 const pkg = (name: string) => src(name, "index");
 
+/**
+ * The dashboard's UI runtime is Preact (#2009). Its source is written against React's JSX and
+ * hooks, and its build resolves React's module names to Preact's (`REACT_TO_PREACT` in
+ * packages/dashboard/vite.config.ts); its tests do the same here, for files under
+ * `packages/dashboard/` only, so they render with the runtime the page ships. The desktop
+ * renderer, which is React, is untouched.
+ */
+const DASHBOARD = fileURLToPath(new URL("./packages/dashboard/", import.meta.url));
+const REACT_TO_PREACT: Readonly<Record<string, string>> = {
+  react: "preact/compat",
+  "react-dom": "preact/compat",
+  "react-dom/client": "preact/compat/client",
+  "react/jsx-runtime": "preact/jsx-runtime",
+  "react/jsx-dev-runtime": "preact/jsx-dev-runtime",
+};
+const dashboardPreact: Plugin = {
+  name: "orrery-dashboard-preact",
+  enforce: "pre",
+  resolveId(source, importer, options) {
+    const target = REACT_TO_PREACT[source];
+    if (!target || !importer?.startsWith(DASHBOARD)) return null;
+    return this.resolve(target, importer, { ...options, skipSelf: true });
+  },
+};
+
 export default defineConfig({
+  plugins: [dashboardPreact],
   resolve: {
     // A string alias is a prefix match, so the `@orrery/core/schemas` subpath has to come
     // before `@orrery/core` or it would be rewritten to `…/src/index.ts/schemas`.
@@ -20,10 +46,13 @@ export default defineConfig({
       "@orrery/agents": pkg("agents"),
       "@orrery/engine": pkg("engine"),
       "@orrery/testing/child-bundle": src("testing", "child-bundle"),
+      "@orrery/testing/bare-remote": src("testing", "bare-remote"),
+      "@orrery/testing/fake-github": src("testing", "fake-github"),
       "@orrery/testing/two-daemons": src("testing", "two-daemons"),
       "@orrery/testing/two-machines": src("testing", "two-machines"),
       "@orrery/testing": pkg("testing"),
       "@orrery/integrations/mcp": src("integrations", "mcp/index"),
+      "@orrery/integrations/github": src("integrations", "github/index"),
       "@orrery/integrations": pkg("integrations"),
       "@orrery/protocol/update-window": src("protocol", "update-window"),
       "@orrery/protocol/first-run-fence": src("protocol", "first-run-fence"),
@@ -50,6 +79,7 @@ export default defineConfig({
     include: [
       "packages/*/test/**/*.test.ts",
       "packages/app/renderer/test/**/*.test.{ts,tsx}",
+      "packages/dashboard/test/**/*.test.tsx",
       "tools/test/**/*.test.js",
     ],
     // One directory per run that test child processes are prebuilt into, instead of each

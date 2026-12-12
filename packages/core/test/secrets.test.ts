@@ -1,6 +1,7 @@
 /** Secret references (#336): schema, static checks and value redaction. */
 import { describe, expect, it } from "vitest";
 import {
+  canonicalApiDestination,
   literalEnv,
   parseOrreryConfig,
   redactSecretValues,
@@ -128,5 +129,24 @@ describe("redactSecretValues", () => {
     });
     expect(out.d).toBeInstanceOf(Date);
     expect(redactSecretValues("same", [])).toBe("same");
+  });
+});
+
+describe("canonicalApiDestination", () => {
+  it("names an endpoint in one form and refuses what is not one", () => {
+    expect(canonicalApiDestination("https://API.github.com/")).toBe("https://api.github.com");
+    expect(canonicalApiDestination("https://ghe.example:443/api/v3//")).toBe("https://ghe.example/api/v3");
+    expect(canonicalApiDestination("http://127.0.0.1:8080")).toBe("http://127.0.0.1:8080");
+    // Dot segments are resolved, so a pin spelled with them is not canonical and is refused as a pin.
+    expect(canonicalApiDestination("https://x.example/a/../b")).toBe("https://x.example/b");
+    for (const value of ["http://api.github.com", "https://u:p@x.example", "https://x.example?a=1", "not a url"])
+      expect(canonicalApiDestination(value)).toBeUndefined();
+  });
+
+  it("strips a long run of trailing slashes in linear time", () => {
+    const started = performance.now();
+    expect(canonicalApiDestination(`https://api.github.com${"/".repeat(200_000)}x`)).toBeUndefined();
+    expect(canonicalApiDestination(`https://api.github.com${"/".repeat(200_000)}`)).toBe("https://api.github.com");
+    expect(performance.now() - started).toBeLessThan(1_000);
   });
 });

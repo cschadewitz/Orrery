@@ -353,7 +353,7 @@ export type MobileGenericAttentionItem = z.infer<typeof MobileGenericAttentionIt
 export type MobileAttentionRow = MobileAttentionItem | MobileGenericAttentionItem;
 
 /** Whether a decoded row came from a source this build knows, so it holds the full item. */
-export function isKnownAttentionItem(row: MobileAttentionRow): row is MobileAttentionItem {
+export function isKnownMobileAttentionItem(row: MobileAttentionRow): row is MobileAttentionItem {
   return knownSource(row.source);
 }
 

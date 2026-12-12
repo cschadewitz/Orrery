@@ -90,6 +90,11 @@ export type OrreryErrorCode =
   | "PLAN_NOT_FOUND"
   | "PLAN_INVALID"
   /**
+   * A feedback trigger read named nothing this workspace has (#1852): an unknown binding id, or
+   * an unknown intake event. `details` names the id it looked for.
+   */
+  | "TRIGGER_NOT_FOUND"
+  /**
    * A memory journal event that does not apply to the entries it follows (#1393): an unknown or
    * forgotten entry, a status or level move from the wrong state, a copy less private than its
    * original. `details` has `seq` and `type`, and `entryId` when there is one.
@@ -120,6 +125,20 @@ export type OrreryErrorCode =
    * `@orrery/protocol`; the message is fixed and never says more.
    */
   | "MOBILE_COMMAND_REFUSED"
+  /**
+   * A durable inbox (store `durable-inbox.ts`) refused a write or could not replay its log: an id,
+   * key or body it does not accept, a record over its size bound, a cursor moved past the end, or
+   * a stored log that is not valid, or a log at its size bound. `details.reason` says which; the
+   * refused write appended nothing.
+   */
+  | "INBOX_INVALID"
+  /**
+   * A coordinator thread journal event that does not apply to the thread it follows (ADR 0014): a
+   * journal not opened by its owner, a message or call outside the running turn, a call answered
+   * twice, an action decided or executed from the wrong state, anything after the close.
+   * `details` has `seq` and `type`.
+   */
+  | "COORDINATOR_INVALID"
   | "DEPENDENCY_CYCLE"
   | "STORE_LOCK_TIMEOUT"
   /** A lock holder found, just before committing, that its lock had been recovered by another process. */

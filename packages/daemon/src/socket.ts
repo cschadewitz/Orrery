@@ -42,6 +42,11 @@ import { describeError } from "@orrery/core";
 import {
   MOBILE_CLOSE_CODES,
   MOBILE_WATCH_METHOD,
+  DASHBOARD_INVALIDATED,
+  DASHBOARD_WATCH_LIMITED,
+  DASHBOARD_WATCH_METHOD,
+  DashboardWatchParamsSchema,
+  ProtocolFault,
   SOCKET_PATH,
   SUBSCRIBE_METHOD,
   UNSUBSCRIBE_METHOD,
@@ -60,6 +65,8 @@ import { dispatch, refusalOf } from "./server.js";
 import { resourceResponseForPublication } from "./operator-host-resources.js";
 import { Subscription, type SubscriptionSource } from "./subscriptions.js";
 import { MobileWatch } from "./mobile-watch.js";
+import { WATCH_CONGESTED_BYTES, type DashboardInvalidations, type DashboardWatch } from "./dashboard/invalidations.js";
+import { authRequired } from "./auth/errors.js";
 import { bindPrincipal, type Authorizer } from "./auth/guard.js";
 import type { Principal } from "./auth/principal.js";
 import { LEGACY_SOCKET_PROTOCOL, SOCKET_PROTOCOL, type Admission, type TransportGate } from "./auth/transport.js";
@@ -80,6 +87,11 @@ export interface SocketOptions {
   batchMs?: number | undefined;
   /** Overridable so a test need not wait a second for a coalescing window to close. */
   mobileIntervalMs?: number | undefined;
+  /**
+   * The dashboard's watchers (#2007), present only while the `daemon-dashboard` flag is on.
+   * Without it `dashboard.watch` is not answered here, whatever the table holds.
+   */
+  dashboardWatches?: DashboardInvalidations | undefined;
 }
 
 /** Subscription ids are opaque to a client; a counter is enough and reads well in a log. */
@@ -135,6 +147,8 @@ export function attachSocket(server: Server, opts: SocketOptions): () => Promise
     let principal: Principal | undefined = admission.principal;
     const subscriptions = new Map<string, Subscription>();
     let mobileWatch: MobileWatch | undefined;
+    /** This connection's one dashboard watch (#2007). */
+    let watch: DashboardWatch | undefined;
     const send = (message: ResponseMessage | NotificationMessage): void => {
       if (ws.readyState === ws.OPEN) ws.send(JSON.stringify(resourceResponseForPublication(message)));
     };
@@ -145,6 +159,8 @@ export function attachSocket(server: Server, opts: SocketOptions): () => Promise
       subscriptions.clear();
       mobileWatch?.stop();
       mobileWatch = undefined;
+      watch?.close();
+      watch = undefined;
     };
     /** End this connection for a reason that is not a dead credential. Nothing is sent after it. */
     const end = (code: number, reason: string): void => {
@@ -170,9 +186,13 @@ export function attachSocket(server: Server, opts: SocketOptions): () => Promise
       ws.close(CLOSE_AUTH_INVALID, "AUTH_INVALID");
       return undefined;
     };
+    // An idle connection is re-checked on the interval, and so are its feeds: a dashboard watch
+    // whose grants changed ends then, not at its next frame, and an idle mobile feed still learns
+    // that its enrollment was revoked or its policy changed.
     const timer = setInterval(() => {
-      // An idle feed still learns that its enrollment was revoked or its policy changed.
-      if (current()) mobileWatch?.check();
+      if (!current()) return;
+      mobileWatch?.check();
+      watch?.check();
     }, opts.gate.revalidateMs);
     timer.unref?.();
 
@@ -197,10 +217,17 @@ export function attachSocket(server: Server, opts: SocketOptions): () => Promise
         if (msg.kind !== "request") return fail(0, "PROTOCOL_MESSAGE", `expected a request, got a ${msg.kind}`);
 
         // The operation grant, before params are parsed - including for the two socket methods.
+        // `dashboard.watch` is answered only by a daemon whose table holds it and that keeps
+        // watchers: with the `daemon-dashboard` flag off neither is so, and it is refused like
+        // any method the table lacks.
+        const watches =
+          msg.method === DASHBOARD_WATCH_METHOD && Object.hasOwn(opts.methods, msg.method)
+            ? opts.dashboardWatches
+            : undefined;
         const answered =
           msg.method === SUBSCRIBE_METHOD ||
           msg.method === UNSUBSCRIBE_METHOD ||
-          Object.hasOwn(opts.methods, msg.method);
+          (msg.method === DASHBOARD_WATCH_METHOD ? watches !== undefined : Object.hasOwn(opts.methods, msg.method));
         try {
           opts.authorizer.checkOperation(who, msg.method, answered, meta);
         } catch (e) {
@@ -271,6 +298,20 @@ export function attachSocket(server: Server, opts: SocketOptions): () => Promise
                   }),
                 }
               : {}),
+            // The coordinator's seam (#1880), present only with the flag on, and only this
+            // caller's own threads: read as each change lands, so a revoked credential hears nothing.
+            ...(opts.ctx.coordinator
+              ? {
+                  coordinator: opts.ctx.coordinator.changesFor(() => {
+                    const now = current();
+                    return now
+                      ? { principalId: now.id, ...(now.credentialId ? { credentialId: now.credentialId } : {}) }
+                      : undefined;
+                  }),
+                }
+              : {}),
+            // Feedback triggers' change seam (#1852): flag on and stores wired; gated per frame.
+            ...(opts.ctx.triggers?.changes ? { triggers: opts.ctx.triggers.changes } : {}),
             ...(opts.ctx.liveInputs ? { liveInputs: opts.ctx.liveInputs } : {}),
             ...(opts.batchMs === undefined ? {} : { batchMs: opts.batchMs }),
           });
@@ -326,6 +367,42 @@ export function attachSocket(server: Server, opts: SocketOptions): () => Promise
               error: isProtocolFault(e) ? e.toJSON() : describeError(e),
             });
           }
+        }
+
+        if (watches) {
+          const params = DashboardWatchParamsSchema.safeParse(msg.params ?? {});
+          if (!params.success)
+            return fail(msg.id, "PROTOCOL_MESSAGE", `invalid params for '${DASHBOARD_WATCH_METHOD}'`);
+          const refuse = (fault: ProtocolFault): void =>
+            send({ kind: "response", id: msg.id, ok: false, error: fault.toJSON() });
+          // The dashboard answers a credential, as its reads do: a caller that is not one has no
+          // grants to hold an invalidation to.
+          const credentialId = who.kind === "credential" ? who.credentialId : undefined;
+          if (!credentialId) return refuse(authRequired());
+          // One watch a connection: asking again answers the same and starts no second one.
+          if (!watch || watch.closed) {
+            const opened = watches.watch(
+              {
+                credentialId,
+                // Read before every frame. A credential that is no longer good closes the
+                // connection here, which ends the watch with every subscription on it.
+                current,
+                send: (invalidated) =>
+                  send({ kind: "notification", method: DASHBOARD_INVALIDATED, params: invalidated }),
+                congested: () => ws.bufferedAmount > WATCH_CONGESTED_BYTES,
+              },
+              who,
+            );
+            if (!opened.ok)
+              return refuse(
+                new ProtocolFault(DASHBOARD_WATCH_LIMITED, "too many dashboard watches; try again shortly", {
+                  retryable: true,
+                  limit: opened.limit,
+                }),
+              );
+            watch = opened.watch;
+          }
+          return send({ kind: "response", id: msg.id, ok: true, result: watches.describe() });
         }
 
         if (msg.method === UNSUBSCRIBE_METHOD) {
