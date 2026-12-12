@@ -8,6 +8,8 @@ import { runInNewContext } from "node:vm";
 import { transformSync } from "esbuild";
 import { expect, it, vi } from "vitest";
 import {
+  COORDINATOR_ACTIONS_DECIDE_METHOD,
+  COORDINATOR_ACTIONS_LIST_METHOD,
   COORDINATOR_CANCEL_TURN_METHOD,
   COORDINATOR_SEND_METHOD,
   COORDINATOR_THREADS_CLOSE_METHOD,
@@ -135,4 +137,84 @@ it("DaemonClient sends each method as given and parses the answer", async () => 
     COORDINATOR_CANCEL_TURN_METHOD,
   ]);
   expect(seen[0]!.params).toEqual({ limit: 5 });
+});
+
+it("sends the action gate's two methods on their own channels, and main handles both (#1886)", async () => {
+  const { bridge, invoke } = preload();
+  const coordinator = bridge.coordinator!;
+  invoke.mockResolvedValue({ ok: true, result: {} });
+  const last = () => invoke.mock.calls.at(-1)?.slice(0, 2);
+  const list = { status: ["proposed" as const], expected: { epoch: 1, grant: 1 } };
+  await coordinator.actionsList(list);
+  expect(last()).toEqual(["orrery:coordinator.actions.list", list]);
+  const decide = {
+    threadId: THREAD,
+    actionId: "act_1",
+    decision: "approve" as const,
+    argsDigest: `sha256:${"a".repeat(64)}`,
+    binding: { epoch: 1, grant: 1 },
+  };
+  await coordinator.actionsDecide(decide);
+  expect(last()).toEqual(["orrery:coordinator.actions.decide", decide]);
+  const main = readFileSync(new URL("../src/main/index.ts", import.meta.url), "utf8");
+  expect(main).toContain(`handle("orrery:coordinator.actions.list"`);
+  expect(main).toContain(`handle("orrery:coordinator.actions.decide"`);
+});
+
+it("DaemonClient sends the action gate's two methods as given and parses the answers (#1886)", async () => {
+  const client = new DaemonClient("ws://127.0.0.1:1");
+  const digest = `sha256:${"b".repeat(64)}`;
+  const action = {
+    id: "act_1",
+    changedSeq: 3,
+    callId: "call_1",
+    tool: "start_run",
+    effect: "run",
+    argsDigest: digest,
+    expiresAt: AT,
+    status: "proposed",
+    proposedAt: AT,
+    threadId: THREAD,
+    args: { workflow: "build" },
+  };
+  const answers: Record<string, unknown> = {
+    [COORDINATOR_ACTIONS_LIST_METHOD]: { actions: [action], total: 1, asOf: AT },
+    [COORDINATOR_ACTIONS_DECIDE_METHOD]: {
+      action: { ...action, status: "approved", decidedAt: AT, decidedBy: "casey" },
+      asOf: AT,
+    },
+  };
+  const seen: { method: string; params: unknown }[] = [];
+  vi.spyOn(client, "call").mockImplementation(
+    (method: string, params: unknown, schema?: { parse: (v: unknown) => unknown }) => {
+      seen.push({ method, params });
+      return Promise.resolve().then(() => (schema ? schema.parse(answers[method]) : answers[method]));
+    },
+  );
+  // No params: the daemon's defaults (every thread, every state), sent as an empty object.
+  const all = await client.coordinatorActionsList();
+  expect(all.total).toBe(1);
+  // The arguments come through as the agent wrote them, for the card to show inert.
+  expect(all.actions[0]!.args).toEqual({ workflow: "build" });
+  await client.coordinatorActionsList({ threadId: THREAD, status: ["proposed"] });
+  const decided = await client.coordinatorActionsDecide({
+    threadId: THREAD,
+    actionId: "act_1",
+    decision: "approve",
+    argsDigest: digest,
+  });
+  expect(decided.action.status).toBe("approved");
+  expect(seen).toEqual([
+    { method: COORDINATOR_ACTIONS_LIST_METHOD, params: {} },
+    { method: COORDINATOR_ACTIONS_LIST_METHOD, params: { threadId: THREAD, status: ["proposed"] } },
+    {
+      method: COORDINATOR_ACTIONS_DECIDE_METHOD,
+      params: { threadId: THREAD, actionId: "act_1", decision: "approve", argsDigest: digest },
+    },
+  ]);
+  // An answer that is not the protocol's is refused, not passed on to the card.
+  answers[COORDINATOR_ACTIONS_DECIDE_METHOD] = { action: { ...action, effect: "teleport" }, asOf: AT };
+  await expect(
+    client.coordinatorActionsDecide({ threadId: THREAD, actionId: "act_1", decision: "deny" }),
+  ).rejects.toThrow();
 });

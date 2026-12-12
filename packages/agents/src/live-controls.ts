@@ -43,6 +43,11 @@ export type LiveSessionControlKind = LiveSessionControl["kind"];
 export interface LiveSessionControlOutcome {
   /** One line for the run log, in Orrery's words: what changed, with the ids that were asked for. */
   record: string;
+  /**
+   * For `steer` (#1887): where the words went, as the route itself answered (`SteerResult`). A
+   * route that cannot tell leaves it out, and a caller reads that as `unknown`, never `steered`.
+   */
+  delivery?: "steered" | "next-prompt" | "unknown";
 }
 
 export interface LiveModelChoice {

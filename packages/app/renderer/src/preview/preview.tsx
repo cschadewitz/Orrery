@@ -62,6 +62,8 @@ import type { LayoutDirection } from "../workflow/layout.js";
    place"), so its picture below is drawn with that surface's own classes. */
 import "../agents/agents.css";
 import "./preview.css";
+import { ViewFixtures } from "./view-fixtures.js";
+import { ViewPrimitives } from "./view-primitives.js";
 
 /* Derived, never re-declared: the design system owns the list of states. */
 const CONNECTION_STATES = Object.keys(CONNECTION_PRESENTATION) as ConnectionState[];
@@ -329,6 +331,20 @@ function ThemeColumn({ theme }: { theme: ThemeId }): JSX.Element {
           </div>
         ))}
       </Section>
+
+      <Section title="Views">
+        {/* What an agent-designed view is drawn with (#1969), in the frame a view is always
+            shown in: each block empty, with one row, full and with text that does not fit, at
+            both densities. */}
+        <ViewPrimitives />
+      </Section>
+
+      <Section title="View specs">
+        {/* The spec renderer (#1970) over the protocol's fixtures: every valid spec, a binding
+            in each state, the last known rows, a block from a newer Orrery, and specs that are
+            refused. */}
+        <ViewFixtures />
+      </Section>
     </section>
   );
 }
@@ -375,6 +391,23 @@ const STATE_TITLES: Record<
     title: "No runs match this filter",
     body: "Sixty-one runs are hidden by the current filter. Clearing it shows them again.",
     action: "Clear the filter",
+  },
+  /* The three a view's block says for itself (#1971). None retries anything, so none has an
+     action in the app; the sample's is here only because this gallery gives every kind one. */
+  "no-access": {
+    title: "No access to this data",
+    body: "Your access to this daemon does not include what this block reads.",
+    action: "Open Settings",
+  },
+  "not-found": {
+    title: "No view here matches",
+    body: "It may have been deleted, or it is not one of yours.",
+    action: "Show your views",
+  },
+  unavailable: {
+    title: "Not available from this daemon",
+    body: "This daemon cannot answer what this block asks. It may be older than the view.",
+    action: "Show your views",
   },
 };
 
