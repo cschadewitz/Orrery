@@ -60,7 +60,8 @@ describe("containment by whole path component (#1933)", () => {
   });
 });
 
-describe("on Linux, with real links (#1933)", () => {
+// Real POSIX links and paths; the Windows rules are covered by the pure cases above.
+describe.runIf(process.platform !== "win32")("on Linux, with real links (#1933)", () => {
   let base: string;
   let workspace: string;
   let outside: string;

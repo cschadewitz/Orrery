@@ -668,32 +668,37 @@ describe("trust is bound to the send at the outbound boundary (#1942)", () => {
     expect(await effects()).toMatchObject([{ state: "failed", outcome: { reason: "untrusted" } }]);
   });
 
-  it("the trust store itself: a re-trust of another definition under the same reference sends nothing", async () => {
-    const s = await sink(status(204));
-    const store = openHookTrustStore(storeDir);
-    const subject = (h: DeclaredHook) => ({ hook: h, variables: variables(), roots: [] });
-    const trustIt = async (h: DeclaredHook) =>
-      store.trust({ ...subject(h), reviewed: await store.inspect(subject(h)), by: "owner" });
-    const notify = hook("notify", { event: "run.started", http: { url: s.url } });
-    const edited = hook("notify", { event: "run.started", http: { url: `${s.url}/edited` } });
-    await trustIt(notify);
-    const h = await harness([notify], {
-      trust: store,
-      httpRunner: changingAfterIntent(async () => void (await trustIt(edited))),
-    });
-    await h.dispatcher.accept(started(h.deliveries));
-    await h.dispatcher.settled();
-    expect(s.connections.count).toBe(0);
-    expect(await journalDeliveries()).toMatchObject([{ state: "failed", reason: "untrusted", attempts: 1 }]);
-    // And with the definition it holds trusted throughout, the same store lets it through.
-    await trustIt(notify);
-    const again = hook("again", { event: "run.started", http: { url: s.url } });
-    await trustIt(again);
-    const ok = await harness([again], { trust: store, journal: openHookJournal(join(base, "store-2")) });
-    await ok.dispatcher.accept(started(ok.deliveries));
-    await ok.dispatcher.settled();
-    expect(s.received).toHaveLength(1);
-  });
+  // The real store does not open on Windows without its native boundary; the stubbed cases above
+  // cover the same send-time binding there.
+  it.skipIf(process.platform === "win32")(
+    "the trust store itself: a re-trust of another definition under the same reference sends nothing",
+    async () => {
+      const s = await sink(status(204));
+      const store = openHookTrustStore(storeDir);
+      const subject = (h: DeclaredHook) => ({ hook: h, variables: variables(), roots: [] });
+      const trustIt = async (h: DeclaredHook) =>
+        store.trust({ ...subject(h), reviewed: await store.inspect(subject(h)), by: "owner" });
+      const notify = hook("notify", { event: "run.started", http: { url: s.url } });
+      const edited = hook("notify", { event: "run.started", http: { url: `${s.url}/edited` } });
+      await trustIt(notify);
+      const h = await harness([notify], {
+        trust: store,
+        httpRunner: changingAfterIntent(async () => void (await trustIt(edited))),
+      });
+      await h.dispatcher.accept(started(h.deliveries));
+      await h.dispatcher.settled();
+      expect(s.connections.count).toBe(0);
+      expect(await journalDeliveries()).toMatchObject([{ state: "failed", reason: "untrusted", attempts: 1 }]);
+      // And with the definition it holds trusted throughout, the same store lets it through.
+      await trustIt(notify);
+      const again = hook("again", { event: "run.started", http: { url: s.url } });
+      await trustIt(again);
+      const ok = await harness([again], { trust: store, journal: openHookJournal(join(base, "store-2")) });
+      await ok.dispatcher.accept(started(ok.deliveries));
+      await ok.dispatcher.settled();
+      expect(s.received).toHaveLength(1);
+    },
+  );
 
   it("a request that already left before a revocation is unaffected", async () => {
     const notify = hook("notify", { event: "run.started", http: { url: "http://placeholder" } });

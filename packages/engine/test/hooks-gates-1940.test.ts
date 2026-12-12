@@ -152,7 +152,10 @@ function gates(hooks: DeclaredHook[], options: Partial<HookGatesOptions> = {}) {
     workspaceRoot: join(base, "workspace"),
     slots: hookProcessSlots(4),
     failed: (f) => void failed.push(f),
-    graceMs: 50,
+    // The gate's own deadline is timeout + grace and runGates' outer one timeout + 2 x grace; the
+    // margin between the two timers must exceed the time between starting them, which on a loaded
+    // Windows runner was more than 50 ms (the outer one fired first: HOOK_GATE_TIMEOUT, block).
+    graceMs: 250,
     ...options,
     runner: runAs,
   });
@@ -262,7 +265,7 @@ describe("HookGates (#1940)", () => {
           { hookRef: "daemon/g", hookId: "g", event: event.name, reason, counted: "continue" },
         ]);
       }
-    }, 10_000);
+    }, 20_000);
 
   it("fails closed on an http hook its trust check does not take as one (#1942)", async () => {
     const http = {
