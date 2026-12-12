@@ -1847,6 +1847,8 @@ async function openPlanned(
       }
     },
 
+    activeTurnId: () => activeTurn?.id,
+
     onUpdate(listener) {
       listeners.add(listener);
       return () => void listeners.delete(listener);

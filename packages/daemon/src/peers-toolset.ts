@@ -31,7 +31,13 @@ import {
   type PeerToolName,
 } from "@orrery/core";
 import { withPeerWriteFence } from "@orrery/engine";
-import type { SessionToolCallParams, SessionToolCallResult, SessionToolDefinition } from "@orrery/protocol";
+import {
+  SESSION_DAEMON_URL_ENV,
+  SESSION_TOKEN_ENV,
+  type SessionToolCallParams,
+  type SessionToolCallResult,
+  type SessionToolDefinition,
+} from "@orrery/protocol";
 import type { SessionSubject, SessionTokenClaims, SessionTokenStore } from "./auth/session-tokens.js";
 import type { SessionToolset } from "./session-rpc.js";
 
@@ -169,4 +175,83 @@ function callHandler(
     case "inbox_ack":
       return handlers.inbox_ack(args as PeerToolArgs["inbox_ack"], context);
   }
+}
+
+export interface PeerShimLauncherOptions {
+  readonly tokens: SessionTokenStore;
+  /** The daemon's loopback URL, once it listens. Undefined: no shim (the daemon is not serving yet). */
+  readonly endpoint: () => string | undefined;
+  /** How to start the CLI: the node binary and the CLI entry, as this daemon was started. */
+  readonly command: string;
+  readonly args: readonly string[];
+  /** Variables the shim needs besides its own (the incubating flags). Never a credential. */
+  readonly env?: Readonly<Record<string, string>>;
+}
+
+/** One shim launch, for one session about to open (the engine's `PeerShimLaunch`). */
+export interface PeerShimLauncherLaunch {
+  readonly command: string;
+  readonly args: string[];
+  readonly env: Record<string, string>;
+  /** The session opened and its participant took `generation`: the token speaks for that one. */
+  bind(generation: number): boolean;
+  /**
+   * A call authenticated with the token listed the tools within `timeoutMs`: readiness. It shows a
+   * process holding the token reached the daemon, not that the shim was that process.
+   */
+  served(timeoutMs: number): Promise<boolean>;
+  /** This launch will not be the participant's session: its token is revoked. Idempotent. */
+  release(): void;
+}
+
+/**
+ * The engine's `shim` for a peer participant (#1855): `orrery mcp --toolset peers`, with a session
+ * token in the stdio server's environment only. The token is issued provisional, before the
+ * session opens, and works only once `bind` names the generation the open actually reserved for
+ * this participant (never one predicted from a snapshot); before that it can only list the
+ * tools, and such a listing is what `served` waits for (readiness, not proof of which process
+ * listed). Renewed while it lives once bound; revoked when the participant advances or closes,
+ * or by `release` when the open fails.
+ */
+export function peerShimLauncher(options: PeerShimLauncherOptions) {
+  return async (input: {
+    seat: PeerToolBinding & { readonly can: readonly PeerAction[] };
+  }): Promise<PeerShimLauncherLaunch | undefined> => {
+    const endpoint = options.endpoint();
+    if (!endpoint) return undefined;
+    const { can, ...binding } = input.seat;
+    const { tokens } = options;
+    const { claims, secret } = tokens.issue({
+      toolset: "peers",
+      subject: peerParticipantSubject({ ...binding, generation: 0 }, can),
+      pending: true,
+    });
+    let timer: ReturnType<typeof setInterval> | undefined;
+    let released = false;
+    return {
+      command: options.command,
+      args: [...options.args, "mcp", "--toolset", "peers"],
+      env: { ...(options.env ?? {}), [SESSION_DAEMON_URL_ENV]: endpoint, [SESSION_TOKEN_ENV]: secret },
+      served: (timeoutMs) => (released ? Promise.resolve(false) : tokens.whenServed(claims.tokenId, timeoutMs)),
+      bind(generation) {
+        if (released || !tokens.bind(claims.tokenId, generation)) return false;
+        // Renewed while the participant holds this generation: an advance or close revokes the
+        // token, the next renewal finds it gone, and the timer stops.
+        timer = setInterval(
+          () => {
+            if (!tokens.renew(claims.tokenId)) clearInterval(timer);
+          },
+          Math.max(1, Math.floor(tokens.ttlMs / 2)),
+        );
+        timer.unref?.();
+        return true;
+      },
+      release() {
+        if (released) return;
+        released = true;
+        if (timer) clearInterval(timer);
+        tokens.revoke(claims.tokenId, "subject-ended");
+      },
+    };
+  };
 }

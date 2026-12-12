@@ -2456,6 +2456,7 @@ export class Orchestrator {
           });
           if (willRetry) {
             // The next attempt is the same participant at its next generation (#373).
+            this.peerSteps.get(stepRunId)?.participant.detach();
             this.peerSteps.delete(stepRunId);
             attempt++;
             continue;
@@ -2773,6 +2774,8 @@ export class Orchestrator {
             // A live control begun under this step, and the put-back of what it changed, finish before
             // the session can reach another step (Cal on PR 1639).
             await letGo();
+            // Its turns are no longer this step's: a shim call now finds no live turn (#1855).
+            peer?.sessionReleased(opened.session);
             await opened.release();
           },
         };
@@ -4740,7 +4743,10 @@ export class Orchestrator {
       if (held.runId !== rc.id) continue;
       if (isTerminal(rc.state) && !rc.leaseLost)
         await this.closePeerStep(stepRunId, rc.state.run.status === "cancelled" ? "cancelled" : "run-ended");
-      else this.peerSteps.delete(stepRunId);
+      else {
+        held.participant.detach();
+        this.peerSteps.delete(stepRunId);
+      }
     }
   }
 

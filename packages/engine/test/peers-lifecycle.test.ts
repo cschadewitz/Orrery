@@ -13,6 +13,7 @@ import {
 } from "@orrery/agents";
 import {
   AgentSpecSchema,
+  OrreryError,
   parseWorkflow,
   peerRunScopeId,
   resolveNodeCollaboration,
@@ -28,6 +29,8 @@ import {
   LocalWorkspaceProvider,
   Orchestrator,
   PeerStepSeam,
+  type PeerShimLaunch,
+  type PeerStepParticipant,
   type PeerStepSeat,
 } from "../src/index.js";
 
@@ -147,6 +150,160 @@ describe("PeerStepSeam", () => {
     await expect(participant.opened(session("sess_2", ["orrery-peers"]), "local-a")).rejects.toMatchObject({
       code: "PEER_CLOSED",
     });
+  });
+});
+
+describe("the stdio shim seam (#1855)", () => {
+  const input = {
+    rootRunId: "run_ROOT",
+    ownerPrincipalId: "owner",
+    runId: "run_ROOT",
+    stepRunId: "step_1",
+    delegationId: "step_1",
+    nodeId: "work",
+    label: "work",
+    collaboration: collaboration(),
+  };
+
+  /** A shim whose launches record what happened to their tokens. */
+  function recordingShim() {
+    const launches: { seat: PeerStepSeat; bound: number[]; released: boolean }[] = [];
+    const shim = async ({ seat }: { readonly seat: PeerStepSeat }): Promise<PeerShimLaunch> => {
+      const launch = { seat, bound: [] as number[], released: false };
+      launches.push(launch);
+      return {
+        command: "node",
+        args: ["orrery", "mcp", "--toolset", "peers"],
+        env: { T: String(launches.length) },
+        bind: (generation) => (launch.bound.push(generation), !launch.released),
+        release: () => void (launch.released = true),
+      };
+    };
+    return { shim, launches };
+  }
+
+  /** A session whose live turn the test drives, as the ACP session reports it. */
+  function turning(id: string) {
+    let turn: string | undefined;
+    const s = { ...session(id, ["orrery-peers"]), activeTurnId: () => turn };
+    return { session: s, begin: (t: string) => (turn = t), end: () => (turn = undefined) };
+  }
+
+  const servers = () => [
+    { name: "orrery-peers", tools: [], call: async () => ({ content: [] }) } as unknown as LocalMcpServer,
+    { name: "other", tools: [], call: async () => ({ content: [] }) } as unknown as LocalMcpServer,
+  ];
+
+  it("binds the shim's token to the generation the open reserved, not one predicted before it", async () => {
+    const service = new JournalPeerService({ journal: new InMemoryMailboxJournal() });
+    const { shim, launches } = recordingShim();
+    const peers = new PeerStepSeam({ service, collaboration: () => config, servers, shim });
+    const first = peers.forStep(input);
+    const [server, other] = first.servers();
+    expect(other!.stdioFallback).toBeUndefined();
+    expect(await server!.stdioFallback!()).toMatchObject({ env: { T: "1" } });
+    // Launched before the session opens: no generation yet.
+    expect(launches[0]!.seat).toMatchObject({ participantId: first.participantId, generation: 0 });
+    await first.opened(session("sess_1", ["orrery-peers"]), "plain-acp");
+    expect(launches[0]!.bound).toEqual([1]);
+
+    // The next attempt's launch. Another session advances the participant meanwhile (generation 2),
+    // so this open reserves generation 3: the token is bound to 3, which a prediction would miss.
+    first.detach();
+    const retry = peers.forStep({ ...input, stepRunId: "step_2" });
+    const [next] = retry.servers();
+    await next!.stdioFallback!();
+    expect(launches[1]!.seat.generation).toBe(0);
+    await service.advanceGeneration({
+      scopeId: first.scopeId,
+      participantId: first.participantId,
+      attempt: { stepRunId: "step_other" },
+      deliveryMode: "tools",
+    });
+    const opened = await retry.opened(session("sess_2", ["orrery-peers"]), "plain-acp");
+    expect(opened.generation).toBe(3);
+    expect(launches[1]!.bound).toEqual([3]);
+    expect(launches[1]!.released).toBe(false);
+    await retry.close("step-completed");
+    await expect(next!.stdioFallback!()).rejects.toMatchObject({ code: "PEER_CLOSED" });
+  });
+
+  it("revokes the launch's token when the open fails, or the step lets go before it opens", async () => {
+    const service = new JournalPeerService({ journal: new InMemoryMailboxJournal() });
+    const { shim, launches } = recordingShim();
+    const refusing = new PeerStepSeam({
+      service,
+      collaboration: () => config,
+      servers,
+      shim,
+      refusal: () => new OrreryError("PEER_UNAVAILABLE", "refused"),
+    });
+    const refused = refusing.forStep(input);
+    await refused.servers()[0]!.stdioFallback!();
+    await expect(refused.opened(session("sess_1", ["orrery-peers"]), "plain-acp")).rejects.toMatchObject({
+      code: "PEER_UNAVAILABLE",
+    });
+    expect(launches[0]).toMatchObject({ bound: [], released: true });
+
+    const peers = new PeerStepSeam({ service, collaboration: () => config, servers, shim });
+    const cancelled = peers.forStep({ ...input, stepRunId: "step_2", delegationId: "step_2" });
+    await cancelled.servers()[0]!.stdioFallback!();
+    cancelled.detach();
+    expect(launches[1]).toMatchObject({ bound: [], released: true });
+  });
+
+  it("answers a shim call's turn from the session's own live turn, and never the next turn", async () => {
+    const service = new JournalPeerService({ journal: new InMemoryMailboxJournal() });
+    const { shim } = recordingShim();
+    const peers = new PeerStepSeam({ service, collaboration: () => config, servers, shim });
+    const step = peers.forStep(input);
+    await step.servers()[0]!.stdioFallback!();
+    const s = turning("sess_1");
+    const seat = { participantId: step.participantId, generation: 1, stepRunId: "step_1" };
+    expect(peers.turnOf(seat)).toBeUndefined();
+    await step.opened(s.session, "plain-acp");
+    // Open, but no turn running: a call is outside a turn.
+    expect(peers.turnOf(seat)).toBeUndefined();
+    s.begin("turn-a");
+    const captured = peers.turnOf(seat);
+    expect(captured).toBe("turn-a");
+    // A call that arrived in turn-a is still running when turn-a ends and turn-b starts: the turn
+    // it was captured with is not the live one, so its answer is withheld rather than given to turn-b.
+    s.end();
+    expect(peers.turnOf(seat)).toBeUndefined();
+    s.begin("turn-b");
+    expect(peers.turnOf(seat)).toBe("turn-b");
+    expect(peers.turnOf(seat)).not.toBe(captured);
+    // Another generation or step never gets this step's turn.
+    expect(peers.turnOf({ ...seat, generation: 2 })).toBeUndefined();
+    expect(peers.turnOf({ ...seat, stepRunId: "step_9" })).toBeUndefined();
+    // The step puts its session back (to a pool): that session's later turns are not this step's.
+    step.sessionReleased(s.session);
+    expect(peers.turnOf(seat)).toBeUndefined();
+  });
+
+  it("finds no turn once the step detaches or closes, even while the session still runs one", async () => {
+    const service = new JournalPeerService({ journal: new InMemoryMailboxJournal() });
+    const peers = new PeerStepSeam({ service, collaboration: () => config, servers });
+    const seat = (step: PeerStepParticipant, generation: number) => ({
+      participantId: step.participantId,
+      generation,
+      stepRunId: step.input.stepRunId,
+    });
+    const a = peers.forStep(input);
+    const sa = turning("sess_1");
+    await a.opened(sa.session, "plain-acp");
+    sa.begin("turn-1");
+    expect(peers.turnOf(seat(a, 1))).toBe("turn-1");
+    a.detach();
+    expect(peers.turnOf(seat(a, 1))).toBeUndefined();
+    const b = peers.forStep({ ...input, stepRunId: "step_2" });
+    const sb = turning("sess_2");
+    await b.opened(sb.session, "plain-acp");
+    sb.begin("turn-2");
+    expect(peers.turnOf(seat(b, 2))).toBe("turn-2");
+    await b.close("step-completed");
+    expect(peers.turnOf(seat(b, 2))).toBeUndefined();
   });
 });
 
