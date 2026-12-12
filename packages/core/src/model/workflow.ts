@@ -22,6 +22,7 @@ import {
 } from "./artifact.js";
 import { GateOptionSchema } from "./run.js";
 import { WorkflowInputSchemaSchema, type WorkflowInputSchema } from "./workflow-inputs.js";
+import { NodeCollaborationSchema } from "../peers/collaboration.js";
 
 // Typed launch inputs (#330). Re-exported here so they reach `@orrery/core/schemas` with the model.
 export * from "./workflow-inputs.js";
@@ -92,6 +93,12 @@ export const AgentNodeSchema = NodeBaseSchema.extend({
    * narrow them, or turn on only what the agent's config permits.
    */
   capabilities: CapabilityScopeSchema.optional(),
+  /**
+   * Peer collaboration (#373, incubating flag `peer-collaboration`; ADR 0013): the groups this
+   * step's participant joins and what it may do there. Each group must be one the configuration
+   * names (`collaboration.groups`). Refused while the flag is off.
+   */
+  collaboration: NodeCollaborationSchema.optional(),
   /**
    * Environment variables this step's agent session gets from `secret` launch inputs (#363):
    * variable name -> input name. The input names a configured secret, read on the agent's host

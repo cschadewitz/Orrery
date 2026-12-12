@@ -16,6 +16,7 @@ export * from "./template/index.js";
 export * from "./workflow/index.js";
 export * from "./plan/index.js";
 export * from "./memory/index.js";
+export * from "./peers/address.js";
 export * from "./coordinator/index.js";
 
 export * from "./util/clock.js";

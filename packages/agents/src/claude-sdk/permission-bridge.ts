@@ -86,6 +86,7 @@ import {
 import type { JudgePermission } from "../review-judge/plain-rule.js";
 import { claudeLabel } from "./config-options.js";
 import { CLAUDE_ASK_USER_QUESTION, answeredAskUserQuestion, askUserQuestionForm } from "./questions.js";
+import { decidePeerToolCall, PEER_TOOL_POLICY_REFUSALS, peerToolPolicyTitle } from "../peer-tool-policy.js";
 import {
   CLAUDE_REFUSAL_FALLBACK_DIALOG,
   refusalFallbackChoice,
@@ -469,6 +470,12 @@ export function claudeSdkPermissionBridge(o: ClaudeSdkPermissionBridgeOptions): 
     signal: AbortSignal,
     binding?: { readonly identity: string; readonly exists: boolean },
   ) => Promise<OrreryReadAuthorization>;
+  /**
+   * Orrery's peer tools (#376): one call decided by the policy as `orrery-peers: <tool>`, the
+   * grant standing in for the default only (`decidePeerToolCall`). The refusal's fixed text, or
+   * undefined when it may run.
+   */
+  authorizePeerTool: (tool: string, toolUseId: string | undefined, signal: AbortSignal) => Promise<string | undefined>;
   /** The effective policy as it is now, bounded as every decision's read of it is. */
   currentPolicy: () => Promise<PermissionPolicy>;
 } {
@@ -1809,6 +1816,35 @@ export function claudeSdkPermissionBridge(o: ClaudeSdkPermissionBridgeOptions): 
     };
   };
 
+  const authorizePeerTool = async (
+    tool: string,
+    toolUseId: string | undefined,
+    signal: AbortSignal,
+  ): Promise<string | undefined> => {
+    const turn = o.liveTurn();
+    const title = peerToolPolicyTitle(tool);
+    const note = (decision: string, rule?: PermissionRuleRecord) =>
+      o.onPermission?.({ ...(toolUseId ? { toolCallId: toolUseId } : {}), title, decision, ...(rule ? { rule } : {}) });
+    if (!turn || signal.aborted) {
+      note("orrery:no-turn");
+      return PEER_TOOL_POLICY_REFUSALS["no-turn"];
+    }
+    const callSignal = AbortSignal.any([turn.signal, signal]);
+    const decided = await decidePeerToolCall({
+      tool,
+      toolCallId: toolUseId,
+      sessionId: o.sessionId,
+      policy,
+      scope,
+      turn: { id: turn.id, signal: callSignal },
+      live: () => o.liveTurn()?.id === turn.id && !callSignal.aborted,
+      ask: o.askPermission ? (request, invocation) => o.askPermission!(request, invocation) : undefined,
+      onAskFailed: o.onAskFailed,
+      note,
+    });
+    return decided.allowed ? undefined : PEER_TOOL_POLICY_REFUSALS[decided.refusal];
+  };
+
   return {
     preToolUse,
     canUseTool,
@@ -1818,6 +1854,7 @@ export function claudeSdkPermissionBridge(o: ClaudeSdkPermissionBridgeOptions): 
     hostGrants: { check: checkHostGrants, size: () => hostGrants.size },
     ...(promptSubmitted ? { promptSubmitted } : {}),
     authorizeRead,
+    authorizePeerTool,
     currentPolicy: () => policy(),
   };
 }

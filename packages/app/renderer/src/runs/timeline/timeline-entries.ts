@@ -375,6 +375,14 @@ export function summarise(event: OrreryEvent, subject: string): string {
       return `${subject} ${event.payload.phase === "before" ? "about to edit" : "edited"} ${event.payload.path}`;
     case "agent.turn.completed":
       return `${subject} turn ended, ${event.payload.stopReason}`;
+    case "agent.peer.delivered":
+      return `${subject} received ${counted(event.payload.messageIds.length, "peer message")} ${
+        event.payload.mode === "prompt"
+          ? "with its prompt"
+          : event.payload.mode === "inbox-turn"
+            ? "in an inbox turn"
+            : "during its turn"
+      }`;
     case "agent.session.closed":
       return event.payload.error === undefined
         ? `${subject} closed its session`

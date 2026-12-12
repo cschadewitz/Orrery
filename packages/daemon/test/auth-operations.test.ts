@@ -77,6 +77,9 @@ function everyAnsweredMethod(): string[] {
     },
     remotes: present,
     memory: present,
+    peers: present,
+    peerSteer: present,
+    peerBridge: present,
     dashboardReads: present,
     dashboardOwner: present,
     // The service answers `coordinator.daemons.list` (#1898); the stub does not.

@@ -33,6 +33,7 @@ import {
   WORKFLOWS_CHANGED,
   PLAN_CHANGED,
   MEMORY_CHANGED,
+  PEERS_CHANGED,
   COORDINATOR_CHANGED,
   COORDINATOR_UPDATE,
   TRIGGERS_CHANGED,
@@ -46,6 +47,7 @@ import {
 import type { CoordinatorChangeSource } from "./coordinator-model.js";
 import { notificationsFor, planChangeKindsFor, wants } from "./notifications.js";
 import { liveInputInvalidated, type LiveInputChangeSource } from "./live-input-notifications.js";
+import type { PeersChangeSource } from "./peers-model.js";
 import type { TriggerChangeSource } from "./triggers-model.js";
 
 /** At most one `agent.update` notification per step per this many milliseconds. */
@@ -164,6 +166,12 @@ export interface SubscriptionOptions {
    */
   memory?: MemoryChangeSource | undefined;
   /**
+   * Peer collaboration's changes (#377), when this daemon has a peer service (flag on). Each names
+   * the scope's root run: a store-wide subscription hears every one with that root named; a
+   * run-scoped one hears its own tree's, named by the run it subscribed to. Nothing to replay; `peers.participants.list` and `peers.messages.list` are the answer.
+   */
+  peers?: PeersChangeSource | undefined;
+  /**
    * The coordinator's thread changes and turn output (#1880), when this daemon runs the
    * coordinator (flag on). Store-wide subscriptions only; the socket hands in a source already
    * narrowed to the subscriber's own threads (`CoordinatorModel.changesFor`).
@@ -209,6 +217,7 @@ export class Subscription {
   private detachConfig: (() => void) | undefined;
   private detachPlans: (() => void) | undefined;
   private detachMemory: (() => void) | undefined;
+  private detachPeers: (() => void) | undefined;
   private detachCoordinator: (() => void) | undefined;
   private detachTriggers: (() => void) | undefined;
   private detachSignIns: (() => void) | undefined;
@@ -306,6 +315,22 @@ export class Subscription {
         this.emit({ method: MEMORY_CHANGED, params: { subscriptionId: this.id, at: change.at } });
       });
 
+    // A scoped invalidation about one root run's peers: no cursor of the run's, nothing to replay.
+    // A run-scoped subscription matches on its run's root, so one on a child run hears its tree,
+    // and the frame names the subscribed run: the guard then judges exactly the run this
+    // subscriber was let in for, never a wider one (#377 review).
+    if (this.opts.peers) {
+      const peers = this.opts.peers;
+      const root = runId === undefined ? undefined : ((await peers.rootOf?.(runId)) ?? runId);
+      if (!this.stopped)
+        this.detachPeers = peers.onChange((change) => {
+          if (this.stopped || (root !== undefined && root !== change.runId)) return;
+          this.emit({
+            method: PEERS_CHANGED,
+            params: { subscriptionId: this.id, runId: runId ?? change.runId, mailboxSeq: change.seq },
+          });
+        });
+    }
     // Nor is a coordinator thread (#1880). Nothing to replay; `coordinator.threads.get` is the answer.
     if (runId === undefined && this.opts.coordinator)
       this.detachCoordinator = this.opts.coordinator.onChange((change) => {
@@ -383,6 +408,8 @@ export class Subscription {
     this.detachPlans = undefined;
     this.detachMemory?.();
     this.detachMemory = undefined;
+    this.detachPeers?.();
+    this.detachPeers = undefined;
     this.detachCoordinator?.();
     this.detachCoordinator = undefined;
     this.detachTriggers?.();
