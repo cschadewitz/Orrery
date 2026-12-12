@@ -797,7 +797,21 @@ person's current credential, checked again on every call, with its permissions i
 the coordinator's reads (`runs.read`, `artifacts.read`, `workflows.read`, `plan.read`,
 `agents.read`). It offers only `read` tools of the operator registry whose method and collection
 need nothing outside that set. Each such call is checked and audited like any other, with
-`transport: "coordinator"`.
+`transport: "coordinator"`. The operator read model sees the same narrowed grants: its own checks
+never read a permission the binding left out.
+
+A few reads need one more of the person's own grants (#1875), and run narrowed to the reads plus
+exactly that grant, for that read alone: `get_configuration_status` and `list_launch_choices`
+(`config.read`: configuration ids and status, declared agent, model, role and template ids, never a
+command, host or secret), `preflight_launch` and `get_admission` (`runs.start`: side-effect free
+validation that answers the launch guards, without the resolved step selections that need
+`config.read`; and the person's own admission receipt by id). `get_workflow_draft` (`config.read`) is
+offered only beside the draft tools and reads only the draft an approval in the thread covers, still
+the person's own and the same draft, or its content is withheld. Each is offered only while the
+person's credential holds its grant, asked again when the read completes and at delivery, and made
+on this daemon only, never routed to a linked daemon. `get_daemon_resources` is never offered: it
+answers the daemon machine's host identity and processor, memory and storage, host telemetry
+outside the coordinator's reads.
 
 A tool that changes anything is an action (#1885). It is offered only when its side-effect class
 is `ask` in `coordinator.approvals`, its method needs nothing beyond the reads and `runs.start`,
