@@ -60,6 +60,56 @@ describe("issueTriggerPrincipal", () => {
   });
 });
 
+describe("the trigger principal's token grant (#2152)", () => {
+  const secrets = { ...binding, sourceSecret: "gh-read", publishSecret: "gh-write" };
+  const use = (secret: string, purpose: "feedback-source" | "feedback-publisher") => ({
+    secret,
+    provider: "env" as const,
+    host: "local",
+    binding: `h1:${"1".repeat(32)}`,
+    purpose,
+    destination: "https://api.github.com",
+    source: `s1:${"2".repeat(32)}`,
+  });
+  const grant = [use("gh-read", "feedback-source"), use("gh-write", "feedback-publisher")];
+
+  it("is issued on the credential, and the credential still resolves", async () => {
+    const store = new CredentialStore();
+    const principal = await issueTriggerPrincipal(store, secrets, grant);
+    expect(store.list()[0]!.feedbackSecrets).toEqual(grant);
+    expect(resolveTriggerPrincipal(store, { ...secrets, principal })).toMatchObject({ ok: true });
+  });
+
+  it("names only the binding's own two uses, at issue and at every check", async () => {
+    const store = new CredentialStore();
+    const wider = [
+      [...grant, use("other", "feedback-source")],
+      [use("gh-read", "feedback-publisher")],
+      [use("gh-write", "feedback-source")],
+      [...grant, use("gh-read", "feedback-source")],
+    ];
+    for (const tokens of wider) {
+      await expect(issueTriggerPrincipal(store, secrets, tokens)).rejects.toThrow(/names only its binding's/);
+      // A credential written with it some other way (a hand-edited file) is not this grant.
+      const { credential } = await store.issue({
+        principal: triggerPrincipalName(binding.bindingId),
+        permissions: TRIGGER_PRINCIPAL_PERMISSIONS,
+        scope: { workflows: [binding.workflowId], runs: "owned" },
+        feedbackSecrets: tokens,
+      });
+      const principal = { id: triggerPrincipalName(binding.bindingId), credentialId: credential.id };
+      expect(resolveTriggerPrincipal(store, { ...secrets, principal })).toEqual({
+        ok: false,
+        reason: "principal-revoked",
+      });
+    }
+    // The grant against a binding that names other secrets is not within it either.
+    const principal = await issueTriggerPrincipal(store, secrets, grant);
+    expect(resolveTriggerPrincipal(store, { ...secrets, publishSecret: "gh-other", principal }).ok).toBe(false);
+    expect(resolveTriggerPrincipal(store, { ...binding, principal }).ok).toBe(false);
+  });
+});
+
 describe("resolveTriggerPrincipal", () => {
   it("refuses once the credential is revoked or rotated", async () => {
     const revoked = await enrolled();

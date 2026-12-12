@@ -7,10 +7,14 @@
  * are composed here, which is the composition the acceptance proves, not one `serve` starts yet.
  *
  * - Intake: `createFeedbackIntake` (the poller `serve` starts, with the source secret read for the
- *   binding's trigger principal and the engine's router), driven with `tick`.
+ *   binding's trigger principal and the engine's router), driven with `tick`. The token read is
+ *   the production `feedbackSecrets`: the secret catalog (pinned to the fake GitHub) and the token
+ *   grant enrollment issues on the trigger principal, checked at every read. Only the value reader
+ *   is a stand-in, so nothing reads the environment.
  * - Batcher, dispatcher, recovery sweep and publishing sweep (`@orrery/engine`) over file-backed
  *   lanes, under one `feedback-dispatch` lease whose fence token the caller gives (a restarted
- *   daemon gives a higher one).
+ *   daemon gives a higher one). The batcher's journal cursor moves through the poller
+ *   (`advanceCursor`), under its tenure and journal fence.
  * - Admission: `triggerAdmission`, `triggerLookup` and `triggerRecovery` (`@orrery/daemon`) on the
  *   production `AdmissionRetryModel` from `bootstrap`, with `daemonExecutionRuntime` as `serve`
  *   wires it, as the binding's trigger principal.
@@ -34,7 +38,6 @@ import { fileURLToPath } from "node:url";
 import type { AgentSession } from "@orrery/agents";
 import {
   FeedbackBindingSchema,
-  OrreryError,
   parseDeliverablesBlock,
   parseOrreryConfig,
   silentLogger,
@@ -44,6 +47,8 @@ import {
   type FeedbackEvent,
   type FeedbackLaneKey,
   type FeedbackReasonCode,
+  type HostSpec,
+  type SecretsConfig,
 } from "@orrery/core";
 import {
   bindAddressFeedback,
@@ -65,6 +70,8 @@ import {
   AdmissionRetryModel,
   Authorizer,
   daemonExecutionRuntime,
+  feedbackSecretGrantEntry,
+  feedbackSecrets,
   issueTriggerPrincipal,
   openAuthDirectory,
   orchestratorResolver,
@@ -104,6 +111,27 @@ export const BINDING_ID = "fb-acceptance-0001";
 export const BRANCH = "feature/login";
 const SOURCE_TOKEN = "t-source";
 const PUBLISH_TOKEN = "t-publish";
+const LOCAL_HOST: HostSpec = { id: "local", type: "local" };
+
+/** The daemon's secret catalog: the binding's two tokens, pinned to the fake GitHub for their purposes. */
+function feedbackCatalog(githubUrl: string): SecretsConfig {
+  return {
+    "gh-read": {
+      host: "local",
+      provider: "env",
+      name: "ORRERY_TEST_FEEDBACK_READ",
+      destination: githubUrl,
+      purpose: "feedback-source",
+    },
+    "gh-write": {
+      host: "local",
+      provider: "env",
+      name: "ORRERY_TEST_FEEDBACK_WRITE",
+      destination: githubUrl,
+      purpose: "feedback-publisher",
+    },
+  };
+}
 /** The verify vector: passes once the agent has addressed something in `src.txt`. */
 export const VERIFY = [
   process.execPath,
@@ -174,11 +202,19 @@ export async function createFeedbackWorld(
 
   const profileDigest = `sha256:${"d".repeat(64)}`;
   const auth = openAuthDirectory(join(configDir, "auth"));
-  const principal = await issueTriggerPrincipal(auth.credentials, {
-    bindingId: BINDING_ID,
-    workflowId: "address-feedback",
-    repositoryName: "octo/widgets",
-  });
+  // As `orrery triggers enroll` issues it: with the token grant for the binding's two secrets.
+  const catalog = feedbackCatalog(github.url);
+  const principal = await issueTriggerPrincipal(
+    auth.credentials,
+    {
+      bindingId: BINDING_ID,
+      workflowId: "address-feedback",
+      repositoryName: "octo/widgets",
+      sourceSecret: "gh-read",
+      publishSecret: "gh-write",
+    },
+    ["gh-read", "gh-write"].map((id) => feedbackSecretGrantEntry(catalog, () => LOCAL_HOST, id)),
+  );
   await FileFeedbackBindingStore.forConfigDir(configDir).create(
     FeedbackBindingSchema.parse({
       v: 1,
@@ -259,6 +295,7 @@ export async function openFeedbackDaemon(world: FeedbackWorldFacts, options: Fee
   const { configDir, repositoryId } = world;
   const config = parseOrreryConfig({
     storeDir: "store",
+    secrets: feedbackCatalog(world.githubUrl),
     workflows: ["workflows/*.yaml"],
     templates: ["templates/feedback/*.md"],
     agents: [{ id: "codex", command: "unused", roles: ["builder"] }],
@@ -412,30 +449,24 @@ export async function openFeedbackDaemon(world: FeedbackWorldFacts, options: Fee
     payloads: observedPayloads,
     store: bindings,
     baseUrl: world.githubUrl,
-    secrets: {
-      // A stand-in for the secret catalog's grant (`feedbackSecrets`, tested on its own): the
-      // purpose, the destination, and a principal that still has a current credential.
-      read: async (use) => {
-        if (use.purpose !== "feedback-source" || use.destination !== world.githubUrl) throw new Error("not granted");
-        if (auth.credentials.currentForPrincipal(use.principalId).length === 0) throw new Error("not granted");
-        return SOURCE_TOKEN;
-      },
-    },
+    // The production token service: the catalog and the trigger principal's grant, checked at
+    // every read. Only the value comes from here rather than the daemon's environment.
+    secrets: feedbackSecrets({
+      secrets: () => app.config.secrets,
+      host: (id) => app.config.hosts.find((h) => h.id === id),
+      principals: (id) => auth.credentials.currentForPrincipal(id),
+      read: async (id) => ({ "gh-read": SOURCE_TOKEN, "gh-write": PUBLISH_TOKEN })[id] ?? "",
+      enabled: () => true,
+    }),
   })!;
 
   const batcher = new FeedbackBatcher({
     lanes,
-    // The batcher's cursor is written to the fenced intake journal under this daemon's own journal
-    // fence (the poller's, same holder); another daemon's fence refuses it. Composition gap: no
-    // shipped code hands the batcher that fence yet.
+    // The batcher's cursor moves through the poller, under its tenure and journal fence: a daemon
+    // that does not poll the source moves nothing.
     intake: {
       pending: (id, consumer) => journal.pending(id, consumer),
-      advance: async (id, consumer, seq) => {
-        const fence = (await journal.state(id)).fence;
-        if (fence?.holder !== holder)
-          throw new OrreryError("REVISION_STALE", "this daemon does not hold the intake fence", { reason: "fenced" });
-        await journal.advance(id, consumer, seq, { fence });
-      },
+      advance: (id, consumer, seq) => intake.advanceCursor(id, consumer, seq),
     },
     bindings,
     clock,

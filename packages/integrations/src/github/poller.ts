@@ -173,8 +173,8 @@ interface Tenure {
   held: HeldLease;
   /** Aborted when this tenure ends: its requests in flight stop. */
   abort: AbortController;
-  /** The journal fences taken in this tenure, by repository. */
-  fences: Map<number, InboxFence>;
+  /** The journal fences taken in this tenure, by repository: one acquisition each, shared. */
+  fences: Map<number, Promise<InboxFence>>;
 }
 
 /** Thrown by a tenure guard: the tenure is no longer the store's current one. */
@@ -292,7 +292,7 @@ export class FeedbackIntakePoller {
     });
     if (!ownsLease(lease, this.opts.holder)) return false;
     const abort = new AbortController();
-    const fences = new Map<number, InboxFence>();
+    const fences = new Map<number, Promise<InboxFence>>();
     const held = keepLease(this.opts.leases, lease, {
       onLost: () => {
         fences.clear();
@@ -346,15 +346,49 @@ export class FeedbackIntakePoller {
     }
   }
 
-  /** The journal fence for `repositoryId` in this tenure, taken only while the tenure is current. */
-  private async fence(tenure: Tenure, repositoryId: number): Promise<InboxFence> {
+  /**
+   * The journal fence for `repositoryId` in this tenure, taken only while the tenure is current.
+   * Taken once per tenure: a scan and a cursor write that ask together share one acquisition, so
+   * neither replaces the other's fence. A failed acquisition is forgotten, to be tried again.
+   */
+  private fence(tenure: Tenure, repositoryId: number): Promise<InboxFence> {
     const known = tenure.fences.get(repositoryId);
     if (known) return known;
-    const fence = await this.journalOf(tenure).acquireFence(repositoryId, this.opts.holder, {
+    const taken = this.journalOf(tenure).acquireFence(repositoryId, this.opts.holder, {
       guard: () => this.checkTenure(tenure),
     });
-    tenure.fences.set(repositoryId, fence);
-    return fence;
+    tenure.fences.set(repositoryId, taken);
+    taken.catch(() => {
+      if (tenure.fences.get(repositoryId) === taken) tenure.fences.delete(repositoryId);
+    });
+    return taken;
+  }
+
+  /**
+   * Move `consumer`'s cursor on `repositoryId`'s journal to `seq` (#2152): the write the batcher's
+   * cursor takes, made the way this poller makes its own journal writes. It runs only in this
+   * poller's current tenure of the lease, proven under the lease store's exclusion with the write,
+   * and presents this tenure's journal fence for the repository (taken now if this tenure has none
+   * yet). So only the daemon that polls the source moves a cursor on it, and a process that holds
+   * no tenure, or whose tenure ended or was taken over, moves nothing: `REVISION_STALE`, reason
+   * `fenced`. The journal refuses a stale fence the same way under its own lock.
+   */
+  async advanceCursor(repositoryId: number, consumer: string, seq: number): Promise<void> {
+    const tenure = this.tenure;
+    try {
+      if (this.closed || !tenure) throw new TenureLost();
+      const fence = await this.fence(tenure, repositoryId);
+      await this.journalOf(tenure).advance(repositoryId, consumer, seq, {
+        fence,
+        guard: () => this.checkTenure(tenure),
+      });
+    } catch (error) {
+      if (error instanceof TenureLost)
+        throw new OrreryError("REVISION_STALE", "this process does not hold the feedback intake lease", {
+          reason: "fenced",
+        });
+      throw error;
+    }
   }
 
   /**

@@ -21,6 +21,7 @@ import { promisify } from "node:util";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { childBundle } from "@orrery/testing/child-bundle";
 import { syncHead } from "@orrery/testing/bare-remote";
+import { issueTriggerPrincipal } from "@orrery/daemon";
 import {
   BINDING_ID,
   BRANCH,
@@ -326,6 +327,26 @@ describe("authority negatives: a reason code, and no run or no push", () => {
       ]);
       expect((await other.d.events()).filter((e) => e.state === "accepted")).toEqual([]);
       expect(await other.d.runs()).toEqual([]);
+    },
+    SLOW,
+  );
+
+  it(
+    "reads no source token for a trigger principal without the token grant (#2152)",
+    async () => {
+      // A credential as a build before the grant issued it: it still resolves, and reads no token.
+      const { w, d } = await enabled();
+      const binding = await d.binding();
+      await d.auth.credentials.revoke(binding.principal!.credentialId);
+      const principal = await issueTriggerPrincipal(d.auth.credentials, binding);
+      await d.bindings.update(binding.bindingId, binding.revision, (b) => ({ ...b, principal }));
+      review(w, w.reviewerId);
+      await d.cycle();
+      expect(d.intake.health()).toEqual([
+        expect.objectContaining({ bindingId: BINDING_ID, state: "blocked", reason: "source-secret-unavailable" }),
+      ]);
+      expect((await d.events()).filter((e) => e.state === "accepted")).toEqual([]);
+      expect(await d.runs()).toEqual([]);
     },
     SLOW,
   );
