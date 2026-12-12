@@ -9,4 +9,8 @@
   on a linked daemon go through this daemon's action gate with the daemon and its store bound into
   the approval, are never covered by a mandate, and are recorded `unknown` when the connection is lost
   after the call was sent; none is proposed while the coordinator credential is read-only there.
-  Answers and workflow drafts are never routed.
+  Answers and workflow drafts are never routed. A link belongs to the person who enrolled it: the
+  coordinator enrollment record now names them (`enrolledBy`, from the enrolling call's authenticated
+  principal; `local-owner` for `orrery remote enroll --coordinator`), and only that person's threads
+  may read, fan out to, be asked about or approve anything on it. A record from before this names
+  nobody and is used by no one until it is enrolled again.

@@ -202,6 +202,13 @@ that cannot be reached shows when it was last heard and no rows, never an empty 
 coordinator credential is read-only, nothing that changes a linked daemon is proposed; answering
 inputs and workflow drafts stay on the daemon that owns them.
 
+A link belongs to the person who enrolled it. The enrollment record names them (`enrolledBy`: the
+principal the Settings call authenticated as, or `local-owner` for `orrery remote enroll
+--coordinator`), and only that person's coordinator threads may use the link: anyone else's thread
+gets no read, no fan-out group, no first-use card and no approval through it, and nothing is sent.
+A link enrolled before this was recorded names nobody and is refused for everyone until it is
+enrolled again; enrolling it as another person issues a new credential rather than reusing the last.
+
 What to expect:
 
 - **Capacity.** The parent never holds more delegated sessions open to a worker than the

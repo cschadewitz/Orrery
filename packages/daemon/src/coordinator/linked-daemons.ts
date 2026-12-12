@@ -48,6 +48,16 @@
  * names, chosen by the methods and collections it advertises; a refusal is reported by this daemon's
  * own words and, at most, the remote's error code. No text a remote wrote reaches the model.
  *
+ * Owned links (#1899, ADR 0014). A link belongs to the principal on this daemon who enrolled it, as
+ * the coordinator enrollment record names them (`enrolledBy`, recorded from the enrolling call's
+ * authenticated principal). Every list row, probe and session is asked for one principal (the
+ * coordinator thread's owner, or the caller of `coordinator.daemons.list`), and the local checks
+ * refuse, before anything is sent, a link that principal did not enroll: one another person enrolled
+ * (`not-enrolled`), or one whose record names nobody, as every record written before #1899 does
+ * (`enrollment-unreadable`: its owner is unverified, so it is never guessed; enrolling it again names
+ * one). The owner is part of the binding, so it is checked again before every call a probe or a session
+ * sends, and a link enrolled again by someone else mid-call sends nothing more.
+ *
  * Routed calls (#1899). `session` is how the coordinator's gateway makes a call on a linked daemon,
  * and it never answers from a probe: every session runs the local checks now, opens its own pinned
  * connection, and asks `hello` and discovery on it with every check above (the same `ask`), before
@@ -235,6 +245,8 @@ function bindingOf(remote: RemoteDaemonSpec, record: Enrollment, workspaceId: st
 
 /** The local checks passed: what a probe is made with, and the binding it answers for. */
 interface Checked {
+  /** The principal the checks were made for: the link's verified owner. */
+  owner: string;
   remote: RemoteDaemonSpec;
   record: Enrollment;
   token: string;
@@ -272,18 +284,35 @@ export class LinkedDaemons {
   }
 
   /**
-   * Every configured linked daemon, probed now (or within `freshMs`), in configuration order. An id
-   * no longer in `coordinator.linkedDaemons` when its row is decided has no row.
+   * Every configured linked daemon, as `owner` may use it: probed now (or within `freshMs`), in
+   * configuration order. A link `owner` did not enroll (or whose owner is unverified) is refused
+   * locally and never probed for them. An id no longer in `coordinator.linkedDaemons` when its row is
+   * decided has no row.
    */
-  async list(): Promise<CoordinatorDaemonView[]> {
+  async list(owner: string): Promise<CoordinatorDaemonView[]> {
     const ids = [...new Set(this.options.config().linked)];
-    const rows = await Promise.all(ids.map((id) => this.row(id)));
+    const rows = await Promise.all(ids.map((id) => this.row(id, owner)));
     return rows.filter((row): row is CoordinatorDaemonView => row !== undefined);
   }
 
   /** The ids `coordinator.linkedDaemons` names now, each once, in configuration order. */
   ids(): string[] {
     return [...new Set(this.options.config().linked)];
+  }
+
+  /**
+   * Who may use the link to `id` (#1899), as its coordinator enrollment record says now: the principal
+   * who enrolled it, or `undefined` when no record names one (none on file, unreadable, or written
+   * before link owners were recorded). Synchronous and read-only; it sends nothing. `session` and
+   * `list` check the same again, with every other local check, before anything is sent.
+   */
+  enrolledBy(id: string): string | undefined {
+    try {
+      const record = readEnrollment(enrollmentFile(this.options.configDir, id, "coordinator"), "coordinator");
+      return record?.profile === id ? record.enrolledBy : undefined;
+    } catch {
+      return undefined;
+    }
   }
 
   /**
@@ -294,8 +323,8 @@ export class LinkedDaemons {
    * connection is lost (`sent` says whether one of `use`'s calls had been sent); rethrows what `use`
    * threw otherwise (a `RemoteFault` its call got, say).
    */
-  async session<T>(id: string, use: (session: LinkedDaemonSession) => Promise<T>): Promise<T> {
-    const checked = await this.current(id);
+  async session<T>(id: string, owner: string, use: (session: LinkedDaemonSession) => Promise<T>): Promise<T> {
+    const checked = await this.current(id, owner);
     if (checked === UNLINKED)
       throw new LinkedSessionFailure("not-configured", `coordinator.linkedDaemons does not name ${id}.`, false);
     if (!("binding" in checked)) {
@@ -310,7 +339,7 @@ export class LinkedDaemons {
     try {
       return await this.ask(
         checked,
-        () => this.stillBound(id, checked.binding),
+        () => this.stillBound(id, checked),
         async (found, call) => {
           // Every check passed on this connection: heard now, under this binding.
           this.heard.set(id, { binding: checked.binding, at: this.now() });
@@ -394,11 +423,11 @@ export class LinkedDaemons {
    * The local checks, now: the binding in force, the refusal to show instead, or `unlinked` when
    * `coordinator.linkedDaemons` no longer names the id (it has no row then).
    */
-  private async current(id: string): Promise<Checked | Probe | typeof UNLINKED> {
+  private async current(id: string, owner: string): Promise<Checked | Probe | typeof UNLINKED> {
     if (!this.isLinked(id)) return UNLINKED;
     const remote = this.remoteOf(id);
     try {
-      return await this.checkLocally(id, remote);
+      return await this.checkLocally(id, remote, owner);
     } catch (error) {
       return this.refusal(
         error instanceof Refused ? error : new Refused("unreachable", `Linked daemon ${id} could not be read.`),
@@ -413,9 +442,9 @@ export class LinkedDaemons {
    * force is discarded, never shown, and one probe is made under the new binding; should that one
    * be overtaken too, the row is unreachable and says so. A daemon unlinked meanwhile has no row.
    */
-  private async row(id: string): Promise<CoordinatorDaemonView | undefined> {
+  private async row(id: string, owner: string): Promise<CoordinatorDaemonView | undefined> {
     for (let attempt = 0; ; attempt++) {
-      const checked = await this.current(id);
+      const checked = await this.current(id, owner);
       if (checked === UNLINKED) return undefined;
       if (!("binding" in checked)) return this.view(id, this.remoteOf(id), checked);
       const { binding } = checked;
@@ -423,7 +452,7 @@ export class LinkedDaemons {
       if (last && last.binding === binding && this.fresh(last.probe, checked.record))
         return this.view(id, checked.remote, last.probe, binding);
       const probe = await this.probe(id, checked);
-      const after = await this.current(id);
+      const after = await this.current(id, owner);
       if (after === UNLINKED) return undefined;
       if (!("binding" in after)) return this.view(id, this.remoteOf(id), after);
       if (after.binding === binding) return this.view(id, after.remote, probe, binding);
@@ -474,7 +503,7 @@ export class LinkedDaemons {
   private async run(id: string, checked: Checked): Promise<Probe> {
     const expiry = checked.record.expiresAt;
     try {
-      const found = await this.ask(checked, () => this.stillBound(id, checked.binding));
+      const found = await this.ask(checked, () => this.stillBound(id, checked));
       return { at: this.now(), reachable: true, ...found, ...(expiry ? { credentialExpiresAt: expiry } : {}) };
     } catch (error) {
       const problem =
@@ -492,7 +521,7 @@ export class LinkedDaemons {
   }
 
   /** Every check that needs nothing from the network: refused here, nothing is sent anywhere. */
-  private async checkLocally(id: string, remote: RemoteDaemonSpec | undefined): Promise<Checked> {
+  private async checkLocally(id: string, remote: RemoteDaemonSpec | undefined, owner: string): Promise<Checked> {
     const enroll = `Run \`orrery remote enroll ${id} --coordinator\`, or enroll it for the coordinator in Settings.`;
     if (!remote)
       throw new Refused("not-configured", `coordinator.linkedDaemons names ${id}, which remotes[] no longer has.`);
@@ -522,6 +551,18 @@ export class LinkedDaemons {
       throw new Refused(
         "enrollment-unreadable",
         `The coordinator enrollment on file for ${id} is another remote's. ${enroll}`,
+      );
+    // The link's owner (#1899, ADR 0014): only threads of the person who enrolled it may use it. A
+    // record that names nobody has no verified owner and is used by no one; it is never guessed.
+    if (record.enrolledBy === undefined)
+      throw new Refused(
+        "enrollment-unreadable",
+        `The coordinator enrollment of remote ${id} does not record who enrolled it, so no coordinator thread may use it. Nothing was sent. ${enroll}`,
+      );
+    if (record.enrolledBy !== owner)
+      throw new Refused(
+        "not-enrolled",
+        `Remote ${id} was enrolled for the coordinator by another person; only that person's coordinator threads may use it. Nothing was sent.`,
       );
     if (!sameRoute(routeOf(profile), record.route))
       throw new Refused(
@@ -555,13 +596,16 @@ export class LinkedDaemons {
         "credential-missing",
         `The coordinator credential enrolled for ${id} is not on file as enrolled. Nothing was sent. ${enroll}`,
       );
-    return { remote, record, token, profile, binding: bindingOf(remote, record, workspaceId, token) };
+    return { owner, remote, record, token, profile, binding: bindingOf(remote, record, workspaceId, token) };
   }
 
-  /** Whether the local checks, run now, find the daemon still linked under this binding. */
-  private async stillBound(id: string, binding: string): Promise<boolean> {
-    const now = await this.current(id);
-    return now !== UNLINKED && "binding" in now && now.binding === binding;
+  /**
+   * Whether the local checks, run now for the same principal, find the daemon still linked under this
+   * binding (which holds the record, so the link's owner).
+   */
+  private async stillBound(id: string, checked: Checked): Promise<boolean> {
+    const now = await this.current(id, checked.owner);
+    return now !== UNLINKED && "binding" in now && now.binding === checked.binding;
   }
 
   /**

@@ -1143,6 +1143,8 @@ export class CoordinatorService implements CoordinatorModel {
           draftGrant: (workflowId) =>
             thread && thread.status !== "closed" ? draftGrant(thread, workflowId) : undefined,
           daemonGrant: (daemon) => (thread && thread.status !== "closed" ? daemonGrant(thread, daemon) : undefined),
+          // A linked daemon is used only through a link this thread's owner enrolled (#1899).
+          ...(thread ? { owner: thread.owner } : {}),
           inForce: (grant) =>
             (this.draftEpochs.get(key(grant.workflowId)) ?? 0) === (epochs.get(key(grant.workflowId)) ?? 0),
           ended: stopped,

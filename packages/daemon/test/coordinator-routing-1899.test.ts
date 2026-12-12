@@ -11,7 +11,7 @@
  * Synthetic credentials only.
  */
 import { randomUUID } from "node:crypto";
-import { mkdirSync, writeFileSync } from "node:fs";
+import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { mkdtemp, rm } from "node:fs/promises";
 import { createServer } from "node:http";
 import { connect } from "node:net";
@@ -150,8 +150,11 @@ async function proxy(target: string, rewrite: (method: string, result: Record<st
   return (server.address() as { port: number }).port;
 }
 
-/** This daemon's config dir with `box` pinned and enrolled for the coordinator on `r`. */
-async function enrolled(r: Awaited<ReturnType<typeof remote>>) {
+/**
+ * This daemon's config dir with `box` pinned and enrolled for the coordinator on `r`, by `enrolledBy`
+ * (default `laptop`; `null`: a record from before #1899, which names nobody).
+ */
+async function enrolled(r: Awaited<ReturnType<typeof remote>>, enrolledBy: string | null = "laptop") {
   const configDir = await mkdtemp(join(tmpdir(), "orrery-1899-"));
   closers.push(() => rm(configDir, { recursive: true, force: true }));
   const dir = join(configDir, "auth", "remotes");
@@ -172,21 +175,33 @@ async function enrolled(r: Awaited<ReturnType<typeof remote>>) {
     purpose: "coordinator",
     workflows: [],
     receiptsDir: join(configDir, ".orrery", "delegations"),
-    issue: { principal: PRINCIPAL },
+    issue: { principal: PRINCIPAL, ...(enrolledBy === null ? {} : { enrolledBy }) },
     tunnel: () => r.tunnel(),
   });
   // Enrollment's own connections are not the routing's.
   r.state.opened = 0;
-  return { configDir, spec };
+  return { configDir, spec, file: enrollmentFile(configDir, "box", "coordinator") };
 }
 
-/** This daemon, with the coordinator, a scripted agent playing `turns`, and `box` linked. */
-async function coordinator(r: Awaited<ReturnType<typeof remote>>, turns: ScriptedCoordinatorStep[][]) {
-  const { configDir, spec } = await enrolled(r);
+/**
+ * This daemon, with the coordinator, a scripted agent playing `turns`, and `box` linked. Two people
+ * hold owner credentials here, `laptop` and `intruder`; the thread is opened by `as` (default
+ * `laptop`), and the link enrolled by `enrolledBy` (as `enrolled`).
+ */
+async function coordinator(
+  r: Awaited<ReturnType<typeof remote>>,
+  turns: ScriptedCoordinatorStep[][],
+  options: { as?: "laptop" | "intruder"; enrolledBy?: string | null } = {},
+) {
+  const { configDir, spec, file } = await enrolled(r, options.enrolledBy === undefined ? "laptop" : options.enrolledBy);
   const f = await fixture();
   const reads = new ReadModel({ orchestrator: f.orchestrator });
   const credentials = new CredentialStore();
-  const owner = (await credentials.issue({ principal: "laptop", preset: "owner" })).token;
+  const people = {
+    laptop: (await credentials.issue({ principal: "laptop", preset: "owner" })).token,
+    intruder: (await credentials.issue({ principal: "intruder", preset: "owner" })).token,
+  };
+  const owner = people[options.as ?? "laptop"];
   const workspaceId = LOCAL_WORKSPACE;
   const scratchRoot = await mkdtemp(join(tmpdir(), "orrery-1899-scratch-"));
   closers.push(() => rm(scratchRoot, { recursive: true, force: true }));
@@ -254,7 +269,7 @@ async function coordinator(r: Awaited<ReturnType<typeof remote>>, turns: Scripte
     call("coordinator.actions.decide", { threadId, actionId, decision: "approve", argsDigest });
   /** What the agent's `n`th tool call was answered, parsed. */
   const answer = (n: number) => JSON.parse(records[0]!.calls[n]!.result.content[0]!.text) as Record<string, unknown>;
-  return { call, thread, threadId, turn, actions, approve, answer, records, journal };
+  return { call, thread, threadId, turn, actions, approve, answer, records, journal, file };
 }
 
 const listRuns = (daemon: string): ScriptedCoordinatorStep => ({ call: "list_runs", arguments: { daemon } });
@@ -433,6 +448,97 @@ describe("routing over the daemon (#1899)", () => {
   });
 });
 
+describe("a link belongs to the person who enrolled it (#1899, ADR 0014)", () => {
+  it("gives another person's thread no read, fan-out, card or list of the link, and sends nothing", async () => {
+    const r = await remote();
+    const cancel: ScriptedCoordinatorStep = {
+      call: "cancel_run",
+      arguments: { daemon: "box", runId: "run-gate", reason: "stale" },
+    };
+    // `laptop` enrolled box; `intruder`, who holds an owner credential here too, opens the thread.
+    const s = await coordinator(r, [[listRuns("box"), listRuns("all"), cancel], [{ say: "ok" }]], {
+      as: "intruder",
+    });
+    await s.turn("what runs on the build box?");
+    expect(s.answer(0)).toMatchObject({ error: { code: "LINK_NOT_OWNED" } });
+    const all = s.answer(1) as { daemons: { daemon: string; status: string; code?: string; result?: unknown }[] };
+    expect(all.daemons.map((g) => [g.daemon, g.status, g.code])).toEqual([
+      ["here", "ok", undefined],
+      ["box", "refused", "LINK_NOT_OWNED"],
+    ]);
+    expect(all.daemons[1]).not.toHaveProperty("result");
+    expect(s.answer(2)).toMatchObject({ error: { code: "LINK_NOT_OWNED" } });
+    // No card was proposed, so there is nothing to approve.
+    expect(await s.actions()).toEqual([]);
+    // The app's list of linked daemons shows them the link as not theirs, with nothing it said.
+    const listed = (await s.call("coordinator.daemons.list")).result as {
+      daemons: { id: string; reachable: boolean; target?: unknown; problem?: { reason: string } }[];
+    };
+    expect(listed.daemons[1]).toMatchObject({ id: "box", reachable: false, problem: { reason: "not-enrolled" } });
+    expect(listed.daemons[1]).not.toHaveProperty("target");
+    expect(r.state.opened).toBe(0);
+    expect(await r.cancelled()).toEqual([]);
+  });
+
+  it("fails closed for a link enrolled before owners were recorded, even for the person who enrolled it", async () => {
+    const r = await remote();
+    const s = await coordinator(r, [[listRuns("box"), listRuns("all")], [{ say: "ok" }]], { enrolledBy: null });
+    await s.turn("box?");
+    expect(s.answer(0)).toMatchObject({ error: { code: "LINK_OWNER_UNVERIFIED" } });
+    expect((s.answer(0) as { error: { message: string } }).error.message).toContain("remote enroll box --coordinator");
+    const all = s.answer(1) as { daemons: { daemon: string; status: string; code?: string }[] };
+    expect(all.daemons[1]).toMatchObject({ daemon: "box", status: "refused", code: "LINK_OWNER_UNVERIFIED" });
+    expect(await s.actions()).toEqual([]);
+    expect(r.state.opened).toBe(0);
+  });
+
+  it("stops a thread's approved link once someone else enrolls it", async () => {
+    const r = await remote();
+    const s = await coordinator(r, [
+      [listRuns("box")],
+      [listRuns("box")],
+      [listRuns("box"), listRuns("all")],
+      [{ say: "ok" }],
+    ]);
+    // The positive case: the owner asks, approves, and reads.
+    await s.turn("box?");
+    const [use] = await s.actions();
+    expect((await s.approve(use!.id, use!.argsDigest)).ok).toBe(true);
+    await s.turn("box again?");
+    expect((s.answer(1) as { daemon?: string }).daemon).toBe("box");
+    const opened = r.state.opened;
+    // Then the link is enrolled again by another person (here: its record names them now).
+    const record = JSON.parse(readFileSync(s.file, "utf8")) as Record<string, unknown>;
+    writeFileSync(s.file, JSON.stringify({ ...record, enrolledBy: "intruder" }));
+    await s.turn("and now?");
+    expect(s.answer(2)).toMatchObject({ error: { code: "LINK_NOT_OWNED" } });
+    const all = s.answer(3) as { daemons: { daemon: string; status: string; code?: string; result?: unknown }[] };
+    expect(all.daemons[1]).toMatchObject({ daemon: "box", status: "refused", code: "LINK_NOT_OWNED" });
+    expect(all.daemons[1]).not.toHaveProperty("result");
+    expect(r.state.opened).toBe(opened);
+  });
+
+  it("refuses to approve a first-use card once the link is no longer the owner's", async () => {
+    const r = await remote();
+    const s = await coordinator(r, [[listRuns("box")], [{ say: "ok" }]]);
+    await s.turn("box?");
+    const [use] = await s.actions();
+    expect(use).toMatchObject({ status: "proposed", daemon: "box" });
+    const record = JSON.parse(readFileSync(s.file, "utf8")) as Record<string, unknown>;
+    writeFileSync(s.file, JSON.stringify({ ...record, enrolledBy: "intruder" }));
+    const opened = r.state.opened;
+    const decided = await s.approve(use!.id, use!.argsDigest);
+    expect(decided.ok).toBe(false);
+    expect(decided.error?.code).toBe("AUTH_FORBIDDEN");
+    expect((await s.actions())[0]).toMatchObject({ status: "proposed" });
+    // Nor once the record names nobody.
+    const { enrolledBy: _owner, ...legacy } = record;
+    writeFileSync(s.file, JSON.stringify(legacy));
+    expect((await s.approve(use!.id, use!.argsDigest)).ok).toBe(false);
+    expect(r.state.opened).toBe(opened);
+  });
+});
+
 describe("LinkedDaemons.session (#1899)", () => {
   async function links(r: Awaited<ReturnType<typeof remote>>, options: { afterOpen?: () => void } = {}) {
     const { configDir, spec } = await enrolled(r);
@@ -461,11 +567,11 @@ describe("LinkedDaemons.session (#1899)", () => {
   it("verifies on a connection of its own every time, never from a fresh probe", async () => {
     const r = await remote();
     const { l } = await links(r);
-    expect((await l.list())[0]!.reachable).toBe(true);
+    expect((await l.list("laptop"))[0]!.reachable).toBe(true);
     expect(r.state.opened).toBe(1);
-    const target = await l.session("box", async (s) => s.target);
+    const target = await l.session("box", "laptop", async (s) => s.target);
     expect(target).toEqual(r.identity);
-    await l.session("box", async (s) => s.target);
+    await l.session("box", "laptop", async (s) => s.target);
     expect(r.state.opened).toBe(3);
   });
 
@@ -475,7 +581,7 @@ describe("LinkedDaemons.session (#1899)", () => {
     const { l, state } = await links(r, { afterOpen: () => (box.state!.linked = []) });
     box.state = state;
     const used = vi.fn();
-    const error = await l.session("box", used).catch((e: unknown) => e);
+    const error = await l.session("box", "laptop", used).catch((e: unknown) => e);
     expect(error).toBeInstanceOf(LinkedSessionFailure);
     expect((error as LinkedSessionFailure).sent).toBe(false);
     expect(used).not.toHaveBeenCalled();
@@ -485,7 +591,7 @@ describe("LinkedDaemons.session (#1899)", () => {
     const r = await remote();
     const { l, state } = await links(r);
     const error = await l
-      .session("box", async (s) => {
+      .session("box", "laptop", async (s) => {
         state.linked = [];
         return s.call("operator.page", { target: s.target, collection: "runs" });
       })
@@ -497,7 +603,7 @@ describe("LinkedDaemons.session (#1899)", () => {
     const r = await remote();
     const { l } = await links(r);
     const error = await l
-      .session("box", async (s) => {
+      .session("box", "laptop", async (s) => {
         await s.call("operator.page", { target: s.target, collection: "runs" });
         r.state.reachable = false;
         // The verified connection is gone: a further call on it is never redialled.
@@ -510,7 +616,7 @@ describe("LinkedDaemons.session (#1899)", () => {
   it("fails closed for an id that is not linked, sending nothing", async () => {
     const r = await remote();
     const { l } = await links(r);
-    const error = await l.session("nope", async () => 1).catch((e: unknown) => e);
+    const error = await l.session("nope", "laptop", async () => 1).catch((e: unknown) => e);
     expect(error).toMatchObject({ reason: "not-configured", sent: false });
     expect(r.state.opened).toBe(0);
   });
@@ -529,11 +635,16 @@ describe("the gateway's routed changes (#1899)", () => {
     permits?: boolean;
     call?: (method: string, params: unknown) => Promise<unknown>;
     fail?: LinkedSessionFailure;
+    /** Who enrolled the link (#1899): `laptop` unless told otherwise; `null` for nobody. */
+    enrolledBy?: string | null;
   }) {
     const calls: { method: string; params: unknown }[] = [];
+    const sessions: string[] = [];
     const linked: CoordinatorLinkedRoutes = {
       ids: () => ["box"],
-      session: async (id, use) => {
+      enrolledBy: () => (options.enrolledBy === null ? undefined : (options.enrolledBy ?? "laptop")),
+      session: async (id, owner, use) => {
+        sessions.push(owner);
         if (options.fail) throw options.fail;
         const session: LinkedDaemonSession = {
           id,
@@ -564,6 +675,7 @@ describe("the gateway's routed changes (#1899)", () => {
             asOf: new Date().toISOString(),
             orreryVersion: "test",
           };
+        if (method === "operator.page") return page(HERE_TARGET);
         throw new Error(`unexpected ${method}`);
       },
       approvals: () => ({ read: "allow", message: "ask", mutate: "ask", run: "ask" }),
@@ -573,11 +685,22 @@ describe("the gateway's routed changes (#1899)", () => {
       },
       linked,
     });
-    return { gateway, calls };
+    return { gateway, calls, sessions };
   }
 
-  const scope = (target: OperatorTarget = THERE) => ({
+  /** An empty page of runs in `target`, as `list_runs` answers. */
+  const page = (target: OperatorTarget) => ({
+    target,
+    items: [],
+    asOf: new Date().toISOString(),
+    revision: "r1",
+    truncated: false,
+    restartRequired: false,
+  });
+
+  const scope = (target: OperatorTarget = THERE, owner = "laptop") => ({
     threadId: "thr_1",
+    owner,
     draftGrant: () => undefined,
     daemonGrant: (daemon: string) => ({ actionId: "act_0", daemon, target }),
   });
@@ -598,7 +721,7 @@ describe("the gateway's routed changes (#1899)", () => {
       OWNER,
       "list_runs",
       { daemon: "box" },
-      { threadId: "thr_1", draftGrant: () => undefined },
+      { threadId: "thr_1", owner: "laptop", draftGrant: () => undefined },
     );
     expect(gated).toMatchObject({
       outcome: "gated",
@@ -745,10 +868,81 @@ describe("the gateway's routed changes (#1899)", () => {
       invoke: async () => {
         throw Object.assign(new Error("AUTH_FORBIDDEN"), { code: "AUTH_FORBIDDEN" });
       },
-      linked: { ids: () => ["box"], session: () => Promise.reject(new Error("never")) },
+      linked: { ids: () => ["box"], enrolledBy: () => "laptop", session: () => Promise.reject(new Error("never")) },
     });
     expect((await narrowed.call(OWNER, "list_runs", { daemon: "all" }, scope())).outcome).toBe("denied");
     expect(gateway).toBeDefined();
     expect(calls).toEqual([]);
+  });
+
+  describe("only through a link the thread's owner enrolled (ADR 0014)", () => {
+    const FIRST_USE = { daemon: "box", [COORDINATOR_FIRST_USE_KEY]: { target: THERE } };
+
+    it("opens every session for the thread's owner, who enrolled the link", async () => {
+      const { gateway, sessions } = stand({
+        call: async (method) =>
+          method === "operator.page" ? page(THERE) : { runId: "run-gate", asOf: new Date().toISOString() },
+      });
+      // Fan-out over the wire is covered end to end above; here, the read, the change, the card and its decision.
+      expect((await gateway.call(OWNER, "list_runs", { daemon: "box" }, scope())).outcome).toBe("ok");
+      expect((await gateway.call(OWNER, "cancel_run", ARGS, scope())).outcome).toBe("gated");
+      expect((await gateway.execute(OWNER, "cancel_run", STORED, VIA, () => true)).outcome).toBe("ok");
+      expect((await gateway.execute(OWNER, "list_runs", FIRST_USE, VIA, () => true)).outcome).toBe("ok");
+      expect(gateway.mayDecide(OWNER, "list_runs", FIRST_USE)).toBe(true);
+      expect(gateway.mayDecide(OWNER, "cancel_run", STORED)).toBe(true);
+      expect(sessions.length).toBeGreaterThan(0);
+      expect(new Set(sessions)).toEqual(new Set(["laptop"]));
+    });
+
+    for (const [why, enrolledBy, code] of [
+      ["another person enrolled it", "someone-else", "LINK_NOT_OWNED"],
+      ["its record names nobody", null, "LINK_OWNER_UNVERIFIED"],
+    ] as const)
+      it(`refuses every read, fan-out member, card, decision and execution when ${why}, opening nothing`, async () => {
+        const { gateway, calls, sessions } = stand({ enrolledBy });
+        // With an approval in the thread, and without one: no read, and no card to ask for one.
+        for (const s of [scope(), { threadId: "thr_1", owner: "laptop", draftGrant: () => undefined }])
+          expect(await gateway.call(OWNER, "list_runs", { daemon: "box" }, s)).toMatchObject({
+            outcome: "denied",
+            code,
+          });
+        expect(await gateway.call(OWNER, "cancel_run", ARGS, scope())).toMatchObject({ outcome: "denied", code });
+        // A card already proposed cannot be approved, nor made if it was.
+        expect(gateway.mayDecide(OWNER, "list_runs", FIRST_USE)).toBe(false);
+        expect(gateway.mayDecide(OWNER, "cancel_run", STORED)).toBe(false);
+        expect(await gateway.execute(OWNER, "list_runs", FIRST_USE, VIA, () => true)).toMatchObject({
+          outcome: "failed",
+          made: false,
+          code,
+        });
+        expect(await gateway.execute(OWNER, "cancel_run", STORED, VIA, () => true)).toMatchObject({
+          outcome: "failed",
+          made: false,
+          code,
+        });
+        expect(sessions).toEqual([]);
+        expect(calls).toEqual([]);
+      });
+
+    it("refuses when the call's scope names no owner, or another owner than the caller", async () => {
+      const { gateway, sessions } = stand({});
+      const ownerless = { threadId: "thr_1", draftGrant: () => undefined };
+      expect(await gateway.call(OWNER, "list_runs", { daemon: "box" }, ownerless)).toMatchObject({
+        code: "LINK_OWNER_UNVERIFIED",
+      });
+      expect(await gateway.call(OWNER, "list_runs", { daemon: "box" }, scope(THERE, "someone-else"))).toMatchObject({
+        outcome: "denied",
+      });
+      const stranger = { principalId: "someone-else", credentialId: "c2" } as unknown as MutationActor;
+      expect(await gateway.call(stranger, "list_runs", { daemon: "box" }, scope(THERE, "someone-else"))).toMatchObject({
+        code: "LINK_NOT_OWNED",
+      });
+      expect(gateway.mayDecide(stranger, "list_runs", FIRST_USE)).toBe(false);
+      expect(await gateway.execute(stranger, "cancel_run", STORED, VIA, () => true)).toMatchObject({
+        code: "LINK_NOT_OWNED",
+        made: false,
+      });
+      expect(sessions).toEqual([]);
+    });
   });
 });

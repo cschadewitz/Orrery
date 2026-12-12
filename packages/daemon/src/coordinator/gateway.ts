@@ -109,6 +109,15 @@
  * person's own authority still bounds it (a read is offered only when they could read it here,
  * narrowed; a change only when they could approve it here).
  *
+ * - Owned links (ADR 0014). A link belongs to the principal who enrolled it (the coordinator
+ *   enrollment record's `enrolledBy`), and only that person's threads may use it. Before any routed
+ *   read, fan-out member, first-use card, approval or routed change, and so before any connection is
+ *   opened for it, the thread's owner (as the journal has it) must be that principal; `LinkedDaemons`
+ *   checks it again with the binding before every call it sends. A link that another person enrolled
+ *   is refused `LINK_NOT_OWNED`; one whose record names nobody (enrolled before #1899) is refused
+ *   `LINK_OWNER_UNVERIFIED` until it is enrolled again. Neither is ever offered as a first use, since
+ *   no approval in the thread can make it usable. The linked daemon's own guard is unchanged: the
+ *   coordinator credential is read-only there.
  * - First use. A thread reaches a linked daemon only after its owner approved that daemon in it, on a
  *   card: the first call that names it is proposed as an action with its arguments and, under
  *   `firstUse`, the store that daemon's discovery named. Approving it makes no call there: it checks
@@ -279,6 +288,11 @@ export interface CoordinatorCallScope {
   begin?: () => void;
   /** The first-use approval of a linked daemon in force in this thread (#1899), as the journal has it. */
   daemonGrant?: (daemon: string) => CoordinatorDaemonGrant | undefined;
+  /**
+   * The thread's owner, as the journal has it (#1899): a linked daemon is used only when that principal
+   * enrolled its link. Absent: no linked daemon is used.
+   */
+  owner?: string;
 }
 
 const DRAFT_RECEIPT = /^workflow-draft:([a-z0-9][a-z0-9-]{0,127})@(\S{1,64})$/;
@@ -422,10 +436,11 @@ export interface CoordinatorGatewayOptions {
   /** Absent: no approved call can be made. */
   execute?: CoordinatorExecute;
   /**
-   * The linked daemons (#1898), probed now: `coordinator.linkedDaemons` as `LinkedDaemons` lists them.
+   * The linked daemons (#1898), probed now: `coordinator.linkedDaemons` as `LinkedDaemons` lists them
+   * for `actor`, refusing every link `actor` did not enroll (#1899).
    * Absent: this daemon alone.
    */
-  linkedDaemons?: () => Promise<CoordinatorDaemonView[]>;
+  linkedDaemons?: (actor: MutationActor) => Promise<CoordinatorDaemonView[]>;
   /** `coordinator.mandates` in force (#1894). Absent or `maxActions: 0`: mandates are off. */
   mandates?: () => CoordinatorMandateLimits | undefined;
   /** Routing (#1899): the linked daemons a call may name. Absent: every call is on this daemon. */
@@ -436,8 +451,16 @@ export interface CoordinatorGatewayOptions {
 export interface CoordinatorLinkedRoutes {
   /** The ids `coordinator.linkedDaemons` names now. */
   ids: () => readonly string[];
-  /** A verified connection of its own to one of them (`LinkedDaemons.session`). */
-  session: <T>(id: string, use: (session: LinkedDaemonSession) => Promise<T>) => Promise<T>;
+  /**
+   * The principal who enrolled the link to `id`, as its record names them now; undefined when none is
+   * recorded (`LinkedDaemons.enrolledBy`). Synchronous; sends nothing.
+   */
+  enrolledBy: (id: string) => string | undefined;
+  /**
+   * A verified connection of its own to one of them, for `owner`, refused before anything is sent
+   * unless `owner` enrolled the link (`LinkedDaemons.session`).
+   */
+  session: <T>(id: string, owner: string, use: (session: LinkedDaemonSession) => Promise<T>) => Promise<T>;
 }
 
 /**
@@ -892,6 +915,9 @@ export class CoordinatorGateway {
     // A mandate request is decided by whoever may be offered it; its scope is checked against the
     // request itself (`mandateRefusal`) at the decision and again at the grant.
     if (toolName === COORDINATOR_REQUEST_MANDATE_TOOL) return this.mandatesOffered(actor);
+    // Anything on a linked daemon (#1899) is decided only by the person who enrolled its link.
+    const daemon = routedDaemonOf(args);
+    if (daemon !== undefined && this.linkRefusal(daemon, actor.principalId) !== undefined) return false;
     // A first use of a linked daemon (#1899) is decided by whoever may be asked for one.
     if (isFirstUse(args)) return this.firstUseOffered(actor);
     const tool = OPERATOR_TOOLS.find(
@@ -985,7 +1011,7 @@ export class CoordinatorGateway {
       ...this.offered(discovery, actor).map((tool) => tool.name),
       ...(this.options.memory?.tools(actor, this.memoryPolicy()) ?? []).map((tool) => tool.name),
     ];
-    const linked = (await this.options.linkedDaemons?.()) ?? [];
+    const linked = (await this.options.linkedDaemons?.(actor)) ?? [];
     return {
       daemons: [{ ...here, name: "This daemon", checkedAt: discovery.asOf, tools }, ...linked],
       asOf: new Date().toISOString(),
@@ -1009,6 +1035,30 @@ export class CoordinatorGateway {
       this.options.execute !== undefined &&
       this.options.mayAct(actor, "coordinator.daemons.list")
     );
+  }
+
+  /**
+   * Why a thread owned by `owner` may not use the link to `daemon` (#1899, ADR 0014), or undefined when
+   * `owner` enrolled it: no owner known, a record that names nobody (unverified, never guessed), or
+   * another person's link. Synchronous; sends nothing. `LinkedDaemons` checks it again before each call.
+   */
+  private linkRefusal(daemon: string, owner: string | undefined): GatewayAnswer | undefined {
+    const enrolledBy = this.options.linked?.enrolledBy(daemon);
+    if (owner === undefined || enrolledBy === undefined)
+      return {
+        outcome: "denied",
+        code: "LINK_OWNER_UNVERIFIED",
+        message: `the link to ${daemon} does not record who enrolled it, so no coordinator thread may use it; nothing was sent. The person who should own it can enroll it again (orrery remote enroll ${daemon} --coordinator, or Settings).`,
+        refs: [],
+      };
+    if (enrolledBy !== owner)
+      return {
+        outcome: "denied",
+        code: "LINK_NOT_OWNED",
+        message: `the link to ${daemon} was enrolled by another person, and only their coordinator threads may use it; nothing was sent, and no approval in this thread can change that`,
+        refs: [],
+      };
+    return undefined;
   }
 
   /** The registry tool `name`, when the coordinator may ever route it; never `list_daemons`. */
@@ -1113,8 +1163,13 @@ export class CoordinatorGateway {
     const parsed = modelInput(tool).safeParse(rest ?? {});
     if (!parsed.success)
       return refuse("error", "PROTOCOL_MESSAGE", "invalid arguments; consult this tool's input schema");
+    // Only the thread owner's own link (ADR 0014), before any card or connection: the caller is the
+    // thread's owner, and that owner enrolled the link.
+    const owner = scope?.owner !== undefined && scope.owner === actor.principalId ? scope.owner : undefined;
+    const notOwned = this.linkRefusal(daemon, owner);
+    if (notOwned) return notOwned;
     const grant = scope?.daemonGrant?.(daemon);
-    if (!grant || grant.daemon !== daemon) return this.proposeFirstUse(actor, name, daemon, asked);
+    if (!grant || grant.daemon !== daemon) return this.proposeFirstUse(actor, name, daemon, asked, owner!);
     const changed = (target: OperatorTarget) =>
       refuse(
         "denied",
@@ -1122,7 +1177,7 @@ export class CoordinatorGateway {
         `${daemon} now serves another store (workspace ${target.workspaceId}, instance ${target.instanceId}) than the one approved in this thread; nothing was asked of it. Call again to ask the person to approve it as it is now.`,
       );
     try {
-      return await linked.session(daemon, async (session): Promise<GatewayAnswer | GatedCall> => {
+      return await linked.session(daemon, owner!, async (session): Promise<GatewayAnswer | GatedCall> => {
         if (!sameTarget(session.target, grant.target)) return changed(session.target);
         if (tool.effect !== "read") {
           // A change is proposed only when that daemon would let the coordinator credential make it.
@@ -1219,6 +1274,7 @@ export class CoordinatorGateway {
     name: string,
     daemon: string,
     asked: Record<string, unknown>,
+    owner: string,
   ): Promise<GatewayAnswer | GatedCall> {
     if (!this.firstUseOffered(actor))
       return {
@@ -1229,7 +1285,7 @@ export class CoordinatorGateway {
       };
     let target: OperatorTarget;
     try {
-      target = await this.options.linked!.session(daemon, async (session) => session.target);
+      target = await this.options.linked!.session(daemon, owner, async (session) => session.target);
     } catch (error) {
       if (error instanceof LinkedSessionFailure) return CoordinatorGateway.unreachable(error);
       return {
@@ -1316,6 +1372,11 @@ export class CoordinatorGateway {
     };
     const linked = await Promise.all(
       this.options.linked!.ids().map(async (daemon) => {
+        // Another person's link, or one with no verified owner: refused, never offered for approval,
+        // and nothing is sent to it (ADR 0014).
+        const owner = scope?.owner !== undefined && scope.owner === actor.principalId ? scope.owner : undefined;
+        const notOwned = this.linkRefusal(daemon, owner);
+        if (notOwned) return group(daemon, notOwned);
         const grant = scope?.daemonGrant?.(daemon);
         // Without an approval in this thread nothing is sent to it, not even to name its store.
         if (!grant || grant.daemon !== daemon)
@@ -1371,9 +1432,12 @@ export class CoordinatorGateway {
       return refused("NOT_EXECUTABLE", "the approval names no linked daemon and store; nothing was approved");
     if (!this.options.linked!.ids().includes(daemon))
       return refused("NOT_SUPPORTED", `${daemon} is no longer a linked daemon`);
+    // The approver owns the thread (the service checks); the link must be theirs too (ADR 0014).
+    const notOwned = this.linkRefusal(daemon, approver.principalId);
+    if (notOwned) return refused(notOwned.code!, notOwned.message!);
     let found: OperatorTarget;
     try {
-      found = await this.options.linked!.session(daemon, async (session) => session.target);
+      found = await this.options.linked!.session(daemon, approver.principalId, async (session) => session.target);
     } catch (error) {
       if (error instanceof LinkedSessionFailure)
         return refused("LINKED_DAEMON_UNREACHABLE", error.message.slice(0, 500));
@@ -1424,6 +1488,9 @@ export class CoordinatorGateway {
       return refused("AUTH_FORBIDDEN", "the approver may no longer make this call, or it is no longer offered");
     if (!this.options.linked.ids().includes(daemon))
       return refused("NOT_SUPPORTED", `${daemon} is no longer a linked daemon`);
+    // The approver owns the thread (the service checks); the link must be theirs too (ADR 0014).
+    const notOwned = this.linkRefusal(daemon, approver.principalId);
+    if (notOwned) return refused(notOwned.code!, notOwned.message!);
     const target = OperatorTargetSchema.safeParse(record.target);
     const { daemon: _daemon, target: _target, ...call } = record;
     const parsed = modelInput(tool).safeParse(call);
@@ -1436,7 +1503,7 @@ export class CoordinatorGateway {
     };
     let raw: unknown;
     try {
-      raw = await this.options.linked.session(daemon, async (session) => {
+      raw = await this.options.linked.session(daemon, approver.principalId, async (session) => {
         if (!sameTarget(session.target, target.data))
           throw new RoutedRefusal(
             "TARGET_CHANGED",
