@@ -9,12 +9,25 @@
  * same host-key and credential checks and writes the same files, so the CLI and the app can
  * never enroll one remote at once, and every later delegation trusts only the record either
  * leaves. Before it writes anything it requires the fence to be still held (`admitted`).
+ *
+ * `remotes.enroll` takes a purpose (#2011, protocol 2.95). For any purpose but delegation the
+ * remote issues the credential, into that purpose's own record and generation file, under the
+ * same lock and the same host-key checks; and each row lists those purposes' enrollment states.
  */
 import { createHash } from "node:crypto";
 import { existsSync, readFileSync } from "node:fs";
-import { OrreryError, workflowsDelegatedTo, type OrreryConfig, type RemoteDaemonSpec } from "@orrery/core";
+import {
+  featureEnabled,
+  OrreryError,
+  workflowsDelegatedTo,
+  type OrreryConfig,
+  type RemoteDaemonSpec,
+} from "@orrery/core";
+import { REMOTE_ENROLLMENT_PURPOSES } from "@orrery/protocol";
 import type {
+  RemoteEnrollmentPurpose,
   RemoteEnrollmentView,
+  RemotePurposeEnrollmentView,
   RemotesBindingParams,
   RemotesBindingResult,
   RemotesTailnetBindingResult,
@@ -29,12 +42,20 @@ import {
   durableEnrollment,
   enrollRemote,
   pinFingerprints,
+  purposeEnrollmentFile,
   readEnrollment,
   readIssuedToken,
   routeOf,
   sameRoute,
 } from "./enrollment.js";
 import { parseRemoteCredential, readRemoteCredential, remoteFiles, remoteProfile, tailnetOf } from "./index.js";
+import {
+  assertPurposeEnabled,
+  DEFAULT_PURPOSE,
+  PURPOSES,
+  type EnrollmentPurpose,
+  type NamedPurpose,
+} from "./purposes.js";
 
 export interface RemotesSource {
   configDir: string;
@@ -42,8 +63,12 @@ export interface RemotesSource {
   config: () => Pick<OrreryConfig, "remotes" | "agents"> & Partial<Pick<OrreryConfig, "pools">>;
   /** This daemon's delegation receipts (the store's `delegations/`). */
   receiptsDir: string;
-  /** The principal a remote issues this workspace's credential to (`delegate-<workspace id>`). */
-  principal: () => Promise<string>;
+  /**
+   * The principal a remote issues this workspace's credential to, for a purpose
+   * (`issuingPrincipal`): `delegate-<workspace id>` for delegation, which is also what a call
+   * without a purpose means.
+   */
+  principal: (purpose?: EnrollmentPurpose) => Promise<string>;
   /**
    * Whether this daemon may write the workspace now. For a workspace the desktop app set up in
    * first-run, whether this process still holds its writer fence; otherwise always true.
@@ -172,12 +197,59 @@ function enrollmentView(remote: RemoteDaemonSpec, file: string): RemoteEnrollmen
   };
 }
 
+/** What a remote's record for a purpose other than delegation says (#2011). Never a token. */
+function purposeView(configDir: string, remote: RemoteDaemonSpec, purpose: NamedPurpose): RemotePurposeEnrollmentView {
+  let record;
+  try {
+    record = readEnrollment(purposeEnrollmentFile(configDir, remote.id, purpose), purpose);
+  } catch {
+    return { state: "unreadable" };
+  }
+  if (!record) return { state: "none" };
+  if (record.profile !== remote.id) return { state: "unreadable" };
+  let routeCurrent: boolean;
+  try {
+    routeCurrent = sameRoute(record.route, routeOf(remoteProfile(remote)));
+  } catch {
+    routeCurrent = false;
+  }
+  return {
+    state: "enrolled",
+    workspaceId: record.workspaceId,
+    principalId: record.principalId,
+    credentialId: record.credentialId,
+    enrolledAt: record.enrolledAt,
+    ...(record.expiresAt !== undefined ? { expiresAt: record.expiresAt } : {}),
+    routeCurrent,
+  };
+}
+
+/**
+ * The purposes other than delegation this daemon can enroll over `remotes.enroll` now: those the
+ * protocol names whose flag is on: `dashboard` with `daemon-dashboard`, and `coordinator` (#1898)
+ * with `coordinator`.
+ */
+function offeredPurposes(): NamedPurpose[] {
+  return REMOTE_ENROLLMENT_PURPOSES.filter((purpose): purpose is NamedPurpose & RemoteEnrollmentPurpose => {
+    if (purpose === DEFAULT_PURPOSE) return false;
+    const flag = PURPOSES[purpose].flag;
+    return flag === undefined || featureEnabled(flag);
+  });
+}
+
 export function remotesModel(source: RemotesSource): RemotesModel {
+  /** Each offered purpose's state for a remote, or undefined when none is offered. */
+  const purposesOf = (remote: RemoteDaemonSpec): Record<string, RemotePurposeEnrollmentView> | undefined => {
+    const offered = offeredPurposes();
+    if (!offered.length) return undefined;
+    return Object.fromEntries(offered.map((purpose) => [purpose, purposeView(source.configDir, remote, purpose)]));
+  };
   const view = (
     remote: RemoteDaemonSpec,
     config: Pick<OrreryConfig, "agents"> & Partial<Pick<OrreryConfig, "pools">>,
   ): RemoteView => {
     const files = remoteFiles(source.configDir, remote);
+    const purposes = purposesOf(remote);
     return {
       id: remote.id,
       name: remote.name ?? remote.id,
@@ -189,6 +261,8 @@ export function remotesModel(source: RemotesSource): RemotesModel {
       jumpPinned: remote.jump ? pinFingerprints(`${files.knownHostsFile}.jump`) : [],
       credentialSaved: existsSync(files.credentialFile) || pastedToken(files.enrollmentFile) !== undefined,
       enrollment: enrollmentView(remote, files.enrollmentFile),
+      // Only with a purpose's flag on: without one a row is what it was before purposes.
+      ...(purposes ? { purposes } : {}),
     };
   };
   /**
@@ -202,12 +276,15 @@ export function remotesModel(source: RemotesSource): RemotesModel {
     credential: CredentialResolution = resolveCredential(remoteFiles(source.configDir, remote)),
   ): string => {
     const files = remoteFiles(source.configDir, remote);
+    const purposes = purposesOf(remote);
     const shape = canonical({
       remote,
       credential,
       enrollment: enrollmentView(remote, files.enrollmentFile),
       pinned: pinFingerprints(files.knownHostsFile),
       jumpPinned: remote.jump ? pinFingerprints(`${files.knownHostsFile}.jump`) : [],
+      // Another purpose's enrollment is part of what was reviewed, when this daemon offers any.
+      ...(purposes ? { purposes } : {}),
     });
     return `sha256:${createHash("sha256").update(JSON.stringify(shape)).digest("hex")}`;
   };
@@ -255,6 +332,9 @@ export function remotesModel(source: RemotesSource): RemotesModel {
     },
     async enroll(params) {
       if (!source.admitted()) throw fenced();
+      // A purpose behind a flag is refused first, by name, before the remote is even looked up.
+      const purpose = params.purpose ?? DEFAULT_PURPOSE;
+      assertPurposeEnabled(purpose, (flag) => featureEnabled(flag));
       const config = source.config();
       const remote = config.remotes.find((r) => r.id === params.id);
       if (!remote) throw unknown(params.id);
@@ -283,7 +363,49 @@ export function remotesModel(source: RemotesSource): RemotesModel {
       };
       if (params.credential !== undefined && params.rotate)
         throw new OrreryError("CONFIG_INVALID", "A saved credential cannot be combined with issuing a new one.");
+      if (params.expiresAt !== undefined && PURPOSES[purpose].lifetimeMs === undefined)
+        throw new OrreryError("CONFIG_INVALID", `A credential for ${PURPOSES[purpose].noun} does not expire.`);
       const profile = remoteProfile(remote);
+      if (purpose !== DEFAULT_PURPOSE) {
+        // Any other purpose (#2011): the remote issues the credential, from the purpose's own
+        // preset, into the purpose's own record and generation file. Nothing a person saved or
+        // pasted is taken, and nothing of the delegation enrollment is read or written; the
+        // pins, the lock and every host-key check are the same.
+        if (params.credential !== undefined)
+          throw new OrreryError(
+            "CONFIG_INVALID",
+            `The credential for ${PURPOSES[purpose].noun} is issued by the remote during enrollment; one pasted here is not taken.`,
+          );
+        const warnings: string[] = [];
+        if (!source.admitted()) throw fenced();
+        stillResolved();
+        await enrollRemote({
+          remote,
+          profile,
+          purpose,
+          knownHostsFile: files.knownHostsFile,
+          file: purposeEnrollmentFile(source.configDir, remote.id, purpose),
+          workflows: [],
+          receiptsDir: source.receiptsDir,
+          issue: {
+            principal: await source.principal(purpose),
+            rotate: params.rotate === true,
+            ...(params.expiresAt !== undefined ? { expiresAt: new Date(params.expiresAt) } : {}),
+          },
+          hostKeys: params.hostKeys ?? [],
+          jumpHostKeys: params.jumpHostKeys ?? [],
+          warn: (message) => warnings.push(message),
+          locked: () => {
+            source.onCredentialCheck?.("locked");
+            stillResolved();
+          },
+          beforeCommit: () => {
+            if (!source.admitted()) throw fenced();
+          },
+          ...(source.tunnel ? { tunnel: source.tunnel } : {}),
+        });
+        return { remote: view(remote, config), warnings };
+      }
       const workflows = delegatedWorkflows(config, remote.id);
       // A pasted credential stays in memory: enrollment proves it under its lock and saves it in
       // a generation file of its own only on the way to its commit, so a refusal leaves the

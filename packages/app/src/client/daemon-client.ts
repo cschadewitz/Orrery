@@ -47,6 +47,62 @@ import {
 } from "@orrery/protocol";
 import { MaintenanceResultSchema, type MaintenanceParams, type MaintenanceResult } from "@orrery/protocol";
 import {
+  DASHBOARD_SESSIONS_LIST_METHOD,
+  DASHBOARD_SESSIONS_REVOKE_METHOD,
+  DASHBOARD_SIGNIN_APPROVE_METHOD,
+  DASHBOARD_SIGNIN_DENY_METHOD,
+  DASHBOARD_SIGNIN_PENDING_METHOD,
+  DASHBOARD_STATUS_METHOD,
+  DashboardSessionsListResultSchema,
+  DashboardSessionsRevokeResultSchema,
+  DashboardSignInApproveResultSchema,
+  DashboardSignInDenyResultSchema,
+  DashboardSignInPendingResultSchema,
+  DashboardStatusResultSchema,
+  type DashboardSessionsListResult,
+  type DashboardSessionsRevokeParams,
+  type DashboardSessionsRevokeResult,
+  type DashboardSignInApproveParams,
+  type DashboardSignInApproveResult,
+  type DashboardSignInDenyParams,
+  type DashboardSignInDenyResult,
+  type DashboardSignInPendingResult,
+  type DashboardStatusResult,
+} from "@orrery/protocol";
+import {
+  COORDINATOR_ACTIONS_DECIDE_METHOD,
+  COORDINATOR_ACTIONS_LIST_METHOD,
+  COORDINATOR_CANCEL_TURN_METHOD,
+  COORDINATOR_SEND_METHOD,
+  COORDINATOR_THREADS_CLOSE_METHOD,
+  COORDINATOR_THREADS_GET_METHOD,
+  COORDINATOR_THREADS_LIST_METHOD,
+  COORDINATOR_THREADS_OPEN_METHOD,
+  CoordinatorActionsDecideResultSchema,
+  CoordinatorActionsListResultSchema,
+  CoordinatorCancelTurnResultSchema,
+  CoordinatorSendResultSchema,
+  CoordinatorThreadResultSchema,
+  CoordinatorThreadsListResultSchema,
+  type CoordinatorActionsDecideParams,
+  type CoordinatorActionsListParams,
+  type CoordinatorCancelTurnParams,
+  type CoordinatorSendParams,
+  type CoordinatorThreadsCloseParams,
+  type CoordinatorThreadsGetParams,
+  type CoordinatorThreadsListParams,
+  type CoordinatorThreadsOpenParams,
+  TRIGGERS_GET_METHOD,
+  TRIGGERS_LIST_METHOD,
+  TRIGGERS_SET_ENABLED_METHOD,
+  TriggersGetResultSchema,
+  TriggersListResultSchema,
+  TriggersSetEnabledResultSchema,
+  type TriggersGetParams,
+  type TriggersListParams,
+  type TriggersSetEnabledParams,
+} from "@orrery/protocol";
+import {
   OPERATOR_HOST_RESOURCES_METHOD,
   OperatorHostResourcesResultSchema,
   type HostResourceSnapshot,
@@ -467,6 +523,38 @@ export class DaemonClient {
     return this.call(RUNS_EVENTS_METHOD, { protocol: PROTOCOL_VERSION, ...params }, RunsEventsResultSchema);
   }
 
+  /**
+   * The coordinator's threads (#1883, protocol 2.83; incubating flag `coordinator`): only while
+   * `hello.methods` lists them. The daemon decides whose threads these are from the credential.
+   */
+  coordinatorThreadsList(params: Partial<CoordinatorThreadsListParams> = {}) {
+    return this.call(COORDINATOR_THREADS_LIST_METHOD, params, CoordinatorThreadsListResultSchema);
+  }
+  coordinatorThreadsGet(params: Omit<CoordinatorThreadsGetParams, "limit"> & { limit?: number }) {
+    return this.call(COORDINATOR_THREADS_GET_METHOD, params, CoordinatorThreadResultSchema);
+  }
+  coordinatorThreadsOpen(params: CoordinatorThreadsOpenParams = {}) {
+    return this.call(COORDINATOR_THREADS_OPEN_METHOD, params, CoordinatorThreadResultSchema);
+  }
+  coordinatorThreadsClose(params: CoordinatorThreadsCloseParams) {
+    return this.call(COORDINATOR_THREADS_CLOSE_METHOD, params, CoordinatorThreadResultSchema);
+  }
+  coordinatorSend(params: CoordinatorSendParams) {
+    return this.call(COORDINATOR_SEND_METHOD, params, CoordinatorSendResultSchema);
+  }
+  coordinatorCancelTurn(params: CoordinatorCancelTurnParams) {
+    return this.call(COORDINATOR_CANCEL_TURN_METHOD, params, CoordinatorCancelTurnResultSchema);
+  }
+  /**
+   * The coordinator's action gate (#1886 over protocol 2.85, #1885): the caller's actions with
+   * their exact arguments, and a person's decision on one, bound to the digest they read.
+   */
+  coordinatorActionsList(params: Partial<CoordinatorActionsListParams> = {}) {
+    return this.call(COORDINATOR_ACTIONS_LIST_METHOD, params, CoordinatorActionsListResultSchema);
+  }
+  coordinatorActionsDecide(params: CoordinatorActionsDecideParams) {
+    return this.call(COORDINATOR_ACTIONS_DECIDE_METHOD, params, CoordinatorActionsDecideResultSchema);
+  }
   /** Project memory's digest and answers (#1403): only while `hello.methods` lists them. */
   memoryDigest(params: MemoryDigestParams = {}) {
     return this.call(MEMORY_DIGEST_METHOD, params, MemoryDigestResultSchema);
@@ -486,6 +574,17 @@ export class DaemonClient {
   }
   memoryDeclinePin(params: MemoryDeclinePinParams) {
     return this.call(MEMORY_DECLINE_PIN_METHOD, params, MemoryDeclinePinResultSchema);
+  }
+
+  /** Feedback triggers (#1852): only while `hello.methods` lists them. */
+  triggersList(params: TriggersListParams = {}) {
+    return this.call(TRIGGERS_LIST_METHOD, params, TriggersListResultSchema);
+  }
+  triggersGet(params: TriggersGetParams) {
+    return this.call(TRIGGERS_GET_METHOD, params, TriggersGetResultSchema);
+  }
+  triggersSetEnabled(params: TriggersSetEnabledParams) {
+    return this.call(TRIGGERS_SET_ENABLED_METHOD, params, TriggersSetEnabledResultSchema);
   }
 
   inputsRevise(params: import("@orrery/protocol").InputsReviseParams) {
@@ -771,6 +870,36 @@ export class DaemonClient {
   /** Where the plain-language rule judge's setup stands (protocol 2.12, #701): read-only. */
   judgeStatus(): Promise<JudgeStatusResult> {
     return this.call(JUDGE_STATUS_METHOD, {}, JudgeStatusResultSchema);
+  }
+
+  /**
+   * The daemon dashboard's owner reads and acts (#2017, #2018; incubating flag `daemon-dashboard`),
+   * each offered by the renderer only while `hello.methods` lists it: whether the dashboard is
+   * served and where, its open browser sessions and their revocation, and the browsers waiting for
+   * approve-in-app sign-in with approval and denial. No answer carries a token.
+   */
+  dashboardStatus(): Promise<DashboardStatusResult> {
+    return this.call(DASHBOARD_STATUS_METHOD, {}, DashboardStatusResultSchema);
+  }
+
+  dashboardSessionsList(): Promise<DashboardSessionsListResult> {
+    return this.call(DASHBOARD_SESSIONS_LIST_METHOD, {}, DashboardSessionsListResultSchema);
+  }
+
+  dashboardSessionsRevoke(params: DashboardSessionsRevokeParams): Promise<DashboardSessionsRevokeResult> {
+    return this.call(DASHBOARD_SESSIONS_REVOKE_METHOD, params, DashboardSessionsRevokeResultSchema);
+  }
+
+  dashboardSignInPending(): Promise<DashboardSignInPendingResult> {
+    return this.call(DASHBOARD_SIGNIN_PENDING_METHOD, {}, DashboardSignInPendingResultSchema);
+  }
+
+  dashboardSignInApprove(params: DashboardSignInApproveParams): Promise<DashboardSignInApproveResult> {
+    return this.call(DASHBOARD_SIGNIN_APPROVE_METHOD, params, DashboardSignInApproveResultSchema);
+  }
+
+  dashboardSignInDeny(params: DashboardSignInDenyParams): Promise<DashboardSignInDenyResult> {
+    return this.call(DASHBOARD_SIGNIN_DENY_METHOD, params, DashboardSignInDenyResultSchema);
   }
 
   /** The workspace's delegation remotes and what each enrollment record says (protocol 2.13, #1206). */

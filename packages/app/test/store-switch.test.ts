@@ -1,10 +1,16 @@
 /** "Switch to SQLite" and back for the app's own workspace (#339): the restart, and the one-shot request. */
-import { mkdtempSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it, vi } from "vitest";
 import type { StoreStatus } from "@orrery/protocol";
-import { StoreSwitchRestart, takeStoreSwitchRequest, writeStoreSwitchRequest } from "../src/main/store-switch.js";
+import { fenceDirectory } from "@orrery/protocol/first-run-fence";
+import {
+  fenceDirectories,
+  StoreSwitchRestart,
+  takeStoreSwitchRequest,
+  writeStoreSwitchRequest,
+} from "../src/main/store-switch.js";
 import { UpdatePreflightRefusal, type UpdateGuards } from "../src/main/updates.js";
 import type { StoreSwitchState } from "../src/store-switch-contract.js";
 
@@ -252,5 +258,15 @@ describe("store switch request", () => {
     writeFileSync(path, JSON.stringify({ version: 1, workspace: "/w" }));
     expect(take(path)).toBeUndefined();
     expect(readdirSync(join(path, ".."))).toEqual([]);
+  });
+});
+
+describe("an upgraded 0.8 workspace (#2192)", () => {
+  it("fences its pre-rename store, not a store it does not have", () => {
+    const workspace = mkdtempSync(join(tmpdir(), "orrery-switch-legacy-"));
+    writeFileSync(join(workspace, "orca.config.yaml"), "version: 1\nstoreDir: .orca\n"); // rename-keep: a 0.8 workspace
+    mkdirSync(join(workspace, ".orca-first-run-ownership")); // rename-keep: a 0.8 workspace
+    mkdirSync(join(workspace, ".orca")); // rename-keep: a 0.8 workspace
+    expect(fenceDirectories(workspace).store).toEqual(fenceDirectory(join(workspace, ".orca"))); // rename-keep
   });
 });

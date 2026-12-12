@@ -36,7 +36,8 @@ the [archive](archive/README.md).
 | [Agent questions](agent-questions.md) | answer a question an agent asks mid-turn |
 | [Plain-language rules](plain-language-rules.md) | write permission rules as sentences and set up the rule judge |
 | [Project memory](PROJECT-MEMORY.md) | let Orrery remember facts across runs (incubating) |
-| [Running across machines](MULTI-MACHINE.md) | run agents over SSH, watch several daemons, delegate steps to remote daemons, and grow a pool over your tailnet (experimental) |
+| [Feedback-triggered workflows](feedback-triggers.md) | see how review feedback on enrolled pull requests will be addressed unattended (incubating, not built) |
+| [Running across machines](MULTI-MACHINE.md) | run agents over SSH, watch several daemons, delegate steps to remote daemons, see several daemons from a hub's dashboard (incubating), and grow a pool over your tailnet (experimental) |
 | [Real-agent test](REAL-AGENT-TEST.md) | run a workflow against real agents |
 
 ## Daemon, clients and safety
@@ -46,6 +47,8 @@ the [archive](archive/README.md).
 | [Protocol reference](../packages/protocol/README.md) | read the wire contract and its version history |
 | [Daemon security](daemon-security.md) | understand tokens, grants and the permission matrix |
 | [Daemon connections](daemon-connection.md) | understand how the app picks a daemon and keeps targets apart |
+| [Docker security](docker-security.md) | run the daemon in Docker: what the container protects, the hardened defaults and the residual risks |
+| [Daemon dashboard](daemon-dashboard.md) | serve a read-only web page of a daemon's work, sign in to it, and make one daemon a hub (incubating) |
 | [Configuration generations](configuration-generations.md) | save, activate and restore configuration |
 | [Request submission](request-submission.md) | understand Request and direct launch, and what each step promises |
 | [Admission retry](admission-retry.md), [retention](admission-retry-retention.md) | retry a launch safely after a lost response, and reclaim or compact old retry records |

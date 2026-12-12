@@ -42,6 +42,15 @@ describe("local daemon credentials", () => {
     expect(localDaemonTokenFile(join(dir, "nested"))).toBe(join(dir, "auth", "local-client.token"));
   });
 
+  it("finds an upgraded 0.8 workspace by its pre-rename config, not a parent's (#2192)", () => {
+    const dir = directory();
+    writeFileSync(join(dir, "orrery.config.yaml"), "version: 1\n");
+    const legacy = join(dir, "legacy");
+    mkdirSync(legacy);
+    writeFileSync(join(legacy, "orca.config.yaml"), "version: 1\n"); // rename-keep: a 0.8 workspace
+    expect(localDaemonTokenFile(legacy)).toBe(join(legacy, "auth", "local-client.token"));
+  });
+
   it("does not discover local owner tokens for remote URLs, and explicit env wins", () => {
     const dir = directory();
     mkdirSync(join(dir, "auth"));

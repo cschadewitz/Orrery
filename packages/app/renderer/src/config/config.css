@@ -310,6 +310,14 @@
   padding-top: var(--space-2);
 }
 
+/* The coordinator's own enrollment of the remote (#1898), under delegation's. */
+.orrery-config__remote-coordinator {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+  padding-top: var(--space-2);
+}
+
 .orrery-config__remote-actions {
   display: flex;
   flex-wrap: wrap;
@@ -336,6 +344,14 @@
 /* type: caption */
 .orrery-config__remote-error {
   color: var(--status-failed);
+}
+
+/* type: mono-strong. A waiting browser's sign-in code (#2018): the thing a person compares with
+   the browser in front of them, so it reads as one unbroken token. */
+.orrery-config__signin-code {
+  font-family: var(--font-mono);
+  color: var(--ink-primary);
+  white-space: nowrap;
 }
 
 /* A named group of advanced settings (#1362): its toggle, then its keys indented under it so

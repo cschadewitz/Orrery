@@ -111,7 +111,9 @@ jobs:
           VERSION: ${{ inputs.version }}
         run: |
           set -euo pipefail
-          manifest=$(python3 -I tools/deploy/orrery-release.py fetch-bundle --cache "$RUNNER_TEMP/bundle-tools" "$VERSION" "$RUNNER_TEMP/server")
+          # The server channel is linux-x64's, named here rather than taken from the runner's machine.
+          manifest=$(python3 -I tools/deploy/orrery-release.py fetch-bundle --cache "$RUNNER_TEMP/bundle-tools" \
+            --platform linux-x64 "$VERSION" "$RUNNER_TEMP/server")
           sha=$(git rev-parse --verify -q "refs/tags/v$VERSION^{commit}" || true)
           [ -n "$sha" ] && [ "$(jq -r .sourceSha <<<"$manifest")" = "$sha" ] ||
             { echo "::error::the bundle's manifest does not name v$VERSION's commit ($sha)"; exit 1; }
