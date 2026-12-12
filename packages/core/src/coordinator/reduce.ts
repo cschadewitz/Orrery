@@ -12,27 +12,37 @@
  * turns, answers calls and records whether each answer reached the agent; a call is answered once, unless its answer was `waiting`, and a call
  * with an action is answered for good only once the action is settled (`denied` after a denial,
  * expiry or withdrawal; `ok` or `error` after its execution); an action goes proposed, decided,
- * executed (approved only); and nothing follows `thread.closed`, which withdraws the actions still
+ * started and executed (approved only); and nothing follows `thread.closed`, which withdraws the actions still
  * waiting and is refused while an approved action has neither run nor lapsed, so its outcome can
  * always be journaled.
  *
  * An action is the exact call that asked for it: its tool and its argument digest match the
- * recorded call. Its two deadlines are checked against event time, so no expiry event has to win a
- * race: an approval at or after `expiresAt` is refused, and so is an execution started at or after
- * the approval's `executeBy`. The daemon may expire a proposed action only from `expiresAt`, and an
- * approved one it never executed only from `executeBy`. Every time in the journal is an ISO 8601
- * instant with an offset (the schema refuses anything else), so these comparisons are exact.
+ * recorded call, and an approval that names a digest must name that one. Only the thread's owner
+ * decides an action as a person. Its two deadlines are checked against event time, so no expiry
+ * event has to win a race: an approval at or after `expiresAt` is refused, and so is an
+ * `action.started` at or after the approval's `executeBy`. The daemon may expire a proposed action
+ * only from `expiresAt`, and an approved one only from `executeBy` and only if its call never
+ * started: a started call is always settled by `action.executed` (its outcome `unknown` when a
+ * restart lost it, or `failed` with `attempted: false` when the daemon refused it at dispatch),
+ * never lapsed. `action.executed` follows `action.started` and repeats its time.
+ * Every time in the journal is an ISO 8601 instant with an offset (the schema refuses anything
+ * else), compared as instants (`coordinatorInstant`), so these comparisons are exact.
+ *
+ * The daemon may journal a model-written summary of the thread so far (`thread.summarized`), each
+ * covering more than the last; the thread keeps the latest.
  *
  * A purged journal (coordinator/purge.ts) replays to the closed thread with its content gone.
  */
 import { OrreryError } from "../errors.js";
-import type {
-  CoordinatorAction,
-  CoordinatorEvent,
-  CoordinatorMessage,
-  CoordinatorThread,
-  CoordinatorToolCall,
-  CoordinatorTurn,
+import {
+  COORDINATOR_ASK_ALWAYS_TOOLS,
+  coordinatorInstant,
+  type CoordinatorAction,
+  type CoordinatorEvent,
+  type CoordinatorMessage,
+  type CoordinatorThread,
+  type CoordinatorToolCall,
+  type CoordinatorTurn,
 } from "../model/coordinator.js";
 
 export interface CoordinatorThreadState {
@@ -160,7 +170,7 @@ function apply(state: Draft, event: CoordinatorEvent): void {
     thread.actions[actionId] ?? refuse(`no action ${actionId}`, { actionId });
   /** A journal time as epoch milliseconds; refuses one that does not parse. */
   const time = (value: string, what: string): number => {
-    const ms = Date.parse(value);
+    const ms = coordinatorInstant(value);
     if (Number.isNaN(ms)) refuse(`${what} is not a time: ${value}`);
     return ms;
   };
@@ -228,10 +238,17 @@ function apply(state: Draft, event: CoordinatorEvent): void {
     }
     case "tool.result": {
       by("daemon");
-      const { callId, outcome, resultDigest, refs, code } = event.payload;
+      const { callId, outcome, resultDigest, refs, code, coveredBy } = event.payload;
       const call = thread.toolCalls[callId] ?? refuse(`no call ${callId}`, { callId });
       if (call.result && call.result.outcome !== "waiting") refuse(`call ${callId} was already answered`, { callId });
       const gated = Object.values(thread.actions).find((a) => a.callId === callId);
+      if (coveredBy !== undefined) {
+        // Covered by an approval that was made and came out ok; never a call that is an action itself.
+        const cover = thread.actions[coveredBy];
+        if (!cover || cover.status !== "executed" || cover.outcome !== "ok")
+          refuse(`call ${callId} names ${coveredBy}, which is no executed approval`, { callId, actionId: coveredBy });
+        if (gated) refuse(`call ${callId} is an action; no other approval covers it`, { callId, actionId: gated.id });
+      }
       if (gated) {
         // A gated call's answer follows its action: waiting while it is open, then what it came to.
         const allowed: Record<CoordinatorAction["status"], readonly string[]> = {
@@ -257,6 +274,7 @@ function apply(state: Draft, event: CoordinatorEvent): void {
           ...(resultDigest !== undefined ? { resultDigest } : {}),
           refs,
           ...(code !== undefined ? { code } : {}),
+          ...(coveredBy !== undefined ? { coveredBy } : {}),
           at,
         },
       };
@@ -274,12 +292,37 @@ function apply(state: Draft, event: CoordinatorEvent): void {
       };
       break;
     }
+    case "memory.briefed": {
+      by("daemon");
+      const { turnId, sessionId, hash, entries, bytes } = event.payload;
+      inRunningTurn(turnId);
+      if (thread.turns[turnId]!.sessionId !== sessionId)
+        refuse(`turn ${turnId} belongs to session ${thread.turns[turnId]!.sessionId}`, { turnId });
+      const briefs = thread.briefs ?? [];
+      if (briefs.some((b) => b.turnId === turnId)) refuse(`turn ${turnId} was already briefed`, { turnId });
+      thread.briefs = [...briefs, { turnId, sessionId, hash, entries: entries.map((e) => ({ ...e })), bytes, at }];
+      break;
+    }
+    case "memory.withheld": {
+      by("daemon");
+      const { turnId, sessionId, hash, reason } = event.payload;
+      inRunningTurn(turnId);
+      const briefs = thread.briefs ?? [];
+      const i = briefs.findIndex((b) => b.turnId === turnId);
+      if (i < 0) refuse(`turn ${turnId} was not briefed`, { turnId });
+      const brief = briefs[i]!;
+      if (brief.sessionId !== sessionId || brief.hash !== hash)
+        refuse(`turn ${turnId} was briefed with another brief`, { turnId });
+      if (brief.withheld) refuse(`turn ${turnId}'s brief was already withheld`, { turnId });
+      thread.briefs = briefs.map((b, j) => (j === i ? { ...b, withheld: { reason, at } } : b));
+      break;
+    }
     case "action.proposed": {
       by("daemon");
-      const { actionId, callId, tool, effect, argsDigest, daemon, expiresAt } = event.payload;
+      const { actionId, callId, tool, effect, argsDigest, callArgsDigest, args, daemon, expiresAt } = event.payload;
       const call = thread.toolCalls[callId] ?? refuse(`no call ${callId}`, { callId });
       if (call.tool !== tool) refuse(`call ${callId} was to ${call.tool}, not ${tool}`, { callId });
-      if (call.argsDigest !== argsDigest)
+      if (call.argsDigest !== (callArgsDigest ?? argsDigest))
         refuse(`call ${callId} was made with other arguments than the action names`, { callId });
       if (time(expiresAt, "expiresAt") <= now()) refuse("an action expires after it is proposed", { actionId });
       if (call.result && call.result.outcome !== "waiting") refuse(`call ${callId} was already answered`, { callId });
@@ -292,6 +335,7 @@ function apply(state: Draft, event: CoordinatorEvent): void {
         tool,
         effect,
         argsDigest,
+        ...(args !== undefined ? { args } : {}),
         ...(daemon !== undefined ? { daemon } : {}),
         expiresAt,
         status: "proposed",
@@ -300,14 +344,17 @@ function apply(state: Draft, event: CoordinatorEvent): void {
       break;
     }
     case "action.decided": {
-      const { actionId, decision, mandateId, note, executeBy } = event.payload;
+      const { actionId, decision, mandateId, note, executeBy, argsDigest } = event.payload;
       const current = action(actionId);
       if (decision === "expired") {
         by("daemon");
-        if (mandateId !== undefined || note !== undefined || executeBy !== undefined)
-          refuse("an expiry names no mandate, no note and no deadline");
+        if (mandateId !== undefined || note !== undefined || executeBy !== undefined || argsDigest !== undefined)
+          refuse("an expiry names no mandate, no note, no deadline and no digest");
       }
       if (decision === "expired" && current.status === "approved") {
+        // A started call is settled by its execution record, never lapsed under it.
+        if (current.startedAt !== undefined)
+          refuse(`action ${actionId}'s call was started; record how it ended`, { actionId });
         // The execution deadline: an approval nobody acted on lapses, never into a late execution.
         if (now() < time(current.executeBy!, "executeBy"))
           refuse(`action ${actionId} may run until ${current.executeBy}`, { actionId });
@@ -322,7 +369,15 @@ function apply(state: Draft, event: CoordinatorEvent): void {
         if (mandateId !== undefined) {
           by("daemon");
           if (decision !== "approved") refuse("a mandate only approves");
+          // An answer or a publish is the person's own decision, every time (#1892).
+          if (COORDINATOR_ASK_ALWAYS_TOOLS.includes(current.tool))
+            refuse(`a mandate never covers ${current.tool}; a person decides it`, { actionId });
         } else if (origin.kind !== "person") refuse("a person decides an action, or a mandate approves it");
+        else owner();
+        if (argsDigest !== undefined && decision !== "approved")
+          refuse("only an approval names the digest it approved");
+        if (argsDigest !== undefined && argsDigest !== current.argsDigest)
+          refuse(`action ${actionId} was proposed with other arguments than the approval names`, { actionId });
         if (decision === "approved") {
           if (now() >= deadline) refuse(`action ${actionId} expired at ${current.expiresAt}`, { actionId });
           const executeDeadline = executeBy ?? refuse("an approval sets an execution deadline (executeBy)");
@@ -340,16 +395,30 @@ function apply(state: Draft, event: CoordinatorEvent): void {
       };
       break;
     }
-    case "action.executed": {
+    case "action.started": {
       by("daemon");
-      const { actionId, startedAt, outcome, receipt, code } = event.payload;
+      const { actionId, idempotencyKey } = event.payload;
       const current = action(actionId);
       if (current.status !== "approved") refuse(`action ${actionId} is ${current.status}, not approved`, { actionId });
-      const began = time(startedAt, "startedAt");
-      if (began < time(current.decidedAt!, "decidedAt") || began > now())
-        refuse("a call starts after its approval and before its result", { actionId });
-      if (began >= time(current.executeBy!, "executeBy"))
+      if (current.startedAt !== undefined) refuse(`action ${actionId}'s call was already started`, { actionId });
+      if (now() < time(current.decidedAt!, "decidedAt")) refuse("a call starts after its approval", { actionId });
+      if (now() >= time(current.executeBy!, "executeBy"))
         refuse(`action ${actionId} had to start before ${current.executeBy}`, { actionId });
+      thread.actions[actionId] = { ...current, startedAt: at, idempotencyKey };
+      break;
+    }
+    case "action.executed": {
+      by("daemon");
+      const { actionId, startedAt, outcome, receipt, code, attempted } = event.payload;
+      const current = action(actionId);
+      if (current.status !== "approved") refuse(`action ${actionId} is ${current.status}, not approved`, { actionId });
+      // Only a call whose start was journaled first is ever recorded as made.
+      if (current.startedAt === undefined) refuse(`action ${actionId}'s call was never started`, { actionId });
+      if (time(startedAt, "startedAt") !== time(current.startedAt!, "startedAt"))
+        refuse(`action ${actionId}'s call started at ${current.startedAt}`, { actionId });
+      // A call that never reached the method did nothing: it cannot be ok, nor of unknown effect.
+      if (attempted === false && outcome !== "failed")
+        refuse(`action ${actionId}'s call was not attempted, so it cannot be ${outcome}`, { actionId });
       thread.actions[actionId] = {
         ...current,
         status: "executed",
@@ -358,6 +427,26 @@ function apply(state: Draft, event: CoordinatorEvent): void {
         outcome,
         ...(receipt !== undefined ? { receipt } : {}),
         ...(code !== undefined ? { code } : {}),
+        ...(attempted !== undefined ? { attempted } : {}),
+      };
+      break;
+    }
+    case "thread.summarized": {
+      // The model wrote it; the daemon journals it, labelled as the model's.
+      by("daemon");
+      const { throughSeq, writtenBy, agentId, turnId, text } = event.payload;
+      if (throughSeq >= event.seq) refuse("a summary covers only events before it");
+      if (thread.summary && throughSeq <= thread.summary.throughSeq)
+        refuse(`a summary covers more than the last one (through #${thread.summary.throughSeq})`);
+      if (turnId !== undefined && !thread.turns[turnId]) refuse(`no turn ${turnId}`, { turnId });
+      thread.summary = {
+        seq: event.seq,
+        at,
+        throughSeq,
+        writtenBy,
+        ...(agentId !== undefined ? { agentId } : {}),
+        ...(turnId !== undefined ? { turnId } : {}),
+        text,
       };
       break;
     }

@@ -572,7 +572,7 @@ export async function startStoreFixtureDaemon(fixture: string): Promise<StoreFix
 }
 
 /**
- * A coordinator thread with a tool row in it (#1883), on the smoke daemon, which runs with the
+ * A coordinator thread with a tool row in it (#1883) and an action waiting on the person (#1886), on the smoke daemon, which runs with the
  * incubating `coordinator` flag on. The stub service records a person's messages and starts no turn, so the
  * one way to put a turn and a tool call in a thread before the agent service lands (#1881) is the
  * thread journal's own writer: the store's `JsonlCoordinatorJournal`, whose every append is checked
@@ -585,7 +585,7 @@ export async function startStoreFixtureDaemon(fixture: string): Promise<StoreFix
 export async function seedCoordinatorThread(
   daemon: Daemon,
   runId: string,
-): Promise<{ openedId: string; seededId: string; title: string }> {
+): Promise<{ openedId: string; seededId: string; title: string; reason: string }> {
   const opened = (await daemon.rpc("coordinator.threads.open", { title: "Smoke conversation" })) as {
     thread: { id: string; owner: string };
   };
@@ -610,6 +610,8 @@ export async function seedCoordinatorThread(
   const person = { kind: "person", principal: opened.thread.owner };
   const agent = { kind: "agent", sessionId: "ses_smoke" };
   const digest = `sha256:${"0".repeat(64)}`;
+  const actionDigest = `sha256:${"1".repeat(64)}`;
+  const reason = "Stop it  before the <b>nightly</b> run";
   const events = [
     { type: "thread.opened", origin: person, payload: { threadId: seededId, owner: opened.thread.owner, title } },
     { type: "message.user", origin: person, payload: { text: "Why did the nightly regression suite fail?" } },
@@ -624,6 +626,37 @@ export async function seedCoordinatorThread(
       payload: { turnId: "turn_smoke", callId: "call_smoke", tool: "get_run", argsDigest: digest, refs: [runId] },
     },
     { type: "tool.result", origin: { kind: "daemon" }, payload: { callId: "call_smoke", outcome: "ok", refs: [] } },
+    // A change the agent asked for, waiting on the person (#1886): the call answered `waiting` and
+    // the daemon proposed the action with its exact arguments, as the action gate writes them.
+    {
+      type: "tool.called",
+      origin: agent,
+      payload: {
+        turnId: "turn_smoke",
+        callId: "call_action",
+        tool: "cancel_run",
+        argsDigest: actionDigest,
+        refs: [runId],
+      },
+    },
+    {
+      type: "tool.result",
+      origin: { kind: "daemon" },
+      payload: { callId: "call_action", outcome: "waiting", refs: [] },
+    },
+    {
+      type: "action.proposed",
+      origin: { kind: "daemon" },
+      payload: {
+        actionId: "act_smoke",
+        callId: "call_action",
+        tool: "cancel_run",
+        effect: "mutate",
+        argsDigest: actionDigest,
+        args: { runId, reason },
+        expiresAt: new Date(Date.now() + 24 * 60 * 60 * 1000).toISOString(),
+      },
+    },
     {
       type: "message.agent",
       origin: agent,
@@ -632,7 +665,7 @@ export async function seedCoordinatorThread(
     { type: "turn.finished", origin: { kind: "daemon" }, payload: { turnId: "turn_smoke", outcome: "completed" } },
   ];
   for (const event of events) await journal.append(seededId, event);
-  return { openedId: opened.thread.id, seededId, title };
+  return { openedId: opened.thread.id, seededId, title, reason };
 }
 
 async function findFile(dir: string, name: string): Promise<string | undefined> {

@@ -7,7 +7,7 @@
  * protocol, so no account and no model are involved.
  */
 import { chmod, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
-import { readFileSync, realpathSync } from "node:fs";
+import { realpathSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -26,6 +26,7 @@ import {
   type ClaudeSdkSessionOptions,
   type SessionUpdateEvent,
 } from "../src/index.js";
+import { alive } from "./process-alive.js";
 
 const STAND_IN = fileURLToPath(new URL("./fixtures/claude-sdk-stand-in.mjs", import.meta.url));
 const SENTINEL = "SENTINEL-7c1e-cli-text";
@@ -62,21 +63,6 @@ function collect(session: AgentSession): SessionUpdateEvent[] {
   const events: SessionUpdateEvent[] = [];
   session.onUpdate((e) => events.push(e));
   return events;
-}
-
-/** Running, not a zombie waiting for a parent that does not reap (a container's init). */
-function alive(pid: number): boolean {
-  try {
-    process.kill(pid, 0);
-  } catch {
-    return false;
-  }
-  try {
-    const stat = readFileSync(`/proc/${pid}/stat`, "utf8");
-    return stat.slice(stat.lastIndexOf(")") + 2, stat.lastIndexOf(")") + 3) !== "Z";
-  } catch {
-    return true;
-  }
 }
 
 async function until(check: () => boolean, ms = 5_000): Promise<void> {
@@ -453,7 +439,12 @@ describe.runIf(process.platform !== "win32")("Claude Agent SDK session (#1120)",
       await session.closed;
       await until(() => !alive(pid));
     } finally {
-      if (alive(pid)) process.kill(pid, "SIGKILL");
+      // Cleanup must not throw: it would replace the failure it runs after.
+      try {
+        process.kill(pid, "SIGKILL");
+      } catch {
+        // Already gone.
+      }
     }
   });
 

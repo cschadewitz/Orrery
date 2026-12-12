@@ -202,3 +202,54 @@
 .orrery-coord__report--failed {
   color: var(--status-failed);
 }
+
+/* An approval card (#1886): the card, then the coordinator's words beside it, apart from it. */
+.orrery-coord-action {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+}
+/* An argument's value is the agent's exact text: whitespace kept, long tokens broken. */
+.orrery-coord-action__value {
+  white-space: pre-wrap;
+}
+/* type: caption */
+.orrery-coord-action__digest {
+  margin: var(--space-2) 0;
+  color: var(--ink-secondary);
+}
+.orrery-coord-action__hash {
+  overflow-wrap: anywhere;
+}
+.orrery-coord-action__note {
+  display: block;
+  margin-bottom: var(--space-1);
+}
+.orrery-coord-action__note + .orrery-input {
+  width: 100%;
+  margin-bottom: var(--space-2);
+}
+.orrery-coord-action__words {
+  margin: 0;
+  color: var(--ink-secondary);
+}
+.orrery-coord-action__quote {
+  margin: var(--space-1) 0 0;
+  white-space: pre-wrap;
+}
+/* The pending actions of a thread, inline in its conversation, and a settled one's line. */
+.orrery-coord__action {
+  list-style: none;
+  padding: var(--space-2) 0;
+}
+/* A publish's reviewed diff (#1892): the exact bytes it writes, inside the card it binds. */
+.orrery-coord-action__review {
+  margin: var(--space-2) 0;
+}
+/* type: mono-log */
+.orrery-coord-action__diff {
+  margin: var(--space-1) 0 0;
+  padding: var(--space-2) 0;
+  background: var(--surface-sunken);
+  color: var(--ink-primary);
+}

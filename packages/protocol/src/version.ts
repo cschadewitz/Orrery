@@ -493,6 +493,35 @@ export type ProtocolVersion = z.infer<typeof ProtocolVersionSchema>;
  * asks `admitFields`, never the minor, before sending it. Nothing sent before is sent differently.
  */
 /**
+ * 2.79 (#1852, the second of the 2.78-2.82 block reserved for feedback triggers, landing after
+ * 2.83 was numbered) adds the feedback-trigger reads, behind the incubating flag
+ * `feedback-triggers`: `triggers.list` and `triggers.get` under the new permission
+ * `triggers.read`, and the `triggers.changed` notification. A second new permission,
+ * `triggers.manage`, is minted for the trigger mutations that follow; nothing answers under it
+ * yet. Both are stored in a credential's separate `triggerPermissions`, as `memoryPermissions`
+ * are, so a release from before them reads the file and grants neither. The methods are listed
+ * in `hello.methods` only with the flag on and the trigger stores wired, so an older client (2.78,
+ * or a 2.83 from before this landed) sees nothing new and drops `triggers.changed` as a method it
+ * does not know, and a client finds them by `hello.methods`, never by the minor.
+ */
+/**
+ * 2.80 (#1852, the third of the 2.78-2.82 block reserved for feedback triggers, landing after 2.83
+ * was numbered) adds the intake journal's reads, behind `feedback-triggers` like 2.79's:
+ * `intake.list` (one binding's observations, paged by `observationSeq`, envelopes only) and
+ * `intake.get` (one observation; its feedback text only with `payload: true` and `artifacts.read`
+ * as well), both under `triggers.read`. Listed in `hello.methods` only with the flag on and the
+ * journal wired; a client finds them there, never by the minor.
+ */
+/**
+ * 2.81 (#1852, the fourth of the 2.78-2.82 block reserved for feedback triggers, landing after
+ * 2.83 was numbered) adds `triggers.setEnabled` under `triggers.manage`, behind
+ * `feedback-triggers`: pause a binding (optionally cancelling the runs its lanes held when it was
+ * paused) or resume it, at the binding revision the caller read; absent on `--read-only`; a client
+ * finds it in `hello.methods`, never by the minor.
+ * And the optional `trigger` on `RunSummaryView` (binding, repository, pull request and batch ids)
+ * for a run a trigger admitted, sent only with the flag on: an older client strips it.
+ */
+/**
  * 2.83 (#1880, the coordinator agent's first minor; tracking #1875) adds the coordinator's thread
  * methods: `coordinator.threads.list`, `coordinator.threads.get` and `coordinator.tools.list`
  * (reads), and `coordinator.threads.open`, `coordinator.threads.close`, `coordinator.send`,
@@ -502,7 +531,7 @@ export type ProtocolVersion = z.infer<typeof ProtocolVersionSchema>;
  * them as unknown methods, so an older client sees nothing new, and a client offers the coordinator
  * only to a daemon whose `hello.methods` lists them. An older client drops the two notifications as
  * methods it does not know. 2.78-2.82 were reserved for another workstream (feedback triggers)
- * and land after it (2.78 above; 2.79-2.82 still in flight), so a daemon at 2.83 does not by that
+ * and land after it (2.78-2.81 above; 2.82 still reserved), so a daemon at 2.83 does not by that
  * alone have them.
  */
 /**
@@ -515,7 +544,46 @@ export type ProtocolVersion = z.infer<typeof ProtocolVersionSchema>;
  * the new operator tools (`list_daemons`, `get_workflow_draft`, `get_dry_run_report`) call
  * methods that exist. A 2.83 client strips the row fields and never sends the filters.
  */
-export const PROTOCOL_VERSION: ProtocolVersion = { major: 2, minor: 84 };
+/**
+ * 2.85 (#1885, the coordinator workstream #1875) adds the action gate, behind the incubating
+ * `coordinator` flag: `coordinator.actions.list` (a read) and `coordinator.actions.decide` (absent on
+ * `--read-only`), both under `coordinator.use`, deciding also needing the permission of the method
+ * the action calls. A coordinator tool that changes anything now answers `waiting` with an
+ * `actionId`. The optional `via: { coordinator, action }` on the verified actor of run events and on
+ * `RunSummaryView.startedBy` and `cancelledBy` names the thread and action a call was made for; an
+ * older client strips it. The optional `idempotencyKey` on an action view, likewise. With the flag
+ * off a daemon lists neither method and answers them as unknown methods; a client finds them in
+ * `hello.methods`, never by the minor.
+ */
+/**
+ * 2.86 (#1887, the coordinator workstream #1875) adds the operator's live session methods, behind
+ * the incubating `coordinator` flag and absent on `--read-only`: `operator.liveSession` (a read,
+ * with `absent` saying why a step has no session here) and `operator.controlSession` (a message as
+ * a `steer`, or a `model`, `effort` or `stop-task` setting; never `permission-mode` or the MCP
+ * kinds), over `runs.liveSession` and `runs.controlSession`; an optional `delivery` on the
+ * `runs.controlSession` result for a steer (`steered`, `next-prompt`, `not-deliverable` or
+ * `unknown`); and an optional `route` on `agent.session.controlled`. Additions by this file's rule:
+ * an older client never calls the methods, strips `delivery` and `route`, and finds the methods in
+ * `hello.methods`, never by the minor. 2.85 is the action gate (#1885).
+ */
+/**
+ * 2.87 (#1893, the coordinator workstream #1875) adds the coordinator's run tools and the
+ * coordinator admit field, behind the incubating `coordinator` flag. `start_workflow`,
+ * `submit_request`, `cancel_run`, `continue_run`, the reconcile tools and the new coordinator-only
+ * `resume_run` (over `runs.resume`, which exists) reach the daemon only as approved actions, made as
+ * the approver. A run admitted through the coordinator records `coordinator: { workspaceId, threadId,
+ * actionId, attribution }` on `run.created` and on `RunSummaryView.coordinator`. The daemon derives
+ * it (`verified`) from its own coordinator's guard-bound `via`; the public `operator.admitRun` and
+ * `operator.submitRequest` commands, and the MCP tools over them, take no such field. `runs.admit`
+ * takes an optional caller statement `coordinator: { workspaceId, threadId, actionId }`: a daemon that
+ * takes it lists `coordinator` in `hello.admitFields` (only with the flag on), and a caller sends it
+ * only to a daemon that lists it, never by the minor; with the flag off a daemon refuses it. It is a
+ * record, never authority: under `via` it must match the thread and action executed for, no other
+ * caller may name this daemon's workspace in it, and any other caller's statement is recorded
+ * `caller-reported`. A caller never sends the `attribution`. An older client strips the view
+ * field. 2.86 is the operator's live session methods (#1887).
+ */
+export const PROTOCOL_VERSION: ProtocolVersion = { major: 2, minor: 87 };
 
 /**
  * The previous major this build still speaks, as its last minor, or `undefined` when there is

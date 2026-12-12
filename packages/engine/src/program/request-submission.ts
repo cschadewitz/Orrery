@@ -399,7 +399,11 @@ export class RequestSubmissionService implements SubmissionService {
     return { command: command.data, request: request.data, actor: actor.data };
   }
 
-  private policyBinding(record: Admission, actor: MutationActor): AdmissionExecutionBinding {
+  private policyBinding(
+    record: Admission,
+    actor: MutationActor,
+    command: Pick<SubmissionCommand, "coordinator">,
+  ): AdmissionExecutionBinding {
     if (!record.runId) throw unavailable();
     return {
       kind: "request",
@@ -410,6 +414,7 @@ export class RequestSubmissionService implements SubmissionService {
       actor,
       generationId: record.generationId,
       workflow: { id: record.workflowId, version: record.workflowVersion, revision: record.workflowRevision },
+      ...(command.coordinator ? { coordinator: command.coordinator } : {}),
     };
   }
 
@@ -418,7 +423,7 @@ export class RequestSubmissionService implements SubmissionService {
     const { command, actor } = await this.material(record);
     await authority.authorize({ ...command, workflowId: record.workflowId });
     if ((await this.findRoot(record)) !== record.runId) throw unavailable();
-    await requireAdmissionExecutionPolicy(this.opts.orchestrator.stores, this.policyBinding(record, actor));
+    await requireAdmissionExecutionPolicy(this.opts.orchestrator.stores, this.policyBinding(record, actor, command));
     const linked = await this.opts.orchestrator.stores.requests.get(record.requestId);
     if (!linked || linked.programRunId !== record.runId) throw unavailable();
     if (!authority.verifyRunAdmitted) throw unavailable();
@@ -456,6 +461,7 @@ export class RequestSubmissionService implements SubmissionService {
       ...(admissionRunId ? { admissionRunId } : {}),
       actor: authority.actor,
       ...(command.overrides ? { overrides: command.overrides } : {}),
+      ...(command.coordinator ? { coordinator: command.coordinator } : {}),
     };
   }
 
@@ -578,11 +584,11 @@ export class RequestSubmissionService implements SubmissionService {
         if (record.reservedRunId && runId !== record.reservedRunId) throw unavailable();
         current = { ...record, runId };
         await authority.authorize({ ...command, workflowId: record.workflowId });
-        await publishAdmissionExecutionPolicy(orc.stores, this.policyBinding(current, actor));
+        await publishAdmissionExecutionPolicy(orc.stores, this.policyBinding(current, actor, command));
       }
       current = { ...record, runId };
       // Historical or uncertain roots must already have their first-attachment policy.
-      await requireAdmissionExecutionPolicy(orc.stores, this.policyBinding(current, actor));
+      await requireAdmissionExecutionPolicy(orc.stores, this.policyBinding(current, actor, command));
       await admissions.records.put(current);
       // Refuse a provider that advertised correlation but failed to persist it.
       if ((await this.findRoot(current)) !== runId) throw unavailable();

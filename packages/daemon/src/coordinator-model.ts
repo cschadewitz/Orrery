@@ -19,11 +19,13 @@
  * methods are not in the table at all and answer as unknown methods do.
  */
 import {
+  coordinatorInstant,
   newId,
   OrreryError,
   reduceCoordinatorThread,
   systemClock,
   type Clock,
+  type CoordinatorAction,
   type CoordinatorEvent,
   type CoordinatorThread,
   type CoordinatorThreadState,
@@ -45,6 +47,11 @@ import {
   type CoordinatorThreadsListParams,
   type CoordinatorThreadsListResult,
   type CoordinatorActionView,
+  type CoordinatorActionDetailView,
+  type CoordinatorActionsDecideParams,
+  type CoordinatorActionsDecideResult,
+  type CoordinatorActionsListParams,
+  type CoordinatorActionsListResult,
   type CoordinatorMessageView,
   type CoordinatorToolCallView,
   type CoordinatorTurnView,
@@ -82,6 +89,16 @@ export interface CoordinatorModel {
   stop(actor: MutationActor | undefined): Promise<CoordinatorStopResult>;
   toolsList(params: CoordinatorToolsListParams, actor: MutationActor | undefined): Promise<CoordinatorToolsListResult>;
   toolsCall(params: CoordinatorToolsCallParams, actor: MutationActor | undefined): Promise<CoordinatorToolsCallResult>;
+  /** The caller's actions, with their exact arguments (#1885). */
+  actionsList(
+    params: CoordinatorActionsListParams,
+    actor: MutationActor | undefined,
+  ): Promise<CoordinatorActionsListResult>;
+  /** Approve or deny one of the caller's proposed actions; an approval's call is made as the caller (#1885). */
+  actionsDecide(
+    params: CoordinatorActionsDecideParams,
+    actor: MutationActor | undefined,
+  ): Promise<CoordinatorActionsDecideResult>;
   /**
    * The change seam for one subscriber: only changes to threads `viewer` (read as each change
    * lands) owns. Another principal's thread is not heard of at all, not even that it moved.
@@ -256,6 +273,7 @@ function itemsOf(events: readonly CoordinatorEvent[], thread: CoordinatorThread)
         break;
       case "action.proposed":
       case "action.decided":
+      case "action.started":
       case "action.executed":
         changed.actions.set(event.payload.actionId, event.seq);
         break;
@@ -293,7 +311,8 @@ function itemsOf(events: readonly CoordinatorEvent[], thread: CoordinatorThread)
         },
       };
     }),
-    ...Object.values(thread.actions).map((a): Item => ({
+    // An action's arguments are read through `coordinator.actions.list`, not in every thread page.
+    ...Object.values(thread.actions).map(({ args: _args, ...a }): Item => ({
       kind: "actions",
       seq: at("actions", a.id),
       id: a.id,
@@ -347,6 +366,62 @@ function page(
 }
 
 /** The coordinator over its journal, with no agent: see the file comment. */
+/** An action as the person deciding it reads it: the view, its thread, and its exact arguments. */
+export function actionDetailView(
+  threadId: string,
+  action: CoordinatorAction,
+  changedSeq: number,
+): CoordinatorActionDetailView {
+  const { args, ...rest } = action;
+  return { ...rest, changedSeq, threadId, ...(args !== undefined ? { args: structuredClone({ ...args }) } : {}) };
+}
+
+/** The `seq` of the last event that changed each action of `thread`. */
+export function actionChangedSeqs(events: readonly CoordinatorEvent[], thread: CoordinatorThread): Map<string, number> {
+  const out = new Map<string, number>();
+  for (const item of itemsOf(events, thread)) if (item.kind === "actions") out.set(item.id, item.seq);
+  return out;
+}
+
+/**
+ * `coordinator.actions.list` over `journal`: the caller's actions (one thread's, or every thread the
+ * caller owns), most recently proposed first. Another principal's thread is not found, as for a read.
+ */
+export async function listCoordinatorActions(
+  journal: CoordinatorJournal,
+  who: MutationActor,
+  params: CoordinatorActionsListParams,
+  asOf: string,
+): Promise<CoordinatorActionsListResult> {
+  const ids = params.threadId !== undefined ? [params.threadId] : await journal.list();
+  const found: CoordinatorActionDetailView[] = [];
+  for (const id of ids) {
+    let events: CoordinatorEvent[];
+    let thread: CoordinatorThread | undefined;
+    try {
+      events = await journal.read(id);
+      thread = reduceCoordinatorThread(events).thread;
+    } catch (error) {
+      if (!(error instanceof OrreryError) || error.code !== "COORDINATOR_INVALID") throw error;
+      if (params.threadId !== undefined) throw notFound(id);
+      continue;
+    }
+    if (!thread || thread.id !== id || thread.owner !== who.principalId) {
+      if (params.threadId !== undefined) throw notFound(id);
+      continue;
+    }
+    const seqs = actionChangedSeqs(events, thread);
+    for (const action of Object.values(thread.actions))
+      if (!params.status || params.status.includes(action.status))
+        found.push(actionDetailView(id, action, seqs.get(action.id) ?? 0));
+  }
+  found.sort(
+    (a, b) =>
+      coordinatorInstant(b.proposedAt) - coordinatorInstant(a.proposedAt) || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0),
+  );
+  return { actions: found.slice(0, params.limit), total: found.length, asOf };
+}
+
 export function stubCoordinatorModel(options: StubCoordinatorOptions): CoordinatorModel {
   const { journal } = options;
   const clock = options.clock ?? systemClock;
@@ -535,6 +610,17 @@ export function stubCoordinatorModel(options: StubCoordinatorOptions): Coordinat
           reason: "turn-not-running",
         });
       throw new OrreryError("NOT_SUPPORTED", "this daemon's coordinator offers no tools yet");
+    },
+    async actionsList(params, actor) {
+      return listCoordinatorActions(journal, required(actor), params, now());
+    },
+    async actionsDecide(params, actor) {
+      await owned(params.threadId, required(actor));
+      // No gateway behind the stub: nothing could make the call, so nothing is decided.
+      throw new OrreryError("NOT_SUPPORTED", "this daemon's coordinator makes no calls", {
+        threadId: params.threadId,
+        reason: "not-executable",
+      });
     },
     changesFor: (viewer) => hub.source(viewer),
   };

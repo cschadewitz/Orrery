@@ -328,6 +328,9 @@ export const CONFIG_PRESENTATION: Readonly<Record<string, ConfigFieldPresentatio
   "coordinator.agent": hidden("Coordinator agent"),
   "coordinator.maxLiveSessions": hidden("Live coordinator sessions"),
   "coordinator.idleCloseMinutes": hidden("Minutes idle before closing"),
+  "coordinator.summaryAfterChars": hidden("Characters before a summary"),
+  "coordinator.retentionDays": hidden("Days closed threads are kept"),
+  "coordinator.actionExpiryMinutes": hidden("Minutes before an action expires"),
   "coordinator.approvals": hidden("Coordinator approvals"),
   "coordinator.approvals.read": hidden("Read tools"),
   "coordinator.approvals.message": hidden("Messaging tools"),
@@ -362,6 +365,13 @@ export const CONFIG_PRESENTATION: Readonly<Record<string, ConfigFieldPresentatio
   "secrets.*.host": advanced("credentials", "Host"),
   "secrets.*.description": advanced("credentials", "Description"),
   "secrets.*.destination": advanced("credentials", "Sent to"),
+  "secrets.*.purpose": advanced("credentials", "Used for", undefined, {
+    choices: {
+      "review-judge": "Review judge",
+      "feedback-source": "Feedback trigger: read",
+      "feedback-publisher": "Feedback trigger: publish",
+    },
+  }),
   "secrets.*.name": advanced("credentials", "Variable name"),
   "secrets.*.path": advanced("credentials", "File"),
 

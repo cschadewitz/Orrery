@@ -22,7 +22,7 @@
  * owner sees exactly the daemon it always saw.
  */
 import type { ScopedRuleGrantAuthority } from "@orrery/agents";
-import { OrreryError, isOrreryError } from "@orrery/core";
+import { OrreryError, isOrreryError, type CoordinatorVia } from "@orrery/core";
 import {
   AGENT_CHANGED,
   AGENT_UPDATE,
@@ -35,6 +35,7 @@ import {
   MEMORY_CHANGED,
   COORDINATOR_CHANGED,
   COORDINATOR_UPDATE,
+  TRIGGERS_CHANGED,
   RUN_CHANGED,
   STEP_CHANGED,
   WORKFLOWS_CHANGED,
@@ -95,10 +96,19 @@ import {
 import { RunAccess, type ResourceResolver } from "./resources.js";
 
 export interface RequestMeta {
-  /** `coordinator`: the coordinator's gateway, reading on behalf of a thread's owner (#1881). */
+  /**
+   * `coordinator`: the coordinator's gateway, reading on behalf of a thread's owner (#1881), or the
+   * daemon making an approved coordinator action's call as its approver (#1885, with `via`).
+   */
   transport: "http" | "socket" | "coordinator";
   /** The peer address, or the client address a trusted proxy forwarded. */
   remote?: string | undefined;
+  /**
+   * Set only by the daemon's coordinator execution path (`startDaemon`), never from a request: the
+   * thread and action an approved call is made for. It rides on the bound actor (`mutationActor`)
+   * into the events the call writes, and on every audit record of the call.
+   */
+  via?: CoordinatorVia | undefined;
 }
 
 interface Binding {
@@ -399,6 +409,7 @@ export class Authorizer {
               mutationActor: {
                 principalId: principal.id,
                 ...(principal.credentialId ? { credentialId: principal.credentialId } : {}),
+                ...(meta.via ? { via: { ...meta.via } } : {}),
               },
               // A plan read that would look inside an item's run asks first (#366).
               ...(seesEveryRun(principal) ? {} : { planRunVisible: (runId: string) => this.seesRun(principal, runId) }),
@@ -951,6 +962,9 @@ export class Authorizer {
       case COORDINATOR_CHANGED:
       case COORDINATOR_UPDATE:
         return holds(principal, "coordinator.use");
+      // Ids only (#1852); every binding in the workspace is visible to a holder of the grant.
+      case TRIGGERS_CHANGED:
+        return holds(principal, "triggers.read");
       default:
         return false;
     }
@@ -1011,6 +1025,7 @@ export class Authorizer {
       code,
       reason,
       remote: meta.remote,
+      ...(meta.via ? { via: { ...meta.via } } : {}),
     });
   }
 
@@ -1067,6 +1082,7 @@ export class Authorizer {
       outcome,
       ...(code ? { code } : {}),
       remote: meta.remote,
+      ...(meta.via ? { via: { ...meta.via } } : {}),
     });
   }
 }

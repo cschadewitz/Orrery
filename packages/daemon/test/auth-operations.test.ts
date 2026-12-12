@@ -12,6 +12,7 @@ import {
   SCOPED_PERMISSION_CONTRACTS,
   OPERATOR_METHODS,
   OperatorMutationContracts,
+  OPERATOR_SESSION_METHODS,
   AGENT_METHODS,
   SECRET_METHODS,
   CONTROL_METHODS,
@@ -74,6 +75,9 @@ function everyAnsweredMethod(): string[] {
     remotes: present,
     memory: present,
     coordinator: present,
+    triggers: present,
+    intake: present,
+    triggersControl: present,
   };
   // Every experimental method too (`remotes.tailnetBinding` is listed only with `tailnet-hosts`).
   const saved = process.env.ORRERY_EXPERIMENTAL;
@@ -94,6 +98,7 @@ describe("the operation inventory", () => {
       MAINTENANCE_RUNTIME_METHOD,
       ...OPERATOR_METHODS,
       ...Object.keys(OperatorMutationContracts),
+      ...OPERATOR_SESSION_METHODS,
       "runs.admit",
       "runs.recover",
       "admissions.find",

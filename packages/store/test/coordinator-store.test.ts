@@ -13,8 +13,10 @@ import {
 } from "@orrery/core";
 import {
   COORDINATOR_JOURNAL_DIR,
+  coordinatorActionKey,
   InMemoryCoordinatorJournal,
   JsonlCoordinatorJournal,
+  type CoordinatorActionEventInput,
   type CoordinatorJournal,
 } from "@orrery/store";
 
@@ -156,6 +158,91 @@ describe.each([
     expect(state.thread?.purgedAt).toBeDefined();
     expect(await journal.purge(THREAD)).toBe(0);
     expect(await code(journal.append(THREAD, said("again")))).toBe("COORDINATOR_INVALID");
+  });
+});
+
+/** A call that waits on an action, ready for the action's records. */
+async function gated(journal: CoordinatorJournal): Promise<void> {
+  await journal.append(THREAD, opened());
+  await journal.append(THREAD, said("cancel run_7"));
+  await journal.append(THREAD, started("turn_1"));
+  await journal.append(THREAD, {
+    type: "tool.called",
+    origin: { kind: "agent", sessionId: "ses_1" },
+    payload: { turnId: "turn_1", callId: "call_1", tool: "cancel_run", argsDigest: DIGEST },
+  });
+}
+const FAR = "2099-01-01T00:00:00.000Z";
+const proposal: CoordinatorActionEventInput = {
+  type: "action.proposed",
+  origin: { kind: "daemon" },
+  payload: {
+    actionId: "act_1",
+    callId: "call_1",
+    tool: "cancel_run",
+    effect: "mutate",
+    argsDigest: DIGEST,
+    args: { runId: "run_7" },
+    expiresAt: FAR,
+  },
+};
+const approval: CoordinatorActionEventInput = {
+  type: "action.decided",
+  origin: { kind: "person", principal: "casey" },
+  payload: { actionId: "act_1", decision: "approved", executeBy: FAR, argsDigest: DIGEST },
+};
+
+describe.each([
+  ["on disk", () => new JsonlCoordinatorJournal(dir, { features: ON })],
+  ["in memory", () => new InMemoryCoordinatorJournal({ features: ON })],
+] as const)("the coordinator journal's durable action append %s (#1885)", (_, make) => {
+  it("writes an action record once per key, and answers a repeat with the record already there", async () => {
+    const journal = make();
+    await gated(journal);
+    const first = await journal.appendDurable(THREAD, proposal);
+    expect(first.fresh).toBe(true);
+    const again = await journal.appendDurable(THREAD, proposal);
+    expect(again).toEqual({ event: first.event, fresh: false });
+    const decided = await journal.appendDurable(THREAD, approval);
+    expect(decided.fresh).toBe(true);
+    const start: CoordinatorActionEventInput = {
+      type: "action.started",
+      origin: { kind: "daemon" },
+      payload: { actionId: "act_1", idempotencyKey: "coordinator-act_1" },
+    };
+    expect((await journal.appendDurable(THREAD, start)).fresh).toBe(true);
+    // A second starter learns the call was already started, and must not make it.
+    expect((await journal.appendDurable(THREAD, start)).fresh).toBe(false);
+    const events = await journal.read(THREAD);
+    expect(events.filter((e) => e.type === "action.started")).toHaveLength(1);
+    expect(coordinatorActionKey(events.at(-1)!)).toBe("act_1/action.started");
+    expect((await journal.state(THREAD)).thread?.actions.act_1).toMatchObject({
+      status: "approved",
+      args: { runId: "run_7" },
+      idempotencyKey: "coordinator-act_1",
+    });
+  });
+
+  it("checks a durable record like any append, and takes only action records", async () => {
+    const journal = make();
+    await gated(journal);
+    // No action yet: an approval does not apply, and nothing is written.
+    expect(await code(journal.appendDurable(THREAD, approval))).toBe("COORDINATOR_INVALID");
+    expect(await code(journal.appendDurable(THREAD, said("x") as unknown as CoordinatorActionEventInput))).toBe(
+      "COORDINATOR_INVALID",
+    );
+    expect((await journal.read(THREAD)).map((e) => e.type).at(-1)).toBe("tool.called");
+  });
+});
+
+describe("the durable action append's files (#1885)", () => {
+  it("is on disk for a fresh reader the moment it returns, and keys survive a new process", async () => {
+    const first = new JsonlCoordinatorJournal(dir, { features: ON });
+    await gated(first);
+    await first.appendDurable(THREAD, proposal);
+    const fresh = new JsonlCoordinatorJournal(dir, { features: ON });
+    expect((await fresh.appendDurable(THREAD, proposal)).fresh).toBe(false);
+    expect((await fresh.read(THREAD)).filter((e) => e.type === "action.proposed")).toHaveLength(1);
   });
 });
 
