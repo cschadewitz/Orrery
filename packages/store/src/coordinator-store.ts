@@ -61,7 +61,7 @@ const APPEND_ATTEMPTS = 8;
 
 const PURGE_ONLY: ReadonlySet<string> = new Set<CoordinatorPurgeEventType>(["thread.redacted"]);
 
-/** The records `appendDurable` takes: the action gate's, and a mandate's (#1894). */
+/** The records `appendDurable` takes: the action gate's, a mandate's (#1894) and a watch's (#1895). */
 export type CoordinatorActionEventInput = Extract<
   CoordinatorEventInput,
   {
@@ -72,7 +72,12 @@ export type CoordinatorActionEventInput = Extract<
       | "action.executed"
       | "mandate.granted"
       | "mandate.used"
-      | "mandate.ended";
+      | "mandate.ended"
+      | "watch.set"
+      | "watch.fired"
+      | "watch.ended"
+      | "watch.withheld"
+      | "action.withdrawn";
   }
 >;
 
@@ -81,6 +86,7 @@ const ACTION_TYPES: ReadonlySet<string> = new Set([
   "action.decided",
   "action.started",
   "action.executed",
+  "action.withdrawn",
 ]);
 
 /**
@@ -89,6 +95,21 @@ const ACTION_TYPES: ReadonlySet<string> = new Set([
  * mandate's records (#1894) are keyed by the mandate id and the kind, and a use by its action too.
  */
 export function coordinatorActionKey(event: { type: string; payload: unknown }): string | undefined {
+  // A watch's records (#1895) by the watch id and the kind, and a fire by the run-log event it fired
+  // for, so a fire written twice (a restart, a replay racing the live feed) lands once.
+  if (event.type === "watch.withheld") {
+    // A withheld fire by its fire id: withheld once.
+    const payload = event.payload as { watchId?: unknown; fireId?: unknown };
+    return typeof payload?.watchId === "string" && typeof payload.fireId === "string"
+      ? `${payload.watchId}/${event.type}/${payload.fireId}`
+      : undefined;
+  }
+  if (event.type === "watch.set" || event.type === "watch.ended" || event.type === "watch.fired") {
+    const payload = event.payload as { watchId?: unknown; eventSeq?: unknown };
+    if (typeof payload?.watchId !== "string") return undefined;
+    if (event.type !== "watch.fired") return `${payload.watchId}/${event.type}`;
+    return typeof payload.eventSeq === "number" ? `${payload.watchId}/${event.type}/${payload.eventSeq}` : undefined;
+  }
   if (event.type === "mandate.granted" || event.type === "mandate.ended" || event.type === "mandate.used") {
     const payload = event.payload as { mandateId?: unknown; actionId?: unknown };
     if (typeof payload?.mandateId !== "string") return undefined;

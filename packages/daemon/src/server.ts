@@ -288,6 +288,11 @@ export interface CoordinatorServiceSource {
   cancelGraceMs?: number;
   /** Purge closed threads past `coordinator.retentionDays`. False on a `--read-only` daemon. Default true. */
   retention?: boolean;
+  /**
+   * Run watches and the turns they start (#1895) over this daemon's run-log feed (`source`). False on
+   * a `--read-only` daemon. Default true.
+   */
+  watches?: boolean;
   retentionSweepMs?: number;
   summaryTimeoutMs?: number;
   /** The service's clock: deadlines, expiries and mandates are read against it. The system's by default. */
@@ -964,6 +969,10 @@ export async function startDaemon(opts: DaemonOptions): Promise<DaemonHandle> {
   // The action gate (#1885): whether a person may act through the coordinator now, and the call an
   // approved action makes as its approver. Bound below with the table, like the reads.
   let coordinatorMayAct: CoordinatorActAuthority = () => false;
+  // Whether a thread owner's credential is in force, still theirs, with `coordinator.use` (#1895).
+  let coordinatorOwnerInForce: (actor: MutationActor) => boolean = () => false;
+  // What decides which runs that credential may read, narrowed, as one string (#1895).
+  let coordinatorGrantKey: (actor: MutationActor) => string | undefined = () => undefined;
   let coordinatorExecute: CoordinatorExecute = async () => {
     throw new OrreryError("NOT_SUPPORTED", "the daemon is not ready");
   };
@@ -994,8 +1003,13 @@ export async function startDaemon(opts: DaemonOptions): Promise<DaemonHandle> {
           mayAct: (actor, method) => coordinatorMayAct(actor, method),
           execute: (approver, method, params, via, due, draftInstance) =>
             coordinatorExecute(approver, method, params, via, due, draftInstance),
+          ownerInForce: (actor) => coordinatorOwnerInForce(actor),
+          grantKey: (actor) => coordinatorGrantKey(actor),
+          watches: () => svc.watches !== false && opts.source !== undefined,
           ...(linked ? { linkedDaemons: () => linked.list() } : {}),
         }),
+        ...(opts.source ? { watchSource: opts.source } : {}),
+        ...(svc.watches !== undefined ? { watches: svc.watches } : {}),
         memory,
         ...(hostOptions
           ? {
@@ -1484,6 +1498,22 @@ export async function startDaemon(opts: DaemonOptions): Promise<DaemonHandle> {
       const latest = auth.credentials.current(actor.credentialId);
       if (!latest.ok || latest.principal.id !== actor.principalId) return undefined;
       return holds(latest.principal, "coordinator.use") ? latest.principal : undefined;
+    };
+    coordinatorOwnerInForce = (actor) => approverNow(actor) !== undefined;
+    coordinatorGrantKey = (actor) => {
+      if (auth.mode !== "token" || !actor.credentialId) return undefined;
+      const latest = auth.credentials.current(actor.credentialId);
+      if (!latest.ok || latest.principal.id !== actor.principalId) return undefined;
+      const { id, permissions, scope } = coordinatorNarrowed(latest.principal);
+      const list = (value: "*" | readonly string[] | undefined) => (Array.isArray(value) ? [...value].sort() : value);
+      return JSON.stringify([
+        id,
+        actor.credentialId,
+        [...permissions].sort(),
+        list(scope.workflows),
+        scope.runs,
+        list(scope.plans) ?? "*",
+      ]);
     };
     coordinatorMayAct = (actor, method) => {
       const principal = approverNow(actor);

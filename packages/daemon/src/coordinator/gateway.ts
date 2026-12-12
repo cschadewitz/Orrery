@@ -98,6 +98,15 @@
  * make that call now (`mayUseMandate`: the approvals in force, their credential as it stands, its
  * `coordinator.use` and the method's permission) and makes it through `execute`, exactly as an
  * approved card's call, with `via.mandate` naming the mandate.
+ *
+ * Watches (#1895). `watch_run` and `notify_user` are the coordinator's own tools (never in the shared
+ * registry, so never over MCP), offered while this daemon runs watches, reads are allowed and the
+ * owner's credential holds `coordinator.use` and may read a run (`watchesOffered`). The service makes
+ * them; the gateway answers whether the owner is still in force (`ownerInForce`) and reads a watched
+ * run as the owner, narrowed, through the guarded table (`watchRead`), asking the credential again
+ * after the read. Each read names the owner's grant as it stood across it (`grantKey`), so a fire's
+ * last check, at dispatch, can be synchronous: the credential still in force with that same grant
+ * (`watchGrantHolds`), or the fire is withheld.
  */
 import { createHash } from "node:crypto";
 import { z } from "zod";
@@ -142,6 +151,7 @@ import {
   type AnswerRefusal,
 } from "./answers.js";
 import type { Permission } from "../auth/principal.js";
+import { watchToolViews } from "./watches.js";
 import { agentPublishArgs, publishCheck, publishesDraft, publishReceipt, reviewedFor, withReview } from "./publish.js";
 import { OPERATOR_COLLECTION_PERMISSIONS } from "../operator-read-model.js";
 import {
@@ -392,7 +402,31 @@ export interface CoordinatorGatewayOptions {
   linkedDaemons?: () => Promise<CoordinatorDaemonView[]>;
   /** `coordinator.mandates` in force (#1894). Absent or `maxActions: 0`: mandates are off. */
   mandates?: () => CoordinatorMandateLimits | undefined;
+  /**
+   * Whether `actor`'s credential is still in force, still theirs and holds `coordinator.use` (#1895):
+   * asked when a watch is set, at each fire and before a watch's turn. Absent: never (no watches).
+   */
+  ownerInForce?: (actor: MutationActor) => boolean;
+  /** Whether this daemon runs watches (#1895): false on a `--read-only` daemon. Absent: no. */
+  watches?: () => boolean;
+  /**
+   * What decides which runs `actor`'s current credential may read, narrowed, as one string (#1895):
+   * its principal, coordinator read permissions and resource scope. Undefined when the credential
+   * is not in force or not theirs. Synchronous, never cached. Absent: never (no run is readable).
+   */
+  grantKey?: (actor: MutationActor) => string | undefined;
 }
+
+/** A run as a watch reads it (#1895): whether it finished, and its log's last sequence number. */
+export type WatchRead =
+  /** `grant`: the owner's `grantKey`, the same before and after the read. */
+  | { ok: true; finished: boolean; outcome?: string; lastSeq: number; grant: string }
+  | { ok: false; reason: "authority" | "unreadable"; code: string };
+
+const WatchReadSchema = z.object({
+  run: z.object({ outcome: z.string().optional(), finishedAt: z.string().optional() }),
+  lastSeq: z.number().int().nonnegative(),
+});
 
 /** A call the agent asked for that changes something: an action to journal, never made by `call`. */
 export interface GatedCall {
@@ -760,6 +794,72 @@ export class CoordinatorGateway {
     return this.options.current ? this.options.current(actor, method) : true;
   }
 
+  // ------------------------------------------------------------------------------- watches
+
+  /** Whether `actor`'s credential is in force, still theirs, with `coordinator.use` (#1895). */
+  ownerInForce(actor: MutationActor): boolean {
+    return this.options.ownerInForce?.(actor) ?? false;
+  }
+
+  /**
+   * Whether `actor` is offered `watch_run` and `notify_user` now (#1895): this daemon runs watches,
+   * reads are allowed, and their credential holds `coordinator.use` and may read a run, narrowed.
+   */
+  watchesOffered(actor: MutationActor): boolean {
+    return (
+      (this.options.watches?.() ?? false) &&
+      this.readAllowed() &&
+      this.ownerInForce(actor) &&
+      (this.options.current ? this.options.current(actor, "runs.get") : false)
+    );
+  }
+
+  /**
+   * Read `runId` as `actor`, narrowed, through the guarded table (every scope and run-visibility
+   * check applies), for a watch (#1895): whether it finished and where its log ends. Asked when a
+   * watch is set and at each fire. Never throws: a refusal is `authority` (the credential or its
+   * permission) or `unreadable` (the run is not visible or not answered); fail closed.
+   */
+  async watchRead(actor: MutationActor, runId: string): Promise<WatchRead> {
+    if (!this.watchesOffered(actor)) return { ok: false, reason: "authority", code: "AUTH_FORBIDDEN" };
+    const grant = this.options.grantKey?.(actor);
+    if (grant === undefined) return { ok: false, reason: "authority", code: "AUTH_INVALID" };
+    let raw: unknown;
+    try {
+      raw = await this.options.invoke(actor, "runs.get", { runId });
+    } catch (error) {
+      const code = errorCode(error);
+      return { ok: false, reason: DENIALS.has(code) ? "authority" : "unreadable", code };
+    }
+    // The credential may have changed while the read ran: asked again, with no await before the answer.
+    if (!this.watchGrantHolds(actor, grant)) return { ok: false, reason: "authority", code: "AUTH_INVALID" };
+    const parsed = WatchReadSchema.safeParse(raw);
+    if (!parsed.success) return { ok: false, reason: "unreadable", code: "PROTOCOL_MESSAGE" };
+    const { run, lastSeq } = parsed.data;
+    return {
+      ok: true,
+      finished: run.finishedAt !== undefined || run.outcome !== undefined,
+      ...(run.outcome !== undefined ? { outcome: run.outcome } : {}),
+      lastSeq,
+      grant,
+    };
+  }
+
+  /**
+   * Whether a run `watchRead` answered under `grant` is still `actor`'s to read, as far as can be
+   * told without reading it again (#1895): watches are still offered to them and their credential's
+   * grant is exactly the one that read saw. Synchronous and never throws, so a watch's turn can ask
+   * it with no await between the answer and the prompt. Any change of the grant answers false: fail
+   * closed.
+   */
+  watchGrantHolds(actor: MutationActor, grant: string | undefined): boolean {
+    try {
+      return grant !== undefined && this.watchesOffered(actor) && this.options.grantKey?.(actor) === grant;
+    } catch {
+      return false;
+    }
+  }
+
   /** The tools `actor`'s coordinator is offered now. */
   async list(actor: MutationActor): Promise<CoordinatorToolView[]> {
     const tools: CoordinatorToolView[] = this.offered(await this.discover(actor), actor).map((tool) => ({
@@ -779,6 +879,7 @@ export class CoordinatorGateway {
           type: "object",
         },
       });
+    if (this.watchesOffered(actor)) tools.push(...watchToolViews());
     return [...tools, ...(this.options.memory?.tools(actor, this.memoryPolicy()) ?? [])];
   }
 
