@@ -17,28 +17,30 @@
 # (HOOK_CONTAINMENT_PLATFORM). ORRERY_HOOK_TEST_CONTAINMENT names the routes each host must have;
 # the suite fails if it has others or fewer, and the job fails if any case is skipped.
 #
+# The `suites` job (#1948) runs every promise's suite on the same four hosts: the red-team runner
+# fixtures (H4), trust and TOCTOU (H3), gates never widen (H8-H10), at-least-once delivery under a
+# real SIGKILL of a dispatcher process (H6) and http signing (H11), with the existing suites that
+# already prove a promise (docs/hooks.md "Red-team fixtures" lists them). The engine and daemon
+# suites load the built packages, so it builds first. Linux fails if any case is skipped; on
+# Windows exactly the POSIX-only cases in tools/hooks-acceptance/windows-skips.txt
+# must skip (any other skip, or a listed one that ran, fails). The `e2e` job runs one real agent
+# (the pinned Claude Code on the Claude Agent SDK route, a scripted stand-in for the model, no
+# secret) with a tool.pre hook and an observe http hook built in the test harness, on the
+# pid-namespace host. No secrets are used.
+#
 # The reach job (#1947) runs hooks across daemons and SSH hosts on a GitHub-hosted Linux runner with
 # sshd installed and ORRERY_REQUIRE_SSHD=1, so a missing sshd fails rather than skips: a parent and a
 # real remote `orrery serve`, each daemon's own hook firing once on it, with a wire capture of the
 # delegation link showing no hook definition crosses it; and `tool.pre` on a Claude Agent SDK session
-# on a loopback SSH host, run on the daemon's host. It also runs on dispatch from any branch.
+# on a loopback SSH host, run on the daemon's host.
 name: Hooks acceptance
 
 on:
   push:
     branches: [feature/hooks]
+  # Every pull request into feature/hooks, whatever it touches (#1948).
   pull_request:
-    paths:
-      - packages/agents/src/hook-runner/**
-      - packages/agents/test/hook-runner-*.test.ts
-      - packages/agents/test/fixtures/hook-runner/**
-      - packages/agents/src/codex-exec-isolation.ts
-      - packages/core/src/hooks/**
-      - packages/engine/src/hooks/**
-      - packages/daemon/src/delegation/**
-      - packages/cli/test/hooks-two-daemons-1947.test.ts
-      - packages/cli/test/hooks-tool-pre-ssh-1947.test.ts
-      - .github/workflows/hooks-acceptance.yml
+    branches: [feature/hooks]
   workflow_dispatch:
 
 permissions:
@@ -129,6 +131,195 @@ jobs:
             if (all < 100 || ran !== all) { console.error(`expected every case to run and pass: ${ran}/${all}`); process.exit(1); }
           ' "$RUNNER_TEMP/hooks.json"
 
+  # #1948: every promise's suite, and the red-team fixtures, on the same four hosts.
+  suites:
+    name: hooks suites (${{ matrix.os }}, ${{ matrix.containment }})
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { os: ubuntu-24.04, containment: cgroup }
+          - { os: ubuntu-24.04, containment: pid-namespace }
+          - { os: ubuntu-24.04, containment: none }
+          - { os: windows-2025, containment: none }
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+          cache: pnpm
+
+      - run: pnpm install --frozen-lockfile
+        env:
+          ELECTRON_SKIP_BINARY_DOWNLOAD: "1"
+
+      # The engine, cli and daemon suites (and the dispatcher process the H6 suite kills) load dist.
+      - run: pnpm exec tsc -b tsconfig.build.json
+
+      # The same host preparation as the runner job.
+      - name: Prepare the Linux host (${{ matrix.containment }})
+        if: runner.os == 'Linux'
+        run: |
+          set -euo pipefail
+          sudo sysctl -q -w kernel.apparmor_restrict_unprivileged_userns=1
+          if [ "${{ matrix.containment }}" = pid-namespace ]; then
+            sudo apt-get update -qq
+            sudo apt-get install -y -qq bubblewrap
+            printf '%s\n' 'abi <abi/4.0>,' 'include <tunables/global>' \
+              'profile orrery-hooks-bwrap /usr/bin/bwrap flags=(unconfined) {' '  userns,' '}' \
+              | sudo tee /etc/apparmor.d/orrery-hooks-bwrap > /dev/null
+            sudo apparmor_parser -r /etc/apparmor.d/orrery-hooks-bwrap
+            bwrap --unshare-user --unshare-pid --dev-bind / / true
+          elif command -v bwrap > /dev/null; then
+            sudo apt-get remove -y -qq bubblewrap
+          fi
+          if unshare --user --map-current-user true 2> /dev/null; then
+            echo "::error::an unrelated program can still make user namespaces"; exit 1
+          fi
+
+      - name: Run the hooks suites
+        run: |
+          set -euo pipefail
+          suites=(
+            # New for #1948: the red-team fixtures and the promises end to end.
+            packages/agents/test/hooks-acceptance-redteam-runner.test.ts
+            packages/cli/test/hooks-acceptance-trust.test.ts
+            packages/engine/test/hooks-acceptance-gates.test.ts
+            packages/engine/test/hooks-acceptance-kill.test.ts
+            packages/engine/test/hooks-acceptance-canary.test.ts
+            # H3 trust and TOCTOU.
+            packages/core/test/hooks-trust-hash-1933.test.ts
+            packages/core/test/hooks-program-location-1933.test.ts
+            packages/store/test/hook-trust-store-1934.test.ts
+            packages/daemon/test/hook-trust-1934.test.ts
+            # H5 envelope redaction; H6 journal and dispatcher.
+            packages/engine/test/hooks-envelope-1936.test.ts
+            packages/store/test/hook-journal-1937.test.ts
+            packages/engine/test/hooks-dispatcher-1937.test.ts
+            # H8-H10 gates.
+            packages/engine/test/hooks-tool-gate-1939.test.ts
+            packages/engine/test/hooks-tool-gate-1939.e2e.test.ts
+            packages/engine/test/hooks-gates-1940.test.ts
+            packages/engine/test/hooks-gates-1941.test.ts
+            # H11 http.
+            packages/core/test/hooks-http-url-1942.test.ts
+            packages/agents/test/hook-runner-http-1942.test.ts
+            packages/engine/test/hooks-http-1942.test.ts
+          )
+          run=(pnpm exec vitest run "${suites[@]}"
+            --reporter=default --reporter=json --outputFile.json="$RUNNER_TEMP/suites.json")
+          if [ "${{ matrix.containment }}" = cgroup ]; then
+            sudo systemd-run --quiet --wait --pipe --collect \
+              --uid="$(id -u)" --gid="$(id -g)" -p Delegate=yes \
+              --working-directory="$PWD" \
+              --setenv=PATH="$PATH" --setenv=HOME="$HOME" --setenv=CI=true \
+              --setenv=RUNNER_TEMP="$RUNNER_TEMP" \
+              -- bash -c 'echo "suite cgroup: $(cat /proc/self/cgroup)"; exec "$@"' bash "${run[@]}"
+          else
+            "${run[@]}"
+          fi
+          node -e '
+            const fs = require("node:fs");
+            const path = require("node:path");
+            const r = require(process.argv[1]);
+            const id = (file, t) =>
+              [path.relative(process.cwd(), file).split(path.sep).join("/"), ...t.ancestorTitles, t.title].join(" > ");
+            const skipped = r.testResults
+              .flatMap((f) => f.assertionResults.filter((t) => t.status !== "passed" && t.status !== "failed").map((t) => id(f.name, t)))
+              .sort();
+            for (const s of skipped) console.log(`skipped: ${s}`);
+            // Linux: nothing may skip. Windows: exactly the listed POSIX-only cases, no more, no fewer.
+            const allowed = process.platform === "win32"
+              ? fs.readFileSync(process.argv[2], "utf8").split(/\r?\n/).filter((l) => l && !l.startsWith("#")).sort()
+              : [];
+            const unexpected = skipped.filter((s) => !allowed.includes(s));
+            const missing = allowed.filter((s) => !skipped.includes(s));
+            for (const s of unexpected) console.error(`unexpected skip: ${s}`);
+            for (const s of missing) console.error(`listed Windows skip that did not skip: ${s}`);
+            if (r.numTotalTests < 600 || r.numFailedTests > 0 || unexpected.length > 0 || missing.length > 0 || r.numPassedTests + skipped.length !== r.numTotalTests) {
+              console.error(`expected every case to run and pass: ${JSON.stringify({ total: r.numTotalTests, passed: r.numPassedTests, failed: r.numFailedTests, skipped: skipped.length, unexpected: unexpected.length, missing: missing.length })}`);
+              process.exit(1);
+            }
+          ' "$RUNNER_TEMP/suites.json" tools/hooks-acceptance/windows-skips.txt
+
+  # #1948: one real agent end to end, with hooks built in the test harness only.
+  e2e:
+    name: hooks end to end (real Claude Code, pid-namespace)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    env:
+      # The pinned pair claude-sdk-acceptance.yml verifies (CLAUDE_SDK_VERIFIED_PAIRS).
+      CLAUDE_CODE_VERSION: 2.1.337
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+          cache: pnpm
+
+      - run: pnpm install --frozen-lockfile
+        env:
+          ELECTRON_SKIP_BINARY_DOWNLOAD: "1"
+
+      - run: pnpm exec tsc -b tsconfig.build.json
+
+      - name: Install the pinned Claude Code outside the workspace
+        shell: bash
+        run: |
+          set -euo pipefail
+          d="$RUNNER_TEMP/claude-code"
+          mkdir -p "$d"
+          cd "$d"
+          npm init -y >/dev/null
+          npm install --no-audit --no-fund --ignore-scripts "@anthropic-ai/claude-code-linux-x64@${CLAUDE_CODE_VERSION}"
+          bin="$d/node_modules/@anthropic-ai/claude-code-linux-x64/claude"
+          chmod +x "$bin"
+          "$bin" --version | grep -F "$CLAUDE_CODE_VERSION"
+          echo "ORRERY_CLAUDE_SDK_CLAUDE=$bin" >> "$GITHUB_ENV"
+
+      # The pid-namespace host of the runner job: bubblewrap with user namespaces granted to it alone.
+      - name: Prepare the host (pid-namespace)
+        shell: bash
+        run: |
+          set -euo pipefail
+          sudo sysctl -q -w kernel.apparmor_restrict_unprivileged_userns=1
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq bubblewrap
+          printf '%s\n' 'abi <abi/4.0>,' 'include <tunables/global>' \
+            'profile orrery-hooks-bwrap /usr/bin/bwrap flags=(unconfined) {' '  userns,' '}' \
+            | sudo tee /etc/apparmor.d/orrery-hooks-bwrap > /dev/null
+          sudo apparmor_parser -r /etc/apparmor.d/orrery-hooks-bwrap
+          bwrap --unshare-user --unshare-pid --dev-bind / / true
+
+      - name: Run the end-to-end suite
+        shell: bash
+        run: |
+          set -euo pipefail
+          pnpm exec vitest run packages/cli/test/hooks-acceptance-e2e.test.ts \
+            --reporter=default --reporter=json --outputFile.json="$RUNNER_TEMP/e2e.json"
+          # The suite is skipped without a Claude Code; here every test has to have run.
+          node -e '
+            const r = require(process.argv[1]);
+            if (r.numTotalTests === 0 || r.numPendingTests > 0 || r.numPassedTests !== r.numTotalTests)
+              throw new Error(`expected every end-to-end test to run and pass: ${JSON.stringify({total: r.numTotalTests, passed: r.numPassedTests, skipped: r.numPendingTests})}`);
+          ' "$RUNNER_TEMP/e2e.json"
+
+  # #1947: hooks across daemons and SSH hosts.
   reach:
     name: hooks across daemons and SSH hosts
     runs-on: ubuntu-24.04

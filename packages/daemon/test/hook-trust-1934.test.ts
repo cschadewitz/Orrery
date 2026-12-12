@@ -46,7 +46,9 @@ beforeEach(async () => {
   await mkdir(workspace);
   await program("notify.sh", "#!/bin/sh\necho notify\n");
   await program("audit.sh", "#!/bin/sh\necho audit\n");
-  store = openHookTrustStore(join(base, "store"));
+  // The store does not open on Windows without its native boundary; every case that uses it is
+  // `posixOnly`, so the cases that do not (permission presets, credential issue) run there too.
+  if (process.platform !== "win32") store = openHookTrustStore(join(base, "store"));
   audit = new MemoryAuditSink();
   acts = { store, audit, transport: "socket", now: () => new Date("2026-12-10T00:00:00.000Z") };
 });

@@ -893,8 +893,11 @@ const HOST = hookContainment();
 const BEST = HOST.containment?.best;
 
 describe("with the real runner (#1937)", () => {
-  it.runIf(process.platform === "linux" && BEST !== undefined)(
-    `launches the pinned copy, and records ${BEST === "verified" ? "succeeded" : "failed: completion-unverified"} (${HOST.containment?.kind ?? "uncontained"})`,
+  // Every host runs this (#1948): where command hooks are refused, the delivery fails closed.
+  it(
+    BEST === undefined
+      ? `starts nothing and records failed: refused (${HOST.refusal?.code})`
+      : `launches the pinned copy, and records ${BEST === "verified" ? "succeeded" : "failed: completion-unverified"} (${HOST.containment?.kind})`,
     async () => {
       const out = join(base, "out.json");
       const body = `#!/bin/sh\ncat > "${out}"\n`;
@@ -913,6 +916,12 @@ describe("with the real runner (#1937)", () => {
       });
       await dispatcher.accept(named(deliveries, "run.started")[0]!);
       await dispatcher.settled();
+      if (BEST === undefined) {
+        expect(await readFile(out, "utf8").catch(() => undefined)).toBeUndefined();
+        const [refused] = await journal.deliveries((await journal.list())[0]!);
+        expect(refused).toMatchObject({ state: "failed", reason: "refused", attempts: 1 });
+        return;
+      }
       const sent = JSON.parse(await readFile(out, "utf8")) as { event: string; redelivery: boolean };
       expect(sent).toMatchObject({ event: "run.started", redelivery: false });
       const [delivery] = await journal.deliveries((await journal.list())[0]!);

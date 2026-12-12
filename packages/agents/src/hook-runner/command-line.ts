@@ -66,9 +66,12 @@ export function hookCommandLine(input: HookCommandLineInput): HookCommandLine {
     ...(args.length ? { args } : {}),
   });
   if (!parsed.success) throw new HookCommandRefused(parsed.error.issues[0]?.message ?? "an invalid command handler");
-  for (const word of [input.program, input.interpreter, ...args])
+  for (const word of [input.program, input.interpreter, ...args]) {
     if (word?.includes("${"))
       throw new HookCommandRefused("a ${…} reference is resolved when the hook is trusted; the runner takes none");
+    // No operating system passes a NUL in an argument: refused here, before the holder starts (#1948).
+    if (word?.includes("\0")) throw new HookCommandRefused("a program path or argument may not hold a NUL character");
+  }
   if (!isAbsoluteOn(input.platform, input.program))
     throw new HookCommandRefused("the program is not an absolute path on this platform");
 
