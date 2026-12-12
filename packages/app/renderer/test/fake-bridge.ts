@@ -215,6 +215,7 @@ export type MethodName =
   | "coordinator.cancelTurn"
   | "coordinator.actions.list"
   | "coordinator.actions.decide"
+  | "coordinator.daemons.list"
   | "triggers.list"
   | "triggers.get"
   | "triggers.setEnabled";
@@ -322,6 +323,9 @@ export interface Handlers {
   "coordinator.actions.decide": (
     params: import("@orrery/protocol").CoordinatorActionsDecideParams,
   ) => Answer<import("@orrery/protocol").CoordinatorActionsDecideResult>;
+  "coordinator.daemons.list": (
+    params: Record<string, never>,
+  ) => Answer<import("@orrery/protocol").CoordinatorDaemonsListResult>;
   "triggers.list": (params: TriggersListParams) => Answer<TriggersListResult>;
   "triggers.get": (params: TriggersGetParams) => Answer<TriggersGetResult>;
   "triggers.setEnabled": (params: TriggersSetEnabledParams) => Answer<TriggersSetEnabledResult>;
@@ -952,6 +956,8 @@ const defaults: Handlers = {
   // The action gate (#1886): nothing proposed. Not in `HELLO.methods` either.
   "coordinator.actions.list": () => ok({ actions: [], total: 0, asOf: AS_OF }),
   "coordinator.actions.decide": ({ threadId }) => err("COORDINATOR_INVALID", `no coordinator thread ${threadId}`),
+  // Linked daemons (#1901): none. Not in `HELLO.methods`, so no thread header lists them.
+  "coordinator.daemons.list": () => ok({ daemons: [], asOf: AS_OF }),
   // Feedback triggers (#1852, incubating): nothing enrolled. Not in `HELLO.methods`, so the
   // Runs surface shows no Triggers view unless a test lists the methods.
   "triggers.list": () => ok({ triggers: [], asOf: AS_OF }),
@@ -1149,6 +1155,10 @@ export function fakeBridge(options: FakeBridgeOptions = {}): FakeBridge {
       // was read under and a decision on a moved target or grant never reaches a handler.
       actionsList: (params = {}) => bound(() => listBound(actionsBinding, daemonActions, params)),
       actionsDecide: (params) => bound(() => decideBound(actionsBinding, daemonActions, params)),
+      daemons: () =>
+        call("coordinator.daemons.list", {}) as Promise<
+          BridgeResult<import("@orrery/protocol").CoordinatorDaemonsListResult>
+        >,
     },
     triggers: {
       // Answered with the connection binding the main process adds (`main/triggers-binding.ts`).

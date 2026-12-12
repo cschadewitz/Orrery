@@ -833,6 +833,9 @@ handle("orrery:coordinator.send", (params: Parameters<DaemonClient["coordinatorS
 handle("orrery:coordinator.cancelTurn", (params: Parameters<DaemonClient["coordinatorCancelTurn"]>[0]) =>
   client().coordinatorCancelTurn(params),
 );
+// Linked daemons (#1901): the focused daemon's own check of each link, for this caller. A read; it
+// takes nothing from the renderer, and the renderer fences the answer by epoch like a thread.
+handle("orrery:coordinator.daemons.list", () => client().coordinatorDaemonsList());
 // The action gate's cards (#1886): read with their exact arguments, decided by the person.
 // Each read names the binding of the view that asks and is refused, before `client()` is read,
 // unless that is the connection of the moment; it returns the connection it was read on (target

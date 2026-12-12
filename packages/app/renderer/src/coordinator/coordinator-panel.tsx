@@ -21,6 +21,10 @@
  *   action is a line that says what it came to.
  * - **Ids go through `ObjectId`.** A thread is `⇄` and its tail; a run, a gate or a work item a
  *   tool call named is a link that opens through the route table.
+ * - **Linked daemons are said as the daemon found them** (#1901): the thread header lists the daemons
+ *   this person's coordinator can reach (`linked-daemons-model.ts`), reachable or not with when each
+ *   was last heard, and a link the daemon refuses with its own sentence and nothing of the store
+ *   behind it. A row's only control goes to Settings, to enroll it again; nothing here writes.
  * - **It says where it scrolls.** The panel's content is a split layout bounded to the dock: the
  *   thread list scrolls in list view, the conversation in thread view, and the composer stays put.
  */
@@ -48,11 +52,13 @@ import {
   type TranscriptEntry,
 } from "./coordinator-model.js";
 import { useCoordinator, type Coordinator } from "./use-coordinator.js";
-import { gateUrl } from "../route-table.js";
+import { gateUrl, settingsUrl } from "../route-table.js";
 import { ActionCard } from "./action-card.js";
 import { actionOutcome, explanationOf, sameAction } from "./actions-model.js";
 import { useCardFocus, type CardFocus } from "./use-card-focus.js";
 import type { CoordinatorActions } from "./use-coordinator-actions.js";
+import { stateConnection, linkedSummary, type LinkedDaemonRow } from "./linked-daemons-model.js";
+import { useLinkedDaemons } from "./use-linked-daemons.js";
 import "./coordinator.css";
 
 export interface CoordinatorPanelProps {
@@ -289,6 +295,7 @@ function ThreadView({
           </>
         )}
       </div>
+      <LinkedDaemonsLine onOpen={onOpen} />
       {thread.phase === "ready" ? (
         <Conversation
           coordinator={coordinator}
@@ -311,6 +318,95 @@ function ThreadView({
             <StateView kind="loading" title="Reading the thread" />
           )}
         </div>
+      )}
+    </>
+  );
+}
+
+/**
+ * The daemons this person's coordinator can reach (#1901), under the thread's bar. Not a live
+ * region: a re-read that changes a row is not announced, as the host line's word is not.
+ */
+function LinkedDaemonsLine({ onOpen }: { onOpen: (url: string) => void }): JSX.Element | null {
+  const { state, reload } = useLinkedDaemons();
+  if (state.phase === "off") return null;
+  if (state.phase === "ready" && state.rows.length === 0) return null;
+  return (
+    <section className="orrery-coord__linked" aria-label="Linked daemons">
+      <div className="orrery-coord__linked-bar">
+        <Text style="caption" className="orrery-faint">
+          {state.phase === "loading"
+            ? "Checking linked daemons…"
+            : state.phase === "error"
+              ? `Could not read the linked daemons: ${state.message}`
+              : linkedSummary(state.rows)}
+        </Text>
+        {state.phase === "ready" && state.failed !== undefined && (
+          <Text style="caption" className="orrery-coord__report--failed">
+            {`Could not check again: ${state.failed}`}
+          </Text>
+        )}
+        <span className="orrery-spacer" />
+        {state.phase !== "loading" && (
+          <Button size="sm" tone="ghost" onClick={reload}>
+            Check again
+          </Button>
+        )}
+      </div>
+      {state.phase === "ready" && (
+        <ul className="orrery-coord__linked-list">
+          {state.rows.map((row) => (
+            <li key={row.id} className="orrery-coord__linked-row" data-linked-daemon={row.id}>
+              <LinkedDaemonItem row={row} onOpen={onOpen} />
+            </li>
+          ))}
+        </ul>
+      )}
+    </section>
+  );
+}
+
+function LinkedDaemonItem({ row, onOpen }: { row: LinkedDaemonRow; onOpen: (url: string) => void }): JSX.Element {
+  const conn = stateConnection(row.state);
+  return (
+    <>
+      <span className={`orrery-conn orrery-conn--${conn} ${textClass("mono-id")}`}>
+        <span aria-hidden="true">{CONNECTION_PRESENTATION[conn].glyph}</span>
+        <span>{row.state}</span>
+      </span>
+      <Text style="label" className="orrery-truncate" title={row.name}>
+        {row.name}
+      </Text>
+      <Text style="caption" className="orrery-faint">
+        {row.whileAppOpen ? `${row.link}, only while it is open` : row.link}
+      </Text>
+      {row.state !== "refused" && (
+        <Text style="caption" className="orrery-faint">
+          {row.lastHeardAt !== undefined ? (
+            <>
+              {row.state === "reachable" ? "heard " : "last heard "}
+              <Time at={new Date(row.lastHeardAt)} show="relative" />
+            </>
+          ) : (
+            "never heard"
+          )}
+          {row.checkedAt !== undefined && (
+            <>
+              {" · checked "}
+              <Time at={new Date(row.checkedAt)} show="relative" />
+            </>
+          )}
+        </Text>
+      )}
+      {row.problem !== undefined && (
+        <Text style="caption" as="p" className="orrery-coord__linked-problem">
+          {row.problem}
+        </Text>
+      )}
+      {row.enrollAgain && (
+        <Button size="sm" onClick={() => onOpen(settingsUrl())}>
+          Enroll again in Settings
+        </Button>
       )}
     </>
   );
