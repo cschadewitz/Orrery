@@ -170,6 +170,15 @@ const AUDITED = [
   { id: "machines", ready: ".orrery-machine--focused .orrery-machine__row", fitsWhenShort: true },
 ] as const satisfies readonly { id: SurfaceId; ready: string; fitsWhenShort?: true }[];
 
+/**
+ * The surfaces a daemon has to offer before the rail shows them, so this smoke's daemon, which
+ * runs with no incubating flag, has none of them: Views (#1971) is in the rail only while the
+ * focused daemon lists `ui.views.list`. They are in `SURFACE_IDS`, last, so no digit above moves.
+ */
+const OFFERED_BY_THE_DAEMON: readonly SurfaceId[] = ["views"];
+/** What the rail holds against this smoke's daemon. */
+const RAIL = SURFACE_IDS.filter((id) => !OFFERED_BY_THE_DAEMON.includes(id));
+
 let daemon: Daemon;
 let app: ElectronApplication;
 let page: Page;
@@ -317,6 +326,10 @@ test("the window comes up on the built renderer with a bridge in it", async () =
     // carries no argument. Main alone decides whether it is offered and which workspace it is.
     "storeSwitch",
     "templates",
+    // Agent-designed views (#1970, #1971; incubating `agent-ui`): a stored revision's data, the
+    // person's own views and the choices that are theirs (which revision, pin, rename, delete).
+    // Typed calls to the focused daemon; no spec is written from here and nothing in one is run.
+    "ui",
     // `updates` is v0.6.0's desktop updater (#306): read, act, subscribe and the unsaved-
     // draft challenge. No feed URL, credential or install command crosses it.
     "updates",
@@ -648,8 +661,14 @@ test("no surface is passed off as unbuilt", async () => {
      both halves of that promise: every surface `SURFACE_IDS` names is in `AUDITED`, so a
      new one cannot join the rail unaudited the way Workflows did, and none of them still
      shows the placeholder. */
-  expect(AUDITED.map((surface) => surface.id).sort()).toEqual([...SURFACE_IDS].sort());
-  for (const id of SURFACE_IDS) {
+  expect(AUDITED.map((surface) => surface.id).sort()).toEqual([...RAIL].sort());
+  /* A surface the daemon does not offer is not in the rail and has no key (#1971). */
+  for (const id of OFFERED_BY_THE_DAEMON) {
+    await page.keyboard.press(`ControlOrMeta+Digit${SURFACE_IDS.indexOf(id) + 1}`);
+    await expect(page.locator(`main.orrery-main[data-surface="${id}"]`)).toHaveCount(0);
+    await expect(page.locator(".orrery-sidebar button.orrery-nav")).toHaveCount(RAIL.length);
+  }
+  for (const id of RAIL) {
     const pane = await gotoSurface(id);
     /* A count rather than `not.toContainText`: a surface that has been built has no
        `.orrery-state--empty` at all, and a negated text assertion against an element that is

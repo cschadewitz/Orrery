@@ -112,6 +112,8 @@
   --risk-moderate: #f6efd8;
   --risk-high: #f8e4d4;
   --risk-severe: #f8dad6;
+  --data-bar: #857e6f;
+  --data-track: #1e1b1614;
   --shadow-none: none;
   --shadow-popover: 0 1px 2px #1e1b1614, 0 6px 16px #1e1b161f;
   --shadow-modal: 0 2px 4px #1e1b1614, 0 16px 48px #1e1b1633;
@@ -164,6 +166,8 @@
   --risk-moderate: #302a13;
   --risk-high: #38251a;
   --risk-severe: #3d1f1c;
+  --data-bar: #7d7669;
+  --data-track: #f2efe91f;
   --shadow-popover: 0 1px 2px #00000080, 0 6px 16px #000000a6;
   --shadow-modal: 0 2px 4px #00000080, 0 16px 48px #000000cc;
   --shadow-sticky: 0 1px 0 #36322c, 0 4px 8px #00000059;
@@ -216,6 +220,8 @@
     --risk-moderate: #302a13;
     --risk-high: #38251a;
     --risk-severe: #3d1f1c;
+    --data-bar: #7d7669;
+    --data-track: #f2efe91f;
     --shadow-popover: 0 1px 2px #00000080, 0 6px 16px #000000a6;
     --shadow-modal: 0 2px 4px #00000080, 0 16px 48px #000000cc;
     --shadow-sticky: 0 1px 0 #36322c, 0 4px 8px #00000059;
@@ -253,6 +259,7 @@
   --mark-port: 9px;
   --mark-skeleton: 10px;
   --mark-swatch: 18px;
+  --mark-bar: 6px;
   --hatch-period: 6px;
   --bar-status: 24px;
   --bar-pane: 34px;
@@ -300,6 +307,9 @@
   --palette-width: 560px;
   --palette-max-height: 440px;
   --card-detail-max-height: 384px;
+  --data-table-max-height: 448px;
+  --view-col-min: 240px;
+  --views-list-width: 320px;
   --palette-offset-top: 96px;
   --editor-min-height: 360px;
   --splitter-thickness: 6px;
