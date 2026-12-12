@@ -1175,7 +1175,9 @@ and `session.opened` with reason `approved`.
 **Not yet qualified on a live tailnet.** The tailnet route is tested with a synthetic listener
 harness that speaks as `tailscale serve` over the Unix socket, not against a live tailnet; the
 local network listener with a synthetic interface and simulated peers, not on a real network.
-Live qualification of both is on the landing checklist below (#2020). Orrery never runs
+Live qualification of both is a hard promotion gate on the checklist below (#2020): not
+required to land on `main` with the flag incubating, required before the flag is promoted.
+Orrery never runs
 `tailscale serve` or edits tailnet policy.
 
 ### The local network listener (#2015)
@@ -1264,12 +1266,15 @@ the tailnet ingress through a synthetic `tailscale serve` harness, and the local
 listener with simulated peers) and every route under `/dashboard/`. The origin, host, clamp,
 revocation, peer, body deadline, sign-in limiter, Funnel, URL credential, custom header, content
 type, static path and policy header cases were mutation-checked: removing the check in the source
-makes its named test fail.
+makes its named test fail. So were the approve-in-app sign-in routes' (#2018) guard, pre-session
+cookie, listener binding and asking limiter.
 
 | Threat | Mitigation | Tested by |
 | --- | --- | --- |
 | The page is reachable from the internet | No public bind; Funnel refused; the local network listener binds one private address and admits only peers in its ranges; forwarding headers refused off a declared proxy; loopback requires a loopback peer; sign-in needed regardless | "refuses forwarding and relay headers from a peer nobody declared, and Funnel everywhere"; "refuses a non-loopback peer on the loopback listener"; "refuses a public, tailnet or out-of-subnet peer on the local network listener"; bind refusals in `dashboard-lan-2015.test.ts` |
 | Someone on the same network without a credential | Every data route needs a session; the cookie is 256 random bits kept only as a hash; forged, malformed, doubled and other listeners' cookies are no session; 5 failed sign-ins a minute per address and 30 per daemon, reserved before the body is read | "refuses every data route with no cookie"; "never turns a forged, malformed or doubled cookie into a session"; "refuses a cookie made on another listener on every one"; the two sign-in flood tests |
+| `POST /dashboard/api/signin` (#2018): a page or a peer asks the owner to approve a browser, or floods the table of waiting requests | The listener's gate, then the same guard as every API route (`Host`, exact `Origin`, fetch metadata, `X-Orrery-Dashboard: 1`, JSON content type); 3 requests a minute per address and 12 per daemon, reserved before the table is touched, and at most 5 waiting; the body is never read, so a slow one holds nothing; the answer is a code and a pre-session cookie (`HttpOnly`, `SameSite=Strict`, `__Host-` and `Secure` off loopback) named apart from the session cookie; no session is made, and only the owner typing the code approves | "refuses a cross-site, Origin-less or rebound request to ask or to wait on every listener, and starts or answers nothing"; "answers a request to ask without reading its body, limits asking per address before the table, and holds five"; every sweep over the suite's route list (Origin, fetch metadata, content type, `Host`, relay headers, peers, URL credentials, preflight, policy headers); limits and flow in `dashboard-signin-2018.test.ts` |
+| `POST /dashboard/api/signin/wait` (#2018): a pre-session cookie used as a session, a code or a forged cookie used to claim an approval, a cookie carried to another listener, or a wait used to learn a request's state | The same guard; only the pre-session cookie names the request (a code in the body is not read), and it is bound to the listener that issued it; a missing, forged, malformed, doubled or renamed cookie gets the one refusal every failed sign-in gets; before approval the answer is `waiting` and its end, nothing more; the session is made once, for the browser holding the cookie, from the credential re-read; the session cookie is read under its own name only, so dashboard reads, the event stream, `/rpc` and `/socket` take no pre-session cookie | "takes a pre-session cookie for no session: no dashboard read, no event stream, no /rpc or /socket"; "answers a wait with no cookie, or a forged, doubled or renamed one, as it answers none, and learns nothing"; "honours a pre-session cookie only on the listener that issued it, before and after approval"; the cross-site case and sweeps above; "signs in exactly the browser that asked …", the denial, voiding and expiry tests in `dashboard-signin-2018.test.ts` |
 | A web page in the person's browser calls the dashboard (CSRF) | `SameSite=Strict`; exact `Origin` (required on every write; `Referer` never stands in); `Sec-Fetch-Site: same-origin` when sent; `X-Orrery-Dashboard: 1`; JSON content type; no CORS and no preflight answer | the five tests under "cross-site requests" |
 | DNS rebinding | `Host` must be a loopback name on loopback, the configured tailnet name (`X-Forwarded-Host`) on the ingress, the address or a configured name on the local network listener; checked even when the rebound page's `Origin` agrees with its `Host` | "refuses a Host the listener does not answer to, on every route" |
 | A credential where it can leak | Never in a URL on any route; never echoed in a body, a header, an audit record or a log line, and neither is a cookie or the hash of either | "refuses a credential in the query on every route of every listener"; "never echoes a token, a secret, a cookie or its hash …" |
@@ -1297,24 +1302,41 @@ makes its named test fail.
   `Tailscale-Funnel-Request` headers on the owner-only Unix socket; the suite drives a synthetic
   harness that speaks as serve, not a live tailnet.
 - **Not run against live networks.** Neither route has been qualified on a live tailnet or a real
-  local network with a real browser; that is on the checklist below.
+  local network with a real browser. Both are hard promotion gates on the checklist below.
 
-**Review checklist for landing (#2020).** Before the branch lands on `main` and the flag is
-promoted:
+**Review checklist (#2020): landing on `main`, then promotion.** The owner's decision in #2020 is
+to land this branch on `main` with `daemon-dashboard` still incubating, and to promote the flag to
+experimental later, in a separate change. The two steps have separate gates. The live tailnet and
+local network qualifications are **not** landing gates: they are **hard promotion gates**, and the
+flag must not be promoted until both have been run on real hardware and their results recorded
+here. Neither has been run.
 
-- [ ] `dashboard-security-2016.test.ts` passes in the normal and incubating CI jobs on the
-      landing head, and no case in it is skipped on Linux.
-- [ ] Every new browser-reachable method or route since this suite has a row above and a test in
-      the suite (allowlist changes are separately reviewed; see `dashboard/methods.ts`).
-- [ ] The mutation checks above are re-run on the landing head for the origin, host, clamp and
-      revocation cases.
+Landing on `main`, flag incubating:
+
+- [x] `dashboard-security-2016.test.ts` passes on the landing head, and no case in it is skipped on
+      Linux.
+- [ ] The same suite is green in the normal and incubating CI jobs on the landing head (checked at
+      merge).
+- [x] Every new browser-reachable method or route since this suite has a row above and a test in
+      the suite: the last added are the two #2018 sign-in routes (allowlist changes are separately
+      reviewed; see `dashboard/methods.ts`).
+- [x] The mutation checks above are re-run on the landing head for the origin, host, clamp and
+      revocation cases, and for the sign-in routes' guard, pre-session cookie, listener binding and
+      asking limiter.
+- [ ] This threat model is reviewed by someone other than its author (in review on the landing
+      change).
+
+Hard promotion gates, before `daemon-dashboard` is promoted to experimental (not required to land):
+
 - [ ] Live tailnet qualification: through a real `tailscale serve`, the page signs in from a
       tailnet device; a Funnel request, a wrong host name and another tailnet device without a
-      credential are refused.
+      credential are refused. Not run.
 - [ ] Live local network qualification: from a second device on the subnet, the fingerprint matches
       `orrery dashboard status`; a device outside the ranges and a request through a proxy are
-      refused.
-- [ ] This threat model is reviewed by someone other than its author.
+      refused. Not run.
+- [ ] The landing items above hold again on the promotion head: the suite passes with no case
+      skipped, every route added since landing has a row and a test, and the mutation checks are
+      re-run.
 
 ## Audit
 
