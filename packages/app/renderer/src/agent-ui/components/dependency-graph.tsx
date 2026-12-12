@@ -105,27 +105,54 @@ function fold(evaluations: readonly Evaluation[]): DependencyState | undefined {
 const edgeState = (evaluation: Evaluation | undefined): DependencyState | undefined =>
   evaluation === "waiting" ? "open" : evaluation;
 
-function nodesOf(items: UiRowsData, dependencies: readonly Dependency[], most: number): ItemNode[] {
+/**
+ * The graph as drawn, inside one budget: `most` is what the render budget counted for the
+ * whole node, items and dependencies together (`drawnCap`). The item rows come first. Each
+ * dependency then costs one, plus one for each end of it the item rows did not already draw
+ * (the far end of a dependency is still an item); one that does not fit is not drawn, nor is
+ * any after it. So what is drawn, nodes and dependencies together, is never more than `most`.
+ */
+function graphOf(
+  items: UiRowsData,
+  links: UiRowsData | undefined,
+  most: number,
+): { nodes: ItemNode[]; dependencies: Dependency[]; cut: boolean } {
+  const named = new Map<string, { name: string | undefined; title: string | undefined }>();
+  let left = Math.max(0, most);
+  let cut = false;
+  for (const row of items.items) {
+    const item = idOf(items.fields["item"], row["item"]);
+    if (item === undefined || item.idKind !== ITEM || named.has(item.id)) continue;
+    if (left === 0 || named.size >= VIEW_BUDGET.rows) {
+      cut = true;
+      break;
+    }
+    const slug = machineOf(items.fields["slug"], row["slug"]);
+    named.set(item.id, { name: slug ?? item.name, title: slug === undefined ? undefined : item.name });
+    left -= 1;
+  }
+  const read = links === undefined ? [] : dependenciesOf(links, VIEW_BUDGET.rows);
+  if (links !== undefined && links.items.length > VIEW_BUDGET.rows) cut = true;
+  const dependencies: Dependency[] = [];
+  for (const one of read) {
+    const ends = [one.from, ...(one.to === undefined ? [] : [one.to])].filter(
+      (id, index, all) => !named.has(id) && all.indexOf(id) === index,
+    );
+    if (1 + ends.length > left || named.size + ends.length > VIEW_BUDGET.rows) {
+      cut = true;
+      break;
+    }
+    for (const id of ends) named.set(id, { name: id === one.from ? one.fromName : one.toName, title: undefined });
+    dependencies.push(one);
+    left -= 1 + ends.length;
+  }
   const stateOf = (id: string): DependencyState | undefined =>
     fold(dependencies.flatMap((one) => (one.from === id && one.evaluation !== undefined ? [one.evaluation] : [])));
-  const nodes = new Map<string, ItemNode>();
-  const add = (id: string, name: string | undefined, title: string | undefined): void => {
-    if (nodes.has(id) || nodes.size >= VIEW_BUDGET.rows) return;
+  const nodes = [...named].map(([id, { name, title }]): ItemNode => {
     const state = stateOf(id);
-    nodes.set(id, { id, name, title, state, ...(state === undefined ? {} : { tone: DEPENDENCY_TONE[state] }) });
-  };
-  for (const row of items.items.slice(0, most)) {
-    const item = idOf(items.fields["item"], row["item"]);
-    if (item === undefined || item.idKind !== ITEM) continue;
-    const slug = machineOf(items.fields["slug"], row["slug"]);
-    add(item.id, slug ?? item.name, slug === undefined ? undefined : item.name);
-  }
-  /* The far end of a dependency whose item the rows did not include is still an item. */
-  for (const one of dependencies) {
-    add(one.from, one.fromName, undefined);
-    if (one.to !== undefined) add(one.to, one.toName, undefined);
-  }
-  return [...nodes.values()];
+    return { id, name, title, state, ...(state === undefined ? {} : { tone: DEPENDENCY_TONE[state] }) };
+  });
+  return { nodes, dependencies, cut };
 }
 
 /** An edge points downstream: from what is waited for to the item that waits. */
@@ -201,18 +228,12 @@ export function DependencyGraphKind({ node, view }: KindProps<UiDependencyGraphN
     <BoundAll bindings={[view.data[node.items], view.data[node.edges]]} timeShow={view.timeShow}>
       {([itemRows, edgeRows]) => {
         const items = itemRows?.result.rows;
-        /*
-         * The graph's rows are its items and its dependencies together, as the render budget
-         * counted them: the items come first, and the dependencies get what the items left.
-         */
+        /* The graph's rows are its items and its dependencies together, as the render budget counted them. */
         const most = drawnCap(node, view.bindings, 2 * VIEW_BUDGET.rows);
-        const mostItems = Math.min(most, VIEW_BUDGET.rows);
-        const mostEdges = Math.min(most - Math.min(items?.items.length ?? 0, mostItems), VIEW_BUDGET.rows);
         const links = edgeRows?.result.rows;
-        const dependencies = links === undefined ? [] : dependenciesOf(links, mostEdges);
-        const nodes = items === undefined ? [] : nodesOf(items, dependencies, mostItems);
-        if (items === undefined || nodes.length === 0) return <EmptyBlock line={node.empty} />;
-        const cut = items.items.length > mostItems || (links !== undefined && links.items.length > mostEdges);
+        if (items === undefined) return <EmptyBlock line={node.empty} />;
+        const { nodes, dependencies, cut } = graphOf(items, links, most);
+        if (nodes.length === 0) return <EmptyBlock line={node.empty} />;
         const elsewhere = dependencies.filter((one) => one.to === undefined).length;
         return (
           <>

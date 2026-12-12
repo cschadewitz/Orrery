@@ -658,6 +658,39 @@ describe("a dependency graph", () => {
     expect(onOpen).toHaveBeenCalledWith(itemUrl(AUTH_UI));
   });
 
+  it("charges every node drawn, far ends included, and every dependency to the one count the spec was validated by", () => {
+    const tight = structuredClone(SPEC) as UiViewSpec;
+    (tight.data["items"] as { limit?: number }).limit = 3;
+    (tight.data["deps"] as { limit?: number }).limit = 3;
+    expect(validateUiSpec(tight)).toMatchObject({ ok: true });
+    const graph = [...uiNodes(tight)].find(({ node: one }) => one.id === "plan-graph")!.node;
+    const counted = uiNodeDrawnRows(graph, tight.data);
+    expect(counted).toBe(6);
+    const item = (tail: string): { id: string; name: string } => ({
+      id: `wi_01JF2Q8ZK4M7N9P3R5T7V9X${tail}`,
+      name: tail,
+    });
+    const wire = structuredClone(WIRE);
+    wire["items"]!.rows!.items = wire["items"]!.rows!.items.slice(0, 3);
+    /* Every dependency is between two items the rows left out: each would add two boxes and an edge. */
+    wire["deps"]!.rows!.items = [
+      { from: item("401"), to: item("402"), type: "blocks", state: "waiting" },
+      { from: item("403"), to: item("404"), type: "blocks", state: "waiting" },
+      { from: item("405"), to: item("406"), type: "blocks", state: "waiting" },
+      { from: item("407"), to: item("408"), type: "blocks", state: "waiting" },
+    ];
+    const { container } = render(
+      <RenderView spec={tight} data={answered(wire)} author="the coordinator" timeShow="absolute" />,
+    );
+    const boxes = within(plan(container)).getAllByRole("option").length;
+    const edges = plan(container).querySelectorAll("path.orrery-edge").length;
+    expect(boxes + edges).toBeLessThanOrEqual(counted);
+    /* The three item rows, then the one dependency that fits with both its far ends. */
+    expect(boxes).toBe(5);
+    expect(edges).toBe(1);
+    expect(plan(container).querySelector(".orrery-agentui__shown")).not.toBeNull();
+  });
+
   it("draws the far end of a dependency whose item the rows left out, and folds every state", () => {
     const wire = structuredClone(WIRE);
     wire["items"]!.rows!.items = wire["items"]!.rows!.items.slice(0, 2);
