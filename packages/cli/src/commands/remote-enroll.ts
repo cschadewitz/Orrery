@@ -37,6 +37,7 @@ import {
   enrollmentFile,
   enrollRemote,
   issuingPrincipal,
+  LOCAL_OWNER,
   purposeEnrollmentFile,
   PURPOSES,
   readRemoteCredential,
@@ -99,6 +100,9 @@ async function enrollCoordinator(ctx: CommandContext, id: string): Promise<numbe
     receiptsDir: resolve(configDir, config.storeDir, "delegations"),
     issue: {
       principal: `coordinator-${await workspaceIdentity(resolve(configDir, config.storeDir))}`,
+      // The link's owner (#1899): the CLI runs as the workspace's own user, the same proof the
+      // local bootstrap credential (`local-owner`) carries, so it enrolls for that principal.
+      enrolledBy: LOCAL_OWNER,
       rotate: ctx.flags.issue === true,
     },
     hostKeys: await enrollmentHostKeys(ctx, profile.destination, profile.tailnet?.node),

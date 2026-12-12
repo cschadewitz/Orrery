@@ -47,6 +47,26 @@
  * numbers and a version-shaped `orreryVersion` are kept; its tools are this daemon's own registry
  * names, chosen by the methods and collections it advertises; a refusal is reported by this daemon's
  * own words and, at most, the remote's error code. No text a remote wrote reaches the model.
+ *
+ * Owned links (#1899, ADR 0014). A link belongs to the principal on this daemon who enrolled it, as
+ * the coordinator enrollment record names them (`enrolledBy`, recorded from the enrolling call's
+ * authenticated principal). Every list row, probe and session is asked for one principal (the
+ * coordinator thread's owner, or the caller of `coordinator.daemons.list`), and the local checks
+ * refuse, before anything is sent, a link that principal did not enroll: one another person enrolled
+ * (`not-enrolled`), or one whose record names nobody, as every record written before #1899 does
+ * (`enrollment-unreadable`: its owner is unverified, so it is never guessed; enrolling it again names
+ * one). The owner is part of the binding, so it is checked again before every call a probe or a session
+ * sends, and a link enrolled again by someone else mid-call sends nothing more.
+ *
+ * Routed calls (#1899). `session` is how the coordinator's gateway makes a call on a linked daemon,
+ * and it never answers from a probe: every session runs the local checks now, opens its own pinned
+ * connection, and asks `hello` and discovery on it with every check above (the same `ask`), before
+ * the gateway may make any call on that connection. The binding is checked again before each of the
+ * gateway's calls, as before the probe's own, so a call is never sent under a link, route, enrollment,
+ * credential or workspace other than the one the session was opened under. Whether a call was sent
+ * is tracked: a session that fails after a call was sent says so (`LinkedSessionFailure.sent`), so a
+ * change can be recorded `unknown` rather than guessed. Every call is made with the coordinator
+ * credential, and the daemon there authorizes it with its own guard, as any call.
  */
 import { createHash } from "node:crypto";
 import type { Duplex } from "node:stream";
@@ -101,6 +121,57 @@ export interface LinkedDaemonsOptions {
   /** Test seam: the tunnel for a remote (pinned-only, expecting the enrolled keys). */
   tunnel?: (remote: RemoteDaemonSpec, enrollment: Enrollment) => LinkedDaemonTunnel;
   now?: () => number;
+}
+
+/**
+ * A verified connection to one linked daemon (#1899): what `hello` and discovery said on it, after
+ * every check, and `call` for the gateway's calls on that same connection. Only valid inside the
+ * `session` callback.
+ */
+export interface LinkedDaemonSession {
+  id: string;
+  /** This daemon's name for it: `remotes[].name`, or its id. */
+  name: string;
+  /** The store it serves, from its discovery on this connection. */
+  target: OperatorDiscovery["target"];
+  /** Its methods, from `hello` on this connection. */
+  methods: readonly string[];
+  /** What the coordinator credential may do there, from discovery on this connection. */
+  discovery: OperatorDiscovery;
+  /** The coordinator's read tools it offers now (`linkedDaemonTools`). */
+  tools: readonly string[];
+  /**
+   * One call on this connection with the coordinator credential. The binding is checked again first;
+   * when it changed nothing is sent and this throws `LinkedSessionFailure` with `sent: false`. Throws
+   * `RemoteFault` when the daemon answered with a refusal and `RemoteUnreachable` when it did not
+   * answer (the call may have been made).
+   */
+  call(method: string, params: unknown): Promise<unknown>;
+}
+
+/**
+ * A routed call (#1899) that did not get an answer it could use: refused before anything was sent
+ * (`sent: false`), or lost after a call was sent on the session (`sent: true`: the remote may have
+ * acted on it). The message is this daemon's own words. `lastHeardAt` is when the daemon last answered
+ * every check under the binding in force, when it ever has.
+ */
+export class LinkedSessionFailure extends Error {
+  override readonly name = "LinkedSessionFailure";
+  constructor(
+    readonly reason: LinkedDaemonProblem,
+    message: string,
+    readonly sent: boolean,
+    readonly lastHeardAt?: string,
+  ) {
+    super(message);
+  }
+}
+
+/** What the session callback threw, carried through `ask` untouched. */
+class InSession extends Error {
+  constructor(readonly inner: unknown) {
+    super("in session");
+  }
 }
 
 /** What one probe found. */
@@ -174,12 +245,24 @@ function bindingOf(remote: RemoteDaemonSpec, record: Enrollment, workspaceId: st
 
 /** The local checks passed: what a probe is made with, and the binding it answers for. */
 interface Checked {
+  /** The principal the checks were made for: the link's verified owner. */
+  owner: string;
   remote: RemoteDaemonSpec;
   record: Enrollment;
   token: string;
   profile: ReturnType<typeof remoteProfile>;
   binding: string;
 }
+
+/** What `hello` and discovery proved on a routed call's connection. */
+interface Verified {
+  discovery: OperatorDiscovery;
+  methods: string[];
+  tools: string[];
+}
+
+/** A routed call's own call on the verified connection; `onSend` is told just before it is sent. */
+type SessionCall = (method: string, params: unknown, onSend: () => void) => Promise<unknown>;
 
 export class LinkedDaemons {
   /** Each daemon's last probe, with the binding it was made under: reused only under that binding. */
@@ -201,13 +284,94 @@ export class LinkedDaemons {
   }
 
   /**
-   * Every configured linked daemon, probed now (or within `freshMs`), in configuration order. An id
-   * no longer in `coordinator.linkedDaemons` when its row is decided has no row.
+   * Every configured linked daemon, as `owner` may use it: probed now (or within `freshMs`), in
+   * configuration order. A link `owner` did not enroll (or whose owner is unverified) is refused
+   * locally and never probed for them. An id no longer in `coordinator.linkedDaemons` when its row is
+   * decided has no row.
    */
-  async list(): Promise<CoordinatorDaemonView[]> {
+  async list(owner: string): Promise<CoordinatorDaemonView[]> {
     const ids = [...new Set(this.options.config().linked)];
-    const rows = await Promise.all(ids.map((id) => this.row(id)));
+    const rows = await Promise.all(ids.map((id) => this.row(id, owner)));
     return rows.filter((row): row is CoordinatorDaemonView => row !== undefined);
+  }
+
+  /** The ids `coordinator.linkedDaemons` names now, each once, in configuration order. */
+  ids(): string[] {
+    return [...new Set(this.options.config().linked)];
+  }
+
+  /**
+   * Who may use the link to `id` (#1899), as its coordinator enrollment record says now: the principal
+   * who enrolled it, or `undefined` when no record names one (none on file, unreadable, or written
+   * before link owners were recorded). Synchronous and read-only; it sends nothing. `session` and
+   * `list` check the same again, with every other local check, before anything is sent.
+   */
+  enrolledBy(id: string): string | undefined {
+    try {
+      const record = readEnrollment(enrollmentFile(this.options.configDir, id, "coordinator"), "coordinator");
+      return record?.profile === id ? record.enrolledBy : undefined;
+    } catch {
+      return undefined;
+    }
+  }
+
+  /**
+   * A routed call's connection (#1899): the local checks now, then a pinned connection of its own on
+   * which `hello` and discovery pass every check, then `use` with that connection. Never a probe's
+   * answer, fresh or running: what the gateway acts on was checked on the connection it uses. Throws
+   * `LinkedSessionFailure` when the daemon is not linked, is refused or cannot be reached, or when the
+   * connection is lost (`sent` says whether one of `use`'s calls had been sent); rethrows what `use`
+   * threw otherwise (a `RemoteFault` its call got, say).
+   */
+  async session<T>(id: string, owner: string, use: (session: LinkedDaemonSession) => Promise<T>): Promise<T> {
+    const checked = await this.current(id, owner);
+    if (checked === UNLINKED)
+      throw new LinkedSessionFailure("not-configured", `coordinator.linkedDaemons does not name ${id}.`, false);
+    if (!("binding" in checked)) {
+      const problem = checked.problem!;
+      throw new LinkedSessionFailure(problem.reason, problem.message, false);
+    }
+    const heard = () => {
+      const last = this.heard.get(id);
+      return last && last.binding === checked.binding ? new Date(last.at).toISOString() : undefined;
+    };
+    let sent = false;
+    try {
+      return await this.ask(
+        checked,
+        () => this.stillBound(id, checked),
+        async (found, call) => {
+          // Every check passed on this connection: heard now, under this binding.
+          this.heard.set(id, { binding: checked.binding, at: this.now() });
+          return use({
+            id,
+            name: (checked.remote.name ?? id).slice(0, 200),
+            target: found.discovery.target,
+            methods: found.methods,
+            discovery: found.discovery,
+            tools: found.tools,
+            call: async (method, params) => {
+              // `call` checks the binding before it sends; past it, the call is on the wire.
+              return call(method, params, () => {
+                sent = true;
+              });
+            },
+          });
+        },
+      );
+    } catch (error) {
+      if (error instanceof LinkedSessionFailure) throw error;
+      if (error instanceof Refused)
+        throw new LinkedSessionFailure(error.reason, error.message.slice(0, 500), sent, heard());
+      if (error instanceof RemoteUnreachable && !sent)
+        throw new LinkedSessionFailure(
+          "unreachable",
+          `The connection to ${id} was lost or timed out before the call was sent; nothing was sent.`,
+          false,
+          heard(),
+        );
+      throw error;
+    }
   }
 
   /** Whether `coordinator.linkedDaemons` names the id now. */
@@ -259,11 +423,11 @@ export class LinkedDaemons {
    * The local checks, now: the binding in force, the refusal to show instead, or `unlinked` when
    * `coordinator.linkedDaemons` no longer names the id (it has no row then).
    */
-  private async current(id: string): Promise<Checked | Probe | typeof UNLINKED> {
+  private async current(id: string, owner: string): Promise<Checked | Probe | typeof UNLINKED> {
     if (!this.isLinked(id)) return UNLINKED;
     const remote = this.remoteOf(id);
     try {
-      return await this.checkLocally(id, remote);
+      return await this.checkLocally(id, remote, owner);
     } catch (error) {
       return this.refusal(
         error instanceof Refused ? error : new Refused("unreachable", `Linked daemon ${id} could not be read.`),
@@ -278,9 +442,9 @@ export class LinkedDaemons {
    * force is discarded, never shown, and one probe is made under the new binding; should that one
    * be overtaken too, the row is unreachable and says so. A daemon unlinked meanwhile has no row.
    */
-  private async row(id: string): Promise<CoordinatorDaemonView | undefined> {
+  private async row(id: string, owner: string): Promise<CoordinatorDaemonView | undefined> {
     for (let attempt = 0; ; attempt++) {
-      const checked = await this.current(id);
+      const checked = await this.current(id, owner);
       if (checked === UNLINKED) return undefined;
       if (!("binding" in checked)) return this.view(id, this.remoteOf(id), checked);
       const { binding } = checked;
@@ -288,7 +452,7 @@ export class LinkedDaemons {
       if (last && last.binding === binding && this.fresh(last.probe, checked.record))
         return this.view(id, checked.remote, last.probe, binding);
       const probe = await this.probe(id, checked);
-      const after = await this.current(id);
+      const after = await this.current(id, owner);
       if (after === UNLINKED) return undefined;
       if (!("binding" in after)) return this.view(id, this.remoteOf(id), after);
       if (after.binding === binding) return this.view(id, after.remote, probe, binding);
@@ -339,7 +503,7 @@ export class LinkedDaemons {
   private async run(id: string, checked: Checked): Promise<Probe> {
     const expiry = checked.record.expiresAt;
     try {
-      const found = await this.ask(checked, () => this.stillBound(id, checked.binding));
+      const found = await this.ask(checked, () => this.stillBound(id, checked));
       return { at: this.now(), reachable: true, ...found, ...(expiry ? { credentialExpiresAt: expiry } : {}) };
     } catch (error) {
       const problem =
@@ -357,7 +521,7 @@ export class LinkedDaemons {
   }
 
   /** Every check that needs nothing from the network: refused here, nothing is sent anywhere. */
-  private async checkLocally(id: string, remote: RemoteDaemonSpec | undefined): Promise<Checked> {
+  private async checkLocally(id: string, remote: RemoteDaemonSpec | undefined, owner: string): Promise<Checked> {
     const enroll = `Run \`orrery remote enroll ${id} --coordinator\`, or enroll it for the coordinator in Settings.`;
     if (!remote)
       throw new Refused("not-configured", `coordinator.linkedDaemons names ${id}, which remotes[] no longer has.`);
@@ -387,6 +551,18 @@ export class LinkedDaemons {
       throw new Refused(
         "enrollment-unreadable",
         `The coordinator enrollment on file for ${id} is another remote's. ${enroll}`,
+      );
+    // The link's owner (#1899, ADR 0014): only threads of the person who enrolled it may use it. A
+    // record that names nobody has no verified owner and is used by no one; it is never guessed.
+    if (record.enrolledBy === undefined)
+      throw new Refused(
+        "enrollment-unreadable",
+        `The coordinator enrollment of remote ${id} does not record who enrolled it, so no coordinator thread may use it. Nothing was sent. ${enroll}`,
+      );
+    if (record.enrolledBy !== owner)
+      throw new Refused(
+        "not-enrolled",
+        `Remote ${id} was enrolled for the coordinator by another person; only that person's coordinator threads may use it. Nothing was sent.`,
       );
     if (!sameRoute(routeOf(profile), record.route))
       throw new Refused(
@@ -420,13 +596,16 @@ export class LinkedDaemons {
         "credential-missing",
         `The coordinator credential enrolled for ${id} is not on file as enrolled. Nothing was sent. ${enroll}`,
       );
-    return { remote, record, token, profile, binding: bindingOf(remote, record, workspaceId, token) };
+    return { owner, remote, record, token, profile, binding: bindingOf(remote, record, workspaceId, token) };
   }
 
-  /** Whether the local checks, run now, find the daemon still linked under this binding. */
-  private async stillBound(id: string, binding: string): Promise<boolean> {
-    const now = await this.current(id);
-    return now !== UNLINKED && "binding" in now && now.binding === binding;
+  /**
+   * Whether the local checks, run now for the same principal, find the daemon still linked under this
+   * binding (which holds the record, so the link's owner).
+   */
+  private async stillBound(id: string, checked: Checked): Promise<boolean> {
+    const now = await this.current(id, checked.owner);
+    return now !== UNLINKED && "binding" in now && now.binding === checked.binding;
   }
 
   /**
@@ -434,10 +613,17 @@ export class LinkedDaemons {
    * Once the tunnel is open, and before each call (so before the credential is sent), `bound` must
    * find the binding the probe was made under still in force; if not, nothing is sent.
    */
-  private async ask(
+  private async ask(checked: Checked, bound: () => Promise<boolean>): Promise<Omit<Probe, "at" | "reachable">>;
+  private async ask<T>(
+    checked: Checked,
+    bound: () => Promise<boolean>,
+    use: (found: Verified, call: SessionCall) => Promise<T>,
+  ): Promise<T>;
+  private async ask<T>(
     { remote, record, token, profile }: Checked,
     bound: () => Promise<boolean>,
-  ): Promise<Omit<Probe, "at" | "reachable">> {
+    use?: (found: Verified, call: SessionCall) => Promise<T>,
+  ): Promise<Omit<Probe, "at" | "reachable"> | T> {
     const id = remote.id;
     const superseded = () =>
       new Refused(
@@ -501,14 +687,33 @@ export class LinkedDaemons {
             `The coordinator credential for ${id} is not exactly the coordinator preset there now: ${problem}. Nothing more was asked.`,
           );
         const version = discovery.data.orreryVersion;
+        const tools = linkedDaemonTools(hello.data, discovery.data);
+        if (use) {
+          // A routed call's own calls, on this verified connection: the binding is asked again before
+          // each one, and `onSend` is told just before a call is on the wire.
+          const sessionCall: SessionCall = async (method, params, onSend) => {
+            if (!(await bound())) throw superseded();
+            onSend();
+            return send(method, params);
+          };
+          try {
+            return await use(
+              { discovery: discovery.data, methods: [...(hello.data.methods ?? [])], tools },
+              sessionCall,
+            );
+          } catch (error) {
+            throw error instanceof Refused ? error : new InSession(error);
+          }
+        }
         return {
           target: discovery.data.target,
           protocol: { major: hello.data.protocol.major, minor: hello.data.protocol.minor },
           ...(LINKED_DAEMON_VERSION.test(version) ? { orreryVersion: version } : {}),
-          tools: linkedDaemonTools(hello.data, discovery.data),
+          tools,
         };
       });
     } catch (error) {
+      if (error instanceof InSession) throw error.inner;
       if (error instanceof Refused) throw error;
       if (error instanceof RemoteFault)
         throw error.code.startsWith("AUTH_")

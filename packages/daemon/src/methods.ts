@@ -1272,7 +1272,9 @@ export function methodsFor(ctx: MethodContext): MethodTable {
       };
     table[REMOTES_ENROLL_METHOD] = {
       params: RemotesEnrollParamsSchema,
-      handle: (p: z.infer<typeof RemotesEnrollParamsSchema>) => remotes.enroll(p),
+      // The caller, as the guard authenticated it: a coordinator link's owner (#1899).
+      handle: (p: z.infer<typeof RemotesEnrollParamsSchema>, call) =>
+        remotes.enroll(p, call.mutationActor?.principalId),
     };
   }
   if (ctx.memory) {

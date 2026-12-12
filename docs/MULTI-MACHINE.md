@@ -192,6 +192,23 @@ to replace it) and the read tools it offers. A linked daemon that is not enrolle
 workspace changed, or whose credential is missing or expired is refused before any credential is
 sent. Settings > Remote daemons can enroll it for the coordinator too.
 
+The coordinator's tools then take `daemon: "build-box"` (#1899); `here`, the default, is this
+daemon, and `list_runs` and `list_approvals` also take `daemon: "all"`, which answers one group per
+daemon. The first call a thread makes on a linked daemon is a card: approving it lets that thread use
+the daemon, at the store (workspace and instance) its discovery named. Every call after that opens
+its own pinned connection, checks the link, route, enrollment, credential and workspace again
+before it sends anything, and is refused if the daemon now serves another store. A linked daemon
+that cannot be reached shows when it was last heard and no rows, never an empty list. While the
+coordinator credential is read-only, nothing that changes a linked daemon is proposed; answering
+inputs and workflow drafts stay on the daemon that owns them.
+
+A link belongs to the person who enrolled it. The enrollment record names them (`enrolledBy`: the
+principal the Settings call authenticated as, or `local-owner` for `orrery remote enroll
+--coordinator`), and only that person's coordinator threads may use the link: anyone else's thread
+gets no read, no fan-out group, no first-use card and no approval through it, and nothing is sent.
+A link enrolled before this was recorded names nobody and is refused for everyone until it is
+enrolled again; enrolling it as another person issues a new credential rather than reusing the last.
+
 What to expect:
 
 - **Capacity.** The parent never holds more delegated sessions open to a worker than the
