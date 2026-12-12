@@ -739,6 +739,34 @@ describe("the gateway's routed changes (#1899)", () => {
     expect(gateway.mayDecide(OWNER, "list_runs", { daemon: "box" })).toBe(false);
   });
 
+  it("in a turn a watch started (#1895), reads only an approved daemon and proposes nothing there", async () => {
+    // No first-use card, and no connection opened to name the store.
+    const unapproved = stand({});
+    const firstUse = await unapproved.gateway.call(
+      OWNER,
+      "list_runs",
+      { daemon: "box" },
+      { threadId: "thr_1", owner: "laptop", draftGrant: () => undefined, watchTurn: true },
+    );
+    expect(firstUse).toMatchObject({ outcome: "denied", code: "WATCH_TURN" });
+    expect(unapproved.sessions).toEqual([]);
+    // No routed change, even on an approved daemon, and nothing sent.
+    const approved = stand({ call: async (method) => (method === "operator.page" ? page(THERE) : undefined) });
+    const change = await approved.gateway.call(OWNER, "cancel_run", ARGS, { ...scope(), watchTurn: true });
+    expect(change).toMatchObject({ outcome: "denied", code: "WATCH_TURN" });
+    expect(approved.sessions).toEqual([]);
+    // Another person's link is still refused for what it is, before anything else.
+    const other = stand({ enrolledBy: "someone-else" });
+    expect(
+      await other.gateway.call(OWNER, "list_runs", { daemon: "box" }, { ...scope(), watchTurn: true }),
+    ).toMatchObject({ outcome: "denied", code: "LINK_NOT_OWNED" });
+    expect(other.sessions).toEqual([]);
+    // A read of a daemon the thread approved is made, labelled, as in a person's turn.
+    const read = await approved.gateway.call(OWNER, "list_runs", { daemon: "box" }, { ...scope(), watchTurn: true });
+    expect(read).toMatchObject({ outcome: "ok", result: { daemon: "box" } });
+    expect(approved.calls.map((c) => c.method)).toEqual(["operator.page"]);
+  });
+
   it("makes an approved change there once, with the approved target, on a fresh connection", async () => {
     const { gateway, calls } = stand({});
     const answer = await gateway.execute(OWNER, "cancel_run", STORED, VIA, () => true);

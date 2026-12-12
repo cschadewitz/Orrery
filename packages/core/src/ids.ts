@@ -56,6 +56,8 @@ export type IdPrefix =
   | "call" // Coordinator tool call
   | "act" // Coordinator action
   | "mnd" // Coordinator mandate
+  | "wch" // Coordinator watch
+  | "fire" // Coordinator watch fire
   | "psc" // Peer collaboration scope (ADR 0013)
   | "ppt" // Peer participant
   | "msg" // Peer message
