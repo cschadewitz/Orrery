@@ -6,8 +6,9 @@ see what the daemon is doing: runs and their steps, what is waiting on a person,
 sessions, and the host's load. One daemon can also be made the hub, which reads other daemons
 (its members) and shows how each of them stands.
 
-It is never on the public internet, it always needs a sign-in with an Orrery credential, and it
-changes nothing. The design is in [ADR 0015](adr/0015-daemon-dashboard.md); the security rules,
+The listeners it supports do not expose it to the public internet by themselves (do not put a
+public forward or tunnel in front of one: see [On your local network](#on-your-local-network)),
+it always needs a sign-in with an Orrery credential, and it changes nothing. The design is in [ADR 0015](adr/0015-daemon-dashboard.md); the security rules,
 which this guide does not repeat, are in
 [daemon security](daemon-security.md#dashboard-incubating).
 
@@ -128,8 +129,9 @@ What happens when you sign in:
   when the daemon restarts (sessions are held in memory only). A daemon holds at most 32.
 - Every request reads the credential again, so `orrery auth revoke <credential id>` ends every
   session made from it on the next request.
-- The cookie works only on the listener it was made on and only under `/dashboard/`. `/rpc` and
-  `/socket` never read it.
+- The cookie is set with `Path=/` (a `__Host-` cookie must be), so the browser sends it with
+  every request to that host and port. The daemon accepts it only on the listener it was made
+  on and only under `/dashboard/`; `/rpc` and `/socket` never read it.
 - Five failed sign-ins in a minute from one address, or 30 in all, and the daemon answers "Too
   many attempts" for a while.
 
@@ -212,7 +214,10 @@ The address is one this machine holds on its local network interface; the port i
 
 - **Dashboard routes only.** The listener serves the page, sign-in and sign-out, the event
   stream and the dashboard's reads, and 404 for everything else, including `/rpc` and
-  `/socket`. It never accepts a bearer credential.
+  `/socket`. No request there is authenticated by an `Authorization: Bearer` header. The one
+  place a credential is accepted is the one-time exchange at sign-in, where the page sends it in
+  the JSON body of `POST /dashboard/api/session` and gets a cookie back; every later call uses
+  the cookie.
 - **One private address.** The address must be in `10.0.0.0/8`, `172.16.0.0/12`,
   `192.168.0.0/16`, `169.254.0.0/16`, `fc00::/7` or `fe80::/10`, held by an interface of this
   machine. A link-local IPv6 address needs its zone: `--dashboard-lan '[fe80::1%en0]:6723'`. The
@@ -222,7 +227,8 @@ The address is one this machine holds on its local network interface; the port i
   `--dashboard-allow <cidr>` (repeatable) adds more ranges; each must lie wholly inside one of
   the private ranges above and share no address with a tailnet range. Anything else gets 403.
   Requests that carry a relay header (`X-Forwarded-*`, `Forwarded`, `Via`, `Tailscale-*` and
-  similar) are refused too, so a proxy or port-forward in front fails closed.
+  similar) are refused too, so an HTTP proxy that adds them fails closed. A plain TCP forward
+  adds none and is not detected (see below).
 - **Names.** Browsers may use the bound address, or a name you add with `--dashboard-name
   <name>` (repeatable, such as `orrery.lan`). Any other `Host` is refused. Orrery does not
   publish the name; that is your DNS or hosts file.
@@ -316,7 +322,7 @@ member's state:
 | `stale` | It stopped answering. Its last answer is kept, marked with when it was last heard. |
 | `never` | Not read yet since the hub started. This is not zero work. |
 | `refused` | Its credential was refused, has expired, or now holds more than reads. |
-| `identity-changed` | The daemon behind the link is not the workspace that was enrolled. Nothing was sent to it. |
+| `identity-changed` | The daemon behind the link is not the workspace that was enrolled. Only the unauthenticated identity proof request reached it; no bearer credential and no authenticated read was sent. |
 | `unsupported` | It serves no dashboard: an earlier release, or its flag is off. |
 | `forbidden` | Your credential's scope on the hub is restricted, so you see no members. |
 
@@ -365,9 +371,11 @@ session can call only these methods, a fixed list in code that no option widens:
 `dashboard.attention`, `dashboard.agents` and `dashboard.fleet`. Every other method is refused,
 whatever the credential holds.
 
-**Never reachable from the public internet.** No dashboard listener starts on an unspecified or
-public address, Funnel requests are refused on every dashboard route, and every route but the
-page's own static files and sign-in needs a signed-in session.
+**No public listener of its own.** No dashboard listener starts on an unspecified or public
+address, Funnel requests are refused on every dashboard route, and every route but the page's
+own static files and sign-in needs a signed-in session. Orrery cannot see a forward or tunnel
+you set up separately (see [On your local network](#on-your-local-network)), so do not put a
+public one in front of it.
 
 The daemon methods behind all this (`hello.methods` lists them on a daemon with the flag on and
 token authentication): `dashboard.session`, `dashboard.overview`, `dashboard.runs`,
