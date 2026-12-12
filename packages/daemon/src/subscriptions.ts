@@ -36,6 +36,7 @@ import {
   COORDINATOR_CHANGED,
   COORDINATOR_UPDATE,
   UI_CHANGED,
+  TRIGGERS_CHANGED,
   type AgentView,
   type ConfigDocument,
   type DaemonNotification,
@@ -45,6 +46,7 @@ import {
 import type { CoordinatorChangeSource } from "./coordinator-model.js";
 import { notificationsFor, planChangeKindsFor, wants } from "./notifications.js";
 import { liveInputInvalidated, type LiveInputChangeSource } from "./live-input-notifications.js";
+import type { TriggerChangeSource } from "./triggers-model.js";
 
 /** At most one `agent.update` notification per step per this many milliseconds. */
 export const AGENT_BATCH_MS = 100;
@@ -173,6 +175,8 @@ export interface SubscriptionOptions {
    * views (`UiViewService.changesFor`).
    */
   ui?: UiChangeSource | undefined;
+  /** Feedback trigger changes (#1852), when this daemon reads trigger stores (flag on). Store-wide only. */
+  triggers?: TriggerChangeSource | undefined;
   /** Owner-local expiry, scoped and authorized like other run notifications. */
   liveInputs?: LiveInputChangeSource | undefined;
   /** Overridable so a test can hold the batch window open or close it by hand. */
@@ -207,6 +211,7 @@ export class Subscription {
   private detachMemory: (() => void) | undefined;
   private detachCoordinator: (() => void) | undefined;
   private detachUi: (() => void) | undefined;
+  private detachTriggers: (() => void) | undefined;
   private detachLiveInputs: (() => void) | undefined;
   /** Events that arrived while the replay was still reading the log. */
   private buffered: OrreryEvent[] | undefined;
@@ -339,6 +344,13 @@ export class Subscription {
         });
       });
 
+    // Triggers are not a run's either (#1852). Ids only; `triggers.get` is the answer.
+    if (runId === undefined && this.opts.triggers)
+      this.detachTriggers = this.opts.triggers.onChange((change) => {
+        if (this.stopped) return;
+        this.emit({ method: TRIGGERS_CHANGED, params: { subscriptionId: this.id, ...change } });
+      });
+
     let replayed = 0;
     let through = -1;
     if (runId !== undefined && since !== undefined) {
@@ -377,6 +389,8 @@ export class Subscription {
     this.detachCoordinator = undefined;
     this.detachUi?.();
     this.detachUi = undefined;
+    this.detachTriggers?.();
+    this.detachTriggers = undefined;
     this.detachLiveInputs?.();
     this.detachLiveInputs = undefined;
   }

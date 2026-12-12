@@ -134,6 +134,8 @@ export type DelegationRefusalReason =
   | "workflow"
   | "git-ref"
   | "scope-changed"
+  /** A linked daemon could not prove which workspace it serves, so the credential was not sent (#2011). */
+  | "workspace-unconfirmed"
   | "enrollment-in-progress";
 
 export function delegationRefusal(

@@ -106,14 +106,14 @@ export const accessLost = (error: ProtocolError): boolean =>
   (AUTH_ERROR_CODES as readonly string[]).includes(error.code) || error.code === "PROTOCOL_METHOD";
 
 /** One daemon, one grant, one subscription: what a read or a pushed frame belongs to. */
-const scopeOf = (epoch: number, authority: number | undefined, generation: number): string =>
+export const scopeOf = (epoch: number, authority: number | undefined, generation: number): string =>
   `${epoch}#${authority ?? "refused"}#${generation}`;
 
 /**
  * The scope the bridge is on right now, read synchronously: React's copy follows a render behind,
  * and a frame or an answer that lands in between must be judged against where the connection is.
  */
-function liveScope(): string {
+export function liveScope(): string {
   const snapshot = window.orrery.connection.read();
   return scopeOf(window.orrery.daemonConnection?.read().epoch ?? 0, snapshot.authority, snapshot.generation ?? 0);
 }
@@ -122,15 +122,20 @@ function liveScope(): string {
 const still = (current: { readonly current: string | undefined }, at: string): boolean =>
   current.current === at && liveScope() === at;
 
-/** The focused daemon's epoch and the facts that name its machine. */
-function useTarget(): { epoch: number; host: HostFacts } {
+/** The focused daemon's epoch, its verified identity when known, and the facts that name its machine. */
+export function useTarget(): {
+  epoch: number;
+  identity: { workspaceId: string; instanceId: string } | undefined;
+  host: HostFacts;
+} {
   const bridge = window.orrery.daemonConnection;
-  const read = useCallback((): { epoch: number; host: HostFacts } => {
+  const read = useCallback(() => {
     const target = bridge?.read();
     const focused = bridge?.fleet?.read().machines.find((machine) => machine.focused);
     const machines = bridge?.fleet?.read().machines.length ?? 0;
     return {
       epoch: target?.epoch ?? 0,
+      identity: target?.identity,
       host: {
         ...(focused && machines > 1 ? { fleetName: focused.name } : {}),
         ...(target?.profile ? { profileName: target.profile.name } : {}),

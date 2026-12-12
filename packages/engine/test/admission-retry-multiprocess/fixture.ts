@@ -24,6 +24,7 @@ export type Boundary =
   | "bound"
   | "material"
   | "request-document"
+  | "reserved"
   | "inputs"
   | "created"
   | "policy"
@@ -105,6 +106,7 @@ edges: [{ from: s, to: e }]
   stores.execution.putGeneration = async (id, value) => {
     await putGeneration(id, value);
     if (id.startsWith("direct-material-")) await boundary("material");
+    if (id.startsWith("admission-execution-intent:")) await boundary("reserved");
     if (id.startsWith("admission-execution-policy:")) await boundary("policy");
   };
   const putRequest = stores.requests.put.bind(stores.requests);

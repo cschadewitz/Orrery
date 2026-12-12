@@ -19,12 +19,17 @@
  * methods are not in the table at all and answer as unknown methods do.
  */
 import {
+  COORDINATOR_REQUEST_MANDATE_TOOL,
+  coordinatorDeadlinePassed,
+  coordinatorInstant,
   newId,
   OrreryError,
   reduceCoordinatorThread,
   systemClock,
   type Clock,
+  type CoordinatorAction,
   type CoordinatorEvent,
+  type CoordinatorMandate,
   type CoordinatorThread,
   type CoordinatorThreadState,
   type MutationActor,
@@ -45,6 +50,18 @@ import {
   type CoordinatorThreadsListParams,
   type CoordinatorThreadsListResult,
   type CoordinatorActionView,
+  type CoordinatorActionDetailView,
+  type CoordinatorActionsDecideParams,
+  type CoordinatorActionsDecideResult,
+  type CoordinatorActionsListParams,
+  type CoordinatorActionsListResult,
+  type CoordinatorMandateDetailView,
+  type CoordinatorMandateState,
+  type CoordinatorMandateView,
+  type CoordinatorMandatesListParams,
+  type CoordinatorMandatesListResult,
+  type CoordinatorMandatesRevokeParams,
+  type CoordinatorMandatesRevokeResult,
   type CoordinatorMessageView,
   type CoordinatorToolCallView,
   type CoordinatorTurnView,
@@ -82,6 +99,26 @@ export interface CoordinatorModel {
   stop(actor: MutationActor | undefined): Promise<CoordinatorStopResult>;
   toolsList(params: CoordinatorToolsListParams, actor: MutationActor | undefined): Promise<CoordinatorToolsListResult>;
   toolsCall(params: CoordinatorToolsCallParams, actor: MutationActor | undefined): Promise<CoordinatorToolsCallResult>;
+  /** The caller's actions, with their exact arguments (#1885). */
+  actionsList(
+    params: CoordinatorActionsListParams,
+    actor: MutationActor | undefined,
+  ): Promise<CoordinatorActionsListResult>;
+  /** Approve or deny one of the caller's proposed actions; an approval's call is made as the caller (#1885). */
+  actionsDecide(
+    params: CoordinatorActionsDecideParams,
+    actor: MutationActor | undefined,
+  ): Promise<CoordinatorActionsDecideResult>;
+  /** The caller's mandates, every state or the ones asked for (#1894, 2.88). */
+  mandatesList(
+    params: CoordinatorMandatesListParams,
+    actor: MutationActor | undefined,
+  ): Promise<CoordinatorMandatesListResult>;
+  /** End one of the caller's mandates; it covers nothing from the next call on (#1894, 2.88). */
+  mandatesRevoke(
+    params: CoordinatorMandatesRevokeParams,
+    actor: MutationActor | undefined,
+  ): Promise<CoordinatorMandatesRevokeResult>;
   /**
    * The change seam for one subscriber: only changes to threads `viewer` (read as each change
    * lands) owns. Another principal's thread is not heard of at all, not even that it moved.
@@ -181,7 +218,46 @@ function decodeListCursor(cursor: string): ListPosition {
   return { at, id: cursor.slice(split + 1) };
 }
 
-function summary(thread: CoordinatorThread, nextSeq: number): CoordinatorThreadSummaryView {
+/**
+ * Where `mandate` stands at `now`: ended by its record or the thread's close, or past its expiry, or
+ * used up, else active. An expired or used-up mandate is shown so whether or not that was recorded.
+ */
+export function mandateState(mandate: CoordinatorMandate, now: string): CoordinatorMandateState {
+  if (mandate.status === "ended") return mandate.endReason ?? "revoked";
+  if (coordinatorDeadlinePassed(mandate.expiresAt, now)) return "expired";
+  if (mandate.actions.length >= mandate.maxActions) return "exhausted";
+  return "active";
+}
+
+/** A mandate as its owner reads it. The credential it was granted with stays in the journal. */
+export function mandateView(mandate: CoordinatorMandate, now: string): CoordinatorMandateView {
+  const state = mandateState(mandate, now);
+  return {
+    id: mandate.id,
+    actionId: mandate.actionId,
+    approver: mandate.approver,
+    summary: mandate.summary,
+    scope: {
+      tools: [...mandate.scope.tools],
+      workflows: [...mandate.scope.workflows],
+      runs: [...mandate.scope.runs],
+    },
+    startedRuns: [...mandate.startedRuns],
+    maxActions: mandate.maxActions,
+    used: mandate.actions.length,
+    remaining: state === "active" ? Math.max(0, mandate.maxActions - mandate.actions.length) : 0,
+    grantedAt: mandate.grantedAt,
+    expiresAt: mandate.expiresAt,
+    state,
+    ...(mandate.endedAt !== undefined ? { endedAt: mandate.endedAt } : {}),
+    actions: [...mandate.actions],
+  };
+}
+
+function summary(thread: CoordinatorThread, nextSeq: number, now: string): CoordinatorThreadSummaryView {
+  const active = Object.values(thread.mandates ?? {})
+    .map((m) => mandateView(m, now))
+    .filter((m) => m.state === "active");
   return {
     id: thread.id,
     owner: thread.owner,
@@ -194,6 +270,7 @@ function summary(thread: CoordinatorThread, nextSeq: number): CoordinatorThreadS
     messageCount: thread.messages.length,
     ...(thread.runningTurn !== undefined ? { runningTurn: thread.runningTurn } : {}),
     pendingActions: Object.values(thread.actions).filter((a) => a.status === "proposed").length,
+    ...(active.length ? { mandates: active } : {}),
     lastSeq: Math.max(0, nextSeq - 1),
   };
 }
@@ -256,6 +333,7 @@ function itemsOf(events: readonly CoordinatorEvent[], thread: CoordinatorThread)
         break;
       case "action.proposed":
       case "action.decided":
+      case "action.started":
       case "action.executed":
         changed.actions.set(event.payload.actionId, event.seq);
         break;
@@ -293,11 +371,12 @@ function itemsOf(events: readonly CoordinatorEvent[], thread: CoordinatorThread)
         },
       };
     }),
-    ...Object.values(thread.actions).map((a): Item => ({
+    // An action's arguments are read through `coordinator.actions.list`, not in every thread page.
+    ...Object.values(thread.actions).map(({ args: _args, ...a }): Item => ({
       kind: "actions",
       seq: at("actions", a.id),
       id: a.id,
-      view: { ...a, changedSeq: at("actions", a.id) },
+      view: { ...a, ...actionKind(a), changedSeq: at("actions", a.id) },
     })),
   ];
   return items.sort(
@@ -316,10 +395,11 @@ function page(
   nextSeq: number,
   cursor: Cursor,
   limit: number,
+  now: string,
 ): { thread: CoordinatorThreadView; nextCursor: string; complete: boolean } {
   const pending = itemsOf(events, thread).filter((item) => afterCursor(item, cursor));
   const view: CoordinatorThreadView = {
-    ...summary(thread, nextSeq),
+    ...summary(thread, nextSeq, now),
     messages: [],
     turns: [],
     toolCalls: [],
@@ -347,6 +427,157 @@ function page(
 }
 
 /** The coordinator over its journal, with no agent: see the file comment. */
+/** An action as the person deciding it reads it: the view, its thread, and its exact arguments. */
+export function actionDetailView(
+  threadId: string,
+  action: CoordinatorAction,
+  changedSeq: number,
+): CoordinatorActionDetailView {
+  const { args, ...rest } = action;
+  return {
+    ...rest,
+    ...actionKind(action),
+    changedSeq,
+    threadId,
+    ...(args !== undefined ? { args: structuredClone({ ...args }) } : {}),
+  };
+}
+
+/** A mandate request's card is a mandate card (#1894). */
+function actionKind(action: Pick<CoordinatorAction, "tool">): { kind?: "mandate" } {
+  return action.tool === COORDINATOR_REQUEST_MANDATE_TOOL ? { kind: "mandate" } : {};
+}
+
+/**
+ * `coordinator.mandates.list` over `journal`: the caller's mandates (one thread's, or every thread
+ * the caller owns), most recently granted first. Another principal's thread is not found.
+ */
+export async function listCoordinatorMandates(
+  journal: CoordinatorJournal,
+  who: MutationActor,
+  params: CoordinatorMandatesListParams,
+  asOf: string,
+): Promise<CoordinatorMandatesListResult> {
+  const ids = params.threadId !== undefined ? [params.threadId] : await journal.list();
+  const found: CoordinatorMandateDetailView[] = [];
+  for (const id of ids) {
+    let thread: CoordinatorThread | undefined;
+    try {
+      thread = (await journal.state(id)).thread;
+    } catch (error) {
+      if (!(error instanceof OrreryError) || error.code !== "COORDINATOR_INVALID") throw error;
+      if (params.threadId !== undefined) throw notFound(id);
+      continue;
+    }
+    if (!thread || thread.id !== id || thread.owner !== who.principalId) {
+      if (params.threadId !== undefined) throw notFound(id);
+      continue;
+    }
+    for (const mandate of Object.values(thread.mandates ?? {})) {
+      const view = mandateView(mandate, asOf);
+      if (!params.state || params.state.includes(view.state)) found.push({ ...view, threadId: id });
+    }
+  }
+  found.sort(
+    (a, b) =>
+      coordinatorInstant(b.grantedAt) - coordinatorInstant(a.grantedAt) || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0),
+  );
+  return { mandates: found.slice(0, params.limit), total: found.length, asOf };
+}
+
+/**
+ * Revoke `mandateId` in the caller's thread: a durable `mandate.ended` (`revoked`) by the owner when
+ * it is still active, else the mandate as it is. Whoever calls this holds the thread's action lock
+ * where there is one, so a revocation lands between calls, never inside one.
+ */
+export async function revokeCoordinatorMandate(
+  journal: CoordinatorJournal,
+  who: MutationActor,
+  params: CoordinatorMandatesRevokeParams,
+  now: () => string,
+  announce: (event: CoordinatorEvent) => void,
+): Promise<CoordinatorMandatesRevokeResult> {
+  const read = async () => {
+    let thread: CoordinatorThread | undefined;
+    try {
+      thread = (await journal.state(params.threadId)).thread;
+    } catch (error) {
+      if (error instanceof OrreryError && error.code === "COORDINATOR_INVALID") throw notFound(params.threadId);
+      throw error;
+    }
+    if (!thread || thread.id !== params.threadId || thread.owner !== who.principalId) throw notFound(params.threadId);
+    const mandate = thread.mandates?.[params.mandateId];
+    if (!mandate)
+      throw new OrreryError("COORDINATOR_INVALID", `no mandate ${params.mandateId} in this thread`, {
+        threadId: params.threadId,
+        mandateId: params.mandateId,
+        reason: COORDINATOR_THREAD_NOT_FOUND,
+      });
+    return mandate;
+  };
+  const mandate = await read();
+  let revoked = false;
+  // An expired or used-up mandate is ended too: nothing it could cover is left either way, and the
+  // owner's record says they ended it.
+  if (mandate.status === "active") {
+    const written = await journal.appendDurable(params.threadId, {
+      type: "mandate.ended",
+      origin: { kind: "person", principal: who.principalId },
+      payload: { mandateId: mandate.id, reason: "revoked" },
+    });
+    revoked = written.fresh;
+    if (written.fresh) announce(written.event);
+  }
+  const asOf = now();
+  return { mandate: { ...mandateView(await read(), asOf), threadId: params.threadId }, revoked, asOf };
+}
+
+/** The `seq` of the last event that changed each action of `thread`. */
+export function actionChangedSeqs(events: readonly CoordinatorEvent[], thread: CoordinatorThread): Map<string, number> {
+  const out = new Map<string, number>();
+  for (const item of itemsOf(events, thread)) if (item.kind === "actions") out.set(item.id, item.seq);
+  return out;
+}
+
+/**
+ * `coordinator.actions.list` over `journal`: the caller's actions (one thread's, or every thread the
+ * caller owns), most recently proposed first. Another principal's thread is not found, as for a read.
+ */
+export async function listCoordinatorActions(
+  journal: CoordinatorJournal,
+  who: MutationActor,
+  params: CoordinatorActionsListParams,
+  asOf: string,
+): Promise<CoordinatorActionsListResult> {
+  const ids = params.threadId !== undefined ? [params.threadId] : await journal.list();
+  const found: CoordinatorActionDetailView[] = [];
+  for (const id of ids) {
+    let events: CoordinatorEvent[];
+    let thread: CoordinatorThread | undefined;
+    try {
+      events = await journal.read(id);
+      thread = reduceCoordinatorThread(events).thread;
+    } catch (error) {
+      if (!(error instanceof OrreryError) || error.code !== "COORDINATOR_INVALID") throw error;
+      if (params.threadId !== undefined) throw notFound(id);
+      continue;
+    }
+    if (!thread || thread.id !== id || thread.owner !== who.principalId) {
+      if (params.threadId !== undefined) throw notFound(id);
+      continue;
+    }
+    const seqs = actionChangedSeqs(events, thread);
+    for (const action of Object.values(thread.actions))
+      if (!params.status || params.status.includes(action.status))
+        found.push(actionDetailView(id, action, seqs.get(action.id) ?? 0));
+  }
+  found.sort(
+    (a, b) =>
+      coordinatorInstant(b.proposedAt) - coordinatorInstant(a.proposedAt) || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0),
+  );
+  return { actions: found.slice(0, params.limit), total: found.length, asOf };
+}
+
 export function stubCoordinatorModel(options: StubCoordinatorOptions): CoordinatorModel {
   const { journal } = options;
   const clock = options.clock ?? systemClock;
@@ -377,7 +608,8 @@ export function stubCoordinatorModel(options: StubCoordinatorOptions): Coordinat
     limit = COORDINATOR_THREAD_PAGE_DEFAULT,
   ): Promise<CoordinatorThreadResult> => {
     const { state, thread, events } = await owned(threadId, actor);
-    return { ...page(events, thread, state.nextSeq, cursor, limit), asOf: now() };
+    const asOf = now();
+    return { ...page(events, thread, state.nextSeq, cursor, limit, asOf), asOf };
   };
 
   /**
@@ -418,7 +650,7 @@ export function stubCoordinatorModel(options: StubCoordinatorOptions): Coordinat
         const thread = state.thread;
         if (!thread || thread.owner !== who.principalId) continue;
         if (params.status && thread.status !== params.status) continue;
-        mine.push(summary(thread, state.nextSeq));
+        mine.push(summary(thread, state.nextSeq, now()));
       }
       const placed = mine.map((view) => ({ view, pos: listPosition(view) })).sort((a, b) => newestFirst(a.pos, b.pos));
       const limit = Math.min(params.limit, COORDINATOR_THREADS_LIST_MAX);
@@ -535,6 +767,26 @@ export function stubCoordinatorModel(options: StubCoordinatorOptions): Coordinat
           reason: "turn-not-running",
         });
       throw new OrreryError("NOT_SUPPORTED", "this daemon's coordinator offers no tools yet");
+    },
+    async actionsList(params, actor) {
+      return listCoordinatorActions(journal, required(actor), params, now());
+    },
+    async mandatesList(params, actor) {
+      return listCoordinatorMandates(journal, required(actor), params, now());
+    },
+    async mandatesRevoke(params, actor) {
+      const who = required(actor);
+      return revokeCoordinatorMandate(journal, who, params, now, (event) =>
+        announce(who.principalId, params.threadId, event, "open"),
+      );
+    },
+    async actionsDecide(params, actor) {
+      await owned(params.threadId, required(actor));
+      // No gateway behind the stub: nothing could make the call, so nothing is decided.
+      throw new OrreryError("NOT_SUPPORTED", "this daemon's coordinator makes no calls", {
+        threadId: params.threadId,
+        reason: "not-executable",
+      });
     },
     changesFor: (viewer) => hub.source(viewer),
   };
