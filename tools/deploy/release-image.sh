@@ -43,6 +43,9 @@
 set -euo pipefail
 fail() { echo "::error::$*" >&2; exit 1; }
 note() { echo "$*" | tee -a "${GITHUB_STEP_SUMMARY:-/dev/null}" >&2; }
+# A release body read from stdin as a PATCH payload. Never `jq --arg`: a final's notes run to
+# ~90,000 characters, past Windows' 32,767-character command line ("Argument list too long").
+body_json() { jq -Rs '{body: .}'; }
 # The image starts with the 0.10 line, the first whose releases carry the linux-arm64 bundle
 # (#1858) and docker/server (#1859). Earlier releases are never built, reconciled or gated.
 IMAGE_FROM=0.10.0
@@ -244,7 +247,7 @@ case "${1:-}" in
         ;;
       bad) fail "release $id has more than one or a malformed server image record; nothing written" ;;
     esac
-    jq -n --arg body "$body"$'\n\n'"$marker" '{body: $body}' | gh api -X PATCH "repos/$REPO/releases/$id" --input - >/dev/null
+    printf '%s\n\n%s' "$body" "$marker" | body_json | gh api -X PATCH "repos/$REPO/releases/$id" --input - >/dev/null
     body=$(release "$id" "$sha" "$version" | jq -r '.body // ""')
     [[ "$(image_state "$body")" == one && "$(image_record "$body")" == "$run $index" ]] ||
       fail "release $id does not read back with the server image record"
