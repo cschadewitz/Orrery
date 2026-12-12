@@ -31,6 +31,7 @@ import {
   featureEnabled,
   hookEvents,
   hookFailureDecision,
+  hookHandlerKind,
   hookTimeoutSeconds,
   HookRanPayloadSchema,
   OrreryError,
@@ -75,6 +76,7 @@ import {
   type HookHttpSettings,
   type HookTrustReader,
 } from "./http.js";
+import { askHookTool, type HookMcpSettings, type HookOrrerySettings } from "./tools.js";
 import { hookLaunch } from "./launch.js";
 import { hookMatches } from "./match.js";
 
@@ -112,6 +114,10 @@ export interface HookToolGateOptions {
   readonly allowedUrls?: readonly string[] | undefined;
   /** How `http` hooks are posted (#1942): the runner and trust anchors. */
   readonly http?: HookHttpSettings | undefined;
+  /** How `mcp` hooks are called (#1943). Without it they fail, which this gate counts as `deny`. */
+  readonly mcp?: HookMcpSettings | undefined;
+  /** How `orrery` hooks are called (#1943). Without it they fail likewise. */
+  readonly orrery?: HookOrrerySettings | undefined;
   readonly clock?: Clock | undefined;
   readonly rules?: HookPathRules | undefined;
   readonly realPathOf?: RealPathOf | undefined;
@@ -304,6 +310,24 @@ export class HookToolGate implements ToolHooks {
       return { decision: failure, failed: true };
     };
     if (hook.definition.http) return this.runHttp(hook, event, context, deliveryId, signal, failed);
+    if (hook.definition.mcp || hook.definition.orrery) {
+      // A tool hook's answer is never a decision: a call that succeeded is no objection (#1943).
+      const answered = await askHookTool(hook, event, {
+        trust: this.options.trust,
+        variables: this.options.variables,
+        daemon: this.options.daemon,
+        workspaceRoot: this.options.workspaceRoot,
+        run: context,
+        mcp: this.options.mcp,
+        orrery: this.options.orrery,
+        deliveryId,
+        seconds: hook.definition.timeout ?? hookTimeoutSeconds(name).default,
+        signal,
+      });
+      if (!answered.ok) return failed(answered.reason);
+      await this.record(hook, name, context, { deliveryId, outcome: "ok", decision: "continue", attempts: 1 });
+      return { decision: "continue", failed: false };
+    }
     const command = hook.definition.command;
     if (!command) return failed("handler-unavailable");
     const launch = await hookLaunch(hook, {
@@ -462,7 +486,7 @@ export class HookToolGate implements ToolHooks {
       deliveryId:
         fields.deliveryId ?? hookDeliveryId(hook.ref, { source: "run", key: `gate:${randomUUID()}`, seq: 0, index: 0 }),
       ...(context.step ? { stepRunId: context.step.id } : {}),
-      handler: hook.definition.command ? "command" : "http",
+      handler: hookHandlerKind(hook.definition),
       ...fields,
     });
     await this.options.ran(context.run.id, payload);

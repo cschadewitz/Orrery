@@ -13,6 +13,9 @@
  * when the bytes it reads differ. Saving or applying a configuration never trusts anything: a
  * hook it adds or changes stays pending, an attention item, until that act. Nothing is trusted
  * because of where it was found or who saved it.
+ *
+ * An `mcp` hook (#1943) is trusted only by a principal granted its catalog server
+ * (`capabilities.use` and a grant naming it), since its calls are made as that principal.
  */
 import {
   featureEnabled,
@@ -28,7 +31,7 @@ import {
 import type { HookTrustRecord, HookTrustReview, HookTrustStore } from "@orrery/store";
 import { actorOf, type AuditRecord, type AuditSink } from "./auth/audit.js";
 import { authForbidden } from "./auth/errors.js";
-import { holds, type Principal } from "./auth/principal.js";
+import { holds, hookServerNamed, type Principal } from "./auth/principal.js";
 
 export interface HookTrustActs {
   readonly store: HookTrustStore;
@@ -88,6 +91,21 @@ export async function trustHookAs(
 ): Promise<HookTrustRecord> {
   const ref = request.hook.ref;
   authorize(principal, "hooks.trust", ref, acts);
+  // An mcp hook is called as the principal that trusts it, so that principal must be granted its
+  // server now (#1943); the call asks again, in full, every time.
+  const mcp = request.hook.definition.mcp;
+  if (mcp && !hookServerNamed(principal, mcp.server)) {
+    record(acts, {
+      event: "authz.denied",
+      actor: actorOf(principal),
+      operation: "hooks.trust",
+      target: { ref, mcpServers: mcp.server },
+      outcome: "denied",
+      code: "AUTH_FORBIDDEN",
+      reason: "the principal is not granted the hook's MCP server",
+    });
+    throw authForbidden();
+  }
   try {
     const trust = await acts.store.trust({ ...request, by: principal.id });
     record(acts, {

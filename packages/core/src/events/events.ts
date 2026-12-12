@@ -10,7 +10,7 @@ import { z } from "zod";
 import { AgentOwnMemoryRecordSchema } from "../model/agent-own-memory.js";
 import { HOOK_RAN_HOOKS_PER_GATE, HookRanPayloadSchema, HookStricterEntrySchema } from "./hook-ran.js";
 import { ArtifactSchema } from "../model/artifact.js";
-import { CoordinatorViaSchema } from "../model/coordinator.js";
+import { ActorViaSchema } from "../model/actor-via.js";
 import {
   BranchSkipReasonSchema,
   DryRunSchema,
@@ -59,8 +59,11 @@ const base = <T extends string, P extends z.ZodTypeAny>(type: T, payload: P) =>
 export const MutationActorSchema = z.object({
   principalId: z.string(),
   credentialId: z.string().optional(),
-  /** Set only by the daemon's coordinator execution path (#1885): the thread and action it ran for. */
-  via: CoordinatorViaSchema.optional(),
+  /**
+   * Set only by the daemon itself: its coordinator execution path (#1885: the thread and action it ran
+   * for), or an `orrery` hook's call (#1943: the hook and delivery; `ActorViaSchema`).
+   */
+  via: ActorViaSchema.optional(),
 });
 export type MutationActor = z.infer<typeof MutationActorSchema>;
 

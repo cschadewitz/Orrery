@@ -7,7 +7,8 @@
 import { RunProvenanceSchema } from "./run-provenance.js";
 import { z } from "zod";
 import { ArtifactSchema } from "./artifact.js";
-import { CoordinatorThreadIdSchema, CoordinatorViaSchema } from "./coordinator.js";
+import { CoordinatorThreadIdSchema } from "./coordinator.js";
+import { ActorViaSchema } from "./actor-via.js";
 
 export const RunStatusSchema = z.enum(["created", "running", "waiting", "paused", "completed", "failed", "cancelled"]);
 export type RunStatus = z.infer<typeof RunStatusSchema>;
@@ -495,7 +496,7 @@ export type RunCheckpoint = z.infer<typeof RunCheckpointSchema>;
  * coordinator thread and action when the daemon made the call for an approved coordinator action
  * (#1885); the principal is still the person who approved it.
  */
-export const RunActorSchema = z.object({ principalId: z.string(), via: CoordinatorViaSchema.optional() });
+export const RunActorSchema = z.object({ principalId: z.string(), via: ActorViaSchema.optional() });
 export type RunActor = z.infer<typeof RunActorSchema>;
 
 export const RunSchema = z.object({

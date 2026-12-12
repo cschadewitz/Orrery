@@ -23,6 +23,7 @@ import { HooksConfigSchema } from "./hooks/config.js";
 import { HOOKS_FLAG_OFF_MESSAGE, hooksEnabled } from "./hooks/older-releases.js";
 import { hookSecretIssues } from "./hooks/secret-refs.js";
 import { hookHttpUrlMessage, hookHttpUrlRefusal } from "./hooks/http-url.js";
+import { hookMcpServerIssue } from "./hooks/tool-handlers.js";
 
 /**
  * `experimental:` - the owner's opt-ins to `experimental` feature flags (packages/core/src/features.ts),
@@ -538,6 +539,9 @@ export const OrreryConfigSchema = z
               path: ["hooks", "list", i, "http", "url"],
               message: hookHttpUrlMessage(refusal),
             });
+          // An mcp hook's server comes from the capability catalog (#1943).
+          const missing = hook.mcp ? hookMcpServerIssue(hook.mcp.server, config.capabilities) : undefined;
+          if (missing) ctx.addIssue({ code: "custom", path: ["hooks", "list", i, "mcp", "server"], message: missing });
         });
     }
     const pools = new Set<string>();

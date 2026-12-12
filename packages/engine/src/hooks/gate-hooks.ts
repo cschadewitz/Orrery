@@ -74,6 +74,7 @@ import {
 import type { HookCommandRunner } from "./dispatcher.js";
 import { buildHookEnvelope, type HookEnvelopeContext, type HookEnvelopeDaemon } from "./envelope.js";
 import { askHookHttp, type HookHttpSettings, type HookTrustReader } from "./http.js";
+import { askHookTool, type HookMcpSettings, type HookOrrerySettings } from "./tools.js";
 import { hookLaunch } from "./launch.js";
 import { hookMatches } from "./match.js";
 
@@ -117,6 +118,10 @@ export interface HookGatesOptions {
   readonly runner?: HookCommandRunner | undefined;
   /** How `http` hooks are posted (#1942): the runner and trust anchors. */
   readonly http?: HookHttpSettings | undefined;
+  /** How `mcp` hooks are called (#1943): the grant check and the transport. Without it they fail closed. */
+  readonly mcp?: HookMcpSettings | undefined;
+  /** How `orrery` hooks are called (#1943): the daemon's executor. Without it they fail closed. */
+  readonly orrery?: HookOrrerySettings | undefined;
   readonly rules?: HookPathRules | undefined;
   readonly realPathOf?: RealPathOf | undefined;
   /** Keep hooks' reasons in the verdict (`Gate.retainReason`). Off by default. */
@@ -262,6 +267,23 @@ export class HookGates implements LifecycleGateRunner {
       throw new HookGateHookFailed();
     };
 
+    if (hook.definition.mcp || hook.definition.orrery) {
+      // A tool hook's answer is never a decision: a call that succeeded is no objection (#1943).
+      const answered = await askHookTool(hook, event, {
+        trust: this.options.trust,
+        variables: scope.variables,
+        daemon: this.options.daemon,
+        workspaceRoot: this.options.workspaceRoot,
+        ...(scope.run ? { run: scope.run } : {}),
+        mcp: this.options.mcp,
+        orrery: this.options.orrery,
+        deliveryId: hookGateDeliveryId(),
+        seconds,
+        signal,
+      });
+      if (!answered.ok) return fail(answered.reason);
+      return { decision: answered.answer.decision };
+    }
     if (hook.definition.http) {
       const answered = await askHookHttp(hook, event, {
         trust: this.options.trust,

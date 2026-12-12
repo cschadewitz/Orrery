@@ -61,7 +61,7 @@ export const HookRanPayloadSchema = z.object({
   /** The step the event was about, when it was about one. */
   stepRunId: z.string().optional(),
   /** The hook's handler kind; absent when the hook could no longer be found (removed, no context). */
-  handler: z.enum(["command", "http"]).optional(),
+  handler: z.enum(["command", "http", "mcp", "orrery"]).optional(),
   outcome: z.enum(HOOK_RAN_OUTCOMES),
   /** What the hook's answer counted as, at a gate. Absent for an observe event, which takes only `continue`. */
   decision: z.enum(HOOK_RAN_DECISIONS).optional(),

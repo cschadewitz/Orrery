@@ -9,7 +9,9 @@
  *   write (`hookProgramLocationIssues`);
  * - a workflow's and its nodes' `http` hook URLs against the configuration's
  *   `hooks.http.allowedUrls` (`hookHttpUrlRefusal`, #1942; the daemon's own are checked by
- *   `OrreryConfigSchema`).
+ *   `OrreryConfigSchema`);
+ * - a workflow's and its nodes' `mcp` hook servers against the capability catalog
+ *   (`hookMcpServerIssue`, #1943; the daemon's own are checked by `OrreryConfigSchema`).
  *
  * Paths are written as `hooks.list[2].command.program` for the daemon's hooks and
  * `workflows.<id>.hooks[0]…` or `workflows.<id>.nodes.<node>.hooks[0]…` for a workflow's.
@@ -23,6 +25,7 @@ import { hookPathRules, type HookPathRules, type RealPathOf } from "./real-path.
 import { hookSecretIssues } from "./secret-refs.js";
 import { hookHttpUrlMessage, hookHttpUrlRefusal } from "./http-url.js";
 import { hookCommandVariables } from "./variables.js";
+import { hookMcpServerIssue } from "./tool-handlers.js";
 
 export interface HookLoadInput {
   readonly config: OrreryConfig;
@@ -65,6 +68,11 @@ export async function hookLoadIssues(input: HookLoadInput): Promise<{ path: stri
             path: formatHookIssuePath([...base, i, "http", "url"]),
             message: hookHttpUrlMessage(refusal),
           });
+        // A workflow's mcp hook calls only a catalog server (#1943).
+        const missing = definition.mcp
+          ? hookMcpServerIssue(definition.mcp.server, input.config.capabilities)
+          : undefined;
+        if (missing) issues.push({ path: formatHookIssuePath([...base, i, "mcp", "server"]), message: missing });
       });
   }
   if (!located.some(({ definition }) => definition.command)) return issues;

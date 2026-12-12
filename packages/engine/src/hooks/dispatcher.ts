@@ -56,6 +56,15 @@
  * per unknown outcome; no intent means nothing was sent, and it goes again the same way. A
  * delivery whose outbox cannot be read is left `running` and reported, never re-sent blind.
  *
+ * **`mcp` and `orrery` hooks (#1943)** call a tool (`tools.ts`). An `mcp` delivery goes through its
+ * own effect outbox (`HookMcpEffects`, given as `mcp.effects`) exactly as an `http` one does: the
+ * trusting principal's grant of the server is asked afresh, the intent is made durable, trust and
+ * the grant are re-checked synchronously, and only then is the tool called; recovery reads that
+ * outbox first. An `orrery` delivery has no outbox: its call is made as the trusting principal with
+ * `via: { hook, delivery }`, and after a crash between the call and its record it is made once
+ * more under the same delivery id, like a command hook. Without `mcp` or `orrery` settings, such
+ * hooks are `skipped: handler-unavailable`.
+ *
  * **What is recorded.** Fixed reason codes, attempt numbers, completion, exit code and duration;
  * never an envelope, stdout, stderr, a hook's reason or an error's message, so nothing a run or a
  * hook wrote reaches the journal or the problem reports.
@@ -65,6 +74,7 @@
 import {
   expandHookWord,
   featureEnabled,
+  hookHandlerKind,
   hookTimeoutSeconds,
   OrreryError,
   systemClock,
@@ -73,6 +83,7 @@ import {
   type DeclaredHook,
   type HookCommandVariables,
   type HookEventName,
+  type HookHandlerKind as CoreHookHandlerKind,
   type HookPathRules,
   type HookRefusedRoot,
   type RealPathOf,
@@ -116,6 +127,17 @@ import {
   type HookTrustReader,
 } from "./http.js";
 import { hookLaunch } from "./launch.js";
+import {
+  hookToolInput,
+  hookToolLaunch,
+  hookToolRetryable,
+  runHookMcp,
+  runHookOrrery,
+  type HookMcpEffects,
+  type HookMcpSettings,
+  type HookOrrerySettings,
+  type HookToolResult,
+} from "./tools.js";
 import { hookMatches } from "./match.js";
 
 /** What the daemon knows about one event's hooks. */
@@ -186,6 +208,18 @@ export interface HookDispatcherOptions {
    * Without an outbox no `http` delivery is sent: each is `skipped: handler-unavailable`.
    */
   readonly http?: (HookHttpSettings & { readonly effects: HookHttpEffects }) | undefined;
+  /**
+   * `mcp` hooks (#1943): the trusting principal's grant check, the transport, and the effect outbox
+   * their deliveries go through. Without them no `mcp` delivery is called: `skipped:
+   * handler-unavailable`.
+   */
+  readonly mcp?: (HookMcpSettings & { readonly effects: HookMcpEffects }) | undefined;
+  /**
+   * `orrery` hooks (#1943): the daemon's executor, which makes the call as the trusting principal
+   * with `via: { hook, delivery }`. Without it no `orrery` delivery is made: `skipped:
+   * handler-unavailable`. No outbox: see `tools.ts`.
+   */
+  readonly orrery?: HookOrrerySettings | undefined;
   readonly clock?: Clock | undefined;
   /** Calls `wake` after `delayMs`; returns how to cancel. Default: an unref'd timer. */
   readonly schedule?: ((delayMs: number, wake: () => void) => () => void) | undefined;
@@ -392,7 +426,7 @@ export class HookDispatcher {
 
   private skipAtOpen(hook: DeclaredHook, queuePerHook: number): HookSkipReason | undefined {
     if (hook.definition.enabled === false) return "disabled";
-    if (!hook.definition.command && !(hook.definition.http && this.options.http)) return "handler-unavailable";
+    if (!this.runs(hook)) return "handler-unavailable";
     if ((this.open.get(hook.ref) ?? 0) >= queuePerHook) {
       if (!this.backlogged.has(hook.ref)) {
         this.backlogged.add(hook.ref);
@@ -405,6 +439,17 @@ export class HookDispatcher {
       return "backlog";
     }
     return undefined;
+  }
+
+  /** Whether this dispatcher was given what `hook`'s handler needs. */
+  private runs(hook: DeclaredHook): boolean {
+    const { definition } = hook;
+    return Boolean(
+      definition.command ||
+      (definition.http && this.options.http) ||
+      (definition.mcp && this.options.mcp) ||
+      (definition.orrery && this.options.orrery),
+    );
   }
 
   private enqueue(entry: Entry): void {
@@ -533,6 +578,8 @@ export class HookDispatcher {
     entry.handler = handlerOf(hook);
     if (hook.definition.enabled === false) return this.finish(entry, last, { state: "skipped", reason: "disabled" });
     if (hook.definition.http && this.options.http) return this.stepHttp(entry, hook, scope, this.options.http);
+    if ((hook.definition.mcp && this.options.mcp) || (hook.definition.orrery && this.options.orrery))
+      return this.stepTool(entry, hook, scope);
     const command = hook.definition.command;
     if (!command) return this.finish(entry, last, { state: "skipped", reason: "handler-unavailable" });
 
@@ -742,6 +789,133 @@ export class HookDispatcher {
   }
 
   /**
+   * One attempt of an `mcp` or `orrery` hook's delivery (#1943). Trust afresh and bound to its grant;
+   * the template from the envelope; journal before acting; for `mcp`, the outbox's intent right
+   * before the call and one outcome after it.
+   */
+  private async stepTool(entry: Entry, hook: DeclaredHook, scope: HookEventScope): Promise<Step> {
+    const { journal } = this.options;
+    const delivery = entry.delivery;
+    const last = delivery.attempts;
+    const launch = await hookToolLaunch(hook, { trust: this.options.trust, variables: scope.variables });
+    if (!launch.ok)
+      return "skip" in launch
+        ? this.finish(entry, last, { state: "skipped", reason: launch.skip })
+        : this.finish(entry, last, { state: "failed", reason: launch.failure });
+
+    const attempt = last + 1;
+    const built = hookToolInput(hook, entry.event, {
+      delivery: { id: delivery.deliveryId, redelivery: attempt > 1 },
+      daemon: this.options.daemon,
+      workspaceRoot: this.options.workspaceRoot,
+      run: scope.run,
+    });
+    if (!built.ok) return this.finish(entry, last, { state: "failed", reason: built.reason });
+
+    const started = await this.record(entry, () => journal.start(entry.journalId, delivery.deliveryId, attempt));
+    if (!started) return { next: "broken" };
+    if (!started.fresh) return this.recoverReplayedStart();
+
+    const timeoutSeconds = hook.definition.timeout ?? hookTimeoutSeconds(entry.event.name).default;
+    const mcp = hook.definition.mcp;
+    const effects = this.options.mcp?.effects;
+    const effect = mcp
+      ? {
+          journalId: entry.journalId,
+          deliveryId: delivery.deliveryId,
+          attempt,
+          hookRef: hook.ref,
+          event: entry.event.name,
+          server: mcp.server,
+          tool: mcp.tool,
+        }
+      : undefined;
+    let intended = false;
+    let result: HookToolResult;
+    try {
+      if (mcp && this.options.mcp && effects && effect) {
+        result = await runHookMcp(
+          {
+            hookRef: hook.ref,
+            event: entry.event.name,
+            deliveryId: delivery.deliveryId,
+            server: mcp.server,
+            tool: mcp.tool,
+            input: built.value.input,
+            principalId: launch.principalId,
+            timeoutSeconds,
+          },
+          {
+            settings: this.options.mcp,
+            confirmTrust: launch.confirmTrust,
+            signal: this.abort.signal,
+            beforeSend: async () => {
+              try {
+                await effects.intent(effect, built.value.input);
+              } catch (error) {
+                this.report({
+                  code: "outbox-failed",
+                  journalId: entry.journalId,
+                  deliveryId: delivery.deliveryId,
+                  hookRef: hook.ref,
+                });
+                throw error;
+              }
+              intended = true;
+            },
+          },
+        );
+      } else {
+        const { runId } = eventIds(entry.event);
+        result = await runHookOrrery(
+          {
+            hookRef: hook.ref,
+            event: entry.event.name,
+            deliveryId: delivery.deliveryId,
+            tool: hook.definition.orrery!.tool,
+            input: built.value.input,
+            target: built.value.target,
+            ...(runId !== undefined ? { runId } : {}),
+            principalId: launch.principalId,
+            timeoutSeconds,
+          },
+          { settings: this.options.orrery!, confirmTrust: launch.confirmTrust, signal: this.abort.signal },
+        );
+      }
+    } catch {
+      if (intended) return { next: "broken" };
+      return this.finish(entry, attempt, { state: "failed", reason: "handler-error" });
+    }
+    if (intended && effects && effect) {
+      try {
+        await effects.outcome(effect, result);
+      } catch {
+        this.report({
+          code: "outbox-failed",
+          journalId: entry.journalId,
+          deliveryId: delivery.deliveryId,
+          hookRef: hook.ref,
+        });
+        return { next: "broken" };
+      }
+    }
+    const outcome: HookAttemptOutcome = { durationMs: result.durationMs };
+    if (result.outcome === "ok") return this.finish(entry, attempt, { state: "succeeded", outcome });
+    const reason: HookFailureReason = result.failure ?? "handler-error";
+    if (!hookToolRetryable(reason) || attempt >= HOOK_DELIVERY_ATTEMPTS)
+      return this.finish(entry, attempt, { state: "failed", reason, outcome });
+    const wait = (this.options.backoffMs ?? hookRetryBackoffMs)(attempt);
+    const notBefore = new Date(this.clock.now() + wait).toISOString();
+    if (
+      !(await this.record(entry, () =>
+        journal.retry(entry.journalId, delivery.deliveryId, attempt, { reason, notBefore, outcome }),
+      ))
+    )
+      return { next: "broken" };
+    return { next: "wait", ms: wait };
+  }
+
+  /**
    * After a crash, an `http` attempt still `running`: what its effect says. `settled` when the
    * outbox held an outcome and the journal now records it; `retry` when the delivery goes again
    * (`interrupted`); `unknown` when the outbox could not be read, so it is left as it is.
@@ -797,6 +971,57 @@ export class HookDispatcher {
     };
   }
 
+  /**
+   * After a crash, an attempt still `running` whose effect the `mcp` outbox holds (#1943): its
+   * outcome settles or retries the delivery, with no call; an intent with no outcome is recorded
+   * `uncertain` (`interrupted`) and goes again under the same delivery id. `undefined` when the
+   * outbox holds nothing of it (not an `mcp` attempt, or one that never recorded an intent), so the
+   * other paths decide.
+   */
+  private async recoverMcp(
+    journalId: string,
+    delivery: HookDelivery,
+  ): Promise<
+    { readonly next: "settled" | "unknown" } | { readonly next: "retry"; readonly delivery: HookDelivery } | undefined
+  > {
+    const effects = this.options.mcp?.effects;
+    if (!effects) return undefined;
+    const { journal } = this.options;
+    const attempt = { journalId, deliveryId: delivery.deliveryId, attempt: delivery.attempts };
+    let view;
+    try {
+      view = await effects.view(attempt);
+      if (!view) return undefined;
+      if (!view.outcome && view.state === "pending") await effects.interrupted(attempt);
+    } catch {
+      this.report({ code: "outbox-failed", journalId, deliveryId: delivery.deliveryId, hookRef: delivery.hook.ref });
+      return { next: "unknown" };
+    }
+    const settled = view.outcome;
+    if (settled?.outcome === "success") {
+      const written = await journal.settle(journalId, delivery.deliveryId, delivery.attempts, {
+        state: "succeeded",
+        outcome: {},
+      });
+      if (written.fresh) this.told(written.delivery, "mcp");
+      return { next: "settled" };
+    }
+    const reason: HookFailureReason = settled?.reason ?? "interrupted";
+    if (settled && (!hookToolRetryable(reason) || delivery.attempts >= HOOK_DELIVERY_ATTEMPTS)) {
+      const written = await journal.settle(journalId, delivery.deliveryId, delivery.attempts, {
+        state: "failed",
+        reason,
+        outcome: {},
+      });
+      if (written.fresh) this.told(written.delivery, "mcp");
+      return { next: "settled" };
+    }
+    return {
+      next: "retry",
+      delivery: (await journal.retry(journalId, delivery.deliveryId, delivery.attempts, { reason })).delivery,
+    };
+  }
+
   private async recoverNow(logs: readonly LifecycleLog[]): Promise<void> {
     const { journal } = this.options;
     const replays = new Map<string, readonly LifecycleDelivery[] | undefined>();
@@ -840,7 +1065,10 @@ export class HookDispatcher {
         }
         if (found.state !== "pending" && found.state !== "running") continue;
         let delivery = found;
-        if (delivery.state === "running" && this.options.http) {
+        const mcpRecovered = delivery.state === "running" ? await this.recoverMcp(journalId, delivery) : undefined;
+        if (mcpRecovered && mcpRecovered.next !== "retry") continue;
+        if (mcpRecovered?.next === "retry") delivery = mcpRecovered.delivery;
+        else if (delivery.state === "running" && this.options.http) {
           // An http attempt's effect says whether it was answered (#1942); a command's has none.
           const recovered = await this.recoverHttp(journalId, delivery);
           if (recovered.next !== "retry") continue;
@@ -908,10 +1136,10 @@ const SKIPS: ReadonlySet<string> = new Set<HookSkipReason>([
   "handler-unavailable",
 ]);
 
-export type HookHandlerKind = "command" | "http";
+export type HookHandlerKind = CoreHookHandlerKind;
 
 function handlerOf(hook: DeclaredHook): HookHandlerKind {
-  return hook.definition.command ? "command" : "http";
+  return hookHandlerKind(hook.definition);
 }
 
 /** The run and step an event names, when it names them. */

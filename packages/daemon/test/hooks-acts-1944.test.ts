@@ -294,7 +294,7 @@ describe("hooks.trust and hooks.revoke (#1944, 2.132)", () => {
   posixOnly("trust in two steps, exactly what was reviewed, audited by reference and digests", async () => {
     const { call, trust, tokens, audit } = await setup();
     const hello = await call(tokens.owner, "hello", { client: "test", protocol: PROTOCOL_VERSION });
-    expect(hello.result!.protocol).toEqual({ major: 2, minor: 134 });
+    expect(hello.result!.protocol).toEqual({ major: 2, minor: 135 });
     expect(hello.result!.methods).toEqual(expect.arrayContaining([...HOOK_ACT_METHODS, HOOKS_DELIVERIES_LIST_METHOD]));
 
     // Step one trusts nothing.

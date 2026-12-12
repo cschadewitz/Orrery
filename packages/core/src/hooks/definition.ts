@@ -6,8 +6,8 @@
  * `payload: summary`, `enabled: true`, `onFailure: block`) are left unapplied, so the definition
  * stays as written.
  *
- * This version defines the `command` and `http` handlers. `mcp` and `orrery` are added with their
- * handlers (#1943); until then a definition naming either is refused as an unknown field.
+ * This version defines the `command`, `http`, `mcp` and `orrery` handlers (#1943 added the last two;
+ * `tool-handlers.ts`). A definition names exactly one.
  */
 import { z } from "zod";
 import { EnvValueSchema, SecretRefSchema } from "../model/secrets.js";
@@ -22,6 +22,7 @@ import { HookOnFailureSchema } from "./decision.js";
 import { HOOK_LIMITS } from "./limits.js";
 import { hookMatchSchema } from "./match.js";
 import { HookPayloadModeSchema } from "./payloads.js";
+import { HookMcpHandlerSchema, HookOrreryHandlerSchema, hookToolHandlerIssues } from "./tool-handlers.js";
 
 /** The only `${…}` references a command's words may hold, resolved when the hook is trusted. */
 export const HOOK_COMMAND_VARIABLES = ["ORRERY_HOOKS_DIR", "ORRERY_CONFIG_DIR"] as const;
@@ -163,6 +164,23 @@ export const HookIdSchema = z
   .max(HOOK_LIMITS.idChars)
   .regex(/^[a-z][a-z0-9]*(?:-[a-z0-9]+)*$/, "a hook id is kebab-case");
 
+/** The handler kinds a definition may name, exactly one of. */
+export const HOOK_HANDLER_KINDS = ["command", "http", "mcp", "orrery"] as const;
+export type HookHandlerKind = (typeof HOOK_HANDLER_KINDS)[number];
+
+/** The one handler kind `definition` names. */
+export function hookHandlerKind(definition: {
+  readonly command?: unknown;
+  readonly http?: unknown;
+  readonly mcp?: unknown;
+  readonly orrery?: unknown;
+}): HookHandlerKind {
+  if (definition.command !== undefined) return "command";
+  if (definition.http !== undefined) return "http";
+  if (definition.mcp !== undefined) return "mcp";
+  return "orrery";
+}
+
 export const HookDefinitionSchema = z
   .strictObject({
     id: HookIdSchema,
@@ -172,6 +190,10 @@ export const HookDefinitionSchema = z
     match: z.record(z.string(), z.unknown()).optional(),
     command: HookCommandHandlerSchema.optional(),
     http: HookHttpHandlerSchema.optional(),
+    /** A tool on a catalog MCP server granted to the trusting principal (#1943). */
+    mcp: HookMcpHandlerSchema.optional(),
+    /** A tool of the operator registry, called as the trusting principal (#1943). */
+    orrery: HookOrreryHandlerSchema.optional(),
     /** Whole seconds, within every named event's bound (`hookTimeoutSeconds`). */
     timeout: z.number().int().positive().optional(),
     /** Gates other than `tool.pre` and `permission.request` only. */
@@ -201,13 +223,21 @@ export const HookDefinitionSchema = z
     const events: readonly HookEventName[] = Array.isArray(hook.event) ? hook.event : [hook.event];
     if (new Set(events).size !== events.length)
       ctx.addIssue({ code: "custom", path: ["event"], message: "an event is named twice" });
-    const handlers = (["command", "http"] as const).filter((key) => hook[key] !== undefined);
+    const handlers = HOOK_HANDLER_KINDS.filter((key) => hook[key] !== undefined);
     if (handlers.length !== 1)
       ctx.addIssue({
         code: "custom",
         path: [],
-        message: handlers.length ? "name exactly one handler" : "a hook needs a handler: command or http",
+        message: handlers.length ? "name exactly one handler" : "a hook needs a handler: command, http, mcp or orrery",
       });
+    const tool = hook.mcp
+      ? ({ kind: "mcp", value: hook.mcp } as const)
+      : hook.orrery
+        ? ({ kind: "orrery", value: hook.orrery } as const)
+        : undefined;
+    if (tool)
+      for (const issue of hookToolHandlerIssues(events, tool))
+        ctx.addIssue({ code: "custom", path: issue.path, message: issue.message });
     for (const event of events) {
       const match = hookMatchSchema(event).safeParse(hook.match ?? {});
       if (!match.success)

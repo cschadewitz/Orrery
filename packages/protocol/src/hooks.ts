@@ -100,7 +100,7 @@ export const HookViewSchema = z
     events: z.array(HookEventNameSchema).min(1),
     match: HookMatchViewSchema.optional(),
     /** The handler's kind only; its program, address and environment are not in a view. */
-    handler: z.enum(["command", "http"]),
+    handler: z.enum(["command", "http", "mcp", "orrery"]),
     /** `enabled: false` in its definition: declared, never run. */
     enabled: z.boolean(),
     /** Whether its scope is one `hooks.sources` counts: a hook outside one never runs. */
