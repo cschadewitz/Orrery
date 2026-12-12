@@ -13,8 +13,17 @@
  * - a run tool acts only on the run that triggered the hook, and a `runId` argument of any tool is
  *   that run;
  * - the principal has a current credential;
- * - the hook's trust, by the engine's `confirm`, called synchronously as the last thing before the
- *   operation's handler: a grant revoked or changed by then calls nothing.
+ * - the hook's trust and the principal's credential, bound together as one synchronous check
+ *   (`confirmCurrent`: the engine's `confirm`, which reads the trust record with `currentSync` and
+ *   holds it to the grant the engine saw, and the principal's credential, which must be the very one
+ *   the call was bound with). It is asked once before the guard, and then - the binding one - by the
+ *   guard itself as `RequestMeta.beforeHandle`: after every resource, ownership and credential
+ *   await of the guard, immediately before the inner handler, with no await in between. A guarded
+ *   method the operation dispatches to (`operator.cancel` to `runs.cancel`, by `invokeLegacy`)
+ *   carries the same binding and asks it again before its own handler. A grant revoked or re-trusted
+ *   to another digest, or a credential revoked or replaced, by then calls nothing: `untrusted`,
+ *   `sent: "no"`, audited by the guard as `authz.denied` (`hook-trust-changed`, with `via`). A read
+ *   tool's answer is also dropped (`untrusted`) when the binding no longer holds once it returns.
  *
  * Every refusal is audited as `authz.denied` with the hook's `via`, by fixed reason. Nothing in
  * `orrery serve` builds one yet.
@@ -50,8 +59,34 @@ export function hookOperatorExecute(
 ): (call: HookOrreryCall) => Promise<HookOrreryAnswer> {
   const registry = options.tools ?? OPERATOR_TOOLS;
   return async (call) => {
-    const meta: RequestMeta = { transport: "hook", via: { hook: call.via.hook, delivery: call.via.delivery } };
     const principal = options.principalNow(call.principalId);
+    // The binding: the hook's trust is still the very grant the engine saw, and the principal's
+    // credential is still the one this call is bound with. Synchronous; a throw is `false`.
+    let refusedAtGuard = false;
+    const confirmCurrent = (): boolean => {
+      try {
+        if (call.confirm() !== true) return false;
+        const now = options.principalNow(call.principalId);
+        return (
+          principal !== undefined &&
+          now !== undefined &&
+          now.id === principal.id &&
+          now.credentialId === principal.credentialId
+        );
+      } catch {
+        return false;
+      }
+    };
+    const meta: RequestMeta = {
+      transport: "hook",
+      via: { hook: call.via.hook, delivery: call.via.delivery },
+      // Asked by the guard as the last step before the inner handler (and audited there on refusal).
+      beforeHandle: () => {
+        const current = confirmCurrent();
+        if (!current) refusedAtGuard = true;
+        return current;
+      },
+    };
     const refuse = (
       code: Extract<HookOrreryAnswer, { ok: false }>["code"],
       reason: string,
@@ -88,17 +123,17 @@ export function hookOperatorExecute(
       return { ok: false, code: "tool-error", sent: "no" };
     }
     const bound = bindPrincipal(options.ctx, principal, meta);
-    // The trust binding, synchronously and last: nothing runs between it and the handler.
-    let trusted: boolean;
+    // An early answer only: the guard asks the binding again, last, before the inner handler.
+    if (!confirmCurrent()) return refuse("untrusted", "hook-trust-changed");
     try {
-      trusted = call.confirm();
-    } catch {
-      trusted = false;
-    }
-    if (!trusted) return refuse("untrusted", "hook-trust-changed");
-    try {
-      return { ok: true, result: await method.handle(methodParams, bound) };
+      const result = await method.handle(methodParams, bound);
+      // A read's answer is released only while the binding still holds; a run tool's effect, made
+      // under a binding the guard confirmed, is reported as it happened.
+      if (call.kind === "read" && !confirmCurrent()) return refuse("untrusted", "hook-trust-changed");
+      return { ok: true, result };
     } catch (error) {
+      // The guard refused at its last step (and audited it): no inner handler was called.
+      if (refusedAtGuard) return { ok: false, code: "untrusted", sent: "no" };
       // The guard decides before the handler runs: its refusals called nothing.
       const code = (error as { code?: unknown } | null)?.code;
       if (typeof code === "string" && code.startsWith("AUTH_")) return { ok: false, code: "forbidden", sent: "no" };

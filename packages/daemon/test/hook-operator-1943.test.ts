@@ -7,6 +7,9 @@
  * - The executor refuses, audited and with nothing called: a tool that is not a read, `cancel_run`
  *   or `pause`; another run; a principal with no current credential; and a trust that changed by
  *   the time of the call.
+ * - The binding check is the guard's own last step (`RequestMeta.beforeHandle`): a hook whose trust
+ *   was revoked or re-trusted, or whose principal's credential was revoked or replaced, during the
+ *   guard's resource and ownership awaits never reaches the inner handler.
  * - An `mcp` hook is trusted only by a principal granted its server.
  */
 import { describe, expect, it, vi, afterEach, beforeEach } from "vitest";
@@ -16,9 +19,11 @@ import type { HookOrreryCall } from "@orrery/engine";
 import type { HookTrustStore } from "@orrery/store";
 import {
   Authorizer,
+  bindPrincipal,
   hookOperatorExecute,
   MemoryAuditSink,
   OwnershipStore,
+  principalOf,
   trustHookAs,
   UNRESTRICTED,
   type MethodContext,
@@ -191,6 +196,185 @@ describe("an orrery hook's call is made and audited as the trusting principal (#
     ).toMatchObject({ code: "untrusted" });
     expect(handled).toEqual([]);
     expect(audit.records).toContainEqual(expect.objectContaining({ reason: "hook-trust-changed", transport: "hook" }));
+  });
+});
+
+describe("the binding is the guard's last step, after its awaits (#1943, review of #2208)", () => {
+  const GRANT = `sha256:${"a".repeat(64)}`;
+  const VIA = { hook: "workflow/flow/stop-on-fail", delivery: DELIVERY };
+  type BoundaryState = { trust: string | undefined; credential: Principal | undefined };
+
+  /**
+   * The production shape: `operator.cancel` (resource `none`) dispatches to the guarded
+   * `runs.cancel` with the same binding, as `invokeLegacy` does. The principal's runs are `owned`,
+   * so the guard of `runs.cancel` awaits the run lookup and ownership before the inner handler.
+   * `during` runs inside that await: the seam the binding check must sit behind.
+   */
+  function boundary(during: (state: BoundaryState) => void) {
+    const state: BoundaryState = {
+      trust: GRANT,
+      credential: principal(["runs.control", "runs.read", "artifacts.read"], {
+        scope: { workflows: "*", runs: "owned" },
+      }),
+    };
+    const audit = new MemoryAuditSink();
+    const ownership = new OwnershipStore();
+    ownership.record(RUN, "alice");
+    let lookups = 0;
+    const awaitingResolver: ResourceResolver = {
+      ...resolver,
+      run: async (runId) => {
+        lookups++;
+        await Promise.resolve();
+        during(state);
+        await Promise.resolve();
+        return runId === RUN ? { workflowId: "flow", startedBy: "alice" } : undefined;
+      },
+    };
+    const authorizer = new Authorizer({ resolver: awaitingResolver, ownership, audit });
+    const cancelled = new Set<string>();
+    const cancel = vi.fn(async (params: unknown) => {
+      cancelled.add((params as { runId: string }).runId);
+      return { runId: (params as { runId: string }).runId };
+    });
+    const artifact = vi.fn(async () => ({ text: CANARY }));
+    const table: MethodTable = {
+      "runs.cancel": {
+        params: z.strictObject({ runId: z.string(), reason: z.string().optional() }),
+        handle: cancel,
+      },
+      "operator.cancel": {
+        params: z.strictObject({ target: z.unknown(), runId: z.string(), reason: z.string().optional() }),
+        handle: async (params, invocation: MethodContext) => {
+          const { runId } = params as { runId: string };
+          const binding = principalOf(invocation)!;
+          await guarded["runs.cancel"]!.handle(
+            { runId },
+            bindPrincipal({ ...invocation }, binding.principal, binding.meta),
+          );
+          return { runId };
+        },
+      },
+      "operator.artifact": {
+        params: z.strictObject({
+          target: z.unknown(),
+          runId: z.string(),
+          artifactId: z.string(),
+          maxBytes: z.number(),
+        }),
+        handle: artifact,
+      },
+    };
+    const guarded = authorizer.guard(table);
+    const execute = hookOperatorExecute({
+      methods: guarded,
+      ctx: {} as MethodContext,
+      principalNow: (id) => (state.credential && state.credential.id === id ? state.credential : undefined),
+      authorizer,
+    });
+    // The engine's binding: the trust record read again synchronously, held to the grant it saw.
+    const confirm = () => state.trust === GRANT;
+    return { audit, execute, cancel, cancelled, artifact, confirm, lookups: () => lookups };
+  }
+
+  it.each([
+    [
+      "trust revoked",
+      (s: BoundaryState): void => {
+        s.trust = undefined;
+      },
+    ],
+    [
+      "re-trusted to another digest",
+      (s: BoundaryState): void => {
+        s.trust = `sha256:${"c".repeat(64)}`;
+      },
+    ],
+    [
+      "the principal's credential revoked",
+      (s: BoundaryState): void => {
+        s.credential = undefined;
+      },
+    ],
+    [
+      "the principal's credential replaced",
+      (s: BoundaryState): void => {
+        s.credential = principal(["runs.control", "runs.read"], {
+          credentialId: "cred_alice_2",
+          scope: { workflows: "*", runs: "owned" },
+        });
+      },
+    ],
+  ] as const)("%s during the guard's awaits: the inner cancel is never called", async (_name, during) => {
+    const { audit, execute, cancel, cancelled, confirm, lookups } = boundary(during);
+    const answer = await execute(call({ confirm }));
+    expect(lookups()).toBeGreaterThan(0);
+    expect(answer).toEqual({ ok: false, code: "untrusted", sent: "no" });
+    expect(cancel).not.toHaveBeenCalled();
+    expect(cancelled.size).toBe(0);
+    expect(audit.records).toContainEqual(
+      expect.objectContaining({
+        event: "authz.denied",
+        transport: "hook",
+        operation: "runs.cancel",
+        code: "HOOK_UNTRUSTED",
+        reason: "hook-trust-changed",
+        actor: expect.objectContaining({ principal: "alice" }),
+        via: VIA,
+      }),
+    );
+    expect(audit.records).not.toContainEqual(expect.objectContaining({ event: "operation", outcome: "succeeded" }));
+  });
+
+  it("calls the inner cancel exactly once while the grant and credential stay current", async () => {
+    const { audit, execute, cancel, cancelled, confirm, lookups } = boundary(() => {});
+    const answer = await execute(call({ confirm }));
+    expect(lookups()).toBeGreaterThan(0);
+    expect(answer).toMatchObject({ ok: true, result: { runId: RUN } });
+    expect(cancel).toHaveBeenCalledTimes(1);
+    expect([...cancelled]).toEqual([RUN]);
+    expect(audit.records).not.toContainEqual(expect.objectContaining({ event: "authz.denied" }));
+  });
+
+  it("gives a read tool the same in-guard check, and drops its answer if the binding goes", async () => {
+    const revoked = boundary((s) => (s.trust = undefined));
+    const read = call({ tool: "get_artifact", kind: "read", arguments: { runId: RUN, artifactId: "art_1" } });
+    expect(await revoked.execute({ ...read, confirm: revoked.confirm })).toEqual({
+      ok: false,
+      code: "untrusted",
+      sent: "no",
+    });
+    expect(revoked.artifact).not.toHaveBeenCalled();
+    expect(revoked.audit.records).toContainEqual(
+      expect.objectContaining({
+        event: "authz.denied",
+        operation: "operator.artifact",
+        code: "HOOK_UNTRUSTED",
+        via: VIA,
+      }),
+    );
+    expect(JSON.stringify(revoked.audit.records)).not.toContain(CANARY);
+
+    const current = boundary(() => {});
+    expect(await current.execute({ ...read, confirm: current.confirm })).toEqual({
+      ok: true,
+      result: { text: CANARY },
+    });
+    expect(current.artifact).toHaveBeenCalledTimes(1);
+  });
+
+  it("leaves a caller without the seam exactly as before", async () => {
+    const audit = new MemoryAuditSink();
+    const authorizer = new Authorizer({ resolver, ownership: new OwnershipStore(), audit });
+    const cancel = vi.fn(async () => ({ ok: true }));
+    const guarded = authorizer.guard({
+      "runs.cancel": { params: z.strictObject({ runId: z.string() }), handle: cancel },
+    });
+    const meta = { transport: "socket" } as const;
+    const ctx = bindPrincipal({} as MethodContext, principal(["runs.control"]), meta);
+    expect(await guarded["runs.cancel"]!.handle({ runId: RUN }, ctx)).toEqual({ ok: true });
+    expect(cancel).toHaveBeenCalledTimes(1);
+    expect(audit.records).not.toContainEqual(expect.objectContaining({ event: "authz.denied" }));
   });
 });
 

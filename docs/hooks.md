@@ -1198,9 +1198,23 @@ an event may lack (`step.agentId`) fails the attempt `template-field-missing` wh
 call, then the grant it saw is held, and `confirmTrust` reads the record again synchronously
 (`currentSync`) and is `true` only while it is that very grant. For `mcp` it is asked after the
 intent is recorded, with no await before the call. For `orrery` it is asked before the executor
-is entered and again by the executor as the last thing before the operation is dispatched. A
-revocation, a re-trust or a missing record calls nothing: the attempt is `failed: untrusted`
-with `sent: "no"`, final, and an `mcp` effect's outcome is `failed`, never `uncertain`.
+is entered, by the executor before the guard, and - the check that binds - by the guard itself:
+the executor hands the guard one synchronous check (`RequestMeta.beforeHandle`) that is `true`
+only while the hook's trust is that very grant *and* the trusting principal's credential is the
+one the call was bound with. The guard asks it as its very last step, after every resource,
+ownership and credential await of its own, immediately before the operation's inner handler,
+with no await in between; a guarded method the operation dispatches to (`operator.cancel` to
+`runs.cancel`) carries the same check and asks it again before its own handler. So a grant
+revoked or re-trusted to another digest, or a credential revoked or replaced, while the guard
+awaits the run's facts or its ownership calls nothing. The guard refuses it `HOOK_UNTRUSTED`,
+audited as `authz.denied` (reason `hook-trust-changed`, with `via`), and the attempt is
+`untrusted`, `sent: "no"`. A read tool gets the same in-guard check before its handler, and its
+answer is dropped (`untrusted`) if the binding no longer holds once the handler returns. Any
+other revocation, a re-trust or a missing record calls nothing either: the attempt is `failed:
+untrusted` with `sent: "no"`, final, and an `mcp` effect's outcome is `failed`, never
+`uncertain`. A caller that hands the guard no such check (every transport, the coordinator) is
+guarded exactly as before; the coordinator's `due()` re-check could move onto the same seam
+later.
 
 **Gates.** A tool hook's answer is never read as a decision. A call that succeeded is `continue`;
 anything else (refused, ungranted, untrusted, an error, a timeout, no settings) is a failure, which

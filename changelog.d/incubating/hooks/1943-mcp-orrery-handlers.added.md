@@ -9,7 +9,10 @@
   principal that trusted the hook: an `mcp` hook can be trusted only by a principal granted its
   server, and the grant is asked again at every call. Trust is re-checked synchronously as the last
   thing before each call, so a revoked or changed grant calls nothing. An `orrery` hook's call goes
-  through the guard and is audited with the trusting principal as actor and `via: { hook, delivery }`.
+  through the guard and is audited with the trusting principal as actor and `via: { hook, delivery }`;
+  the guard itself re-checks the hook's trust and the principal's credential as its last step, after
+  its resource and ownership awaits and immediately before the operation's handler
+  (`RequestMeta.beforeHandle`), so a grant or credential that changed meanwhile calls nothing.
   At a gate a tool hook's answer is never a decision: success is no objection, anything else is
   the gate's failure decision, so these hooks only tighten. `mcp` observe deliveries go through an
   effect outbox; nothing a tool answers is recorded.
