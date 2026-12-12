@@ -45,7 +45,7 @@ current handshake version. See [release history](../../CHANGELOG.md).
 | 2.79–2.82 | reserved for the feedback-triggers workstream, which may land after 2.83 |
 | 2.83 | the coordinator, behind the `coordinator` flag: the `coordinator.threads.*`, `coordinator.send`, `coordinator.cancelTurn`, `coordinator.stop` and `coordinator.tools.*` methods under `coordinator.use`, and the `coordinator.changed` and `coordinator.update` notifications (#1880) |
 | 2.84 | the coordinator's operator reads, behind the `coordinator` flag: a `status` filter on the `operator.page` runs collection, inputs across every visible run, the `agents`, `plans`, `planItems` and `schedule` collections with their `planId` and `itemId` filters and `OperatorRow` fields, and the `list_daemons`, `get_workflow_draft` and `get_dry_run_report` tools over existing methods (#1882) |
-| 2.140 | agent-designed UI, behind the `agent-ui` flag, numbered in its own block (2.140–2.149, #1963): view spec v1 with its component and data-source catalogs, `ui.catalog`, `ui.views.validate` and the permission `ui.read` (2.140, #1965); a person's own views, `ui.views.list`, `get`, `save`, `activate`, `pin`, `unpin`, `rename` and `delete`, the notification `ui.changed` and the permissions `ui.propose` and `ui.manage` (2.141, #1967); `ui.data.query`, a view's data read as its viewer, the permission `ui.data.read` and the error code `UI_RATE_LIMITED` (2.142, #1968); a person's comments on a view, `ui.feedback.list`, `add` and `resolve`, `addresses` on a save and `openFeedback` on a view summary (2.143, #1972) |
+| 2.140 | agent-designed UI, behind the `agent-ui` flag, numbered in its own block (2.140–2.149, #1963): view spec v1 with its component and data-source catalogs, `ui.catalog`, `ui.views.validate` and the permission `ui.read` (2.140, #1965); a person's own views, `ui.views.list`, `get`, `save`, `activate`, `pin`, `unpin`, `rename` and `delete`, the notification `ui.changed` and the permissions `ui.propose` and `ui.manage` (2.141, #1967); `ui.data.query`, a view's data read as its viewer, the permission `ui.data.read` and the error code `UI_RATE_LIMITED` (2.142, #1968); a person's comments on a view, `ui.feedback.list`, `add` and `resolve`, `addresses` on a save and `openFeedback` on a view summary (2.143, #1972); an agent's tools over the same methods in the shared operator registry, with the verified route in a revision's `author.via`, `threadId` on a view summary and as a `ui.views.list` filter (2.144, #1973) |
 
 **A minor is not always an order.** 2.83 was numbered while 2.78–2.82 were held for another
 workstream, so a daemon at 2.83 does not by that alone have what those minors add (2.78 landed after it; ask `hello.admitFields` or `hello.methods`). The 2.30–2.41 block was numbered on a branch held apart
@@ -1955,7 +1955,7 @@ method. Present only on a token daemon, where a caller is a principal.
 
 ```ts
 // ui.read
-"ui.views.list"     params: { status?; pinned? }           result: { views: UiViewSummary[]; quotas; asOf }
+"ui.views.list"     params: { status?; pinned?; threadId? } result: { views: UiViewSummary[]; quotas; asOf }
 "ui.views.get"      params: { viewId; revision? }          result: { view; revision: { number; digest; author; at; note?; addresses?; spec; issues? }; history; asOf }
 // ui.propose; absent on --read-only
 "ui.views.save"     params: { viewId?; expectedRevision?; spec; note?; addresses? }
@@ -1968,7 +1968,7 @@ method. Present only on a token daemon, where a caller is a principal.
 "ui.views.delete"   params: { viewId }                     result: { viewId; purged; remains; asOf }
 
 UiViewSummary: { id; title; status: "draft" | "kept"; pinned; currentRevision; latestRevision;
-                 latest: { author; at }; seq; createdAt; updatedAt; expiresAt?; openFeedback? }
+                 latest: { author; at }; seq; createdAt; updatedAt; expiresAt?; openFeedback?; threadId? }
 ```
 
 - **A view is a `draft` until its owner keeps it**, by activating a revision or pinning. A
@@ -1996,6 +1996,28 @@ UiViewSummary: { id; title; status: "draft" | "kept"; pinned; currentRevision; l
   where copies may remain (`backups`, `exported-copies`).
 - **A revision may say which comments it addresses** (2.143): `addresses` on a save that adds a
   revision, feedback ids of open comments on that view. See `ui.feedback.*` below.
+- **The daemon records how an agent's revision arrived** (2.144, #1973): `author.via`, with a
+  `route` from `UI_VIEW_ROUTES`. `credential` is a call over HTTP or a socket on a credential
+  that may propose and not manage. `coordinator` is the daemon's own coordinator gateway, and
+  only that route carries a `threadId`: the thread whose hosted session made the call, taken
+  from the gateway's session binding. All of it is output. `ui.views.save` takes no `via`,
+  `surface`, `threadId` or `actionId`, from anyone, and refuses the call that sends one.
+- **A view belongs to a thread only by that record.** A view whose newest gateway-saved
+  revision came from a thread carries that `threadId` on its summary, and `ui.views.list`
+  takes `threadId` to answer only those, still only the caller's own. A caller cannot put a
+  view in a thread. The field says where a proposal came from; it is not a record of an
+  approval, and nothing treats it as one.
+- **An agent proposes through the operator tool registry** (2.144):
+  [`operator-tools.ts`](src/operator-tools.ts) holds `get_ui_catalog`, `validate_ui_view`,
+  `list_ui_views`, `get_ui_view` and `propose_ui_view` over the methods here. The last is
+  `ui.views.save` as any caller sends it: its input, `UiProposeViewParamsSchema`, is the
+  save's own fields, and no host adds a marker to the call. A host offers it only to a
+  proposer's credential (`uiProposalOffered`: discovery lists `ui.views.save` and none of
+  `UI_OWNER_ONLY_METHODS`), so a tool never proposes with the person's own authority. No tool
+  calls the other `ui.*` methods (`UI_METHODS_WITHOUT_A_TOOL`): keeping, activating, pinning,
+  renaming and deleting a view, commenting, and reading what a view shows stay a person's,
+  and the daemon's guard refuses each to a proposer whether or not a tool exists. See
+  [docs/mcp-operator.md](../../docs/mcp-operator.md#agent-designed-ui-tools-1973).
 - **Bounds** (`UI_VIEW_QUOTAS`): 100 views and 20 drafts an owner, 50 revisions a view (past
   it the oldest that is neither current nor latest is dropped).
 

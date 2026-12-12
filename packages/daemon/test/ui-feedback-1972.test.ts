@@ -302,7 +302,12 @@ describe("a comment", () => {
     expect(addressed.feedback).toEqual([{ ...added.feedback, addressedIn: 4 }]);
     const history = (await second.get(owner, viewId)).history;
     expect(history.map((revision) => revision.addresses)).toEqual([undefined, undefined, undefined, [feedbackId]]);
-    expect(history[3]!.author).toEqual({ kind: "agent", principal: "casey", credentialId: credentialOf(proposer) });
+    expect(history[3]!.author).toEqual({
+      kind: "agent",
+      principal: "casey",
+      credentialId: credentialOf(proposer),
+      via: { route: "credential" },
+    });
     // Naming a comment is all the agent can do about it: it cannot resolve what it says it fixed.
     expect((await second.call(proposer, "ui.feedback.resolve", { viewId, feedbackId })).error!.code).toBe(
       "AUTH_FORBIDDEN",

@@ -122,7 +122,11 @@ as one that does not exist), `title`, `status` (`draft` until its owner keeps it
 canonical JSON text with its `digest` (`sha256:…`), the `author` the daemon recorded from the
 call it verified (`{kind: person, principal, credentialId?}` for a call with the owner's
 authority, `{kind: agent, principal, credentialId?, via?}` for one that may only propose, or
-`{kind: system}`; never a claim from the request), `at` and an optional `note`. Core treats the spec as opaque sealed JSON
+`{kind: system}`; never a claim from the request), `at` and an optional `note`. An agent's `via`
+is the daemon's own record of the route (#1973): `route` is `credential` for a proposal-only
+credential and `coordinator` for the daemon's own gateway, which alone adds the `threadId` of the
+session that made the call (and, with the action gate, the `actionId` it approved). No request
+field sets it, it names no owner and grants nothing. Core treats the spec as opaque sealed JSON
 (`ui-view/spec.ts`): its schema is `@orrery/protocol`'s view spec, which the daemon validates
 before every append and again on read.
 
