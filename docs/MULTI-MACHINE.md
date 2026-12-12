@@ -220,9 +220,20 @@ methods, with a `coordinator` preset credential the bundled daemon issued for th
 coordinator; through the relay the coordinator's daemon checks, on every session, that the daemon
 behind it is the store the app offered and that the credential is exactly that preset, and before
 every call that the relay and the offering credential are still the ones in force. Quitting the app,
-or turning its relay off, makes the bundled daemon unreachable to the coordinator, never empty. This
-release adds the coordinator daemon's side; the app's switch (off by default, per remote) and its
-forwarding follow.
+or turning its relay off, makes the bundled daemon unreachable to the coordinator, never empty.
+
+In the app, the switch is **File › Relay this computer to <remote>'s coordinator**, shown while a
+remote daemon is focused and the app's own daemon runs behind it. It is off by default, kept per
+remote by that remote's verified workspace id, and asks before it turns on. While it is on the app
+issues the relay's credential from its own daemon, keeps it in its main process only, checks every
+relayed call again (the method, the store, the switch, the focused remote), and revokes the credential
+when the relay ends. A relay that drops is reported with a notification and tried again. When the
+coordinator asks to start a workflow on this computer (after you approved the action in its thread),
+the app asks you again in a review laid over its window that names the remote, the thread, the action,
+the workflow and all of its inputs. **Start workflow** is available once you have scrolled to the end of
+the request; only if you choose it does the app start exactly what it showed you, with its own
+credential, recording which coordinator asked. Deny, Escape, closing the window and letting it expire
+start nothing. With no app window open, the request is refused rather than asked.
 
 A coordinator's watch (`watch_run`) may name a linked daemon too (#1900), once the thread has
 approved that daemon: the first use is a card, as for any routed call, and a turn a watch started

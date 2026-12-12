@@ -147,7 +147,11 @@
  *   the target and the credential again. Answering or revising an input, workflow drafts and
  *   publishing are never routed: the linked daemon cannot yet refuse a coordinator's answer to a
  *   permission ask itself, and ADR 0014 has no authoring on a linked daemon. While the coordinator
- *   credential is read-only there (#1897), its discovery permits no change, so none is proposed.
+ *   credential is read-only there (#1897), its discovery permits no change, so none is proposed,
+ *   but for one: `start_workflow` on an app relay (#1903), which is proposed and approved here like any
+ *   change, then asked of the person again in the app (`LinkedDaemonSession.start`); the app makes it
+ *   with its own credential only if they approve there. Its answer is honest: started (the admission
+ *   receipt), denied, expired or refused in the app (failed, nothing made), or unknown.
  * - Fail closed and honest. A daemon that cannot be reached or whose binding changed is refused with
  *   this daemon's words, and when a change's call was already sent, the outcome is `unknown`, never
  *   `failed`. A fan-out (`all`) answers one group per daemon, each with when it was checked; an
@@ -180,6 +184,8 @@ import {
   COORDINATOR_RELAY_ID,
   untargetedOperation,
   COORDINATOR_LIST_DAEMONS_DESCRIPTION,
+  CoordinatorRelayStartAnswerSchema,
+  type CoordinatorRelayStartAnswer,
   CoordinatorDaemonsListResultSchema,
   linkedDaemonsOf,
   type CoordinatorDaemonView,
@@ -919,6 +925,26 @@ export function withinCoordinatorReads(tool: OperatorToolDefinition): boolean {
 }
 
 /** A routed change refused on its connection before it was sent (#1899). */
+/**
+ * Whether `tool` is a start the person approves in the app behind an app relay (#1903): only
+ * `start_workflow`, only on a session that carries start requests (a relay's).
+ */
+function relayStarts(session: LinkedDaemonSession, tool: OperatorToolDefinition): boolean {
+  return session.start !== undefined && tool.operation === "admitRun";
+}
+
+/**
+ * The app's admission receipt (`runs.admit`, on the bundled daemon) as `start_workflow` answers it:
+ * the operation, whether the action's key already had it, and the admission itself.
+ */
+function relayAdmission(
+  admission: Extract<CoordinatorRelayStartAnswer, { decision: "started" }>["admission"],
+  replayed: boolean,
+): unknown {
+  const { operationId, ...result } = admission;
+  return { state: "resolved", operationId, replayed, result };
+}
+
 class RoutedRefusal extends Error {
   constructor(
     readonly code: string,
@@ -1685,8 +1711,14 @@ export class CoordinatorGateway {
       return await linked.session(daemon, owner!, async (session): Promise<GatewayAnswer | GatedCall> => {
         if (!sameTarget(session.target, grant.target)) return changed(session.target);
         if (tool.effect !== "read") {
-          // A change is proposed only when that daemon would let the coordinator credential make it.
-          if (!session.methods.includes(tool.method) || !discoveredOperations(session.discovery).includes(tool.method))
+          // A change is proposed only when that daemon would let the coordinator credential make it,
+          // or (#1903) it is a start through an app relay, which the person approves again in the app
+          // and the app makes with its own credential.
+          const inApp = relayStarts(session, tool);
+          if (
+            !inApp &&
+            (!session.methods.includes(tool.method) || !discoveredOperations(session.discovery).includes(tool.method))
+          )
             return refuse(
               "denied",
               "AUTH_FORBIDDEN",
@@ -1976,6 +2008,7 @@ export class CoordinatorGateway {
     record: Record<string, unknown>,
     due: () => boolean,
     key: string,
+    via: CoordinatorVia,
   ): Promise<ExecutedAnswer> {
     const refused = (code: string, message: string): ExecutedAnswer => ({
       outcome: "failed",
@@ -1986,6 +2019,7 @@ export class CoordinatorGateway {
       message,
     });
     const daemon = routedDaemonOf(record)!;
+    let inApp = false;
     const tool = CoordinatorGateway.routable(name);
     if (!tool || tool.effect === "read" || CoordinatorGateway.notRouted(tool) || !this.options.linked)
       return refused("NOT_EXECUTABLE", "this call is not made on a linked daemon");
@@ -2014,12 +2048,25 @@ export class CoordinatorGateway {
             "TARGET_CHANGED",
             `${daemon} now serves another store than the one the person approved`,
           );
-        if (!session.methods.includes(tool.method) || !discoveredOperations(session.discovery).includes(tool.method))
+        // A start through an app relay (#1903): asked of the person in the app, and made there with
+        // the app's own credential only if they approve; never `call`, never with the relay's.
+        inApp = relayStarts(session, tool);
+        if (
+          !inApp &&
+          (!session.methods.includes(tool.method) || !discoveredOperations(session.discovery).includes(tool.method))
+        )
           throw new RoutedRefusal(
             "AUTH_FORBIDDEN",
             `the coordinator credential may no longer make ${tool.name} on ${daemon}`,
           );
         if (!due()) throw new RoutedRefusal("lapsed", "the approval lapsed before the call was dispatched");
+        if (inApp)
+          return session.start!({
+            thread: via.coordinator,
+            action: via.action,
+            target: target.data,
+            command: (parsed.data as { command: unknown }).command,
+          });
         return session.call(tool.method, input);
       });
     } catch (error) {
@@ -2056,6 +2103,38 @@ export class CoordinatorGateway {
           ? `${daemon} refused the call for the coordinator credential`
           : `${daemon} refused the call`,
       };
+    }
+    if (inApp) {
+      const answer = CoordinatorRelayStartAnswerSchema.safeParse(raw);
+      if (!answer.success)
+        return {
+          outcome: "unknown",
+          made: true,
+          refs: [],
+          receipt: key,
+          code: "receipt-malformed",
+          message: `the app on ${daemon} answered the start in a form Orrery does not read; the outcome is unconfirmed`,
+        };
+      const decided = answer.data;
+      if (decided.decision === "unknown")
+        return {
+          outcome: "unknown",
+          made: true,
+          refs: [],
+          receipt: key,
+          code: "connection-lost",
+          message: `the person approved the start in the app on ${daemon}, then its answer was lost: the outcome is unknown`,
+        };
+      if (decided.decision === "denied")
+        return refused("APP_DENIED", `the person declined the start in the app on ${daemon}; nothing was started`);
+      if (decided.decision === "expired")
+        return refused(
+          "APP_EXPIRED",
+          `nobody approved the start in the app on ${daemon} before it expired; nothing was started`,
+        );
+      if (decided.decision === "refused")
+        return refused("APP_REFUSED", `the app on ${daemon} refused the start (${decided.code}); nothing was started`);
+      raw = relayAdmission(decided.admission, decided.replayed);
     }
     const safe = tool.output.safeParse(raw);
     const named = safe.success ? OperatorTargetSchema.safeParse((safe.data as { target?: unknown }).target) : undefined;
@@ -2640,7 +2719,7 @@ export class CoordinatorGateway {
     // Routing (#1899): a first-use approval, or a change on a linked daemon.
     const stored = args && typeof args === "object" && !Array.isArray(args) ? (args as Record<string, unknown>) : {};
     if (isFirstUse(stored)) return this.executeUse(approver, stored, due, key);
-    if (routedDaemonOf(stored) !== undefined) return this.executeRouted(approver, name, stored, due, key);
+    if (routedDaemonOf(stored) !== undefined) return this.executeRouted(approver, name, stored, due, key, via);
     // `daemon: "here"` is this daemon: the call as the tool takes it.
     if (Object.hasOwn(stored, "daemon")) args = splitDaemon(stored).rest;
     let made = false;

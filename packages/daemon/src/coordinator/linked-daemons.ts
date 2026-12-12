@@ -84,6 +84,7 @@ import {
   type CoordinatorDaemonView,
   type LinkedDaemonProblem,
   type OperatorDiscovery,
+  type CoordinatorRelayStartRequest,
 } from "@orrery/protocol";
 import { SshTunnel, TunnelRefusal } from "@orrery/protocol/remote-access";
 import {
@@ -152,6 +153,18 @@ export interface LinkedDaemonSession {
    * When it throws, nothing is sent and the call throws what it threw.
    */
   call(method: string, params: unknown, beforeSend?: () => void): Promise<unknown>;
+  /**
+   * An app relay's only (#1903): ask the person, in the app, to start a workflow on that computer
+   * (`COORDINATOR_RELAY_START`). Answers the app's `CoordinatorRelayStartAnswer` unparsed; throws as
+   * `call` does. A dialled link has none: its credential is read-only and nothing asks a person there.
+   */
+  start?(request: {
+    thread: string;
+    action: string;
+    target: CoordinatorRelayStartRequest["target"];
+    /** The approved `start_workflow` command; checked against the request's schema before it is sent. */
+    command: unknown;
+  }): Promise<unknown>;
 }
 
 /**
