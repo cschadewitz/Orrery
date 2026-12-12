@@ -261,6 +261,23 @@ export function attachSocket(server: Server, opts: SocketOptions): () => Promise
                   }),
                 }
               : {}),
+            // The coordinator's seam (#1880), present only with the flag on, and only this
+            // caller's own threads: read as each change lands, so a revoked credential hears nothing.
+            ...(opts.ctx.coordinator
+              ? {
+                  coordinator: opts.ctx.coordinator.changesFor(() => {
+                    const now = current();
+                    return now
+                      ? { principalId: now.id, ...(now.credentialId ? { credentialId: now.credentialId } : {}) }
+                      : undefined;
+                  }),
+                }
+              : {}),
+            // Feedback triggers' change seam (#1852): flag on and stores wired; gated per frame.
+            ...(opts.ctx.triggers?.changes ? { triggers: opts.ctx.triggers.changes } : {}),
+            // The waiting dashboard sign-ins (#2018, 2.106): only where `pending` is answered;
+            // gated per frame on `config.read`, like `config.changed`.
+            ...(opts.ctx.dashboardSignIns ? { dashboardSignIns: opts.ctx.dashboardSignIns } : {}),
             ...(opts.ctx.liveInputs ? { liveInputs: opts.ctx.liveInputs } : {}),
             ...(opts.batchMs === undefined ? {} : { batchMs: opts.batchMs }),
           });

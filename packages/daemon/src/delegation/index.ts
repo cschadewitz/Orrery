@@ -90,8 +90,11 @@ export {
   readEnrollment,
   readPendingRevokes,
   tokenFileName,
+  unenrollRemote,
   type Enrollment,
   type EnrollOptions,
+  type Unenrolled,
+  type UnenrollOptions,
 } from "./enrollment.js";
 export {
   assertPurposeEnabled,

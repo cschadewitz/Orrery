@@ -1,5 +1,5 @@
 /**
- * The dashboard's invalidation contract (#2007, protocol 2.152): `dashboard.watch` and the
+ * The dashboard's invalidation contract (#2007, protocol 2.94): `dashboard.watch` and the
  * `dashboard.invalidated` notification. Every fixture decodes or is refused as it says, and the
  * notification is held to names and ids: it has no member a title, a status, text or a count
  * could travel in.
@@ -57,8 +57,8 @@ const accepted = cases.filter((entry) => entry.decode === "accept");
 const rejected = cases.filter((entry) => entry.decode === "reject");
 
 describe("dashboard invalidations: the contract", () => {
-  it("is protocol 2.152: one socket method and one notification, neither a packet read", () => {
-    expect(PROTOCOL_VERSION.minor).toBeGreaterThanOrEqual(152);
+  it("is protocol 2.94: one socket method and one notification, neither a packet read", () => {
+    expect(PROTOCOL_VERSION.minor).toBeGreaterThanOrEqual(94);
     expect(DASHBOARD_WATCH_METHOD).toBe("dashboard.watch");
     expect(DASHBOARD_INVALIDATED).toBe("dashboard.invalidated");
     // The packet reads are what a browser's allowlist is a subset of. The watch is not one.

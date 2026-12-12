@@ -9,7 +9,7 @@
  * credential is sent and checks its authority before anything is read, on every connection. The
  * hub holds no credential and builds no client of its own. On its own schedule it only ever asks a
  * member for `dashboard.overview`, by that fixed name. When a caller names the member on one of
- * the row reads (`daemon`, protocol 2.158), {@link DashboardHub.relay} asks it for that one read,
+ * the row reads (`daemon`, protocol 2.97), {@link DashboardHub.relay} asks it for that one read,
  * again by a fixed name from {@link HUB_RELAYED_METHODS}: no method name a caller sent is ever
  * passed on, and nothing is written.
  *

@@ -23,6 +23,11 @@
  *   `focusAttention`, and only behind `isFocused()`. There is no "show the window" call on
  *   the port at all, which is the strongest way to guarantee the second half.
  *
+ * - **A coordinator action notifies only a window in the background (#1886).** The person at
+ *   the window already sees its card in the panel and in Attention; one in the background is
+ *   told once per action, when it arrives, and never again (the ledger below remembers it).
+ *   It is not a tier a person opts into: deciding it is the only way the coordinator acts.
+ *
  * Opt-in per tier, defaulting to permission asks only, is `preferences.alerts`. This module
  * reads the preferences on every decision rather than holding them: a person who turns
  * gates on should not have to wait for the next app start to hear one.
@@ -109,6 +114,7 @@ interface Tracked {
  */
 function words(item: AlertItem, count: number): { title: string; body: string } {
   if (count > 1) {
+    if (item.tier === "action") return { title: `${count} coordinator actions waiting`, body: item.title };
     const what = item.tier === "permission" ? "permission asks" : item.tier === "gate" ? "gates" : "runs have failed";
     return item.tier === "failure"
       ? { title: `${count} runs have failed`, body: item.body }
@@ -178,6 +184,11 @@ export function createAlerts(port: AlertsPort, preferences: () => AlertPreferenc
     }
     if (item.tier === "gate") {
       scheduleGate(entry);
+      return;
+    }
+    // A window in front of the person shows the card already; one in the background is told once.
+    if (item.tier === "action") {
+      if (!port.isFocused()) post(entry);
       return;
     }
     /* A permission ask is the one thing in the app allowed to take the person's attention,

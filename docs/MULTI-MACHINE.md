@@ -171,6 +171,27 @@ Enrollment pins exactly that host key and has the worker issue the parent a cred
 ssh. The credential is scoped to the workflows this config delegates and to the runs the
 parent itself starts. After that, delegation needs nobody.
 
+With the incubating `coordinator` feature, the same remote can also be enrolled for this
+workspace's coordinator, which reaches it as a linked daemon (#1897):
+`orrery remote enroll build-box --coordinator`. The worker issues a second, separate credential
+with the `coordinator` preset (read runs, artifacts, workflows, plans and agents; nothing else: it
+cannot start, control or answer anything there yet), kept in `auth/remotes/<id>.coordinator.json` and its own token file. Either
+credential can be rotated or revoked without touching the other: `orrery remote unenroll build-box
+--coordinator` here, or `orrery auth revoke <id>` on the worker.
+
+The coordinator reaches the remote once its configuration lists it as a linked daemon (#1898):
+
+```yaml
+coordinator:
+  linkedDaemons: [build-box]
+```
+
+`list_daemons` (and `orrery coordinator daemons`) then shows it with whether it answered just now,
+when it was last heard, its protocol, when its credential expires (90 days after issue; enroll again
+to replace it) and the read tools it offers. A linked daemon that is not enrolled, whose route or
+workspace changed, or whose credential is missing or expired is refused before any credential is
+sent. Settings > Remote daemons can enroll it for the coordinator too.
+
 What to expect:
 
 - **Capacity.** The parent never holds more delegated sessions open to a worker than the
@@ -239,9 +260,10 @@ A member that stops answering keeps its last answer, marked with when it was las
 read yet says so. Neither counts as zero work.
 
 Limits: one level only, so a hub never shows another hub's members, and a member never pushes.
-A member's change shows after the hub's next read. The page's Fleet screen (#2013) is in review;
-until it lands, the hub's members show in `orrery dashboard status` and through `dashboard.fleet`.
-Not yet run with two daemons on real hardware. The [dashboard guide](daemon-dashboard.md#make-a-daemon-the-hub)
+A member's change shows after the hub's next read. The hub's page shows its members on the Fleet
+screen (#2013), and `orrery dashboard status` lists them too. The two-daemon acceptance matrix
+(#2014) runs a hub and two members in CI; it has not yet been run with two daemons on real
+hardware. The [dashboard guide](daemon-dashboard.md#make-a-daemon-the-hub)
 has the full steps.
 
 ## Using your own tailnet (experimental, #1225)
@@ -879,8 +901,8 @@ If you would rather not turn on the Windows OpenSSH Server, a WSL 2 distribution
 can join your tailnet as a Linux machine of its own, with `sudo tailscale up --ssh` inside it.
 Orrery then sets it up by the Linux path above and does not know it runs under Windows. WSL runs
 the Windows host's own architecture, so on an x64 Windows host the distribution is a Linux x64
-machine; the server bundle is Linux x64 only, so a distribution on an Arm64 Windows host cannot be
-set up. The distribution is a tailnet node of its own, and your tailnet's access rules and
+machine; **Add a machine** sets up Linux x64 hosts only, so a distribution on an Arm64 Windows host
+cannot be set up this way. The distribution is a tailnet node of its own, and your tailnet's access rules and
 Tailscale SSH rules must allow your login to it: turning on Tailscale SSH there grants no access by
 itself. Orrery does not build for or test this setup, and it has costs you take on yourself:
 

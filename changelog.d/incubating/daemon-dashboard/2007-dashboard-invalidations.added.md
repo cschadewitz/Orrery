@@ -1,4 +1,4 @@
-- **protocol, daemon:** A dashboard client is told when to reread (#2007, protocol 2.152), behind
+- **protocol, daemon:** A dashboard client is told when to reread (#2007, protocol 2.94), behind
   the `daemon-dashboard` flag. `dashboard.watch` on the socket starts a stream of
   `dashboard.invalidated` notifications, each naming a collection (`overview`, `runs`,
   `attention`, `agents`, `session`) and, for runs and attention, the run and its event position.

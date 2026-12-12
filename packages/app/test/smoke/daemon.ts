@@ -52,7 +52,7 @@ import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { promisify } from "node:util";
-import { fileURLToPath } from "node:url";
+import { fileURLToPath, pathToFileURL } from "node:url";
 import { once } from "node:events";
 import { PROTOCOL_VERSION, InputsListResultSchema, type OpenInputView } from "@orrery/protocol";
 
@@ -367,6 +367,17 @@ async function seedAttention(url: string, tokenFile: string): Promise<void> {
 }
 
 /** Build a demo workspace, add what an audit needs to it, and serve it. Call `stop` however the test ends. */
+/** The incubating flag the smoke daemon runs with (#1883). */
+const COORDINATOR_FLAG = "coordinator";
+/** `ORRERY_INCUBATING` with `flag` in it, keeping whatever was already there (`all` included). */
+function withFlag(current: string | undefined, flag: string): string {
+  const named = (current ?? "")
+    .split(",")
+    .map((name) => name.trim())
+    .filter(Boolean);
+  return named.includes(flag) || named.includes("all") ? named.join(",") : [...named, flag].join(",");
+}
+
 export async function startDemoDaemon(): Promise<Daemon> {
   const dir = await mkdtemp(join(tmpdir(), "orrery-smoke-"));
   /* `--keep` because the point is the store it leaves behind; without it demo cleans up.
@@ -391,6 +402,9 @@ export async function startDemoDaemon(): Promise<Daemon> {
   const serve: ChildProcess = spawn(process.execPath, [cli, "--config", configPath, "serve", "--port", String(port)], {
     cwd: dir,
     stdio: ["ignore", "pipe", "pipe"],
+    // The coordinator panel's smoke (#1883) needs its methods, which an incubating flag gates.
+    // Nothing else changes with it on: the panel stays closed until that test opens it.
+    env: { ...process.env, ORRERY_INCUBATING: withFlag(process.env.ORRERY_INCUBATING, COORDINATOR_FLAG) },
   });
   const log: string[] = [];
   serve.stdout?.on("data", (d: Buffer) => log.push(d.toString()));
@@ -555,4 +569,113 @@ export async function startStoreFixtureDaemon(fixture: string): Promise<StoreFix
     log: () => output.join(""),
     stop,
   };
+}
+
+/**
+ * A coordinator thread with a tool row in it (#1883) and an action waiting on the person (#1886), on the smoke daemon, which runs with the
+ * incubating `coordinator` flag on. The stub service records a person's messages and starts no turn, so the
+ * one way to put a turn and a tool call in a thread before the agent service lands (#1881) is the
+ * thread journal's own writer: the store's `JsonlCoordinatorJournal`, whose every append is checked
+ * against the thread it follows. Nothing is written as raw lines.
+ *
+ * The thread is written whole, under a new id the daemon has never touched, before the app reads
+ * it: the daemon's journal keeps each thread's tail in memory only for threads it appended to.
+ * Its owner is the principal the daemon gave the fixture's own thread, read back over the wire.
+ */
+export async function seedCoordinatorThread(
+  daemon: Daemon,
+  runId: string,
+): Promise<{ openedId: string; seededId: string; title: string; reason: string }> {
+  const opened = (await daemon.rpc("coordinator.threads.open", { title: "Smoke conversation" })) as {
+    thread: { id: string; owner: string };
+  };
+  // Where the daemon keeps its journal: beside the thread it just opened.
+  const journalFile = await findFile(daemon.dir, `${opened.thread.id}.jsonl`);
+  if (!journalFile) throw new Error("the daemon wrote no journal for the thread it opened");
+  const storeDir = join(journalFile, "..", "..");
+  const store = (await import(pathToFileURL(join(repoRoot, "packages", "store", "dist", "index.js")).href)) as {
+    JsonlCoordinatorJournal: new (
+      dir: string,
+      options: { features: { env: Record<string, string | undefined> } },
+    ) => {
+      append: (threadId: string, input: { type: string; origin: unknown; payload: unknown }) => Promise<unknown>;
+    };
+  };
+  const journal = new store.JsonlCoordinatorJournal(storeDir, {
+    features: { env: { ORRERY_INCUBATING: withFlag(process.env.ORRERY_INCUBATING, COORDINATOR_FLAG) } },
+  });
+  const crockford = "0123456789ABCDEFGHJKMNPQRSTVWXYZ";
+  const seededId = `thr_01${Array.from({ length: 24 }, () => crockford[Math.floor(Math.random() * 32)]).join("")}`;
+  const title = "Why did the nightly regression fail?";
+  const person = { kind: "person", principal: opened.thread.owner };
+  const agent = { kind: "agent", sessionId: "ses_smoke" };
+  const digest = `sha256:${"0".repeat(64)}`;
+  const actionDigest = `sha256:${"1".repeat(64)}`;
+  const reason = "Stop it  before the <b>nightly</b> run";
+  const events = [
+    { type: "thread.opened", origin: person, payload: { threadId: seededId, owner: opened.thread.owner, title } },
+    { type: "message.user", origin: person, payload: { text: "Why did the nightly regression suite fail?" } },
+    {
+      type: "turn.started",
+      origin: { kind: "daemon" },
+      payload: { turnId: "turn_smoke", cause: "message", sessionId: "ses_smoke" },
+    },
+    {
+      type: "tool.called",
+      origin: agent,
+      payload: { turnId: "turn_smoke", callId: "call_smoke", tool: "get_run", argsDigest: digest, refs: [runId] },
+    },
+    { type: "tool.result", origin: { kind: "daemon" }, payload: { callId: "call_smoke", outcome: "ok", refs: [] } },
+    // A change the agent asked for, waiting on the person (#1886): the call answered `waiting` and
+    // the daemon proposed the action with its exact arguments, as the action gate writes them.
+    {
+      type: "tool.called",
+      origin: agent,
+      payload: {
+        turnId: "turn_smoke",
+        callId: "call_action",
+        tool: "cancel_run",
+        argsDigest: actionDigest,
+        refs: [runId],
+      },
+    },
+    {
+      type: "tool.result",
+      origin: { kind: "daemon" },
+      payload: { callId: "call_action", outcome: "waiting", refs: [] },
+    },
+    {
+      type: "action.proposed",
+      origin: { kind: "daemon" },
+      payload: {
+        actionId: "act_smoke",
+        callId: "call_action",
+        tool: "cancel_run",
+        effect: "mutate",
+        argsDigest: actionDigest,
+        args: { runId, reason },
+        expiresAt: new Date(Date.now() + 24 * 60 * 60 * 1000).toISOString(),
+      },
+    },
+    {
+      type: "message.agent",
+      origin: agent,
+      payload: { turnId: "turn_smoke", text: "Its only step exited with status 1. The run is linked above." },
+    },
+    { type: "turn.finished", origin: { kind: "daemon" }, payload: { turnId: "turn_smoke", outcome: "completed" } },
+  ];
+  for (const event of events) await journal.append(seededId, event);
+  return { openedId: opened.thread.id, seededId, title, reason };
+}
+
+async function findFile(dir: string, name: string): Promise<string | undefined> {
+  for (const entry of await readdir(dir, { withFileTypes: true })) {
+    const path = join(dir, entry.name);
+    if (entry.isFile() && entry.name === name) return path;
+    if (entry.isDirectory() && entry.name !== "node_modules") {
+      const found = await findFile(path, name);
+      if (found) return found;
+    }
+  }
+  return undefined;
 }

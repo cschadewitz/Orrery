@@ -12,14 +12,16 @@ it always needs a sign-in with an Orrery credential, and it changes nothing. The
 which this guide does not repeat, are in
 [daemon security](daemon-security.md#dashboard-incubating).
 
-> **Incubating.** Everything here is behind the incubating `daemon-dashboard` flag (#2002) and
-> lives on the `feature/daemon-dashboard` branch. It is off unless the process that runs Orrery
-> is started with `ORRERY_INCUBATING=daemon-dashboard`, and it is not in any release yet. Names
-> and protocol minors can still change before it lands on `main`.
+> **Incubating.** Everything here is on `main` behind the incubating `daemon-dashboard` flag
+> (#2002). It is off unless the process that runs Orrery is started with
+> `ORRERY_INCUBATING=daemon-dashboard`, and with the flag off a daemon behaves as it did before the
+> dashboard landed. It is not in any release yet, and names can still change before the flag is
+> promoted.
 
 - [Before you start](#before-you-start)
 - [Turn it on](#turn-it-on)
 - [Sign in](#sign-in)
+- [Approve a browser instead of pasting a credential](#approve-a-browser-instead-of-pasting-a-credential)
 - [See and end browser sessions](#see-and-end-browser-sessions)
 - [Over your tailnet](#over-your-tailnet)
 - [On your local network](#on-your-local-network)
@@ -143,8 +145,75 @@ it off shared devices, give it an expiry, and revoke it when the device no longe
 Sign out with **Sign out** in the page's header. That ends the session on the daemon and clears
 the cookie; the credential still works.
 
-Approving a sign-in from the desktop app instead of pasting a credential (#2018) is in review and
-not on the branch yet. Until it lands, pasting a credential is the only way in.
+## Approve a browser instead of pasting a credential
+
+A browser can also ask to be let in without any credential typed into it (#2018). The owner
+approves it from a terminal, and the daemon issues a credential for that browser that nobody
+sees.
+
+1. On the sign-in page, under **Or ask the owner**, press the button. The page shows a short
+   code, eight letters and digits such as `ABCD-EFGH`, and waits.
+2. On the daemon's machine, in the workspace, list the browsers that are waiting:
+
+   ```sh
+   orrery dashboard pending
+   ```
+
+   Each line has the code, the listener the request arrived on, the address that listener saw,
+   when the request was made and when it ends.
+3. Check that the code is the one on the device you mean to let in, then approve it, or deny it:
+
+   ```sh
+   orrery dashboard approve ABCD-EFGH
+   orrery dashboard deny ABCD-EFGH
+   ```
+
+   A code is accepted with its dash, a space or neither, in either case. `approve` takes `--preset
+   dashboard` (the default) or `--preset viewer`, both read-only, and `--expires-at <date>`.
+
+The page notices within a couple of seconds and signs in. What approval does:
+
+- The daemon issues a fresh credential from the read-only preset for a principal named after the
+  browser (`browser-<listener>-<random>`), binds it to the browser that asked, and throws the
+  token away as it issues it. No answer, log or audit record carries the token; `approve` prints
+  the credential id, principal, preset and end. The credential lasts 7 days unless you name an
+  end, and never outlives the credential that approved it.
+- Only the browser that asked can use the approval: it holds a pre-session cookie that names the
+  request, and the code alone names nothing a browser can use.
+- It appears in `orrery auth list` like any other credential. `orrery auth revoke <credential id>`
+  ends the browser's session.
+
+Who may approve: `approve` asks the daemon with the credential `orrery` commands use in this
+workspace (the daemon's local owner credential, unless `ORRERY_DAEMON_TOKEN` names another). It
+needs `permissions.grant` and `config.write`, an unrestricted scope, and every permission of the
+preset it issues, which in practice means an owner's credential. `pending` needs `config.read`;
+`deny` needs `config.write`.
+
+Limits: a request waits 5 minutes and is used once; at most 5 wait at once; one address may ask 3
+times a minute and the daemon takes 12 a minute in all; and a code that matches nothing counts as
+a wrong answer against every waiting request, the third of which voids it. A daemon started with
+`--read-only` offers none of this, and pasting a credential is then the only way in.
+
+A client that wants to show the waiting browsers as they change subscribes to the
+`dashboard.signin.changed` notification (protocol 2.106), sent to a subscriber holding
+`config.read` whenever a request is made, approved, denied, voided or ends. It carries no code: the
+client reads `dashboard.signin.pending` again.
+
+### From the desktop app
+
+With the flag on, Settings has a **Dashboard** row. It shows whether the daemon serves the
+dashboard and where (each listener's address, and the local network listener's certificate
+fingerprint), the browsers waiting to sign in with the same code, listener, address and end as
+`orrery dashboard pending`, and the browser sessions open now. For each waiting browser, choose
+**Dashboard** or **Viewer** access and how long its credential lasts (1 day, 7 days or 30 days),
+then **Approve**, or **Deny** it. **Sign out** ends a browser session, as
+`orrery dashboard sessions revoke` does.
+
+The row refreshes when the daemon says the waiting list changed (`dashboard.signin.changed`) and
+when you press **Refresh**; it never asks on a timer. A request whose end has passed shows as
+ended and cannot be approved. Approving needs the same grants as `orrery dashboard approve`,
+checked against the credential the app connects with; when it lacks one, the daemon refuses
+(`AUTH_FORBIDDEN`) and the row says which grant is missing.
 
 ## See and end browser sessions
 
@@ -339,10 +408,13 @@ Before every read, the member proves it is the enrolled workspace, and the hub c
 credential still holds nothing but reads. Only then is the credential sent. The details are in
 [daemon security](daemon-security.md#dashboard-incubating).
 
-On the branch today the hub answers `dashboard.fleet` and relays a row read to one member, and
-`orrery dashboard status` lists the members. The page's Fleet screen and its daemon switcher
-(#2013) are in review and not on the branch yet, so the page itself does not show members until
-they land.
+On a hub the page has a **Fleet** screen (#2013): a card for the hub and one for each member, in
+the configured order, each with its key counts, how it is linked and how current it is, and
+links into that daemon's runs, attention and agents. Totals above the cards say how many daemons
+they cover; a member that is not `current` is left out of them and says why in words, and a stale
+one keeps its last numbers, dimmed, with when it was last heard. On the runs, run, attention and
+agents screens a daemon switcher says which daemon you are looking at, and a member's rows are
+read through the hub on demand. `orrery dashboard status` lists the members too.
 
 ## What the page shows
 
@@ -354,6 +426,8 @@ they land.
   status and structure.
 - **Attention.** What is waiting on a person.
 - **Agents.** Agents and their sessions.
+- **Fleet**, on a hub only. Every daemon at once, as in [Make a daemon the hub](#make-a-daemon-the-hub),
+  and a switcher on the row screens to read one member's runs, attention and agents.
 
 The page follows the daemon's event stream (`/dashboard/api/events`) and rereads what changed. A
 part the session may not read says so instead of showing a number. Every count is a link to the
@@ -381,12 +455,14 @@ public one in front of it.
 The daemon methods behind all this (`hello.methods` lists them on a daemon with the flag on and
 token authentication): `dashboard.session`, `dashboard.overview`, `dashboard.runs`,
 `dashboard.run`, `dashboard.attention`, `dashboard.agents` and `dashboard.watch` on every such
-daemon; `dashboard.fleet` on a hub; and the owner's `dashboard.status`, `dashboard.sessions.list`
-and `dashboard.sessions.revoke`. With the flag off, none of them exists.
+daemon; `dashboard.fleet` on a hub; the owner's `dashboard.status`, `dashboard.sessions.list`
+and `dashboard.sessions.revoke`; and, on a daemon that is not `--read-only`,
+`dashboard.signin.pending`, `dashboard.signin.approve` and `dashboard.signin.deny`. With the flag
+off, none of them exists.
 
 ## What has been run, and what has not
 
-This guide was checked against the code on `feature/daemon-dashboard`. Steps were run as
+This guide was checked against the code as it landed on `main` (#2020). Steps were run as
 follows; none of them on real hardware.
 
 | Step | Run? |
@@ -395,7 +471,9 @@ follows; none of them on real hardware.
 | The refusals without the flag, with `--unauthenticated-loopback`, `--dashboard-name` without `--dashboard-lan`, and `--dashboard-lan 0.0.0.0:…` | Run in the same container. |
 | Over a tailnet | **Not run.** The tests use a synthetic listener that speaks as `tailscale serve`; live tailnet qualification is tracked in #2016. |
 | The local network listener | **Not run.** The container had no interface in a private range. The address and interface rules are unit-tested against what Linux, macOS and Windows report. |
-| Making a second daemon a member and reading it from a hub | **Not run by hand.** The hosted two-daemon matrix (#2014) runs a hub and two members over loopback SSH in CI; that is fixture evidence, not a live tailnet or local network link. |
+| Making a second daemon a member and reading it from a hub | **Not run by hand.** The two-daemon acceptance matrix (#2014, `two-daemons.yml`) runs a hub and two members over loopback SSH in CI; that is fixture evidence, not a live tailnet or local network link. |
+| The Fleet screen and the daemon switcher | **Not run by hand.** Covered by component tests and the browser policy suite (`pnpm run dashboard:policy`) against fixtures. |
+| Approve-in-app sign-in (`orrery dashboard pending`, `approve`, `deny`) | **Not run by hand.** Covered by tests against a real daemon in-process over 127.0.0.1 and by the browser policy suite. Not on real hardware. |
 | Sign-in in a real browser, and the certificate warning | **Not run.** |
 
 ## When a start is refused

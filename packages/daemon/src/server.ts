@@ -26,6 +26,11 @@ import {
   eventSnapshot,
   type OperatorReadOptions,
 } from "./operator-read-model.js";
+import {
+  operatorAgentCollections,
+  operatorPlanCollections,
+  type OperatorPlanSource,
+} from "./operator-workspace-collections.js";
 import type { EventStore, LeaseStore } from "@orrery/store";
 /**
  * The daemon's HTTP surface: `POST /rpc` takes one request envelope and answers with one
@@ -48,7 +53,14 @@ import type { EventStore, LeaseStore } from "@orrery/store";
  * a keyed value that says nothing to a caller who does not already hold one of its credentials.
  * No body is read for it either.
  */
-import { featureEnabled, isOrreryError, OrreryError, type OrreryConfig } from "@orrery/core";
+import {
+  featureEnabled,
+  isOrreryError,
+  OrreryError,
+  type Clock,
+  type MutationActor,
+  type OrreryConfig,
+} from "@orrery/core";
 import type { createRevisionInputServices, createRevisionRuntime } from "@orrery/engine";
 import { createDaemonIdentity } from "./daemon-identity.js";
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from "node:http";
@@ -78,6 +90,34 @@ import type { JudgeBudgetInspection } from "./judge-budget.js";
 import { judgeKeyStatus, judgeStatus } from "./judge-status.js";
 import { remotesModel, type RemotesSource } from "./delegation/remotes-model.js";
 import { memoryModel, type MemoryModelOptions } from "./memory-model.js";
+import { stubCoordinatorModel, type CoordinatorModel, type StubCoordinatorOptions } from "./coordinator-model.js";
+import { triggersModel, type TriggersReadSource } from "./triggers-model.js";
+import { intakeModel, type IntakeReadSource } from "./intake-model.js";
+import { triggersControl, type TriggersControlSource } from "./triggers-control.js";
+import {
+  CoordinatorDispatchLapsed,
+  CoordinatorGateway,
+  CoordinatorHost,
+  CoordinatorMemory,
+  CoordinatorService,
+  COORDINATOR_DRAFT_BOUND_METHODS,
+  COORDINATOR_DRAFT_CHECKED_METHODS,
+  COORDINATOR_READ_PERMISSIONS,
+  inProcessToolTransport,
+  type CoordinatorApprovals,
+  type CoordinatorHostOptions,
+  type CoordinatorActAuthority,
+  type CoordinatorAuthorityCheck,
+  type CoordinatorExecute,
+  type CoordinatorInvoke,
+  type CoordinatorMemoryAuthority,
+  type CoordinatorMemoryOptions,
+  type CoordinatorServiceConfig,
+  type CoordinatorToolTransport,
+  LinkedDaemons,
+  type LinkedDaemonsOptions,
+} from "./coordinator/index.js";
+import type { CoordinatorJournal } from "@orrery/store";
 import type { JudgeKeyState } from "@orrery/protocol";
 import {
   HostResourceReadModel,
@@ -99,6 +139,7 @@ import {
   validateIngress,
   type Admission,
   type DaemonAuthOptions,
+  type TailnetIngressProfile,
 } from "./auth/transport.js";
 import { prepareIngressSocket } from "./tailnet-ingress.js";
 import {
@@ -150,6 +191,21 @@ export interface DaemonOptions extends MethodContext {
    * `project-memory` flag is on (the CLI passes it only when it constructed the memory service).
    */
   memorySource?: MemoryModelOptions;
+  /**
+   * The coordinator's methods and notifications (#1880): mounted only while the `coordinator`
+   * flag is on: the stub service over the thread journal until the host session lands (#1881), or
+   * a model an embedder or a test supplies.
+   */
+  coordinatorSource?: StubCoordinatorOptions | { model: CoordinatorModel } | { service: CoordinatorServiceSource };
+  /**
+   * Feedback triggers' reads and `triggers.changed` (#1852): answered only while the
+   * `feedback-triggers` flag is on. Read-only by its type.
+   */
+  triggersSource?: TriggersReadSource;
+  /** The intake journal's reads (#1852, 2.80): with the flag on, beside `triggersSource`. Read-only by its type. */
+  intakeSource?: IntakeReadSource;
+  /** `triggers.setEnabled` (#1852, 2.81): with the flag on; answered only beside `control`. */
+  triggersControlSource?: TriggersControlSource;
   /** Installed protected evidence reader; never a callback that attaches execution. */
   admissionExecutionSource?: ((runId: string) => Promise<AdmissionExecutionView | undefined>) | undefined;
   /** Actual protected runtime and registered retry services; never a placeholder capability. */
@@ -165,6 +221,10 @@ export interface DaemonOptions extends MethodContext {
     liveRevision?: Parameters<typeof operatorEventCollections>[0]["liveRevision"];
     documents?: Parameters<typeof operatorLinkedDocumentCollections>[0];
     definitionFor?: Parameters<typeof operatorPinnedGraph>[0]["definitionFor"];
+    /** The `agents` collection (2.84, #1882), paged only with the `coordinator` flag on. */
+    agents?: Parameters<typeof operatorAgentCollections>[0];
+    /** The `plans`, `planItems` and `schedule` collections (2.84), likewise. */
+    plans?: OperatorPlanSource["plans"];
   };
 
   /** Persistent store identity initialized by the owner at bootstrap. */
@@ -193,6 +253,13 @@ export interface DaemonOptions extends MethodContext {
    */
   tailnetIngress?: { socketPath: string; appCapability?: string | undefined } | undefined;
   /**
+   * The proxy socket (#1863): the same second listener, for a TLS-terminating sidecar in front
+   * of a containerized daemon (a Tailscale or Caddy container sharing the socket's directory).
+   * The same socket and request rules as `tailnetIngress`, without the app capability gate and
+   * without the Tailscale release check, which is the caller's. One or the other, never both.
+   */
+  proxySocket?: { socketPath: string } | undefined;
+  /**
    * Serve the daemon dashboard under `/dashboard/` (#2003, docs/adr/0015-daemon-dashboard.md):
    * where its static files come from, which listeners carry its routes, and its session limits.
    * Nothing is mounted unless the incubating `daemon-dashboard` flag is on, this is given and it
@@ -207,13 +274,43 @@ export interface DaemonOptions extends MethodContext {
   batchMs?: number | undefined;
 }
 
+/**
+ * The coordinator service's parts (#1881) a daemon's embedder supplies; the daemon adds the gateway's
+ * on-behalf invocation over its own guarded method table.
+ */
+export interface CoordinatorServiceSource {
+  journal: CoordinatorJournal;
+  /** The `coordinator:` section in force, with its approvals. */
+  config: () => (CoordinatorServiceConfig & { approvals?: CoordinatorApprovals | undefined }) | undefined;
+  /** How sessions are opened. Absent: no agent, so a message starts no turn. */
+  host?: (Omit<CoordinatorHostOptions, "transport"> & { transport?: CoordinatorToolTransport }) | undefined;
+  updateIntervalMs?: number;
+  cancelGraceMs?: number;
+  /** Purge closed threads past `coordinator.retentionDays`. False on a `--read-only` daemon. Default true. */
+  retention?: boolean;
+  retentionSweepMs?: number;
+  summaryTimeoutMs?: number;
+  /** The service's clock: deadlines, expiries and mandates are read against it. The system's by default. */
+  clock?: Clock;
+  /**
+   * This daemon's project memory for the coordinator (#1905): set only when the `project-memory`
+   * flag constructed the memory service. The daemon adds the credential check.
+   */
+  memory?: Omit<CoordinatorMemoryOptions, "holds"> | undefined;
+  /**
+   * The linked daemons the coordinator reaches (#1898): `coordinator.linkedDaemons`, each a remote
+   * enrolled for the coordinator. Absent: this daemon alone.
+   */
+  linkedDaemons?: LinkedDaemonsOptions | undefined;
+}
+
 export interface DaemonHandle {
   host: string;
   port: number;
   url: string;
   /** The WebSocket URL, when this daemon was given an engine feed to subscribe to. */
   socketUrl?: string | undefined;
-  /** The tailnet ingress socket's path, when `tailnetIngress` was given. */
+  /** The ingress socket's path, when `tailnetIngress` or `proxySocket` was given. */
   ingressSocket?: string | undefined;
   /**
    * The dashboard's local network listener (#2015), when it is open: where a browser opens it,
@@ -338,12 +435,20 @@ export async function startDaemon(opts: DaemonOptions): Promise<DaemonHandle> {
   // Before anything is built: an unsafe or absent policy is a refusal to start, not a warning.
   validateDeployment(opts.auth, host);
   const auth = opts.auth;
-  if (opts.tailnetIngress) validateIngress(auth, { appCapability: opts.tailnetIngress.appCapability });
+  if (opts.tailnetIngress && opts.proxySocket)
+    throw new DaemonSecurityError("the tailnet ingress and the proxy socket are one listener: give one of them");
+  const ingressOpts: (TailnetIngressProfile & { socketPath: string }) | undefined = opts.tailnetIngress
+    ? { socketPath: opts.tailnetIngress.socketPath, appCapability: opts.tailnetIngress.appCapability }
+    : opts.proxySocket
+      ? { socketPath: opts.proxySocket.socketPath, label: "proxy socket" }
+      : undefined;
+  if (ingressOpts) validateIngress(auth, ingressOpts);
   // Resolved before a listener opens, so a malformed option, or one that lists a main listener
   // that is not loopback-only, refuses the start. `undefined` with the `daemon-dashboard` flag
   // off or no option: then no listener carries a dashboard route.
   const dashboard = dashboardMount(opts.dashboard, {
     main: { host, trustedProxies: auth.mode === "token" ? (auth.trustedProxies ?? []) : [] },
+    // The proxy socket (#1863) carries no dashboard route: only a real tailnet ingress does.
     tailnetIngress: opts.tailnetIngress !== undefined,
   });
   // A browser session is made from a credential (#2006), so the dashboard needs token mode.
@@ -849,6 +954,87 @@ export async function startDaemon(opts: DaemonOptions): Promise<DaemonHandle> {
   }
   if (opts.remotesSource) ctx.remotes = remotesModel(opts.remotesSource);
   if (opts.memorySource) ctx.memory = memoryModel(opts.memorySource);
+  // The coordinator's gateway calls the guarded table as the thread's owner (#1881); the table is
+  // built below, so the call is bound once it exists.
+  let coordinatorInvoke: CoordinatorInvoke = async () => {
+    throw new OrreryError("NOT_SUPPORTED", "the daemon is not ready");
+  };
+  let coordinatorCurrent: CoordinatorAuthorityCheck = () => false;
+  let coordinatorMemoryHolds: CoordinatorMemoryAuthority = () => false;
+  // The action gate (#1885): whether a person may act through the coordinator now, and the call an
+  // approved action makes as its approver. Bound below with the table, like the reads.
+  let coordinatorMayAct: CoordinatorActAuthority = () => false;
+  let coordinatorExecute: CoordinatorExecute = async () => {
+    throw new OrreryError("NOT_SUPPORTED", "the daemon is not ready");
+  };
+  let coordinatorService: CoordinatorService | undefined;
+  if (opts.coordinatorSource && featureEnabled("coordinator")) {
+    const source = opts.coordinatorSource;
+    if ("service" in source) {
+      const svc = source.service;
+      const hostOptions = svc.host;
+      // Project memory (#1905): this daemon's own service only, under the owner's current credential.
+      const memory =
+        svc.memory && featureEnabled("project-memory")
+          ? new CoordinatorMemory({
+              ...svc.memory,
+              holds: (actor, permission) => coordinatorMemoryHolds(actor, permission),
+            })
+          : undefined;
+      const linked = svc.linkedDaemons ? new LinkedDaemons(svc.linkedDaemons) : undefined;
+      coordinatorService = new CoordinatorService({
+        journal: svc.journal,
+        config: svc.config,
+        gateway: new CoordinatorGateway({
+          invoke: (actor, method, params) => coordinatorInvoke(actor, method, params),
+          current: (actor, method) => coordinatorCurrent(actor, method),
+          approvals: () => svc.config()?.approvals,
+          mandates: () => svc.config()?.mandates,
+          memory,
+          mayAct: (actor, method) => coordinatorMayAct(actor, method),
+          execute: (approver, method, params, via, due, draftInstance) =>
+            coordinatorExecute(approver, method, params, via, due, draftInstance),
+          ...(linked ? { linkedDaemons: () => linked.list() } : {}),
+        }),
+        memory,
+        ...(hostOptions
+          ? {
+              host: new CoordinatorHost({
+                ...hostOptions,
+                transport: hostOptions.transport ?? inProcessToolTransport(),
+              }),
+            }
+          : {}),
+        ...(svc.updateIntervalMs !== undefined ? { updateIntervalMs: svc.updateIntervalMs } : {}),
+        ...(svc.cancelGraceMs !== undefined ? { cancelGraceMs: svc.cancelGraceMs } : {}),
+        ...(svc.retention !== undefined ? { retention: svc.retention } : {}),
+        ...(svc.retentionSweepMs !== undefined ? { retentionSweepMs: svc.retentionSweepMs } : {}),
+        ...(svc.summaryTimeoutMs !== undefined ? { summaryTimeoutMs: svc.summaryTimeoutMs } : {}),
+        ...(svc.clock !== undefined ? { clock: svc.clock } : {}),
+      });
+      ctx.coordinator = coordinatorService;
+    } else ctx.coordinator = "model" in source ? source.model : stubCoordinatorModel(source);
+  }
+  if (opts.triggersSource && featureEnabled("feedback-triggers"))
+    ctx.triggers = triggersModel({ source: opts.triggersSource });
+  if (opts.triggersControlSource && featureEnabled("feedback-triggers"))
+    ctx.triggersControl = triggersControl(opts.triggersControlSource);
+  if (opts.intakeSource && featureEnabled("feedback-triggers"))
+    ctx.intake = intakeModel({
+      source: opts.intakeSource,
+      // Feedback text needs `triggers.read` and `artifacts.read`, as the caller's credential stands
+      // now: asked before anything is read and again just before the text is answered.
+      mayReadPayload: (invocation) => {
+        const bound = principalOf(invocation);
+        if (!bound) return false;
+        const both = (p: Principal) => holds(p, "triggers.read") && holds(p, "artifacts.read");
+        if (auth.mode !== "token") return both(bound.principal);
+        const latest = bound.principal.credentialId
+          ? auth.credentials.current(bound.principal.credentialId)
+          : undefined;
+        return !!latest?.ok && latest.principal.id === bound.principal.id && both(latest.principal);
+      },
+    });
   if (opts.hostResourceSource && identity && auth.mode === "token") {
     const resources = new HostResourceReadModel(identity, opts.hostResourceSource);
     ctx.hostResourceRead = (params, invocation) => {
@@ -899,41 +1085,53 @@ export async function startDaemon(opts: DaemonOptions): Promise<DaemonHandle> {
       ...(sources.configStatus ? ["operator.config"] : []),
       ...(sources.artifact && sources.artifactRun ? ["operator.artifact"] : []),
     ];
+    /**
+     * The credential's current principal, never wider than the invocation was bound with: the
+     * coordinator's gateway binds a narrowed principal (#1881), which an operator method it calls
+     * (`operator.liveSession`, #1887) keeps. For every other caller the two hold the same grants.
+     *
+     * Refused (`AUTH_FORBIDDEN`) when anything the invocation was bound with has changed since:
+     * the principal, the credential, the resource scope or the permissions. Both the operator
+     * method's own checks (`current`) and the guarded run method it dispatches to (`invokeLegacy`)
+     * ask this, so a grant changed during an asynchronous step in between (the live-session read
+     * before a steer, #1887) is refused before dispatch, and the guarded call runs with the bound
+     * scope and permissions, never the credential's newer ones.
+     */
+    const refreshed = (invocation: MethodContext) => {
+      const binding = principalOf(invocation);
+      const credentialId = binding?.principal.credentialId;
+      if (!credentialId) throw authRequired();
+      const latest = auth.credentials.current(credentialId);
+      if (!latest.ok) throw authInvalid();
+      const permissions = new Set(
+        [...latest.principal.permissions].filter((p) => binding.principal.permissions.has(p)),
+      );
+      if (
+        latest.principal.id !== binding.principal.id ||
+        latest.principal.credentialId !== credentialId ||
+        JSON.stringify(latest.principal.scope) !== JSON.stringify(binding.principal.scope) ||
+        JSON.stringify([...permissions].sort()) !== JSON.stringify([...binding.principal.permissions].sort()) ||
+        // Only the gateway's binding may be narrower than the credential; any other must match it.
+        (binding.meta.transport !== "coordinator" && permissions.size !== latest.principal.permissions.size)
+      )
+        throw authForbidden();
+      const principal: Principal = { ...latest.principal, scope: binding.principal.scope, permissions };
+      return { principal, meta: binding.meta };
+    };
     ctx.operatorMutations = {
       async current(invocation, method) {
-        const binding = principalOf(invocation);
-        const credentialId = binding?.principal.credentialId;
-        if (!credentialId) throw authRequired();
-        const latest = auth.credentials.current(credentialId);
-        if (!latest.ok) throw authInvalid();
-        if (
-          latest.principal.id !== binding.principal.id ||
-          latest.principal.credentialId !== credentialId ||
-          JSON.stringify(latest.principal.scope) !== JSON.stringify(binding.principal.scope) ||
-          JSON.stringify([...latest.principal.permissions].sort()) !==
-            JSON.stringify([...binding.principal.permissions].sort())
-        )
-          throw authForbidden();
-        authorizer.checkOperation(latest.principal, method, true, binding.meta);
-        return bindPrincipal({ ...invocation }, latest.principal, binding.meta);
+        const { principal, meta } = refreshed(invocation);
+        authorizer.checkOperation(principal, method, true, meta);
+        return bindPrincipal({ ...invocation }, principal, meta);
       },
       async invokeLegacy(name, params, invocation, expected) {
-        const binding = principalOf(invocation);
-        const credentialId = binding?.principal.credentialId;
-        if (!credentialId) throw authRequired();
-        const latest = auth.credentials.current(credentialId);
-        if (!latest.ok) throw authInvalid();
-        if (latest.principal.id !== binding.principal.id) throw authForbidden();
-        authorizer.checkOperation(latest.principal, name, Boolean(methods[name]), binding.meta);
+        const { principal, meta } = refreshed(invocation);
+        authorizer.checkOperation(principal, name, Boolean(methods[name]), meta);
         const method = methods[name];
         if (!method) throw new OrreryError("NOT_SUPPORTED", "Operator action is unavailable");
         return method.handle(
           method.params.parse(params),
-          bindPrincipal(
-            { ...invocation, ...(expected ? { operatorDecisionTarget: expected } : {}) },
-            latest.principal,
-            binding.meta,
-          ),
+          bindPrincipal({ ...invocation, ...(expected ? { operatorDecisionTarget: expected } : {}) }, principal, meta),
         );
       },
     };
@@ -1029,9 +1227,11 @@ export async function startDaemon(opts: DaemonOptions): Promise<DaemonHandle> {
             )
             .digest("base64url");
         };
+        const coordinatorReads = featureEnabled("coordinator");
         return new OperatorReadModel({
           ...sources,
           cursorKey,
+          coordinatorReads,
           target: identity,
           protocol: PROTOCOL_VERSION,
           orreryVersion: opts.orreryVersion,
@@ -1108,6 +1308,14 @@ export async function startDaemon(opts: DaemonOptions): Promise<DaemonHandle> {
                       : {}),
                   }),
                 }
+              : {}),
+            // The workspace reads a coordinator needs (2.84, #1882): wired only with the flag on.
+            ...(coordinatorReads && sources.agents ? operatorAgentCollections(sources.agents) : {}),
+            ...(coordinatorReads && sources.plans
+              ? operatorPlanCollections({
+                  plans: sources.plans,
+                  allowsRun: (principal, runId) => authorizer.runs.allows(principal, runId),
+                })
               : {}),
           },
           // Discover actual installed RPCs, not only this bounded read projection.
@@ -1234,6 +1442,108 @@ export async function startDaemon(opts: DaemonOptions): Promise<DaemonHandle> {
       },
     ]),
   );
+  /** As the person, narrowed to the coordinator's reads: never more than the person holds now. */
+  const coordinatorNarrowed = (principal: Principal): Principal => ({
+    ...principal,
+    permissions: new Set([...principal.permissions].filter((p) => COORDINATOR_READ_PERMISSIONS.includes(p))),
+  });
+  if (coordinatorService) {
+    coordinatorCurrent = (actor, method) => {
+      if (auth.mode !== "token" || !actor.credentialId) return false;
+      const latest = auth.credentials.current(actor.credentialId);
+      if (!latest.ok || latest.principal.id !== actor.principalId) return false;
+      return authorizer.permittedMethods(coordinatorNarrowed(latest.principal), [method]).length === 1;
+    };
+    // Memory is not among the narrowed reads: its tools ask the owner's current credential for
+    // `memory.read` or `memory.write` itself (#1905). Token authentication only, like the reads.
+    coordinatorMemoryHolds = (actor, permission) => {
+      if (auth.mode !== "token" || !actor.credentialId) return false;
+      const latest = auth.credentials.current(actor.credentialId);
+      return latest.ok && latest.principal.id === actor.principalId && holds(latest.principal, permission);
+    };
+    coordinatorInvoke = async (actor, name, params) => {
+      // Only a person's credential: a loopback daemon has no operator reads to offer anyway.
+      if (auth.mode !== "token" || !actor.credentialId)
+        throw new OrreryError("NOT_SUPPORTED", "the coordinator's tools need token authentication");
+      const latest = auth.credentials.current(actor.credentialId);
+      if (!latest.ok) throw authInvalid();
+      if (latest.principal.id !== actor.principalId) throw authForbidden();
+      const narrowed = coordinatorNarrowed(latest.principal);
+      const meta: RequestMeta = { transport: "coordinator" };
+      const method = Object.hasOwn(methods, name) ? methods[name] : undefined;
+      authorizer.checkOperation(narrowed, name, method !== undefined, meta);
+      if (!method) throw new OrreryError("NOT_SUPPORTED", `this daemon does not answer ${name}`);
+      return method.handle(method.params.parse(params), bindPrincipal(ctx, narrowed, meta));
+    };
+    /**
+     * The approver's credential as it stands now: in force, still the approver's, and holding
+     * `coordinator.use`. Undefined otherwise. Nothing is cached from the decision.
+     */
+    const approverNow = (actor: MutationActor): Principal | undefined => {
+      if (auth.mode !== "token" || !actor.credentialId) return undefined;
+      const latest = auth.credentials.current(actor.credentialId);
+      if (!latest.ok || latest.principal.id !== actor.principalId) return undefined;
+      return holds(latest.principal, "coordinator.use") ? latest.principal : undefined;
+    };
+    coordinatorMayAct = (actor, method) => {
+      const principal = approverNow(actor);
+      return (
+        principal !== undefined &&
+        Object.hasOwn(methods, method) &&
+        authorizer.permittedMethods(principal, [method]).length === 1
+      );
+    };
+    // The internal invocation path beside the transports: an approved coordinator action's call, made
+    // as the approver's current credential (not narrowed: the approval is the approver's own call),
+    // through the guarded table, so every operation, scope, resource and ownership check applies and
+    // a run it starts is the approver's. `via` rides on the bound actor and on every audit record.
+    coordinatorExecute = async (approver, name, params, via, due, draftInstance) => {
+      const meta: RequestMeta = { transport: "coordinator", via };
+      if (auth.mode !== "token" || !approver.credentialId)
+        throw new OrreryError("NOT_SUPPORTED", "the coordinator's actions need token authentication");
+      const latest = auth.credentials.current(approver.credentialId);
+      if (!latest.ok) {
+        authorizer.deny(undefined, meta, name, params, "AUTH_INVALID", "coordinator-approver-credential-invalid");
+        throw authInvalid();
+      }
+      if (latest.principal.id !== approver.principalId) {
+        authorizer.deny(latest.principal, meta, name, params, "AUTH_FORBIDDEN", "coordinator-approver-changed");
+        throw authForbidden();
+      }
+      if (!holds(latest.principal, "coordinator.use")) {
+        authorizer.deny(latest.principal, meta, name, params, "AUTH_FORBIDDEN", "missing-permission:coordinator.use");
+        throw authForbidden();
+      }
+      // A covered draft call's effect-boundary check is honoured by the draft methods alone (#1891):
+      // any other method with one is refused, never made without it.
+      if (draftInstance && !COORDINATOR_DRAFT_BOUND_METHODS.includes(name)) {
+        authorizer.deny(latest.principal, meta, name, params, "AUTH_FORBIDDEN", "coordinator-draft-check-unbound");
+        throw authForbidden();
+      }
+      // A publish is made only bound to the reviewed draft (#1892): never without its check.
+      if (!draftInstance && COORDINATOR_DRAFT_CHECKED_METHODS.includes(name)) {
+        authorizer.deny(latest.principal, meta, name, params, "AUTH_FORBIDDEN", "coordinator-draft-check-missing");
+        throw authForbidden();
+      }
+      const method = Object.hasOwn(methods, name) ? methods[name] : undefined;
+      authorizer.checkOperation(latest.principal, name, method !== undefined, meta);
+      if (!method) throw new OrreryError("NOT_SUPPORTED", `this daemon does not answer ${name}`);
+      const parsed = method.params.parse(params);
+      const bound = bindPrincipal(
+        draftInstance ? { ...ctx, coordinatorDraftInstance: draftInstance } : ctx,
+        latest.principal,
+        meta,
+      );
+      // The approval's deadline, asked last and synchronously: nothing runs between this and the
+      // handler, so a call whose `executeBy` has passed never reaches it (no effect attempted).
+      if (!due()) {
+        authorizer.deny(latest.principal, meta, name, params, "AUTH_FORBIDDEN", "coordinator-approval-lapsed");
+        throw new CoordinatorDispatchLapsed();
+      }
+      return method.handle(parsed, bound);
+    };
+    coordinatorService.start();
+  }
   // The dashboard's watchers (#2007): only where the facade is mounted, so only with the flag on.
   const dashboardWatches = ctx.dashboardReads
     ? new DashboardInvalidations({
@@ -1250,6 +1560,20 @@ export async function startDaemon(opts: DaemonOptions): Promise<DaemonHandle> {
   // all (#2006). A browser session is made from a credential, so it needs token authentication.
   if (dashboard?.listeners.size && auth.mode === "token") {
     const sessionMeta: RequestMeta = { transport: "dashboard", remote: undefined };
+    // The browsers waiting for approve-in-app sign-in (#2018), where the daemon writes. Its change
+    // seam feeds `dashboard.signin.changed` (2.106) to store-wide subscribers holding `config.read`.
+    const signInTable = ctx.control
+      ? new DashboardSignIns(DASHBOARD_SIGNIN_LIMITS, Date.now, (request, why) => {
+          authorizer.dashboardSignIn(
+            "signin.ended",
+            { transport: "dashboard", remote: request.remote },
+            request.listener,
+            request.credentialId ? `${why}-unclaimed` : why,
+          );
+          if (request.credentialId) void auth.credentials.revoke(request.credentialId).catch(() => undefined);
+        })
+      : undefined;
+    if (signInTable) ctx.dashboardSignIns = signInTable;
     dashboardRuntime = {
       sessions: new DashboardSessions(dashboard.sessions, Date.now, (session, why) =>
         authorizer.dashboardSession(
@@ -1265,18 +1589,10 @@ export async function startDaemon(opts: DaemonOptions): Promise<DaemonHandle> {
       // Approve-in-app sign-in (#2018): only on a daemon that writes, since an approval issues a
       // credential. Every new request passes its own limiter first. A request that ends without
       // being claimed is audited, and the credential an unclaimed approval issued is revoked.
-      ...(ctx.control
+      ...(signInTable
         ? {
             signInRequests: {
-              table: new DashboardSignIns(DASHBOARD_SIGNIN_LIMITS, Date.now, (request, why) => {
-                authorizer.dashboardSignIn(
-                  "signin.ended",
-                  { transport: "dashboard", remote: request.remote },
-                  request.listener,
-                  request.credentialId ? `${why}-unclaimed` : why,
-                );
-                if (request.credentialId) void auth.credentials.revoke(request.credentialId).catch(() => undefined);
-              }),
+              table: signInTable,
               starts: new SignInLimiter({
                 perAddress: DASHBOARD_SIGNIN_LIMITS.startsPerAddress,
                 perDaemon: DASHBOARD_SIGNIN_LIMITS.startsPerDaemon,
@@ -1432,16 +1748,14 @@ export async function startDaemon(opts: DaemonOptions): Promise<DaemonHandle> {
     server.listen(opts.port ?? 0, host, () => resolve());
   });
   let ingress: { server: Server; path: string; detach: (() => Promise<void>) | undefined } | undefined;
-  if (opts.tailnetIngress) {
+  if (ingressOpts) {
     // Owned from the moment it exists: a failure at any later step closes it with the TCP
     // listener, so a daemon that reports a failed start leaves nothing serving.
     let ingressServer: Server | undefined;
     let ingressDetach: (() => Promise<void>) | undefined;
     try {
-      const path = await prepareIngressSocket(opts.tailnetIngress.socketPath);
-      const ingressGate = new TransportGate(auth, host, authorizer, {
-        appCapability: opts.tailnetIngress.appCapability,
-      });
+      const path = await prepareIngressSocket(ingressOpts.socketPath, { label: ingressOpts.label });
+      const ingressGate = new TransportGate(auth, host, authorizer, ingressOpts);
       ingressServer = createServer(handlerFor(ingressGate, "tailnet-ingress"));
       ingressDetach = socketFor(ingressServer, ingressGate);
       const listening = ingressServer;
@@ -1551,6 +1865,7 @@ export async function startDaemon(opts: DaemonOptions): Promise<DaemonHandle> {
         // RPC handler. Fence it now and retain its reads through settlement.
         const admissionsStopped = opts.admissionRetries?.close();
         dashboardWatches?.close();
+        dashboardRuntime?.signInRequests?.table.close();
         const hubClosed = dashboardHub?.close();
         // Stop accepting HTTP immediately; upgraded connections need separate closure.
         const stopped = new Promise<void>((resolve, reject) => {
@@ -1570,6 +1885,8 @@ export async function startDaemon(opts: DaemonOptions): Promise<DaemonHandle> {
             })
           : undefined;
         await Promise.all([stopped, detachSocket?.(), ingressStopped, ingress?.detach?.(), lanStopped]);
+        // Every coordinator turn ends and every coordinator session closes with the daemon.
+        await coordinatorService?.shutdown();
         // Handler rejection still settles its work. Dispatch retains the original error.
         await Promise.allSettled(pending);
         await admissionsStopped;
