@@ -113,7 +113,11 @@ binds preallocated admission/run IDs, and seals its launch material. The reserve
 orchestrator patch uses the reserved run ID and authenticated `directAdmissionId`
 creation metadata, outside workflow vars. Recovery checks that exact creation
 record and its original associations before finishing ownership and acceptance.
-It never fabricates a Request. The existing execution lease remains independent.
+Before it creates the run, direct preparation durably reserves the run's execution
+policy (#2151), as checkpoint attempts do. Recovery of a run created before its
+policy was published publishes exactly that reservation; a root with neither a
+reservation nor a policy (left by an earlier version) stays `recoverable-failure`,
+because no policy is written after the fact. It never fabricates a Request. The existing execution lease remains independent.
 
 If private run inputs exist without a committed creation event, workspace
 provisioning may already have happened. Reconciliation returns the same reserved

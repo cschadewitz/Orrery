@@ -68,7 +68,13 @@ describe("feedback triggers end to end, with the flag on", () => {
     "holds the push as verify-provisional through the production evidence path, and says so once",
     async () => {
       const w = await world();
-      const d = await daemon(w, { fence: 1 });
+      // A held push opens no catalog value: one that cannot be read does not stop the hold.
+      const d = await daemon(w, {
+        fence: 1,
+        catalogValue: async () => {
+          throw new Error("an unrelated secret file that cannot be read");
+        },
+      });
       const head = (await w.remote.head(BRANCH))!;
 
       // Enrollment's baseline, then the binding is enabled; nothing before it is dispatched.
@@ -133,6 +139,7 @@ describe("feedback triggers end to end, with the flag on", () => {
       expect(tagged(w)).toHaveLength(1);
       expect(branchLog(w)).toEqual([head]);
       expect(d.failedExecutions).toEqual([]);
+      expect(d.catalogReads()).toBe(0);
     },
     SLOW,
   );
@@ -183,6 +190,8 @@ describe("feedback triggers end to end, with the flag on", () => {
         assurance: "input-bound",
         candidate: pushed1,
       });
+      // A push that passed the earlier gates was scanned for the catalog's values.
+      expect(d.catalogReads()).toBeGreaterThan(0);
       expect(tagged(w)).toHaveLength(1);
       expect(tagged(w)[0]!.body).toContain("@cal");
       // On input-bound evidence, the comment says verification passed.

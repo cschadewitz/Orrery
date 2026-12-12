@@ -26,6 +26,7 @@ import { promisify } from "node:util";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { childBundle } from "@orrery/testing/child-bundle";
 import { syncHead } from "@orrery/testing/bare-remote";
+import { issueTriggerPrincipal } from "@orrery/daemon";
 import {
   BINDING_ID,
   BRANCH,
@@ -166,10 +167,13 @@ describe("crash at each named boundary, then restart", () => {
     // Killed inside admission, claim bound and nothing created: the dispatcher finds the claim
     // unfinished and hands it to the recovery sweep, which reconciles it and creates the run.
     ["after-admission-material", published],
+    // Killed after admission reserved the run's execution policy and before the run existed: the
+    // reconcile finds no run, so it creates the reserved one under the same reservation.
+    ["after-policy-reserved", published],
     // Killed inside admission after the run was created and before its execution policy was
-    // published: reconciling fails closed (the policy is not invented after the fact), so the
-    // lane stays occupied and nothing runs or publishes. A liveness gap, stated in the docs.
-    ["after-run-created", { lane: { state: "uncertain", reason: "admission-uncertain" }, pushes: 0, comments: 0 }],
+    // published: admission reserved that policy before creating the run (#2151), so the
+    // recovery sweep's reconcile publishes exactly it and accepts the same run.
+    ["after-run-created", published],
     ["after-admission", published],
     // The run's process died mid-step: the batch ends as interrupted, nothing is published.
     ["after-candidate-commit", { lane: { state: "held", reason: "run-interrupted" }, pushes: 0, comments: 0 }],
@@ -331,6 +335,26 @@ describe("authority negatives: a reason code, and no run or no push", () => {
       ]);
       expect((await other.d.events()).filter((e) => e.state === "accepted")).toEqual([]);
       expect(await other.d.runs()).toEqual([]);
+    },
+    SLOW,
+  );
+
+  it(
+    "reads no source token for a trigger principal without the token grant (#2152)",
+    async () => {
+      // A credential as a build before the grant issued it: it still resolves, and reads no token.
+      const { w, d } = await enabled();
+      const binding = await d.binding();
+      await d.auth.credentials.revoke(binding.principal!.credentialId);
+      const principal = await issueTriggerPrincipal(d.auth.credentials, binding);
+      await d.bindings.update(binding.bindingId, binding.revision, (b) => ({ ...b, principal }));
+      review(w, w.reviewerId);
+      await d.cycle();
+      expect(d.intake.health()).toEqual([
+        expect.objectContaining({ bindingId: BINDING_ID, state: "blocked", reason: "source-secret-unavailable" }),
+      ]);
+      expect((await d.events()).filter((e) => e.state === "accepted")).toEqual([]);
+      expect(await d.runs()).toEqual([]);
     },
     SLOW,
   );

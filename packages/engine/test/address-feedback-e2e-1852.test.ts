@@ -708,7 +708,7 @@ describe("publication of the run's own provisional candidate (C6b)", () => {
               inputs: `sha256:${"9".repeat(64)}`,
             })),
           },
-          secrets: [],
+          secrets: async () => [],
           objectsDir,
         },
         { scratchRoot },

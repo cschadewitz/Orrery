@@ -202,10 +202,12 @@ guard).** Enrolling a repository (`orrery triggers enroll`) issues one restricte
 it: only the daemon acts as it, in process, to admit and look up that binding's runs. Every
 authorization step re-reads the binding (enabled, at the revision the batch was sealed under) and
 the credential (exactly that grant); revoking the credential fails admission closed, and the
-binding is suspended with `principal-revoked`. The source and publisher GitHub tokens are not
-grants of this principal or of any agent: they are `secrets:` entries with a purpose pin
-(`feedback-source`, `feedback-publisher`) and a destination, read by the poller and the publisher
-at the moment of use ([feedback-triggers.md](feedback-triggers.md)). The publisher may push only to
+binding is suspended with `principal-revoked`. The source and publisher GitHub tokens are
+`secrets:` entries with a purpose pin (`feedback-source`, `feedback-publisher`) and a destination,
+never given to an agent. The daemon reads them for this principal only, at the moment of use, and
+only while its credential carries the token grant (`feedbackSecrets`) that enrollment issues for
+exactly the binding's two secrets as the catalog pins them then; a credential whose grant names any
+other use is not the trigger's ([feedback-triggers.md](feedback-triggers.md)). The publisher may push only to
 an enrolled pull request's own head branch with an exact expected-head lease, never force, never a
 protected branch; it holds every push (`verify-provisional`) whose verify did not run on bound
 inputs ([feedback triggers](feedback-triggers.md)).

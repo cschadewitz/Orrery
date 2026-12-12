@@ -116,7 +116,7 @@ async function input(candidate = f.candidate, patch: Partial<FeedbackGateInput> 
       candidate: { commit: candidate, parent: f.head },
       inputsBound: true,
     },
-    secrets: [SECRET, ""],
+    secrets: async () => [SECRET, ""],
     objectsDir: f.objectsDir,
     ...patch,
   };
@@ -283,7 +283,30 @@ describe("publication gates", () => {
     expect(await gate(await input(inFile))).toEqual({ ok: false, reason: "secret-in-diff" });
     const inPath = await candidateWith(`notes/${SECRET}.txt`);
     expect(await gate(await input(inPath))).toEqual({ ok: false, reason: "secret-in-diff" });
-    expect(await gate({ ...(await input(inFile)), secrets: [] })).toEqual({ ok: true });
+    expect(await gate({ ...(await input(inFile)), secrets: async () => [] })).toEqual({ ok: true });
+    // The values are read only for this gate; a read that fails holds the push.
+    const unreadable = async () => {
+      throw new Error("unreadable");
+    };
+    expect(await gate({ ...(await input()), secrets: unreadable })).toEqual({ ok: false, reason: "secret-in-diff" });
+  });
+
+  it("read no secret value for a push an earlier gate holds (#2152)", async () => {
+    let reads = 0;
+    const counted = async () => {
+      reads++;
+      return [SECRET];
+    };
+    const one = await input();
+    expect(await gate({ ...one, secrets: counted, evidence: { ...one.evidence, inputsBound: false } })).toEqual({
+      ok: false,
+      reason: "verify-provisional",
+    });
+    const touched = await input(await candidateWith(".github/workflows/x.yml"));
+    expect(await gate({ ...touched, secrets: counted })).toEqual({ ok: false, reason: "protected-path" });
+    expect(reads).toBe(0);
+    expect(await gate({ ...one, secrets: counted })).toEqual({ ok: true });
+    expect(reads).toBe(1);
   });
 
   it("hold when the binding or the pull request is no longer what the batch was made for", async () => {
