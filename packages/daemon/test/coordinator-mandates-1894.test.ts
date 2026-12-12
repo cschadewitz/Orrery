@@ -181,12 +181,13 @@ async function setup(opts: { mandates?: { maxActions: number; maxHours: number }
 }
 
 describe("mandates over the daemon (#1894)", () => {
-  it("speaks 2.88, lists the mandate methods and offers request_mandate to the coordinator only", async () => {
+  it("speaks 2.88 or later, lists the mandate methods and offers request_mandate to the coordinator only", async () => {
     const s = await setup();
     const hello = HelloResultSchema.parse(
       (await s.call("hello", { client: "test", protocol: PROTOCOL_VERSION })).result,
     );
-    expect(hello.protocol).toEqual({ major: 2, minor: 134 });
+    expect(hello.protocol).toEqual(PROTOCOL_VERSION);
+    expect(hello.protocol.minor).toBeGreaterThanOrEqual(88);
     expect(hello.methods).toEqual(
       expect.arrayContaining([COORDINATOR_MANDATES_LIST_METHOD, COORDINATOR_MANDATES_REVOKE_METHOD]),
     );

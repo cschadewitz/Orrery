@@ -21,6 +21,10 @@ export type AuditEvent =
   | "authz.denied"
   | "operation"
   | "connection.closed"
+  | "session.opened"
+  | "session.closed"
+  | "signin.requested"
+  | "signin.ended"
   | "secret.use"
   | "capability.use"
   | "judge.disclosure";
@@ -40,7 +44,7 @@ export interface AuditRecord {
    * or for a call the daemon made as the approver of a coordinator action (#1885, with `via`);
    * `local` for an act of the OS user's own CLI against the store, with no daemon between (#1934).
    */
-  transport: "http" | "socket" | "engine" | "coordinator" | "local";
+  transport: "http" | "socket" | "dashboard" | "engine" | "coordinator" | "local";
   actor?: AuditActor | undefined;
   operation?: string | undefined;
   target?: Record<string, string> | undefined;

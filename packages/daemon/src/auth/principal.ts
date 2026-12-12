@@ -23,7 +23,7 @@ import { featureEnabled } from "@orrery/core";
  * client with.
  */
 export const PERMISSIONS = [
-  /** Explicit opt-in host aggregate telemetry; never included in a preset. */
+  /** Advisory host aggregate telemetry (#491): in the owner, client and dashboard presets only. */
   "host.telemetry.read",
   /** runs.list/get/events, inputs.list, claims.list, and run notifications on a socket. */
   "runs.read",
@@ -556,6 +556,16 @@ export const PRESETS = {
     scope: UNRESTRICTED,
   },
   /**
+   * A browser signed in to the daemon dashboard (#2010, incubating flag `daemon-dashboard`): the
+   * viewer's grants plus the daemon machine's advisory host telemetry (#491), which the
+   * dashboard's host panel shows. It changes nothing. Every name in it is one the releases before
+   * the dashboard already know, so a record issued from it stays readable by them.
+   */
+  dashboard: {
+    permissions: ["runs.read", "artifacts.read", "workflows.read", "plan.read", "agents.read", "host.telemetry.read"],
+    scope: UNRESTRICTED,
+  },
+  /**
    * A bounded client - an adapter or a bot: launch workflows and steer and answer the runs it
    * launched, and see nothing else of the workspace. It may read the daemon machine's advisory
    * CPU, memory and disk (#490), so it can tell whether the machine has room before it launches.
@@ -606,9 +616,15 @@ export type PresetName = keyof typeof PRESETS;
 export const PRESET_NAMES = Object.keys(PRESETS) as PresetName[];
 
 /** Presets offered only while their incubating flag is on. */
-const FLAGGED_PRESETS: Partial<Record<PresetName, string>> = { coordinator: "coordinator" };
+const FLAGGED_PRESETS: Partial<Record<PresetName, string>> = {
+  coordinator: "coordinator",
+  dashboard: "daemon-dashboard",
+};
 
-/** Whether `preset` may be issued now: every preset, and `coordinator` only with its flag on. */
+/**
+ * Whether `preset` may be issued now: every preset, `coordinator` only with its flag on, and
+ * `dashboard` only with the `daemon-dashboard` flag on.
+ */
 export function presetAvailable(preset: PresetName): boolean {
   const flag = FLAGGED_PRESETS[preset];
   return flag === undefined || featureEnabled(flag);

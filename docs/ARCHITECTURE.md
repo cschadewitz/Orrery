@@ -105,6 +105,33 @@ same text `orrery plan explain` prints. A plan write takes no lease and journals
 `PlanService`'s per-plan lock with `PlanOrigin { kind: "human", actor }`. Plan documents and
 their journal are not one atomic transaction.
 
+### The dashboard (incubating)
+
+Behind the incubating `daemon-dashboard` flag, a daemon can serve a read-only web page under
+`/dashboard/` ([ADR 0015](adr/0015-daemon-dashboard.md), [guide](daemon-dashboard.md)). It is a
+second route table in the same HTTP server, not a second process:
+
+- **Routes.** `startDaemon` takes a `dashboard` option (`daemon/src/dashboard/options.ts`) naming
+  the listeners that carry it: `main` only while it is loopback-only, `tailnet-ingress`, and
+  `lan`, the dashboard's own TLS listener on one private address (`lan.ts`). A path under
+  `/dashboard/` reaches `routes.ts` only after that listener's transport gate admitted it. The
+  web bundle (`packages/dashboard`, imports only `@orrery/protocol` and `@orrery/design`) is
+  embedded in the daemon's bundle and served through an `AssetSource`.
+- **Sessions.** Sign-in turns a pasted credential into an in-memory browser session with a
+  cookie (`sessions.ts`), rechecked against the credential on every request. `/rpc` and `/socket`
+  never read the cookie.
+- **The read facade.** `dashboard.*` (`facade.ts`) is an allowlisted projection over read models
+  that already exist: operator reads, the waiting count, agents and host resources. A browser
+  session may call only the reads listed in `methods.ts`; everything else is refused, whatever
+  the credential holds. `invalidations.ts` and `events.ts` tell a page what to reread.
+- **The hub.** A daemon whose config lists `dashboard.members` reads each member's
+  `dashboard.overview` over the enrolled link delegation uses (`hub.ts`), with a separate
+  read-only credential from `orrery remote enroll <id> --dashboard`. It keeps each member's last
+  answer in memory and answers `dashboard.fleet`.
+
+It never writes. With the flag off, `/dashboard/` is an unknown path and no `dashboard.*` method
+is in the table. The desktop app has no dashboard of its own.
+
 ## The interpreter
 
 A **run** is one token walking a **graph** from `start` to an `end` node
@@ -383,3 +410,4 @@ Recorded in [docs/adr/](adr/):
 | 0011 | SQLite for durable metadata; graph and key-value stores deferred |
 | 0012 | Project memory: scoped entries on a journal, read through one owner and place filter (incubating, `project-memory`) |
 | 0014 | Coordinator agent: a daemon service hosting a tool-only session behind an approval gate (incubating, `coordinator`) |
+| 0015 | Daemon dashboard: a read-only web page each daemon serves from its own HTTP server, never on a public address (proposed; incubating, `daemon-dashboard`) |

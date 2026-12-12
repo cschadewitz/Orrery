@@ -52,6 +52,11 @@ import {
   type CoordinatorUpdateParams,
 } from "./coordinator.js";
 import { ConfigDocumentSchema } from "./config.js";
+import {
+  DASHBOARD_INVALIDATED,
+  DashboardInvalidatedParamsSchema,
+  type DashboardInvalidatedParams,
+} from "./dashboard.js";
 import { ProtocolVersionSchema } from "./version.js";
 import { InputAgentSchema, InputKindSchema } from "./inputs.js";
 import { LiveDecisionTargetSchema } from "./live-input.js";
@@ -92,6 +97,7 @@ export const NOTIFICATION_METHODS = [
   "coordinator.update",
   "triggers.changed",
   "hooks.changed",
+  "dashboard.invalidated",
 ] as const;
 export const NotificationMethodSchema = z.enum(NOTIFICATION_METHODS);
 export type NotificationMethod = z.infer<typeof NotificationMethodSchema>;
@@ -449,6 +455,13 @@ export const TriggersChangedParamsSchema = z.object({
 });
 export type TriggersChangedParams = z.infer<typeof TriggersChangedParamsSchema>;
 
+/**
+ * `dashboard.invalidated` (#2007, protocol 2.94; incubating flag `daemon-dashboard`) is the one
+ * method here no `subscribe` produces. A caller hears it after `dashboard.watch`, or a browser
+ * session on the dashboard's event stream, and it carries no `subscriptionId`: dashboard.ts has
+ * its params and its rules. Naming it in `subscribe.methods` is accepted and sends nothing.
+ */
+
 /** Each notification method's params schema, so a client can validate one it routed by name. */
 export const NOTIFICATION_PARAMS = {
   [RUN_CHANGED]: RunChangedParamsSchema,
@@ -467,6 +480,7 @@ export const NOTIFICATION_PARAMS = {
   [COORDINATOR_UPDATE]: CoordinatorUpdateParamsSchema,
   [TRIGGERS_CHANGED]: TriggersChangedParamsSchema,
   [HOOKS_CHANGED]: HooksChangedParamsSchema,
+  [DASHBOARD_INVALIDATED]: DashboardInvalidatedParamsSchema,
 } as const satisfies Record<NotificationMethod, z.ZodType>;
 
 /** Method name to params type, for a client that switches on the method. */
@@ -487,6 +501,7 @@ export interface NotificationParamsByMethod {
   "coordinator.update": CoordinatorUpdateParams;
   "triggers.changed": TriggersChangedParams;
   "hooks.changed": HooksChangedParams;
+  "dashboard.invalidated": DashboardInvalidatedParams;
 }
 
 /** A parsed notification: a discriminated union, so `switch (n.method)` narrows `n.params`. */
