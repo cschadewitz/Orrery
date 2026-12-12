@@ -12,12 +12,26 @@
  * what this computer's tailnet advertises for the remote's host (it must run Tailscale SSH), in
  * place of `--host-key` fingerprints read off its console. Enrollment still checks the key the
  * server presents against them, and refuses on a mismatch.
+ *
+ * With the incubating `coordinator` flag, `--coordinator` (#1897) enrolls the same remote for this
+ * workspace's coordinator instead: the remote's CLI issues a `coordinator` preset credential for
+ * `coordinator-<this workspace id>` over the same pinned ssh, proven to be exactly that preset, kept
+ * in its own record and generation files beside the delegation ones. `orrery remote unenroll <id>
+ * --coordinator` takes it back, and leaves delegation as it was.
  */
 import { assertNoUnownedFirstRunMutation } from "@orrery/protocol/first-run-fence";
 import { existsSync } from "node:fs";
 import { resolve } from "node:path";
-import { OrreryError, workflowsDelegatedTo } from "@orrery/core";
-import { enrolledCredentialFile, enrollRemote, readRemoteCredential, remoteFiles, remoteProfile } from "@orrery/daemon";
+import { featureEnabled, OrreryError, workflowsDelegatedTo } from "@orrery/core";
+import {
+  enrolledCredentialFile,
+  enrollmentFile,
+  enrollRemote,
+  readRemoteCredential,
+  remoteFiles,
+  remoteProfile,
+  unenrollRemote,
+} from "@orrery/daemon";
 import { workspaceIdentity } from "@orrery/store";
 import { advertisedEnrollmentKeys, readTailnet, TAILNET_TURN_ON, tailnetEnabled } from "@orrery/protocol/tailnet";
 import { loadConfig } from "../bootstrap.js";
@@ -26,7 +40,119 @@ import type { CommandContext } from "./index.js";
 export async function remoteEnrollCommand(ctx: CommandContext): Promise<number> {
   const [, id, ...extra] = ctx.positionals;
   if (!id || extra.length) throw new OrreryError("CONFIG_INVALID", "remote enroll needs one remote id from remotes:");
+  if (ctx.flags.coordinator === true) return enrollCoordinator(ctx, id);
   return enrollConfiguredRemote(ctx, id);
+}
+
+/** The configured remote `id` with its profile and files, refused in a workspace the desktop app set up. */
+async function configuredRemote(ctx: CommandContext, id: string) {
+  const { config, configDir } = await loadConfig(ctx.cwd, ctx.configPath);
+  try {
+    assertNoUnownedFirstRunMutation(resolve(configDir));
+  } catch (error) {
+    throw new OrreryError(
+      "CONFIG_INVALID",
+      `${(error as Error).message}. This workspace was set up by the desktop app, so only its own daemon may enroll a remote for it: open the app's Config surface and use Remote daemons.`,
+    );
+  }
+  const remote = config.remotes.find((r) => r.id === id);
+  if (!remote) throw new OrreryError("CONFIG_INVALID", `no remotes[] entry has id ${id}`);
+  return { config, configDir, remote, profile: remoteProfile(remote), files: remoteFiles(configDir, remote) };
+}
+
+/**
+ * `orrery remote enroll <id> --coordinator` (#1897): the remote issues this workspace's coordinator
+ * its own credential, with the `coordinator` preset, over the pinned ssh. Always issued there:
+ * the credential an earlier coordinator enrollment issued is reused while it is still bound to
+ * this route and host and still exactly the preset, and `--issue` always replaces it.
+ */
+async function enrollCoordinator(ctx: CommandContext, id: string): Promise<number> {
+  if (!featureEnabled("coordinator"))
+    throw new OrreryError(
+      "CONFIG_INVALID",
+      "--coordinator needs the incubating coordinator feature (ORRERY_INCUBATING=coordinator).",
+    );
+  const { config, configDir, remote, profile, files } = await configuredRemote(ctx, id);
+  const file = enrollmentFile(configDir, id, "coordinator");
+  const record = await enrollRemote({
+    remote,
+    profile,
+    knownHostsFile: files.knownHostsFile,
+    file,
+    purpose: "coordinator",
+    workflows: [],
+    receiptsDir: resolve(configDir, config.storeDir, "delegations"),
+    issue: {
+      principal: `coordinator-${await workspaceIdentity(resolve(configDir, config.storeDir))}`,
+      rotate: ctx.flags.issue === true,
+    },
+    hostKeys: await enrollmentHostKeys(ctx, profile.destination, profile.tailnet?.node),
+    jumpHostKeys: (ctx.flags["jump-host-key"] as string[] | undefined) ?? [],
+    warn: (message) => ctx.err(message),
+  });
+  if (ctx.flags.json) ctx.out(JSON.stringify(record, null, 2));
+  else {
+    ctx.out(
+      `enrolled remote ${id} for the coordinator: workspace ${record.workspaceId}, principal ${record.principalId}`,
+    );
+    ctx.out(
+      `credential ${record.credentialId} issued there (coordinator preset), saved beside ${file}; delegation's enrollment is unchanged`,
+    );
+  }
+  return 0;
+}
+
+/**
+ * `orrery remote unenroll <id> --coordinator` (#1897): stop this workspace's coordinator reaching
+ * the remote. The record goes at once; the remote then revokes the credential, or it is listed
+ * as pending until it can. Delegation's enrollment and credential are not touched. Works with
+ * the flag off: taking authority back is never gated.
+ */
+export async function remoteUnenrollCommand(ctx: CommandContext): Promise<number> {
+  const [, id, ...extra] = ctx.positionals;
+  if (!id || extra.length) throw new OrreryError("CONFIG_INVALID", "remote unenroll needs one remote id from remotes:");
+  if (ctx.flags.coordinator !== true)
+    throw new OrreryError(
+      "CONFIG_INVALID",
+      "remote unenroll takes back the coordinator's enrollment only: pass --coordinator",
+    );
+  const { configDir, remote, profile, files } = await configuredRemote(ctx, id);
+  const result = await unenrollRemote({
+    remote,
+    profile,
+    knownHostsFile: files.knownHostsFile,
+    file: enrollmentFile(configDir, id, "coordinator"),
+    purpose: "coordinator",
+    warn: (message) => ctx.err(message),
+  });
+  if (ctx.flags.json)
+    ctx.out(
+      JSON.stringify(
+        {
+          removed: result.removed?.credentialId ?? null,
+          pending: result.pending.map((p) => ({
+            credentialId: p.credentialId ?? null,
+            label: p.label,
+            unresolved: p.unresolved ?? null,
+          })),
+        },
+        null,
+        2,
+      ),
+    );
+  else {
+    ctx.out(
+      result.removed
+        ? `remote ${id} is no longer enrolled for the coordinator (credential ${result.removed.credentialId})`
+        : `remote ${id} was not enrolled for the coordinator`,
+    );
+    ctx.out(
+      result.pending.length
+        ? `${result.pending.length} credential${result.pending.length === 1 ? " is" : "s are"} still to be revoked on the remote; see the warnings above`
+        : "nothing is left to revoke on the remote",
+    );
+  }
+  return 0;
 }
 
 /**

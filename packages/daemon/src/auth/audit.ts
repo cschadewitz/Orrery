@@ -35,10 +35,12 @@ export interface AuditRecord {
   at: string;
   event: AuditEvent;
   /**
-   * `engine` for a decision the daemon makes for a run, not for a call (a secret use); `local`
-   * for an act of the OS user's own CLI against the store, with no daemon between (#1934).
+   * `engine` for a decision the daemon makes for a run, not for a call (a secret use);
+   * `coordinator` for a read the coordinator's gateway made on behalf of a thread's owner (#1881),
+   * or for a call the daemon made as the approver of a coordinator action (#1885, with `via`);
+   * `local` for an act of the OS user's own CLI against the store, with no daemon between (#1934).
    */
-  transport: "http" | "socket" | "engine" | "local";
+  transport: "http" | "socket" | "engine" | "coordinator" | "local";
   actor?: AuditActor | undefined;
   operation?: string | undefined;
   target?: Record<string, string> | undefined;
@@ -49,6 +51,12 @@ export interface AuditRecord {
   reason?: string | undefined;
   /** The peer, or the client address a trusted proxy forwarded. */
   remote?: string | undefined;
+  /**
+   * The route of a call the daemon made for an approved coordinator action (#1885): the thread and
+   * the action, and the mandate that decided it when one did (#1894). The actor is the person who
+   * approved it (for a mandate, its approver). Identifiers only, like the rest.
+   */
+  via?: { coordinator: string; action: string; mandate?: string | undefined } | undefined;
 }
 
 export interface AuditSink {
@@ -72,6 +80,12 @@ const TARGET_KEYS = [
   "agentId",
   "subscriptionId",
   "action",
+  "bindingId",
+  // Coordinator thread, turn, tool-call and action ids: opaque ids, never text (#1880, #1885).
+  "threadId",
+  "turnId",
+  "callId",
+  "actionId",
   // Hooks (#1944): which hook, which delivery. Ids only.
   "hookRef",
   "deliveryId",

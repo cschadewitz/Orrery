@@ -323,6 +323,22 @@ export const CONFIG_PRESENTATION: Readonly<Record<string, ConfigFieldPresentatio
   "memory.promotion.pinConfirmations": hidden("Confirmations to pin"),
   "memory.promotion.pinReads": hidden("Reads to pin"),
   "memory.promotion.fadeDays": hidden("Days to fade"),
+  // Coordinator agent (#1881): incubating `coordinator`, not on the form yet.
+  coordinator: hidden("Coordinator"),
+  "coordinator.agent": hidden("Coordinator agent"),
+  "coordinator.maxLiveSessions": hidden("Live coordinator sessions"),
+  "coordinator.idleCloseMinutes": hidden("Minutes idle before closing"),
+  "coordinator.summaryAfterChars": hidden("Characters before a summary"),
+  "coordinator.retentionDays": hidden("Days closed threads are kept"),
+  "coordinator.actionExpiryMinutes": hidden("Minutes before an action expires"),
+  "coordinator.approvals": hidden("Coordinator approvals"),
+  "coordinator.approvals.read": hidden("Read tools"),
+  "coordinator.approvals.message": hidden("Messaging tools"),
+  "coordinator.approvals.mutate": hidden("Changing tools"),
+  "coordinator.approvals.run": hidden("Run tools"),
+  "coordinator.mandates": hidden("Coordinator mandates"),
+  "coordinator.mandates.maxActions": hidden("Most actions one mandate covers"),
+  "coordinator.mandates.maxHours": hidden("Longest a mandate lasts, in hours"),
   // Hooks (#1933): incubating `hooks`, not on the form yet.
   hooks: hidden("Hooks"),
   "hooks.sources": hidden("Hook sources"),
@@ -362,6 +378,13 @@ export const CONFIG_PRESENTATION: Readonly<Record<string, ConfigFieldPresentatio
   "secrets.*.host": advanced("credentials", "Host"),
   "secrets.*.description": advanced("credentials", "Description"),
   "secrets.*.destination": advanced("credentials", "Sent to"),
+  "secrets.*.purpose": advanced("credentials", "Used for", undefined, {
+    choices: {
+      "review-judge": "Review judge",
+      "feedback-source": "Feedback trigger: read",
+      "feedback-publisher": "Feedback trigger: publish",
+    },
+  }),
   "secrets.*.name": advanced("credentials", "Variable name"),
   "secrets.*.path": advanced("credentials", "File"),
 
