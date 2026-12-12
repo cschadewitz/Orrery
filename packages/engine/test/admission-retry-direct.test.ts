@@ -11,6 +11,7 @@ import { FileExecutionStore } from "@orrery/store";
 import { FileRetryClaimStore } from "../../store/src/admission-retry-store.js";
 import { RegisteredRetryClaims } from "../src/admission-retry.js";
 import { DirectAdmissionService, type DirectCapturedLaunch } from "../src/direct-admission.js";
+import { readAdmissionExecutionStatus } from "../src/admission-execution.js";
 import { submissionFixture } from "./request-submission-fixture.js";
 import type {
   DirectAdmissionAuthority,
@@ -195,19 +196,92 @@ it("does not repeat uncertain workspace provisioning after private input persist
   expect(await f.orc.listRuns()).toEqual([]);
 });
 
-it("refuses a root whose creation acknowledgement was lost before policy publication", async () => {
+it("finishes a policy publish interrupted after the root was created, from the reservation (#2151)", async () => {
   const f = await fixture("created");
   const first = await f.service.admitRun({ workflowId: "program" }, { idempotencyKey: "intent" }, f.authority);
-  expect(first).toMatchObject({ state: "resolved", result: { state: "recoverable-failure" } });
-  expect(
-    await f.service.withRetryAuthority(f.authority, () => f.claims.reconcile(first.operationId, f.scope)),
-  ).toMatchObject({
+  if (first.state !== "resolved" || first.result.state !== "recoverable-failure" || !first.result.runId)
+    throw new Error(JSON.stringify(first));
+  const runId = first.result.runId;
+  // The root exists with its creation alone and no policy: nothing may attach to it yet.
+  expect(await f.stores.events.lastSeq(runId)).toBe(0);
+  expect(await f.stores.execution.getGeneration(`admission-execution-intent:${runId}`)).toBeDefined();
+  expect(await readAdmissionExecutionStatus(f.stores, runId)).toEqual({ state: "unknown" });
+  // Reconciling publishes the policy reserved before the run existed and accepts the same run.
+  const reconciled = await f.service.withRetryAuthority(f.authority, () =>
+    f.claims.reconcile(first.operationId, f.scope),
+  );
+  expect(reconciled).toMatchObject({
     operationId: first.operationId,
     state: "resolved",
-    result: { state: "recoverable-failure" },
+    result: { state: "accepted", runId },
+  });
+  expect(await f.service.admitRun({ workflowId: "program" }, { idempotencyKey: "intent" }, f.authority)).toEqual({
+    ...reconciled,
+    replayed: true,
   });
   expect(f.start).toHaveBeenCalledTimes(1);
-  expect(await f.orc.listRuns()).toHaveLength(1);
+  expect(f.restore).not.toHaveBeenCalled();
+  expect(await f.orc.listRuns()).toEqual([runId]);
+  const done = await f.orc.run(runId);
+  expect(done.run.status, JSON.stringify(done.run.error)).toBe("completed");
+});
+
+it("keeps a root created without a reservation unaccepted: no policy is written after the fact", async () => {
+  const f = await fixture("created");
+  // As a worker from before #2151 admits: it writes no reservation.
+  const put = f.stores.execution.putGeneration.bind(f.stores.execution);
+  const spy = vi.spyOn(f.stores.execution, "putGeneration").mockImplementation(async (id, value) => {
+    if (!id.startsWith("admission-execution-intent:")) await put(id, value);
+  });
+  const first = await f.service.admitRun({ workflowId: "program" }, { idempotencyKey: "intent" }, f.authority);
+  if (first.state !== "resolved" || first.result.state !== "recoverable-failure" || !first.result.runId)
+    throw new Error(JSON.stringify(first));
+  const runId = first.result.runId;
+  spy.mockRestore();
+  const reconciled = await f.service.withRetryAuthority(f.authority, () =>
+    f.claims.reconcile(first.operationId, f.scope),
+  );
+  expect(reconciled).toMatchObject({ state: "resolved", result: { state: "recoverable-failure", runId } });
+  expect(await f.stores.execution.getGeneration(`admission-execution-policy:${runId}`)).toBeUndefined();
+  expect(await readAdmissionExecutionStatus(f.stores, runId)).toEqual({ state: "unknown" });
+  expect(f.start).toHaveBeenCalledTimes(1);
+});
+it("still accepts a root whose policy was published without a reservation", async () => {
+  const f = await fixture("ownership");
+  const first = await f.service.admitRun({ workflowId: "program" }, { idempotencyKey: "intent" }, f.authority);
+  expect(first).toMatchObject({ state: "resolved", result: { state: "recoverable-failure" } });
+  // As a worker from before #2151 left it: the policy published, no reservation beside it.
+  const get = f.stores.execution.getGeneration.bind(f.stores.execution);
+  vi.spyOn(f.stores.execution, "getGeneration").mockImplementation(async (id) =>
+    id.startsWith("admission-execution-intent:") ? undefined : get(id),
+  );
+  const reconciled = await f.service.withRetryAuthority(f.authority, () =>
+    f.claims.reconcile(first.operationId, f.scope),
+  );
+  expect(reconciled).toMatchObject({ state: "resolved", result: { state: "accepted" } });
+  expect(f.start).toHaveBeenCalledTimes(1);
+});
+it("refuses a reservation that names another binding, even with the root created", async () => {
+  const f = await fixture("created");
+  const put = f.stores.execution.putGeneration.bind(f.stores.execution);
+  const spy = vi.spyOn(f.stores.execution, "putGeneration").mockImplementation(async (id, value) => {
+    const intent = value as { binding: Record<string, unknown> };
+    await put(
+      id,
+      id.startsWith("admission-execution-intent:")
+        ? { ...intent, binding: { ...intent.binding, workspaceId: "another-workspace" } }
+        : value,
+    );
+  });
+  const first = await f.service.admitRun({ workflowId: "program" }, { idempotencyKey: "intent" }, f.authority);
+  if (first.state !== "resolved" || first.result.state !== "recoverable-failure" || !first.result.runId)
+    throw new Error(JSON.stringify(first));
+  spy.mockRestore();
+  const reconciled = await f.service.withRetryAuthority(f.authority, () =>
+    f.claims.reconcile(first.operationId, f.scope),
+  );
+  expect(reconciled).toMatchObject({ state: "resolved", result: { state: "recoverable-failure" } });
+  expect(await f.stores.execution.getGeneration(`admission-execution-policy:${first.result.runId}`)).toBeUndefined();
 });
 
 it("records a stated origin on the admitted run, and a key replayed with another origin conflicts (#883)", async () => {

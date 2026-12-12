@@ -158,10 +158,13 @@ describe("crash at each named boundary, then restart", () => {
     // Killed inside admission, claim bound and nothing created: the dispatcher finds the claim
     // unfinished and hands it to the recovery sweep, which reconciles it and creates the run.
     ["after-admission-material", published],
+    // Killed after admission reserved the run's execution policy and before the run existed: the
+    // reconcile finds no run, so it creates the reserved one under the same reservation.
+    ["after-policy-reserved", published],
     // Killed inside admission after the run was created and before its execution policy was
-    // published: reconciling fails closed (the policy is not invented after the fact), so the
-    // lane stays occupied and nothing runs or publishes. A liveness gap, stated in the docs.
-    ["after-run-created", { lane: { state: "uncertain", reason: "admission-uncertain" }, pushes: 0, comments: 0 }],
+    // published: admission reserved that policy before creating the run (#2151), so the
+    // recovery sweep's reconcile publishes exactly it and accepts the same run.
+    ["after-run-created", published],
     ["after-admission", published],
     // The run's process died mid-step: the batch ends as interrupted, nothing is published.
     ["after-candidate-commit", { lane: { state: "held", reason: "run-interrupted" }, pushes: 0, comments: 0 }],
