@@ -181,6 +181,7 @@ describe("dashboardMount", () => {
       absoluteMs: 7 * 24 * 60 * 60 * 1000,
       maxSessions: 32,
       maxStreamsPerSession: 4,
+      bodyDeadlineMs: 10_000,
     });
   });
 

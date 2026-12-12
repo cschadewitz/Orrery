@@ -15,7 +15,7 @@ import type { ShownOverview } from "../controller.js";
 import type { HostView } from "../read-packet.js";
 import { href } from "../route.js";
 import { HealthChip, Link, Pairs, Part, ScreenTitle, StatusChip, Time } from "../ui.js";
-import { bytes, counted, elapsed, percent } from "../words.js";
+import { bytes, counted, elapsed, percent, plain } from "../words.js";
 
 /** One part's card. `held`: when its value was read, if the daemon was too busy to read it again. */
 function Card({
@@ -142,7 +142,7 @@ export function Overview({ overview, children }: { overview: ShownOverview; chil
         <Card id="dash-daemon" title="Daemon">
           <Pairs
             rows={[
-              ["Name", daemon.name ?? "No name given"],
+              ["Name", daemon.name === undefined ? "No name given" : plain(daemon.name)],
               ["Release", daemon.release],
               ["Protocol", `${daemon.protocol.major}.${daemon.protocol.minor}`],
               ["Up for", elapsed(daemon.startedAt, asOf)],

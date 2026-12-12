@@ -116,7 +116,28 @@ export interface DashboardRuntime {
     meta: RequestMeta,
     clamp: (method: string) => void,
   ): Promise<ResponseMessage>;
+  /**
+   * The timers a body's deadline (`DashboardSessionLimits.bodyDeadlineMs`) runs on. Absent: the
+   * process's own. A test passes a clock it moves.
+   */
+  readonly timers?: BodyTimers | undefined;
 }
+
+/** What a body's deadline needs of a clock. */
+export interface BodyTimers {
+  setTimeout(run: () => void, ms: number): unknown;
+  clearTimeout(timer: unknown): void;
+}
+
+const PROCESS_TIMERS: BodyTimers = {
+  setTimeout: (run, ms) => {
+    const timer = setTimeout(run, ms);
+    // A deadline never keeps the process alive on its own.
+    timer.unref?.();
+    return timer;
+  },
+  clearTimeout: (timer) => clearTimeout(timer as ReturnType<typeof setTimeout>),
+};
 
 /** One request for a path under `/dashboard/`, on a listener that carries the dashboard. */
 export interface DashboardRequest {
@@ -187,23 +208,70 @@ function apiGuard(request: DashboardRequest): boolean {
   return refusal ? refuse(request, refusal) : true;
 }
 
-async function readLimited(req: IncomingMessage, max: number): Promise<string | undefined> {
-  const chunks: Buffer[] = [];
-  let size = 0;
-  for await (const chunk of req) {
-    const buf = chunk as Buffer;
-    size += buf.length;
-    if (size > max) return undefined;
-    chunks.push(buf);
-  }
-  return Buffer.concat(chunks).toString("utf8");
+/** A request body as a route reads it: whole, or why not. */
+type Body = { ok: true; text: string } | { ok: false; why: "too-large" | "too-slow" | "aborted" };
+
+/**
+ * Read `request`'s whole body, at most `max` bytes, within the mount's `bodyDeadlineMs` from now
+ * (#2016). A body that is too large or too slow is answered here (413, 408) with its connection
+ * closed, so a client that trickles bytes cannot hold the route, or the sign-in slot it took,
+ * past the deadline. A request that ends before its body did is answered by no one: its socket
+ * is gone.
+ */
+function readBody(request: DashboardRequest, max: number): Promise<Body> {
+  const { req, runtime, mount } = request;
+  const timers = runtime.timers ?? PROCESS_TIMERS;
+  return new Promise<Body>((resolve) => {
+    const chunks: Buffer[] = [];
+    let size = 0;
+    let settled = false;
+    const settle = (body: Body) => {
+      if (settled) return;
+      settled = true;
+      timers.clearTimeout(timer);
+      req.off("data", onData);
+      req.off("end", onEnd);
+      req.off("error", onAborted);
+      req.off("close", onAborted);
+      if (!body.ok && body.why !== "aborted") {
+        // Read nothing more of it, answer, and close the connection once the answer is out.
+        req.pause();
+        refuseBody(request, body.why);
+      }
+      resolve(body);
+    };
+    const onData = (chunk: Buffer) => {
+      size += chunk.length;
+      if (size > max) return settle({ ok: false, why: "too-large" });
+      chunks.push(chunk);
+    };
+    const onEnd = () => settle({ ok: true, text: Buffer.concat(chunks).toString("utf8") });
+    const onAborted = () => settle({ ok: false, why: "aborted" });
+    const timer = timers.setTimeout(() => settle({ ok: false, why: "too-slow" }), mount.sessions.bodyDeadlineMs);
+    req.on("data", onData);
+    req.on("end", onEnd);
+    req.on("error", onAborted);
+    req.on("close", onAborted);
+  });
 }
 
-function tooLarge(request: DashboardRequest): void {
+/** Answer a body that was too large (413) or too slow (408), and close its connection. */
+function refuseBody(request: DashboardRequest, why: "too-large" | "too-slow"): void {
+  const { res, req } = request;
+  if (res.headersSent || res.destroyed) {
+    req.socket?.destroy();
+    return;
+  }
+  res.once("finish", () => req.socket?.destroy());
   sendDashboardJson(
-    request.res,
-    413,
-    { kind: "response", id: 0, ok: false, error: { code: "PROTOCOL_MESSAGE", message: "body too large" } },
+    res,
+    why === "too-large" ? 413 : 408,
+    {
+      kind: "response",
+      id: 0,
+      ok: false,
+      error: { code: "PROTOCOL_MESSAGE", message: why === "too-large" ? "body too large" : "body too slow" },
+    },
     { connection: "close" },
   );
 }
@@ -279,22 +347,20 @@ const signIn: DashboardRoute = {
       return sendRefusal(res, { status: 429, code: "AUTH_INVALID" }, { "retry-after": String(slot.retryAfter) });
     }
     try {
-      if (signInWith(request, await readLimited(req, MAX_SIGN_IN_BYTES))) slot.attempt.succeeded();
+      const body = await readBody(request, MAX_SIGN_IN_BYTES);
+      if (body.ok && signInWith(request, body.text)) slot.attempt.succeeded();
     } finally {
-      // Anything but a session made counts as a failure: a bad credential, a body too large, a
-      // request that ended before its body did.
+      // Anything but a session made counts as a failure: a bad credential, a body too large or
+      // too slow (#2016: the slot is never held past the body's deadline), a request that ended
+      // before its body did.
       slot.attempt.failed();
     }
   },
 };
 
-/** Sign in with `body`, the request's whole body (`undefined`: too large). `true`: a session was made. */
-function signInWith(request: DashboardRequest, body: string | undefined): boolean {
+/** Sign in with `body`, the request's whole body. `true`: a session was made. */
+function signInWith(request: DashboardRequest, body: string): boolean {
   const { runtime, res } = request;
-  if (body === undefined) {
-    tooLarge(request);
-    return false;
-  }
   let credential: unknown;
   try {
     credential = (JSON.parse(body) as { credential?: unknown } | null)?.credential;
@@ -465,8 +531,9 @@ const rpc: DashboardRoute = {
   matches: ({ req, path }) => req.method === "POST" && path === RPC_PATH,
   guard: (request) => apiGuard(request) && signedIn(request) !== undefined,
   handle: async (request) => {
-    const body = await readLimited(request.req, MAX_RPC_BYTES);
-    if (body === undefined) return tooLarge(request);
+    const read = await readBody(request, MAX_RPC_BYTES);
+    if (!read.ok) return;
+    const body = read.text;
     // The body can outlive the credential, as on `/rpc`: re-check before binding the principal.
     const current = signedIn(request);
     if (!current) return;

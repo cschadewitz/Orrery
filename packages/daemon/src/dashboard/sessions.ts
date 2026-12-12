@@ -67,7 +67,7 @@ export class DashboardSessions {
   private readonly table = new Map<string, DashboardSession>();
 
   constructor(
-    private readonly limits: DashboardSessionLimits,
+    private readonly limits: Pick<DashboardSessionLimits, "idleMs" | "absoluteMs" | "maxSessions">,
     private readonly now: () => number = Date.now,
     /** Told about every session the table ends on its own (eviction, idle, expiry). */
     private readonly onEnd: (session: DashboardSession, why: SessionEnd) => void = () => {},

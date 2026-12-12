@@ -4,6 +4,20 @@
  */
 const NBSP = " ";
 
+/**
+ * Characters that reorder or hide text without showing themselves: the bidirectional embeddings,
+ * overrides and isolates, and the zero-width characters and marks. A run title, a workflow, agent
+ * or daemon name comes from whoever configured or started it, and one of these can make it read as
+ * something it is not (#2016; the design's "Rendering" rule). They are removed before such text is
+ * shown; nothing else is changed, and the text is still a text node.
+ */
+const DECEPTIVE = /[\u061C\u200B-\u200F\u202A-\u202E\u2060-\u2064\u2066-\u2069\uFEFF]/g;
+
+/** `text` as a screen shows a name the daemon sent: without `DECEPTIVE` characters. */
+export function plain(text: string): string {
+  return text.replace(DECEPTIVE, "");
+}
+
 /** A count that agrees with its noun: `1 fixture packet`, `3 fixture packets`. */
 export function counted(n: number, noun: string, plural = `${noun}s`): string {
   return `${n}${NBSP}${n === 1 ? noun : plural}`;
