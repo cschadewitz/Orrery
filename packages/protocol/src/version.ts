@@ -633,8 +633,20 @@ export type ProtocolVersion = z.infer<typeof ProtocolVersionSchema>;
  * `coordinator-<this workspace id>`, so the app carries only such a credential. No listener is added.
  * A daemon without it (2.89 and before, any 2.92-2.106 from before it landed, or the flag off) lists
  * none of the methods; a client finds them in `hello.methods`, never by the minor, and an earlier
- * client's `parseNotification` drops the notification as a method it does not know. 2.89 is linked
- * daemons (#1898).
+ * client's `parseNotification` drops the notification as a method it does not know. The app's side
+ * (#1903 part 2, in the same minor since neither part has landed) adds two things. A start request,
+ * `coordinator.relay.start`, as a second shape of the `coordinator.relay.call` notification: after the
+ * person approved a routed `start_workflow` in the coordinator's thread, the coordinator's daemon asks
+ * the app, which asks the person in the app and, only if they approve, admits the run on its bundled
+ * daemon with the app's own credential (`runs.admit`, under a key derived from the relay and the
+ * action, stating the coordinator workspace, thread and action as `caller-reported`), and answers
+ * `started`, `denied`, `expired`, `refused` or `unknown` (`CoordinatorRelayStartAnswerSchema`); the
+ * relay's credential stays read-only and a mandate never covers it. And `coordinator.relay.credential`
+ * on the bundled daemon (under `permissions.grant`, `config.write` and `coordinator.use`, absent on
+ * `--read-only`, with the flag on): the app's own credential issues the relay's short-lived
+ * `coordinator` preset credential for `coordinator-<the coordinator's workspace id>`, and revokes it.
+ * Additions by this file's rule: a client finds the method in `hello.methods`, and an earlier app
+ * never offers a relay. 2.89 is linked daemons (#1898).
  */
 /**
  * 2.91 (#1895, the coordinator workstream #1875; the coordinator's watches minor, landing after 2.106

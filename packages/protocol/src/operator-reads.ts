@@ -112,6 +112,7 @@ export const DISCOVERY_ADDED_AFTER_2_36: readonly string[] = [
   // The app relay (2.90, #1903; incubating flag `coordinator`), the socket's own.
   "coordinator.relay.offer",
   "coordinator.relay.result",
+  "coordinator.relay.credential",
   // A coordinator thread as a principal participant in peer collaboration (2.104, #1890;
   // incubating flags `peer-collaboration` and `coordinator`).
   "peers.join",

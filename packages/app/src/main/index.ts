@@ -126,7 +126,11 @@ import { windowsSshBootstrap } from "@orrery/protocol/server-setup";
 import { isLoopbackDaemon, LocalDaemonToken } from "../client/auth.js";
 import { PreferencesFile } from "../preferences/preferences-file.js";
 import type { Preferences, ThemePreference } from "../preferences/schema.js";
-import { appMenuTemplate } from "./app-menu.js";
+import { hostname } from "node:os";
+import { appMenuTemplate, type RelayMenuItem } from "./app-menu.js";
+import { CoordinatorRelayClient, type RelayLocal, type RelayRemote } from "./coordinator-relay.js";
+import { RelaySwitches } from "./coordinator-relay-switch.js";
+import { liveReviewParent, reviewRelayStart } from "./relay-review.js";
 import { hasTitleBarOverlay, MIN_WINDOW_SIZE, titleBarOverlay, windowChrome } from "./window-chrome.js";
 import { gtkThemeFor } from "./linux-gtk-theme.js";
 import { createAlerts, type AlertTier } from "./alerts.js";
@@ -1196,6 +1200,9 @@ function publishAlerts(): void {
  * has a state to read rather than a hole; the client is read at call time, so the machine
  * follows every switch the workspace makes.
  */
+/** Set once the menu and the coordinator relay exist (#1903): the workspace reports changes before. */
+let relayStarted = false;
+let rebuildMenu: (() => void) | undefined;
 const connection = new ConnectionMachine({
   hello: () => client().hello(`orrery-app/${app.getVersion()}`),
   onHello: (hello) => {
@@ -1403,7 +1410,10 @@ const workspace = new Workspace({
     const saved = url && httpsConnectionsEnabled() ? httpsConnections.byUrl(url) : undefined;
     return saved ? httpsConnections.list().some((view) => view.id === saved.id && view.hasCredential) : false;
   })(),
-  onParked: () => refreshFleet(),
+  onParked: () => {
+    refreshFleet();
+    refreshRelay();
+  },
   onTarget: (target) => {
     // The first verified hello enriches the current epoch. It must not erase alerts
     // already supplied by that epoch's renderer while verification was in flight.
@@ -1415,6 +1425,7 @@ const workspace = new Workspace({
     }
     send("orrery:daemon.target", target);
     syncFocus();
+    refreshRelay();
     daemonRestartRef.current?.refresh();
   },
   explicitUrl: process.env.ORRERY_DAEMON_URL,
@@ -2028,6 +2039,124 @@ ipcMain.handle("orrery:profiles.hostRepositories", (_event, id: unknown) =>
  * workspace the app's own daemon serves, parked while the window looks at the server; the server
  * side is the focused daemon and the profile's pinned ssh. Both bound to the connection epoch.
  */
+/*
+ * The coordinator relay (#1903, incubating flag `coordinator`): the focused remote daemon's
+ * coordinator reaches this computer's bundled daemon through the app, only while the person's
+ * switch for that remote is on (`coordinator-relay-switch.ts`, off by default) and the bundled
+ * daemon is running behind it. Everything is in the main process: the switch is a File menu item,
+ * and a relayed start is asked in the app's review (`relay-review.ts`), a view of its own over the
+ * live window, never in a window-less prompt; nothing crosses the app window's preload bridge, so no
+ * page in the window can turn the relay on or approve a start. The relay's coordinator credential and
+ * the app's own stay here (`coordinator-relay.ts`).
+ */
+/** The app's window, when one is live to ask in (`relay-review.ts`); without one nothing is asked. */
+function relayReviewParent(): BrowserWindow | undefined {
+  return BrowserWindow.getAllWindows()
+    .map((win) => liveReviewParent(win))
+    .find((win) => win !== undefined);
+}
+const relaySwitches = new RelaySwitches({ file: join(app.getPath("userData"), "coordinator-relay.json") });
+function refreshRelay(): void {
+  if (!relayStarted) return;
+  coordinatorRelay.refresh();
+  rebuildMenu?.();
+}
+/** The focused daemon, when it is a remote with a verified identity: never the bundled one. */
+function relayRemote(): RelayRemote | undefined {
+  const target = workspace.connectionTarget;
+  if (target.source === "bundled" || target.source === "store" || !target.identity) return undefined;
+  return {
+    epoch: target.epoch,
+    identity: target.identity,
+    name: target.profile?.name ?? target.url,
+    client: workspace.client,
+  };
+}
+function relayLocal(): RelayLocal | undefined {
+  const parked = workspace.parkedBundled;
+  if (!parked) return undefined;
+  let url: string;
+  try {
+    url = daemonEndpoint(parked.url);
+  } catch {
+    return undefined;
+  }
+  return {
+    url,
+    client: new DaemonClient(url, fetch, {
+      requireAuthentication: true,
+      auth: new LocalDaemonToken({
+        url,
+        workspace: parked.workspace,
+        ...(parked.tokenFile ? { tokenFile: parked.tokenFile } : {}),
+        env: {},
+      }),
+    }),
+    // The relay's credential, and nothing else: no refresh, no other source.
+    withToken: (token) =>
+      new DaemonClient(url, fetch, { requireAuthentication: true, auth: { read: () => token, refresh: () => false } }),
+  };
+}
+const coordinatorRelay = new CoordinatorRelayClient({
+  remote: relayRemote,
+  local: relayLocal,
+  isOn: (workspaceId) => relaySwitches.isOn(workspaceId),
+  computerName: hostname(),
+  canAsk: () => relayReviewParent() !== undefined,
+  confirmStart: (prompt, signal) => reviewRelayStart(relayReviewParent(), prompt, signal),
+  dropped: (message) => {
+    console.error(message);
+    if (Notification.isSupported()) new Notification({ title: "Coordinator relay dropped", body: message }).show();
+  },
+  changed: () => rebuildMenu?.(),
+});
+relaySwitches.onChange(() => refreshRelay());
+/** The File menu's relay switch for the focused remote, while one is focused and this computer's daemon runs. */
+function relayMenuItem(): RelayMenuItem | undefined {
+  const remote = relayRemote();
+  if (!remote || !workspace.parkedBundled) return undefined;
+  const state = coordinatorRelay.state;
+  const on = relaySwitches.isOn(remote.identity.workspaceId);
+  return {
+    remote: remote.name,
+    on,
+    ...(on
+      ? {
+          detail:
+            state.state === "live" ? "on" : state.state === "failed" ? `not connected: ${state.problem}` : "connecting",
+        }
+      : {}),
+    toggle: () => {
+      if (relaySwitches.isOn(remote.identity.workspaceId)) {
+        relaySwitches.set(remote.identity.workspaceId, false);
+        return;
+      }
+      void (async () => {
+        const options = {
+          type: "question" as const,
+          title: "Relay this computer?",
+          message: `Let the coordinator on ${remote.name} reach this computer's daemon while the app is open?`,
+          detail:
+            "It can read this computer's runs, workflows, plans and agents with a read-only credential made for it. It can start a workflow here only after you approve each one in this app. Turn it off here at any time; quitting the app ends it.",
+          buttons: ["Cancel", "Turn on"],
+          defaultId: 0,
+          cancelId: 0,
+          noLink: true,
+        };
+        // Asked only in a live window, like a relayed start: never in a prompt nothing can close.
+        const parent = relayReviewParent();
+        if (!parent) return;
+        const { response } = await dialog.showMessageBox(parent, options);
+        // Only for the remote still focused, as verified now.
+        const now = relayRemote();
+        if (response === 1 && now && now.identity.workspaceId === remote.identity.workspaceId)
+          relaySwitches.set(remote.identity.workspaceId, true, remote.name);
+        rebuildMenu?.();
+      })();
+    },
+  };
+}
+
 const hostWorkflows = new HostWorkflows({
   enabled: () => tailnetEnabled(),
   focus: () => ({ epoch: workspace.connectionTarget.epoch, profileId: workspace.connectionTarget.profile?.id }),
@@ -2809,25 +2938,31 @@ if (!primary) {
     /* The app had no menu at all until there was something to put in one. Replacing the
        default menu also replaces the Edit menu, which on macOS is where ⌘C lives — so
        `appMenuTemplate` restates the standard roles rather than dropping them. */
-    Menu.setApplicationMenu(
-      Menu.buildFromTemplate(
-        appMenuTemplate(
-          process.platform,
-          app.getName(),
-          {
-            openStore: () =>
-              void openStore().catch((error: unknown) => {
-                dialog.showErrorBox(
-                  "Store could not be opened",
-                  error instanceof Error ? error.message : "Try opening the store again.",
-                );
-              }),
-            connectLive: () => send("orrery:daemon.show", null),
-          },
-          rendererUrl !== undefined,
+    // Built again whenever the coordinator relay's switch item changes (#1903).
+    rebuildMenu = () =>
+      Menu.setApplicationMenu(
+        Menu.buildFromTemplate(
+          appMenuTemplate(
+            process.platform,
+            app.getName(),
+            {
+              openStore: () =>
+                void openStore().catch((error: unknown) => {
+                  dialog.showErrorBox(
+                    "Store could not be opened",
+                    error instanceof Error ? error.message : "Try opening the store again.",
+                  );
+                }),
+              connectLive: () => send("orrery:daemon.show", null),
+            },
+            rendererUrl !== undefined,
+            relayMenuItem(),
+          ),
         ),
-      ),
-    );
+      );
+    rebuildMenu();
+    relayStarted = true;
+    coordinatorRelay.refresh();
     // Watched machines connect beside the focused one; none of them waits on it.
     fleetStarted = true;
     refreshFleet();
@@ -2904,6 +3039,9 @@ app.on("will-quit", (event) => {
   const deadline = new Promise<void>((resolve) => setTimeout(resolve, SHUTDOWN_DEADLINE_MS).unref?.());
   // Begin owned-child shutdown immediately, including when an RPC is stuck. A reserved
   // updater drain still keeps its child. App lifetime ownership waits for both paths.
+  // The coordinator relay is withdrawn and its connection closed at once (#1903). Its credential's
+  // revocation races this computer's daemon's own shutdown and may not land; it is short-lived anyway.
+  void coordinatorRelay.close().catch(() => undefined);
   const workspaceClosed = workspace.close().then(
     () => true,
     () => false,

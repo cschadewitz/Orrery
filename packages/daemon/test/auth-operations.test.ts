@@ -87,6 +87,8 @@ function everyAnsweredMethod(): string[] {
     coordinator: { daemonsList: () => undefined } as never,
     // The app relay's methods (#1903), the socket's own, listed beside the coordinator's linked daemons.
     coordinatorRelays: present,
+    // The relay's credential (#1903), on the app's bundled daemon.
+    coordinatorRelayCredentials: present,
     triggers: present,
     intake: present,
     triggersControl: present,

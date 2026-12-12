@@ -26,7 +26,10 @@
  *   app carries a coordinator credential the bundled daemon issued, never the person's own, or nothing
  *   is used.
  * - Carries only `COORDINATOR_RELAY_METHODS`. Any other method is refused here before it is sent,
- *   whatever the gateway asked; the app refuses it too.
+ *   whatever the gateway asked; the app refuses it too. The one other thing it carries is a start
+ *   request (`COORDINATOR_RELAY_START`, part 2), only through a session's `start`, never `call`: it
+ *   asks the person in the app, for the offered store only, for this workspace's thread and action,
+ *   and expires in the app before this daemon stops waiting for it (`startWaitMs`).
  * - Fail closed and honest. A call with no result in `timeoutMs`, or a relay whose connection closes
  *   or is withdrawn, is lost (`RemoteUnreachable`, so the gateway says whether it was sent); a refusal
  *   the app relays is a `RemoteFault` with the bundled daemon's code, and its text is never shown.
@@ -40,6 +43,10 @@ import { OrreryError } from "@orrery/core";
 import {
   COORDINATOR_RELAY_CALL,
   COORDINATOR_RELAY_PENDING_MAX,
+  COORDINATOR_RELAY_START,
+  COORDINATOR_RELAY_START_MARGIN_MS,
+  COORDINATOR_RELAY_START_WAIT_MS,
+  CoordinatorRelayStartRequestSchema,
   COORDINATOR_RELAYS_PER_PRINCIPAL,
   LINKED_DAEMON_VERSION,
   ProtocolFault,
@@ -81,6 +88,8 @@ export interface CoordinatorRelaysOptions {
   reserved: () => readonly string[];
   /** How long one call waits for its result. Default 10 s. */
   timeoutMs?: number;
+  /** How long a start request waits for the person's answer in the app. Default `COORDINATOR_RELAY_START_WAIT_MS`. */
+  startWaitMs?: number;
   /** A probe this young answers a list again. Default 10 s. */
   freshMs?: number;
   now?: () => number;
@@ -294,6 +303,7 @@ export class CoordinatorRelays {
             this.call(relay, owner, method, params, () => {
               sent = true;
             }),
+          start: (request) => this.start(relay, owner, request, () => (sent = true)),
         });
       } catch (error) {
         throw new InSession(error);
@@ -395,8 +405,10 @@ export class CoordinatorRelays {
     method: string,
     params: unknown,
     onSend: () => void,
+    /** Set only by `start`: a start request, waited for this long. */
+    startWaitMs?: number,
   ): Promise<unknown> {
-    if (!relayCarries(method))
+    if (startWaitMs === undefined ? !relayCarries(method) : method !== COORDINATOR_RELAY_START)
       throw new LinkedSessionFailure(
         "protocol",
         `The app relay ${relay.id} carries no ${method.slice(0, 80)}: it carries only the coordinator's reads. Nothing was sent.`,
@@ -414,9 +426,12 @@ export class CoordinatorRelays {
       throw new Refused("unreachable", `The app relay ${relay.id} has too many calls waiting; nothing was sent.`);
     const call = randomUUID();
     return new Promise<unknown>((resolve, reject) => {
-      const timer = setTimeout(() => {
-        if (relay.pending.delete(call)) reject(new RemoteUnreachable(method, new Error("timed out")));
-      }, this.options.timeoutMs ?? 10_000);
+      const timer = setTimeout(
+        () => {
+          if (relay.pending.delete(call)) reject(new RemoteUnreachable(method, new Error("timed out")));
+        },
+        startWaitMs ?? this.options.timeoutMs ?? 10_000,
+      );
       timer.unref?.();
       relay.pending.set(call, { method, owner, resolve, reject, timer });
       onSend();
@@ -427,6 +442,39 @@ export class CoordinatorRelays {
       });
       if (!written) this.end(relay, "The app's connection closed");
     });
+  }
+
+  /**
+   * A start request down the relay (#1903, part 2), for a thread owned by `owner`: only for the store
+   * the relay was offered for, stated for this workspace's thread and action, expiring in the app
+   * `COORDINATOR_RELAY_START_MARGIN_MS` before this daemon stops waiting. Refused before it is sent
+   * otherwise; then sent as `call` sends, and waited for `startWaitMs`.
+   */
+  private async start(
+    relay: Relay,
+    owner: string,
+    request: { thread: string; action: string; target: OperatorTarget; command: unknown },
+    onSend: () => void,
+  ): Promise<unknown> {
+    if (!sameTarget(request.target, relay.target))
+      throw new Refused(
+        "workspace-changed",
+        `The start names another store than the app relay ${relay.id} was offered for; nothing was sent.`,
+      );
+    const wait = this.options.startWaitMs ?? COORDINATOR_RELAY_START_WAIT_MS;
+    const params = CoordinatorRelayStartRequestSchema.safeParse({
+      coordinator: { workspaceId: relay.workspaceId, threadId: request.thread, actionId: request.action },
+      target: relay.target,
+      command: request.command,
+      expiresAt: new Date(this.now() + Math.max(0, wait - COORDINATOR_RELAY_START_MARGIN_MS)).toISOString(),
+    });
+    if (!params.success)
+      throw new LinkedSessionFailure(
+        "protocol",
+        `The start could not be stated for the app relay ${relay.id}; nothing was sent.`,
+        false,
+      );
+    return this.call(relay, owner, COORDINATOR_RELAY_START, params.data, onSend, wait);
   }
 
   /** One list row for a relay, from a probe made under its current offer. */
