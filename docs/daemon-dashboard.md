@@ -129,9 +129,10 @@ What happens when you sign in:
   when the daemon restarts (sessions are held in memory only). A daemon holds at most 32.
 - Every request reads the credential again, so `orrery auth revoke <credential id>` ends every
   session made from it on the next request.
-- The cookie is set with `Path=/` (a `__Host-` cookie must be), so the browser sends it with
-  every request to that host and port. The daemon accepts it only on the listener it was made
-  on and only under `/dashboard/`; `/rpc` and `/socket` never read it.
+- The cookie is set with `Path=/` (a `__Host-` cookie must be). Cookies are scoped to a host,
+  not a port, so the browser may also send it to other services on the same host when its
+  `Secure` and path rules allow. The daemon accepts it only on the dashboard listener it was
+  made on and only under `/dashboard/`; `/rpc` and `/socket` never read it.
 - Five failed sign-ins in a minute from one address, or 30 in all, and the daemon answers "Too
   many attempts" for a while.
 
