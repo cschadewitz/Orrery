@@ -65,6 +65,7 @@ the meantime stays where they put it.
 | --- | --- | --- |
 | Global | `⌘K` | Command palette |
 | Global | `⌘1`–`⌘7` | Attention, Runs, Plan, Workflows, Agents, Settings, Machines |
+| Global | `⌘8` | Views, only while the daemon offers views (#1971); otherwise the key does nothing |
 | Global | `⌘\` | Toggle the docked panel |
 | Global | `⌘⇧D` | Toggle density on the focused surface |
 | Global | `⌘⇧L` | Cycle theme: system, light, dark |

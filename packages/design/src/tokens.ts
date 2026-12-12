@@ -2,11 +2,11 @@
    Change a value in tokens.json and run: pnpm run design:build */
 
 /** Every colour token name. Use `v(name)` rather than a literal. */
-export type ColorToken = 'surface-canvas' | 'surface-base' | 'surface-raised' | 'surface-sunken' | 'surface-overlay' | 'surface-hover' | 'surface-active' | 'surface-selected' | 'border-hairline' | 'border-control' | 'border-strong' | 'border-focus' | 'ink-primary' | 'ink-secondary' | 'ink-tertiary' | 'ink-inverse' | 'accent' | 'accent-hover' | 'accent-subtle' | 'on-accent' | 'status-running' | 'status-running-bg' | 'status-waiting' | 'status-waiting-bg' | 'status-succeeded' | 'status-succeeded-bg' | 'status-failed' | 'status-failed-bg' | 'status-cancelled' | 'status-cancelled-bg' | 'status-blocked' | 'status-blocked-bg' | 'status-held' | 'status-held-bg' | 'status-stale' | 'status-stale-bg' | 'diff-add-bg' | 'diff-remove-bg' | 'graph-edge' | 'graph-edge-active' | 'risk-low' | 'risk-moderate' | 'risk-high' | 'risk-severe';
+export type ColorToken = 'surface-canvas' | 'surface-base' | 'surface-raised' | 'surface-sunken' | 'surface-overlay' | 'surface-hover' | 'surface-active' | 'surface-selected' | 'border-hairline' | 'border-control' | 'border-strong' | 'border-focus' | 'ink-primary' | 'ink-secondary' | 'ink-tertiary' | 'ink-inverse' | 'accent' | 'accent-hover' | 'accent-subtle' | 'on-accent' | 'status-running' | 'status-running-bg' | 'status-waiting' | 'status-waiting-bg' | 'status-succeeded' | 'status-succeeded-bg' | 'status-failed' | 'status-failed-bg' | 'status-cancelled' | 'status-cancelled-bg' | 'status-blocked' | 'status-blocked-bg' | 'status-held' | 'status-held-bg' | 'status-stale' | 'status-stale-bg' | 'diff-add-bg' | 'diff-remove-bg' | 'graph-edge' | 'graph-edge-active' | 'risk-low' | 'risk-moderate' | 'risk-high' | 'risk-severe' | 'data-bar' | 'data-track';
 
 export type SpacingToken = 'space-0-5' | 'space-1' | 'space-1-5' | 'space-2' | 'space-2-5' | 'space-3' | 'space-4' | 'space-5' | 'space-6' | 'space-8' | 'space-12' | 'space-16';
 export type RadiusToken = 'radius-none' | 'radius-xs' | 'radius-sm' | 'radius-md' | 'radius-lg' | 'radius-full';
-export type SizeToken = 'row-comfortable' | 'row-compact' | 'row-log' | 'hit-min' | 'mark-sm' | 'mark-md' | 'mark-port' | 'mark-skeleton' | 'mark-swatch' | 'hatch-period' | 'bar-status' | 'bar-pane' | 'bar-title' | 'bar-object' | 'badge-sm' | 'badge-md' | 'col-time' | 'col-lineno' | 'col-label' | 'col-label-narrow' | 'col-node-kind' | 'col-matrix-axis' | 'col-classification' | 'col-slug' | 'col-request' | 'col-status' | 'col-score' | 'col-risk' | 'col-claim' | 'col-id' | 'control-xs' | 'control-sm' | 'control-sm-5' | 'control-md' | 'control-lg' | 'icon-sm' | 'icon-md' | 'sidebar-width' | 'sidebar-width-collapsed' | 'panel-width' | 'panel-w-policy' | 'node-min-width' | 'node-w' | 'node-h' | 'layer-gap' | 'rank-gap' | 'minimap-w' | 'minimap-h' | 'risk-cell-width' | 'risk-cell-height' | 'measure-prose' | 'titlebar-inset-traffic-lights' | 'titlebar-inset-caption-buttons' | 'palette-width' | 'palette-max-height' | 'card-detail-max-height' | 'palette-offset-top' | 'editor-min-height' | 'splitter-thickness' | 'pane-step' | 'pane-min-sidebar' | 'pane-max-sidebar' | 'pane-min-side' | 'pane-max-side' | 'pane-min-stack';
+export type SizeToken = 'row-comfortable' | 'row-compact' | 'row-log' | 'hit-min' | 'mark-sm' | 'mark-md' | 'mark-port' | 'mark-skeleton' | 'mark-swatch' | 'mark-bar' | 'hatch-period' | 'bar-status' | 'bar-pane' | 'bar-title' | 'bar-object' | 'badge-sm' | 'badge-md' | 'col-time' | 'col-lineno' | 'col-label' | 'col-label-narrow' | 'col-node-kind' | 'col-matrix-axis' | 'col-classification' | 'col-slug' | 'col-request' | 'col-status' | 'col-score' | 'col-risk' | 'col-claim' | 'col-id' | 'control-xs' | 'control-sm' | 'control-sm-5' | 'control-md' | 'control-lg' | 'icon-sm' | 'icon-md' | 'sidebar-width' | 'sidebar-width-collapsed' | 'panel-width' | 'panel-w-policy' | 'node-min-width' | 'node-w' | 'node-h' | 'layer-gap' | 'rank-gap' | 'minimap-w' | 'minimap-h' | 'risk-cell-width' | 'risk-cell-height' | 'measure-prose' | 'titlebar-inset-traffic-lights' | 'titlebar-inset-caption-buttons' | 'palette-width' | 'palette-max-height' | 'card-detail-max-height' | 'data-table-max-height' | 'view-col-min' | 'views-list-width' | 'palette-offset-top' | 'editor-min-height' | 'splitter-thickness' | 'pane-step' | 'pane-min-sidebar' | 'pane-max-sidebar' | 'pane-min-side' | 'pane-max-side' | 'pane-min-stack';
 export type BorderToken = 'stroke-hairline' | 'stroke-icon' | 'stroke-rail' | 'stroke-focus' | 'stroke-edge-active' | 'stroke-double' | 'stroke-dash-untaken' | 'stroke-dash-back' | 'stroke-dash-draft' | 'stroke-dash-soft' | 'stroke-dash-informs';
 export type ShadowToken = 'shadow-none' | 'shadow-popover' | 'shadow-modal' | 'shadow-sticky';
 export type DurationToken = 'duration-instant' | 'duration-fast' | 'duration-medium' | 'duration-pulse';
@@ -77,6 +77,8 @@ export const rawTokens: Record<ThemeId, Record<string, string>> = {
     "risk-moderate": "#f6efd8",
     "risk-high": "#f8e4d4",
     "risk-severe": "#f8dad6",
+    "data-bar": "#857e6f",
+    "data-track": "#1e1b1614",
     "shadow-none": "none",
     "shadow-popover": "0 1px 2px #1e1b1614, 0 6px 16px #1e1b161f",
     "shadow-modal": "0 2px 4px #1e1b1614, 0 16px 48px #1e1b1633",
@@ -127,6 +129,8 @@ export const rawTokens: Record<ThemeId, Record<string, string>> = {
     "risk-moderate": "#302a13",
     "risk-high": "#38251a",
     "risk-severe": "#3d1f1c",
+    "data-bar": "#7d7669",
+    "data-track": "#f2efe91f",
     "shadow-none": "none",
     "shadow-popover": "0 1px 2px #00000080, 0 6px 16px #000000a6",
     "shadow-modal": "0 2px 4px #00000080, 0 16px 48px #000000cc",
@@ -297,8 +301,8 @@ export const HOST_AGENT_STATE_PRESENTATION: Record<HostAgentState, {
   'not-usable': { word: 'not usable', glyph: '✕' },
 };
 
-export type StateViewKind = 'empty' | 'loading' | 'error' | 'disconnected' | 'no-results';
-export const STATE_VIEW_KINDS: readonly StateViewKind[] = ['empty', 'loading', 'error', 'disconnected', 'no-results'] as const;
+export type StateViewKind = 'empty' | 'loading' | 'error' | 'disconnected' | 'no-results' | 'no-access' | 'not-found' | 'unavailable';
+export const STATE_VIEW_KINDS: readonly StateViewKind[] = ['empty', 'loading', 'error', 'disconnected', 'no-results', 'no-access', 'not-found', 'unavailable'] as const;
 /** The word is the accessible name of the view; 'loading' has no glyph because it draws skeletons. */
 export const STATE_VIEW_PRESENTATION: Record<StateViewKind, {
   word: string; glyph?: string; fg: string; fgToken: ColorToken;
@@ -308,10 +312,13 @@ export const STATE_VIEW_PRESENTATION: Record<StateViewKind, {
   error: { word: 'error', glyph: '✕', fg: 'var(--status-failed)', fgToken: 'status-failed' },
   disconnected: { word: 'disconnected', glyph: '◷', fg: 'var(--status-stale)', fgToken: 'status-stale' },
   'no-results': { word: 'no results', glyph: '◌', fg: 'var(--ink-tertiary)', fgToken: 'ink-tertiary' },
+  'no-access': { word: 'no access', glyph: '⊘', fg: 'var(--ink-tertiary)', fgToken: 'ink-tertiary' },
+  'not-found': { word: 'not found', glyph: '◌', fg: 'var(--ink-tertiary)', fgToken: 'ink-tertiary' },
+  unavailable: { word: 'not available', glyph: '◌', fg: 'var(--ink-tertiary)', fgToken: 'ink-tertiary' },
 };
 
-export type SurfaceId = 'attention' | 'runs' | 'plan' | 'workflows' | 'agents' | 'config' | 'machines';
-export const SURFACE_IDS: readonly SurfaceId[] = ['attention', 'runs', 'plan', 'workflows', 'agents', 'config', 'machines'] as const;
+export type SurfaceId = 'attention' | 'runs' | 'plan' | 'workflows' | 'agents' | 'config' | 'machines' | 'views';
+export const SURFACE_IDS: readonly SurfaceId[] = ['attention', 'runs', 'plan', 'workflows', 'agents', 'config', 'machines', 'views'] as const;
 /**
  * The top-level surfaces, in sidebar order (docs/design/10-information-architecture.md).
  * Word and glyph are not optional: below the sidebar breakpoint the label is hidden and the
@@ -325,10 +332,11 @@ export const SURFACE_PRESENTATION: Record<SurfaceId, { word: string; glyph: stri
   agents: { word: 'Agents', glyph: '◉' },
   config: { word: 'Settings', glyph: '❋' },
   machines: { word: 'Machines', glyph: '❐' },
+  views: { word: 'Views', glyph: '◰' },
 };
 
-export type ObjectKind = 'run' | 'workItem' | 'request' | 'step' | 'gate' | 'event' | 'thread';
-export const OBJECT_KINDS: readonly ObjectKind[] = ['run', 'workItem', 'request', 'step', 'gate', 'event', 'thread'] as const;
+export type ObjectKind = 'run' | 'workItem' | 'request' | 'step' | 'gate' | 'event' | 'thread' | 'view';
+export const OBJECT_KINDS: readonly ObjectKind[] = ['run', 'workItem', 'request', 'step', 'gate', 'event', 'thread', 'view'] as const;
 /**
  * The kinds of object whose ids Orrery shows a person, and how an id of each is drawn: the
  * id's own `prefix` (`run_`, `wi_` …, without the underscore), the `word` that names the
@@ -344,6 +352,7 @@ export const OBJECT_KIND_PRESENTATION: Record<ObjectKind, { prefix: string; word
   gate: { prefix: 'hi', word: 'gate', glyph: '⊓' },
   event: { prefix: 'evt', word: 'event', glyph: '✦' },
   thread: { prefix: 'thr', word: 'thread', glyph: '⇄' },
+  view: { prefix: 'view', word: 'view', glyph: '◰' },
 };
 
 /** Glyphs the chrome renders that are not a state: the crumb separator and the command key. */

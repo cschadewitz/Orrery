@@ -27,6 +27,26 @@ import {
   type RemotesListResult,
 } from "@orrery/protocol";
 import { RevisionResultSchema, PendingRevisionViewSchema } from "@orrery/protocol";
+import { UI_DATA_QUERY_METHOD, UiDataQueryResultSchema, type UiDataQueryParams } from "@orrery/protocol";
+import {
+  UI_VIEWS_ACTIVATE_METHOD,
+  UI_VIEWS_DELETE_METHOD,
+  UI_VIEWS_GET_METHOD,
+  UI_VIEWS_LIST_METHOD,
+  UI_VIEWS_PIN_METHOD,
+  UI_VIEWS_RENAME_METHOD,
+  UI_VIEWS_UNPIN_METHOD,
+  UiViewResultSchema,
+  UiViewsDeleteResultSchema,
+  UiViewsGetResultSchema,
+  UiViewsListResultSchema,
+  type UiViewsActivateParams,
+  type UiViewsDeleteParams,
+  type UiViewsGetParams,
+  type UiViewsListParams,
+  type UiViewsPinParams,
+  type UiViewsRenameParams,
+} from "@orrery/protocol";
 import {
   MEMORY_ACCEPT_METHOD,
   MEMORY_DIGEST_METHOD,
@@ -526,6 +546,43 @@ export class DaemonClient {
   }
   memoryDeclinePin(params: MemoryDeclinePinParams) {
     return this.call(MEMORY_DECLINE_PIN_METHOD, params, MemoryDeclinePinResultSchema);
+  }
+
+  /**
+   * A view's bindings, answered for this client's principal (#1970): only while
+   * `hello.methods` lists it. The params name a stored revision; a client cannot send a
+   * source or a filter of its own.
+   */
+  uiDataQuery(params: UiDataQueryParams) {
+    return this.call(UI_DATA_QUERY_METHOD, params, UiDataQueryResultSchema);
+  }
+
+  /**
+   * This client's principal's own views (#1971): only while `hello.methods` lists each. A view
+   * that is another principal's answers as one that does not exist. A spec arrives as plain
+   * JSON; the renderer validates it before it draws anything from it.
+   */
+  uiViewsList(params: UiViewsListParams = {}) {
+    return this.call(UI_VIEWS_LIST_METHOD, params, UiViewsListResultSchema);
+  }
+  uiViewsGet(params: UiViewsGetParams) {
+    return this.call(UI_VIEWS_GET_METHOD, params, UiViewsGetResultSchema);
+  }
+  /** The person's own choices about a view. None of them writes a spec. */
+  uiViewsActivate(params: UiViewsActivateParams) {
+    return this.call(UI_VIEWS_ACTIVATE_METHOD, params, UiViewResultSchema);
+  }
+  uiViewsPin(params: UiViewsPinParams) {
+    return this.call(UI_VIEWS_PIN_METHOD, params, UiViewResultSchema);
+  }
+  uiViewsUnpin(params: UiViewsPinParams) {
+    return this.call(UI_VIEWS_UNPIN_METHOD, params, UiViewResultSchema);
+  }
+  uiViewsRename(params: UiViewsRenameParams) {
+    return this.call(UI_VIEWS_RENAME_METHOD, params, UiViewResultSchema);
+  }
+  uiViewsDelete(params: UiViewsDeleteParams) {
+    return this.call(UI_VIEWS_DELETE_METHOD, params, UiViewsDeleteResultSchema);
   }
 
   inputsRevise(params: import("@orrery/protocol").InputsReviseParams) {

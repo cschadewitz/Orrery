@@ -1,0 +1,91 @@
+/* The spec renderer's own layout (#1970). Token references only (docs/design/RULES.md rule
+   1). Everything a view *shows* is a primitive from components.css; what is here is the
+   little the renderer adds around them: the box a node sits in, the line that says a block's
+   rows are the last known, and the placeholder for a block this app cannot draw. No class
+   here is ever chosen by a spec. */
+
+/* One node of a view. A box of its own so a node is one grid item and one anchor. */
+.orrery-agentui__node {
+  min-width: 0;
+}
+
+/* A block's binding state, where there is no block to draw. */
+.orrery-agentui__state {
+  min-width: 0;
+  border: var(--stroke-hairline) solid var(--border-hairline);
+  border-radius: var(--radius-md);
+}
+
+/* A block drawn from the last good answer while the daemon cannot be asked: the line above
+   it says so and gives the answer's age, and the rows under it are dimmed as every
+   last-known value in the app is. The label keeps its full ink. */
+.orrery-agentui__known {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+  min-width: 0;
+}
+.orrery-agentui__known-label {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 var(--space-1);
+  margin: 0;
+  color: var(--status-stale);
+}
+.orrery-agentui__known-body {
+  min-width: 0;
+  opacity: var(--opacity-stale);
+}
+
+/* The line under a block that does not show every row: how many of how many. */
+.orrery-agentui__shown {
+  margin: 0;
+  padding-top: var(--space-1);
+  color: var(--ink-secondary);
+}
+
+/* A block this app cannot draw: a kind it does not know, props that are not its kind's, or
+   one that failed while drawing. Quiet, dashed, and never in a status or danger tone: it is
+   the app saying what it will not show, not a failure of the person's work. */
+.orrery-agentui__placeholder {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 0 var(--space-2);
+  min-width: 0;
+  margin: 0;
+  padding: var(--space-2) var(--space-3);
+  border: var(--stroke-hairline) dashed var(--border-control);
+  border-radius: var(--radius-md);
+  color: var(--ink-secondary);
+}
+
+/* The `list` kind: compact rows on the run tree's row, as a list. */
+.orrery-agentui__list {
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.orrery-agentui__list-primary {
+  flex: 0 1 auto;
+  min-width: 0;
+  overflow: hidden;
+}
+
+/* The `key-value` kind: `KeyValueList`'s geometry (`.orrery-kv`), with the spec's label in the
+   name column. Sans and secondary, where a variable's name is mono: this is a label a person
+   reads, not an identifier. Inset as `.orrery-kv__name` is, to sit on the value's first line. */
+.orrery-agentui__pairs {
+  margin: 0;
+}
+.orrery-agentui__pair-name {
+  margin: 0;
+  padding-top: var(--space-0-5);
+  color: var(--ink-secondary);
+  overflow-wrap: anywhere;
+}
+.orrery-agentui__pair-value {
+  margin: 0;
+  min-width: 0;
+}

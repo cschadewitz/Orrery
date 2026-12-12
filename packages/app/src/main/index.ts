@@ -47,6 +47,7 @@ import {
   discoveredOperations,
 } from "@orrery/protocol";
 import { ConnectionTarget, ConnectionRefusal, connectionFailure, callInConnection } from "./connection-target.js";
+import { uiBindingHandlers } from "./ui-binding.js";
 import { RemoteProfiles } from "./remote-profiles.js";
 import { HttpsConnections } from "./https-connections.js";
 import { AgentSignIns } from "./agent-sign-ins.js";
@@ -787,6 +788,38 @@ handle("orrery:coordinator.send", (params: Parameters<DaemonClient["coordinatorS
 handle("orrery:coordinator.cancelTurn", (params: Parameters<DaemonClient["coordinatorCancelTurn"]>[0]) =>
   client().coordinatorCancelTurn(params),
 );
+// Agent-designed views (#1970): a stored revision's bindings, answered by the focused daemon
+// for this client's principal. A read; offered only while `hello.methods` lists it. Bound to the
+// connection it ran under (`./ui-binding.ts`): an answer read across a switch to another daemon
+// or a new grant on the same one is refused, never handed to the window that is now elsewhere.
+const uiBound = uiBindingHandlers({
+  connection: () => {
+    const target = workspace.connectionTarget;
+    return {
+      epoch: target.epoch,
+      authority: connection.authority,
+      ...(target.identity ? { identity: target.identity } : {}),
+    };
+  },
+  client: () => client(),
+});
+handle("orrery:ui.data.query", (params: Parameters<typeof uiBound.dataQuery>[0]) => uiBound.dataQuery(params));
+// The person's own views (#1971): two reads, and the five choices that are theirs alone. Each is
+// the focused daemon's to allow (`ui.read` for the reads, `ui.manage` for the choices) and
+// offered only while it lists the method.
+// The reads answer with the binding they ran under; each choice carries the binding its row and
+// its confirmation were shown from, and is refused before any client is touched unless that is
+// still the current connection: a choice from a screen read under another daemon or an earlier
+// grant never lands on this one.
+handle("orrery:ui.views.list", (params: Parameters<typeof uiBound.viewsList>[0]) => uiBound.viewsList(params));
+handle("orrery:ui.views.get", (params: Parameters<typeof uiBound.viewsGet>[0]) => uiBound.viewsGet(params));
+handle("orrery:ui.views.activate", (params: Parameters<typeof uiBound.viewsActivate>[0]) =>
+  uiBound.viewsActivate(params),
+);
+handle("orrery:ui.views.pin", (params: Parameters<typeof uiBound.viewsPin>[0]) => uiBound.viewsPin(params));
+handle("orrery:ui.views.unpin", (params: Parameters<typeof uiBound.viewsUnpin>[0]) => uiBound.viewsUnpin(params));
+handle("orrery:ui.views.rename", (params: Parameters<typeof uiBound.viewsRename>[0]) => uiBound.viewsRename(params));
+handle("orrery:ui.views.delete", (params: Parameters<typeof uiBound.viewsDelete>[0]) => uiBound.viewsDelete(params));
 handle("orrery:runs.cancel", (params: Parameters<DaemonClient["runsCancel"]>[0]) => client().runsCancel(params));
 handle("orrery:runs.resume", (params: Parameters<DaemonClient["runsResume"]>[0]) => client().runsResume(params));
 handle("orrery:runs.start", (params: Parameters<DaemonClient["runsStart"]>[0]) => client().runsStart(params));

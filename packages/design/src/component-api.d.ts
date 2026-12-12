@@ -1249,12 +1249,189 @@ export interface ConnectionIndicatorProps {
 export type StateViewProps =
   | { kind: "loading"; title: string }
   | {
-      kind: "empty" | "error" | "disconnected" | "no-results";
+      /* `no-access`, `not-found` and `unavailable` (#1971) are what a view's block, or the
+         Views surface, says when the daemon answered and there is nothing it may show. */
+      kind: "empty" | "error" | "disconnected" | "no-results" | "no-access" | "not-found" | "unavailable";
       title: string;
       /** What the person can do about it. */
       body: string;
       action?: { label: string; onClick(): void };
     };
+
+/* ---------- views: what an agent-designed view is drawn with (#1969) ----------
+
+   A view is a screen a person asked an agent for, described as data. These are the blocks one
+   is made of. None takes a colour, a tone, a width, a class a spec could reach, or markup:
+   what a block looks like is decided by what its value *is*, never by the view. All are
+   built, in `packages/app/renderer/src/ui`. */
+
+/**
+ * The frame around a view (built): `orrery-viewframe`. Orrery's own account of the view, which
+ * a view cannot draw: its name, who designed the revision shown, the revision, and when the
+ * oldest data shown was read (absolute, never relative: a view is read while disconnected
+ * too). The body is the view's one scrolling region, a labelled region that takes focus.
+ */
+export interface ViewFrameProps {
+  title: string;
+  /** The view's id token, beside the title: an `ObjectId`. */
+  id?: unknown;
+  /** Who designed the revision shown. Follows "Designed by". */
+  author: string;
+  /** The revision shown, from 1. */
+  revision: number;
+  /** Absent before the first answer: the frame says "no data read yet". */
+  dataAsOf?: Date;
+  /** One sentence above the body, on the sunken ground: "Draft from the coordinator, not kept." */
+  notice?: string;
+  /** The frame's controls, at the end of the title line. */
+  actions?: unknown;
+  children?: unknown;
+}
+
+/** Children top to bottom (built): `orrery-viewstack`. */
+export interface ViewStackProps {
+  children?: unknown;
+}
+
+/**
+ * Children in up to `columns` columns (built): `orrery-viewgrid`, `orrery-viewgrid--2…4`. It
+ * collapses by its own width: a column is never narrower than the `view-col-min` token, so
+ * the grid shows fewer columns in a narrow pane. Reading order is source order at any width.
+ */
+export interface ViewGridProps {
+  columns: 1 | 2 | 3 | 4;
+  children?: unknown;
+}
+
+/**
+ * A titled region (built): `orrery-viewsection`. The title is a heading and the region's
+ * accessible name. A hairline box, not a `Card`: a card says an interruption arrived.
+ */
+export interface ViewSectionProps {
+  title: string;
+  children?: unknown;
+}
+
+/**
+ * Prose an agent wrote (built): `orrery-note`. Sans, quiet, under a fixed lead-in naming the
+ * author ("Note from the coordinator"). Never a status tone, accent or danger, and there is
+ * no prop that makes it one. `text` is rendered as a text node: nothing in it is a link.
+ */
+export interface NoteProps {
+  text: string;
+  /** Follows "Note from". */
+  author: string;
+}
+
+/**
+ * One count and its noun (built): `orrery-stat`. "3 inputs"; with `of`, "2 of 8 sessions".
+ * The noun agrees with the number nearest it and never leaves it (rule 15).
+ *
+ * `value` is a whole count or `null`. There is no string, unit or tone, so a number Orrery
+ * does not have cannot be written into a tile (rule 12): `null`, a fraction, a negative
+ * and `NaN` all draw a dash and say "no value".
+ */
+export interface StatProps {
+  value: number | null;
+  /** Singular. The plural is `many`, or the noun and an s. Without one the figure stands alone. */
+  noun?: string;
+  many?: string;
+  of?: number | null;
+  /** Above the figure. Cut at its end, whole in `title`. */
+  label?: string;
+}
+
+/**
+ * Runs per status (built): `orrery-statuscounts`. The list is the content: each status with a
+ * run, as a `StatusChip` (glyph and word) and its count, in the design system's order. The
+ * proportional bar above it is decoration, `aria-hidden`; its segments take the status tokens
+ * and it is `mark-bar` thick. The group's accessible name lists every status with its count.
+ * A status that is absent, zero or not a whole count is not drawn.
+ */
+export interface StatusCountsProps {
+  counts: Partial<Record<RunStatus, number>>;
+  /** Above the bar, and leading the accessible name. */
+  label?: string;
+  /** The line drawn when no status has a run. */
+  empty?: string;
+}
+
+export interface BarListRow {
+  key: string;
+  label: string;
+  /** The label is Orrery's string: mono (rule 8). */
+  machine?: boolean;
+  /** A whole count. Anything else draws no bar and a dash. */
+  value: number;
+}
+
+/**
+ * Labelled rows with one quiet bar each (built): `orrery-barlist`. The value is always printed,
+ * through `counted`; the bar is `data-bar`, neutral, measured against the longest row, and
+ * `aria-hidden`. An ordered list in the order given. Rows are `--row-h` and one line; a label
+ * is cut at its end with the whole in `title`. No axes, no legend, no colour to choose.
+ */
+export interface BarListProps {
+  rows: readonly BarListRow[];
+  /** Singular. The plural is `many`, or the noun and an s. Without one the bare number is printed. */
+  noun?: string;
+  many?: string;
+  /** The list's accessible name. */
+  label?: string;
+  /** The line drawn when there are no rows. */
+  empty?: string;
+}
+
+/**
+ * One typed value (built, `DataCellView`). The kind decides how it is drawn: `text` sans,
+ * `machine` mono (both cut at the end, whole in `title`), `object` an `ObjectId`, `status` a
+ * `StatusChip`, `health` the agent health glyph and word, `schedule` a `ScheduleBadge`, `time`
+ * a `Time`, `duration` a `Duration`, `count` through `counted`. `none`, and any value that is
+ * not what its kind claims (an invalid date, a negative span, a fraction as a count), draws
+ * a dash and says "none".
+ *
+ * An `object` cell with `onOpen` is a button, in accent. The cell carries no `href`.
+ */
+export type DataCell =
+  | { as: "text"; text: string }
+  | { as: "machine"; text: string }
+  | { as: "object"; id: string; name?: string; kind?: ObjectKind; onOpen?: () => void }
+  | { as: "status"; status: RunStatus }
+  | { as: "health"; health: "unknown" | "ok" | "degraded" | "down" }
+  | { as: "schedule"; classification: ScheduleClass }
+  | { as: "time"; at: Date; show?: "absolute" | "relative" | "both" }
+  | { as: "duration"; ms: number }
+  | { as: "count"; value: number; noun: string; many?: string }
+  | { as: "none" };
+
+export interface DataTableColumn {
+  key: string;
+  label: string;
+  /** Set to the right, in tabular figures. */
+  numeric?: boolean;
+}
+
+export interface DataTableRow {
+  key: string;
+  /** By column key. A column with no cell draws the dash. */
+  cells: Record<string, DataCell | undefined>;
+}
+
+/**
+ * Rows and typed columns (built): `orrery-datatable`. A real `<table>` with a caption and a
+ * `scope="col"` header cell per column, in a region that scrolls both ways under a header
+ * that stays (`data-table-max-height`) and takes focus so the keyboard can scroll it. Rows
+ * are `--row-h` and never wrap; a status column is `aligned`. Not a `VirtualList`: it has no
+ * selection and no keys, and a view's table is bounded.
+ */
+export interface DataTableProps {
+  /** The caption and the region's name. */
+  label: string;
+  columns: readonly DataTableColumn[];
+  rows: readonly DataTableRow[];
+  /** The line drawn under the header when there are no rows. */
+  empty?: string;
+}
 
 /**
  * The status minimap's kinds (built, as part of `VirtualList`). Three statuses, not eight:

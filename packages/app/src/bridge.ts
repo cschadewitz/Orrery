@@ -177,6 +177,28 @@ export type ProtectedStorageStage = "before-send" | "after-send" | "unconfirmed"
 type Params<T> = Partial<T>;
 
 /**
+ * An agent-designed view's read as the bridge answers it (#1970): with the `binding` it was read
+ * under, the opaque connection (target, grant and daemon identity) of the moment
+ * (`main/ui-binding.ts`). Compared for equality, never parsed.
+ */
+export type UiBound<R> = R & { binding: string };
+/**
+ * A person's act on one of their views with the connection it was shown under (#1971): the
+ * `binding` of the read its row, or its confirmation, was drawn from. The main process refuses
+ * the act (`CONNECTION_STALE`) unless that is still the current connection's.
+ */
+export type UiAct<P> = P & { binding: string };
+
+/**
+ * An agent-designed view's read as the renderer sends it (#1970): with `expected`, the binding
+ * of the connection the view that asks is drawn for (`ui-connection-binding.ts`). The main
+ * process refuses the read before any daemon is asked unless that is the connection of the
+ * moment, so a read started while a switch is still on its way to the window is never answered
+ * by the next daemon or under the next grant. Not sent to the daemon.
+ */
+export type UiRead<P> = P & { expected: string };
+
+/**
  * What the main process knows about the daemon connection, as one object. The state
  * machine behind it is `src/main/connection-state.ts`; this is only its wire shape, and it
  * lives here because the preload, the renderer and the machine all have to agree on it.
@@ -518,6 +540,62 @@ export interface OrreryBridge {
     cancelTurn: (
       params: import("@orrery/protocol").CoordinatorCancelTurnParams,
     ) => Promise<BridgeResult<import("@orrery/protocol").CoordinatorCancelTurnResult>>;
+  };
+  /**
+   * Agent-designed views (#1970, incubating flag `agent-ui`): present in an app that knows the
+   * methods, and offered only while `hello.methods` lists each. A view's data is answered by
+   * the focused daemon for the person looking; the app sends a stored revision's id and never a
+   * query of its own.
+   */
+  ui?: {
+    data: {
+      /**
+       * With `binding`: the opaque connection (target, grant and daemon identity) the answer was
+       * read under. The main process refuses an answer read across a switch of daemon or a new
+       * grant (`CONNECTION_STALE`) rather than hand it to a window now on another, and refuses
+       * a read whose `expected` binding is not the connection of the moment before it asks any
+       * daemon. Draw an answer only when its `binding` is the `expected` it was asked under.
+       */
+      query: (
+        params: UiRead<import("@orrery/protocol").UiDataQueryParams>,
+      ) => Promise<BridgeResult<UiBound<import("@orrery/protocol").UiDataQueryResult>>>;
+    };
+    /**
+     * The person's own views (#1971). The reads, and the five choices that are theirs alone:
+     * which revision they see, pinned or not, the name, and deleting. There is no `save` here:
+     * the app does not write a spec.
+     *
+     * Each read names the binding of the connection its screen is drawn for (`expected`) and is
+     * refused before any daemon is asked unless that is the connection of the moment; it answers
+     * with the `binding` it was read under, which is shown only when it is the one expected.
+     * Keep it with what is shown: each
+     * choice sends back the binding of the read its control was drawn from, and the main process
+     * refuses the choice (`CONNECTION_STALE`) unless it is still the current connection's, so a
+     * choice made on one daemon or under one grant never lands on another.
+     */
+    views: {
+      list: (
+        params: UiRead<import("@orrery/protocol").UiViewsListParams>,
+      ) => Promise<BridgeResult<UiBound<import("@orrery/protocol").UiViewsListResult>>>;
+      get: (
+        params: UiRead<import("@orrery/protocol").UiViewsGetParams>,
+      ) => Promise<BridgeResult<UiBound<import("@orrery/protocol").UiViewsGetResult>>>;
+      activate: (
+        params: UiAct<import("@orrery/protocol").UiViewsActivateParams>,
+      ) => Promise<BridgeResult<import("@orrery/protocol").UiViewResult>>;
+      pin: (
+        params: UiAct<import("@orrery/protocol").UiViewsPinParams>,
+      ) => Promise<BridgeResult<import("@orrery/protocol").UiViewResult>>;
+      unpin: (
+        params: UiAct<import("@orrery/protocol").UiViewsPinParams>,
+      ) => Promise<BridgeResult<import("@orrery/protocol").UiViewResult>>;
+      rename: (
+        params: UiAct<import("@orrery/protocol").UiViewsRenameParams>,
+      ) => Promise<BridgeResult<import("@orrery/protocol").UiViewResult>>;
+      delete: (
+        params: UiAct<import("@orrery/protocol").UiViewsDeleteParams>,
+      ) => Promise<BridgeResult<import("@orrery/protocol").UiViewsDeleteResult>>;
+    };
   };
   inputs: {
     revise?: (

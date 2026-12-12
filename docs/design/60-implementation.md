@@ -675,10 +675,38 @@ which in the count: "3 of 7 runs".
 
 Every `StateView` kind is reachable and each means one thing — `loading` while the call is
 out, `error` when the daemon answered badly, `disconnected` when there is no daemon at all,
-`empty` when the store is genuinely empty, `no-results` when a filter emptied it. With rows
+`empty` when the store is genuinely empty, `no-results` when a filter emptied it. Three more
+say why one object or one bound read has nothing to draw (#1971): `no-access` when the daemon
+refused the read to this person, `not-found` when what was asked for is not there, and
+`unavailable` when it exists but cannot be drawn here (a view revision this app cannot
+validate, a data source this daemon does not answer). None of the three is `empty`, which
+would say "there is nothing" where the truth is "you cannot see it". With rows
 already in hand, a lost connection keeps them, marks them stale and **stops the clock**: an
 elapsed time accruing against a daemon that is not talking is an invented number, which
 rule 12 forbids as much as any other invented value.
+
+### The Views surface (incubating, #1971)
+
+`renderer/src/views/` is the surface over `ui.views.*`. It is listed by `surfacesFor(methods)`
+in `chrome/surfaces.ts`, which returns the seven surfaces unless `hello.methods` holds
+`ui.views.list`; the rail, the `⌘<n>` bindings, the palette source and the route's
+"this daemon does not offer views" notice all read that one answer. The list is the person's
+views from `ui.views.list`, re-read when the daemon pushes `ui.changed` and never on a timer;
+the open view is `ui.views.get` for the revision chosen, drawn by `RenderView` in a
+`ViewFrame` with `useViewData` for its bindings. Looking at a revision is a read: only **Use
+this revision** (`ui.views.activate`) changes which one the person sees. The app has no call
+for `ui.views.save`, so it cannot author a spec. The list pane is the `views-list` boundary in
+`panes.ts`, `--views-list-width` wide by default and never dragged under `--pane-min-side`; the
+list scrolls in its own column and the open view in its own. A row with something waiting (an
+agent's draft, a proposed revision) is the declared two-line variant, with the label under the
+name.
+
+Every write control is absent when the daemon does not list its method and disabled with the
+reason while the daemon is away. A refusal is said on the view it was about and announced, in
+the app's words for the daemon's `details.reason`, never in text from a spec. Delete arms the
+row as a declared two-line variant: **Keep** first and focused, **✕ Confirm delete** beside
+it, what it removes on the second line, `Esc` through the layer stack. When a row leaves,
+focus goes to the next row, or to the list when none is left.
 
 ## Writing, and the alerts that come of it
 

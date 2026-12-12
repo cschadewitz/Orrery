@@ -17,6 +17,7 @@ import {
   runUrl,
   stepUrl,
   urlForCrumb,
+  viewUrl,
   workflowEditUrl,
   workflowUrl,
 } from "../src/route-table.js";
@@ -229,5 +230,39 @@ describe("describeRoute", () => {
       type: "document",
       id: "orrery.permissions.json",
     });
+  });
+});
+
+describe("a view's route (#1971)", () => {
+  const id = "view_01M4M9J2Q7T3ZC5H8XN4W6KD2B";
+
+  it("resolves the view, and the revision a link names", () => {
+    expect(resolveRoute(`orrery://view/${id}`)).toEqual({ kind: "view", surface: "views", viewId: id });
+    expect(resolveRoute(`orrery://view/${id}?rev=3`)).toEqual({
+      kind: "view",
+      surface: "views",
+      viewId: id,
+      revision: 3,
+    });
+  });
+
+  it("opens nothing for a revision that is not a count, or for a path under the view", () => {
+    for (const rev of ["0", "-1", "1.5", "two", "", "1234567890"]) {
+      expect(resolveRoute(`orrery://view/${id}?rev=${rev}`)).toBeUndefined();
+    }
+    expect(resolveRoute(`orrery://view/${id}/revision/2`)).toBeUndefined();
+    expect(resolveRoute("orrery://view")).toBeUndefined();
+  });
+
+  it("emits links that resolve to the view they were emitted for", () => {
+    expect(resolveRoute(viewUrl(id))).toEqual({ kind: "view", surface: "views", viewId: id });
+    expect(resolveRoute(viewUrl(id, 2))).toEqual({ kind: "view", surface: "views", viewId: id, revision: 2 });
+    const crumb: Crumb = { type: "view", id, label: "Active work" };
+    // A copied link names the view, never a revision: it opens whichever one the person then sees.
+    expect(urlForCrumb([crumb], crumb)).toBe(viewUrl(id));
+  });
+
+  it("names the view when a link to it cannot be followed", () => {
+    expect(describeRoute({ kind: "view", surface: "views", viewId: id, revision: 2 })).toEqual({ type: "view", id });
   });
 });
