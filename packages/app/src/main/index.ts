@@ -820,6 +820,15 @@ handle("orrery:ui.views.pin", (params: Parameters<typeof uiBound.viewsPin>[0]) =
 handle("orrery:ui.views.unpin", (params: Parameters<typeof uiBound.viewsUnpin>[0]) => uiBound.viewsUnpin(params));
 handle("orrery:ui.views.rename", (params: Parameters<typeof uiBound.viewsRename>[0]) => uiBound.viewsRename(params));
 handle("orrery:ui.views.delete", (params: Parameters<typeof uiBound.viewsDelete>[0]) => uiBound.viewsDelete(params));
+/* A person's comments on their own views (#1972). The daemon records who wrote one. The read
+   answers with the binding it ran under; a comment carries the binding its draft was begun
+   under and a resolve the binding of the read that showed the comment, and each is refused
+   before any client is touched unless that is still the current connection. */
+handle("orrery:ui.feedback.list", (params: Parameters<typeof uiBound.feedbackList>[0]) => uiBound.feedbackList(params));
+handle("orrery:ui.feedback.add", (params: Parameters<typeof uiBound.feedbackAdd>[0]) => uiBound.feedbackAdd(params));
+handle("orrery:ui.feedback.resolve", (params: Parameters<typeof uiBound.feedbackResolve>[0]) =>
+  uiBound.feedbackResolve(params),
+);
 handle("orrery:runs.cancel", (params: Parameters<DaemonClient["runsCancel"]>[0]) => client().runsCancel(params));
 handle("orrery:runs.resume", (params: Parameters<DaemonClient["runsResume"]>[0]) => client().runsResume(params));
 handle("orrery:runs.start", (params: Parameters<DaemonClient["runsStart"]>[0]) => client().runsStart(params));

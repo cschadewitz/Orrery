@@ -206,6 +206,9 @@ export type MethodName =
   | "ui.views.unpin"
   | "ui.views.rename"
   | "ui.views.delete"
+  | "ui.feedback.list"
+  | "ui.feedback.add"
+  | "ui.feedback.resolve"
   | "ui.data.query";
 
 type Answer<T> = BridgeResult<T> | Promise<BridgeResult<T>>;
@@ -314,6 +317,15 @@ export interface Handlers {
   "ui.views.delete": (
     params: import("@orrery/protocol").UiViewsDeleteParams,
   ) => Answer<import("@orrery/protocol").UiViewsDeleteResult>;
+  "ui.feedback.list": (
+    params: import("@orrery/protocol").UiFeedbackListParams,
+  ) => Answer<import("@orrery/protocol").UiFeedbackListResult>;
+  "ui.feedback.add": (
+    params: import("@orrery/protocol").UiFeedbackAddParams,
+  ) => Answer<import("@orrery/protocol").UiFeedbackResult>;
+  "ui.feedback.resolve": (
+    params: import("@orrery/protocol").UiFeedbackResolveParams,
+  ) => Answer<import("@orrery/protocol").UiFeedbackResult>;
   "ui.data.query": (
     params: import("@orrery/protocol").UiDataQueryParams,
   ) => Answer<import("@orrery/protocol").UiDataQueryResult>;
@@ -938,6 +950,9 @@ const defaults: Handlers = {
   "ui.views.unpin": ({ viewId }) => noView(viewId),
   "ui.views.rename": ({ viewId }) => noView(viewId),
   "ui.views.delete": ({ viewId }) => noView(viewId),
+  "ui.feedback.list": ({ viewId }) => noView(viewId),
+  "ui.feedback.add": ({ viewId }) => noView(viewId),
+  "ui.feedback.resolve": ({ viewId }) => noView(viewId),
   "ui.data.query": ({ viewId }) => noView(viewId),
 };
 
@@ -1022,6 +1037,9 @@ export function fakeBridge(options: FakeBridgeOptions = {}): FakeBridge {
     uiViewsUnpin: daemonAct("ui.views.unpin"),
     uiViewsRename: daemonAct("ui.views.rename"),
     uiViewsDelete: daemonAct("ui.views.delete"),
+    uiFeedbackList: daemonRead("ui.feedback.list"),
+    uiFeedbackAdd: daemonAct("ui.feedback.add"),
+    uiFeedbackResolve: daemonAct("ui.feedback.resolve"),
   } as unknown as UiClient;
   const uiBound = uiBindingHandlers({
     connection: () => {
@@ -1164,6 +1182,11 @@ export function fakeBridge(options: FakeBridgeOptions = {}): FakeBridge {
         unpin: (params) => uiAct("ui.views.unpin", params, uiBound.viewsUnpin),
         rename: (params) => uiAct("ui.views.rename", params, uiBound.viewsRename),
         delete: (params) => uiAct("ui.views.delete", params, uiBound.viewsDelete),
+      },
+      feedback: {
+        list: (params) => uiAnswer(() => uiBound.feedbackList(params)),
+        add: (params) => uiAct("ui.feedback.add", params, uiBound.feedbackAdd),
+        resolve: (params) => uiAct("ui.feedback.resolve", params, uiBound.feedbackResolve),
       },
     },
     claims: {
