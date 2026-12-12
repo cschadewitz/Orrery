@@ -461,6 +461,10 @@ export const OPERATIONS: Readonly<Record<string, OperationSpec>> = {
   // Linked daemons (#1898, 2.89): this daemon and the remotes its coordinator reaches, each read
   // there with the coordinator credential the remote issued, under the remote's own checks.
   "coordinator.daemons.list": { permission: "coordinator.use", resource: "none" },
+  // The app relay (#1903, 2.90): the socket's own. Offering makes the caller's connection a link only
+  // their own coordinator threads may use; a result answers only a call that connection was sent.
+  "coordinator.relay.offer": { permission: "coordinator.use", resource: "none" },
+  "coordinator.relay.result": { permission: "coordinator.use", resource: "none" },
   // Mandates (#1894, 2.88): the owner's own, read and revoked. Granting one is deciding its
   // `request_mandate` action above; a mandate's use is the call it covers, audited with its `via`.
   "coordinator.mandates.list": { permission: "coordinator.use", resource: "none" },

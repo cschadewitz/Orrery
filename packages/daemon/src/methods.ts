@@ -183,6 +183,7 @@ import {
   PeersParticipantsListParamsSchema,
 } from "@orrery/protocol";
 import type { CoordinatorModel } from "./coordinator-model.js";
+import type { CoordinatorRelays } from "./coordinator/relay.js";
 import type { PrincipalPeersCaller, PrincipalPeersModel } from "./peers-principal.js";
 import type { DraftInstance } from "./workflow-drafts.js";
 import type { TriggersModel } from "./triggers-model.js";
@@ -200,6 +201,10 @@ import {
   COORDINATOR_ACTIONS_DECIDE_METHOD,
   COORDINATOR_ACTIONS_LIST_METHOD,
   COORDINATOR_DAEMONS_LIST_METHOD,
+  COORDINATOR_RELAY_OFFER_METHOD,
+  COORDINATOR_RELAY_RESULT_METHOD,
+  CoordinatorRelayOfferParamsSchema,
+  CoordinatorRelayResultParamsSchema,
   CoordinatorDaemonsListParamsSchema,
   COORDINATOR_MANDATES_LIST_METHOD,
   COORDINATOR_MANDATES_REVOKE_METHOD,
@@ -515,6 +520,11 @@ export interface MethodContext {
    * bound to it, never one from the params.
    */
   coordinator?: CoordinatorModel | undefined;
+  /**
+   * The app relays (#1903, 2.90), present only beside the coordinator service and its linked daemons:
+   * the socket answers `coordinator.relay.offer` and `coordinator.relay.result` with it.
+   */
+  coordinatorRelays?: CoordinatorRelays | undefined;
   /** Feedback triggers' reads (#1852), present only with `feedback-triggers` on and the stores wired. */
   triggers?: TriggersModel | undefined;
   /** The intake journal's reads (#1852), present only with `feedback-triggers` on and the journal wired. */
@@ -1509,6 +1519,18 @@ export function methodsFor(ctx: MethodContext): MethodTable {
       params: DashboardWatchParamsSchema,
       handle: () => socketOnly(DASHBOARD_WATCH_METHOD),
     };
+  // The app relay (#1903, 2.90) is the connection's, like a subscription: the socket answers both
+  // methods, and they are in the table so `hello.methods` lists them and `/rpc` says why not.
+  if (ctx.coordinator && ctx.coordinatorRelays) {
+    table[COORDINATOR_RELAY_OFFER_METHOD] = {
+      params: CoordinatorRelayOfferParamsSchema,
+      handle: () => socketOnly(COORDINATOR_RELAY_OFFER_METHOD),
+    };
+    table[COORDINATOR_RELAY_RESULT_METHOD] = {
+      params: CoordinatorRelayResultParamsSchema,
+      handle: () => socketOnly(COORDINATOR_RELAY_RESULT_METHOD),
+    };
+  }
   if (ctx.coordinator) {
     const coordinator = ctx.coordinator;
     table[COORDINATOR_THREADS_LIST_METHOD] = {

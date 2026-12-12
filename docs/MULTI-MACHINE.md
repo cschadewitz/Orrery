@@ -209,6 +209,21 @@ gets no read, no fan-out group, no first-use card and no approval through it, an
 A link enrolled before this was recorded names nobody and is refused for everyone until it is
 enrolled again; enrolling it as another person issues a new credential rather than reusing the last.
 
+A coordinator on a remote daemon cannot dial the desktop app's bundled daemon: it listens on
+loopback only and exists only while the app runs. The open app can relay for it instead (#1903,
+protocol 2.90): on its own connection to the coordinator's daemon it offers itself as a relay
+(`coordinator.relay.offer`), and that daemon then sends each call down that connection for the app to
+forward. The relay is a linked daemon with `link: "relay"` and an id like `app-0b3e4d6a6f0e`, listed
+and usable only for the person whose credential offered it, for as long as the connection lasts.
+It adds no listener and opens no port. It carries only the handshake and the coordinator's read
+methods, with a `coordinator` preset credential the bundled daemon issued for this workspace's
+coordinator; through the relay the coordinator's daemon checks, on every session, that the daemon
+behind it is the store the app offered and that the credential is exactly that preset, and before
+every call that the relay and the offering credential are still the ones in force. Quitting the app,
+or turning its relay off, makes the bundled daemon unreachable to the coordinator, never empty. This
+release adds the coordinator daemon's side; the app's switch (off by default, per remote) and its
+forwarding follow.
+
 What to expect:
 
 - **Capacity.** The parent never holds more delegated sessions open to a worker than the
