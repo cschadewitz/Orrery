@@ -64,11 +64,25 @@ export const FEATURES: readonly FeatureFlag[] = [
       "A chat coordinator in the daemon that reads runs freely and acts only on a person's approval or a bounded mandate.",
   },
   {
+    name: "docker-images",
+    stage: "incubating",
+    issue: 1857,
+    summary:
+      "Run the daemon in a container: the proxy socket a TLS sidecar fronts, saved HTTPS connections and Add a machine's Docker path in the app, and the agent namespace preflight.",
+  },
+  {
     name: "feedback-triggers",
     stage: "incubating",
     issue: 1852,
     summary:
       "Address review feedback on enrolled GitHub pull requests unattended: poll, batch per pull request, run address-feedback, and publish the tested commit and one summary comment.",
+  },
+  {
+    name: "daemon-dashboard",
+    stage: "incubating",
+    issue: 2002,
+    summary:
+      "Let a daemon serve a read-only web dashboard of its work in progress under /dashboard/, never on a public address.",
   },
   {
     name: "project-memory",

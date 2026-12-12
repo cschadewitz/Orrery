@@ -61,6 +61,28 @@ export function tailnetEnabled(features?: FeatureContext): boolean {
   return featureEnabled(TAILNET_FLAG, features);
 }
 
+/** The Docker images workstream's flag (#1857), incubating: the proxy socket's route (#1863). */
+export const DOCKER_IMAGES_FLAG = "docker-images";
+
+/**
+ * Whether the incubating `docker-images` flag is on here: Add a machine's "Running in Docker"
+ * path (#1863) and the daemon's proxy socket. Incubating flags are never settable from app
+ * configuration, so `tailnet-hosts` alone (which Settings can turn on) never enables it.
+ */
+export function dockerImagesEnabled(features?: FeatureContext): boolean {
+  return featureEnabled(DOCKER_IMAGES_FLAG, features);
+}
+
+/**
+ * Whether saved HTTPS connections (#1646) are offered here: with the experimental
+ * `tailnet-hosts` flag, for the tailnet ingress, or with the incubating `docker-images` flag,
+ * for a containerized daemon's proxy socket behind a TLS sidecar (#1863), which needs no
+ * tailnet on this computer.
+ */
+export function httpsConnectionsEnabled(features?: FeatureContext): boolean {
+  return tailnetEnabled(features) || dockerImagesEnabled(features);
+}
+
 /**
  * Where the Tailscale CLI is installed, by platform. A fixed path, never a `PATH` lookup, so
  * nothing earlier on the user's `PATH` can stand in for it. Platforms without an entry have no

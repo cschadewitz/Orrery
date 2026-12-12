@@ -73,6 +73,8 @@ import {
   type CoordinatorToolsListParams,
   type CoordinatorToolsListResult,
   type CoordinatorUpdateItem,
+  type CoordinatorDaemonsListParams,
+  type CoordinatorDaemonsListResult,
 } from "@orrery/protocol";
 import type { CoordinatorJournal } from "@orrery/store";
 
@@ -99,6 +101,14 @@ export interface CoordinatorModel {
   stop(actor: MutationActor | undefined): Promise<CoordinatorStopResult>;
   toolsList(params: CoordinatorToolsListParams, actor: MutationActor | undefined): Promise<CoordinatorToolsListResult>;
   toolsCall(params: CoordinatorToolsCallParams, actor: MutationActor | undefined): Promise<CoordinatorToolsCallResult>;
+  /**
+   * The daemons the caller's coordinator can reach (#1898, 2.89): this one and its linked daemons.
+   * Only the service answers it; the stub, which reaches nothing, leaves the method out.
+   */
+  daemonsList?(
+    params: CoordinatorDaemonsListParams,
+    actor: MutationActor | undefined,
+  ): Promise<CoordinatorDaemonsListResult>;
   /** The caller's actions, with their exact arguments (#1885). */
   actionsList(
     params: CoordinatorActionsListParams,

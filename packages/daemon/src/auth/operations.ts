@@ -84,6 +84,50 @@ export const OPERATIONS: Readonly<Record<string, OperationSpec>> = {
   "operator.config": { permission: "config.read", resource: "none" },
   "operator.preflight": { permission: "runs.start", resource: "none" },
   "operator.artifact": { permission: "artifacts.read", resource: "run" },
+  // The daemon dashboard's reads (#2004, incubating flag `daemon-dashboard`): answered only with
+  // the flag on. Like `operator.page`, any authenticated principal may call them and each part of
+  // the answer checks its own grant in the facade (`runs.read`, `agents.read`,
+  // `host.telemetry.read`): a part the caller lacks answers `forbidden`, never the call. Every
+  // part is the caller's own guarded read, so its scope filter and recount are the guard's.
+  "dashboard.session": { permission: null, resource: "none" },
+  "dashboard.overview": { permission: null, resource: "none" },
+  // Its rows (#2005), on the same terms: a part without its grant answers `forbidden`, and every
+  // row comes from the caller's own guarded `runs.list`, `runs.get`, `inputs.list` or
+  // `agents.list`. `dashboard.run` names a run, and its resource is `none` on purpose: the facade
+  // reads the run through the caller's `runs.get`, so the run check, its audit record and its
+  // not-found are that method's, and a second check here could only disagree with it.
+  "dashboard.runs": { permission: null, resource: "none" },
+  "dashboard.run": { permission: null, resource: "none" },
+  "dashboard.attention": { permission: null, resource: "none" },
+  "dashboard.agents": { permission: null, resource: "none" },
+  // Its invalidations (#2007): the socket's own, like `subscribe`. Any authenticated principal
+  // may watch; each invalidation is derived from a notification that passed `allowsNotification`
+  // for that principal, so it names only what the caller's own reads would show changed.
+  "dashboard.watch": { permission: null, resource: "subscription" },
+  // A hub's members (#2012): any authenticated principal may ask; the facade shows members only
+  // to an unrestricted scope, each part under its own grant, and `forbidden` to anyone else.
+  "dashboard.fleet": { permission: null, resource: "none" },
+  // The owner's dashboard methods (#2017): status and the browser sessions, by public id. Never a
+  // browser session's (not in `dashboard/methods.ts`); a viewer or dashboard credential lacks the
+  // grants. A revoke ends a session and leaves its credential as it was.
+  "dashboard.status": { permission: "config.read", resource: "none" },
+  "dashboard.sessions.list": { permission: "config.read", resource: "none" },
+  "dashboard.sessions.revoke": { permission: "config.write", resource: "none", audit: "mutation" },
+  // Approve-in-app sign-in (#2018): the waiting browsers, and approving (which issues a read-only
+  // credential bound to that browser) or denying one. Never a browser session's; only on a
+  // daemon that writes. The audit record of an approval names the credential id, never the code.
+  // An approval transfers authority, so it needs `permissions.grant` (the grant for conferring
+  // standing authority, which only the owner preset holds) as well as `config.write`; the handler
+  // also requires every grant it issues and rechecks all of it right before it mints
+  // (`signInIssuer` in dashboard/owner.ts). A denial issues nothing: `config.write` suffices.
+  "dashboard.signin.pending": { permission: "config.read", resource: "none" },
+  "dashboard.signin.approve": {
+    permission: "permissions.grant",
+    additionalPermissions: ["config.write"],
+    resource: "none",
+    audit: "mutation",
+  },
+  "dashboard.signin.deny": { permission: "config.write", resource: "none", audit: "mutation" },
 
   // Authenticated production services retain current grant and exact-resource checks.
   // cancel/answer adapt into the existing guarded control methods after target validation.
@@ -371,6 +415,9 @@ export const OPERATIONS: Readonly<Record<string, OperationSpec>> = {
   // approver, with every guard, scope and ownership check, and is audited with its `via`.
   "coordinator.actions.list": { permission: "coordinator.use", resource: "none" },
   "coordinator.actions.decide": { permission: "coordinator.use", resource: "none", audit: "decision" },
+  // Linked daemons (#1898, 2.89): this daemon and the remotes its coordinator reaches, each read
+  // there with the coordinator credential the remote issued, under the remote's own checks.
+  "coordinator.daemons.list": { permission: "coordinator.use", resource: "none" },
   // Mandates (#1894, 2.88): the owner's own, read and revoked. Granting one is deciding its
   // `request_mandate` action above; a mandate's use is the call it covers, audited with its `via`.
   "coordinator.mandates.list": { permission: "coordinator.use", resource: "none" },

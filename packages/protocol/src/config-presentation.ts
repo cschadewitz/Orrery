@@ -302,6 +302,9 @@ export const CONFIG_PRESENTATION: Readonly<Record<string, ConfigFieldPresentatio
   "pools[].name": hidden("Pool name", "remotes"),
   "pools[].remotes": hidden("Pool members", "remotes"),
   "pools[].draining": hidden("Draining members", "remotes"),
+  // Dashboard hub members (#2012): incubating `daemon-dashboard`, not on the form yet.
+  dashboard: hidden("Dashboard", "remotes"),
+  "dashboard.members": hidden("Dashboard hub members", "remotes"),
   // Project memory (#1387): incubating `project-memory`, not on the form yet.
   memory: hidden("Project memory"),
   "memory.privateEntries": hidden("Private entries"),
@@ -336,6 +339,7 @@ export const CONFIG_PRESENTATION: Readonly<Record<string, ConfigFieldPresentatio
   "coordinator.approvals.message": hidden("Messaging tools"),
   "coordinator.approvals.mutate": hidden("Changing tools"),
   "coordinator.approvals.run": hidden("Run tools"),
+  "coordinator.linkedDaemons": hidden("Linked daemons"),
   "coordinator.mandates": hidden("Coordinator mandates"),
   "coordinator.mandates.maxActions": hidden("Most actions one mandate covers"),
   "coordinator.mandates.maxHours": hidden("Longest a mandate lasts, in hours"),

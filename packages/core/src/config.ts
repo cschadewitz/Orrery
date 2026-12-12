@@ -227,6 +227,19 @@ export const OrreryConfigSchema = z
      * experimental flag `tailnet-hosts`).
      */
     pools: z.array(RemotePoolSpecSchema).default([]),
+    /**
+     * The daemon dashboard (#2012, incubating flag `daemon-dashboard`; read only with it on).
+     * `members` names the `remotes` this daemon reads for its dashboard, at most 16: with any, it
+     * is a hub, and its `dashboard.fleet` shows each member's last overview and how fresh it is.
+     * Each member is read with the credential `orrery remote enroll <id> --dashboard` issued, and
+     * with nothing else. Read when the daemon starts.
+     */
+    dashboard: z
+      .object({
+        members: z.array(z.string().min(1)).max(16).default([]),
+      })
+      .strict()
+      .optional(),
     /** Explicit role -> agent id mapping. Falls back to the first agent listing the role. */
     roles: z.record(z.string(), z.string()).default({}),
     /** Glob patterns (relative to the config file) for workflow YAML files. */
@@ -425,6 +438,16 @@ export const OrreryConfigSchema = z
           .strict()
           .default({ read: "allow", message: "ask", mutate: "ask", run: "ask" }),
         /**
+         * The daemons this coordinator reaches as linked daemons (#1898): ids from `remotes[]`, each
+         * enrolled for the coordinator (`orrery remote enroll <id> --coordinator`), listed by
+         * `list_daemons` in this order after this daemon. Not a `peers:` key: peers belong to peer
+         * collaboration. A tailnet-bound remote also needs the `tailnet-hosts` feature.
+         */
+        linkedDaemons: z
+          .array(z.string().regex(/^[a-z0-9][a-z0-9-]{0,62}$/, "a remotes[] id"))
+          .max(16)
+          .default([]),
+        /**
          * The limits of a mandate (#1894): the most actions one may cover and the longest it may
          * last. A mandate request over either is refused, and a person can only narrow one. A
          * mandate covers only what an `ask` class above offers, and never an answer, a revision,
@@ -454,6 +477,21 @@ export const OrreryConfigSchema = z
         path: ["coordinator", "agent"],
         message: `no agents[] entry has id ${config.coordinator.agent}`,
       });
+    // Linked daemons (#1898) are configured remotes, each named once.
+    for (const [index, id] of (config.coordinator?.linkedDaemons ?? []).entries()) {
+      if (!config.remotes.some((r) => r.id === id))
+        ctx.addIssue({
+          code: "custom",
+          path: ["coordinator", "linkedDaemons", index],
+          message: `no remotes[] entry has id ${id}`,
+        });
+      else if (config.coordinator!.linkedDaemons.indexOf(id) !== index)
+        ctx.addIssue({
+          code: "custom",
+          path: ["coordinator", "linkedDaemons", index],
+          message: `${id} is listed twice`,
+        });
+    }
     // Catalog references in the config scopes are checked here, so a typo fails the config
     // rather than the first run that reaches the agent (#335).
     for (const issue of [...validateCapabilitiesConfig(config).errors, ...validateSecretReferences(config)])
@@ -518,6 +556,22 @@ export const OrreryConfigSchema = z
           });
         draining.add(member);
       });
+    });
+    const members = new Set<string>();
+    config.dashboard?.members.forEach((member, i) => {
+      if (!remotes.has(member))
+        ctx.addIssue({
+          code: "custom",
+          path: ["dashboard", "members", i],
+          message: `no remotes[] entry has id ${member}`,
+        });
+      if (members.has(member))
+        ctx.addIssue({
+          code: "custom",
+          path: ["dashboard", "members", i],
+          message: `remote ${member} is listed twice in dashboard.members`,
+        });
+      members.add(member);
     });
     config.agents.forEach((agent, i) => {
       if (agent.type === "orrery-daemon" && agent.pool !== undefined && !pools.has(agent.pool))

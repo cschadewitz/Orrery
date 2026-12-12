@@ -75,7 +75,7 @@ export function sameBinding(a: CoordinatorActionsBinding, b: CoordinatorActionsB
 }
 
 /** A binding as the renderer sent it: anything not exactly this shape is no binding. */
-function parseBinding(value: unknown): CoordinatorActionsBinding | undefined {
+export function parseBinding(value: unknown): CoordinatorActionsBinding | undefined {
   if (value === null || typeof value !== "object" || Array.isArray(value)) return undefined;
   const v = value as Record<string, unknown>;
   const keys = Object.keys(v);

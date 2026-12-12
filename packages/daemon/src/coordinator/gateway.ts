@@ -112,9 +112,10 @@ import { createHash } from "node:crypto";
 import { z } from "zod";
 import {
   isOrreryError,
+  OrreryError,
+  COORDINATOR_REFS_MAX,
   COORDINATOR_ACTION_ARGS_MAX,
   COORDINATOR_MANDATE_TOOLS,
-  COORDINATOR_REFS_MAX,
   COORDINATOR_REQUEST_MANDATE_TOOL,
   CoordinatorMandateRequestSchema,
   type CoordinatorMandateRequest,
@@ -128,6 +129,11 @@ import {
   OPERATOR_MAX_RESULT_BYTES,
   OPERATOR_TOOLS,
   untargetedOperation,
+  COORDINATOR_LIST_DAEMONS_DESCRIPTION,
+  CoordinatorDaemonsListResultSchema,
+  linkedDaemonsOf,
+  type CoordinatorDaemonView,
+  type CoordinatorDaemonsListResult,
   type CoordinatorToolView,
   type OperatorDiscovery,
   type OperatorToolDefinition,
@@ -389,6 +395,11 @@ export interface CoordinatorGatewayOptions {
   mayAct?: CoordinatorActAuthority;
   /** Absent: no approved call can be made. */
   execute?: CoordinatorExecute;
+  /**
+   * The linked daemons (#1898), probed now: `coordinator.linkedDaemons` as `LinkedDaemons` lists them.
+   * Absent: this daemon alone.
+   */
+  linkedDaemons?: () => Promise<CoordinatorDaemonView[]>;
   /** `coordinator.mandates` in force (#1894). Absent or `maxActions: 0`: mandates are off. */
   mandates?: () => CoordinatorMandateLimits | undefined;
   /**
@@ -617,6 +628,21 @@ export function errorCode(error: unknown): string {
 
 const DENIALS = new Set(["AUTH_FORBIDDEN", "AUTH_INVALID", "AUTH_REQUIRED"]);
 
+/**
+ * Whether everything `tool` needs is within `COORDINATOR_READ_PERMISSIONS`: its method's grants (as
+ * this release defines the method) and its collection's. A method this release does not know is not.
+ */
+export function withinCoordinatorReads(tool: OperatorToolDefinition): boolean {
+  const spec = OPERATIONS[tool.method];
+  if (!spec) return false;
+  const needs = [
+    spec.permission,
+    ...(spec.additionalPermissions ?? []),
+    ...(tool.collection ? [OPERATOR_COLLECTION_PERMISSIONS[tool.collection]] : []),
+  ];
+  return needs.every((p) => p === null || COORDINATOR_READ_PERMISSIONS.includes(p));
+}
+
 export class CoordinatorGateway {
   constructor(private readonly options: CoordinatorGatewayOptions) {}
 
@@ -658,14 +684,7 @@ export class CoordinatorGateway {
    * and its collection's. Discovery answers for the person; this narrows it to the coordinator.
    */
   private static withinReads(tool: OperatorToolDefinition): boolean {
-    const spec = OPERATIONS[tool.method];
-    if (!spec) return false;
-    const needs = [
-      spec.permission,
-      ...(spec.additionalPermissions ?? []),
-      ...(tool.collection ? [OPERATOR_COLLECTION_PERMISSIONS[tool.collection]] : []),
-    ];
-    return needs.every((p) => p === null || COORDINATOR_READ_PERMISSIONS.includes(p));
+    return withinCoordinatorReads(tool);
   }
 
   /**
@@ -845,7 +864,8 @@ export class CoordinatorGateway {
   async list(actor: MutationActor): Promise<CoordinatorToolView[]> {
     const tools: CoordinatorToolView[] = this.offered(await this.discover(actor), actor).map((tool) => ({
       name: tool.name,
-      description: tool.description,
+      // The coordinator's `list_daemons` lists its linked daemons too (#1898); the outside MCP tool keeps its own words.
+      description: tool.operation === "daemons" ? COORDINATOR_LIST_DAEMONS_DESCRIPTION : tool.description,
       effect: tool.effect,
       inputSchema: { ...z.toJSONSchema(modelInput(tool), { io: "input", unrepresentable: "any" }), type: "object" },
     }));
@@ -861,6 +881,34 @@ export class CoordinatorGateway {
       });
     if (this.watchesOffered(actor)) tools.push(...watchToolViews());
     return [...tools, ...(this.options.memory?.tools(actor, this.memoryPolicy()) ?? [])];
+  }
+
+  /**
+   * The daemons `actor`'s coordinator can reach (#1898): this one, as `actor` narrowed discovers it,
+   * with the tools it offers `actor` now; then each linked daemon. A linked daemon's answers were
+   * checked and reduced to data where it was probed (`LinkedDaemons`).
+   */
+  async daemons(actor: MutationActor): Promise<CoordinatorDaemonsListResult> {
+    const discovery = await this.discover(actor);
+    if (!discovery)
+      throw new OrreryError(
+        "NOT_SUPPORTED",
+        "this daemon offers no operator reads, so the coordinator reaches nothing",
+      );
+    return this.daemonsFrom(actor, discovery);
+  }
+
+  private async daemonsFrom(actor: MutationActor, discovery: OperatorDiscovery): Promise<CoordinatorDaemonsListResult> {
+    const here = linkedDaemonsOf(discovery).daemons[0]!;
+    const tools = [
+      ...this.offered(discovery, actor).map((tool) => tool.name),
+      ...(this.options.memory?.tools(actor, this.memoryPolicy()) ?? []).map((tool) => tool.name),
+    ];
+    const linked = (await this.options.linkedDaemons?.()) ?? [];
+    return {
+      daemons: [{ ...here, name: "This daemon", checkedAt: discovery.asOf, tools }, ...linked],
+      asOf: new Date().toISOString(),
+    };
   }
 
   // ------------------------------------------------------------------------------- mandates
@@ -1041,7 +1089,12 @@ export class CoordinatorGateway {
         ...(tool.collection ? { collection: tool.collection } : {}),
         ...(takesTarget(tool) ? { target: discovery.target } : {}),
       };
-      const raw = tool.operation === "discover" ? discovery : await this.options.invoke(actor, tool.method, input);
+      const raw =
+        tool.operation === "discover"
+          ? discovery
+          : tool.operation === "daemons"
+            ? await this.daemonsFrom(actor, discovery)
+            : await this.options.invoke(actor, tool.method, input);
       // The credential may have been revoked or replaced while the read ran: its result is not used.
       if (this.options.current && !this.options.current(actor, tool.method))
         return refuse(
@@ -1049,7 +1102,7 @@ export class CoordinatorGateway {
           "AUTH_INVALID",
           "the owner's credential was revoked or replaced while the read ran; its result is withheld",
         );
-      const safe = tool.output.safeParse(raw);
+      const safe = (tool.operation === "daemons" ? CoordinatorDaemonsListResultSchema : tool.output).safeParse(raw);
       if (!safe.success) return refuse("error", "PROTOCOL_MESSAGE", "the daemon returned an invalid result");
       if (Buffer.byteLength(JSON.stringify(safe.data)) > OPERATOR_MAX_RESULT_BYTES)
         return refuse("error", "PROTOCOL_MESSAGE", "the result exceeds the bounded result contract; read by id");

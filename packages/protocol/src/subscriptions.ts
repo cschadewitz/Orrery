@@ -51,6 +51,16 @@ import {
   type CoordinatorUpdateParams,
 } from "./coordinator.js";
 import { ConfigDocumentSchema } from "./config.js";
+import {
+  DASHBOARD_INVALIDATED,
+  DashboardInvalidatedParamsSchema,
+  type DashboardInvalidatedParams,
+} from "./dashboard.js";
+import {
+  DASHBOARD_SIGNIN_CHANGED,
+  DashboardSignInChangedParamsSchema,
+  type DashboardSignInChangedParams,
+} from "./dashboard-signin.js";
 import { ProtocolVersionSchema } from "./version.js";
 import { InputAgentSchema, InputKindSchema } from "./inputs.js";
 import { LiveDecisionTargetSchema } from "./live-input.js";
@@ -89,6 +99,8 @@ export const NOTIFICATION_METHODS = [
   "coordinator.changed",
   "coordinator.update",
   "triggers.changed",
+  "dashboard.invalidated",
+  "dashboard.signin.changed",
 ] as const;
 export const NotificationMethodSchema = z.enum(NOTIFICATION_METHODS);
 export type NotificationMethod = z.infer<typeof NotificationMethodSchema>;
@@ -445,6 +457,18 @@ export const TriggersChangedParamsSchema = z.object({
 });
 export type TriggersChangedParams = z.infer<typeof TriggersChangedParamsSchema>;
 
+/**
+ * `dashboard.invalidated` (#2007, protocol 2.94; incubating flag `daemon-dashboard`) is the one
+ * method here no `subscribe` produces. A caller hears it after `dashboard.watch`, or a browser
+ * session on the dashboard's event stream, and it carries no `subscriptionId`: dashboard.ts has
+ * its params and its rules. Naming it in `subscribe.methods` is accepted and sends nothing.
+ *
+ * `dashboard.signin.changed` (#2018, protocol 2.106; incubating flag `daemon-dashboard`) is an
+ * ordinary store-wide push: the waiting approve-in-app sign-ins changed, so re-read
+ * `dashboard.signin.pending`. Only to a subscriber holding `config.read`, only by a daemon that
+ * answers that read, and never a code. dashboard-signin.ts has its params.
+ */
+
 /** Each notification method's params schema, so a client can validate one it routed by name. */
 export const NOTIFICATION_PARAMS = {
   [RUN_CHANGED]: RunChangedParamsSchema,
@@ -462,6 +486,8 @@ export const NOTIFICATION_PARAMS = {
   [COORDINATOR_CHANGED]: CoordinatorChangedParamsSchema,
   [COORDINATOR_UPDATE]: CoordinatorUpdateParamsSchema,
   [TRIGGERS_CHANGED]: TriggersChangedParamsSchema,
+  [DASHBOARD_INVALIDATED]: DashboardInvalidatedParamsSchema,
+  [DASHBOARD_SIGNIN_CHANGED]: DashboardSignInChangedParamsSchema,
 } as const satisfies Record<NotificationMethod, z.ZodType>;
 
 /** Method name to params type, for a client that switches on the method. */
@@ -481,6 +507,8 @@ export interface NotificationParamsByMethod {
   "coordinator.changed": CoordinatorChangedParams;
   "coordinator.update": CoordinatorUpdateParams;
   "triggers.changed": TriggersChangedParams;
+  "dashboard.invalidated": DashboardInvalidatedParams;
+  "dashboard.signin.changed": DashboardSignInChangedParams;
 }
 
 /** A parsed notification: a discriminated union, so `switch (n.method)` narrows `n.params`. */

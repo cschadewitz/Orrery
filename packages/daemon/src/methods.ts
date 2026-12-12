@@ -157,6 +157,8 @@ import {
   COORDINATOR_TOOLS_CALL_METHOD,
   COORDINATOR_ACTIONS_DECIDE_METHOD,
   COORDINATOR_ACTIONS_LIST_METHOD,
+  COORDINATOR_DAEMONS_LIST_METHOD,
+  CoordinatorDaemonsListParamsSchema,
   COORDINATOR_MANDATES_LIST_METHOD,
   COORDINATOR_MANDATES_REVOKE_METHOD,
   COORDINATOR_TOOLS_LIST_METHOD,
@@ -260,6 +262,8 @@ import {
   SCHEDULE_EXPLAIN_METHOD,
   SCHEDULE_GET_METHOD,
   SUBSCRIBE_METHOD,
+  DASHBOARD_WATCH_METHOD,
+  DashboardWatchParamsSchema,
   ScheduleExplainParamsSchema,
   ScheduleGetParamsSchema,
   SubscribeParamsSchema,
@@ -351,6 +355,9 @@ import type { PlanChangeSource, SubscriptionSource } from "./subscriptions.js";
 
 import type { LiveInputChangeSource } from "./live-input-notifications.js";
 import { templateMethods } from "./template-methods.js";
+import { dashboardMethods, type DashboardFacadeSource } from "./dashboard/facade.js";
+import { dashboardOwnerMethods, type DashboardOwnerSource } from "./dashboard/owner.js";
+import type { DashboardSignInChangeSource } from "./subscriptions.js";
 import { workflowDraftMethods } from "./workflow-draft-methods.js";
 import { detectAgentCommands } from "./agent-detect.js";
 
@@ -415,6 +422,25 @@ export interface MethodContext {
    * the guard bound to it, never one from the params.
    */
   memory?: MemoryModel | undefined;
+  /**
+   * The daemon dashboard's read facade (#2004, #2005), present only while the incubating
+   * `daemon-dashboard` flag is on: every `dashboard.*` method, each built from the caller's own
+   * guarded reads. Absent means none of them is in the table or `hello.methods`.
+   */
+  dashboardReads?: DashboardFacadeSource | undefined;
+  /**
+   * The owner's dashboard methods (#2017, protocol 2.98): `dashboard.status`,
+   * `dashboard.sessions.list` and, where the daemon writes, `dashboard.sessions.revoke`. Present
+   * only with the `daemon-dashboard` flag on and token authentication.
+   */
+  dashboardOwner?: DashboardOwnerSource | undefined;
+  /**
+   * The waiting approve-in-app sign-ins' change seam (#2018, protocol 2.106), for
+   * `dashboard.signin.changed`. Present only where `dashboard.signin.pending` is answered: the
+   * `daemon-dashboard` flag on, token authentication, a listener carrying the dashboard and a
+   * daemon that writes.
+   */
+  dashboardSignIns?: DashboardSignInChangeSource | undefined;
   /**
    * The coordinator (#1880), present only while the `coordinator` flag is on: its reads always,
    * its writes only beside `control` (never `--read-only`). Each call names the actor the guard
@@ -1302,6 +1328,15 @@ export function methodsFor(ctx: MethodContext): MethodTable {
       };
     }
   }
+  if (ctx.dashboardReads) Object.assign(table, dashboardMethods(ctx.dashboardReads));
+  if (ctx.dashboardOwner) Object.assign(table, dashboardOwnerMethods(ctx.dashboardOwner, Boolean(ctx.control)));
+  // Its invalidations (#2007) are the connection's, like a subscription: the socket answers
+  // `dashboard.watch`, and it is in the table so `hello.methods` lists it and `/rpc` says why not.
+  if (ctx.dashboardReads && ctx.source)
+    table[DASHBOARD_WATCH_METHOD] = {
+      params: DashboardWatchParamsSchema,
+      handle: () => socketOnly(DASHBOARD_WATCH_METHOD),
+    };
   if (ctx.coordinator) {
     const coordinator = ctx.coordinator;
     table[COORDINATOR_THREADS_LIST_METHOD] = {
@@ -1322,6 +1357,14 @@ export function methodsFor(ctx: MethodContext): MethodTable {
       handle: (p: z.infer<typeof CoordinatorActionsListParamsSchema>, call) =>
         coordinator.actionsList(p, call.mutationActor),
     };
+    // Linked daemons (#1898, 2.89): a read, answered only by the service.
+    if (coordinator.daemonsList) {
+      const daemonsList = coordinator.daemonsList.bind(coordinator);
+      table[COORDINATOR_DAEMONS_LIST_METHOD] = {
+        params: CoordinatorDaemonsListParamsSchema,
+        handle: (p: z.infer<typeof CoordinatorDaemonsListParamsSchema>, call) => daemonsList(p, call.mutationActor),
+      };
+    }
     table[COORDINATOR_MANDATES_LIST_METHOD] = {
       params: CoordinatorMandatesListParamsSchema,
       handle: (p: z.infer<typeof CoordinatorMandatesListParamsSchema>, call) =>

@@ -267,6 +267,10 @@ test("the window comes up on the built renderer with a bridge in it", async () =
     // #1368's "Restart daemon now": read, subscribe, dismiss, and a restart that carries only an
     // opaque confirmation token main issued. Main alone decides whether and what it restarts.
     "daemonRestart",
+    // #2018's Settings › Dashboard (incubating `daemon-dashboard`): the daemon dashboard's status,
+    // browser sessions and waiting sign-ins, with approve, deny and sign-out. Offered only while the
+    // daemon lists each method; no answer carries a token.
+    "dashboard",
     "deepLink",
     // The seven keys below that no comment introduces — `diagnostics`, `firstRun`,
     // `guidedLaunch`, `macUpdates`, `operator`, `templates` and `workflowDrafts` — were
@@ -317,6 +321,9 @@ test("the window comes up on the built renderer with a bridge in it", async () =
     // carries no argument. Main alone decides whether it is offered and which workspace it is.
     "storeSwitch",
     "templates",
+    // `triggers` is the feedback-trigger view (#1852, incubating `feedback-triggers`): the
+    // trigger reads and pause/resume only.
+    "triggers",
     // `updates` is v0.6.0's desktop updater (#306): read, act, subscribe and the unsaved-
     // draft challenge. No feed URL, credential or install command crosses it.
     "updates",
@@ -1215,7 +1222,7 @@ test("the coordinator panel opens a thread, sends a message and follows a tool r
   await query.fill("Open the coordinator");
   await page.keyboard.press("Enter");
 
-  const panel = page.getByRole("region", { name: "Coordinator" });
+  const panel = page.getByRole("region", { name: "Coordinator", exact: true });
   await expect(panel).toBeVisible();
   const list = panel.getByRole("list", { name: "Threads" });
   await expect(list.getByRole("button", { name: /Smoke conversation/ })).toBeVisible();

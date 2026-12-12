@@ -1,9 +1,9 @@
 # Running Orrery across machines
 
-Orrery can use more than one machine in four ways. They differ in where the daemon runs, where
+Orrery can use more than one machine in five ways. They differ in where the daemon runs, where
 the agents run, and which machine owns the run history. Pick the smallest one that does
 the job. They also combine: a parent daemon can delegate to one machine and run SSH-hosted
-agents on another, and the app can watch all of them.
+agents on another, and the app or a hub's web page can watch all of them.
 
 | Setup | Daemons | Agents run on | Run history lives on | Reach |
 | --- | --- | --- | --- | --- |
@@ -11,6 +11,7 @@ agents on another, and the app can watch all of them.
 | [2. Remote agents over SSH](#2-local-daemon-remote-agents-over-ssh) | one, on this machine | other machines over `ssh` | this machine | sshd and the agent binary there |
 | [3. App watching several daemons](#3-the-app-watching-several-daemons) | one per machine, independent | each daemon's own machine | each machine | the app's SSH profiles |
 | [4. Parent delegating to remote daemons](#4-a-parent-daemon-delegating-to-remote-daemons) | a parent and one or more workers | each worker | the worker owns the work; the parent records the step | sshd on each worker, enrolled |
+| [5. A hub (incubating)](#5-a-hub-one-dashboard-for-several-daemons-incubating) | a hub and its members, each independent | each member's own machine | each member | sshd on each member, enrolled for the dashboard; a browser reaches the hub |
 
 Commands below are written as `orrery …`, the command line the Windows and Ubuntu desktop
 installs put on `PATH` (#1207): on Windows the installer adds `resources\bin` under the install
@@ -178,6 +179,19 @@ cannot start, control or answer anything there yet), kept in `auth/remotes/<id>.
 credential can be rotated or revoked without touching the other: `orrery remote unenroll build-box
 --coordinator` here, or `orrery auth revoke <id>` on the worker.
 
+The coordinator reaches the remote once its configuration lists it as a linked daemon (#1898):
+
+```yaml
+coordinator:
+  linkedDaemons: [build-box]
+```
+
+`list_daemons` (and `orrery coordinator daemons`) then shows it with whether it answered just now,
+when it was last heard, its protocol, when its credential expires (90 days after issue; enroll again
+to replace it) and the read tools it offers. A linked daemon that is not enrolled, whose route or
+workspace changed, or whose credential is missing or expired is refused before any credential is
+sent. Settings > Remote daemons can enroll it for the coordinator too.
+
 What to expect:
 
 - **Capacity.** The parent never holds more delegated sessions open to a worker than the
@@ -204,6 +218,53 @@ fetch. Windows parents do not issue credentials during enrollment, so save one b
 | a whole Orrery workflow on a machine with no daemon, for the length of one session | `orrery acp` on an SSH host (setup 2) |
 | work that survives a dropped connection, a worker that enforces its own caps for every parent, and history on the worker | daemon delegation (setup 4) |
 | to see several machines' own work side by side | the app's Machines surface (setup 3) |
+| to see several machines' work in a browser, without the app | a hub's dashboard (setup 5, incubating) |
+
+## 5. A hub: one dashboard for several daemons (incubating)
+
+Behind the incubating `daemon-dashboard` flag, each daemon can serve a read-only web page, the
+[daemon dashboard](daemon-dashboard.md). One daemon can be made the **hub**: it reads the other
+daemons, its members, so a browser that signs in to the hub sees how each of them stands without
+the desktop app open. The daemons still own their own runs, as in setup 3. A hub only reads; it
+starts, answers and changes nothing on a member.
+
+On each member, run the daemon with `ORRERY_INCUBATING=daemon-dashboard` (its CLI on the ssh
+login's `PATH` needs the flag too). On the hub, add the member to `remotes:` as in setup 4, and
+list it under `dashboard.members`:
+
+```yaml
+# the hub: orrery.config.yaml
+remotes:
+  - id: build-box
+    destination: ci@build-box.example
+    identityFile: /home/me/.ssh/id_ed25519
+    serverCommand: orrery
+dashboard:
+  members: [build-box]   # ids from remotes:, at most 16; read when the daemon starts
+```
+
+Then, on the hub:
+
+```sh
+export ORRERY_INCUBATING=daemon-dashboard
+orrery remote enroll build-box --dashboard --host-key SHA256:...
+orrery serve --dashboard          # add --tailnet-ingress or --dashboard-lan to reach it from other devices
+orrery dashboard status           # role: hub, and each member's state
+```
+
+Enrolling for the dashboard has the member issue the hub a separate, read-only credential that
+expires; delegation's credential is not touched (details below, in
+[Enrolling a member for a hub's dashboard](#enrolling-a-member-for-a-hubs-dashboard-incubating)).
+The hub reads each member every 5 seconds while someone watches and every 60 seconds otherwise.
+A member that stops answering keeps its last answer, marked with when it was last heard; one not
+read yet says so. Neither counts as zero work.
+
+Limits: one level only, so a hub never shows another hub's members, and a member never pushes.
+A member's change shows after the hub's next read. The hub's page shows its members on the Fleet
+screen (#2013), and `orrery dashboard status` lists them too. The two-daemon acceptance matrix
+(#2014) runs a hub and two members in CI; it has not yet been run with two daemons on real
+hardware. The [dashboard guide](daemon-dashboard.md#make-a-daemon-the-hub)
+has the full steps.
 
 ## Using your own tailnet (experimental, #1225)
 
@@ -670,6 +731,73 @@ Things to know:
 - Funnel (public internet) requests are refused by the daemon. Do not turn Funnel on for it.
 - Windows hosts cannot use this: `tailscale serve` does not proxy to Unix sockets on Windows.
 
+#### The dashboard over the ingress (incubating)
+
+The daemon dashboard (#2010, flag `daemon-dashboard`) rides the same ingress: nothing new
+listens. Start the daemon with `--dashboard` beside `--tailnet-ingress`, then open the printed
+`https://<machine>.<tailnet>.ts.net/dashboard/` from a device the grants above admit, and sign in
+with a credential:
+
+```sh
+export ORRERY_INCUBATING=daemon-dashboard
+orrery serve --tailnet-ingress ~/.orrery-ingress/daemon.sock --dashboard
+# prints the loopback and tailnet dashboard addresses, and the serve command as above
+orrery auth issue phone --preset viewer --expires-at 2027-06-01T00:00:00Z
+orrery dashboard status   # the addresses and the daemon's role; never a credential
+```
+
+A `viewer` credential is the least that signs in, and the page shows "no access" on the host
+panel. For the host panel, issue `--preset dashboard` instead: the viewer's grants plus
+`host.telemetry.read`.
+
+Know what the token is. The browser's session cookie only reaches the dashboard's own allowlist
+(`dashboard.session`, `dashboard.overview`, `dashboard.runs`, `dashboard.run`,
+`dashboard.attention`, `dashboard.agents` and, on a hub, `dashboard.fleet` and the row reads of
+one member under `/dashboard/api/`). The token you paste to
+sign in is not limited that way: it is an ordinary bearer credential, accepted by every daemon
+API. A `viewer` token reads every workflow and run; a `dashboard` token reads those and the
+host's telemetry. Give it an expiry, keep it off shared devices, and `orrery auth revoke` it when
+the device no longer needs it.
+
+The daemon takes the tailnet HTTPS name from `tailscale status --json` and refuses requests whose
+forwarded name or `Origin` is anything else, requests not forwarded as https, and Funnel
+requests. It warns at start if serve shows Funnel on for that name. The rules are in
+[daemon security](daemon-security.md#dashboard-incubating).
+
+The tests for this route use a synthetic listener harness that speaks as `tailscale serve` over
+the Unix socket; they are not a live tailnet. Qualification on a real tailnet is tracked
+separately in #2016.
+
+#### Enrolling a member for a hub's dashboard (incubating)
+
+One daemon can show other daemons' work on its dashboard: the hub reads its members (#2012). The
+first step is a credential for the hub on each member, separate from the one delegation uses
+(#2011). A member is an entry in the hub's `remotes:`, as in setup 4; it does not need a
+delegating agent. On the hub, with the flag on for both machines' Orrery:
+
+```sh
+export ORRERY_INCUBATING=daemon-dashboard
+# the first time, with the member's host key fingerprint (or --tailnet); later, the pin on file is enough
+orrery remote enroll build-box --dashboard --host-key SHA256:...
+```
+
+The member's own CLI issues the credential over the pinned ssh, from the `dashboard` preset: it
+reads and can change nothing. It is saved for your user alone in
+`auth/remotes/build-box.dashboard.<credential id>.token` and expires after 90 days (or at
+`--expires-at <date>`). Run the same command again to renew it: within 30 days of the expiry it
+issues a new one and revokes the old one on the member, and `--issue` replaces it at once.
+
+It is independent of delegation. `orrery auth revoke <id>` on the member for either credential
+leaves the other working, and enrolling one never touches the other's files. If the member's
+Orrery is older than the `dashboard` preset, or its CLI runs without the flag, enrollment says
+so and saves nothing.
+
+The hub sends that credential only to the workspace it enrolled. Before each use, the member's
+daemon first proves, without being sent the credential, that it is that workspace; a member
+that serves another workspace now, or whose daemon runs without the flag and so cannot answer,
+is not sent the credential and is not read. Enroll it again if the change is intended. The
+details are in [daemon security](daemon-security.md#dashboard-incubating).
+
 ### Windows hosts
 
 Tailscale SSH has no Windows server, so a Windows x64 host uses the OpenSSH Server that Windows
@@ -773,8 +901,8 @@ If you would rather not turn on the Windows OpenSSH Server, a WSL 2 distribution
 can join your tailnet as a Linux machine of its own, with `sudo tailscale up --ssh` inside it.
 Orrery then sets it up by the Linux path above and does not know it runs under Windows. WSL runs
 the Windows host's own architecture, so on an x64 Windows host the distribution is a Linux x64
-machine; the server bundle is Linux x64 only, so a distribution on an Arm64 Windows host cannot be
-set up. The distribution is a tailnet node of its own, and your tailnet's access rules and
+machine; **Add a machine** sets up Linux x64 hosts only, so a distribution on an Arm64 Windows host
+cannot be set up this way. The distribution is a tailnet node of its own, and your tailnet's access rules and
 Tailscale SSH rules must allow your login to it: turning on Tailscale SSH there grants no access by
 itself. Orrery does not build for or test this setup, and it has costs you take on yourself:
 
