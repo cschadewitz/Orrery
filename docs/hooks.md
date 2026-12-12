@@ -1559,7 +1559,7 @@ Checked for #1947, and by tests:
 | `hooks.list`, `hooks.get`, `hook.ran`, `hooks.deliveries.*` | the handler's kind, ids and fixed codes, never a command, address or argument | `packages/daemon/test/hooks-reads-1938.test.ts` |
 | `hello`, the remotes model, enrollment and the dashboard's link | nothing from `hooks:` | |
 | The config form and its presentation | `hooks.list` and `hooks.http` are `withheld` | `config-form-visibility.ts` |
-| Copying workflows to a managed server (`tailnet-hosts`) | a workflow that declares hooks is neither offered nor copied (#1947) | `packages/protocol/test/server-workflows-hooks-1947.test.ts` |
+| Copying workflows to a managed server (`tailnet-hosts`) | only a workflow whose exact bytes parse as YAML, are a valid workflow and have no hooks anywhere (no `hooks` key in the document, on the workflow or on any node, and no `capabilities: { hooks: true }`) is offered or copied (`classifyWorkflowForCopy`, #1947). Anything else, one that declares hooks or one that cannot be classified (it does not parse, is not a valid workflow, or its validator throws), is neither offered nor copied, and a copy that names it is refused with `WORKFLOW_NOT_HOOK_FREE` before anything reaches the server. This does not rest on what a validator says about hooks. Templates are not workflows and are not classified this way | `packages/protocol/test/server-workflows-hooks-1947.test.ts` (a transport spy for each refusal) |
 
 The owner's own files, as files, are not hook views: `config.get` gives the configuration editor
 the YAML as written (needing `config.read`), and a workflow draft is the workflow's YAML text,

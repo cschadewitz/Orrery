@@ -210,8 +210,9 @@ daemon whose run they belong to:
   configuration and trust. The parent's hooks see the parent's own events for that step, and
   `remote.changed` when a remote becomes reachable or unreachable or refuses a step.
 - **No hook definition leaves its daemon.** Nothing on the delegation link, in a workflow's view or
-  in the hub's reads carries one, and a workflow that declares hooks is not offered when you copy
-  workflows to a server. Declare and trust hooks on each machine that should run them.
+  in the hub's reads carries one, and a workflow is offered and copied to a server only once
+  its exact file is shown to be a valid workflow with no hooks: one that declares hooks, or that
+  cannot be read as a workflow, is neither offered nor copied. Declare and trust hooks on each machine that should run them.
 
 ### SSH host or delegation?
 
