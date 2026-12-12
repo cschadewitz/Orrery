@@ -426,7 +426,7 @@ export interface MethodContext {
    */
   dashboardReads?: DashboardFacadeSource | undefined;
   /**
-   * The owner's dashboard methods (#2017, protocol 2.97): `dashboard.status`,
+   * The owner's dashboard methods (#2017, protocol 2.98): `dashboard.status`,
    * `dashboard.sessions.list` and, where the daemon writes, `dashboard.sessions.revoke`. Present
    * only with the `daemon-dashboard` flag on and token authentication.
    */

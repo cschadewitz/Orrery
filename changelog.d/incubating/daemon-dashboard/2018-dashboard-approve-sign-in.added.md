@@ -1,4 +1,4 @@
-- **daemon, protocol, cli, dashboard:** approve-in-app sign-in (#2018, protocol 2.98), behind the
+- **daemon, protocol, cli, dashboard:** approve-in-app sign-in (#2018, protocol 2.99), behind the
   `daemon-dashboard` flag. The sign-in page can "Ask the owner" instead of pasting a credential:
   it shows an 8-character code, and the owner approves it with `orrery dashboard approve <code>`
   (or `deny`), seeing waiting browsers with `orrery dashboard pending`. Approval issues a fresh

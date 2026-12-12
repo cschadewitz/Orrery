@@ -94,7 +94,7 @@ The daemon already has most of what such a page needs, and none of what a browse
 The work lands through pull requests into `feature/daemon-dashboard`, and everything is also
 behind the incubating flag, so the branch can land on `main` dark at any point. The branch
 numbered its protocol minors from a block reserved for it (2.150 to 2.159); on landing (#2020)
-they were renumbered 2.91 to 2.98, above the coordinator's block 2.83 to 2.90 on `main`
+they were renumbered 2.92 to 2.99, above the coordinator's block 2.83 to 2.90 and its 2.91 on `main`
 (`version.ts` has the table). The HTTP routes under `/dashboard/` are not protocol methods
 and take none.
 

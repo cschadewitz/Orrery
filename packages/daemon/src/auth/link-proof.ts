@@ -1,5 +1,5 @@
 /**
- * The workspace proof (#2011, protocol 2.94, `@orrery/protocol` remotes.ts): how a daemon that
+ * The workspace proof (#2011, protocol 2.95, `@orrery/protocol` remotes.ts): how a daemon that
  * holds a credential on this one learns that this is the workspace that issued it, before it
  * sends the credential.
  *

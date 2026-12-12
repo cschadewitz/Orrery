@@ -1,5 +1,5 @@
 /**
- * The owner's dashboard methods (#2017, protocol 2.97): `dashboard.status`,
+ * The owner's dashboard methods (#2017, protocol 2.98): `dashboard.status`,
  * `dashboard.sessions.list` and `dashboard.sessions.revoke`.
  *
  * They are ordinary guarded methods of the daemon's table: `OPERATIONS` puts the first two under
@@ -8,7 +8,7 @@
  * (`methods.ts`), so a browser session cannot call them whatever its credential holds. The revoke
  * is installed only on a daemon that writes (not `--read-only`), like every other write.
  *
- * Approve-in-app sign-in (#2018, protocol 2.98) adds `dashboard.signin.pending` (`config.read`),
+ * Approve-in-app sign-in (#2018, protocol 2.99) adds `dashboard.signin.pending` (`config.read`),
  * `dashboard.signin.deny` (`config.write`, audited) and `dashboard.signin.approve`
  * (`permissions.grant` and `config.write`, audited), over the table of waiting browsers
  * (`signin.ts`). All three exist only where the daemon writes, because an approval issues a

@@ -105,24 +105,24 @@ export const DISCOVERY_ADDED_AFTER_2_36: readonly string[] = [
   // The operator's live session methods (2.86, #1887; incubating flag `coordinator`).
   "operator.liveSession",
   "operator.controlSession",
-  // The daemon dashboard's reads (2.91, #2004), answered only with the `daemon-dashboard` flag on.
+  // The daemon dashboard's reads (2.92, #2004), answered only with the `daemon-dashboard` flag on.
   "dashboard.session",
   "dashboard.overview",
-  // Its row reads (2.92, #2005), on the same terms.
+  // Its row reads (2.93, #2005), on the same terms.
   "dashboard.runs",
   "dashboard.run",
   "dashboard.attention",
   "dashboard.agents",
-  // Its invalidations (2.93, #2007), on the same terms.
+  // Its invalidations (2.94, #2007), on the same terms.
   "dashboard.watch",
-  // A hub's members (2.95, #2012): listed only by a daemon with the flag on that reads members.
+  // A hub's members (2.96, #2012): listed only by a daemon with the flag on that reads members.
   "dashboard.fleet",
-  // The owner's dashboard methods (2.97, #2017), on the same terms: status, and listing and
+  // The owner's dashboard methods (2.98, #2017), on the same terms: status, and listing and
   // revoking browser sessions. Never a browser session's.
   "dashboard.status",
   "dashboard.sessions.list",
   "dashboard.sessions.revoke",
-  // Approve-in-app sign-in (2.98, #2018), on the same terms and only on a daemon that writes:
+  // Approve-in-app sign-in (2.99, #2018), on the same terms and only on a daemon that writes:
   // the waiting requests, and approving or denying one. Never a browser session's.
   "dashboard.signin.pending",
   "dashboard.signin.approve",

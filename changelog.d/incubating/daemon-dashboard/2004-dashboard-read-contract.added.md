@@ -1,5 +1,5 @@
 - **protocol, daemon:** The daemon dashboard has its read contract and its first two reads
-  (#2004, protocol 2.91), behind the `daemon-dashboard` flag. `dashboard.session` says who the
+  (#2004, protocol 2.92), behind the `daemon-dashboard` flag. `dashboard.session` says who the
   caller is, that the surface is read-only, and which sections it may read; `dashboard.overview`
   counts runs by status, open gates, session slots and agents by health, and carries the host
   snapshot. Each section answers `ok`, `forbidden`, `unavailable` or `not-measured` on its own,

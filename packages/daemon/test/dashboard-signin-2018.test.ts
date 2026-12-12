@@ -1,5 +1,5 @@
 /**
- * #2018: approve-in-app sign-in (protocol 2.98), on a real daemon in-process over 127.0.0.1 and,
+ * #2018: approve-in-app sign-in (protocol 2.99), on a real daemon in-process over 127.0.0.1 and,
  * on Linux, the tailnet ingress socket.
  *
  * Synthetic data only. A client address other than the runner's own is simulated by setting

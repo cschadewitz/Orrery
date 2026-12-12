@@ -1,5 +1,5 @@
 /**
- * #2018 (protocol 2.98): approve-in-app sign-in decodes every shared fixture as it says, its
+ * #2018 (protocol 2.99): approve-in-app sign-in decodes every shared fixture as it says, its
  * codes are typed and shown one way, and its methods stay apart from a browser session's reads.
  */
 import { readFileSync } from "node:fs";
@@ -42,7 +42,7 @@ const schemas: Record<keyof typeof cases, z.ZodType> = {
   wait: DashboardSignInWaitSchema,
 };
 
-describe("approve-in-app sign-in (2.98)", () => {
+describe("approve-in-app sign-in (2.99)", () => {
   for (const [answer, list] of Object.entries(cases) as [keyof typeof cases, Case[]][])
     for (const entry of list)
       it(`${answer}: ${entry.id} is ${entry.decode}ed`, () => {
@@ -68,7 +68,7 @@ describe("approve-in-app sign-in (2.98)", () => {
       expect(DISCOVERY_ADDED_AFTER_2_36).toContain(method);
     }
     // Clients still gate on hello.methods, never on the minor.
-    expect(PROTOCOL_VERSION.minor).toBeGreaterThanOrEqual(98);
+    expect(PROTOCOL_VERSION.minor).toBeGreaterThanOrEqual(99);
   });
 
   it("draws codes from 31 unambiguous characters, and reads one however it is typed", () => {

@@ -1,5 +1,5 @@
 - **daemon, protocol, cli:** the owner can see who is signed in to the dashboard and end one
-  browser session without revoking its credential (#2017, protocol 2.97), behind the
+  browser session without revoking its credential (#2017, protocol 2.98), behind the
   `daemon-dashboard` flag. `dashboard.status` (`config.read`) says whether the dashboard is
   served, each listener's URL, the role, the open session count and a hub's members;
   `dashboard.sessions.list` (`config.read`) lists sessions by a public id drawn apart from the

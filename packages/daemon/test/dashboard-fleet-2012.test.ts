@@ -1,5 +1,5 @@
 /**
- * #2012: the dashboard hub and `dashboard.fleet` (protocol 2.95).
+ * #2012: the dashboard hub and `dashboard.fleet` (protocol 2.96).
  *
  * The hub and its members are real daemons in this process (`startDaemon`), with synthetic runs.
  * The hub's enrollment of each member is written as `orrery remote enroll --dashboard` leaves it
@@ -367,7 +367,7 @@ async function fleet(
   const token = await viewer(hub.credentials, READS);
   /**
    * Move the hub's clock on and wait for the fleet to show what `test` asks. Reading the fleet
-   * does not count as watching it (2.96), so with no watch open members are due every
+   * does not count as watching it (2.97), so with no watch open members are due every
    * `HUB_IDLE_POLL_MS`: a test moves on by that much.
    */
   const tick = async (ms = 0, test: (members: Map<string, DashboardFleetMember>) => boolean = () => true) => {
@@ -958,7 +958,7 @@ describe("a member's revision as each caller sees it", () => {
 });
 
 // ------------------------------------------------------------------------------------------------
-// The rest of #2012 (protocol 2.96): reads relayed to one member, fleet invalidations, and the
+// The rest of #2012 (protocol 2.97): reads relayed to one member, fleet invalidations, and the
 // watchers the hub counts.
 
 /** One of the hub's reads, answered as the packet of `kind`, or the refusal's code. */
@@ -975,7 +975,7 @@ async function relayedRead<K extends "runs" | "run" | "attention" | "agents">(
   return { ok: true as const, packet: packet.value as Record<string, any>, text: JSON.stringify(answer.result) };
 }
 
-describe("a read relayed to one member (daemon, 2.96)", () => {
+describe("a read relayed to one member (daemon, 2.97)", () => {
   it("answers dashboard.runs for the member named, as the hub's own packet with the member beside it", async () => {
     const f = await fleet([
       { id: "build-box", runs: 2 },

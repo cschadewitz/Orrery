@@ -1,5 +1,5 @@
 /**
- * Approve-in-app sign-in for the daemon dashboard (#2018, protocol 2.98, tracking #2002): a
+ * Approve-in-app sign-in for the daemon dashboard (#2018, protocol 2.99, tracking #2002): a
  * browser asks to sign in without a credential, shows a short code, and the daemon's owner
  * approves (or denies) that code from a terminal or the app.
  *
@@ -39,7 +39,7 @@ export const DASHBOARD_SIGNIN_PENDING_METHOD = "dashboard.signin.pending";
 export const DASHBOARD_SIGNIN_APPROVE_METHOD = "dashboard.signin.approve";
 export const DASHBOARD_SIGNIN_DENY_METHOD = "dashboard.signin.deny";
 
-/** The owner's sign-in methods (2.98). Not packet reads, and never a browser session's. */
+/** The owner's sign-in methods (2.99). Not packet reads, and never a browser session's. */
 export const DASHBOARD_SIGNIN_METHODS = [
   DASHBOARD_SIGNIN_PENDING_METHOD,
   DASHBOARD_SIGNIN_APPROVE_METHOD,

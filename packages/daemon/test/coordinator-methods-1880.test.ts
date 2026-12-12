@@ -161,7 +161,7 @@ describe("coordinator methods", () => {
   it("an owner opens a thread and reads it back over HTTP and the socket", async () => {
     const { call, tokens, socket } = await setup();
     const hello = await call(tokens.owner, "hello", { client: "test", protocol: PROTOCOL_VERSION });
-    expect(hello.result!.protocol).toEqual({ major: 2, minor: 98 });
+    expect(hello.result!.protocol).toEqual({ major: 2, minor: 99 });
     expect(methodsOf(hello)).toEqual(expect.arrayContaining([...COORDINATOR_METHODS]));
 
     const ws = await socket(tokens.owner);

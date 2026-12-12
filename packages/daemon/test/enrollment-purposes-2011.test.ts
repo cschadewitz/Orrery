@@ -1,5 +1,5 @@
 /**
- * Enrollment purposes (#2011, protocol 2.94): a remote is enrolled once per purpose, each with
+ * Enrollment purposes (#2011, protocol 2.95): a remote is enrolled once per purpose, each with
  * its own credential on the remote, its own record and generation file, and its own pending-revoke
  * journal. `dashboard` is a hub's read-only credential on a member.
  *
@@ -772,7 +772,7 @@ describe("the two credentials are independent", () => {
 });
 
 describe("a release from before purposes", () => {
-  // The enrollment parser as it was before purposes (protocol 2.93), kept here word for word:
+  // The enrollment parser as it was before purposes (protocol 2.94), kept here word for word:
   // what a rolled-back release reads `auth/remotes/<id>.json` and its journal with.
   const PreviousRouteSchema = z
     .object({
@@ -1295,7 +1295,7 @@ describe("the read scope is rechecked on every connection, before any read", () 
   });
 });
 
-describe("remotes.list and remotes.enroll with purposes (protocol 2.94)", () => {
+describe("remotes.list and remotes.enroll with purposes (protocol 2.95)", () => {
   function source(at: ReturnType<typeof hub>, member: Member | undefined, remotes = [spec()]) {
     const config = {
       remotes,
@@ -1321,9 +1321,9 @@ describe("remotes.list and remotes.enroll with purposes (protocol 2.94)", () => 
     return { model: remotesModel(s), asked, tunnels: () => tunnels };
   }
 
-  it("is version 2.94 or later", () => {
+  it("is version 2.95 or later", () => {
     expect(PROTOCOL_VERSION.major).toBe(2);
-    expect(PROTOCOL_VERSION.minor).toBeGreaterThanOrEqual(94);
+    expect(PROTOCOL_VERSION.minor).toBeGreaterThanOrEqual(95);
   });
 
   it("with the flag off, rows are what they were and the dashboard purpose is refused by name", async () => {
