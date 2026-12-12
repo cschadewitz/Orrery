@@ -1562,6 +1562,11 @@ export async function startDaemon(opts: DaemonOptions): Promise<DaemonHandle> {
       signIns: () => dashboardRuntime?.signInRequests?.table,
     };
   }
+  // The app relay's credential (#1903): the desktop app obtains, with its own credential, the
+  // coordinator credential its relay carries for a remote coordinator. Only with token authentication
+  // and a workspace identity, and with the flag on; `methodsFor` mounts it only where the daemon writes.
+  if (featureEnabled("coordinator") && auth.mode === "token" && identity)
+    ctx.coordinatorRelayCredentials = { credentials: auth.credentials, workspaceId: identity.workspaceId };
   // The workspace proof (#2011): answered under the same three conditions as the reads a hub
   // makes of a member, and by nothing else. With the flag off the path is not found.
   const linkProver =
