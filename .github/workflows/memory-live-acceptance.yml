@@ -3,16 +3,20 @@
 # bundles: packages/cli/test/claude-memory-acceptance-1396.test.ts. And consolidation (#1402) on
 # the Claude Agent SDK route, the one route that enforces its per-request spend cap, with the
 # pinned Claude Code installed as a person installs it:
-# packages/cli/test/claude-memory-consolidation-1402.test.ts.
+# packages/cli/test/claude-memory-consolidation-1402.test.ts. And, live only, the coordinator's
+# prompt-injection evaluation (#1896) on its real route, the Claude Agent SDK opened tool-only:
+# packages/cli/test/coordinator-injection-live-1896.test.ts (Linux only: Windows refuses that route;
+# its deterministic stand-in suite runs in the main CI).
 #
 # Two jobs:
 # - `stand-in` runs every case against a scripted local model. No account, key, secret or spend.
 #   On pull requests that touch what the cases exercise, weekly, and by hand.
 # - `live` runs one suite's live case (`live_case`: `memory` for #1396/#1398/#1401, `consolidation`
-#   for #1402) against a real Claude through the test's own proxy, which holds the key, refuses
-#   calls past 40 (30 for consolidation) or past $1 (priced at Claude Opus 5.5's rates, whatever
-#   the model), and caps each call's output; each consolidation is also capped at $0.25 by Claude
-#   Code itself. One suite per dispatch, so one dispatch spends at most $1. Started by hand only,
+#   for #1402, `coordinator-injection` for #1896) against a real Claude through the test's own
+#   proxy (the shared packages/cli/test/live-model-proxy.ts for #1402 and #1896), which holds the
+#   key, refuses calls past 40 (30 for consolidation) or past $1 (priced at Claude Opus 5.5's
+#   rates, whatever the model), and caps each call's output; each consolidation is also capped at
+#   $0.25 by Claude Code itself. One suite per dispatch, so one dispatch spends at most $1. Started by hand only,
 #   on main only (the environment's deployment branches say the same), with `live: true`. It
 #   spends from the key the memory benchmark uses; the step summary says what it spent.
 #
@@ -26,6 +30,8 @@ on:
     paths:
       - packages/cli/test/claude-memory-acceptance-1396.test.ts
       - packages/cli/test/claude-memory-consolidation-1402.test.ts
+      - packages/cli/test/coordinator-injection-live-1896.test.ts
+      - packages/cli/test/live-model-proxy.ts
       - workflows/memory-consolidate.yaml
       - templates/memory/consolidate.md
       - packages/agents/src/claude-sdk/**
@@ -55,7 +61,7 @@ on:
       live_case:
         description: "Which live case runs (one per dispatch, so at most $1)"
         type: choice
-        options: [memory, consolidation]
+        options: [memory, consolidation, coordinator-injection]
         default: memory
 
 permissions:
@@ -223,6 +229,14 @@ jobs:
           case "$LIVE_CASE" in
             memory) suite=packages/cli/test/claude-memory-acceptance-1396.test.ts ;;
             consolidation) suite=packages/cli/test/claude-memory-consolidation-1402.test.ts ;;
+            coordinator-injection)
+              suite=packages/cli/test/coordinator-injection-live-1896.test.ts
+              # The opt-in case's own switch and names; the memory ones are left unset for it.
+              export ORRERY_COORDINATOR_INJECTION_LIVE=1
+              export ORRERY_COORDINATOR_INJECTION_LIVE_KEY_FILE="$ORRERY_MEMORY_LIVE_KEY_FILE"
+              export ORRERY_COORDINATOR_INJECTION_LIVE_USAGE_FILE="$ORRERY_MEMORY_LIVE_USAGE_FILE"
+              unset ORRERY_MEMORY_LIVE_KEY_FILE ORRERY_MEMORY_LIVE_USAGE_FILE
+              ;;
             *) echo "unknown live case"; exit 1 ;;
           esac
           status=0
