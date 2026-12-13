@@ -814,7 +814,8 @@ the coordinator's reads (`runs.read`, `artifacts.read`, `workflows.read`, `plan.
 `agents.read`). It offers only `read` tools of the operator registry whose method and collection
 need nothing outside that set. Each such call is checked and audited like any other, with
 `transport: "coordinator"`. The operator read model sees the same narrowed grants: its own checks
-never read a permission the binding left out.
+never read a permission the binding left out, so `discover_orrery` lists only the narrowed
+permissions.
 
 A few reads need one more of the person's own grants (#1875), and run narrowed to the reads plus
 exactly that grant, for that read alone: `get_configuration_status` and `list_launch_choices`
@@ -970,6 +971,52 @@ and the call answers `denied` (`AUTH_INVALID`). If the turn the call was made in
 the agent is answered `RUN_STATE`, and the journal records the call as an error (`turn-ended` or
 `session-ended`) with no result digest or refs. A turn that ends with calls outstanding records
 them that way before `turn.finished`, and their late answers are dropped.
+
+Watches and `notify_user` (#1895) are the gateway's own tools, never in the operator registry and
+never over MCP. They are offered while this daemon runs watches (never on `--read-only`), reads are
+allowed and the owner's credential holds `coordinator.use` and may read a run. A watch reads the run
+as the owner, narrowed, and the owner's credential is asked again, synchronously, before a fire
+starts a turn; otherwise the fire is withheld. What reaches the model is the daemon's classification
+of the event, never run text. A turn a watch started may only read, notify and turn watches off: a
+change in it runs only under a mandate granted earlier, and nothing is proposed (no card, no first
+use of a linked daemon, no routed change). A watch on a linked daemon (#1900) names one the thread
+has already approved through the owner's own link, never a first use from a watch's turn. It polls
+the run's public events on a verified connection of its own, checking the link's binding, the
+owner's credential and grant, the link's ownership and the thread's approval before each page is
+sent. An unreachable daemon is recorded as such, never as the run finishing; the watch ends after 6
+hours unreachable, and at once, without firing, when the link, its owner, its store or the thread's
+approval changes or its app relay ends. Every fire is checked again against the owner's credential
+and the link's ownership when it is recorded, at wake and synchronously at dispatch. A person cancels a watch with `coordinator.watches.cancel`; the agent has no tool for that.
+
+With `project-memory` on (#1905), `memory_search` and `memory_propose` reach this daemon's memory
+service in process, under the owner's current `memory.read` or `memory.write` rather than the
+narrowed reads, asked again under the memory journal's lock and before delivery. `memory_propose`
+writes only a private, pending proposal that the owner accepts in the memory review (ADR 0014's one
+exception to the action gate), and is not offered under `coordinator.approvals.mutate: deny`.
+Neither reaches a linked daemon's memory.
+
+Linked daemons (#1898, #1899). A routed call runs there with the `coordinator` preset credential that
+daemon issued, under its own guard, and here the owner's own authority still bounds it: a read is
+offered only when they could read it here, narrowed, and a change only when they could approve it
+here. A link belongs to the principal who enrolled it (`enrolledBy`); any other person's thread is
+refused (`LINK_NOT_OWNED`, or `LINK_OWNER_UNVERIFIED` for a record that names nobody) before any
+connection opens. The first call a thread makes on a linked daemon is a card naming the daemon and
+its store; no mandate covers it. Every routed call opens its own pinned connection and checks the
+link, route, enrollment, credential, owner and workspace again before each call it sends, and is
+refused if the daemon now names another store. Because the credential is read-only there, no
+change is proposed, and answers, revisions, drafts and publishing are never routed. A change whose
+call was sent before the connection dropped is recorded `unknown`. A fan-out (`daemon: "all"`, only
+`list_runs` and `list_approvals`) answers one group per daemon; an unreachable one carries no rows.
+
+The app relay (#1903) is a linked daemon (`link: "relay"`) usable only by the offering person's
+threads, for as long as their connection and credential last. It carries only
+`COORDINATOR_RELAY_METHODS`, checked by the coordinator's daemon and again by the app, with a
+`coordinator` preset credential the bundled daemon issued (`coordinator.relay.credential`), never
+the person's own. Its one change is a routed `start_workflow`: approved in the thread, then asked
+again in the app, and made only if the person approves there, by the app with its own credential
+under a key derived from the action, stated as `caller-reported`. The relay's allowlist never
+carries an answer, and the bundled daemon's `inputs.answer` refuses a `permission` answer carrying a
+coordinator `via`. See [COORDINATOR.md](COORDINATOR.md) for the whole feature.
 
 ## Deployment
 
@@ -1307,8 +1354,8 @@ ssh starts otherwise. Everything else is per purpose, so:
   browser session's stream included, is never sent one.
 
 A further purpose is one more entry in the same table (`PURPOSES` in
-`packages/daemon/src/delegation/purposes.ts`); the coordinator workstream plans `coordinator`
-(#1897).
+`packages/daemon/src/delegation/purposes.ts`). `coordinator` is one (#1897, #1898): the read-only
+credential a linked daemon issues another workspace's coordinator (see the `coordinator` preset).
 
 **Where it is.** `orrery dashboard status` says whether a daemon in this workspace serves the
 dashboard, each listener and its address (with the local network listener's certificate
