@@ -53,6 +53,13 @@ it.each(["README.md", "docs/DEVELOPMENT.md", "changelog.d/README.md"])(
     expect(checkDocumentation(change)).toContain(path);
   },
 );
+it("accepts a link to a directory written with a trailing slash", () => {
+  reset();
+  write("README.md", "# Corrected prose\n[Fragments](changelog.d/)\n");
+  const change = input();
+  expect(docsOnly(change)).toBe(true);
+  expect(checkDocumentation(change)).toContain("README.md");
+});
 it.each([
   "docs/daemon-security.md",
   "docs/unknown.md",

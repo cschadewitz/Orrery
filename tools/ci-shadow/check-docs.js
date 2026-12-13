@@ -35,7 +35,8 @@ export function checkDocumentation(input) {
     for (const link of links) {
       if (/^(?:[a-z][a-z0-9+.-]*:|\/\/|#)/i.test(link)) continue;
       const destination = decodeURIComponent(link.split(/[?#]/)[0]);
-      const target = posix.normalize(posix.join(posix.dirname(path), destination));
+      // A directory link keeps its trailing slash through normalize ("changelog.d/"); drop it.
+      const target = posix.normalize(posix.join(posix.dirname(path), destination)).replace(/\/+$/, "");
       if (
         target.startsWith("../") ||
         target.startsWith("/") ||
