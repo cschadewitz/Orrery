@@ -664,6 +664,8 @@ edges:
     };
     const spec = RemoteDaemonSpecSchema.parse(config.remotes.find((r) => (r as { id: string }).id === "auto-box"));
     const files = remoteFiles(parent.dir, spec);
+    // What the cleanup said (#2107): a credential it could not revoke is named here, with why.
+    const warnings: string[] = [];
     await expect(
       enrollRemote({
         remote: spec,
@@ -673,6 +675,7 @@ edges:
         workflows: ["remote-auto"],
         receiptsDir: join(parent.dir, ".orrery", "delegations"),
         issue: { principal: before.principalId, rotate: true },
+        warn: (message) => warnings.push(message),
         beforeCommit: () => {
           throw new Error("cut off");
         },
@@ -685,7 +688,8 @@ edges:
     // ...and the credential the cut-off rotation issued is revoked, its file gone, nothing pending.
     const extra = remoteCredentials().filter((c) => !known.has(c.id));
     expect(extra).toHaveLength(1);
-    expect(extra[0]!.revokedAt).toBeTruthy();
+    expect(extra[0]!.revokedAt, warnings.join("\n")).toBeTruthy();
+    expect(warnings).toEqual([]);
     expect(existsSync(join(autoDir(), `auto-box.${extra[0]!.id}.token`))).toBe(false);
     expect(existsSync(`${autoRecord()}.pending-revoke`)).toBe(false);
     await delegatesAuto("Narvik");

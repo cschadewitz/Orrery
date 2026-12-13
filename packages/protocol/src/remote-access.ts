@@ -19,7 +19,8 @@
  * - **`CredentialSlots`**: one encrypted credential per profile. The cipher is the caller's
  *   (Electron `safeStorage` in the app); there is no plaintext fallback.
  */
-import { spawn, type ChildProcess } from "node:child_process";
+import { spawn, spawnSync, type ChildProcess } from "node:child_process";
+import { appendFileSync as traceAppend } from "node:fs";
 import {
   createReadStream,
   closeSync,
@@ -811,6 +812,43 @@ export class SshTunnel {
     }
     this.commands.add(child);
     child.once("exit", () => this.commands.delete(child));
+    // TEMPORARY DIAGNOSTIC (#2107): trace every exec and snapshot the process tree when one stalls.
+    const traceFile = process.env["ORRERY_SSH_EXEC_TRACE"];
+    const traceStart = Date.now();
+    const traceLog = (event: string, extra: Record<string, unknown> = {}) => {
+      if (!traceFile) return;
+      try {
+        traceAppend(
+          traceFile,
+          JSON.stringify({
+            at: new Date().toISOString(),
+            pid: process.pid,
+            child: child.pid,
+            event,
+            command: command.slice(0, 4),
+            ms: Date.now() - traceStart,
+            ...extra,
+          }) + "\n",
+        );
+      } catch {
+        /* diagnostic only */
+      }
+    };
+    traceLog("start");
+    const snapshot = (why: string) => {
+      if (!traceFile) return;
+      const ps = spawnSync("ps", ["-eo", "pid,ppid,pgid,etimes,stat,wchan:32,args", "--forest"], { encoding: "utf8" });
+      const ss = spawnSync("ss", ["-tanp"], { encoding: "utf8" });
+      traceLog(why, { ps: ps.stdout, ss: ss.stdout });
+    };
+    const stallTimers = traceFile
+      ? [setTimeout(() => snapshot("stalled-15s"), 15_000), setTimeout(() => snapshot("stalled-45s"), 45_000)]
+      : [];
+    for (const t of stallTimers) t.unref();
+    child.once("close", (code, signal) => {
+      for (const t of stallTimers) clearTimeout(t);
+      traceLog("close", { code, signal });
+    });
     return new Promise<RemoteResult>((resolve, reject) => {
       let authenticated = false;
       let failed = false;
@@ -820,6 +858,7 @@ export class SshTunnel {
       let size = 0;
       let waitingApproval = false;
       const expire = () => {
+        traceLog("timeout", { stderrTail: tail.slice(-6000), authenticated });
         failed = true;
         reject(new TunnelRefusal(waitingApproval ? "approval-timeout" : "timeout"));
         child.kill();
