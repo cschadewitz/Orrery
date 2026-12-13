@@ -168,7 +168,21 @@ There are no generic RPC, config-edit, shell, file-read, credential, grant or le
 
 ### Agent-designed UI tools (#1973)
 
-The last five rows exist only on a daemon with the incubating `agent-ui` flag on (protocol
+What a view is, the catalogs a spec is written against and the limits are in
+[AGENT-UI.md](AGENT-UI.md). This section is the tools.
+
+| Tool | Calls | Needs | Answers |
+| --- | --- | --- | --- |
+| `get_ui_catalog` | `ui.catalog` | `ui.read` | The component kinds and data sources as JSON Schema, the limits, the accepted spec version and one worked example. Reads no user data. |
+| `validate_ui_view` | `ui.views.validate` | `ui.read` | The spec as read with any warnings, or the issues to fix, each with a path and a code. Stores nothing. |
+| `list_ui_views` | `ui.views.list` | `ui.read` | The caller's own views: id, title, whether it is a draft, the current and the latest revision, and how many comments are open. |
+| `get_ui_view` | `ui.views.get` | `ui.read` | One revision's spec with the view's history. Never the data a view shows. |
+| `propose_ui_view` | `ui.views.save` | `ui.propose`, and no `ui.manage` | The view after the save, the revision written and the validator's advice. |
+
+The daemon's own coordinator is not offered these yet: its gateway holds no `ui.*` grant until
+the proposal loop of #1974 lands, so today they reach an outside MCP client only.
+
+The five rows exist only on a daemon with the incubating `agent-ui` flag on (protocol
 2.144, [ADR 0016](adr/0016-agent-designed-ui.md)); with the flag off discovery lists none of
 their methods and `tools/list` is what it was. They call the `ui.*` methods themselves, as the
 caller: a view belongs to the principal whose credential saved it, so the tools take no
@@ -200,11 +214,8 @@ caller: a view belongs to the principal whose credential saved it, so the tools 
   view, writes or resolves a comment, or reads the data a view shows
   (`UI_METHODS_WITHOUT_A_TOOL`, held by a test). Those are the person's own acts, and a
   view's data goes to the person looking at it, never back to a model.
-- **Without an agent.** `orrery ui catalog | validate <file> | list | show <id> | save <file> |
-  delete <id>` calls the same methods from a terminal as the credential it presents
-  (`orrery ui --help`). A save with the person's own credential is recorded as the person's,
-  and one with a proposer's as an agent's; `delete` needs `ui.manage`. `validate` and `save`
-  exit 1 with one line an issue (`path: code: message`) when the spec does not validate.
+- **Without an agent.** `orrery ui` calls the same methods from a terminal as the credential it
+  presents: see [The `orrery ui` CLI](#the-orrery-ui-cli) below.
 - **What comes back is untrusted data.** A spec, title or note read through these tools was
   written by an agent or a person, and the tool descriptions say so. The validator's text
   rules bound what a string can hold; they do not make it an instruction.
@@ -216,6 +227,36 @@ caller: a view belongs to the principal whose credential saved it, so the tools 
   Every other tool keeps the 64 KiB ceiling below. The Streamable HTTP entry point still holds
   a whole request body to 64 KiB and answers 413 past it, so over HTTP a spec and its envelope
   must fit in that; the room beside the spec is for stdio and in-process callers.
+
+### The `orrery ui` CLI
+
+`orrery ui` exercises views without an agent. Every command goes through the running daemon
+over the same `ui.*` methods, as the credential the CLI presents. It is incubating: it needs
+`ORRERY_INCUBATING=agent-ui` in the CLI's environment and in the daemon's, and it says so when
+either is missing. `--host`/`--port` or `ORRERY_DAEMON_URL` choose the daemon.
+
+| Command | Calls | Does |
+| --- | --- | --- |
+| `orrery ui catalog [--json]` | `ui.catalog` | Prints the spec version, the kinds and the sources with the permission each needs. `--json` is the whole catalog, with the props, params, fields, limits and a worked example. |
+| `orrery ui validate <file>` | `ui.views.validate` | Checks a spec file. Advice is printed and does not fail it. |
+| `orrery ui list [--status draft\|kept] [--pinned] [--json]` | `ui.views.list` | Lists the caller's own views. `orrery ui` alone does the same. |
+| `orrery ui show <id> [--revision <n>] [--json]` | `ui.views.get` | Prints the view, its revisions with who saved each, and one revision's spec (the current one unless named). |
+| `orrery ui save <file> [--view <id> --expected <n>] [--note <text>] [--json]` | `ui.views.validate`, then `ui.views.save` | Without `--view`, makes a new view, a draft. With `--view` and `--expected` (the view's latest revision as `show` printed it), adds a revision. |
+| `orrery ui delete <id> [--yes]` | `ui.views.delete` | Deletes the view, then rewrites its local journal to drop its specs, notes and comments; if that rewrite fails the delete still succeeds (`purged: 0`) and the daemon retries at its next writable start. Backups and exported copies are not reached. It asks first; without a terminal it needs `--yes`. |
+
+- **Whose a save is follows the credential.** With the person's own (one that holds
+  `ui.manage`) it is recorded as theirs, and with a proposer's as an agent's. No flag says
+  which.
+- **A save never changes the revision a person sees.** After adding a revision the CLI says
+  which revision is still shown. Choosing a revision, keeping, pinning, renaming and commenting
+  are done in the app; the CLI has no command for them.
+- **`validate` and `save` exit 1** when the spec does not validate, with one line an issue: its
+  path, its code and what is wrong. `save` validates first, so nothing is written.
+- **A spec file is read whole before the daemon sees it**, and one over four times the spec
+  limit (256 KiB) is refused.
+- **What is printed is inert.** A title, a note or a spec that somebody else may have written
+  is printed as one line where a line is expected, and no control, bidirectional or invisible
+  character reaches the terminal as itself.
 
 ¹ Protocol 2.84 (#1882), behind the incubating `coordinator` flag. The adapter publishes these
 tools, and `list_runs`'s optional `status` filter (display statuses), only while the flag is on
@@ -289,6 +330,7 @@ captured definition is unavailable to this read projection, preflight fails clos
 `NOT_SUPPORTED`; it never pairs active-schema validation with a stored-definition digest.
 This limitation also applies to an older stored version when a newer version is active: a
 valid stored version may remain launchable through admission while unavailable to preflight.
+
 
 ## Bounds, freshness and non-secret projections
 

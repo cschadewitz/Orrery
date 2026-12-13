@@ -23,7 +23,7 @@ docs/design/                   this folder
   README.md                    this file: layout, how to consume it, the brand book
   RULES.md                     the checklist an agent holds in context on every task
   claude-design-prompt.md      the brief the system was designed from
-  10-…90-*.md                  information architecture, attention, long-running content,
+  10-…100-*.md                 information architecture, attention, long-running content,
                                connection states, a11y, implementation, workflow editing, plan graph,
                                setup, launch and maintenance
 ```
