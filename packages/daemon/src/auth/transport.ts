@@ -30,6 +30,10 @@
  *   requires token mode, `X-Forwarded-Proto: https`, refuses Funnel requests, can require an
  *   app capability that serve forwards, and never applies the loopback `Host` rule (serve sends
  *   `Host: localhost` to a Unix backend). The bearer credential remains the only identity.
+ * - **The proxy socket is the same listener** (#1863), opened for a TLS-terminating sidecar
+ *   when the daemon runs in a container (a Tailscale or Caddy container sharing the socket's
+ *   directory). The same rules apply, without the app capability gate: a proxy other than
+ *   `tailscale serve` does not strip a client's copy of that header.
  * - **The dashboard's local network listener is a separate listener too** (#2015,
  *   dashboard/lan.ts). A gate built with a LAN profile admits only to `admitTransport`, for the
  *   dashboard's routes: `admit` (`/rpc`, `/socket`) and `admitLoopbackPeer` refuse everything on
@@ -91,8 +95,13 @@ export interface LoopbackAuthOptions extends CommonAuthOptions {
 
 export type DaemonAuthOptions = TokenAuthOptions | LoopbackAuthOptions;
 
-/** The extra rules of the tailnet ingress listener (#1644). Absent: the ordinary TCP listener. */
+/**
+ * The extra rules of the tailnet ingress listener (#1644), and of the proxy socket that
+ * generalizes it (#1863). Absent: the ordinary TCP listener.
+ */
 export interface TailnetIngressProfile {
+  /** What the listener is called in a refusal: "tailnet ingress" (the default) or "proxy socket". */
+  label?: string | undefined;
   /**
    * When set, a request must carry this capability in `Tailscale-App-Capabilities`, which
    * `tailscale serve --accept-app-caps <name>` writes from the tailnet policy and strips from
@@ -168,7 +177,8 @@ export function validateDeployment(
 
 /** Refuse an ingress listener the policy cannot carry, before its socket is opened. */
 export function validateIngress(auth: DaemonAuthOptions, profile: TailnetIngressProfile): void {
-  if (auth.mode !== "token") throw new DaemonSecurityError("the tailnet ingress listener needs token authentication");
+  const label = profile.label ?? "tailnet ingress";
+  if (auth.mode !== "token") throw new DaemonSecurityError(`the ${label} listener needs token authentication`);
   if (profile.appCapability !== undefined && !APP_CAPABILITY.test(profile.appCapability))
     throw new DaemonSecurityError(
       `app capability '${profile.appCapability}' is not a '<domain>/<name>' capability name`,
@@ -205,6 +215,15 @@ function header(req: IncomingMessage, name: string): string | undefined {
  */
 function forwarded(req: IncomingMessage): boolean {
   return relayed(req, false);
+}
+
+/**
+ * Whether any relay or client-address header is on the request (`forwarded`, `via`,
+ * `x-forwarded-*`, `x-real-ip`, `tailscale-*` and the CDN ones): for a route that is for this
+ * machine's own processes only, such as `/session-rpc` (#1855), which nothing should relay to.
+ */
+export function carriesRelayHeaders(req: IncomingMessage): boolean {
+  return relayed(req, true);
 }
 
 /**
@@ -293,6 +312,17 @@ export class TransportGate {
     if (transport === "dashboard" && !this.ingress && !this.lan && !isLoopbackAddress(meta.remote))
       return refuse(403, "AUTH_FORBIDDEN", "dashboard-peer-not-loopback");
     return this.refuseUrlCredential(req, refuse) ?? { ok: true, meta };
+  }
+
+  /**
+   * Whether `address` (a socket peer) is a proxy this listener trusts (`trustedProxies`): a
+   * request from it started somewhere else, whatever the peer address says. `/session-rpc` (#1855)
+   * refuses such a peer outright, so a loopback address named here is refused for a direct local
+   * shim too: the socket cannot tell the two apart, and the check fails closed.
+   */
+  isTrustedProxy(address: string | undefined): boolean {
+    const peer = normalizePeer(address);
+    return peer !== undefined && this.trusted.has(peer);
   }
 
   /**

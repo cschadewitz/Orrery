@@ -92,6 +92,8 @@ export interface Coordinator {
   open: () => Promise<string | undefined>;
   send: (text: string) => Promise<boolean>;
   cancel: () => void;
+  /** Cancel one of the thread on screen's watches (2.91): the person's own call, never the agent's. */
+  cancelWatch: (watchId: string) => void;
 }
 
 const LOADING_THREADS: ThreadsState = { phase: "loading" };
@@ -99,7 +101,8 @@ const NO_THREAD: ThreadState = { phase: "none" };
 const LOADING_THREAD: ThreadState = { phase: "loading" };
 
 const say = (error: ProtocolError): string => `${error.code}: ${error.message}`;
-const notFound = (error: ProtocolError): boolean =>
+/** The daemon says the thread is not there for this caller: gone, purged, or never theirs. */
+export const notFound = (error: ProtocolError): boolean =>
   error.code === "COORDINATOR_INVALID" && error.details?.["reason"] === COORDINATOR_THREAD_NOT_FOUND;
 /** A refusal that says this caller may no longer read here at all: not a passing failure. */
 export const accessLost = (error: ProtocolError): boolean =>
@@ -440,6 +443,35 @@ export function useCoordinator(
     });
   }, [bridge, refused, ticket, admits]);
 
+  /* A watch's cancel names the watch it was offered for, in the thread it was offered in: one that
+     ended meanwhile is answered as it is (protocol 2.91's `coordinator.watches.cancel`). */
+  const cancelWatch = useCallback(
+    (watchId: string) => {
+      const threadId = selectedRef.current;
+      const started = current.current;
+      if (!bridge?.watchesCancel || threadId === undefined || started === undefined) return;
+      const at = ticket(started);
+      void bridge.watchesCancel({ threadId, watchId }).then((answer) => {
+        if (!admits(at)) return;
+        const lost = !answer.ok && accessLost(answer.error);
+        if (lost) refused(started, answer.error);
+        setReportOf({
+          scope: started,
+          report: answer.ok
+            ? {
+                message: answer.result.cancelled
+                  ? "Watch cancelled. The coordinator is not woken for that run again."
+                  : "That watch had already ended; nothing was cancelled.",
+                failed: false,
+              }
+            : { message: `Not cancelled: ${answer.error.message}.`, failed: true },
+        });
+        if (!lost) setThreadAttempt((n) => n + 1);
+      });
+    },
+    [bridge, refused, ticket, admits],
+  );
+
   // What another daemon, grant or subscription read, or what was read before access went, is never
   // shown, not even for the render before it is let go of or while this one's read runs.
   const threads = threadsOf !== undefined && threadsOf.scope === access ? threadsOf.state : LOADING_THREADS;
@@ -470,5 +502,6 @@ export function useCoordinator(
     open,
     send,
     cancel,
+    cancelWatch,
   };
 }

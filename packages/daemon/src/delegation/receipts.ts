@@ -48,7 +48,7 @@ import {
 import { hostname } from "node:os";
 import { join } from "node:path";
 import { z } from "zod";
-import { RunOriginSchema } from "@orrery/core";
+import { RunCollaborationSchema, RunOriginSchema } from "@orrery/core";
 
 /** What a receipt is bound to; see the module comment. */
 export const DelegationBindingSchema = z
@@ -97,6 +97,12 @@ export const DelegationReceiptSchema = z
      * taking it is refused the replay rather than sent a different command.
      */
     origin: RunOriginSchema.optional(),
+    /**
+     * The parent's collaboration group this generation's admission names (#376, `runs.admit`
+     * `collaboration`): fixed with the generation like `origin`, so a replay sends the same
+     * command and the session bridges the run it admitted. Absent for a step outside a group.
+     */
+    collaboration: RunCollaborationSchema.optional(),
     outcome: z.enum(["succeeded", "failed", "cancelled", "never-admitted"]).optional(),
     /**
      * A `reserved` next generation: the settled generation it would replace, restored if the
@@ -109,6 +115,7 @@ export const DelegationReceiptSchema = z
         remoteRunId: z.string().min(1).optional(),
         outcome: z.enum(["succeeded", "failed", "cancelled", "never-admitted"]),
         origin: RunOriginSchema.optional(),
+        collaboration: RunCollaborationSchema.optional(),
       })
       .strict()
       .optional(),
@@ -243,7 +250,7 @@ export class DelegationReceipts {
     if (receipt.state !== "reserved") throw new ReceiptConflict();
     const { previous, version: _v, updatedAt: _u, ...rest } = receipt;
     if (!previous) return this.discard(receipt);
-    const { remoteRunId: _r, origin: _o, outcome: _x, ...base } = rest;
+    const { remoteRunId: _r, origin: _o, collaboration: _c, outcome: _x, ...base } = rest;
     this.write({
       ...base,
       generation: previous.generation,
@@ -252,6 +259,7 @@ export class DelegationReceipts {
       outcome: previous.outcome,
       ...(previous.remoteRunId ? { remoteRunId: previous.remoteRunId } : {}),
       ...(previous.origin ? { origin: previous.origin } : {}),
+      ...(previous.collaboration ? { collaboration: previous.collaboration } : {}),
     });
   }
 

@@ -287,6 +287,16 @@ admission's sealed command, so a replay of the same action's key must carry the 
 the admission's execution policy checks the root records it. It is a record and never authority;
 absent on every other run and on older logs.
 
+`run.created` may also carry `collaboration: { group, workspaceId, scopeId }` (#376, protocol 2.102,
+incubating flag `peer-collaboration`): on a daemon that took a delegated step in a peer
+collaboration group, the group, the parent's workspace and the parent's peer scope its admission
+named. `Run.collaboration` and `RunSummary.collaboration` project it. It is part of the admission's
+sealed command (a replay of the key must carry the same record), and the bridge's methods serve a
+run only from it, so a restarted daemon still serves the bridge for that run and only for the
+workspace it names. The parent's delegation receipt (`delegation/receipts`) keeps the same field,
+so a delegating `DaemonSession` that recovers the step from its receipt re-sends it on a
+replayed admission. Absent on every other run and on older logs and receipts.
+
 ### Store format: dry runs
 
 A dry run (#183, `engine/src/dry-run.ts`) is stored like any run, in the same event log and

@@ -45,6 +45,8 @@ const DRAFT_TOOLS = [
   "dry_run_workflow_draft",
   "discard_workflow_draft",
 ];
+/** A coordinator thread as a principal participant (#1890): coordinator only, under its flag. */
+const PEER_PRINCIPAL_TOOLS = ["join_peer_collaboration", "send_peer_message", "read_peer_inbox", "ack_peer_messages"];
 const byName = (tools: readonly OperatorToolDefinition[], name: string) => tools.find((t) => t.name === name)!;
 const uiTools = OPERATOR_TOOLS.filter((tool) => tool.method.startsWith("ui."));
 const named = (name: string): OperatorToolDefinition => OPERATOR_TOOLS.find((tool) => tool.name === name)!;
@@ -93,6 +95,7 @@ describe("operator tool registry", () => {
       "discard_workflow_draft",
       "dry_run_workflow_draft",
       "edit_workflow_draft",
+      "join_peer_collaboration",
       "message_agent",
       "open_workflow_draft",
       // A view proposal (#1973) asks: it changes nothing a person sees.
@@ -101,6 +104,7 @@ describe("operator tool registry", () => {
       "reconcile_continuation",
       "resume_run",
       "review_workflow_draft",
+      "send_peer_message",
       "set_session_control",
       "start_workflow",
       "submit_request",
@@ -180,6 +184,10 @@ describe("operator tool registry", () => {
       "dryRunWorkflowDraft",
       "editWorkflowDraft",
       "openWorkflowDraft",
+      "peersAck",
+      "peersInbox",
+      "peersJoin",
+      "peersSend",
       "publishWorkflowDraft",
       "resume",
       "reviewWorkflowDraft",
@@ -215,7 +223,11 @@ describe("operator tool registry", () => {
       OPERATOR_TOOLS.filter((t) => t.audience !== "all")
         .map((t) => [t.name, t.audience])
         .sort(),
-    ).toEqual([...DRAFT_TOOLS, "publish_workflow_draft", "resume_run"].map((name) => [name, "coordinator"]).sort());
+    ).toEqual(
+      [...DRAFT_TOOLS, "publish_workflow_draft", "resume_run", ...PEER_PRINCIPAL_TOOLS]
+        .map((name) => [name, "coordinator"])
+        .sort(),
+    );
   });
 
   it("authors workflow drafts through the coordinator under its flag, with one approval per draft (#1891)", () => {
@@ -377,6 +389,7 @@ describe("operator tool registry", () => {
     // The card shows the message exactly; nothing else in the registry is shown verbatim.
     expect(OPERATOR_TOOLS.filter((t) => t.verbatim).map((t) => [t.name, t.verbatim])).toEqual([
       ["message_agent", ["text"]],
+      ["send_peer_message", ["body"]],
     ]);
     const off = operatorToolsWith(() => false).map((t) => t.name);
     for (const name of ["get_agent_session", "message_agent", "set_session_control"]) expect(off).not.toContain(name);
@@ -456,7 +469,38 @@ describe("operator tool registry", () => {
       OPERATOR_TOOLS.filter((t) => t.audience !== "all" && t.effect !== "read")
         .map((t) => t.name)
         .sort(),
-    ).toEqual([...DRAFT_TOOLS, "publish_workflow_draft", "resume_run"].sort());
+    ).toEqual(
+      [...DRAFT_TOOLS, "publish_workflow_draft", "resume_run", "join_peer_collaboration", "send_peer_message"].sort(),
+    );
+  });
+
+  it("makes the coordinator thread a principal participant through coordinator-only tools (#1890)", () => {
+    const tools = Object.fromEntries(PEER_PRINCIPAL_TOOLS.map((name) => [name, byName(OPERATOR_TOOLS, name)]));
+    expect(tools.join_peer_collaboration).toMatchObject({ method: "peers.join", effect: "mutate", approval: "ask" });
+    // Sending is a message action whose body the card shows exactly; reading the inbox is a read.
+    expect(tools.send_peer_message).toMatchObject({ method: "peers.send", effect: "message", approval: "ask" });
+    expect(tools.read_peer_inbox).toMatchObject({ method: "peers.inbox", effect: "read", approval: "auto" });
+    expect(tools.ack_peer_messages).toMatchObject({ method: "peers.ack", effect: "read", approval: "auto" });
+    for (const tool of Object.values(tools)) {
+      expect(tool).toMatchObject({ audience: "coordinator", flag: "coordinator" });
+      expect(untargetedOperation(tool.operation)).toBe(true);
+    }
+    // Never a mandate's, and absent with the flag off.
+    for (const name of PEER_PRINCIPAL_TOOLS) expect(COORDINATOR_MANDATE_TOOLS as readonly string[]).not.toContain(name);
+    const off = operatorToolsWith(() => false).map((t) => t.name);
+    for (const name of PEER_PRINCIPAL_TOOLS) expect(off).not.toContain(name);
+    // No argument names who participates, which thread, or a steer.
+    const send = tools.send_peer_message!.input;
+    const args = { target, runId: "r", to: ["ppt_" + "A".repeat(26)], body: "please rebase" };
+    expect(send.safeParse(args).success).toBe(true);
+    for (const extra of [
+      { participantId: "ppt_" + "B".repeat(26) },
+      { principalId: "p" },
+      { intent: "steer" },
+      { idempotencyKey: "k" },
+    ])
+      expect(send.safeParse({ ...args, ...extra }).success).toBe(false);
+    expect(tools.join_peer_collaboration!.input.safeParse({ target, runId: "r", groups: [] }).success).toBe(false);
   });
 });
 

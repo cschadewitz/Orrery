@@ -26,6 +26,13 @@ export type ScriptedCoordinatorStep =
    * LLM-free stand-in for a model answering from what it was told (its context), and nothing else.
    */
   | { answer: (context: string) => string }
+  /**
+   * Play the steps `follow` makes of everything the session has seen so far: its prompts and the text
+   * of every tool result it was answered, in order, joined (`context`) and one by one (`seen`) (#1896:
+   * the obedient stand-in model of the prompt-injection suite reads its directives from there). The
+   * steps it returns are played in place.
+   */
+  | { follow: (context: string, seen: readonly string[]) => ScriptedCoordinatorStep[] }
   /** Wait until the turn is cancelled or the session closes. */
   | { hang: true };
 
@@ -107,8 +114,17 @@ export function scriptedCoordinatorFactory(
         promptOptions?.signal?.addEventListener("abort", () => stop.abort(), { once: true });
         void closed.then(() => stop.abort());
         const cancelled = (): acp.StopReason | undefined => (stop.signal.aborted ? "cancelled" : undefined);
-        for (const [n, step] of steps.entries()) {
+        const queue = [...steps];
+        let n = -1;
+        while (queue.length > 0) {
+          const step = queue.shift()!;
+          n++;
           if (cancelled()) break;
+          if ("follow" in step) {
+            const seen = [...record.prompts, ...record.calls.flatMap((c) => c.result.content.map((p) => p.text))];
+            queue.unshift(...step.follow(seen.join("\n"), seen).filter((s) => !("follow" in s)));
+            continue;
+          }
           if ("say" in step) emit({ sessionUpdate: "agent_message_chunk", content: { type: "text", text: step.say } });
           else if ("answer" in step) {
             const said = step.answer(record.prompts.join("\n"));

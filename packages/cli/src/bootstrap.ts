@@ -2,6 +2,7 @@
  * Bootstrap: turn `orrery.config.yaml` into a wired Orchestrator + ProgramService.
  * The CLI, the ACP facade and embedders all go through here.
  */
+import { inspect } from "node:util";
 import type { StoreStatus } from "@orrery/protocol";
 import { claudeSdkFallbackOfferSetting } from "./claude-sdk-fallback-offer.js";
 import { enterFirstRunWriter, type FirstRunWriterHold } from "@orrery/protocol/first-run-fence";
@@ -15,6 +16,7 @@ import { enterClosedFirstRunInspection } from "@orrery/protocol/update-window";
 import {
   admissionRetryFaults,
   CONFIG_FILENAMES,
+  formatValidationIssues,
   LEGACY_CONFIG_FILENAMES,
   releaseAssets,
   setProcessOptIns,
@@ -55,6 +57,7 @@ import {
   hostIpcCaveat,
   hostIpcInventory,
   CLAUDE_ADAPTER_NAMES,
+  ORRERY_PEERS_SERVER,
   claudeModePin,
   claudeCodeSessionMeta,
   nativeToolHookNotQualified,
@@ -86,12 +89,14 @@ import {
   type OpenSessionOptions,
   type ProtectedPaths,
   offeredOrreryMemoryTools,
+  offeredOrreryPeerTools,
 } from "@orrery/agents";
 import {
   consoleLogger,
   silentLogger,
   experimentalOptIns,
   featureEnabled,
+  PEER_COLLABORATION_FLAG,
   featuresAt,
   featureWarning,
   literalEnv,
@@ -120,6 +125,7 @@ import {
   PausingHumanInput,
   PlanService,
   type MemoryService,
+  type PeerRuntime,
   ProgramService,
   type HumanInputPort,
   type OrreryPlugin,
@@ -131,9 +137,19 @@ import {
   type RequestSubmissionOptions,
   pluginRestorationRefusal,
   type PluginRestorationIdentityVerifier,
+  LifecycleBus,
+  LifecycleRegistry,
 } from "@orrery/engine";
 import { KeplerTaskWorkspaceProvider } from "@orrery/integrations";
-import { delegatingSessionFactory, receiptMember, RemoteCapacity, validateRemotes } from "@orrery/daemon";
+import {
+  delegatingSessionFactory,
+  receiptMember,
+  RemoteCapacity,
+  validateRemotes,
+  type RemoteChange,
+  type SessionTokenStore,
+} from "@orrery/daemon";
+import { remoteChangedRecord } from "./hook-daemon-records.js";
 import {
   adoptLegacyStoreDir,
   fileStores,
@@ -232,6 +248,10 @@ export interface OrreryApp {
   plan: PlanService;
   /** Project memory's one writer (#1395); set by `orrery serve`, and only with `project-memory` on. */
   memory?: MemoryService | undefined;
+  /** Peer collaboration's service, step seam and sweeper (#373); set by `orrery serve`, and only with `peer-collaboration` on. */
+  peers?: PeerRuntime | undefined;
+  /** Session capability tokens for the stdio shim (#1855); set by `orrery serve`. */
+  sessionTokens?: SessionTokenStore | undefined;
   workflows: WorkflowRegistry;
   templates: TemplateRegistry;
   agents: AgentRegistry;
@@ -250,6 +270,11 @@ export interface OrreryApp {
   firstRunWriter?: FirstRunWriterHold | undefined;
   /** What this daemon has learned of each remote's session cap (#884), for `agents.list`'s pools (#1237). */
   remoteCapacity?: RemoteCapacity | undefined;
+  /**
+   * The lifecycle bus (#1932, docs/hooks.md): started only with the incubating flag `hooks` on,
+   * for the consumers that read Orrery's lifecycle. Absent with the flag off.
+   */
+  lifecycle?: LifecycleBus | undefined;
 }
 
 export async function findConfig(
@@ -296,7 +321,11 @@ export async function loadConfig(
   try {
     parsed = parseOrreryConfig(raw);
   } catch (e) {
-    throw new OrreryError("CONFIG_INVALID", `${file}: ${(e as Error).message}`, {}, { cause: e });
+    // Each issue by its path and message (`orrery validate` prints them, #1933); zod reports no input values.
+    const issues = formatValidationIssues(e);
+    throw new OrreryError("CONFIG_INVALID", `${file}: ${(e as Error).message}`, issues ? { issues } : {}, {
+      cause: e,
+    });
   }
   // The path travels with the parsed config: `config.get`/`config.set` serve the file
   // itself, and rediscovering it in the daemon could find a different one (#174).
@@ -401,6 +430,22 @@ export const NATIVE_TOOL_HOOK_EXPERIMENTAL =
   "nativeToolHook: experimental is not guard-qualified: Orrery checked the agent's runtime and hook when " +
   "this session opened, not afterwards, and the calls outside the hook are listed in docs/agent-hook-coverage.md";
 
+/** The experimental flag that turns the peer tools' stdio shim on (#1855). */
+export const PEER_STDIO_SHIM_FLAG = "peer-stdio-shim";
+
+/**
+ * Whether this daemon offers the peer tools' stdio shim (#1855): only where the owner opted in to
+ * `peer-stdio-shim` (`experimental:` in the config, or `ORRERY_EXPERIMENTAL`) and the incubating
+ * `peer-collaboration` flag is on. Off by default, and off with either one missing.
+ */
+export function peerStdioShimOptedIn(
+  optIns: Readonly<Record<string, boolean>> | undefined,
+  env?: Readonly<Record<string, string | undefined>>,
+): boolean {
+  const context = { ...(env ? { env } : {}), optIns: optIns ?? {} };
+  return featureEnabled(PEER_COLLABORATION_FLAG, context) && featureEnabled(PEER_STDIO_SHIM_FLAG, context);
+}
+
 export function makeSessionFactory(
   layout: OrreryFileLayout & {
     /**
@@ -410,6 +455,15 @@ export function makeSessionFactory(
      * `ORRERY_EXPERIMENTAL` names it.
      */
     experimental?: (() => Readonly<Record<string, boolean>> | undefined) | undefined;
+    /**
+     * Offer the peer tools' stdio shim (#1855, `orrery mcp --toolset peers`) to an ACP agent without
+     * MCP over ACP on a local host (`relayLocalOnly.stdioFallback`). Off unless this answers true.
+     * `bootstrap` sets it to `peerStdioShimOptedIn`: on only where the owner names the experimental
+     * `peer-stdio-shim` flag and `peer-collaboration` is on, because the shim's session token is
+     * visible to the agent process (the boundary in docs/peer-collaboration.md). Only `orrery serve`
+     * has a shim to offer; elsewhere the peer server names none and this changes nothing.
+     */
+    peerStdioFallback?: (() => boolean) | undefined;
   },
   open: SessionFactory = openAcpSession,
   hook: {
@@ -504,8 +558,27 @@ export function makeSessionFactory(
             daemonEnv: process.env,
           })
         : undefined;
+    // Orrery's peer tools (#376, incubating `peer-collaboration`): served over the relay to any agent
+    // that offers MCP over ACP, not only Claude's adapter, while the configured servers keep going to
+    // `session/new` as before. An agent without MCP over ACP goes without them: its participant is
+    // then checkpoint-only (`servedLocalMcpServers`). The plan's "and whose provider profile allows
+    // it" has nothing to read yet: Orrery has no per-provider profile, so the agent's own MCP over
+    // ACP capability is the whole gate until one exists.
+    const peersOffered =
+      featureEnabled(PEER_COLLABORATION_FLAG) &&
+      options.relayMcpServers === undefined &&
+      (options.localMcpServers ?? []).some((server) => server.name === ORRERY_PEERS_SERVER);
     const bound = {
       ...options,
+      ...(peersOffered
+        ? {
+            relayLocalOnly: {
+              servers: [ORRERY_PEERS_SERVER],
+              agent: () => true,
+              ...(layout.peerStdioFallback?.() === true ? { stdioFallback: true } : {}),
+            },
+          }
+        : {}),
       permissionFiles,
       protectedPaths,
       ...(memory && Object.keys(memory.env).length > 0 ? { env: { ...(options.env ?? {}), ...memory.env } } : {}),
@@ -608,6 +681,12 @@ export function makeSessionFactory(
       // Asked last, immediately before Claude starts and is handed its servers (#337, #1125).
       await options.authorizeCapabilityDelivery?.();
       return openClaudeSdkSession({
+        // Orrery's peer tools (#376), in process on this route, local or SSH host alike.
+        ...(peersOffered
+          ? { peerTools: options.localMcpServers!.find((server) => server.name === ORRERY_PEERS_SERVER) }
+          : {}),
+        // In-turn steering (#1854), only for a node that opted in: it costs the session a spare.
+        ...(featureEnabled(PEER_COLLABORATION_FLAG) && options.liveSteer === true ? { liveSteer: true } : {}),
         agent: options.agent,
         hostId: options.host.id,
         cwd: options.cwd,
@@ -618,6 +697,8 @@ export function makeSessionFactory(
         // Claude's questions go to a person, as an agent's form does on the ACP route (#1135).
         ...(options.askElicitation ? { askElicitation: options.askElicitation } : {}),
         ...(options.onPermission ? { onPermission: options.onPermission } : {}),
+        // The owner's `tool.pre` and `permission.request` hooks (#1939), when the engine was given any.
+        ...(options.toolHooks ? { toolHooks: options.toolHooks } : {}),
         // The plain-language rule judge the daemon prepared for this session (#701, #1146); it also
         // judges the reads Orrery performs itself (#1148).
         ...(options.judgePermission
@@ -766,6 +847,7 @@ export function makeSessionFactory(
       additionalDirectories: options.additionalDirectories,
       protectedPaths,
       memoryTools: offeredOrreryMemoryTools(options.localMcpServers),
+      peerTools: offeredOrreryPeerTools(options.localMcpServers),
       contextDir,
       runtime: hook.runtime,
       script: hook.script,
@@ -1111,7 +1193,16 @@ export async function bootstrap(opts: BootstrapOptions = {}): Promise<OrreryApp>
     },
   });
 
+  // Hooks (#1932, incubating flag `hooks`): plugins' `api.lifecycle`, only with the flag on. With it
+  // off a plugin sees no `lifecycle`, no gate is asked and no bus is started.
+  const lifecycle = featureEnabled("hooks")
+    ? new LifecycleRegistry({
+        gateFailed: (failure) => logger.warn("lifecycle gate failed", { ...failure }),
+        observerFailed: (failure) => logger.warn("lifecycle observer failed", { ...failure }),
+      })
+    : undefined;
   const api: PluginApi = {
+    ...(lifecycle ? { lifecycle: lifecycle.api } : {}),
     executors,
     templates,
     workflows,
@@ -1146,6 +1237,10 @@ export async function bootstrap(opts: BootstrapOptions = {}): Promise<OrreryApp>
     : undefined;
   const verifyPluginIdentity = installedRelease?.verify ?? opts.verifyPluginRestorationIdentity;
   const loadedPlugins = await loadPlugins(config, configDir, api, logger, installedRelease, pluginEntries);
+  lifecycle?.seal();
+  // A plugin's gate decides whether steps run, like any other executable callback: it ties
+  // admitted work to this boot and is not restorable (restoration v1 restores executors only).
+  const pluginLifecycleGates = lifecycle?.gating ?? false;
   for (const loaded of loadedPlugins) {
     const entry = pluginEntries?.find((entry) => entry.spec === loaded.spec);
     if (entry) loaded.entry = entry;
@@ -1166,8 +1261,10 @@ export async function bootstrap(opts: BootstrapOptions = {}): Promise<OrreryApp>
     pluginHosts.length > 0 ||
     pluginExecutors.length > 0 ||
     pluginPlanCallbacks ||
+    pluginLifecycleGates ||
     runtimeMutated();
   const unsupportedRestoration =
+    pluginLifecycleGates ||
     pluginWorkspaceProvider ||
     pluginHosts.length > 0 ||
     pluginPlanCallbacks ||
@@ -1222,6 +1319,10 @@ export async function bootstrap(opts: BootstrapOptions = {}): Promise<OrreryApp>
   let currentRemotes = () => config.remotes;
   // Each remote daemon's session cap, as its hello reports it (#884), for the slot queue.
   const remoteCapacity = new RemoteCapacity();
+  // Hooks (#1947, incubating flag `hooks`): a remote's reachability and refused steps as the daemon's
+  // `remote.changed` record, published on the lifecycle bus once there is one (only with the flag on).
+  const remoteChanges: { publish?: ((change: RemoteChange) => void) | undefined } = {};
+  const bootstrapped: { app?: OrreryApp } = {};
   const delegating = (base: SessionFactory): SessionFactory =>
     delegatingSessionFactory(base, {
       remotes: () => currentRemotes(),
@@ -1229,11 +1330,22 @@ export async function bootstrap(opts: BootstrapOptions = {}): Promise<OrreryApp>
       receiptsDir: resolve(configDir, config.storeDir, "delegations"),
       workspaceId: () => workspaceIdentity(resolve(configDir, config.storeDir)),
       capacity: remoteCapacity,
+      onRemoteChanged: (change) => remoteChanges.publish?.(change),
+      // A delegated step in a collaboration group bridges into this daemon's peer service (#376),
+      // which `orrery serve` sets on the app once it is built (only with peer-collaboration on).
+      peers: () => bootstrapped.app?.peers?.service,
     });
   // Experimental opt-ins (`experimental:`), read at each open like the remotes above.
   let currentExperimental = () => experimentalOptIns(config);
   const openSession = delegating(
-    makeSessionFactory({ configDir, storeDir: config.storeDir, configFile, experimental: () => currentExperimental() }),
+    makeSessionFactory({
+      configDir,
+      storeDir: config.storeDir,
+      configFile,
+      experimental: () => currentExperimental(),
+      // The peer tools' stdio shim (#1855): only on the owner's explicit opt-in, read like the rest.
+      peerStdioFallback: () => peerStdioShimOptedIn(currentExperimental()),
+    }),
   );
   const orchestrator = new Orchestrator({
     stores,
@@ -1269,6 +1381,26 @@ export async function bootstrap(opts: BootstrapOptions = {}): Promise<OrreryApp>
     ...(opts.lease ? { lease: opts.lease } : {}),
   });
   remoteCapacity.onChange(() => orchestrator.sessionSlots.pump());
+  // The lifecycle bus over the public run log and the plan journal, after durability (#1932).
+  let lifecycleBus: LifecycleBus | undefined;
+  if (lifecycle) {
+    orchestrator.lifecycleGates = lifecycle;
+    lifecycleBus = new LifecycleBus({
+      events: orchestrator.stores.events,
+      plans: stores.plan.journal,
+      problem: (problem) =>
+        logger.warn("lifecycle bus", {
+          message: problem.message,
+          ...(problem.log ? { source: problem.log.source, key: problem.log.key } : {}),
+          ...(problem.cause === undefined
+            ? {}
+            : { cause: problem.cause instanceof Error ? problem.cause.message : inspect(problem.cause) }),
+        }),
+    }).start();
+    if (lifecycle.observing) lifecycleBus.subscribe(lifecycle.consumer());
+    const bus = lifecycleBus;
+    remoteChanges.publish = (change) => bus.publishDaemon(remoteChangedRecord(change));
+  }
   const generations = new ConfigurationGenerations({
     store: stores.execution,
     workflows: stores.workflows,
@@ -1398,10 +1530,11 @@ export async function bootstrap(opts: BootstrapOptions = {}): Promise<OrreryApp>
     ...(authority ? { authority } : {}),
   };
   const program = new ProgramService(orchestrator, config.program.workflow, config.program.itemWorkflow, submission);
-  return {
+  const app: OrreryApp = {
     config,
     generations,
     remoteCapacity,
+    ...(lifecycleBus ? { lifecycle: lifecycleBus } : {}),
     submissionAuthority: submission?.authority,
     retryClaims,
     retryClaimStore,
@@ -1438,6 +1571,9 @@ export async function bootstrap(opts: BootstrapOptions = {}): Promise<OrreryApp>
     agents,
     logger,
   };
+  // The delegating factory reads the peer service `orrery serve` sets on the app (#376).
+  bootstrapped.app = app;
+  return app;
 }
 
 /**

@@ -11,6 +11,7 @@ import {
 import { workflowRevision } from "./orchestrator.js";
 import { agentInstructions, resolveNodeCapabilities } from "./capabilities.js";
 import type { GenerationMaterial } from "./configuration-generation.js";
+import { collaborationProvenance, workflowCollaboration } from "./peers/collaboration.js";
 
 export function launchProvenance(
   material: GenerationMaterial,
@@ -95,6 +96,8 @@ export function launchProvenance(
     ];
   });
   const itemWorkflow = overrides?.itemWorkflow ?? vars.itemWorkflow;
+  // Peer collaboration (#373): the one resolver's answer and its digest, only where a node collaborates.
+  const collaboration = collaborationProvenance(workflowCollaboration(definition, config.collaboration));
   return {
     configGeneration: material.snapshot.id,
     workflow: { id: definition.id, version: definition.version, revision: workflowRevision(definition) },
@@ -118,6 +121,7 @@ export function launchProvenance(
     ...(overrides?.templatePack
       ? { templatePack: { value: overrides.templatePack, source: "run.overrides.templatePack" } }
       : {}),
+    ...(collaboration ? { collaboration } : {}),
   };
 }
 

@@ -24,7 +24,7 @@
   ],
   "dependencies": {
     "@agentclientprotocol/sdk": "^2.8.0",
-    "@anthropic-ai/claude-agent-sdk": "0.3.337",
+    "@anthropic-ai/claude-agent-sdk": "0.3.340",
     "@modelcontextprotocol/sdk": "1.32.2",
     "@orrery/core": "workspace:*",
     "ws": "^8.23.1"

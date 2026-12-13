@@ -79,6 +79,26 @@ export const MemoryEventSchema = z.discriminatedUnion("type", [
     }),
   ),
   /**
+   * A `memory.admitting` gate held a proposal for a person (#1941, incubating flag `hooks`): from
+   * this record on only a person admits it (`memory.activated` with `origin.kind: person`), whatever
+   * an admission method says and whether or not a gate is wired. The gate's id (a hook's, a plugin
+   * gate's, or `hooks` when they could not be asked), whether it failed and its fixed failure code:
+   * never a reason or anything a gate wrote. Only a proposal is held, and once.
+   *
+   * A reader from before this record (a daemon before #1941) does not know it and refuses the
+   * whole journal rather than skip it, so it can never admit a held note (the fence; see
+   * docs/contracts/store-contracts-v1.md, the memory journal).
+   */
+  base(
+    "memory.held",
+    z.object({
+      entryId: z.string(),
+      gate: z.string().min(1).max(64),
+      failed: z.boolean(),
+      failure: z.string().min(1).max(64).optional(),
+    }),
+  ),
+  /**
    * Forget: the entry is gone from the read model. The event is a tombstone that holds the id
    * only; the time and actor are the event's own. (Removing the text from the stored log is
    * the purge below.)

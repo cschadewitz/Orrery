@@ -1,0 +1,165 @@
+/* What the Messages tab and the step's peer strip add on top of the design system's component
+   layer (#377, incubating), and no more.
+
+   A message row is the timeline's row (`.orrery-timeline-entry`), the empty and error states
+   are `.orrery-state`, and the type is `textClass`'s. What is left is the tab's geometry: the
+   participants wrap above the list, the list takes the rest of the dock's height so that its
+   own scroller is the only one, and an opened message reads downwards in the dock's body.
+
+   No literal colours, sizes, radii or durations: every value below is a token reference, a
+   ratio or zero (docs/design/RULES.md rule 1). */
+
+.orrery-peers {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  min-height: 0;
+}
+
+.orrery-peers__stale,
+.orrery-peers__none {
+  margin: 0;
+  padding: var(--space-2) var(--space-3) 0;
+  color: var(--ink-secondary);
+}
+
+/* The participants wrap rather than scroll sideways: a dock as narrow as 340px still shows
+   every one of them, one under the other if it must. */
+.orrery-peers__participants {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-1);
+  padding: var(--space-2) var(--space-3);
+  flex: none;
+}
+.orrery-peers__peer {
+  display: inline-flex;
+  align-items: baseline;
+  gap: var(--space-1);
+  min-width: 0;
+  max-width: 100%;
+  padding: var(--space-0-5) var(--space-2);
+  color: var(--ink-primary);
+  background: var(--surface-raised);
+  border: var(--stroke-hairline) solid var(--border-hairline);
+  border-radius: var(--radius-full);
+  cursor: pointer;
+}
+.orrery-peers__peer:hover {
+  background: var(--surface-hover);
+}
+.orrery-peers__peer[aria-pressed="true"] {
+  background: var(--surface-selected);
+  border-color: var(--accent);
+}
+.orrery-peers__facts {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--ink-secondary);
+}
+.orrery-peers__glyph {
+  flex: none;
+  color: var(--ink-secondary);
+}
+
+.orrery-peers__messages {
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+  min-height: 0;
+}
+.orrery-peers__bar {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  padding: var(--space-1) var(--space-3);
+  flex: none;
+}
+.orrery-peers__count {
+  color: var(--ink-secondary);
+}
+.orrery-peers__list {
+  flex: 1;
+  min-height: 0;
+}
+.orrery-peers__states {
+  justify-self: end;
+  color: var(--ink-secondary);
+  white-space: nowrap;
+}
+
+/* ---------- one message ---------- */
+
+.orrery-peers__detail {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+  padding-bottom: var(--space-3);
+}
+.orrery-peers__title,
+.orrery-peers__meta,
+.orrery-peers__withheld {
+  margin: 0;
+  padding: 0 var(--space-3);
+  overflow-wrap: anywhere;
+}
+.orrery-peers__meta,
+.orrery-peers__withheld {
+  color: var(--ink-secondary);
+}
+/* Another agent's words, in a well that says it is a quotation: verbatim, wrapped, and never
+   wider than the dock. */
+.orrery-peers__body {
+  margin: 0 var(--space-3);
+  padding: var(--space-2);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  color: var(--ink-primary);
+  background: var(--surface-sunken);
+  border-left: var(--stroke-rail) solid var(--border-strong);
+  border-radius: var(--radius-sm);
+}
+.orrery-peers__refs,
+.orrery-peers__deliveries {
+  margin: 0;
+  padding: 0 var(--space-3);
+  list-style: none;
+}
+.orrery-peers__delivery {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: var(--space-1);
+  overflow-wrap: anywhere;
+}
+
+/* ---------- the step's strip ---------- */
+
+.orrery-peers__strip {
+  padding: 0 var(--space-3) var(--space-2);
+  flex: none;
+}
+.orrery-peers__strip-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: var(--space-1) var(--space-2);
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+/* An operator's cancel: under the deliveries it changes, armed before it acts. */
+.orrery-peers__cancel {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+  padding: var(--space-1) var(--space-3) 0;
+}
+.orrery-peers__refusal {
+  flex-basis: 100%;
+  margin: 0;
+  color: var(--status-failed);
+}

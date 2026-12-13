@@ -2,6 +2,28 @@
 export * from "./orchestrator.js";
 export * from "./session-slots.js";
 export * from "./capabilities.js";
+export * from "./peers/collaboration.js";
+export * from "./peers/service.js";
+export * from "./peers/lifecycle.js";
+export * from "./peers/sweeper.js";
+export * from "./peers/runtime.js";
+export { directRunPeerRefusal, peerSelectionKey, peerSessionRefusal, type PeerSelection } from "./peers/refusals.js";
+export {
+  peerDeliveryMode,
+  peerSessionHandlers,
+  peerSessionTools,
+  type PeerSessionTools,
+  type PeerSessionToolsOptions,
+  type StepPeerSeat,
+} from "./peers/tool-server.js";
+export {
+  createLiveDelivery,
+  type LiveAuditEntry,
+  type LiveDelivery,
+  type LiveOutcome,
+  type LiveSource,
+} from "./peers/live-delivery.js";
+export * from "./peers/write-fence.js";
 export * from "./run-context.js";
 export * from "./human-input.js";
 export * from "./plugin.js";
@@ -68,3 +90,22 @@ export * from "./triggers/address-feedback.js";
 export * from "./triggers/address-feedback-candidate.js";
 export * from "./triggers/verify-inputs.js";
 export * from "./triggers/publish/index.js";
+
+// The lifecycle bus and gates (#1932, incubating flag `hooks`).
+export * from "./lifecycle/index.js";
+
+// Hooks (#1950, incubating flag `hooks`): the envelope builder (#1936) and the observe dispatcher
+// (#1937), which nothing constructs yet but its tests.
+export * from "./hooks/envelope.js";
+export * from "./hooks/match.js";
+export * from "./hooks/gate-hooks-completion.js";
+export * from "./hooks/delivery-id.js";
+export * from "./hooks/launch.js";
+export * from "./hooks/http.js";
+export * from "./hooks/tools.js";
+export * from "./hooks/dispatcher.js";
+export * from "./hooks/ran.js";
+export * from "./hooks/tool-gate.js";
+export * from "./hooks/gate-hooks.js";
+export * from "./hooks/test-run.js";
+export * from "./hooks/run-scope.js";

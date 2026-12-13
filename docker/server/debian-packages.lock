@@ -1,0 +1,64 @@
+# The Debian packages docker/server/Dockerfile installs into the Orrery server image, with the
+# source version each comes from: one line per package, `PACKAGE SOURCE-VERSION`, sorted
+# bytewise (LC_ALL=C). The build installs from snapshot.debian.org at the snapshot the pinned
+# base image names, and stops unless exactly these packages, at exactly these versions, are what
+# the install added or changed. So an older, validly signed index (a replay over plain HTTP)
+# cannot install older packages, and moving the base image is a reviewable diff of this file.
+# Source versions are the same on every architecture (a per-architecture rebuild, +bN, is not).
+#
+# When a build stops on this file, it prints the lines it installed: after checking them,
+# replace the lines below with them.
+adduser 3.152
+bubblewrap 0.12.0-1~deb13u1
+ca-certificates 20250419+deb13u1
+git 1:2.47.3-0+deb13u1
+git-man 1:2.47.3-0+deb13u1
+libbrotli1 1.1.0-2+deb13u1
+libcbor0.10 0.10.2-2
+libcom-err2 1.47.2-3
+libcurl3t64-gnutls 8.14.1-2+deb13u7
+libedit2 3.1-20250104-1
+liberror-perl 0.17030-1
+libexpat1 2.9.0-1~deb13u1
+libffi8 3.4.8-2
+libfido2-1 1.15.0-1
+libgdbm-compat4t64 1.24-2
+libgdbm6t64 1.24-2
+libgnutls30t64 3.8.9-3+deb13u4
+libgssapi-krb5-2 1.21.3-5+deb13u2
+libidn2-0 2.3.8-2
+libk5crypto3 1.21.3-5+deb13u2
+libkeyutils1 1.6.3-6
+libkrb5-3 1.21.3-5+deb13u2
+libkrb5support0 1.21.3-5+deb13u2
+libldap2 2.6.10+dfsg-1
+libncursesw6 6.5+20250216-2
+libnghttp2-14 1.64.0-1.1+deb13u2
+libnghttp3-9 1.8.0-1
+libngtcp2-16 1.11.0-1+deb13u1
+libngtcp2-crypto-gnutls8 1.11.0-1+deb13u1
+libp11-kit0 0.25.5-3
+libperl5.40 5.40.1-6+deb13u1
+libpsl5t64 0.21.2-1.1
+libpython3-stdlib 3.13.5-1
+libpython3.13-minimal 3.13.5-2+deb13u5
+libpython3.13-stdlib 3.13.5-2+deb13u5
+libreadline8t64 8.2-6
+librtmp1 2.4+20151223.gitfa8646d.1-2
+libsasl2-2 2.1.28+dfsg1-9
+libsasl2-modules-db 2.1.28+dfsg1-9
+libssh2-1t64 1.11.1-1+deb13u2
+libtasn1-6 4.20.0-2+deb13u1
+libunistring5 1.3-2
+media-types 13.0.0
+netbase 6.5
+openssh-client 1:10.0p1-7+deb13u4
+openssl 3.5.9-1~deb13u1
+perl 5.40.1-6+deb13u1
+perl-modules-5.40 5.40.1-6+deb13u1
+python3 3.13.5-1
+python3-minimal 3.13.5-1
+python3.13 3.13.5-2+deb13u5
+python3.13-minimal 3.13.5-2+deb13u5
+readline-common 8.2-6
+tini 0.19.0-3
