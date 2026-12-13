@@ -839,7 +839,15 @@ export class SshTunnel {
       if (!traceFile) return;
       const ps = spawnSync("ps", ["-eo", "pid,ppid,pgid,etimes,stat,wchan:32,args", "--forest"], { encoding: "utf8" });
       const ss = spawnSync("ss", ["-tanp"], { encoding: "utf8" });
-      traceLog(why, { ps: ps.stdout, ss: ss.stdout });
+      const locks = spawnSync(
+        "sh",
+        [
+          "-c",
+          "find /tmp -maxdepth 7 -name '*.lock' -print -exec ls -la --time-style=full-iso {} \\; 2>/dev/null | head -400",
+        ],
+        { encoding: "utf8" },
+      );
+      traceLog(why, { ps: ps.stdout, ss: ss.stdout, locks: locks.stdout });
     };
     const stallTimers = traceFile
       ? [setTimeout(() => snapshot("stalled-15s"), 15_000), setTimeout(() => snapshot("stalled-45s"), 45_000)]
