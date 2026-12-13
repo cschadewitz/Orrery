@@ -99,8 +99,11 @@ delivery and inbox turns, and what an agent that cannot take Orrery's tools gets
 An ACP agent that does not offer MCP over ACP can still get the peer tools: Orrery hands it a stdio
 MCP server, `orrery mcp --toolset peers`, in `session/new`, and the agent starts it. The shim
 reaches the daemon with a **session token**. Because the agent starts the shim, the agent can read
-that token. This section states exactly what that token is and what it lets a reader do. The shim
-is off unless the owner turns it on (see "Turn the shim on" below).
+that token, and so can every other process running as the same OS account. This section states
+exactly what that token is and what it lets a reader do. The boundary suits an experimental
+fallback on a trusted, single-user host; it is not isolation between projects or processes that
+share an OS account. The shim is off unless the owner turns it on (see "Turn the shim on" below),
+and MCP over ACP stays the preferred route.
 
 **What the token is.** A random 256-bit secret, `orsess1.<token id>.<secret>`, issued by the
 daemon for one participant. It is not a principal credential: it carries no permission, no
@@ -111,16 +114,18 @@ daemon for one participant. It is not a principal credential: it carries no perm
 | Place | Holds the token? |
 | --- | --- |
 | The `session/new` message Orrery sends the agent (the shim's `env`) | Yes. This is how it reaches the agent. |
-| The shim process's environment (`ORRERY_SESSION_TOKEN`) | Yes, from its start. The shim reads it once and deletes it from its own environment, so nothing the shim starts inherits it. The OS still shows the shim's initial environment to the same user (`/proc/<pid>/environ`). |
+| The shim process's environment (`ORRERY_SESSION_TOKEN`) | Yes, from its start. The shim reads it once and deletes it from its own environment, so nothing the shim starts inherits it. The OS still shows the shim's initial environment to the same OS account, and to privileged users (`/proc/<pid>/environ`). |
 | The agent process's memory | Yes. Whatever the agent does with the `session/new` it received (its own logs, transcripts, child processes) is outside Orrery's control. |
 | Any command line (`argv`), so any process listing | No. The shim's arguments are `mcp --toolset peers`. |
 | Orrery's logs, run events, error texts and stderr tails | No. Every value in the shim's environment is redacted from what Orrery records. |
 | The audit log | No. Records name the token id, never the secret. |
 | The workspace, the store or any other file Orrery writes | No. |
 
-**Who can read it.** The agent process, anything that process runs, and any other process of the
-same OS user (through `/proc`, or a debugger). This is the same boundary as the agent's own
-tools: Orrery does not separate processes of one user. Another OS user cannot read it.
+**Who can read it.** The agent process, anything that process runs, and any other process running
+as the same OS account, whether or not the agent started it (through `/proc`, or a debugger). This
+is the same boundary as the agent's own tools: Orrery does not separate processes of one account.
+Another unprivileged OS user cannot read it. A privileged one can: root, an administrator, or any
+account the OS lets read or debug other users' processes.
 
 **What it can do.** Only the peer toolset of the one participant it was issued for: list that
 participant's tools (`session.tools.list`) and call them (`peers.tool.call`). The participant
@@ -136,6 +141,19 @@ listener, with no `Origin` and no query string, in `Authorization: Bearer` only.
 proxy) it is refused with the same `401 AUTH_INVALID` as an unknown token. The shim itself only
 connects to a loopback URL, and the shim is offered only to agents on Orrery's own machine (not to
 SSH hosts).
+
+**A trusted proxy on loopback turns the shim off (fail-closed).** `/session-rpc` refuses any request
+whose socket peer is a trusted proxy (`trustedProxies`), because a proxy relays requests that did
+not start on this machine. The check is on the socket address alone, and the shim connects from the
+same loopback address it connects to: `127.0.0.1`, or `::1` for a daemon bound to `::1` or `::`. So
+if `trustedProxies` names that address (a reverse proxy on this machine reaching the daemon over
+loopback), every direct shim request from it is refused too, not only the ones the proxy relays: the
+daemon cannot tell them apart, and it refuses rather than guess. On such a daemon the shim never
+lists its tools, its token is revoked, and the session goes on as if the shim were off (checkpoint
+delivery only, and a node that may `send` or `discover` on it is refused). This is a limitation of
+that configuration, not a rule that leaves direct local use of the shim open. Orrery does not relax
+the check to make it work; use an agent with MCP over ACP, or a proxy that reaches the daemon from
+an address other than the one the shim uses.
 
 **Its lifetime.**
 
@@ -155,7 +173,11 @@ SSH hosts).
 A revoked token also ends any call in flight on it (an `inbox_wait` stops), and that call's result
 is withheld. Every durable write a call makes is checked again under the mailbox journal's lock.
 Each token's issue, binding and end is in the audit log as a `session.token` record, by id and
-reason (`docs/daemon-security.md`, "Audit").
+reason (`docs/daemon-security.md`, "Audit"). The reason `subject-ended` means the token ended with
+what it was issued for, not that the participant closed: the participant closing, the step putting
+back the session the token was issued for (session release), or the open it was issued for
+failing, being cancelled or seeing no listing in time. The other reasons are
+`generation-advanced` (the participant's next generation), `expired` and `daemon-stopped`.
 
 **What a leaked token adds.** Someone who reads the token can do what the agent can already do with
 its own peer tool calls, for that one participant, while that one session lives. That means
@@ -172,7 +194,9 @@ same-user process holding it can present over loopback until the session ends. T
 session waits for shows that some process holding the token reached the daemon, not that the shim
 made it. Orrery cannot prove which process uses the token.
 
-**Turn the shim on.** It is off by default, and needs both:
+**Turn the shim on.** Prefer an agent that offers MCP over ACP: on that route no token exists.
+Turn the shim on only on a host where you trust every process of the account Orrery and the agent
+run as. It is off by default, and needs both:
 
 - the incubating `peer-collaboration` flag (`ORRERY_INCUBATING=peer-collaboration`), and
 - the owner's explicit opt-in to the experimental `peer-stdio-shim` flag, in `orrery.config.yaml`:

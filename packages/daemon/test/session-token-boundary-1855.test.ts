@@ -217,7 +217,10 @@ describe("a daemon behind a trusted reverse proxy", () => {
     daemon = undefined;
   });
 
-  it("refuses /session-rpc from the proxy's loopback address: the request came from elsewhere", async () => {
+  // Fail-closed, and documented as such: a direct local shim request from the proxy's loopback
+  // address carries nothing that tells it from a relayed one, so it is refused too. This request is
+  // exactly that (no relay headers, straight from 127.0.0.1), and it must stay refused.
+  it("refuses /session-rpc from the proxy's loopback address, even a direct local request", async () => {
     const orc = new Orchestrator({
       stores: memoryStores(),
       logger: silentLogger,

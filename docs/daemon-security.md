@@ -648,8 +648,8 @@ not found.
 one path a **session capability token** is taken on. Orrery issues such a token to the stdio
 MCP server it hands an agent session that cannot take its tools over ACP
 (`orrery mcp --toolset peers`), and only where the owner opted in (`experimental:
-{ peer-stdio-shim: true }`). The agent starts that server, so the agent can read the token: the
-whole boundary, with where the token lives and what a leaked one adds, is in
+{ peer-stdio-shim: true }`). The agent starts that server, so the agent can read the token, and so
+can any other process running as the same OS account (and a privileged user): the whole boundary, with where the token lives and what a leaked one adds, is in
 [peer collaboration](peer-collaboration.md#the-stdio-shims-credential-boundary). A session
 token is not a principal credential, and the agent still holds none:
 
@@ -662,7 +662,11 @@ token is not a principal credential, and the agent still holds none:
   never from a peer that is a trusted proxy (`trustedProxies`: a reverse proxy on loopback relays
   requests from elsewhere), never with a relay or client-address header (`Forwarded`, `Via`,
   `X-Forwarded-*`, `X-Real-IP`, `Tailscale-*` and the like), with no `Origin`, and only in
-  `Authorization: Bearer`.
+  `Authorization: Bearer`. The trusted-proxy rule looks at the socket address only, so if
+  `trustedProxies` names the loopback address the shim connects from (`127.0.0.1`, or `::1` for a
+  daemon bound to `::1` or `::`), a direct local shim request from that address is refused too.
+  That is a fail-closed limitation of such a configuration: the shim cannot be used there, and the
+  transport check is not relaxed for it.
 - It lives ten minutes unless renewed. Its subject's next generation revokes it, and so does
   the subject's end (the participant closing). A peer token also ends with the session it was
   issued for: when the step puts that session back, even if the participant stays registered. A token handed to a shim before its session
@@ -686,6 +690,9 @@ token is not a principal credential, and the agent still holds none:
 - Its life is audited. Each token's issue, its binding to a generation and its end (with the
   reason: `generation-advanced`, `subject-ended`, `expired`, `daemon-stopped`) is a
   `session.token` record naming the token id, toolset, subject and generation, never the secret.
+  `subject-ended` means the token ended with what it was issued for, not only that the subject
+  closed: for a peer token, the participant closing, the step releasing the session the token was
+  issued for, or that session's open failing, being cancelled or seeing no listing in time.
 - It holds at the durable write too. Every mailbox event a peer call writes is checked under the
   journal's lock, beside the run's lease, against the call's token (still live for the same
   claims: not revoked by id, subject or generation, and not expired) and its captured turn

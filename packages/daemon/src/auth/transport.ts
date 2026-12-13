@@ -315,21 +315,23 @@ export class TransportGate {
   }
 
   /**
-   * The workspace proof's own peer rule (#2011, link-proof.ts), checked before anything else
-   * about that request: the socket's peer must itself be a loopback address, whatever address
-   * the listener is bound to, and must not be a trusted proxy, which relays requests that did not
-   * start on this machine. A hub reaches a member's proof through ssh to its loopback port, so
-   * nothing it needs is refused. Refused here, a request has read no credential store.
-   */
-  /**
    * Whether `address` (a socket peer) is a proxy this listener trusts (`trustedProxies`): a
-   * request from it started somewhere else, whatever the peer address says.
+   * request from it started somewhere else, whatever the peer address says. `/session-rpc` (#1855)
+   * refuses such a peer outright, so a loopback address named here is refused for a direct local
+   * shim too: the socket cannot tell the two apart, and the check fails closed.
    */
   isTrustedProxy(address: string | undefined): boolean {
     const peer = normalizePeer(address);
     return peer !== undefined && this.trusted.has(peer);
   }
 
+  /**
+   * The workspace proof's own peer rule (#2011, link-proof.ts), checked before anything else
+   * about that request: the socket's peer must itself be a loopback address, whatever address
+   * the listener is bound to, and must not be a trusted proxy, which relays requests that did not
+   * start on this machine. A hub reaches a member's proof through ssh to its loopback port, so
+   * nothing it needs is refused. Refused here, a request has read no credential store.
+   */
   admitLoopbackPeer(req: IncomingMessage, transport: RequestMeta["transport"]): TransportAdmission {
     const peer = normalizePeer(req.socket.remoteAddress);
     const meta: RequestMeta = { transport, remote: peer };

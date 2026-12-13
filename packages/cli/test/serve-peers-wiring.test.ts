@@ -38,6 +38,9 @@ describe("peerStdioShimOptedIn (#1855)", () => {
       issue: 1855,
     });
     expect(featureWarning(PEER_STDIO_SHIM_FLAG)).toMatch(/session token it can read/);
+    // Not only what the agent runs: every process of the same OS account is inside the boundary.
+    expect(featureWarning(PEER_STDIO_SHIM_FLAG)).toMatch(/any other process running as the same OS account/);
+    expect(featureWarning(PEER_STDIO_SHIM_FLAG)).toMatch(/MCP over ACP needs no token/);
     expect(experimentalOptIns(parseOrreryConfig({ experimental: { "peer-stdio-shim": true } }))).toEqual({
       "peer-stdio-shim": true,
     });
