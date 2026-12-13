@@ -125,7 +125,7 @@ jobs:
   diag-2107:
     name: diag 2107 (${{ matrix.shard }})
     runs-on: ubuntu-24.04
-    timeout-minutes: 60
+    timeout-minutes: 90
     strategy:
       fail-fast: false
       matrix:
@@ -143,6 +143,8 @@ jobs:
       - name: Install sshd
         run: command -v /usr/sbin/sshd >/dev/null || { sudo apt-get update -q && sudo apt-get install -yq openssh-server; }
       - run: pnpm run build
+      - name: Install gdb, for thread backtraces of a stalled command
+        run: command -v gdb >/dev/null || { sudo apt-get update -q && sudo apt-get install -yq gdb; }
       - name: Repeat delegation and dashboard over loopback ssh
         env:
           ORRERY_REQUIRE_SSHD: "1"
@@ -154,7 +156,7 @@ jobs:
           # remote side runs exactly as in the smoke job.
           export ORRERY_SSH_EXEC_TRACE="$RUNNER_TEMP/trace/exec.jsonl"
           fails=0
-          for i in 1 2 3; do
+          for i in 1 2 3 4 5 6; do
             echo "::group::round $i"
             timeout 900 pnpm exec vitest run packages/testing/test/two-daemons.test.ts packages/agents/test/secrets-ssh-native-336.test.ts packages/app/test/server-update-ssh.test.ts packages/engine/test/capabilities-ssh-native-337.test.ts || fails=$((fails+1))
             timeout 900 pnpm exec vitest run packages/cli/test/delegation-883.test.ts packages/cli/test/remote-enroll-app-workspace-1206.test.ts || fails=$((fails+1))
@@ -165,7 +167,7 @@ jobs:
           node -e '
             const lines = require("fs").readFileSync(process.argv[1], "utf8").trim().split("\n").map(JSON.parse);
             const slow = lines.filter((l) => l.event === "close" && l.ms > 10000);
-            for (const l of lines.filter((l) => l.event !== "start" && l.event !== "close")) console.log(JSON.stringify(l).slice(0, 20000));
+            for (const l of lines.filter((l) => l.event !== "start" && l.event !== "close")) console.log(JSON.stringify({ ...l, ps: undefined, ss: undefined, locks: undefined }).slice(0, 60000));
             console.log("execs:", lines.filter((l) => l.event === "close").length, "slow(>10s):", slow.length);
             for (const l of slow) console.log(JSON.stringify({ at: l.at, ms: l.ms, command: l.command, code: l.code, signal: l.signal }));
           ' "$ORRERY_SSH_EXEC_TRACE" || true

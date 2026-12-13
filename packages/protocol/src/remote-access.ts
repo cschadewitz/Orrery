@@ -847,7 +847,23 @@ export class SshTunnel {
         ],
         { encoding: "utf8" },
       );
-      traceLog(why, { ps: ps.stdout, ss: ss.stdout, locks: locks.stdout });
+      // Per-thread state of every one-shot CLI that has run for 10 s or more (the remote end
+      // of a stalled exec among them): thread names, wait channels, syscalls, kernel stacks and
+      // open files, and at 45 s a gdb backtrace of every thread.
+      const threads = spawnSync(
+        "bash",
+        [
+          "-c",
+          `for p in $(ps -eo pid=,etimes=,args= | awk '$2>=10 && /dist\\/main.js/ && !/ serve /{print $1}'); do
+  echo "== $p $(tr '\\0' ' ' < /proc/$p/cmdline | cut -c1-240)"
+  for t in /proc/$p/task/*; do echo "-- $(basename $t) $(cat $t/comm) $(cat $t/wchan) | $(sudo -n cat $t/syscall 2>/dev/null)"; sudo -n cat $t/stack 2>/dev/null; done
+  sudo -n ls -l /proc/$p/fd 2>/dev/null
+  ${why === "stalled-45s" ? `command -v gdb >/dev/null && sudo -n timeout 40 gdb -p $p -batch -ex 'info threads' -ex 'thread apply all bt' 2>&1 | grep -v '^\\[New LWP' | head -400` : ""}
+done`,
+        ],
+        { encoding: "utf8", timeout: 90_000 },
+      );
+      traceLog(why, { ps: ps.stdout, ss: ss.stdout, locks: locks.stdout, threads: threads.stdout });
     };
     const stallTimers = traceFile
       ? [setTimeout(() => snapshot("stalled-15s"), 15_000), setTimeout(() => snapshot("stalled-45s"), 45_000)]
