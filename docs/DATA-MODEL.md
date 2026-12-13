@@ -252,8 +252,8 @@ named. `Run.collaboration` and `RunSummary.collaboration` project it. It is part
 sealed command (a replay of the key must carry the same record), and the bridge's methods serve a
 run only from it, so a restarted daemon still serves the bridge for that run and only for the
 workspace it names. The parent's delegation receipt (`delegation/receipts`) keeps the same field,
-so a restarted parent re-sends it on a replayed admission. Absent on every other run and on older
-logs and receipts.
+so a delegating `DaemonSession` that recovers the step from its receipt re-sends it on a
+replayed admission. Absent on every other run and on older logs and receipts.
 
 ### Store format: dry runs
 

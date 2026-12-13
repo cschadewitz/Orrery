@@ -40,7 +40,8 @@
  *   like `origin`), and each poll pumps the delegation bridge both ways over this connection: the
  *   remote run's participants mirrored into this scope under the step's binding, this scope's into
  *   the remote run's, and what waits for a mirror forwarded. Nothing about it is kept in memory
- *   that the journals do not also hold, so a reconnect or a restarted parent picks it up again.
+ *   that the journals do not also hold, so a reconnect, or a new session that recovers the step
+ *   from its receipt, picks it up again.
  * - **Refusals are typed.** What a retry cannot fix fails `DELEGATION_REFUSED` with
  *   `details.reason`; a lost connection that outlives the turn is `AGENT_TRANSPORT`; a remote
  *   run that ends without success is `DELEGATED_RUN_FAILED`.
@@ -1547,7 +1548,7 @@ class DaemonSession implements AgentSession {
    * scope as home, the delegated run's on the remote over this session's connection. Mirrors of
    * the remote run's participants register here under the delegated step's binding, and act under
    * the root run's owner; every remote call is bounded by the turn. Nothing it needs is held only
-   * in memory: a new bridge (a reattached or restarted session) reads the mirrors and forwarded
+   * in memory: a new bridge (a reattached session, or one recovered from the receipt) reads the mirrors and forwarded
    * copies back from both journals.
    */
   private bridgeFor(turn: TurnContext, runId: string, deadline: number, signal: AbortSignal | undefined): PeerBridge {

@@ -194,8 +194,8 @@ What an operator needs to know about where things live:
 - **Agents in a run delegated to another daemon** join through the delegation bridge. They show
   as participants with `bridgedFrom` (the other daemon's workspace). A message a remote agent sent
   shows as `forwarding` until the root's daemon admits it. If the tunnel drops, deliveries to remote
-  agents wait as `pending` and resume when it returns, and a restarted parent daemon picks the
-  bridge up again from both journals. A remote daemon that refuses one (a limit it sets lower, a
+  agents wait as `pending` and resume when it returns, and a delegating session that recovers the
+  step from its delegation receipt picks the bridge up again from both journals. A remote daemon that refuses one (a limit it sets lower, a
   closed recipient) sends the sender a `status` message, from the recipient, saying it was not
   delivered and why; the message is not retried.
 
@@ -221,6 +221,11 @@ mirrors then close.
   restarted remote still serves the bridge for that run, and only for it: its `peers.bridge.*`
   methods answer only the parent workspace the admission named, for a run admitted into that
   group, and answer any other caller as if the mirror did not exist.
+- **A mirror closes before it can carry anything stale.** Each pass first closes the mirror of a
+  participant that went away or whose grant changed, before it forwards anything, so nothing
+  crosses under a grant its origin no longer holds; what was sent through it is settled without
+  being delivered. A participant whose step ended still has what it sent before then forwarded in
+  that pass, and its mirror closes after.
 - **The credential needs `peers.use`.** Issue the parent's credential on the remote with
   `orrery auth issue ... --peers`.
 - **The app** reads whichever daemon it is connected to. For a delegated run, open the root run on
@@ -388,8 +393,9 @@ daemons** workflow: a parent orchestrator delegates a collaborating step to a re
 with `runs.admit`, and its delegating session bridges the mailbox from its poll. A question crosses
 to the remote agent and its answer comes back; a message over the remote's body limit comes back to
 the sender as a `status` message; the link is cut and restored mid-run and the session reattaches;
-a restarted parent (a new peer service over the same journal, new receipts over the same files)
-reattaches to the same remote run and forwards what was sent while it was down, once; and a remote
+the delegating `DaemonSession` is recovered (a new session, with a new peer service over the same
+journal and new receipts over the same files; not an orchestrator restart): it reattaches to the
+same remote run from its receipt and forwards what was sent while it was down, once; and a remote
 that does not list the admit field is refused before anything is admitted. It uses a scripted
 agent on the remote and drives the parent's lead through its own peer tools; it is not a
 five-agent run and records no evidence level.

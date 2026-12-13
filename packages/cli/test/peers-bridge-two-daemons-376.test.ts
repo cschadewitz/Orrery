@@ -15,9 +15,10 @@
  * Checked: a question crosses from the parent to the remote agent and its answer back; the
  * connection is cut and restored mid-run and the bridge goes on; a message the remote refuses
  * (over its own body limit) comes back to the sender as a `status` message; the delegated run
- * records the admit field; a parent whose delegating session died is restarted over the same
- * journal and receipts, reattaches to the same remote run without a second admission, and forwards
- * what was sent while it was down exactly once.
+ * records the admit field; a delegating session that died is recovered (a new `DaemonSession`
+ * over the same journal and receipts; not an orchestrator restart), reattaches to the same remote
+ * run from its receipt without a second admission, and forwards what was sent while it was down
+ * exactly once.
  *
  * Needs `pnpm run build` (the remote is the compiled CLI); CI builds before it tests. No sshd.
  */
@@ -509,7 +510,7 @@ edges: [{ from: s, to: delegate }, { from: delegate, to: e }]
     }
   }, 240_000);
 
-  it("reattaches a restarted parent to the same remote run, and forwards what was sent meanwhile once", async () => {
+  it("recovers the delegating session from its receipt: same remote run, what was sent meanwhile forwarded once", async () => {
     const proxy = await cuttableProxy(remote.port);
     const journal = join(base, "restart-mailbox");
     const receiptsDir = join(base, "restart-receipts");
@@ -576,7 +577,7 @@ edges: [{ from: s, to: delegate }, { from: delegate, to: e }]
       );
       expect(answer.sender.participantId).toBe(worker.participantId);
 
-      // The parent dies: its delegating session is gone, and nothing it held in memory survives.
+      // The delegating session dies: it is gone, and nothing it held in memory survives.
       await first.close();
       await firstTurn;
       // Sent while no session bridges: it waits in the remote agent's mirror here.
@@ -586,8 +587,9 @@ edges: [{ from: s, to: delegate }, { from: delegate, to: e }]
         idempotencyKey: "restart-thanks",
       });
 
-      // The restarted parent: a new peer service over the same journal, new receipts over the same
-      // files, a new session; the same step's turn reattaches to the run its receipt names.
+      // DaemonSession recovery (not an orchestrator restart): a new peer service over the same
+      // journal, new receipts over the same files, a new session; the same step's turn reattaches
+      // to the run its receipt names.
       service = parentService();
       const second = await delegate(
         { agent: remoteAgent, host, cwd: work },

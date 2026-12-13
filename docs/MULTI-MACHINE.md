@@ -1016,7 +1016,7 @@ machines:
   the daemon that started it to see the whole conversation.
 
 The **Two daemons** workflow below also runs on pull requests into `feature/**` branches. It runs
-the delegation bridge between two real daemons (a cut link and a restarted parent included), not
+the delegation bridge between two real daemons (a cut link and a delegating session recovered from its receipt included), not
 the five-agent peer proof, which is in-process ([Evidence](peer-collaboration.md#evidence)).
 
 ## Coordinator topologies (incubating)

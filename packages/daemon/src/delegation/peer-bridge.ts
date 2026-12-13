@@ -7,19 +7,22 @@
  * - **Mirrors.** Every participant of the bridged group on one side gets a mirror on the other: a
  *   participant registered with `bridged: { workspaceId, remoteParticipantId }`, whose id is
  *   derived from that origin (so registering it again returns the same one, and a reconnect or a
- *   restarted parent finds it). A mirror carries the real participant's label, role and grant.
+ *   delegating session recovered from its receipt finds it). A mirror carries the real participant's label, role and grant.
  *   Each pass reads both ends' recorded mirrors (matched by the other end's workspace and the
- *   origin participant), never a map kept in memory, so a restarted parent reconciles them too:
- *   a mirror whose participant closed, went away or no longer has the same grant is closed. It is
- *   closed after that pass's forwarding, so what the participant sent before it closed still goes.
+ *   origin participant), never a map kept in memory, so a recovered delegating session reconciles
+ *   them too. A mirror whose participant went away or no longer has the same grant is retired
+ *   (closed) before that pass forwards anything, so nothing goes through it under a grant its
+ *   origin no longer holds. Only a mirror whose participant closed normally, with the same grant,
+ *   drains first: the messages that participant sent before it closed (already admitted on its own
+ *   side) still go out as its mirror in that pass, and the mirror closes after the forwarding.
  * - **Forwarding is delivery to a mirror.** A message sent to a mirror waits in the mirror's
  *   mailbox like any other. The bridge claims it there, sends it on the other side as the
  *   sender's mirror to the real recipient, and confirms the claim. Each end admits it under its
  *   own rules and grants, so authority is checked at both ends (the remote under its enrolled
  *   principal, the home under the parent run owner).
  * - **Idempotent both ways.** The forwarded copy's idempotency key is the original message's id,
- *   so a pass that forwarded and then lost its confirmation (a dropped connection, a restarted
- *   parent) sends it again and is answered `replayed`: one message, never two. A claim that is
+ *   so a pass that forwarded and then lost its confirmation (a dropped connection, a delegating
+ *   session recovered from its receipt) sends it again and is answered `replayed`: one message, never two. A claim that is
  *   never confirmed lapses and comes back by the service's own rules.
  * - **Refusals come back.** When the far end refuses a forward (the recipient closed, a limit,
  *   a grant), the sender gets a `status` message from the recipient's mirror saying so. That
@@ -30,7 +33,7 @@
  *   dropped and the body says how many. `inReplyTo` and `threadId` are translated to the other
  *   side's ids when this bridge forwarded the message they name; otherwise they are left out.
  *   The translation is read back from the journals when memory does not have it (a forwarded
- *   copy's key names its original, `counterparts`), so it survives a restarted parent.
+ *   copy's key names its original, `counterparts`), so it survives a recovered delegating session.
  *
  * Transport: a `PeerBridgeEnd` is what one side offers the pump. `localPeerBridgeEnd` serves it
  * over a `PeerService`; the remote end over the delegation connection is the protocol's (the
@@ -263,10 +266,23 @@ export function createPeerBridge(options: PeerBridgeOptions): PeerBridge {
     );
   const sameGrant = (a: PeerParticipant, b: PeerParticipant) =>
     a.can.length === b.can.length && a.can.every((c) => b.can.includes(c));
+  /**
+   * Where a recorded mirror stands against its origin as this pass read it:
+   * - `live`: the origin is open with the same grant; the mirror carries messages both ways.
+   * - `draining`: the origin closed with the same grant (its step ended). For the rest of this pass
+   *   its mirror sends only what the origin had sent before it closed (already admitted on the
+   *   origin's side), and what waits for it is refused by the far end; then it closes.
+   * - `retired`: the mirror is closed, or its origin is gone or no longer has the same grant.
+   *   Nothing is delivered through it.
+   */
+  const standing = (origin: PeerParticipant | undefined, mirror: PeerParticipant): "live" | "draining" | "retired" => {
+    if (mirror.state === "closed" || !origin || !sameGrant(origin, mirror)) return "retired";
+    return origin.state === "closed" ? "draining" : "live";
+  };
 
   /**
    * Mirror `from`'s real participants on `to` that `to` does not record a mirror of yet (a
-   * restarted parent starts from the recorded mirrors, not from memory).
+   * recovered delegating session starts from the recorded mirrors, not from memory).
    */
   const register = async (from: Side, real: readonly PeerParticipant[], recorded: MirrorMap): Promise<number> => {
     const to = other(from);
@@ -285,22 +301,23 @@ export function createPeerBridge(options: PeerBridgeOptions): PeerBridge {
   };
 
   /**
-   * Close the mirrors `to` records whose participant on `from` closed, went away or no longer has
-   * the same grant (a mirror never reopens). Done after forwarding, so what a participant sent
-   * before it closed (a delegated agent's last words as its run ends) still goes out as its mirror.
+   * Close the mirrors `to` records whose standing against their origin on `from` is `which`: the
+   * `retired` ones before any forwarding (an origin gone or with another grant), the `draining`
+   * ones after it (an origin that closed normally). A mirror never reopens.
    */
-  const reconcile = async (from: Side, real: readonly PeerParticipant[], recorded: MirrorMap): Promise<number> => {
+  const closeMirrors = async (
+    from: Side,
+    real: Map<string, PeerParticipant>,
+    recorded: MirrorMap,
+    which: "retired" | "draining",
+  ): Promise<number> => {
     const to = other(from);
     let closed = 0;
-    const live = new Map(real.filter((p) => !p.bridged).map((p) => [p.participantId, p]));
     for (const [originId, mirror] of recorded) {
-      if (mirror.state === "closed") continue;
-      const origin = live.get(originId);
-      if (!origin || origin.state === "closed" || !sameGrant(origin, mirror)) {
-        await ends[to].closeMirror(callerOf(mirror));
-        recorded.set(originId, { ...mirror, state: "closed" });
-        closed++;
-      }
+      if (mirror.state === "closed" || standing(real.get(originId), mirror) !== which) continue;
+      await ends[to].closeMirror(callerOf(mirror));
+      recorded.set(originId, { ...mirror, state: "closed" });
+      closed++;
     }
     return closed;
   };
@@ -309,14 +326,17 @@ export function createPeerBridge(options: PeerBridgeOptions): PeerBridge {
   const forward = async (
     side: Side,
     real: Map<string, PeerParticipant>,
+    farReal: Map<string, PeerParticipant>,
     held: MirrorMap,
     farHeld: MirrorMap,
     tally: Tally,
   ): Promise<void> => {
     const far = other(side);
-    // `held`: real participant on `far` → its mirror on `side`.
+    // `held`: real participant on `far` → its mirror on `side`. A retired one is never claimed
+    // from (it is closed already). A draining one is: what waits for it goes to its closed origin,
+    // where the far end refuses it and its sender hears why, as for any closed recipient.
     for (const [recipientId, record] of held) {
-      if (record.state === "closed") continue;
+      if (standing(farReal.get(recipientId), record) === "retired") continue;
       const mirror = callerOf(record);
       for (;;) {
         const batch = await ends[side].claim(mirror, {
@@ -329,8 +349,11 @@ export function createPeerBridge(options: PeerBridgeOptions): PeerBridge {
           for (const m of batch.messages) {
             // The sender's mirror on the far side: the far end checks its grant there.
             const senderMirror = farHeld.get(m.sender.participantId);
-            if (senderMirror?.state === "closed") {
-              // Its sender closed (on this side) before this went: there is nobody to tell.
+            // Checked against the sender's grant as this pass read it, not only the mirror's
+            // record: a mirror whose origin is gone or has another grant sends nothing. A draining
+            // one sends: its origin sent this before it closed, under the same grant.
+            if (senderMirror && standing(real.get(m.sender.participantId), senderMirror) === "retired") {
+              // Its sender's mirror is retired: settled, never delivered under the old grant.
               tally.refused++;
               continue;
             }
@@ -406,11 +429,18 @@ export function createPeerBridge(options: PeerBridgeOptions): PeerBridge {
       // Read again: the mirrors registered just now are the ones forwarding goes through.
       const [homeNow, remoteNow] = await Promise.all([options.home.participants(), options.remote.participants()]);
       const now = { home: recordedMirrors("home", homeNow), remote: recordedMirrors("remote", remoteNow) };
-      await forward("home", realOf(homeNow), now.home, now.remote, tally);
-      await forward("remote", realOf(remoteNow), now.remote, now.home, tally);
-      // Only then are the mirrors of participants that closed (or changed grant) closed.
-      tally.closed += await reconcile("remote", remoteNow, now.home);
-      tally.closed += await reconcile("home", homeNow, now.remote);
+      const real = { home: realOf(homeNow), remote: realOf(remoteNow) };
+      // Retire first, from the same read forwarding uses: a mirror whose origin is gone or no longer
+      // has the same grant is closed before anything is delivered through it, so a forwarding
+      // failure below cannot keep it open either.
+      tally.closed += await closeMirrors("remote", real.remote, now.home, "retired");
+      tally.closed += await closeMirrors("home", real.home, now.remote, "retired");
+      await forward("home", real.home, real.remote, now.home, now.remote, tally);
+      await forward("remote", real.remote, real.home, now.remote, now.home, tally);
+      // Only then do the mirrors of participants that closed normally close: what those sent before
+      // they closed has gone. A pass that stopped part way leaves them open for the next pass.
+      tally.closed += await closeMirrors("remote", real.remote, now.home, "draining");
+      tally.closed += await closeMirrors("home", real.home, now.remote, "draining");
       return tally;
     } catch (error) {
       return { ...tally, interrupted: error instanceof Error ? error.message : String(error) };

@@ -115,7 +115,7 @@ jobs:
         run: pnpm exec vitest run packages/cli/test/dashboard-two-daemons-2014.test.ts
       # Peer collaboration's delegation bridge (#376): a parent admits a collaborating step on a real
       # remote daemon with runs.admit and bridges its mailbox from the delegating session's poll,
-      # across a cut link and a restarted parent. It needs no sshd (a cuttable loopback TCP link),
+      # across a cut link and a DaemonSession recovered from its receipt. It needs no sshd (a cuttable loopback TCP link),
       # so the main check runs it too.
       - name: Peer collaboration across two daemons
         run: pnpm exec vitest run packages/cli/test/peers-bridge-two-daemons-376.test.ts
