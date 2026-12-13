@@ -184,7 +184,7 @@ What a view is, the catalogs a spec is written against and the limits are in
 The daemon's own coordinator is not offered these yet: its gateway holds no `ui.*` grant until
 the proposal loop of #1974 lands, so today they reach an outside MCP client only.
 
-The five rows exist only on a daemon with the incubating `agent-ui` flag on (protocol
+The five rows exist only on a daemon with the experimental `agent-ui` flag on (protocol
 2.144, [ADR 0016](adr/0016-agent-designed-ui.md)); with the flag off discovery lists none of
 their methods and `tools/list` is what it was. They call the `ui.*` methods themselves, as the
 caller: a view belongs to the principal whose credential saved it, so the tools take no
@@ -233,9 +233,9 @@ caller: a view belongs to the principal whose credential saved it, so the tools 
 ### The `orrery ui` CLI
 
 `orrery ui` exercises views without an agent. Every command goes through the running daemon
-over the same `ui.*` methods, as the credential the CLI presents. It is incubating: it needs
-`ORRERY_INCUBATING=agent-ui` in the CLI's environment and in the daemon's, and it says so when
-either is missing. `--host`/`--port` or `ORRERY_DAEMON_URL` choose the daemon.
+over the same `ui.*` methods, as the credential the CLI presents. It is experimental: it needs
+`experimental: { agent-ui: true }` in `orrery.config.yaml` (or `ORRERY_EXPERIMENTAL=agent-ui`) for the CLI and for the daemon, and it says
+so when either is missing. `--host`/`--port` or `ORRERY_DAEMON_URL` choose the daemon.
 
 | Command | Calls | Does |
 | --- | --- | --- |

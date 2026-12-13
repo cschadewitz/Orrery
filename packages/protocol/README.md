@@ -2698,7 +2698,7 @@ store recorded.
 
 ## Agent-designed UI — `ui.*`
 
-Behind the incubating flag `agent-ui` (#1963,
+Behind the experimental flag `agent-ui` (#1963, an owner opt-in since #1978;
 [ADR 0016](../../docs/adr/0016-agent-designed-ui.md)): a daemon with the flag off lists none of
 these methods. An agent designs a view as a **view spec**: plain JSON that names components
 from a fixed catalog and binds them to a fixed catalog of data sources. A spec carries no

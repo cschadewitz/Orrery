@@ -56,7 +56,7 @@ afterEach(async () => {
 
 async function setup(options: { flag?: boolean; readOnly?: boolean } = {}) {
   // The flag decides what an owner credential is issued with, so it is set before any is.
-  vi.stubEnv("ORRERY_INCUBATING", options.flag === false ? "" : "agent-ui");
+  vi.stubEnv("ORRERY_EXPERIMENTAL", options.flag === false ? "" : "agent-ui");
   const { orchestrator: orc } = emptyFixture();
   const reads = new ReadModel({ orchestrator: orc });
   const credentials = new CredentialStore();
@@ -136,12 +136,13 @@ describe("with the agent-ui flag off", () => {
   });
 
   it("issues an owner credential without the grant", () => {
-    vi.stubEnv("ORRERY_INCUBATING", "");
+    vi.stubEnv("ORRERY_EXPERIMENTAL", "");
     expect(ownerPresetPermissions()).not.toContain("ui.read");
-    vi.stubEnv("ORRERY_INCUBATING", "agent-ui");
+    vi.stubEnv("ORRERY_EXPERIMENTAL", "agent-ui");
     expect(ownerPresetPermissions()).toContain("ui.read");
-    // Another incubating feature's flag does not bring it.
-    vi.stubEnv("ORRERY_INCUBATING", "project-memory");
+    // Another feature's flag does not bring it, nor does the incubating switch since promotion.
+    vi.stubEnv("ORRERY_EXPERIMENTAL", "tailnet-hosts");
+    vi.stubEnv("ORRERY_INCUBATING", "agent-ui");
     expect(ownerPresetPermissions()).not.toContain("ui.read");
     // No preset holds it as written: only the owner's, as issued with the flag on.
     for (const name of ["owner", "operator", "viewer", "client"] as const)
@@ -343,7 +344,7 @@ describe("the ui.read grant", () => {
   });
 
   it("mounts nothing on a daemon without reads", () => {
-    vi.stubEnv("ORRERY_INCUBATING", "agent-ui");
+    vi.stubEnv("ORRERY_EXPERIMENTAL", "agent-ui");
     expect(Object.keys(methodsFor({ orreryVersion: "0.0.0", capabilities: [] }))).toEqual(["hello"]);
   });
 });
