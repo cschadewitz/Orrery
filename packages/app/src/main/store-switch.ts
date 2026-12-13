@@ -18,10 +18,10 @@
  */
 import { randomUUID } from "node:crypto";
 import { mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
-import { dirname, join } from "node:path";
+import { dirname } from "node:path";
 import { z } from "zod";
 import type { StoreStatus } from "@orrery/protocol";
-import { fenceDirectory } from "@orrery/protocol/first-run-fence";
+import { fenceDirectory, firstRunLayout } from "@orrery/protocol/first-run-fence";
 import type { StoreSwitchState } from "../store-switch-contract.js";
 import { UpdatePreflightRefusal, type UpdateGuards } from "./updates.js";
 
@@ -46,7 +46,8 @@ export type StoreSwitchTo = "sqlite" | "files";
 export type StoreSwitchDirectories = (workspace: string) => { workspace: Directory; store: Directory };
 export const fenceDirectories: StoreSwitchDirectories = (workspace) => ({
   workspace: fenceDirectory(workspace),
-  store: fenceDirectory(join(workspace, ".orrery")),
+  // An upgraded 0.8 workspace keeps its pre-rename store (#2192).
+  store: fenceDirectory(firstRunLayout(workspace).store),
 });
 
 /**

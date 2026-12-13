@@ -1,1 +1,0 @@
-- **agents:** `driver: claude-agent-sdk` for a Claude agent (#1118, in progress): Orrery checks the person's own installed `claude` and their own `claude auth login` before a session and takes no Claude or Anthropic credential from the daemon's environment. The session itself runs through the SDK (#1120).

@@ -625,6 +625,32 @@ it("refuses an origin that is not canonical ids before anything is claimed or ad
   expect(await f.orc.listRuns()).toEqual([]);
 });
 
+it("records a run.admit refusal as the admission's final HOOK_REFUSED, writing nothing of the run (#1940)", async () => {
+  const f = await fixture();
+  const asked: string[] = [];
+  f.orc.lifecycleGates = {
+    has: (name) => name === "run.admit",
+    decide: async (event) => {
+      asked.push(event.name);
+      return { decision: "block", decidedBy: { gateId: "freeze", failed: false }, answers: [], failures: [] } as never;
+    },
+  };
+  const admitted = await f.service.admitRun({ workflowId: "program" }, { idempotencyKey: "hook-refused" }, f.authority);
+  const final = {
+    state: "recoverable-failure",
+    failure: { code: "HOOK_REFUSED", message: "run.admit gate freeze refused the run" },
+  };
+  expect(admitted).toMatchObject({ state: "resolved", result: final });
+  expect(asked).toEqual(["run.admit"]);
+  expect(await f.orc.listRuns()).toEqual([]);
+  // Reconciling answers the same refusal and asks no gate again: the reserved run is never created.
+  const reconcile = () =>
+    f.service.withRetryAuthority(f.authority, () => f.claims.reconcile(admitted.operationId, f.scope));
+  expect(await reconcile()).toMatchObject({ state: "resolved", result: final });
+  expect(asked).toEqual(["run.admit"]);
+  expect(await f.orc.listRuns()).toEqual([]);
+});
+
 describe("an expected ref object and a per-admission ref allowance (#1852)", () => {
   const ref = "refs/heads/feature";
   it("admits only while the ref names the expected object, and pins exactly it", async () => {
