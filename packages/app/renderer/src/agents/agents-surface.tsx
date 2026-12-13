@@ -57,6 +57,7 @@ import {
   type JSX,
   type ReactNode,
 } from "react";
+import { flushSync } from "react-dom";
 import { CHROME_GLYPHS, type ConnectionState } from "@orrery/design";
 import { AGENTS_PING_METHOD, CLAIMS_RELEASE_METHOD, type ClaimView } from "@orrery/protocol";
 import { useMethodPresent, useWritability } from "../chrome/use-connection.js";
@@ -180,7 +181,12 @@ function AgentsView({
   const groups = useMemo(() => (agents ? groupByHost(agents) : []), [agents]);
   const claims = state.phase === "ready" ? state.claims : EMPTY_CLAIMS;
 
+  /* Where focus was when the panel was last asked for — the card's Permissions, or the
+     palette's input, which is gone by the time the panel closes — and so where Close returns it. */
+  const policyInvoker = useRef<HTMLElement | null>(null);
   const openPolicy = useCallback((agentId: string) => {
+    const active = document.activeElement;
+    policyInvoker.current = active instanceof HTMLElement && active !== document.body ? active : null;
     setConnecting(false);
     setResumed(undefined);
     setPolicyFor(agentId);
@@ -188,14 +194,42 @@ function AgentsView({
   useEffect(() => {
     if (openPermissions !== undefined) openPolicy(openPermissions);
   }, [openPermissions, openRequest, openPolicy]);
-  /* Opening the panel brings it into view: it is below the cards now, and with more than a
-     screenful of them a press of Permissions would otherwise change nothing you can see. Only
-     on opening, not on switching agents, so moving between cards does not jump the pane. */
+  /* Opening the panel brings it into view and puts focus on it: it is below the cards now,
+     and with more than a screenful of them a press of Permissions would otherwise change
+     nothing you can see, and leave the next Tab walking the cards above it rather than the
+     editor. Focus goes to the panel itself — a named landmark, so it is announced by name —
+     and the next Tab is its first control. Only on opening, not on switching agents, so moving
+     between cards neither jumps the pane nor takes focus from the card just pressed. */
   const policySlot = useRef<HTMLDivElement>(null);
   const policyOpen = policyFor !== undefined;
   useEffect(() => {
-    if (policyOpen) policySlot.current?.scrollIntoView?.({ block: "nearest" });
+    if (!policyOpen) return;
+    const slot = policySlot.current;
+    slot?.scrollIntoView?.({ block: "nearest" });
+    slot?.querySelector<HTMLElement>(".orrery-policy")?.focus({ preventScroll: true });
   }, [policyOpen]);
+
+  /* Close takes the focused Close button away with the panel, so focus goes back to what
+     opened it, while that is still on screen. A palette command or a link has no such
+     element to return to, so the stable fallback is the agent's own Permissions on its card,
+     and failing that Claimed work, which is back where the panel was. */
+  const closePolicy = useCallback(() => {
+    const agentId = policyFor;
+    const invoker = policyInvoker.current;
+    policyInvoker.current = null;
+    flushSync(() => setPolicyFor(undefined));
+    if (invoker?.isConnected) {
+      invoker.focus();
+      return;
+    }
+    const button =
+      agentId === undefined
+        ? null
+        : [...document.querySelectorAll<HTMLElement>(".orrery-agents button")].find(
+            (el) => el.getAttribute("aria-label") === `Permissions for ${agentId}`,
+          );
+    (button ?? document.querySelector<HTMLElement>(".orrery-agents__claims"))?.focus();
+  }, [policyFor]);
   usePaletteActions(agents, claims, canRelease, openPolicy, feed.releaseClaim);
 
   return (
@@ -240,12 +274,7 @@ function AgentsView({
                down a column a few words wide. Close brings Claimed work back. */
             policyFor === undefined ? undefined : (
               <div ref={policySlot} className="orrery-agents__policy">
-                <PolicyPanel
-                  agentId={policyFor}
-                  live={live}
-                  {...(onOpen ? { onOpen } : {})}
-                  onClose={() => setPolicyFor(undefined)}
-                />
+                <PolicyPanel agentId={policyFor} live={live} {...(onOpen ? { onOpen } : {})} onClose={closePolicy} />
               </div>
             )
           }

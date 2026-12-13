@@ -682,12 +682,16 @@ test("Agents: Permissions takes Claimed work's place at the pane's width, a rule
   await surface("Agents");
   await expect(page.getByRole("region", { name: "Claimed work" })).toBeVisible({ timeout: 30_000 });
   await shot("agents-permissions-closed");
-  await page
-    .getByRole("button", { name: /^Permissions for / })
-    .first()
-    .click();
+  // By keyboard: focus goes into the panel, and the next Tab is one of its controls rather than
+  // the next card above it.
+  const invoker = page.getByRole("button", { name: /^Permissions for / }).first();
+  await invoker.focus();
+  await page.keyboard.press("Enter");
   const panel = page.getByRole("complementary", { name: /^Permissions for / });
   await expect(panel).toBeVisible({ timeout: 30_000 });
+  await expect(panel).toBeFocused();
+  await page.keyboard.press("Tab");
+  expect(await panel.evaluate((el) => el !== document.activeElement && el.contains(document.activeElement))).toBe(true);
   await expect(page.getByRole("region", { name: "Claimed work" })).toHaveCount(0);
   // A grant in the draft (never saved; removed below), so the panel has a rule's fields to lay out.
   await panel.getByRole("button", { name: "Add a grant", exact: true }).click();
@@ -740,8 +744,11 @@ test("Agents: Permissions takes Claimed work's place at the pane's width, a rule
   await frame(...LARGE);
   await grant.getByRole("button", { name: /^Remove/ }).click();
   await expect(panel.locator(".orrery-policy__grant")).toHaveCount(0);
-  await panel.getByRole("button", { name: "Close", exact: true }).click();
+  await panel.getByRole("button", { name: "Close", exact: true }).focus();
+  await page.keyboard.press("Enter");
   await expect(page.getByRole("region", { name: "Claimed work" })).toBeVisible();
+  // Close returns focus to the Permissions that opened the panel.
+  await expect(invoker).toBeFocused();
 });
 
 test("#1112 Workflows: a wide graph opens fitted, every node in the canvas", async () => {

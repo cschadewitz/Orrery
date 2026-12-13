@@ -266,7 +266,9 @@ export function PolicyEditor({ agentId, feed, onOpen, onClose, live, now }: Poli
   const editable = canSet && held !== undefined;
 
   return (
-    <aside className="orrery-policy" aria-label={`Permissions for ${agentId}`}>
+    /* Focusable from script and never a `Tab` stop: the Agents surface puts focus here when the
+       panel opens, so the landmark is announced by name and the next Tab enters the editor. */
+    <aside className="orrery-policy" aria-label={`Permissions for ${agentId}`} tabIndex={-1}>
       <div className="orrery-policy__head">
         <Text style="heading" as="h2">
           Permissions

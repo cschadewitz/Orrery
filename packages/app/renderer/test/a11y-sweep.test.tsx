@@ -455,6 +455,50 @@ describe("Agents: health in the name, before the id", () => {
     expect(screen.getByRole("region", { name: "Claimed work" })).toBeTruthy();
   });
 
+  it("moves focus into the policy panel on opening and back to its Permissions on Close", async () => {
+    renderChrome(h);
+    await goTo("Agents");
+    /* A press is focus and then a click, as in the app; happy-dom does not move focus on a
+       click by itself. The panel is under the cards now, so a focus left on the card would
+       leave the next Tab walking the cards above it. */
+    const open = await screen.findByRole("button", { name: "Permissions for claude" });
+    act(() => open.focus());
+    fireEvent.click(open);
+    const panel = await screen.findByRole("complementary", { name: "Permissions for claude" });
+    await waitFor(() => expect(document.activeElement).toBe(panel));
+    // Focusable from script only: not a Tab stop of its own.
+    expect(panel.getAttribute("tabindex")).toBe("-1");
+
+    // Switching to another agent keeps focus on the card just pressed: no jump.
+    const other = AGENTS.find((agent) => agent.id !== "claude")!;
+    const second = screen.getByRole("button", { name: `Permissions for ${other.id}` });
+    act(() => second.focus());
+    fireEvent.click(second);
+    await screen.findByRole("complementary", { name: `Permissions for ${other.id}` });
+    expect(document.activeElement).toBe(second);
+
+    // Close takes its own button away; focus goes back to what opened the panel.
+    const close = within(screen.getByRole("complementary", { name: `Permissions for ${other.id}` })).getByRole(
+      "button",
+      { name: "Close" },
+    );
+    act(() => close.focus());
+    fireEvent.click(close);
+    expect(document.activeElement).toBe(second);
+  });
+
+  it("returns focus to the agent's own Permissions when what opened the panel is gone", async () => {
+    renderChrome(h);
+    await goTo("Agents");
+    /* Opened with nothing focused, as a palette command (its input leaves with the palette)
+       or a link does: the fallback is the card's Permissions for that agent. */
+    act(() => (document.activeElement as HTMLElement | null)?.blur());
+    fireEvent.click(await screen.findByRole("button", { name: "Permissions for claude" }));
+    const panel = await screen.findByRole("complementary", { name: "Permissions for claude" });
+    fireEvent.click(within(panel).getByRole("button", { name: "Close" }));
+    expect(document.activeElement).toBe(screen.getByRole("button", { name: "Permissions for claude" }));
+  });
+
   it("labels every control in the policy panel, and adds no live region there either", async () => {
     renderChrome(h);
     await goTo("Agents");
