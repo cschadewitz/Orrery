@@ -436,6 +436,25 @@ describe("Agents: health in the name, before the id", () => {
     expect(announcers()).toHaveLength(1);
   });
 
+  it("puts the policy panel where Claimed work was, and gives Claimed work back on Close", async () => {
+    renderChrome(h);
+    await goTo("Agents");
+    expect(await screen.findByRole("region", { name: "Claimed work" })).toBeTruthy();
+    fireEvent.click(await screen.findByRole("button", { name: "Permissions for claude" }));
+
+    /* The panel takes the claims' place under the cards, in the same scrolling column, rather
+       than a narrow column beside them; the cards stay. */
+    const panel = await screen.findByRole("complementary", { name: "Permissions for claude" });
+    expect(screen.queryByRole("region", { name: "Claimed work" })).toBeNull();
+    const body = document.querySelector(".orrery-agents__body")!;
+    expect(body.contains(panel)).toBe(true);
+    expect(within(body as HTMLElement).getAllByRole("region", { name: /^Host / }).length).toBeGreaterThan(0);
+
+    fireEvent.click(within(panel).getByRole("button", { name: "Close" }));
+    expect(screen.queryByRole("complementary", { name: "Permissions for claude" })).toBeNull();
+    expect(screen.getByRole("region", { name: "Claimed work" })).toBeTruthy();
+  });
+
   it("labels every control in the policy panel, and adds no live region there either", async () => {
     renderChrome(h);
     await goTo("Agents");

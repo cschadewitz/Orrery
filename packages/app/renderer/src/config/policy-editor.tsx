@@ -298,7 +298,7 @@ export function PolicyEditor({ agentId, feed, onOpen, onClose, live, now }: Poli
 
       {data && (
         <>
-          <Text style="caption">
+          <Text style="caption" className="orrery-policy__intro">
             In the order Orrery evaluates it: the rules in the config first, then the ones written to the sidecar, then
             Orrery&apos;s own defaults. Sidecar allows marked ignored do not participate. Among the remaining rules, the
             first rule that matches decides, and anything no rule matches takes the fallthrough below. Written rules
