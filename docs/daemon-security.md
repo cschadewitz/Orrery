@@ -184,6 +184,57 @@ grants return `AUTH_FORBIDDEN`. A lost acknowledgement after a successful replac
 still requires reading and reconciling the saved revision; this adds no automatic
 retry or rollback of a committed write.
 
+### Agent-designed UI: who may propose, who may keep
+
+The four `ui.*` permissions (incubating flag `agent-ui`, [ADR 0016](adr/0016-agent-designed-ui.md))
+divide two authorities. What a view is and what it may be made of are in
+[AGENT-UI.md](AGENT-UI.md); the rows for each method are in the matrix below.
+
+| Holds | Is | May call |
+| --- | --- | --- |
+| `ui.read`, `ui.propose` | A proposer: an agent | `ui.catalog`, `ui.views.validate`, `ui.views.list`, `ui.views.get`, `ui.feedback.list`, `ui.views.save`; receives `ui.changed` |
+| those, and `ui.manage`, `ui.data.read` | The owner: the person's own clients | Those, and `ui.views.activate`, `ui.views.pin`, `ui.views.unpin`, `ui.views.rename`, `ui.views.delete`, `ui.feedback.add`, `ui.feedback.resolve`, `ui.data.query` |
+
+- **Issued with the owner preset only while the flag is on**, and never with `client`. Issue a
+  proposer's credential by name: `orrery auth issue <principal> --permission ui.read
+  --permission ui.propose`.
+- **Stored apart.** A record keeps them in `uiPermissions`, not `permissions`, so a release
+  from before them reads the file and grants no view access. Unlike the memory, coordinator
+  and trigger grants they are honoured on a restricted scope: they cover only the principal's
+  own views, and what a view shows is read as its caller.
+- **The legacy `ui.write` grants nothing.** A build from before #1967's review wrote `ui.write`
+  for what is now `ui.propose`, `ui.manage` and `ui.data.read`. A name in `uiPermissions` that
+  this build does not know is dropped when the record is read, and does not refuse the file.
+  That fails closed: a record that held `ui.write` can change no view until it is issued
+  again.
+- **Authorship comes from the verified caller, never from a request**
+  (`packages/daemon/src/ui/caller.ts`). The guard binds the principal, the credential and the
+  transport to the invocation. A call is the owner's when its credential holds `ui.manage`
+  and it did not come through the coordinator's gateway; every other call is a proposer's,
+  whatever its principal holds. A proposer's save is recorded as an `agent`'s with the
+  credential id and the route `credential` or `coordinator`.
+- **A thread is bound only by the gateway.** A revision's `threadId` is read from
+  `RequestMeta.coordinator.threadId`, which only the daemon's coordinator gateway sets. No
+  `ui.*` params name a thread, and the `threadId` filter of `ui.views.list` selects among the
+  caller's own views.
+- **Checked twice.** The guard refuses a proposer every `ui.manage` method and `ui.data.query`
+  with `AUTH_FORBIDDEN` and an audit record. Below it, the view service refuses a lifecycle
+  change or a comment from a caller without owner authority, and `ui.data.query` refuses any
+  call through the coordinator's gateway.
+- **A view's data is read as the caller, with the credential read again.** Each binding of
+  `ui.data.query` calls its source's method through the guarded table, on that credential as
+  it stands at that moment. A credential revoked, expired or narrowed while a view is being
+  answered stops reading at the next binding, and one that became invalid ends the whole call.
+- **`--read-only`** lists the reads only: `ui.catalog`, `ui.views.validate`, `ui.views.list`,
+  `ui.views.get`, `ui.data.query` and `ui.feedback.list`. It writes no view and removes no
+  expired draft.
+- **Where a caller is a principal.** `ui.catalog` and `ui.views.validate` are listed whenever
+  the flag is on. The view, data and feedback methods are mounted only on a token daemon,
+  because a view belongs to the credential's principal.
+
+The coordinator's gateway holds no `ui.*` grant today. The proposal loop and its approval card
+are #1974 and are not built.
+
 A **resource scope** limits which resources those permissions apply to:
 
 - `workflows`: `"*"` or a list of root workflow ids. The principal may list, read and start
