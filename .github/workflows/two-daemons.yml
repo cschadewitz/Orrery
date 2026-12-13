@@ -121,64 +121,6 @@ jobs:
           ORRERY_REQUIRE_SSHD: "1"
         run: pnpm exec vitest run packages/cli/test/coordinator-topology-1902.test.ts packages/app/test/coordinator-relay-topology-1902.test.ts
 
-  # TEMPORARY DIAGNOSTIC (#2107): repeat the ssh-heavy files with exec tracing, keep the traces.
-  diag-2107:
-    name: diag 2107 (${{ matrix.shard }})
-    runs-on: ubuntu-24.04
-    timeout-minutes: 90
-    strategy:
-      fail-fast: false
-      matrix:
-        shard: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16]
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
-      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
-        with:
-          node-version: 24
-          cache: pnpm
-      - run: pnpm install --frozen-lockfile
-      - name: Install sshd
-        run: command -v /usr/sbin/sshd >/dev/null || { sudo apt-get update -q && sudo apt-get install -yq openssh-server; }
-      - run: pnpm run build
-      - name: Install gdb, for thread backtraces of a stalled command
-        run: command -v gdb >/dev/null || { sudo apt-get update -q && sudo apt-get install -yq gdb; }
-      - name: Repeat delegation and dashboard over loopback ssh
-        env:
-          ORRERY_REQUIRE_SSHD: "1"
-        shell: bash
-        run: |
-          set -u
-          mkdir -p "$RUNNER_TEMP/trace"
-          # Client-side tracing only: no forced-command wrapper and no sshd debug log, so the
-          # remote side runs exactly as in the smoke job.
-          export ORRERY_SSH_EXEC_TRACE="$RUNNER_TEMP/trace/exec.jsonl"
-          fails=0
-          for i in 1 2 3 4 5 6; do
-            echo "::group::round $i"
-            timeout 900 pnpm exec vitest run packages/testing/test/two-daemons.test.ts packages/agents/test/secrets-ssh-native-336.test.ts packages/app/test/server-update-ssh.test.ts packages/engine/test/capabilities-ssh-native-337.test.ts || fails=$((fails+1))
-            timeout 900 pnpm exec vitest run packages/cli/test/delegation-883.test.ts packages/cli/test/remote-enroll-app-workspace-1206.test.ts || fails=$((fails+1))
-            timeout 900 pnpm exec vitest run packages/cli/test/dashboard-two-daemons-2014.test.ts || fails=$((fails+1))
-            timeout 900 pnpm exec vitest run packages/cli/test/coordinator-topology-1902.test.ts packages/app/test/coordinator-relay-topology-1902.test.ts || fails=$((fails+1))
-            echo "::endgroup::"
-          done
-          node -e '
-            const lines = require("fs").readFileSync(process.argv[1], "utf8").trim().split("\n").map(JSON.parse);
-            const slow = lines.filter((l) => l.event === "close" && l.ms > 10000);
-            for (const l of lines.filter((l) => l.event !== "start" && l.event !== "close")) console.log(JSON.stringify({ ...l, ps: undefined, ss: undefined, locks: undefined }).slice(0, 60000));
-            console.log("execs:", lines.filter((l) => l.event === "close").length, "slow(>10s):", slow.length);
-            for (const l of slow) console.log(JSON.stringify({ at: l.at, ms: l.ms, command: l.command, code: l.code, signal: l.signal }));
-          ' "$ORRERY_SSH_EXEC_TRACE" || true
-          echo "failed rounds: $fails"
-      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        if: always()
-        with:
-          name: diag-2107-${{ matrix.shard }}
-          path: ${{ runner.temp }}/trace/
-          retention-days: 7
-
   machines:
     name: two machines in containers
     runs-on: ubuntu-24.04

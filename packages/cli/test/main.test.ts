@@ -3,7 +3,7 @@ import { createRequire } from "node:module";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { OrreryError, type Logger } from "@orrery/core";
 import { ORRERY_VERSION } from "../src/commands/index.js";
-import { installProcessErrorHandlers, main } from "../src/main.js";
+import { EXIT_GRACE_MS, exitWhenDone, installProcessErrorHandlers, main } from "../src/main.js";
 
 function capture() {
   const out: string[] = [];
@@ -143,5 +143,37 @@ describe("the process error handlers", () => {
     } finally {
       h.remove();
     }
+  });
+});
+
+// #2107: `process.exit` straight after a command could hang for good in Node's platform shutdown
+// (a background compile waiting for a garbage collection the exiting main thread never runs), so
+// a finished command exits on its own and is ended only if a handle still holds it open.
+describe("ending a finished command", () => {
+  const before = process.exitCode;
+  afterEach(() => {
+    vi.useRealTimers();
+    process.exitCode = before;
+  });
+
+  it("sets the exit code and leaves the process to exit on its own", () => {
+    vi.useFakeTimers();
+    const exits: number[] = [];
+    const set = vi.spyOn(globalThis, "setTimeout");
+    exitWhenDone(3, EXIT_GRACE_MS, (code) => void exits.push(code));
+    expect(process.exitCode).toBe(3);
+    // The fallback timer does not itself hold the process open.
+    const timer = set.mock.results[0]!.value as NodeJS.Timeout;
+    expect(timer.hasRef()).toBe(false);
+    vi.advanceTimersByTime(EXIT_GRACE_MS - 1);
+    expect(exits).toEqual([]);
+  });
+
+  it("ends a process that something still holds open once the grace has passed", () => {
+    vi.useFakeTimers();
+    const exits: number[] = [];
+    exitWhenDone(1, 500, (code) => void exits.push(code));
+    vi.advanceTimersByTime(500);
+    expect(exits).toEqual([1]);
   });
 });

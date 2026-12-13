@@ -19,8 +19,7 @@
  * - **`CredentialSlots`**: one encrypted credential per profile. The cipher is the caller's
  *   (Electron `safeStorage` in the app); there is no plaintext fallback.
  */
-import { spawn, spawnSync, type ChildProcess } from "node:child_process";
-import { appendFileSync as traceAppend } from "node:fs";
+import { spawn, type ChildProcess } from "node:child_process";
 import {
   createReadStream,
   closeSync,
@@ -812,67 +811,6 @@ export class SshTunnel {
     }
     this.commands.add(child);
     child.once("exit", () => this.commands.delete(child));
-    // TEMPORARY DIAGNOSTIC (#2107): trace every exec and snapshot the process tree when one stalls.
-    const traceFile = process.env["ORRERY_SSH_EXEC_TRACE"];
-    const traceStart = Date.now();
-    const traceLog = (event: string, extra: Record<string, unknown> = {}) => {
-      if (!traceFile) return;
-      try {
-        traceAppend(
-          traceFile,
-          JSON.stringify({
-            at: new Date().toISOString(),
-            pid: process.pid,
-            child: child.pid,
-            event,
-            command: command.slice(0, 4),
-            ms: Date.now() - traceStart,
-            ...extra,
-          }) + "\n",
-        );
-      } catch {
-        /* diagnostic only */
-      }
-    };
-    traceLog("start");
-    const snapshot = (why: string) => {
-      if (!traceFile) return;
-      const ps = spawnSync("ps", ["-eo", "pid,ppid,pgid,etimes,stat,wchan:32,args", "--forest"], { encoding: "utf8" });
-      const ss = spawnSync("ss", ["-tanp"], { encoding: "utf8" });
-      const locks = spawnSync(
-        "sh",
-        [
-          "-c",
-          "find /tmp -maxdepth 7 -name '*.lock' -print -exec ls -la --time-style=full-iso {} \\; 2>/dev/null | head -400",
-        ],
-        { encoding: "utf8" },
-      );
-      // Per-thread state of every one-shot CLI that has run for 10 s or more (the remote end
-      // of a stalled exec among them): thread names, wait channels, syscalls, kernel stacks and
-      // open files, and at 45 s a gdb backtrace of every thread.
-      const threads = spawnSync(
-        "bash",
-        [
-          "-c",
-          `for p in $(ps -eo pid=,etimes=,args= | awk '$2>=10 && /dist\\/main.js/ && !/ serve /{print $1}'); do
-  echo "== $p $(tr '\\0' ' ' < /proc/$p/cmdline | cut -c1-240)"
-  for t in /proc/$p/task/*; do echo "-- $(basename $t) $(cat $t/comm) $(cat $t/wchan) | $(sudo -n cat $t/syscall 2>/dev/null)"; sudo -n cat $t/stack 2>/dev/null; done
-  sudo -n ls -l /proc/$p/fd 2>/dev/null
-  ${why === "stalled-45s" ? `command -v gdb >/dev/null && sudo -n timeout 40 gdb -p $p -batch -ex 'info threads' -ex 'thread apply all bt' 2>&1 | grep -v '^\\[New LWP' | head -400` : ""}
-done`,
-        ],
-        { encoding: "utf8", timeout: 90_000 },
-      );
-      traceLog(why, { ps: ps.stdout, ss: ss.stdout, locks: locks.stdout, threads: threads.stdout });
-    };
-    const stallTimers = traceFile
-      ? [setTimeout(() => snapshot("stalled-15s"), 15_000), setTimeout(() => snapshot("stalled-45s"), 45_000)]
-      : [];
-    for (const t of stallTimers) t.unref();
-    child.once("close", (code, signal) => {
-      for (const t of stallTimers) clearTimeout(t);
-      traceLog("close", { code, signal });
-    });
     return new Promise<RemoteResult>((resolve, reject) => {
       let authenticated = false;
       let failed = false;
@@ -882,7 +820,6 @@ done`,
       let size = 0;
       let waitingApproval = false;
       const expire = () => {
-        traceLog("timeout", { stderrTail: tail.slice(-6000), authenticated });
         failed = true;
         reject(new TunnelRefusal(waitingApproval ? "approval-timeout" : "timeout"));
         child.kill();

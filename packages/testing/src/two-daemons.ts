@@ -20,10 +20,10 @@
  * ambient Orrery endpoints, tokens, `NODE_OPTIONS` or agent credentials reach a daemon.
  */
 import { spawn, type ChildProcessWithoutNullStreams } from "node:child_process";
-import { createHash, randomUUID } from "node:crypto";
+import { createHash } from "node:crypto";
 import { existsSync } from "node:fs";
 import { request } from "node:http";
-import { copyFile, mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { connect, createServer } from "node:net";
 import { tmpdir, userInfo } from "node:os";
 import { join } from "node:path";
@@ -343,18 +343,7 @@ const SSH_STEP_MS = 5_000;
  * client side trusts only the generated host key and reads no ambient SSH configuration.
  */
 export async function loopbackSshd(options: LoopbackSshdOptions = {}): Promise<LoopbackSshd | undefined> {
-  let forced = options.forcedCommand ?? "true";
-  // TEMPORARY DIAGNOSTIC (#2107): log each forced command's start and end.
-  const traceDir = process.env["ORRERY_SSH_TRACE_DIR"];
-  if (traceDir && options.forcedCommand !== undefined) {
-    const wrapper = join(traceDir, `forced-${randomUUID()}.sh`);
-    await writeFile(
-      wrapper,
-      `#!/bin/sh\necho "$(date +%s.%N) start $$ $SSH_ORIGINAL_COMMAND" >> ${traceDir}/shell.log\n${forced}\nrc=$?\necho "$(date +%s.%N) end $$ rc=$rc" >> ${traceDir}/shell.log\nexit $rc\n`,
-      { mode: 0o755 },
-    );
-    forced = wrapper;
-  }
+  const forced = options.forcedCommand ?? "true";
   if (/["\\\n]/.test(forced)) throw new Error("forcedCommand cannot hold quotes, backslashes or newlines");
   if (options.commands && options.forcedCommand !== undefined)
     throw new Error("forcedCommand and commands do not combine");
@@ -366,8 +355,6 @@ export async function loopbackSshd(options: LoopbackSshdOptions = {}): Promise<L
   const processes: ChildProcessWithoutNullStreams[] = [];
   const close = async () => {
     await Promise.all(processes.map((child) => stop(child)));
-    if (traceDir)
-      await copyFile(join(root, "sshd.log"), join(traceDir, `sshd-${randomUUID()}.log`)).catch(() => undefined);
     await rm(root, { recursive: true, force: true });
   };
   try {
@@ -406,7 +393,6 @@ export async function loopbackSshd(options: LoopbackSshdOptions = {}): Promise<L
         "PermitTunnel no",
         "PermitTTY no",
         "PermitUserEnvironment no",
-        ...(traceDir ? ["LogLevel DEBUG1"] : []),
         "",
       ].join("\n"),
     );
