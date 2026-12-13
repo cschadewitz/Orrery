@@ -1,1 +1,0 @@
-- **agents:** on the Claude Agent SDK driver, a form an MCP server asks during one of Claude's tool calls is put to a person, tied to that call, and the server gets only their answer; a run with nobody to ask answers cancel (#1135).

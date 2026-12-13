@@ -1,1 +1,0 @@
-- **app:** A prompt template preview asks for sample values in a form built from what the template and its partials read, one field per artifact or context value, in place of hand-written JSON. When the preview cannot render, it says why, for example an unknown function or an output bound.
