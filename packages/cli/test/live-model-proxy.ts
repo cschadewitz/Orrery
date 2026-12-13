@@ -507,8 +507,10 @@ export async function liveProxy<R extends { max_tokens?: number }>(
         contentType = upstream.headers.get("content-type") ?? contentType;
         text = await upstream.text();
       } catch (error: unknown) {
+        // The detail goes to the test's log only; the agent gets a fixed message, never a stack.
+        console.error("live proxy: upstream call failed", error);
         status = 502;
-        text = JSON.stringify({ type: "error", error: { type: "api_error", message: String(error) } });
+        text = JSON.stringify({ type: "error", error: { type: "api_error", message: "upstream call failed" } });
       } finally {
         outstanding -= reservation.units;
         usage.reservedUsd = toUsd(outstanding);
@@ -545,9 +547,10 @@ export async function liveProxy<R extends { max_tokens?: number }>(
       res.writeHead(status, { "content-type": contentType });
       res.end(text);
     })().catch((error: unknown) => {
+      console.error("live proxy: request failed", error);
       if (res.headersSent) return;
       res.writeHead(502, { "content-type": "application/json" });
-      res.end(JSON.stringify({ type: "error", error: { type: "api_error", message: String(error) } }));
+      res.end(JSON.stringify({ type: "error", error: { type: "api_error", message: "live proxy failed" } }));
     });
   });
   return { server, url: await listen(server), requests, usage };
