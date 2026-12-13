@@ -150,13 +150,16 @@ jobs:
         run: |
           set -u
           mkdir -p "$RUNNER_TEMP/trace"
-          export ORRERY_SSH_TRACE_DIR="$RUNNER_TEMP/trace"
+          # Client-side tracing only: no forced-command wrapper and no sshd debug log, so the
+          # remote side runs exactly as in the smoke job.
           export ORRERY_SSH_EXEC_TRACE="$RUNNER_TEMP/trace/exec.jsonl"
           fails=0
-          for i in 1 2 3 4; do
+          for i in 1 2 3; do
             echo "::group::round $i"
+            timeout 900 pnpm exec vitest run packages/testing/test/two-daemons.test.ts packages/agents/test/secrets-ssh-native-336.test.ts packages/app/test/server-update-ssh.test.ts packages/engine/test/capabilities-ssh-native-337.test.ts || fails=$((fails+1))
             timeout 900 pnpm exec vitest run packages/cli/test/delegation-883.test.ts packages/cli/test/remote-enroll-app-workspace-1206.test.ts || fails=$((fails+1))
             timeout 900 pnpm exec vitest run packages/cli/test/dashboard-two-daemons-2014.test.ts || fails=$((fails+1))
+            timeout 900 pnpm exec vitest run packages/cli/test/coordinator-topology-1902.test.ts packages/app/test/coordinator-relay-topology-1902.test.ts || fails=$((fails+1))
             echo "::endgroup::"
           done
           node -e '
