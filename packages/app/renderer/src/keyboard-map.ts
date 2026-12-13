@@ -44,7 +44,8 @@ export type ShortcutScope =
   | "workflow"
   | "plan-journal"
   | "plan-graph"
-  | "workflow-edit";
+  | "workflow-edit"
+  | "peer-messages";
 
 export const SHORTCUT_SCOPES: readonly ShortcutScope[] = [
   "global",
@@ -71,6 +72,11 @@ export const SHORTCUT_SCOPES: readonly ShortcutScope[] = [
    * arrows move the same selection over a graph that changes under them.
    */
   "workflow-edit",
+  /**
+   * The Messages tab in the docked panel (#377): a list of peer messages beside whatever list
+   * the Runs surface holds in `list`, `run-tree` and `stream`, so it needs a scope of its own.
+   */
+  "peer-messages",
 ];
 
 /** Which of the palette's three sections a shortcut belongs in. Search is not a command. */

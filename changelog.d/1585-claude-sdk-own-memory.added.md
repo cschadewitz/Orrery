@@ -1,1 +1,0 @@
-- **agents:** on the Claude Agent SDK driver, project memory now switches Claude Code's own auto memory as it does over ACP (off unless the agent sets `ownMemory: on`), in the same settings layer, and the session records it (#1585).

@@ -602,3 +602,124 @@ function freePort(): Promise<number> {
     });
   });
 }
+
+/**
+ * The Claude Agent SDK stand-in (`packages/agents/test/fixtures/claude-sdk-stand-in.mjs`): a process
+ * that speaks the SDK's control protocol as `claude` does and plays a script, with no account and no
+ * model. The coordinator's one qualifying route is the SDK's (#1904), so this is how a real
+ * `orrery serve` hosts a coordinator in a test.
+ */
+export const CLAUDE_SDK_STAND_IN = join(repoRoot, "packages", "agents", "test", "fixtures", "claude-sdk-stand-in.mjs");
+
+/** The coordinator's in-process tool server, as Claude Code is told its name (`COORDINATOR_MCP_SERVER`). */
+const COORDINATOR_SERVER = "orrery-coordinator";
+
+/** A coordinator agent for a compiled daemon, played by the SDK stand-in, turn by turn (#1902). */
+export interface StandInCoordinator {
+  /** The `agents[]` entry to configure, and to name in `coordinator.agent`. */
+  readonly agent: { id: string; driver: "claude-agent-sdk"; command: string };
+  /** What the daemon needs in its environment for the coordinator and its route. */
+  readonly env: Readonly<Record<string, string>>;
+  /** The next turn calls `tool` with `args` on the coordinator's own server, then says what came of it. */
+  next(tool: string, args?: Record<string, unknown>): Promise<void>;
+  close(): Promise<void>;
+}
+
+/**
+ * A coordinator agent played by the SDK stand-in. `claude` is a wrapper that answers the launch checks
+ * (`--version`, `auth status`) as a signed-in Claude Code does and otherwise runs the stand-in, which
+ * plays the script file at each turn: one `mcpcall` of the coordinator's own tools, so a test scripts a
+ * long-lived session one turn at a time. No credential, no model, no network.
+ */
+export async function standInCoordinator(id = "coordinator"): Promise<StandInCoordinator> {
+  const root = await mkdtemp(join(tmpdir(), "orrery-coordinator-stand-in-"));
+  const script = join(root, "script");
+  const claude = join(root, "claude");
+  await writeFile(script, "hello");
+  await writeFile(
+    claude,
+    [
+      "#!/bin/sh",
+      'if [ "$1" = "--version" ]; then echo "2.1.337 (Claude Code)"; exit 0; fi',
+      `if [ "$1" = "auth" ]; then echo '{"loggedIn":true,"authMethod":"oauth_token","apiProvider":"firstParty"}'; exit 0; fi`,
+      `STAND_IN_INIT_SDK=1 STAND_IN_SCRIPT_FILE='${script}' exec '${process.execPath}' '${CLAUDE_SDK_STAND_IN}' "$@"`,
+      "",
+    ].join("\n"),
+    { mode: 0o755 },
+  );
+  return {
+    agent: { id, driver: "claude-agent-sdk", command: claude },
+    env: { ORRERY_INCUBATING: "coordinator", ORRERY_EXPERIMENTAL: "claude-agent-sdk" },
+    next: (tool, args = {}) =>
+      writeFile(script, `mcpcall ${JSON.stringify({ server: COORDINATOR_SERVER, name: tool, arguments: args })}`),
+    close: () => rm(root, { recursive: true, force: true }),
+  };
+}
+
+/** A coordinator action as `coordinator.actions.list` shows it, the fields a test reads. */
+export interface ThreadAction {
+  id: string;
+  tool: string;
+  status: string;
+  argsDigest: string;
+  daemon?: string;
+  outcome?: string;
+  args?: Record<string, unknown>;
+}
+
+/** One coordinator thread on a daemon, driven through `call` (a daemon's own, or one through a tunnel). */
+export interface CoordinatorThread {
+  readonly id: string;
+  /** Play one turn that calls `tool`; answers what the tool answered the agent, parsed. */
+  use(tool: string, args?: Record<string, unknown>): Promise<Record<string, unknown>>;
+  actions(): Promise<ThreadAction[]>;
+  /** Approve an action as the thread's owner, by its digest. */
+  approve(action: ThreadAction): Promise<RpcAnswer>;
+}
+
+/** Open a thread with `call` (the owner's), whose turns `agent` plays. */
+export async function openCoordinatorThread(
+  call: (method: string, params: unknown) => Promise<RpcAnswer>,
+  agent: StandInCoordinator,
+  turnMs = 30_000,
+): Promise<CoordinatorThread> {
+  const ok = async (method: string, params: unknown) => {
+    const answer = await call(method, params);
+    if (!answer.ok) throw new Error(`${method}: ${answer.error.code}: ${answer.error.message}`);
+    return answer.result as Record<string, unknown>;
+  };
+  type Thread = { runningTurn?: string; messages: { role: string; text: string; turnId?: string }[] };
+  const opened = (await ok("coordinator.threads.open", {})) as { thread: { id: string } };
+  const id = opened.thread.id;
+  const thread = async () => ((await ok("coordinator.threads.get", { threadId: id })) as { thread: Thread }).thread;
+  return {
+    id,
+    async use(tool, args = {}) {
+      await agent.next(tool, args);
+      const sent = (await ok("coordinator.send", { threadId: id, text: `use ${tool}` })) as { turnId?: string };
+      if (!sent.turnId) throw new Error(`${tool}: no turn started; is coordinator.agent configured?`);
+      const deadline = Date.now() + turnMs;
+      for (;;) {
+        const now = await thread();
+        if (now.runningTurn === undefined) {
+          // The stand-in says `{"result": <the tools/call result>}` (or `{"denied": true}`) as its turn's text.
+          const said = now.messages.filter((m) => m.role === "agent" && m.turnId === sent.turnId).at(-1)?.text ?? "";
+          const came = JSON.parse(said || "{}") as { result?: { content?: { text: string }[] }; denied?: boolean };
+          if (!came.result) throw new Error(`${tool}: the tool was not called: ${said}`);
+          return JSON.parse(came.result.content?.[0]?.text ?? "null") as Record<string, unknown>;
+        }
+        if (Date.now() > deadline) throw new Error(`${tool}: the turn did not end within ${turnMs} ms`);
+        await delay(100);
+      }
+    },
+    actions: async () =>
+      ((await ok("coordinator.actions.list", { threadId: id })) as { actions: ThreadAction[] }).actions,
+    approve: (action) =>
+      call("coordinator.actions.decide", {
+        threadId: id,
+        actionId: action.id,
+        decision: "approve",
+        argsDigest: action.argsDigest,
+      }),
+  };
+}

@@ -27,6 +27,11 @@
  *   the window already sees its card in the panel and in Attention; one in the background is
  *   told once per action, when it arrives, and never again (the ledger below remembers it).
  *   It is not a tier a person opts into: deciding it is the only way the coordinator acts.
+ * - **A coordinator notification notifies only a window in the background too (#1895).** What the
+ *   coordinator sent with `notify_user` is in the panel and in Attention; a window in the
+ *   background is told once, when it arrives, in the app's own words: the agent's title and body
+ *   are shown in the app, inert, never put in an OS notification. It asks nothing, so it is never
+ *   in the count. Like an action, it is the coordinator's one way to reach the person.
  *
  * Opt-in per tier, defaulting to permission asks only, is `preferences.alerts`. This module
  * reads the preferences on every decision rather than holding them: a person who turns
@@ -115,6 +120,7 @@ interface Tracked {
 function words(item: AlertItem, count: number): { title: string; body: string } {
   if (count > 1) {
     if (item.tier === "action") return { title: `${count} coordinator actions waiting`, body: item.title };
+    if (item.tier === "notice") return { title: `${count} notifications from the coordinator`, body: item.body };
     const what = item.tier === "permission" ? "permission asks" : item.tier === "gate" ? "gates" : "runs have failed";
     return item.tier === "failure"
       ? { title: `${count} runs have failed`, body: item.body }
@@ -187,7 +193,7 @@ export function createAlerts(port: AlertsPort, preferences: () => AlertPreferenc
       return;
     }
     // A window in front of the person shows the card already; one in the background is told once.
-    if (item.tier === "action") {
+    if (item.tier === "action" || item.tier === "notice") {
       if (!port.isFocused()) post(entry);
       return;
     }

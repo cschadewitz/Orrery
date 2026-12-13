@@ -246,6 +246,10 @@ export class FirstRunSetup {
     separateDirectories(project.path, workspace.path);
     await verifyRuntimeDirectories(workspace);
     const configName = configNameOf(receipt);
+    // Launch takes the config and store from the workspace's on-disk layout (#2192). The receipt's
+    // config name must be that layout's, so a mixed-name workspace refuses instead of starting on
+    // a config or store other than the reviewed and bound ones.
+    if (configName !== basename(firstRunLayout(workspace.path).config)) throw changedSetupFiles();
     const expected = this.files(project.path, "none", configName);
     if (JSON.stringify(Object.keys(receipt.files).sort()) !== JSON.stringify(Object.keys(expected).sort()))
       throw changedSetupFiles();

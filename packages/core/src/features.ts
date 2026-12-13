@@ -57,6 +57,13 @@ export const FEATURES: readonly FeatureFlag[] = [
       "Run Codex through its app-server: agents with driver: codex-app-server open sessions instead of being refused.",
   },
   {
+    name: "peer-collaboration",
+    stage: "incubating",
+    issue: 1853,
+    summary:
+      "Let agent steps in one request find each other and exchange short, durable messages through peer tools and checkpoint delivery, with operator inspection.",
+  },
+  {
     name: "coordinator",
     stage: "incubating",
     issue: 1875,
@@ -76,6 +83,13 @@ export const FEATURES: readonly FeatureFlag[] = [
     issue: 1852,
     summary:
       "Address review feedback on enrolled GitHub pull requests unattended: poll, batch per pull request, run address-feedback, and publish the tested commit and one summary comment.",
+  },
+  {
+    name: "hooks",
+    stage: "incubating",
+    issue: 1950,
+    summary:
+      "Run handlers the owner configures and trusts at Orrery's lifecycle points; at a gate a hook may only make Orrery's decision stricter.",
   },
   {
     name: "daemon-dashboard",

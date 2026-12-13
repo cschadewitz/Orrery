@@ -123,7 +123,11 @@ export interface RemotesModel {
    * bound remote is reviewed through: `binding` refuses it.
    */
   tailnetBinding(params: RemotesBindingParams): RemotesTailnetBindingResult;
-  enroll(params: RemotesEnrollParams): Promise<RemotesEnrollResult>;
+  /**
+   * `enrolledBy` is the calling principal, as the guard authenticated it (#1899): a coordinator
+   * enrollment records it as the link's owner, and is refused without one.
+   */
+  enroll(params: RemotesEnrollParams, enrolledBy?: string): Promise<RemotesEnrollResult>;
 }
 
 /** The public id of the credential a file holds, or what is there instead. Never the secret. */
@@ -226,7 +230,8 @@ function purposeView(configDir: string, remote: RemoteDaemonSpec, purpose: Named
 
 /**
  * The purposes other than delegation this daemon can enroll over `remotes.enroll` now: those the
- * protocol names whose flag is on. The coordinator's (#1897) is the CLI's alone and never listed.
+ * protocol names whose flag is on: `dashboard` with `daemon-dashboard`, and `coordinator` (#1898)
+ * with `coordinator`.
  */
 function offeredPurposes(): NamedPurpose[] {
   return REMOTE_ENROLLMENT_PURPOSES.filter((purpose): purpose is NamedPurpose & RemoteEnrollmentPurpose => {
@@ -329,7 +334,7 @@ export function remotesModel(source: RemotesSource): RemotesModel {
         ...(remote.tailnet ? { tailnet: tailnetOf(remote)! } : {}),
       };
     },
-    async enroll(params) {
+    async enroll(params, enrolledBy) {
       if (!source.admitted()) throw fenced();
       // A purpose behind a flag is refused first, by name, before the remote is even looked up.
       const purpose = params.purpose ?? DEFAULT_PURPOSE;
@@ -375,6 +380,14 @@ export function remotesModel(source: RemotesSource): RemotesModel {
             "CONFIG_INVALID",
             `The credential for ${PURPOSES[purpose].noun} is issued by the remote during enrollment; one pasted here is not taken.`,
           );
+        // A coordinator link belongs to the person who enrolled it (#1899, ADR 0014): with no
+        // authenticated caller there is nobody to bind it to, so nothing is enrolled.
+        if (purpose === "coordinator" && enrolledBy === undefined)
+          throw new OrreryError(
+            "DELEGATION_REFUSED",
+            `Enrolling remote ${remote.id} for the coordinator needs an authenticated caller to own the link. Nothing was sent to it.`,
+            { reason: "not-enrolled", id: remote.id },
+          );
         const warnings: string[] = [];
         if (!source.admitted()) throw fenced();
         stillResolved();
@@ -388,6 +401,7 @@ export function remotesModel(source: RemotesSource): RemotesModel {
           receiptsDir: source.receiptsDir,
           issue: {
             principal: await source.principal(purpose),
+            ...(purpose === "coordinator" && enrolledBy !== undefined ? { enrolledBy } : {}),
             rotate: params.rotate === true,
             ...(params.expiresAt !== undefined ? { expiresAt: new Date(params.expiresAt) } : {}),
           },
