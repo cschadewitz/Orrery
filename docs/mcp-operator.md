@@ -94,7 +94,7 @@ identity. Remote HTTP errors do not include credential or backend diagnostic tex
 
 The reference client uses `StreamableHTTPClientTransport` from
 `@modelcontextprotocol/client` 2.4.0 with `requestInit.headers.Authorization`. The server SDK
-is pinned to 2.4.0; this follows the [official SDK serving API](https://ts.sdk.modelcontextprotocol.io/v2/).
+is pinned to 2.5.0; this follows the [official SDK serving API](https://ts.sdk.modelcontextprotocol.io/v2/).
 The server and HTTP handler are constructed afresh for each request, because the SDK (since
 2.3.0) refuses to reconnect an active server or reuse a stateless transport. Repeated requests
 and concurrent clients retain their own bearer-bound backend; no shared session holds authority.
