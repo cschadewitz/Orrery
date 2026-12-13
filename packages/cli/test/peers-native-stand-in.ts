@@ -202,7 +202,9 @@ export function modelStandIn(scripts: Record<string, Script>): Promise<ModelStan
     if (!(request.tools?.length ?? 0)) return sse(res, request.model, id, { text: "ok" });
     const view = viewOf(request);
     requests.push({ role: view.role, request, view });
-    let move: Move = scripts[view.role]?.(view) ?? { text: "done" };
+    // Only a part this test scripted: the role comes from the request, so look it up as an own key.
+    const script = new Map(Object.entries(scripts)).get(view.role);
+    let move: Move = script ? script(view) : { text: "done" };
     while ("hold" in move) {
       const held = move;
       const gone = new Promise<void>((resolve) => res.once("close", () => resolve()));
