@@ -33,6 +33,7 @@ import {
   isSessionToolsetName,
   type SessionToolsetName,
 } from "@orrery/protocol";
+import type { AuditSink } from "./audit.js";
 import { AUTH_INVALID_MESSAGE } from "./errors.js";
 
 /** How long one token lives before it must be renewed. */
@@ -98,11 +99,17 @@ export class SessionTokenStore {
   /** How long a token lives from its issue or last renewal. */
   readonly ttlMs: number;
   private readonly onRevoke: ((claims: SessionTokenClaims, reason: SessionTokenRevocation) => void) | undefined;
+  private readonly onIssue: ((claims: SessionTokenClaims) => void) | undefined;
+  private readonly onBind: ((claims: SessionTokenClaims) => void) | undefined;
 
   constructor(
     options: {
       now?: () => number;
       ttlMs?: number;
+      /** A token was issued (provisional or not): for the audit log. Claims only, never the secret. */
+      onIssue?: (claims: SessionTokenClaims) => void;
+      /** A provisional token was bound to its subject's generation: for the audit log. Claims only. */
+      onBind?: (claims: SessionTokenClaims) => void;
       /** A token was revoked or expired: for the audit log. Claims only. */
       onRevoke?: (claims: SessionTokenClaims, reason: SessionTokenRevocation) => void;
     } = {},
@@ -110,6 +117,8 @@ export class SessionTokenStore {
     this.now = options.now ?? Date.now;
     this.ttlMs = options.ttlMs ?? SESSION_TOKEN_TTL_MS;
     this.onRevoke = options.onRevoke;
+    this.onIssue = options.onIssue;
+    this.onBind = options.onBind;
   }
 
   /**
@@ -146,6 +155,7 @@ export class SessionTokenStore {
       ...(input.pending ? { provisional: true as const } : {}),
     };
     this.tokens.set(tokenId, { claims, digest: digestOf(secret), pending: input.pending === true });
+    this.onIssue?.(claims);
     return { claims, secret };
   }
 
@@ -164,6 +174,7 @@ export class SessionTokenStore {
     held.pending = false;
     const { provisional: _provisional, ...claims } = held.claims;
     held.claims = { ...claims, subject: { ...claims.subject, generation } };
+    this.onBind?.(held.claims);
     return held.claims;
   }
 
@@ -347,4 +358,38 @@ export class SessionTokenStore {
     for (const controller of calls ?? []) controller.abort(sessionTokenInvalid());
     this.onRevoke?.(held.claims, reason);
   }
+}
+
+/**
+ * The audit hooks for a store (`session.token` records): each token's issue, its binding to a
+ * generation and its end, with the reason. Identifiers only: the token id, toolset, subject kind,
+ * id and generation. Never the secret, which the store never hands to these hooks.
+ */
+export function sessionTokenAudit(audit: AuditSink): {
+  onIssue: (claims: SessionTokenClaims) => void;
+  onBind: (claims: SessionTokenClaims) => void;
+  onRevoke: (claims: SessionTokenClaims, reason: SessionTokenRevocation) => void;
+} {
+  const record = (claims: SessionTokenClaims, operation: string, reason?: string) =>
+    audit.record({
+      at: new Date().toISOString(),
+      event: "session.token",
+      transport: "engine",
+      operation,
+      target: {
+        tokenId: claims.tokenId,
+        toolset: claims.toolset,
+        subjectKind: claims.subject.kind,
+        subject: claims.subject.id,
+        generation: String(claims.subject.generation),
+        ...(claims.provisional ? { provisional: "true" } : {}),
+      },
+      outcome: "succeeded",
+      ...(reason ? { reason } : {}),
+    });
+  return {
+    onIssue: (claims) => record(claims, "session.token.issue"),
+    onBind: (claims) => record(claims, "session.token.bind"),
+    onRevoke: (claims, reason) => record(claims, "session.token.revoke", reason),
+  };
 }
