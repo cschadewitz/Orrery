@@ -7,7 +7,12 @@
  * fails here rather than reaching a hook.
  */
 import { describe, expect, it } from "vitest";
-import { HOOK_ORRERY_READ_TOOLS, HOOK_ORRERY_RUN_TOOLS, hookOrreryToolKind } from "@orrery/core";
+import {
+  HOOK_ORRERY_READ_TOOLS,
+  HOOK_ORRERY_RUN_TOOLS,
+  HOOK_ORRERY_WITHHELD_READ_TOOLS,
+  hookOrreryToolKind,
+} from "@orrery/core";
 import {
   actorForReader,
   HOOK_VIA_SINCE,
@@ -21,8 +26,22 @@ const hookVia = { hook: "workflow/flow/stop-on-fail", delivery: "hd_0123456789AB
 
 describe("the orrery handler's tools are the registry's (#1943)", () => {
   // A coordinator-only read (the peer inbox, #1890) is never a hook's: no peer body reaches a hook.
+  // The agent-designed UI reads (#1973) are withheld from hooks by name, a choice of its own.
+  const withheld: readonly string[] = HOOK_ORRERY_WITHHELD_READ_TOOLS;
   const hookReadable = (tool: (typeof OPERATOR_TOOLS)[number]) =>
-    tool.effect === "read" && tool.audience !== "coordinator";
+    tool.effect === "read" && tool.audience !== "coordinator" && !withheld.includes(tool.name);
+
+  it("withholds exactly the agent-designed UI reads, each a registry read for every audience", () => {
+    expect([...HOOK_ORRERY_WITHHELD_READ_TOOLS].sort()).toEqual(
+      OPERATOR_TOOLS.filter((tool) => tool.method.startsWith("ui.") && tool.effect === "read")
+        .map((tool) => tool.name)
+        .sort(),
+    );
+    for (const name of HOOK_ORRERY_WITHHELD_READ_TOOLS) {
+      expect(OPERATOR_TOOLS.find((tool) => tool.name === name)).toMatchObject({ effect: "read", audience: "all" });
+      expect(hookOrreryToolKind(name)).toBeUndefined();
+    }
+  });
 
   it("lists exactly the registry's read tools for every audience", () => {
     const reads = OPERATOR_TOOLS.filter(hookReadable).map((tool) => tool.name);
