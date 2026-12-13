@@ -1,0 +1,127 @@
+# Native qualification of peer collaboration (#1856, #1854): evidence level `native`. A real
+# `orrery serve` with ORRERY_INCUBATING=peer-collaboration runs a workflow whose five collaborating
+# steps are real Claude Code processes on the Claude Agent SDK route, each making its own peer tool
+# calls (send, inbox wait, read and acknowledge) through the daemon, with checkpoint delivery, an
+# operator's steer into a running turn, an operator's cancel, a full mailbox, an expiry and a daemon
+# restart over the journal (packages/cli/test/peers-native-1856.test.ts). A scripted local stand-in
+# answers for the model, so the run needs no account, key or secret and costs nothing; it shows
+# what Orrery and Claude Code do, not how a real model uses the tools.
+#
+# The job writes the evidence file and renders it with tools/peer-evidence-report.js. The report is
+# `incomplete` while a required case is skipped (the shim, revocation, a killed sender, the
+# delegation tunnel): that is the honest status, and the job passes on it. It fails when a test or
+# an invariant fails, or when the report refuses the evidence.
+#
+# CLAUDE_CODE_VERSION is the pinned pair of claude-sdk-acceptance.yml (CLAUDE_SDK_VERIFIED_PAIRS);
+# move them together.
+name: Peers native
+
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - packages/core/src/peers/**
+      - packages/engine/src/peers/**
+      - packages/engine/src/executors/agent-step.ts
+      - packages/agents/src/peer-*.ts
+      - packages/agents/src/claude-sdk/**
+      - packages/store/src/mailbox-store.ts
+      - packages/daemon/src/peers-*.ts
+      - packages/daemon/src/auth/peer-authority.ts
+      - packages/protocol/src/peers.ts
+      - packages/cli/src/commands/peers.ts
+      - packages/cli/src/bootstrap.ts
+      - packages/testing/src/five-agents.ts
+      - packages/testing/src/two-daemons.ts
+      - packages/cli/test/peers-native-1856.test.ts
+      - packages/cli/test/peers-native-stand-in.ts
+      - tools/peer-evidence-report.js
+      - pnpm-lock.yaml
+      - .github/workflows/peers-native.yml
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: peers-native-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  CLAUDE_CODE_VERSION: 2.1.340
+  ORRERY_INCUBATING: peer-collaboration
+
+jobs:
+  native:
+    name: peer collaboration, native (claude agent sdk, stand-in model)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+        env:
+          ELECTRON_SKIP_BINARY_DOWNLOAD: "1"
+
+      - name: Install the pinned Claude Code outside the workspace
+        shell: bash
+        run: |
+          set -euo pipefail
+          d="$RUNNER_TEMP/claude-code"
+          mkdir -p "$d"
+          cd "$d"
+          npm init -y >/dev/null
+          npm install --no-audit --no-fund --ignore-scripts "@anthropic-ai/claude-code-linux-x64@${CLAUDE_CODE_VERSION}"
+          bin="$d/node_modules/@anthropic-ai/claude-code-linux-x64/claude"
+          chmod +x "$bin"
+          "$bin" --version | grep -F "$CLAUDE_CODE_VERSION"
+          echo "ORRERY_CLAUDE_SDK_CLAUDE=$bin" >> "$GITHUB_ENV"
+
+      # The test starts the compiled CLI as the daemon.
+      - run: pnpm run build
+
+      - name: Run the native qualification
+        shell: bash
+        env:
+          ORRERY_PEER_EVIDENCE: ${{ runner.temp }}/peer-evidence/native.json
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/peer-evidence"
+          pnpm exec vitest run packages/cli/test/peers-native-1856.test.ts \
+            --reporter=default --reporter=json --outputFile="$RUNNER_TEMP/native.json"
+          # The suite is skipped without a Claude Code; here every test has to have run.
+          node -e '
+            const r = require(process.argv[1]);
+            if (r.numTotalTests === 0 || r.numPendingTests > 0 || r.numPassedTests !== r.numTotalTests)
+              throw new Error(`expected every native test to run and pass: ${JSON.stringify({total: r.numTotalTests, passed: r.numPassedTests, skipped: r.numPendingTests})}`);
+          ' "$RUNNER_TEMP/native.json"
+
+      - name: Render the evidence report
+        shell: bash
+        run: |
+          set -u +e
+          out="$RUNNER_TEMP/peer-evidence/native.md"
+          node tools/peer-evidence-report.js "$RUNNER_TEMP/peer-evidence/native.json" --out "$out"
+          status=$?
+          cat "$out" >> "$GITHUB_STEP_SUMMARY"
+          # 0 passed, 3 incomplete (a required case skipped, with why): both are honest results.
+          # 1 (a failed run) or anything else (refused evidence) fails the job.
+          if [ "$status" -ne 0 ] && [ "$status" -ne 3 ]; then
+            echo "the evidence report exited $status" >&2
+            exit 1
+          fi
+
+      - name: Keep the evidence
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: peer-evidence-native
+          path: ${{ runner.temp }}/peer-evidence/
+          if-no-files-found: warn
+          retention-days: 30

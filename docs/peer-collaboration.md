@@ -142,6 +142,10 @@ that went nowhere gives its share back. Over the bounds an operator's guidance i
 answers `steered`, `queued-for-checkpoint` or a refusal; a step this daemon is not driving is
 `RUN_STATE`.
 
+On the Claude Agent SDK route the text lands at the running turn's next tool boundary, through
+Orrery's own `PostToolUse` hook. The native evidence (below) shows a real Claude Code handing it to
+the model with the result of an Orrery MCP tool call, in the same turn.
+
 ## The coordinator as a participant
 
 _Incubating behind both `peer-collaboration` and `coordinator` (#1890, protocol 2.104)._ A person's
@@ -337,28 +341,71 @@ durable journal and the bridge is `incomplete`: it lists the restart and the dro
 missing.
 
 This is **fixture evidence** (level `synthetic`): the driver calls the mailbox service directly.
-It is not a native five-agent qualification of an installed Orrery; that needs the same cases run
-through real agents, the journal and the bridge, reported at its own level.
+It is not a native five-agent qualification of an installed Orrery. Real agents are the `native`
+level below.
 
 A second run, level `durable` (`packages/daemon/test/peers-five-agents-durable-1856.test.ts`),
 drives the same cases over the JSONL mailbox journal, restarting the service over it, with the
 delegate behind the delegation bridge and its tunnel dropped and restored; it reaches `passed`.
 It still calls the service directly, not real agents.
 
-| Route | Exercised by this evidence |
-| --- | --- |
-| The mailbox contract: send, replay, claim, receipt, acknowledgment, cancel, close, a new generation, expiry and the mailbox limit | Yes, against the in-memory service |
-| The daemon's reads and `peers.changed` over the same run, for an owner, a reader and a stranger | Yes, by `packages/daemon/test/peers-five-agents-1856.test.ts` |
-| Agent processes and their inbox tools, the `orrery peers-mcp` shim binary, steering into a live turn | No: the shim and steer cases change the participant's registration and delivery path, not a real session |
-| The SSH tunnel to a host agent | No: the SSH worker is registered like a local agent |
-| The delegation bridge to a second daemon, and a dropped tunnel | No: the delegate is registered as bridged; the dropped tunnel is reported as missing |
-| A daemon restart over the durable journal | No: reported as missing unless a `restart` hook over the journal is passed |
+A third run, level `native` (`packages/cli/test/peers-native-1856.test.ts`, the **Peers native**
+workflow), calls no service at all. A real `orrery serve` runs with the flag on. One workflow puts
+five agent steps in one collaboration group, and each step is a real Claude Code process on the
+Claude Agent SDK route. Each agent makes its own peer tool calls through Orrery's in-process
+`orrery` server. A scripted stand-in answers for the model, so the run needs no account or key.
+In that run:
 
-The widened **Two daemons** workflow does not run this proof. To produce the report:
+- one agent asks another a question and sends the same send again under the same key, so the
+  second send is a replay;
+- the second agent waits with `inbox_wait`, then reads, acknowledges and replies;
+- a third agent never reads its inbox and gets a report at the checkpoint, in an inbox turn
+  Orrery composes;
+- an operator steers the replying agent with `peers.steer` while it waits inside its turn
+  (`collaboration.steer: true`);
+- a sender's third message is refused at the recipient's mailbox depth;
+- a note expires;
+- an operator cancels a message before it is read;
+- the daemon is stopped while an agent holds a claim, then started over the same store, and after
+  an effect review and `runs.resume` the agent's next generation receives the message again as a
+  possible redelivery.
+
+That covers seven of the eleven required cases. The other four are recorded as skipped, with
+why, so the run is `incomplete`:
+
+- a killed sender: killing an agent process fails its step;
+- revocation: a local owner's `peers.use` cannot be revoked mid-run;
+- the shim: it is not offered to any agent yet;
+- the dropped tunnel: there is no second daemon in this run.
+
+Native evidence shows what Orrery and a real agent program do. It does not show how a real model
+behaves: the stand-in follows a script and never decides whether or when to use a tool, so it
+says nothing about whether a model reads, answers or ignores its peers. It covers one route only.
+
+| What | `synthetic` / `durable` | `native` |
+| --- | --- | --- |
+| The mailbox contract: send, replay, claim, receipt, acknowledgment, cancel, close, a new generation, expiry and the mailbox limit | Yes, against the service (in memory, or the JSONL journal) | Yes, through a real daemon, for replay, receipt, acknowledgment, cancel, close, a new generation, expiry and the mailbox limit |
+| The daemon's reads and `peers.changed`, for an owner, a reader and a stranger | Yes, by `packages/daemon/test/peers-five-agents-1856.test.ts` | Reads as the daemon's owner only |
+| Real agent processes calling `peers_list`, `peer_send`, `inbox_wait`, `inbox_read` and `inbox_ack` | No | Yes: Claude Code on the Claude Agent SDK route. No ACP agent and no Codex app-server |
+| Checkpoint delivery in an inbox turn | No: the driver claims with `via: checkpoint` | Yes: the message reached the model in the prompt Orrery composed |
+| Steering into a live turn | No: the driver changes the delivery path, not a real session | Yes: the `peers.steer` text reached Claude Code's model beside the result of its next tool call, in the same turn (Orrery's `PostToolUse` hook, after an MCP tool) |
+| A daemon restart over the durable journal | `durable` only: the service is rebuilt from the file | Yes: `orrery serve` stopped and started over the same store; recovery and resume by an operator |
+| The `orrery peers-mcp` shim | No: only the participant's registration changes | No: the shim is held |
+| The SSH tunnel to a host agent | No: the SSH worker is registered like a local agent | No |
+| The delegation bridge to a second daemon, and a dropped tunnel | `durable` only, between two services | No |
+| A real model's behaviour | No | No: a scripted stand-in plays the model |
+
+The widened **Two daemons** workflow does not run any of these. **Peers native** runs the native
+proof on pull requests into `main` that touch peer code, and on demand. It keeps the evidence and
+the rendered report as an artifact and in the job summary. To produce the reports:
 
 ```sh
 ORRERY_PEER_EVIDENCE=/tmp/peer-evidence.json pnpm exec vitest run packages/testing/test/five-agents-1856.test.ts
 node tools/peer-evidence-report.js /tmp/peer-evidence.json --out peer-evidence.md
+# native: needs `pnpm run build` and a Claude Code binary (claude-sdk-acceptance.yml pins the version)
+ORRERY_PEER_EVIDENCE=/tmp/peer-native.json ORRERY_CLAUDE_SDK_CLAUDE=/path/to/claude \
+  pnpm exec vitest run packages/cli/test/peers-native-1856.test.ts
+node tools/peer-evidence-report.js /tmp/peer-native.json --out peer-native.md
 ```
 
 The report checks the evidence's structure before it renders anything, and judges each run's
@@ -381,6 +428,7 @@ no latency promise.
 | The operator read model over `PeerService` | `packages/daemon/src/peers-model.ts` |
 | `orrery peers` | `packages/cli/src/commands/peers.ts` |
 | The five-agent proof and its seeded faults | `packages/testing/src/five-agents.ts` |
+| The native proof (real daemon, real Claude Code, stand-in model) | `packages/cli/test/peers-native-1856.test.ts`, `.github/workflows/peers-native.yml` |
 | The evidence report | `tools/peer-evidence-report.js` |
 | The app's Messages tab, step strip, their model and hooks | `packages/app/renderer/src/peers/` |
 | Delivery and presence words and glyphs, `peer` and `message` id kinds | `packages/design/semantics.json` |

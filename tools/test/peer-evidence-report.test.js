@@ -143,6 +143,39 @@ describe("the peer evidence report", () => {
     expect(report).toContain("| 3 | synthetic | **failed** |");
   });
 
+  it("reports a native run with its route, and never as passed while a required case is skipped", async () => {
+    // The shape `peers-native-1856.test.ts` writes: real agents, so no seed and its own case rows.
+    const doc = await evidence([4], true);
+    const run = doc.runs[0];
+    run.level = "native";
+    run.seed = 0;
+    run.route = { driver: "claude-agent-sdk", agent: "Claude Code 2.1.340", model: "a scripted stand-in" };
+    const tunnel = run.faults.find((f) => f.fault === "drop-tunnel");
+    Object.assign(tunnel, { result: "skipped", applied: false, outcome: "no second daemon in this run" });
+    run.status = "incomplete";
+    run.missing = ["drop-tunnel"];
+    const { status, report } = await command(doc);
+    expect(report).toContain("**Level: native.** Native evidence: a real `orrery serve`");
+    expect(report).toContain("not how a real model uses the tools");
+    expect(report).toContain(
+      "Route: Claude Code 2.1.340 on the `claude-agent-sdk` driver; the model was a scripted stand-in.",
+    );
+    expect(report).toContain("Overall: *incomplete*. 1 run: 0 passed, 1 incomplete, 0 failed.");
+    expect(report).toContain("| drop-tunnel | 0 | 0 | 1 | no second daemon in this run |");
+    expect(status).toBe(3);
+  });
+
+  it("refuses native evidence without its route, and a route on any other level", async () => {
+    const doc = await evidence([5], true);
+    doc.runs[0].level = "native";
+    expect(() => renderPeerEvidence(doc)).toThrow(/native evidence without its route/);
+    doc.runs[0].route = { driver: "claude-agent-sdk", agent: "", model: "a scripted stand-in" };
+    expect(() => renderPeerEvidence(doc)).toThrow(/route has no agent/);
+    doc.runs[0].level = "durable";
+    doc.runs[0].route = { driver: "claude-agent-sdk", agent: "Claude Code", model: "a scripted stand-in" };
+    expect(() => renderPeerEvidence(doc)).toThrow(/a route is recorded only for native evidence/);
+  });
+
   it("refuses a file that is not evidence", () => {
     expect(() => renderPeerEvidence({ kind: "something-else", version: 2, runs: [] })).toThrow(
       /not five-agent evidence/,

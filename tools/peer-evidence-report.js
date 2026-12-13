@@ -1,14 +1,17 @@
 // Renders the five-agent proof's evidence (#1856, written by `writeFiveAgentEvidence` in
 // packages/testing/src/five-agents.ts) as the markdown report the operator guide links to
-// (docs/peer-collaboration.md, "Evidence"). It says first what the evidence is (its level; today
-// only `synthetic`: fixture evidence from a driver against a PeerService, which is not a native
-// five-agent qualification), then one row per run with its status, one row per required case with how many
+// (docs/peer-collaboration.md, "Evidence"). It says first what the evidence is (its level:
+// `synthetic`, a driver against a PeerService; `durable`, the same driver over the journal and the
+// delegation bridge; `native`, a real daemon and real agent processes against a scripted stand-in
+// model, written by packages/cli/test/peers-native-1856.test.ts, with the route it ran on), then one
+// row per run with its status, one row per required case with how many
 // runs passed, failed or skipped it and why, where each delivery ended, and every invariant that
 // did not hold. A run that skipped a required case is `incomplete`, never passed. The figures are
 // the test's size; the report makes no latency promise, and says so.
 //
 // Usage:
 //   ORRERY_PEER_EVIDENCE=/tmp/peer-evidence.json pnpm exec vitest run packages/testing/test/five-agents-1856.test.ts
+//   ORRERY_PEER_EVIDENCE=/tmp/peer-native.json ORRERY_CLAUDE_SDK_CLAUDE=<claude> pnpm exec vitest run packages/cli/test/peers-native-1856.test.ts
 //   node tools/peer-evidence-report.js /tmp/peer-evidence.json [--out report.md]
 // Exit status: 0 every run passed, 1 a run failed, 3 none failed but a run is incomplete, 2 usage.
 import { readFileSync, writeFileSync } from "node:fs";
@@ -22,7 +25,21 @@ const LEVELS = {
     "Fixture evidence: a driver calls a PeerService directly, with no agent processes, daemon transport or tunnel. It checks the mailbox's contract under the faults. It is not a native five-agent qualification of an installed Orrery.",
   durable:
     "Durable evidence: the same driver against the journal-backed PeerService over a JSONL mailbox journal, rebuilt from that file for the restart case, with the delegate served across the delegation bridge from a second service whose tunnel is dropped and restored. No agent processes or daemon transport: it is not a native five-agent qualification of an installed Orrery either.",
+  native:
+    "Native evidence: a real `orrery serve` with the flag on runs a workflow whose collaborating steps are real agent processes, each making its own peer tool calls through the daemon, with checkpoint delivery, an operator's steer into a running turn, an operator's cancel and a daemon restart over the journal. A scripted stand-in answers for the model, so it shows what Orrery and the agent program do, not how a real model uses the tools. A case it cannot drive is skipped with why.",
 };
+
+/** A native run's route: which agent program, on which driver, against what instead of a model. */
+function checkRoute(run, bad) {
+  const route = run.route;
+  if (run.level !== "native") {
+    if (route !== undefined) bad("a route is recorded only for native evidence");
+    return;
+  }
+  if (!route || typeof route !== "object") bad("native evidence without its route");
+  for (const key of ["driver", "agent", "model"])
+    if (typeof route[key] !== "string" || !route[key].trim()) bad(`native evidence whose route has no ${key}`);
+}
 
 /** Every case the proof requires (`FIVE_AGENT_FAULTS`); a run without one of them is incomplete. */
 export const REQUIRED_CASES = [
@@ -57,6 +74,7 @@ export function judgeRun(run, index = 0) {
   if (!run || typeof run !== "object") bad("not an object");
   if (!(run.level in LEVELS)) bad(`unknown level ${JSON.stringify(run.level)}`);
   if (!STATUSES.has(run.status)) bad(`unknown status ${JSON.stringify(run.status)}`);
+  checkRoute(run, bad);
   if (!Array.isArray(run.faults) || !Array.isArray(run.invariants) || !Array.isArray(run.missing))
     bad("faults, invariants and missing must be lists");
   for (const f of run.faults)
@@ -110,7 +128,12 @@ export function renderPeerEvidence(doc) {
     "",
     ...levels.map((level) => `**Level: ${level}.** ${LEVELS[level] ?? "A level this report does not know."}`),
     "",
-    `Overall: ${STATUS_WORD[overallStatus(runs)]}. ${runs.length} seeded run${runs.length === 1 ? "" : "s"}: ${count("passed")} passed, ${count("incomplete")} incomplete, ${count("failed")} failed.`,
+    ...[...new Set(runs.filter((run) => run.route).map((run) => JSON.stringify(run.route)))].map((text) => {
+      const route = JSON.parse(text);
+      return `Route: ${cell(route.agent)} on the \`${cell(route.driver)}\` driver; the model was ${cell(route.model)}.`;
+    }),
+    ...(runs.some((run) => run.route) ? [""] : []),
+    `Overall: ${STATUS_WORD[overallStatus(runs)]}. ${runs.length} ${runs.length && runs.every((run) => run.level === "native") ? "run" : "seeded run"}${runs.length === 1 ? "" : "s"}: ${count("passed")} passed, ${count("incomplete")} incomplete, ${count("failed")} failed.`,
     "A run is incomplete when it skipped a required case; a skipped case is never a pass.",
     "These figures state the test's size. They make no latency promise.",
     "",
