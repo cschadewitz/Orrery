@@ -79,6 +79,8 @@ export interface TestDaemon {
   readonly dir: string;
   /** The daemon's own local-owner bearer token, read from its token file at each start. */
   readonly token: string;
+  /** Everything the current (or last) `orrery serve` process wrote to stdout and stderr so far. */
+  readonly output: string;
   /** Call a method with this daemon's token, or with `token` (`null` sends none). */
   call(method: string, params: unknown, token?: string | null): Promise<RpcAnswer>;
   /**
@@ -131,7 +133,7 @@ export async function startTestDaemon(options: TestDaemonOptions): Promise<TestD
     const failure = failureOf(child);
     const output: string[] = [];
     try {
-      return { child, ...(await ready(child, failure, output, options.name)) };
+      return { child, output, ...(await ready(child, failure, output, options.name)) };
     } catch (error) {
       await stop(child, options.stopMs);
       throw new Error(`daemon ${options.name} did not start: ${(error as Error).message}\n${output.join("")}`, {
@@ -161,6 +163,7 @@ export async function startTestDaemon(options: TestDaemonOptions): Promise<TestD
     throw error;
   }
   running = first.child;
+  let output = first.output;
   const { url, tokenFile } = first;
   const port = Number(new URL(url).port);
   let token = (await readFile(tokenFile, "utf8")).trim();
@@ -173,6 +176,9 @@ export async function startTestDaemon(options: TestDaemonOptions): Promise<TestD
     get token() {
       return token;
     },
+    get output() {
+      return output.join("");
+    },
     call: (method, params, as) => rpc(url, method, params, as === undefined ? token : as),
     stop: halt,
     start: async () => {
@@ -180,6 +186,7 @@ export async function startTestDaemon(options: TestDaemonOptions): Promise<TestD
       if (running) throw new Error(`daemon ${options.name} is already running`);
       const again = await launch(port);
       running = again.child;
+      output = again.output;
       if (again.url !== url) throw new Error(`daemon ${options.name} came back at ${again.url}, not ${url}`);
       token = (await readFile(again.tokenFile, "utf8")).trim();
     },

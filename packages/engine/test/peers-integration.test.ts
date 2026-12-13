@@ -12,6 +12,7 @@ import {
   PEER_TOOL_REFUSALS,
   type AgentSession,
   type OpenSessionOptions,
+  type PromptOptions,
   type SessionUpdateEvent,
   type SteerOptions,
 } from "@orrery/agents";
@@ -283,5 +284,86 @@ edges: [{ from: work, to: done }]
     expect(t.opened[0]!.localMcpServers ?? []).toEqual([]);
     expect(t.opened[0]!.liveSteer).toBeUndefined();
     expect(t.during.steer).toEqual({ error: "RUN_STATE" });
+  });
+});
+
+describe("a delegated step in a collaboration group (#376)", () => {
+  function fixture(group: string) {
+    const registry = new AgentRegistry().addHost(new LocalHost({ id: "local", type: "local" }));
+    registry.addAgent(
+      AgentSpecSchema.parse({
+        id: "to-remote",
+        type: "orrery-daemon",
+        command: "",
+        workflow: "remote-task",
+        profile: "box",
+      }),
+    );
+    const workflows = new WorkflowRegistry();
+    workflows.register(
+      parseWorkflow(`
+id: team
+name: team
+start: work
+nodes:
+  work:
+    type: agent
+    agent: to-remote
+    prompt: "Go."
+    collaboration: { group: ${group}, can: [discover, send, receive] }
+  done: { type: end }
+edges: [{ from: work, to: done }]
+`),
+    );
+    const opened: OpenSessionOptions[] = [];
+    const turns: (PromptOptions | undefined)[] = [];
+    const orchestrator = new Orchestrator({
+      stores: memoryStores(),
+      logger: silentLogger,
+      agents: registry,
+      workflows,
+      templates: new TemplateRegistry(),
+      workspaceProvider: new LocalWorkspaceProvider(process.cwd()),
+      sessionFactory: async (o: OpenSessionOptions) => {
+        opened.push(o);
+        return session("sess_1", [], {
+          agentId: o.agent.id,
+          prompt: async (_input, options) => {
+            turns.push(options);
+            return { stopReason: "end_turn" as const, durationMs: 1 };
+          },
+        });
+      },
+    });
+    const service = new JournalPeerService({ journal: new InMemoryMailboxJournal() });
+    const two: PeerCollaborationConfig = {
+      groups: { "build-team": { maxParticipants: 8 }, review: { maxParticipants: 8 } },
+    };
+    orchestrator.peers = new PeerStepSeam({ service, collaboration: () => two });
+    return { orchestrator, opened, turns, service };
+  }
+
+  it("registers no participant here and hands its session the group to bridge", async () => {
+    const t = fixture("build-team");
+    const state = await t.orchestrator.startAndRun({ workflowId: "team" });
+    expect(state.run.error).toBeUndefined();
+    expect(state.run.status).toBe("completed");
+    // No orrery-peers server: the remote daemon's own step is the participant.
+    expect(t.opened[0]!.localMcpServers ?? []).toEqual([]);
+    expect(t.turns[0]?.turn?.collaboration).toEqual({
+      scope: { scopeId: peerRunScopeId(state.run.id), rootRunId: state.run.id },
+      group: "build-team",
+      ownerPrincipalId: expect.any(String),
+      limits: { maxBatchMessages: expect.any(Number), maxBatchBytes: expect.any(Number) },
+    });
+    expect(await t.service.participants(peerRunScopeId(state.run.id))).toEqual([]);
+  });
+
+  it("fails a delegated step that names more than one group: one bridge carries one group", async () => {
+    const t = fixture("[build-team, review]");
+    const state = await t.orchestrator.startAndRun({ workflowId: "team" });
+    expect(state.run.status).toBe("failed");
+    expect(JSON.stringify(state)).toContain("PEER_UNSUPPORTED");
+    expect(t.turns).toEqual([]);
   });
 });

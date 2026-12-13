@@ -108,6 +108,13 @@ export interface StepContext {
    */
   readonly peers?: import("../peers/checkpoint.js").StepPeerDelivery | undefined;
   /**
+   * The collaboration group a delegated step's session bridges (#376; incubating
+   * `peer-collaboration`): set by the orchestrator only for an agent step whose agent runs on
+   * another daemon (`type: orrery-daemon`) and selects `collaboration`; it then has no `peers`.
+   * `runAgentTurn` hands it to the session on each turn (`TurnContext.collaboration`).
+   */
+  readonly peerBridge?: import("@orrery/agents").TurnCollaboration | undefined;
+  /**
    * Live delivery into this step's running turns (#1854; incubating `peer-collaboration`): peer
    * steer requests and an operator's guidance. Absent unless the node opted in to steering. Set
    * by the orchestrator, which also hands it to the daemon's operator method; only `runAgentTurn`

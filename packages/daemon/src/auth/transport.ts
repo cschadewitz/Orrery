@@ -218,6 +218,15 @@ function forwarded(req: IncomingMessage): boolean {
 }
 
 /**
+ * Whether any relay or client-address header is on the request (`forwarded`, `via`,
+ * `x-forwarded-*`, `x-real-ip`, `tailscale-*` and the CDN ones): for a route that is for this
+ * machine's own processes only, such as `/session-rpc` (#1855), which nothing should relay to.
+ */
+export function carriesRelayHeaders(req: IncomingMessage): boolean {
+  return relayed(req, true);
+}
+
+/**
  * `forwarded`, plus, with `wide`, the client-address headers CDNs and other relays add. The
  * local network listener refuses all of them: nothing should relay a request to it.
  */
@@ -303,6 +312,17 @@ export class TransportGate {
     if (transport === "dashboard" && !this.ingress && !this.lan && !isLoopbackAddress(meta.remote))
       return refuse(403, "AUTH_FORBIDDEN", "dashboard-peer-not-loopback");
     return this.refuseUrlCredential(req, refuse) ?? { ok: true, meta };
+  }
+
+  /**
+   * Whether `address` (a socket peer) is a proxy this listener trusts (`trustedProxies`): a
+   * request from it started somewhere else, whatever the peer address says. `/session-rpc` (#1855)
+   * refuses such a peer outright, so a loopback address named here is refused for a direct local
+   * shim too: the socket cannot tell the two apart, and the check fails closed.
+   */
+  isTrustedProxy(address: string | undefined): boolean {
+    const peer = normalizePeer(address);
+    return peer !== undefined && this.trusted.has(peer);
   }
 
   /**
