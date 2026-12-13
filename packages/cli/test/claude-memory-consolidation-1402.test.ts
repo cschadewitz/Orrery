@@ -12,10 +12,12 @@
  * The model is a scripted local stand-in by default (no account, key or spend): it answers the
  * consolidation turn by writing the candidates the case asks for with Claude Code's own Write tool,
  * and reports a price per call, so Claude Code's spend estimate is real. With
- * `ORRERY_MEMORY_LIVE_KEY_FILE` set, only the live case runs, against a real model, through a small
- * proxy in this process that holds the key (Claude Code gets a placeholder), caps the calls, the
- * spend (`ORRERY_MEMORY_LIVE_MAX_USD`, $1 by default, priced at Claude Opus 5.5's rates whatever the
- * model) and each call's output, and keeps every request and answer.
+ * `ORRERY_MEMORY_LIVE_KEY_FILE` set, only the live case runs, against a real model, through the
+ * shared proxy in this process (`live-model-proxy.ts`) that holds the key (Claude Code gets a
+ * placeholder), caps the calls and each call's output, and admits a call only if its worst-case
+ * cost, reserved before it goes, fits under the ceiling (`ORRERY_MEMORY_LIVE_MAX_USD`, $1 by
+ * default, priced at Claude Opus 5.5's rates whatever the model) with what was spent and is in
+ * flight.
  *
  * What is observed:
  * - stand-in: Claude's Write lands the candidates; the checked proposal cites both of the person's

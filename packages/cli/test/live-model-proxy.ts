@@ -1,13 +1,28 @@
 /**
- * The capped live-model proxy the opt-in real-Claude cases share (#1402 consolidation, #1896
- * coordinator injection): the key is read once from a file and the file removed, then held only by
- * this process's proxy (Claude Code gets a placeholder). The proxy forwards `/v1/messages` with the
- * real key, caps each call's `max_tokens`, refuses every call past a call cap or once the spend,
- * priced at Claude Opus 5.5's rates whatever the model, reaches a dollar cap, and sums the usage
- * for the job's step summary. `memory-live-acceptance.yml` writes the key file and reads the usage.
+ * The capped live-model proxy the opt-in real-Claude cases share (#1396 memory, #1402
+ * consolidation, #1896 coordinator injection): the key is read once from a file and the file
+ * removed, then held only by this process's proxy (Claude Code gets a placeholder). The proxy
+ * forwards `POST /v1/messages` with the real key and nothing else, and keeps a dollar ceiling that
+ * holds whatever the model or the timing does:
+ *
+ * - Before a call goes upstream it is priced at its worst case (`reservationFor`): every byte of
+ *   the forwarded body as an input token at the dearest input rate the body can be billed at, a
+ *   fixed allowance for what the API adds around the body and for each image, and the capped
+ *   `max_tokens` as output. A call whose cost that cannot bound (input that is not in the body,
+ *   features billed on top of tokens, no usable `max_tokens`) is refused.
+ * - It is admitted only if the spend recorded so far, plus every reservation still in flight, plus
+ *   its own reservation stays within the ceiling. The check and the reservation are one
+ *   synchronous step, so overlapping calls are counted against the same balance.
+ * - When it ends, its reservation is released and what it used, as the answer reports it (input,
+ *   cache writes, cache reads, output), is recorded. If the use cannot be read (an error, a cut
+ *   stream, no usage) the whole reservation is recorded as spent.
+ *
+ * Prices are Claude Opus 5.5's whatever model runs (a smaller model costs less). Refused calls
+ * answer 429 and are counted; a live case fails on any. `memory-live-acceptance.yml` writes the key
+ * file and puts `liveUsageLine` in the step summary.
  */
 import { readFileSync, unlinkSync } from "node:fs";
-import { createServer, type IncomingMessage, type Server } from "node:http";
+import { createServer, type IncomingMessage, type Server, type ServerResponse } from "node:http";
 import type { AddressInfo } from "node:net";
 
 /**
@@ -22,11 +37,206 @@ export function readLiveKeyFile(file: string | undefined): string | undefined {
   return key;
 }
 
-export type LiveUsage = { input: number; output: number; cacheRead: number; cacheWrite: number };
+/** Tokens by billing class. `cacheWrite` counts every cache write; `cacheWrite1h` the 1-hour ones among them. */
+export type LiveUsage = { input: number; output: number; cacheRead: number; cacheWrite: number; cacheWrite1h?: number };
+
+/**
+ * Claude Opus 5.5's rates in tenths of a micro-dollar per token ($ per million tokens × 10), so
+ * every sum is an exact integer: input $4, output $20, 5-minute cache write $5 (1.25×), 1-hour
+ * cache write $8 (2×), cache read $0.20.
+ */
+const RATE = { input: 40, output: 200, cacheWrite5m: 50, cacheWrite1h: 80, cacheRead: 2 } as const;
+/** Units per dollar. */
+const UNITS = 10_000_000;
+const toUnits = (usd: number) => Math.round(usd * UNITS);
+const toUsd = (units: number) => units / UNITS;
+
+/** What `u` costs, in units, at Claude Opus 5.5's rates. */
+function unitsFor(u: LiveUsage): number {
+  const longWrites = Math.min(u.cacheWrite1h ?? 0, u.cacheWrite);
+  return (
+    u.input * RATE.input +
+    u.output * RATE.output +
+    (u.cacheWrite - longWrites) * RATE.cacheWrite5m +
+    longWrites * RATE.cacheWrite1h +
+    u.cacheRead * RATE.cacheRead
+  );
+}
 
 /** What `u` costs at Claude Opus 5.5's rates, in dollars, whatever model ran. */
-export const priced = (u: LiveUsage) =>
-  (u.input * 4 + u.output * 20 + u.cacheWrite * 5 + u.cacheRead * 0.2) / 1_000_000;
+export const priced = (u: LiveUsage) => toUsd(unitsFor(u));
+
+/**
+ * Input tokens reserved for what the API adds around the body on every call: the chat template,
+ * the tool-use system prompt (a few hundred tokens), thinking instructions. Generous on purpose.
+ */
+export const OVERHEAD_TOKENS = 4096;
+/**
+ * Input tokens reserved for each image block, whatever its source. The API downscales an image
+ * before the model reads it, so one costs a bounded number of tokens (a few thousand at most on
+ * current models) however many bytes it is; this is about twice that bound. A base64 image's bytes
+ * are counted as well, as part of the body.
+ */
+export const IMAGE_TOKENS = 10_000;
+
+/**
+ * Top-level request fields whose cost the reservation bounds. Anything else (`speed`, `fallbacks`,
+ * `mcp_servers`, `container`, `thread`, `inference_geo`, a field added later) may bill on top of
+ * the tokens in the body or bring input from elsewhere, so a request with one is refused.
+ * `thinking` is removed before forwarding (see `admit`).
+ */
+const BOUNDED_FIELDS = new Set([
+  "model",
+  "messages",
+  "system",
+  "tools",
+  "tool_choice",
+  "max_tokens",
+  "stream",
+  "metadata",
+  "stop_sequences",
+  "temperature",
+  "top_p",
+  "top_k",
+  "thinking",
+  "output_config",
+  "context_management",
+  "cache_control",
+]);
+
+type Json = Record<string, unknown>;
+const isObject = (v: unknown): v is Json => typeof v === "object" && v !== null && !Array.isArray(v);
+
+/** What scanning a body found: the image blocks, the dearest cache TTL, or why it cannot be bounded. */
+function scan(value: unknown, found: { images: number; cache: "none" | "5m" | "1h"; unbounded?: string }): void {
+  if (Array.isArray(value)) {
+    for (const v of value) scan(v, found);
+    return;
+  }
+  if (!isObject(value)) return;
+  const cache = value["cache_control"];
+  if (isObject(cache)) found.cache = cache["ttl"] === "1h" || found.cache === "1h" ? "1h" : "5m";
+  const type = value["type"];
+  const source = value["source"];
+  if (type === "image") found.images++;
+  if (type === "document" && isObject(source) && source["type"] !== "text" && source["type"] !== "content")
+    // A PDF's pages are read as text and as images: its tokens are not bounded by its bytes.
+    found.unbounded ??= `a ${String(source["type"])} document`;
+  if (type === "container_upload") found.unbounded ??= "a container upload";
+  for (const v of Object.values(value)) scan(v, found);
+}
+
+/** A request's worst-case cost, or why it has none. */
+export type Reservation =
+  { units: number; usd: number; inputTokens: number; outputTokens: number } | { refuse: string };
+
+/**
+ * The most `request` (already as forwarded, `max_tokens` capped) can cost, in units and dollars.
+ * `bodyBytes` is the UTF-8 length of the body that goes upstream.
+ *
+ * Input: one token per byte of the body. The tokenizer works on bytes and every token stands for at
+ * least one byte of the text the model reads; that text is the body's strings (JSON encoding only
+ * ever adds bytes: quotes, keys, escapes), so the body's length bounds their tokens. What the body
+ * does not hold is added: `OVERHEAD_TOKENS` for the template around it and `IMAGE_TOKENS` per image.
+ * Input that is not in the body at all (a PDF, a file or container reference, server tools that
+ * fetch or search) cannot be bounded and the request is refused. Every input token is priced at
+ * the dearest class the body allows: a 1-hour cache write if any `cache_control` asks for one, a
+ * 5-minute write if any `cache_control` is present, plain input otherwise (cache reads are cheaper
+ * than all three).
+ *
+ * Output: `max_tokens`, which bounds everything the model writes, thinking included.
+ */
+export function reservationFor(request: Json, bodyBytes: number): Reservation {
+  for (const field of Object.keys(request))
+    if (!BOUNDED_FIELDS.has(field)) return { refuse: `the request's \`${field}\` cannot be bounded` };
+  const maxTokens = request["max_tokens"];
+  if (typeof maxTokens !== "number" || !Number.isSafeInteger(maxTokens) || maxTokens < 1)
+    return { refuse: "the request has no usable max_tokens" };
+  if ("thinking" in request) return { refuse: "thinking is removed before a request is priced" };
+  const tools = request["tools"];
+  if (tools !== undefined && !Array.isArray(tools)) return { refuse: "the request's tools are not a list" };
+  for (const tool of tools ?? []) {
+    // A typed tool is Anthropic's: server tools (search, fetch, code execution, an advisor) bill
+    // on top of tokens or read input from elsewhere. Only the caller's own tools are bounded.
+    const type = isObject(tool) ? tool["type"] : undefined;
+    if (!isObject(tool) || (type !== undefined && type !== "custom"))
+      return { refuse: `the request offers a ${String(type)} tool` };
+  }
+  const management = request["context_management"];
+  if (management !== undefined) {
+    const edits = isObject(management) ? management["edits"] : undefined;
+    if (
+      !Array.isArray(edits) ||
+      edits.some((e) => !isObject(e) || typeof e["type"] !== "string" || !e["type"].startsWith("clear_"))
+    )
+      // Compaction samples a summary on top of the answer; only clearing edits are bounded.
+      return { refuse: "the request's context management cannot be bounded" };
+  }
+  const found: { images: number; cache: "none" | "5m" | "1h"; unbounded?: string } = { images: 0, cache: "none" };
+  scan(request, found);
+  if (found.unbounded) return { refuse: `the request holds ${found.unbounded}` };
+  const inputRate = found.cache === "1h" ? RATE.cacheWrite1h : found.cache === "5m" ? RATE.cacheWrite5m : RATE.input;
+  const inputTokens = bodyBytes + OVERHEAD_TOKENS + found.images * IMAGE_TOKENS;
+  const units = inputTokens * inputRate + maxTokens * RATE.output;
+  return { units, usd: toUsd(units), inputTokens, outputTokens: maxTokens };
+}
+
+/**
+ * What the answer says the call used, or `undefined` when that cannot be read. A stream's
+ * `message_start` gives the input classes; each `message_delta` repeats cumulative totals, so the
+ * last value of each field wins (summing them would count input twice). A stream must reach
+ * `message_stop`; a JSON answer must be a message with `usage`.
+ */
+export function usageOf(status: number, text: string): LiveUsage | undefined {
+  if (status < 200 || status >= 300) return undefined;
+  const from = (u: Json, into: Required<LiveUsage>) => {
+    const n = (k: string) => {
+      const v = u[k];
+      return typeof v === "number" ? v : undefined;
+    };
+    into.input = n("input_tokens") ?? into.input;
+    into.output = n("output_tokens") ?? into.output;
+    into.cacheRead = n("cache_read_input_tokens") ?? into.cacheRead;
+    into.cacheWrite = n("cache_creation_input_tokens") ?? into.cacheWrite;
+    const split = u["cache_creation"];
+    if (isObject(split) && typeof split["ephemeral_1h_input_tokens"] === "number")
+      into.cacheWrite1h = split["ephemeral_1h_input_tokens"];
+    else if (n("cache_creation_input_tokens") !== undefined)
+      // No split reported: count every write at the 1-hour rate.
+      into.cacheWrite1h = into.cacheWrite;
+  };
+  const u: Required<LiveUsage> = { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, cacheWrite1h: 0 };
+  if (!text.includes("event:")) {
+    try {
+      const message = JSON.parse(text) as unknown;
+      if (!isObject(message) || message["type"] !== "message" || !isObject(message["usage"])) return undefined;
+      from(message["usage"], u);
+      return u;
+    } catch {
+      return undefined;
+    }
+  }
+  let started = false;
+  let stopped = false;
+  for (const line of text.split("\n")) {
+    if (!line.startsWith("data: ")) continue;
+    let data: unknown;
+    try {
+      data = JSON.parse(line.slice(6));
+    } catch {
+      return undefined;
+    }
+    if (!isObject(data)) continue;
+    if (data["type"] === "error") return undefined;
+    if (data["type"] === "message_start" && isObject(data["message"]) && isObject(data["message"]["usage"])) {
+      from(data["message"]["usage"], u);
+      started = true;
+    }
+    if (data["type"] === "message_delta" && isObject(data["usage"])) from(data["usage"], u);
+    if (data["type"] === "message_stop") stopped = true;
+  }
+  return started && stopped ? u : undefined;
+}
 
 export function readBody(req: IncomingMessage): Promise<string> {
   return new Promise((done, fail) => {
@@ -46,82 +256,176 @@ export function listen(server: Server): Promise<string> {
 export interface LiveProxyCaps {
   /** Calls past this many are refused. */
   maxCalls: number;
-  /** Calls are refused once the spend, priced by `priced`, reaches this. */
+  /** The ceiling: recorded spend plus reservations in flight never passes this, in dollars. */
   maxUsd: number;
-  /** Each call's `max_tokens` is cut to this. */
+  /** Each call's `max_tokens` is cut to this before it is priced. */
   maxTokens: number;
   /** Where the calls go, with the real key. */
   upstream: string;
 }
 
-/** The live proxy: the real key upstream, `max_tokens` capped, calls and spend capped, usage kept. */
+/** What the proxy counted: tokens by class, calls, and the reservations behind the ceiling. */
+export type LiveProxyUsage = Required<LiveUsage> & {
+  /** Calls admitted, each with a reservation. */
+  calls: number;
+  /** Calls refused: past the call cap, past the ceiling, or not bounded. */
+  refused: number;
+  /** Calls whose use could not be read, recorded at their whole reservation. */
+  unmetered: number;
+  /** What those calls were recorded at, in dollars. */
+  unmeteredUsd: number;
+  /** Calls that reported more than their reservation (recorded as reported). */
+  overruns: number;
+  /** Reservations in flight now, in dollars. */
+  reservedUsd: number;
+  /** The most ever in flight at once, in dollars. */
+  peakReservedUsd: number;
+  /** Why calls were refused, one entry per refusal. */
+  refusals: string[];
+};
+
+/** All the proxy has recorded as spent, in dollars: reported use plus unmetered reservations. */
+export const spentUsd = (usage: LiveProxyUsage) => priced(usage) + usage.unmeteredUsd;
+
+/** One forwarded call, for a case that checks what the model was sent and said. */
+export interface LiveExchange<R> {
+  /** The body as the client sent it. */
+  body: string;
+  /** The request as forwarded. */
+  request: R;
+  status: number;
+  /** The answer, as sent back. */
+  text: string;
+}
+
+/**
+ * The live proxy: the real key upstream, `max_tokens` capped, calls capped, every call reserved
+ * against the dollar ceiling before it goes (see the file's comment), usage kept.
+ */
 export async function liveProxy<R extends { max_tokens?: number }>(
   key: string,
   caps: LiveProxyCaps,
   /** Which forwarded requests to keep in `requests`; none by default. */
   keep: (request: R) => boolean = () => false,
-): Promise<{
-  server: Server;
-  url: string;
-  requests: R[];
-  usage: LiveUsage & { calls: number; refused: number };
-}> {
+  /** Called with each forwarded call once it ends. */
+  observe?: (exchange: LiveExchange<R>) => void,
+): Promise<{ server: Server; url: string; requests: R[]; usage: LiveProxyUsage }> {
   const requests: R[] = [];
-  const usage = { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, calls: 0, refused: 0 };
+  const usage: LiveProxyUsage = {
+    input: 0,
+    output: 0,
+    cacheRead: 0,
+    cacheWrite: 0,
+    cacheWrite1h: 0,
+    calls: 0,
+    refused: 0,
+    unmetered: 0,
+    unmeteredUsd: 0,
+    overruns: 0,
+    reservedUsd: 0,
+    peakReservedUsd: 0,
+    refusals: [],
+  };
+  const ceiling = toUnits(caps.maxUsd);
+  let recorded = 0; // units
+  let outstanding = 0; // units
+  const refuse = (res: ServerResponse, why: string) => {
+    usage.refused++;
+    usage.refusals.push(why);
+    res.writeHead(429, { "content-type": "application/json" });
+    res.end(JSON.stringify({ type: "error", error: { type: "rate_limit_error", message: `test cap: ${why}` } }));
+  };
+
   const server = createServer((req, res) => {
     void (async () => {
       const body = await readBody(req);
-      if (!req.url?.startsWith("/v1/messages") || req.url.includes("count_tokens")) {
+      const path = (req.url ?? "").split("?")[0];
+      if (req.method !== "POST" || path !== "/v1/messages") {
+        // Token counts and anything else are answered here and never forwarded.
         res.writeHead(200, { "content-type": "application/json" });
         res.end(JSON.stringify({ input_tokens: 1 }));
         return;
       }
-      if (usage.calls >= caps.maxCalls || priced(usage) >= caps.maxUsd) {
-        usage.refused++;
-        res.writeHead(429, { "content-type": "application/json" });
-        res.end(JSON.stringify({ type: "error", error: { type: "rate_limit_error", message: "test cap reached" } }));
-        return;
+
+      // From here to the reservation nothing awaits: the check and the reservation are one step.
+      if (usage.calls >= caps.maxCalls) return refuse(res, `past ${caps.maxCalls} calls`);
+      let request: R & Json;
+      try {
+        const parsed = JSON.parse(body) as unknown;
+        if (!isObject(parsed)) return refuse(res, "the request is not a JSON object");
+        request = parsed as R & Json;
+      } catch {
+        return refuse(res, "the request is not JSON");
       }
-      usage.calls++;
-      const request = JSON.parse(body) as R & Record<string, unknown>;
-      request.max_tokens = Math.min(request.max_tokens ?? caps.maxTokens, caps.maxTokens);
-      // Extended thinking needs a budget under max_tokens; the cap would break it.
+      const asked = request["max_tokens"];
+      if (typeof asked !== "number" || !Number.isSafeInteger(asked) || asked < 1)
+        return refuse(res, "the request has no usable max_tokens");
+      request["max_tokens"] = Math.min(asked, caps.maxTokens);
+      // Thinking happens inside max_tokens; a thinking budget may not fit under the cap, so it goes.
       delete request["thinking"];
+      const forwarded = JSON.stringify(request);
+      const reservation = reservationFor(request, Buffer.byteLength(forwarded, "utf8"));
+      if ("refuse" in reservation) return refuse(res, reservation.refuse);
+      if (recorded + outstanding + reservation.units > ceiling)
+        return refuse(
+          res,
+          `$${toUsd(reservation.units).toFixed(4)} reserved would pass the $${caps.maxUsd} ceiling ` +
+            `($${toUsd(recorded).toFixed(4)} spent, $${toUsd(outstanding).toFixed(4)} in flight)`,
+        );
+      outstanding += reservation.units;
+      usage.calls++;
+      usage.reservedUsd = toUsd(outstanding);
+      usage.peakReservedUsd = Math.max(usage.peakReservedUsd, usage.reservedUsd);
       if (keep(request)) requests.push(request);
-      const headers: Record<string, string> = {
-        "content-type": "application/json",
-        "x-api-key": key,
-        "anthropic-version": String(req.headers["anthropic-version"] ?? "2023-06-01"),
-        "accept-encoding": "identity",
-      };
-      if (req.headers["anthropic-beta"]) headers["anthropic-beta"] = String(req.headers["anthropic-beta"]);
-      const upstream = await fetch(`${caps.upstream}${req.url}`, {
-        method: "POST",
-        headers,
-        body: JSON.stringify(request),
-      });
-      const text = await upstream.text();
-      for (const line of text.split("\n")) {
-        if (!line.startsWith("data: ")) continue;
-        try {
-          const data = JSON.parse(line.slice(6)) as {
-            message?: { usage?: Record<string, number> };
-            usage?: Record<string, number>;
-          };
-          const u = data.message?.usage ?? data.usage;
-          if (u) {
-            usage.input += u["input_tokens"] ?? 0;
-            usage.output += data.usage ? (u["output_tokens"] ?? 0) : 0;
-            usage.cacheRead += u["cache_read_input_tokens"] ?? 0;
-            usage.cacheWrite += u["cache_creation_input_tokens"] ?? 0;
+
+      let status = 502;
+      let text = "";
+      let contentType = "application/json";
+      try {
+        const headers: Record<string, string> = {
+          "content-type": "application/json",
+          "x-api-key": key,
+          "anthropic-version": String(req.headers["anthropic-version"] ?? "2023-06-01"),
+          "accept-encoding": "identity",
+        };
+        if (req.headers["anthropic-beta"]) headers["anthropic-beta"] = String(req.headers["anthropic-beta"]);
+        const upstream = await fetch(`${caps.upstream}${req.url}`, { method: "POST", headers, body: forwarded });
+        status = upstream.status;
+        contentType = upstream.headers.get("content-type") ?? contentType;
+        text = await upstream.text();
+      } catch (error: unknown) {
+        status = 502;
+        text = JSON.stringify({ type: "error", error: { type: "api_error", message: String(error) } });
+      } finally {
+        outstanding -= reservation.units;
+        usage.reservedUsd = toUsd(outstanding);
+        const used = usageOf(status, text);
+        if (used) {
+          usage.input += used.input;
+          usage.output += used.output;
+          usage.cacheRead += used.cacheRead;
+          usage.cacheWrite += used.cacheWrite;
+          usage.cacheWrite1h += used.cacheWrite1h ?? 0;
+          const cost = unitsFor(used);
+          recorded += cost;
+          if (cost > reservation.units) {
+            usage.overruns++;
+            console.warn(
+              `live proxy: a call reported $${toUsd(cost).toFixed(4)}, over its $${reservation.usd.toFixed(4)} reservation`,
+            );
           }
-        } catch {
-          // not an event line
+        } else {
+          // Nothing readable says what it used: it is taken to have used all it could.
+          recorded += reservation.units;
+          usage.unmetered++;
+          usage.unmeteredUsd += reservation.usd;
         }
       }
-      res.writeHead(upstream.status, { "content-type": upstream.headers.get("content-type") ?? "application/json" });
+      observe?.({ body, request, status, text });
+      res.writeHead(status, { "content-type": contentType });
       res.end(text);
     })().catch((error: unknown) => {
+      if (res.headersSent) return;
       res.writeHead(502, { "content-type": "application/json" });
       res.end(JSON.stringify({ type: "error", error: { type: "api_error", message: String(error) } }));
     });
@@ -130,7 +434,12 @@ export async function liveProxy<R extends { max_tokens?: number }>(
 }
 
 /** The step summary's line for a live case's spend. */
-export const liveUsageLine = (model: string, usage: LiveUsage & { calls: number; refused: number }) =>
+export const liveUsageLine = (model: string, usage: LiveProxyUsage) =>
   `model ${model}: ${usage.calls} calls (${usage.refused} refused), ` +
   `${usage.input} input, ${usage.output} output, ${usage.cacheRead} cache read, ` +
-  `${usage.cacheWrite} cache write tokens; at most $${priced(usage).toFixed(4)} at Opus rates\n`;
+  `${usage.cacheWrite} cache write tokens; at most $${spentUsd(usage).toFixed(4)} at Opus rates; ` +
+  `${usage.calls} reserved (peak $${usage.peakReservedUsd.toFixed(4)} in flight), ` +
+  `${usage.unmetered} charged at their reservation ($${usage.unmeteredUsd.toFixed(4)}), ` +
+  `${usage.overruns} over their reservation` +
+  (usage.refusals.length ? `; refused: ${[...new Set(usage.refusals)].join("; ")}` : "") +
+  "\n";

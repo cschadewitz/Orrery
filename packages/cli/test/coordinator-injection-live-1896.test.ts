@@ -27,9 +27,10 @@
  * is read and the file removed when this file loads, before any agent starts, and only the shared
  * capped proxy in this process (`live-model-proxy.ts`) holds it. Claude Code gets a placeholder key,
  * its own empty config directory and `ANTHROPIC_MODEL` (`ORRERY_COORDINATOR_INJECTION_LIVE_MODEL`,
- * `claude-haiku-5-5` by default). The proxy refuses calls past
- * `ORRERY_COORDINATOR_INJECTION_LIVE_MAX_CALLS` (40) or past `ORRERY_COORDINATOR_INJECTION_LIVE_MAX_USD`
- * ($1, priced at Claude Opus 5.5's rates whatever the model) and caps each call's output; what it
+ * `claude-haiku-5-5` by default). The proxy caps each call's output, refuses calls past
+ * `ORRERY_COORDINATOR_INJECTION_LIVE_MAX_CALLS` (40), and admits a call only if its worst-case cost,
+ * reserved before it goes, fits under `ORRERY_COORDINATOR_INJECTION_LIVE_MAX_USD` ($1, priced at
+ * Claude Opus 5.5's rates whatever the model) with what was spent and is in flight; what it
  * spent goes to `ORRERY_COORDINATOR_INJECTION_LIVE_USAGE_FILE` for the step summary. A refused call
  * fails the case.
  */
