@@ -235,6 +235,24 @@ the request; only if you choose it does the app start exactly what it showed you
 credential, recording which coordinator asked. Deny, Escape, closing the window and letting it expire
 start nothing. With no app window open, the request is refused rather than asked.
 
+A coordinator's watch (`watch_run`) may name a linked daemon too (#1900), once the thread has
+approved that daemon: the first use is a card, as for any routed call, and a turn a watch started
+never asks for one. A linked daemon has no event stream to subscribe to, so the coordinator's
+daemon polls the run's public events on a verified connection of its own every 30 seconds; before
+each page is sent it checks again that the owner's credential and grant, the link's ownership and
+the thread's approval still hold, and sends nothing more once one does not. A poll whose pages the
+run's log keeps moving under stops after three restarts without counting as a completed read: the
+watch acts on the events it did read in order, backs off and reads on from there. When the
+daemon cannot be reached (a dropped tunnel, a sleeping laptop, a closed app relay connection), the
+watch records it once as unreachable, with when it was last heard, and polls again with backoff up to
+five minutes; it never reads that as the run finishing. When the daemon answers again, the run is
+read on from where the watch left off, so an event missed meanwhile wakes the coordinator once.
+After 6 hours unreachable the watch ends (`unreachable`). It also ends, without firing, when the link
+is unlinked, enrolled again by someone else, changes route, credential or store, or, for an app
+relay, when the relay ends. Each fire is checked against the owner's credential and the link's
+ownership when it is recorded, when the coordinator is woken and again just before its prompt is
+sent.
+
 What to expect:
 
 - **Capacity.** The parent never holds more delegated sessions open to a worker than the

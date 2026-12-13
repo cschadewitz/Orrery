@@ -664,6 +664,12 @@ export type ProtocolVersion = z.infer<typeof ProtocolVersionSchema>;
  * any 2.92-2.106 from before it landed, or the flag off) sends no such field and lists no such
  * method, so a client shows watches only where a thread view carries them and offers a cancel only
  * where `hello.methods` lists it, never by the minor. 2.90 is the app relay (#1903).
+ *
+ * Watches on linked daemons (#1900) add to 2.91's watch view, before any release carried it, two
+ * optional fields: `daemon` (the linked daemon a watch's run is on, as the thread names it) and
+ * `link` (`unreachable`, since when, and when the daemon was last heard, while its polls do not
+ * reach it); and three end reasons, `unreachable` (state `ended`), `link-changed` and `relay-ended`
+ * (state `withheld`). A cancel ends such a watch as it ends a local one, and its polls stop.
  */
 /**
  * 2.92 to 2.99 are the daemon dashboard's block (#2002), behind the incubating `daemon-dashboard`
