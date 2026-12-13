@@ -35,12 +35,15 @@ export function checkDocumentation(input) {
     for (const link of links) {
       if (/^(?:[a-z][a-z0-9+.-]*:|\/\/|#)/i.test(link)) continue;
       const destination = decodeURIComponent(link.split(/[?#]/)[0]);
-      // A directory link keeps its trailing slash through normalize ("changelog.d/"); drop it.
-      const target = posix.normalize(posix.join(posix.dirname(path), destination)).replace(/\/+$/, "");
+      const target = posix.normalize(posix.join(posix.dirname(path), destination));
+      // A trailing slash ("changelog.d/") names a directory: only a file under it counts.
+      const directory = target.endsWith("/");
+      const prefix = directory ? target : `${target}/`;
       if (
         target.startsWith("../") ||
         target.startsWith("/") ||
-        (!candidate.files.has(target) && ![...candidate.files.keys()].some((file) => file.startsWith(`${target}/`)))
+        ((directory || !candidate.files.has(target)) &&
+          ![...candidate.files.keys()].some((file) => file.startsWith(prefix)))
       )
         throw new Error(`missing_local_documentation_target:${path}`);
     }

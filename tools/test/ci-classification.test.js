@@ -60,6 +60,11 @@ it("accepts a link to a directory written with a trailing slash", () => {
   expect(docsOnly(change)).toBe(true);
   expect(checkDocumentation(change)).toContain("README.md");
 });
+it("refuses a link to a regular file written with a trailing slash", () => {
+  reset();
+  write("README.md", "# Corrected prose\n[Not a directory](docs/DEVELOPMENT.md/)\n");
+  expect(() => checkDocumentation(input())).toThrow("missing_local_documentation_target:README.md");
+});
 it.each([
   "docs/daemon-security.md",
   "docs/unknown.md",
