@@ -46,8 +46,13 @@ The Worker's secrets:
 | `APNS_KEY_P8` | the whole `.p8` file, PEM |
 | `RELAY_TOKENS` | `{"<sha256 of a daemon's relay token>": {"name": "home-server"}}` |
 
-The APNs key is created once in the Apple developer account (Keys, Apple Push Notifications
-service) and downloaded once. The topic is the bundle id, `com.schadewitz.orrery.companion`.
+**The APNs key.** In the Apple developer account (the team in `docs/RELEASING.md`), create an
+APNs auth key (Keys, Apple Push Notifications service) limited to the companion app,
+`com.schadewitz.orrery.companion`, and download its `.p8` once; note its key id and the team id
+(ten characters each). Do not reuse a key that can send for other apps: a relay holding a key
+scoped to this one app can alert only this app's devices. The topic is the bundle id
+(`APNS_TOPIC` in `wrangler.toml.example`). The same applies if you run your own relay: give it a
+key scoped to the app it serves.
 
 **A relay token per daemon.** Make one with
 `node -e "console.log(require('crypto').randomBytes(32).toString('base64url'))"`. Put it in a file
