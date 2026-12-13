@@ -189,6 +189,8 @@ function sse(
 /** Start the endpoint. `scripts` plays each part; a part with no script answers "done". */
 export function modelStandIn(scripts: Record<string, Script>): Promise<ModelStandIn> {
   const requests: ModelStandIn["requests"] = [];
+  // The scripted parts, fixed when the endpoint starts.
+  const scripted: readonly (readonly [string, Script])[] = Object.entries(scripts);
   let n = 0;
   const answer = async (req: IncomingMessage, res: ServerResponse, body: string) => {
     if (!req.url?.startsWith("/v1/messages") || req.url.includes("count_tokens")) {
@@ -202,10 +204,10 @@ export function modelStandIn(scripts: Record<string, Script>): Promise<ModelStan
     if (!(request.tools?.length ?? 0)) return sse(res, request.model, id, { text: "ok" });
     const view = viewOf(request);
     requests.push({ role: view.role, request, view });
-    // Only a part this test scripted: the role comes from the request, so it must be an own key
-    // that holds a function before it is called.
-    const script = Object.prototype.hasOwnProperty.call(scripts, view.role) ? scripts[view.role] : undefined;
-    let move: Move = typeof script === "function" ? script(view) : { text: "done" };
+    // The role comes from the request, so it never names a property: it is compared against the
+    // finite list of parts this test scripted, and an unknown role gets the plain "done" answer.
+    const script = scripted.find(([role]) => role === view.role)?.[1];
+    let move: Move = script ? script(view) : { text: "done" };
     while ("hold" in move) {
       const held = move;
       const gone = new Promise<void>((resolve) => res.once("close", () => resolve()));
