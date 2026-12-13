@@ -9,8 +9,9 @@
 #
 # The job writes the evidence file and renders it with tools/peer-evidence-report.js. The report is
 # `incomplete` while a required case is skipped (the shim, revocation, a killed sender, the
-# delegation tunnel): that is the honest status, and the job passes on it. It fails when a test or
-# an invariant fails, or when the report refuses the evidence.
+# delegation tunnel): that is the honest status, and the job passes on it with a notice. It fails
+# when a test or an invariant fails, when the report refuses the evidence, or when the evidence or
+# its report cannot be written to the job summary or kept as the peer-evidence-native artifact.
 #
 # CLAUDE_CODE_VERSION is the pinned pair of claude-sdk-acceptance.yml (CLAUDE_SDK_VERIFIED_PAIRS);
 # move them together.
@@ -30,12 +31,14 @@ on:
       - packages/daemon/src/auth/peer-authority.ts
       - packages/protocol/src/peers.ts
       - packages/cli/src/commands/peers.ts
+      - packages/cli/src/commands/index.ts
       - packages/cli/src/bootstrap.ts
       - packages/testing/src/five-agents.ts
       - packages/testing/src/two-daemons.ts
       - packages/cli/test/peers-native-1856.test.ts
       - packages/cli/test/peers-native-stand-in.ts
       - tools/peer-evidence-report.js
+      - tools/test/peer-evidence-report.test.js
       - pnpm-lock.yaml
       - .github/workflows/peers-native.yml
   workflow_dispatch:
@@ -102,26 +105,45 @@ jobs:
               throw new Error(`expected every native test to run and pass: ${JSON.stringify({total: r.numTotalTests, passed: r.numPassedTests, skipped: r.numPendingTests})}`);
           ' "$RUNNER_TEMP/native.json"
 
+      # Only the report's verdict may be non-zero, and only 3 (incomplete) is accepted. Reading the
+      # evidence, writing the report, appending it to the job summary and uploading both files are
+      # hard requirements, so a green run always carries the retained evidence; an incomplete
+      # verdict is called out with a notice annotation.
       - name: Render the evidence report
         shell: bash
         run: |
-          set -u +e
+          set -euo pipefail
+          evidence="$RUNNER_TEMP/peer-evidence/native.json"
           out="$RUNNER_TEMP/peer-evidence/native.md"
-          node tools/peer-evidence-report.js "$RUNNER_TEMP/peer-evidence/native.json" --out "$out"
-          status=$?
+          test -s "$evidence" || { echo "::error::no evidence file at $evidence"; exit 1; }
+          status=0
+          node tools/peer-evidence-report.js "$evidence" --out "$out" || status=$?
+          case "$status" in
+            0) verdict=passed ;;
+            3) verdict=incomplete ;;
+            *)
+              # 1 (a failed run, or evidence the report refused) or 2 (usage): keep what was
+              # written for the reader, then fail.
+              if [ -s "$out" ]; then cat "$out" >> "$GITHUB_STEP_SUMMARY"; fi
+              echo "::error::the evidence report exited $status"
+              exit 1
+              ;;
+          esac
+          test -s "$out" || { echo "::error::the evidence report wrote no $out"; exit 1; }
           cat "$out" >> "$GITHUB_STEP_SUMMARY"
-          # 0 passed, 3 incomplete (a required case skipped, with why): both are honest results.
-          # 1 (a failed run) or anything else (refused evidence) fails the job.
-          if [ "$status" -ne 0 ] && [ "$status" -ne 3 ]; then
-            echo "the evidence report exited $status" >&2
-            exit 1
+          if [ "$verdict" = incomplete ]; then
+            echo "::notice title=Native peer evidence incomplete::a required case is skipped (see the job summary); the evidence is kept as peer-evidence-native"
           fi
+          echo "native peer evidence: $verdict"
 
+      # Kept on failure too, for the reader; a run that kept nothing fails here.
       - name: Keep the evidence
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: peer-evidence-native
-          path: ${{ runner.temp }}/peer-evidence/
-          if-no-files-found: warn
+          path: |
+            ${{ runner.temp }}/peer-evidence/native.json
+            ${{ runner.temp }}/peer-evidence/native.md
+          if-no-files-found: error
           retention-days: 30
