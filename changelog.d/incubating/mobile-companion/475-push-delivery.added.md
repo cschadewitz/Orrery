@@ -3,7 +3,7 @@
   push-only relay Worker that holds the APNs key, with a relay credential read from a file;
   `apns` signs and calls APNs from the daemon with a `.p8` key file. Secrets are named by file,
   never written in the config. Off behind the `mobile-companion` flag.
-- **tools:** The push relay Worker (`tools/deploy/push-relay`) and its deploy workflow: it accepts
-  only the fixed alert templates from a known daemon, refuses a body over 2048 bytes before
-  reading it all, limits each device token, signs the APNs provider token with its own key, and
-  deploys only once the owner sets `PUSH_RELAY_DEPLOY_ENABLED` and its secrets.
+- **tools:** The push relay Worker (`tools/deploy/push-relay`): it accepts only the fixed alert
+  templates from a known daemon, refuses a body over 2048 bytes before reading it all, limits each
+  device token, and signs the APNs provider token with its own key. The maintainers deploy it
+  from a private infrastructure repository that vendors this file.
