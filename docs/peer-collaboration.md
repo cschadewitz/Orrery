@@ -506,7 +506,7 @@ says nothing about whether a model reads, answers or ignores its peers. It cover
 | Checkpoint delivery in an inbox turn | No: the driver claims with `via: checkpoint` | Yes: the message reached the model in the prompt Orrery composed |
 | Steering into a live turn | No: the driver changes the delivery path, not a real session | Yes: the `peers.steer` text reached Claude Code's model beside the result of its next tool call, in the same turn (Orrery's `PostToolUse` hook, after an MCP tool) |
 | A daemon restart over the durable journal | `durable` only: the service is rebuilt from the file | Yes: `orrery serve` stopped and started over the same store; recovery and resume by an operator |
-| The `orrery peers-mcp` shim | No: only the participant's registration changes | No: the shim is an owner opt-in, off by default, and this run does not turn it on |
+| The stdio shim (`orrery mcp --toolset peers`) | No: only the participant's registration changes | No: the shim is an owner opt-in, off by default, and this run does not turn it on |
 | The SSH tunnel to a host agent | No: the SSH worker is registered like a local agent | No |
 | The delegation bridge to a second daemon, and a dropped tunnel | `durable` only, between two services; end to end by the two-daemon bridge test below, outside this proof | No |
 | A real model's behaviour | No | No: a scripted stand-in plays the model |
