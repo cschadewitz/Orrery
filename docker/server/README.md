@@ -297,8 +297,13 @@ kept, that the carryover runs once, and that the older image then refuses the st
 Until an earlier minor has a published image, the step says so and passes. The `storeFormat` smoke
 check runs the carryover, the opt-out, the refusal and the printed restore inside one image.
 
-**Not yet:** `hello` reporting `deployment: { kind: "container", image, digest }`, so the app shows
-"update by pulling a newer image" instead of the SSH updater. That needs a protocol minor.
+**What the app shows.** The image sets `ORRERY_DEPLOYMENT_KIND=container`, and `compose.yaml`
+passes `ORRERY_DEPLOYMENT_IMAGE: ${ORRERY_IMAGE}`. With the `docker-images` flag on, the daemon
+reports `deployment: { kind: "container", image, digest }` in `hello` (protocol 2.160, to a
+credential holding `config.read`; the digest only when `ORRERY_IMAGE` is pinned
+`name@sha256:…`). The app's connection dialog shows the image and its short digest, says to pull
+a newer image and recreate the container, and offers no SSH update. With `docker run`, pass
+`-e ORRERY_DEPLOYMENT_IMAGE=<the image you ran>` for the same.
 
 ## Compose: hardened defaults and sidecars (#1862, #1863)
 

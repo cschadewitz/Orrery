@@ -38,10 +38,12 @@ import {
   formatProtocolVersion,
   type DaemonCapability,
   type HelloResult,
+  type Deployment,
   type ManagedDeployment,
 } from "@orrery/protocol";
 import { appDaemonRelation, appProtocolLabel } from "../client/protocol-window.js";
 import type { ConnectionSnapshot } from "../bridge.js";
+import { containerServerView } from "../server-update.js";
 import { authenticationCode } from "../client/auth.js";
 import type { RetryCount, SubscriptionState } from "../client/subscription.js";
 import { observeOwnedDiagnostic, type OwnedDiagnosticObserver } from "./diagnostics/source-producers.js";
@@ -145,8 +147,8 @@ export class ConnectionMachine {
   private capabilities: readonly DaemonCapability[] | undefined;
   /** `hello.methods`: what this daemon answers, which is finer than what it can do. */
   private methods: readonly string[] | undefined;
-  /** `hello.deployment`: the managed server updater launched this daemon (#879). */
-  private deployment: ManagedDeployment | undefined;
+  /** `hello.deployment`: the managed server updater launched this daemon (#879), or it runs in a container (#1866). */
+  private deployment: Deployment | undefined;
   private cursor: number | undefined;
   /** Guards a slow `hello` answering after a newer one was asked for. */
   private handshake = 0;
@@ -434,9 +436,10 @@ export class ConnectionMachine {
       ...(this.orreryVersion !== undefined ? { orreryVersion: this.orreryVersion } : {}),
       ...(this.capabilities !== undefined ? { capabilities: this.capabilities } : {}),
       ...(this.methods !== undefined ? { methods: this.methods } : {}),
-      ...(this.deployment !== undefined
+      ...(this.deployment?.kind === "managed"
         ? { managedServer: this.deployment.ring !== undefined ? { ring: this.deployment.ring } : {} }
         : {}),
+      ...(this.deployment?.kind === "container" ? { containerServer: containerServerView(this.deployment) } : {}),
     };
   }
 
@@ -445,6 +448,7 @@ export class ConnectionMachine {
    * Main reads it to run the update; the renderer only learns that the server is managed.
    */
   managedDeployment(): ManagedDeployment | undefined {
-    return this.deployment;
+    // A container's deployment is never the updater's: it has none to run (#1866).
+    return this.deployment?.kind === "managed" ? this.deployment : undefined;
   }
 }
