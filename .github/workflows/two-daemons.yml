@@ -125,11 +125,11 @@ jobs:
   diag-2107:
     name: diag 2107 (${{ matrix.shard }})
     runs-on: ubuntu-24.04
-    timeout-minutes: 40
+    timeout-minutes: 60
     strategy:
       fail-fast: false
       matrix:
-        shard: [1, 2, 3, 4, 5, 6]
+        shard: [1, 2, 3, 4, 5, 6, 7, 8]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -155,8 +155,9 @@ jobs:
           fails=0
           for i in 1 2 3; do
             echo "::group::round $i"
-            timeout 900 pnpm exec vitest run packages/cli/test/delegation-883.test.ts -t "delegation over SSH" || fails=$((fails+1))
+            timeout 900 pnpm exec vitest run packages/cli/test/delegation-883.test.ts packages/cli/test/remote-enroll-app-workspace-1206.test.ts || fails=$((fails+1))
             timeout 900 pnpm exec vitest run packages/cli/test/dashboard-two-daemons-2014.test.ts || fails=$((fails+1))
+            timeout 900 pnpm exec vitest run packages/cli/test/coordinator-topology-1902.test.ts || fails=$((fails+1))
             echo "::endgroup::"
           done
           node -e '
