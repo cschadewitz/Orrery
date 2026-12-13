@@ -710,9 +710,9 @@ mobile:
   and nothing else, so a config that points it at another file cannot send that file anywhere.
   The Worker reads at most 2048 body bytes as a stream, cancelling and answering 413 past that
   (with or without a `Content-Length`) before it parses, rate limits, signs or calls APNs, and
-  limits each device token to twenty alerts a minute. Its deploy workflow does nothing until the
-  owner sets the repository variable `PUSH_RELAY_DEPLOY_ENABLED` to `true`, once, with the
-  `push-relay` environment's secrets; that is the maintainer gate for the first deployment.
+  limits each device token to twenty alerts a minute. The maintainers deploy it from a private
+  infrastructure repository that vendors the exact `worker.js` from this one, like the update
+  feed Worker, so account details and the relay's secrets stay out of this repository.
 - `apns` (`keyFile`, `keyId`, `teamId`, `topic`) signs and calls APNs from the daemon, for a host
   that holds its own `.p8` key. The key is read once at start, never sent, and used only to sign
   an ES256 provider token, which is reused for fifty minutes and signed again at once if APNs

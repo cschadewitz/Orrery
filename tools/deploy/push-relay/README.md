@@ -30,45 +30,32 @@ daemon.
 
 `worker.js` is the Worker; `tools/test/push-relay.test.js` holds it in Node against a fake APNs.
 
-## One-time setup (owner)
+## Deployment
 
-1. **Apple.** In the Apple developer account (the team in `docs/RELEASING.md`):
-   - note the **team id** (ten characters);
-   - create an **APNs auth key** (Keys, Apple Push Notifications service), limited to the app
-     `com.schadewitz.orrery.companion`, and download its `.p8` once; note its **key id**.
-   The topic is the bundle id, `com.schadewitz.orrery.companion` (`APNS_TOPIC` in
-   `wrangler.toml.example`).
-2. **Cloudflare.** An API token that may edit Workers on the account that hosts the update feed,
-   and that account's id.
-3. **A relay token per daemon.** Make one with `node -e "console.log(require('crypto').randomBytes(32).toString('base64url'))"`.
-   Put it in a file on the daemon's host, readable only by the daemon's user. The Worker keeps
-   only its SHA-256: `printf %s "$TOKEN" | sha256sum`. Revoke a daemon by removing its entry.
-4. **GitHub.** In the repository's `push-relay` environment (deployments from `main` only), set
-   these secrets:
+The maintainers deploy this Worker from a private infrastructure repository that vendors the exact
+`worker.js` from here, pinned by commit and Git blob hash, the same way the update feed Worker
+ships. Account details, the route and the Worker's secrets live only there. Its settings match
+`wrangler.toml.example`: the `DEVICE_LIMIT` rate limit, `APNS_TOPIC`, observability off.
 
-   | Secret | Value | Becomes the Worker secret |
-   | --- | --- | --- |
-   | `CLOUDFLARE_API_TOKEN` | the Cloudflare API token | |
-   | `CLOUDFLARE_ACCOUNT_ID` | the Cloudflare account id | |
-   | `APNS_KEY_ID` | the key id | `APNS_KEY_ID` |
-   | `APNS_TEAM_ID` | the team id | `APNS_TEAM_ID` |
-   | `APNS_KEY_P8` | the whole `.p8` file, PEM | `APNS_KEY_P8` |
-   | `PUSH_RELAY_TOKENS` | `{"<sha256>": {"name": "home-server"}}` | `RELAY_TOKENS` |
+The Worker's secrets:
 
-   Optionally set the variable `PUSH_RELAY_ROUTE` to a custom domain on that account. Without
-   it the Worker is served on its `workers.dev` address.
-5. **Enable the deploy.** Set the repository variable `PUSH_RELAY_DEPLOY_ENABLED` to `true`
-   (Settings, Secrets and variables, Actions, Variables). This one-time owner action is the
-   maintainer gate for the first deployment: until it is set, **Push relay (deploy)**
-   (`.github/workflows/push-relay-deploy.yml`) skips every run with a notice, and no job enters
-   the `push-relay` environment or sees its secrets. There is no per-run approval after that.
-   Set it back to anything else, or delete it, to stop deploying.
-6. Run **Push relay (deploy)** from `main`. It skips, with a notice, until every secret is set.
-   It also runs when this directory changes on `main`.
+| Secret | Value |
+| --- | --- |
+| `APNS_KEY_ID` | the APNs auth key's id |
+| `APNS_TEAM_ID` | the Apple developer team id |
+| `APNS_KEY_P8` | the whole `.p8` file, PEM |
+| `RELAY_TOKENS` | `{"<sha256 of a daemon's relay token>": {"name": "home-server"}}` |
 
-To deploy by hand instead: copy `wrangler.toml.example` to `wrangler.toml`, run
-`npx wrangler deploy` here, then `npx wrangler secret put` for `APNS_KEY_ID`, `APNS_TEAM_ID`,
-`APNS_KEY_P8` and `RELAY_TOKENS`.
+The APNs key is created once in the Apple developer account (Keys, Apple Push Notifications
+service) and downloaded once. The topic is the bundle id, `com.schadewitz.orrery.companion`.
+
+**A relay token per daemon.** Make one with
+`node -e "console.log(require('crypto').randomBytes(32).toString('base64url'))"`. Put it in a file
+on the daemon's host, readable only by the daemon's user. The Worker keeps only its SHA-256:
+`printf %s "$TOKEN" | sha256sum`. Revoke a daemon by removing its entry.
+
+To run your own relay, copy `wrangler.toml.example` to `wrangler.toml`, run `npx wrangler deploy`
+here, then `npx wrangler secret put` for each secret above.
 
 ## Daemon side
 

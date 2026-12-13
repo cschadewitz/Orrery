@@ -3,7 +3,6 @@
  * limits, the APNs call and its JWT, against a fake APNs; and its deploy workflow and its gate.
  */
 import { createHash, generateKeyPairSync, verify } from "node:crypto";
-import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import { MOBILE_PUSH_COLLAPSE_KEY, MobilePushPayloadSchema, mobilePushPayload } from "@orrery/protocol";
 import { RelayPushProvider } from "@orrery/daemon";
@@ -340,54 +339,5 @@ describe("push relay Worker", () => {
     expect(await relay.send(failed)).toEqual({ outcome: "accepted" });
     expect(JSON.parse(fake.calls[1].init.body)).toEqual(mobilePushPayload(failed.template));
     expect(await relay.send(send)).toEqual({ outcome: "unregistered" });
-  });
-});
-
-describe("push-relay-deploy.yml", () => {
-  const workflow = readFileSync(new URL("../../.github/workflows/push-relay-deploy.yml", import.meta.url), "utf8");
-  const jobs = workflow.split("\njobs:\n")[1];
-  const [enabledJob, deployJob] = jobs.split(/\n(?= {2}deploy:\n)/);
-  const stepsOf = (job) => job.split("    steps:\n")[1].split(/\n(?= {6}- )/);
-
-  it("does nothing, and enters no environment, until the owner sets PUSH_RELAY_DEPLOY_ENABLED", () => {
-    expect(enabledJob).toContain("  enabled:\n");
-    expect(enabledJob).not.toContain("environment:");
-    expect(enabledJob).not.toContain("secrets.");
-    const [gate] = stepsOf(enabledJob);
-    expect(gate).toContain("ENABLED: ${{ vars.PUSH_RELAY_DEPLOY_ENABLED }}");
-    expect(gate).toContain('if [ "$ENABLED" = "true" ]; then');
-    expect(gate).toContain("::notice title=Push relay not deployed::");
-    expect(deployJob).toContain("needs: enabled");
-    expect(deployJob).toContain("if: github.ref == 'refs/heads/main' && needs.enabled.outputs.enabled == 'true'");
-    // No per-run approval: the one-time variable is the gate.
-    expect(workflow).not.toMatch(/required_reviewers|wait-timer|manual-approval/);
-  });
-
-  it("then does nothing but note the skip until every secret is set", () => {
-    const [gate, ...rest] = stepsOf(deployJob);
-    expect(gate).toContain("id: ready");
-    expect(gate).toContain("::notice title=Push relay not deployed::");
-    for (const name of [
-      "CLOUDFLARE_API_TOKEN",
-      "CLOUDFLARE_ACCOUNT_ID",
-      "APNS_KEY_ID",
-      "APNS_TEAM_ID",
-      "APNS_KEY_P8",
-      "PUSH_RELAY_TOKENS",
-    ])
-      expect(gate).toContain(`secrets.${name} != ''`);
-    for (const step of rest) expect(step).toContain("if: steps.ready.outputs.ready == 'true'");
-  });
-
-  it("deploys only from main, in its own environment, with a pinned wrangler", () => {
-    expect(enabledJob).toContain("if: github.ref == 'refs/heads/main'");
-    expect(deployJob).toContain("environment: push-relay");
-    expect(workflow).toMatch(/WRANGLER_VERSION: \d+\.\d+\.\d+\n/);
-    expect(workflow).not.toMatch(/uses: [^@\n]+@(?![0-9a-f]{40} )/);
-  });
-
-  it("names no host or account of its own", () => {
-    const hosts = workflow.match(/[a-z0-9-]+(\.[a-z0-9-]+)+\.(com|net|org|dev|io|app)\b/gi) ?? [];
-    expect(hosts).toEqual([]);
   });
 });
