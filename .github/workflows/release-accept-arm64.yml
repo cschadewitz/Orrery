@@ -180,8 +180,10 @@ jobs:
           function Install-Orrery([string] $installer, [string] $version) {
             $process = Start-Process -FilePath $installer -ArgumentList '/S' -Wait -PassThru
             if ($process.ExitCode -ne 0) { throw "$installer exited $($process.ExitCode)" }
+            # A release from before the rename (0.8.x) registers its uninstall entry under the old name; upgrading to Orrery
+            # replaces that same entry, so exactly one of either name is expected after each install.
             $entry = Get-ItemProperty 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\*' |
-              Where-Object DisplayName -like 'Orrery*'
+              Where-Object { $_.DisplayName -like 'Orrery*' -or $_.DisplayName -clike 'ORCA*' } # rename-keep: 0.8.x uninstall entry
             if (@($entry).Count -ne 1) { throw "expected one Orrery uninstall entry, found $(@($entry).Count)" }
             if ($entry.DisplayVersion -ne $version) { throw "Windows reports $($entry.DisplayVersion), not $version" }
             # electron-builder writes no InstallLocation; DisplayIcon is "<install dir>\Orrery.exe,0".
