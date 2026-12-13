@@ -8,7 +8,10 @@
  *   it admitted it. `runs.control` is not enough to act as a mirror, because another principal may
  *   hold it too: a mirror is bound to the bridge that created it, which is its owner (the
  *   authenticated principal recorded as its `ownerPrincipalId` when `peers.bridge.mirror` registered
- *   it) and the delegated run it was mirrored for (its binding). `claim`, `confirm`, `release`,
+ *   it) and the delegated run it was mirrored for (its binding). The run itself must have been
+ *   admitted with the `collaboration` admit field naming the bridged group (`run.created`), and a
+ *   mirror's origin must be the parent workspace that admission recorded; any other run, group or
+ *   origin is refused as an unknown mirror is (`PEER_NOT_FOUND`). `claim`, `confirm`, `release`,
  *   `send` and `closeMirror` refuse any participant that is not a registered mirror (`bridged`) of
  *   the bridged group in that scope, bound to the caller and that run, exactly as an unknown one
  *   (`PEER_NOT_FOUND`). `participants` lists no other bridge's mirrors, `counterparts` no other
@@ -30,6 +33,7 @@ import {
   type PeerParticipant,
   type PeerSendInput,
   type PeerService,
+  type RunCollaboration,
 } from "@orrery/core";
 import {
   PEERS_BRIDGE_CLAIM_METHOD,
@@ -67,6 +71,13 @@ export interface PeerBridgeModelOptions {
   readonly workspaceId: string;
   /** The root of `runId`'s tree on this daemon, or undefined for an unknown run (`RUN_NOT_FOUND`). */
   readonly rootOf: (runId: string) => Promise<string | undefined>;
+  /**
+   * The `collaboration` a root run was admitted with (`run.created.collaboration`), or undefined:
+   * the bridge serves only a run admitted into the named group, and mirrors only from the parent
+   * workspace that admission recorded. Read from the run's log at every call, so a restarted
+   * daemon knows it as well as the one that admitted the run.
+   */
+  readonly collaborationOf: (rootRunId: string) => Promise<RunCollaboration | undefined>;
 }
 
 /** The server side of the `peers.bridge.*` methods; `principalId` is the authenticated caller. */
@@ -123,6 +134,9 @@ export function peerBridgeModel(options: PeerBridgeModelOptions): PeerBridgeMode
   const endFor = async (target: PeerBridgeTarget, principalId: string) => {
     const rootRunId = await options.rootOf(target.runId);
     if (!rootRunId) throw new OrreryError("RUN_NOT_FOUND", `run ${target.runId} not found`, { runId: target.runId });
+    // Only a run admitted into this group is bridged; any other is refused as an unknown mirror is.
+    const recorded = await options.collaborationOf(rootRunId);
+    if (!recorded || recorded.group !== target.group) throw notFound();
     const scope = { kind: "run" as const, scopeId: peerRunScopeId(rootRunId), rootRunId };
     /** The group's participants this caller may see: every real one, and its own mirrors only. */
     const visible = async () =>
@@ -146,7 +160,7 @@ export function peerBridgeModel(options: PeerBridgeModelOptions): PeerBridgeMode
             .map((p) => p.participantId),
         ),
     });
-    return { scope, end, visible };
+    return { scope, end, visible, recorded };
   };
   /** `as` must be a registered mirror of the group in the run's scope, bound to this caller and run. */
   const asMirror = async (target: PeerBridgeTarget, as: PeerBridgeCaller, principalId: string) => {
@@ -163,7 +177,9 @@ export function peerBridgeModel(options: PeerBridgeModelOptions): PeerBridgeMode
       return { participants: (await visible()).map(wireParticipant) };
     },
     mirror: async (params, principalId) => {
-      const { scope, end } = await endFor(params, principalId);
+      const { scope, end, recorded } = await endFor(params, principalId);
+      // Mirrors come only from the parent workspace the run's admission recorded.
+      if (params.fromWorkspaceId !== recorded.workspaceId) throw notFound();
       // The same origin mirrored by another bridge (another principal, or this one for another
       // run) is that bridge's: refused as an unknown one, never re-registered or named.
       const id = bridgedPeerParticipantId(scope.scopeId, params.fromWorkspaceId, params.of.participantId);

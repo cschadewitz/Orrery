@@ -1304,6 +1304,7 @@ export async function bootstrap(opts: BootstrapOptions = {}): Promise<OrreryApp>
   // Hooks (#1947, incubating flag `hooks`): a remote's reachability and refused steps as the daemon's
   // `remote.changed` record, published on the lifecycle bus once there is one (only with the flag on).
   const remoteChanges: { publish?: ((change: RemoteChange) => void) | undefined } = {};
+  const bootstrapped: { app?: OrreryApp } = {};
   const delegating = (base: SessionFactory): SessionFactory =>
     delegatingSessionFactory(base, {
       remotes: () => currentRemotes(),
@@ -1312,6 +1313,9 @@ export async function bootstrap(opts: BootstrapOptions = {}): Promise<OrreryApp>
       workspaceId: () => workspaceIdentity(resolve(configDir, config.storeDir)),
       capacity: remoteCapacity,
       onRemoteChanged: (change) => remoteChanges.publish?.(change),
+      // A delegated step in a collaboration group bridges into this daemon's peer service (#376),
+      // which `orrery serve` sets on the app once it is built (only with peer-collaboration on).
+      peers: () => bootstrapped.app?.peers?.service,
     });
   // Experimental opt-ins (`experimental:`), read at each open like the remotes above.
   let currentExperimental = () => experimentalOptIns(config);
@@ -1501,7 +1505,7 @@ export async function bootstrap(opts: BootstrapOptions = {}): Promise<OrreryApp>
     ...(authority ? { authority } : {}),
   };
   const program = new ProgramService(orchestrator, config.program.workflow, config.program.itemWorkflow, submission);
-  return {
+  const app: OrreryApp = {
     config,
     generations,
     remoteCapacity,
@@ -1542,6 +1546,9 @@ export async function bootstrap(opts: BootstrapOptions = {}): Promise<OrreryApp>
     agents,
     logger,
   };
+  // The delegating factory reads the peer service `orrery serve` sets on the app (#376).
+  bootstrapped.app = app;
+  return app;
 }
 
 /**
