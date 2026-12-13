@@ -474,7 +474,30 @@ describe("the live proxy's ceiling", () => {
     closing.push(proxy.server);
     const res = await fetch(`${proxy.url}/v1/messages`, { method: "POST", body: JSON.stringify(r) });
     expect(res.status).toBe(502);
+    // A fixed answer: the exception's text (and any stack) stays in the test's log.
+    expect(await res.json()).toEqual({ type: "error", error: { type: "api_error", message: "upstream call failed" } });
     expect(proxy.usage).toMatchObject({ calls: 1, unmetered: 1, reservedUsd: 0 });
+  });
+
+  it("answers a failure inside the proxy with a fixed 502 and still settles the reservation", async () => {
+    const r = request();
+    const upstream = await mockUpstream();
+    const proxy = await liveProxy(
+      "k",
+      { maxCalls: 5, maxUsd: 1, maxTokens: MAX_TOKENS, upstream: upstream.url },
+      () => false,
+      () => {
+        throw new Error("secret detail /home/runner/key at observe (proxy.ts:1:1)");
+      },
+    );
+    closing.push(upstream.server, proxy.server);
+    const res = await fetch(`${proxy.url}/v1/messages`, { method: "POST", body: JSON.stringify(r) });
+    expect(res.status).toBe(502);
+    const text = await res.text();
+    expect(JSON.parse(text)).toEqual({ type: "error", error: { type: "api_error", message: "live proxy failed" } });
+    expect(text).not.toMatch(/secret detail|proxy\.ts|at observe/);
+    // The upstream answered with usage, so it is recorded and nothing stays reserved.
+    expect(proxy.usage).toMatchObject({ calls: 1, unmetered: 0, input: 10, output: 10, reservedUsd: 0 });
   });
 
   it("records a call over its reservation as reported, latches a breach and refuses every later call", async () => {
