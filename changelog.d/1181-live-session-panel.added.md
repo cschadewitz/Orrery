@@ -1,1 +1,0 @@
-- **app:** a running step on a Codex app-server session (experimental driver) shows a Live session section: model and reasoning effort, Orrery's MCP servers and Codex's hooks, with controls to switch the model or effort from the next turn (#1181). The section is the one #1144 adds for Claude Agent SDK sessions.

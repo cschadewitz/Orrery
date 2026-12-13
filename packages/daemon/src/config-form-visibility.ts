@@ -21,6 +21,10 @@ const withheldRoots = [
   // A command rule (#702) is command text, which can hold a credential the same way.
   "agents[].permissions.rules[].match.command",
   "plugins",
+  // Hooks (#1933): a hook's definition holds program paths, arguments, environment values,
+  // URLs and headers, any of which can carry a credential; the allowed URLs are URLs too.
+  "hooks.list",
+  "hooks.http",
 ];
 
 // Explicitly audited from core/config.ts and core/model/agent.ts: schema structure,
@@ -169,6 +173,14 @@ const nonSecret = new Set([
   "secrets.<key>.name",
   "secrets.<key>.path",
   "secrets.<key>.description",
+  // Hooks (#1933): which scopes run and numeric limits.
+  "hooks",
+  "hooks.sources",
+  "hooks.sources[]",
+  "hooks.limits",
+  "hooks.limits.maxConcurrent",
+  "hooks.limits.queuePerHook",
+  "hooks.limits.retainDays",
 ]);
 
 /** Structural classification permits labels/controls, never raw aggregate value display. */
