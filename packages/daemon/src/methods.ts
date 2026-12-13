@@ -9,7 +9,8 @@ import {
   legacyVersionField,
   ContinuationsGetParamsSchema,
   ContinuationsReconcileParamsSchema,
-  type ManagedDeployment,
+  deploymentForReader,
+  type Deployment,
   type StoreStatus,
 } from "@orrery/protocol";
 import type { SearchScope } from "./search-model.js";
@@ -345,6 +346,7 @@ import {
   PROTOCOL_WINDOW,
   describeProtocolRefusal,
   negotiateProtocol,
+  isCompatible,
   type AgentsListParams,
   type HelloParams,
   SEARCH_METHOD,
@@ -631,8 +633,11 @@ export interface MethodContext {
   maintenance?: Maintenance | undefined;
   processId?: number | undefined;
   storeDir?: string | undefined;
-  /** The managed server updater that launched this daemon (#879), reported in `hello`. */
-  deployment?: ManagedDeployment | undefined;
+  /**
+   * How this daemon was installed, reported in `hello`: the managed server updater that launched
+   * it (#879), or the container image it runs from (#1866, withheld below protocol 2.160).
+   */
+  deployment?: Deployment | undefined;
   /** The store's backend and the desktop app's SQLite switch (#339), reported in `hello`. */
   store?: StoreStatus | undefined;
   capabilities: readonly DaemonCapability[];
@@ -753,6 +758,11 @@ export const hello: Method<HelloParams, HelloResult> = {
         ...(window.previous ? { previous: window.previous } : {}),
       });
     }
+    /* A container deployment (2.160) would fail an older client's whole parse (#1866). The
+       daemon answers in its own version, so the reader is the client's: the version it offered
+       that the answer is compatible with, which is the schema it parses the answer with. */
+    const reader = offered.find((client) => isCompatible(client, negotiated.protocol)) ?? params.protocol;
+    const deployment = ctx.deployment ? deploymentForReader(ctx.deployment, reader) : undefined;
     return {
       protocol: negotiated.protocol,
       ...legacyVersionField(ctx.orreryVersion),
@@ -760,7 +770,7 @@ export const hello: Method<HelloParams, HelloResult> = {
       ...(ctx.processId === undefined ? {} : { processId: ctx.processId }),
       ...(ctx.identity ? { identity: ctx.identity } : {}),
       ...(ctx.storeDir ? { storeDir: ctx.storeDir } : {}),
-      ...(ctx.deployment ? { deployment: ctx.deployment } : {}),
+      ...(deployment ? { deployment } : {}),
       ...(ctx.store ? { store: ctx.store } : {}),
       ...(ctx.agents ? { sessionSlots: ctx.agents.sessionSlotsSummary() } : {}),
       capabilities: [

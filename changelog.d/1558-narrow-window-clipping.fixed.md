@@ -1,1 +1,0 @@
-- **app:** In a narrow window at high scaling, Runs no longer draws its empty state under the status bar, the status bar cuts long text with an ellipsis (the full text is in its tooltip), and the run tree keeps its duration column.
