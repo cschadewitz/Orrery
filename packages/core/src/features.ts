@@ -64,27 +64,18 @@ export const FEATURES: readonly FeatureFlag[] = [
       "Run Codex through its app-server: agents with driver: codex-app-server open sessions instead of being refused.",
   },
   {
-    name: "peer-collaboration",
-    stage: "incubating",
-    issue: 1853,
-    summary:
-      "Let agent steps in one request find each other and exchange short, durable messages through peer tools and checkpoint delivery, with operator inspection.",
-  },
-  {
-    name: "peer-stdio-shim",
-    stage: "experimental",
-    issue: 1855,
-    summary:
-      "Give a collaborating ACP agent without MCP over ACP the peer tools through the `orrery mcp --toolset peers` stdio shim (only with `peer-collaboration` on).",
-    warning:
-      "The peer tools' stdio shim hands each such agent a session token it can read, and so can any other process running as the same OS account, not only the programs the agent runs: any of them can make that one participant's peer tool calls while its session lives. Use it only on a trusted single-user host; an agent with MCP over ACP needs no token.",
-  },
-  {
     name: "coordinator",
     stage: "incubating",
     issue: 1875,
     summary:
       "A chat coordinator in the daemon that reads runs freely and acts only on a person's approval or a bounded mandate.",
+  },
+  {
+    name: "daemon-dashboard",
+    stage: "incubating",
+    issue: 2002,
+    summary:
+      "Let a daemon serve a read-only web dashboard of its work in progress under /dashboard/, never on a public address.",
   },
   {
     name: "docker-images",
@@ -108,18 +99,20 @@ export const FEATURES: readonly FeatureFlag[] = [
       "Run handlers the owner configures and trusts at Orrery's lifecycle points; at a gate a hook may only make Orrery's decision stricter.",
   },
   {
-    name: "daemon-dashboard",
+    name: "peer-collaboration",
     stage: "incubating",
-    issue: 2002,
+    issue: 1853,
     summary:
-      "Let a daemon serve a read-only web dashboard of its work in progress under /dashboard/, never on a public address.",
+      "Let agent steps in one request find each other and exchange short, durable messages through peer tools and checkpoint delivery, with operator inspection.",
   },
   {
-    name: "feedback-triggers",
-    stage: "incubating",
-    issue: 1852,
+    name: "peer-stdio-shim",
+    stage: "experimental",
+    issue: 1855,
     summary:
-      "Address review feedback on enrolled GitHub pull requests unattended: poll, batch per pull request, run address-feedback, and publish the tested commit and one summary comment.",
+      "Give a collaborating ACP agent without MCP over ACP the peer tools through the `orrery mcp --toolset peers` stdio shim (only with `peer-collaboration` on).",
+    warning:
+      "The peer tools' stdio shim hands each such agent a session token it can read, and so can any other process running as the same OS account, not only the programs the agent runs: any of them can make that one participant's peer tool calls while its session lives. Use it only on a trusted single-user host; an agent with MCP over ACP needs no token.",
   },
   {
     name: "project-memory",

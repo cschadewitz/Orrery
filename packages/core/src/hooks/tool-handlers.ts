@@ -132,6 +132,12 @@ export const HOOK_ORRERY_READ_TOOLS = [
   "get_agent_session",
   "get_admission",
   "get_continuation",
+  // Agent-designed UI (#1973): the trusting principal's own views, under its own `ui.read`, and
+  // only while `agent-ui` is on (the daemon lists the methods only then). Never a view's data.
+  "get_ui_catalog",
+  "validate_ui_view",
+  "list_ui_views",
+  "get_ui_view",
 ] as const;
 
 /**
