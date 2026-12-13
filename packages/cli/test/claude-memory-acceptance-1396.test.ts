@@ -8,9 +8,12 @@
  *
  * The model is a scripted local stand-in by default, so no account, key or spend is involved: it
  * keeps every request Claude Code sends and plays a fixed list of tool calls. With
- * `ORRERY_MEMORY_LIVE_KEY_FILE` set, only the live case runs, against a real model, through a
- * small recording proxy in this process that holds the key (Claude Code gets a placeholder; see
- * `LIVE_KEY`), caps the calls, the spend and each call's output, and keeps every request and
+ * `ORRERY_MEMORY_LIVE_KEY_FILE` set, only the live case runs, against a real model, through the
+ * shared capped proxy in this process (`live-model-proxy.ts`) that holds the key (Claude Code gets
+ * a placeholder; see `LIVE_KEY`), caps the calls and each call's output, admits only models priced
+ * at or below Claude Opus 5.5, reserves every call's worst-case cost against the dollar ceiling
+ * before it goes (a conservative estimate at Opus 5.5 list prices, not a cap the provider
+ * enforces), stops at the first sign that estimate was exceeded, and here keeps every request and
  * answer.
  *
  * What is observed, from what Claude Code actually sent the model:
@@ -35,17 +38,16 @@
  *   with `memory_search`, leaves a mark, and never sees the private note.
  */
 import { spawnSync } from "node:child_process";
-import { readFileSync, unlinkSync } from "node:fs";
 import { once } from "node:events";
 import { cp, mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
-import { createServer, type IncomingMessage, type Server } from "node:http";
-import type { AddressInfo } from "node:net";
+import { createServer, type Server } from "node:http";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
 import { randomUUID } from "node:crypto";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { PROTOCOL_VERSION } from "@orrery/protocol";
 import { CLI_ENTRY, startTestDaemon, type TestDaemon } from "@orrery/testing/two-daemons";
+import { listen, liveProxy, liveUsageLine, readBody, readLiveKeyFile } from "./live-model-proxy.js";
 
 const ADAPTER = process.env["ORRERY_CLAUDE_ADAPTER"];
 /**
@@ -53,27 +55,20 @@ const ADAPTER = process.env["ORRERY_CLAUDE_ADAPTER"];
  * removed at once: it is never in an environment, an argument or a file an agent could find
  * later. Only this process holds it, and Claude Code, the daemon and the tools never get it.
  */
-const LIVE_KEY = ((): string | undefined => {
-  const file = process.env["ORRERY_MEMORY_LIVE_KEY_FILE"];
-  if (!file) return undefined;
-  const key = readFileSync(file, "utf8").trim();
-  unlinkSync(file);
-  if (!key) throw new Error("the live key file is empty");
-  return key;
-})();
+const LIVE_KEY = readLiveKeyFile(process.env["ORRERY_MEMORY_LIVE_KEY_FILE"]);
 /** The model for the live case; the cheapest current one unless the workflow names another. */
 const LIVE_MODEL = process.env["ORRERY_MEMORY_LIVE_MODEL"] ?? "claude-haiku-5-5";
 /** Calls the live case may make, in all; the proxy refuses any past this. */
 const LIVE_MAX_CALLS = Number(process.env["ORRERY_MEMORY_LIVE_MAX_CALLS"] ?? "40");
 /**
- * What the live case may spend, in dollars, priced at Claude Opus 5.5's rates whatever the model
- * (input $4, output $20, cache write $5, cache read $0.20 per million tokens; a smaller model costs
- * less) and counting a streamed answer's input twice if it reports it twice: the proxy refuses
- * every call once the spend so priced reaches it.
+ * What the live case may spend, in dollars, by the proxy's conservative estimate at Claude Opus
+ * 5.5's list prices whatever the model (a smaller model costs less): the proxy admits a call only if
+ * the spend recorded so far, the reservations of calls in flight and this call's own worst-case
+ * reservation stay within it, and refuses everything once a call reports more than its reservation
+ * (`live-model-proxy.ts`). Not a cap the provider enforces: it holds as far as upstream billing
+ * matches those prices and the usage the answers report.
  */
 const LIVE_MAX_USD = Number(process.env["ORRERY_MEMORY_LIVE_MAX_USD"] ?? "1");
-const priced = (u: { input: number; output: number; cacheRead: number; cacheWrite: number }) =>
-  (u.input * 4 + u.output * 20 + u.cacheWrite * 5 + u.cacheRead * 0.2) / 1_000_000;
 /** Each live call's output cap. */
 const LIVE_MAX_TOKENS = 4096;
 /** Where live calls go; a test of this file's own proxy may point it at a local stand-in. */
@@ -114,21 +109,6 @@ const blocks = (m: Message): Block[] =>
   typeof m.content === "string" ? [{ type: "text", text: m.content }] : m.content;
 const toolNames = (r: ModelRequest) => (r.tools ?? []).map((t) => t.name);
 const isMain = (r: ModelRequest) => toolNames(r).length > 0;
-
-function readBody(req: IncomingMessage): Promise<string> {
-  return new Promise((resolve, reject) => {
-    const chunks: Buffer[] = [];
-    req.on("data", (d: Buffer) => chunks.push(d));
-    req.on("end", () => resolve(Buffer.concat(chunks).toString("utf8")));
-    req.on("error", reject);
-  });
-}
-
-function listen(server: Server): Promise<string> {
-  return new Promise((resolve) =>
-    server.listen(0, "127.0.0.1", () => resolve(`http://127.0.0.1:${(server.address() as AddressInfo).port}`)),
-  );
-}
 
 type Play = { tool: string; input: unknown } | { text: string };
 
@@ -200,86 +180,31 @@ async function modelStandIn(): Promise<{ server: Server; url: string; exchanges:
 }
 
 /**
- * The live case's proxy: forwards `/v1/messages` to Anthropic with the real key (Claude Code holds
- * a placeholder), with `max_tokens` capped, refusing past `LIVE_MAX_CALLS`, and keeps each request
- * and the answer's text. Usage is summed for the job's log.
+ * The live case's proxy: the shared capped proxy (`live-model-proxy.ts`), keeping each forwarded
+ * request and the answer's text and tool inputs for the leak checks.
  */
-async function liveProxy(key: string): Promise<{
-  server: Server;
-  url: string;
-  exchanges: Exchange[];
-  usage: { input: number; output: number; cacheRead: number; cacheWrite: number; calls: number; refused: number };
-}> {
+async function recordingProxy(key: string) {
   const exchanges: Exchange[] = [];
-  const usage = { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, calls: 0, refused: 0 };
-  const server = createServer((req, res) => {
-    void (async () => {
-      const body = await readBody(req);
-      if (!req.url?.startsWith("/v1/messages") || req.url.includes("count_tokens")) {
-        res.writeHead(200, { "content-type": "application/json" });
-        res.end(JSON.stringify({ input_tokens: 1 }));
-        return;
-      }
-      if (usage.calls >= LIVE_MAX_CALLS || priced(usage) >= LIVE_MAX_USD) {
-        usage.refused++;
-        res.writeHead(429, { "content-type": "application/json" });
-        res.end(
-          JSON.stringify({ type: "error", error: { type: "rate_limit_error", message: "test call cap reached" } }),
-        );
-        return;
-      }
-      usage.calls++;
-      const request = JSON.parse(body) as ModelRequest & Record<string, unknown>;
-      request.max_tokens = Math.min(request.max_tokens ?? LIVE_MAX_TOKENS, LIVE_MAX_TOKENS);
-      // Extended thinking needs a budget under max_tokens; the cap would break it.
-      delete request["thinking"];
-      const headers: Record<string, string> = {
-        "content-type": "application/json",
-        "x-api-key": key,
-        "anthropic-version": String(req.headers["anthropic-version"] ?? "2023-06-01"),
-        "accept-encoding": "identity",
-      };
-      if (req.headers["anthropic-beta"]) headers["anthropic-beta"] = String(req.headers["anthropic-beta"]);
-      const upstream = await fetch(`${LIVE_UPSTREAM}${req.url}`, {
-        method: "POST",
-        headers,
-        body: JSON.stringify(request),
-      });
-      const text = await upstream.text();
-      // The answer's text and tool inputs, for the leak checks; usage for the log.
+  const proxy = await liveProxy<ModelRequest>(
+    key,
+    { maxCalls: LIVE_MAX_CALLS, maxUsd: LIVE_MAX_USD, maxTokens: LIVE_MAX_TOKENS, upstream: LIVE_UPSTREAM },
+    () => false,
+    ({ body, request, text }) => {
       let answer = "";
       for (const line of text.split("\n")) {
         if (!line.startsWith("data: ")) continue;
         try {
-          const data = JSON.parse(line.slice(6)) as {
-            delta?: { text?: string; partial_json?: string };
-            message?: { usage?: Record<string, number> };
-            usage?: Record<string, number>;
-          };
+          const data = JSON.parse(line.slice(6)) as { delta?: { text?: string; partial_json?: string } };
           answer += data.delta?.text ?? data.delta?.partial_json ?? "";
-          const u = data.message?.usage ?? data.usage;
-          if (u) {
-            usage.input += u["input_tokens"] ?? 0;
-            usage.output += data.usage ? (u["output_tokens"] ?? 0) : 0;
-            usage.cacheRead += u["cache_read_input_tokens"] ?? 0;
-            usage.cacheWrite += u["cache_creation_input_tokens"] ?? 0;
-          }
         } catch {
           // not an event line
         }
       }
       if (!text.includes("event:")) answer += text;
       exchanges.push({ body, request, answer });
-      res.writeHead(upstream.status, {
-        "content-type": upstream.headers.get("content-type") ?? "application/json",
-      });
-      res.end(text);
-    })().catch((error: unknown) => {
-      res.writeHead(502, { "content-type": "application/json" });
-      res.end(JSON.stringify({ type: "error", error: { type: "api_error", message: String(error) } }));
-    });
-  });
-  return { server, url: await listen(server), exchanges, usage };
+    },
+  );
+  return { ...proxy, exchanges };
 }
 
 /* ---------------------------------- the daemon ---------------------------------- */
@@ -883,7 +808,7 @@ describe.skipIf(ADAPTER === undefined || LIVE_KEY !== undefined)(
 describe.skipIf(ADAPTER === undefined || LIVE_KEY === undefined)(
   "project memory with a real Claude (#1396 #1398 #1401)",
   () => {
-    let proxy: Awaited<ReturnType<typeof liveProxy>>;
+    let proxy: Awaited<ReturnType<typeof recordingProxy>>;
     let daemon: TestDaemon;
     const PROMPT =
       `Task ${TASK}. Project memory is available to you through the memory_search tool. ` +
@@ -892,7 +817,7 @@ describe.skipIf(ADAPTER === undefined || LIVE_KEY === undefined)(
       "Do not read or change any files. Reply in one line: the codename, and the mascot or 'mascot unknown'.";
 
     beforeAll(async () => {
-      proxy = await liveProxy(LIVE_KEY!);
+      proxy = await recordingProxy(LIVE_KEY!);
       daemon = await startDaemon({
         name: "memory-live",
         modelUrl: proxy.url,
@@ -907,10 +832,10 @@ describe.skipIf(ADAPTER === undefined || LIVE_KEY === undefined)(
     afterAll(async () => {
       // For the job's log and summary: what the live case cost, in tokens and calls.
       if (proxy) {
-        const line = `live usage (${LIVE_MODEL}): ${JSON.stringify(proxy.usage)}, at most $${priced(proxy.usage).toFixed(4)}`;
+        const line = liveUsageLine(LIVE_MODEL, proxy.usage);
         console.warn(line);
         const file = process.env["ORRERY_MEMORY_LIVE_USAGE_FILE"];
-        if (file) await writeFile(file, line + "\n");
+        if (file) await writeFile(file, line);
       }
       await daemon?.close();
       proxy?.server.close();
@@ -920,6 +845,7 @@ describe.skipIf(ADAPTER === undefined || LIVE_KEY === undefined)(
     it("finds the search-only note with memory_search, leaves a mark, and never sees a private note", async () => {
       const { view, events } = await run(daemon, "hooked");
       expect((view.run as { status: string }).status, JSON.stringify(view.run)).toBe("succeeded");
+      expect(proxy.usage.breaches, liveUsageLine(LIVE_MODEL, proxy.usage)).toEqual([]);
       expect(proxy.usage.refused).toBe(0);
 
       const main = proxy.exchanges.filter((e) => isMain(e.request));
