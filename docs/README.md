@@ -36,7 +36,9 @@ the [archive](archive/README.md).
 | [Agent questions](agent-questions.md) | answer a question an agent asks mid-turn |
 | [Plain-language rules](plain-language-rules.md) | write permission rules as sentences and set up the rule judge |
 | [Project memory](PROJECT-MEMORY.md) | let Orrery remember facts across runs (incubating) |
+| [Peer collaboration](peer-collaboration.md) | let agents in one request message each other (incubating, under construction) |
 | [Feedback-triggered workflows](feedback-triggers.md) | see how review feedback on enrolled pull requests will be addressed unattended (incubating, not built) |
+| [Hooks](hooks.md) | read the design of owner-configured lifecycle hooks (incubating; nothing runs yet) |
 | [Running across machines](MULTI-MACHINE.md) | run agents over SSH, watch several daemons, delegate steps to remote daemons, see several daemons from a hub's dashboard (incubating), and grow a pool over your tailnet (experimental) |
 | [Real-agent test](REAL-AGENT-TEST.md) | run a workflow against real agents |
 
@@ -61,6 +63,7 @@ the [archive](archive/README.md).
 | [Owned root worktrees](root-worktree-isolation.md) | use opt-in local Linux isolation |
 | [Host resources](host-resources.md), [access policy](host-resource-access-policy.md) | understand host measurement and its limits |
 | [MCP operator](mcp-operator.md) | let an assistant operate Orrery over MCP |
+| [Coordinator prompt injection](coordinator-injection.md) | see how the coordinator was tested against instructions hidden in what it reads (incubating) |
 | [MCP operator production contract](mcp-operator-production-contract.md), [acceptance](mcp-operator-production-acceptance.md) | check what the production MCP setup must prove |
 | [Maintenance MCP](maintenance-mcp.md) | understand the read-only maintenance contract |
 | [Maintenance observer runbook](maintenance-observer-runbook.md) | operate the maintenance observer |

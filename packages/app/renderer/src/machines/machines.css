@@ -210,3 +210,13 @@
   list-style: none;
   color: var(--ink-primary);
 }
+
+/* A coordinator waiting on the person on a watched machine (#1901): the chip, what waits, and
+   Focus, on one line that wraps. */
+.orrery-machine__coordinator {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+  min-width: 0;
+}

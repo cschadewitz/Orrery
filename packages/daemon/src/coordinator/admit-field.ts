@@ -24,6 +24,7 @@
  */
 import {
   featureEnabled,
+  isHookVia,
   OrreryError,
   type MutationActor,
   type RunCoordinator,
@@ -50,6 +51,8 @@ export function coordinatorToRecord(
     return undefined;
   }
   const via = actor?.via;
+  // A hook never admits a run (#1943): an `orrery` hook calls only reads and its own run's controls.
+  if (isHookVia(via)) throw authForbidden();
   if (via) {
     // Without its own workspace id the daemon cannot state the record; it never guesses one.
     if (!workspaceId) throw new OrreryError("NOT_SUPPORTED", "this daemon has no workspace id to record");

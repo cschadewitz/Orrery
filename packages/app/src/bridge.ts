@@ -180,6 +180,10 @@ type Params<T> = Partial<T>;
 export type TriggersBound<P> = P & { binding: string };
 /** `triggers.list` as the bridge answers it: with the binding the read was made under. */
 export type TriggersListBoundResult = import("@orrery/protocol").TriggersListResult & { binding: string };
+/** A hooks act with the connection it was shown under (#1946): the `binding` its `hooks.list` read answered with. */
+export type HooksBound<P> = P & { binding: string };
+/** `hooks.list` as the bridge answers it: with the binding the read was made under. */
+export type HooksListBoundResult = import("@orrery/protocol").HooksListResult & { binding: string };
 
 /**
  * What the main process knows about the daemon connection, as one object. The state
@@ -297,6 +301,12 @@ export type BoundCoordinatorActionsListParams = Partial<import("@orrery/protocol
   expected: CoordinatorActionsBinding;
 };
 
+/**
+ * A Settings › Dashboard call (#2018) with the connection its row was drawn for: the same shape
+ * as a coordinator card's binding. Refused before any daemon is chosen unless it is current.
+ */
+export type DashboardBound<P> = P & { expected: CoordinatorActionsBinding };
+
 /** A decision over the bridge: the daemon's params, and the binding of the card it was made on. */
 export type BoundCoordinatorActionsDecideParams = import("@orrery/protocol").CoordinatorActionsDecideParams & {
   binding: CoordinatorActionsBinding;
@@ -305,14 +315,17 @@ export type BoundCoordinatorActionsDecideParams = import("@orrery/protocol").Coo
 export interface AlertItem {
   /** The input's id, or the run's for a failure: what a repeat of the same alert is keyed by. */
   id: string;
-  tier: "permission" | "gate" | "failure" | "action";
+  tier: "permission" | "gate" | "failure" | "action" | "notice";
   /** What the notification says, in one line. Already sentence case. */
   title: string;
   body: string;
   /** The run it is about; absent for a coordinator action that names none. */
   runId?: string;
-  /** A coordinator action waiting for a decision (#1886): the thread its card is in. */
-  coordinator?: { threadId: string; actionId: string };
+  /**
+   * A coordinator action waiting for a decision (#1886), or a notification the coordinator sent
+   * with `notify_user` (#1895, a `notice`, which names no action): the thread it is in.
+   */
+  coordinator?: { threadId: string; actionId?: string };
   /** Set for the two waiting tiers; a failure is the run itself. */
   inputId?: string;
   /** ISO 8601: when the ask was made. The gate delay is measured from it, not from arrival. */
@@ -533,6 +546,25 @@ export interface OrreryBridge {
     ) => Promise<BridgeResult<import("@orrery/protocol").MemoryDeclinePinResult>>;
   };
   /**
+   * Peer collaboration's reads (#377, incubating flag `peer-collaboration`): present in an app
+   * that knows the methods, and offered only while `hello.methods` lists each.
+   */
+  peers?: {
+    participants: (
+      params: import("@orrery/protocol").PeersParticipantsListParams,
+    ) => Promise<BridgeResult<import("@orrery/protocol").PeersParticipantsListResult>>;
+    messages: (
+      params: import("@orrery/protocol").PeersMessagesListParams,
+    ) => Promise<BridgeResult<import("@orrery/protocol").PeersMessagesListResult>>;
+    message: (
+      params: import("@orrery/protocol").PeersMessagesGetParams,
+    ) => Promise<BridgeResult<import("@orrery/protocol").PeersMessagesGetResult>>;
+    /** `peers.messages.cancel` (2.101): an operator's cancel, offered only while `hello.methods` lists it. */
+    cancel: (
+      params: import("@orrery/protocol").PeersMessagesCancelParams,
+    ) => Promise<BridgeResult<import("@orrery/protocol").PeersMessagesCancelResult>>;
+  };
+  /**
    * The coordinator's threads on the focused daemon (#1883, incubating flag `coordinator`):
    * present in an app that knows the methods, and offered only while `hello.methods` lists each.
    * Agent text in a thread is data: the renderer draws it inert.
@@ -558,6 +590,13 @@ export interface OrreryBridge {
       params: import("@orrery/protocol").CoordinatorCancelTurnParams,
     ) => Promise<BridgeResult<import("@orrery/protocol").CoordinatorCancelTurnResult>>;
     /**
+     * `coordinator.watches.cancel` (#1895, protocol 2.91): the owner ends one of their thread's
+     * watches. Offered only while `hello.methods` lists it; absent from an app that predates it.
+     */
+    watchesCancel?: (
+      params: import("@orrery/protocol").CoordinatorWatchesCancelParams,
+    ) => Promise<BridgeResult<import("@orrery/protocol").CoordinatorWatchesCancelResult>>;
+    /**
      * The caller's actions with their exact arguments (#1886, protocol 2.85), and the connection
      * they were read on. A read names the binding of the view that asks (`expected`), and is
      * refused unless that is the connection of the moment. Arguments are the agent's data: the
@@ -573,6 +612,12 @@ export interface OrreryBridge {
     actionsDecide: (
       params: BoundCoordinatorActionsDecideParams,
     ) => Promise<BridgeResult<import("@orrery/protocol").CoordinatorActionsDecideResult>>;
+    /**
+     * `coordinator.daemons.list` (#1898, protocol 2.89; shown by #1901): the daemons this caller's
+     * coordinator can reach, each as the focused daemon checked it. Offered only while
+     * `hello.methods` lists it; absent from an app that predates it.
+     */
+    daemons?: () => Promise<BridgeResult<import("@orrery/protocol").CoordinatorDaemonsListResult>>;
   };
   /**
    * Feedback triggers (#1852, incubating flag `feedback-triggers`): the reads and pause/resume,
@@ -598,6 +643,29 @@ export interface OrreryBridge {
     setEnabled: (
       params: TriggersBound<import("@orrery/protocol").TriggersSetEnabledParams>,
     ) => Promise<BridgeResult<import("@orrery/protocol").TriggersSetEnabledResult>>;
+  };
+  /**
+   * Hooks (#1946, incubating flag `hooks`, protocol 2.130-2.134): present in an app that knows
+   * the methods, and each offered only while `hello.methods` lists it. A daemon with the flag
+   * off lists none, and the app then shows nothing of hooks.
+   */
+  hooks?: {
+    /**
+     * With `binding`: the opaque connection (target, grant and daemon identity) the list was read
+     * under. Keep it with what is shown; each act below sends it back, and the main process refuses
+     * the act (`CONNECTION_STALE`) unless it is still the current connection's.
+     */
+    list: (params?: import("@orrery/protocol").HooksListParams) => Promise<BridgeResult<HooksListBoundResult>>;
+    /** Without `reviewed`, trusts nothing and answers the review; with it, trusts exactly that. */
+    trust: (
+      params: HooksBound<import("@orrery/protocol").HooksTrustParams>,
+    ) => Promise<BridgeResult<import("@orrery/protocol").HooksTrustResult>>;
+    revoke: (
+      params: HooksBound<import("@orrery/protocol").HooksRevokeParams>,
+    ) => Promise<BridgeResult<import("@orrery/protocol").HooksRevokeResult>>;
+    retryDelivery: (
+      params: HooksBound<import("@orrery/protocol").HooksDeliveriesRetryParams>,
+    ) => Promise<BridgeResult<import("@orrery/protocol").HooksDeliveriesRetryResult>>;
   };
   inputs: {
     revise?: (
@@ -804,6 +872,33 @@ export interface OrreryBridge {
     enrollFromTailnet?: (
       params: Omit<RemotesEnrollParams, "hostKeys" | "expect"> & { expect: string },
     ) => Promise<BridgeResult<RemotesEnrollResult & { advertised: { machine: string; fingerprints: string[] } }>>;
+  };
+  /**
+   * The daemon dashboard's owner methods (#2017, #2018; incubating flag `daemon-dashboard`):
+   * present in an app that knows them, and offered by Settings › Dashboard only while
+   * `hello.methods` lists each. The daemon decides who may: `status`, `sessions` and `pending`
+   * need `config.read`, `revoke` and `deny` `config.write`, and `approve` `permissions.grant` and
+   * `config.write`. No answer carries a token. Each call carries `expected`, the connection the
+   * row was drawn for, and is refused (`CONNECTION_STALE`) before any daemon is chosen unless that
+   * is the connection of the moment; see `main/dashboard-binding.ts`.
+   */
+  dashboard?: {
+    status: (params: DashboardBound<object>) => Promise<BridgeResult<import("@orrery/protocol").DashboardStatusResult>>;
+    sessions: (
+      params: DashboardBound<object>,
+    ) => Promise<BridgeResult<import("@orrery/protocol").DashboardSessionsListResult>>;
+    revokeSession: (
+      params: DashboardBound<import("@orrery/protocol").DashboardSessionsRevokeParams>,
+    ) => Promise<BridgeResult<import("@orrery/protocol").DashboardSessionsRevokeResult>>;
+    pending: (
+      params: DashboardBound<object>,
+    ) => Promise<BridgeResult<import("@orrery/protocol").DashboardSignInPendingResult>>;
+    approve: (
+      params: DashboardBound<import("@orrery/protocol").DashboardSignInApproveParams>,
+    ) => Promise<BridgeResult<import("@orrery/protocol").DashboardSignInApproveResult>>;
+    deny: (
+      params: DashboardBound<import("@orrery/protocol").DashboardSignInDenyParams>,
+    ) => Promise<BridgeResult<import("@orrery/protocol").DashboardSignInDenyResult>>;
   };
   /** Optional until the integration owner registers the typed template IPC dispatcher. */
   templates?: TemplateBridge;

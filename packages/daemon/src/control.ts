@@ -22,7 +22,12 @@
  * restart, and it is why `inputs.answer` is a write to a log and a re-drive rather than the
  * resolution of a promise.
  */
-import type { LiveAnswerAuthority, ExecutionResumeAuthority, LiveControlRoute } from "@orrery/engine";
+import type {
+  LiveAnswerAuthority,
+  ExecutionResumeAuthority,
+  LiveControlRefused,
+  LiveControlRoute,
+} from "@orrery/engine";
 import {
   OrreryError,
   elicitationOf,
@@ -492,7 +497,7 @@ export class ControlModel {
     actor?: MutationActor,
     route?: LiveControlRoute,
   ): Promise<RunsControlSessionResult> {
-    const { record, delivery } = await this.orc.liveSessions.control(
+    const { record, delivery, refused } = await this.orc.liveSessions.control(
       params.runId,
       params.stepRunId,
       params.sessionId,
@@ -500,6 +505,17 @@ export class ControlModel {
       actor,
       route,
     );
+    // #1888: a steer the step's live delivery refused went nowhere. The operator's route answers
+    // `not-deliverable` with why; a client's own call is refused, as any control the step refuses.
+    if (refused) {
+      if (!route)
+        throw new OrreryError(
+          refused.code === "RUN_STATE" ? "RUN_STATE" : "NOT_SUPPORTED",
+          `the guidance was not delivered: ${refused.reason}`,
+          { runId: params.runId, stepRunId: params.stepRunId },
+        );
+      return { record, asOf: this.clock.isoNow(), delivery: refusedDelivery(refused) };
+    }
     // 2.86 (#1887): a steer says where the words went, as the route answered it.
     return { record, asOf: this.clock.isoNow(), ...(delivery ? { delivery: { outcome: delivery } } : {}) };
   }
@@ -892,4 +908,18 @@ export class ControlModel {
 function isFinished(state: RunState): boolean {
   const s = state.run.status;
   return s === "completed" || s === "failed" || s === "cancelled";
+}
+
+/**
+ * A steer the step's live delivery refused (#1888), as `not-deliverable`: nothing was sent and
+ * nothing is held. A step whose session could not take it any more holds no live session for it
+ * (`no-live-session`); every other refusal (the node or route does not take it, or the step took
+ * its bounded steers) is `not-supported`, with the delivery's own words saying which.
+ */
+export function refusedDelivery(refused: LiveControlRefused): SessionNotDeliverable {
+  return {
+    outcome: "not-deliverable",
+    reason: refused.code === "RUN_STATE" ? "no-live-session" : "not-supported",
+    message: `not delivered: ${refused.reason}`.slice(0, 400),
+  };
 }
