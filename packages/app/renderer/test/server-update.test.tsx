@@ -283,3 +283,70 @@ describe("outcome sentences", () => {
     expect(describeOutcome(outcome)).toContain(text);
   });
 });
+
+describe("a server that runs in a container (#1866)", () => {
+  const DIGEST = `sha256:${"3f9c2a7b1e04".repeat(5)}abcd`;
+  const container = (extra: { digest?: string } = { digest: DIGEST }, answered = true) =>
+    live({
+      managedServer: undefined,
+      orreryVersion: answered ? "0.7.1" : undefined,
+      containerServer: { image: "ghcr.io/example/orrery-server:0.9.0", ...extra },
+    });
+  const SENTENCE = "This server runs in Docker. Update it by pulling a newer image and recreating the container.";
+
+  it("shows the image, the short digest and how to update it, and offers no update over SSH", async () => {
+    const b = bridge({ declared: undefined, approved: undefined, blocked: "not managed" });
+    render(<ServerUpdatePanel bridge={b.fake} connection={container()} />);
+    expect(await screen.findByText(SENTENCE)).toBeTruthy();
+    expect(screen.getByText("ghcr.io/example/orrery-server:0.9.0")).toBeTruthy();
+    expect(screen.getByText("sha256:3f9c2a7b1e04")).toBeTruthy();
+    expect(screen.getByText("0.7.1")).toBeTruthy();
+    expect(screen.queryByText(/Update now/)).toBeNull();
+    expect(screen.queryByText("Approve this updater")).toBeNull();
+    expect(screen.queryByText(/managed server updater/)).toBeNull();
+    expect(screen.queryByRole("button")).toBeNull();
+  });
+
+  it("shows no digest when the operator pinned none, and nothing before hello", () => {
+    const b = bridge();
+    const { rerender } = render(<ServerUpdatePanel bridge={b.fake} connection={container({})} />);
+    expect(screen.getByText(SENTENCE)).toBeTruthy();
+    expect(screen.queryByText("digest")).toBeNull();
+    rerender(<ServerUpdatePanel bridge={b.fake} connection={container(undefined, false)} />);
+    expect(screen.queryByText("Connected server")).toBeNull();
+  });
+
+  it("is shown in the connection dialog for a connection that is not an SSH profile", async () => {
+    let push: ((snapshot: ConnectionSnapshot) => void) | undefined;
+    (window as { orrery?: Partial<OrreryBridge> }).orrery = {
+      connection: {
+        read: () => container(),
+        subscribe: (fn) => {
+          push = fn;
+          return () => undefined;
+        },
+      },
+    };
+    const connection = { cancel: vi.fn(), connect: vi.fn() } as unknown as DaemonConnectionBridge;
+    const target = {
+      epoch: 1,
+      url: "https://orrery.example.ts.net",
+      source: "saved" as const,
+      environmentOverride: false,
+    };
+    const h = harness();
+    render(
+      <h.Providers>
+        <ConnectionDialog bridge={connection} target={target} close={() => {}} />
+      </h.Providers>,
+    );
+    expect(await screen.findByText(SENTENCE)).toBeTruthy();
+    expect(screen.queryByText(/Update now/)).toBeNull();
+    // Any other daemon reached that way says nothing about its installation here.
+    act(() => push?.(live({ managedServer: undefined })));
+    await waitFor(() => expect(screen.queryByText("Connected server")).toBeNull());
+    act(() => push?.(container(undefined, false)));
+    expect(screen.queryByText("Connected server")).toBeNull();
+    h.dispose();
+  });
+});

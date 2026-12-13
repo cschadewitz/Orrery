@@ -478,6 +478,10 @@ it("accepts the signed arm64 installer on a GitHub-hosted arm64 machine, unatten
   const accept = wf.jobs.accept.steps.map((s) => s.run ?? "").join("\n");
   for (const needle of ["Get-AuthenticodeSignature", "0xAA64", "'/S'", "tools/deploy/windows-launch-check.js"])
     expect(accept).toContain(needle);
+  // One uninstall entry after each install: the pre-rename name only for the predecessor.
+  expect(accept).toContain("node tools/deploy/windows-uninstall-entry.js $role");
+  expect(accept).toContain("$env:PREVIOUS predecessor");
+  expect(accept).toContain("$env:VERSION candidate");
   // The downloaded bytes are the recorded ones, checked before anything runs them.
   expect(text).toContain('== "$DIGEST" ]] || { echo "::error::downloaded bytes are not $DIGEST"; exit 1; }');
   expect(text).not.toMatch(/secrets\.|draft=false|make_latest|feed-r2/);

@@ -59,6 +59,13 @@ describe("docker/server/compose.yaml", () => {
       "orrery-home:/home/orrery",
     ]);
   });
+
+  it("tells the daemon the image reference it runs, as the operator pinned it (#1866)", () => {
+    expect(orrery.environment.ORRERY_DEPLOYMENT_IMAGE).toBe("${ORRERY_IMAGE}");
+    // The image itself says it is a container; the compose file never claims another kind.
+    expect(orrery.environment.ORRERY_DEPLOYMENT_KIND).toBeUndefined();
+    expect(read("Dockerfile")).toMatch(/^\s+ORRERY_DEPLOYMENT_KIND=container$/m);
+  });
 });
 
 describe("the overlays", () => {
