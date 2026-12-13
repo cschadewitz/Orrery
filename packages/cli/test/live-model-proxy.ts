@@ -2,8 +2,11 @@
  * The capped live-model proxy the opt-in real-Claude cases share (#1396 memory, #1402
  * consolidation, #1896 coordinator injection): the key is read once from a file and the file
  * removed, then held only by this process's proxy (Claude Code gets a placeholder). The proxy
- * forwards `POST /v1/messages` with the real key and nothing else, and keeps a dollar ceiling that
- * holds whatever the model or the timing does:
+ * forwards `POST /v1/messages` with the real key and nothing else, and keeps spend under a dollar
+ * ceiling by its own estimate. That estimate is conservative, not a cap the provider enforces: it
+ * is the proxy's reckoning at Claude Opus 5.5's list prices from what it can see (the request it
+ * forwards and the usage the answer reports), and it is only as good as that upstream billing
+ * matches those prices and that report. What it does:
  *
  * - Before a call goes upstream it is priced at its worst case (`reservationFor`): every byte of
  *   the forwarded body as an input token at the dearest input rate the body can be billed at, a
@@ -14,12 +17,17 @@
  *   its own reservation stays within the ceiling. The check and the reservation are one
  *   synchronous step, so overlapping calls are counted against the same balance.
  * - When it ends, its reservation is released and what it used, as the answer reports it (input,
- *   cache writes, cache reads, output), is recorded. If the use cannot be read (an error, a cut
- *   stream, no usage) the whole reservation is recorded as spent.
+ *   cache writes, cache reads, output), is recorded. If the use cannot be read or is incomplete or
+ *   invalid (an error, a cut stream, a missing or malformed counter; see `usageOf`) the whole
+ *   reservation is recorded as spent.
+ * - If a call reports more than its reservation, or recorded spend passes the ceiling, the estimate
+ *   was wrong: the proxy latches a breach, refuses every later call, and the live cases fail on it.
+ *   Calls already in flight at that moment still finish; their spend is recorded.
  *
- * Prices are Claude Opus 5.5's whatever model runs (a smaller model costs less). Refused calls
- * answer 429 and are counted; a live case fails on any. `memory-live-acceptance.yml` writes the key
- * file and puts `liveUsageLine` in the step summary.
+ * Only models whose list prices are at or below Claude Opus 5.5's are admitted (`PRICED_MODELS`),
+ * and every call is priced at Opus 5.5's rates whatever model runs. Refused calls answer 429 and
+ * are counted; a live case fails on any. `memory-live-acceptance.yml` writes the key file and puts
+ * `liveUsageLine` in the step summary.
  */
 import { readFileSync, unlinkSync } from "node:fs";
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from "node:http";
@@ -65,6 +73,17 @@ function unitsFor(u: LiveUsage): number {
 
 /** What `u` costs at Claude Opus 5.5's rates, in dollars, whatever model ran. */
 export const priced = (u: LiveUsage) => toUsd(unitsFor(u));
+
+/**
+ * The models a call may name. Each one's first-party list prices are at or below Claude Opus 5.5's
+ * for every billing class the proxy counts (Anthropic's published table as of 2026-11: Opus 5.5
+ * $4 in / $20 out, Sonnet 5.5 $2 / $10, Haiku 5.5 $0.10 / $0.50, $0.50 / $2.50 past 100K input,
+ * with cache writes and reads at the same or smaller multiples of input). Assumed, not checked at
+ * run time: those prices, that `api.anthropic.com` bills at them, and that Opus 5.5 has no
+ * long-context premium. Claude Fable 5.2 ($8 / $40) costs more and is left out, as is any model not
+ * named here: fail closed rather than guess a price.
+ */
+export const PRICED_MODELS: ReadonlySet<string> = new Set(["claude-opus-5-5", "claude-sonnet-5-5", "claude-haiku-5-5"]);
 
 /**
  * Input tokens reserved for what the API adds around the body on every call: the chat template,
@@ -152,6 +171,9 @@ export function reservationFor(request: Json, bodyBytes: number): Reservation {
   const maxTokens = request["max_tokens"];
   if (typeof maxTokens !== "number" || !Number.isSafeInteger(maxTokens) || maxTokens < 1)
     return { refuse: "the request has no usable max_tokens" };
+  const model = request["model"];
+  if (typeof model !== "string" || !PRICED_MODELS.has(model))
+    return { refuse: `the model ${JSON.stringify(model)} is not one priced at or below Claude Opus 5.5's rates` };
   if ("thinking" in request) return { refuse: "thinking is removed before a request is priced" };
   const tools = request["tools"];
   if (tools !== undefined && !Array.isArray(tools)) return { refuse: "the request's tools are not a list" };
@@ -181,61 +203,141 @@ export function reservationFor(request: Json, bodyBytes: number): Reservation {
   return { units, usd: toUsd(units), inputTokens, outputTokens: maxTokens };
 }
 
+/** What an answer says a call used, or why that cannot be trusted. */
+export type Metered = { usage: LiveUsage } | { unmetered: string };
+
+/** The usage counters read; each is `undefined` until reported. */
+type Counters = {
+  input?: number | undefined;
+  output?: number | undefined;
+  cacheRead?: number | undefined;
+  cacheWrite?: number | undefined;
+  write5m?: number | undefined;
+  write1h?: number | undefined;
+};
+
+/** A value for a message: numbers as written (NaN and Infinity too), the rest as JSON. */
+const show = (v: unknown) => (typeof v === "number" ? String(v) : (JSON.stringify(v) ?? typeof v));
+
+const isCount = (v: unknown): v is number => typeof v === "number" && Number.isSafeInteger(v) && v >= 0;
+
 /**
- * What the answer says the call used, or `undefined` when that cannot be read. A stream's
- * `message_start` gives the input classes; each `message_delta` repeats cumulative totals, so the
- * last value of each field wins (summing them would count input twice). A stream must reach
- * `message_stop`; a JSON answer must be a message with `usage`.
+ * Reads the counters of one `usage` object into `into`, each present one replacing what was there
+ * (a stream's later values are cumulative). A counter must be a non-negative integer; `null` is how
+ * the API says a counter is not reported, and counts as absent. Anything else present (a negative
+ * or fractional number, a string, NaN, a `cache_creation` that is not an object) makes the whole
+ * answer's usage untrustworthy: the reason is returned. Other fields (`service_tier`,
+ * `server_tool_use`, ...) are not counters and are ignored; what they could bill is refused before
+ * the call goes (`reservationFor`).
  */
-export function usageOf(status: number, text: string): LiveUsage | undefined {
-  if (status < 200 || status >= 300) return undefined;
-  const from = (u: Json, into: Required<LiveUsage>) => {
-    const n = (k: string) => {
-      const v = u[k];
-      return typeof v === "number" ? v : undefined;
-    };
-    into.input = n("input_tokens") ?? into.input;
-    into.output = n("output_tokens") ?? into.output;
-    into.cacheRead = n("cache_read_input_tokens") ?? into.cacheRead;
-    into.cacheWrite = n("cache_creation_input_tokens") ?? into.cacheWrite;
-    const split = u["cache_creation"];
-    if (isObject(split) && typeof split["ephemeral_1h_input_tokens"] === "number")
-      into.cacheWrite1h = split["ephemeral_1h_input_tokens"];
-    else if (n("cache_creation_input_tokens") !== undefined)
-      // No split reported: count every write at the 1-hour rate.
-      into.cacheWrite1h = into.cacheWrite;
-  };
-  const u: Required<LiveUsage> = { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, cacheWrite1h: 0 };
+function readCounters(u: Json, into: Counters): string | undefined {
+  const fields = [
+    ["input_tokens", "input"],
+    ["output_tokens", "output"],
+    ["cache_read_input_tokens", "cacheRead"],
+    ["cache_creation_input_tokens", "cacheWrite"],
+  ] as const;
+  for (const [field, key] of fields) {
+    const v = u[field];
+    if (v === undefined || v === null) continue;
+    if (!isCount(v)) return `usage.${field} is ${show(v)}`;
+    into[key] = v;
+  }
+  const split = u["cache_creation"];
+  if (split === undefined || split === null) return undefined;
+  if (!isObject(split)) return `usage.cache_creation is ${JSON.stringify(split)}`;
+  for (const [field, key] of [
+    ["ephemeral_5m_input_tokens", "write5m"],
+    ["ephemeral_1h_input_tokens", "write1h"],
+  ] as const) {
+    const v = split[field];
+    if (v === undefined || v === null) continue;
+    if (!isCount(v)) return `usage.cache_creation.${field} is ${show(v)}`;
+    into[key] = v;
+  }
+  return undefined;
+}
+
+/**
+ * The final counters as `LiveUsage`, or why they are incomplete. `input_tokens` and
+ * `output_tokens` are required. Cache writes are priced conservatively: with a 5-minute/1-hour
+ * split that adds up to the total, each part at its own rate; with no split, or one that does not
+ * add up to the total, the larger of the total and the split's sum, all at the 1-hour rate.
+ */
+function finish(c: Counters): Metered {
+  if (c.input === undefined) return { unmetered: "the answer's usage has no input_tokens" };
+  if (c.output === undefined) return { unmetered: "the answer's final usage has no output_tokens" };
+  const hasSplit = c.write5m !== undefined || c.write1h !== undefined;
+  const splitSum = (c.write5m ?? 0) + (c.write1h ?? 0);
+  const total = c.cacheWrite ?? (hasSplit ? splitSum : 0);
+  let cacheWrite = total;
+  let cacheWrite1h = total;
+  if (hasSplit && splitSum === total) cacheWrite1h = c.write1h ?? 0;
+  else if (hasSplit) cacheWrite = cacheWrite1h = Math.max(total, splitSum);
+  return { usage: { input: c.input, output: c.output, cacheRead: c.cacheRead ?? 0, cacheWrite, cacheWrite1h } };
+}
+
+/**
+ * What the answer says the call used, or why that cannot be trusted (and the call is charged its
+ * whole reservation). Not a success, an error event, an unparseable line or usage, a stream cut
+ * before `message_stop`, a missing `input_tokens` or final `output_tokens`, or any counter that is
+ * not a non-negative integer: all unmetered.
+ *
+ * A JSON answer must be a message whose `usage` holds both required counters. A stream's
+ * `message_start` gives the input classes; each `message_delta` repeats cumulative totals, so the
+ * last value of each counter wins (summing them would count input twice). `input_tokens` may come
+ * from `message_start` or a later delta; `output_tokens` must be in the last `message_delta`'s
+ * usage (the one at `message_start` is a placeholder).
+ */
+export function usageOf(status: number, text: string): Metered {
+  if (status < 200 || status >= 300) return { unmetered: `the answer is HTTP ${status}` };
+  const counters: Counters = {};
   if (!text.includes("event:")) {
+    let message: unknown;
     try {
-      const message = JSON.parse(text) as unknown;
-      if (!isObject(message) || message["type"] !== "message" || !isObject(message["usage"])) return undefined;
-      from(message["usage"], u);
-      return u;
+      message = JSON.parse(text) as unknown;
     } catch {
-      return undefined;
+      return { unmetered: "the answer is not JSON" };
     }
+    if (!isObject(message) || message["type"] !== "message") return { unmetered: "the answer is not a message" };
+    if (!isObject(message["usage"])) return { unmetered: "the answer has no usage" };
+    const bad = readCounters(message["usage"], counters);
+    return bad ? { unmetered: bad } : finish(counters);
   }
   let started = false;
   let stopped = false;
+  let finalOutput: number | undefined;
   for (const line of text.split("\n")) {
     if (!line.startsWith("data: ")) continue;
     let data: unknown;
     try {
       data = JSON.parse(line.slice(6));
     } catch {
-      return undefined;
+      return { unmetered: "the stream has a line that is not JSON" };
     }
     if (!isObject(data)) continue;
-    if (data["type"] === "error") return undefined;
-    if (data["type"] === "message_start" && isObject(data["message"]) && isObject(data["message"]["usage"])) {
-      from(data["message"]["usage"], u);
+    const type = data["type"];
+    if (type === "error") return { unmetered: "the stream ended in an error" };
+    if (type === "message_start") {
+      const message = data["message"];
+      if (!isObject(message) || !isObject(message["usage"])) return { unmetered: "message_start has no usage" };
+      const bad = readCounters(message["usage"], counters);
+      if (bad) return { unmetered: bad };
       started = true;
     }
-    if (data["type"] === "message_delta" && isObject(data["usage"])) from(data["usage"], u);
-    if (data["type"] === "message_stop") stopped = true;
+    if (type === "message_delta") {
+      const usage = data["usage"];
+      if (!isObject(usage)) return { unmetered: "a message_delta has no usage" };
+      const bad = readCounters(usage, counters);
+      if (bad) return { unmetered: bad };
+      const out = usage["output_tokens"];
+      finalOutput = isCount(out) ? out : undefined;
+    }
+    if (type === "message_stop") stopped = true;
   }
-  return started && stopped ? u : undefined;
+  if (!started) return { unmetered: "the stream has no message_start" };
+  if (!stopped) return { unmetered: "the stream ended before message_stop" };
+  return finish({ ...counters, output: finalOutput });
 }
 
 export function readBody(req: IncomingMessage): Promise<string> {
@@ -270,12 +372,19 @@ export type LiveProxyUsage = Required<LiveUsage> & {
   calls: number;
   /** Calls refused: past the call cap, past the ceiling, or not bounded. */
   refused: number;
-  /** Calls whose use could not be read, recorded at their whole reservation. */
+  /** Calls whose use could not be read or was incomplete or invalid, recorded at their whole reservation. */
   unmetered: number;
   /** What those calls were recorded at, in dollars. */
   unmeteredUsd: number;
+  /** Why each of those calls was unmetered, one entry per call. */
+  unmeteredReasons: string[];
   /** Calls that reported more than their reservation (recorded as reported). */
   overruns: number;
+  /**
+   * Why the estimate was breached (a call over its reservation, recorded spend over the ceiling),
+   * one entry per breach. Once there is one, every later call is refused; a live case fails on any.
+   */
+  breaches: string[];
   /** Reservations in flight now, in dollars. */
   reservedUsd: number;
   /** The most ever in flight at once, in dollars. */
@@ -321,7 +430,9 @@ export async function liveProxy<R extends { max_tokens?: number }>(
     refused: 0,
     unmetered: 0,
     unmeteredUsd: 0,
+    unmeteredReasons: [],
     overruns: 0,
+    breaches: [],
     reservedUsd: 0,
     peakReservedUsd: 0,
     refusals: [],
@@ -329,6 +440,7 @@ export async function liveProxy<R extends { max_tokens?: number }>(
   const ceiling = toUnits(caps.maxUsd);
   let recorded = 0; // units
   let outstanding = 0; // units
+  let overCeiling = false;
   const refuse = (res: ServerResponse, why: string) => {
     usage.refused++;
     usage.refusals.push(why);
@@ -348,6 +460,7 @@ export async function liveProxy<R extends { max_tokens?: number }>(
       }
 
       // From here to the reservation nothing awaits: the check and the reservation are one step.
+      if (usage.breaches.length) return refuse(res, `cap-breach: ${usage.breaches[0]}`);
       if (usage.calls >= caps.maxCalls) return refuse(res, `past ${caps.maxCalls} calls`);
       let request: R & Json;
       try {
@@ -399,8 +512,9 @@ export async function liveProxy<R extends { max_tokens?: number }>(
       } finally {
         outstanding -= reservation.units;
         usage.reservedUsd = toUsd(outstanding);
-        const used = usageOf(status, text);
-        if (used) {
+        const metered = usageOf(status, text);
+        if ("usage" in metered) {
+          const used = metered.usage;
           usage.input += used.input;
           usage.output += used.output;
           usage.cacheRead += used.cacheRead;
@@ -410,16 +524,22 @@ export async function liveProxy<R extends { max_tokens?: number }>(
           recorded += cost;
           if (cost > reservation.units) {
             usage.overruns++;
-            console.warn(
-              `live proxy: a call reported $${toUsd(cost).toFixed(4)}, over its $${reservation.usd.toFixed(4)} reservation`,
+            usage.breaches.push(
+              `a call reported $${toUsd(cost).toFixed(4)}, over its $${reservation.usd.toFixed(4)} reservation`,
             );
           }
         } else {
-          // Nothing readable says what it used: it is taken to have used all it could.
+          // Nothing trustworthy says what it used: it is taken to have used all it could.
           recorded += reservation.units;
           usage.unmetered++;
           usage.unmeteredUsd += reservation.usd;
+          usage.unmeteredReasons.push(metered.unmetered);
         }
+        if (recorded > ceiling && !overCeiling) {
+          overCeiling = true;
+          usage.breaches.push(`recorded spend $${toUsd(recorded).toFixed(4)} passed the $${caps.maxUsd} ceiling`);
+        }
+        if (usage.breaches.length) console.error(`live proxy: CAP BREACH: ${usage.breaches.join("; ")}`);
       }
       observe?.({ body, request, status, text });
       res.writeHead(status, { "content-type": contentType });
@@ -435,11 +555,14 @@ export async function liveProxy<R extends { max_tokens?: number }>(
 
 /** The step summary's line for a live case's spend. */
 export const liveUsageLine = (model: string, usage: LiveProxyUsage) =>
+  (usage.breaches.length ? `CAP BREACH (later calls refused): ${usage.breaches.join("; ")}; ` : "") +
   `model ${model}: ${usage.calls} calls (${usage.refused} refused), ` +
   `${usage.input} input, ${usage.output} output, ${usage.cacheRead} cache read, ` +
-  `${usage.cacheWrite} cache write tokens; at most $${spentUsd(usage).toFixed(4)} at Opus rates; ` +
+  `${usage.cacheWrite} cache write tokens; an estimated $${spentUsd(usage).toFixed(4)} at Opus 5.5 list prices; ` +
   `${usage.calls} reserved (peak $${usage.peakReservedUsd.toFixed(4)} in flight), ` +
-  `${usage.unmetered} charged at their reservation ($${usage.unmeteredUsd.toFixed(4)}), ` +
+  `${usage.unmetered} charged at their reservation ($${usage.unmeteredUsd.toFixed(4)}` +
+  (usage.unmetered ? `: ${[...new Set(usage.unmeteredReasons)].join("; ")}` : "") +
+  "), " +
   `${usage.overruns} over their reservation` +
   (usage.refusals.length ? `; refused: ${[...new Set(usage.refusals)].join("; ")}` : "") +
   "\n";

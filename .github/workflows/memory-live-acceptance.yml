@@ -14,15 +14,22 @@
 # - `live` runs one suite's live case (`live_case`: `memory` for #1396/#1398/#1401, `consolidation`
 #   for #1402, `coordinator-injection` for #1896) against a real Claude through the shared proxy
 #   in the test's own process (packages/cli/test/live-model-proxy.ts), which holds the key, caps
-#   each call's output, refuses calls past 40 (30 for consolidation), and keeps a $1 ceiling priced
-#   at Claude Opus 5.5's rates whatever the model: before a call goes upstream it reserves the
-#   call's worst-case cost (every body byte as an input token at the dearest input rate, plus the
-#   capped output), admits it only if spend so far plus reservations in flight plus its own stay
-#   within $1, and refuses any call whose cost it cannot bound; a call whose usage cannot be read
-#   is charged its whole reservation. Each consolidation is also capped at $0.25 by Claude Code
-#   itself. One suite per dispatch, so one dispatch spends at most $1. Started by hand only,
-#   on main only (the environment's deployment branches say the same), with `live: true`. It
-#   spends from the key the memory benchmark uses; the step summary says what it spent.
+#   each call's output, refuses calls past 40 (30 for consolidation), admits only models whose list
+#   prices are at or below Claude Opus 5.5's (Opus/Sonnet/Haiku 5.5), and keeps spend under $1 by
+#   a conservative pre-call reservation estimate at Claude Opus 5.5's list prices whatever the
+#   model: before a call goes upstream it reserves the call's worst-case cost (every body byte as an
+#   input token at the dearest input rate, plus the capped output), admits it only if spend so far
+#   plus reservations in flight plus its own stay within $1, and refuses any call whose cost it
+#   cannot bound; a call whose usage is missing, incomplete or invalid is charged its whole
+#   reservation. If a call reports more than its reservation (or recorded spend passes $1), the
+#   proxy stops: every later call is refused and the case fails, reporting the breach. This is not
+#   a hard dollar cap the provider enforces: it rests on the upstream billing at those list prices
+#   and on the usage the answers report, which is all the proxy can see, and calls in flight when
+#   it stops still finish. Each consolidation is also capped at $0.25 by Claude Code itself, by
+#   its own estimate. One suite per dispatch, so one dispatch is estimated at $1 at most. Started
+#   by hand only, on main only (the environment's deployment branches say the same), with
+#   `live: true`. It spends from the key the memory benchmark uses; the step summary says what
+#   the proxy estimates it spent.
 #
 # ADAPTER_VERSION is a pair in CLAUDE_HOOK_VERIFIED_PAIRS: the hook admits only that Claude Code.
 # CLAUDE_CODE_VERSION is a pair in CLAUDE_SDK_VERIFIED_PAIRS, as in claude-sdk-acceptance.yml.
@@ -59,11 +66,11 @@ on:
   workflow_dispatch:
     inputs:
       live:
-        description: "Also run the live case against a real Claude (main only; spends up to $1)"
+        description: "Also run the live case against a real Claude (main only; about $1 at most, by the proxy's estimate)"
         type: boolean
         default: false
       live_case:
-        description: "Which live case runs (one per dispatch, so at most $1)"
+        description: "Which live case runs (one per dispatch, so about $1 at most by the proxy's estimate)"
         type: choice
         options: [memory, consolidation, coordinator-injection]
         default: memory

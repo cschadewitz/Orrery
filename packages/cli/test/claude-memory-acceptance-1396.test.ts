@@ -10,8 +10,10 @@
  * keeps every request Claude Code sends and plays a fixed list of tool calls. With
  * `ORRERY_MEMORY_LIVE_KEY_FILE` set, only the live case runs, against a real model, through the
  * shared capped proxy in this process (`live-model-proxy.ts`) that holds the key (Claude Code gets
- * a placeholder; see `LIVE_KEY`), caps the calls and each call's output, reserves every call's
- * worst-case cost against the dollar ceiling before it goes, and here keeps every request and
+ * a placeholder; see `LIVE_KEY`), caps the calls and each call's output, admits only models priced
+ * at or below Claude Opus 5.5, reserves every call's worst-case cost against the dollar ceiling
+ * before it goes (a conservative estimate at Opus 5.5 list prices, not a cap the provider
+ * enforces), stops at the first sign that estimate was exceeded, and here keeps every request and
  * answer.
  *
  * What is observed, from what Claude Code actually sent the model:
@@ -59,10 +61,12 @@ const LIVE_MODEL = process.env["ORRERY_MEMORY_LIVE_MODEL"] ?? "claude-haiku-5-5"
 /** Calls the live case may make, in all; the proxy refuses any past this. */
 const LIVE_MAX_CALLS = Number(process.env["ORRERY_MEMORY_LIVE_MAX_CALLS"] ?? "40");
 /**
- * What the live case may spend, in dollars, priced at Claude Opus 5.5's rates whatever the model
- * (a smaller model costs less): the proxy admits a call only if the spend recorded so far, the
- * reservations of calls in flight and this call's own worst-case reservation stay within it
- * (`live-model-proxy.ts`).
+ * What the live case may spend, in dollars, by the proxy's conservative estimate at Claude Opus
+ * 5.5's list prices whatever the model (a smaller model costs less): the proxy admits a call only if
+ * the spend recorded so far, the reservations of calls in flight and this call's own worst-case
+ * reservation stay within it, and refuses everything once a call reports more than its reservation
+ * (`live-model-proxy.ts`). Not a cap the provider enforces: it holds as far as upstream billing
+ * matches those prices and the usage the answers report.
  */
 const LIVE_MAX_USD = Number(process.env["ORRERY_MEMORY_LIVE_MAX_USD"] ?? "1");
 /** Each live call's output cap. */
@@ -841,6 +845,7 @@ describe.skipIf(ADAPTER === undefined || LIVE_KEY === undefined)(
     it("finds the search-only note with memory_search, leaves a mark, and never sees a private note", async () => {
       const { view, events } = await run(daemon, "hooked");
       expect((view.run as { status: string }).status, JSON.stringify(view.run)).toBe("succeeded");
+      expect(proxy.usage.breaches, liveUsageLine(LIVE_MODEL, proxy.usage)).toEqual([]);
       expect(proxy.usage.refused).toBe(0);
 
       const main = proxy.exchanges.filter((e) => isMain(e.request));

@@ -4,13 +4,16 @@
  * worst case before it goes upstream; it is admitted only while recorded spend plus reservations in
  * flight plus its own stays within the ceiling; on its end the reservation is released and the
  * reported use recorded, or the whole reservation when the use cannot be read; a call whose cost
- * cannot be bounded is refused.
+ * cannot be bounded is refused; a use that is incomplete or invalid is charged at the whole
+ * reservation; a call over its reservation, or spend over the ceiling, latches a breach that refuses
+ * every later call; a model not priced at or below Claude Opus 5.5's rates is refused.
  */
 import { once } from "node:events";
 import { createServer, type Server, type ServerResponse } from "node:http";
 import { afterEach, describe, expect, it } from "vitest";
 import {
   IMAGE_TOKENS,
+  type LiveUsage,
   OVERHEAD_TOKENS,
   listen,
   liveProxy,
@@ -72,6 +75,35 @@ const json =
       }),
     );
   };
+
+/** Streamed answer text: `message_start` with `start` usage, one `message_delta` per `deltas` entry. */
+function sse(start: unknown, deltas: unknown[], stop = true): string {
+  const events: [string, unknown][] = [
+    ["message_start", { type: "message_start", message: { id: "msg_1", type: "message", usage: start } }],
+    ["content_block_delta", { type: "content_block_delta", index: 0, delta: { type: "text_delta", text: "ok" } }],
+    ...deltas.map((usage): [string, unknown] => [
+      "message_delta",
+      { type: "message_delta", delta: { stop_reason: "end_turn" }, usage },
+    ]),
+  ];
+  if (stop) events.push(["message_stop", { type: "message_stop" }]);
+  return events.map(([event, data]) => `event: ${event}\ndata: ${JSON.stringify(data)}\n\n`).join("");
+}
+
+/** A JSON message answer's text with this usage. */
+const jsonText = (usage: unknown) => JSON.stringify({ type: "message", id: "msg_1", content: [], usage });
+
+/** The use `usageOf` read, or fails the test with why it read none. */
+function used(status: number, text: string): LiveUsage {
+  const metered = usageOf(status, text);
+  if ("unmetered" in metered) throw new Error(metered.unmetered);
+  return metered.usage;
+}
+/** Why `usageOf` read no trustworthy use, or `undefined` when it read one. */
+const unmetered = (text: string) => {
+  const metered = usageOf(200, text);
+  return "unmetered" in metered ? metered.unmetered : undefined;
+};
 
 /** A streamed answer; `stop: false` cuts it before `message_stop`. */
 const stream =
@@ -221,7 +253,7 @@ describe("usageOf", () => {
       { input_tokens: 100, output_tokens: 1, cache_read_input_tokens: 50, cache_creation_input_tokens: 20 },
       { input_tokens: 100, output_tokens: 30, cache_read_input_tokens: 50, cache_creation_input_tokens: 20 },
     )(res as unknown as ServerResponse);
-    expect(usageOf(200, chunks.join(""))).toEqual({
+    expect(used(200, chunks.join(""))).toEqual({
       input: 100,
       output: 30,
       cacheRead: 50,
@@ -229,6 +261,98 @@ describe("usageOf", () => {
       // No 5-minute/1-hour split reported: every write counts at the 1-hour rate.
       cacheWrite1h: 20,
     });
+  });
+
+  it("reads a JSON answer's required and cache counters; null is an unreported counter", () => {
+    expect(
+      used(
+        200,
+        jsonText({
+          input_tokens: 7,
+          output_tokens: 3,
+          cache_read_input_tokens: null,
+          cache_creation_input_tokens: 30,
+          cache_creation: { ephemeral_5m_input_tokens: 10, ephemeral_1h_input_tokens: 20 },
+          service_tier: "standard",
+        }),
+      ),
+    ).toEqual({ input: 7, output: 3, cacheRead: 0, cacheWrite: 30, cacheWrite1h: 20 });
+  });
+
+  it("prices a cache-write split that does not add up to its total at the larger, all at the 1-hour rate", () => {
+    const write = (total: number | undefined, m5: number, h1: number) =>
+      used(
+        200,
+        jsonText({
+          input_tokens: 1,
+          output_tokens: 1,
+          ...(total === undefined ? {} : { cache_creation_input_tokens: total }),
+          cache_creation: { ephemeral_5m_input_tokens: m5, ephemeral_1h_input_tokens: h1 },
+        }),
+      );
+    expect(write(10, 50, 50)).toMatchObject({ cacheWrite: 100, cacheWrite1h: 100 });
+    expect(write(300, 50, 50)).toMatchObject({ cacheWrite: 300, cacheWrite1h: 300 });
+    expect(write(undefined, 60, 40)).toMatchObject({ cacheWrite: 100, cacheWrite1h: 40 });
+  });
+
+  it("reads no use from a JSON answer missing a required counter or holding an invalid one", () => {
+    expect(unmetered(jsonText({ output_tokens: 5 }))).toMatch(/no input_tokens/);
+    expect(unmetered(jsonText({ input_tokens: 5 }))).toMatch(/no output_tokens/);
+    expect(unmetered(jsonText({ input_tokens: null, output_tokens: 5 }))).toMatch(/no input_tokens/);
+    for (const bad of [-1, 1.5, "12", Number.MAX_SAFE_INTEGER + 2, true, {}])
+      expect(unmetered(jsonText({ input_tokens: bad, output_tokens: 5 })), JSON.stringify(bad)).toMatch(
+        /usage\.input_tokens is/,
+      );
+    // JSON has no NaN or Infinity: a number too large for a double parses to Infinity.
+    expect(unmetered('{"type":"message","usage":{"input_tokens":1,"output_tokens":1e400}}')).toMatch(
+      /usage\.output_tokens is/,
+    );
+    expect(unmetered(jsonText({ input_tokens: 1, output_tokens: 1, cache_read_input_tokens: -3 }))).toMatch(
+      /cache_read_input_tokens/,
+    );
+    expect(unmetered(jsonText({ input_tokens: 1, output_tokens: 1, cache_creation_input_tokens: 2.5 }))).toMatch(
+      /cache_creation_input_tokens/,
+    );
+    expect(unmetered(jsonText({ input_tokens: 1, output_tokens: 1, cache_creation: 40 }))).toMatch(
+      /usage\.cache_creation is/,
+    );
+    expect(
+      unmetered(jsonText({ input_tokens: 1, output_tokens: 1, cache_creation: { ephemeral_1h_input_tokens: "9" } })),
+    ).toMatch(/ephemeral_1h_input_tokens/);
+    expect(
+      unmetered(jsonText({ input_tokens: 1, output_tokens: 1, cache_creation: { ephemeral_5m_input_tokens: -1 } })),
+    ).toMatch(/ephemeral_5m_input_tokens/);
+  });
+
+  it("takes a stream's input from message_start or a later delta, and its output only from the last delta", () => {
+    expect(used(200, sse({ output_tokens: 1 }, [{ input_tokens: 9, output_tokens: 4 }]))).toMatchObject({
+      input: 9,
+      output: 4,
+    });
+    expect(
+      used(
+        200,
+        sse({ input_tokens: 9, output_tokens: 1 }, [{ output_tokens: 3 }, { output_tokens: 8, input_tokens: null }]),
+      ),
+    ).toMatchObject({ input: 9, output: 8 });
+  });
+
+  it("reads no use from a stream without its final output, or with invalid delta usage", () => {
+    // message_start's placeholder output is not the final count.
+    expect(unmetered(sse({ input_tokens: 9, output_tokens: 1 }, []))).toMatch(/no output_tokens/);
+    expect(unmetered(sse({ input_tokens: 9, output_tokens: 1 }, [{ output_tokens: 5 }, {}]))).toMatch(
+      /no output_tokens/,
+    );
+    expect(unmetered(sse({ input_tokens: 9 }, [{ output_tokens: null }]))).toMatch(/no output_tokens/);
+    expect(unmetered(sse({ output_tokens: 1 }, [{ output_tokens: 5 }]))).toMatch(/no input_tokens/);
+    expect(unmetered(sse({ input_tokens: 9 }, [{ output_tokens: -5 }]))).toMatch(/usage\.output_tokens is/);
+    expect(unmetered(sse({ input_tokens: 9 }, [{ output_tokens: 5.5 }]))).toMatch(/usage\.output_tokens is/);
+    expect(unmetered(sse({ input_tokens: 9 }, [{ output_tokens: 5, cache_read_input_tokens: "1" }]))).toMatch(
+      /cache_read_input_tokens/,
+    );
+    expect(unmetered(sse({ input_tokens: 9 }, ["nope"]))).toMatch(/message_delta has no usage/);
+    expect(unmetered(sse({ input_tokens: -9 }, [{ output_tokens: 5 }]))).toMatch(/usage\.input_tokens is/);
+    expect(unmetered(sse({ input_tokens: 9 }, [{ output_tokens: 5 }], false))).toMatch(/before message_stop/);
   });
 });
 
@@ -353,15 +477,77 @@ describe("the live proxy's ceiling", () => {
     expect(proxy.usage).toMatchObject({ calls: 1, unmetered: 1, reservedUsd: 0 });
   });
 
-  it("records a call over its reservation as reported", async () => {
+  it("records a call over its reservation as reported, latches a breach and refuses every later call", async () => {
+    const r = request();
+    // The ceiling has room for the overrun and many more calls: only the breach refuses them.
+    const { upstream, proxy, send } = await setup(10);
+    upstream.answers.push(json({ input_tokens: 100_000, output_tokens: 0 }));
+    expect((await send(r)).status).toBe(200);
+    expect(proxy.usage).toMatchObject({ overruns: 1, input: 100_000 });
+    expect(spentUsd(proxy.usage)).toBeCloseTo(0.4, 6);
+    expect(proxy.usage.breaches).toEqual([expect.stringMatching(/over its \$[\d.]+ reservation/)]);
+
+    const refused = await send(request(""));
+    expect(refused.status).toBe(429);
+    expect(await refused.text()).toMatch(/cap-breach: a call reported/);
+    expect(upstream.seen).toHaveLength(1);
+    expect(proxy.usage.refusals).toEqual([expect.stringMatching(/^cap-breach: /)]);
+    expect(liveUsageLine("m", proxy.usage)).toMatch(/^CAP BREACH \(later calls refused\): a call reported/);
+  });
+
+  it("latches a breach when recorded spend passes the ceiling", async () => {
     const r = request();
     const { upstream, proxy, send } = await setup(10);
     upstream.answers.push(json({ input_tokens: 10_000_000, output_tokens: 0 }));
     expect((await send(r)).status).toBe(200);
-    expect(proxy.usage).toMatchObject({ overruns: 1, input: 10_000_000 });
     expect(spentUsd(proxy.usage)).toBeCloseTo(40, 6);
-    // Past the ceiling now: everything after is refused.
-    expect((await send(r)).status).toBe(429);
+    expect(proxy.usage.breaches).toEqual([
+      expect.stringMatching(/over its \$[\d.]+ reservation/),
+      "recorded spend $40.0000 passed the $10 ceiling",
+    ]);
+    const refused = await send(r);
+    expect(refused.status).toBe(429);
+    expect(await refused.text()).toMatch(/cap-breach/);
+    expect(liveUsageLine("m", proxy.usage)).toMatch(/CAP BREACH.*passed the \$10 ceiling/);
+  });
+
+  it("charges the whole reservation for incomplete or invalid usage, in either format, and says why", async () => {
+    const r = request();
+    const answers: Answer[] = [
+      json({ output_tokens: 5 }), // no input_tokens
+      json({ input_tokens: 5 }), // no output_tokens
+      json({ input_tokens: -5, output_tokens: 5 }),
+      json({ input_tokens: 5, output_tokens: 5.5 }),
+      json({ input_tokens: "5", output_tokens: 5 }),
+      json({ input_tokens: 5, output_tokens: 5, cache_creation_input_tokens: -1 }),
+      json({ input_tokens: 5, output_tokens: 5, cache_creation: "lots" }),
+      stream({ input_tokens: 5, output_tokens: 1 }, {}), // no final output_tokens
+      stream({ input_tokens: 5 }, { output_tokens: -1 }),
+      stream({ input_tokens: 5 }, { output_tokens: 5, cache_read_input_tokens: 0.5 }),
+    ];
+    const { upstream, proxy, send } = await setup(1);
+    upstream.answers.push(...answers);
+    for (let i = 0; i < answers.length; i++) expect((await send(r)).status).toBe(200);
+    expect(proxy.usage).toMatchObject({ calls: answers.length, unmetered: answers.length, input: 0, output: 0 });
+    expect(proxy.usage.breaches).toEqual([]);
+    expect(proxy.usage.unmeteredUsd).toBeCloseTo(answers.length * reserved(r), 10);
+    expect(spentUsd(proxy.usage)).toBeCloseTo(answers.length * reserved(r), 10);
+    expect(proxy.usage.unmeteredReasons).toHaveLength(answers.length);
+    expect(proxy.usage.unmeteredReasons[0]).toMatch(/no input_tokens/);
+    expect(proxy.usage.unmeteredReasons[1]).toMatch(/no output_tokens/);
+    expect(proxy.usage.unmeteredReasons[7]).toMatch(/no output_tokens/);
+    expect(liveUsageLine("m", proxy.usage)).toMatch(/10 charged at their reservation \(\$[\d.]+: .*no input_tokens/);
+  });
+
+  it("refuses a model not priced at or below Claude Opus 5.5's rates before it goes upstream", async () => {
+    const { upstream, proxy, send } = await setup(1);
+    for (const model of ["claude-fable-5-2", "claude-opus-5", "claude-haiku-5-5-20260101", "", 7])
+      expect((await send(request("hi", { model }))).status).toBe(429);
+    expect((await send({ max_tokens: 10, messages: [] })).status).toBe(429);
+    expect(upstream.seen).toHaveLength(0);
+    expect(proxy.usage.refusals.every((why) => /not one priced at or below/.test(why))).toBe(true);
+    for (const model of ["claude-opus-5-5", "claude-sonnet-5-5", "claude-haiku-5-5"])
+      expect((await send(request("hi", { model }))).status).toBe(200);
   });
 
   it("refuses an unbounded request before it goes upstream, and clamps one it can bound", async () => {

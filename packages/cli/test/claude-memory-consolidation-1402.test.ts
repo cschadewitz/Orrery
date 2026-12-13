@@ -14,10 +14,12 @@
  * and reports a price per call, so Claude Code's spend estimate is real. With
  * `ORRERY_MEMORY_LIVE_KEY_FILE` set, only the live case runs, against a real model, through the
  * shared proxy in this process (`live-model-proxy.ts`) that holds the key (Claude Code gets a
- * placeholder), caps the calls and each call's output, and admits a call only if its worst-case
- * cost, reserved before it goes, fits under the ceiling (`ORRERY_MEMORY_LIVE_MAX_USD`, $1 by
- * default, priced at Claude Opus 5.5's rates whatever the model) with what was spent and is in
- * flight.
+ * placeholder), caps the calls and each call's output, admits only models priced at or below Claude
+ * Opus 5.5, and admits a call only if its worst-case cost, reserved before it goes, fits under the
+ * ceiling (`ORRERY_MEMORY_LIVE_MAX_USD`, $1 by default) with what was spent and is in flight. That
+ * ceiling is a conservative estimate at Claude Opus 5.5's list prices whatever the model, not a cap
+ * the provider enforces; a call that reports more than its reservation stops every later one and
+ * fails the case.
  *
  * What is observed:
  * - stand-in: Claude's Write lands the candidates; the checked proposal cites both of the person's
@@ -492,6 +494,7 @@ describe.runIf(CLAUDE !== undefined && process.platform !== "win32")(
             expect(spend.unreported).toBe(0);
             expect(spend.spentUsd).toBeLessThanOrEqual(LIVE_REQUEST_USD);
           }
+          expect(proxy.usage.breaches, liveUsageLine(LIVE_MODEL, proxy.usage)).toEqual([]);
           expect(proxy.usage.refused).toBe(0);
         } finally {
           f.close();
