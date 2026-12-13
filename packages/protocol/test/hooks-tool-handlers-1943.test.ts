@@ -49,7 +49,7 @@ describe("the orrery handler's tools are the registry's (#1943)", () => {
 
 describe("the hook variant of via (2.135)", () => {
   it("is at 2.135", () => {
-    expect(PROTOCOL_VERSION).toEqual({ major: 2, minor: 135 });
+    expect(PROTOCOL_VERSION).toEqual({ major: 2, minor: 160 });
     expect(HOOK_VIA_SINCE).toEqual({ major: 2, minor: 135 });
   });
 

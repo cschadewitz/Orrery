@@ -788,7 +788,8 @@ export type ProtocolVersion = z.infer<typeof ProtocolVersionSchema>;
  * inferred from the minor):
  * `{ group, workspaceId, scopeId }` on `runs.admit` for a delegated step in a collaboration group,
  * so the remote registers the delegated run's agents into a scope of its own that the parent
- * bridges. And `peers.tool.call`, which is not on `/rpc` at all: it is taken only on
+ * bridges. The remote records it on the run's `run.created` and serves the bridge for a run only
+ * from that record, to the workspace it names. And `peers.tool.call`, which is not on `/rpc` at all: it is taken only on
  * `SESSION_RPC_PATH` (`/session-rpc`) with a session capability token for the `peers` toolset
  * (`session-tools.ts`), beside `session.tools.list`; a principal credential there, or that token
  * anywhere else, is `AUTH_INVALID`. New method names and an admit field a client opts into by
@@ -895,7 +896,21 @@ export type ProtocolVersion = z.infer<typeof ProtocolVersionSchema>;
  * reason codes (`HOOK_TOOL_FAILURES`) as `reasonCode` values, which are strings already. Nothing in
  * `orrery serve` runs a hook yet, so none of it is sent by it. Additions.
  */
-export const PROTOCOL_VERSION: ProtocolVersion = { major: 2, minor: 135 };
+/**
+ * 2.160 (#1866, the Docker images workstream #1857; incubating flag `docker-images`) adds the
+ * `container` kind of `hello.deployment`: `{ kind: "container", image, digest? }`, the image
+ * reference the operator pinned and its `sha256:` digest when they pinned one, reported by a
+ * daemon in Orrery's server image (`ORRERY_DEPLOYMENT_KIND=container`). `deployment` becomes a
+ * union on `kind`. A client from 2.2 to 2.159 parses `deployment.kind` as the literal `managed`,
+ * so a container deployment would fail its whole `hello`: a daemon leaves it out for a client
+ * answered in an older minor (`deploymentForReader`, `CONTAINER_DEPLOYMENT_SINCE`), which then
+ * sees a daemon that says nothing about its installation, as before. A managed deployment is sent
+ * as it was, still only to a caller holding `config.read`. Main jumps from 2.135 to 2.160 by the
+ * coordinator's assignment, not by need: 2.136-2.139 stay with the hooks branch's block (2.136
+ * the internal relay, 2.137-2.139 spare), and 2.140-2.159 are not used on main, so a daemon at
+ * 2.160 does not by that alone have anything numbered between. An addition.
+ */
+export const PROTOCOL_VERSION: ProtocolVersion = { major: 2, minor: 160 };
 
 /**
  * The previous major this build still speaks, as its last minor, or `undefined` when there is

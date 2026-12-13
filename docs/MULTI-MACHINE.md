@@ -172,7 +172,7 @@ ssh. The credential is scoped to the workflows this config delegates and to the 
 parent itself starts. After that, delegation needs nobody.
 
 With the incubating `coordinator` feature, the same remote can also be enrolled for this
-workspace's coordinator, which reaches it as a linked daemon (#1897):
+workspace's coordinator ([COORDINATOR.md](COORDINATOR.md)), which reaches it as a linked daemon (#1897):
 `orrery remote enroll build-box --coordinator`. The worker issues a second, separate credential
 with the `coordinator` preset (read runs, artifacts, workflows, plans and agents; nothing else: it
 cannot start, control or answer anything there yet), kept in `auth/remotes/<id>.coordinator.json` and its own token file. Either
@@ -1007,17 +1007,17 @@ machines:
   passed to it, never written to the workspace.
 - **Agents in a delegated run** (section 4) join through the delegation bridge and show as
   participants bridged from the other daemon's workspace. A dropped tunnel holds their
-  deliveries `pending` until it returns. A worker daemon that refuses one makes it
-  `undeliverable`.
+  deliveries `pending` until it returns. A worker daemon that refuses one sends the sender a
+  `status` message saying why. The worker daemon needs peer collaboration on, the same group in
+  its configuration, and a credential for the parent issued with `--peers`; a worker that does not
+  list the `collaboration` admit field is refused before anything is admitted
+  ([Delegated and remote agents](peer-collaboration.md#delegated-and-remote-agents)).
 - **The app** shows a run's Messages tab from the daemon it is connected to. Open the root run on
   the daemon that started it to see the whole conversation.
 
-The **Two daemons** workflow below also runs on pull requests into `feature/**` branches, so
-delegation itself is exercised on `feature/peer-collaboration` before it reaches `main`. It runs
-the existing two-daemon delegation test, not the five-agent peer proof: that proof is synthetic
-today (it drives the mailbox directly, without agents or a tunnel) and its cross-machine cases, a
-daemon restart and a dropped tunnel, are reported as missing until a run with the journal and the
-bridge wired exists ([Evidence](peer-collaboration.md#evidence)).
+The **Two daemons** workflow below also runs on pull requests into `feature/**` branches. It runs
+the delegation bridge between two real daemons (a cut link and a delegating session recovered from its receipt included), not
+the five-agent peer proof, which is in-process ([Evidence](peer-collaboration.md#evidence)).
 
 ## Coordinator topologies (incubating)
 
@@ -1037,7 +1037,7 @@ enrolled by its own CLI over that ssh. All daemons run on one machine.
 | Row | How it is proven | Test or manual run | Limits |
 | --- | --- | --- | --- |
 | Local coordinator, local runs | The coordinator reads its own daemon's runs, and no link is opened. | `coordinator-topology-1902`: *local coordinator, local runs*, plus the single-daemon suites of phases 1 to 3 | The bundled daemon stops with the app, so watches and waits pause until the app is opened again. A standing `orrery serve` has no such limit. |
-| Local coordinator, remote runs, over SSH | Three daemons. The first use of a linked daemon in a thread is a card that the person approves. Reads then return that daemon's rows, labelled with it, from the store its discovery named. A cancel or an answer there is refused, nothing is proposed, and the run is unchanged. A credential revoked there is reported as refused and never as an empty daemon. `orrery coordinator daemons` prints the same list. | `coordinator-topology-1902`: *lists the linked daemons…*, *…first use is approved…*, *…a change or an answer there is refused…*, *…credential revoked…* | The coordinator credential is read-only: no start, cancel, message or answer is offered or routed on a dialled daemon, so a live ask there is answered on that daemon, not through the coordinator. Approval is per thread. The coordinator list reuses a probe for up to 10 s, and its `checkedAt` says when it was made. Watches on a linked daemon are not on `main` yet (#1900); the link has no push, so they will poll. The credential expires after 90 days; `--issue` replaces it. |
+| Local coordinator, remote runs, over SSH | Three daemons. The first use of a linked daemon in a thread is a card that the person approves. Reads then return that daemon's rows, labelled with it, from the store its discovery named. A cancel or an answer there is refused, nothing is proposed, and the run is unchanged. A credential revoked there is reported as refused and never as an empty daemon. `orrery coordinator daemons` prints the same list. | `coordinator-topology-1902`: *lists the linked daemons…*, *…first use is approved…*, *…a change or an answer there is refused…*, *…credential revoked…* | The coordinator credential is read-only: no start, cancel, message or answer is offered or routed on a dialled daemon, so a live ask there is answered on that daemon, not through the coordinator. Approval is per thread. The coordinator list reuses a probe for up to 10 s, and its `checkedAt` says when it was made. Watches on a linked daemon poll (#1900), since the link has no push: every 30 s, ending after 6 hours unreachable. The credential expires after 90 days; `--issue` replaces it. |
 | Local coordinator, remote runs, over a tailnet | Enrollment with the keys the tailnet advertises. The coordinator list then shows the link reachable, advertising `list_runs` and no tool outside the reviewed read-only inventory (`tools/coordinator-topology/daemon-row.mjs`; a missing or empty tool list, or any other tool, stops the run). The remote is taken off the tailnet and shows as unreachable with when it was last heard. Once back, it is reachable again without a new enrollment. Optionally, one question to a real coordinator. | Manual: `tools/coordinator-topology/tailnet-manual.sh <remote-id> [--ask]`, which prints a record for #1902. No run is recorded yet. Its read-only check runs against fixtures in `tools/test/coordinator-topology-daemon-row-1902.test.js`, which also keeps the inventory equal to what the registry lets a linked daemon offer. | Needs `experimental: { tailnet-hosts: true }` and Tailscale SSH on the remote. An unattended tailnet login under check mode can be refused, as for delegation. Orrery changes neither the tailnet nor its policy. |
 | Remote coordinator, runs beside it | The person's thread on the coordinator's daemon is reached through an ssh port forward, as an SSH profile reaches it. The coordinator reads the runs beside it. | `coordinator-topology-1902`: *remote coordinator, runs beside it and on another remote…* | The coordinator's agent needs its own login on that server, and one person's subscription must not serve other people's work there. The flag must be on in that daemon's environment. The saved-HTTPS ingress route is not exercised here. |
 | Remote coordinator, runs on another remote | The same forwarded daemon dials a second daemon over its own enrollment. The thread asks for that daemon's first use again (approvals are per thread) and then reads its rows. | `coordinator-topology-1902`: *remote coordinator, runs beside it and on another remote…* | As the SSH row. Server-to-server SSH must be allowed by the person's own network or tailnet policy. In the test, both remotes are on one machine. |

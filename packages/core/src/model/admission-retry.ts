@@ -62,6 +62,11 @@ export interface DirectAdmissionCommand {
   coordinator?:
     | { workspaceId: string; threadId: string; actionId: string; attribution: "verified" | "caller-reported" }
     | undefined;
+  /**
+   * The parent's collaboration group a delegated run joins (#376, protocol 2.102): recorded on the
+   * run for the delegation bridge, never authority.
+   */
+  collaboration?: { group: string; workspaceId: string; scopeId: string } | undefined;
   /** A named git ref the run works from (#883): checked before admission, fetched at creation. */
   gitRef?: string | undefined;
   /**

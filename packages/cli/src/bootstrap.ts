@@ -430,6 +430,22 @@ export const NATIVE_TOOL_HOOK_EXPERIMENTAL =
   "nativeToolHook: experimental is not guard-qualified: Orrery checked the agent's runtime and hook when " +
   "this session opened, not afterwards, and the calls outside the hook are listed in docs/agent-hook-coverage.md";
 
+/** The experimental flag that turns the peer tools' stdio shim on (#1855). */
+export const PEER_STDIO_SHIM_FLAG = "peer-stdio-shim";
+
+/**
+ * Whether this daemon offers the peer tools' stdio shim (#1855): only where the owner opted in to
+ * `peer-stdio-shim` (`experimental:` in the config, or `ORRERY_EXPERIMENTAL`) and the incubating
+ * `peer-collaboration` flag is on. Off by default, and off with either one missing.
+ */
+export function peerStdioShimOptedIn(
+  optIns: Readonly<Record<string, boolean>> | undefined,
+  env?: Readonly<Record<string, string | undefined>>,
+): boolean {
+  const context = { ...(env ? { env } : {}), optIns: optIns ?? {} };
+  return featureEnabled(PEER_COLLABORATION_FLAG, context) && featureEnabled(PEER_STDIO_SHIM_FLAG, context);
+}
+
 export function makeSessionFactory(
   layout: OrreryFileLayout & {
     /**
@@ -441,9 +457,11 @@ export function makeSessionFactory(
     experimental?: (() => Readonly<Record<string, boolean>> | undefined) | undefined;
     /**
      * Offer the peer tools' stdio shim (#1855, `orrery mcp --toolset peers`) to an ACP agent without
-     * MCP over ACP on a local host (`relayLocalOnly.stdioFallback`). Off unless this answers true,
-     * and nothing in `orrery serve` sets it: the shim's session token is visible to the agent
-     * process, a boundary still under review. Tests turn it on.
+     * MCP over ACP on a local host (`relayLocalOnly.stdioFallback`). Off unless this answers true.
+     * `bootstrap` sets it to `peerStdioShimOptedIn`: on only where the owner names the experimental
+     * `peer-stdio-shim` flag and `peer-collaboration` is on, because the shim's session token is
+     * visible to the agent process (the boundary in docs/peer-collaboration.md). Only `orrery serve`
+     * has a shim to offer; elsewhere the peer server names none and this changes nothing.
      */
     peerStdioFallback?: (() => boolean) | undefined;
   },
@@ -1304,6 +1322,7 @@ export async function bootstrap(opts: BootstrapOptions = {}): Promise<OrreryApp>
   // Hooks (#1947, incubating flag `hooks`): a remote's reachability and refused steps as the daemon's
   // `remote.changed` record, published on the lifecycle bus once there is one (only with the flag on).
   const remoteChanges: { publish?: ((change: RemoteChange) => void) | undefined } = {};
+  const bootstrapped: { app?: OrreryApp } = {};
   const delegating = (base: SessionFactory): SessionFactory =>
     delegatingSessionFactory(base, {
       remotes: () => currentRemotes(),
@@ -1312,11 +1331,21 @@ export async function bootstrap(opts: BootstrapOptions = {}): Promise<OrreryApp>
       workspaceId: () => workspaceIdentity(resolve(configDir, config.storeDir)),
       capacity: remoteCapacity,
       onRemoteChanged: (change) => remoteChanges.publish?.(change),
+      // A delegated step in a collaboration group bridges into this daemon's peer service (#376),
+      // which `orrery serve` sets on the app once it is built (only with peer-collaboration on).
+      peers: () => bootstrapped.app?.peers?.service,
     });
   // Experimental opt-ins (`experimental:`), read at each open like the remotes above.
   let currentExperimental = () => experimentalOptIns(config);
   const openSession = delegating(
-    makeSessionFactory({ configDir, storeDir: config.storeDir, configFile, experimental: () => currentExperimental() }),
+    makeSessionFactory({
+      configDir,
+      storeDir: config.storeDir,
+      configFile,
+      experimental: () => currentExperimental(),
+      // The peer tools' stdio shim (#1855): only on the owner's explicit opt-in, read like the rest.
+      peerStdioFallback: () => peerStdioShimOptedIn(currentExperimental()),
+    }),
   );
   const orchestrator = new Orchestrator({
     stores,
@@ -1501,7 +1530,7 @@ export async function bootstrap(opts: BootstrapOptions = {}): Promise<OrreryApp>
     ...(authority ? { authority } : {}),
   };
   const program = new ProgramService(orchestrator, config.program.workflow, config.program.itemWorkflow, submission);
-  return {
+  const app: OrreryApp = {
     config,
     generations,
     remoteCapacity,
@@ -1542,6 +1571,9 @@ export async function bootstrap(opts: BootstrapOptions = {}): Promise<OrreryApp>
     agents,
     logger,
   };
+  // The delegating factory reads the peer service `orrery serve` sets on the app (#376).
+  bootstrapped.app = app;
+  return app;
 }
 
 /**

@@ -305,6 +305,50 @@ describe("the stdio shim seam (#1855)", () => {
     await b.close("step-completed");
     expect(peers.turnOf(seat(b, 2))).toBeUndefined();
   });
+
+  it("revokes a bound shim's token with the session it was issued for, while the participant stays registered", async () => {
+    const service = new JournalPeerService({ journal: new InMemoryMailboxJournal() });
+    const { shim, launches } = recordingShim();
+    const peers = new PeerStepSeam({ service, collaboration: () => config, servers, shim });
+
+    // The step puts its session back (to a pool, or closed it): the token ends there, although the
+    // participant is still open at that generation.
+    const step = peers.forStep(input);
+    await step.servers()[0]!.stdioFallback!();
+    const first = turning("sess_1");
+    await step.opened(first.session, "plain-acp");
+    expect(launches[0]).toMatchObject({ bound: [1], released: false });
+    step.sessionReleased(turning("sess_other").session);
+    expect(launches[0]!.released).toBe(false);
+    step.sessionReleased(first.session);
+    expect(launches[0]!.released).toBe(true);
+    expect(step.seat()?.generation).toBe(1);
+
+    // A replaced session in the same step: the earlier session's shim is let go at the new open.
+    await step.servers()[0]!.stdioFallback!();
+    await step.opened(turning("sess_2").session, "plain-acp");
+    await step.servers()[0]!.stdioFallback!();
+    await step.opened(turning("sess_3").session, "plain-acp");
+    expect(launches.slice(1).map((l) => [l.bound, l.released])).toEqual([
+      [[2], true],
+      [[3], false],
+    ]);
+
+    // A retry follows, or the run paused at a gate: the step detaches and the participant stays
+    // registered for the next drive, but the token of the session it held ends now.
+    step.detach();
+    expect(launches[2]!.released).toBe(true);
+    const [snapshot] = await service.participants(step.scopeId);
+    expect(snapshot!.participant.state).not.toBe("closed");
+
+    // And a close lets the bound one go too.
+    const next = peers.forStep({ ...input, stepRunId: "step_2" });
+    await next.servers()[0]!.stdioFallback!();
+    await next.opened(turning("sess_4").session, "plain-acp");
+    expect(launches[3]).toMatchObject({ bound: [4], released: false });
+    await next.close("step-completed");
+    expect(launches[3]!.released).toBe(true);
+  });
 });
 
 describe("the orchestrator's peers seam", () => {

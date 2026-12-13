@@ -1024,6 +1024,12 @@ export async function startDaemon(opts: DaemonOptions): Promise<DaemonHandle> {
       ctx.peerBridge = peerBridgeModel({
         service: opts.peersSource.service,
         workspaceId,
+        collaborationOf: async (rootRunId) => {
+          const read = source?.eventsRange.bind(source) as
+            ((id: string, range: { limit: number }) => Promise<OrreryEvent[]>) | undefined;
+          const [first] = read ? await read(rootRunId, { limit: 1 }) : [];
+          return first?.type === "run.created" ? first.payload.collaboration : undefined;
+        },
         rootOf: async (runId) => {
           // Up the tree to its root; bounded, as a corrupt log must not loop.
           let current = runId;
@@ -1842,7 +1848,10 @@ export async function startDaemon(opts: DaemonOptions): Promise<DaemonHandle> {
       if (req.method === "GET" && path === "/health") return sendJson(res, 200, { ok: true });
       // A session capability token's one path (#1855): never a principal's, never through ingress.
       if (req.method === "POST" && path === SESSION_RPC_PATH && opts.sessionTools) {
-        const refused = sessionRpcRefusal(req, { viaIngress: name === "tailnet-ingress" });
+        const refused = sessionRpcRefusal(req, {
+          viaIngress: name === "tailnet-ingress",
+          viaTrustedProxy: gate.isTrustedProxy(req.socket.remoteAddress),
+        });
         if (refused) {
           req.resume();
           return sendJson(res, refused.status, refused.body, { connection: "close" });

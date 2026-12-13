@@ -104,7 +104,12 @@ export function ConnectionDialog({
             }}
           />
         )}
-        {target.profile && window.orrery?.serverUpdate && <ConnectedServer bridge={window.orrery.serverUpdate} />}
+        {target.profile && window.orrery?.serverUpdate ? (
+          <ConnectedServer bridge={window.orrery.serverUpdate} />
+        ) : (
+          // A container reached any way says how it is updated, and is offered no update (#1866).
+          window.orrery?.connection && <ConnectedServer />
+        )}
         {bridge.https && !reason && (
           <HttpsConnections
             https={bridge.https}

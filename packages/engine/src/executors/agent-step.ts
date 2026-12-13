@@ -595,6 +595,7 @@ export async function runAgentTurn(ctx: StepContext, spec: AgentTurnSpec): Promi
             path: d.path,
             required: d.required,
           })),
+          ...(ctx.peerBridge ? { collaboration: ctx.peerBridge } : {}),
         };
         lastTurnContext = turnContext;
         const endLive = openLiveTurn(ctx, session);

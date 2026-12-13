@@ -15,6 +15,11 @@ import orrery from "./rules/index.js";
 
 const repoRoot = fileURLToPath(new URL("../../", import.meta.url));
 
+// tools/lint.js lints one package at a time and points the root project's type-aware rules at a
+// tsconfig holding only that package's share of the root project (ORRERY_LINT_PROJECT, an absolute
+// path). Unset — an editor, `eslint` run by hand — it is the root project itself.
+const rootProject = process.env.ORRERY_LINT_PROJECT || "./tsconfig.json";
+
 // The desktop app sees Orrery only through the wire contract (ADR 0008) and renders with the
 // design system. Reaching past `@orrery/protocol` into the engine or the stores would tie the
 // app to internals the daemon is supposed to own, and would break the "attach to a remote
@@ -75,7 +80,7 @@ export default tseslint.config(
   tseslint.configs.recommendedTypeChecked,
   {
     languageOptions: {
-      parserOptions: { project: "./tsconfig.json", tsconfigRootDir: repoRoot },
+      parserOptions: { project: rootProject, tsconfigRootDir: repoRoot },
     },
     plugins: { orrery },
     rules: {
