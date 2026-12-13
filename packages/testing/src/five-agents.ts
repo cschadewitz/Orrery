@@ -103,8 +103,8 @@ export interface FiveAgentsOptions {
    * recognises it. Default: a synthetic origin no bridge serves.
    */
   delegateOrigin?: { workspaceId: string; remoteParticipantId: string };
-  /** What the run proves (`FiveAgentsLevel`). Default `synthetic`. */
-  level?: FiveAgentsLevel;
+  /** What the run proves (`FiveAgentsLevel`). Default `synthetic`. Never `native`: that is not this driver. */
+  level?: Exclude<FiveAgentsLevel, "native">;
   /**
    * The daemon's sweeper pass over the scope, as it runs on time (expiry is written by it on a
    * journal-backed service). Called after the driver moves the clock for expiry.
@@ -145,9 +145,22 @@ export interface FiveAgentsTunnel {
  * or tunnel. `durable`: the same driver against A's `JournalPeerService` over a JSONL journal
  * (rebuilt from the file for the restart case), with the delegate served across B6's delegation
  * bridge from a second service, its tunnel dropped and restored; still no agent processes or
- * daemon transport. An installed qualification is a different run with its own level.
+ * daemon transport. `native`: not this driver at all, but a real `orrery serve` with the flag on
+ * running a workflow whose collaborating steps are real agent processes, each making its own peer
+ * tool calls against a scripted stand-in model (`packages/cli/test/peers-native-1856.test.ts`);
+ * the cases it cannot drive are recorded as skipped, with why.
  */
-export type FiveAgentsLevel = "synthetic" | "durable";
+export type FiveAgentsLevel = "synthetic" | "durable" | "native";
+
+/** For `native` evidence: the agent route and what stood in for the model. */
+export interface FiveAgentsRoute {
+  /** The session route the agents ran on, such as `claude-agent-sdk`. */
+  driver: string;
+  /** The agent program and its version, as it reported it. */
+  agent: string;
+  /** What answered for the model: never a real model at this level. */
+  model: string;
+}
 
 export interface FiveAgentInvariant {
   name: string;
@@ -163,7 +176,8 @@ export interface FiveAgentsEvidence {
   scopeId: string;
   /** The test's size. Not a latency promise. */
   size: { agents: number; messages: number; deliveries: number; faults: number };
-  participants: { label: FiveAgentLabel; generation: number; state: string; deliveryMode: string; bridged: boolean }[];
+  /** The five's labels (`FIVE_AGENT_LABELS`); at level `native`, the workflow's node ids. */
+  participants: { label: string; generation: number; state: string; deliveryMode: string; bridged: boolean }[];
   faults: FiveAgentFaultRecord[];
   /** How many deliveries ended in each state. */
   states: Partial<Record<PeerDeliveryState, number>>;
@@ -171,6 +185,8 @@ export interface FiveAgentsEvidence {
   status: FiveAgentsStatus;
   /** The required cases that were skipped, by name. */
   missing: FiveAgentFault[];
+  /** Level `native` only: the route the agents ran on. */
+  route?: FiveAgentsRoute;
 }
 
 /** mulberry32: small, fast and the same everywhere, which is all a fault order needs. */
@@ -695,15 +711,17 @@ export async function runFiveAgents(options: FiveAgentsOptions): Promise<FiveAge
 
 /** Write evidence as the JSON file C6's report reads (version 2: runs carry `level`, `status` and per-case results). */
 export async function writeFiveAgentEvidence(path: string, runs: readonly FiveAgentsEvidence[]): Promise<void> {
-  const durable = runs.length > 0 && runs.every((run) => run.level === "durable");
+  const all = (level: FiveAgentsLevel) => runs.length > 0 && runs.every((run) => run.level === level);
   const document = {
     kind: "orrery.peer-five-agents.report-input",
     version: 2,
-    note: `${
-      durable
-        ? "Durable proof against a journal-backed PeerService and the delegation bridge"
-        : "Synthetic proof against a PeerService"
-    }, not a native five-agent qualification. Test size only; these figures make no latency promise.`,
+    note: all("native")
+      ? "Native run: a real daemon and real agent processes against a scripted stand-in model, not a real model's behaviour. Test size only; these figures make no latency promise."
+      : `${
+          all("durable")
+            ? "Durable proof against a journal-backed PeerService and the delegation bridge"
+            : "Synthetic proof against a PeerService"
+        }, not a native five-agent qualification. Test size only; these figures make no latency promise.`,
     runs,
   };
   await writeFile(path, `${JSON.stringify(document, null, 2)}\n`, "utf8");

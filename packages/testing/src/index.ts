@@ -27,6 +27,7 @@ export {
   type FiveAgentLabel,
   type FiveAgentsEvidence,
   type FiveAgentsLevel,
+  type FiveAgentsRoute,
   type FiveAgentsTunnel,
   type FiveAgentsOptions,
   type FiveAgentsStatus,
