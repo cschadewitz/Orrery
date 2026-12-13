@@ -1007,17 +1007,17 @@ machines:
   passed to it, never written to the workspace.
 - **Agents in a delegated run** (section 4) join through the delegation bridge and show as
   participants bridged from the other daemon's workspace. A dropped tunnel holds their
-  deliveries `pending` until it returns. A worker daemon that refuses one makes it
-  `undeliverable`.
+  deliveries `pending` until it returns. A worker daemon that refuses one sends the sender a
+  `status` message saying why. The worker daemon needs peer collaboration on, the same group in
+  its configuration, and a credential for the parent issued with `--peers`; a worker that does not
+  list the `collaboration` admit field is refused before anything is admitted
+  ([Delegated and remote agents](peer-collaboration.md#delegated-and-remote-agents)).
 - **The app** shows a run's Messages tab from the daemon it is connected to. Open the root run on
   the daemon that started it to see the whole conversation.
 
-The **Two daemons** workflow below also runs on pull requests into `feature/**` branches, so
-delegation itself is exercised on `feature/peer-collaboration` before it reaches `main`. It runs
-the existing two-daemon delegation test, not the five-agent peer proof: that proof is synthetic
-today (it drives the mailbox directly, without agents or a tunnel) and its cross-machine cases, a
-daemon restart and a dropped tunnel, are reported as missing until a run with the journal and the
-bridge wired exists ([Evidence](peer-collaboration.md#evidence)).
+The **Two daemons** workflow below also runs on pull requests into `feature/**` branches. It runs
+the delegation bridge between two real daemons (a cut link and a restarted parent included), not
+the five-agent peer proof, which is in-process ([Evidence](peer-collaboration.md#evidence)).
 
 ## Coordinator topologies (incubating)
 

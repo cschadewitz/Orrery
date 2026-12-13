@@ -9,6 +9,7 @@ import { z } from "zod";
 import { ArtifactSchema } from "./artifact.js";
 import { CoordinatorThreadIdSchema } from "./coordinator.js";
 import { ActorViaSchema } from "./actor-via.js";
+import { PeerGroupNameSchema } from "../peers/ids.js";
 
 export const RunStatusSchema = z.enum(["created", "running", "waiting", "paused", "completed", "failed", "cancelled"]);
 export type RunStatus = z.infer<typeof RunStatusSchema>;
@@ -235,6 +236,25 @@ export const RunCoordinatorSchema = RunCoordinatorStatementSchema.extend({
   attribution: RunCoordinatorAttributionSchema,
 }).strict();
 export type RunCoordinator = z.infer<typeof RunCoordinatorSchema>;
+
+/**
+ * The parent's collaboration group a delegated run joins (#376, protocol 2.102; incubating flag
+ * `peer-collaboration`): `runs.admit`'s `collaboration` field, recorded on the delegated run's
+ * `run.created` by a daemon whose `hello.admitFields` lists it. The parent daemon's group for the
+ * delegated step, its workspace (the origin every mirror it registers on this daemon must carry)
+ * and its scope (an attribute only). The remote serves its delegation bridge (`peers.bridge.*`) for
+ * that run, that group and that workspace only. A record of what the parent bridges, never a grant:
+ * the run's own agent nodes still join the group only by their own `collaboration` selection, under
+ * this daemon's configuration.
+ */
+export const RunCollaborationSchema = z
+  .object({
+    group: PeerGroupNameSchema,
+    workspaceId: z.string().min(1).max(200),
+    scopeId: z.string().min(1).max(200),
+  })
+  .strict();
+export type RunCollaboration = z.infer<typeof RunCollaborationSchema>;
 
 /**
  * A dry run (#183): a simulation of one exact definition with deterministic fixtures in place of
@@ -520,6 +540,8 @@ export const RunSchema = z.object({
   origin: RunOriginSchema.optional(),
   /** The coordinator thread and action the run was admitted through (#1893). */
   coordinator: RunCoordinatorSchema.optional(),
+  /** The parent's collaboration group a delegated run was admitted into (#376). */
+  collaboration: RunCollaborationSchema.optional(),
   /** A simulated run (#183): never work, whatever its status says. */
   dryRun: DryRunSchema.optional(),
   /** The verified principal that started the run, from `run.created.actor` (#365). */
@@ -552,6 +574,7 @@ export const RunSummarySchema = RunSchema.pick({
   checkpoint: true,
   origin: true,
   coordinator: true,
+  collaboration: true,
   dryRun: true,
   startedBy: true,
   cancelledBy: true,

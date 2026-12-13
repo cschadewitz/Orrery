@@ -16,10 +16,9 @@ name: Two daemons
 
 on:
   pull_request:
-    # And the held feature branches (#1856): peer collaboration's delegation bridge (B6) lands on
-    # `feature/peer-collaboration`, where a delegation regression would otherwise go unseen. This
-    # runs the existing two-daemon delegation test only; it does not run the five-agent fixture,
-    # whose evidence stays `synthetic` until a run with the journal and the bridge wired exists.
+    # And the held feature branches (#1856), where a delegation regression would otherwise go
+    # unseen. Peer collaboration's delegation bridge (#376) runs here between two real daemons; the
+    # five-agent fixture is not run here (it is in-process, in the main check).
     # The daemon dashboard's feature branch too (#2014): its hub is only established between two
     # real daemons, so its pull requests run this job as main's do.
     branches: [main, "feature/**"]
@@ -30,6 +29,7 @@ on:
       - packages/cli/test/remote-enroll-app-workspace-1206.test.ts
       - packages/cli/test/delegation-machines-885.test.ts
       - packages/cli/test/dashboard-two-daemons-2014.test.ts
+      - packages/cli/test/peers-bridge-two-daemons-376.test.ts
       # The coordinator's topology matrix (#1902): its tests, the SDK stand-in that plays the
       # coordinator's agent, and the app relay's main-process side and clients.
       - packages/cli/test/coordinator-topology-1902.test.ts
@@ -113,6 +113,12 @@ jobs:
         env:
           ORRERY_REQUIRE_SSHD: "1"
         run: pnpm exec vitest run packages/cli/test/dashboard-two-daemons-2014.test.ts
+      # Peer collaboration's delegation bridge (#376): a parent admits a collaborating step on a real
+      # remote daemon with runs.admit and bridges its mailbox from the delegating session's poll,
+      # across a cut link and a restarted parent. It needs no sshd (a cuttable loopback TCP link),
+      # so the main check runs it too.
+      - name: Peer collaboration across two daemons
+        run: pnpm exec vitest run packages/cli/test/peers-bridge-two-daemons-376.test.ts
       # The coordinator's topology matrix (#1902): a coordinator daemon (the SDK stand-in as its agent)
       # dialling two linked daemons over the same sshd, reached itself through an ssh forward, with one
       # linked daemon taken off the network, restarted and revoked; and the app relay between two daemons.

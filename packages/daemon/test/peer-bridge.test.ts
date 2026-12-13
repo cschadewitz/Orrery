@@ -15,11 +15,13 @@ import {
   type PeerService,
 } from "@orrery/core";
 import { FakePeerService } from "@orrery/testing";
+import { admitFields, bridgesCollaboration } from "../src/methods.js";
 import {
   PeerCollaborationAdmitSchema,
   createPeerBridge,
   localPeerBridgeEnd,
   takesCollaboration,
+  collaborationToRecord,
   type PeerBridgeEnd,
 } from "../src/delegation/peer-bridge.js";
 
@@ -220,6 +222,22 @@ describe("the delegation bridge (#376)", () => {
     await expect(t.home.send(t.lead, workerHere.participantId, "late")).rejects.toBeInstanceOf(OrreryError);
   });
 
+  it("carries a participant's last words before closing its mirror, in the same pass", async () => {
+    const t = await twoDaemons();
+    await t.bridge.pump();
+    const leadThere = (await t.remote.mirrorOf(t.lead.participantId))!;
+    // The remote agent answers and its step ends before the next poll.
+    await t.remote.send(t.worker, leadThere.participantId, "done: the parser test");
+    await t.remote.service.close({
+      scopeId: t.worker.scopeId,
+      participantId: t.worker.participantId,
+      reason: "step-completed",
+    });
+    await expect(t.bridge.pump()).resolves.toMatchObject({ forwarded: 1, closed: 1 });
+    expect((await t.home.inbox(t.lead)).map((m) => m.body)).toEqual(["done: the parser test"]);
+    expect((await t.home.mirrorOf(t.worker.participantId))?.state).toBe("closed");
+  });
+
   it("reconciles from recorded mirrors after a restart: a closed participant's mirror closes", async () => {
     const t = await twoDaemons();
     await t.bridge.pump();
@@ -295,5 +313,33 @@ describe("the collaboration admit field (#376)", () => {
     expect(() =>
       PeerCollaborationAdmitSchema.parse({ group: "Not A Group", workspaceId: "ws", scopeId: "s" }),
     ).toThrow();
+  });
+
+  it("is recorded only by a daemon that takes it, never naming this daemon or another origin", () => {
+    const field = { group: "build", workspaceId: "ws-parent", scopeId: "psc_parent" };
+    const takes = { takes: true, workspaceId: "ws-remote" };
+    expect(collaborationToRecord(undefined, { takes: false, workspaceId: "ws-remote" })).toBeUndefined();
+    expect(() => collaborationToRecord(field, { takes: false, workspaceId: "ws-remote" })).toThrow(
+      expect.objectContaining({ code: "NOT_SUPPORTED" }),
+    );
+    expect(collaborationToRecord(field, { ...takes, origin: { workspaceId: "ws-parent" } })).toEqual(field);
+    // Only the three fields are kept, whatever else the object carried.
+    expect(collaborationToRecord({ ...field, extra: 1 } as typeof field, takes)).toEqual(field);
+    expect(() => collaborationToRecord({ ...field, workspaceId: "ws-remote" }, takes)).toThrow(
+      expect.objectContaining({ code: "AUTH_FORBIDDEN" }),
+    );
+    expect(() => collaborationToRecord(field, { ...takes, origin: { workspaceId: "ws-other" } })).toThrow(
+      expect.objectContaining({ code: "AUTH_FORBIDDEN" }),
+    );
+  });
+
+  it("is listed in hello.admitFields only by a daemon that bridges it", () => {
+    expect(admitFields()).not.toContain("collaboration");
+    expect(
+      admitFields(bridgesCollaboration({ peers: undefined, peerBridge: undefined, control: undefined })),
+    ).not.toContain("collaboration");
+    const ctx = { peers: {}, peerBridge: {}, control: {} } as unknown as Parameters<typeof bridgesCollaboration>[0];
+    expect(admitFields(bridgesCollaboration(ctx))).toContain("collaboration");
+    expect(admitFields(bridgesCollaboration({ ...ctx, control: undefined }))).not.toContain("collaboration");
   });
 });

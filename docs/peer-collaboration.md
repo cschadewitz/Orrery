@@ -183,8 +183,7 @@ undelivered messages expire on their time to live.
 
 ## Delegated and remote agents
 
-_The bridge's mechanism is filled in by pull request B6 (#376)._ What an operator needs to know
-about where things live:
+What an operator needs to know about where things live:
 
 - **One mailbox per request, on the root run's daemon.** Every message in a run tree is stored
   by the daemon that drives the root run, in that run's journal, whatever machine the agents run
@@ -195,8 +194,35 @@ about where things live:
 - **Agents in a run delegated to another daemon** join through the delegation bridge. They show
   as participants with `bridgedFrom` (the other daemon's workspace). A message a remote agent sent
   shows as `forwarding` until the root's daemon admits it. If the tunnel drops, deliveries to remote
-  agents wait as `pending` and resume when it returns. A remote daemon that refuses one makes
-  it `undeliverable` (`bridge-refused`).
+  agents wait as `pending` and resume when it returns, and a restarted parent daemon picks the
+  bridge up again from both journals. A remote daemon that refuses one (a limit it sets lower, a
+  closed recipient) sends the sender a `status` message, from the recipient, saying it was not
+  delivered and why; the message is not retried.
+
+### How a delegated step joins
+
+A step whose agent is `type: orrery-daemon` and whose node selects `collaboration` registers no
+participant on the parent. Its delegating session asks the remote to admit the run with a
+`collaboration` field naming the group, the parent's workspace and the parent's scope, then runs
+the bridge on every poll of the delegated run, both ways, until the run ends; the remote agents'
+mirrors then close.
+
+- **The remote must take it.** The session delegates a collaborating step only to a remote whose
+  `hello.admitFields` lists `collaboration` and whose `hello.methods` list the `peers.bridge.*`
+  methods; to any other it is refused (`DELEGATION_REFUSED`, reason `protocol`) before anything
+  is admitted. A remote lists the field only with peer collaboration on and its peer service
+  running. The parent never infers it from the protocol version.
+- **One group per delegated step.** A delegated node that names more than one group fails
+  `PEER_UNSUPPORTED`.
+- **The remote's own nodes join by their own selection.** The delegated workflow's agent nodes
+  join the group named in their `collaboration`, under the remote's configuration; name the same
+  group on both daemons. The remote's limits apply to what reaches its agents.
+- **The remote records it.** The field is kept on the remote run's `run.created` event, so a
+  restarted remote still serves the bridge for that run, and only for it: its `peers.bridge.*`
+  methods answer only the parent workspace the admission named, for a run admitted into that
+  group, and answer any other caller as if the mirror did not exist.
+- **The credential needs `peers.use`.** Issue the parent's credential on the remote with
+  `orrery auth issue ... --peers`.
 - **The app** reads whichever daemon it is connected to. For a delegated run, open the root run on
   the daemon that started it to see the whole conversation.
 
@@ -351,10 +377,24 @@ It still calls the service directly, not real agents.
 | The daemon's reads and `peers.changed` over the same run, for an owner, a reader and a stranger | Yes, by `packages/daemon/test/peers-five-agents-1856.test.ts` |
 | Agent processes and their inbox tools, the `orrery peers-mcp` shim binary, steering into a live turn | No: the shim and steer cases change the participant's registration and delivery path, not a real session |
 | The SSH tunnel to a host agent | No: the SSH worker is registered like a local agent |
-| The delegation bridge to a second daemon, and a dropped tunnel | No: the delegate is registered as bridged; the dropped tunnel is reported as missing |
+| The delegation bridge to a second daemon, and a dropped tunnel | Not in this proof: the delegate is registered as bridged. Exercised separately, end to end, by `packages/cli/test/peers-bridge-two-daemons-376.test.ts` (below) |
 | A daemon restart over the durable journal | No: reported as missing unless a `restart` hook over the journal is passed |
 
-The widened **Two daemons** workflow does not run this proof. To produce the report:
+The widened **Two daemons** workflow does not run this proof.
+
+The delegation bridge itself is exercised end to end by
+`packages/cli/test/peers-bridge-two-daemons-376.test.ts`, in the main check and in the **Two
+daemons** workflow: a parent orchestrator delegates a collaborating step to a real `orrery serve`
+with `runs.admit`, and its delegating session bridges the mailbox from its poll. A question crosses
+to the remote agent and its answer comes back; a message over the remote's body limit comes back to
+the sender as a `status` message; the link is cut and restored mid-run and the session reattaches;
+a restarted parent (a new peer service over the same journal, new receipts over the same files)
+reattaches to the same remote run and forwards what was sent while it was down, once; and a remote
+that does not list the admit field is refused before anything is admitted. It uses a scripted
+agent on the remote and drives the parent's lead through its own peer tools; it is not a
+five-agent run and records no evidence level.
+
+To produce the report:
 
 ```sh
 ORRERY_PEER_EVIDENCE=/tmp/peer-evidence.json pnpm exec vitest run packages/testing/test/five-agents-1856.test.ts

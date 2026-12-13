@@ -10,7 +10,8 @@
  *   restarted parent finds it). A mirror carries the real participant's label, role and grant.
  *   Each pass reads both ends' recorded mirrors (matched by the other end's workspace and the
  *   origin participant), never a map kept in memory, so a restarted parent reconciles them too:
- *   a mirror whose participant closed, went away or no longer has the same grant is closed.
+ *   a mirror whose participant closed, went away or no longer has the same grant is closed. It is
+ *   closed after that pass's forwarding, so what the participant sent before it closed still goes.
  * - **Forwarding is delivery to a mirror.** A message sent to a mirror waits in the mirror's
  *   mailbox like any other. The bridge claims it there, sends it on the other side as the
  *   sender's mirror to the real recipient, and confirms the claim. Each end admits it under its
@@ -35,10 +36,10 @@
  * over a `PeerService`; the remote end over the delegation connection is the protocol's (the
  * bridge methods, reserved minor 2.102), and the parent's `DaemonSession` runs `pump` on its poll.
  */
-import { z } from "zod";
 import {
   OrreryError,
-  PeerGroupNameSchema,
+  RunCollaborationSchema,
+  type RunCollaboration,
   isPeerErrorCode,
   type PeerAction,
   type PeerAttempt,
@@ -51,21 +52,37 @@ import {
   type PeerSendResult,
   type PeerService,
 } from "@orrery/core";
+import { authForbidden } from "../auth/errors.js";
 
 /**
  * The `collaboration` admit field (`hello.admitFields` lists it): admission of a delegated run
- * names the parent's group, so the remote registers its agents into a scope of its own that the
- * parent bridges.
+ * names the parent's group, so the remote records it on the run (`run.created.collaboration`) and
+ * serves its bridge for that run, that group and mirrors from that workspace only. The schema is
+ * core's `RunCollaborationSchema`: `{ group, workspaceId, scopeId }`.
  */
-export const PeerCollaborationAdmitSchema = z.object({
-  /** The parent's group the delegated step is in. */
-  group: PeerGroupNameSchema,
-  /** The parent daemon's workspace: the origin its mirrors carry on the remote. */
-  workspaceId: z.string().min(1).max(200),
-  /** The parent's scope (attribute only). */
-  scopeId: z.string().min(1).max(200),
-});
-export type PeerCollaborationAdmit = z.infer<typeof PeerCollaborationAdmitSchema>;
+export const PeerCollaborationAdmitSchema = RunCollaborationSchema;
+export type PeerCollaborationAdmit = RunCollaboration;
+
+/**
+ * The `collaboration` to record for one admission, from the field the caller sent. Refused
+ * (`NOT_SUPPORTED`) by a daemon that does not take it; refused like any other forbidden statement
+ * when it names this daemon's own workspace (a bridge never mirrors a daemon into itself) or a
+ * workspace other than the admission's own `origin`. Only the three fields are kept.
+ */
+export function collaborationToRecord(
+  field: RunCollaboration | undefined,
+  context: {
+    readonly takes: boolean;
+    readonly workspaceId: string | undefined;
+    readonly origin?: { readonly workspaceId: string } | undefined;
+  },
+): RunCollaboration | undefined {
+  if (!field) return undefined;
+  if (!context.takes) throw new OrreryError("NOT_SUPPORTED", "this daemon does not take the collaboration admit field");
+  if (context.workspaceId !== undefined && field.workspaceId === context.workspaceId) throw authForbidden();
+  if (context.origin && context.origin.workspaceId !== field.workspaceId) throw authForbidden();
+  return { group: field.group, workspaceId: field.workspaceId, scopeId: field.scopeId };
+}
 
 /** The remote takes the `collaboration` admit field: by `admitFields`, never by protocol minor. */
 export function takesCollaboration(hello: { admitFields?: readonly string[] | undefined }): boolean {
@@ -248,31 +265,14 @@ export function createPeerBridge(options: PeerBridgeOptions): PeerBridge {
     a.can.length === b.can.length && a.can.every((c) => b.can.includes(c));
 
   /**
-   * Mirror `from`'s real participants on `to`, reconciling with the mirrors `to` already records
-   * (a restarted parent starts from them, not from memory): a mirror whose participant closed, or
-   * whose grant changed, is closed; a missing one is registered.
+   * Mirror `from`'s real participants on `to` that `to` does not record a mirror of yet (a
+   * restarted parent starts from the recorded mirrors, not from memory).
    */
-  const sync = async (
-    from: Side,
-    real: readonly PeerParticipant[],
-    recorded: MirrorMap,
-  ): Promise<{ mirrored: number; closed: number }> => {
+  const register = async (from: Side, real: readonly PeerParticipant[], recorded: MirrorMap): Promise<number> => {
     const to = other(from);
     let mirrored = 0;
-    let closed = 0;
-    const live = new Map(real.filter((p) => !p.bridged).map((p) => [p.participantId, p]));
-    for (const [originId, mirror] of recorded) {
-      if (mirror.state === "closed") continue;
-      const origin = live.get(originId);
-      // Gone, closed or no longer granted the same: the mirror closes (it never reopens).
-      if (!origin || origin.state === "closed" || !sameGrant(origin, mirror)) {
-        await ends[to].closeMirror(callerOf(mirror));
-        recorded.set(originId, { ...mirror, state: "closed" });
-        closed++;
-      }
-    }
-    for (const p of live.values()) {
-      if (p.state === "closed" || recorded.has(p.participantId)) continue;
+    for (const p of real) {
+      if (p.bridged || p.state === "closed" || recorded.has(p.participantId)) continue;
       try {
         await ends[to].mirror(p, ends[from].workspaceId);
         mirrored++;
@@ -281,7 +281,28 @@ export function createPeerBridge(options: PeerBridgeOptions): PeerBridge {
         if (!(error instanceof OrreryError && error.code === "PEER_CLOSED")) throw error;
       }
     }
-    return { mirrored, closed };
+    return mirrored;
+  };
+
+  /**
+   * Close the mirrors `to` records whose participant on `from` closed, went away or no longer has
+   * the same grant (a mirror never reopens). Done after forwarding, so what a participant sent
+   * before it closed (a delegated agent's last words as its run ends) still goes out as its mirror.
+   */
+  const reconcile = async (from: Side, real: readonly PeerParticipant[], recorded: MirrorMap): Promise<number> => {
+    const to = other(from);
+    let closed = 0;
+    const live = new Map(real.filter((p) => !p.bridged).map((p) => [p.participantId, p]));
+    for (const [originId, mirror] of recorded) {
+      if (mirror.state === "closed") continue;
+      const origin = live.get(originId);
+      if (!origin || origin.state === "closed" || !sameGrant(origin, mirror)) {
+        await ends[to].closeMirror(callerOf(mirror));
+        recorded.set(originId, { ...mirror, state: "closed" });
+        closed++;
+      }
+    }
+    return closed;
   };
 
   /** Forward what waits in `side`'s mirrors to the other side's real participants. */
@@ -380,19 +401,16 @@ export function createPeerBridge(options: PeerBridgeOptions): PeerBridge {
       const held = { home: recordedMirrors("home", homeAll), remote: recordedMirrors("remote", remoteAll) };
       const realOf = (all: readonly PeerParticipant[]) =>
         new Map(all.filter((p) => !p.bridged).map((p) => [p.participantId, p]));
-      for (const [from, all] of [
-        ["remote", remoteAll],
-        ["home", homeAll],
-      ] as const) {
-        const s = await sync(from, all, held[other(from)]);
-        tally.mirrored += s.mirrored;
-        tally.closed += s.closed;
-      }
+      tally.mirrored += await register("remote", remoteAll, held.home);
+      tally.mirrored += await register("home", homeAll, held.remote);
       // Read again: the mirrors registered just now are the ones forwarding goes through.
       const [homeNow, remoteNow] = await Promise.all([options.home.participants(), options.remote.participants()]);
       const now = { home: recordedMirrors("home", homeNow), remote: recordedMirrors("remote", remoteNow) };
       await forward("home", realOf(homeNow), now.home, now.remote, tally);
       await forward("remote", realOf(remoteNow), now.remote, now.home, tally);
+      // Only then are the mirrors of participants that closed (or changed grant) closed.
+      tally.closed += await reconcile("remote", remoteNow, now.home);
+      tally.closed += await reconcile("home", homeNow, now.remote);
       return tally;
     } catch (error) {
       return { ...tally, interrupted: error instanceof Error ? error.message : String(error) };

@@ -1024,6 +1024,12 @@ export async function startDaemon(opts: DaemonOptions): Promise<DaemonHandle> {
       ctx.peerBridge = peerBridgeModel({
         service: opts.peersSource.service,
         workspaceId,
+        collaborationOf: async (rootRunId) => {
+          const read = source?.eventsRange.bind(source) as
+            ((id: string, range: { limit: number }) => Promise<OrreryEvent[]>) | undefined;
+          const [first] = read ? await read(rootRunId, { limit: 1 }) : [];
+          return first?.type === "run.created" ? first.payload.collaboration : undefined;
+        },
         rootOf: async (runId) => {
           // Up the tree to its root; bounded, as a corrupt log must not loop.
           let current = runId;

@@ -788,7 +788,8 @@ export type ProtocolVersion = z.infer<typeof ProtocolVersionSchema>;
  * inferred from the minor):
  * `{ group, workspaceId, scopeId }` on `runs.admit` for a delegated step in a collaboration group,
  * so the remote registers the delegated run's agents into a scope of its own that the parent
- * bridges. And `peers.tool.call`, which is not on `/rpc` at all: it is taken only on
+ * bridges. The remote records it on the run's `run.created` and serves the bridge for a run only
+ * from that record, to the workspace it names. And `peers.tool.call`, which is not on `/rpc` at all: it is taken only on
  * `SESSION_RPC_PATH` (`/session-rpc`) with a session capability token for the `peers` toolset
  * (`session-tools.ts`), beside `session.tools.list`; a principal credential there, or that token
  * anywhere else, is `AUTH_INVALID`. New method names and an admit field a client opts into by
