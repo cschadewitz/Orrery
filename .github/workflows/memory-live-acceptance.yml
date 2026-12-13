@@ -80,7 +80,7 @@ permissions:
 
 env:
   ADAPTER_VERSION: 0.109.1
-  CLAUDE_CODE_VERSION: 2.1.337
+  CLAUDE_CODE_VERSION: 2.1.340
 
 jobs:
   stand-in:
