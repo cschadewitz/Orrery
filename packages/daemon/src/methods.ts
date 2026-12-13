@@ -144,6 +144,7 @@ import type { RemotesModel } from "./delegation/remotes-model.js";
 import type { MemoryModel } from "./memory-model.js";
 import type { PeersModel } from "./peers-model.js";
 import type { PeerBridgeModel } from "./delegation/peer-bridge-remote.js";
+import { collaborationToRecord } from "./delegation/peer-bridge.js";
 import { LOCAL_PRINCIPAL } from "./auth/principal.js";
 import {
   PEERS_MESSAGES_CANCEL_METHOD,
@@ -807,7 +808,9 @@ export const hello: Method<HelloParams, HelloResult> = {
         ...(ctx.workflowInputs ? ["workflows.validateInputs" as const] : []),
       ],
       methods: Object.keys(methodsFor(ctx)),
-      ...(ctx.control && ctx.admissionRetries && ctx.admissionAuthorities ? { admitFields: admitFields() } : {}),
+      ...(ctx.control && ctx.admissionRetries && ctx.admissionAuthorities
+        ? { admitFields: admitFields(bridgesCollaboration(ctx)) }
+        : {}),
     };
   },
 };
@@ -820,8 +823,21 @@ export const ADMIT_FIELDS = ["origin", "gitRef", "sensitiveVars", "protectedValu
  * incubating `coordinator` flag is on. The coordinator's gateway asks the same list before it sends
  * the field, so a daemon never receives a field it does not take.
  */
-export function admitFields(): string[] {
-  return [...ADMIT_FIELDS, ...(takesCoordinatorField() ? ["coordinator"] : [])];
+export function admitFields(collaboration = false): string[] {
+  return [
+    ...ADMIT_FIELDS,
+    ...(takesCoordinatorField() ? ["coordinator"] : []),
+    ...(collaboration ? ["collaboration"] : []),
+  ];
+}
+
+/**
+ * Whether this daemon takes `runs.admit` `collaboration` (#376, protocol 2.102): only when it serves
+ * the delegation bridge for what it records, which is with `peer-collaboration` on, a peer service,
+ * this daemon's identity and control (`peers.bridge.*` are listed on the same terms).
+ */
+export function bridgesCollaboration(ctx: Pick<MethodContext, "peers" | "peerBridge" | "control">): boolean {
+  return Boolean(ctx.peers && ctx.peerBridge && ctx.control);
 }
 
 /** `runs.list`: the run list, newest first. */
@@ -1821,10 +1837,20 @@ export function methodsFor(ctx: MethodContext): MethodTable {
     table["runs.admit"] = {
       params: RunsAdmitParamsSchema,
       handle: async (params, invocation) => {
-        const { idempotencyKey, expectedScope, coordinator: stated, ...rest } = params;
+        const { idempotencyKey, expectedScope, coordinator: stated, collaboration: group, ...rest } = params;
         // A record of the coordinator the admission came through (#1893), never authority.
         const coordinator = coordinatorToRecord(stated, invocation.mutationActor, ctx.identity?.workspaceId);
-        const command = { ...rest, ...(coordinator ? { coordinator } : {}) };
+        // The parent's collaboration group the delegation bridge serves this run for (#376).
+        const collaboration = collaborationToRecord(group, {
+          takes: bridgesCollaboration(ctx),
+          workspaceId: ctx.identity?.workspaceId,
+          origin: rest.origin,
+        });
+        const command = {
+          ...rest,
+          ...(coordinator ? { coordinator } : {}),
+          ...(collaboration ? { collaboration } : {}),
+        };
         const authority = await authorities(invocation);
         await checkAdmissionScope(expectedScope, authority);
         return model.admit(command, idempotencyKey === undefined ? {} : { idempotencyKey }, await authority.direct());

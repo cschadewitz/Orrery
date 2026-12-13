@@ -33,6 +33,12 @@ export const McpCallSchema = z.object({
    * `turnCalls`, stop the calls and end the turn before any deliverable is written.
    */
   stopOnError: z.boolean().default(false),
+  /**
+   * For `peers_list`: repeat the call (every 100 ms, for up to 30 s) until a peer with this label is
+   * in its answer, so a test does not depend on which of two parallel sessions registered first.
+   * The last answer is the one logged.
+   */
+  untilPeer: z.string().optional(),
 });
 export type McpCall = z.infer<typeof McpCallSchema>;
 /** What a playbook writes for one call (defaults optional). */
@@ -114,6 +120,14 @@ export const PlaybookSchema = z.object({
    * its own servers (the peer tools, project memory) over the ACP connection (#704, #1398, #376).
    */
   mcpOverAcp: z.boolean().default(false),
+  /**
+   * Start the stdio MCP servers `session/new` declares (a `command`, its `args` and `env`), as an
+   * agent without MCP over ACP does (#1855: `orrery mcp --toolset peers`): each is started while
+   * `session/new` is answered, initialized and asked for its tools, and `turnCalls` and `mcpCalls`
+   * reach it by name when no server of that name was declared over ACP. Each is stopped when the
+   * agent exits. Off by default, so a test that declares a server it never means to run is unaffected.
+   */
+  stdioMcp: z.boolean().default(false),
   /**
    * Tool calls made at the start of each turn of a session, before any deliverable: the first
    * list in the first turn, the second in the second, and none after the last (an inbox turn, a

@@ -1,7 +1,14 @@
 /** Bounded first-attachment fence; admission receipts remain in the existing retry journal. */
 import { randomUUID } from "node:crypto";
 import { z } from "zod";
-import { OrreryError, RunCoordinatorSchema, RunOriginSchema, sha256, type OrreryEvent } from "@orrery/core";
+import {
+  OrreryError,
+  RunCollaborationSchema,
+  RunCoordinatorSchema,
+  RunOriginSchema,
+  sha256,
+  type OrreryEvent,
+} from "@orrery/core";
 import type { Stores } from "@orrery/store";
 import { canonicalJson } from "./admission-retry.js";
 import { GenerationSnapshotSchema } from "./configuration-generation.js";
@@ -27,6 +34,8 @@ const BindingSchema = z.strictObject({
   origin: RunOriginSchema.optional(),
   /** The coordinator thread and action admission recorded (#1893); the root must record the same. */
   coordinator: RunCoordinatorSchema.optional(),
+  /** The parent's collaboration group admission recorded (#376); the root must record the same. */
+  collaboration: RunCollaborationSchema.optional(),
   gitRef: z.string().min(1).optional(),
   /** The object admission pinned for `gitRef` (#883); the root's workspace must record it. */
   gitRefObject: z.string().min(1).optional(),
@@ -121,6 +130,7 @@ async function validateCreation(stores: AdmissionStores, binding: AdmissionExecu
     payload.workItemId !== binding.workItemId ||
     !equal(payload.origin, binding.origin) ||
     !equal(payload.coordinator, binding.coordinator) ||
+    !equal(payload.collaboration, binding.collaboration) ||
     (payload.workspace as { rootProvisioning?: { ref?: unknown } } | undefined)?.rootProvisioning?.ref !==
       binding.gitRef ||
     (payload.workspace as { rootProvisioning?: { refObject?: unknown } } | undefined)?.rootProvisioning?.refObject !==

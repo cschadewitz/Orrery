@@ -29,6 +29,7 @@ import {
 } from "@orrery/core";
 import { withFileLock } from "@orrery/store";
 import type { McpCall, Playbook, PlaybookEntry } from "./playbook.js";
+import { StdioMcpClient } from "./stdio-mcp.js";
 
 export interface ScriptedAgentOptions {
   playbook: Playbook;
@@ -65,6 +66,8 @@ interface SessionState {
   abort?: AbortController;
   /** The servers Orrery declared over ACP (`{ type: "acp" }`), by name. */
   acpServers: Map<string, string>;
+  /** The stdio servers `session/new` declared and this agent started (`stdioMcp`), by name. */
+  stdioServers: Map<string, StdioMcpClient>;
   /** What the last `peers_list` answered: label to id. */
   peers: Map<string, string>;
   /** The message ids the last `inbox_read` answered. */
@@ -72,6 +75,12 @@ interface SessionState {
   /** The last `inbox_read` answer's receipt, for `inbox_ack`. */
   receipt?: string;
 }
+
+/** Every stdio server this process started (`stdioMcp`): stopped when it exits. */
+const liveStdioClients = new Set<StdioMcpClient>();
+process.once("exit", () => {
+  for (const client of liveStdioClients) client.close();
+});
 
 /** Sleep that returns early when the session is cancelled. */
 const sleep = (ms: number, session: SessionState) =>
@@ -109,6 +118,7 @@ export class ScriptedAgent {
       }))
       .onRequest(acp.methods.agent.authenticate, () => ({}))
       .onRequest(acp.methods.agent.session.new, async (ctx) => {
+        const stdio = this.opts.playbook.stdioMcp ? await this.startStdioServers(ctx.params.mcpServers) : undefined;
         if (this.opts.sessionLog) {
           await mkdir(dirname(this.opts.sessionLog), { recursive: true });
           await appendJsonl(this.opts.sessionLog, {
@@ -118,6 +128,8 @@ export class ScriptedAgent {
               ...(isMcpServerAcp(m) ? { type: "acp" } : {}),
               ...("command" in m ? { command: m.command, args: m.args, env: (m.env ?? []).map((e) => e.name) } : {}),
             })),
+            // With `stdioMcp`: how starting each stdio server went (`started`, or why not).
+            ...(stdio ? { stdio: stdio.outcomes } : {}),
           });
         }
         const sessionId = randomUUID();
@@ -125,12 +137,14 @@ export class ScriptedAgent {
         const configOptions = advertised ? structuredClone(advertised) : [];
         const acpServers = new Map<string, string>();
         for (const m of ctx.params.mcpServers) if (isMcpServerAcp(m)) acpServers.set(m.name, m.serverId);
+        const stdioServers = stdio?.started ?? new Map<string, StdioMcpClient>();
         this.sessions.set(sessionId, {
           cwd: ctx.params.cwd,
           turns: 0,
           cancelled: false,
           configOptions,
           acpServers,
+          stdioServers,
           peers: new Map(),
           received: [],
         });
@@ -163,11 +177,18 @@ export class ScriptedAgent {
     for (const call of calls) {
       if (session.cancelled) return false;
       const serverId = session.acpServers.get(call.server);
+      const stdio = serverId ? undefined : session.stdioServers.get(call.server);
       const unresolved: string[] = [];
       const args = resolveArgs(call.arguments, session, this.opts.playbook.vars, unresolved) as Record<string, unknown>;
-      let outcome: McpCallOutcome;
-      if (!serverId) outcome = { error: "not-declared" };
-      else {
+      const once = async (): Promise<McpCallOutcome> => {
+        if (stdio) {
+          try {
+            return toolOutcome(await stdio.callTool(call.tool, args, session.abort?.signal));
+          } catch (error) {
+            return { error: describe(error) };
+          }
+        }
+        if (!serverId) return { error: "not-declared" };
         try {
           const answer = await this.mcp.request(
             ctx.client,
@@ -176,12 +197,20 @@ export class ScriptedAgent {
             { name: call.tool, arguments: args },
             session.abort ? { signal: session.abort.signal } : undefined,
           );
-          outcome = "error" in answer ? { error: answer.error } : toolOutcome(answer.result);
+          return "error" in answer ? { error: answer.error } : toolOutcome(answer.result);
         } catch (error) {
-          outcome = { error: describe(error) };
+          return { error: describe(error) };
         }
-      }
+      };
+      let outcome = await once();
       remember(call.tool, outcome, session);
+      // `untilPeer`: ask again until that peer has registered, within a bound.
+      for (let waited = 0; call.untilPeer && !session.peers.has(call.untilPeer) && waited < 30_000; waited += 100) {
+        if ("error" in outcome || session.cancelled) break;
+        await sleep(100, session);
+        outcome = await once();
+        remember(call.tool, outcome, session);
+      }
       if (this.opts.promptLog) {
         await mkdir(dirname(this.opts.promptLog), { recursive: true });
         await appendJsonl(this.opts.promptLog, {
@@ -202,6 +231,34 @@ export class ScriptedAgent {
       if (failed && call.stopOnError) return false;
     }
     return true;
+  }
+
+  /**
+   * Start each stdio server `session/new` declared, initialize it and list its tools, as an agent
+   * without MCP over ACP does when a session starts (`stdioMcp`). One that fails to start is left
+   * out: a call to it is then `not-declared`. Every one is stopped when this process exits.
+   */
+  private async startStdioServers(
+    servers: readonly acp.McpServer[],
+  ): Promise<{ started: Map<string, StdioMcpClient>; outcomes: Record<string, string> }> {
+    const started = new Map<string, StdioMcpClient>();
+    const outcomes: Record<string, string> = {};
+    for (const m of servers) {
+      if (isMcpServerAcp(m) || !("command" in m) || typeof m.command !== "string") continue;
+      const env = Object.fromEntries((m.env ?? []).map((e) => [e.name, e.value]));
+      const client = new StdioMcpClient({ command: m.command, args: m.args ?? [], env });
+      liveStdioClients.add(client);
+      try {
+        const tools = await client.start(AbortSignal.timeout(20_000));
+        started.set(m.name, client);
+        outcomes[m.name] = `started: ${tools.length} tools`;
+      } catch (error) {
+        outcomes[m.name] = `failed: ${describe(error)}`;
+        client.close();
+        liveStdioClients.delete(client);
+      }
+    }
+    return { started, outcomes };
   }
 
   /**

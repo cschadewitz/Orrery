@@ -235,12 +235,12 @@ export interface OpenSessionOptions {
     readonly servers: readonly string[];
     readonly agent: (agentInfo: { name: string; version: string } | undefined) => boolean;
     /**
-     * Offer the stdio stand-ins (#1855). Off unless set, and nothing in Orrery sets it yet: the
-     * stand-in is started by the agent from `session/new`, so the agent process (and anything it
-     * runs) sees its environment, including its session token. That token's reach is the one
-     * participant's peer tools, at the generation its session took, during that session's live
-     * turns, until the session ends; see `docs/peer-collaboration.md`. Held until that boundary
-     * is reviewed.
+     * Offer the stdio stand-ins (#1855). Off unless set; `orrery serve` sets it only on the owner's
+     * explicit opt-in (the experimental `peer-stdio-shim` flag). The stand-in is started by the
+     * agent from `session/new`, so the agent process (and anything it runs) sees its environment,
+     * including its session token. That token's reach is the one participant's peer tools, at the
+     * generation its session took, during that session's live turns, until the session ends; see
+     * "The stdio shim's credential boundary" in `docs/peer-collaboration.md`.
      */
     readonly stdioFallback?: boolean;
     /** How long a stand-in has, after `session/new`, to be listed as ready (`STDIO_FALLBACK_CONFIRM_MS`). */

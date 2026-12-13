@@ -28,7 +28,7 @@
 import { readFileSync, statSync } from "node:fs";
 import { dirname, isAbsolute, resolve } from "node:path";
 import { createHash } from "node:crypto";
-import { OrreryError, type AgentSpec, type OrreryConfig, type RemoteDaemonSpec } from "@orrery/core";
+import { OrreryError, type AgentSpec, type OrreryConfig, type PeerService, type RemoteDaemonSpec } from "@orrery/core";
 import { TAILNET_TURN_ON, tailnetEnabled } from "@orrery/protocol/tailnet";
 import {
   codexAppServerRefused,
@@ -58,6 +58,7 @@ import {
 import { DelegationReceipts, type DelegationBinding } from "./receipts.js";
 
 export {
+  takesBridge,
   delegationRefusal,
   DELEGATION_METHODS,
   openDaemonSession,
@@ -340,6 +341,11 @@ export interface DelegationOptions {
    * daemon's `remote.changed` lifecycle record. Fixed codes and ids only (`RemoteChange`).
    */
   onRemoteChanged?: ((change: RemoteChange) => void) | undefined;
+  /**
+   * This daemon's peer service (#376; incubating `peer-collaboration`), read at each open: a
+   * delegated step in a collaboration group bridges its remote run's participants into it.
+   */
+  peers?: (() => PeerService | undefined) | undefined;
 }
 
 /**
@@ -545,6 +551,10 @@ function openRemote(receipts: DelegationReceipts, options: DelegationOptions): S
       ...(open.clock ? { clock: open.clock } : {}),
       ...(options.pollMs ? { pollMs: options.pollMs } : {}),
       ...(options.capacity ? { onCapacity: (max) => options.capacity!.learn(id, max) } : {}),
+      ...(() => {
+        const peers = options.peers?.();
+        return peers ? { peers } : {};
+      })(),
     });
   };
 }
