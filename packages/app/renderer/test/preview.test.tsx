@@ -119,7 +119,7 @@ describe("the primitive preview", () => {
     }
     expect(specs.includes('data-placeholder="unknown-kind"')).toBe(true);
     /* A URL in a note is characters: the gallery's only links are the page's own. */
-    expect(specs.includes("https://example.com/runbook")).toBe(true);
+    expect(specs).toContain("https://example.com/runbook");
     expect(/<a\b|href=|<img\b|src=/.test(specs)).toBe(false);
   });
 
