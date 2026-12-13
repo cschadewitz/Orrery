@@ -12,10 +12,20 @@
  * only do that while focus is inside here (docs/design/50-accessibility-and-keyboard.md).
  * The registrations themselves are `ArtifactPanel`'s — they are about an artifact, and
  * there is nothing to step when none is open.
+ *
+ * On Runs, with a daemon serving the peer reads (#377, incubating), it has a second tab:
+ * Messages, the peer messages of the run on screen (`peers/messages-panel.tsx`). The tab and
+ * the run it is about are held above every surface (`peers/peer-panel-context.tsx`) so a
+ * step's "Open messages" can pick them; with no run on screen, or no such reads, the dock is
+ * the artifact panel alone and draws no switch.
  */
 import type { JSX, ReactNode } from "react";
 import { ArtifactPanel } from "../artifacts/artifact-panel.js";
 import { useArtifactPanel } from "../artifacts/panel-context.js";
+import { MessagesPanel } from "../peers/messages-panel.js";
+import { useOptionalPeerPanel, type PeerPanelTab } from "../peers/peer-panel-context.js";
+import { peersServed } from "../peers/peers-model.js";
+import { useConnection } from "./use-connection.js";
 import { scopeProps, shortcutLabel } from "../keyboard-map.js";
 import { TOGGLE_PANEL_KEY } from "./use-chrome-shortcuts.js";
 import { Button, StateView, Text, textClass } from "../ui/index.js";
@@ -37,13 +47,36 @@ export interface DockedPanelProps {
 
 export function DockedPanel({ onClose, content }: DockedPanelProps): JSX.Element {
   const { target } = useArtifactPanel();
+  const peers = useOptionalPeerPanel();
+  const connection = useConnection();
+  const peerRun =
+    content === undefined && peers !== null && peersServed(connection.methods, window.orrery.peers)
+      ? peers.runId
+      : undefined;
+  const tab: PeerPanelTab = peerRun === undefined ? "artifact" : peers!.tab;
 
   const closeKey = shortcutLabel(TOGGLE_PANEL_KEY, window.orrery.platform);
   return (
     <div className="orrery-panel" {...scopeProps("panel")}>
       <div className={`orrery-pane__head ${textClass("label-strong")}`}>
-        <span>{content?.label ?? "Panel"}</span>
-        {content === undefined && target !== undefined && (
+        {peerRun === undefined ? (
+          <span>{content?.label ?? "Panel"}</span>
+        ) : (
+          <div className="orrery-seg" role="group" aria-label="Panel">
+            {(["artifact", "messages"] as const).map((id) => (
+              <button
+                key={id}
+                type="button"
+                className={`orrery-seg__btn ${textClass("label")}`}
+                aria-pressed={tab === id}
+                onClick={() => peers!.show(id)}
+              >
+                {id === "artifact" ? "Artifact" : "Messages"}
+              </button>
+            ))}
+          </div>
+        )}
+        {content === undefined && tab === "artifact" && target !== undefined && (
           <Text style="caption" className="orrery-faint">
             {`${target.name}@v${target.version}`}
           </Text>
@@ -64,6 +97,8 @@ export function DockedPanel({ onClose, content }: DockedPanelProps): JSX.Element
       <div className="orrery-panel__body">
         {content !== undefined ? (
           content.body
+        ) : peerRun !== undefined && tab === "messages" ? (
+          <MessagesPanel runId={peerRun} participantId={peers!.participantId} onFilter={peers!.filter} />
         ) : target === undefined ? (
           <StateView kind="empty" title="Nothing pinned" body="Artifacts open here — click one on a step." />
         ) : (

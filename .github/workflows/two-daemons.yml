@@ -6,7 +6,8 @@
 # ORRERY_REQUIRE_SSHD=1 so a missing or broken sshd fails instead of skipping.
 #
 # The smoke job also runs the daemon dashboard's hub matrix (#2014), and runs for pull requests into
-# feature/daemon-dashboard as well as main.
+# feature/daemon-dashboard as well as main. It also runs the coordinator's topology matrix (#1902):
+# three daemons over the same sshd, and the app relay between two.
 #
 # The machines job (#885 phase 2) runs the same delegation across separate machines: it builds
 # this checkout's server bundle, installs it in Ubuntu 24.04 containers on a private Docker
@@ -15,9 +16,13 @@ name: Two daemons
 
 on:
   pull_request:
+    # And the held feature branches (#1856): peer collaboration's delegation bridge (B6) lands on
+    # `feature/peer-collaboration`, where a delegation regression would otherwise go unseen. This
+    # runs the existing two-daemon delegation test only; it does not run the five-agent fixture,
+    # whose evidence stays `synthetic` until a run with the journal and the bridge wired exists.
     # The daemon dashboard's feature branch too (#2014): its hub is only established between two
     # real daemons, so its pull requests run this job as main's do.
-    branches: [main, feature/daemon-dashboard]
+    branches: [main, "feature/**"]
     paths:
       - packages/testing/machine/**
       - packages/testing/test/two-daemons.test.ts
@@ -25,6 +30,13 @@ on:
       - packages/cli/test/remote-enroll-app-workspace-1206.test.ts
       - packages/cli/test/delegation-machines-885.test.ts
       - packages/cli/test/dashboard-two-daemons-2014.test.ts
+      # The coordinator's topology matrix (#1902): its tests, the SDK stand-in that plays the
+      # coordinator's agent, and the app relay's main-process side and clients.
+      - packages/cli/test/coordinator-topology-1902.test.ts
+      - packages/app/test/coordinator-relay-topology-1902.test.ts
+      - packages/agents/test/fixtures/claude-sdk-stand-in.mjs
+      - packages/app/src/main/coordinator-relay.ts
+      - packages/app/src/client/**
       # What a daemon runs: shared schemas (agents, remotes), the store (admissions, receipts,
       # locks) and the engine (slots, orchestrator), plus how the bundle is built and locked.
       - packages/core/src/**
@@ -101,6 +113,13 @@ jobs:
         env:
           ORRERY_REQUIRE_SSHD: "1"
         run: pnpm exec vitest run packages/cli/test/dashboard-two-daemons-2014.test.ts
+      # The coordinator's topology matrix (#1902): a coordinator daemon (the SDK stand-in as its agent)
+      # dialling two linked daemons over the same sshd, reached itself through an ssh forward, with one
+      # linked daemon taken off the network, restarted and revoked; and the app relay between two daemons.
+      - name: Coordinator topology matrix
+        env:
+          ORRERY_REQUIRE_SSHD: "1"
+        run: pnpm exec vitest run packages/cli/test/coordinator-topology-1902.test.ts packages/app/test/coordinator-relay-topology-1902.test.ts
 
   machines:
     name: two machines in containers

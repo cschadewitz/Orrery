@@ -26,6 +26,7 @@ import { PaletteSourceProvider, PaletteSourceRegistry } from "../src/palette/sou
 import { createAnnouncements, type Announcements } from "../src/a11y/announce.js";
 import { AnnouncementsProvider } from "../src/a11y/announce-context.js";
 import { ArtifactPanelProvider } from "../src/artifacts/panel-context.js";
+import { PeerPanelProvider } from "../src/peers/peer-panel-context.js";
 import type { BridgeResult } from "../../src/bridge.js";
 import { DEFAULT_PREFERENCES, mergePreferences, type Preferences } from "../../src/preferences/schema.js";
 import { fakeBridge, type FakeBridge, type FakeBridgeOptions } from "./fake-bridge.js";
@@ -151,7 +152,9 @@ export function harness(platform = "darwin", store: AppearanceStore = memoryStor
                     nothing is above it. `onOpen` is the chrome's and is omitted here —
                     opening the panel is what a test of the panel asserts, not what a test
                     of a surface does. */}
-                  <ArtifactPanelProvider>{children}</ArtifactPanelProvider>
+                  <ArtifactPanelProvider>
+                    <PeerPanelProvider>{children}</PeerPanelProvider>
+                  </ArtifactPanelProvider>
                 </AnnouncementsProvider>
               </AppearanceProvider>
             </NotificationProvider>

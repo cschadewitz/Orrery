@@ -1,1 +1,0 @@
-- **daemon:** a restricted credential's `runs.list`, `inputs.list`, `claims.list` and store-wide `artifacts.list` are filtered inside the read model before any run's log is read, so they cost the runs the caller can see rather than every run in the store. Rows, totals and paging are unchanged.

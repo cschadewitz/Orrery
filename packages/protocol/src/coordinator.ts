@@ -51,6 +51,14 @@
  *   revision, a continuation, a draft, another mandate request or a linked daemon, and is never a
  *   permission grant. Revoking (or `coordinator.stop`, or closing the thread) takes effect at the next
  *   call. Active mandates, with what is left of each, are on the thread summary (`mandates`).
+ * - Watches and notifications on the thread view (2.91, #1895): a thread read carries the thread's
+ *   watches (`watches`: the run, the conditions, where each stands and when, and its latest fires as
+ *   the daemon classified them) and the coordinator's `notify_user` notifications (`notifications`),
+ *   whole and bounded, beside every page; the summary says how many watches are armed and when the
+ *   last notification came (`watching`, `lastNotification`). `coordinator.watches.cancel` is the
+ *   owner's cancel of one of their thread's watches: a person's call under `coordinator.use`, never a
+ *   tool the agent has, absent on `--read-only`. A watch's or a fire's id is on the wire only so a
+ *   client can name it back; a screen never draws it.
  *
  * The methods are in `hello.methods` only while the flag is on: with it off they answer as an
  * unknown method does, so an older client (2.77 or earlier) and a newer daemon with the flag off see nothing new, and a
@@ -87,6 +95,10 @@ import {
   CoordinatorToolOutcomeSchema,
   CoordinatorTurnCauseSchema,
   CoordinatorTurnStatusSchema,
+  CoordinatorFireWithheldReasonSchema,
+  CoordinatorNotifyLinkSchema,
+  CoordinatorWatchConditionSchema,
+  CoordinatorWatchEndReasonSchema,
 } from "@orrery/core/schemas";
 
 /**
@@ -119,6 +131,7 @@ export const COORDINATOR_ACTIONS_LIST_METHOD = "coordinator.actions.list";
 export const COORDINATOR_ACTIONS_DECIDE_METHOD = "coordinator.actions.decide";
 export const COORDINATOR_MANDATES_LIST_METHOD = "coordinator.mandates.list";
 export const COORDINATOR_MANDATES_REVOKE_METHOD = "coordinator.mandates.revoke";
+export const COORDINATOR_WATCHES_CANCEL_METHOD = "coordinator.watches.cancel";
 
 /** What a read-only daemon still answers. */
 export const COORDINATOR_READ_METHODS = [
@@ -138,6 +151,7 @@ export const COORDINATOR_WRITE_METHODS = [
   COORDINATOR_TOOLS_CALL_METHOD,
   COORDINATOR_ACTIONS_DECIDE_METHOD,
   COORDINATOR_MANDATES_REVOKE_METHOD,
+  COORDINATOR_WATCHES_CANCEL_METHOD,
 ] as const;
 export const COORDINATOR_METHODS = [...COORDINATOR_READ_METHODS, ...COORDINATOR_WRITE_METHODS] as const;
 
@@ -223,6 +237,17 @@ export const CoordinatorThreadSummaryViewSchema = z.object({
    * read through `coordinator.mandates.list`. Absent from a daemon before 2.88.
    */
   mandates: z.array(CoordinatorMandateViewSchema).optional(),
+  /**
+   * How many of the thread's watches are armed now (2.91, #1895). Absent when none is, and from a
+   * daemon before 2.91.
+   */
+  watching: z.number().int().positive().optional(),
+  /**
+   * The thread's latest `notify_user` notification (2.91, #1895): its journal sequence number and
+   * when it came, so a client can tell a new one without reading every thread. The notification
+   * itself is on the thread view. Absent when there is none, and from a daemon before 2.91.
+   */
+  lastNotification: z.object({ seq: z.number().int().nonnegative(), at: z.string() }).optional(),
   /** The journal's last sequence number: what `coordinator.changed` and `afterSeq` count in. */
   lastSeq: z.number().int().nonnegative(),
 });
@@ -313,6 +338,103 @@ export const CoordinatorActionViewSchema = z.object({
 });
 export type CoordinatorActionView = z.infer<typeof CoordinatorActionViewSchema>;
 
+/** The most watches a thread view carries: every armed one first, then the latest ended ones. */
+export const COORDINATOR_THREAD_WATCHES_MAX = 24;
+/** The most fires a watch view carries: its latest; `fireCount` says how many there were. */
+export const COORDINATOR_WATCH_FIRES_SHOWN = 10;
+/** The most notifications a thread view carries: the latest, oldest first. */
+export const COORDINATOR_THREAD_NOTIFICATIONS_MAX = 50;
+
+/**
+ * Where a watch stands (2.91, #1895), in one word a screen can say: `armed` (it may still fire),
+ * `fired` (it ended on its own after firing: its run finished, or it fired its most times),
+ * `withheld` (it ended because its owner's credential no longer held or could no longer read the
+ * run, or, on a linked daemon (#1900), the link it was set through no longer held or its app relay
+ * ended, so what it found was kept from the agent), `expired` (its time passed, whether or not the
+ * daemon has recorded that yet), `cancelled` (turned off by the agent, cancelled by its owner, ended
+ * by `coordinator.stop` or the thread's close) or `ended` (its run finished without meeting its
+ * conditions, or its linked daemon could not be reached for long enough: `unreachable`, never that
+ * the run finished). `endReason` says exactly which.
+ */
+export const CoordinatorWatchStateSchema = z.enum(["armed", "fired", "withheld", "expired", "cancelled", "ended"]);
+export type CoordinatorWatchState = z.infer<typeof CoordinatorWatchStateSchema>;
+
+/**
+ * Where a fire stands: `waiting` for a turn of the coordinator to be told of it, `told` (a turn
+ * answered it), `withheld` (kept from every prompt: `withheld` says why) or `dropped` (its watch
+ * ended in a way that wakes no turn before one was told: fail closed).
+ */
+export const CoordinatorFireStateSchema = z.enum(["waiting", "told", "withheld", "dropped"]);
+export type CoordinatorFireState = z.infer<typeof CoordinatorFireStateSchema>;
+
+/** One fire: the daemon's classification of one run-log event, never the log's text. */
+export const CoordinatorWatchFireViewSchema = z.object({
+  /** Never drawn: a client names fires by their run, condition and time. */
+  id: z.string(),
+  at: z.string(),
+  condition: CoordinatorWatchConditionSchema,
+  /** The run-log event type (`run.completed`, `step.started`, …). */
+  event: z.string(),
+  stepRunId: z.string().optional(),
+  /** One word: the run's outcome, or the kind of input it asks. */
+  detail: z.string().optional(),
+  state: CoordinatorFireStateSchema,
+  withheld: CoordinatorFireWithheldReasonSchema.optional(),
+});
+export type CoordinatorWatchFireView = z.infer<typeof CoordinatorWatchFireViewSchema>;
+
+/**
+ * A watch as its owner reads it (2.91, #1895): what run, until what, where it stands and when. The
+ * credential it was set under and its run-log cursor stay in the journal.
+ */
+export const CoordinatorWatchViewSchema = z.object({
+  /** Never drawn: what `coordinator.watches.cancel` names. A screen shows a watch by its run. */
+  id: z.string(),
+  runId: z.string(),
+  until: z.array(CoordinatorWatchConditionSchema),
+  setAt: z.string(),
+  expiresAt: z.string(),
+  state: CoordinatorWatchStateSchema,
+  endedAt: z.string().optional(),
+  /** Why it ended; `thread-closed` when the thread's close ended it. */
+  endReason: z.union([CoordinatorWatchEndReasonSchema, z.literal("thread-closed")]).optional(),
+  maxFires: z.number().int().positive(),
+  /** Every fire it had, of which `fires` carries the latest. */
+  fireCount: z.number().int().nonnegative(),
+  /** At most `COORDINATOR_WATCH_FIRES_SHOWN`, oldest first. */
+  fires: z.array(CoordinatorWatchFireViewSchema),
+  /**
+   * A watch on a linked daemon (#1900): that daemon's id as the thread names it (a row of
+   * `coordinator.daemons.list`). Its `runId` is a run there, not on this daemon. Absent for a run of
+   * this daemon, and from a daemon without linked watches.
+   */
+  daemon: z.string().optional(),
+  /**
+   * A watch on a linked daemon (#1900) whose polls last found it unreachable: since when, and when it
+   * was last heard (absent: not since this daemon started or the link changed). Absent while it
+   * answers. Never that the run finished: nothing is known of the run since it was last heard.
+   */
+  link: z.object({ state: z.literal("unreachable"), since: z.string(), lastHeardAt: z.string().optional() }).optional(),
+});
+export type CoordinatorWatchView = z.infer<typeof CoordinatorWatchViewSchema>;
+
+/**
+ * A `notify_user` notification (2.91, #1895), for the thread's owner alone. `title` and `body` are
+ * the agent's words: data, shown inert, never markup or instructions, and never an approval or a
+ * choice. `link` names a run, a step or a workflow by id only.
+ */
+export const CoordinatorNotificationViewSchema = z.object({
+  /** The journal sequence number it was written at: a notification's identity in its thread. */
+  seq: z.number().int().nonnegative(),
+  at: z.string(),
+  /** The turn whose `notify_user` call sent it. */
+  turnId: z.string(),
+  title: z.string(),
+  body: z.string().optional(),
+  link: CoordinatorNotifyLinkSchema.optional(),
+});
+export type CoordinatorNotificationView = z.infer<typeof CoordinatorNotificationViewSchema>;
+
 /**
  * A thread: the summary, and one page of what changed after the read's cursor (see "Paging a
  * thread"), each collection in `changedSeq` order. Not the whole thread unless the page is
@@ -323,6 +445,18 @@ export const CoordinatorThreadViewSchema = CoordinatorThreadSummaryViewSchema.ex
   turns: z.array(CoordinatorTurnViewSchema),
   toolCalls: z.array(CoordinatorToolCallViewSchema),
   actions: z.array(CoordinatorActionViewSchema),
+  /**
+   * The thread's watches (2.91, #1895), whole on every page, not paged: every armed one, then the
+   * most recently ended, at most `COORDINATOR_THREAD_WATCHES_MAX`, armed first and then by when each
+   * was set, newest first. Absent when the thread has none, and from a daemon before 2.91.
+   */
+  watches: z.array(CoordinatorWatchViewSchema).optional(),
+  /**
+   * The thread's latest `notify_user` notifications (2.91, #1895), whole on every page, oldest
+   * first, at most `COORDINATOR_THREAD_NOTIFICATIONS_MAX`. Absent when there is none, and from a
+   * daemon before 2.91.
+   */
+  notifications: z.array(CoordinatorNotificationViewSchema).optional(),
 });
 export type CoordinatorThreadView = z.infer<typeof CoordinatorThreadViewSchema>;
 
@@ -705,6 +839,28 @@ export const CoordinatorMandatesRevokeResultSchema = z.object({
   asOf: z.string(),
 });
 export type CoordinatorMandatesRevokeResult = z.infer<typeof CoordinatorMandatesRevokeResultSchema>;
+
+// -------------------------------------------------------------------------------------- watches
+
+/**
+ * `coordinator.watches.cancel` (2.91, #1895): the thread's owner ends one of the thread's watches.
+ * A person's call, under `coordinator.use`; the agent has no such tool (it turns its own watch off
+ * with `watch_run`). Absent on `--read-only`.
+ */
+export const CoordinatorWatchesCancelParamsSchema = z.object({ threadId: ThreadId, watchId: RefId }).strict();
+export type CoordinatorWatchesCancelParams = z.infer<typeof CoordinatorWatchesCancelParamsSchema>;
+/**
+ * The watch after the call. `cancelled` is true only when this call ended it (durably, before the
+ * answer); cancelling one that already ended answers it as it is, so a cancel is idempotent. Fires
+ * it found that no turn was told of are dropped with it. An unknown watch is `COORDINATOR_INVALID`
+ * with `details.reason: "not-found"`, as another principal's thread is.
+ */
+export const CoordinatorWatchesCancelResultSchema = z.object({
+  watch: CoordinatorWatchViewSchema,
+  cancelled: z.boolean(),
+  asOf: z.string(),
+});
+export type CoordinatorWatchesCancelResult = z.infer<typeof CoordinatorWatchesCancelResultSchema>;
 
 // --------------------------------------------------------------------------------- notifications
 

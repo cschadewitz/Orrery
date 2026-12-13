@@ -158,7 +158,7 @@ The app is three programs built by two tools:
 | Part | Runtime | Built by | Output |
 | --- | --- | --- | --- |
 | `main` | Node | `tsc -b` with the workspace (ESM) | `dist/main` |
-| `preload` | Node | `tsc -b`, its own project (CommonJS) | `dist/preload/index.cjs` |
+| `preload` | Node | `tsc -b`, its own project (CommonJS) | `dist/preload/index.cjs`, `dist/preload/relay-review.cjs` |
 | `renderer` | Chromium | Vite (`packages/app/vite.config.ts`) | `dist/renderer` |
 
 **Why plain Vite, on the renderer only.** Only the renderer needs bundling (JSX, CSS imports,
@@ -179,6 +179,9 @@ renderer's console, and the only symptom is `window.orrery === undefined`. If yo
 - `packages/app/tsconfig.preload.json` is its own composite project, because the package's
   `include` (`src/**/*.ts`) does not match `.cts`. It is listed in `tsconfig.build.json`, and
   the root `tsconfig.json` names the `.cts` so typecheck and type-aware lint see it.
+- `src/preload/relay-review.cts` is a second preload, not the window's bridge: it belongs to the
+  coordinator relay's start review (`src/main/relay-review.ts`, #1903), exposes nothing to its page
+  and is not in the smoke test's bridge inventory. The same rules apply to it.
 - **Keep the preload's imports to `electron` plus type-only imports.** The single
   `import electron = require("electron")` is what `verbatimModuleSyntax` requires for a
   CommonJS file. It has a documented `eslint-disable`.

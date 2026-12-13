@@ -14,8 +14,23 @@ it("fills its defaults and is absent unless written", () => {
     retentionDays: 30,
     actionExpiryMinutes: 1440,
     approvals: { read: "allow", message: "ask", mutate: "ask", run: "ask" },
+    linkedDaemons: [],
     mandates: { maxActions: 20, maxHours: 24 },
   });
+});
+
+it("takes linked daemons from remotes[], each once (#1898)", () => {
+  const remotes = [{ id: "box", destination: "me@box" }];
+  const issues = (linkedDaemons: unknown) =>
+    OrreryConfigSchema.safeParse({ agents, remotes, coordinator: { linkedDaemons } }).error?.issues.map((i) =>
+      i.path.join("."),
+    ) ?? [];
+  expect(
+    parseOrreryConfig({ agents, remotes, coordinator: { linkedDaemons: ["box"] } }).coordinator?.linkedDaemons,
+  ).toEqual(["box"]);
+  expect(issues(["gone"])).toEqual(["coordinator.linkedDaemons.0"]);
+  expect(issues(["box", "box"])).toEqual(["coordinator.linkedDaemons.1"]);
+  expect(issues(["Not An Id"])).toContain("coordinator.linkedDaemons.0");
 });
 
 it("refuses an agent not in agents[], an unknown key, and an approval that allows a change", () => {
