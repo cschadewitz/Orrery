@@ -120,7 +120,7 @@ import {
   formatProtocolVersion,
   isProtocolFault,
 } from "@orrery/protocol";
-import { managedDeployment } from "../managed-deployment.js";
+import { launchDeployment } from "../managed-deployment.js";
 import {
   succeeded,
   toMermaid,
@@ -1785,7 +1785,7 @@ async function serveDaemon(ctx: CommandContext, installedPluginRelease?: Install
     port,
     orreryVersion: ORRERY_VERSION,
     storeDir,
-    deployment: managedDeployment(process.env),
+    deployment: launchDeployment(process.env),
     store: app.storeStatus,
     // With control on - the default - this process is one of the store's writers. It
     // takes each run's single-writer lease before it appends, exactly as a CLI does, and

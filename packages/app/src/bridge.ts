@@ -20,7 +20,7 @@ import type { WorkflowDraftBridge } from "./workflow-draft-bridge.js";
 import type { DiagnosticsBridge } from "./diagnostics-contract.js";
 import type { FirstRunBridge } from "./first-run-contract.js";
 import type { AgentSignInView, DaemonConnectionBridge } from "./daemon-connection.js";
-import type { ManagedServerView, ServerUpdateBridge } from "./server-update.js";
+import type { ContainerServerView, ManagedServerView, ServerUpdateBridge } from "./server-update.js";
 import type { UpdateAction, UpdateSnapshot } from "./update-contract.js";
 import type { MacUpdateCommand, MacUpdateView } from "./mac-update-contract.js";
 import type { LinuxRestartState, LinuxUpdateAction, LinuxUpdateNotice } from "./linux-update-contract.js";
@@ -242,6 +242,12 @@ export interface ConnectionSnapshot {
    * offer to update it over the profile's SSH connection. Absent for any other daemon.
    */
   managedServer?: ManagedServerView;
+  /**
+   * The connected server runs in a container (#1866): the image and its digest. The app shows
+   * them and offers no update, since a container is updated by pulling a newer image. Absent
+   * for any other daemon, and never present together with `managedServer`.
+   */
+  containerServer?: ContainerServerView;
 }
 
 /** How the app arrived at the store it is showing. */

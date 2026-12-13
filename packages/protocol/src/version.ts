@@ -895,7 +895,21 @@ export type ProtocolVersion = z.infer<typeof ProtocolVersionSchema>;
  * reason codes (`HOOK_TOOL_FAILURES`) as `reasonCode` values, which are strings already. Nothing in
  * `orrery serve` runs a hook yet, so none of it is sent by it. Additions.
  */
-export const PROTOCOL_VERSION: ProtocolVersion = { major: 2, minor: 135 };
+/**
+ * 2.160 (#1866, the Docker images workstream #1857; incubating flag `docker-images`) adds the
+ * `container` kind of `hello.deployment`: `{ kind: "container", image, digest? }`, the image
+ * reference the operator pinned and its `sha256:` digest when they pinned one, reported by a
+ * daemon in Orrery's server image (`ORRERY_DEPLOYMENT_KIND=container`). `deployment` becomes a
+ * union on `kind`. A client from 2.2 to 2.159 parses `deployment.kind` as the literal `managed`,
+ * so a container deployment would fail its whole `hello`: a daemon leaves it out for a client
+ * answered in an older minor (`deploymentForReader`, `CONTAINER_DEPLOYMENT_SINCE`), which then
+ * sees a daemon that says nothing about its installation, as before. A managed deployment is sent
+ * as it was, still only to a caller holding `config.read`. Main jumps from 2.135 to 2.160 by the
+ * coordinator's assignment, not by need: 2.136-2.139 stay with the hooks branch's block (2.136
+ * the internal relay, 2.137-2.139 spare), and 2.140-2.159 are not used on main, so a daemon at
+ * 2.160 does not by that alone have anything numbered between. An addition.
+ */
+export const PROTOCOL_VERSION: ProtocolVersion = { major: 2, minor: 160 };
 
 /**
  * The previous major this build still speaks, as its last minor, or `undefined` when there is
