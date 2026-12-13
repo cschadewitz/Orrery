@@ -242,7 +242,7 @@ either is missing. `--host`/`--port` or `ORRERY_DAEMON_URL` choose the daemon.
 | `orrery ui list [--status draft\|kept] [--pinned] [--json]` | `ui.views.list` | Lists the caller's own views. `orrery ui` alone does the same. |
 | `orrery ui show <id> [--revision <n>] [--json]` | `ui.views.get` | Prints the view, its revisions with who saved each, and one revision's spec (the current one unless named). |
 | `orrery ui save <file> [--view <id> --expected <n>] [--note <text>] [--json]` | `ui.views.validate`, then `ui.views.save` | Without `--view`, makes a new view, a draft. With `--view` and `--expected` (the view's latest revision as `show` printed it), adds a revision. |
-| `orrery ui delete <id> [--yes]` | `ui.views.delete` | Deletes the view and purges its specs, notes and comments. It asks first; without a terminal it needs `--yes`. |
+| `orrery ui delete <id> [--yes]` | `ui.views.delete` | Deletes the view, then rewrites its local journal to drop its specs, notes and comments; if that rewrite fails the delete still succeeds (`purged: 0`) and the daemon retries at its next writable start. Backups and exported copies are not reached. It asks first; without a terminal it needs `--yes`. |
 
 - **Whose a save is follows the credential.** With the person's own (one that holds
   `ui.manage`) it is recorded as theirs, and with a proposer's as an agent's. No flag says

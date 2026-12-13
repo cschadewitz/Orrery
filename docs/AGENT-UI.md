@@ -147,9 +147,14 @@ the view's owner.
 4. **Keep.** The person makes a revision the one they see with `ui.views.activate`, which also
    keeps a draft. Pinning (`ui.views.pin`) keeps a draft too. A draft nobody keeps is removed
    by the daemon 14 days after it last changed.
-5. **Delete.** `ui.views.delete` removes the view and empties its journal of the title, specs,
-   notes and comments. The answer says where copies may remain that the daemon cannot reach:
-   backups and exported copies.
+5. **Delete.** `ui.views.delete` removes the view: the daemon records the deletion first, and
+   from then on the view answers as one that does not exist. Removing the view is not the same
+   as erasing its text. After recording the deletion the daemon rewrites the view's local
+   journal to drop the title, specs, notes and comments; if that rewrite fails, the delete
+   still succeeds, answers `purged: 0`, and the daemon tries the rewrite again at its next
+   start that is not read-only. So a successful delete does not by itself prove the text was
+   erased from disk. The answer also says where copies may remain that the daemon cannot
+   reach: backups and exported copies.
 
 A view belongs to the principal whose credential saved it. No request names an owner, and
 another principal's view answers every method exactly as a view that does not exist
@@ -518,8 +523,10 @@ test holds each row.
 - **Rate limits on saves and validations.** Only `ui.data.query` is rate limited.
   `ui.views.save` is bounded by the quotas and `ui.views.validate` by the transport's request
   size and the validator's bounds.
-- **Copies outside the store.** A delete empties the journal. It does not reach backups or
-  exported copies, and says so.
+- **Erasure.** A delete removes the view at once, but rewriting its journal to drop the text
+  can fail and is then retried at the next writable start, so an acknowledged delete is not
+  proof that the text is gone from the store. It never reaches backups or exported copies,
+  and says so.
 
 ## Adding a component or a data source
 
