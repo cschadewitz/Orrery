@@ -64,6 +64,15 @@ export const FEATURES: readonly FeatureFlag[] = [
       "Let agent steps in one request find each other and exchange short, durable messages through peer tools and checkpoint delivery, with operator inspection.",
   },
   {
+    name: "peer-stdio-shim",
+    stage: "experimental",
+    issue: 1855,
+    summary:
+      "Give a collaborating ACP agent without MCP over ACP the peer tools through the `orrery mcp --toolset peers` stdio shim (only with `peer-collaboration` on).",
+    warning:
+      "The peer tools' stdio shim hands each such agent a session token it can read: anything that agent runs can make that one participant's peer tool calls while its session lives.",
+  },
+  {
     name: "coordinator",
     stage: "incubating",
     issue: 1875,

@@ -86,6 +86,7 @@ import {
   credentialPeerAuthority,
   loopbackPeerAuthority,
   peerTokenLifecycle,
+  sessionTokenAudit,
   SessionTokenStore,
   peerAuditSink,
   peerLiveAuditSink,
@@ -1385,8 +1386,9 @@ async function serveDaemon(ctx: CommandContext, installedPluginRelease?: Install
   // is driven again. Not built with the flag off or on a read-only daemon; refused on a store that
   // cannot keep a mailbox durably.
   // Session capability tokens for the stdio shim (#1855): in memory, digests only; a participant's
-  // new generation or close revokes its tokens. Served on /session-rpc beside the peer tools.
-  const sessionTokens = new SessionTokenStore();
+  // new generation or close revokes its tokens. Served on /session-rpc beside the peer tools. Each
+  // token's issue, binding and end is audited (`session.token`), by id, never its secret.
+  const sessionTokens = new SessionTokenStore(authDir ? sessionTokenAudit(authDir.audit) : {});
   app.sessionTokens = sessionTokens;
   /** This daemon's loopback URL once it listens, for the shim; set below, after `startDaemon`. */
   const shimAddress: { endpoint?: string | undefined } = {};
@@ -1396,8 +1398,9 @@ async function serveDaemon(ctx: CommandContext, installedPluginRelease?: Install
         onLifecycle: peerTokenLifecycle(sessionTokens),
         // The stdio shim (#1855): `orrery mcp --toolset peers` with a session token for the step's
         // participant, for an ACP agent without MCP over ACP. Offered to such an agent only where
-        // the session factory opts in (`peerStdioFallback`, off by default): the token boundary is
-        // still under review, so nothing launches it yet.
+        // the session factory opts in (`peerStdioFallback`): only on the owner's explicit
+        // `experimental: { peer-stdio-shim: true }`, because the agent can read the token
+        // (docs/peer-collaboration.md, "The stdio shim's credential boundary").
         shim: peerShimLauncher({
           tokens: sessionTokens,
           endpoint: () => shimAddress.endpoint,

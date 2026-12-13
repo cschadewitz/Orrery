@@ -218,6 +218,15 @@ function forwarded(req: IncomingMessage): boolean {
 }
 
 /**
+ * Whether any relay or client-address header is on the request (`forwarded`, `via`,
+ * `x-forwarded-*`, `x-real-ip`, `tailscale-*` and the CDN ones): for a route that is for this
+ * machine's own processes only, such as `/session-rpc` (#1855), which nothing should relay to.
+ */
+export function carriesRelayHeaders(req: IncomingMessage): boolean {
+  return relayed(req, true);
+}
+
+/**
  * `forwarded`, plus, with `wide`, the client-address headers CDNs and other relays add. The
  * local network listener refuses all of them: nothing should relay a request to it.
  */
@@ -312,6 +321,15 @@ export class TransportGate {
    * start on this machine. A hub reaches a member's proof through ssh to its loopback port, so
    * nothing it needs is refused. Refused here, a request has read no credential store.
    */
+  /**
+   * Whether `address` (a socket peer) is a proxy this listener trusts (`trustedProxies`): a
+   * request from it started somewhere else, whatever the peer address says.
+   */
+  isTrustedProxy(address: string | undefined): boolean {
+    const peer = normalizePeer(address);
+    return peer !== undefined && this.trusted.has(peer);
+  }
+
   admitLoopbackPeer(req: IncomingMessage, transport: RequestMeta["transport"]): TransportAdmission {
     const peer = normalizePeer(req.socket.remoteAddress);
     const meta: RequestMeta = { transport, remote: peer };

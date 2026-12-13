@@ -646,20 +646,26 @@ not found.
 
 `POST /session-rpc` (#1855; incubating, for the `peers` toolset `peer-collaboration`) is the
 one path a **session capability token** is taken on. Orrery issues such a token to the stdio
-MCP server it starts beside an agent session that cannot take its tools over ACP
-(`orrery mcp --toolset peers`). A session token is not a principal credential, and the agent
-still holds none:
+MCP server it hands an agent session that cannot take its tools over ACP
+(`orrery mcp --toolset peers`), and only where the owner opted in (`experimental:
+{ peer-stdio-shim: true }`). The agent starts that server, so the agent can read the token: the
+whole boundary, with where the token lives and what a leaked one adds, is in
+[peer collaboration](peer-collaboration.md#the-stdio-shims-credential-boundary). A session
+token is not a principal credential, and the agent still holds none:
 
 - It is bound to one subject (for peers, one participant at one generation) and one toolset.
   It may call that toolset's methods (`session.tools.list` and, for peers, `peers.tool.call`)
   and nothing else. It is refused on `/rpc` and `/socket`, for any other method, and once it
   is expired or revoked. Every refusal is the same `401 AUTH_INVALID`, and the reason goes
   only to the audit log (`session.tool`).
-- It is taken only from a loopback peer on the TCP listener, never through a proxy or the
-  tailnet ingress, with no `Origin`, and only in `Authorization: Bearer`. An agent on an SSH
-  host reaches it through that host's tunnel.
+- It is taken only from a loopback peer on the TCP listener, never through the tailnet ingress,
+  never from a peer that is a trusted proxy (`trustedProxies`: a reverse proxy on loopback relays
+  requests from elsewhere), never with a relay or client-address header (`Forwarded`, `Via`,
+  `X-Forwarded-*`, `X-Real-IP`, `Tailscale-*` and the like), with no `Origin`, and only in
+  `Authorization: Bearer`.
 - It lives ten minutes unless renewed. Its subject's next generation revokes it, and so does
-  the subject's end (the participant closing). A token handed to a shim before its session
+  the subject's end (the participant closing). A peer token also ends with the session it was
+  issued for: when the step puts that session back, even if the participant stays registered. A token handed to a shim before its session
   opens is provisional: until the open binds it to the generation that open reserved, it can
   list its toolset's tools and nothing else, it is not renewed, and it is revoked if the open
   fails or no listing comes. The session takes a listing made with the token as readiness: it
@@ -677,6 +683,9 @@ still holds none:
   the call returns. Otherwise the caller gets the same `401 AUTH_INVALID` and nothing of the
   outcome (audit reason `revoked-in-flight`). A peer call's answer also goes only to the turn
   that was live when it arrived: if the step's turn changed meanwhile, the answer is refused.
+- Its life is audited. Each token's issue, its binding to a generation and its end (with the
+  reason: `generation-advanced`, `subject-ended`, `expired`, `daemon-stopped`) is a
+  `session.token` record naming the token id, toolset, subject and generation, never the secret.
 - It holds at the durable write too. Every mailbox event a peer call writes is checked under the
   journal's lock, beside the run's lease, against the call's token (still live for the same
   claims: not revoked by id, subject or generation, and not expired) and its captured turn
@@ -1528,6 +1537,8 @@ line has this shape:
 | `signin.requested`  | A browser asked to be signed in with the owner's approval (incubating, #2018). |
 | `signin.ended`      | Such a request ended unclaimed: denied, voided, expired, replaced; `-unclaimed` when approved first. |
 | `session.closed`    | A dashboard session ended: signed out, replaced, evicted, idle, expired, revoked by the owner (#2017), or its credential lapsed. |
+| `session.tool`      | A call made with a session capability token (#1855): its toolset, subject and outcome, or why it was refused. |
+| `session.token`     | A session capability token issued, bound to its subject's generation, or ended, with the reason (#1855). |
 
 Dashboard records (incubating `daemon-dashboard` flag) use `"transport": "dashboard"` and name
 the listener in `target.listener` and the session's public id in `target.session` (#2017), the

@@ -1842,7 +1842,10 @@ export async function startDaemon(opts: DaemonOptions): Promise<DaemonHandle> {
       if (req.method === "GET" && path === "/health") return sendJson(res, 200, { ok: true });
       // A session capability token's one path (#1855): never a principal's, never through ingress.
       if (req.method === "POST" && path === SESSION_RPC_PATH && opts.sessionTools) {
-        const refused = sessionRpcRefusal(req, { viaIngress: name === "tailnet-ingress" });
+        const refused = sessionRpcRefusal(req, {
+          viaIngress: name === "tailnet-ingress",
+          viaTrustedProxy: gate.isTrustedProxy(req.socket.remoteAddress),
+        });
         if (refused) {
           req.resume();
           return sendJson(res, refused.status, refused.body, { connection: "close" });
