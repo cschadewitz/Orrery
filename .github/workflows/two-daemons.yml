@@ -121,6 +121,51 @@ jobs:
           ORRERY_REQUIRE_SSHD: "1"
         run: pnpm exec vitest run packages/cli/test/coordinator-topology-1902.test.ts packages/app/test/coordinator-relay-topology-1902.test.ts
 
+  stress-2107:
+    # TEMPORARY (#2107): A/B of how a finished CLI command ends, under parallel load.
+    name: stress 2107 (${{ matrix.variant }} ${{ matrix.shard }})
+    if: github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    strategy:
+      fail-fast: false
+      matrix:
+        variant: [process-exit, natural-exit]
+        shard: [1, 2, 3, 4, 5, 6, 7, 8]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - name: The old ending
+        if: matrix.variant == 'process-exit'
+        run: |
+          sed -i 's/void main().then((code) => exitWhenDone(code));/void main().then((code) => process.exit(code));/' packages/cli/src/main.ts
+          grep -n "void main().then" packages/cli/src/main.ts
+      - run: pnpm exec tsc -b tsconfig.build.json
+      - name: Run the CLI in six parallel loops for 20 minutes
+        shell: bash
+        run: |
+          cfg=$(mktemp -d); echo '{"version":1}' > "$cfg/orrery.config.yaml"
+          node packages/cli/dist/main.js auth issue seed --json --config "$cfg/orrery.config.yaml" >/dev/null
+          loop() {
+            local end=$((SECONDS + 1200)) n=0 hung=0
+            while [ $SECONDS -lt $end ]; do
+              timeout 20 node packages/cli/dist/main.js auth issue "p$1-$n" --json --config "$cfg/orrery.config.yaml" </dev/null >/dev/null 2>&1
+              [ $? -eq 124 ] && hung=$((hung+1))
+              n=$((n+1))
+            done
+            echo "$n $hung" > "$RUNNER_TEMP/loop-$1"
+          }
+          for i in 1 2 3 4 5 6; do loop $i & done
+          wait
+          cat "$RUNNER_TEMP"/loop-* | awk '{n+=$1; h+=$2} END {print "${{ matrix.variant }} runs:", n, "hung:", h}'
+
   machines:
     name: two machines in containers
     runs-on: ubuntu-24.04
