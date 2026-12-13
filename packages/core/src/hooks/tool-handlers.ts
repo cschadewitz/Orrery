@@ -101,7 +101,8 @@ export type HookMcpHandler = z.infer<typeof HookMcpHandlerSchema>;
 
 /**
  * The operator registry's `read` tools for every audience, by name (`OPERATOR_TOOLS`, `effect:
- * "read"`, `audience: "all"`). An `orrery` hook may call any of them. Coordinator-only reads (the
+ * "read"`, `audience: "all"`), but those in `HOOK_ORRERY_WITHHELD_READ_TOOLS`. An `orrery` hook
+ * may call any of them. Coordinator-only reads (the
  * peer inbox and its acknowledgement, #1890) are never a hook's: a hook is not a coordinator thread,
  * and peer message bodies never reach a hook.
  */
@@ -132,6 +133,18 @@ export const HOOK_ORRERY_READ_TOOLS = [
   "get_agent_session",
   "get_admission",
   "get_continuation",
+] as const;
+
+/**
+ * Registry reads for every audience that an `orrery` hook may still not call: the agent-designed
+ * UI tools (#1973). A trusted hook reading saved view definitions is a cross-feature choice of its
+ * own, not made when agent-designed UI landed; the operator path keeps the tools.
+ */
+export const HOOK_ORRERY_WITHHELD_READ_TOOLS = [
+  "get_ui_catalog",
+  "validate_ui_view",
+  "list_ui_views",
+  "get_ui_view",
 ] as const;
 
 /**

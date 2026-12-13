@@ -897,6 +897,65 @@ export type ProtocolVersion = z.infer<typeof ProtocolVersionSchema>;
  * `orrery serve` runs a hook yet, so none of it is sent by it. Additions.
  */
 /**
+ * 2.140 opens the block agent-designed UI numbers its minors in (2.140-2.149; #1963, ADR 0016),
+ * behind the incubating flag `agent-ui`, numbered on the held branch `feature/agent-ui` and landed
+ * on main after 2.160 (below) without renumbering, like the hooks block above. So a daemon at
+ * 2.146-2.160 built before that landing has none of 2.140-2.145, and a client finds a feature by
+ * its method in `hello.methods` (and a spec version by `ui.catalog`), never by the minor.
+ *
+ * 2.140 itself (#1965) adds view spec v1 with its component and data-source catalogs
+ * (agent-ui-spec.ts, agent-ui-catalog.ts) and two reads, `ui.catalog` and `ui.views.validate`,
+ * under the new permission `ui.read`. A daemon with the flag off lists neither, and an earlier
+ * client never calls a method it does not know.
+ */
+/**
+ * 2.141 (#1967) adds a person's own views, behind the same flag: `ui.views.list` and
+ * `ui.views.get` under `ui.read`; `ui.views.save` under the new permission `ui.propose`; and
+ * `ui.views.activate`, `ui.views.pin`, `ui.views.unpin`, `ui.views.rename` and `ui.views.delete`
+ * under the new permission `ui.manage`, with the notification `ui.changed`. A view belongs to
+ * the principal whose credential saved it; no params name an owner, an author or a route, and a
+ * caller that holds `ui.propose` without `ui.manage` can add a draft or a revision and nothing
+ * else. A 2.140 client calls none of the methods and drops the notification as a method it does
+ * not know.
+ *
+ * 2.142 (#1968) adds `ui.data.query` under the new permission `ui.data.read`, the viewer's own
+ * and separate from `ui.read`: the bindings of one stored revision of the caller's own view,
+ * each read by the daemon as the caller through that source's own method, so a view shows what
+ * its viewer may read and nothing a spec says can widen that. A credential that may read specs
+ * and propose (`ui.read`, `ui.propose`) is refused the method. The answer's
+ * shapes were declared in 2.140 (agent-ui-data.ts). New error code `UI_RATE_LIMITED`, a
+ * retryable refusal past 60 calls a minute a principal. A 2.141 client never calls the method.
+ *
+ * 2.143 (#1972) adds a person's comments on a view: `ui.feedback.list` under `ui.read`, and
+ * `ui.feedback.add` and `ui.feedback.resolve` under `ui.manage`, the person's own grant, so a
+ * proposer reads comments and writes or resolves none. A comment is anchored to the
+ * revision it was written on and optionally to one of its components by node id. Optional
+ * `addresses` on `ui.views.save` (the open comments a new revision addresses) and on a revision
+ * in `ui.views.get`, and optional `openFeedback` on a view summary. New refusal reasons
+ * `feedback-missing` and `node-missing` under the existing code `UI_VIEW_INVALID`. A 2.142 client
+ * calls none of the methods and strips the fields.
+ *
+ * 2.144 (#1973) lets an agent's tool surface propose a view. No new method and no new param on
+ * a save: the shared operator tool registry (#1912) gains five tools over the existing `ui.*`
+ * methods, and `propose_ui_view` is `ui.views.save` as any caller sends it, offered only to a
+ * credential that may propose and not manage. Output only: an agent author's `via` now carries
+ * the `route` the daemon verified (`credential`, or `coordinator` with the thread its own
+ * gateway bound), and a view summary an optional `threadId` (the thread its newest gateway-saved
+ * revision came from). One optional input: a `threadId` filter on `ui.views.list`. A 2.143
+ * client sends no filter and strips the fields; a 2.143 daemon refuses the filter as a key it
+ * does not know.
+ *
+ * 2.145 (#1976) is view spec 1.1, an addition inside the spec the `ui.*` methods already carry.
+ * No method, param or permission is added. Four data sources (`runs.countByTime`,
+ * `plan.dependencies`, `workflow.nodes`, `workflow.edges`) and three component kinds
+ * (`timeline`, `workflow-graph`, `dependency-graph`) join the catalogs, each marked `since: 1`,
+ * and `ui.catalog` answers spec version 1.1. A spec uses one only when it says `spec.minor` 1; a
+ * spec that says 1.0 and names one is refused with `spec-version`. A 2.144 daemon refuses a spec
+ * that says 1.1, as a writer refuses any version past its own, and a 2.144 reader draws a
+ * placeholder for a 1.1 kind. A client learns what a daemon accepts from `ui.catalog`, never from
+ * the minor.
+ */
+/**
  * 2.160 (#1866, the Docker images workstream #1857; incubating flag `docker-images`) adds the
  * `container` kind of `hello.deployment`: `{ kind: "container", image, digest? }`, the image
  * reference the operator pinned and its `sha256:` digest when they pinned one, reported by a
@@ -907,8 +966,9 @@ export type ProtocolVersion = z.infer<typeof ProtocolVersionSchema>;
  * sees a daemon that says nothing about its installation, as before. A managed deployment is sent
  * as it was, still only to a caller holding `config.read`. Main jumps from 2.135 to 2.160 by the
  * coordinator's assignment, not by need: 2.136-2.139 stay with the hooks branch's block (2.136
- * the internal relay, 2.137-2.139 spare), and 2.140-2.159 are not used on main, so a daemon at
- * 2.160 does not by that alone have anything numbered between. An addition.
+ * the internal relay, 2.137-2.139 spare), and 2.140-2.159 were not used on main then (agent-ui's
+ * 2.140-2.145, above, landed after), so a daemon at 2.160 does not by that alone have anything
+ * numbered between. An addition.
  */
 export const PROTOCOL_VERSION: ProtocolVersion = { major: 2, minor: 160 };
 

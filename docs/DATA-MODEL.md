@@ -139,6 +139,48 @@ The coordinator's host session (#1881) keeps one empty working directory per thr
 store format reads it. Which earlier agent session a thread resumes is held in memory only: after
 a restart a fresh session is primed from the journal.
 
+## View and journal (`model/ui-view.ts`)
+
+Incubating behind the `agent-ui` flag (#1963); the design is
+[ADR 0016](adr/0016-agent-designed-ui.md). A `UiView` (`view_…`) is a screen somebody asked for,
+kept as data: `owner` (the principal whose credential saved it; another principal's view answers
+as one that does not exist), `title`, `status` (`draft` until its owner keeps it, then `kept`),
+`pinned`, `currentRevision` (what the owner sees; only their own call moves it),
+`latestRevision`, `revisions` and `feedback`. A revision has a `number` from 1, the `spec` as
+canonical JSON text with its `digest` (`sha256:…`), the `author` the daemon recorded from the
+call it verified (`{kind: person, principal, credentialId?}` for a call with the owner's
+authority, `{kind: agent, principal, credentialId?, via?}` for one that may only propose, or
+`{kind: system}`; never a claim from the request), `at` and an optional `note`. An agent's `via`
+is the daemon's own record of the route (#1973): `route` is `credential` for a proposal-only
+credential and `coordinator` for the daemon's own gateway, which alone adds the `threadId` of the
+session that made the call (and, with the action gate, the `actionId` it approved). No request
+field sets it, it names no owner and grants nothing. Core treats the spec as opaque sealed JSON
+(`ui-view/spec.ts`): its schema is `@orrery/protocol`'s view spec, which the daemon validates
+before every append and again on read.
+
+The journal (`vev_…`, gap-free `seq` from 0) holds `view.created` (with revision 1),
+`view.revised`, `view.activated`, `view.kept`, `view.pinned`, `view.unpinned`, `view.renamed`,
+`view.feedback.added`, `view.feedback.resolved` and `view.deleted`; `reduceUiView`
+(`ui-view/reduce.ts`) folds it into the view and refuses an event that does not apply. Stored
+as `ui-views/<viewId>.jsonl` on every backend, sequenced on disk like a plan's journal. The
+directory is new, so no store format or epoch changes, and nothing creates it until the first
+view is saved with the flag on. Two rewrites replace events with content-free `view.redacted`
+ones at the same `seq`: a purge after a delete (title, specs, notes and comments) and a
+compaction of the revisions the quota dropped. The daemon's view service
+(`packages/daemon/src/ui/view-service.ts`) is the journal's one writer and holds the per-owner
+bounds: 100 views, 20 drafts, and a draft removed 14 days after it last changed. A view holds
+50 revisions.
+
+A comment in `feedback` (#1972) is the owner's own: its `id` is the id of the
+`view.feedback.added` event that recorded it, and it has the `revision` it was written on, an
+optional `nodeId` (a node of that revision's spec, which the service checks; the whole view when
+absent), `text` of at most 1000 characters, `author` (always a person: the service writes one
+only for a call with the owner's authority, and the reducer refuses any other author), `at`, `addressedIn`
+(the latest revision whose `view.revised` named it in `addresses`) and `resolvedAt`. It is open
+until its owner resolves it; a revision that addresses it leaves it open. A view holds 200
+comments: past that the oldest resolved one is dropped, and a new one is refused while all are
+open.
+
 ## Artifact (`model/artifact.ts`)
 
 | field | meaning |

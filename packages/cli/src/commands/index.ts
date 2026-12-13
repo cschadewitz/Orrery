@@ -184,6 +184,7 @@ import { planCommand } from "./plan.js";
 import { MEMORY_HELP, MEMORY_USAGE, memoryCommand } from "./memory.js";
 import { PEERS_HELP, PEERS_USAGE, peersCommand } from "./peers.js";
 import { COORDINATOR_HELP, COORDINATOR_USAGE, coordinatorCommand } from "./coordinator.js";
+import { UI_HELP, UI_USAGE, uiCommand } from "./ui.js";
 import { HOOKS_HELP, HOOKS_USAGE, hooksCommand } from "./hooks.js";
 import { requireTemplatePack, selectionOverrides } from "./selection.js";
 
@@ -726,6 +727,11 @@ export const commands: Record<string, Command> = {
       coordinatorCommand(ctx, typeof ctx.flags.endpoint === "string" ? ctx.flags.endpoint : daemonAddress(ctx)),
   },
 
+  ui: {
+    help: UI_HELP,
+    usage: UI_USAGE,
+    run: (ctx) => uiCommand(ctx, daemonAddress(ctx)),
+  },
   hooks: {
     help: HOOKS_HELP,
     usage: HOOKS_USAGE,

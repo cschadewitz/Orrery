@@ -162,6 +162,10 @@ entries naming the catalog MCP servers and skills its principal's runs may be gi
 | `hooks.trust`        | Trusting and revoking hooks (#1934; incubating flag `hooks`): `orrery hooks trust`/`revoke` use the daemon's `hooks.trust`/`hooks.revoke` when it offers them and otherwise act as the workspace owner locally (#1945), and a trust names the definition and program digests the owner reviewed. `config.apply` never grants trust, whoever calls it. Workspace-wide; given with the owner preset only while the flag is on, and stored in the record's separate `hookPermissions` so a release from before it reads the file and grants nothing. With the flag on it is what `hooks.trust`, `hooks.revoke`, `hooks.test` and `hooks.deliveries.retry` need (protocol 2.132-2.134, #1944). Trust and revoke are audited as `operation` records whose target is the hook's reference and digests only (`ref`, `trustHash`, `programDigest`); a CLI act has transport `local`. |
 | `peers.use`          | The principal's runs may collaborate as peers: their agent steps may join the collaboration groups a workflow names and exchange messages (#373; incubating flag `peer-collaboration`). Asked of the run owner's current credential at every registration and participant operation, so revoking it stops delivery: the next operation is refused and the participant is closed as `revoked`, its queued deliveries undeliverable. A refusal is audited as `peer.use`; admitted, refused and cancelled messages and revoked participants as `peer.mailbox`, with ids and codes only, never a body. Not workspace-wide: a restricted principal's own runs may hold it. Issued only while the flag is on: by the owner preset, by `orrery auth issue --peers` or `--permission peers.use`, or by any other `CredentialStore.issue`; each of them is refused with the flag off. A stored grant counts only while the flag is on; rotation copies it verbatim without making it live. Kept in the record's separate `peerPermissions`, so a release from before it reads the file and grants none. `peers.participate` is a separate grant (below). |
 | `peers.participate` | The principal may itself be a participant in a collaboration scope (#1890, protocol 2.104; incubating flags `peer-collaboration` and `coordinator`): its coordinator threads may join a run's collaboration as it (`peers.join`), read and acknowledge their own inbox (`peers.inbox`, `peers.ack`) and send (`peers.send`). A participant is only ever a coordinator thread, bound to its owner: the daemon derives it from the verified caller and the thread its own coordinator path names, and refuses any thread that is not the caller's own open one as a missing participant. Joining and sending are approved coordinator actions, made with `via` and audited; the coordinator never answers a permission ask through it. Asked of the principal's current credential at every operation, with `runs.read` and visibility of the scope's root run, so revoking it refuses the next operation and closes the participant as `revoked`. Given by the owner preset and the `coordinator` preset while both flags are on, and refused at issue otherwise; a stored grant counts only while both are on, and rotation copies it verbatim. Kept in the record's separate `participatePermissions`, so a release from before it reads the file and grants none. A linked daemon's coordinator holding it reaches no peer method there: none is answered without that daemon's own coordinator thread. |
+| `ui.read`            | Agent-designed UI reads: `ui.catalog`, `ui.views.validate`, `ui.views.list`, `ui.views.get`, `ui.changed`, `ui.feedback.list` (#1963, #1965, #1967, #1972; incubating flag `agent-ui`). Not workspace-wide: it covers the fixed registries and the caller's own views with the comments on them, and what a view shows is never read under this grant: resolving a view's data is `ui.data.read`. Given with the owner preset only while the flag is on, never with `client`, and stored in the record's separate `uiPermissions` so a release from before it reads the file and grants no view access. |
+| `ui.propose`         | Agent-designed UI proposals: `ui.views.save` (#1967; incubating). Adds a draft or a revision to the caller's own views and never moves the revision a person sees. With `ui.read` it is everything a proposer holds: an outside agent is issued exactly these two for the person's own principal, and the guard then refuses it every `ui.manage` method, whether or not a tool for one exists. Given and stored as `ui.read` is. |
+| `ui.manage`          | Agent-designed UI decisions: `ui.views.activate`, `ui.views.pin`, `ui.views.unpin`, `ui.views.rename`, `ui.views.delete`, `ui.feedback.add`, `ui.feedback.resolve` (#1967, #1972; incubating). The person's own authority over their views and their own words on them. A save or a comment is recorded as a person's only on a call whose credential holds this grant and that came over HTTP or a socket; every other save is recorded as an agent's, with the credential id it came through, and no request field says otherwise. Never issued to an agent. Given and stored as `ui.read` is. |
+| `ui.data.read`       | Agent-designed UI data: `ui.data.query` (#1968; incubating). The viewer's own grant, checked at the outer method and separate from `ui.read`, so a credential that may read the catalog and specs and propose (an agent's) is refused a view's data with `AUTH_FORBIDDEN` before anything is read. It opens no data by itself: each binding is then resolved as the caller under the grant and scope its own source names. Never issued to an agent. Given and stored as `ui.read` is. |
 
 `config.read` authorizes legacy unredacted editor bytes. Every `config.set` form,
 including empty patch/structured edits and `validateOnly`, returns those bytes and
@@ -181,6 +185,57 @@ unavailable returns the same `AUTH_INVALID` as transport authentication. Reduced
 grants return `AUTH_FORBIDDEN`. A lost acknowledgement after a successful replacement
 still requires reading and reconciling the saved revision; this adds no automatic
 retry or rollback of a committed write.
+
+### Agent-designed UI: who may propose, who may keep
+
+The four `ui.*` permissions (incubating flag `agent-ui`, [ADR 0016](adr/0016-agent-designed-ui.md))
+divide two authorities. What a view is and what it may be made of are in
+[AGENT-UI.md](AGENT-UI.md); the rows for each method are in the matrix below.
+
+| Holds | Is | May call |
+| --- | --- | --- |
+| `ui.read`, `ui.propose` | A proposer: an agent | `ui.catalog`, `ui.views.validate`, `ui.views.list`, `ui.views.get`, `ui.feedback.list`, `ui.views.save`; receives `ui.changed` |
+| those, and `ui.manage`, `ui.data.read` | The owner: the person's own clients | Those, and `ui.views.activate`, `ui.views.pin`, `ui.views.unpin`, `ui.views.rename`, `ui.views.delete`, `ui.feedback.add`, `ui.feedback.resolve`, `ui.data.query` |
+
+- **Issued with the owner preset only while the flag is on**, and never with `client`. Issue a
+  proposer's credential by name: `orrery auth issue <principal> --permission ui.read
+  --permission ui.propose`.
+- **Stored apart.** A record keeps them in `uiPermissions`, not `permissions`, so a release
+  from before them reads the file and grants no view access. Unlike the memory, coordinator
+  and trigger grants they are honoured on a restricted scope: they cover only the principal's
+  own views, and what a view shows is read as its caller.
+- **The legacy `ui.write` grants nothing.** A build from before #1967's review wrote `ui.write`
+  for what is now `ui.propose`, `ui.manage` and `ui.data.read`. A name in `uiPermissions` that
+  this build does not know is dropped when the record is read, and does not refuse the file.
+  That fails closed: a record that held `ui.write` can change no view until it is issued
+  again.
+- **Authorship comes from the verified caller, never from a request**
+  (`packages/daemon/src/ui/caller.ts`). The guard binds the principal, the credential and the
+  transport to the invocation. A call is the owner's when its credential holds `ui.manage`
+  and it did not come through the coordinator's gateway; every other call is a proposer's,
+  whatever its principal holds. A proposer's save is recorded as an `agent`'s with the
+  credential id and the route `credential` or `coordinator`.
+- **A thread is bound only by the gateway.** A revision's `threadId` is read from
+  `RequestMeta.coordinator.threadId`, which only the daemon's coordinator gateway sets. No
+  `ui.*` params name a thread, and the `threadId` filter of `ui.views.list` selects among the
+  caller's own views.
+- **Checked twice.** The guard refuses a proposer every `ui.manage` method and `ui.data.query`
+  with `AUTH_FORBIDDEN` and an audit record. Below it, the view service refuses a lifecycle
+  change or a comment from a caller without owner authority, and `ui.data.query` refuses any
+  call through the coordinator's gateway.
+- **A view's data is read as the caller, with the credential read again.** Each binding of
+  `ui.data.query` calls its source's method through the guarded table, on that credential as
+  it stands at that moment. A credential revoked, expired or narrowed while a view is being
+  answered stops reading at the next binding, and one that became invalid ends the whole call.
+- **`--read-only`** lists the reads only: `ui.catalog`, `ui.views.validate`, `ui.views.list`,
+  `ui.views.get`, `ui.data.query` and `ui.feedback.list`. It writes no view and removes no
+  expired draft.
+- **Where a caller is a principal.** `ui.catalog` and `ui.views.validate` are listed whenever
+  the flag is on. The view, data and feedback methods are mounted only on a token daemon,
+  because a view belongs to the credential's principal.
+
+The coordinator's gateway holds no `ui.*` grant today. The proposal loop and its approval card
+are #1974 and are not built.
 
 A **resource scope** limits which resources those permissions apply to:
 
@@ -479,6 +534,20 @@ that the two match. A method that is missing from the table is refused with
 | `hooks.test` | `hooks.trust` | flag on; absent on `--read-only` and on a daemon without an authoritative writable-roots resolver (`orrery serve` today); a missing or failing resolver is `HOOK_REFUSED` (`writable-roots-unavailable`) before anything starts; runs the real program, which may have external effects; runs a trusted hook once through the delivery's checks, runner and containment and applies nothing; a recorded event only from a run the caller may read; answers fixed codes and ids only; the audit target is `hookRef` (#1944) | mutation |
 | `hooks.deliveries.list` | `config.read` | flag on; a delivery in a run only for a caller that may read the run, a plan's or memory journal's only for one that reads every run; ids and fixed codes only (#1944) | — |
 | `hooks.deliveries.retry` | `hooks.trust` | flag on; absent on `--read-only`; a `failed` delivery with an attempt left, in a run the caller may read, back to `pending` under its `deliveryId`; the audit target is `deliveryId` (#1944) | mutation |
+| `ui.catalog` | `ui.read` | only with the `agent-ui` flag on; the fixed registries a view may be made of (component kinds, data sources with the method and grant each reads through, limits), the same for every caller; reads no store (#1965) | — |
+| `ui.views.validate` | `ui.read` | only with the `agent-ui` flag on; runs the validator a save runs over the spec in the params and answers its issues; the spec is untrusted JSON, bounded before it is read; writes nothing and reads no store (#1965) | — |
+| `ui.views.list` | `ui.read` | only with the `agent-ui` flag on, on a token daemon; the caller's own views only, decided from the credential's principal and never from params; another principal's view answers exactly as one that does not exist and is never listed (#1967) | — |
+| `ui.views.get` | `ui.read` | as `ui.views.list`; one revision's spec, validated again on the way out, and the view's history; never resolved data (#1967) | — |
+| `ui.views.save` | `ui.propose` | flag on; absent on `--read-only`; the spec is validated before anything is written; a new view is the caller's, a revision is appended only to a view the caller owns and only over the revision it read (`expectedRevision`); the daemon records the author from the call it verified (a `person` only when the credential holds `ui.manage` and the call came over HTTP or a socket, an `agent` otherwise, with the credential id) and takes none from the params, which refuse a key that names an author, a surface or a route; a save never moves the current revision; a revision may name open comments of that same view as addressed (`addresses`, #1972), which resolves none; the audit target is the `viewId` when the call names one (#1967) | mutation |
+| `ui.views.activate` | `ui.manage` | flag on; absent on `--read-only`; the person's own decision, refused to a caller that may only propose before the view is looked for; over a view the caller owns; makes a revision the caller holds current, which keeps a draft; the audit target is the `viewId` (#1967) | mutation |
+| `ui.views.pin` | `ui.manage` | flag on; absent on `--read-only`; the person's own decision, refused to a caller that may only propose before the view is looked for; over a view the caller owns; pins, which keeps a draft; the audit target is the `viewId` (#1967) | mutation |
+| `ui.views.unpin` | `ui.manage` | flag on; absent on `--read-only`; the person's own decision, refused to a caller that may only propose before the view is looked for; over a view the caller owns; unpins; the audit target is the `viewId` (#1967) | mutation |
+| `ui.views.rename` | `ui.manage` | flag on; absent on `--read-only`; the person's own decision, refused to a caller that may only propose before the view is looked for; over a view the caller owns; sets the title, one line under the spec's text rules; the audit target is the `viewId` (#1967) | mutation |
+| `ui.views.delete` | `ui.manage` | flag on; absent on `--read-only`; the person's own decision, refused to a caller that may only propose before the view is looked for; over a view the caller owns; records the deletion, then rewrites the journal to drop the title, specs, notes and comments; a failed rewrite still answers success with `purged: 0` and is retried at the next start that is not read-only, so an acknowledged delete does not prove the text was erased; answers where copies may remain; the audit target is the `viewId` (#1967) | mutation |
+| `ui.data.query` | `ui.data.read` | only with the `agent-ui` flag on; the viewer's grant, which a caller that holds `ui.read` and `ui.propose` alone does not have, and refused again below the guard to any call through the coordinator's gateway; names a view, a revision and optionally some of its bindings, never a source or params of the caller's own; answers only a view the caller owns (anyone else's, and an id that names nothing, are the same not-found); each binding is read by calling its source's method through this table again as the caller, so that method's own row, scope and filters decide every row and count, and a binding the caller may not read answers `forbidden` or `not-found` for that binding alone; results are an allowlist of typed fields, bounded in rows and bytes; 60 calls a minute a principal, then `UI_RATE_LIMITED` (#1968) | — |
+| `ui.feedback.list` | `ui.read` | only with the `agent-ui` flag on, on a token daemon; the comments on one view the caller owns, decided from the credential's principal and never from params; another principal's view, and its comments, answer exactly as a view that does not exist; a proposer may read them (#1972) | — |
+| `ui.feedback.add` | `ui.manage` | flag on; absent on `--read-only`; the person's own act, refused to a caller that may only propose before the view is looked for; over a view the caller owns; a comment on a revision the view holds and optionally on one node of that revision's spec (an id that names none is refused); the text is the caller's own, one bounded string under the spec's text rules, so nothing invisible is stored or later read by an agent; the daemon records the author as the person from the call it verified, with the credential id, and no params say otherwise; the audit target is the `viewId`, never the text (#1972) | mutation |
+| `ui.feedback.resolve` | `ui.manage` | flag on; absent on `--read-only`; the person's own act, refused to a caller that may only propose before the view is looked for; over a view the caller owns; resolves one open comment of that view by its id; only this call resolves a comment: a revision that says it addresses one (`addresses` on `ui.views.save`) marks it and leaves it open; the audit target is the `viewId` and the `feedbackId` (#1972) | mutation |
 | `subscribe` | any authenticated principal | a run-scoped stream needs `runs.read` and the run; each notification is checked separately | — |
 | `unsubscribe` | any authenticated principal | only the caller's own connection's subscriptions | — |
 | `maintenance` | `daemon.maintenance` | workspace-wide | mutation |
@@ -534,6 +603,7 @@ that moment, before it is written to the socket:
 | `dashboard.invalidated`                                                                        | Sent only after `dashboard.watch` or on a dashboard session's event stream, never by `subscribe`. Each one stands for a notification above and needs what that one needs: `runs.read` and the run visible, or `agents.read` (only with the `daemon-dashboard` flag on) |
 | `dashboard.signin.changed`                                                                     | `config.read`, what `dashboard.signin.pending` needs. Sent only by a daemon that answers that read (the `daemon-dashboard` flag on, token authentication, not `--read-only`), and only on a store-wide `subscribe`; never on a dashboard session's event stream. Names no request: no code, listener, address or count (2.106, #2018) |
 | `coordinator.relay.call`                                                                       | Never by `subscribe`: sent only on the connection that offered an app relay, to that connection's principal while its credential holds `coordinator.use` (only with the `coordinator` flag on, 2.90, #1903) |
+| `ui.changed`                                                                                   | `ui.read`, and the view is the caller's own (only with the `agent-ui` flag on) |
 | anything else                                                                                  | withheld                                               |
 
 `dashboard.invalidated` (incubating `daemon-dashboard` flag, #2007) is the one notification a

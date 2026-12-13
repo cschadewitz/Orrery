@@ -131,7 +131,8 @@ implemented. The low-level SDK call handler checks authority before argument val
 Discovery is repeated at invocation and after results, so cached tool availability never
 substitutes for authority.
 
-All calls except discovery require `target: {workspaceId, instanceId}` copied from discovery.
+All calls except discovery and the agent-designed UI tools below require
+`target: {workspaceId, instanceId}` copied from discovery.
 There are no generic RPC, config-edit, shell, file-read, credential, grant or lease-break tools.
 
 | MCP tool                                     | Private daemon operation / shared service                               | Parameters beyond target                                                         |
@@ -163,6 +164,101 @@ There are no generic RPC, config-edit, shell, file-read, credential, grant or le
 | `continue_run`                               | `operator.continueRun` → parent ContinuationService.admit               | production ContinuationCommand, retry                                            |
 | `get_continuation`, `reconcile_continuation` | `operator.continuation/reconcileContinuation`                           | continuationId                                                                   |
 | `revise_input`                               | `operator.revise` → #356 RevisionInputService.submit                    | production RevisionCommand, retry                                                |
+| `get_ui_catalog`, `validate_ui_view` | `ui.catalog`, `ui.views.validate` | none; spec |
+| `list_ui_views`, `get_ui_view` | `ui.views.list`, `ui.views.get` | optional status/pinned/threadId; viewId, optional revision |
+| `propose_ui_view` | `ui.views.save`, on a proposer's credential only | spec, optional viewId + expectedRevision, note, addresses |
+
+### Agent-designed UI tools (#1973)
+
+What a view is, the catalogs a spec is written against and the limits are in
+[AGENT-UI.md](AGENT-UI.md). This section is the tools.
+
+| Tool | Calls | Needs | Answers |
+| --- | --- | --- | --- |
+| `get_ui_catalog` | `ui.catalog` | `ui.read` | The component kinds and data sources as JSON Schema, the limits, the accepted spec version and one worked example. Reads no user data. |
+| `validate_ui_view` | `ui.views.validate` | `ui.read` | The spec as read with any warnings, or the issues to fix, each with a path and a code. Stores nothing. |
+| `list_ui_views` | `ui.views.list` | `ui.read` | The caller's own views: id, title, whether it is a draft, the current and the latest revision, and how many comments are open. |
+| `get_ui_view` | `ui.views.get` | `ui.read` | One revision's spec with the view's history. Never the data a view shows. |
+| `propose_ui_view` | `ui.views.save` | `ui.propose`, and no `ui.manage` | The view after the save, the revision written and the validator's advice. |
+
+The daemon's own coordinator is not offered these yet: its gateway holds no `ui.*` grant until
+the proposal loop of #1974 lands, so today they reach an outside MCP client only.
+
+The five rows exist only on a daemon with the incubating `agent-ui` flag on (protocol
+2.144, [ADR 0016](adr/0016-agent-designed-ui.md)); with the flag off discovery lists none of
+their methods and `tools/list` is what it was. They call the `ui.*` methods themselves, as the
+caller: a view belongs to the principal whose credential saved it, so the tools take no
+`target` and reach only the caller's own views. The reads need `ui.read` and the proposal
+`ui.propose`, which is absent on a `--read-only` daemon.
+
+- **Give the agent a proposer's credential.** Issue one for the person's own principal with
+  `ui.read` and `ui.propose` and nothing else of the view grants, beside whatever operator
+  reads the agent should have:
+  `orrery auth issue <principal> --permission ui.read --permission ui.propose`. The daemon's
+  guard then refuses that credential every `ui.manage` method (activate, pin, unpin, rename,
+  delete, writing and resolving a comment) and `ui.data.query`, whatever program holds it and
+  whether or not a tool for the method exists. The tool list is a convenience; the credential
+  is the boundary.
+- **A proposal is not a decision.** `propose_ui_view` saves a draft, or a revision that waits
+  as the view's latest. It never changes the revision a person sees. The daemon records it as
+  agent-authored because the credential it verified may propose and not manage, with that
+  credential's id and the route `credential`. This adapter adds nothing to the call: no
+  marker, route or thread of its own, and the tool's input schema has no such key.
+- **Not offered on the person's own credential.** A save on a credential that holds
+  `ui.manage` is the person's own, and the daemon records it so; nothing an adapter sends
+  could be trusted to say otherwise. So `propose_ui_view` is published only when discovery
+  lists `ui.views.save` and none of the `ui.manage` methods (`uiProposalOffered`), and a call
+  to it on any other credential answers `NOT_SUPPORTED`. The four reads are published either
+  way.
+- **No thread.** A proposal through this adapter belongs to no coordinator thread. Only the
+  daemon's own coordinator gateway binds one, from its session, and no argument names one.
+- **What is deliberately absent.** No tool keeps, activates, pins, unpins, renames or deletes a
+  view, writes or resolves a comment, or reads the data a view shows
+  (`UI_METHODS_WITHOUT_A_TOOL`, held by a test). Those are the person's own acts, and a
+  view's data goes to the person looking at it, never back to a model.
+- **Without an agent.** `orrery ui` calls the same methods from a terminal as the credential it
+  presents: see [The `orrery ui` CLI](#the-orrery-ui-cli) below.
+- **What comes back is untrusted data.** A spec, title or note read through these tools was
+  written by an agent or a person, and the tool descriptions say so. The validator's text
+  rules bound what a string can hold; they do not make it an instruction.
+- **Bounds.** A spec is at most 64 KiB by the validator. The two tools that carry a spec,
+  `validate_ui_view` and `propose_ui_view`, take a command of 72 KiB: the spec and 8 KiB beside
+  it for the view id, the note, the comment ids and the envelope (`operatorCommandBytes`). So the
+  largest spec a person can save can also be checked and proposed here, and a spec past the
+  limit is answered with the validator's `too-large` issue instead of a transport refusal.
+  Every other tool keeps the 64 KiB ceiling below. The Streamable HTTP entry point still holds
+  a whole request body to 64 KiB and answers 413 past it, so over HTTP a spec and its envelope
+  must fit in that; the room beside the spec is for stdio and in-process callers.
+
+### The `orrery ui` CLI
+
+`orrery ui` exercises views without an agent. Every command goes through the running daemon
+over the same `ui.*` methods, as the credential the CLI presents. It is incubating: it needs
+`ORRERY_INCUBATING=agent-ui` in the CLI's environment and in the daemon's, and it says so when
+either is missing. `--host`/`--port` or `ORRERY_DAEMON_URL` choose the daemon.
+
+| Command | Calls | Does |
+| --- | --- | --- |
+| `orrery ui catalog [--json]` | `ui.catalog` | Prints the spec version, the kinds and the sources with the permission each needs. `--json` is the whole catalog, with the props, params, fields, limits and a worked example. |
+| `orrery ui validate <file>` | `ui.views.validate` | Checks a spec file. Advice is printed and does not fail it. |
+| `orrery ui list [--status draft\|kept] [--pinned] [--json]` | `ui.views.list` | Lists the caller's own views. `orrery ui` alone does the same. |
+| `orrery ui show <id> [--revision <n>] [--json]` | `ui.views.get` | Prints the view, its revisions with who saved each, and one revision's spec (the current one unless named). |
+| `orrery ui save <file> [--view <id> --expected <n>] [--note <text>] [--json]` | `ui.views.validate`, then `ui.views.save` | Without `--view`, makes a new view, a draft. With `--view` and `--expected` (the view's latest revision as `show` printed it), adds a revision. |
+| `orrery ui delete <id> [--yes]` | `ui.views.delete` | Deletes the view, then rewrites its local journal to drop its specs, notes and comments; if that rewrite fails the delete still succeeds (`purged: 0`) and the daemon retries at its next writable start. Backups and exported copies are not reached. It asks first; without a terminal it needs `--yes`. |
+
+- **Whose a save is follows the credential.** With the person's own (one that holds
+  `ui.manage`) it is recorded as theirs, and with a proposer's as an agent's. No flag says
+  which.
+- **A save never changes the revision a person sees.** After adding a revision the CLI says
+  which revision is still shown. Choosing a revision, keeping, pinning, renaming and commenting
+  are done in the app; the CLI has no command for them.
+- **`validate` and `save` exit 1** when the spec does not validate, with one line an issue: its
+  path, its code and what is wrong. `save` validates first, so nothing is written.
+- **A spec file is read whole before the daemon sees it**, and one over four times the spec
+  limit (256 KiB) is refused.
+- **What is printed is inert.** A title, a note or a spec that somebody else may have written
+  is printed as one line where a line is expected, and no control, bidirectional or invisible
+  character reaches the terminal as itself.
 
 ¹ Protocol 2.84 (#1882), behind the incubating `coordinator` flag. The adapter publishes these
 tools, and `list_runs`'s optional `status` filter (display statuses), only while the flag is on
@@ -276,10 +372,12 @@ captured definition is unavailable to this read projection, preflight fails clos
 This limitation also applies to an older stored version when a newer version is active: a
 valid stored version may remain launchable through admission while unavailable to preflight.
 
+
 ## Bounds, freshness and non-secret projections
 
 Page default: **50**, maximum **100**. Each MCP tool result, including text and structured
-content, is capped at **256 KiB**. Commands are capped at **64 KiB**. Artifact text is limited
+content, is capped at **256 KiB**. Commands are capped at **64 KiB** (72 KiB for the two
+agent-ui tools that carry a view spec; an HTTP request body stays at 64 KiB). Artifact text is limited
 to **16 KiB**, with existing binary/sensitivity rules; no range or arbitrary-file escape hatch.
 Oversized rows become `{id, kind, runId?, omitted:["oversized-item"]}`. The ID is preserved,
 although this first version does not offer arbitrary byte-range expansion of an omitted row.

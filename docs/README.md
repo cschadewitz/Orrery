@@ -38,6 +38,7 @@ the [archive](archive/README.md).
 | [Coordinator](COORDINATOR.md) | talk to a chat agent in the daemon that reads your runs and changes nothing without your approval or a mandate you granted: tools, approvals, mandates, watches, linked daemons and the app relay (incubating) |
 | [Project memory](PROJECT-MEMORY.md) | let Orrery remember facts across runs (incubating) |
 | [Peer collaboration](peer-collaboration.md) | let agents in one request message each other (incubating, under construction) |
+| [Agent-designed views](AGENT-UI.md) | write, propose and keep a view an agent designed, and see its catalogs, limits and security model (incubating) |
 | [Feedback-triggered workflows](feedback-triggers.md) | see how review feedback on enrolled pull requests will be addressed unattended (incubating, not built) |
 | [Hooks](hooks.md) | read the design of owner-configured lifecycle hooks (incubating; nothing runs yet) |
 | [Running across machines](MULTI-MACHINE.md) | run agents over SSH, watch several daemons, delegate steps to remote daemons, see several daemons from a hub's dashboard (incubating), and grow a pool over your tailnet (experimental) |

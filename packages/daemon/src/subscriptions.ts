@@ -36,6 +36,7 @@ import {
   PEERS_CHANGED,
   COORDINATOR_CHANGED,
   COORDINATOR_UPDATE,
+  UI_CHANGED,
   TRIGGERS_CHANGED,
   HOOKS_CHANGED,
   DASHBOARD_SIGNIN_CHANGED,
@@ -127,6 +128,14 @@ export interface MemoryChangeSource {
 }
 
 /**
+ * What a subscription needs to push `ui.changed` (#1967): one subscriber's own view changes.
+ * `UiViewService.changesFor` gives one, already narrowed to the views that subscriber owns.
+ */
+export interface UiChangeSource {
+  onChange(listener: (change: { viewId: string; seq: number; at: string }) => void): () => void;
+}
+
+/**
  * What a subscription needs to push `dashboard.signin.changed` (#2018, protocol 2.106): the
  * waiting sign-ins' change seam. `DashboardSignIns` satisfies it; a change says when, and nothing
  * about which request.
@@ -179,6 +188,13 @@ export interface SubscriptionOptions {
    * narrowed to the subscriber's own threads (`CoordinatorModel.changesFor`).
    */
   coordinator?: CoordinatorChangeSource | undefined;
+  /**
+   * Agent-designed view changes (#1967), when this daemon keeps views (flag on). Store-wide
+   * subscriptions only; the frame names the view and its journal's last sequence number and
+   * carries no content. The socket hands in a source already narrowed to the subscriber's own
+   * views (`UiViewService.changesFor`).
+   */
+  ui?: UiChangeSource | undefined;
   /** Feedback trigger changes (#1852), when this daemon reads trigger stores (flag on). Store-wide only. */
   triggers?: TriggerChangeSource | undefined;
   /** The daemon's hooks (#1938), when the `hooks` flag is on. Store-wide subscriptions only. */
@@ -223,6 +239,7 @@ export class Subscription {
   private detachMemory: (() => void) | undefined;
   private detachPeers: (() => void) | undefined;
   private detachCoordinator: (() => void) | undefined;
+  private detachUi: (() => void) | undefined;
   private detachTriggers: (() => void) | undefined;
   private detachHooks: (() => void) | undefined;
   private detachSignIns: (() => void) | undefined;
@@ -364,6 +381,16 @@ export class Subscription {
           });
       });
 
+    // Nor is a view (#1967). Nothing to replay; `ui.views.list` is the answer.
+    if (runId === undefined && this.opts.ui)
+      this.detachUi = this.opts.ui.onChange((change) => {
+        if (this.stopped) return;
+        this.emit({
+          method: UI_CHANGED,
+          params: { subscriptionId: this.id, viewId: change.viewId, seq: change.seq, at: change.at },
+        });
+      });
+
     // Triggers are not a run's either (#1852). Ids only; `triggers.get` is the answer.
     if (runId === undefined && this.opts.triggers)
       this.detachTriggers = this.opts.triggers.onChange((change) => {
@@ -424,6 +451,8 @@ export class Subscription {
     this.detachPeers = undefined;
     this.detachCoordinator?.();
     this.detachCoordinator = undefined;
+    this.detachUi?.();
+    this.detachUi = undefined;
     this.detachTriggers?.();
     this.detachTriggers = undefined;
     this.detachHooks?.();

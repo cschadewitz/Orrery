@@ -505,6 +505,41 @@ export const OPERATIONS: Readonly<Record<string, OperationSpec>> = {
   // A read: a run's deliveries only from a run the caller may read (hooks-model.ts).
   "hooks.deliveries.list": { permission: "config.read", resource: "none" },
 
+  // Agent-designed UI (#1965, incubating flag `agent-ui`): answered only with the flag on. These two
+  // read fixed registries and write nothing. A view's data is not read here: each binding is
+  // resolved as its caller through that source's own row in this table.
+  "ui.catalog": { permission: "ui.read", resource: "none" },
+  "ui.views.validate": { permission: "ui.read", resource: "none" },
+  // A person's own views (#1967). The view service decides whose a view is from the actor the
+  // guard bound to the call; another principal's view answers as one that does not exist.
+  "ui.views.list": { permission: "ui.read", resource: "none" },
+  "ui.views.get": { permission: "ui.read", resource: "none" },
+  // Proposing and keeping are different grants (ADR 0016, "Authority"). A save adds a draft or a
+  // revision and moves nothing a person sees; a caller with `ui.propose` and not `ui.manage` (an
+  // outside agent's credential, the coordinator's gateway) can call it and none of the five
+  // below, and the service records what it saves as an agent's.
+  "ui.views.save": { permission: "ui.propose", resource: "none", audit: "mutation" },
+  // The person's own decisions: which revision they see, what is kept, renamed and deleted.
+  "ui.views.activate": { permission: "ui.manage", resource: "none", audit: "mutation" },
+  "ui.views.pin": { permission: "ui.manage", resource: "none", audit: "mutation" },
+  "ui.views.unpin": { permission: "ui.manage", resource: "none", audit: "mutation" },
+  "ui.views.rename": { permission: "ui.manage", resource: "none", audit: "mutation" },
+  "ui.views.delete": { permission: "ui.manage", resource: "none", audit: "mutation" },
+  // `ui.data.query` (#1968) names a view and a revision, never a run or a plan, and answers only
+  // the caller's own view: there is no resource for the guard to check here. It needs the
+  // viewer's own grant, `ui.data.read`, not `ui.read`: a caller that may read specs and propose
+  // (an agent's credential, the coordinator's gateway) is refused here, at the outer method.
+  // What the view shows is then read by calling each binding's method through the guard again,
+  // as the caller: the second boundary, unchanged.
+  "ui.data.query": { permission: "ui.data.read", resource: "none" },
+  // A person's comments on their own view (#1972). Reading them is `ui.read`: a proposer reads
+  // what the person asked for. Writing and resolving one are the person's own acts, `ui.manage`:
+  // the guard refuses both to a credential that may only propose, so a comment is never an
+  // agent's words recorded as the person's.
+  "ui.feedback.list": { permission: "ui.read", resource: "none" },
+  "ui.feedback.add": { permission: "ui.manage", resource: "none", audit: "mutation" },
+  "ui.feedback.resolve": { permission: "ui.manage", resource: "none", audit: "mutation" },
+
   // Store-wide subscriptions are open to any principal: each notification is gated on its own
   // (guard.ts `notificationGate`). A run-scoped one needs `runs.read` and the run.
   subscribe: { permission: null, resource: "subscription" },

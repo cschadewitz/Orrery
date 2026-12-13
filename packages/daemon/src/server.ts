@@ -31,7 +31,7 @@ import {
   operatorPlanCollections,
   type OperatorPlanSource,
 } from "./operator-workspace-collections.js";
-import type { EventStore, LeaseStore } from "@orrery/store";
+import { JsonlUiViewJournal, type EventStore, type LeaseStore } from "@orrery/store";
 /**
  * The daemon's HTTP surface: `POST /rpc` takes one request envelope and answers with one
  * response envelope; `GET /health` is for process supervisors.
@@ -132,6 +132,9 @@ import {
   CoordinatorRelays,
 } from "./coordinator/index.js";
 import type { CoordinatorJournal } from "@orrery/store";
+import { UiViewService, type UiViewServiceOptions } from "./ui/view-service.js";
+import { uiDataAccess } from "./ui/data/access.js";
+import { UiDataRateLimiter } from "./ui/data/rate-limit.js";
 import { hooksModel, type HooksModel, type HooksModelOptions } from "./hooks-model.js";
 import type { JudgeKeyState } from "@orrery/protocol";
 import {
@@ -245,6 +248,12 @@ export interface DaemonOptions extends MethodContext {
   intakeSource?: IntakeReadSource;
   /** `triggers.setEnabled` (#1852, 2.81): with the flag on; answered only beside `control`. */
   triggersControlSource?: TriggersControlSource;
+  /**
+   * Where a person's agent-designed views are kept (#1967), read only while the `agent-ui` flag
+   * is on and the daemon authenticates its callers. Absent, a daemon with a `storeDir` keeps them
+   * in that store (`<store>/ui-views/`); a test gives an in-memory journal.
+   */
+  uiViewSource?: UiViewServiceOptions;
   /**
    * The hook reads and `hooks.changed` (#1938): served only while the `hooks` flag is on, whatever
    * is passed here. `onModel` hands back the model so the caller can say when hooks changed.
@@ -1180,6 +1189,35 @@ export async function startDaemon(opts: DaemonOptions): Promise<DaemonHandle> {
         return !!latest?.ok && latest.principal.id === bound.principal.id && both(latest.principal);
       },
     });
+  // A person's own views (#1967): only with the flag on, and only where a caller is a principal,
+  // since a view belongs to the credential's principal. Constructing the journal and the service
+  // touches nothing on disk: `ui-views` appears with the first save. A daemon without a control
+  // model (`--read-only`) reads views and writes none.
+  if (featureEnabled("agent-ui") && auth.mode === "token" && ctx.reads) {
+    const source =
+      opts.uiViewSource ?? (opts.storeDir ? { journal: new JsonlUiViewJournal(opts.storeDir) } : undefined);
+    if (source) {
+      ctx.ui = new UiViewService({ ...source, readOnly: source.readOnly ?? !ctx.control });
+      ctx.ui.start();
+      // A view's data (#1968): each binding is read by calling the guarded table again as the
+      // caller. `methods` is built below, after this context, so it is read at each call.
+      ctx.uiData = {
+        views: ctx.ui,
+        limiter: new UiDataRateLimiter(),
+        access: uiDataAccess({
+          base: ctx,
+          methods: () => methods,
+          authorizer,
+          current: (principal) => {
+            if (!principal.credentialId) throw authRequired();
+            const latest = auth.credentials.current(principal.credentialId);
+            if (!latest.ok) throw authInvalid();
+            return latest.principal;
+          },
+        }),
+      };
+    }
+  }
   if (opts.hooksSource && featureEnabled("hooks")) {
     // The owner's acts (#1944) only beside `control`: a --read-only daemon reads hooks, never acts.
     const { acts, ...reads } = opts.hooksSource;
@@ -1665,7 +1703,12 @@ export async function startDaemon(opts: DaemonOptions): Promise<DaemonHandle> {
       if (!latest.ok) throw authInvalid();
       if (latest.principal.id !== actor.principalId) throw authForbidden();
       const narrowed = coordinatorNarrowed(latest.principal, grants);
-      const meta: RequestMeta = { transport: "coordinator" };
+      // The thread comes from the gateway's own session binding, never from `params`: carried to
+      // the method as verified request metadata (`RequestMeta.coordinator`, #1973).
+      const meta: RequestMeta = {
+        transport: "coordinator",
+        ...(thread !== undefined ? { coordinator: { threadId: thread } } : {}),
+      };
       const method = Object.hasOwn(methods, name) ? methods[name] : undefined;
       authorizer.checkOperation(narrowed, name, method !== undefined, meta);
       if (!method) throw new OrreryError("NOT_SUPPORTED", `this daemon does not answer ${name}`);
@@ -2128,6 +2171,7 @@ export async function startDaemon(opts: DaemonOptions): Promise<DaemonHandle> {
         // Handler rejection still settles its work. Dispatch retains the original error.
         await Promise.allSettled(pending);
         await admissionsStopped;
+        await ctx.ui?.close();
         await hubClosed;
       });
       return closing;

@@ -295,6 +295,9 @@ export function attachSocket(server: Server, opts: SocketOptions): () => Promise
                   }),
                 }
               : {}),
+            // A person's own views (#1967), present only with the `agent-ui` flag on: only
+            // changes to views this caller owns, read as each lands.
+            ...(opts.ctx.ui ? { ui: opts.ctx.ui.changesFor(() => current()?.id) } : {}),
             // Feedback triggers' change seam (#1852): flag on and stores wired; gated per frame.
             ...(opts.ctx.triggers?.changes ? { triggers: opts.ctx.triggers.changes } : {}),
             // The daemon's hooks (#1938), present only with the flag on; gated on `config.read`.

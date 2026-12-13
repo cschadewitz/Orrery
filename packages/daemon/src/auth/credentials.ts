@@ -32,6 +32,8 @@ import {
   coordinatorPresetPermissions,
   COORDINATOR_PERMISSIONS,
   TRIGGER_PERMISSIONS,
+  UI_PERMISSIONS,
+  UI_PERMISSION_NAMES,
   HOOK_PERMISSIONS,
   ownerPresetPermissions,
   PermissionSchema,
@@ -58,6 +60,9 @@ import { linkProof } from "./link-proof.js";
 export const TOKEN_PREFIX = "orca1";
 const TOKEN_RE = /^orca1\.([A-Za-z0-9_-]{12})\.([A-Za-z0-9_-]{43})$/;
 const PRINCIPAL_RE = /^[A-Za-z0-9][A-Za-z0-9._@-]{0,63}$/;
+
+type UiPermissionName = (typeof UI_PERMISSION_NAMES)[number];
+const UI_NAMES: ReadonlySet<string> = new Set(UI_PERMISSION_NAMES);
 
 export const CredentialRecordSchema = z.object({
   id: z.string().regex(/^[A-Za-z0-9_-]{12}$/),
@@ -107,6 +112,20 @@ export const CredentialRecordSchema = z.object({
    * scope.
    */
   triggerPermissions: z.array(z.enum(["triggers.read", "triggers.manage"])).optional(),
+  /**
+   * Agent-designed UI's grants (#1965), kept apart from `permissions` for the same reason: a
+   * reader from before them reads the record as holding none. Honoured on any scope, because
+   * they cover only the principal's own views (`UI_PERMISSIONS`).
+   *
+   * A name this build does not know grants nothing and does not refuse the file. The grants
+   * are incubating and have been renamed once (a build before #1967's review wrote `ui.write`
+   * for what is now `ui.propose`, `ui.manage` and `ui.data.read`). Dropping it fails closed: a
+   * record that held the old write grant holds no way to change a view until it is issued again.
+   */
+  uiPermissions: z
+    .array(z.string())
+    .transform((names) => names.filter((name): name is UiPermissionName => UI_NAMES.has(name)))
+    .optional(),
   /**
    * The hooks grant (#1934, incubating flag `hooks`), kept apart from `permissions` like
    * `memoryPermissions` so a release from before it still reads the file and sees no grant.
@@ -220,6 +239,7 @@ export function grantedPermissions(
     | "memoryPermissions"
     | "coordinatorPermissions"
     | "triggerPermissions"
+    | "uiPermissions"
     | "hookPermissions"
     | "peerPermissions"
     | "participatePermissions"
@@ -232,6 +252,7 @@ export function grantedPermissions(
         !MEMORY_PERMISSIONS.includes(p) &&
         !COORDINATOR_PERMISSIONS.includes(p) &&
         !TRIGGER_PERMISSIONS.includes(p) &&
+        !UI_PERMISSIONS.includes(p) &&
         !HOOK_PERMISSIONS.includes(p) &&
         !PEER_PERMISSIONS.includes(p) &&
         !PEER_PARTICIPATE_PERMISSIONS.includes(p),
@@ -240,6 +261,7 @@ export function grantedPermissions(
     ...(isUnrestricted(record.scope) ? (record.memoryPermissions ?? []) : []),
     ...(isUnrestricted(record.scope) ? (record.coordinatorPermissions ?? []) : []),
     ...(isUnrestricted(record.scope) ? (record.triggerPermissions ?? []) : []),
+    ...(record.uiPermissions ?? []),
     ...(isUnrestricted(record.scope) ? (record.hookPermissions ?? []) : []),
     ...(featureEnabled(PEER_COLLABORATION_FLAG) ? (record.peerPermissions ?? []) : []),
     ...(peerParticipationEnabled() ? (record.participatePermissions ?? []) : []),
@@ -343,6 +365,8 @@ export class CredentialStore {
     const coordinatorGrants = permissions.filter((p) => COORDINATOR_PERMISSIONS.includes(p));
     // And the trigger grants (#1852).
     const triggerGrants = permissions.filter((p) => TRIGGER_PERMISSIONS.includes(p));
+    // And the view grants (#1965).
+    const uiGrants = permissions.filter((p) => UI_PERMISSIONS.includes(p));
     // And the hooks grant (#1934).
     const hookGrants = permissions.filter((p) => HOOK_PERMISSIONS.includes(p));
     // And the peer grant (#373). A new one is refused while its flag is off, whichever way it was
@@ -367,6 +391,7 @@ export class CredentialStore {
         !memoryGrants.includes(p) &&
         !coordinatorGrants.includes(p) &&
         !triggerGrants.includes(p) &&
+        !uiGrants.includes(p) &&
         !hookGrants.includes(p) &&
         !peerGrants.includes(p) &&
         !participateGrants.includes(p),
@@ -386,6 +411,7 @@ export class CredentialStore {
       ...(participateGrants.length ? { participatePermissions: participateGrants as "peers.participate"[] } : {}),
       ...(coordinatorGrants.length ? { coordinatorPermissions: coordinatorGrants as "coordinator.use"[] } : {}),
       ...(triggerGrants.length ? { triggerPermissions: triggerGrants as ("triggers.read" | "triggers.manage")[] } : {}),
+      ...(uiGrants.length ? { uiPermissions: uiGrants as UiPermissionName[] } : {}),
       ...(hookGrants.length ? { hookPermissions: hookGrants as "hooks.trust"[] } : {}),
       ...(secrets !== undefined ? { secrets: SecretGrantSchema.parse(secrets) } : {}),
       ...(capabilities !== undefined ? { capabilities: CapabilityGrantSchema.parse(capabilities) } : {}),

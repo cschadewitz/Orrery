@@ -1,0 +1,46 @@
+{
+  "spec": {
+    "major": 1,
+    "minor": 0
+  },
+  "title": "Runs",
+  "data": {
+    "runs": {
+      "source": "runs.list"
+    },
+    "slots": {
+      "source": "agents.sessionSlots",
+      "limit": 5
+    }
+  },
+  "root": {
+    "id": "root",
+    "kind": "stack",
+    "children": [
+      {
+        "id": "runs-table",
+        "kind": "table",
+        "data": "runs",
+        "columns": [
+          {
+            "field": "run",
+            "label": "Run"
+          },
+          {
+            "field": "status",
+            "label": "Status"
+          }
+        ]
+      },
+      {
+        "id": "s",
+        "kind": "stat",
+        "label": "In use",
+        "value": {
+          "data": "slots",
+          "field": "inUse"
+        }
+      }
+    ]
+  }
+}

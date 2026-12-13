@@ -27,6 +27,36 @@ import {
   type RemotesListResult,
 } from "@orrery/protocol";
 import { RevisionResultSchema, PendingRevisionViewSchema } from "@orrery/protocol";
+import { UI_DATA_QUERY_METHOD, UiDataQueryResultSchema, type UiDataQueryParams } from "@orrery/protocol";
+import {
+  UI_FEEDBACK_ADD_METHOD,
+  UI_FEEDBACK_LIST_METHOD,
+  UI_FEEDBACK_RESOLVE_METHOD,
+  UiFeedbackListResultSchema,
+  UiFeedbackResultSchema,
+  type UiFeedbackAddParams,
+  type UiFeedbackListParams,
+  type UiFeedbackResolveParams,
+} from "@orrery/protocol";
+import {
+  UI_VIEWS_ACTIVATE_METHOD,
+  UI_VIEWS_DELETE_METHOD,
+  UI_VIEWS_GET_METHOD,
+  UI_VIEWS_LIST_METHOD,
+  UI_VIEWS_PIN_METHOD,
+  UI_VIEWS_RENAME_METHOD,
+  UI_VIEWS_UNPIN_METHOD,
+  UiViewResultSchema,
+  UiViewsDeleteResultSchema,
+  UiViewsGetResultSchema,
+  UiViewsListResultSchema,
+  type UiViewsActivateParams,
+  type UiViewsDeleteParams,
+  type UiViewsGetParams,
+  type UiViewsListParams,
+  type UiViewsPinParams,
+  type UiViewsRenameParams,
+} from "@orrery/protocol";
 import {
   HOOKS_DELIVERIES_RETRY_METHOD,
   HOOKS_LIST_METHOD,
@@ -629,6 +659,15 @@ export class DaemonClient {
     return this.call(MEMORY_DECLINE_PIN_METHOD, params, MemoryDeclinePinResultSchema);
   }
 
+  /**
+   * A view's bindings, answered for this client's principal (#1970): only while
+   * `hello.methods` lists it. The params name a stored revision; a client cannot send a
+   * source or a filter of its own.
+   */
+  uiDataQuery(params: UiDataQueryParams) {
+    return this.call(UI_DATA_QUERY_METHOD, params, UiDataQueryResultSchema);
+  }
+
   /** Peer collaboration's reads (#377, incubating): only while `hello.methods` lists them. */
   peersParticipants(params: PeersParticipantsListParams) {
     return this.call(PEERS_PARTICIPANTS_LIST_METHOD, params, PeersParticipantsListResultSchema);
@@ -669,6 +708,49 @@ export class DaemonClient {
   }
   hooksRetryDelivery(params: HooksDeliveriesRetryParams) {
     return this.call(HOOKS_DELIVERIES_RETRY_METHOD, params, HooksDeliveriesRetryResultSchema);
+  }
+
+  /**
+   * This client's principal's own views (#1971): only while `hello.methods` lists each. A view
+   * that is another principal's answers as one that does not exist. A spec arrives as plain
+   * JSON; the renderer validates it before it draws anything from it.
+   */
+  uiViewsList(params: UiViewsListParams = {}) {
+    return this.call(UI_VIEWS_LIST_METHOD, params, UiViewsListResultSchema);
+  }
+  uiViewsGet(params: UiViewsGetParams) {
+    return this.call(UI_VIEWS_GET_METHOD, params, UiViewsGetResultSchema);
+  }
+  /** The person's own choices about a view. None of them writes a spec. */
+  uiViewsActivate(params: UiViewsActivateParams) {
+    return this.call(UI_VIEWS_ACTIVATE_METHOD, params, UiViewResultSchema);
+  }
+  uiViewsPin(params: UiViewsPinParams) {
+    return this.call(UI_VIEWS_PIN_METHOD, params, UiViewResultSchema);
+  }
+  uiViewsUnpin(params: UiViewsPinParams) {
+    return this.call(UI_VIEWS_UNPIN_METHOD, params, UiViewResultSchema);
+  }
+  uiViewsRename(params: UiViewsRenameParams) {
+    return this.call(UI_VIEWS_RENAME_METHOD, params, UiViewResultSchema);
+  }
+  uiViewsDelete(params: UiViewsDeleteParams) {
+    return this.call(UI_VIEWS_DELETE_METHOD, params, UiViewsDeleteResultSchema);
+  }
+
+  /**
+   * The person's comments on one of their own views (#1972): only while `hello.methods` lists
+   * each. The daemon records the author from this client's credential; the text is sent as the
+   * person typed it, normalized and trimmed, and nothing here reopens a resolved comment.
+   */
+  uiFeedbackList(params: UiFeedbackListParams) {
+    return this.call(UI_FEEDBACK_LIST_METHOD, params, UiFeedbackListResultSchema);
+  }
+  uiFeedbackAdd(params: UiFeedbackAddParams) {
+    return this.call(UI_FEEDBACK_ADD_METHOD, params, UiFeedbackResultSchema);
+  }
+  uiFeedbackResolve(params: UiFeedbackResolveParams) {
+    return this.call(UI_FEEDBACK_RESOLVE_METHOD, params, UiFeedbackResultSchema);
   }
 
   inputsRevise(params: import("@orrery/protocol").InputsReviseParams) {

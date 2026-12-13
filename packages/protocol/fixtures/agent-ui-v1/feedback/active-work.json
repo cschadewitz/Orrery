@@ -1,0 +1,70 @@
+{
+  "view": {
+    "id": "view_01JZ0000000000000000000000",
+    "title": "Active work",
+    "status": "kept",
+    "pinned": true,
+    "currentRevision": 2,
+    "latestRevision": 3,
+    "latest": {
+      "author": {
+        "kind": "agent",
+        "principal": "owner"
+      },
+      "at": "2026-12-10T14:00:00.000Z"
+    },
+    "seq": 9,
+    "createdAt": "2026-12-09T09:00:00.000Z",
+    "updatedAt": "2026-12-10T15:00:00.000Z",
+    "openFeedback": 3
+  },
+  "feedback": [
+    {
+      "id": "vev_01JZ0000000000000000000001",
+      "revision": 1,
+      "text": "The title should say whose work this is.",
+      "author": {
+        "kind": "person",
+        "principal": "owner"
+      },
+      "at": "2026-12-09T10:00:00.000Z",
+      "addressedIn": 2,
+      "resolvedAt": "2026-12-09T12:00:00.000Z"
+    },
+    {
+      "id": "vev_01JZ0000000000000000000002",
+      "revision": 1,
+      "nodeId": "queue-chart",
+      "text": "This chart is hard to read.",
+      "author": {
+        "kind": "person",
+        "principal": "owner"
+      },
+      "at": "2026-12-09T11:00:00.000Z"
+    },
+    {
+      "id": "vev_01JZ0000000000000000000003",
+      "revision": 2,
+      "nodeId": "active-table",
+      "text": "Too wide.\nDrop the workflow column.",
+      "author": {
+        "kind": "person",
+        "principal": "owner"
+      },
+      "at": "2026-12-10T13:00:00.000Z",
+      "addressedIn": 3
+    },
+    {
+      "id": "vev_01JZ0000000000000000000004",
+      "revision": 2,
+      "nodeId": "failed-note",
+      "text": "Say how far back this looks.",
+      "author": {
+        "kind": "person",
+        "principal": "owner"
+      },
+      "at": "2026-12-10T15:00:00.000Z"
+    }
+  ],
+  "asOf": "2026-12-10T16:00:00.000Z"
+}

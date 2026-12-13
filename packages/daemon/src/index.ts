@@ -70,6 +70,7 @@ export * from "./peers-model.js";
 export * from "./peers-principal.js";
 export * from "./coordinator-model.js";
 export * from "./coordinator/index.js";
+export * from "./ui/index.js";
 export * from "./triggers-model.js";
 export * from "./intake-model.js";
 export * from "./triggers-control.js";
