@@ -276,10 +276,30 @@ export const WorkflowDraftReviewSchema = z.object({
   baseText: z.string(),
   /** Exactly the bytes publish will write. */
   text: z.string(),
-  /** Binds publish to this preview: draft revision, base file and published text. */
+  /**
+   * Binds publish to this preview: draft revision, base file and published text, and every other
+   * file publish writes (`writes`).
+   */
   reviewToken: z.string(),
+  /**
+   * Every file publish writes besides the workflow's text (#1892): a starter's new templates, each
+   * with exactly its bytes, and the layout sidecar as it is now and as publish writes it. Bound by
+   * `reviewToken`. Absent from a daemon before #1892.
+   */
+  writes: z
+    .object({
+      /** The workflow file, relative to the configuration directory, `/`-separated. */
+      path: z.string(),
+      /** A starter's templates publish creates (never one already there), with exactly their bytes. */
+      templates: z.array(z.object({ id: z.string(), path: z.string(), text: z.string() })),
+      /** The layout sidecar: its bytes now (`null`: no file) and exactly the bytes publish writes. */
+      layout: z.object({ path: z.string(), before: z.string().nullable(), after: z.string() }),
+    })
+    .optional(),
 });
 export type WorkflowDraftReview = z.infer<typeof WorkflowDraftReviewSchema>;
+/** What a publish writes besides the workflow's text (#1892). */
+export type WorkflowDraftWrites = NonNullable<WorkflowDraftReview["writes"]>;
 
 export const WorkflowDraftPublishResultSchema = z.object({
   workflowId: z.string(),

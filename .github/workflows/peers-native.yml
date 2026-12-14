@@ -1,0 +1,149 @@
+# Native qualification of peer collaboration (#1856, #1854): evidence level `native`. A real
+# `orrery serve` with ORRERY_INCUBATING=peer-collaboration runs a workflow whose five collaborating
+# steps are real Claude Code processes on the Claude Agent SDK route, each making its own peer tool
+# calls (send, inbox wait, read and acknowledge) through the daemon, with checkpoint delivery, an
+# operator's steer into a running turn, an operator's cancel, a full mailbox, an expiry and a daemon
+# restart over the journal (packages/cli/test/peers-native-1856.test.ts). A scripted local stand-in
+# answers for the model, so the run needs no account, key or secret and costs nothing; it shows
+# what Orrery and Claude Code do, not how a real model uses the tools.
+#
+# The job writes the evidence file and renders it with tools/peer-evidence-report.js. The report is
+# `incomplete` while a required case is skipped (the shim, revocation, a killed sender, the
+# delegation tunnel): that is the honest status, and the job passes on it with a notice. It fails
+# when a test or an invariant fails, when the report refuses the evidence, or when the evidence or
+# its report cannot be written to the job summary or kept as the peer-evidence-native artifact.
+#
+# CLAUDE_CODE_VERSION is the pinned pair of claude-sdk-acceptance.yml (CLAUDE_SDK_VERIFIED_PAIRS);
+# move them together.
+name: Peers native
+
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - packages/core/src/peers/**
+      - packages/engine/src/peers/**
+      - packages/engine/src/executors/agent-step.ts
+      - packages/agents/src/peer-*.ts
+      - packages/agents/src/claude-sdk/**
+      - packages/store/src/mailbox-store.ts
+      - packages/daemon/src/peers-*.ts
+      - packages/daemon/src/auth/peer-authority.ts
+      - packages/protocol/src/peers.ts
+      - packages/cli/src/commands/peers.ts
+      - packages/cli/src/commands/index.ts
+      - packages/cli/src/bootstrap.ts
+      - packages/testing/src/five-agents.ts
+      - packages/testing/src/two-daemons.ts
+      - packages/cli/test/peers-native-1856.test.ts
+      - packages/cli/test/peers-native-stand-in.ts
+      - tools/peer-evidence-report.js
+      - tools/test/peer-evidence-report.test.js
+      - pnpm-lock.yaml
+      - .github/workflows/peers-native.yml
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: peers-native-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  CLAUDE_CODE_VERSION: 2.1.340
+  ORRERY_INCUBATING: peer-collaboration
+
+jobs:
+  native:
+    name: peer collaboration, native (claude agent sdk, stand-in model)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+        env:
+          ELECTRON_SKIP_BINARY_DOWNLOAD: "1"
+
+      - name: Install the pinned Claude Code outside the workspace
+        shell: bash
+        run: |
+          set -euo pipefail
+          d="$RUNNER_TEMP/claude-code"
+          mkdir -p "$d"
+          cd "$d"
+          npm init -y >/dev/null
+          npm install --no-audit --no-fund --ignore-scripts "@anthropic-ai/claude-code-linux-x64@${CLAUDE_CODE_VERSION}"
+          bin="$d/node_modules/@anthropic-ai/claude-code-linux-x64/claude"
+          chmod +x "$bin"
+          "$bin" --version | grep -F "$CLAUDE_CODE_VERSION"
+          echo "ORRERY_CLAUDE_SDK_CLAUDE=$bin" >> "$GITHUB_ENV"
+
+      # The test starts the compiled CLI as the daemon.
+      - run: pnpm run build
+
+      - name: Run the native qualification
+        shell: bash
+        env:
+          ORRERY_PEER_EVIDENCE: ${{ runner.temp }}/peer-evidence/native.json
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/peer-evidence"
+          pnpm exec vitest run packages/cli/test/peers-native-1856.test.ts \
+            --reporter=default --reporter=json --outputFile="$RUNNER_TEMP/native.json"
+          # The suite is skipped without a Claude Code; here every test has to have run.
+          node -e '
+            const r = require(process.argv[1]);
+            if (r.numTotalTests === 0 || r.numPendingTests > 0 || r.numPassedTests !== r.numTotalTests)
+              throw new Error(`expected every native test to run and pass: ${JSON.stringify({total: r.numTotalTests, passed: r.numPassedTests, skipped: r.numPendingTests})}`);
+          ' "$RUNNER_TEMP/native.json"
+
+      # Only the report's verdict may be non-zero, and only 3 (incomplete) is accepted. Reading the
+      # evidence, writing the report, appending it to the job summary and uploading both files are
+      # hard requirements, so a green run always carries the retained evidence; an incomplete
+      # verdict is called out with a notice annotation.
+      - name: Render the evidence report
+        shell: bash
+        run: |
+          set -euo pipefail
+          evidence="$RUNNER_TEMP/peer-evidence/native.json"
+          out="$RUNNER_TEMP/peer-evidence/native.md"
+          test -s "$evidence" || { echo "::error::no evidence file at $evidence"; exit 1; }
+          status=0
+          node tools/peer-evidence-report.js "$evidence" --out "$out" || status=$?
+          case "$status" in
+            0) verdict=passed ;;
+            3) verdict=incomplete ;;
+            *)
+              # 1 (a failed run, or evidence the report refused) or 2 (usage): keep what was
+              # written for the reader, then fail.
+              if [ -s "$out" ]; then cat "$out" >> "$GITHUB_STEP_SUMMARY"; fi
+              echo "::error::the evidence report exited $status"
+              exit 1
+              ;;
+          esac
+          test -s "$out" || { echo "::error::the evidence report wrote no $out"; exit 1; }
+          cat "$out" >> "$GITHUB_STEP_SUMMARY"
+          if [ "$verdict" = incomplete ]; then
+            echo "::notice title=Native peer evidence incomplete::a required case is skipped (see the job summary); the evidence is kept as peer-evidence-native"
+          fi
+          echo "native peer evidence: $verdict"
+
+      # Kept on failure too, for the reader; a run that kept nothing fails here.
+      - name: Keep the evidence
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: peer-evidence-native
+          path: |
+            ${{ runner.temp }}/peer-evidence/native.json
+            ${{ runner.temp }}/peer-evidence/native.md
+          if-no-files-found: error
+          retention-days: 30

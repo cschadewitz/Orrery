@@ -22,7 +22,7 @@
  * owner sees exactly the daemon it always saw.
  */
 import type { ScopedRuleGrantAuthority } from "@orrery/agents";
-import { OrreryError, isOrreryError } from "@orrery/core";
+import { featureEnabled, OrreryError, isOrreryError, type ActorVia } from "@orrery/core";
 import {
   AGENT_CHANGED,
   AGENT_UPDATE,
@@ -33,6 +33,13 @@ import {
   INPUT_OPENED,
   PLAN_CHANGED,
   MEMORY_CHANGED,
+  PEERS_CHANGED,
+  COORDINATOR_CHANGED,
+  COORDINATOR_UPDATE,
+  TRIGGERS_CHANGED,
+  UI_CHANGED,
+  HOOKS_CHANGED,
+  DASHBOARD_SIGNIN_CHANGED,
   RUN_CHANGED,
   STEP_CHANGED,
   WORKFLOWS_CHANGED,
@@ -42,6 +49,7 @@ import {
   type ClaimView,
   type AgentsListResult,
   type HelloResult,
+  type PeersMessagesGetResult,
   type ItemsListResult,
   type JournalListResult,
   type PlanItemView,
@@ -93,10 +101,37 @@ import {
 import { RunAccess, type ResourceResolver } from "./resources.js";
 
 export interface RequestMeta {
-  /** `dashboard`: a browser session's request under `/dashboard/` (#2006). */
-  transport: "http" | "socket" | "dashboard";
+  /**
+   * `dashboard`: a browser session's request under `/dashboard/` (#2006). `coordinator`: the
+   * coordinator's gateway, reading on behalf of a thread's owner (#1881), or the daemon making an
+   * approved coordinator action's call as its approver (#1885, with `via`).
+   */
+  transport: "http" | "socket" | "dashboard" | "coordinator" | "hook";
   /** The peer address, or the client address a trusted proxy forwarded. */
   remote?: string | undefined;
+  /**
+   * Set only by the daemon's coordinator execution path (`startDaemon`), never from a request: the
+   * thread and action an approved call is made for. It rides on the bound actor (`mutationActor`)
+   * into the events the call writes, and on every audit record of the call.
+   */
+  via?: ActorVia | undefined;
+  /**
+   * For `coordinator` only: the thread whose hosted session made the call, as the coordinator's
+   * own service knows it (#1973). Set by the daemon's gateway from its session binding and by
+   * nothing a request carries, so a method may treat it as verified: an HTTP or socket call
+   * never has one.
+   */
+  coordinator?: { threadId: string } | undefined;
+  /**
+   * Set only by the daemon's hook execution path (`hookOperatorExecute`, #1943), never from a
+   * request: a synchronous check the guard calls as the very last step before the operation's
+   * inner handler, after every resource, ownership and credential await of its own, with no await
+   * in between. Anything but `true`, or a throw, and the handler is not called: the call is refused
+   * `HOOK_UNTRUSTED` and audited as `authz.denied` (reason `hook-trust-changed`, with `via`). It
+   * rides on the binding, so a guarded method the handler dispatches to (`invokeLegacy`) asks it
+   * again before its own handler. Absent, the guard behaves exactly as without it.
+   */
+  beforeHandle?: (() => boolean) | undefined;
 }
 
 interface Binding {
@@ -153,6 +188,8 @@ const RUN_NOTIFICATIONS = new Set<string>([
   INPUT_ANSWERED,
   INPUT_INVALIDATED,
   EVENT_APPENDED,
+  // A scoped invalidation naming a root run (#377): runs.read and that run, like the rest.
+  PEERS_CHANGED,
 ]);
 
 /** Pages are read this long when a restricted list has to see everything to filter it. */
@@ -254,6 +291,10 @@ export class Authorizer {
       (permission) => permission !== null && !grants(principal, spec, permission),
     );
     if (missing) {
+      // The hook acts (#1944) with the `hooks` flag off: no daemon answers them and no credential
+      // issued then holds their grant, so they answer as any unknown method does
+      // (`PROTOCOL_METHOD`) rather than naming a grant nobody can hold.
+      if (!exists && missing === "hooks.trust" && !featureEnabled("hooks")) return;
       this.deny(principal, meta, method, undefined, "AUTH_FORBIDDEN", `missing-permission:${missing}`);
       throw authForbidden();
     }
@@ -397,6 +438,7 @@ export class Authorizer {
               mutationActor: {
                 principalId: principal.id,
                 ...(principal.credentialId ? { credentialId: principal.credentialId } : {}),
+                ...(meta.via ? { via: { ...meta.via } } : {}),
               },
               // A plan read that would look inside an item's run asks first (#366).
               ...(seesEveryRun(principal) ? {} : { planRunVisible: (runId: string) => this.seesRun(principal, runId) }),
@@ -459,9 +501,32 @@ export class Authorizer {
             principal,
             meta,
           );
-          const original = (p: Params) => method.handle(p, invocation);
+          // The caller's last-moment check (`beforeHandle`), synchronously and immediately before
+          // each call of the inner handler: every await of the guard is behind it.
+          const confirm = meta.beforeHandle;
+          const gate = confirm
+            ? () => {
+                let current: unknown;
+                try {
+                  current = confirm();
+                } catch {
+                  current = false;
+                }
+                if (current !== true)
+                  throw new Denied(
+                    new OrreryError("HOOK_UNTRUSTED", "The caller's binding is no longer current; nothing was called"),
+                    "hook-trust-changed",
+                  );
+              }
+            : undefined;
+          const original = gate
+            ? (p: Params) => {
+                gate();
+                return method.handle(p, invocation);
+              }
+            : (p: Params) => method.handle(p, invocation);
           try {
-            const result = await this.authorized(name, spec, principal, params, original, table, ctx, listScope);
+            const result = await this.authorized(name, spec, principal, params, original, table, ctx, listScope, gate);
             if (spec.audit) this.operation(principal, meta, name, params, "succeeded", undefined, result);
             return result;
           } catch (e) {
@@ -490,6 +555,7 @@ export class Authorizer {
     table: MethodTable,
     ctx: MethodContext,
     listScope?: GuardListScope,
+    gate?: () => void,
   ): Promise<unknown> {
     // Restricted in its runs: a plan list alone narrows plans, which `plan` below checks.
     const restricted = !runsUnrestricted(principal.scope);
@@ -561,12 +627,32 @@ export class Authorizer {
       case "run": {
         const runId = params.runId as string;
         // Reading a run may go through a borrowed audience; controlling or recovering it may not.
-        const access = spec.permission === "runs.read" || spec.permission === "artifacts.read" ? "read" : "act";
+        const access =
+          spec.permission === "runs.read" ||
+          spec.permission === "artifacts.read" ||
+          // A principal participant's own inbox (#1890) is a read of the run.
+          name === "peers.inbox" ||
+          name === "peers.ack"
+            ? "read"
+            : "act";
         if (restricted && !(await this.runs.allows(principal, runId, access)))
           throw new Denied(runNotFound(runId), "run-not-visible");
+        // A peer cancel changes the whole tree's mailbox, not the run named (#377 review): it
+        // needs control of the root itself, so a grant over one run never reaches its parent's or
+        // siblings' messages. Judged at the root today anyway; this keeps it so if grants narrow.
+        if (
+          restricted &&
+          (name === "peers.messages.cancel" || name === "peers.join" || name === "peers.send") &&
+          !(await this.controlsRoot(principal, runId))
+        )
+          throw new Denied(runNotFound(runId), "peer-root-not-controlled");
         const result = await (restricted
           ? rethrowAs(original(params), "RUN_NOT_FOUND", () => runNotFound(runId))
           : original(params));
+        // A peer message's artifact references (#377): none without `artifacts.read`, and never
+        // one naming a run the caller cannot read. The count stays the message's own.
+        if (name === "peers.messages.get")
+          return this.peerMessageRefs(principal, restricted, result as PeersMessagesGetResult);
         if (!holds(principal, "artifacts.read")) {
           if (name === "runs.get") return runWithoutArtifacts(result as RunsGetResult);
           if (name === "runs.events") {
@@ -610,7 +696,7 @@ export class Authorizer {
           const result = await scoped();
           if (result !== undefined) return result;
         }
-        return this.artifactsList(principal, params, original, table, ctx);
+        return this.artifactsList(principal, params, original, table, ctx, gate);
 
       case "artifact": {
         if (!restricted) return original(params);
@@ -867,6 +953,7 @@ export class Authorizer {
     original: (p: Params) => unknown,
     table: MethodTable,
     ctx: MethodContext,
+    gate?: () => void,
   ): Promise<unknown> {
     type Page = { artifacts: ArtifactView[]; total: number; asOf: string };
     const all = async (runId: string): Promise<Page & { rows: ArtifactView[] }> => {
@@ -892,9 +979,10 @@ export class Authorizer {
     const runsList = table["runs.list"];
     const asOf = this.now().toISOString();
     if (!runsList) return { artifacts: [], total: 0, asOf };
-    const listed = (await this.runsList(principal, { offset: 0, limit: Number.MAX_SAFE_INTEGER }, (p) =>
-      runsList.handle(p, ctx),
-    )) as { runs: RunSummaryView[] };
+    const listed = (await this.runsList(principal, { offset: 0, limit: Number.MAX_SAFE_INTEGER }, (p) => {
+      gate?.();
+      return runsList.handle(p, ctx);
+    })) as { runs: RunSummaryView[] };
     const rows: ArtifactView[] = [];
     let stamp = asOf;
     for (const run of listed.runs) {
@@ -908,6 +996,39 @@ export class Authorizer {
       total: rows.length,
       asOf: stamp,
     };
+  }
+
+  /**
+   * A peer message's artifact references are the sender's claims, not facts: `runId` may be left
+   * out or may name the wrong run. For a restricted caller each one is judged by the run that
+   * really holds the artifact, and by the run it claims when it claims one; an artifact the store
+   * does not place is withheld (#377 review).
+   */
+  private async peerMessageRefs(
+    principal: Principal,
+    restricted: boolean,
+    result: PeersMessagesGetResult,
+  ): Promise<PeersMessagesGetResult> {
+    const { message } = result;
+    const refs = [];
+    if (holds(principal, "artifacts.read"))
+      for (const ref of message.artifactRefs)
+        if (!restricted || (await this.peerRefVisible(principal, ref))) refs.push(ref);
+    if (refs.length === message.artifactRefs.length) return result;
+    // The count stays the message's own, as `peers.messages.list` shows it to the same caller: a
+    // reader learns that references were withheld, never which.
+    return { message: { ...message, artifactRefs: refs } };
+  }
+
+  private async controlsRoot(principal: Principal, runId: string): Promise<boolean> {
+    const root = await this.runs.root(runId);
+    return root !== undefined && (await this.runs.allows(principal, root.rootRunId, "act"));
+  }
+
+  private async peerRefVisible(principal: Principal, ref: { artifactId: string; runId?: string | undefined }) {
+    const owner = await this.resolver.artifactRun(ref.artifactId);
+    if (owner === undefined || !(await this.runs.allows(principal, owner, "read"))) return false;
+    return ref.runId === undefined || ref.runId === owner || (await this.runs.allows(principal, ref.runId, "read"));
   }
 
   private async visible<T>(principal: Principal, rows: readonly T[], runOf: (row: T) => string): Promise<T[]> {
@@ -944,6 +1065,24 @@ export class Authorizer {
       // whose entries they touched (`MemoryModel.changesFor`, #1397).
       case MEMORY_CHANGED:
         return holds(principal, "memory.read");
+      // Only ever about the subscriber's own threads: which changes reach it at all is decided
+      // before this, by whose thread they touched (`CoordinatorModel.changesFor`, #1880).
+      case COORDINATOR_CHANGED:
+      case COORDINATOR_UPDATE:
+        return holds(principal, "coordinator.use");
+      // Ids only (#1852); every binding in the workspace is visible to a holder of the grant.
+      case TRIGGERS_CHANGED:
+        return holds(principal, "triggers.read");
+      // Names a view and carries no content. Whose views reach this subscriber is decided
+      // before this, by who owns them (`UiViewService.changesFor`, #1967).
+      case UI_CHANGED:
+        return holds(principal, "ui.read");
+      // Names no hook: the daemon's hooks may have changed (#1938). Read as `hooks.list` is. And
+      // what `dashboard.signin.pending` needs (#2018, 2.106): that frame names no request, but
+      // that one exists at all is the read's to tell.
+      case HOOKS_CHANGED:
+      case DASHBOARD_SIGNIN_CHANGED:
+        return holds(principal, "config.read");
       default:
         return false;
     }
@@ -1004,6 +1143,7 @@ export class Authorizer {
       code,
       reason,
       remote: meta.remote,
+      ...(meta.via ? { via: { ...meta.via } } : {}),
     });
   }
 
@@ -1109,6 +1249,7 @@ export class Authorizer {
       outcome,
       ...(code ? { code } : {}),
       remote: meta.remote,
+      ...(meta.via ? { via: { ...meta.via } } : {}),
     });
   }
 }

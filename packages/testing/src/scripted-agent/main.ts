@@ -2,11 +2,12 @@
 /**
  * Entry point: `orrery-scripted-agent --playbook pb.yaml [--state s.json] [--log prompts.jsonl]`
  * Speaks ACP over stdio. Also honours ORRERY_PLAYBOOK / ORRERY_PLAYBOOK_JSON env vars, and
- * ORRERY_CONFIG_OPTIONS_JSON (the playbook's `configOptions`, set by `scriptedAgentSpec`).
+ * ORRERY_CONFIG_OPTIONS_JSON (the playbook's `configOptions`, set by `scriptedAgentSpec`), and
+ * ORRERY_MCP_OVER_ACP=1 (advertise MCP over ACP whatever the playbook says).
  */
 import { readFile } from "node:fs/promises";
 import { parseArgs } from "node:util";
-import * as acp from "@agentclientprotocol/sdk";
+import * as acp from "@agentclientprotocol/sdk/unstable";
 import { stdioAcpStream } from "@orrery/agents";
 import { parse as parseYaml } from "yaml";
 import { ScriptedAgent } from "./agent.js";
@@ -35,6 +36,7 @@ async function main(): Promise<void> {
     ...(values.name ? { name: values.name } : {}),
     ...(process.env.ORRERY_SESSION_LOG ? { sessionLog: process.env.ORRERY_SESSION_LOG } : {}),
     ...(process.env.ORRERY_EMBEDDED_CONTEXT === "1" ? { embeddedContext: true } : {}),
+    ...(process.env.ORRERY_MCP_OVER_ACP === "1" ? { mcpOverAcp: true } : {}),
   });
   const stream = stdioAcpStream(process.stdin, process.stdout);
   const conn = agent.register(acp.agent({ name: "orrery-scripted-agent" })).connect(stream);

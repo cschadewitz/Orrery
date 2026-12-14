@@ -5,23 +5,25 @@
    `.orrery-btn` for **Remove** (not `--danger`: it edits a draft that only Save writes, and a
    red button on every grant was saturation no status put there), `.orrery-draftbar` for the
    save bar — and the rule rows are the Config surface's own `.orrery-config__rule*`, imported
-   with `config.css` rather than restated. What is left here is the column the panel stacks
-   in and the box one grant sits in, so nothing below names a colour, a radius or a duration
+   with `config.css` rather than restated. What is left here is the box the panel stacks in,
+   the box one grant sits in and the line a rule's field takes when there is room for it, so nothing below names a colour, a radius or a duration
    of its own. */
 
+/* The panel stands where Claimed work does on the Agents surface, under the cards and at the
+   pane's full width (`.orrery-agents__policy`), and scrolls with them rather than in a column
+   of its own. It was a fixed column beside the cards, and a rule's help ran down it a few
+   words to a line. The box is the card's: a raised surface edged by a hairline. It is the
+   container its rule rows measure, so a narrow pane gets the stacked field back. */
 .orrery-policy {
   display: flex;
   flex-direction: column;
   gap: var(--space-3);
-  /* A column of its own beside the cards, wide enough for a rule sentence and no wider.
-     The width is a token (`panel-w-policy`) rather than a number written here: rule 1, and
-     the `ch` that makes it a ratio to the type is stated where the value is. */
-  flex: 0 0 var(--panel-w-policy);
   min-width: 0;
   padding: var(--space-4);
-  border-left: var(--stroke-hairline) solid var(--border-hairline);
+  border: var(--stroke-hairline) solid var(--border-hairline);
+  border-radius: var(--radius-sm);
   background: var(--surface-raised);
-  overflow-y: auto;
+  container: policy / inline-size;
 }
 
 .orrery-policy__head {
@@ -51,8 +53,13 @@
   gap: var(--space-2);
 }
 
+/* type: caption. Prose, so held to a reading measure now that the panel is as wide as the pane. */
+.orrery-policy__intro {
+  max-width: var(--measure-prose);
+}
 /* type: caption */
 .orrery-policy__none {
+  max-width: var(--measure-prose);
   color: var(--ink-secondary);
 }
 
@@ -95,4 +102,32 @@
 .orrery-policy__criterion {
   height: auto;
   resize: vertical;
+}
+
+/* With the room for it, a rule's field is one line: the label and its key, the control, and
+   what the key means beside the control rather than under it. The control's own box
+   (`.orrery-field__control`) steps aside so the control and its help are columns of the
+   field's grid; an error, when there is one, takes the line under them both. Narrower than
+   this, the field is the component layer's two columns again, help under the control. */
+@container policy (min-width: 56em) {
+  .orrery-policy .orrery-field {
+    grid-template-columns: var(--col-label) minmax(0, 36ch) minmax(0, 1fr);
+    column-gap: var(--space-4);
+  }
+  .orrery-policy .orrery-field__control {
+    display: contents;
+  }
+  .orrery-policy .orrery-field__control > :first-child {
+    grid-column: 2;
+    min-width: 0;
+  }
+  /* Centred against the control the way the label is, by the same arithmetic. */
+  .orrery-policy .orrery-field__help {
+    grid-column: 3;
+    max-width: var(--measure-prose);
+    padding-top: calc((var(--control-md) - var(--text-caption-line-height)) / 2);
+  }
+  .orrery-policy .orrery-field__error {
+    grid-column: 2 / -1;
+  }
 }

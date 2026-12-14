@@ -19,6 +19,20 @@ selects GitHub-hosted runners.
 | at least one runner is idle | `[self-hosted, linux, x64, tyler]` | 20 | none (see below) |
 | none is, or any failure | `ubuntu-24.04` | 2 | `setup-node` `cache: pnpm` |
 
+### Reserving a slot
+
+A bare idle count lets a burst of runs all see the same free slots, so `pick runner` asks the hub to hold a slot for the run:
+it POSTs `{"repo": ..., "reserve": "<run id>-<attempt>"}` with a GitHub OIDC token (`permissions: id-token: write`,
+audience `runner-hub`). The hub checks the token, then answers 1 if it reserved a slot (the job goes to the self-hosted
+runners) or 0 if the job would wait there longer than `HUB_RESERVE_MAX_WAIT_SECONDS` (it runs GitHub-hosted, which would
+have been no slower). The reservation is released when the `check` job reaches the queue. A request without a valid
+token still gets the idle count, from any address, as before. See the hub's `docs/SCHEDULING.md`.
+
+The token goes only to an `https://` health URL, and curl is held to https even across a redirect: any other URL is not
+asked and the job runs GitHub-hosted. A `200` answer is taken as it is, a reservation refused (`0`) included. Only a `405` or
+`501`, which an endpoint that predates reservations gives to a POST, makes the job read the idle count with a plain GET
+and no credentials; any other failure counts as zero, as before.
+
 Every failure to ask counts as zero: no `CI_RUNNER_HEALTH_URL`, DNS, a curl timeout, a non-200 response,
 non-JSON, or a non-numeric count. The step runs under `bash` with `pipefail`
 and checks curl's own exit status, so a response that was partly written before
@@ -41,7 +55,7 @@ second. Peak working set and swap in use during the test step:
 | 20 | 12 GiB | 82 s | 7.4 GiB | none |
 
 Every run passed all tests, and the peak left about 4.6 GiB of room under that 12 GiB limit.
-The runners' limit is now 16 GiB, raised for lint (below). An 8 GiB limit also held 20 workers
+The runners' limit is now 16 GiB, raised for lint (below, before lint was sharded). An 8 GiB limit also held 20 workers
 (7.5 GiB peak, no swap). Before the test helper change below, the same runs reached the 12 GiB
 limit and used 1.4 to 5.3 GiB of swap. The cause was the test fixtures. They
 replaced `fs.readSync` with `vi.spyOn`, which keeps the arguments of every call, buffers
@@ -62,37 +76,46 @@ Only `check` moves. `changes` and `pick runner` always run on GitHub-hosted runn
 
 ## Lint memory
 
-Typed lint (`pnpm run lint`) builds one TypeScript program from the root `tsconfig.json`,
-and every ESLint thread builds its own copy of it. Memory therefore grows with the thread
-count. Splitting files into separate runs does not reduce it, because each run builds the
-whole program. Measured with `NODE_OPTIONS=--max-old-space-size=4608`, the value `ci.yml`
-and `release-publish.yml` used until December 2026 (#1132):
+Typed lint builds a TypeScript program for the project each file belongs to. The root
+`tsconfig.json` holds every package's sources and tests, and until December 2026 `pnpm run lint`
+ran one ESLint over the whole repository, so it built that whole program at once (and each
+ESLint thread built its own copy). Single-threaded, that outgrew a 4608 MB heap and then a
+6144 MB one: by mid-December the live heap after a `Mark-Compact` was about 5.9 GB, and a run
+at 8192 MB peaked at 7.2 GiB RSS.
 
-| Threads | Peak RSS | Lint wall time |
+`tools/lint.js` now lints one package at a time. Each directory under `packages/` gets its own
+ESLint process, and one more process lints everything outside `packages/`. Each process points
+the root project's type-aware rules (`ORRERY_LINT_PROJECT`, read by `tools/eslint-config`) at a
+generated tsconfig (`node_modules/.cache/orrery-lint/`) that extends the root one but includes
+only that package's share of its `include`. That program holds the package and what it
+imports, not the whole repository. The renderer, the dashboard and the other projects with
+their own tsconfig are unchanged. The shard outside `packages/` also includes the declaration
+files there, which the root program reaches only through a package's imports. Findings match
+the single run, except that Node code no longer sees the DOM types the renderer's
+`/// <reference lib="dom">` used to leak into the whole root program.
+
+Measured on single-threaded ESLint with a 4096 MB heap (December 2026):
+
+| Shard | Peak RSS | Wall time |
 | --- | --- | --- |
-| 1 | 4.55 GiB | 85 s |
-| 3 | 11.06 GiB | 50 s |
+| app (with its renderer) | 3.3 GiB | 55 s |
+| outside `packages/` | under 3.3 GiB | 15 s |
+| agents, daemon, engine | about 2.3 GiB | 20-30 s |
+| every other package | under 1.4 GiB | under 15 s |
+| whole repository, one at a time | 3.3 GiB | 210 s |
+| whole repository, 3 at once | 3.3 GiB per process | 95 s |
 
-The live heap after a full collection is about 3.9 GB, and the 4608 MB cap leaves about
-700 MB above it. The Claude Agent SDK and MCP SDK types added about 200 MB. At 6144 MB the
-live heap is the same, but V8 collects later: 3 threads peak at 12.3 GiB and finish about
-14 s sooner. At 4096 MB, lint runs out of heap.
+`ESLINT_CONCURRENCY` now sets how many shards run at once, each single-threaded. `tools/lint.js`
+budgets `SHARD_BYTES` (4 GiB) per shard plus a 1 GiB reserve, so the runners' 16 GiB limit
+fits 3 and 12 GiB fits 2. GitHub-hosted runners leave it unset and the release check sets it
+to `off`: both lint one shard at a time, under the 6144 MB heap `ci.yml` and
+`release-publish.yml` set.
 
-By December 2026 a single-threaded run (GitHub-hosted runners, which leave
-`ESLINT_CONCURRENCY` unset, and the release check) outgrew 4608 MB: the heap reached about
-4.4 GB and V8 aborted. `ci.yml`, `release-publish.yml` and `rename-preview.yml` now use
-6144 MB. A single-threaded run at 6144 MB peaks at about 5.5 GiB RSS, and 3 threads stay
-near the 12.3 GiB measured above.
-
-The runners have a 16 GiB memory limit and set `ESLINT_CONCURRENCY=3`. `tools/lint.js`
-budgets `THREAD_BYTES` (4 GiB) per thread plus a 1 GiB reserve, so 16 GiB fits 3 threads
-and 12 GiB fits 2. A fourth thread would peak near 14.3 GiB, too close to 16 GiB once the
-runner's own memory is added. The release check lints single-threaded.
-
-If lint memory grows, measure the live heap before raising the cap. Run
-`node --max-old-space-size=6144 --trace-gc node_modules/eslint/bin/eslint.js .` and take the
-largest size after a `Mark-Compact`. Set the cap to that plus about 700 MB, and raise
-`THREAD_BYTES` if a thread's peak RSS passes 4 GiB.
+If lint memory grows, find the largest shard first: `tools/lint.js` prints each shard's time.
+Rerun that shard by hand after one `pnpm run lint` has written its tsconfig:
+`ORRERY_LINT_PROJECT=$PWD/node_modules/.cache/orrery-lint/tsconfig.<package>.json node --trace-gc node_modules/eslint/bin/eslint.js packages/<package>`,
+and take the largest size after a `Mark-Compact`. A package that outgrows the budget can be
+split further (its tests apart from its sources) before the heap or `SHARD_BYTES` is raised.
 
 ## Vitest file-order cache
 

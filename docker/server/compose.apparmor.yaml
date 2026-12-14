@@ -1,0 +1,12 @@
+# For Docker hosts with AppArmor (#1862): run the daemon under apparmor/orrery-server, Docker's
+# docker-default profile with the mounts agents' sandboxes need, instead of docker-default, which
+# denies them. Load the profile once, as root, on the host first:
+#
+#   sudo apparmor_parser -r -W apparmor/orrery-server
+#   ORRERY_IMAGE=… docker compose -f compose.yaml -f compose.apparmor.yaml up -d
+#
+# Never use apparmor=unconfined instead: it drops every rule above, not only the mount denial.
+services:
+  orrery:
+    security_opt:
+      - apparmor=orrery-server

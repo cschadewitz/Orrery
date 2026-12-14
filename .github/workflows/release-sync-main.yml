@@ -117,18 +117,63 @@ jobs:
           set -euo pipefail
           git show "$SHA:CHANGELOG.md" > "$RUNNER_TEMP/line-CHANGELOG.md"
           node tools/release.js sync "$VERSION" "$RUNNER_TEMP/line-CHANGELOG.md"
-          # The fragments this release consumed: deleted by the release commit itself. Each is
-          # removed from main only when main's copy is the exact blob that was released.
+          # The release commit: the commit that first added this version's CHANGELOG section. The
+          # tag can sit on a later fix-forward commit (v0.9.0-rc.1 did), whose own diff holds no
+          # consumed fragments, so walk back first parents while the parent already has the section.
+          # Fails closed: a read that fails, or no addition within 500 parents, stops the run. A
+          # shallow history would show its boundary as a root, so it is refused outright.
+          if [ "$(git rev-parse --is-shallow-repository)" != false ]; then
+            echo "::error::the checkout's history is shallow or unreadable; main is left alone"; exit 1
+          fi
+          release="$SHA"
+          heading="^## ${VERSION//./\\.} - "
+          found=
+          for _ in $(seq 1 500); do
+            # The commit itself must read back; only then does "no first parent" mean a root commit.
+            if ! parents=$(git rev-list --parents -n 1 "$release"); then
+              echo "::error::could not read commit $release; main is left alone"; exit 1
+            fi
+            read -r _ parent _ <<<"$parents"
+            if [ -z "${parent:-}" ]; then found=1; break; fi
+            # A successful tree listing decides whether CHANGELOG.md is absent there; a listed file
+            # that then fails to read stops the run below.
+            if ! listed=$(git ls-tree --name-only "$parent" -- CHANGELOG.md); then
+              echo "::error::could not read the tree of $parent; main is left alone"; exit 1
+            fi
+            if [ -z "$listed" ]; then found=1; break; fi
+            if ! git show "$parent:CHANGELOG.md" > "$RUNNER_TEMP/parent-CHANGELOG.md"; then
+              echo "::error::could not read CHANGELOG.md at $parent; main is left alone"; exit 1
+            fi
+            # grep reads the whole file: 0 = heading there, 1 = not there, anything else = failure.
+            status=0
+            grep -q -- "$heading" "$RUNNER_TEMP/parent-CHANGELOG.md" || status=$?
+            if [ "$status" -eq 1 ]; then found=1; break; fi
+            if [ "$status" -ne 0 ]; then
+              echo "::error::could not search CHANGELOG.md at $parent; main is left alone"; exit 1
+            fi
+            release="$parent"
+          done
+          if [ -z "$found" ]; then
+            echo "::error::no commit adding the v$VERSION section within 500 first parents of \`$SHA\`; main is left alone"
+            exit 1
+          fi
+          echo "Release commit for v$VERSION: \`$release\`." >> "$GITHUB_STEP_SUMMARY"
+          # The fragments this release consumed: deleted by that release commit. Each is removed
+          # from main only when main's copy is the exact blob that was released.
           kept=()
+          deleted=0
+          consumed=0
           while IFS= read -r file; do
             [ -n "$file" ] || continue
+            consumed=$((consumed + 1))
             [ -f "$file" ] || continue
-            if [ "$(git rev-parse "$SHA^1:$file")" = "$(git hash-object -- "$file")" ]; then
+            if [ "$(git rev-parse "$release^1:$file")" = "$(git hash-object -- "$file")" ]; then
               git rm -q -- "$file"
+              deleted=$((deleted + 1))
             else
               kept+=("$file")
             fi
-          done < <(git diff --diff-filter=D --name-only "$SHA^1" "$SHA" -- changelog.d/)
+          done < <(git diff --diff-filter=D --name-only "$release^1" "$release" -- changelog.d/)
           for file in "${kept[@]}"; do
             echo "::warning::kept $file on $DEFAULT_BRANCH: it differs from the copy v$VERSION released"
           done
@@ -172,7 +217,14 @@ jobs:
             --json url,headRefOid --jq '.[0] | "\(.url // "") \(.headRefOid // "")"')
           read -r url pr_head <<<"$found" || true
           if [ -z "${url:-}" ]; then
-            body="v$VERSION was released from its release line at \`$SHA\`. This adds its CHANGELOG section to $DEFAULT_BRANCH and deletes the changelog.d/ fragments it released (only where $DEFAULT_BRANCH's copy is identical), so the next minor does not repeat them. For a new minor it also raises the package.json version to v$VERSION when $DEFAULT_BRANCH is behind. It changes nothing else."
+            if [ "$deleted" -gt 0 ]; then
+              fragments="deletes the $deleted changelog.d/ fragments it released (only where $DEFAULT_BRANCH's copy is identical), so the next minor does not repeat them"
+            elif [ "$consumed" -eq 0 ]; then
+              fragments="deletes no changelog.d/ fragments: the release consumed none (a candidate keeps its fragments for the final)"
+            else
+              fragments="deletes no changelog.d/ fragments: of the $consumed it released, $DEFAULT_BRANCH no longer holds or holds a different copy of each"
+            fi
+            body="v$VERSION was released from its release line at \`$SHA\` (release commit \`$release\`). This adds its CHANGELOG section to $DEFAULT_BRANCH and $fragments. For a new minor it also raises the package.json version to v$VERSION when $DEFAULT_BRANCH is behind. It changes nothing else."
             if [ ${#kept[@]} -gt 0 ]; then body+=$'\n\n'"Kept because they differ from the released copy: ${kept[*]}"; fi
             url=$(gh pr create --repo "$REPO" --base "$DEFAULT_BRANCH" --head "$branch" --label no-changelog \
               --title "changelog: record v$VERSION" --body "$body")

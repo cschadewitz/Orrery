@@ -1,6 +1,6 @@
 /** Real temporary directory/Git setup tests with synthetic native connection candidates. No daemon or provider runs. */
 import { execFileSync } from "node:child_process";
-import { createHash } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 import { chmod, mkdtemp, mkdir, readFile, readdir, rename, rm, symlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -174,6 +174,32 @@ describe.skipIf(typeof process.getuid !== "function")("dedicated first-run proje
     // A changed legacy config is still refused, as the new one would be.
     await writeFile(join(f.workspace, LEGACY_FIRST_RUN_CONFIG), legacyText + "\n");
     expect(await f.setup.status()).toMatchObject({ state: "selection-required" });
+  });
+  it("refuses a mixed-name workspace whose on-disk layout is not the one its receipt was bound under (#2192)", async () => {
+    // The receipt names the old config, but the workspace also holds the new config and no old
+    // ownership, so launch would take the new names: it must refuse, not start another config.
+    const a = await rig();
+    await a.prepare();
+    const written = await readFile(join(a.workspace, FIRST_RUN_CONFIG), "utf8");
+    await writeFile(join(a.workspace, LEGACY_FIRST_RUN_CONFIG), written, { mode: 0o600 });
+    const receiptA = JSON.parse(await readFile(a.deps.receiptPath, "utf8")) as { files: Record<string, string> };
+    const { [FIRST_RUN_CONFIG]: digestA, ...restA } = receiptA.files;
+    receiptA.files = { ...restA, [LEGACY_FIRST_RUN_CONFIG]: digestA! };
+    await writeFile(a.deps.receiptPath, JSON.stringify(receiptA) + "\n", { mode: 0o600 });
+    expect(await a.setup.status()).toMatchObject({ state: "selection-required" });
+    await expect(a.setup.connect(a.assertCurrent)).rejects.toThrow();
+    expect(a.activate).not.toHaveBeenCalled();
+
+    // The receipt names the new config, but only old ownership is on disk, so launch would take
+    // the old config and store: it must refuse as well.
+    const b = await rig();
+    await b.prepare();
+    for (const name of await readdir(b.workspace))
+      if (name.startsWith(".orrery-first-run-ownership")) await rm(join(b.workspace, name), { recursive: true });
+    await mkdir(join(b.workspace, ".orca-first-run-ownership"), { mode: 0o700 }); // rename-keep: old journal
+    expect(await b.setup.status()).toMatchObject({ state: "selection-required" });
+    await expect(b.setup.connect(b.assertCurrent)).rejects.toThrow();
+    expect(b.activate).not.toHaveBeenCalled();
   });
   it("binds update recovery to the exact saved workspace before consulting current or creating a candidate", async () => {
     const f = await rig();
@@ -849,6 +875,130 @@ it("reports a Finder PATH miss without starting an agent, auto-installing it, ch
   expect(JSON.stringify(reviewed)).not.toContain("synthetic private value");
 });
 
+it("binds a config edited by hand after a clean quit, then reopens it with exactly those bytes (#1839)", async () => {
+  const f = await rig();
+  await f.prepare();
+  const { reserveFirstRunOwnership, inspectFirstRunOwnership } = await import("../src/main/first-run/ownership.js");
+  // A session that ended cleanly: its child's end is on record, so the attempt is settled.
+  const owner = reserveFirstRunOwnership(f.workspace);
+  let exited = false;
+  syntheticFirstRunWriter(f.workspace, 123);
+  owner.attach({
+    pid: 123,
+    url: "http://127.0.0.1:12345",
+    get exited() {
+      return exited;
+    },
+    stop: async () => {
+      exited = true;
+    },
+  });
+  owner.verify(f.hello);
+  exited = true;
+  expect(owner.complete()).toBe(true);
+  expect(inspectFirstRunOwnership(f.workspace).latest!.settled).toBe(true);
+  // With the app closed, the person adds an agent to the file by hand.
+  const path = join(f.workspace, "orrery.config.yaml");
+  const config = parseYaml(await readFile(path, "utf8")) as Record<string, unknown>;
+  config.agents = [{ id: "probe", command: process.execPath, roles: ["builder"], hostId: "local" }];
+  await writeFile(path, stringifyYaml(config));
+  const reopened = new FirstRunSetup(f.deps);
+  expect(await reopened.status()).toMatchObject({ state: "selection-required", reason: UNBOUND_CONFIGURATION });
+  const review = await reopened.reviewConfiguration(f.assertCurrent);
+  if (review.state !== "configuration-review") throw new Error("Expected config review");
+  // Bind was refused here before (#1839): the settled attempt had no binding route.
+  expect(await reopened.bindConfiguration(review.review.id, f.assertCurrent)).toMatchObject({ state: "prepared" });
+  const latest = inspectFirstRunOwnership(f.workspace).latest!;
+  expect(latest.settled).toBe(true);
+  expect(Object.keys(latest.texts)).toContain("config-rebind-settled-000001.json");
+  expect(latest.texts["config-rebind-settled-000001.json"]).toContain("reviewed-quiescent-config-after-settlement");
+  expect((await new FirstRunSetup(f.deps).status()).state).toBe("prepared");
+  // Another hand edit before reopening is unbound again, and binds as the next record in the chain.
+  await writeFile(path, (await readFile(path, "utf8")) + "# edited again\n");
+  const again = new FirstRunSetup(f.deps);
+  expect(await again.status()).toMatchObject({ state: "selection-required", reason: UNBOUND_CONFIGURATION });
+  const second = await again.reviewConfiguration(f.assertCurrent);
+  if (second.state !== "configuration-review") throw new Error("Expected config review");
+  expect(await again.bindConfiguration(second.review.id, f.assertCurrent)).toMatchObject({ state: "prepared" });
+  expect(Object.keys(inspectFirstRunOwnership(f.workspace, true).latest!.texts)).toContain(
+    "config-rebind-settled-000002.json",
+  );
+  // The next attempt claims exactly the reviewed bytes.
+  expect(() => reserveFirstRunOwnership(f.workspace)).not.toThrow();
+  expect(f.prepareConnection).not.toHaveBeenCalled();
+});
+it("refuses a settled-attempt binding that skips, reorders or forges the chain (#1839)", async () => {
+  const f = await rig();
+  await f.prepare();
+  const { reserveFirstRunOwnership, inspectFirstRunOwnership, hash } =
+    await import("../src/main/first-run/ownership.js");
+  const owner = reserveFirstRunOwnership(f.workspace);
+  syntheticFirstRunWriter(f.workspace, 123);
+  let exited = false;
+  owner.attach({
+    pid: 123,
+    url: "http://127.0.0.1:12345",
+    get exited() {
+      return exited;
+    },
+    stop: async () => {},
+  });
+  owner.verify(f.hello);
+  exited = true;
+  owner.complete();
+  const attempt = join(f.workspace, ".orrery-first-run-ownership", "000001");
+  const effective = inspectFirstRunOwnership(f.workspace).effectiveHash!;
+  const record = (previousHash: string, savedHash: string) =>
+    JSON.stringify({
+      version: 1,
+      reservationId: inspectFirstRunOwnership(f.workspace).latest!.reservationId,
+      previousHash,
+      savedHash,
+      authority: "reviewed-quiescent-config-after-settlement",
+    }) + "\n";
+  // A record that does not chain from the attempt's effective hash.
+  await writeFile(join(attempt, "config-rebind-settled-000001.json"), record(hash("other"), hash("saved")));
+  expect(() => inspectFirstRunOwnership(f.workspace, true, true)).toThrow(FirstRunOwnershipRefusal);
+  await rm(join(attempt, "config-rebind-settled-000001.json"));
+  // A gap in the numbering.
+  await writeFile(join(attempt, "config-rebind-settled-000002.json"), record(effective, hash("saved")));
+  expect(() => inspectFirstRunOwnership(f.workspace, true, true)).toThrow(FirstRunOwnershipRefusal);
+  await rm(join(attempt, "config-rebind-settled-000002.json"));
+  // Another reservation's record.
+  const forged = JSON.parse(record(effective, hash("saved"))) as Record<string, unknown>;
+  await writeFile(
+    join(attempt, "config-rebind-settled-000001.json"),
+    JSON.stringify({ ...forged, reservationId: randomUUID() }) + "\n",
+  );
+  expect(() => inspectFirstRunOwnership(f.workspace, true, true)).toThrow(FirstRunOwnershipRefusal);
+  await rm(join(attempt, "config-rebind-settled-000001.json"));
+  // An unknown authority.
+  await writeFile(
+    join(attempt, "config-rebind-settled-000001.json"),
+    JSON.stringify({ ...forged, authority: "reviewed-config-read" }) + "\n",
+  );
+  expect(() => inspectFirstRunOwnership(f.workspace, true, true)).toThrow(FirstRunOwnershipRefusal);
+});
+it("refuses a settled-attempt binding record on an attempt that has not settled (#1839)", async () => {
+  const f = await rig();
+  await f.prepare();
+  const { reserveFirstRunOwnership, inspectFirstRunOwnership, hash } =
+    await import("../src/main/first-run/ownership.js");
+  reserveFirstRunOwnership(f.workspace);
+  const latest = inspectFirstRunOwnership(f.workspace, true).latest!;
+  expect(latest.settled).toBe(false);
+  await writeFile(
+    join(f.workspace, ".orrery-first-run-ownership", "000001", "config-rebind-settled-000001.json"),
+    JSON.stringify({
+      version: 1,
+      reservationId: latest.reservationId,
+      previousHash: inspectFirstRunOwnership(f.workspace, true).effectiveHash,
+      savedHash: hash("saved"),
+      authority: "reviewed-quiescent-config-after-settlement",
+    }) + "\n",
+  );
+  expect(() => inspectFirstRunOwnership(f.workspace, true, true)).toThrow(FirstRunOwnershipRefusal);
+});
 it("explicitly binds Save-before-Bind after app recreation, without a live daemon or replay", async () => {
   const f = await rig();
   await f.prepare();

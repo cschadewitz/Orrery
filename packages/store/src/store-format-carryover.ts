@@ -485,9 +485,17 @@ export async function pruneFormatBackups(
 ): Promise<void> {
   const root = await backupRoot(storeDir, privacy);
   const names = await readdir(root);
-  for (const name of names)
-    if (SCRATCH_NAME.test(name) && (await lstat(join(root, name))).isDirectory())
-      await rm(join(root, name), { recursive: true, force: true });
+  for (const name of names) {
+    if (!SCRATCH_NAME.test(name)) continue;
+    // Windows can still list a scratch directory that this start has just removed: the name stays
+    // until the last handle on it closes. An entry that is already gone needs no cleanup; any
+    // other failure to inspect it still stops the start.
+    const info = await lstat(join(root, name)).catch((error: NodeJS.ErrnoException) => {
+      if (error.code === "ENOENT") return undefined;
+      throw error;
+    });
+    if (info?.isDirectory()) await rm(join(root, name), { recursive: true, force: true });
+  }
   const ours: string[] = [];
   for (const name of names) if (await isOurBackup(root, name)) ours.push(name);
   ours.sort();

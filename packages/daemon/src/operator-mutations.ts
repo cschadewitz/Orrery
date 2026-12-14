@@ -1,5 +1,6 @@
 /** MCP aliases compose existing authenticated services; they own no durable lifecycle. */
 import { OrreryError } from "@orrery/core";
+import { coordinatorToRecord } from "./coordinator/admit-field.js";
 import { OperatorMutationContracts, type OperatorMutationName, type OperatorMutationParams } from "@orrery/protocol";
 import type { MethodContext, MethodTable } from "./methods.js";
 import { newAdmissionFence } from "./admission-retry.js";
@@ -7,10 +8,13 @@ import { revisionAuthority } from "./revision-input.js";
 
 export interface OperatorMutationComposition {
   /** Refreshes the invocation's original credential. Never accepts caller authority. */
-  current(invocation: MethodContext, method: OperatorMutationName): Promise<MethodContext>;
+  current(
+    invocation: MethodContext,
+    method: OperatorMutationName | "operator.liveSession" | "operator.controlSession",
+  ): Promise<MethodContext>;
   /** Uses the installed guarded legacy method with current authentication and resource checks. */
   invokeLegacy(
-    name: "inputs.answer" | "runs.cancel",
+    name: "inputs.answer" | "runs.cancel" | "runs.liveSession" | "runs.controlSession",
     params: unknown,
     invocation: MethodContext,
     expected?: MethodContext["operatorDecisionTarget"],
@@ -20,6 +24,15 @@ export interface OperatorMutationComposition {
 export function createOperatorMutationMethods(ctx: MethodContext): MethodTable {
   const composition = ctx.operatorMutations;
   if (!composition || !ctx.identity || !ctx.operatorReads) return {};
+  /**
+   * The command with the coordinator record (#1893), added after the public input was checked: the
+   * public command never carries one. Only a call this daemon makes for an approved coordinator
+   * action (the guard bound `via`) records one, as `verified`, from `via` alone.
+   */
+  const withCoordinator = <C extends object>(command: C, invocation: MethodContext) => {
+    const coordinator = coordinatorToRecord(undefined, invocation.mutationActor, ctx.identity?.workspaceId);
+    return { ...command, ...(coordinator ? { coordinator } : {}) };
+  };
   const table: MethodTable = {};
   const add = <N extends OperatorMutationName>(
     name: N,
@@ -50,14 +63,14 @@ export function createOperatorMutationMethods(ctx: MethodContext): MethodTable {
   ) {
     add("operator.submitRequest", (p, call) =>
       ctx.requestSubmissionAuthority!(call).then((authority) =>
-        ctx.requestSubmissions!.submitRetry(p.command, authority, p.retry),
+        ctx.requestSubmissions!.submitRetry(withCoordinator(p.command, call), authority, p.retry),
       ),
     );
   }
   if (ctx.control && ctx.admissionRetries && ctx.admissionAuthorities) {
     add("operator.admitRun", async (p, call) => {
       const authorities = await ctx.admissionAuthorities!(call);
-      return ctx.admissionRetries!.admitRetry(p.command, p.retry, await authorities.direct());
+      return ctx.admissionRetries!.admitRetry(withCoordinator(p.command, call), p.retry, await authorities.direct());
     });
     add("operator.admission", async (p, call) => {
       const authorities = await ctx.admissionAuthorities!(call);
