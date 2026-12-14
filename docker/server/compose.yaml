@@ -46,6 +46,9 @@ services:
     environment:
       # The container's routes and checks are behind this flag while they incubate (#1857).
       ORRERY_INCUBATING: docker-images
+      # The image reference this container runs, as you pinned it (with its @sha256: digest when
+      # you pinned one), reported in the daemon's hello so the app can show it (#1866).
+      ORRERY_DEPLOYMENT_IMAGE: ${ORRERY_IMAGE}
     volumes:
       # The config directory: orrery.config.yaml, auth/, the store. One container only.
       - orrery-state:/var/lib/orrery

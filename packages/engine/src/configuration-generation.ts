@@ -414,6 +414,7 @@ export class ConfigurationGenerations {
         admissionRunId,
         origin,
         coordinator,
+        collaboration,
         gitRef,
         gitRefObject,
         allowedGitRef,
@@ -469,6 +470,7 @@ export class ConfigurationGenerations {
         ...(overrides ? { overrides: structuredClone(overrides) } : {}),
         ...(origin ? { origin: structuredClone(origin) } : {}),
         ...(coordinator ? { coordinator: structuredClone(coordinator) } : {}),
+        ...(collaboration ? { collaboration: structuredClone(collaboration) } : {}),
         ...(gitRef !== undefined ? { gitRef } : {}),
         ...(gitRefObject !== undefined ? { gitRefObject } : {}),
         ...(allowedGitRef !== undefined

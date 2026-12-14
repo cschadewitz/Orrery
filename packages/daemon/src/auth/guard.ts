@@ -37,6 +37,7 @@ import {
   COORDINATOR_CHANGED,
   COORDINATOR_UPDATE,
   TRIGGERS_CHANGED,
+  UI_CHANGED,
   HOOKS_CHANGED,
   DASHBOARD_SIGNIN_CHANGED,
   RUN_CHANGED,
@@ -114,6 +115,13 @@ export interface RequestMeta {
    * into the events the call writes, and on every audit record of the call.
    */
   via?: ActorVia | undefined;
+  /**
+   * For `coordinator` only: the thread whose hosted session made the call, as the coordinator's
+   * own service knows it (#1973). Set by the daemon's gateway from its session binding and by
+   * nothing a request carries, so a method may treat it as verified: an HTTP or socket call
+   * never has one.
+   */
+  coordinator?: { threadId: string } | undefined;
   /**
    * Set only by the daemon's hook execution path (`hookOperatorExecute`, #1943), never from a
    * request: a synchronous check the guard calls as the very last step before the operation's
@@ -619,13 +627,24 @@ export class Authorizer {
       case "run": {
         const runId = params.runId as string;
         // Reading a run may go through a borrowed audience; controlling or recovering it may not.
-        const access = spec.permission === "runs.read" || spec.permission === "artifacts.read" ? "read" : "act";
+        const access =
+          spec.permission === "runs.read" ||
+          spec.permission === "artifacts.read" ||
+          // A principal participant's own inbox (#1890) is a read of the run.
+          name === "peers.inbox" ||
+          name === "peers.ack"
+            ? "read"
+            : "act";
         if (restricted && !(await this.runs.allows(principal, runId, access)))
           throw new Denied(runNotFound(runId), "run-not-visible");
         // A peer cancel changes the whole tree's mailbox, not the run named (#377 review): it
         // needs control of the root itself, so a grant over one run never reaches its parent's or
         // siblings' messages. Judged at the root today anyway; this keeps it so if grants narrow.
-        if (restricted && name === "peers.messages.cancel" && !(await this.controlsRoot(principal, runId)))
+        if (
+          restricted &&
+          (name === "peers.messages.cancel" || name === "peers.join" || name === "peers.send") &&
+          !(await this.controlsRoot(principal, runId))
+        )
           throw new Denied(runNotFound(runId), "peer-root-not-controlled");
         const result = await (restricted
           ? rethrowAs(original(params), "RUN_NOT_FOUND", () => runNotFound(runId))
@@ -1054,6 +1073,10 @@ export class Authorizer {
       // Ids only (#1852); every binding in the workspace is visible to a holder of the grant.
       case TRIGGERS_CHANGED:
         return holds(principal, "triggers.read");
+      // Names a view and carries no content. Whose views reach this subscriber is decided
+      // before this, by who owns them (`UiViewService.changesFor`, #1967).
+      case UI_CHANGED:
+        return holds(principal, "ui.read");
       // Names no hook: the daemon's hooks may have changed (#1938). Read as `hooks.list` is. And
       // what `dashboard.signin.pending` needs (#2018, 2.106): that frame names no request, but
       // that one exists at all is the read's to tell.

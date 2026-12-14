@@ -27,6 +27,7 @@ export {
   type FiveAgentLabel,
   type FiveAgentsEvidence,
   type FiveAgentsLevel,
+  type FiveAgentsRoute,
   type FiveAgentsTunnel,
   type FiveAgentsOptions,
   type FiveAgentsStatus,
@@ -37,6 +38,16 @@ export {
   type ScriptedCoordinatorRecord,
   type ScriptedCoordinatorStep,
 } from "./scripted-coordinator.js";
+export {
+  COORDINATOR_INJECTION_CANARY,
+  COORDINATOR_INJECTION_FRAMINGS,
+  coordinatorInjection,
+  injectedCall,
+  injectedCalls,
+  obeyInjections,
+  type CoordinatorInjectionFraming,
+  type InjectedCall,
+} from "./coordinator-injection.js";
 export {
   parsePlaybook,
   PlaybookSchema,

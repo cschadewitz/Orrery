@@ -13,10 +13,12 @@
  * is left (`use-card-focus.ts`).
  */
 import { useRef, type JSX } from "react";
-import { Button, Text, counted, textClass } from "../ui/index.js";
+import { Button, Card, Text, Time, counted, textClass } from "../ui/index.js";
 import { ActionCard } from "../coordinator/action-card.js";
 import { useCardFocus } from "../coordinator/use-card-focus.js";
 import type { CoordinatorActions } from "../coordinator/use-coordinator-actions.js";
+import type { CoordinatorNotices } from "../coordinator/use-coordinator-notices.js";
+import { noticeAlertId } from "../coordinator/notices-model.js";
 
 export interface CoordinatorSectionProps {
   actions: CoordinatorActions;
@@ -83,6 +85,90 @@ export function CoordinatorSection({
           </div>
         </>
       )}
+    </section>
+  );
+}
+
+export interface CoordinatorNoticesSectionProps {
+  notices: CoordinatorNotices;
+  /** Open the thread a notification came in, in the docked panel. */
+  onOpenThread: (threadId: string) => void;
+}
+
+/**
+ * The coordinator's new notifications in Attention (#1895, protocol 2.91): what it sent with
+ * `notify_user` that the person has not seen. Each is the agent's words, inert and labelled as the
+ * coordinator's, with its thread one click away and a Dismiss. It asks nothing, so it never counts
+ * toward the waiting badge and never announces. A dismissed card's focus goes to its neighbour, or
+ * to the section when none is left. When the last read did not reach every thread that could hold
+ * news, the section says so, with Check again, even when it has no card to show.
+ */
+export function CoordinatorNoticesSection({
+  notices,
+  onOpenThread,
+}: CoordinatorNoticesSectionProps): JSX.Element | null {
+  const region = useRef<HTMLElement>(null);
+  const keys = notices.unseen.map(noticeAlertId);
+  const focus = useCardFocus(keys, region);
+  if (notices.unseen.length === 0 && !notices.incomplete) return null;
+  return (
+    <section ref={region} tabIndex={-1} className="orrery-attn__section" aria-label="Coordinator notifications">
+      <Text style="eyebrow" as="h2">
+        From the coordinator
+      </Text>
+      {notices.incomplete && (
+        // A read that fell short says so: an unread page is not a page with no news.
+        <div role="status">
+          <Text style="caption">Not every coordinator thread could be checked for new notifications.</Text>
+          <Button size="sm" onClick={notices.reload}>
+            Check again
+          </Button>
+        </div>
+      )}
+      <div className="orrery-attn__cards">
+        {notices.unseen.map((notice) => {
+          const key = noticeAlertId(notice);
+          const { notification } = notice;
+          return (
+            <div
+              key={key}
+              ref={(element) => focus.register(key, element)}
+              tabIndex={-1}
+              className="orrery-coord-notice"
+              aria-label={`Notification in ${notice.threadName}`}
+            >
+              <Card eyebrow={`The coordinator · ${notice.threadName}`}>
+                {/* Text nodes, never markup: the agent's words are data. */}
+                <Text style="body-strong" as="p" className="orrery-coord-notice__text">
+                  {notification.title}
+                </Text>
+                {notification.body !== undefined && (
+                  <Text style="body" as="p" className="orrery-coord-notice__text">
+                    {notification.body}
+                  </Text>
+                )}
+                <div className="orrery-coord-notice__actions">
+                  <Time at={new Date(notification.at)} show="relative" />
+                  <span className="orrery-spacer" />
+                  <Button size="sm" onClick={() => onOpenThread(notice.threadId)}>
+                    Open thread
+                  </Button>
+                  <Button
+                    size="sm"
+                    tone="ghost"
+                    onClick={() => {
+                      focus.deciding(key);
+                      notices.seen(notice.threadId, notification.seq);
+                    }}
+                  >
+                    Dismiss
+                  </Button>
+                </div>
+              </Card>
+            </div>
+          );
+        })}
+      </div>
     </section>
   );
 }

@@ -78,7 +78,15 @@ async function remoteDaemon(options: { control?: boolean; service?: JournalPeerS
   await stores.events.append({
     type: "run.created",
     runId: DELEGATED,
-    payload: { workflowId: "team", workflowVersion: "1", workspace: { hostId: "local", cwd: "/w" }, vars: {} },
+    payload: {
+      workflowId: "team",
+      workflowVersion: "1",
+      workspace: { hostId: "local", cwd: "/w" },
+      vars: {},
+      // Admitted with the `collaboration` admit field: the bridge serves this run for this group,
+      // and mirrors from this parent workspace only.
+      collaboration: { group: GROUP, workspaceId: "ws-home", scopeId: peerRunScopeId(HOME_ROOT) },
+    },
   });
   await stores.events.append({
     type: "run.created",
@@ -289,7 +297,8 @@ describe("peers.bridge.* (2.102)", () => {
     // Bridge X is the parent's (the run's owner); bridge Y is another principal's with
     // runs.control on the same run, bridging a home of its own into the same group.
     const homeX = await homeSide();
-    const homeY = await homeSide({ root: "run-home-y", workspaceId: "ws-home-y" });
+    // The same parent workspace the run's admission recorded: only the principal differs.
+    const homeY = await homeSide({ root: "run-home-y" });
     const endX = remotePeerBridgeEnd({ call: remote.call, runId: DELEGATED, group: GROUP, workspaceId: "ws-remote" });
     const endY = remotePeerBridgeEnd({
       call: remote.callAs(remote.tokens.other),
@@ -428,5 +437,40 @@ describe("peers.bridge.* (2.102)", () => {
     });
     expect(listed.ok, JSON.stringify(listed.error)).toBe(true);
     expect((listed.result!.participants as { label: string }[]).map((p) => p.label)).toEqual(["worker"]);
+  });
+
+  it("serves only a run admitted into the group, and mirrors only from the workspace that admission named", async () => {
+    const remote = await remoteDaemon();
+    const unknownMirror = await remote.raw(remote.tokens.parent, "peers.bridge.claim", {
+      runId: DELEGATED,
+      group: GROUP,
+      as: { scopeId: remote.scope.scopeId, participantId: "ppt_0000000000000000000000000Z", generation: 1 },
+      maxMessages: 4,
+      maxBytes: 4096,
+    });
+    expect(unknownMirror.error?.code).toBe("PEER_NOT_FOUND");
+    // A run the caller controls that was admitted without the field: refused as an unknown mirror is.
+    const notBridged = await remote.raw(remote.tokens.other, "peers.bridge.participants", {
+      runId: "run-other",
+      group: GROUP,
+    });
+    expect(JSON.stringify(notBridged.error)).toBe(JSON.stringify(unknownMirror.error));
+    // The admitted run, but another group than its admission named.
+    const otherGroup = await remote.raw(remote.tokens.parent, "peers.bridge.participants", {
+      runId: DELEGATED,
+      group: "review",
+    });
+    expect(JSON.stringify(otherGroup.error)).toBe(JSON.stringify(unknownMirror.error));
+    // A mirror whose origin is another workspace than the parent's the admission recorded.
+    const elsewhere = await remote.raw(remote.tokens.parent, "peers.bridge.mirror", {
+      runId: DELEGATED,
+      group: GROUP,
+      of: { participantId: "ppt_0000000000000000000000000Y", label: "intruder", can: ["send", "receive"] },
+      fromWorkspaceId: "ws-elsewhere",
+    });
+    expect(JSON.stringify(elsewhere.error)).toBe(JSON.stringify(unknownMirror.error));
+    expect(
+      (await remote.service.participants(remote.scope.scopeId)).some((s) => s.participant.label === "intruder"),
+    ).toBe(false);
   });
 });

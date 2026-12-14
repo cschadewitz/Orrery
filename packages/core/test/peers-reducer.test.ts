@@ -207,7 +207,19 @@ describe("peer reducer: the journal's frame", () => {
     ).toBe("PEER_UNSUPPORTED");
     j.add(opened());
     expect(j.refused(register(A, { binding: { kind: "principal", principalId: "p" } }))).toBe("PEER_UNSUPPORTED");
-    expect(j.refused(register(A, { deliveryMode: "pull" }))).toBe("PEER_UNSUPPORTED");
+  });
+
+  it("keeps pull delivery to principal participants, and principals to pull (#1890)", () => {
+    const j = new Journal();
+    j.add(opened());
+    const principal = { kind: "principal" as const, principalId: "p", threadId: "thr_1" };
+    expect(j.refused(register(A, { deliveryMode: "pull" }))).toBe("PEER_INVALID");
+    expect(j.refused(register(A, { binding: principal }))).toBe("PEER_INVALID");
+    j.add(register(A, { binding: principal, deliveryMode: "pull" }));
+    expect(j.state.participants[A]!.deliveryMode).toBe("pull");
+    // It reads only through the daemon's tools, never at a checkpoint.
+    j.add(register(B));
+    expect(j.refused({ ...claim(A, [1], 1), via: "checkpoint" })).toBe("PEER_UNSUPPORTED");
   });
 
   it("never changes the state it is given", () => {

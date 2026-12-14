@@ -38,6 +38,7 @@ import {
   type OpenSessionOptions,
   type OpenSessionSubagent,
   type SecretUse,
+  type TurnCollaboration,
 } from "@orrery/agents";
 import { applyModel, currentModel, selectedModel } from "./session-model.js";
 import {
@@ -84,6 +85,8 @@ import {
   type RunCheckpoint,
   type RunOrigin,
   type RunCoordinator,
+  type RunCollaboration,
+  type ResolvedNodeCollaboration,
   type ArtifactSpec,
   type Clock,
   type Edge,
@@ -107,8 +110,10 @@ import {
 } from "@orrery/core";
 import {
   featureEnabled,
+  PEER_LIMIT_CEILINGS,
   PEER_COLLABORATION_FLAG,
   resolveNodeCollaboration,
+  peerRunScopeId,
   type PeerCloseReason,
   MEMORY_MARK_LABEL_CHARS,
   MEMORY_MARK_LINE_CHARS,
@@ -432,6 +437,8 @@ export interface StartRunOptions {
   origin?: RunOrigin;
   /** The coordinator thread and action the run was admitted through (#1893); recorded on `run.created`. */
   coordinator?: RunCoordinator;
+  /** The parent's collaboration group a delegated run joins (#376); recorded on `run.created`. */
+  collaboration?: RunCollaboration;
   /**
    * A named git ref (a fully qualified branch or tag) a root run works from (#883). The workspace
    * provider checks it before admission and fetches it into the run's own checkout; the run's
@@ -1116,6 +1123,7 @@ export class Orchestrator {
         ...(opts.checkpoint ? { checkpoint: opts.checkpoint.seed } : {}),
         ...(opts.origin ? { origin: { ...opts.origin } } : {}),
         ...(opts.coordinator ? { coordinator: { ...opts.coordinator } } : {}),
+        ...(opts.collaboration ? { collaboration: { ...opts.collaboration } } : {}),
         ...(this.dryRun ? { dryRun: { ...this.dryRun } } : {}),
       },
     };
@@ -2668,7 +2676,14 @@ export class Orchestrator {
     const blocked = await this.stepPreGate(rc, step);
     if (blocked) return blocked;
     const peer = await this.peerStep(rc, step, node);
-    const ctx = this.stepContext(rc, step, node, peer, this.peerSteps.get(step.id)?.live);
+    const ctx = this.stepContext(
+      rc,
+      step,
+      node,
+      peer,
+      this.peerSteps.get(step.id)?.live ?? this.operatorLive(step, node, peer),
+      peer ? undefined : await this.peerBridge(rc, step, node),
+    );
     await rc.emit({ type: "step.started", payload: { stepRunId: step.id, inputArtifactIds: [] } });
     try {
       return await executor.execute(ctx);
@@ -2851,11 +2866,17 @@ export class Orchestrator {
     node: NodeDef,
     peer?: PeerStepParticipant,
     live?: LiveDelivery,
+    peerBridge?: TurnCollaboration,
   ): StepContext {
     const self = this;
     // Checkpoint delivery's view of the step's participant (#373, #376): `StepContext.peers`, and
-    // live delivery into its running turns for a node that opted in to steering (#1854).
-    const peerDelivery = peer ? { peers: peer.delivery(), ...(live ? { live } : {}) } : {};
+    // live delivery into its running turns for a node that opted in to steering (#1854), or a
+    // person's words for a step outside any collaboration group (#1888).
+    const peerDelivery = {
+      ...(peer ? { peers: peer.delivery() } : {}),
+      ...(live ? { live } : {}),
+      ...(peerBridge ? { peerBridge } : {}),
+    };
     const ctx: StepContext = {
       ...this.revisionRuntime?.forStep(rc, step),
       ...peerDelivery,
@@ -3064,6 +3085,9 @@ export class Orchestrator {
           stepRunId: step.id,
           session: opened.session,
           emit: (event) => rc.emit(event),
+          // A person's words reach the step only through its live delivery (#1888), when it has
+          // an operator one; a collaboration step's peer delivery stays the peers' (#1890).
+          ...(live && !peer ? { live } : {}),
         });
         return {
           ...opened,
@@ -5027,10 +5051,14 @@ export class Orchestrator {
   }
 
   /**
-   * The peer participant of `step`, when its node is an agent step that selects `collaboration`
-   * and peer collaboration is on (#373), or undefined. The configuration is the run's pinned one.
+   * The node's collaboration as the run's configuration settles it, when peer collaboration is on
+   * and the node is an agent step that selects it (#373), with the scope's root and its owner.
    */
-  private async peerStep(rc: RunContext, step: StepRun, node: NodeDef): Promise<PeerStepParticipant | undefined> {
+  private async peerSelection(
+    rc: RunContext,
+    step: StepRun,
+    node: NodeDef,
+  ): Promise<{ resolved: ResolvedNodeCollaboration; rootRunId: string; ownerPrincipalId: string } | undefined> {
     if (!this.peers || !featureEnabled(PEER_COLLABORATION_FLAG)) return undefined;
     if (node.type !== "agent" || !node.collaboration) return undefined;
     const generation = this.contextGenerations.get(rc);
@@ -5053,9 +5081,67 @@ export class Orchestrator {
       rootRunId = rootSummary.parentRunId;
       rootSummary = await this.getSummary(rootRunId);
     }
-    const participant = this.peers.forStep({
+    return {
+      resolved: resolved.value,
       rootRunId,
       ownerPrincipalId: rootSummary.startedBy?.principalId ?? root.startedBy?.principalId ?? "unattributed",
+    };
+  }
+
+  /** Whether `node`'s agent hands its step to another daemon (`type: orrery-daemon`, #883). */
+  private delegatesStep(rc: RunContext, node: NodeDef): boolean {
+    if (node.type !== "agent") return false;
+    try {
+      const agents = (this.contextGenerations.get(rc)?.agents ?? this.agents).withOverrides(rc.state.run.overrides);
+      return agents.resolve(node.agent).agent.type === "orrery-daemon";
+    } catch {
+      // An agent that does not resolve fails the step at its open, as ever.
+      return false;
+    }
+  }
+
+  /**
+   * The delegation bridge of a delegated step in a collaboration group (#376): its agent runs on
+   * another daemon, so the step registers no participant here. The delegated run's own agents join
+   * the group there and are mirrored into this scope by the session's bridge, under the step's
+   * binding. One group per delegated step: the remote's admission names one.
+   */
+  private async peerBridge(rc: RunContext, step: StepRun, node: NodeDef): Promise<TurnCollaboration | undefined> {
+    if (!this.delegatesStep(rc, node)) return undefined;
+    const selection = await this.peerSelection(rc, step, node);
+    if (!selection) return undefined;
+    const [group, ...more] = selection.resolved.groups;
+    if (!group || more.length > 0)
+      throw new OrreryError(
+        "PEER_UNSUPPORTED",
+        `step ${step.nodeId} delegates its agent to another daemon, which bridges one collaboration group; it names ${selection.resolved.groups.length}`,
+        { nodeId: step.nodeId },
+      );
+    return {
+      scope: { scopeId: peerRunScopeId(selection.rootRunId), rootRunId: selection.rootRunId },
+      group,
+      ownerPrincipalId: selection.ownerPrincipalId,
+      limits: {
+        maxBatchMessages: selection.resolved.limits.maxBatchMessages,
+        maxBatchBytes: selection.resolved.limits.maxBatchBytes,
+      },
+    };
+  }
+
+  /**
+   * The peer participant of `step`, when its node is an agent step that selects `collaboration`
+   * and peer collaboration is on (#373), or undefined. The configuration is the run's pinned one.
+   * A delegated step has none (`peerBridge`).
+   */
+  private async peerStep(rc: RunContext, step: StepRun, node: NodeDef): Promise<PeerStepParticipant | undefined> {
+    if (this.delegatesStep(rc, node)) return undefined;
+    const selection = await this.peerSelection(rc, step, node);
+    if (!selection || !this.peers) return undefined;
+    const { rootRunId, ownerPrincipalId } = selection;
+    const resolved = { value: selection.resolved };
+    const participant = this.peers.forStep({
+      rootRunId,
+      ownerPrincipalId,
       runId: rc.id,
       stepRunId: step.id,
       delegationId: firstAttemptOf(rc.state, step),
@@ -5077,6 +5163,25 @@ export class Orchestrator {
       : undefined;
     this.peerSteps.set(step.id, { runId: rc.id, participant, ...(live ? { live } : {}) });
     return participant;
+  }
+
+  /**
+   * The shared live delivery (#1854) for a person's words into an agent step outside any
+   * collaboration group (#1888; incubating `coordinator`): one per step visit, so `message_agent`
+   * and the app's steer reach a running turn the one way peers do, steer or checkpoint, bounded and
+   * audited, never as a second prompt. The person's approval of each message is the step's opt-in;
+   * the bounds are the steering ceilings. A collaboration step keeps its peers' delivery (#1890).
+   */
+  private operatorLive(step: StepRun, node: NodeDef, peer: PeerStepParticipant | undefined): LiveDelivery | undefined {
+    if (peer || node.type !== "agent" || !featureEnabled("coordinator")) return undefined;
+    return createLiveDelivery(
+      { stepRunId: step.id, nodeId: step.nodeId, steer: true },
+      {
+        limits: OPERATOR_STEER_LIMITS,
+        now: () => this.clock.now(),
+        audit: (entry) => this.peerLiveAudit?.(entry),
+      },
+    );
   }
 
   /**
@@ -5197,6 +5302,15 @@ function hostCap(host: AgentHost): number | undefined {
 }
 
 const TERMINAL_STATE_CACHE_SIZE = 256;
+
+/**
+ * The steering bounds of a person's words into a step outside any collaboration group (#1888):
+ * the ceilings peers may be given, since each message is one a person approved.
+ */
+const OPERATOR_STEER_LIMITS = {
+  steersPerStep: PEER_LIMIT_CEILINGS.steersPerStep,
+  steersPerMinute: PEER_LIMIT_CEILINGS.steersPerMinute,
+} as const;
 
 /** Lease resources are namespaced, because a store will hold leases on more than runs. */
 const RUN_LEASE_PREFIX = "run:";

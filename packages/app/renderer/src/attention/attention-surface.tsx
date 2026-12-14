@@ -66,8 +66,9 @@ import type { AttentionFeed } from "./use-attention.js";
 import { useControls, type Controls } from "./use-controls.js";
 import { NoDaemonView } from "../first-run/no-daemon-view.js";
 import { MemorySection } from "./memory-section.js";
-import { CoordinatorSection } from "./coordinator-section.js";
+import { CoordinatorNoticesSection, CoordinatorSection } from "./coordinator-section.js";
 import type { CoordinatorActions } from "../coordinator/use-coordinator-actions.js";
+import type { CoordinatorNotices } from "../coordinator/use-coordinator-notices.js";
 import { HooksAttention } from "../hooks/hooks-attention.js";
 import { useMemoryReview } from "./use-memory-review.js";
 import { TriggersSection } from "./triggers-section.js";
@@ -95,6 +96,8 @@ export interface AttentionSurfaceProps {
   feed: AttentionFeed;
   /** The coordinator's pending actions (#1886), held by the chrome for the badge's sake. */
   coordinatorActions?: CoordinatorActions | undefined;
+  /** The coordinator's new notifications (#1895), held by the chrome for the alerts' sake. */
+  coordinatorNotices?: CoordinatorNotices | undefined;
   /** Open an `orrery://` URL: an action's input card, or the thread it was proposed in. */
   onOpenInput?: (inputId: string) => void;
   onOpenThread?: (threadId: string) => void;
@@ -106,6 +109,7 @@ export function AttentionSurface({
   onOpenConfig,
   feed,
   coordinatorActions,
+  coordinatorNotices,
   onOpenInput,
   onOpenThread,
 }: AttentionSurfaceProps): JSX.Element {
@@ -310,6 +314,10 @@ export function AttentionSurface({
           onOpenInput={onOpenInput ?? (() => {})}
           onOpenThread={onOpenThread ?? (() => {})}
         />
+      )}
+
+      {coordinatorNotices && (
+        <CoordinatorNoticesSection notices={coordinatorNotices} onOpenThread={onOpenThread ?? (() => {})} />
       )}
 
       <MemorySection review={memory} />

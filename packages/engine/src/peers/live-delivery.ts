@@ -20,6 +20,13 @@
  *   `steersPerMinute` per recipient. A peer steer over the bounds is delivered at the checkpoint
  *   as an inbox message; an operator's is refused. Every attempt is audited: ids, counts and
  *   outcomes, never the text.
+ * - **One admission budget for a person's words.** An operator's guidance takes a share of the
+ *   same bounds whether the turn took it or it is held for the next prompt (queued here, or held
+ *   by the session itself, `next-prompt`): accepted guidance is admitted text either way, so a
+ *   route with no native steer cannot pile more into the next prompt than a steering route could
+ *   send into the turn. Only guidance that surely went nowhere (a refusal, or a send that failed
+ *   before it could have reached the session) gives its share back. A peer steer request that
+ *   falls back to the checkpoint stays an inbox message, bounded by the mailbox, not here.
  * - **Confirmation order.** A peer batch is claimed first (`via: "steer"`, which the service limits
  *   to steer requests; a batch that holds anything else goes back untouched), then handed to the
  *   turn, then confirmed only when the session says it was steered. A turn that ends before it
@@ -28,7 +35,8 @@
  *   have gone releases it as possibly delivered, so it comes back marked as a possible repeat.
  * - **Shares of the bounds** are taken before the first await and given back by identity whenever
  *   nothing was handed off: no steer request, a turn that ended, a mailbox read or claim that
- *   failed, a refusal before the send.
+ *   failed, a refusal before the send. A person's guidance held for the next prompt was handed
+ *   off, so it keeps its share.
  */
 import { OrreryError, type PeerCaller, type PeerHandedMessage, type PeerLimits } from "@orrery/core";
 import { personGuidance, type AgentSession, type SteerResult } from "@orrery/agents";
@@ -103,7 +111,10 @@ export interface LiveDelivery {
   deliver(source: LiveSource, signal?: AbortSignal): Promise<LiveOutcome>;
   /** Operator guidance queued here for the next prompt (a session with no native steer). Taken once. */
   takeQueued(): string[];
-  /** Steers taken this visit (`steered` and uncertain). */
+  /**
+   * Steers taken this visit (`steered` and uncertain). A person's guidance held for the next prompt
+   * is not a steer, though it holds a share of the same bounds.
+   */
   steers(): number;
 }
 
@@ -145,6 +156,8 @@ export function createLiveDelivery(target: LiveTarget, options: LiveDeliveryOpti
    * alike: reserved before anything asynchronous, so two attempts can never pass on one check.
    */
   const shares = new Set<BudgetShare>();
+  /** Of `shares`, those of a person's guidance held for the next prompt rather than steered. */
+  const heldShares = new Set<BudgetShare>();
   const queued: string[] = [];
   /**
    * The peer steer under way, reserved synchronously before its first await, so there is never
@@ -385,8 +398,10 @@ export function createLiveDelivery(target: LiveTarget, options: LiveDeliveryOpti
     const reserved = reserve();
     if ("bound" in reserved) return refuse("PEER_LIMIT", reserved.bound);
     const share = reserved.share;
+    // Held for the next prompt, here or by the session: accepted, so it keeps its share (the bounds
+    // are one budget for every word a person sends this visit, whichever way it travels).
     const hold = (reason: string, told = reason): LiveOutcome => {
-      giveBack(share);
+      heldShares.add(share);
       queued.push(personGuidance(words));
       audit({ ...base, outcome: "queued-for-checkpoint", reason, bytes: 0 });
       return { outcome: "queued-for-checkpoint", reason: told, messageIds: [] };
@@ -412,8 +427,8 @@ export function createLiveDelivery(target: LiveTarget, options: LiveDeliveryOpti
         return { outcome: "steered", messageIds: [], uncertain };
       }
       case "next-prompt": {
-        // The session holds it for its next prompt itself.
-        giveBack(share);
+        // The session holds it for its next prompt itself: accepted, so it keeps its share.
+        heldShares.add(share);
         audit({ ...base, outcome: "queued-for-checkpoint", reason: SESSION_SAID["next-prompt"], bytes: 0 });
         return {
           outcome: "queued-for-checkpoint",
@@ -455,6 +470,6 @@ export function createLiveDelivery(target: LiveTarget, options: LiveDeliveryOpti
     },
     deliver: (source, signal) => (source.kind === "peer" ? deliverPeer(signal) : deliverOperator(source, signal)),
     takeQueued: () => queued.splice(0),
-    steers: () => shares.size,
+    steers: () => shares.size - heldShares.size,
   };
 }

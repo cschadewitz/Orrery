@@ -27,6 +27,36 @@ import {
   type RemotesListResult,
 } from "@orrery/protocol";
 import { RevisionResultSchema, PendingRevisionViewSchema } from "@orrery/protocol";
+import { UI_DATA_QUERY_METHOD, UiDataQueryResultSchema, type UiDataQueryParams } from "@orrery/protocol";
+import {
+  UI_FEEDBACK_ADD_METHOD,
+  UI_FEEDBACK_LIST_METHOD,
+  UI_FEEDBACK_RESOLVE_METHOD,
+  UiFeedbackListResultSchema,
+  UiFeedbackResultSchema,
+  type UiFeedbackAddParams,
+  type UiFeedbackListParams,
+  type UiFeedbackResolveParams,
+} from "@orrery/protocol";
+import {
+  UI_VIEWS_ACTIVATE_METHOD,
+  UI_VIEWS_DELETE_METHOD,
+  UI_VIEWS_GET_METHOD,
+  UI_VIEWS_LIST_METHOD,
+  UI_VIEWS_PIN_METHOD,
+  UI_VIEWS_RENAME_METHOD,
+  UI_VIEWS_UNPIN_METHOD,
+  UiViewResultSchema,
+  UiViewsDeleteResultSchema,
+  UiViewsGetResultSchema,
+  UiViewsListResultSchema,
+  type UiViewsActivateParams,
+  type UiViewsDeleteParams,
+  type UiViewsGetParams,
+  type UiViewsListParams,
+  type UiViewsPinParams,
+  type UiViewsRenameParams,
+} from "@orrery/protocol";
 import {
   HOOKS_DELIVERIES_RETRY_METHOD,
   HOOKS_LIST_METHOD,
@@ -98,7 +128,9 @@ import {
 import {
   COORDINATOR_ACTIONS_DECIDE_METHOD,
   COORDINATOR_ACTIONS_LIST_METHOD,
+  COORDINATOR_DAEMONS_LIST_METHOD,
   COORDINATOR_CANCEL_TURN_METHOD,
+  COORDINATOR_WATCHES_CANCEL_METHOD,
   COORDINATOR_SEND_METHOD,
   COORDINATOR_THREADS_CLOSE_METHOD,
   COORDINATOR_THREADS_GET_METHOD,
@@ -106,13 +138,16 @@ import {
   COORDINATOR_THREADS_OPEN_METHOD,
   CoordinatorActionsDecideResultSchema,
   CoordinatorActionsListResultSchema,
+  CoordinatorDaemonsListResultSchema,
   CoordinatorCancelTurnResultSchema,
+  CoordinatorWatchesCancelResultSchema,
   CoordinatorSendResultSchema,
   CoordinatorThreadResultSchema,
   CoordinatorThreadsListResultSchema,
   type CoordinatorActionsDecideParams,
   type CoordinatorActionsListParams,
   type CoordinatorCancelTurnParams,
+  type CoordinatorWatchesCancelParams,
   type CoordinatorSendParams,
   type CoordinatorThreadsCloseParams,
   type CoordinatorThreadsGetParams,
@@ -330,7 +365,15 @@ import {
   CredentialTransportUnavailable,
   type DaemonTokenSource,
 } from "./auth.js";
-import { DaemonSubscription, type DaemonSubscriptionOptions, type SocketFactory } from "./subscription.js";
+import {
+  DaemonSubscription,
+  socketProtocols,
+  webSocketFactory,
+  type DaemonSubscriptionOptions,
+  type SocketFactory,
+  type SocketHandle,
+  type SocketHandlers,
+} from "./subscription.js";
 import { observeOwnedDiagnostic, type OwnedDiagnosticObserver } from "../main/diagnostics/source-producers.js";
 
 /** Where `orrery serve` listens unless told otherwise; 6722 spells Orrery on a phone keypad. */
@@ -572,6 +615,13 @@ export class DaemonClient {
     return this.call(COORDINATOR_CANCEL_TURN_METHOD, params, CoordinatorCancelTurnResultSchema);
   }
   /**
+   * The owner's cancel of one of their thread's watches (#1895, protocol 2.91): only while
+   * `hello.methods` lists it. A person's call; the coordinator has no tool that makes it.
+   */
+  coordinatorWatchesCancel(params: CoordinatorWatchesCancelParams) {
+    return this.call(COORDINATOR_WATCHES_CANCEL_METHOD, params, CoordinatorWatchesCancelResultSchema);
+  }
+  /**
    * The coordinator's action gate (#1886 over protocol 2.85, #1885): the caller's actions with
    * their exact arguments, and a person's decision on one, bound to the digest they read.
    */
@@ -580,6 +630,13 @@ export class DaemonClient {
   }
   coordinatorActionsDecide(params: CoordinatorActionsDecideParams) {
     return this.call(COORDINATOR_ACTIONS_DECIDE_METHOD, params, CoordinatorActionsDecideResultSchema);
+  }
+  /**
+   * The daemons the caller's coordinator can reach (#1898, protocol 2.89; shown by #1901): only while
+   * `hello.methods` lists it. A read: each row is the daemon's own check of the link, for this caller.
+   */
+  coordinatorDaemonsList() {
+    return this.call(COORDINATOR_DAEMONS_LIST_METHOD, {}, CoordinatorDaemonsListResultSchema);
   }
   /** Project memory's digest and answers (#1403): only while `hello.methods` lists them. */
   memoryDigest(params: MemoryDigestParams = {}) {
@@ -600,6 +657,15 @@ export class DaemonClient {
   }
   memoryDeclinePin(params: MemoryDeclinePinParams) {
     return this.call(MEMORY_DECLINE_PIN_METHOD, params, MemoryDeclinePinResultSchema);
+  }
+
+  /**
+   * A view's bindings, answered for this client's principal (#1970): only while
+   * `hello.methods` lists it. The params name a stored revision; a client cannot send a
+   * source or a filter of its own.
+   */
+  uiDataQuery(params: UiDataQueryParams) {
+    return this.call(UI_DATA_QUERY_METHOD, params, UiDataQueryResultSchema);
   }
 
   /** Peer collaboration's reads (#377, incubating): only while `hello.methods` lists them. */
@@ -642,6 +708,49 @@ export class DaemonClient {
   }
   hooksRetryDelivery(params: HooksDeliveriesRetryParams) {
     return this.call(HOOKS_DELIVERIES_RETRY_METHOD, params, HooksDeliveriesRetryResultSchema);
+  }
+
+  /**
+   * This client's principal's own views (#1971): only while `hello.methods` lists each. A view
+   * that is another principal's answers as one that does not exist. A spec arrives as plain
+   * JSON; the renderer validates it before it draws anything from it.
+   */
+  uiViewsList(params: UiViewsListParams = {}) {
+    return this.call(UI_VIEWS_LIST_METHOD, params, UiViewsListResultSchema);
+  }
+  uiViewsGet(params: UiViewsGetParams) {
+    return this.call(UI_VIEWS_GET_METHOD, params, UiViewsGetResultSchema);
+  }
+  /** The person's own choices about a view. None of them writes a spec. */
+  uiViewsActivate(params: UiViewsActivateParams) {
+    return this.call(UI_VIEWS_ACTIVATE_METHOD, params, UiViewResultSchema);
+  }
+  uiViewsPin(params: UiViewsPinParams) {
+    return this.call(UI_VIEWS_PIN_METHOD, params, UiViewResultSchema);
+  }
+  uiViewsUnpin(params: UiViewsPinParams) {
+    return this.call(UI_VIEWS_UNPIN_METHOD, params, UiViewResultSchema);
+  }
+  uiViewsRename(params: UiViewsRenameParams) {
+    return this.call(UI_VIEWS_RENAME_METHOD, params, UiViewResultSchema);
+  }
+  uiViewsDelete(params: UiViewsDeleteParams) {
+    return this.call(UI_VIEWS_DELETE_METHOD, params, UiViewsDeleteResultSchema);
+  }
+
+  /**
+   * The person's comments on one of their own views (#1972): only while `hello.methods` lists
+   * each. The daemon records the author from this client's credential; the text is sent as the
+   * person typed it, normalized and trimmed, and nothing here reopens a resolved comment.
+   */
+  uiFeedbackList(params: UiFeedbackListParams) {
+    return this.call(UI_FEEDBACK_LIST_METHOD, params, UiFeedbackListResultSchema);
+  }
+  uiFeedbackAdd(params: UiFeedbackAddParams) {
+    return this.call(UI_FEEDBACK_ADD_METHOD, params, UiFeedbackResultSchema);
+  }
+  uiFeedbackResolve(params: UiFeedbackResolveParams) {
+    return this.call(UI_FEEDBACK_RESOLVE_METHOD, params, UiFeedbackResultSchema);
   }
 
   inputsRevise(params: import("@orrery/protocol").InputsReviseParams) {
@@ -1027,6 +1136,24 @@ export class DaemonClient {
   /** Whether presets' or configured agents' commands resolve on the daemon's machine (#1370); nothing runs. */
   agentsDetect(params: AgentsDetectParams = {}): Promise<AgentsDetectResult> {
     return this.call(AGENTS_DETECT_METHOD, params, AgentsDetectResultSchema);
+  }
+
+  /**
+   * A connection of its own to this daemon's socket (#1903, the coordinator relay), carrying this
+   * client's credential exactly as the push stream does, over the same transport. Nothing is sent on
+   * it: the caller speaks for itself and closes it. Throws, with nothing opened, when the credential
+   * may not go to this destination.
+   */
+  openSocket(handlers: SocketHandlers): SocketHandle {
+    const token = this.options.auth?.read();
+    if (this.options.requireAuthentication && !token)
+      throw new DaemonClientError({ code: "AUTH_REQUIRED", message: "Remote daemon requires an explicit credential" });
+    assertCredentialDestination(this.socketUrl, token);
+    return (this.options.socket ?? webSocketFactory)(
+      this.socketUrl,
+      handlers,
+      token ? socketProtocols(token) : undefined,
+    );
   }
 
   /**

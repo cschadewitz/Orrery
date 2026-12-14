@@ -1,1 +1,0 @@
-- **cli:** `orrery validate` with no file arguments now checks agent selectors and node capabilities against the config's agents, as `serve` does at start, so a pass means the daemon will start with those workflows. With file arguments it still checks each file against its own selectors and says so. The starter server config names the roles the release workflows need.

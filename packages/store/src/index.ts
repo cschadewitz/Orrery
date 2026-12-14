@@ -20,6 +20,7 @@ export * from "./intake-journal.js";
 export * from "./intake-payloads.js";
 export * from "./user-memory-home.js";
 export * from "./coordinator-store.js";
+export * from "./ui-view-store.js";
 export * from "./workflow-store.js";
 export * from "./execution-store.js";
 export * from "./protected-event-store.js";

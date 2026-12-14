@@ -105,9 +105,13 @@ COPY --chmod=0755 docker/server/orrery-agents /usr/local/bin/orrery-agents
 #   orrery-workspaces  /workspaces      workspace.root; never contains /var/lib/orrery
 #   orrery-home        /home/orrery     agent profiles and caches, kept across image upgrades
 # The shipped workflows and templates resolve as ${ORRERY_RELEASE}/... (release-assets.ts).
+# ORRERY_DEPLOYMENT_KIND tells the daemon it runs in a container (#1866): it reports that in its
+# hello, with ORRERY_DEPLOYMENT_IMAGE when the compose file passes it, and the app offers no
+# in-place update. A container is updated by pulling a newer image and recreating it.
 ENV ORRERY_RELEASE=/opt/orrery \
     HOME=/home/orrery \
-    ORRERY_DOCKER_PORT=6722
+    ORRERY_DOCKER_PORT=6722 \
+    ORRERY_DEPLOYMENT_KIND=container
 WORKDIR /var/lib/orrery
 USER 10001:10001
 

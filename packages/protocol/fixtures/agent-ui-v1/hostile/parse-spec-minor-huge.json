@@ -1,0 +1,6 @@
+{
+  "spec": { "major": 1, "minor": 9007199254740992 },
+  "title": "A note",
+  "data": {},
+  "root": { "id": "root", "kind": "stack", "children": [{ "id": "note-1", "kind": "note", "text": "Hi." }] }
+}

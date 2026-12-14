@@ -255,6 +255,24 @@ export interface TurnContext {
   protectedValues?: readonly string[];
   /** Where the step collects its outputs once the turn ends: absolute paths on the agent's host. */
   deliverables: readonly TurnDeliverable[];
+  /**
+   * The collaboration group of a step whose agent runs on another daemon (#376; incubating flag
+   * `peer-collaboration`): a delegating session bridges the delegated run's participants into this
+   * scope, under this step's binding. Absent for every other step, and for a step outside a group.
+   */
+  collaboration?: TurnCollaboration;
+}
+
+/** A delegated step's collaboration group, as its delegating session bridges it (#376). */
+export interface TurnCollaboration {
+  /** The parent run tree's scope: the root run's. */
+  readonly scope: { readonly scopeId: string; readonly rootRunId: string };
+  /** The one group the step is in. */
+  readonly group: string;
+  /** Whose `peers.use` the mirrors of the delegated run's participants act under here: the root run's starter. */
+  readonly ownerPrincipalId: string;
+  /** The bridge's batch bounds: the node's effective limits. */
+  readonly limits: { readonly maxBatchMessages: number; readonly maxBatchBytes: number };
 }
 
 export interface TurnDeliverable {

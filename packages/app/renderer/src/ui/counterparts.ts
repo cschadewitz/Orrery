@@ -12,7 +12,7 @@
  * counterpart is an edit here rather than in JSX.
  */
 
-export type CrumbType = "plan" | "request" | "item" | "run" | "step" | "workflow" | "agent" | "config";
+export type CrumbType = "plan" | "request" | "item" | "run" | "step" | "workflow" | "agent" | "config" | "view";
 
 export interface Counterpart {
   /** Stable key, used as the menu item's id and as what `onOpenCounterpart` reports. */
@@ -40,6 +40,8 @@ export const COUNTERPARTS: Record<CrumbType, readonly Counterpart[]> = {
   workflow: [],
   agent: [],
   config: [],
+  /* A view (#1971) points at nothing else: the objects in it are its rows' own links. */
+  view: [],
 };
 
 export const counterpartsFor = (type: CrumbType): readonly Counterpart[] => COUNTERPARTS[type];

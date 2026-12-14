@@ -42,7 +42,14 @@ const resolver = {
 const unused = () => Promise.reject(new Error("tools/list opens no collection"));
 /** Every collection and every adapter method installed, so only the preset's grants filter. */
 const collections = Object.fromEntries(OperatorCollectionSchema.options.map((c) => [c, unused]));
-const methods = Object.values(MCP_OPERATIONS).map((operation) => operation.method);
+/**
+ * The ui tools (#1973) are left out: the owner preset holds their grants only while the incubating
+ * `agent-ui` flag is on in this process, which would make these bytes depend on the environment.
+ * `mcp-ui-tools-1973.test.ts` pins what they publish.
+ */
+const methods = Object.values(MCP_OPERATIONS)
+  .map((operation) => operation.method)
+  .filter((method) => !method.startsWith("ui."));
 
 const sha256 = (text: string) => createHash("sha256").update(text).digest("hex");
 interface PublishedTool {

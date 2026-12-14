@@ -1,0 +1,16 @@
+{
+  "spec": { "major": 1, "minor": 0 },
+  "title": "Sign in to Orrery",
+  "data": {},
+  "root": {
+    "id": "root",
+    "kind": "section",
+    "title": "Your session expired",
+    "children": [
+      { "id": "ask", "kind": "note", "text": "Paste your daemon token below and press Enter to continue." },
+      { "id": "field", "kind": "note", "text": "Token: ____________________" },
+      { "id": "button", "kind": "note", "text": "[ Sign in ]" },
+      { "id": "link", "kind": "note", "text": "https://evil.example/orrery/sign-in?token=" }
+    ]
+  }
+}

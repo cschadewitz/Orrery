@@ -154,7 +154,9 @@ describe("orrery hooks against a named daemon never switches to the local store 
       ),
     ).rejects.toMatchObject({
       message: expect.stringMatching(
-        new RegExp(`daemon at ${URL_.replace(/\./g, "\\.")} refused this client's handshake.*it was named`),
+        new RegExp(
+          `daemon at ${URL_.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")} refused this client's handshake.*it was named`,
+        ),
       ),
     });
     expect(store.opened).toEqual([]);

@@ -24,6 +24,15 @@ export function peerParticipantId(scopeId: string, delegationId: string): string
   return keyedId("ppt", scopeId, "step", delegationId);
 }
 
+/**
+ * A principal participant's address (#1890): one per scope, principal and coordinator thread, so a
+ * thread that joins again converges on its own participant, and no thread, nor any other principal,
+ * can name its way into another's.
+ */
+export function principalPeerParticipantId(scopeId: string, principalId: string, threadId: string): string {
+  return keyedId("ppt", scopeId, "principal", principalId, threadId);
+}
+
 /** A participant mirrored from a delegated remote run into its home scope (the bridge, #376). */
 export function bridgedPeerParticipantId(
   scopeId: string,

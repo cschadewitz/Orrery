@@ -619,17 +619,70 @@ export type ProtocolVersion = z.infer<typeof ProtocolVersionSchema>;
  * coordinator's mandates (#1894).
  */
 /**
+ * 2.90 (#1903, the coordinator workstream #1875; the app relay, landing after 2.106 like 2.89, so
+ * below main's version) adds the app relay to the bundled daemon, behind the incubating
+ * `coordinator` flag (coordinator-relay.ts): `coordinator.relay.offer` and `coordinator.relay.result`,
+ * both under `coordinator.use` and both the socket's own (refused `NOT_SUPPORTED` over `/rpc`, like
+ * `subscribe`), and the `coordinator.relay.call` notification, which joins `NOTIFICATION_METHODS` but
+ * is sent only on the connection that offered the relay, never on a subscription. An offer makes the
+ * app's connection a linked daemon (`link: "relay"`, id `app-<twelve hex digits of the bundled
+ * workspace id>`) usable only by the offering person's coordinator threads, for as long as the
+ * connection lasts or until it is withdrawn; it carries only `COORDINATOR_RELAY_METHODS` (the
+ * handshake and the read methods behind the coordinator's read tools), and each relayed session must
+ * find, through it, the offered store and exactly the `coordinator` preset's reads for
+ * `coordinator-<this workspace id>`, so the app carries only such a credential. No listener is added.
+ * A daemon without it (2.89 and before, any 2.92-2.106 from before it landed, or the flag off) lists
+ * none of the methods; a client finds them in `hello.methods`, never by the minor, and an earlier
+ * client's `parseNotification` drops the notification as a method it does not know. The app's side
+ * (#1903 part 2, in the same minor since neither part has landed) adds two things. A start request,
+ * `coordinator.relay.start`, as a second shape of the `coordinator.relay.call` notification: after the
+ * person approved a routed `start_workflow` in the coordinator's thread, the coordinator's daemon asks
+ * the app, which asks the person in the app and, only if they approve, admits the run on its bundled
+ * daemon with the app's own credential (`runs.admit`, under a key derived from the relay and the
+ * action, stating the coordinator workspace, thread and action as `caller-reported`), and answers
+ * `started`, `denied`, `expired`, `refused` or `unknown` (`CoordinatorRelayStartAnswerSchema`); the
+ * relay's credential stays read-only and a mandate never covers it. And `coordinator.relay.credential`
+ * on the bundled daemon (under `permissions.grant`, `config.write` and `coordinator.use`, absent on
+ * `--read-only`, with the flag on): the app's own credential issues the relay's short-lived
+ * `coordinator` preset credential for `coordinator-<the coordinator's workspace id>`, and revokes it.
+ * Additions by this file's rule: a client finds the method in `hello.methods`, and an earlier app
+ * never offers a relay. 2.89 is linked daemons (#1898).
+ */
+/**
+ * 2.91 (#1895, the coordinator workstream #1875; the coordinator's watches minor, landing after 2.106
+ * like 2.89 and 2.90, so below main's version) puts watches and `notify_user` notifications on the
+ * coordinator thread view, behind the incubating `coordinator` flag: the optional `watches` (each
+ * watch's run, conditions, state `armed`/`fired`/`withheld`/`expired`/`cancelled`/`ended`, times,
+ * end reason and latest fires as the daemon classified them, never log text) and `notifications`
+ * (the agent's title and body, inert, and an id-only link) on `coordinator.threads.get` and the
+ * thread open and close answer with, whole and bounded beside every page; the optional `watching`
+ * and `lastNotification` on a thread summary; and `coordinator.watches.cancel` (under
+ * `coordinator.use`, absent on `--read-only`), the thread owner's cancel of one watch, journaled as
+ * the owner's `watch.ended` with the new reason `cancelled`, which no agent or daemon writes. The
+ * agent gains no tool and the public MCP tools are unchanged. Additions by this file's rule: an
+ * older client strips the fields and never calls the method; a daemon without it (2.90 and before,
+ * any 2.92-2.106 from before it landed, or the flag off) sends no such field and lists no such
+ * method, so a client shows watches only where a thread view carries them and offers a cancel only
+ * where `hello.methods` lists it, never by the minor. 2.90 is the app relay (#1903).
+ *
+ * Watches on linked daemons (#1900) add to 2.91's watch view, before any release carried it, two
+ * optional fields: `daemon` (the linked daemon a watch's run is on, as the thread names it) and
+ * `link` (`unreachable`, since when, and when the daemon was last heard, while its polls do not
+ * reach it); and three end reasons, `unreachable` (state `ended`), `link-changed` and `relay-ended`
+ * (state `withheld`). A cancel ends such a watch as it ends a local one, and its polls stop.
+ */
+/**
  * 2.92 to 2.99 are the daemon dashboard's block (#2002), behind the incubating `daemon-dashboard`
  * flag. It was numbered 2.150 to 2.158 on the held `feature/daemon-dashboard` branch and
  * renumbered when the branch landed on main (#2020): above the coordinator's block 2.83-2.90
  * (docs/adr/0014-coordinator-agent.md; 2.88 had landed, 2.89 and 2.90 were still reserved) and
- * the coordinator's watches minor 2.91 (assigned, not yet landed),
+ * the coordinator's watches minor 2.91 (assigned then; it landed later, above),
  * contiguous, and in the order its minors were recorded there: 2.150-2.154 became 2.92-2.96, 2.158 became 2.97, 2.155 and 2.156
  * (recorded after 2.158) became 2.98 and 2.99. No released daemon or app spoke the branch's
  * numbers, and the minor it held for a later write mode (2.157) was never used, so none is kept.
  * With the flag off, a 2.99 daemon sends and answers what a 2.88 daemon does, but for the version
  * it states. As with 2.78-2.82 below 2.83, the coordinator's 2.89, 2.90 and 2.91 may land after this
- * block (2.89 above; 2.90 and 2.91 still reserved), so a daemon at 2.92 or above does not by that
+ * block (2.89, 2.90 and 2.91 above), so a daemon at 2.92 or above does not by that
  * alone have them: a client asks `hello.methods`.
  *
  * 2.92 (#2004) adds the dashboard's read contract (dashboard.ts) and its first two methods,
@@ -735,7 +788,8 @@ export type ProtocolVersion = z.infer<typeof ProtocolVersionSchema>;
  * inferred from the minor):
  * `{ group, workspaceId, scopeId }` on `runs.admit` for a delegated step in a collaboration group,
  * so the remote registers the delegated run's agents into a scope of its own that the parent
- * bridges. And `peers.tool.call`, which is not on `/rpc` at all: it is taken only on
+ * bridges. The remote records it on the run's `run.created` and serves the bridge for a run only
+ * from that record, to the workspace it names. And `peers.tool.call`, which is not on `/rpc` at all: it is taken only on
  * `SESSION_RPC_PATH` (`/session-rpc`) with a session capability token for the `peers` toolset
  * (`session-tools.ts`), beside `session.tools.list`; a principal credential there, or that token
  * anywhere else, is `AUTH_INVALID`. New method names and an admit field a client opts into by
@@ -750,7 +804,21 @@ export type ProtocolVersion = z.infer<typeof ProtocolVersionSchema>;
  * are shared; it never starts a second prompt. The answer is `steered`, `queued-for-checkpoint`
  * (the step's next prompt carries it) or `refused` with a code. Operator-initiated sends will set
  * the audit record's `via` once the coordinator thread adds it. A new method name: an addition.
- * 2.104 is reserved for the coordinator-agent thread (principal participants); 2.105 is spare.
+ * 2.104 is the coordinator-agent thread's (principal participants, below); 2.105 is spare.
+ */
+/**
+ * 2.104 (#1890, the same held block; incubating flags `peer-collaboration` and `coordinator`, so it
+ * lands below main's version like 2.100-2.103) makes a daemon's coordinator thread a principal
+ * participant in peer collaboration (peers.ts, `PEER_PRINCIPAL_METHODS`): `peers.join`,
+ * `peers.send`, `peers.inbox` and `peers.ack`, each under the new `peers.participate` grant on a
+ * run of the scope (`runs.control` beside it to join or send, `runs.read` to read or acknowledge),
+ * answered only with both flags on and only for a call the daemon makes for a coordinator thread
+ * (the participant is derived from the verified caller and that thread, never named); and
+ * `principals` beside `participants` in `peers.participants.list`, so the rows a client parsed
+ * before are unchanged. The coordinator reaches them through four coordinator-only tools of the
+ * operator registry, never published over MCP: joining and sending are approved actions, made with
+ * `via` and audited. New method names and an optional result field: additions. A client asks
+ * `hello.methods`, never the minor.
  */
 /**
  * 2.106 (#2018, the daemon dashboard's, assigned after its 2.92-2.99 block landed) adds the
@@ -828,7 +896,81 @@ export type ProtocolVersion = z.infer<typeof ProtocolVersionSchema>;
  * reason codes (`HOOK_TOOL_FAILURES`) as `reasonCode` values, which are strings already. Nothing in
  * `orrery serve` runs a hook yet, so none of it is sent by it. Additions.
  */
-export const PROTOCOL_VERSION: ProtocolVersion = { major: 2, minor: 135 };
+/**
+ * 2.140 opens the block agent-designed UI numbers its minors in (2.140-2.149; #1963, ADR 0016),
+ * behind the incubating flag `agent-ui`, numbered on the held branch `feature/agent-ui` and landed
+ * on main after 2.160 (below) without renumbering, like the hooks block above. So a daemon at
+ * 2.146-2.160 built before that landing has none of 2.140-2.145, and a client finds a feature by
+ * its method in `hello.methods` (and a spec version by `ui.catalog`), never by the minor.
+ *
+ * 2.140 itself (#1965) adds view spec v1 with its component and data-source catalogs
+ * (agent-ui-spec.ts, agent-ui-catalog.ts) and two reads, `ui.catalog` and `ui.views.validate`,
+ * under the new permission `ui.read`. A daemon with the flag off lists neither, and an earlier
+ * client never calls a method it does not know.
+ */
+/**
+ * 2.141 (#1967) adds a person's own views, behind the same flag: `ui.views.list` and
+ * `ui.views.get` under `ui.read`; `ui.views.save` under the new permission `ui.propose`; and
+ * `ui.views.activate`, `ui.views.pin`, `ui.views.unpin`, `ui.views.rename` and `ui.views.delete`
+ * under the new permission `ui.manage`, with the notification `ui.changed`. A view belongs to
+ * the principal whose credential saved it; no params name an owner, an author or a route, and a
+ * caller that holds `ui.propose` without `ui.manage` can add a draft or a revision and nothing
+ * else. A 2.140 client calls none of the methods and drops the notification as a method it does
+ * not know.
+ *
+ * 2.142 (#1968) adds `ui.data.query` under the new permission `ui.data.read`, the viewer's own
+ * and separate from `ui.read`: the bindings of one stored revision of the caller's own view,
+ * each read by the daemon as the caller through that source's own method, so a view shows what
+ * its viewer may read and nothing a spec says can widen that. A credential that may read specs
+ * and propose (`ui.read`, `ui.propose`) is refused the method. The answer's
+ * shapes were declared in 2.140 (agent-ui-data.ts). New error code `UI_RATE_LIMITED`, a
+ * retryable refusal past 60 calls a minute a principal. A 2.141 client never calls the method.
+ *
+ * 2.143 (#1972) adds a person's comments on a view: `ui.feedback.list` under `ui.read`, and
+ * `ui.feedback.add` and `ui.feedback.resolve` under `ui.manage`, the person's own grant, so a
+ * proposer reads comments and writes or resolves none. A comment is anchored to the
+ * revision it was written on and optionally to one of its components by node id. Optional
+ * `addresses` on `ui.views.save` (the open comments a new revision addresses) and on a revision
+ * in `ui.views.get`, and optional `openFeedback` on a view summary. New refusal reasons
+ * `feedback-missing` and `node-missing` under the existing code `UI_VIEW_INVALID`. A 2.142 client
+ * calls none of the methods and strips the fields.
+ *
+ * 2.144 (#1973) lets an agent's tool surface propose a view. No new method and no new param on
+ * a save: the shared operator tool registry (#1912) gains five tools over the existing `ui.*`
+ * methods, and `propose_ui_view` is `ui.views.save` as any caller sends it, offered only to a
+ * credential that may propose and not manage. Output only: an agent author's `via` now carries
+ * the `route` the daemon verified (`credential`, or `coordinator` with the thread its own
+ * gateway bound), and a view summary an optional `threadId` (the thread its newest gateway-saved
+ * revision came from). One optional input: a `threadId` filter on `ui.views.list`. A 2.143
+ * client sends no filter and strips the fields; a 2.143 daemon refuses the filter as a key it
+ * does not know.
+ *
+ * 2.145 (#1976) is view spec 1.1, an addition inside the spec the `ui.*` methods already carry.
+ * No method, param or permission is added. Four data sources (`runs.countByTime`,
+ * `plan.dependencies`, `workflow.nodes`, `workflow.edges`) and three component kinds
+ * (`timeline`, `workflow-graph`, `dependency-graph`) join the catalogs, each marked `since: 1`,
+ * and `ui.catalog` answers spec version 1.1. A spec uses one only when it says `spec.minor` 1; a
+ * spec that says 1.0 and names one is refused with `spec-version`. A 2.144 daemon refuses a spec
+ * that says 1.1, as a writer refuses any version past its own, and a 2.144 reader draws a
+ * placeholder for a 1.1 kind. A client learns what a daemon accepts from `ui.catalog`, never from
+ * the minor.
+ */
+/**
+ * 2.160 (#1866, the Docker images workstream #1857; incubating flag `docker-images`) adds the
+ * `container` kind of `hello.deployment`: `{ kind: "container", image, digest? }`, the image
+ * reference the operator pinned and its `sha256:` digest when they pinned one, reported by a
+ * daemon in Orrery's server image (`ORRERY_DEPLOYMENT_KIND=container`). `deployment` becomes a
+ * union on `kind`. A client from 2.2 to 2.159 parses `deployment.kind` as the literal `managed`,
+ * so a container deployment would fail its whole `hello`: a daemon leaves it out for a client
+ * answered in an older minor (`deploymentForReader`, `CONTAINER_DEPLOYMENT_SINCE`), which then
+ * sees a daemon that says nothing about its installation, as before. A managed deployment is sent
+ * as it was, still only to a caller holding `config.read`. Main jumps from 2.135 to 2.160 by the
+ * coordinator's assignment, not by need: 2.136-2.139 stay with the hooks branch's block (2.136
+ * the internal relay, 2.137-2.139 spare), and 2.140-2.159 were not used on main then (agent-ui's
+ * 2.140-2.145, above, landed after), so a daemon at 2.160 does not by that alone have anything
+ * numbered between. An addition.
+ */
+export const PROTOCOL_VERSION: ProtocolVersion = { major: 2, minor: 160 };
 
 /**
  * The previous major this build still speaks, as its last minor, or `undefined` when there is
