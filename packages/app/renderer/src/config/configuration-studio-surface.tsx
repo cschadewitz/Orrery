@@ -22,12 +22,14 @@ import { PermissionsLinks } from "./permissions-links.js";
 import { agentPermissionsUrl } from "../route-table.js";
 import { PreferencesSection } from "./preferences-section.js";
 import { RemotesSection } from "./remotes-section.js";
+import { DashboardSection } from "./dashboard-section.js";
 import { HostAgentsSection } from "./host-agents-section.js";
 import { HostRepositoriesSection } from "./host-repositories-section.js";
 import { HostWorkflowsSection } from "./host-workflows-section.js";
 import { StorageSection } from "./storage-section.js";
 import { DaemonRestartOffer } from "./daemon-restart-offer.js";
 import { JudgeSetup } from "./judge-setup.js";
+import { HooksSection } from "../hooks/hooks-section.js";
 import { agentPolicies } from "./config-model.js";
 import { ConfigDiagnostics } from "../diagnostics/diagnostics-section.js";
 import { FirstRunSection } from "../first-run/first-run-section.js";
@@ -466,8 +468,12 @@ export function ConfigurationStudioSurface({
           )}
           {/* Where the plain-language rule judge's setup stands (#701); offered only by a daemon that lists it. */}
           <JudgeSetup />
+          {/* Hooks (#1946, incubating flag `hooks`); offered only by a daemon that lists hooks.list. */}
+          <HooksSection />
           {/* Delegation remotes this daemon enrolls (#1206); offered only by a daemon that lists them. */}
           <RemotesSection />
+          {/* The daemon's browser dashboard and its waiting sign-ins (#2018); only while the daemon lists dashboard.status. */}
+          <DashboardSection />
           {/* Agents installed on this managed server (#1235); only while connected to its profile. */}
           <HostAgentsSection />
           {/* Repositories pushed to this managed server (#1235); only while connected to its profile. */}

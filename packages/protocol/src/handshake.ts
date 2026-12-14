@@ -7,7 +7,7 @@
 import { RUNS_CONTROL_SESSION_METHOD, RUNS_LIVE_SESSION_METHOD } from "./live-sessions.js";
 import { z } from "zod";
 import { OPERATOR_METHODS } from "./operator-reads.js";
-import { ProtocolVersionSchema } from "./version.js";
+import { ProtocolVersionSchema, type ProtocolVersion } from "./version.js";
 import { LEGACY_VERSION_SHAPE, readingLegacyVersion } from "./legacy-wire.js";
 import { AGENTS_DETECT_METHOD, AGENTS_LIST_METHOD, AGENTS_PING_METHOD, SessionSlotsSummarySchema } from "./agents.js";
 import { ARTIFACTS_GET_METHOD, ARTIFACTS_LIST_METHOD } from "./artifacts.js";
@@ -257,6 +257,59 @@ export const ManagedDeploymentSchema = z.object({
 export type ManagedDeployment = z.infer<typeof ManagedDeploymentSchema>;
 
 /**
+ * A container image reference as `docker pull` takes it: an optional registry host (with an
+ * optional port), slash-separated lowercase path components, an optional tag and an optional
+ * `@sha256:` digest. Plain reference characters only, no whitespace, bounded.
+ */
+export const ContainerImageSchema = z
+  .string()
+  .max(512)
+  .regex(
+    /^(?:[A-Za-z0-9](?:[A-Za-z0-9-]*[A-Za-z0-9])?(?:\.[A-Za-z0-9](?:[A-Za-z0-9-]*[A-Za-z0-9])?)*(?::[0-9]{1,5})?\/)?[a-z0-9]+(?:(?:[._]|__|-+)[a-z0-9]+)*(?:\/[a-z0-9]+(?:(?:[._]|__|-+)[a-z0-9]+)*)*(?::[A-Za-z0-9_][A-Za-z0-9_.-]{0,127})?(?:@sha256:[0-9a-f]{64})?$/,
+    "an image reference: [registry/]name[:tag][@sha256:digest]",
+  );
+
+/** A content digest of an image, as a registry names it. */
+export const ImageDigestSchema = z.string().regex(/^sha256:[0-9a-f]{64}$/, "sha256: and 64 lowercase hex digits");
+
+/**
+ * How this daemon was installed, when it runs in a container from Orrery's server image
+ * (#1866, protocol 2.160): the image reference the operator pinned, and its digest when they
+ * pinned one. A container has no systemd and is never updated in place: the app shows the
+ * image and says to pull a newer one and recreate the container, and offers no SSH update.
+ */
+export const ContainerDeploymentSchema = z.object({
+  kind: z.literal("container"),
+  image: ContainerImageSchema,
+  digest: ImageDigestSchema.optional(),
+});
+export type ContainerDeployment = z.infer<typeof ContainerDeploymentSchema>;
+
+/** `hello.deployment`: how this daemon was installed, by kind. */
+export const DeploymentSchema = z.discriminatedUnion("kind", [ManagedDeploymentSchema, ContainerDeploymentSchema]);
+export type Deployment = z.infer<typeof DeploymentSchema>;
+
+/**
+ * The protocol that first carries the `container` kind of `hello.deployment` (#1866, protocol
+ * 2.160). A client from 2.2 to 2.159 parses `deployment.kind` as the literal `managed`, so a
+ * container deployment would fail its whole `hello`.
+ */
+export const CONTAINER_DEPLOYMENT_SINCE: ProtocolVersion = { major: 2, minor: 160 };
+
+/**
+ * `deployment` as a client answered in `reader` may be sent it: a container deployment is left
+ * out for a client older than `CONTAINER_DEPLOYMENT_SINCE`, which then sees a daemon that says
+ * nothing about its installation, as before. A managed deployment is returned as it is.
+ */
+export function deploymentForReader(deployment: Deployment, reader: ProtocolVersion): Deployment | undefined {
+  if (deployment.kind !== "container") return deployment;
+  const since = CONTAINER_DEPLOYMENT_SINCE;
+  return reader.major > since.major || (reader.major === since.major && reader.minor >= since.minor)
+    ? deployment
+    : undefined;
+}
+
+/**
  * The store a daemon serves (#339, protocol 2.7): its metadata backend, and whether this daemon
  * could switch it to SQLite in place on a launch the desktop app asks for. That is only ever the
  * case for the app's own workspace, under its writer fence, and never on Windows (#947).
@@ -304,10 +357,12 @@ export const HelloResultSchema = readingLegacyVersion(
      */
     sessionSlots: SessionSlotsSummarySchema.optional(),
     /**
-     * The managed server updater that launched this daemon (#879), for a caller holding
-     * `config.read`. Absent for any other daemon. Protocol 2.2.
+     * How this daemon was installed, for a caller holding `config.read`: the managed server
+     * updater that launched it (#879, protocol 2.2), or the container image it runs from
+     * (#1866, protocol 2.160; withheld from an older client, `deploymentForReader`). Absent
+     * for any other daemon.
      */
-    deployment: ManagedDeploymentSchema.optional(),
+    deployment: DeploymentSchema.optional(),
     /**
      * The optional `runs.admit` fields this daemon takes and records (#883), named explicitly
      * because `runs.admit` params are strict: a caller sends such a field only to a daemon that

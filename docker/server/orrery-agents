@@ -1,0 +1,344 @@
+#!/usr/bin/python3 -I
+"""`orrery-agents`: the pinned agents in the Orrery server image (#1861). Stdlib only.
+
+  orrery-agents install AGENT...   download the agent's pinned npm tarballs from the lock
+                                   (tools/deploy/host-agents.lock.json, shipped in the image), check
+                                   each against its sha512 integrity, and install them with the
+                                   managed host's own program (orrery-host-agents.py `install`):
+                                   member-by-member unpacking, no install script, one rename
+  orrery-agents status             what a managed host reports (orrery-host-agents.py `status`)
+  orrery-agents login AGENT        the agent's own device-code sign-in on its profile (Codex,
+                                   Copilot); for Claude Code, the one command to run yourself
+  orrery-agents config AGENT...    the `agents:` entries for the installed agents, as YAML
+  orrery-agents remove AGENT VERSION   remove an install that is not the pinned version
+
+AGENT is codex, copilot or claude. Everything lives on the orrery-home volume, under the managed
+layout: ~/.local/share/orrery-server/agents/<agent>/<version> and the profile .../<agent>/home
+(CODEX_HOME, COPILOT_HOME, CLAUDE_CONFIG_DIR, 0700), so installs and sign-ins survive container
+and image replacement. A new image whose lock pins another version reports the pinned version as
+not installed until `install` runs; the older install stays until `remove`. npm never runs here.
+The installer and its lock are the image's own (/usr/local/lib/orrery-image), and every download,
+redirects included, stays on https://registry.npmjs.org.
+
+The lock pins linux-x64 packages only: on any other architecture every agent is reported as
+unavailable for the platform, and nothing is installed (arm64 pins are a follow-up, #1802).
+"""
+import hashlib
+import base64
+import importlib.util
+import json
+import os
+from pathlib import Path
+import platform
+import re
+import secrets
+import shutil
+import sys
+import urllib.error
+import urllib.parse
+import urllib.request
+
+# The image's own copy of the managed host's program and its lock (docker/server/Dockerfile). Fixed:
+# no environment variable chooses the program that installs or the lock it trusts. Tests load
+# another copy with load_host(LIB).
+LIB = Path("/usr/local/lib/orrery-image")
+PROGRAM = "orrery-host-agents.py"
+LOCK = "host-agents.lock.json"
+NODE = "/opt/orrery/runtime/bin/node"
+REGISTRY = "https://registry.npmjs.org/"
+REGISTRY_HOST = "registry.npmjs.org"
+LOCK_PLATFORM = "linux-x64"
+MACHINES = {"x86_64": "linux-x64", "aarch64": "linux-arm64"}
+NAMES = {"codex": "Codex", "copilot": "GitHub Copilot CLI", "claude": "Claude Code"}
+# Codex in a container has no keyring: its sign-in and status use the file store (#1372).
+CODEX_FILE_STORE = ["-c", 'cli_auth_credentials_store="file"']
+CLAUDE_EXECUTABLE = "node_modules/@anthropic-ai/claude-agent-sdk-linux-x64/claude"
+
+
+class Refused(Exception):
+    pass
+
+
+def load_host(lib=LIB):
+    """The managed host's program from LIB (the image's own unless a test names another), with
+    its lock beside it: both what installs and what is trusted come from that one directory."""
+    path = Path(lib) / PROGRAM
+    if not path.is_file() or not (Path(lib) / LOCK).is_file():
+        raise Refused(f"This image has no agent installer at {lib} ({PROGRAM} and {LOCK}).")
+    spec = importlib.util.spec_from_file_location("orrery_host_agents", path)
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    module.IMAGE_LIB = Path(lib)
+    for agent in ("codex",):
+        spec_ = module.AGENTS[agent]
+        spec_["login"] = [*CODEX_FILE_STORE, *spec_["login"]]
+        spec_["status"] = [*CODEX_FILE_STORE, *spec_["status"]]
+    return module
+
+
+def emit(value):
+    print("orrery-agents: " + json.dumps(value, sort_keys=True), flush=True)
+
+
+def this_platform():
+    return MACHINES.get(platform.machine(), f"linux-{platform.machine()}")
+
+
+def unavailable(agent):
+    return (f"{NAMES[agent]} is unavailable for {this_platform()}: Orrery pins its packages for "
+            f"{LOCK_PLATFORM} only (other platforms are a follow-up, #1802).")
+
+
+def root_dir(create):
+    """The managed root on the home volume, made the way the host program requires it: every
+    directory from the home down this account's own and closed to other writers."""
+    home = Path(os.path.expanduser("~"))
+    path = home
+    for part in (".local", "share", "orrery-server"):
+        path = path / part
+        if create and not path.exists():
+            path.mkdir(mode=0o700)
+    return path
+
+
+def on_registry(url):
+    """Whether URL is on the npm registry's own origin: https://registry.npmjs.org, default port,
+    no credentials in it."""
+    try:
+        parts = urllib.parse.urlsplit(url)
+        port = parts.port
+    except ValueError:
+        return False
+    return (parts.scheme == "https" and parts.hostname == REGISTRY_HOST and port in (None, 443)
+            and parts.username is None and parts.password is None and url.startswith(REGISTRY))
+
+
+def locked_packages(host, agent):
+    """The lock's packages for AGENT, with their registry URLs, from the lock beside HOST's program."""
+    lock = json.loads((host.IMAGE_LIB / LOCK).read_text())
+    entry = (lock.get("agents") or {}).get(agent)
+    if not entry:
+        raise Refused(f"No agent called {agent!r} is pinned: choose {', '.join(sorted(NAMES))}.")
+    for package in entry["packages"]:
+        url = package.get("tarball", "")
+        if not on_registry(url):
+            raise Refused(f"The lock names a tarball outside the npm registry for {package.get('path')} "
+                          f"{package.get('version')}; nothing was downloaded.")
+    return entry["version"], entry["packages"]
+
+
+class RegistryOnly(urllib.request.HTTPRedirectHandler):
+    """Follows a redirect only to the npm registry's own origin. The integrity check protects the
+    bytes; this keeps every request the download makes on the registry too."""
+
+    def redirect_request(self, request, response, code, message, headers, new_url):
+        if not on_registry(new_url):
+            raise Refused("A download from the npm registry was redirected elsewhere; nothing was installed.")
+        return super().redirect_request(request, response, code, message, headers, new_url)
+
+
+def fetch(url, limit, handlers=()):
+    """A GET on the npm registry only, every redirect included, bounded. HANDLERS: a test's own
+    transport in place of the network."""
+    if not on_registry(url):
+        raise Refused("The tarball is not on the npm registry; nothing was downloaded.")
+    opener = urllib.request.build_opener(RegistryOnly(), *handlers)
+    try:
+        with opener.open(urllib.request.Request(url, headers={"user-agent": "orrery-agents"}), timeout=120) as response:
+            if not on_registry(response.geturl()):
+                raise Refused("A download from the npm registry ended elsewhere; nothing was installed.")
+            data = response.read(limit + 1)
+    except urllib.error.HTTPError as error:
+        raise Refused(f"The download failed: HTTP {error.code}. Nothing was installed.") from None
+    except urllib.error.URLError:
+        raise Refused("The download failed: the npm registry could not be reached. "
+                      "Nothing was installed.") from None
+    if len(data) > limit:
+        raise Refused(f"The tarball is larger than {limit} bytes. Nothing was installed.")
+    return data
+
+
+def install(host, agent, download=fetch):
+    if agent not in NAMES:
+        raise Refused(f"No agent called {agent!r}: choose {', '.join(sorted(NAMES))}.")
+    if this_platform() != LOCK_PLATFORM:
+        emit({"step": "install", "agent": agent, "result": "unavailable", "detail": unavailable(agent)})
+        return False
+    version, packages = locked_packages(host, agent)
+    root = root_dir(create=True)
+    courier_base = Path(os.path.expanduser("~")) / ".cache" / "orrery-courier"
+    courier_base.mkdir(mode=0o700, parents=True, exist_ok=True)
+    courier = courier_base / secrets.token_hex(16)
+    courier.mkdir(mode=0o700)
+    try:
+        listed = []
+        for index, package in enumerate(packages):
+            try:
+                data = download(package["tarball"], host.TARBALL_LIMIT)
+            except Refused as refused:
+                raise Refused(f"{package['path']} {package['version']}: {refused}") from None
+            got = "sha512-" + base64.b64encode(hashlib.sha512(data).digest()).decode()
+            if got != package["integrity"]:
+                raise Refused(f"{package['path']} {package['version']} does not match its pinned integrity. "
+                              "Nothing was installed.")
+            name = f"{index:03d}.tgz"
+            (courier / name).write_bytes(data)
+            listed.append({"path": package["path"], "file": name, "integrity": package["integrity"]})
+        (courier / "agent.json").write_text(json.dumps({"agent": agent, "version": version, "packages": listed}))
+        host.install(str(courier))
+    except host.Refused as refused:
+        raise Refused(str(refused)) from refused
+    finally:
+        shutil.rmtree(courier, ignore_errors=True)
+    if agent == "claude":
+        print(f"Sign Claude Code in yourself: {claude_sign_in(root, version)}", file=sys.stderr)
+    print(config_yaml([agent], root, {agent: version}), file=sys.stderr)
+    return True
+
+
+def claude_sign_in(root, version):
+    home = root / "agents" / "claude" / "home"
+    binary = root / "agents" / "claude" / version / "files" / CLAUDE_EXECUTABLE
+    return f"docker exec -it <container> env CLAUDE_CONFIG_DIR={home} {binary} auth login"
+
+
+def entries(agents, root, versions):
+    """The managed host's `agents:` entries (hostAgentEntry), with the image's own Node."""
+    found = []
+    for agent in agents:
+        top = root / "agents" / agent / versions[agent]
+        home = str(root / "agents" / agent / "home")
+        modules = top / "files" / "node_modules"
+        if agent == "claude":
+            entry = {"id": "claude", "name": NAMES[agent], "command": NODE,
+                     "args": [str(modules / "@agentclientprotocol/claude-agent-acp/dist/index.js")],
+                     "env": {"CLAUDE_CONFIG_DIR": home}}
+            key_file = os.environ.get("ORRERY_DOCKER_CLAUDE_API_KEY_FILE")
+            if key_file and not key_file.startswith("/"):
+                raise Refused("ORRERY_DOCKER_CLAUDE_API_KEY_FILE must be an absolute path, such as /run/secrets/anthropic-api-key")
+            if key_file:
+                entry["env"]["ANTHROPIC_API_KEY"] = {"secret": "anthropic-api-key"}
+                entry["secret"] = key_file
+        elif agent == "codex":
+            entry = {"id": "codex", "name": NAMES[agent], "command": NODE,
+                     "args": [str(modules / "@agentclientprotocol/codex-acp/dist/index.js")],
+                     "env": {"CODEX_HOME": home}}
+        else:
+            entry = {"id": "copilot", "name": NAMES[agent],
+                     "command": str(modules / "@github/copilot-linux-x64/copilot"),
+                     "args": ["--acp", "--stdio", "--no-auto-update", "--disable-builtin-mcps", "--no-ask-user"],
+                     "env": {"COPILOT_HOME": home, "COPILOT_AUTO_UPDATE": "false", "COPILOT_ALLOW_ALL": "false"}}
+        found.append(entry)
+    return found
+
+
+def config_yaml(agents, root, versions):
+    def quote(value):
+        if isinstance(value, dict):
+            return "{ secret: " + value["secret"] + " }"
+        plain = re.fullmatch(r"[A-Za-z0-9._/@-]+", value) and not re.fullmatch(r"true|false|null|~|[0-9.]+", value)
+        return value if plain else json.dumps(value)
+    lines, secret_lines = ["agents:"], []
+    for entry in entries(agents, root, versions):
+        lines += [f"  - id: {entry['id']}", f"    name: {entry['name']}", f"    command: {entry['command']}",
+                  f"    args: [{', '.join(quote(arg) for arg in entry['args'])}]", "    env:"]
+        lines += [f"      {name}: {quote(value)}" for name, value in entry["env"].items()]
+        if "secret" in entry:
+            secret_lines = ["secrets:", f"  anthropic-api-key: {{ host: local, provider: file, path: {quote(entry['secret'])} }}"]
+    return "\n".join(secret_lines + lines)
+
+
+def installed_versions(host, agents):
+    """The pinned, verified install of each agent, or a refusal naming what is wrong."""
+    lock = host.load_lock()
+    root = host.server_root()
+    versions = {}
+    for agent in agents:
+        found, others, problem = host.installed(root, lock, agent)
+        if problem:
+            raise Refused(problem)
+        if not found:
+            extra = f" (installed: {', '.join(others)})" if others else ""
+            raise Refused(f"{NAMES[agent]}: pinned version {lock[agent]['version']} not installed{extra}; "
+                          f"run orrery-agents install {agent}")
+        versions[agent] = lock[agent]["version"]
+    return root, versions
+
+
+def status(host):
+    if this_platform() != LOCK_PLATFORM:
+        emit({"status": [{"agent": agent, "versions": [], "others": [], "signedIn": "no",
+                          "unavailable": unavailable(agent)} for agent in sorted(NAMES)],
+              "root": str(root_dir(create=False))})
+        return
+    root_dir(create=True)
+    host.status()
+
+
+def login(host, agent):
+    if agent == "claude":
+        root, versions = installed_versions(host, ["claude"])
+        emit({"step": "login", "result": "yourself", "agent": "claude",
+              "detail": f"Orrery does not sign Claude Code in. Run its own sign-in yourself: "
+                        f"{claude_sign_in(root, versions['claude'])}, or give it an API key as a Docker "
+                        f"secret file (ORRERY_DOCKER_CLAUDE_API_KEY_FILE)."})
+        return
+    if this_platform() != LOCK_PLATFORM:
+        raise Refused(unavailable(agent) if agent in NAMES else f"No agent called {agent!r}.")
+    host.login(agent)
+
+
+def remove(host, agent, version):
+    lock = host.load_lock()
+    root = host.server_root()
+    if agent not in lock:
+        raise Refused(f"No agent called {agent!r}.")
+    if version == lock[agent]["version"]:
+        raise Refused(f"{version} is the version this image pins; it is not removed.")
+    if not host.VERSION.match(version):
+        raise Refused(f"{version!r} is not a version.")
+    target = root / "agents" / agent / version
+    if not host.own_directory(target, create=False):
+        raise Refused(f"{agent} {version} is not installed.")
+    shutil.rmtree(target)
+    emit({"step": "remove", "agent": agent, "version": version, "result": "changed"})
+
+
+def main(argv):
+    if not argv or argv[0] in ("-h", "--help"):
+        print(__doc__)
+        return 0 if argv else 2
+    command, args = argv[0], argv[1:]
+    try:
+        host = load_host()
+    except Refused as refused:
+        emit({"step": command, "result": "refused", "detail": str(refused)})
+        return 2
+    try:
+        if command == "install" and args:
+            results = [install(host, agent) for agent in args]
+            return 0 if all(results) else 3
+        if command == "status" and not args:
+            status(host)
+            return 0
+        if command == "login" and len(args) == 1:
+            login(host, args[0])
+            return 0
+        if command == "config" and args:
+            if this_platform() != LOCK_PLATFORM:
+                raise Refused(unavailable(args[0]))
+            root, versions = installed_versions(host, args)
+            print(config_yaml(args, root, versions))
+            return 0
+        if command == "remove" and len(args) == 2:
+            remove(host, *args)
+            return 0
+    except (Refused, host.Refused) as refused:
+        emit({"step": command, "result": "refused", "detail": str(refused)})
+        return 2
+    print(__doc__, file=sys.stderr)
+    return 2
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))

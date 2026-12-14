@@ -21,11 +21,32 @@
  *   action is a line that says what it came to.
  * - **Ids go through `ObjectId`.** A thread is `⇄` and its tail; a run, a gate or a work item a
  *   tool call named is a link that opens through the route table.
+ * - **Linked daemons are said as the daemon found them** (#1901): the thread header lists the daemons
+ *   this person's coordinator can reach (`linked-daemons-model.ts`), reachable or not with when each
+ *   was last heard, and a link the daemon refuses with its own sentence and nothing of the store
+ *   behind it. A row's only control goes to Settings, to enroll it again; nothing here writes.
+ * - **Watches and notifications are the thread's own** (#1895, protocol 2.91): the thread header
+ *   lists its watches by run and condition, never by id, with where each stands and when
+ *   (`watchRows`); an armed one can be cancelled, a person's act that confirms on its row (Keep
+ *   first and focused, then ✕ Cancel watch, with what it does), offered only where the daemon lists
+ *   the method. A `notify_user` notification is in the conversation where it was sent, the agent's
+ *   words inert, labelled as the coordinator's; showing it marks it seen, so it no longer alerts.
  * - **It says where it scrolls.** The panel's content is a split layout bounded to the dock: the
  *   thread list scrolls in list view, the conversation in thread view, and the composer stays put.
+ *   The header's linked daemons and watches each keep to a share of it and scroll inside that.
  */
-import { useCallback, useEffect, useLayoutEffect, useRef, useState, type FormEvent, type JSX } from "react";
-import { CONNECTION_PRESENTATION } from "@orrery/design";
+import {
+  useCallback,
+  useEffect,
+  useId,
+  useLayoutEffect,
+  useRef,
+  useState,
+  type FocusEvent as ReactFocusEvent,
+  type FormEvent,
+  type JSX,
+} from "react";
+import { CHROME_GLYPHS, CONNECTION_PRESENTATION } from "@orrery/design";
 import {
   CoordinatorSendParamsSchema,
   type CoordinatorActionView,
@@ -43,16 +64,22 @@ import {
   mandatesLeft,
   threadName,
   transcript,
+  watchRows,
   type ToolRef,
   type ToolRowState,
   type TranscriptEntry,
+  type WatchRow,
 } from "./coordinator-model.js";
+import type { CoordinatorNotices } from "./use-coordinator-notices.js";
+import { useTransientLayer } from "../layers-context.js";
 import { useCoordinator, type Coordinator } from "./use-coordinator.js";
-import { gateUrl } from "../route-table.js";
+import { gateUrl, settingsUrl } from "../route-table.js";
 import { ActionCard } from "./action-card.js";
 import { actionOutcome, explanationOf, sameAction } from "./actions-model.js";
 import { useCardFocus, type CardFocus } from "./use-card-focus.js";
 import type { CoordinatorActions } from "./use-coordinator-actions.js";
+import { stateConnection, linkedSummary, type LinkedDaemonRow } from "./linked-daemons-model.js";
+import { useLinkedDaemons } from "./use-linked-daemons.js";
 import "./coordinator.css";
 
 export interface CoordinatorPanelProps {
@@ -65,6 +92,8 @@ export interface CoordinatorPanelProps {
   actions?: CoordinatorActions | undefined;
   /** Whether a card here announces: false while Attention, which announces it too, is on screen. */
   announceCards?: boolean;
+  /** The coordinator's new notifications, read once for the chrome (#1895): a thread shown here is seen. */
+  notices?: CoordinatorNotices | undefined;
 }
 
 export function CoordinatorPanel({
@@ -73,6 +102,7 @@ export function CoordinatorPanel({
   onOpen,
   actions,
   announceCards = true,
+  notices,
 }: CoordinatorPanelProps): JSX.Element {
   const coordinator = useCoordinator(threadId, onSelect);
   const connection = useConnection();
@@ -120,6 +150,7 @@ export function CoordinatorPanel({
           onOpen={onOpen}
           actions={actions}
           announceCards={announceCards}
+          notices={notices}
         />
       )}
     </div>
@@ -245,6 +276,7 @@ function threadFacts(thread: CoordinatorThreadSummaryView): string {
   if (thread.status === "closed") return "closed";
   if (thread.pendingActions > 0) return `${thread.pendingActions} waiting`;
   if (thread.runningTurn !== undefined) return "answering";
+  if (thread.watching !== undefined) return `watching ${counted(thread.watching, "run")}`;
   return "";
 }
 
@@ -256,14 +288,23 @@ function ThreadView({
   onOpen,
   actions,
   announceCards,
+  notices,
 }: {
   coordinator: Coordinator;
   onBack: () => void;
   onOpen: (url: string) => void;
   actions: CoordinatorActions | undefined;
   announceCards: boolean;
+  notices: CoordinatorNotices | undefined;
 }): JSX.Element {
   const { thread } = coordinator;
+  /* A thread on screen is a thread seen: its notifications no longer alert (#1895). */
+  const shownId = thread.phase === "ready" ? thread.thread.id : undefined;
+  const lastNotice = thread.phase === "ready" ? thread.thread.notifications?.at(-1)?.seq : undefined;
+  const markSeen = notices?.seen;
+  useEffect(() => {
+    if (shownId !== undefined && lastNotice !== undefined) markSeen?.(shownId, lastNotice);
+  }, [shownId, lastNotice, markSeen]);
   return (
     <>
       <div className="orrery-coord__bar">
@@ -289,6 +330,8 @@ function ThreadView({
           </>
         )}
       </div>
+      <LinkedDaemonsLine onOpen={onOpen} />
+      {thread.phase === "ready" && <WatchesSection coordinator={coordinator} thread={thread.thread} onOpen={onOpen} />}
       {thread.phase === "ready" ? (
         <Conversation
           coordinator={coordinator}
@@ -313,6 +356,263 @@ function ThreadView({
         </div>
       )}
     </>
+  );
+}
+
+/**
+ * The daemons this person's coordinator can reach (#1901), under the thread's bar. Not a live
+ * region: a re-read that changes a row is not announced, as the host line's word is not.
+ */
+function LinkedDaemonsLine({ onOpen }: { onOpen: (url: string) => void }): JSX.Element | null {
+  const { state, reload } = useLinkedDaemons();
+  if (state.phase === "off") return null;
+  if (state.phase === "ready" && state.rows.length === 0) return null;
+  return (
+    <section className="orrery-coord__linked" aria-label="Linked daemons">
+      <div className="orrery-coord__linked-bar">
+        <Text style="caption" className="orrery-faint">
+          {state.phase === "loading"
+            ? "Checking linked daemons…"
+            : state.phase === "error"
+              ? `Could not read the linked daemons: ${state.message}`
+              : linkedSummary(state.rows)}
+        </Text>
+        {state.phase === "ready" && state.failed !== undefined && (
+          <Text style="caption" className="orrery-coord__report--failed">
+            {`Could not check again: ${state.failed}`}
+          </Text>
+        )}
+        <span className="orrery-spacer" />
+        {state.phase !== "loading" && (
+          <Button size="sm" tone="ghost" onClick={reload}>
+            Check again
+          </Button>
+        )}
+      </div>
+      {state.phase === "ready" && (
+        <ul className="orrery-coord__linked-list">
+          {state.rows.map((row) => (
+            <li key={row.id} className="orrery-coord__linked-row" data-linked-daemon={row.id}>
+              <LinkedDaemonItem row={row} onOpen={onOpen} />
+            </li>
+          ))}
+        </ul>
+      )}
+    </section>
+  );
+}
+
+function LinkedDaemonItem({ row, onOpen }: { row: LinkedDaemonRow; onOpen: (url: string) => void }): JSX.Element {
+  const conn = stateConnection(row.state);
+  return (
+    <>
+      <span className={`orrery-conn orrery-conn--${conn} ${textClass("mono-id")}`}>
+        <span aria-hidden="true">{CONNECTION_PRESENTATION[conn].glyph}</span>
+        <span>{row.state}</span>
+      </span>
+      <Text style="label" className="orrery-truncate" title={row.name}>
+        {row.name}
+      </Text>
+      <Text style="caption" className="orrery-faint">
+        {row.whileAppOpen ? `${row.link}, only while it is open` : row.link}
+      </Text>
+      {row.state !== "refused" && (
+        <Text style="caption" className="orrery-faint">
+          {row.lastHeardAt !== undefined ? (
+            <>
+              {row.state === "reachable" ? "heard " : "last heard "}
+              <Time at={new Date(row.lastHeardAt)} show="relative" />
+            </>
+          ) : (
+            "never heard"
+          )}
+          {row.checkedAt !== undefined && (
+            <>
+              {" · checked "}
+              <Time at={new Date(row.checkedAt)} show="relative" />
+            </>
+          )}
+        </Text>
+      )}
+      {row.problem !== undefined && (
+        <Text style="caption" as="p" className="orrery-coord__linked-problem">
+          {row.problem}
+        </Text>
+      )}
+      {row.enrollAgain && (
+        <Button size="sm" onClick={() => onOpen(settingsUrl())}>
+          Enroll again in Settings
+        </Button>
+      )}
+    </>
+  );
+}
+
+/**
+ * The thread's watches (#1895, 2.91), under the linked daemons: one row each, by its run and what it
+ * waits for, with where it stands and when. Not a live region: a watch that fires is said in the
+ * conversation by the turn it starts.
+ */
+function WatchesSection({
+  coordinator,
+  thread,
+  onOpen,
+}: {
+  coordinator: Coordinator;
+  thread: CoordinatorThreadView;
+  onOpen: (url: string) => void;
+}): JSX.Element | null {
+  const rows = watchRows(thread, coordinator.support.cancelWatch);
+  const [armed, setArmed] = useState<string | undefined>(undefined);
+  const region = useRef<HTMLElement>(null);
+  if (rows.length === 0) return null;
+  const watching = rows.filter((r) => r.state === "armed").length;
+  return (
+    <section className="orrery-coord__watches" aria-label="Watches" ref={region} tabIndex={-1}>
+      <Text style="caption" className="orrery-faint">
+        {watching > 0
+          ? `Watching ${counted(watching, "run")}${rows.length > watching ? `; ${rows.length - watching} ended` : ""}`
+          : `${counted(rows.length, "watch", "watches")}, none armed`}
+      </Text>
+      <ul className="orrery-coord__watch-list">
+        {rows.map((row) => (
+          <WatchItem
+            key={row.key}
+            row={row}
+            onOpen={onOpen}
+            asking={armed === row.watchId && row.cancellable}
+            onArm={() => setArmed(row.watchId)}
+            onDisarm={() => setArmed((was) => (was === row.watchId ? undefined : was))}
+            onCancel={() => {
+              setArmed(undefined);
+              coordinator.cancelWatch(row.watchId);
+              // The row's controls go with the cancel: focus stays in the section, never on the body.
+              region.current?.focus();
+            }}
+          />
+        ))}
+      </ul>
+    </section>
+  );
+}
+
+/**
+ * One watch. An armed watch offers Cancel; pressed, the row asks in place (Keep first and focused,
+ * then ✕ Cancel watch, described by what it does), and `Esc`, Keep or focus leaving the row withdraws
+ * the question. Nothing is sent until the danger button is pressed.
+ */
+function WatchItem({
+  row,
+  onOpen,
+  asking,
+  onArm,
+  onDisarm,
+  onCancel,
+}: {
+  row: WatchRow;
+  onOpen: (url: string) => void;
+  asking: boolean;
+  onArm: () => void;
+  onDisarm: () => void;
+  onCancel: () => void;
+}): JSX.Element {
+  const element = useRef<HTMLLIElement>(null);
+  const consequence = useId();
+  const restore = useRef(false);
+  const disarm = (refocus: boolean) => {
+    restore.current = refocus;
+    onDisarm();
+  };
+  useTransientLayer(asking, { name: "watch-cancel-confirm", close: () => disarm(true) });
+  useLayoutEffect(() => {
+    if (asking) {
+      element.current?.querySelector<HTMLElement>("[data-watch-keep]")?.focus();
+      return;
+    }
+    if (restore.current) {
+      restore.current = false;
+      element.current?.querySelector<HTMLElement>("[data-watch-cancel]")?.focus();
+    }
+  }, [asking]);
+  const onBlur = (event: ReactFocusEvent<HTMLLIElement>) => {
+    if (!asking) return;
+    const next = event.relatedTarget;
+    if (next !== null && event.currentTarget.contains(next)) return;
+    if (next === null && !document.hasFocus()) return;
+    disarm(false);
+  };
+  return (
+    <li
+      ref={element}
+      className={`orrery-coord__watch${asking ? " orrery-coord__watch--armed" : ""}`}
+      data-watch-state={row.state}
+      onBlur={onBlur}
+    >
+      <Ref target={row.run} onOpen={onOpen} />
+      {row.daemon !== undefined && (
+        <Text style="caption" className="orrery-truncate" title={row.daemon} data-watch-daemon={row.daemon}>
+          {`on ${row.daemon}`}
+        </Text>
+      )}
+      <Text style="caption">{row.until}</Text>
+      <Text style="label-strong">{row.word}</Text>
+      <Text style="caption" className="orrery-faint">
+        {`${row.atLabel} `}
+        <Time at={new Date(row.at)} show="relative" />
+      </Text>
+      {row.cancellable &&
+        (asking ? (
+          <span
+            role="group"
+            className="orrery-coord__watch-ask"
+            aria-label="Cancel this watch?"
+            aria-describedby={consequence}
+          >
+            <Button size="sm" data-watch-keep="" onClick={() => disarm(true)}>
+              Keep
+            </Button>
+            <Button size="sm" tone="danger" aria-describedby={consequence} onClick={onCancel}>
+              <span aria-hidden="true">{CHROME_GLYPHS.danger}</span> Cancel watch
+            </Button>
+          </span>
+        ) : (
+          <Button size="sm" tone="ghost" data-watch-cancel="" onClick={onArm}>
+            Cancel
+          </Button>
+        ))}
+      {asking ? (
+        <Text style="caption" as="p" id={consequence} className="orrery-coord__watch-note">
+          The coordinator will not be woken when this run moves. Only the coordinator can set a watch again.
+        </Text>
+      ) : (
+        <>
+          {row.why !== undefined && (
+            <Text style="caption" as="p" className="orrery-coord__watch-note">
+              {row.why}
+            </Text>
+          )}
+          {row.state === "armed" && row.unreachable !== undefined && (
+            <Text style="caption" as="p" className="orrery-coord__watch-note" data-watch-unreachable="">
+              {`${row.daemon ?? "Its daemon"} cannot be reached; `}
+              {row.unreachable.lastHeardAt !== undefined ? (
+                <>
+                  {"last heard "}
+                  <Time at={new Date(row.unreachable.lastHeardAt)} show="relative" />
+                </>
+              ) : (
+                "not heard since this daemon started"
+              )}
+              {". Nothing is known of the run since."}
+            </Text>
+          )}
+          {row.fires !== undefined && (
+            <Text style="caption" as="p" className="orrery-coord__watch-note orrery-faint">
+              {row.fires}
+            </Text>
+          )}
+        </>
+      )}
+    </li>
   );
 }
 
@@ -454,6 +754,19 @@ function InlineAction({
 
 function Entry({ entry, onOpen }: { entry: TranscriptEntry; onOpen: (url: string) => void }): JSX.Element {
   if (entry.kind === "tool") return <ToolRow entry={entry} onOpen={onOpen} />;
+  if (entry.kind === "notice")
+    return (
+      <li className="orrery-coord__msg orrery-coord__msg--agent orrery-coord__msg--notice">
+        <span className={`orrery-coord__who ${textClass("caption")}`}>
+          <span>Coordinator · notification</span>
+          <Time at={new Date(entry.at)} show="absolute" />
+          {entry.link !== undefined && <Ref target={entry.link} onOpen={onOpen} />}
+        </span>
+        {/* Text nodes, never markup: the agent's words are data. */}
+        <p className={`orrery-coord__text ${textClass("body-strong")}`}>{entry.title}</p>
+        {entry.body !== undefined && <p className={`orrery-coord__text ${textClass("body")}`}>{entry.body}</p>}
+      </li>
+    );
   const person = entry.role === "user";
   return (
     <li

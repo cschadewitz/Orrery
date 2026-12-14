@@ -1,1 +1,0 @@
-- **agents:** on the Claude Agent SDK driver, Claude's `AskUserQuestion` is put to a person as the same question card as over ACP, and their answer fills in the tool's input for that call (#1135). Only a person answers it; unattended or unanswered, the question is denied.

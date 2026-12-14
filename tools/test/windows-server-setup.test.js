@@ -33,7 +33,10 @@ it("trusts exactly the Windows release workflow's signer and cosign", () => {
 
 it("fetches a release's Windows bundle only by the record its release workflow writes", () => {
   const attach = read("tools/deploy/release-attach.sh");
-  const token = attach.match(/^server_token\(\) \{ if \[\[ "\$SP" == win-x64 \]\]; then echo (\S+);/m)[1];
+  // Every bundle but linux-x64 has the record orrery-server-PLATFORM-run (#1858).
+  const token = attach
+    .match(/^server_token\(\) \{ if \[\[ "\$SP" == linux-x64 \]\]; then echo \S+; else echo "(\S+)"; fi; \}$/m)[1]
+    .replace("$SP", "win-x64");
   expect(value("BundleRecordToken")).toBe(token);
   const pattern = setup.match(/^\$BundleRecordPattern = '([^']+)'$/m)[1];
   expect(pattern).toBe(`<!-- ${token}: [0-9]+ sha256:([0-9a-f]{64}) sha256:([0-9a-f]{64}) sha256:([0-9a-f]{64}) -->`);

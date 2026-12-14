@@ -2,7 +2,13 @@
 import { AsyncLocalStorage } from "node:async_hooks";
 import { randomUUID } from "node:crypto";
 import { z } from "zod";
-import { OrreryError, OrreryEventSchema, RunCoordinatorSchema, RunOriginSchema } from "@orrery/core";
+import {
+  OrreryError,
+  OrreryEventSchema,
+  RunCollaborationSchema,
+  RunCoordinatorSchema,
+  RunOriginSchema,
+} from "@orrery/core";
 import type { MutationActor } from "@orrery/core";
 import type {
   DirectAdmissionAuthority,
@@ -38,6 +44,8 @@ export const DirectAdmissionCommandSchema = z
     origin: RunOriginSchema.optional(),
     /** The coordinator thread and action the run is admitted through (#1893): a record, never authority. */
     coordinator: RunCoordinatorSchema.optional(),
+    /** The parent's collaboration group a delegated run joins (#376): a record for the bridge, never authority. */
+    collaboration: RunCollaborationSchema.optional(),
     /** A named git ref the run works from (#883): checked before admission, fetched at creation. */
     gitRef: z.string().min(1).max(200).optional(),
     /**
@@ -104,7 +112,17 @@ type Material = z.infer<typeof MaterialSchema>;
  */
 const REFUSED_WORKFLOW = "orca:refused-admission"; // rename-keep: recorded in stored run inputs and compared on read
 const refusalId = (binding: { materialId: string }) => `${binding.materialId}-refused`;
-const RefusalSchema = z.strictObject({ code: z.literal("GIT_REF_MOVED"), message: z.string().min(1) });
+/**
+ * `HOOK_REFUSED` (#1940, incubating flag `hooks`): a `run.admit` gate refused the reserved run.
+ * `startRun` asks the gate before it writes anything of the run, so this record is the only thing
+ * written for it; its message is the refusal's fixed text, naming the gate.
+ */
+const RefusalSchema = z.strictObject({
+  code: z.enum(["GIT_REF_MOVED", "HOOK_REFUSED"]),
+  message: z.string().min(1),
+});
+const isHookRefused = (error: unknown): error is OrreryError =>
+  error instanceof OrreryError && error.code === "HOOK_REFUSED";
 const unavailable = () => new OrreryError("RUN_STATE", "Direct admission is unavailable");
 /** Whether two per-admission ref allowances (#1852) are the same grant: both absent, or the same ref and object. */
 const sameAllowance = (a: GitRefAllowance | undefined, b: GitRefAllowance | undefined) =>
@@ -275,6 +293,7 @@ export class DirectAdmissionService {
       ...(command.workItemId ? { workItemId: command.workItemId } : {}),
       ...(command.origin ? { origin: command.origin } : {}),
       ...(command.coordinator ? { coordinator: command.coordinator } : {}),
+      ...(command.collaboration ? { collaboration: command.collaboration } : {}),
       ...(command.gitRef !== undefined ? { gitRef: command.gitRef } : {}),
       ...(gitRefObject !== undefined ? { gitRefObject } : {}),
       ...(allowedGitRef !== undefined ? { allowedGitRef } : {}),
@@ -340,6 +359,7 @@ export class DirectAdmissionService {
       root.workItemId !== material.command.workItemId ||
       canonicalJson(root.origin ?? null) !== canonicalJson(material.command.origin ?? null) ||
       canonicalJson(root.coordinator ?? null) !== canonicalJson(material.command.coordinator ?? null) ||
+      canonicalJson(root.collaboration ?? null) !== canonicalJson(material.command.collaboration ?? null) ||
       root.workspace.rootProvisioning?.ref !== material.command.gitRef ||
       root.workspace.rootProvisioning?.refObject !== material.gitRefObject
     )
@@ -381,8 +401,9 @@ export class DirectAdmissionService {
       await completeAdmissionExecutionPolicy(this.options.orchestrator.stores, this.policyBinding(binding, material));
       return await this.accept(binding, context, material);
     } catch (error) {
-      if (isGitRefMoved(error)) {
-        const refused = await this.refuse(binding, reserved, error.message).catch(() => undefined);
+      if (isGitRefMoved(error) || isHookRefused(error)) {
+        const code = isHookRefused(error) ? "HOOK_REFUSED" : "GIT_REF_MOVED";
+        const refused = await this.refuse(binding, reserved, error.message, code).catch(() => undefined);
         if (refused) return refused;
       }
       return { state: "recoverable-failure", admissionId: binding.admissionId, runId: binding.runId, failure };
@@ -397,12 +418,13 @@ export class DirectAdmissionService {
     binding: z.infer<typeof BindingSchema>,
     reserved: Material,
     message: string,
+    code: z.infer<typeof RefusalSchema>["code"] = "GIT_REF_MOVED",
   ): Promise<DirectAdmissionResult | undefined> {
     if (await this.findRun(binding, reserved)) return undefined;
     const recorded = await this.refused(binding);
     if (recorded) return recorded;
     const { execution } = this.options.orchestrator.stores;
-    const refusal = RefusalSchema.parse({ code: "GIT_REF_MOVED", message: message.slice(0, 500) });
+    const refusal = RefusalSchema.parse({ code, message: message.slice(0, 500) });
     const inputs = await execution.getInputs(binding.runId);
     if (!inputs)
       await execution.putInputs({
@@ -491,6 +513,7 @@ export class DirectAdmissionService {
       ...(material.command.workItemId ? { workItemId: material.command.workItemId } : {}),
       ...(material.command.origin ? { origin: material.command.origin } : {}),
       ...(material.command.coordinator ? { coordinator: material.command.coordinator } : {}),
+      ...(material.command.collaboration ? { collaboration: material.command.collaboration } : {}),
       ...(material.command.gitRef !== undefined ? { gitRef: material.command.gitRef } : {}),
       ...(material.gitRefObject !== undefined ? { gitRefObject: material.gitRefObject } : {}),
     };

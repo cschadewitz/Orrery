@@ -365,7 +365,7 @@ describe("DataTable", () => {
     expect(region.querySelectorAll("tbody > tr")).toHaveLength(100);
     /* The scroll and the sticky header are the stylesheet's: happy-dom has no layout. */
     const rule = (selector: string): string =>
-      new RegExp(`\\n${selector.replace(/[.]/g, "\\.")} \\{([^}]*)\\}`).exec(componentsCssSource)?.[1] ?? "";
+      new RegExp(`\\n${selector.replace(/[\\.]/g, "\\$&")} \\{([^}]*)\\}`).exec(componentsCssSource)?.[1] ?? "";
     expect(rule(".orrery-datatable")).toContain("max-height: var(--data-table-max-height);");
     expect(rule(".orrery-datatable")).toContain("overflow: auto;");
     expect(rule(".orrery-datatable__head")).toContain("position: sticky;");
@@ -374,7 +374,7 @@ describe("DataTable", () => {
 
   it("holds every row at --row-h on one line", () => {
     const rule = (selector: string): string =>
-      new RegExp(`\\n${selector.replace(/[.]/g, "\\.")} \\{([^}]*)\\}`).exec(componentsCssSource)?.[1] ?? "";
+      new RegExp(`\\n${selector.replace(/[\\.]/g, "\\$&")} \\{([^}]*)\\}`).exec(componentsCssSource)?.[1] ?? "";
     for (const selector of [".orrery-datatable__cell", ".orrery-datatable__head", ".orrery-barlist__row"]) {
       expect(rule(selector), selector).toContain("height: var(--row-h);");
       expect(rule(selector), selector).toContain("white-space: nowrap;");

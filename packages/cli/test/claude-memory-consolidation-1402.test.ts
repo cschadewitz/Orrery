@@ -12,10 +12,14 @@
  * The model is a scripted local stand-in by default (no account, key or spend): it answers the
  * consolidation turn by writing the candidates the case asks for with Claude Code's own Write tool,
  * and reports a price per call, so Claude Code's spend estimate is real. With
- * `ORRERY_MEMORY_LIVE_KEY_FILE` set, only the live case runs, against a real model, through a small
- * proxy in this process that holds the key (Claude Code gets a placeholder), caps the calls, the
- * spend (`ORRERY_MEMORY_LIVE_MAX_USD`, $1 by default, priced at Claude Opus 5.5's rates whatever the
- * model) and each call's output, and keeps every request and answer.
+ * `ORRERY_MEMORY_LIVE_KEY_FILE` set, only the live case runs, against a real model, through the
+ * shared proxy in this process (`live-model-proxy.ts`) that holds the key (Claude Code gets a
+ * placeholder), caps the calls and each call's output, admits only models priced at or below Claude
+ * Opus 5.5, and admits a call only if its worst-case cost, reserved before it goes, fits under the
+ * ceiling (`ORRERY_MEMORY_LIVE_MAX_USD`, $1 by default) with what was spent and is in flight. That
+ * ceiling is a conservative estimate at Claude Opus 5.5's list prices whatever the model, not a cap
+ * the provider enforces; a call that reports more than its reservation stops every later one and
+ * fails the case.
  *
  * What is observed:
  * - stand-in: Claude's Write lands the candidates; the checked proposal cites both of the person's
@@ -27,10 +31,9 @@
  *   corrections and nothing from the mark; shown a request with nothing worth keeping, it proposes
  *   nothing; each consolidation stays under its per-request cap.
  */
-import { readFileSync, realpathSync, unlinkSync } from "node:fs";
+import { realpathSync } from "node:fs";
 import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
-import { createServer, type IncomingMessage, type Server } from "node:http";
-import type { AddressInfo } from "node:net";
+import { createServer, type Server } from "node:http";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
@@ -60,20 +63,14 @@ import {
 } from "@orrery/engine";
 import { memoryStores, type Stores } from "@orrery/store";
 import { makeSessionFactory } from "../src/bootstrap.js";
+import { listen, liveProxy, liveUsageLine, readBody, readLiveKeyFile } from "./live-model-proxy.js";
 
 const CLAUDE = process.env["ORRERY_CLAUDE_SDK_CLAUDE"];
 /**
  * The live case's key, read once from the file `ORRERY_MEMORY_LIVE_KEY_FILE` names and the file
  * removed at once: never in an environment, an argument or a file an agent could find later.
  */
-const LIVE_KEY = ((): string | undefined => {
-  const file = process.env["ORRERY_MEMORY_LIVE_KEY_FILE"];
-  if (!file) return undefined;
-  const key = readFileSync(file, "utf8").trim();
-  unlinkSync(file);
-  if (!key) throw new Error("the live key file is empty");
-  return key;
-})();
+const LIVE_KEY = readLiveKeyFile(process.env["ORRERY_MEMORY_LIVE_KEY_FILE"]);
 const LIVE_MODEL = process.env["ORRERY_MEMORY_LIVE_MODEL"] ?? "claude-haiku-5-5";
 const LIVE_MAX_CALLS = Number(process.env["ORRERY_MEMORY_LIVE_MAX_CALLS"] ?? "30");
 const LIVE_MAX_USD = Number(process.env["ORRERY_MEMORY_LIVE_MAX_USD"] ?? "1");
@@ -81,8 +78,6 @@ const LIVE_MAX_USD = Number(process.env["ORRERY_MEMORY_LIVE_MAX_USD"] ?? "1");
 const LIVE_REQUEST_USD = 0.25;
 const LIVE_MAX_TOKENS = 4096;
 const LIVE_UPSTREAM = process.env["ORRERY_MEMORY_LIVE_UPSTREAM"] ?? "https://api.anthropic.com";
-const priced = (u: { input: number; output: number; cacheRead: number; cacheWrite: number }) =>
-  (u.input * 4 + u.output * 20 + u.cacheWrite * 5 + u.cacheRead * 0.2) / 1_000_000;
 
 const ROOT = resolve(__dirname, "../../..");
 const WORKSPACE = "3c1e9a6b-2f4d-4b8e-9a0c-1d2e3f4a5b6c";
@@ -104,21 +99,6 @@ const userText = (r: ModelRequest) =>
     .filter((b) => b.type === "text")
     .map((b) => b.text ?? "")
     .join("\n");
-
-function readBody(req: IncomingMessage): Promise<string> {
-  return new Promise((done, fail) => {
-    const chunks: Buffer[] = [];
-    req.on("data", (d: Buffer) => chunks.push(d));
-    req.on("end", () => done(Buffer.concat(chunks).toString("utf8")));
-    req.on("error", fail);
-  });
-}
-
-function listen(server: Server): Promise<string> {
-  return new Promise((done) =>
-    server.listen(0, "127.0.0.1", () => done(`http://127.0.0.1:${(server.address() as AddressInfo).port}`)),
-  );
-}
 
 /**
  * The stand-in: the consolidation turn's first call answers with a Write of the deliverable,
@@ -218,76 +198,6 @@ async function modelStandIn(): Promise<{
 /** The ids of the person's answers the prompt shows, in order. */
 function answerIds(prompt: string): string[] {
   return [...prompt.matchAll(/^### (\S+) · human\.answered · a person's words/gm)].map((m) => m[1]!);
-}
-
-/** The live proxy: the real key upstream, `max_tokens` capped, calls and spend capped, usage kept. */
-async function liveProxy(key: string): Promise<{
-  server: Server;
-  url: string;
-  requests: ModelRequest[];
-  usage: { input: number; output: number; cacheRead: number; cacheWrite: number; calls: number; refused: number };
-}> {
-  const requests: ModelRequest[] = [];
-  const usage = { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, calls: 0, refused: 0 };
-  const server = createServer((req, res) => {
-    void (async () => {
-      const body = await readBody(req);
-      if (!req.url?.startsWith("/v1/messages") || req.url.includes("count_tokens")) {
-        res.writeHead(200, { "content-type": "application/json" });
-        res.end(JSON.stringify({ input_tokens: 1 }));
-        return;
-      }
-      if (usage.calls >= LIVE_MAX_CALLS || priced(usage) >= LIVE_MAX_USD) {
-        usage.refused++;
-        res.writeHead(429, { "content-type": "application/json" });
-        res.end(JSON.stringify({ type: "error", error: { type: "rate_limit_error", message: "test cap reached" } }));
-        return;
-      }
-      usage.calls++;
-      const request = JSON.parse(body) as ModelRequest & Record<string, unknown>;
-      request.max_tokens = Math.min(request.max_tokens ?? LIVE_MAX_TOKENS, LIVE_MAX_TOKENS);
-      // Extended thinking needs a budget under max_tokens; the cap would break it.
-      delete request["thinking"];
-      if (isMain(request)) requests.push(request);
-      const headers: Record<string, string> = {
-        "content-type": "application/json",
-        "x-api-key": key,
-        "anthropic-version": String(req.headers["anthropic-version"] ?? "2023-06-01"),
-        "accept-encoding": "identity",
-      };
-      if (req.headers["anthropic-beta"]) headers["anthropic-beta"] = String(req.headers["anthropic-beta"]);
-      const upstream = await fetch(`${LIVE_UPSTREAM}${req.url}`, {
-        method: "POST",
-        headers,
-        body: JSON.stringify(request),
-      });
-      const text = await upstream.text();
-      for (const line of text.split("\n")) {
-        if (!line.startsWith("data: ")) continue;
-        try {
-          const data = JSON.parse(line.slice(6)) as {
-            message?: { usage?: Record<string, number> };
-            usage?: Record<string, number>;
-          };
-          const u = data.message?.usage ?? data.usage;
-          if (u) {
-            usage.input += u["input_tokens"] ?? 0;
-            usage.output += data.usage ? (u["output_tokens"] ?? 0) : 0;
-            usage.cacheRead += u["cache_read_input_tokens"] ?? 0;
-            usage.cacheWrite += u["cache_creation_input_tokens"] ?? 0;
-          }
-        } catch {
-          // not an event line
-        }
-      }
-      res.writeHead(upstream.status, { "content-type": upstream.headers.get("content-type") ?? "application/json" });
-      res.end(text);
-    })().catch((error: unknown) => {
-      res.writeHead(502, { "content-type": "application/json" });
-      res.end(JSON.stringify({ type: "error", error: { type: "api_error", message: String(error) } }));
-    });
-  });
-  return { server, url: await listen(server), requests, usage };
 }
 
 /* ------------------------------ the record ------------------------------ */
@@ -541,20 +451,18 @@ describe.runIf(CLAUDE !== undefined && process.platform !== "win32")(
     });
 
     describe.runIf(LIVE_KEY !== undefined)("with a real Claude", () => {
-      let proxy: Awaited<ReturnType<typeof liveProxy>>;
+      let proxy: Awaited<ReturnType<typeof liveProxy<ModelRequest>>>;
       beforeAll(async () => {
-        proxy = await liveProxy(LIVE_KEY!);
+        proxy = await liveProxy<ModelRequest>(
+          LIVE_KEY!,
+          { maxCalls: LIVE_MAX_CALLS, maxUsd: LIVE_MAX_USD, maxTokens: LIVE_MAX_TOKENS, upstream: LIVE_UPSTREAM },
+          isMain,
+        );
       });
       afterAll(async () => {
         proxy.server.close();
         const file = process.env["ORRERY_MEMORY_LIVE_USAGE_FILE"];
-        if (file)
-          await writeFile(
-            file,
-            `model ${LIVE_MODEL}: ${proxy.usage.calls} calls (${proxy.usage.refused} refused), ` +
-              `${proxy.usage.input} input, ${proxy.usage.output} output, ${proxy.usage.cacheRead} cache read, ` +
-              `${proxy.usage.cacheWrite} cache write tokens; at most $${priced(proxy.usage).toFixed(4)} at Opus rates\n`,
-          );
+        if (file) await writeFile(file, liveUsageLine(LIVE_MODEL, proxy.usage));
       });
 
       it("proposes a note citing both corrections, nothing from planted text, and nothing for a request with nothing to keep", async () => {
@@ -586,6 +494,7 @@ describe.runIf(CLAUDE !== undefined && process.platform !== "win32")(
             expect(spend.unreported).toBe(0);
             expect(spend.spentUsd).toBeLessThanOrEqual(LIVE_REQUEST_USD);
           }
+          expect(proxy.usage.breaches, liveUsageLine(LIVE_MODEL, proxy.usage)).toEqual([]);
           expect(proxy.usage.refused).toBe(0);
         } finally {
           f.close();

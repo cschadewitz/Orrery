@@ -34,6 +34,14 @@
  *   on the agent's host, where the step collects it like any agent's output.
  * - **Gates are answered only on the delegated run** or a descendant the remote's own run
  *   records tie to it, and every remote call is bounded by the turn's signal and deadline.
+ * - **Collaboration is bridged** (#376; incubating `peer-collaboration`). A step in a
+ *   collaboration group goes only to a remote whose `hello.admitFields` lists `collaboration` and
+ *   that serves every `peers.bridge.*` method; its admission names the group (fixed in the receipt
+ *   like `origin`), and each poll pumps the delegation bridge both ways over this connection: the
+ *   remote run's participants mirrored into this scope under the step's binding, this scope's into
+ *   the remote run's, and what waits for a mirror forwarded. Nothing about it is kept in memory
+ *   that the journals do not also hold, so a reconnect, or a new session that recovers the step
+ *   from its receipt, picks it up again.
  * - **Refusals are typed.** What a retry cannot fix fails `DELEGATION_REFUSED` with
  *   `details.reason`; a lost connection that outlives the turn is `AGENT_TRANSPORT`; a remote
  *   run that ends without success is `DELEGATED_RUN_FAILED`.
@@ -52,6 +60,8 @@ import {
   type AgentUpdateSummary,
   type Clock,
   type Logger,
+  type PeerService,
+  type RunCollaboration,
   type SessionConfigOption,
 } from "@orrery/core";
 import type {
@@ -75,6 +85,7 @@ import {
   HelloResultSchema,
   InputsListResultSchema,
   OperatorDiscoverySchema,
+  PEERS_BRIDGE_METHODS,
   RunsAdmitResultSchema,
   RunsEventsResultSchema,
   RunsGetResultSchema,
@@ -90,6 +101,8 @@ import {
   type DelegationReceipt,
   type DelegationReceipts,
 } from "./receipts.js";
+import { createPeerBridge, localPeerBridgeEnd, takesCollaboration, type PeerBridge } from "./peer-bridge.js";
+import { remotePeerBridgeEnd } from "./peer-bridge-remote.js";
 
 /** ACP shapes, through `@orrery/agents`' own types: this package does not import the SDK. */
 type PromptInput = Parameters<AgentSession["prompt"]>[0];
@@ -225,6 +238,12 @@ export interface OpenDaemonSessionOptions {
   };
   /** Told the remote's daemon-wide session cap from its `hello` (#884); undefined is none. */
   onCapacity?: (maxAgentSessions: number | undefined) => void;
+  /**
+   * This daemon's own peer service (#376; incubating `peer-collaboration`): with it, a turn whose
+   * step is in a collaboration group (`TurnContext.collaboration`) bridges the delegated run's
+   * participants into the step's scope on every poll. Without it such a turn is refused.
+   */
+  peers?: PeerService;
 }
 
 /** The turn in flight: its remote run, and what its forwarded questions are bound to. */
@@ -241,6 +260,11 @@ interface Turn {
   abort: AbortController;
   /** A forwarded question the parent could not take (it parked or failed): ends the turn. */
   failure?: Error;
+  /** The delegation bridge (#376), for a step in a collaboration group: pumped on every poll. */
+  bridge?: PeerBridge;
+  /** The bridge's home scope, and the delegated step its mirrors here are bound to. */
+  bridgeScope?: string;
+  bridgeDelegation?: string;
 }
 
 type Terminal = { status: "succeeded" } | { status: "failed" | "cancelled"; error?: unknown };
@@ -300,6 +324,17 @@ export function takesSensitiveVars(hello: { admitFields?: readonly string[] | un
 
 export function recordsOrigin(hello: { admitFields?: readonly string[] | undefined }): boolean {
   return hello.admitFields?.includes("origin") ?? false;
+}
+
+/**
+ * Whether a daemon can be bridged to (#376): its `hello` lists `collaboration` in `admitFields`
+ * and serves every `peers.bridge.*` method. Never inferred from a protocol minor.
+ */
+export function takesBridge(hello: {
+  admitFields?: readonly string[] | undefined;
+  methods?: readonly string[] | undefined;
+}): boolean {
+  return takesCollaboration(hello) && PEERS_BRIDGE_METHODS.every((m) => hello.methods?.includes(m));
 }
 
 function scopeOf(receipt: DelegationReceipt): { workspaceId: string; principalId: string } {
@@ -406,6 +441,7 @@ export async function openDaemonSession(options: OpenDaemonSessionOptions): Prom
       { principalId: discovery.principalId, workspaceId: discovery.target.workspaceId },
       recordsOrigin(hello),
       takesSensitiveVars(hello),
+      takesBridge(hello),
     );
     await session.sweep();
     return session;
@@ -498,6 +534,8 @@ class DaemonSession implements AgentSession {
     private readonly takesOrigin = false,
     /** The remote's `hello.admitFields` lists `sensitiveVars` and `protectedValues` (#363). */
     private readonly takesSensitive = false,
+    /** The remote lists `collaboration` in `hello.admitFields` and serves every bridge method (#376). */
+    private readonly bridges = false,
   ) {
     this.id = newId("sess", clock.now());
     this.agentId = options.agent.id;
@@ -574,6 +612,20 @@ class DaemonSession implements AgentSession {
         "protocol",
         `This step's task holds a value the run keeps protected, and the daemon on ${this.options.remoteName} cannot take it as a protected input (its hello does not list \`sensitiveVars\` and \`protectedValues\` in admitFields). Nothing was sent; update Orrery there.`,
       );
+    // A step in a collaboration group goes only where it can be bridged; refused before any
+    // receipt is written, so nothing is reserved and nothing can be sent later.
+    if (turn.collaboration && !this.options.peers)
+      throw new OrreryError(
+        "PEER_UNSUPPORTED",
+        `step ${turn.nodeId} is in a collaboration group, and this daemon has no peer service to bridge its delegated run into`,
+        { profile: this.options.profile, nodeId: turn.nodeId },
+      );
+    if (turn.collaboration && (!this.bridges || !this.options.originWorkspaceId))
+      throw delegationRefusal(
+        this.options.profile,
+        "protocol",
+        `This step is in a collaboration group, and the daemon on ${this.options.remoteName} cannot bridge it (its hello does not list \`collaboration\` in admitFields with every peers.bridge method). Nothing was sent; update Orrery there, or turn peer-collaboration on there.`,
+      );
     const signal = options.signal;
     let receipt = await this.resolve(turn, task, deadline, signal);
     const runId = receipt.remoteRunId!;
@@ -593,6 +645,13 @@ class DaemonSession implements AgentSession {
       abort: new AbortController(),
       deadline,
       owned: new Set([runId]),
+      ...(receipt.collaboration && turn.collaboration
+        ? {
+            bridge: this.bridgeFor(turn, runId, deadline, signal),
+            bridgeScope: turn.collaboration.scope.scopeId,
+            bridgeDelegation: turn.delegationId,
+          }
+        : {}),
     };
     this.current = current;
     this.note(`Delegated to ${this.options.remoteName} as run ${runId}.`);
@@ -735,6 +794,22 @@ class DaemonSession implements AgentSession {
     return origin.success ? { origin: origin.data } : {};
   }
 
+  /**
+   * The collaboration a new generation's admission names (#376): the step's group, this daemon's
+   * workspace (the origin of every mirror it registers there) and the step's scope. Only for a
+   * step in a group; `prompt` has already refused a remote that cannot take it.
+   */
+  private collaborationOf(turn: TurnContext): Pick<DelegationReceipt, "collaboration"> {
+    const c = turn.collaboration;
+    if (!c || !this.options.originWorkspaceId) return {};
+    const collaboration: RunCollaboration = {
+      group: c.group,
+      workspaceId: this.options.originWorkspaceId,
+      scopeId: c.scope.scopeId,
+    };
+    return { collaboration };
+  }
+
   /** One decision on a delegation's receipt: the receipt to follow, or undefined to read again. */
   private async step(
     receipt: DelegationReceipt | undefined,
@@ -756,6 +831,7 @@ class DaemonSession implements AgentSession {
         key: delegationKey(parentRunId, delegationId, 0),
         state: "reserved",
         ...this.originOf(turn),
+        ...this.collaborationOf(turn),
       });
       return this.promote(fresh, task, deadline, signal, wait);
     }
@@ -800,8 +876,10 @@ class DaemonSession implements AgentSession {
             outcome: receipt.outcome!,
             ...(receipt.remoteRunId ? { remoteRunId: receipt.remoteRunId } : {}),
             ...(receipt.origin ? { origin: receipt.origin } : {}),
+            ...(receipt.collaboration ? { collaboration: receipt.collaboration } : {}),
           },
           ...this.originOf(turn),
+          ...this.collaborationOf(turn),
         });
         return this.promote(next, task, deadline, signal, wait);
       }
@@ -1076,6 +1154,7 @@ class DaemonSession implements AgentSession {
       idempotencyKey: receipt.key,
       expectedScope: scopeOf(receipt),
       ...(receipt.origin ? { origin: receipt.origin } : {}),
+      ...(receipt.collaboration ? { collaboration: receipt.collaboration } : {}),
       ...(this.options.agent.gitRef !== undefined ? { gitRef: this.options.agent.gitRef } : {}),
     };
     // The receipt's admission is replayed exactly as it was first sent: an origin it carries is
@@ -1085,6 +1164,12 @@ class DaemonSession implements AgentSession {
         this.options.profile,
         "protocol",
         `The daemon on ${this.options.remoteName} no longer takes a run origin, which this step's earlier admission stated. Nothing was sent; update Orrery there to settle the step.`,
+      );
+    if (receipt.collaboration && !this.bridges)
+      throw delegationRefusal(
+        this.options.profile,
+        "protocol",
+        `The daemon on ${this.options.remoteName} no longer takes the collaboration admit field, which this step's earlier admission stated. Nothing was sent; update Orrery there to settle the step.`,
       );
     const admitted = (runId: string) => this.store({ ...current(), state: "admitted", remoteRunId: runId });
     const cancelled = () => {
@@ -1200,7 +1285,8 @@ class DaemonSession implements AgentSession {
     for (;;) {
       if (signal?.aborted || current.cancelled) {
         current.cancelled = true;
-        await (current.cancelling ??= this.cancelAndConfirm(runId, "cancelled by the delegating run"));
+        const status = await (current.cancelling ??= this.cancelAndConfirm(runId, "cancelled by the delegating run"));
+        if (status) await this.pump(current, true);
         return "cancelled";
       }
       if (this.clock.now() > deadline) return "timeout";
@@ -1243,7 +1329,11 @@ class DaemonSession implements AgentSession {
         }
         if (terminal) {
           const result = await this.settled(runId, deadline, signal);
-          if (result) return result;
+          if (result) {
+            // The run ended: what its agents sent last still crosses, then their mirrors close.
+            await this.pump(current, true);
+            return result;
+          }
           // The log said it ended, and the run was taken up again since: follow it on.
           terminal = false;
         }
@@ -1255,6 +1345,9 @@ class DaemonSession implements AgentSession {
             asked.add(input.id);
             void this.forward(input, current);
           }
+        // The delegation bridge (#376): one pass both ways on every poll. A pass that fails on the
+        // way (a lost connection) is taken up again at the next one; it never fails the turn.
+        await this.pump(current);
         if (unreachableSince !== undefined) {
           this.note(`Reattached to run ${runId} on ${this.options.remoteName}.`);
           unreachableSince = undefined;
@@ -1445,6 +1538,76 @@ class DaemonSession implements AgentSession {
       return true;
     } catch (error) {
       return error instanceof RemoteFault && !CANCEL_AGAIN.has(error.code);
+    }
+  }
+
+  // ------------------------------------------------------------------ collaboration
+
+  /**
+   * The delegation bridge of a turn whose step is in a collaboration group (#376): this daemon's
+   * scope as home, the delegated run's on the remote over this session's connection. Mirrors of
+   * the remote run's participants register here under the delegated step's binding, and act under
+   * the root run's owner; every remote call is bounded by the turn. Nothing it needs is held only
+   * in memory: a new bridge (a reattached session, or one recovered from the receipt) reads the mirrors and forwarded
+   * copies back from both journals.
+   */
+  private bridgeFor(turn: TurnContext, runId: string, deadline: number, signal: AbortSignal | undefined): PeerBridge {
+    const c = turn.collaboration!;
+    return createPeerBridge({
+      home: localPeerBridgeEnd({
+        service: this.options.peers!,
+        scope: { kind: "run", scopeId: c.scope.scopeId, rootRunId: c.scope.rootRunId },
+        workspaceId: this.options.originWorkspaceId!,
+        group: c.group,
+        binding: { kind: "step", runId: turn.runId, delegationId: turn.delegationId, nodeId: turn.nodeId },
+        attempt: { stepRunId: turn.stepRunId },
+        ownerPrincipalId: c.ownerPrincipalId,
+      }),
+      remote: remotePeerBridgeEnd({
+        call: (method, params) => this.client.call(method, params, this.bounded(deadline, signal)),
+        runId,
+        group: c.group,
+        workspaceId: this.options.binding.workspaceId,
+      }),
+      limits: c.limits,
+    });
+  }
+
+  /**
+   * One pass of the turn's bridge, if it has one. Never throws: a pass that stopped part way is
+   * logged and taken up again by the next. `final` (the remote run ended): after the pass, the
+   * mirrors this step holds of the remote run's participants are closed, as those participants
+   * are on the remote, so nothing more waits for them here.
+   */
+  private async pump(turn: Turn, final = false): Promise<void> {
+    if (!turn.bridge) return;
+    const pass = await turn.bridge.pump();
+    const fields = { profile: this.options.profile, remoteRunId: turn.runId };
+    if (pass.interrupted) this.logger.warn("delegation bridge pass stopped; the next poll goes on", fields);
+    else if (pass.mirrored || pass.forwarded || pass.refused || pass.closed)
+      this.logger.debug("delegation bridge pass", {
+        ...fields,
+        mirrored: pass.mirrored,
+        forwarded: pass.forwarded,
+        replayed: pass.replayed,
+        refused: pass.refused,
+        closed: pass.closed,
+      });
+    if (!final || pass.interrupted) return;
+    const service = this.options.peers!;
+    try {
+      const scopeId = turn.bridgeScope!;
+      for (const { participant } of await service.participants(scopeId))
+        if (
+          participant.state !== "closed" &&
+          participant.bridged?.workspaceId === this.options.binding.workspaceId &&
+          participant.binding.kind === "step" &&
+          participant.binding.delegationId === turn.bridgeDelegation
+        )
+          await service.close({ scopeId, participantId: participant.participantId, reason: "run-ended" });
+    } catch (error) {
+      // They stay open; the run's end or a later sweep closes them.
+      this.logger.warn("delegation bridge mirrors not closed", { ...fields, error: String(error) });
     }
   }
 

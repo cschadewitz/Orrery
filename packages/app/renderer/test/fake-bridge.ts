@@ -154,6 +154,9 @@ import {
 /** Params as a caller passes them: the schema defaults (`limit`, `offset`) are the daemon's job. */
 type Params<T> = Partial<T>;
 
+/** The connection binding the fake answers `hooks.list` with when a script gives none (#1946). */
+export const FAKE_HOOKS_BINDING = "fake-binding";
+
 export type FakeOrreryBridge = OrreryBridge;
 
 export type MethodName =
@@ -206,14 +209,20 @@ export type MethodName =
   | "memory.undo"
   | "memory.pin"
   | "memory.declinePin"
+  | "peers.participants.list"
+  | "peers.messages.list"
+  | "peers.messages.get"
+  | "peers.messages.cancel"
   | "coordinator.threads.list"
   | "coordinator.threads.get"
   | "coordinator.threads.open"
   | "coordinator.threads.close"
   | "coordinator.send"
   | "coordinator.cancelTurn"
+  | "coordinator.watches.cancel"
   | "coordinator.actions.list"
   | "coordinator.actions.decide"
+  | "coordinator.daemons.list"
   | "triggers.list"
   | "triggers.get"
   | "triggers.setEnabled"
@@ -227,7 +236,11 @@ export type MethodName =
   | "ui.feedback.list"
   | "ui.feedback.add"
   | "ui.feedback.resolve"
-  | "ui.data.query";
+  | "ui.data.query"
+  | "hooks.list"
+  | "hooks.trust"
+  | "hooks.revoke"
+  | "hooks.deliveries.retry";
 
 type Answer<T> = BridgeResult<T> | Promise<BridgeResult<T>>;
 
@@ -296,6 +309,18 @@ export interface Handlers {
   "memory.undo": (params: { id: string }) => Answer<MemoryForgetResult>;
   "memory.pin": (params: import("@orrery/protocol").MemoryPinParams) => Answer<MemoryEntryResult>;
   "memory.declinePin": (params: { id: string }) => Answer<import("@orrery/protocol").MemoryDeclinePinResult>;
+  "peers.participants.list": (
+    params: import("@orrery/protocol").PeersParticipantsListParams,
+  ) => Answer<import("@orrery/protocol").PeersParticipantsListResult>;
+  "peers.messages.list": (
+    params: import("@orrery/protocol").PeersMessagesListParams,
+  ) => Answer<import("@orrery/protocol").PeersMessagesListResult>;
+  "peers.messages.get": (
+    params: import("@orrery/protocol").PeersMessagesGetParams,
+  ) => Answer<import("@orrery/protocol").PeersMessagesGetResult>;
+  "peers.messages.cancel": (
+    params: import("@orrery/protocol").PeersMessagesCancelParams,
+  ) => Answer<import("@orrery/protocol").PeersMessagesCancelResult>;
   "coordinator.threads.list": (
     params: Partial<import("@orrery/protocol").CoordinatorThreadsListParams>,
   ) => Answer<import("@orrery/protocol").CoordinatorThreadsListResult>;
@@ -314,12 +339,18 @@ export interface Handlers {
   "coordinator.cancelTurn": (
     params: import("@orrery/protocol").CoordinatorCancelTurnParams,
   ) => Answer<import("@orrery/protocol").CoordinatorCancelTurnResult>;
+  "coordinator.watches.cancel": (
+    params: import("@orrery/protocol").CoordinatorWatchesCancelParams,
+  ) => Answer<import("@orrery/protocol").CoordinatorWatchesCancelResult>;
   "coordinator.actions.list": (
     params: Partial<import("@orrery/protocol").CoordinatorActionsListParams>,
   ) => Answer<import("@orrery/protocol").CoordinatorActionsListResult>;
   "coordinator.actions.decide": (
     params: import("@orrery/protocol").CoordinatorActionsDecideParams,
   ) => Answer<import("@orrery/protocol").CoordinatorActionsDecideResult>;
+  "coordinator.daemons.list": (
+    params: Record<string, never>,
+  ) => Answer<import("@orrery/protocol").CoordinatorDaemonsListResult>;
   "triggers.list": (params: TriggersListParams) => Answer<TriggersListResult>;
   "triggers.get": (params: TriggersGetParams) => Answer<TriggersGetResult>;
   "triggers.setEnabled": (params: TriggersSetEnabledParams) => Answer<TriggersSetEnabledResult>;
@@ -356,6 +387,19 @@ export interface Handlers {
   "ui.data.query": (
     params: import("@orrery/protocol").UiDataQueryParams,
   ) => Answer<import("@orrery/protocol").UiDataQueryResult>;
+  /** A scripted answer may leave `binding` out: the fake adds `FAKE_HOOKS_BINDING`. */
+  "hooks.list": (
+    params: import("@orrery/protocol").HooksListParams,
+  ) => Answer<import("@orrery/protocol").HooksListResult & { binding?: string }>;
+  "hooks.trust": (
+    params: import("../../src/bridge.js").HooksBound<import("@orrery/protocol").HooksTrustParams>,
+  ) => Answer<import("@orrery/protocol").HooksTrustResult>;
+  "hooks.revoke": (
+    params: import("../../src/bridge.js").HooksBound<import("@orrery/protocol").HooksRevokeParams>,
+  ) => Answer<import("@orrery/protocol").HooksRevokeResult>;
+  "hooks.deliveries.retry": (
+    params: import("../../src/bridge.js").HooksBound<import("@orrery/protocol").HooksDeliveriesRetryParams>,
+  ) => Answer<import("@orrery/protocol").HooksDeliveriesRetryResult>;
 }
 
 export interface BridgeCall {
@@ -967,6 +1011,12 @@ const defaults: Handlers = {
   "memory.undo": ({ id }) => err("MEMORY_INVALID", `no memory entry ${id}`),
   "memory.pin": ({ id }) => err("MEMORY_INVALID", `no memory entry ${id}`),
   "memory.declinePin": ({ id }) => err("MEMORY_INVALID", `no memory entry ${id}`),
+  // Peer collaboration (#377, incubating): nobody collaborates. Not in `HELLO.methods`, so no
+  // Messages tab or step strip shows unless a test lists the methods.
+  "peers.participants.list": () => ok({ participants: [], observedAt: AS_OF }),
+  "peers.messages.list": () => ok({ messages: [] }),
+  "peers.messages.get": () => err("PEER_NOT_FOUND", "no such peer or message"),
+  "peers.messages.cancel": () => err("PEER_NOT_FOUND", "no such peer or message"),
 
   // The coordinator (#1883, incubating): no threads. Not in `HELLO.methods`, so the panel says it
   // is not available here unless a test lists the methods and scripts the answers.
@@ -983,9 +1033,13 @@ const defaults: Handlers = {
   "coordinator.threads.close": ({ threadId }) => err("COORDINATOR_INVALID", `no coordinator thread ${threadId}`),
   "coordinator.send": ({ threadId }) => err("COORDINATOR_INVALID", `no coordinator thread ${threadId}`),
   "coordinator.cancelTurn": ({ threadId }) => err("COORDINATOR_INVALID", `no coordinator thread ${threadId}`),
+  // A watch's cancel (#1895, 2.91): not in `HELLO.methods`, so no thread offers it.
+  "coordinator.watches.cancel": ({ threadId }) => err("COORDINATOR_INVALID", `no coordinator thread ${threadId}`),
   // The action gate (#1886): nothing proposed. Not in `HELLO.methods` either.
   "coordinator.actions.list": () => ok({ actions: [], total: 0, asOf: AS_OF }),
   "coordinator.actions.decide": ({ threadId }) => err("COORDINATOR_INVALID", `no coordinator thread ${threadId}`),
+  // Linked daemons (#1901): none. Not in `HELLO.methods`, so no thread header lists them.
+  "coordinator.daemons.list": () => ok({ daemons: [], asOf: AS_OF }),
   // Feedback triggers (#1852, incubating): nothing enrolled. Not in `HELLO.methods`, so the
   // Runs surface shows no Triggers view unless a test lists the methods.
   "triggers.list": () => ok({ triggers: [], asOf: AS_OF }),
@@ -1007,6 +1061,13 @@ const defaults: Handlers = {
   "ui.feedback.add": ({ viewId }) => noView(viewId),
   "ui.feedback.resolve": ({ viewId }) => noView(viewId),
   "ui.data.query": ({ viewId }) => noView(viewId),
+
+  // Hooks (#1946, incubating): none declared. Not in `HELLO.methods`, so Settings shows no
+  // hooks section unless a test lists the methods.
+  "hooks.list": () => ok({ hooks: [], asOf: AS_OF }),
+  "hooks.trust": () => err("PROTOCOL_METHOD", "hooks.trust is not offered"),
+  "hooks.revoke": () => err("PROTOCOL_METHOD", "hooks.revoke is not offered"),
+  "hooks.deliveries.retry": () => err("PROTOCOL_METHOD", "hooks.deliveries.retry is not offered"),
 };
 
 /** What every view method answers for a view that is not the caller's, or not there at all. */
@@ -1226,6 +1287,22 @@ export function fakeBridge(options: FakeBridgeOptions = {}): FakeBridge {
       list: (params = {}) => call("inputs.list", params) as Promise<BridgeResult<InputsListResult>>,
       answer: (params) => call("inputs.answer", params) as Promise<BridgeResult<InputsAnswerResult>>,
     },
+    hooks: {
+      list: async (params = {}) => {
+        const answer = (await call("hooks.list", params)) as BridgeResult<
+          import("@orrery/protocol").HooksListResult & { binding?: string }
+        >;
+        return answer.ok ? { ok: true, result: { binding: FAKE_HOOKS_BINDING, ...answer.result } } : answer;
+      },
+      trust: (params) =>
+        call("hooks.trust", params) as Promise<BridgeResult<import("@orrery/protocol").HooksTrustResult>>,
+      revoke: (params) =>
+        call("hooks.revoke", params) as Promise<BridgeResult<import("@orrery/protocol").HooksRevokeResult>>,
+      retryDelivery: (params) =>
+        call("hooks.deliveries.retry", params) as Promise<
+          BridgeResult<import("@orrery/protocol").HooksDeliveriesRetryResult>
+        >,
+    },
     memory: {
       digest: (params = {}) => call("memory.digest", params) as Promise<BridgeResult<MemoryDigestResult>>,
       accept: (params) => call("memory.accept", params) as Promise<BridgeResult<MemoryEntryResult>>,
@@ -1234,6 +1311,22 @@ export function fakeBridge(options: FakeBridgeOptions = {}): FakeBridge {
       pin: (params) => call("memory.pin", params) as Promise<BridgeResult<MemoryEntryResult>>,
       declinePin: (params) =>
         call("memory.declinePin", params) as Promise<BridgeResult<import("@orrery/protocol").MemoryDeclinePinResult>>,
+    },
+    peers: {
+      participants: (params) =>
+        call("peers.participants.list", params) as Promise<
+          BridgeResult<import("@orrery/protocol").PeersParticipantsListResult>
+        >,
+      messages: (params) =>
+        call("peers.messages.list", params) as Promise<
+          BridgeResult<import("@orrery/protocol").PeersMessagesListResult>
+        >,
+      message: (params) =>
+        call("peers.messages.get", params) as Promise<BridgeResult<import("@orrery/protocol").PeersMessagesGetResult>>,
+      cancel: (params) =>
+        call("peers.messages.cancel", params) as Promise<
+          BridgeResult<import("@orrery/protocol").PeersMessagesCancelResult>
+        >,
     },
     coordinator: {
       list: (params = {}) =>
@@ -1258,10 +1351,18 @@ export function fakeBridge(options: FakeBridgeOptions = {}): FakeBridge {
         call("coordinator.cancelTurn", params) as Promise<
           BridgeResult<import("@orrery/protocol").CoordinatorCancelTurnResult>
         >,
+      watchesCancel: (params) =>
+        call("coordinator.watches.cancel", params) as Promise<
+          BridgeResult<import("@orrery/protocol").CoordinatorWatchesCancelResult>
+        >,
       // The main process's half (#1886): the real binding module, so a list carries the binding it
       // was read under and a decision on a moved target or grant never reaches a handler.
       actionsList: (params = {}) => bound(() => listBound(actionsBinding, daemonActions, params)),
       actionsDecide: (params) => bound(() => decideBound(actionsBinding, daemonActions, params)),
+      daemons: () =>
+        call("coordinator.daemons.list", {}) as Promise<
+          BridgeResult<import("@orrery/protocol").CoordinatorDaemonsListResult>
+        >,
     },
     triggers: {
       // Answered with the connection binding the main process adds (`main/triggers-binding.ts`).

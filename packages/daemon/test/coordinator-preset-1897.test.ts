@@ -228,12 +228,14 @@ async function remote() {
                 permissions: "permissions" in as ? as.permissions : named.length ? named : as.preset,
                 scope: { workflows: "*", runs: "all" },
                 label: after("--label"),
+                ...(args.includes("--expires-at") ? { expiresAt: new Date(after("--expires-at")!) } : {}),
               }),
             );
           const issued = await credentials.issue({
             principal: args[2]!,
             preset: as,
             label: after("--label"),
+            ...(args.includes("--expires-at") ? { expiresAt: new Date(after("--expires-at")!) } : {}),
             ...(as === "coordinator" && named.length ? { permissions: named } : {}),
             ...(workflows.length ? { scope: { workflows, runs: "owned" as const } } : {}),
           });
@@ -306,7 +308,8 @@ function enrollCoordinator(
     purpose: "coordinator",
     workflows: [],
     receiptsDir: l.receiptsDir,
-    issue: { principal: PRINCIPAL, ...(options.rotate ? { rotate: true } : {}) },
+    // The link's owner (#1899): the principal enrolling it here.
+    issue: { principal: PRINCIPAL, enrolledBy: "owner", ...(options.rotate ? { rotate: true } : {}) },
     tunnel: () => r.tunnel(),
     ...(options.warn ? { warn: options.warn } : {}),
   });
@@ -652,7 +655,8 @@ describe("a coordinator credential is read-only until the member enforces an app
     const warnings: string[] = [];
     const record = await enrollCoordinator(l, r, { warn: (m) => warnings.push(m) });
     expect(record.credentialId).not.toBe(old.id);
-    expect(warnings.join("\n")).toMatch(/no longer fits .*runs\.start/);
+    // Not reused at all (#1898): a coordinator credential with no recorded expiry is always replaced.
+    expect(warnings.join("\n")).toMatch(/has no recorded expiry; issuing a new one/);
     expect(r.credentials.list().find((c) => c.id === old.id)?.revokedAt).toBeDefined();
     expect((await r.call(old.token, "runs.list")).ok).toBe(false);
     const held = r.credentials.list().find((c) => c.id === record.credentialId)!;

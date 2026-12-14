@@ -396,6 +396,49 @@ export const OPERATIONS: Readonly<Record<string, OperationSpec>> = {
   "memory.undo": { permission: "memory.write", resource: "none", audit: "mutation" },
   "memory.declinePin": { permission: "memory.write", resource: "none", audit: "mutation" },
 
+  // Peer collaboration's operator reads (#377, incubating flag `peer-collaboration`): answered
+  // only with the flag on. `runId` names any run of the scope; access is its root run's, so a
+  // hidden run answers RUN_NOT_FOUND and a message outside the scope PEER_NOT_FOUND, as missing ones.
+  "peers.participants.list": { permission: "runs.read", resource: "run" },
+  "peers.messages.list": { permission: "runs.read", resource: "run" },
+  "peers.messages.get": { permission: "runs.read", resource: "run" },
+  // 2.101: an operator cancels a message's deliveries not yet received. A control of the run, so
+  // `runs.control` on it, audited like `runs.cancel`.
+  "peers.messages.cancel": { permission: "runs.control", resource: "run", audit: "mutation" },
+  // 2.103: an operator's guidance into one step's running turn (#1854), through the engine's live
+  // delivery. A control of the run the step is in, audited; answered only with the flag on and for
+  // a step whose node opted in to steering.
+  "peers.steer": { permission: "runs.control", resource: "run", audit: "mutation" },
+  // 2.102: the delegation bridge's remote end (#376), a parent daemon's bridge acting on the
+  // delegated run's mailbox through mirrors only. A control of the run; the writes are audited.
+  "peers.bridge.participants": { permission: "runs.control", resource: "run" },
+  "peers.bridge.mirror": { permission: "runs.control", resource: "run", audit: "mutation" },
+  "peers.bridge.closeMirror": { permission: "runs.control", resource: "run", audit: "mutation" },
+  // A claim is the bridge's poll (a lease a confirm or a release settles): not audited each pass.
+  "peers.bridge.claim": { permission: "runs.control", resource: "run" },
+  "peers.bridge.confirm": { permission: "runs.control", resource: "run", audit: "mutation" },
+  "peers.bridge.release": { permission: "runs.control", resource: "run", audit: "mutation" },
+  "peers.bridge.send": { permission: "runs.control", resource: "run", audit: "mutation" },
+  "peers.bridge.counterparts": { permission: "runs.control", resource: "run" },
+  // 2.104 (#1890, incubating flags `peer-collaboration` and `coordinator`): a coordinator thread as
+  // a principal participant, under its owner's `peers.participate`. Joining and sending put the
+  // thread's words in front of the run's agents, so they also need `runs.control` on the run (and,
+  // for a restricted principal, on its root), and are audited; reading and acknowledging its own
+  // inbox need `runs.read`. Each answers only for a call the daemon makes for a coordinator thread.
+  "peers.join": {
+    permission: "peers.participate",
+    additionalPermissions: ["runs.control"],
+    resource: "run",
+    audit: "mutation",
+  },
+  "peers.send": {
+    permission: "peers.participate",
+    additionalPermissions: ["runs.control"],
+    resource: "run",
+    audit: "mutation",
+  },
+  "peers.inbox": { permission: "peers.participate", additionalPermissions: ["runs.read"], resource: "run" },
+  "peers.ack": { permission: "peers.participate", additionalPermissions: ["runs.read"], resource: "run" },
   // The coordinator (#1880, incubating flag `coordinator`): answered only with the flag on. The
   // service decides whose thread it is from the exact credential; another principal's thread is
   // not found. Workspace-wide, as the coordinator reads the whole workspace for its person.
@@ -415,10 +458,29 @@ export const OPERATIONS: Readonly<Record<string, OperationSpec>> = {
   // approver, with every guard, scope and ownership check, and is audited with its `via`.
   "coordinator.actions.list": { permission: "coordinator.use", resource: "none" },
   "coordinator.actions.decide": { permission: "coordinator.use", resource: "none", audit: "decision" },
+  // Linked daemons (#1898, 2.89): this daemon and the remotes its coordinator reaches, each read
+  // there with the coordinator credential the remote issued, under the remote's own checks.
+  "coordinator.daemons.list": { permission: "coordinator.use", resource: "none" },
+  // The app relay (#1903, 2.90): the socket's own. Offering makes the caller's connection a link only
+  // their own coordinator threads may use; a result answers only a call that connection was sent.
+  "coordinator.relay.offer": { permission: "coordinator.use", resource: "none" },
+  "coordinator.relay.result": { permission: "coordinator.use", resource: "none" },
+  // The relay's credential (#1903, on the app's bundled daemon): issuing one confers authority, so it
+  // needs `permissions.grant` (only the owner preset holds it), `config.write` and `coordinator.use`;
+  // the handler also asks for an unrestricted scope and every grant the coordinator preset hands out.
+  "coordinator.relay.credential": {
+    permission: "permissions.grant",
+    additionalPermissions: ["config.write", "coordinator.use"],
+    resource: "none",
+    audit: "mutation",
+  },
   // Mandates (#1894, 2.88): the owner's own, read and revoked. Granting one is deciding its
   // `request_mandate` action above; a mandate's use is the call it covers, audited with its `via`.
   "coordinator.mandates.list": { permission: "coordinator.use", resource: "none" },
   "coordinator.mandates.revoke": { permission: "coordinator.use", resource: "none", audit: "decision" },
+  // Watches (#1895, 2.91): the owner's cancel of one of their thread's watches, from the thread view.
+  // The agent turns its own watches off through `watch_run`; this is never one of its tools.
+  "coordinator.watches.cancel": { permission: "coordinator.use", resource: "none", audit: "decision" },
   // Feedback triggers (#1852, incubating flag `feedback-triggers`): answered only with the flag on
   // and the trigger stores wired. Read from the stores alone; no reviewer text, token or secret id.
   // Workspace-wide grants, so only an unrestricted scope holds them.
@@ -430,6 +492,18 @@ export const OPERATIONS: Readonly<Record<string, OperationSpec>> = {
   "intake.get": { permission: "triggers.read", resource: "none" },
   // Pause or resume a binding (#1852, 2.81); `cancel` stops its lanes' runs as its trigger principal.
   "triggers.setEnabled": { permission: "triggers.manage", resource: "none", audit: "mutation" },
+  // The hook reads (#1938, incubating flag `hooks`): answered only with the flag on. Workspace
+  // configuration, like `config.get`; a view never carries a command, an address or hook output.
+  "hooks.list": { permission: "config.read", resource: "none" },
+  "hooks.get": { permission: "config.read", resource: "none" },
+  // The owner's acts (#1944, 2.132-2.134), absent on a --read-only daemon. Trust and revoke audit
+  // themselves (hook-trust.ts: the reference and digests); a guard line would repeat them.
+  "hooks.trust": { permission: "hooks.trust", resource: "none" },
+  "hooks.revoke": { permission: "hooks.trust", resource: "none" },
+  "hooks.test": { permission: "hooks.trust", resource: "none", audit: "mutation" },
+  "hooks.deliveries.retry": { permission: "hooks.trust", resource: "none", audit: "mutation" },
+  // A read: a run's deliveries only from a run the caller may read (hooks-model.ts).
+  "hooks.deliveries.list": { permission: "config.read", resource: "none" },
 
   // Agent-designed UI (#1965, incubating flag `agent-ui`): answered only with the flag on. These two
   // read fixed registries and write nothing. A view's data is not read here: each binding is

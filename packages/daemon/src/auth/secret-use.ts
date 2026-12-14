@@ -8,7 +8,7 @@
  * stops the next open. It never says which credentials exist, and it never sees a value.
  */
 import { OrreryError } from "@orrery/core";
-import type { CapabilityUse, CapabilityUseCheck, SecretUse } from "@orrery/agents";
+import type { AuthorizeHookSecretUse, CapabilityUse, CapabilityUseCheck, SecretUse } from "@orrery/agents";
 import type { AuditSink } from "./audit.js";
 import type { CredentialStore } from "./credentials.js";
 import type { OwnershipStore } from "./ownership.js";
@@ -294,4 +294,65 @@ export function credentialCapabilityUse(opts: {
     principals: (id) => opts.credentials.currentForPrincipal(id),
     audit: opts.audit,
   });
+}
+
+/**
+ * Hooks (#1950, incubating flag `hooks`): the `secret.use` decision for a hook's own secret
+ * references (a command hook's `env`, an `http` hook's header secrets and signing key), asked by the
+ * hook runner once per attempt before any value is read.
+ *
+ * A hook acts for the daemon, not for a run, so the decision is the daemon owner's: a use is allowed
+ * only while one of the owner's current authorities (unrevoked, unexpired, read now) holds
+ * `secrets.use` and a grant naming exactly that secret, provider and host binding. No other
+ * principal's grant counts, however the hook came to be trusted. Every decision is audited as
+ * `secret.use` with transport `engine`, the owner as actor and the hook's id, the delivery and the
+ * secrets' ids as its target: never a value.
+ */
+export function hookSecretUseAuthority(opts: {
+  /** The daemon owner's principal id. */
+  readonly owner: string;
+  /** That principal's current authorities, read at each decision. */
+  readonly principals: (principalId: string) => readonly Principal[];
+  /** The host binding of `hostId` as configured now (`secretHostBinding`). */
+  readonly hostBinding: (hostId: string) => string | undefined;
+  readonly audit?: AuditSink | undefined;
+}): AuthorizeHookSecretUse {
+  return async (uses) => {
+    const first = uses[0];
+    const audit = (outcome: "succeeded" | "denied", reason?: string) =>
+      opts.audit?.record({
+        at: new Date().toISOString(),
+        event: "secret.use",
+        transport: "engine",
+        actor: { principal: opts.owner, kind: "credential" },
+        target: {
+          ...(first ? { hook: first.hookId.slice(0, 200), delivery: first.deliveryId.slice(0, 200) } : {}),
+          secrets: joined(uses.map((use) => use.secret)),
+        },
+        outcome,
+        ...(outcome === "denied" ? { code: "CONFIG_INVALID" } : {}),
+        ...(reason ? { reason } : {}),
+      });
+    const principals = opts.principals(opts.owner).filter((p) => p.id === opts.owner);
+    for (const use of uses) {
+      const hostBinding = opts.hostBinding(use.hostId);
+      const covered =
+        hostBinding !== undefined &&
+        principals.some(
+          (p) =>
+            holds(p, "secrets.use") &&
+            grantCovers(p.secrets, {
+              secret: use.secret,
+              provider: use.provider,
+              hostId: use.hostId,
+              hostBinding,
+            }),
+        );
+      if (!covered) {
+        audit("denied", principals.length ? `secret '${use.secret}' not granted to the owner` : "no current grant");
+        throw refuse(undefined);
+      }
+    }
+    audit("succeeded");
+  };
 }

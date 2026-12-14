@@ -97,7 +97,10 @@ afterEach(async () => {
   vi.unstubAllEnvs();
 });
 
-async function setup(opts: { kinds?: LiveSessionControl["kind"][]; approvals?: CoordinatorApprovals } = {}) {
+async function setup(
+  opts: { kinds?: LiveSessionControl["kind"][]; approvals?: CoordinatorApprovals; acp?: boolean } = {},
+) {
+  let prompts = 0;
   const clock = new FakeClock();
   const stores = memoryStores(clock);
   const applied: LiveSessionControl[] = [];
@@ -108,6 +111,7 @@ async function setup(opts: { kinds?: LiveSessionControl["kind"][]; approvals?: C
   let turnStarted = new Promise<void>((r) => (started = r));
   /** Called inside the stand-in route's asynchronous diagnostics read and its apply. */
   const hooks: { onDiagnostics?: () => void; onApply?: () => void } = {};
+  const updates = new Set<(e: never) => void>();
   const factory = async (o: { agent: { id: string }; host: { id: string }; cwd: string }): Promise<AgentSession> => ({
     id: "sess_codex",
     agentId: o.agent.id,
@@ -119,26 +123,46 @@ async function setup(opts: { kinds?: LiveSessionControl["kind"][]; approvals?: C
     closed: new Promise(() => {}),
     prompt: () =>
       new Promise((resolve) => {
+        prompts++;
         endTurn = () => resolve({ stopReason: "end_turn", durationMs: 1 });
+        // The turn is under way once the route reports it (#1888: the live delivery opens then).
+        for (const listener of [...updates])
+          listener({ sessionId: "sess_codex", raw: {}, summary: {}, at: 0 } as never);
         started();
       }),
-    onUpdate: () => () => undefined,
+    onUpdate: (listener: (e: never) => void) => {
+      updates.add(listener);
+      return () => void updates.delete(listener);
+    },
     cancel: async () => {},
     close: async () => {},
-    liveControls: {
-      kinds: opts.kinds ?? ["model", "effort", "steer"],
-      diagnostics: async () => {
-        hooks.onDiagnostics?.();
-        return DIAGNOSTICS;
-      },
-      apply: async (control: LiveSessionControl) => {
-        applied.push(control);
-        hooks.onApply?.();
-        if (control.kind === "steer") return steerAnswer;
-        return { record: `${control.kind} switched from the next turn` };
-      },
-    },
+    // A person's words reach the step through its live delivery (#1888), which hands them to the
+    // route's native steer: here only where the route lists `steer`, as Codex's does.
+    ...(!opts.acp && (opts.kinds ?? ["steer"]).includes("steer")
+      ? {
+          steer: async (text: string) => {
+            applied.push({ kind: "steer", text });
+            hooks.onApply?.();
+            return { outcome: steerAnswer.delivery ?? "unknown" };
+          },
+        }
+      : {}),
+    // An ACP session (#1888) has no live controls of its own.
+    ...(opts.acp ? {} : { liveControls }),
   });
+  const liveControls = {
+    kinds: opts.kinds ?? ["model", "effort", "steer"],
+    diagnostics: async () => {
+      hooks.onDiagnostics?.();
+      return DIAGNOSTICS;
+    },
+    apply: async (control: LiveSessionControl) => {
+      applied.push(control);
+      hooks.onApply?.();
+      if (control.kind === "steer") return steerAnswer;
+      return { record: `${control.kind} switched from the next turn` };
+    },
+  };
   const workflows = new WorkflowRegistry();
   for (const w of WORKFLOWS) workflows.register(parseWorkflow(w));
   const orchestrator = new Orchestrator({
@@ -249,6 +273,7 @@ async function setup(opts: { kinds?: LiveSessionControl["kind"][]; approvals?: C
     running,
     controlled,
     endTurn: () => endTurn(),
+    prompts: () => prompts,
     steer: (answer: LiveSessionControlOutcome) => (steerAnswer = answer),
   };
 }
@@ -362,14 +387,13 @@ describe("operator.liveSession and operator.controlSession (#1887)", () => {
   it("answers not-deliverable, naming what does work, when nothing can take the message", async () => {
     const s = await setup({ kinds: ["model", "effort"] });
     const { runId, stepRunId } = await s.running();
-    // The session takes no live message.
-    const unsupported = OperatorControlSessionResultSchema.parse(
+    // The session has no steer of its own: the step's live delivery (#1888) holds the words for its
+    // next checkpoint instead, and never sends them as a second prompt.
+    const held = OperatorControlSessionResultSchema.parse(
       ok(await s.call("operator.controlSession", { target: s.target, runId, stepRunId, text: "hello" })),
     );
-    expect(unsupported).toMatchObject({
-      applied: false,
-      delivery: { outcome: "not-deliverable", reason: "not-supported" },
-    });
+    expect(held).toMatchObject({ applied: true, delivery: { outcome: "next-prompt" } });
+    expect(s.applied).toEqual([]);
     // The caller named another session than the one the step holds.
     const changed = OperatorControlSessionResultSchema.parse(
       ok(
@@ -420,9 +444,11 @@ describe("operator.liveSession and operator.controlSession (#1887)", () => {
     expect(away.delivery).toMatchObject({ outcome: "not-deliverable", reason: "owner-unavailable" });
     expect(away.delivery && "message" in away.delivery ? away.delivery.message : "").toContain("owner unavailable");
 
-    // Nothing was applied, and nothing was recorded for any of them.
+    // Nothing was applied, and nothing was recorded for any of them but the held message.
     expect(s.applied).toEqual([]);
-    expect(await s.controlled(runId)).toEqual([]);
+    expect((await s.controlled(runId)).map((e) => (e.payload as { record: string }).record)).toEqual([
+      "guidance held for the step's next prompt",
+    ]);
     expect(await s.controlled(parkedRun)).toEqual([]);
   });
 
@@ -451,6 +477,79 @@ describe("operator.liveSession and operator.controlSession (#1887)", () => {
       error: { code: "RUN_STATE" },
     });
     expect(s.applied).toEqual([]);
+  });
+});
+
+describe("message delivery through the shared live delivery (#1888)", () => {
+  it("answers not-deliverable when the step's live delivery refuses, and refuses a client's own steer the same way", async () => {
+    const s = await setup();
+    const { runId, stepRunId } = await s.running();
+    // The steering bounds of a step outside any group: the ceilings (10 a visit, 10 a minute).
+    for (let i = 0; i < 10; i++)
+      expect(
+        OperatorControlSessionResultSchema.parse(
+          ok(await s.call("operator.controlSession", { target: s.target, runId, stepRunId, text: `note ${i}` })),
+        ).delivery,
+      ).toEqual({ outcome: "steered" });
+    const refused = OperatorControlSessionResultSchema.parse(
+      ok(await s.call("operator.controlSession", { target: s.target, runId, stepRunId, text: "one too many" })),
+    );
+    expect(refused).toMatchObject({
+      control: "steer",
+      applied: false,
+      sessionId: "sess_codex",
+      delivery: { outcome: "not-deliverable", reason: "not-supported" },
+    });
+    expect(refused.record).toBeUndefined();
+    expect(refused.delivery && "message" in refused.delivery ? refused.delivery.message : "").toContain("steersPer");
+    // A client's own `runs.controlSession` is refused as an error, as any control the step refuses.
+    const read = ok(await s.call("runs.liveSession", { runId, stepRunId })) as { session: { sessionId: string } };
+    const direct = await s.call("runs.controlSession", {
+      runId,
+      stepRunId,
+      sessionId: read.session.sessionId,
+      control: { kind: "steer", text: "and another" },
+    });
+    expect(direct.ok).toBe(false);
+    expect(direct.error).toMatchObject({ code: "NOT_SUPPORTED" });
+    // Only what reached the route went to it and into the log.
+    expect(s.applied).toHaveLength(10);
+    expect(await s.controlled(runId)).toHaveLength(10);
+    expect(JSON.stringify(await s.orchestrator.events(runId))).not.toContain("one too many");
+  });
+
+  it("holds an ACP step's message for its next checkpoint, never as a second prompt, and drops it with the step", async () => {
+    const s = await setup({ acp: true });
+    const { runId, stepRunId, driven } = await s.running();
+    const read = OperatorLiveSessionResultSchema.parse(
+      ok(await s.call("operator.liveSession", { target: s.target, runId, stepRunId })),
+    );
+    expect(read.session).toMatchObject({ sessionId: "sess_codex", kinds: ["steer"] });
+    const held = OperatorControlSessionResultSchema.parse(
+      ok(await s.call("operator.controlSession", { target: s.target, runId, stepRunId, text: "keep it small" })),
+    );
+    expect(held).toMatchObject({ applied: true, delivery: { outcome: "next-prompt" } });
+    expect(s.prompts()).toBe(1);
+    // The step ends without another prompt: the words are dropped, said in the log, and never
+    // reach the run's next step.
+    s.endTurn();
+    await driven;
+    expect(s.prompts()).toBe(1);
+    expect((await s.controlled(runId)).map((e) => (e.payload as { record: string }).record)).toEqual([
+      "guidance held for the step's next prompt",
+      "guidance held for the step's next prompt was dropped unsent: the step let go of its session",
+    ]);
+    const after = OperatorControlSessionResultSchema.parse(
+      ok(await s.call("operator.controlSession", { target: s.target, runId, stepRunId, text: "late" })),
+    );
+    expect(after).toMatchObject({ applied: false, delivery: { outcome: "not-deliverable", reason: "finished" } });
+  });
+
+  it("holds no ACP session with the coordinator flag off", async () => {
+    vi.stubEnv("ORRERY_INCUBATING", "");
+    const s = await setup({ acp: true });
+    const { runId, stepRunId } = await s.running();
+    expect(await s.orchestrator.liveSessions.view(runId, stepRunId)).toBeUndefined();
   });
 });
 

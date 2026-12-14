@@ -311,7 +311,7 @@ Verified pairs, Linux x64 only for now:
 
 | Claude Agent SDK | Claude Code | Image (`@anthropic-ai/claude-code-linux-x64`, `claude`) |
 | --- | --- | --- |
-| 0.3.337 | 2.1.337 | `sha256:e102f5752019657477a0f39f9c8eed2bab7bf99e6adbbe4be10f939a8990e282` |
+| 0.3.340 | 2.1.340 | `sha256:cbb5466c580f0d0dbff671571eba215867736d43af8e7b894446fd4393aac5b4` |
 
 - **With `nativeToolHook: experimental`** an unverified Claude Code (another version, another
   build of the same version, a wrapper, another platform) is refused before the session is

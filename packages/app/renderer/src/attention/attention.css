@@ -180,6 +180,13 @@
   color: var(--ink-primary);
 }
 
+/* The hooks that turned an allow into this ask (#1946), under the judge's note's rule. */
+.orrery-attn__hooks {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
 /* An agent's question (#1133): the form that stands in for the option buttons. */
 .orrery-attn__form {
   display: flex;
@@ -225,4 +232,27 @@
   flex-wrap: wrap;
   align-items: center;
   gap: var(--space-2);
+}
+
+/* The coordinator's notifications (#1895, 2.91): the agent's words as prose that wraps, never
+   markup, and the controls on one line under them. The wrapper is the focus target a dismiss
+   hands on to, so its ring is the design's. */
+.orrery-coord-notice:focus-visible {
+  outline: var(--stroke-focus) solid var(--border-focus);
+  outline-offset: var(--stroke-hairline);
+}
+/* type: body / body-strong */
+.orrery-coord-notice__text {
+  margin: 0;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.orrery-coord-notice__actions {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  margin-top: var(--space-2);
+}
+.orrery-coord-notice__actions > .orrery-btn {
+  flex: none;
 }
