@@ -330,6 +330,7 @@ const SAMPLE_IDS: Record<(typeof OBJECT_KINDS)[number], string> = {
   peer: "ppt_01M4MA2C1V0Q8XG3D9K6T5R4WE",
   message: "msg_01M4MA2F7N3B6YH8J1P4S9C2ZD",
   thread: "thr_01M4MA2C7QZ8Y5D3N0K6WXR4TB",
+  view: "view_01M4M9J2Q7T3ZC5H8XN4W6KD2B",
 };
 const SAMPLE_NAMES: Record<(typeof OBJECT_KINDS)[number], string> = {
   run: "Database schema",
@@ -341,6 +342,7 @@ const SAMPLE_NAMES: Record<(typeof OBJECT_KINDS)[number], string> = {
   peer: "reviewer",
   message: "question to reviewer",
   thread: "Why did the build fail?",
+  view: "Active work",
 };
 
 /** Every glyph the design system declares, with what declares it. Nothing is written twice. */

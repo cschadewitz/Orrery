@@ -47,6 +47,7 @@ import {
   discoveredOperations,
 } from "@orrery/protocol";
 import { ConnectionTarget, ConnectionRefusal, connectionFailure, callInConnection } from "./connection-target.js";
+import { uiBindingHandlers } from "./ui-binding.js";
 import { RemoteProfiles } from "./remote-profiles.js";
 import { HttpsConnections } from "./https-connections.js";
 import { AgentSignIns } from "./agent-sign-ins.js";
@@ -105,6 +106,7 @@ import type {
   WorkspaceSnapshot,
 } from "../bridge.js";
 import { BindingRefusal, decideBound, listBound, type BindingSource } from "./coordinator-actions-binding.js";
+import { dashboardBindingHandlers } from "./dashboard-binding.js";
 import { DEFAULT_DAEMON_URL, DaemonClient, DaemonClientError } from "../client/daemon-client.js";
 import { callTemplate } from "../client/template-client.js";
 import type { TemplateMethod } from "../template-bridge.js";
@@ -118,13 +120,18 @@ import {
   type ProfileResult,
   type TailnetMachinesView,
 } from "../daemon-connection.js";
-import { setProcessOptIns, tailnetEnabled } from "@orrery/protocol/tailnet";
+import { httpsConnectionsEnabled, setProcessOptIns, tailnetEnabled } from "@orrery/protocol/tailnet";
+import { connectionOffers, whileHttpsConnectionsOffered } from "./https-gate.js";
 import { updateGoBackEnabled } from "@orrery/protocol/update-go-back";
 import { windowsSshBootstrap } from "@orrery/protocol/server-setup";
 import { isLoopbackDaemon, LocalDaemonToken } from "../client/auth.js";
 import { PreferencesFile } from "../preferences/preferences-file.js";
 import type { Preferences, ThemePreference } from "../preferences/schema.js";
-import { appMenuTemplate } from "./app-menu.js";
+import { hostname } from "node:os";
+import { appMenuTemplate, type RelayMenuItem } from "./app-menu.js";
+import { CoordinatorRelayClient, type RelayLocal, type RelayRemote } from "./coordinator-relay.js";
+import { RelaySwitches } from "./coordinator-relay-switch.js";
+import { liveReviewParent, reviewRelayStart } from "./relay-review.js";
 import { hasTitleBarOverlay, MIN_WINDOW_SIZE, titleBarOverlay, windowChrome } from "./window-chrome.js";
 import { gtkThemeFor } from "./linux-gtk-theme.js";
 import { createAlerts, type AlertTier } from "./alerts.js";
@@ -140,6 +147,7 @@ import { storeRoot, Workspace } from "./workspace.js";
 import { Fleet, alertScope, labelAlerts, type FleetTarget, type FocusedMachine } from "./fleet.js";
 import { shownBindings, TailnetPresenceWatch } from "./tailnet-presence.js";
 import { triggersBindingHandlers } from "./triggers-binding.js";
+import { hooksBindingHandlers } from "./hooks-binding.js";
 import { serverTemplateDigests } from "@orrery/protocol/server-workflows";
 import { HostWorkflows } from "./host-workflows.js";
 import { enrollFromTailnet } from "./remote-tailnet-enroll.js";
@@ -338,7 +346,8 @@ const remoteProfiles = new RemoteProfiles({
 
 /**
  * Saved HTTPS connections (#1646): a daemon's https URL and the credential issued for this app,
- * sealed like a profile's. Only with the `tailnet-hosts` flag, like the ingress they reach.
+ * sealed like a profile's. Only with the `tailnet-hosts` flag, like the ingress they reach, or
+ * the incubating `docker-images` flag, for a containerized daemon's proxy socket (#1863).
  */
 const httpsConnections = new HttpsConnections({
   dir: join(app.getPath("userData"), "https-daemons"),
@@ -827,6 +836,14 @@ handle("orrery:coordinator.send", (params: Parameters<DaemonClient["coordinatorS
 handle("orrery:coordinator.cancelTurn", (params: Parameters<DaemonClient["coordinatorCancelTurn"]>[0]) =>
   client().coordinatorCancelTurn(params),
 );
+// A person's cancel of one of their thread's watches (#1895, 2.91), from the thread view: the
+// daemon checks the thread is the caller's and journals it as theirs.
+handle("orrery:coordinator.watches.cancel", (params: Parameters<DaemonClient["coordinatorWatchesCancel"]>[0]) =>
+  client().coordinatorWatchesCancel(params),
+);
+// Linked daemons (#1901): the focused daemon's own check of each link, for this caller. A read; it
+// takes nothing from the renderer, and the renderer fences the answer by epoch like a thread.
+handle("orrery:coordinator.daemons.list", () => client().coordinatorDaemonsList());
 // The action gate's cards (#1886): read with their exact arguments, decided by the person.
 // Each read names the binding of the view that asks and is refused, before `client()` is read,
 // unless that is the connection of the moment; it returns the connection it was read on (target
@@ -857,10 +874,73 @@ const triggersBound = triggersBindingHandlers({
   },
   client: () => client(),
 });
+// Hooks (#1946, incubating flag `hooks`): the list and the owner's acts, each offered by the
+// renderer only while `hello.methods` lists it; the daemon decides who holds `hooks.trust`.
+// The list answers with the binding it was read under, and Trust, Revoke and Retry are refused
+// before any client is touched unless they carry that binding and it is still current: an act
+// from a screen read under another daemon or an earlier grant never lands on this one.
+const hooksBound = hooksBindingHandlers({
+  connection: () => {
+    const target = workspace.connectionTarget;
+    return {
+      epoch: target.epoch,
+      authority: connection.authority,
+      ...(target.identity ? { identity: target.identity } : {}),
+    };
+  },
+  client: () => client(),
+});
 handle("orrery:triggers.list", (params: Parameters<typeof triggersBound.list>[0]) => triggersBound.list(params));
 handle("orrery:triggers.get", (params: Parameters<typeof triggersBound.get>[0]) => triggersBound.get(params));
 handle("orrery:triggers.setEnabled", (params: Parameters<typeof triggersBound.setEnabled>[0]) =>
   triggersBound.setEnabled(params),
+);
+// Agent-designed views (#1970): a stored revision's bindings, answered by the focused daemon
+// for this client's principal. A read; offered only while `hello.methods` lists it. Bound to the
+// connection it ran under (`./ui-binding.ts`): an answer read across a switch to another daemon
+// or a new grant on the same one is refused, never handed to the window that is now elsewhere.
+const uiBound = uiBindingHandlers({
+  connection: () => {
+    const target = workspace.connectionTarget;
+    return {
+      epoch: target.epoch,
+      authority: connection.authority,
+      ...(target.identity ? { identity: target.identity } : {}),
+    };
+  },
+  client: () => client(),
+});
+handle("orrery:ui.data.query", (params: Parameters<typeof uiBound.dataQuery>[0]) => uiBound.dataQuery(params));
+// The person's own views (#1971): two reads, and the five choices that are theirs alone. Each is
+// the focused daemon's to allow (`ui.read` for the reads, `ui.manage` for the choices) and
+// offered only while it lists the method.
+// The reads answer with the binding they ran under; each choice carries the binding its row and
+// its confirmation were shown from, and is refused before any client is touched unless that is
+// still the current connection: a choice from a screen read under another daemon or an earlier
+// grant never lands on this one.
+handle("orrery:ui.views.list", (params: Parameters<typeof uiBound.viewsList>[0]) => uiBound.viewsList(params));
+handle("orrery:ui.views.get", (params: Parameters<typeof uiBound.viewsGet>[0]) => uiBound.viewsGet(params));
+handle("orrery:ui.views.activate", (params: Parameters<typeof uiBound.viewsActivate>[0]) =>
+  uiBound.viewsActivate(params),
+);
+handle("orrery:ui.views.pin", (params: Parameters<typeof uiBound.viewsPin>[0]) => uiBound.viewsPin(params));
+handle("orrery:ui.views.unpin", (params: Parameters<typeof uiBound.viewsUnpin>[0]) => uiBound.viewsUnpin(params));
+handle("orrery:ui.views.rename", (params: Parameters<typeof uiBound.viewsRename>[0]) => uiBound.viewsRename(params));
+handle("orrery:ui.views.delete", (params: Parameters<typeof uiBound.viewsDelete>[0]) => uiBound.viewsDelete(params));
+/* A person's comments on their own views (#1972). The daemon records who wrote one. The read
+   answers with the binding it ran under; a comment carries the binding its draft was begun
+   under and a resolve the binding of the read that showed the comment, and each is refused
+   before any client is touched unless that is still the current connection. */
+handle("orrery:ui.feedback.list", (params: Parameters<typeof uiBound.feedbackList>[0]) => uiBound.feedbackList(params));
+handle("orrery:ui.feedback.add", (params: Parameters<typeof uiBound.feedbackAdd>[0]) => uiBound.feedbackAdd(params));
+handle("orrery:ui.feedback.resolve", (params: Parameters<typeof uiBound.feedbackResolve>[0]) =>
+  uiBound.feedbackResolve(params),
+);
+handle("orrery:hooks.list", (params: Parameters<typeof hooksBound.list>[0]) => hooksBound.list(params));
+handle("orrery:hooks.trust", (params: Parameters<typeof hooksBound.trust>[0]) => hooksBound.trust(params));
+handle("orrery:hooks.revoke", (params: Parameters<typeof hooksBound.revoke>[0]) => hooksBound.revoke(params));
+handle("orrery:hooks.deliveries.retry", (params: Parameters<typeof hooksBound.retryDelivery>[0]) =>
+  hooksBound.retryDelivery(params),
 );
 handle("orrery:runs.cancel", (params: Parameters<DaemonClient["runsCancel"]>[0]) => client().runsCancel(params));
 handle("orrery:runs.resume", (params: Parameters<DaemonClient["runsResume"]>[0]) => client().runsResume(params));
@@ -891,6 +971,23 @@ handle("orrery:permissions.saveJudgedRule", (params: Parameters<DaemonClient["pe
 );
 // Protocol 2.12 (#701): where the judge's setup stands, read-only.
 handle("orrery:judge.status", () => client().judgeStatus());
+// The daemon dashboard's owner methods (#2017, #2018; incubating `daemon-dashboard`), offered by
+// Settings › Dashboard only while `hello.methods` lists each. Every read and act carries the
+// connection its row was drawn for and is refused, before `client()` is read, unless that is the
+// connection of the moment; the call is then made on that one client (`dashboard-binding.ts`).
+const dashboardBound = dashboardBindingHandlers(actionsBinding, client);
+handle("orrery:dashboard.status", (params: unknown) => dashboardBound.status(params));
+handle("orrery:dashboard.sessions.list", (params: unknown) => dashboardBound.sessions(params));
+handle("orrery:dashboard.sessions.revoke", (params: Parameters<typeof dashboardBound.revokeSession>[0]) =>
+  dashboardBound.revokeSession(params),
+);
+handle("orrery:dashboard.signin.pending", (params: unknown) => dashboardBound.pending(params));
+handle("orrery:dashboard.signin.approve", (params: Parameters<typeof dashboardBound.approve>[0]) =>
+  dashboardBound.approve(params),
+);
+handle("orrery:dashboard.signin.deny", (params: Parameters<typeof dashboardBound.deny>[0]) =>
+  dashboardBound.deny(params),
+);
 // Protocol 2.13 (#1206): delegation remotes, and enrollment by the daemon that owns the workspace.
 handle("orrery:remotes.list", () => client().remotesList());
 // The binding as the daemon reviews it: with the tailnet node where it answers that (#1229).
@@ -1145,6 +1242,9 @@ function publishAlerts(): void {
  * has a state to read rather than a hole; the client is read at call time, so the machine
  * follows every switch the workspace makes.
  */
+/** Set once the menu and the coordinator relay exist (#1903): the workspace reports changes before. */
+let relayStarted = false;
+let rebuildMenu: (() => void) | undefined;
 const connection = new ConnectionMachine({
   hello: () => client().hello(`orrery-app/${app.getVersion()}`),
   onHello: (hello) => {
@@ -1346,13 +1446,16 @@ const workspace = new Workspace({
     return id && remoteProfiles.get(id) ? id : undefined;
   })(),
   openProfile: (id) => remoteProfiles.open(id),
-  urlCredential: async (url) => (tailnetEnabled() ? httpsConnections.credentialFor(url) : undefined),
+  urlCredential: async (url) => (httpsConnectionsEnabled() ? httpsConnections.credentialFor(url) : undefined),
   savedUrlHasCredential: (() => {
     const url = preferences.read().daemonUrl;
-    const saved = url && tailnetEnabled() ? httpsConnections.byUrl(url) : undefined;
+    const saved = url && httpsConnectionsEnabled() ? httpsConnections.byUrl(url) : undefined;
     return saved ? httpsConnections.list().some((view) => view.id === saved.id && view.hasCredential) : false;
   })(),
-  onParked: () => refreshFleet(),
+  onParked: () => {
+    refreshFleet();
+    refreshRelay();
+  },
   onTarget: (target) => {
     // The first verified hello enriches the current epoch. It must not erase alerts
     // already supplied by that epoch's renderer while verification was in flight.
@@ -1364,6 +1467,7 @@ const workspace = new Workspace({
     }
     send("orrery:daemon.target", target);
     syncFocus();
+    refreshRelay();
     daemonRestartRef.current?.refresh();
   },
   explicitUrl: process.env.ORRERY_DAEMON_URL,
@@ -1802,15 +1906,13 @@ ipcMain.handle("orrery:profiles.useAutomaticSignIn", (_event, id: unknown) =>
     });
   }),
 );
-/* Saved HTTPS connections (#1646): only with the `tailnet-hosts` flag. Connecting to one is
-   `daemon.connect` with its URL; the credential is found by that URL in main. */
+/* Saved HTTPS connections (#1646): only with the `tailnet-hosts` flag, or the incubating
+   `docker-images` flag (#1863). Connecting to one is `daemon.connect` with its URL; the
+   credential is found by that URL in main. */
 function httpsResult<T>(run: () => T | Promise<T>): Promise<ProfileResult<T>> {
-  return profileResult(() => {
-    if (!tailnetEnabled()) throw new ConnectionRefusal("Saved HTTPS connections need the tailnet-hosts flag.");
-    return run();
-  });
+  return profileResult(() => whileHttpsConnectionsOffered(run));
 }
-ipcMain.handle("orrery:https.list", () => (tailnetEnabled() ? httpsConnections.list() : []));
+ipcMain.handle("orrery:https.list", () => (httpsConnectionsEnabled() ? httpsConnections.list() : []));
 ipcMain.handle("orrery:https.save", (_event, input: unknown) =>
   httpsResult(() => appWriters.run(() => httpsConnections.save(input))),
 );
@@ -1930,6 +2032,17 @@ ipcMain.handle("orrery:profiles.tailnetMachines", () =>
 ipcMain.on("orrery:profiles.tailnetHosts", (event) => {
   event.returnValue = tailnetEnabled();
 });
+/** Whether saved HTTPS connections are offered (#1646, #1863), as the preload reads it once. */
+ipcMain.on("orrery:https.enabled", (event) => {
+  event.returnValue = connectionOffers().https;
+});
+/**
+ * Whether Add a machine offers the Docker path (#1863): the incubating `docker-images` flag
+ * alone, never `tailnet-hosts`, which Settings can turn on.
+ */
+ipcMain.on("orrery:docker.enabled", (event) => {
+  event.returnValue = connectionOffers().docker;
+});
 /** Windows whose end is already followed: each one's listeners are added once. */
 const presenceFollowed = new Set<number>();
 ipcMain.on("orrery:fleet.watchTailnetPresence", (event, on: unknown) => {
@@ -1968,6 +2081,124 @@ ipcMain.handle("orrery:profiles.hostRepositories", (_event, id: unknown) =>
  * workspace the app's own daemon serves, parked while the window looks at the server; the server
  * side is the focused daemon and the profile's pinned ssh. Both bound to the connection epoch.
  */
+/*
+ * The coordinator relay (#1903, incubating flag `coordinator`): the focused remote daemon's
+ * coordinator reaches this computer's bundled daemon through the app, only while the person's
+ * switch for that remote is on (`coordinator-relay-switch.ts`, off by default) and the bundled
+ * daemon is running behind it. Everything is in the main process: the switch is a File menu item,
+ * and a relayed start is asked in the app's review (`relay-review.ts`), a view of its own over the
+ * live window, never in a window-less prompt; nothing crosses the app window's preload bridge, so no
+ * page in the window can turn the relay on or approve a start. The relay's coordinator credential and
+ * the app's own stay here (`coordinator-relay.ts`).
+ */
+/** The app's window, when one is live to ask in (`relay-review.ts`); without one nothing is asked. */
+function relayReviewParent(): BrowserWindow | undefined {
+  return BrowserWindow.getAllWindows()
+    .map((win) => liveReviewParent(win))
+    .find((win) => win !== undefined);
+}
+const relaySwitches = new RelaySwitches({ file: join(app.getPath("userData"), "coordinator-relay.json") });
+function refreshRelay(): void {
+  if (!relayStarted) return;
+  coordinatorRelay.refresh();
+  rebuildMenu?.();
+}
+/** The focused daemon, when it is a remote with a verified identity: never the bundled one. */
+function relayRemote(): RelayRemote | undefined {
+  const target = workspace.connectionTarget;
+  if (target.source === "bundled" || target.source === "store" || !target.identity) return undefined;
+  return {
+    epoch: target.epoch,
+    identity: target.identity,
+    name: target.profile?.name ?? target.url,
+    client: workspace.client,
+  };
+}
+function relayLocal(): RelayLocal | undefined {
+  const parked = workspace.parkedBundled;
+  if (!parked) return undefined;
+  let url: string;
+  try {
+    url = daemonEndpoint(parked.url);
+  } catch {
+    return undefined;
+  }
+  return {
+    url,
+    client: new DaemonClient(url, fetch, {
+      requireAuthentication: true,
+      auth: new LocalDaemonToken({
+        url,
+        workspace: parked.workspace,
+        ...(parked.tokenFile ? { tokenFile: parked.tokenFile } : {}),
+        env: {},
+      }),
+    }),
+    // The relay's credential, and nothing else: no refresh, no other source.
+    withToken: (token) =>
+      new DaemonClient(url, fetch, { requireAuthentication: true, auth: { read: () => token, refresh: () => false } }),
+  };
+}
+const coordinatorRelay = new CoordinatorRelayClient({
+  remote: relayRemote,
+  local: relayLocal,
+  isOn: (workspaceId) => relaySwitches.isOn(workspaceId),
+  computerName: hostname(),
+  canAsk: () => relayReviewParent() !== undefined,
+  confirmStart: (prompt, signal) => reviewRelayStart(relayReviewParent(), prompt, signal),
+  dropped: (message) => {
+    console.error(message);
+    if (Notification.isSupported()) new Notification({ title: "Coordinator relay dropped", body: message }).show();
+  },
+  changed: () => rebuildMenu?.(),
+});
+relaySwitches.onChange(() => refreshRelay());
+/** The File menu's relay switch for the focused remote, while one is focused and this computer's daemon runs. */
+function relayMenuItem(): RelayMenuItem | undefined {
+  const remote = relayRemote();
+  if (!remote || !workspace.parkedBundled) return undefined;
+  const state = coordinatorRelay.state;
+  const on = relaySwitches.isOn(remote.identity.workspaceId);
+  return {
+    remote: remote.name,
+    on,
+    ...(on
+      ? {
+          detail:
+            state.state === "live" ? "on" : state.state === "failed" ? `not connected: ${state.problem}` : "connecting",
+        }
+      : {}),
+    toggle: () => {
+      if (relaySwitches.isOn(remote.identity.workspaceId)) {
+        relaySwitches.set(remote.identity.workspaceId, false);
+        return;
+      }
+      void (async () => {
+        const options = {
+          type: "question" as const,
+          title: "Relay this computer?",
+          message: `Let the coordinator on ${remote.name} reach this computer's daemon while the app is open?`,
+          detail:
+            "It can read this computer's runs, workflows, plans and agents with a read-only credential made for it. It can start a workflow here only after you approve each one in this app. Turn it off here at any time; quitting the app ends it.",
+          buttons: ["Cancel", "Turn on"],
+          defaultId: 0,
+          cancelId: 0,
+          noLink: true,
+        };
+        // Asked only in a live window, like a relayed start: never in a prompt nothing can close.
+        const parent = relayReviewParent();
+        if (!parent) return;
+        const { response } = await dialog.showMessageBox(parent, options);
+        // Only for the remote still focused, as verified now.
+        const now = relayRemote();
+        if (response === 1 && now && now.identity.workspaceId === remote.identity.workspaceId)
+          relaySwitches.set(remote.identity.workspaceId, true, remote.name);
+        rebuildMenu?.();
+      })();
+    },
+  };
+}
+
 const hostWorkflows = new HostWorkflows({
   enabled: () => tailnetEnabled(),
   focus: () => ({ epoch: workspace.connectionTarget.epoch, profileId: workspace.connectionTarget.profile?.id }),
@@ -2749,25 +2980,31 @@ if (!primary) {
     /* The app had no menu at all until there was something to put in one. Replacing the
        default menu also replaces the Edit menu, which on macOS is where ⌘C lives — so
        `appMenuTemplate` restates the standard roles rather than dropping them. */
-    Menu.setApplicationMenu(
-      Menu.buildFromTemplate(
-        appMenuTemplate(
-          process.platform,
-          app.getName(),
-          {
-            openStore: () =>
-              void openStore().catch((error: unknown) => {
-                dialog.showErrorBox(
-                  "Store could not be opened",
-                  error instanceof Error ? error.message : "Try opening the store again.",
-                );
-              }),
-            connectLive: () => send("orrery:daemon.show", null),
-          },
-          rendererUrl !== undefined,
+    // Built again whenever the coordinator relay's switch item changes (#1903).
+    rebuildMenu = () =>
+      Menu.setApplicationMenu(
+        Menu.buildFromTemplate(
+          appMenuTemplate(
+            process.platform,
+            app.getName(),
+            {
+              openStore: () =>
+                void openStore().catch((error: unknown) => {
+                  dialog.showErrorBox(
+                    "Store could not be opened",
+                    error instanceof Error ? error.message : "Try opening the store again.",
+                  );
+                }),
+              connectLive: () => send("orrery:daemon.show", null),
+            },
+            rendererUrl !== undefined,
+            relayMenuItem(),
+          ),
         ),
-      ),
-    );
+      );
+    rebuildMenu();
+    relayStarted = true;
+    coordinatorRelay.refresh();
     // Watched machines connect beside the focused one; none of them waits on it.
     fleetStarted = true;
     refreshFleet();
@@ -2844,6 +3081,9 @@ app.on("will-quit", (event) => {
   const deadline = new Promise<void>((resolve) => setTimeout(resolve, SHUTDOWN_DEADLINE_MS).unref?.());
   // Begin owned-child shutdown immediately, including when an RPC is stuck. A reserved
   // updater drain still keeps its child. App lifetime ownership waits for both paths.
+  // The coordinator relay is withdrawn and its connection closed at once (#1903). Its credential's
+  // revocation races this computer's daemon's own shutdown and may not land; it is short-lived anyway.
+  void coordinatorRelay.close().catch(() => undefined);
   const workspaceClosed = workspace.close().then(
     () => true,
     () => false,

@@ -32,6 +32,18 @@ export {
   type GraphCanvasId,
   type GraphPreferences,
 } from "./use-graph-preferences.js";
+export { BarList, type BarListProps, type BarListRow } from "./bar-list.js";
+export {
+  DEPENDENCY_TONE,
+  GraphFigure,
+  runTone,
+  type GraphFigureBox,
+  type GraphFigureEdge,
+  type GraphFigureEdgeKind,
+  type GraphFigureNode,
+  type GraphFigureProps,
+} from "./graph-figure.js";
+export { TimeBars, type TimeBarsProps, type TimeBucket } from "./time-bars.js";
 export { Card, type CardProps, type CardTone } from "./card.js";
 export { Chip, type ChipProps } from "./chip.js";
 export {
@@ -42,6 +54,15 @@ export {
 } from "./config-field.js";
 export { ConnectionIndicator, type ConnectionIndicatorProps } from "./connection-indicator.js";
 export { COUNTERPARTS, counterpartsFor, type Counterpart, type CrumbType } from "./counterparts.js";
+export {
+  DataCellView,
+  DataTable,
+  type DataCell,
+  type DataCellViewProps,
+  type DataTableColumn,
+  type DataTableProps,
+  type DataTableRow,
+} from "./data-table.js";
 export { focusAfterLeaving } from "./focus-after-leaving.js";
 export { NBSP, counted, countedOf, unit } from "./count.js";
 export { elideTrail, sameElision, type Elision, type TrailMeasurement } from "./crumb-elision.js";
@@ -77,7 +98,10 @@ export {
   type IdFormat,
   type ParsedId,
 } from "./object-id-model.js";
+export { Note, type NoteProps } from "./note.js";
 export { ScheduleBadge, type ScheduleBadgeProps } from "./schedule-badge.js";
+export { Stat, type StatProps } from "./stat.js";
+export { StatusCounts, type StatusCountsProps } from "./status-counts.js";
 export { DecisionMatrix, rankedTotal, type DecisionMatrixProps } from "./decision-matrix.js";
 export { DependencyNode, type DependencyNodeProps, type DependencyTarget } from "./dependency-node.js";
 export {
@@ -97,6 +121,16 @@ export { Text, textClass, type TextProps } from "./text.js";
 export { useTick } from "./ticker.js";
 export { Duration, Time, type DurationProps, type TimeProps } from "./time.js";
 export { valueText, type ValueText } from "./value-text.js";
+export { ViewFrame, type ViewFrameProps } from "./view-frame.js";
+export {
+  ViewGrid,
+  ViewSection,
+  ViewStack,
+  type ViewGridColumns,
+  type ViewGridProps,
+  type ViewSectionProps,
+  type ViewStackProps,
+} from "./view-grid.js";
 export { Well, type WellProps } from "./well.js";
 export {
   WorkflowNode,

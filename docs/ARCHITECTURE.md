@@ -71,14 +71,15 @@ One port carries both:
 `SubscriptionSource` seam that `Orchestrator` satisfies. `notifications.ts` turns events into
 notifications.
 
-The [notification contract](../packages/protocol/src/subscriptions.ts) has fifteen methods:
+The [notification contract](../packages/protocol/src/subscriptions.ts) has twenty methods:
 
 | Kind | Methods | Carries |
 | --- | --- | --- |
 | Run, from the log | `run.changed`, `step.changed`, `agent.update`, `input.opened`, `input.answered`, `event.appended` | `runId` and `seq` |
 | Run, ephemeral | `input.invalidated` | `runId`, no `seq`. Not replayed; never moves a cursor. |
 | Run, scoped invalidation | `peers.changed` (only with peer collaboration on) | `runId` and `mailboxSeq`, no `seq`. Not replayed; never moves a cursor. |
-| Store-wide | `agent.changed`, `workflows.changed`, `config.changed`, `plan.changed`, `memory.changed` (only with project memory on), `coordinator.changed` and `coordinator.update` (only with the coordinator on, to a thread's owner) | No `runId` |
+| Store-wide | `agent.changed`, `workflows.changed`, `config.changed`, `plan.changed`, `memory.changed` (only with project memory on), `coordinator.changed` and `coordinator.update` (only with the coordinator on, to a thread's owner), `triggers.changed` (only with feedback triggers on), `hooks.changed` (only with hooks on), `ui.changed` (only with agent-designed UI on) | No `runId` |
+| Dashboard (only with `daemon-dashboard` on) | `dashboard.signin.changed` (store-wide, to `config.read`), `dashboard.invalidated` (sent only by `dashboard.watch`, never by `subscribe`) | See [the dashboard](#the-dashboard-incubating) |
 
 `config.changed` is sent by both config writers, so a screen showing a policy sees a grant a
 run just recorded. `plan.changed` says only which kinds of thing moved.
@@ -413,3 +414,4 @@ Recorded in [docs/adr/](adr/):
 | 0013 | Peer mailboxes: participants, a per-scope journal and one service (incubating, `peer-collaboration`) |
 | 0014 | Coordinator agent: a daemon service hosting a tool-only session behind an approval gate (incubating, `coordinator`) |
 | 0015 | Daemon dashboard: a read-only web page each daemon serves from its own HTTP server, never on a public address (proposed; incubating, `daemon-dashboard`) |
+| 0016 | Agent-designed UI: a view is a declarative spec over two closed catalogs, filled in by the daemon as the viewer (incubating, `agent-ui`) |

@@ -66,7 +66,8 @@ describe("FakePeerService", () => {
   it("refuses reserved kinds", async () => {
     const { join } = setup();
     expect(await code(join("coord", { binding: { kind: "principal", principalId: "p" } }))).toBe("PEER_UNSUPPORTED");
-    expect(await code(join("puller", { deliveryMode: "pull" }))).toBe("PEER_UNSUPPORTED");
+    // Pull is no longer reserved (#1890): it is a principal participant's, never a step's.
+    expect(await code(join("puller", { deliveryMode: "pull" }))).toBe("PEER_INVALID");
   });
 
   it("discovers only members of shared groups, and hides the rest as missing", async () => {

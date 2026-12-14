@@ -35,6 +35,7 @@ import type {
   PeerMessageSummaryView,
   PeerMessageView,
   PeerParticipantView,
+  PeerPrincipalParticipantView,
   PeersMessagesGetParams,
   PeersMessagesGetResult,
   PeersMessagesCancelParams,
@@ -108,7 +109,7 @@ export function peerNotFound(): OrreryError {
 
 export function participantView(snapshot: PeerParticipantSnapshot): PeerParticipantView | undefined {
   const { participant } = snapshot;
-  // A principal-bound participant is reserved (ADR 0013); this release never registers one.
+  // A principal participant (#1890) is not a step visit: `principalParticipantView` shows it.
   if (participant.binding.kind !== "step") return undefined;
   const { binding } = participant;
   return {
@@ -127,6 +128,28 @@ export function participantView(snapshot: PeerParticipantSnapshot): PeerParticip
     ...(participant.closeReason !== undefined ? { closeReason: participant.closeReason } : {}),
     steer: participant.steer,
     ...(participant.bridged ? { bridgedFrom: { workspaceId: participant.bridged.workspaceId } } : {}),
+    queueDepth: snapshot.queueDepth,
+    ...(snapshot.oldestPendingAt !== undefined ? { oldestPendingAt: snapshot.oldestPendingAt } : {}),
+    ...(snapshot.lastReceivedAt !== undefined ? { lastReceivedAt: snapshot.lastReceivedAt } : {}),
+  };
+}
+
+/** A principal participant as an operator sees it; undefined for any other binding. */
+export function principalParticipantView(snapshot: PeerParticipantSnapshot): PeerPrincipalParticipantView | undefined {
+  const { participant } = snapshot;
+  if (participant.binding.kind !== "principal") return undefined;
+  return {
+    participantId: participant.participantId,
+    binding: "principal",
+    principalId: participant.binding.principalId,
+    label: participant.label,
+    ...(participant.role !== undefined ? { role: participant.role } : {}),
+    groups: [...participant.groups],
+    generation: participant.generation,
+    deliveryMode: participant.deliveryMode,
+    presence: snapshot.presence,
+    state: participant.state,
+    ...(participant.closeReason !== undefined ? { closeReason: participant.closeReason } : {}),
     queueDepth: snapshot.queueDepth,
     ...(snapshot.oldestPendingAt !== undefined ? { oldestPendingAt: snapshot.oldestPendingAt } : {}),
     ...(snapshot.lastReceivedAt !== undefined ? { lastReceivedAt: snapshot.lastReceivedAt } : {}),
@@ -229,11 +252,18 @@ export function peersModel(options: PeersModelOptions): PeersModel {
     async participants(params) {
       const { scopeId } = await scopeOf(params.runId);
       const observedAt = now();
-      const participants = (await service.participants(scopeId))
+      const snapshots = await service.participants(scopeId);
+      const participants = snapshots
         .map(participantView)
         .filter((view): view is PeerParticipantView => view !== undefined)
         .sort((a, b) => a.label.localeCompare(b.label) || a.participantId.localeCompare(b.participantId));
-      return { participants, observedAt };
+      // 2.104 (#1890): principal participants apart, and the key only when there is one, so the
+      // answer is the one a client always read while no coordinator thread participates.
+      const principals = snapshots
+        .map(principalParticipantView)
+        .filter((view): view is PeerPrincipalParticipantView => view !== undefined)
+        .sort((a, b) => a.participantId.localeCompare(b.participantId));
+      return { participants, ...(principals.length ? { principals } : {}), observedAt };
     },
     async messages(params) {
       const { scopeId } = await scopeOf(params.runId);

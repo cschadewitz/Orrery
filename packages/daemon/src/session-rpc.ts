@@ -5,8 +5,8 @@
  * not serve, a principal credential, a token that does not verify) is the same `AUTH_INVALID`.
  *
  * The transport rules are narrower than `/rpc`'s: a loopback peer only (a local agent, or one on
- * an SSH host through its tunnel), no `Origin`, the token in `Authorization: Bearer` only, and
- * a body of at most 64 KiB.
+ * an SSH host through its tunnel) that is not a trusted proxy, no relay header, no `Origin`, the
+ * token in `Authorization: Bearer` only, and a body of at most 64 KiB.
  *
  * Authority is checked for the whole call, not only at its start: the toolset runs under a signal
  * that aborts when the token is revoked, it is given `live` to check the same claims again at its
@@ -35,7 +35,7 @@ import {
 import type { AuditSink } from "./auth/audit.js";
 import { AUTH_INVALID_MESSAGE } from "./auth/errors.js";
 import { SessionTokenStore, type SessionTokenClaims } from "./auth/session-tokens.js";
-import { isLoopbackAddress } from "./auth/transport.js";
+import { carriesRelayHeaders, isLoopbackAddress } from "./auth/transport.js";
 
 /** One toolset's server side: its tools for a subject, and one call. */
 export interface SessionToolset {
@@ -73,12 +73,19 @@ const invalid = (id: unknown = 0): SessionRpcAnswer => ({
   body: { kind: "response", id, ok: false, error: protocolError("AUTH_INVALID", AUTH_INVALID_MESSAGE) },
 });
 
-/** Refuse on headers alone, before the body is read. Undefined: go on and read it. */
+/**
+ * Refuse on headers alone, before the body is read. Undefined: go on and read it. The token is
+ * for a process on this machine, so the request must not have been relayed: the tailnet ingress,
+ * a peer that is a trusted proxy (a reverse proxy on loopback relays requests from elsewhere), and
+ * any relay or client-address header are refused like a non-loopback peer.
+ */
 export function sessionRpcRefusal(
   req: IncomingMessage,
-  options: { viaIngress: boolean },
+  options: { viaIngress: boolean; viaTrustedProxy?: boolean },
 ): SessionRpcAnswer | undefined {
-  if (options.viaIngress || !isLoopbackAddress(req.socket.remoteAddress)) return invalid();
+  if (options.viaIngress || options.viaTrustedProxy === true || !isLoopbackAddress(req.socket.remoteAddress))
+    return invalid();
+  if (carriesRelayHeaders(req)) return invalid();
   if (req.headers.origin !== undefined) return invalid();
   if (/[?#]/.test(req.url ?? "")) return invalid();
   return undefined;

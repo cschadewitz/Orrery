@@ -1,12 +1,12 @@
 #!/usr/bin/env python3
 """Assemble the prebuilt headless server bundle and its manifest (#876). No third-party modules.
 
-  server-bundle.py assemble [--platform linux-x64|win-x64] --version X.Y.Z --sha SHA --node NODE
-                            --daemon-dir DIR --out OUT
+  server-bundle.py assemble [--platform linux-x64|linux-arm64|win-x64] --version X.Y.Z --sha SHA
+                            --node NODE --daemon-dir DIR --out OUT
 
 writes, into OUT:
 
-  orrery-server-X.Y.Z-PLATFORM.tar.xz (linux-x64) or .zip (win-x64)   the bundle
+  orrery-server-X.Y.Z-PLATFORM.tar.xz (linux-*) or .zip (win-x64)     the bundle
   orrery-server-X.Y.Z-PLATFORM.manifest.json                         its SHA-256 manifest (signed)
 
 The bundle holds one top-level directory, orrery-server-X.Y.Z-PLATFORM/, with:
@@ -15,8 +15,11 @@ The bundle holds one top-level directory, orrery-server-X.Y.Z-PLATFORM/, with:
   native-io-worker.js       the host-resources worker the daemon starts beside itself
   claude-pre-tool-hook.mjs  Orrery's Claude tool-call hook, run by the agent beside the daemon (#704)
   scripted-agent/main.js    the scripted agent `orrery demo` starts beside itself
-  runtime/bin/node          the pinned Node runtime the release workflow built and tested with
-                            (runtime/node.exe in the Windows bundle, #1238)
+  runtime/bin/node          the Node 24 runtime the release workflow built and tested with
+                            (actions/setup-node's current 24.x, recorded in the manifest's
+                            node.version; two bundles of one release may differ in patch level),
+                            for the bundle's own architecture (linux-arm64 is built natively on
+                            an arm64 machine, #1858; runtime/node.exe in the Windows bundle, #1238)
   runtime/LICENSE           Node's licence
   workflows/, templates/    the shipped workflows and templates (${ORRERY_RELEASE}/...)
   release-compatibility.json, package.json, LICENSE, orrery-server.json
@@ -44,9 +47,11 @@ import zipfile
 
 SCHEMA = "orrery-server-bundle/1"
 ENTRY = "orrery-daemon.mjs"
-# Each platform's archive format and where its Node runtime lies in the bundle.
+# Each platform's archive format and where its Node runtime lies in the bundle. The two Linux
+# bundles differ only in the runtime's architecture and the name: same layout, same tarball.
 PLATFORMS = {
     "linux-x64": {"extension": ".tar.xz", "node": "runtime/bin/node"},
+    "linux-arm64": {"extension": ".tar.xz", "node": "runtime/bin/node"},
     "win-x64": {"extension": ".zip", "node": "runtime/node.exe"},
 }
 PLATFORM = "linux-x64"

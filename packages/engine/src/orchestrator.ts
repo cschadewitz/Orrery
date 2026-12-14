@@ -5,6 +5,7 @@
  * Concurrency comes from `parallel` nodes, which spawn child runs. Every state
  * transition is an event; a run can be resumed from its log at any time.
  */
+import { createHash } from "node:crypto";
 import { MEMORY_CONSOLIDATION_VAR, type AdmittedMemory } from "./memory/consolidation-run.js";
 import { attachAgentReports, attachHookTelemetry } from "./hook-telemetry-ingest.js";
 import type { MemoryBriefSource } from "./memory/service.js";
@@ -27,6 +28,8 @@ import {
   resolveMcpServerCommand,
   secretHostBinding,
   startupTermination,
+  toolHookCoverage,
+  uncoveredToolCallClasses,
   type AgentHost,
   type LocalMcpServer,
   type CapabilityUse,
@@ -35,6 +38,7 @@ import {
   type OpenSessionOptions,
   type OpenSessionSubagent,
   type SecretUse,
+  type TurnCollaboration,
 } from "@orrery/agents";
 import { applyModel, currentModel, selectedModel } from "./session-model.js";
 import {
@@ -81,6 +85,8 @@ import {
   type RunCheckpoint,
   type RunOrigin,
   type RunCoordinator,
+  type RunCollaboration,
+  type ResolvedNodeCollaboration,
   type ArtifactSpec,
   type Clock,
   type Edge,
@@ -104,8 +110,10 @@ import {
 } from "@orrery/core";
 import {
   featureEnabled,
+  PEER_LIMIT_CEILINGS,
   PEER_COLLABORATION_FLAG,
   resolveNodeCollaboration,
+  peerRunScopeId,
   type PeerCloseReason,
   MEMORY_MARK_LABEL_CHARS,
   MEMORY_MARK_LINE_CHARS,
@@ -121,6 +129,7 @@ import {
   DEFAULT_LEASE_TTL_MS,
   executionEvents,
   ProtectedEventStore,
+  redactExecutionValue,
   unavailable,
   describeLease,
   keepLease,
@@ -155,6 +164,7 @@ import {
 import { PlanService } from "./plan/service.js";
 import { recoverReleasedWorkItem } from "./program/work-items.js";
 import { RunContext } from "./run-context.js";
+import type { HookToolGate } from "./hooks/tool-gate.js";
 import type { LiveHumanInput, LiveInputBinding, ExecutionResumeAuthority, ExecutionActivity } from "./live-input.js";
 import { protectExecutionInputs } from "./execution-inputs.js";
 import { checkpointSeed, resumeBlocked } from "./checkpoint-attempt.js";
@@ -183,7 +193,11 @@ import {
 import type * as acp from "@agentclientprotocol/sdk";
 import { SessionSlots, type ConfiguredSessionLimits, type SessionSlot, type SessionSlotCaps } from "./session-slots.js";
 import { LiveSessions } from "./live-sessions.js";
+import { stepCompletingGate } from "./lifecycle/completion-gates.js";
 import { poolDrainingMembers } from "./pool-draining.js";
+import { gateEvent } from "./lifecycle/event.js";
+import { appendPromptHookContext, gateRefusal } from "./lifecycle/gate-outcomes.js";
+import { retainedGateReason, type LifecycleGateRunner } from "./lifecycle/gates.js";
 
 /** Opens an agent session; defaults to ACP over stdio (local or ssh). Integrations can substitute other transports. */
 /**
@@ -236,6 +250,34 @@ export function sessionCancelledBeforeOpen(message: string): OrreryError {
   const error = new OrreryError("CANCELLED", message);
   cancelledBeforeOpen.add(error);
   return error;
+}
+
+/** What one session's tool hooks are built from (#1939, incubating flag `hooks`). */
+export interface ToolHookSessionScope {
+  readonly rc: RunContext;
+  readonly agent: AgentSpec;
+  readonly hostId: string;
+  /**
+   * The host's type (`local`, `ssh`, …) and the session's working directory there (#1947). On an
+   * SSH host the directory is on that host: a gate built from this scope makes the calls' paths
+   * relative to it (`HookToolGateOptions.agentHost`), while its hooks run on the daemon's host.
+   */
+  readonly hostType: string;
+  readonly cwd: string;
+  /** The step the session works on now: a pooled session moves from step to step. */
+  readonly step: () => StepRun;
+}
+
+/**
+ * Hooks (#1950, incubating flag `hooks`): what this process holds of one run for a hook asked about
+ * it (`Orchestrator.hookRun`): the definition it is pinned to, the generation it was admitted under
+ * and the run's own redaction (its protected inputs and the secret values its sessions read).
+ */
+export interface HookAdmittingRun {
+  readonly definition: WorkflowDefinition;
+  readonly generation?: GenerationMaterial | undefined;
+  readonly parentRunId?: string | undefined;
+  redactSecrets<T>(value: T): T;
 }
 
 export interface OrchestratorOptions {
@@ -291,6 +333,13 @@ export interface OrchestratorOptions {
    * refused, and so is any session that would deliver one.
    */
   secretUse?: (request: { runId: string; uses: SecretUse[] }) => Promise<void>;
+  /**
+   * The owner's `tool.pre` and `permission.request` hooks for one session (#1939, incubating flag
+   * `hooks`): asked at every session open, with the run, the agent and the step the session's call
+   * is in now. `undefined`, or a gate with no hook (`active` false), changes nothing. Nothing in
+   * `orrery serve` sets it yet: dispatching hooks is turned on separately.
+   */
+  toolHooks?: ((scope: ToolHookSessionScope) => HookToolGate | undefined) | undefined;
   /**
    * The server-verified use check for catalog MCP servers (#337): resolves when the run may be
    * given every one of `uses` now, throws when not. Asked at every session open that would
@@ -388,6 +437,8 @@ export interface StartRunOptions {
   origin?: RunOrigin;
   /** The coordinator thread and action the run was admitted through (#1893); recorded on `run.created`. */
   coordinator?: RunCoordinator;
+  /** The parent's collaboration group a delegated run joins (#376); recorded on `run.created`. */
+  collaboration?: RunCollaboration;
   /**
    * A named git ref (a fully qualified branch or tag) a root run works from (#883). The workspace
    * provider checks it before admission and fetches it into the run's own checkout; the run's
@@ -680,6 +731,8 @@ export class Orchestrator {
    * would use a reference is refused while it is unset.
    */
   secretUse: OrchestratorOptions["secretUse"];
+  /** The owner's tool hooks per session (#1939); settable like `secretUse`. */
+  toolHooks: OrchestratorOptions["toolHooks"];
   /** The use check for catalog MCP servers (#337); settable for the same reason. */
   capabilityUse: OrchestratorOptions["capabilityUse"];
   /**
@@ -687,6 +740,11 @@ export class Orchestrator {
    * (incubating flag `project-memory`); unset, no step is given one and prompts are as before.
    */
   memoryBrief: MemoryBriefSource | undefined;
+  /**
+   * The lifecycle gates decision points ask (#1932, docs/hooks.md). Set by bootstrap only with the
+   * incubating flag `hooks` on; unset, no gate is asked and every step starts as before.
+   */
+  lifecycleGates: LifecycleGateRunner | undefined;
   /**
    * Answers a step's project memory tools: `memory_search` (#1398), `memory_mark` and
    * `memory_propose` (#1401). Set by `orrery serve` with project memory on; unset, no session is
@@ -748,6 +806,8 @@ export class Orchestrator {
   /** Set only on a dry-run orchestrator (#183); see `OrchestratorOptions.dryRun`. */
   readonly dryRun: DryRun | undefined;
   private readonly live = new Map<string, RunContext>();
+  /** Launches whose `run.admit` gate is being asked now (#1950): nothing of the run is written yet. */
+  private readonly admitting = new Map<string, HookAdmittingRun>();
   /** Sessions a person can steer while their step runs (#1144). */
   readonly liveSessions = new LiveSessions();
   private readonly running = new Map<string, Promise<RunState>>();
@@ -810,6 +870,7 @@ export class Orchestrator {
     this.delegatedMember = o.delegatedMember;
     this.remotePools = o.remotePools;
     this.secretUse = o.secretUse;
+    this.toolHooks = o.toolHooks;
     this.capabilityUse = o.capabilityUse;
     this.maxAgentSessions = o.maxAgentSessions;
     this.agentSlotWaitMs = o.agentSlotWaitMs;
@@ -977,6 +1038,8 @@ export class Orchestrator {
     const parentInputs = opts.parentRunId ? await this.stores.execution.getInputs(opts.parentRunId) : undefined;
     if (parentFirst?.type === "run.created" && parentFirst.payload.executionInputsStored && !parentInputs)
       throw unavailable();
+    // The `run.admit` gate (#1940): after every read-only check, before anything of the run is written.
+    await this.runAdmitGate(opts, def, vars, runId, parentInputs, generation);
     // Resolve the historical provider before committing any run-specific private input.
     // An unavailable reconstruction is an admission refusal, not an orphaned run record.
     const selectedWorkspaceProvider = opts.workspace
@@ -1060,6 +1123,7 @@ export class Orchestrator {
         ...(opts.checkpoint ? { checkpoint: opts.checkpoint.seed } : {}),
         ...(opts.origin ? { origin: { ...opts.origin } } : {}),
         ...(opts.coordinator ? { coordinator: { ...opts.coordinator } } : {}),
+        ...(opts.collaboration ? { collaboration: { ...opts.collaboration } } : {}),
         ...(this.dryRun ? { dryRun: { ...this.dryRun } } : {}),
       },
     };
@@ -2105,6 +2169,26 @@ export class Orchestrator {
    * did. Anything else - a version neither stored nor on disk - is `WORKFLOW_VERSION_NOT_FOUND`,
    * naming the versions that do exist, rather than silently running the newest.
    */
+  /**
+   * Hooks (#1950): a run this process is driving now, or a launch whose `run.admit` gate is being
+   * asked (nothing of it written yet), with the run's live redaction; `undefined` for any other run,
+   * whose facts are read from its durable records instead.
+   */
+  hookRun(runId: string): HookAdmittingRun | undefined {
+    const admitting = this.admitting.get(runId);
+    if (admitting) return admitting;
+    const rc = this.live.get(runId);
+    if (!rc) return undefined;
+    const generation = this.contextGenerations.get(rc);
+    const parentRunId = rc.state.run.parentRunId;
+    return {
+      definition: rc.definition,
+      ...(generation ? { generation } : {}),
+      ...(parentRunId ? { parentRunId } : {}),
+      redactSecrets: <T>(value: T): T => rc.redactSecrets(value),
+    };
+  }
+
   async definitionFor(workflowId: string, version: string, stored = true): Promise<WorkflowDefinition> {
     const rootId = workflowId.split(INLINE_SEP)[0]!;
     const live = this.workflows.has(rootId) ? this.workflows.get(rootId) : undefined;
@@ -2589,8 +2673,17 @@ export class Orchestrator {
         error: { code: "NOT_SUPPORTED", message: `no executor registered for node type '${node.type}'` },
         retryable: false,
       };
+    const blocked = await this.stepPreGate(rc, step);
+    if (blocked) return blocked;
     const peer = await this.peerStep(rc, step, node);
-    const ctx = this.stepContext(rc, step, node, peer, this.peerSteps.get(step.id)?.live);
+    const ctx = this.stepContext(
+      rc,
+      step,
+      node,
+      peer,
+      this.peerSteps.get(step.id)?.live ?? this.operatorLive(step, node, peer),
+      peer ? undefined : await this.peerBridge(rc, step, node),
+    );
     await rc.emit({ type: "step.started", payload: { stepRunId: step.id, inputArtifactIds: [] } });
     try {
       return await executor.execute(ctx);
@@ -2613,17 +2706,177 @@ export class Orchestrator {
     }
   }
 
+  /**
+   * The `run.admit` gate (#1940, docs/hooks.md): asked once a launch has passed every check and
+   * before anything of the run is written, only when a gate is registered there. A `block`, or a
+   * gate's failure that counts as one, refuses the launch `HOOK_REFUSED`: no `run.created`, no
+   * inputs record, no workspace, no stored definition. The refusal names the gate and the failure's
+   * fixed code, and keeps a reason only for a gate that opted in, redacted by the launch's own
+   * protected values (the run's redaction, before the run exists) and bounded. The daemon log
+   * records it with the gate's id; a durable admission records it as its final refusal.
+   */
+  private async runAdmitGate(
+    opts: StartRunOptions,
+    def: WorkflowDefinition,
+    vars: Record<string, unknown>,
+    runId: string,
+    parentInputs: ExecutionInputs | undefined,
+    generation: GenerationMaterial | undefined,
+  ): Promise<void> {
+    const gates = this.lifecycleGates;
+    if (!gates?.has("run.admit")) return;
+    const secrets =
+      protectExecutionInputs(
+        runId,
+        def,
+        vars,
+        opts.checkpoint?.inputs ?? parentInputs,
+        opts.sensitiveVars,
+        opts.protectedValues,
+      )?.secrets ?? [];
+    const redact = <T>(value: T): T => (secrets.length ? redactExecutionValue(value, secrets, true) : value);
+    const event = gateEvent(
+      "run.admit",
+      this.clock.isoNow(),
+      { runId },
+      {
+        inputNames: Object.keys(vars).filter((name) => name.length > 0),
+        origin: opts.origin ? "delegated" : "local",
+        ...(opts.actor ? { actorPrincipalId: opts.actor.principalId } : {}),
+        ...(opts.parentRunId ? { parentRunId: opts.parentRunId } : {}),
+      },
+    );
+    // What a hook gate asks about the launch while it decides (`hookRun`): the run is not written yet.
+    this.admitting.set(runId, {
+      definition: def,
+      ...(generation ? { generation } : {}),
+      ...(opts.parentRunId ? { parentRunId: opts.parentRunId } : {}),
+      redactSecrets: redact,
+    });
+    let verdict;
+    try {
+      verdict = await gates.decide(event, "continue");
+    } finally {
+      this.admitting.delete(runId);
+    }
+    if (verdict.decision !== "block") return;
+    const refusal = gateRefusal("run.admit", verdict, redact, {
+      decided: "refused the run",
+      countsAs: "a refusal",
+    });
+    this.logger.warn("run refused at run.admit", {
+      runId,
+      workflowId: def.id,
+      gate: refusal.details.gate,
+      failed: refusal.details.failed,
+      ...(refusal.details.failure === undefined ? {} : { failure: refusal.details.failure }),
+    });
+    throw new OrreryError("HOOK_REFUSED", refusal.message, { ...refusal.details, workflowId: def.id });
+  }
+
+  /**
+   * The `prompt.pre` gate (#1940, docs/hooks.md), as a step's executor asks it before each prompt it
+   * sends, first and follow-ups: `undefined` when no gate is registered there. A `block` (or a
+   * failure that counts as one) answers `blocked` with the step's `HOOK_BLOCKED` error; otherwise
+   * the prompt comes back with any context gates added appended in labelled blocks, redacted by the
+   * run's redaction and bounded (`appendPromptHookContext`), never rewritten.
+   */
+  private promptGate(rc: RunContext, step: StepRun): StepContext["promptGate"] {
+    const gates = this.lifecycleGates;
+    if (!gates?.has("prompt.pre")) return undefined;
+    return async ({ followUp, prompt }) => {
+      const event = gateEvent(
+        "prompt.pre",
+        this.clock.isoNow(),
+        { runId: rc.id, stepRunId: step.id },
+        {
+          followUp,
+          // In process only: the envelope builder recomputes length and digest from the redacted text.
+          prompt: {
+            length: prompt.length,
+            digest: `sha256:${createHash("sha256").update(prompt, "utf8").digest("hex")}`,
+            text: prompt,
+          },
+        },
+      );
+      const verdict = await gates.decide(event, "continue", rc.abort.signal);
+      const redact = (text: string) => rc.redactSecrets(text);
+      if (verdict.decision === "block") {
+        const refusal = gateRefusal("prompt.pre", verdict, redact, {
+          decided: "blocked the prompt",
+          countsAs: "a block",
+        });
+        return {
+          blocked: {
+            code: "HOOK_BLOCKED",
+            message: refusal.message,
+            details: { ...refusal.details, followUp },
+          },
+        };
+      }
+      return appendPromptHookContext(prompt, verdict.answers, redact);
+    };
+  }
+
+  /**
+   * The `step.pre` gate (#1932): asked before the step starts, only when a gate is registered
+   * there. A `block` fails the step `HOOK_BLOCKED`, naming the gate, before it did anything, so it
+   * is not retried and states no effect outside Orrery. The error's message is fixed text; its
+   * details name the gate, the failure's code when the gate failed (never what it threw), and the
+   * gate's reason only when the gate opted in to keep it, redacted by the run's redaction and
+   * bounded (`retainedGateReason`).
+   */
+  private async stepPreGate(rc: RunContext, step: StepRun): Promise<StepOutcome | undefined> {
+    const gates = this.lifecycleGates;
+    if (!gates?.has("step.pre")) return undefined;
+    const event = gateEvent(
+      "step.pre",
+      this.clock.isoNow(),
+      { runId: rc.id, stepRunId: step.id },
+      { inputArtifactIds: [] },
+    );
+    const verdict = await gates.decide(event, "continue", rc.abort.signal);
+    if (verdict.decision !== "block") return undefined;
+    const by = verdict.decidedBy;
+    const gate = rc.redactSecrets(by?.gateId ?? "(unknown)");
+    const reason =
+      by?.reason === undefined ? undefined : retainedGateReason(by.reason, (text) => rc.redactSecrets(text));
+    return {
+      kind: "failed",
+      error: {
+        code: "HOOK_BLOCKED",
+        message: by?.failure
+          ? `step.pre gate ${gate} failed (${by.failure}), which counts as a block`
+          : `step.pre gate ${gate} blocked the step`,
+        details: {
+          gate,
+          failed: by?.failed ?? false,
+          ...(by?.failure === undefined ? {} : { failure: by.failure }),
+          ...(reason === undefined ? {} : { reason }),
+        },
+      },
+      retryable: false,
+      effect: "none",
+    };
+  }
+
   private stepContext(
     rc: RunContext,
     step: StepRun,
     node: NodeDef,
     peer?: PeerStepParticipant,
     live?: LiveDelivery,
+    peerBridge?: TurnCollaboration,
   ): StepContext {
     const self = this;
     // Checkpoint delivery's view of the step's participant (#373, #376): `StepContext.peers`, and
-    // live delivery into its running turns for a node that opted in to steering (#1854).
-    const peerDelivery = peer ? { peers: peer.delivery(), ...(live ? { live } : {}) } : {};
+    // live delivery into its running turns for a node that opted in to steering (#1854), or a
+    // person's words for a step outside any collaboration group (#1888).
+    const peerDelivery = {
+      ...(peer ? { peers: peer.delivery() } : {}),
+      ...(live ? { live } : {}),
+      ...(peerBridge ? { peerBridge } : {}),
+    };
     const ctx: StepContext = {
       ...this.revisionRuntime?.forStep(rc, step),
       ...peerDelivery,
@@ -2648,6 +2901,7 @@ export class Orchestrator {
         rc.abort.signal,
       ),
       plan: this.plan,
+      ...(this.lifecycleGates?.has("prompt.pre") ? { promptGate: this.promptGate(rc, step) } : {}),
       admittedMemory: () =>
         this.contextGenerations.has(rc)
           ? { memory: this.contextGenerations.get(rc)!.snapshot.config.memory }
@@ -2672,6 +2926,25 @@ export class Orchestrator {
                 });
                 return undefined;
               }),
+          }
+        : {}),
+      // The `step.completing` gate (#1941), only when a gate is registered there.
+      ...(this.lifecycleGates?.has("step.completing")
+        ? {
+            completionGate: stepCompletingGate(this.lifecycleGates, {
+              runId: rc.id,
+              stepRunId: step.id,
+              now: () => this.clock.isoNow(),
+              redact: (text) => rc.redactSecrets(text),
+              signal: rc.abort.signal,
+              retried: ({ gates, followUp }) =>
+                rc.logger.info("step.completing asked for another try", {
+                  runId: rc.id,
+                  stepRunId: step.id,
+                  gates: [...gates],
+                  followUp,
+                }),
+            }),
           }
         : {}),
 
@@ -2812,6 +3085,9 @@ export class Orchestrator {
           stepRunId: step.id,
           session: opened.session,
           emit: (event) => rc.emit(event),
+          // A person's words reach the step only through its live delivery (#1888), when it has
+          // an operator one; a collaboration step's peer delivery stays the peers' (#1890).
+          ...(live && !peer ? { live } : {}),
         });
         return {
           ...opened,
@@ -3510,6 +3786,14 @@ export class Orchestrator {
    * shareable notes (`shownNotes`), never what a brief or `memory_search` could add. Its launch
    * vars or its working vars name the request; either withholds, and so does an ancestor's.
    */
+  /** Whether Orrery's project memory tools would be offered to a session of `rc` now (#1398). */
+  private memoryToolsOffered(rc: RunContext): boolean {
+    const source = this.memoryTools;
+    if (!source || this.memoryWithheld(rc)) return false;
+    const offered = source.offered(this.memorySearchRun(rc));
+    return offered.search || offered.marks;
+  }
+
   private memoryWithheld(rc: RunContext): boolean {
     const seen = new Set<string>();
     for (let at: RunContext | undefined = rc; at && !seen.has(at.id);) {
@@ -3974,6 +4258,38 @@ export class Orchestrator {
           .catch(() => undefined);
       }
     }
+    const current = { step };
+    // The owner's `tool.pre` and `permission.request` hooks (#1939), only when any is declared.
+    const hookGate = this.toolHooks?.({
+      rc,
+      agent,
+      hostId: host.spec.id,
+      hostType: host.spec.type,
+      cwd,
+      step: () => current.step,
+    });
+    const toolHooks = hookGate?.active ? hookGate : undefined;
+    // A hook with `coverage: required` is admitted only where every class of call is shown to it or
+    // proven absent, as this session's configuration says, never by the route's name alone.
+    if (toolHooks && toolHooks.requiredCoverage.length > 0) {
+      const coverage = toolHookCoverage({
+        driver: agent.driver,
+        delegated: agent.type === "orrery-daemon",
+        memoryTools: agent.type !== "orrery-daemon" && this.memoryToolsOffered(rc),
+        readOnly,
+      });
+      const uncovered = uncoveredToolCallClasses(coverage);
+      if (uncovered.length > 0) {
+        const named = toolHooks.requiredCoverage.map((h) => h.hookRef);
+        throw new OrreryError(
+          "NOT_SUPPORTED",
+          `hook ${named.join(", ")} has coverage: required (every class of tool call), but on agent ${agent.id}'s route ` +
+            `(driver: ${agent.driver ?? "acp"}) these classes of call run without being shown to it: ${uncovered.join(", ")}; ` +
+            `Orrery refuses the session rather than leave a gap (docs/agent-hook-coverage.md). Remove coverage: required to run with the gap.`,
+          { agentId: agent.id, hooks: named, uncovered },
+        );
+      }
+    }
     const slot = await this.takeSessionSlot(rc, step, agent, host, pooling, tried);
     // The slot wait can be long: ask again now that the session is about to open.
     if (authorize)
@@ -3985,7 +4301,6 @@ export class Orchestrator {
       }
     // A denial at `session/new`, or a step the agent cannot take, is not the agent's health.
     let deniedAtDelivery = false;
-    const current = { step };
     let pendingAsks = 0;
     const humanInput = abortableHumanInput(this.humanInput, rc.abort.signal);
     // Opening a session *is* the ACP handshake, so it is also where agent health comes from:
@@ -4094,6 +4409,7 @@ export class Orchestrator {
         onSessionContinuity: (state) => {
           continuity = state;
         },
+        ...(toolHooks ? { toolHooks } : {}),
         // Each `ask` permission is its own human-input request: an agent may block on
         // several tool calls at once, and every one must be listed, answerable and
         // logged independently (one id per session made concurrent asks collide).
@@ -4137,7 +4453,15 @@ export class Orchestrator {
             // What a plain-language rule's judge said before the person was asked (#701), so the
             // card can show it where they answer: `askJudgeNote` keeps only what still holds, and
             // never the rule's revision (a content digest) or which judge configuration decided.
-            context: { toolCall: req.toolCall, ...(judged ? { judge: askJudgeNote(judged) } : {}) },
+            // The hooks that turned a call Orrery would have allowed into this ask (#1939): ids only.
+            context: (() => {
+              const hook = toolHooks?.askNote(req.toolCall.toolCallId);
+              return {
+                toolCall: req.toolCall,
+                ...(judged ? { judge: askJudgeNote(judged) } : {}),
+                ...(hook ? { hook } : {}),
+              };
+            })(),
             // A session that carries a person's note to the agent (#1122) is told it with the answer.
             ...(invocation?.onAnswerNote ? { onAnswerNote: invocation.onAnswerNote } : {}),
             ...(invocation?.onNote ? { onNote: invocation.onNote } : {}),
@@ -4215,6 +4539,16 @@ export class Orchestrator {
                         ...(info.rule.index !== undefined ? { index: info.rule.index } : {}),
                         ...(info.rule.file !== undefined ? { file: info.rule.file } : {}),
                         ...(info.rule.capped ? { capped: true } : {}),
+                        // The hooks that made it stricter (#1939): reference, id and decision only.
+                        ...(info.rule.hooks?.length
+                          ? {
+                              hooks: info.rule.hooks.map(({ hookRef, hookId, decision }) => ({
+                                hookRef,
+                                hookId,
+                                decision,
+                              })),
+                            }
+                          : {}),
                         ...(info.rule.judge
                           ? {
                               judge: {
@@ -4717,10 +5051,14 @@ export class Orchestrator {
   }
 
   /**
-   * The peer participant of `step`, when its node is an agent step that selects `collaboration`
-   * and peer collaboration is on (#373), or undefined. The configuration is the run's pinned one.
+   * The node's collaboration as the run's configuration settles it, when peer collaboration is on
+   * and the node is an agent step that selects it (#373), with the scope's root and its owner.
    */
-  private async peerStep(rc: RunContext, step: StepRun, node: NodeDef): Promise<PeerStepParticipant | undefined> {
+  private async peerSelection(
+    rc: RunContext,
+    step: StepRun,
+    node: NodeDef,
+  ): Promise<{ resolved: ResolvedNodeCollaboration; rootRunId: string; ownerPrincipalId: string } | undefined> {
     if (!this.peers || !featureEnabled(PEER_COLLABORATION_FLAG)) return undefined;
     if (node.type !== "agent" || !node.collaboration) return undefined;
     const generation = this.contextGenerations.get(rc);
@@ -4743,9 +5081,67 @@ export class Orchestrator {
       rootRunId = rootSummary.parentRunId;
       rootSummary = await this.getSummary(rootRunId);
     }
-    const participant = this.peers.forStep({
+    return {
+      resolved: resolved.value,
       rootRunId,
       ownerPrincipalId: rootSummary.startedBy?.principalId ?? root.startedBy?.principalId ?? "unattributed",
+    };
+  }
+
+  /** Whether `node`'s agent hands its step to another daemon (`type: orrery-daemon`, #883). */
+  private delegatesStep(rc: RunContext, node: NodeDef): boolean {
+    if (node.type !== "agent") return false;
+    try {
+      const agents = (this.contextGenerations.get(rc)?.agents ?? this.agents).withOverrides(rc.state.run.overrides);
+      return agents.resolve(node.agent).agent.type === "orrery-daemon";
+    } catch {
+      // An agent that does not resolve fails the step at its open, as ever.
+      return false;
+    }
+  }
+
+  /**
+   * The delegation bridge of a delegated step in a collaboration group (#376): its agent runs on
+   * another daemon, so the step registers no participant here. The delegated run's own agents join
+   * the group there and are mirrored into this scope by the session's bridge, under the step's
+   * binding. One group per delegated step: the remote's admission names one.
+   */
+  private async peerBridge(rc: RunContext, step: StepRun, node: NodeDef): Promise<TurnCollaboration | undefined> {
+    if (!this.delegatesStep(rc, node)) return undefined;
+    const selection = await this.peerSelection(rc, step, node);
+    if (!selection) return undefined;
+    const [group, ...more] = selection.resolved.groups;
+    if (!group || more.length > 0)
+      throw new OrreryError(
+        "PEER_UNSUPPORTED",
+        `step ${step.nodeId} delegates its agent to another daemon, which bridges one collaboration group; it names ${selection.resolved.groups.length}`,
+        { nodeId: step.nodeId },
+      );
+    return {
+      scope: { scopeId: peerRunScopeId(selection.rootRunId), rootRunId: selection.rootRunId },
+      group,
+      ownerPrincipalId: selection.ownerPrincipalId,
+      limits: {
+        maxBatchMessages: selection.resolved.limits.maxBatchMessages,
+        maxBatchBytes: selection.resolved.limits.maxBatchBytes,
+      },
+    };
+  }
+
+  /**
+   * The peer participant of `step`, when its node is an agent step that selects `collaboration`
+   * and peer collaboration is on (#373), or undefined. The configuration is the run's pinned one.
+   * A delegated step has none (`peerBridge`).
+   */
+  private async peerStep(rc: RunContext, step: StepRun, node: NodeDef): Promise<PeerStepParticipant | undefined> {
+    if (this.delegatesStep(rc, node)) return undefined;
+    const selection = await this.peerSelection(rc, step, node);
+    if (!selection || !this.peers) return undefined;
+    const { rootRunId, ownerPrincipalId } = selection;
+    const resolved = { value: selection.resolved };
+    const participant = this.peers.forStep({
+      rootRunId,
+      ownerPrincipalId,
       runId: rc.id,
       stepRunId: step.id,
       delegationId: firstAttemptOf(rc.state, step),
@@ -4767,6 +5163,25 @@ export class Orchestrator {
       : undefined;
     this.peerSteps.set(step.id, { runId: rc.id, participant, ...(live ? { live } : {}) });
     return participant;
+  }
+
+  /**
+   * The shared live delivery (#1854) for a person's words into an agent step outside any
+   * collaboration group (#1888; incubating `coordinator`): one per step visit, so `message_agent`
+   * and the app's steer reach a running turn the one way peers do, steer or checkpoint, bounded and
+   * audited, never as a second prompt. The person's approval of each message is the step's opt-in;
+   * the bounds are the steering ceilings. A collaboration step keeps its peers' delivery (#1890).
+   */
+  private operatorLive(step: StepRun, node: NodeDef, peer: PeerStepParticipant | undefined): LiveDelivery | undefined {
+    if (peer || node.type !== "agent" || !featureEnabled("coordinator")) return undefined;
+    return createLiveDelivery(
+      { stepRunId: step.id, nodeId: step.nodeId, steer: true },
+      {
+        limits: OPERATOR_STEER_LIMITS,
+        now: () => this.clock.now(),
+        audit: (entry) => this.peerLiveAudit?.(entry),
+      },
+    );
   }
 
   /**
@@ -4887,6 +5302,15 @@ function hostCap(host: AgentHost): number | undefined {
 }
 
 const TERMINAL_STATE_CACHE_SIZE = 256;
+
+/**
+ * The steering bounds of a person's words into a step outside any collaboration group (#1888):
+ * the ceilings peers may be given, since each message is one a person approved.
+ */
+const OPERATOR_STEER_LIMITS = {
+  steersPerStep: PEER_LIMIT_CEILINGS.steersPerStep,
+  steersPerMinute: PEER_LIMIT_CEILINGS.steersPerMinute,
+} as const;
 
 /** Lease resources are namespaced, because a store will hold leases on more than runs. */
 const RUN_LEASE_PREFIX = "run:";

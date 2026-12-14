@@ -67,8 +67,10 @@ export * from "./admission-retry.js";
 export * from "./memory-people.js";
 export * from "./memory-model.js";
 export * from "./peers-model.js";
+export * from "./peers-principal.js";
 export * from "./coordinator-model.js";
 export * from "./coordinator/index.js";
+export * from "./ui/index.js";
 export * from "./triggers-model.js";
 export * from "./intake-model.js";
 export * from "./triggers-control.js";
@@ -92,3 +94,9 @@ export * from "./triggers/trigger-principal.js";
 export * from "./triggers/trigger-admission.js";
 export * from "./triggers/trigger-recovery.js";
 export * from "./triggers/trigger-publication.js";
+// Hooks (#1934, incubating flag `hooks`): trust and revoke acts, and untrusted-hook attention.
+export * from "./hook-trust.js";
+export * from "./hook-operator.js";
+export * from "./hook-trust-attention.js";
+// Hooks (#1938, protocol 2.130): `hooks.list`, `hooks.get` and `hooks.changed`.
+export * from "./hooks-model.js";

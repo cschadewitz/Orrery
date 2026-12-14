@@ -218,7 +218,8 @@ export interface PeerShimLauncherLaunch {
  * this participant (never one predicted from a snapshot); before that it can only list the
  * tools, and such a listing is what `served` waits for (readiness, not proof of which process
  * listed). Renewed while it lives once bound; revoked when the participant advances or closes,
- * or by `release` when the open fails.
+ * or by `release`: when the open fails, and when the step puts the session back or lets go of its
+ * participant (`PeerStepParticipant`), so it never outlives the session it was issued for.
  */
 export function peerShimLauncher(options: PeerShimLauncherOptions) {
   return async (input: {

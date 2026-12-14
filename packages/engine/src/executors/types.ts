@@ -85,11 +85,35 @@ export interface StepContext {
    */
   readonly memoryBrief?: (() => Promise<import("@orrery/core").MemoryBrief | undefined>) | undefined;
   /**
+   * The `prompt.pre` gate (#1940, incubating flag `hooks`; docs/hooks.md): asked before each prompt
+   * an agent turn sends, first (`followUp` 0), follow-ups and peer inbox turns, on the prompt as
+   * composed, with a count in place of any peer messages (`gateTurnPrompt` in agent-step.ts). Set only when a gate is registered
+   * there; unset, prompts are sent as before. `blocked` fails the step with its error, not retried;
+   * otherwise `prompt` is what to send (the original, with any context gates added appended in
+   * labelled blocks) and `blocks` names each block for the turn's record.
+   */
+  readonly promptGate?:
+    | ((input: {
+        followUp: number;
+        prompt: string;
+      }) => Promise<
+        | { blocked: { code: string; message: string; details: Record<string, unknown> } }
+        | import("../lifecycle/gate-outcomes.js").PromptHookContext
+      >)
+    | undefined;
+  /**
    * This step's peer participant for checkpoint delivery (#376; incubating `peer-collaboration`):
    * absent unless the step joined a collaboration group. Set by the orchestrator's `peers` seam
    * once the participant is registered; only `runAgentTurn` reads it.
    */
   readonly peers?: import("../peers/checkpoint.js").StepPeerDelivery | undefined;
+  /**
+   * The collaboration group a delegated step's session bridges (#376; incubating
+   * `peer-collaboration`): set by the orchestrator only for an agent step whose agent runs on
+   * another daemon (`type: orrery-daemon`) and selects `collaboration`; it then has no `peers`.
+   * `runAgentTurn` hands it to the session on each turn (`TurnContext.collaboration`).
+   */
+  readonly peerBridge?: import("@orrery/agents").TurnCollaboration | undefined;
   /**
    * Live delivery into this step's running turns (#1854; incubating `peer-collaboration`): peer
    * steer requests and an operator's guidance. Absent unless the node opted in to steering. Set
@@ -191,6 +215,18 @@ export interface StepContext {
   resolveSubagents?(
     defs: NonNullable<import("@orrery/core").AgentNode["subagents"]>,
   ): import("@orrery/agents").OpenSessionSubagent[];
+  /**
+   * The `step.completing` gate (#1941, incubating flag `hooks`; docs/hooks.md): asked by an agent
+   * turn's completion loop once the deliverables are collected and pass Orrery's own checks, before
+   * the step completes. Set only when a gate is registered there; unset, steps complete as before.
+   * `retry` sends `prompt` as the next follow-up (one of `completion.maxFollowUps`, never more);
+   * `failed` fails the step with its error, not retried.
+   */
+  readonly completionGate?:
+    | ((
+        input: import("../lifecycle/completion-gates.js").StepCompletingInput,
+      ) => Promise<import("../lifecycle/completion-gates.js").StepCompletingOutcome>)
+    | undefined;
 }
 
 export interface NodeExecutor<N extends NodeDef = NodeDef> {

@@ -35,6 +35,7 @@ export const PANE_IDS = [
   "plan-rail",
   "plan-risk",
   "plan-decision",
+  "views-list",
 ] as const;
 export type PaneId = (typeof PANE_IDS)[number];
 
@@ -142,6 +143,19 @@ export const PANE_BOUNDARIES: Readonly<Record<PaneId, PaneBoundary>> = {
     edge: "leading",
     min: PANE_GEOMETRY["pane-min-sidebar"],
     max: PANE_GEOMETRY["pane-max-sidebar"],
+  },
+  /* The list of a person's views beside the one that is open (#1971). Its own default, and a
+     side pane's bounds rather than the sidebar's: an armed row holds a name beside Keep and
+     Confirm delete, and the floor is what keeps that question on one line. */
+  "views-list": {
+    property: "--pane-views-list",
+    label: "Views list",
+    token: "views-list-width",
+    size: "length",
+    orientation: "vertical",
+    edge: "leading",
+    min: PANE_GEOMETRY["pane-min-side"],
+    max: PANE_GEOMETRY["pane-max-side"],
   },
   /* The risk matrix over its register (#172): the second stacked boundary, and a fraction for
      the reason the run tree's is. The matrix is sized by the plan's scale and the register by

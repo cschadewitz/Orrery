@@ -19,6 +19,11 @@ import {
 } from "./model/agent.js";
 import { RiskMatrixInputSchema, SchedulingPolicySchema } from "./model/plan.js";
 import { FEATURES } from "./features.js";
+import { HooksConfigSchema } from "./hooks/config.js";
+import { HOOKS_FLAG_OFF_MESSAGE, hooksEnabled } from "./hooks/older-releases.js";
+import { hookSecretIssues } from "./hooks/secret-refs.js";
+import { hookHttpUrlMessage, hookHttpUrlRefusal } from "./hooks/http-url.js";
+import { hookMcpServerIssue } from "./hooks/tool-handlers.js";
 import { PeerCollaborationConfigSchema } from "./peers/collaboration.js";
 
 /**
@@ -111,14 +116,24 @@ export const LEGACY_CONFIG_FILENAMES: readonly string[] = [
 /** The config version that may hold `command` permission rules (#702). */
 export const CONFIG_COMMAND_RULES_VERSION = 2;
 
+/**
+ * The config version that may hold `hooks:` (#1933, incubating flag `hooks`). Releases without
+ * hooks accept only 1 and 2 and drop keys they do not know, so they would run without the hooks'
+ * gates; asking for 3 makes them refuse the file instead (`hooks/older-releases.ts`).
+ */
+export const CONFIG_HOOKS_VERSION = 3;
+
 export const OrreryConfigSchema = z
   .object({
     /**
      * 1, or 2 when an agent's permission rules use `command` (#702). Releases before 0.8 accept
      * only 1 and drop keys they do not know, so they would read `{kind: execute, command: "npm *"}`
-     * as every command; asking for 2 makes them refuse the file instead.
+     * as every command; asking for 2 makes them refuse the file instead. 3 when the file has
+     * `hooks:` (#1933), which only a process with the incubating `hooks` flag on accepts.
      */
-    version: z.union([z.literal(1), z.literal(CONFIG_COMMAND_RULES_VERSION)]).default(1),
+    version: z
+      .union([z.literal(1), z.literal(CONFIG_COMMAND_RULES_VERSION), z.literal(CONFIG_HOOKS_VERSION)])
+      .default(1),
     /** Where event logs, artifacts and indexes are stored (relative to the config file). */
     storeDir: z.string().default(".orrery"),
     admissionRetry: z
@@ -284,6 +299,11 @@ export const OrreryConfigSchema = z
      * on; absent, no node may collaborate.
      */
     collaboration: PeerCollaborationConfigSchema.optional(),
+    /**
+     * Hooks (#1933, incubating flag `hooks`; docs/hooks.md): handlers the owner configures and
+     * trusts at Orrery's lifecycle points. Needs `version: 3`, and is refused while the flag is off.
+     */
+    hooks: HooksConfigSchema.optional(),
     /** Project memory (#1395, #1396; incubating flag `project-memory`): read only with the flag on. */
     memory: z
       .object({
@@ -445,6 +465,16 @@ export const OrreryConfigSchema = z
           .strict()
           .default({ read: "allow", message: "ask", mutate: "ask", run: "ask" }),
         /**
+         * The daemons this coordinator reaches as linked daemons (#1898): ids from `remotes[]`, each
+         * enrolled for the coordinator (`orrery remote enroll <id> --coordinator`), listed by
+         * `list_daemons` in this order after this daemon. Not a `peers:` key: peers belong to peer
+         * collaboration. A tailnet-bound remote also needs the `tailnet-hosts` feature.
+         */
+        linkedDaemons: z
+          .array(z.string().regex(/^[a-z0-9][a-z0-9-]{0,62}$/, "a remotes[] id"))
+          .max(16)
+          .default([]),
+        /**
          * The limits of a mandate (#1894): the most actions one may cover and the longest it may
          * last. A mandate request over either is refused, and a person can only narrow one. A
          * mandate covers only what an `ask` class above offers, and never an answer, a revision,
@@ -474,6 +504,21 @@ export const OrreryConfigSchema = z
         path: ["coordinator", "agent"],
         message: `no agents[] entry has id ${config.coordinator.agent}`,
       });
+    // Linked daemons (#1898) are configured remotes, each named once.
+    for (const [index, id] of (config.coordinator?.linkedDaemons ?? []).entries()) {
+      if (!config.remotes.some((r) => r.id === id))
+        ctx.addIssue({
+          code: "custom",
+          path: ["coordinator", "linkedDaemons", index],
+          message: `no remotes[] entry has id ${id}`,
+        });
+      else if (config.coordinator!.linkedDaemons.indexOf(id) !== index)
+        ctx.addIssue({
+          code: "custom",
+          path: ["coordinator", "linkedDaemons", index],
+          message: `${id} is listed twice`,
+        });
+    }
     // Catalog references in the config scopes are checked here, so a typo fails the config
     // rather than the first run that reaches the agent (#335).
     for (const issue of [...validateCapabilitiesConfig(config).errors, ...validateSecretReferences(config)])
@@ -501,6 +546,36 @@ export const OrreryConfigSchema = z
             });
         }),
       );
+    if (config.hooks !== undefined || config.version === CONFIG_HOOKS_VERSION) {
+      if (!hooksEnabled())
+        ctx.addIssue({
+          code: "custom",
+          path: [config.hooks !== undefined ? "hooks" : "version"],
+          message: HOOKS_FLAG_OFF_MESSAGE,
+        });
+      else if (config.hooks !== undefined && config.version !== CONFIG_HOOKS_VERSION)
+        ctx.addIssue({
+          code: "custom",
+          path: ["version"],
+          message: `hooks need version: ${CONFIG_HOOKS_VERSION} at the top of the config, so releases without hooks refuse the file rather than run without them`,
+        });
+      else
+        config.hooks?.list?.forEach((hook, i) => {
+          for (const issue of hookSecretIssues(hook, config))
+            ctx.addIssue({ code: "custom", path: ["hooks", "list", i, ...issue.path], message: issue.message });
+          // The allow-list, checked here and again at every send (#1942).
+          const refusal = hook.http ? hookHttpUrlRefusal(hook.http.url, config.hooks?.http?.allowedUrls) : undefined;
+          if (refusal)
+            ctx.addIssue({
+              code: "custom",
+              path: ["hooks", "list", i, "http", "url"],
+              message: hookHttpUrlMessage(refusal),
+            });
+          // An mcp hook's server comes from the capability catalog (#1943).
+          const missing = hook.mcp ? hookMcpServerIssue(hook.mcp.server, config.capabilities) : undefined;
+          if (missing) ctx.addIssue({ code: "custom", path: ["hooks", "list", i, "mcp", "server"], message: missing });
+        });
+    }
     const pools = new Set<string>();
     config.pools.forEach((pool, i) => {
       if (pools.has(pool.id))

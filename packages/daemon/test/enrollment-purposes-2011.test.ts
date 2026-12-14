@@ -49,6 +49,7 @@ import {
   readEnrollment,
   readPendingRevokes,
   RemoteDaemonClient,
+  type RemoteChange,
   remoteProfile,
   remotesModel,
   verifyLinkedDaemon,
@@ -375,9 +376,9 @@ async function read(
 
 describe("the purposes", () => {
   it("has a spec for every purpose the protocol names, and delegation is the default", () => {
-    // The protocol's purposes, and the coordinator's (#1897), which only the CLI enrolls.
-    expect(Object.keys(PURPOSES).sort()).toEqual([...REMOTE_ENROLLMENT_PURPOSES, "coordinator"].sort());
-    expect(REMOTE_ENROLLMENT_PURPOSES).not.toContain("coordinator");
+    // The protocol's purposes, the coordinator's (#1897) among them since #1898 (protocol 2.89).
+    expect(Object.keys(PURPOSES).sort()).toEqual([...REMOTE_ENROLLMENT_PURPOSES].sort());
+    expect(REMOTE_ENROLLMENT_PURPOSES).toContain("coordinator");
     expect(PURPOSES.coordinator).toMatchObject({ preset: "coordinator", takesSaved: false, flag: "coordinator" });
     expect(RemotesEnrollParamsSchema.parse({ id: "member" }).purpose).toBeUndefined();
     expect(PURPOSES.delegation).toMatchObject({ takesSaved: true, bindsDelegations: true });
@@ -1462,7 +1463,11 @@ describe("remotes.list and remotes.enroll with purposes (protocol 2.95)", () => 
     expect(RemotesEnrollParamsSchema.safeParse({ id: "member", expiresAt: "2027-06-01T00:00:00.000Z" }).success).toBe(
       false,
     );
-    expect(RemotesEnrollParamsSchema.safeParse({ id: "member", purpose: "coordinator" }).success).toBe(false);
+    // The coordinator's purpose is on the wire since #1898 (2.89), and takes no pasted credential either.
+    expect(RemotesEnrollParamsSchema.safeParse({ id: "member", purpose: "coordinator" }).success).toBe(true);
+    expect(
+      RemotesEnrollParamsSchema.safeParse({ id: "member", purpose: "coordinator", credential: pasted }).success,
+    ).toBe(false);
     expect(
       RemotesEnrollParamsSchema.safeParse({ id: "member", purpose: "dashboard", expiresAt: "2027-06-01T00:00:00.000Z" })
         .success,
@@ -1532,5 +1537,86 @@ describe("remotes.list and remotes.enroll with purposes (protocol 2.95)", () => 
     expect(record).toMatchObject({ outcome: "succeeded", target: { id: "member" } });
     expect(Object.keys(record!.target!)).toEqual(["id"]);
     expect(JSON.stringify(record)).not.toMatch(/dashboard|SHA256|2027/);
+  });
+});
+
+describe("a remote's changes as the daemon's remote.changed record (#1947)", () => {
+  it("tells reachability when it changes and every refused step, by fixed code and ids only", async () => {
+    const at = hub();
+    const member = await new Member().start();
+    const delegation = await enroll(at, member, "delegation");
+    const changes: RemoteChange[] = [];
+    let down = false;
+    const remote = spec();
+    const factory = delegatingSessionFactory(
+      async () => {
+        throw new Error("not a delegated agent");
+      },
+      {
+        remotes: () => [remote],
+        configDir: at.dir,
+        receiptsDir: join(at.dir, ".orrery", "delegations"),
+        tunnel: (_profile, files) => {
+          const tunnel = tunnelTo(member)(files.knownHostsFile, true);
+          if (!down) return tunnel;
+          return Object.assign(Object.create(tunnel) as SshTunnel, {
+            open: async () => {
+              throw new Error("ssh: connect to host member.example port 22: Connection refused");
+            },
+            close: async () => undefined,
+          });
+        },
+        onRemoteChanged: (change) => void changes.push(change),
+      },
+    );
+    const open = (profile = "member") =>
+      factory({
+        agent: AgentSpecSchema.parse({ id: "remote", type: "orrery-daemon", profile, workflow: "build" }),
+        host: new LocalHost({ id: "local", type: "local" }),
+        cwd: at.dir,
+        origin: { runId: "run_parent" },
+      }).then((session) => session.close());
+
+    await open();
+    await open(); // still reachable: not told again
+    down = true;
+    await expect(open()).rejects.toMatchObject({ code: "AGENT_TRANSPORT" });
+    await expect(open()).rejects.toMatchObject({ code: "AGENT_TRANSPORT" });
+    down = false;
+    await open();
+    await member.credentials.revoke(delegation.credentialId);
+    await expect(open()).rejects.toMatchObject({ code: "DELEGATION_REFUSED" });
+    await expect(open("nowhere")).rejects.toMatchObject({ code: "DELEGATION_REFUSED" });
+    expect(changes).toEqual([
+      { remoteId: "member", state: "reachable" },
+      { remoteId: "member", state: "unreachable", reasonCode: "ssh-failed" },
+      { remoteId: "member", state: "reachable" },
+      { remoteId: "member", state: "refused", reasonCode: "auth", runId: "run_parent" },
+      { remoteId: "nowhere", state: "refused", reasonCode: "profile-invalid", runId: "run_parent" },
+    ]);
+    // Nothing of an address, a message or what the remote said.
+    const text = JSON.stringify(changes);
+    for (const word of ["member.example", "ops@", "Connection refused", "credential"]) expect(text).not.toContain(word);
+  });
+
+  it("a listener that throws changes nothing about the open", async () => {
+    const at = hub();
+    const member = await new Member().start();
+    await enroll(at, member, "delegation");
+    const factory = delegatingSessionFactory(async () => Promise.reject(new Error("unused")), {
+      remotes: () => [spec()],
+      configDir: at.dir,
+      receiptsDir: join(at.dir, ".orrery", "delegations"),
+      tunnel: (_profile, files) => tunnelTo(member)(files.knownHostsFile, true),
+      onRemoteChanged: () => {
+        throw new Error("listener failed");
+      },
+    });
+    const session = await factory({
+      agent: AgentSpecSchema.parse({ id: "remote", type: "orrery-daemon", profile: "member", workflow: "build" }),
+      host: new LocalHost({ id: "local", type: "local" }),
+      cwd: at.dir,
+    });
+    await session.close();
   });
 });

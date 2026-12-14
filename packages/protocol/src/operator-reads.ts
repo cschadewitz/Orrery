@@ -102,9 +102,23 @@ export const DISCOVERY_ADDED_AFTER_2_36: readonly string[] = [
   // Mandates (2.88, #1894; incubating flag `coordinator`).
   "coordinator.mandates.list",
   "coordinator.mandates.revoke",
+  // A person's cancel of a watch from the thread view (2.91, #1895; incubating flag `coordinator`).
+  "coordinator.watches.cancel",
   // The operator's live session methods (2.86, #1887; incubating flag `coordinator`).
   "operator.liveSession",
   "operator.controlSession",
+  // The coordinator's linked daemons (2.89, #1898; incubating flag `coordinator`).
+  "coordinator.daemons.list",
+  // The app relay (2.90, #1903; incubating flag `coordinator`), the socket's own.
+  "coordinator.relay.offer",
+  "coordinator.relay.result",
+  "coordinator.relay.credential",
+  // A coordinator thread as a principal participant in peer collaboration (2.104, #1890;
+  // incubating flags `peer-collaboration` and `coordinator`).
+  "peers.join",
+  "peers.send",
+  "peers.inbox",
+  "peers.ack",
   // The daemon dashboard's reads (2.92, #2004), answered only with the `daemon-dashboard` flag on.
   "dashboard.session",
   "dashboard.overview",
@@ -127,6 +141,21 @@ export const DISCOVERY_ADDED_AFTER_2_36: readonly string[] = [
   "dashboard.signin.pending",
   "dashboard.signin.approve",
   "dashboard.signin.deny",
+  // Agent-designed UI (#1963, incubating flag `agent-ui`), from 2.140 on.
+  "ui.catalog",
+  "ui.views.validate",
+  "ui.views.list",
+  "ui.views.get",
+  "ui.views.save",
+  "ui.views.activate",
+  "ui.views.pin",
+  "ui.views.unpin",
+  "ui.views.rename",
+  "ui.views.delete",
+  "ui.data.query",
+  "ui.feedback.list",
+  "ui.feedback.add",
+  "ui.feedback.resolve",
 ];
 /** The legacy `operations` field: the permitted methods an earlier client knows. */
 export function legacyOperations(all: readonly string[]): string[] {

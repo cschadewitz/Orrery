@@ -30,8 +30,11 @@ export * from "./model/memory-events.js";
 export * from "./peers/index.js";
 export * from "./model/feedback-triggers.js";
 export * from "./model/coordinator.js";
+export * from "./model/ui-view.js";
+export * from "./model/actor-via.js";
 
 export * from "./events/events.js";
+export * from "./events/hook-ran.js";
 export * from "./events/reduce.js";
 export * from "./events/owned-fs.js";
 
@@ -41,6 +44,9 @@ export * from "./model/recovery.js";
 export * from "./model/revision-input.js";
 export * from "./model/tool-telemetry.js";
 export * from "./model/elicitation.js";
+
+// Hooks (#1950, incubating flag `hooks`): the contract only; nothing reads it yet.
+export * from "./hooks/index.js";
 
 export { OrreryConfigSchema } from "./config.js";
 export * from "./features.js";

@@ -17,8 +17,9 @@
  * Remote daemons section only to a daemon that lists them. A `--read-only` daemon lists neither.
  *
  * Enrollment purposes (#2011, protocol 2.95): an enrollment is for a purpose, `delegation` (all
- * of the above, and the default) or `dashboard` (a hub's read-only credential on a member, behind
- * the incubating `daemon-dashboard` flag). `remotes.enroll` takes `purpose`, and with the flag on
+ * of the above, and the default), `dashboard` (a hub's read-only credential on a member, behind
+ * the incubating `daemon-dashboard` flag) or, from 2.89 (#1898), `coordinator` (the coordinator's
+ * read-only credential on a linked daemon, behind the incubating `coordinator` flag). `remotes.enroll` takes `purpose`, and with the flag on
  * each `remotes.list` row carries `purposes`: the enrollment state of every purpose but
  * delegation, by name. Each purpose has its own credential on the remote, so one is renewed or
  * revoked without the other.
@@ -91,9 +92,16 @@ export type RemoteEnrollmentView = z.infer<typeof RemoteEnrollmentViewSchema>;
 /**
  * What a remote's credential is for (#2011, protocol 2.95). `delegation` is what enrollment
  * meant before purposes, and what a request that names none means. A further purpose is one
- * more name here (the coordinator workstream plans `coordinator`, #1897).
+ * more name here: `coordinator` (#1897, #1898, protocol 2.89), this workspace's coordinator
+ * reaching the remote as a linked daemon, behind the incubating `coordinator` flag. Its
+ * credential is always issued by the remote over the pinned ssh (the `coordinator` preset,
+ * narrowed to its reads and proven read-only before it is saved), expires 90 days from issue
+ * unless `expiresAt` says otherwise, and lives in its own record, so delegation's is never
+ * touched. A daemon without it (before 2.89, or a 2.92-2.99 from before it landed) refuses the name
+ * (the enum is closed): a client sends it only for
+ * a row whose `purposes` carries `coordinator`.
  */
-export const REMOTE_ENROLLMENT_PURPOSES = ["delegation", "dashboard"] as const;
+export const REMOTE_ENROLLMENT_PURPOSES = ["delegation", "dashboard", "coordinator"] as const;
 export const RemoteEnrollmentPurposeSchema = z.enum(REMOTE_ENROLLMENT_PURPOSES);
 export type RemoteEnrollmentPurpose = z.infer<typeof RemoteEnrollmentPurposeSchema>;
 
@@ -175,8 +183,10 @@ export const RemoteViewSchema = z
     /**
      * The remote's enrollment for each purpose other than delegation that this daemon can enroll
      * (#2011, protocol 2.95), by purpose name: `dashboard` with the incubating `daemon-dashboard`
-     * flag on. Absent when the daemon offers none, which is every daemon with the flag off, so
-     * such a row is what it was before 2.95. A record keyed by name: a purpose added later
+     * flag on, and `coordinator` (#1898, protocol 2.89) with the incubating `coordinator` flag on.
+     * Absent when the daemon offers none, which is every daemon with both flags off, so such a row
+     * is what it was before 2.95. A client offers coordinator enrollment only for a row that
+     * carries `coordinator` here, never by the minor. A record keyed by name: a purpose added later
      * arrives as one more key, which a client that does not know it leaves alone.
      */
     purposes: z.record(z.string().max(40), RemotePurposeEnrollmentViewSchema).optional(),
@@ -226,11 +236,15 @@ export const RemotesEnrollParamsSchema = z
      * what was asked for another purpose. `dashboard` needs the daemon's incubating
      * `daemon-dashboard` flag, and its credential is always issued by the remote (the `dashboard`
      * preset, read-only, with an expiry): `credential` is refused with it. Enrolling again
-     * before the expiry renews it; `rotate` replaces it at once.
+     * before the expiry renews it; `rotate` replaces it at once. `coordinator` (#1898, 2.89) is
+     * on the same terms behind the incubating `coordinator` flag, with the `coordinator` preset;
+     * a daemon without it refuses the name, so a client sends it only for a row whose `purposes`
+     * carries `coordinator`.
      */
     purpose: RemoteEnrollmentPurposeSchema.optional(),
     /**
-     * When the issued credential is to expire, for a purpose whose credentials do (`dashboard`).
+     * When the issued credential is to expire, for a purpose whose credentials do (`dashboard`,
+     * `coordinator`).
      * Left out: the purpose's own lifetime from now. Naming one always issues a new credential.
      */
     expiresAt: z.iso.datetime().optional(),

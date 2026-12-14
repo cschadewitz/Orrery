@@ -9,6 +9,11 @@
  * refuses the next operation (and the service closes the participant as `revoked`); nothing is
  * cached. The participant's own claim of an owner is checked against the durable record, never
  * believed.
+ *
+ * A principal participant (#1890) runs under its own principal instead: each operation reads that
+ * principal's credentials as they are now, and one that is unrevoked, unexpired, holds
+ * `peers.participate` and `runs.read`, and may read the scope's root run must exist. Revoking or
+ * narrowing it refuses the next operation, and the service closes the participant as `revoked`.
  */
 import { OrreryError } from "@orrery/core";
 import type { PeerAuditFact, PeerAuthorityCheck } from "@orrery/engine";
@@ -29,6 +34,11 @@ export interface PeerAuthorityOptions {
   verifyOwner(rootRunId: string, principalId: string): Promise<void>;
   /** That principal's current authorities: unrevoked, unexpired, read now. */
   principals(principalId: string): readonly Principal[];
+  /**
+   * Whether `principal` may read the root run now (#1890, a principal participant's scope). Absent:
+   * no principal participant is authorized.
+   */
+  reads?(this: void, principal: Principal, rootRunId: string): Promise<boolean>;
   audit?: AuditSink | undefined;
 }
 
@@ -58,6 +68,16 @@ export function peerAuthority(opts: PeerAuthorityOptions): PeerAuthority {
   return async (check) => {
     const root = await opts.root(check.rootRunId);
     if (!root || root.rootRunId !== check.rootRunId) return deny(check, undefined, "run root unavailable");
+    if (check.binding === "principal") {
+      // A principal participant (#1890): its own principal, never the run's owner.
+      const who = check.ownerPrincipalId;
+      const reads = opts.reads;
+      const current = opts.principals(who).filter((p) => p.id === who);
+      const able = current.filter((p) => holds(p, "peers.participate") && holds(p, "runs.read"));
+      if (!able.length) return deny(check, who, current.length ? "peers.participate not granted" : "no current grant");
+      for (const principal of able) if (reads && (await reads(principal, root.rootRunId))) return;
+      return deny(check, who, "run not visible");
+    }
     const owner = opts.owner(root.rootRunId);
     if (!owner) return deny(check, undefined, "run has no recorded owner");
     if (owner !== check.ownerPrincipalId) return deny(check, owner, "participant owner is not the run's owner");
@@ -85,6 +105,7 @@ export function credentialPeerAuthority(opts: {
     owner: (root) => opts.ownership.owner(root),
     verifyOwner: (root, principalId) => opts.ownership.verify(root, principalId),
     principals: (id) => opts.credentials.currentForPrincipal(id),
+    reads: (principal, rootRunId) => access.allows(principal, rootRunId, "read"),
     audit: opts.audit,
   });
 }
@@ -100,6 +121,7 @@ export function loopbackPeerAuthority(principal: Principal, audit?: AuditSink): 
     owner: () => principal.id,
     verifyOwner: async () => {},
     principals: () => [principal],
+    reads: async () => true,
     audit,
   });
 }

@@ -8,8 +8,9 @@ import { RunProvenanceSchema } from "../model/run-provenance.js";
 
 import { z } from "zod";
 import { AgentOwnMemoryRecordSchema } from "../model/agent-own-memory.js";
+import { HOOK_RAN_HOOKS_PER_GATE, HookRanPayloadSchema, HookStricterEntrySchema } from "./hook-ran.js";
 import { ArtifactSchema } from "../model/artifact.js";
-import { CoordinatorViaSchema } from "../model/coordinator.js";
+import { ActorViaSchema } from "../model/actor-via.js";
 import {
   BranchSkipReasonSchema,
   DryRunSchema,
@@ -24,6 +25,7 @@ import {
   RunCheckpointSchema,
   RunOriginSchema,
   RunCoordinatorSchema,
+  RunCollaborationSchema,
   RunActorSchema,
   RunOverridesSchema,
   RunStatusSchema,
@@ -58,8 +60,11 @@ const base = <T extends string, P extends z.ZodTypeAny>(type: T, payload: P) =>
 export const MutationActorSchema = z.object({
   principalId: z.string(),
   credentialId: z.string().optional(),
-  /** Set only by the daemon's coordinator execution path (#1885): the thread and action it ran for. */
-  via: CoordinatorViaSchema.optional(),
+  /**
+   * Set only by the daemon itself: its coordinator execution path (#1885: the thread and action it ran
+   * for), or an `orrery` hook's call (#1943: the hook and delivery; `ActorViaSchema`).
+   */
+  via: ActorViaSchema.optional(),
 });
 export type MutationActor = z.infer<typeof MutationActorSchema>;
 
@@ -221,6 +226,12 @@ export const OrreryEventSchema = z.discriminatedUnion("type", [
        * operator commands' `coordinator`). A record, never authority.
        */
       coordinator: RunCoordinatorSchema.optional(),
+      /**
+       * The parent's collaboration group a delegated run joins (#376, `runs.admit` `collaboration`,
+       * incubating `peer-collaboration`): what the delegation bridge on this daemon serves the run
+       * for. A record, never a grant.
+       */
+      collaboration: RunCollaborationSchema.optional(),
       /** A dry run (#183): every event of this run is simulated. Children of a dry run carry it too. */
       dryRun: DryRunSchema.optional(),
     }),
@@ -378,6 +389,22 @@ export const OrreryEventSchema = z.discriminatedUnion("type", [
           bytes: z.number().int().nonnegative().optional(),
         })
         .optional(),
+      /**
+       * Context `prompt.pre` gates appended to this turn's prompt (#1940, protocol 2.131; incubating
+       * flag `hooks`): one entry per labelled block, in the order appended, naming the gate (a
+       * hook's or a plugin gate's id) and the block's size in UTF-8 bytes, label included. Ids and
+       * counts only, never the text; the bytes are part of the prompt this turn sent (its
+       * `promptHash` covers them). Absent when no gate added any.
+       */
+      hookContext: z
+        .array(
+          z.object({
+            gate: z.string().max(64),
+            bytes: z.number().int().nonnegative(),
+          }),
+        )
+        .max(HOOK_RAN_HOOKS_PER_GATE * 2)
+        .optional(),
     }),
   ),
   base("agent.update", z.object({ stepRunId: z.string(), sessionId: z.string(), update: AgentUpdateSummarySchema })),
@@ -490,6 +517,11 @@ export const OrreryEventSchema = z.discriminatedUnion("type", [
               advisory: z.boolean().optional(),
             })
             .optional(),
+          /**
+           * The hooks that made this decision stricter, and what each said (#1938, protocol 2.131;
+           * incubating flag `hooks`). Ids and the decision only, never a reason a hook wrote.
+           */
+          hooks: z.array(HookStricterEntrySchema).min(1).max(HOOK_RAN_HOOKS_PER_GATE).optional(),
         })
         .optional(),
       /** Explicit standing-rule Save acceptance; protected entry is never public or a callback answer. */
@@ -574,6 +606,13 @@ export const OrreryEventSchema = z.discriminatedUnion("type", [
     "agent.session.closed",
     z.object({ stepRunId: z.string(), sessionId: z.string(), error: ErrorInfoSchema.optional() }),
   ),
+
+  /**
+   * One hook ran, or was skipped, for an event in this run (#1938, protocol 2.131; incubating flag
+   * `hooks`). Fixed codes and ids only (`hook-ran.ts`); withheld from a client reading events in
+   * 2.130 or earlier (`EVENT_TYPES_SINCE`), keeping cursors.
+   */
+  base("hook.ran", HookRanPayloadSchema),
 
   base("artifact.recorded", z.object({ stepRunId: z.string(), artifact: ArtifactSchema })),
   base(

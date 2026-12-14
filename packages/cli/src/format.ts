@@ -53,6 +53,8 @@ export function formatEvent(e: Pick<OrreryEvent, "at" | "runId"> & { type: strin
       return `${t}     permission "${p.text("title")}" → ${p.text("decision")}`;
     case "agent.memory.marked":
       return `${t}     ✎ mark "${p.text("label")}"`;
+    case "hook.ran":
+      return `${t}     ↯ hook ${p.text("hookRef")} ${p.text("outcome")} on ${p.text("event")}${p.optionalText("reasonCode") ? ` (${p.text("reasonCode")})` : ""}`;
     case "agent.fs.authorized":
       return `${t}     file ${p.text("access")} "${p.text("display")}" authorized (${p.text("decision")}, ${p.text("io")})`;
     case "agent.fs.completed":

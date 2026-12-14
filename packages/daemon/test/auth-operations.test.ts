@@ -80,21 +80,38 @@ function everyAnsweredMethod(): string[] {
     peers: present,
     peerSteer: present,
     peerBridge: present,
+    principalPeers: present,
     dashboardReads: present,
     dashboardOwner: present,
-    coordinator: present,
+    // The service answers `coordinator.daemons.list` (#1898); the stub does not.
+    coordinator: { daemonsList: () => undefined } as never,
+    // The app relay's methods (#1903), the socket's own, listed beside the coordinator's linked daemons.
+    coordinatorRelays: present,
+    // The relay's credential (#1903), on the app's bundled daemon.
+    coordinatorRelayCredentials: present,
+    // A view service that may write: `uiViewMethods` asks it before it mounts the writes.
+    ui: { writable: true } as never,
     triggers: present,
     intake: present,
     triggersControl: present,
+    uiData: present,
+    // With the owner's acts (#1944), as a daemon with `control` has them, and a test source.
+    hooks: { acting: true, testing: true } as never,
+    hookActor: present,
   };
-  // Every experimental method too (`remotes.tailnetBinding` is listed only with `tailnet-hosts`).
-  const saved = process.env.ORRERY_EXPERIMENTAL;
+  // Every experimental method too (`remotes.tailnetBinding` is listed only with `tailnet-hosts`),
+  // and every incubating one (`ui.catalog`, `ui.views.validate` and `ui.data.query` only with
+  // `agent-ui`, #1965, #1968).
+  const saved = { experimental: process.env.ORRERY_EXPERIMENTAL, incubating: process.env.ORRERY_INCUBATING };
   process.env.ORRERY_EXPERIMENTAL = "tailnet-hosts";
+  process.env.ORRERY_INCUBATING = "agent-ui";
   try {
     return Object.keys(methodsFor(full));
   } finally {
-    if (saved === undefined) delete process.env.ORRERY_EXPERIMENTAL;
-    else process.env.ORRERY_EXPERIMENTAL = saved;
+    if (saved.experimental === undefined) delete process.env.ORRERY_EXPERIMENTAL;
+    else process.env.ORRERY_EXPERIMENTAL = saved.experimental;
+    if (saved.incubating === undefined) delete process.env.ORRERY_INCUBATING;
+    else process.env.ORRERY_INCUBATING = saved.incubating;
   }
 }
 

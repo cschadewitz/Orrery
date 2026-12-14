@@ -36,7 +36,10 @@ import {
   PEERS_CHANGED,
   COORDINATOR_CHANGED,
   COORDINATOR_UPDATE,
+  UI_CHANGED,
   TRIGGERS_CHANGED,
+  HOOKS_CHANGED,
+  DASHBOARD_SIGNIN_CHANGED,
   type AgentView,
   type ConfigDocument,
   type DaemonNotification,
@@ -45,6 +48,7 @@ import {
 } from "@orrery/protocol";
 import type { CoordinatorChangeSource } from "./coordinator-model.js";
 import { notificationsFor, planChangeKindsFor, wants } from "./notifications.js";
+import type { HooksChangeSource } from "./hooks-model.js";
 import { liveInputInvalidated, type LiveInputChangeSource } from "./live-input-notifications.js";
 import type { PeersChangeSource } from "./peers-model.js";
 import type { TriggerChangeSource } from "./triggers-model.js";
@@ -123,6 +127,23 @@ export interface MemoryChangeSource {
   onChange(listener: (change: { at: string }) => void): () => void;
 }
 
+/**
+ * What a subscription needs to push `ui.changed` (#1967): one subscriber's own view changes.
+ * `UiViewService.changesFor` gives one, already narrowed to the views that subscriber owns.
+ */
+export interface UiChangeSource {
+  onChange(listener: (change: { viewId: string; seq: number; at: string }) => void): () => void;
+}
+
+/**
+ * What a subscription needs to push `dashboard.signin.changed` (#2018, protocol 2.106): the
+ * waiting sign-ins' change seam. `DashboardSignIns` satisfies it; a change says when, and nothing
+ * about which request.
+ */
+export interface DashboardSignInChangeSource {
+  onChange(listener: (change: { at: string }) => void): () => void;
+}
+
 /** Where a subscription's frames go. The socket writes them; a test collects them. */
 export type SendNotification = (message: NotificationMessage) => void;
 
@@ -167,8 +188,23 @@ export interface SubscriptionOptions {
    * narrowed to the subscriber's own threads (`CoordinatorModel.changesFor`).
    */
   coordinator?: CoordinatorChangeSource | undefined;
+  /**
+   * Agent-designed view changes (#1967), when this daemon keeps views (flag on). Store-wide
+   * subscriptions only; the frame names the view and its journal's last sequence number and
+   * carries no content. The socket hands in a source already narrowed to the subscriber's own
+   * views (`UiViewService.changesFor`).
+   */
+  ui?: UiChangeSource | undefined;
   /** Feedback trigger changes (#1852), when this daemon reads trigger stores (flag on). Store-wide only. */
   triggers?: TriggerChangeSource | undefined;
+  /** The daemon's hooks (#1938), when the `hooks` flag is on. Store-wide subscriptions only. */
+  hooks?: HooksChangeSource | undefined;
+  /**
+   * The waiting dashboard sign-ins (#2018, 2.106), where the daemon answers
+   * `dashboard.signin.pending`. Store-wide only; the socket's gate passes each frame only to a
+   * subscriber holding `config.read`.
+   */
+  dashboardSignIns?: DashboardSignInChangeSource | undefined;
   /** Owner-local expiry, scoped and authorized like other run notifications. */
   liveInputs?: LiveInputChangeSource | undefined;
   /** Overridable so a test can hold the batch window open or close it by hand. */
@@ -203,7 +239,10 @@ export class Subscription {
   private detachMemory: (() => void) | undefined;
   private detachPeers: (() => void) | undefined;
   private detachCoordinator: (() => void) | undefined;
+  private detachUi: (() => void) | undefined;
   private detachTriggers: (() => void) | undefined;
+  private detachHooks: (() => void) | undefined;
+  private detachSignIns: (() => void) | undefined;
   private detachLiveInputs: (() => void) | undefined;
   /** Events that arrived while the replay was still reading the log. */
   private buffered: OrreryEvent[] | undefined;
@@ -342,11 +381,36 @@ export class Subscription {
           });
       });
 
+    // Nor is a view (#1967). Nothing to replay; `ui.views.list` is the answer.
+    if (runId === undefined && this.opts.ui)
+      this.detachUi = this.opts.ui.onChange((change) => {
+        if (this.stopped) return;
+        this.emit({
+          method: UI_CHANGED,
+          params: { subscriptionId: this.id, viewId: change.viewId, seq: change.seq, at: change.at },
+        });
+      });
+
     // Triggers are not a run's either (#1852). Ids only; `triggers.get` is the answer.
     if (runId === undefined && this.opts.triggers)
       this.detachTriggers = this.opts.triggers.onChange((change) => {
         if (this.stopped) return;
         this.emit({ method: TRIGGERS_CHANGED, params: { subscriptionId: this.id, ...change } });
+      });
+
+    // The daemon's hooks are not a run's either (#1938). Nothing to replay; `hooks.list` is the answer.
+    if (runId === undefined && this.opts.hooks)
+      this.detachHooks = this.opts.hooks.onChange((change) => {
+        if (this.stopped) return;
+        this.emit({ method: HOOKS_CHANGED, params: { subscriptionId: this.id, at: change.at } });
+      });
+
+    // Nor are the browsers waiting to sign in to the dashboard (#2018). No code travels; the
+    // answer is one `dashboard.signin.pending` away.
+    if (runId === undefined && this.opts.dashboardSignIns)
+      this.detachSignIns = this.opts.dashboardSignIns.onChange((change) => {
+        if (this.stopped) return;
+        this.emit({ method: DASHBOARD_SIGNIN_CHANGED, params: { subscriptionId: this.id, at: change.at } });
       });
 
     let replayed = 0;
@@ -387,8 +451,14 @@ export class Subscription {
     this.detachPeers = undefined;
     this.detachCoordinator?.();
     this.detachCoordinator = undefined;
+    this.detachUi?.();
+    this.detachUi = undefined;
     this.detachTriggers?.();
     this.detachTriggers = undefined;
+    this.detachHooks?.();
+    this.detachHooks = undefined;
+    this.detachSignIns?.();
+    this.detachSignIns = undefined;
     this.detachLiveInputs?.();
     this.detachLiveInputs = undefined;
   }

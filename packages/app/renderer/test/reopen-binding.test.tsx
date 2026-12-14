@@ -100,6 +100,13 @@ describe("binding a saved configuration for reopening", () => {
     expect(isWorkspaceConfig("C:\\work\\app\\orrery.config.yaml", "C:\\work\\app")).toBe(true);
     expect(isWorkspaceConfig("/work/app/sub/orrery.config.yaml", "/work/app")).toBe(false);
   });
+
+  it("matches the config of a workspace set up before the rename (#2192)", () => {
+    const legacy = "orca.config.yaml"; // rename-keep: a 0.8 app workspace keeps its old config name
+    expect(isWorkspaceConfig(`/work/app/${legacy}`, "/work/app")).toBe(true);
+    expect(isWorkspaceConfig(`C:\\work\\app\\${legacy}`, "C:\\work\\app")).toBe(true);
+    expect(isWorkspaceConfig(`/work/app/sub/${legacy}`, "/work/app")).toBe(false);
+  });
 });
 
 describe("the first screen without a daemon", () => {

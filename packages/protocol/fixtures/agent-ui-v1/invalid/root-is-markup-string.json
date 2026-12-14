@@ -1,0 +1,13 @@
+{
+  "spec": {
+    "major": 1,
+    "minor": 0
+  },
+  "title": "Runs",
+  "data": {
+    "runs": {
+      "source": "runs.list"
+    }
+  },
+  "root": "<div onclick=alert(1)>hi</div>"
+}

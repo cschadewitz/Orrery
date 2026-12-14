@@ -1,0 +1,27 @@
+{
+  "spec": {
+    "major": 1,
+    "minor": 0
+  },
+  "title": "Release train",
+  "summary": "Runs over the last week, the release workflow and the plan's dependencies.",
+  "data": {
+    "week": {
+      "source": "runs.countByTime",
+      "params": {
+        "window": "P7D"
+      }
+    }
+  },
+  "root": {
+    "id": "root",
+    "kind": "table",
+    "data": "week",
+    "columns": [
+      {
+        "field": "start",
+        "label": "From"
+      }
+    ]
+  }
+}

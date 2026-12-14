@@ -33,6 +33,10 @@ import { STATUS_CODES, type IncomingMessage, type Server } from "node:http";
 import type { Duplex } from "node:stream";
 import { describeError } from "@orrery/core";
 import {
+  COORDINATOR_RELAY_OFFER_METHOD,
+  COORDINATOR_RELAY_RESULT_METHOD,
+  CoordinatorRelayOfferParamsSchema,
+  CoordinatorRelayResultParamsSchema,
   DASHBOARD_INVALIDATED,
   DASHBOARD_WATCH_LIMITED,
   DASHBOARD_WATCH_METHOD,
@@ -59,6 +63,7 @@ import { WATCH_CONGESTED_BYTES, type DashboardInvalidations, type DashboardWatch
 import { authRequired } from "./auth/errors.js";
 import { bindPrincipal, type Authorizer } from "./auth/guard.js";
 import type { Principal } from "./auth/principal.js";
+import type { RelayConnection } from "./coordinator/relay.js";
 import { LEGACY_SOCKET_PROTOCOL, SOCKET_PROTOCOL, type Admission, type TransportGate } from "./auth/transport.js";
 
 /** Close code for a connection whose credential stopped being valid. Application range, after HTTP 401. */
@@ -143,6 +148,8 @@ export function attachSocket(server: Server, opts: SocketOptions): () => Promise
       subscriptions.clear();
       watch?.close();
       watch = undefined;
+      // An app relay (#1903) ends with the connection, or with its credential.
+      opts.ctx.coordinatorRelays?.closed(relayConnection);
     };
 
     /**
@@ -160,6 +167,18 @@ export function attachSocket(server: Server, opts: SocketOptions): () => Promise
       clearInterval(timer);
       ws.close(CLOSE_AUTH_INVALID, "AUTH_INVALID");
       return undefined;
+    };
+    /**
+     * This connection as an app relay (#1903, 2.90): calls go down it as notifications, and the relay
+     * asks `current` before each, so a revoked or expired credential ends the relay with the connection.
+     */
+    const relayConnection: RelayConnection = {
+      send: (message) => {
+        if (ws.readyState !== ws.OPEN) return false;
+        send(message);
+        return true;
+      },
+      current: () => current(),
     };
     // An idle connection is re-checked on the interval, and so is its dashboard watch: one whose
     // grants changed ends then, not at its next frame.
@@ -276,8 +295,16 @@ export function attachSocket(server: Server, opts: SocketOptions): () => Promise
                   }),
                 }
               : {}),
+            // A person's own views (#1967), present only with the `agent-ui` flag on: only
+            // changes to views this caller owns, read as each lands.
+            ...(opts.ctx.ui ? { ui: opts.ctx.ui.changesFor(() => current()?.id) } : {}),
             // Feedback triggers' change seam (#1852): flag on and stores wired; gated per frame.
             ...(opts.ctx.triggers?.changes ? { triggers: opts.ctx.triggers.changes } : {}),
+            // The daemon's hooks (#1938), present only with the flag on; gated on `config.read`.
+            ...(opts.ctx.hooks ? { hooks: opts.ctx.hooks.changes } : {}),
+            // The waiting dashboard sign-ins (#2018, 2.106): only where `pending` is answered;
+            // gated per frame on `config.read`, like `config.changed`.
+            ...(opts.ctx.dashboardSignIns ? { dashboardSignIns: opts.ctx.dashboardSignIns } : {}),
             ...(opts.ctx.liveInputs ? { liveInputs: opts.ctx.liveInputs } : {}),
             ...(opts.batchMs === undefined ? {} : { batchMs: opts.batchMs }),
           });
@@ -331,6 +358,45 @@ export function attachSocket(server: Server, opts: SocketOptions): () => Promise
             watch = opened.watch;
           }
           return send({ kind: "response", id: msg.id, ok: true, result: watches.describe() });
+        }
+
+        // The app relay (#1903, 2.90): the connection's own, answered only where the table holds it.
+        const relays =
+          (msg.method === COORDINATOR_RELAY_OFFER_METHOD || msg.method === COORDINATOR_RELAY_RESULT_METHOD) &&
+          Object.hasOwn(opts.methods, msg.method)
+            ? opts.ctx.coordinatorRelays
+            : undefined;
+        if (relays) {
+          try {
+            if (msg.method === COORDINATOR_RELAY_OFFER_METHOD) {
+              const params = CoordinatorRelayOfferParamsSchema.safeParse(msg.params ?? {});
+              if (!params.success)
+                return fail(msg.id, "PROTOCOL_MESSAGE", `invalid params for '${COORDINATOR_RELAY_OFFER_METHOD}'`);
+              const result = await relays.offer(relayConnection, who, params.data);
+              // The connection may have closed, or its credential lapsed, while the offer was made.
+              if (ws.readyState !== ws.OPEN || !current()) {
+                relays.closed(relayConnection);
+                return;
+              }
+              return send({ kind: "response", id: msg.id, ok: true, result });
+            }
+            const params = CoordinatorRelayResultParamsSchema.safeParse(msg.params ?? {});
+            if (!params.success)
+              return fail(msg.id, "PROTOCOL_MESSAGE", `invalid params for '${COORDINATOR_RELAY_RESULT_METHOD}'`);
+            return send({
+              kind: "response",
+              id: msg.id,
+              ok: true,
+              result: relays.result(relayConnection, params.data),
+            });
+          } catch (e) {
+            return send({
+              kind: "response",
+              id: msg.id,
+              ok: false,
+              error: isProtocolFault(e) ? e.toJSON() : describeError(e),
+            });
+          }
         }
 
         if (msg.method === UNSUBSCRIBE_METHOD) {

@@ -21,7 +21,8 @@ There are two independent version numbers, and neither implies the other:
 | **Contract version**, one per seam | `STORE_CONTRACT_VERSIONS` | A documented guarantee below is weakened or changed. Adding an optional capability does not bump it. |
 | **Store format epoch** | `store-format.json`, `STORE_FORMAT_EPOCH` | The bytes on disk change shape. Governed by #566 and #897. |
 
-All ten seams are at contract version **1**. A backend's
+All eleven seams are at contract version **1**. The hook journal (#1937) was added at
+version 1: a new seam, which changes no guarantee of the others. A backend's
 `StoreCapabilityMatrix` states the contract versions it meets and every optional
 capability as `true` or `false`; `Stores.capabilities` carries it.
 
@@ -38,9 +39,10 @@ capability as `true` or `false`; `Stores.capabilities` carries it.
 | Workflow version | The first snapshot written for `(id, version)`. | `versions()` is a directory listing. |
 | Memory journal | Each journal's append-only log (`memory/<journalId>.jsonl`, on every durable backend). | The current entries (`state()`): the journal folded by `reduceMemory`. |
 | Intake journal | Each source's append-only log (`intake/github-<repositoryId>.jsonl`, on every durable backend), checkpoints included. | An event's current observation (`history().at(-1)`), counts, lanes and every read model built from observations. |
+| Hook journal | Each journal's append-only log (`hook-journal/<journalId>.jsonl`, on every durable backend). | Each delivery's state (`deliveries()`): the journal folded. |
 | Mailbox journal | Each scope's append-only log (`peers/<scopeId>.jsonl`, on every durable backend). | Participants, messages, deliveries and held idempotency keys (`state()`): the journal folded by `applyPeerEvent`. Presence and queue figures are computed on read. |
 
-## The ten seams
+## The eleven seams
 
 Each seam lists identity, ordering, durability, retention and errors. "Durable"
 means the file backend has synced the bytes before the call resolves; the memory
@@ -123,6 +125,15 @@ backend makes no durability promise (`durable: false`).
   nothing, so a stored journal always replays.
 - **Ordering, durability, retention:** as the plan journal. The log is JSONL files on the file
   and the SQLite backend alike (`memory/`), so it adds no table, migration or format epoch.
+- **Holds (#1941, incubating flag `hooks`):** a `memory.held` record holds a proposal for a
+  person: the gate's id, whether it failed and its fixed code, never a reason. From it on the
+  journal refuses any `memory.activated` of that note whose origin is not a person
+  (`MEMORY_INVALID`), whoever writes it; it holds only a proposal, once, and ends when the note is
+  admitted or forgotten. It carries no content, so a purge leaves it as it is. **Fence:** the record
+  is a new event type in the same log, not a new field or a file beside it. A reader from before it
+  fails to parse that line and refuses the whole journal, writing nothing (a complete line that
+  does not parse is never skipped), so an older daemon can neither admit a held note nor drop the
+  hold. A journal without one is exactly as before; no format epoch or marker changes.
 - **Purge:** `purge(journalId, entryId)` removes a forgotten entry's content from the stored
   log, the one change that is not an append. Its add, and the reasons of its stale marks and
   level moves, become `memory.redacted` events with the same `id`, `seq`, `at` and `origin`;
@@ -231,6 +242,65 @@ Nothing writes it while the flag is off.
   covers each boundary (`packages/store/test/intake-payloads.test.ts`). Payloads are not
   removed yet.
 - **Errors:** an unknown source reads as empty.
+
+### 10. Hook journal (`HookJournal`, incubating flag `hooks`, #1937)
+
+The record of every observe hook delivery (`packages/store/src/hook-journal.ts`;
+[Hooks](../hooks.md)). The dispatcher writes it before it acts.
+
+- **Identity:** `(journalId, seq)` for a record; `deliveryId` (`hd_` and 26 Crockford base32
+  digits, chosen by the caller and stable across redeliveries) for a delivery. A journal id
+  follows the memory journal's spelling rule; `hookJournalId(source, key)` gives `daemon` for the
+  daemon's own records and `<source>-<40 hex digits of SHA-256 of the key>` for a run, plan or
+  memory log, so a key of any spelling names one portable file.
+- **Changes and keys:** a delivery is opened (`pending`, or already `skipped`), started
+  (`running`, attempt `n`), retried (`running` -> `pending`) and settled (`succeeded`, `failed`
+  or `skipped`). A `failed` delivery with an attempt left may be reopened (`failed` -> `pending`,
+  #1944, `hooks.deliveries.retry`): round `r` of the same delivery id, going on from the attempt
+  it failed on; a settle then ends that round. Each change has a key (`opened:<id>`,
+  `started:<id>:<n>`, `retried:<id>:<n>`, `settled:<id>`, and after a reopen
+  `reopened:<id>:<r>` and `settled:<id>:<r>`) that is unique in the journal. Proposing a key the journal holds returns that
+  record, synced again, with `fresh: false`; an open is the same change whatever state the
+  delivery has reached since, any other change only when it says the same. Different content
+  under one key is `RETRY_CONFLICT`.
+- **Validity:** every change is checked against the journal's fold before it is written: one
+  open per delivery, attempts numbered from 1 with none skipped and at most
+  `HOOK_DELIVERY_ATTEMPTS` (5), `succeeded` only from `running`, a reason with every failure and
+  skip and only with those, a reopen only from `failed` in the round before with an attempt left.
+  A change the fold does not allow is `REVISION_STALE`. So each round of a delivery has exactly one
+  final state, and nothing follows it but an explicit reopen. A malformed change (an unknown reason, a
+  gate event, a bad id) is `INTERNAL`, refused before any I/O.
+- **What a record holds:** ids, the hook's reference and id, the event's name and cursor, the run
+  and step ids, attempt numbers, fixed reason codes, and an attempt's completion, exit code and
+  duration. Never an envelope, a hook's output, a reason it wrote or an error's message. Only a
+  daemon-level delivery keeps its lifecycle event (`daemon.started`, `daemon.stopping`,
+  `config.applied`, `remote.changed`), whose payload is Orrery's own ids and codes, because the
+  daemon's records have no log to read it back from.
+- **Committed and refused writes:** committed means newline-terminated, for readers and writers.
+  A write takes the journal's lock (`<journalId>.jsonl.lock`), awaits its caller's `guard`, folds
+  the committed records and decides; only then may it change bytes. **A refused write changes no
+  byte on any path**: a throwing guard, a conflict, a change the fold refuses or a damaged journal
+  leaves the file exactly as it was, including a last line without its newline. Such a line was
+  never acknowledged, so nothing acted on it; it is not a record whether or not it parses, and the
+  next write that goes ahead cuts it off before appending. This deliberately differs from
+  `JsonlLogDir.appendDurableUnique`, which completes a complete unterminated record before its
+  caller's checks (the shared tail-repair defect found on the durable inbox).
+- **Durability:** the line is written and the file flushed before a write resolves; a new file's
+  directory (and the store directory, when the journal's was created) is flushed too. A replayed
+  change is flushed again before it is acknowledged.
+- **Ordering:** `seq` is per journal, gap-free from 0. `deliveries()` lists deliveries in the
+  order they were opened.
+- **Reads:** take no lock and never write; a complete line that is not a record, invalid UTF-8 or
+  a gap in the sequence is `STORE_FORMAT`, and every write to that journal is refused the same way.
+- **Backends:** memory (`InMemoryHookJournal`, one process), and files on the file and the SQLite
+  backend alike (`JsonlHookJournal`, `openHookJournal(storeDir)`), beside `metadata.sqlite` and never
+  in it: no table, migration or format epoch. The conformance suite
+  (`packages/store/test/conformance/hook-journal-conformance.ts`) runs against all three. It is not
+  part of `Stores`: only the hooks dispatcher opens it, and only with the flag on. There is no
+  fence; one daemon owns a store. It keeps `DurableInbox`'s shape (keyed append-unique, guard under
+  the lock, newline commit) so it can move onto that base when it lands.
+- **Retention:** records stay. `hooks.limits.retainDays` is not applied yet.
+- **Errors:** an unknown journal reads as empty.
 
 ## Shared base: durable inbox (`DurableInbox`, incubating)
 
@@ -341,7 +411,7 @@ runs on memory, file and SQLite. Nothing is wired to it yet, and it is not yet i
   replays, another conflicts, and a caller's `expectedSeq` that the settled record moved past is
   `moved`.
 - **Retention:** nothing is removed.
-### 10. Mailbox journal (`MailboxJournal`, incubating flag `peer-collaboration`)
+### 11. Mailbox journal (`MailboxJournal`, incubating flag `peer-collaboration`)
 
 Peer mailboxes (#375, ADR 0013). One log per collaboration scope holds its participants and
 messages together, so one lock orders registration, admission, quota counts and fencing.
@@ -440,7 +510,8 @@ format epoch that goes with that, wait for the format carry-over gates (#897,
 
 ## Adding a backend
 
-1. Implement the ten interfaces, `VersionedDocumentStore` for collections when
+1. Implement the ten interfaces in `Stores` (the hook journal is files on every
+   backend), `VersionedDocumentStore` for collections when
    you can, and `Stores.unitOfWork` only if writes across metadata collections
    really commit together.
 2. Declare a `StoreCapabilityMatrix` that states only what you guarantee.
