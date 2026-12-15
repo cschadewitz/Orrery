@@ -8,7 +8,11 @@ import { promisify } from "node:util";
 const inspect = `
 $ErrorActionPreference = 'Stop'
 [Console]::OutputEncoding = [Text.Encoding]::UTF8
-$user = [Security.Principal.WindowsIdentity]::GetCurrent().User.Value
+$identity = [Security.Principal.WindowsIdentity]::GetCurrent()
+$user = $identity.User.Value
+# Elevated Windows runners can create files owned by the token's default group.
+$owners = @($user)
+if ($identity.Owner.Value -eq 'S-1-5-32-544') { $owners += $identity.Owner.Value }
 $trusted = @($user, 'S-1-5-18', 'S-1-5-32-544', 'S-1-5-80-956008885-3418522649-1831038044-1853292631-2271478464')
 
 function Check-PathAccess([IO.FileSystemInfo]$item, [bool]$profile) {
@@ -16,8 +20,8 @@ function Check-PathAccess([IO.FileSystemInfo]$item, [bool]$profile) {
   if ($item.Attributes -band [IO.FileAttributes]::ReparsePoint) { throw "$path is a reparse point" }
   $bytes = $item.GetAccessControl().GetSecurityDescriptorBinaryForm()
   $sd = [Security.AccessControl.RawSecurityDescriptor]::new($bytes, 0)
-  if ($sd.Owner.Value -notin $trusted -or ($profile -and $sd.Owner.Value -ne $user)) {
-    throw "$path belongs to another user"
+  if ($sd.Owner.Value -notin $trusted -or ($profile -and $sd.Owner.Value -notin $owners)) {
+    throw "$path belongs to another user ($($sd.Owner.Value))"
   }
   if ($null -eq $sd.DiscretionaryAcl) { throw "$path has no access restrictions" }
   # As in acl-policy.h, creating a sibling does not let a writer replace an existing
