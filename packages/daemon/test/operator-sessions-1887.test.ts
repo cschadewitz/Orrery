@@ -64,6 +64,21 @@ nodes:
 edges: [{ from: s, to: work }, { from: work, to: e }]
 `,
   `
+id: followup
+name: followup
+start: s
+nodes:
+  s: { type: start }
+  work:
+    type: agent
+    agent: worker
+    prompt: "do it"
+    completion: { mode: turn-end, maxFollowUps: 1, maxAttempts: 1 }
+    produces: [{ kind: report, path: report.md, required: true }]
+  e: { type: end }
+edges: [{ from: s, to: work }, { from: work, to: e }]
+`,
+  `
 id: gated
 name: gated
 start: s
@@ -127,7 +142,7 @@ async function setup(
         endTurn = () => resolve({ stopReason: "end_turn", durationMs: 1 });
         // The turn is under way once the route reports it (#1888: the live delivery opens then).
         for (const listener of [...updates])
-          listener({ sessionId: "sess_codex", raw: {}, summary: {}, at: 0 } as never);
+          listener({ sessionId: "sess_codex", raw: {}, summary: { kind: "agent_message_chunk" }, at: 0 } as never);
         started();
       }),
     onUpdate: (listener: (e: never) => void) => {
@@ -241,9 +256,9 @@ async function setup(
   };
   const target = (await call("operator.discover")).result!.target as typeof identity;
   /** A run of `work` whose agent step is in its turn, with that step's id. */
-  const running = async () => {
+  const running = async (workflowId = "work") => {
     turnStarted = new Promise<void>((r) => (started = r));
-    const runId = await orchestrator.startRun({ workflowId: "work" });
+    const runId = await orchestrator.startRun({ workflowId });
     const driven = orchestrator.run(runId);
     closers.push(async () => {
       endTurn();
@@ -273,6 +288,12 @@ async function setup(
     running,
     controlled,
     endTurn: () => endTurn(),
+    /** End the running turn and wait for the step's next one to start. */
+    nextTurn: async () => {
+      turnStarted = new Promise<void>((r) => (started = r));
+      endTurn();
+      await turnStarted;
+    },
     prompts: () => prompts,
     steer: (answer: LiveSessionControlOutcome) => (steerAnswer = answer),
   };
@@ -550,6 +571,100 @@ describe("message delivery through the shared live delivery (#1888)", () => {
     const s = await setup({ acp: true });
     const { runId, stepRunId } = await s.running();
     expect(await s.orchestrator.liveSessions.view(runId, stepRunId)).toBeUndefined();
+  });
+});
+
+describe("the coordinator is told how a message that waited for the next prompt came out (#1888)", () => {
+  /**
+   * An ACP step takes a person's words only at its next prompt. The coordinator's agent was answered
+   * `next-prompt`; at the start of a later turn it is told whether that prompt took them or the step
+   * ended first, once, from the run's log (`guidance`), never by guessing.
+   */
+  async function messaged(workflowId: string) {
+    const s = await setup({ acp: true, approvals: { read: "allow", message: "ask" } });
+    const { runId, stepRunId, driven } = await s.running(workflowId);
+    const args = { runId, stepRunId, text: "keep it small" };
+    s.turns.splice(
+      0,
+      s.turns.length,
+      [{ call: "message_agent", arguments: args }, { say: "Asked." }],
+      [{ say: "Ok." }],
+    );
+    const threadId = (ok(await s.call("coordinator.threads.open")).thread as { id: string }).id;
+    const turn = async (text: string) => {
+      ok(await s.call("coordinator.send", { threadId, text }));
+      await vi.waitFor(
+        async () =>
+          expect(
+            CoordinatorThreadResultSchema.parse(ok(await s.call("coordinator.threads.get", { threadId }))).thread
+              .runningTurn,
+          ).toBeUndefined(),
+        { timeout: 5000 },
+      );
+      return s.records[0]!.prompts.at(-1)!;
+    };
+    await turn("Tell the step to keep it small.");
+    const [proposed] = CoordinatorActionsListResultSchema.parse(
+      ok(await s.call("coordinator.actions.list", { threadId })),
+    ).actions;
+    const approved = ok(
+      await s.call("coordinator.actions.decide", {
+        threadId,
+        actionId: proposed!.id,
+        decision: "approve",
+        argsDigest: proposed!.argsDigest,
+      }),
+    );
+    expect(approved.action).toMatchObject({ status: "executed", outcome: "ok" });
+    const action = async () => (await s.journal.state(threadId)).thread!.actions[proposed!.id]!;
+    expect(await action()).toMatchObject({ held: "next-prompt" });
+    expect((await action()).delivery).toBeUndefined();
+    const guidance = async () =>
+      (await s.controlled(runId)).map((e) => {
+        const p = e.payload as { guidance?: string; actor?: unknown; route?: string };
+        return { guidance: p.guidance, actor: p.actor, route: p.route };
+      });
+    const actor = { principalId: "casey", via: { coordinator: threadId, action: proposed!.id } };
+    return { s, runId, stepRunId, driven, threadId, actionId: proposed!.id, turn, action, guidance, actor };
+  }
+
+  it("tells the agent the words were NOT delivered when the step ended before another prompt, once", async () => {
+    const m = await messaged("work");
+    // Still waiting: a turn now is told nothing of how the words came out.
+    expect(await m.turn("Anything new?")).not.toContain("message_agent to step");
+    m.s.endTurn();
+    await m.driven;
+    expect(m.s.prompts()).toBe(1);
+    expect(await m.guidance()).toEqual([
+      { guidance: "held", actor: m.actor, route: "coordinator" },
+      { guidance: "dropped", actor: m.actor, route: "coordinator" },
+    ]);
+    const told = await m.turn("Did the step get it?");
+    expect(told).toContain(
+      `Action ${m.actionId} (message_agent to step ${m.stepRunId} of run ${m.runId}): NOT delivered`,
+    );
+    expect((await m.action()).delivery).toBe("dropped");
+    // Told once.
+    expect(await m.turn("And now?")).not.toContain("message_agent to step");
+    // The words never reach the run's log.
+    expect(JSON.stringify(await m.s.orchestrator.events(m.runId))).not.toContain("keep it small");
+  });
+
+  it("tells the agent the words went with the step's next prompt when one took them", async () => {
+    const m = await messaged("followup");
+    // The deliverable is missing after the first turn: the step's follow-up prompt carries the words.
+    await m.s.nextTurn();
+    expect(m.s.prompts()).toBe(2);
+    expect(await m.guidance()).toEqual([
+      { guidance: "held", actor: m.actor, route: "coordinator" },
+      { guidance: "sent", actor: m.actor, route: "coordinator" },
+    ]);
+    m.s.endTurn();
+    await m.driven.catch(() => undefined);
+    const told = await m.turn("Did the step get it?");
+    expect(told).toContain(`Action ${m.actionId} (message_agent to step ${m.stepRunId} of run ${m.runId}): the words`);
+    expect(told).toContain("went with that prompt");
+    expect((await m.action()).delivery).toBe("sent");
   });
 });
 

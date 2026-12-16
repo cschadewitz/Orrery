@@ -681,6 +681,28 @@ export const CoordinatorEventSchema = z.discriminatedUnion("type", [
        * as after a restart.
        */
       attempted: z.boolean().optional(),
+      /**
+       * `message_agent` (#1888): the step did not take the words in its running turn; they wait for
+       * its next prompt. Only with `ok`. An `action.delivery` later says how they came out, and the
+       * agent is told at the start of a turn after that.
+       */
+      held: z.literal("next-prompt").optional(),
+    }),
+  ),
+  /**
+   * How the words of a `message_agent` action that waited for the step's next prompt came out
+   * (#1888), as the daemon read the run's log (`agent.session.controlled` `guidance`): `sent` (that
+   * prompt took them), `dropped` (the step ended first; nothing carries into another step), or
+   * `unconfirmed` (Orrery cannot follow them: the agent's route holds them itself, or the run is on
+   * a linked daemon). At most one per action; it is what the agent is told, once.
+   */
+  base(
+    "action.delivery",
+    z.object({
+      actionId: RefId,
+      outcome: z.enum(["sent", "dropped", "unconfirmed"]),
+      /** The run-log event it was read from, when there is one. */
+      eventSeq: z.number().int().nonnegative().optional(),
     }),
   ),
   /**
@@ -881,6 +903,7 @@ export const CoordinatorEventSchema = z.discriminatedUnion("type", [
           "action.decided",
           "action.started",
           "action.executed",
+          "action.delivery",
           "mandate.granted",
           "mandate.used",
           "mandate.ended",
@@ -1000,6 +1023,10 @@ export interface CoordinatorAction {
   readonly code?: string;
   /** `false`: the call was refused before dispatch and no effect was attempted (`action.executed`). */
   readonly attempted?: boolean;
+  /** `message_agent` (#1888): its words waited for the step's next prompt (`action.executed`). */
+  readonly held?: "next-prompt";
+  /** How those words came out (`action.delivery`), once the daemon read it. */
+  readonly delivery?: "sent" | "dropped" | "unconfirmed";
 }
 
 /** A mandate as the journal folds it (#1894). */

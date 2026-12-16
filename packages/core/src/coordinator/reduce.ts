@@ -530,7 +530,7 @@ function apply(state: Draft, event: CoordinatorEvent): void {
     }
     case "action.executed": {
       by("daemon");
-      const { actionId, startedAt, outcome, receipt, code, attempted } = event.payload;
+      const { actionId, startedAt, outcome, receipt, code, attempted, held } = event.payload;
       const current = action(actionId);
       if (current.status !== "approved") refuse(`action ${actionId} is ${current.status}, not approved`, { actionId });
       // Only a call whose start was journaled first is ever recorded as made.
@@ -540,6 +540,9 @@ function apply(state: Draft, event: CoordinatorEvent): void {
       // A call that never reached the method did nothing: it cannot be ok, nor of unknown effect.
       if (attempted === false && outcome !== "failed")
         refuse(`action ${actionId}'s call was not attempted, so it cannot be ${outcome}`, { actionId });
+      // Words wait for a next prompt only when the message was made.
+      if (held !== undefined && (outcome !== "ok" || current.tool !== "message_agent"))
+        refuse(`action ${actionId} is no delivered message_agent call, so nothing of it is held`, { actionId });
       thread.actions[actionId] = {
         ...current,
         status: "executed",
@@ -549,7 +552,18 @@ function apply(state: Draft, event: CoordinatorEvent): void {
         ...(receipt !== undefined ? { receipt } : {}),
         ...(code !== undefined ? { code } : {}),
         ...(attempted !== undefined ? { attempted } : {}),
+        ...(held !== undefined ? { held } : {}),
       };
+      break;
+    }
+    case "action.delivery": {
+      by("daemon");
+      const { actionId, outcome } = event.payload;
+      const current = action(actionId);
+      if (current.held === undefined) refuse(`action ${actionId} held nothing for a next prompt`, { actionId });
+      if (current.delivery !== undefined)
+        refuse(`action ${actionId}'s words already came out ${current.delivery}`, { actionId });
+      thread.actions[actionId] = { ...current, delivery: outcome };
       break;
     }
     case "mandate.granted": {

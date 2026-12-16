@@ -60,7 +60,8 @@ import {
   sendWithCheckpoint,
   type CheckpointClaim,
 } from "../peers/checkpoint.js";
-import type { LiveAuditEntry } from "../peers/live-delivery.js";
+import type { LiveAuditEntry, QueuedGuidance } from "../peers/live-delivery.js";
+import { GUIDANCE_SENT_RECORD } from "../live-sessions.js";
 
 export interface AgentTurnSpec {
   agent: AgentSelector;
@@ -494,9 +495,14 @@ export async function runAgentTurn(ctx: StepContext, spec: AgentTurnSpec): Promi
       // back untouched (`release(false)`: not sent); from then on `sendWithCheckpoint` settles it.
       let handedOver = false;
       const giveBack = async () => {
-        if (!handedOver) await peerClaim?.release(false).catch(() => undefined);
+        if (handedOver) return;
+        await peerClaim?.release(false).catch(() => undefined);
+        // A person's guidance this prompt took and never sent goes back, so the step's let-go
+        // logs it dropped instead of it vanishing (#1888).
+        ctx.live?.requeue(queuedGuidance);
       };
-      const guidance = ctx.live?.takeQueued() ?? [];
+      const queuedGuidance = ctx.live?.takeQueued() ?? [];
+      const guidance = queuedGuidance.map((g) => g.text);
       // The `prompt.pre` gate (#1940): a block fails the step, not retried, and sends nothing;
       // added context is appended in labelled blocks to what this turn sends, never written back
       // into `prompt`.
@@ -598,6 +604,8 @@ export async function runAgentTurn(ctx: StepContext, spec: AgentTurnSpec): Promi
           ...(ctx.peerBridge ? { collaboration: ctx.peerBridge } : {}),
         };
         lastTurnContext = turnContext;
+        // Recorded before the prompt goes: a record that fails leaves the guidance to be logged dropped.
+        await recordGuidanceSent(ctx, session.id, queuedGuidance);
         const endLive = openLiveTurn(ctx, session);
         handedOver = true;
         const turn = await sendWithCheckpoint(
@@ -668,7 +676,8 @@ export async function runAgentTurn(ctx: StepContext, spec: AgentTurnSpec): Promi
         const claim = await claimCheckpoint(peers);
         if (!claim) break;
         inboxTurnsTaken++;
-        const inboxGuidance = ctx.live?.takeQueued() ?? [];
+        const queuedInboxGuidance = ctx.live?.takeQueued() ?? [];
+        const inboxGuidance = queuedInboxGuidance.map((g) => g.text);
         // The same `prompt.pre` gate as every prompt (#1940), asked with this follow-up's index, on
         // the prompt as composed; a block sends nothing, gives the claim back untouched and fails
         // the step, not retried. Until the prompt is handed over, any failure gives it back too.
@@ -680,6 +689,7 @@ export async function runAgentTurn(ctx: StepContext, spec: AgentTurnSpec): Promi
           });
           if ("blocked" in inbox) {
             await claim.release(false).catch(() => undefined);
+            ctx.live?.requeue(queuedInboxGuidance);
             return { kind: "failed", error: inbox.blocked, retryable: false };
           }
           await ctx.emit({
@@ -696,8 +706,10 @@ export async function runAgentTurn(ctx: StepContext, spec: AgentTurnSpec): Promi
               ...(inbox.hookContext.length ? { hookContext: inbox.hookContext.map((block) => ({ ...block })) } : {}),
             },
           });
+          await recordGuidanceSent(ctx, session.id, queuedInboxGuidance);
         } catch (error) {
           await claim.release(false).catch(() => undefined);
+          ctx.live?.requeue(queuedInboxGuidance);
           throw error;
         }
         const inboxSent = inbox.sent;
@@ -1270,6 +1282,31 @@ function openLiveTurn(ctx: StepContext, session: AgentSession): () => Promise<vo
     off();
     await end?.();
   };
+}
+
+/**
+ * `agent.session.controlled` with `guidance: "sent"` (#1888): each piece of a person's guidance this
+ * prompt carries, with who approved it and the route, never the words. Recorded before the prompt
+ * is handed over. Each one recorded leaves `items`, so a record that fails leaves the rest for the
+ * caller to put back, and the step's let-go logs those dropped: each piece is told once.
+ */
+async function recordGuidanceSent(ctx: StepContext, sessionId: string, items: QueuedGuidance[]): Promise<void> {
+  while (items.length) {
+    const item = items[0]!;
+    await ctx.emit({
+      type: "agent.session.controlled",
+      payload: {
+        stepRunId: ctx.step.id,
+        sessionId,
+        control: "steer",
+        record: GUIDANCE_SENT_RECORD,
+        guidance: "sent",
+        ...(item.actor ? { actor: item.actor } : {}),
+        ...(item.route ? { route: item.route } : {}),
+      },
+    });
+    items.shift();
+  }
 }
 
 /** `agent.peer.delivered` (#376): what was handed to the step's agent, by id and count only. */
