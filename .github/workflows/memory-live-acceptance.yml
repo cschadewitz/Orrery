@@ -27,8 +27,7 @@
 #   and on the usage the answers report, which is all the proxy can see, and calls in flight when
 #   it stops still finish. Each consolidation is also capped at $0.25 by Claude Code itself, by
 #   its own estimate. One suite per dispatch, so one dispatch is estimated at $1 at most. Started
-#   by hand only, on main or a `claude/live-check/*` branch only (the environment's deployment
-#   branches say the same; a live-check branch carries a PR's exact head for a pre-merge run), with
+#   by hand only, on main only (the environment's deployment branches say the same), with
 #   `live: true`. It spends from the key the memory benchmark uses; the step summary says what
 #   the proxy estimates it spent.
 #
@@ -67,7 +66,7 @@ on:
   workflow_dispatch:
     inputs:
       live:
-        description: "Also run the live case against a real Claude (main or claude/live-check/*; about $1 at most, by the proxy's estimate)"
+        description: "Also run the live case against a real Claude (main only; about $1 at most, by the proxy's estimate)"
         type: boolean
         default: false
       live_case:
@@ -161,14 +160,10 @@ jobs:
 
   live:
     name: memory acceptance, real Claude (linux)
-    # By hand, in this repository, only when asked for, and only on main or a
-    # `claude/live-check/*` branch: the refs the memory-benchmark environment's deployment
-    # branches admit. A live-check branch carries a PR's exact head so its live case can be run
-    # before merge.
+    # By hand, on main, in this repository, and only when asked for.
     if: >-
       github.event_name == 'workflow_dispatch' && inputs.live &&
-      github.repository == 'cschadewitz/Orrery' &&
-      (github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/heads/claude/live-check/'))
+      github.repository == 'cschadewitz/Orrery' && github.ref == 'refs/heads/main'
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     environment: memory-benchmark
