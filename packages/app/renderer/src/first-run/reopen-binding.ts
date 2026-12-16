@@ -62,3 +62,23 @@ export async function bindSavedConfigurationForReopening(
   if (!bound.ok) return { state: "refused", reason: bound.error.message };
   return { state: "bound" };
 }
+
+/**
+ * The same bind for a configuration save made outside Settings (#2197): the Agents policy panel, or
+ * New workflow and New template registering their folder. Settings shows its own notice; these
+ * callers have one line to say it in. Returns that line when the save could not be bound, and
+ * undefined when it was bound or there was nothing to bind.
+ */
+export async function keepReopenable(
+  bridge: FirstRunBridge | undefined,
+  saved: { revision: string; path: string },
+): Promise<string | undefined> {
+  let result: Exclude<ReopenBinding, { state: "binding" }> | undefined;
+  try {
+    result = await bindSavedConfigurationForReopening(bridge, saved);
+  } catch {
+    result = { state: "refused", reason: "Project setup did not answer, so it is unknown whether this was bound." };
+  }
+  if (result?.state !== "refused") return undefined;
+  return `Saved, but not bound for reopening: ${result.reason} Before quitting, open Settings, then Dedicated project setup, and choose Review saved configuration for reopening, then bind it.`;
+}

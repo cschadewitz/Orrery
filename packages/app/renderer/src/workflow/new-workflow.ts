@@ -12,6 +12,7 @@
  *   then `config.apply`, whose outcome says when a restart is needed.
  */
 import type { ConfigApplyResult } from "@orrery/protocol";
+import { keepReopenable } from "../first-run/reopen-binding.js";
 
 /** `packages/protocol/src/workflow-drafts.ts`'s workflow id pattern and bound. */
 const WORKFLOW_ID = /^[a-z0-9][a-z0-9-]*$/;
@@ -72,7 +73,10 @@ export async function registerWorkflowFolder(
     ],
   });
   if (!saved.ok) return { ok: false, message: `Could not add ${pattern} to the configuration: ${saved.error.message}` };
-  return activate(saved.result.document.revision, saved.result.generation?.activeGeneration);
+  // Keep a first-run workspace reopenable with this save, as a save in Settings does (#2197).
+  const refusal = await keepReopenable(window.orrery.firstRun, saved.result.document);
+  const outcome = await activate(saved.result.document.revision, saved.result.generation?.activeGeneration);
+  return refusal === undefined ? outcome : { ...outcome, message: `${outcome.message} ${refusal}` };
 }
 
 async function activate(revision: string, generation: string | undefined): Promise<RegisterOutcome> {
