@@ -79,6 +79,36 @@ export async function keepReopenable(
   } catch {
     result = { state: "refused", reason: "Project setup did not answer, so it is unknown whether this was bound." };
   }
-  if (result?.state !== "refused") return undefined;
-  return `Saved, but not bound for reopening: ${result.reason} Before quitting, open Settings, then Dedicated project setup, and choose Review saved configuration for reopening, then bind it.`;
+  if (result?.state !== "refused") {
+    // Bound, or nothing left to bind: an earlier refusal no longer applies.
+    if (result?.state === "bound") setReopenRefusal(undefined);
+    return undefined;
+  }
+  const line = `Saved, but not bound for reopening: ${result.reason} Before quitting, open Settings, then Dedicated project setup, and choose Review saved configuration for reopening, then bind it.`;
+  setReopenRefusal(line);
+  return line;
+}
+
+/*
+ * The last refused bind of a save made outside Settings, held for the window rather than for the
+ * screen that saved it, so the chrome's notice (`ReopenNotice`) keeps saying it after the sheet
+ * closes, a success message replaces the sheet's text, or the person navigates away (#2197).
+ * Cleared by a later bind or by the person dismissing it.
+ */
+let refusal: string | undefined;
+const listeners = new Set<() => void>();
+
+export function setReopenRefusal(next: string | undefined): void {
+  if (next === refusal) return;
+  refusal = next;
+  for (const listener of listeners) listener();
+}
+
+export function reopenRefusal(): string | undefined {
+  return refusal;
+}
+
+export function subscribeReopenRefusal(listener: () => void): () => void {
+  listeners.add(listener);
+  return () => listeners.delete(listener);
 }

@@ -50,7 +50,10 @@ export function startersSupported(daemon: string | undefined): boolean {
   return major > 2 || (major === 2 && minor >= 75);
 }
 
-export type RegisterOutcome = { ok: true; restart: boolean; message: string } | { ok: false; message: string };
+/** `reopen`: the save was not bound for reopening (#2197), and why; the chrome's notice shows it too. */
+export type RegisterOutcome = ({ ok: true; restart: boolean; message: string } | { ok: false; message: string }) & {
+  reopen?: string;
+};
 
 /** Add `pattern` to the configuration's `workflows` (or, for a starter's templates, `templates`) list and activate it. */
 export async function registerWorkflowFolder(
@@ -74,9 +77,11 @@ export async function registerWorkflowFolder(
   });
   if (!saved.ok) return { ok: false, message: `Could not add ${pattern} to the configuration: ${saved.error.message}` };
   // Keep a first-run workspace reopenable with this save, as a save in Settings does (#2197).
-  const refusal = await keepReopenable(window.orrery.firstRun, saved.result.document);
+  // A refusal is shown by the chrome's ReopenNotice, which outlasts the sheet; it is also
+  // returned so a caller can announce it.
+  const reopen = await keepReopenable(window.orrery.firstRun, saved.result.document);
   const outcome = await activate(saved.result.document.revision, saved.result.generation?.activeGeneration);
-  return refusal === undefined ? outcome : { ...outcome, message: `${outcome.message} ${refusal}` };
+  return reopen === undefined ? outcome : { ...outcome, reopen };
 }
 
 async function activate(revision: string, generation: string | undefined): Promise<RegisterOutcome> {

@@ -11,6 +11,8 @@ import {
   bindSavedConfigurationForReopening,
   isWorkspaceConfig,
   keepReopenable,
+  reopenRefusal,
+  setReopenRefusal,
 } from "../src/first-run/reopen-binding.js";
 import { NoDaemonView, noDaemonReason } from "../src/first-run/no-daemon-view.js";
 import { fakeBridge } from "./fake-bridge.js";
@@ -46,6 +48,8 @@ function bridge(status: FirstRunStatus, revision = saved.revision, overrides: Pa
 }
 
 describe("keeping a save made outside Settings reopenable (#2197)", () => {
+  afterEach(() => setReopenRefusal(undefined));
+
   it("binds it and has nothing to say", async () => {
     const firstRun = bridge(changed);
     expect(await keepReopenable(firstRun, saved)).toBeUndefined();
@@ -58,6 +62,10 @@ describe("keeping a save made outside Settings reopenable (#2197)", () => {
       /^Saved, but not bound for reopening: The configuration file changed again after this save, so it was not bound\. Before quitting, open Settings/,
     );
     expect(firstRun.bindConfiguration).not.toHaveBeenCalled();
+    // Held for the chrome's notice, and cleared by a later bind.
+    expect(reopenRefusal()).toMatch(/^Saved, but not bound for reopening/);
+    expect(await keepReopenable(bridge(changed), saved)).toBeUndefined();
+    expect(reopenRefusal()).toBeUndefined();
   });
 
   it("says so when setup does not answer", async () => {

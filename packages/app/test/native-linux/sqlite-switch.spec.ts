@@ -146,25 +146,31 @@ async function switchAndRestart(button: string, want: (epoch: string) => boolean
   await section.getByRole("button", { name: button }).click();
   await test.info().attach(`confirm-${button}`, { body: await page.screenshot(), contentType: "image/png" });
   const exited = new Promise<void>((resolve) => app.process().once("exit", () => resolve()));
-  await section.getByRole("button", { name: "Restart and switch" }).click();
+  // One 90 s budget from the first "Restart and switch" to the app's exit: every click and wait
+  // below takes what is left of it, so retries never stretch it.
+  const switchDeadline = Date.now() + 90_000;
+  const left = () => Math.max(1, switchDeadline - Date.now());
   const info = test.info();
+  let timedOut = false;
+  await section
+    .getByRole("button", { name: "Restart and switch" })
+    .click({ timeout: left() })
+    // A click the app's exit cut short, or one that never landed: the race below tells them apart
+    // within what is left of the budget.
+    .catch(() => undefined);
   // Right after a launch the workspace can still be busy (a connection being prepared, setup
   // finishing), and the app then refuses the switch and changes nothing (#2156). That refusal
   // names "Workspace is busy"; ask again a few times. Any other refusal is the failure.
   const refusal = section.getByText(/did not start \(/);
-  const switchDeadline = Date.now() + 90_000;
-  let timedOut = false;
   for (let attempt = 1; ; attempt++) {
     let timer: ReturnType<typeof setTimeout> | undefined;
     const outcome = await Promise.race([
       exited.then(() => "exited" as const),
-      refusal.waitFor({ state: "visible", timeout: Math.max(1, switchDeadline - Date.now()) }).then(
+      refusal.waitFor({ state: "visible", timeout: left() }).then(
         () => "refused" as const,
         () => "timeout" as const,
       ),
-      new Promise<"timeout">(
-        (resolve) => (timer = setTimeout(() => resolve("timeout"), Math.max(1, switchDeadline - Date.now()))),
-      ),
+      new Promise<"timeout">((resolve) => (timer = setTimeout(() => resolve("timeout"), left()))),
     ]);
     clearTimeout(timer);
     if (outcome === "exited") break;
@@ -172,16 +178,21 @@ async function switchAndRestart(button: string, want: (epoch: string) => boolean
       timedOut = true;
       break;
     }
-    const said = await refusal.innerText({ timeout: 5_000 }).catch(() => "");
+    const said = await refusal.innerText({ timeout: Math.min(5_000, left()) }).catch(() => "");
     await info.attach(`refused-${button}-${attempt}`, { body: said, contentType: "text/plain" });
-    if (!said.includes("Workspace is busy") || attempt >= 6 || Date.now() > switchDeadline - 10_000)
+    if (!said.includes("Workspace is busy") || attempt >= 6 || left() < 10_000)
       throw new Error(`"${button}" was refused: ${said}`);
     await sleep(2_000);
-    await section.getByRole("button", { name: button }).click();
-    await section.getByRole("button", { name: "Restart and switch" }).click();
+    try {
+      await section.getByRole("button", { name: button }).click({ timeout: left() });
+      await section.getByRole("button", { name: "Restart and switch" }).click({ timeout: left() });
+    } catch {
+      // As above: the next race ends it, by exit or by the budget.
+      continue;
+    }
     // The new attempt replaces the old refusal while it runs; wait for that so the next
     // refusal seen is this attempt's. A refusal faster than this check is just seen again.
-    await refusal.waitFor({ state: "hidden", timeout: 5_000 }).catch(() => undefined);
+    await refusal.waitFor({ state: "hidden", timeout: Math.min(5_000, left()) }).catch(() => undefined);
   }
   if (timedOut) {
     // Keep what the app showed and which installed processes were left, so a restart that never
