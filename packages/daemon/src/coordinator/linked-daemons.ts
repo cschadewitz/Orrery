@@ -77,12 +77,14 @@ import {
   formatProtocolVersion,
   HelloResultSchema,
   helloOffer,
+  type HelloResult,
   LINKED_DAEMON_VERSION,
   OPERATOR_TOOLS,
   OperatorDiscoverySchema,
   type CoordinatorDaemonView,
   type LinkedDaemonProblem,
   type OperatorDiscovery,
+  type CoordinatorRelayStartRequest,
 } from "@orrery/protocol";
 import { SshTunnel, TunnelRefusal } from "@orrery/protocol/remote-access";
 import {
@@ -145,8 +147,24 @@ export interface LinkedDaemonSession {
    * when it changed nothing is sent and this throws `LinkedSessionFailure` with `sent: false`. Throws
    * `RemoteFault` when the daemon answered with a refusal and `RemoteUnreachable` when it did not
    * answer (the call may have been made).
+   *
+   * `beforeSend`, when given, is asked after every other check, synchronously, with nothing awaited
+   * between it and the send: the caller's own authority as it stands just before the call goes out.
+   * When it throws, nothing is sent and the call throws what it threw.
    */
-  call(method: string, params: unknown): Promise<unknown>;
+  call(method: string, params: unknown, beforeSend?: () => void): Promise<unknown>;
+  /**
+   * An app relay's only (#1903): ask the person, in the app, to start a workflow on that computer
+   * (`COORDINATOR_RELAY_START`). Answers the app's `CoordinatorRelayStartAnswer` unparsed; throws as
+   * `call` does. A dialled link has none: its credential is read-only and nothing asks a person there.
+   */
+  start?(request: {
+    thread: string;
+    action: string;
+    target: CoordinatorRelayStartRequest["target"];
+    /** The approved `start_workflow` command; checked against the request's schema before it is sent. */
+    command: unknown;
+  }): Promise<unknown>;
 }
 
 /**
@@ -190,7 +208,7 @@ interface Probe {
 const UNLINKED = Symbol("unlinked");
 
 /** A refusal or failure, in this daemon's words. */
-class Refused extends Error {
+export class Refused extends Error {
   constructor(
     readonly reason: LinkedDaemonProblem,
     message: string,
@@ -202,6 +220,65 @@ class Refused extends Error {
 /** A remote's error code, only when it is code-shaped. */
 function codeOf(error: RemoteFault): string {
   return /^[A-Z_]{1,64}$/.test(error.code) ? error.code : "an error";
+}
+
+/**
+ * `hello`, then discovery, on one connection (`call`), each checked before anything more is asked: a
+ * protocol this daemon reaches, the expected workspace (else `otherWorkspace`, which throws), the
+ * expected principal, and exactly the `coordinator` preset's reads (`checkCoordinatorAuthority`).
+ * Throws `Refused` in this daemon's words. Shared by dialled links and the app relay (#1903).
+ */
+export async function coordinatorHandshake(
+  id: string,
+  call: (method: string, params: unknown) => Promise<unknown>,
+  expected: { workspaceId: string; principalId: string },
+  otherWorkspace: () => never,
+): Promise<{ hello: HelloResult; discovery: OperatorDiscovery }> {
+  const hello = HelloResultSchema.safeParse(
+    await call("hello", { client: "orrery-daemon/coordinator", ...helloOffer() }),
+  );
+  if (!hello.success)
+    throw new Refused("protocol", `The daemon on ${id} did not answer hello as an Orrery daemon does.`);
+  if (!daemonRelation(hello.data.protocol))
+    throw new Refused(
+      "protocol",
+      `The daemon on ${id} speaks protocol ${formatProtocolVersion(hello.data.protocol)}, which this daemon cannot reach.`,
+    );
+  if (hello.data.identity?.workspaceId !== expected.workspaceId) otherWorkspace();
+  const raw = await call("operator.discover", {});
+  const discovery = OperatorDiscoverySchema.safeParse(raw);
+  if (!discovery.success)
+    throw new Refused("protocol", `The daemon on ${id} did not answer discovery as an Orrery daemon does.`);
+  if (discovery.data.target.workspaceId !== expected.workspaceId) otherWorkspace();
+  if (discovery.data.principalId !== expected.principalId)
+    throw new Refused(
+      "authority-changed",
+      `The daemon on ${id} reads the coordinator credential as another principal. Nothing more was asked.`,
+    );
+  const problem = checkCoordinatorAuthority(hello.data, discovery.data, expected.principalId);
+  if (problem)
+    throw new Refused(
+      "authority-changed",
+      `The coordinator credential for ${id} is not exactly the coordinator preset there now: ${problem}. Nothing more was asked.`,
+    );
+  return { hello: hello.data, discovery: discovery.data };
+}
+
+/** What a failed exchange with a linked daemon means, in this daemon's words: a `Refused`, or `error` itself. */
+export function linkFailure(id: string, error: unknown): unknown {
+  if (error instanceof Refused) return error;
+  if (error instanceof RemoteFault)
+    return error.code.startsWith("AUTH_")
+      ? new Refused(
+          "refused",
+          `The daemon on ${id} refused the coordinator credential (${codeOf(error)}). Enroll it again for the coordinator.`,
+        )
+      : error.code === "PROTOCOL_METHOD" || error.code === "NOT_SUPPORTED"
+        ? new Refused("protocol", `The daemon on ${id} does not answer what the coordinator reads (${codeOf(error)}).`)
+        : new Refused("unreachable", `The daemon on ${id} answered ${codeOf(error)}.`);
+  if (error instanceof RemoteUnreachable)
+    return new Refused("unreachable", `The connection to ${id} was lost or timed out; nothing it said is used.`);
+  return error;
 }
 
 /**
@@ -261,7 +338,10 @@ interface Verified {
   tools: string[];
 }
 
-/** A routed call's own call on the verified connection; `onSend` is told just before it is sent. */
+/**
+ * A routed call's own call on the verified connection; `onSend` is told just before it is sent, with
+ * nothing awaited between, and nothing is sent when it throws.
+ */
 type SessionCall = (method: string, params: unknown, onSend: () => void) => Promise<unknown>;
 
 export class LinkedDaemons {
@@ -350,9 +430,10 @@ export class LinkedDaemons {
             methods: found.methods,
             discovery: found.discovery,
             tools: found.tools,
-            call: async (method, params) => {
+            call: async (method, params, beforeSend) => {
               // `call` checks the binding before it sends; past it, the call is on the wire.
               return call(method, params, () => {
+                beforeSend?.();
                 sent = true;
               });
             },
@@ -659,35 +740,11 @@ export class LinkedDaemons {
           if (!(await bound())) throw superseded();
           return send(method, params, options);
         };
-        const hello = HelloResultSchema.safeParse(
-          await call("hello", { client: "orrery-daemon/coordinator", ...helloOffer() }),
+        const { hello, discovery } = await coordinatorHandshake(id, call, record, () =>
+          this.changedWorkspace(id, record),
         );
-        if (!hello.success)
-          throw new Refused("protocol", `The daemon on ${id} did not answer hello as an Orrery daemon does.`);
-        if (!daemonRelation(hello.data.protocol))
-          throw new Refused(
-            "protocol",
-            `The daemon on ${id} speaks protocol ${formatProtocolVersion(hello.data.protocol)}, which this daemon cannot reach.`,
-          );
-        if (hello.data.identity?.workspaceId !== record.workspaceId) this.changedWorkspace(id, record);
-        const raw = await call("operator.discover", {});
-        const discovery = OperatorDiscoverySchema.safeParse(raw);
-        if (!discovery.success)
-          throw new Refused("protocol", `The daemon on ${id} did not answer discovery as an Orrery daemon does.`);
-        if (discovery.data.target.workspaceId !== record.workspaceId) this.changedWorkspace(id, record);
-        if (discovery.data.principalId !== record.principalId)
-          throw new Refused(
-            "authority-changed",
-            `The daemon on ${id} reads the coordinator credential as another principal. Nothing more was asked.`,
-          );
-        const problem = checkCoordinatorAuthority(hello.data, discovery.data, record.principalId);
-        if (problem)
-          throw new Refused(
-            "authority-changed",
-            `The coordinator credential for ${id} is not exactly the coordinator preset there now: ${problem}. Nothing more was asked.`,
-          );
-        const version = discovery.data.orreryVersion;
-        const tools = linkedDaemonTools(hello.data, discovery.data);
+        const version = discovery.orreryVersion;
+        const tools = linkedDaemonTools(hello, discovery);
         if (use) {
           // A routed call's own calls, on this verified connection: the binding is asked again before
           // each one, and `onSend` is told just before a call is on the wire.
@@ -697,39 +754,21 @@ export class LinkedDaemons {
             return send(method, params);
           };
           try {
-            return await use(
-              { discovery: discovery.data, methods: [...(hello.data.methods ?? [])], tools },
-              sessionCall,
-            );
+            return await use({ discovery, methods: [...(hello.methods ?? [])], tools }, sessionCall);
           } catch (error) {
             throw error instanceof Refused ? error : new InSession(error);
           }
         }
         return {
-          target: discovery.data.target,
-          protocol: { major: hello.data.protocol.major, minor: hello.data.protocol.minor },
+          target: discovery.target,
+          protocol: { major: hello.protocol.major, minor: hello.protocol.minor },
           ...(LINKED_DAEMON_VERSION.test(version) ? { orreryVersion: version } : {}),
           tools,
         };
       });
     } catch (error) {
       if (error instanceof InSession) throw error.inner;
-      if (error instanceof Refused) throw error;
-      if (error instanceof RemoteFault)
-        throw error.code.startsWith("AUTH_")
-          ? new Refused(
-              "refused",
-              `The daemon on ${id} refused the coordinator credential (${codeOf(error)}). Enroll it again for the coordinator.`,
-            )
-          : error.code === "PROTOCOL_METHOD" || error.code === "NOT_SUPPORTED"
-            ? new Refused(
-                "protocol",
-                `The daemon on ${id} does not answer what the coordinator reads (${codeOf(error)}).`,
-              )
-            : new Refused("unreachable", `The daemon on ${id} answered ${codeOf(error)}.`);
-      if (error instanceof RemoteUnreachable)
-        throw new Refused("unreachable", `The connection to ${id} was lost or timed out; nothing it said is used.`);
-      throw error;
+      throw linkFailure(id, error);
     } finally {
       client.close();
       await tunnel.close().catch(() => undefined);

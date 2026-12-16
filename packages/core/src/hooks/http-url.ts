@@ -78,13 +78,21 @@ function globMatches(pattern: string, text: string): boolean {
   return p === pattern.length;
 }
 
-const ENTRY = /^(https?):\/\/([^/?#]*)(.*)$/;
+/** An entry's scheme, authority and the rest, split without a regular expression (linear time). */
+function entryParts(entry: string): [scheme: string, authority: string, rest: string] | undefined {
+  const scheme = entry.startsWith("https://") ? "https" : entry.startsWith("http://") ? "http" : undefined;
+  if (scheme === undefined) return undefined;
+  const start = scheme.length + 3;
+  let end = start;
+  while (end < entry.length && entry[end] !== "/" && entry[end] !== "?" && entry[end] !== "#") end++;
+  return [scheme, entry.slice(start, end), entry.slice(end)];
+}
 
 /** Whether `url` (parsed) matches one allow-list entry. An entry that does not parse matches nothing. */
 function entryMatches(entry: string, url: URL): boolean {
-  const parts = ENTRY.exec(entry);
+  const parts = entryParts(entry);
   if (!parts) return false;
-  const [, scheme, rawAuthority, rawRest] = parts as unknown as [string, string, string, string];
+  const [scheme, rawAuthority, rawRest] = parts;
   if (`${scheme}:` !== url.protocol) return false;
   let authority = rawAuthority.toLowerCase();
   if (!authority.includes("*")) {
@@ -96,7 +104,8 @@ function entryMatches(entry: string, url: URL): boolean {
     }
   }
   if (authority === "" || /[@\s]/.test(authority)) return false;
-  const rest = rawRest === "" ? "/" : rawRest.replace(/#.*$/, "");
+  const hash = rawRest.indexOf("#");
+  const rest = rawRest === "" ? "/" : hash === -1 ? rawRest : rawRest.slice(0, hash);
   return globMatches(authority, url.host) && globMatches(rest, `${url.pathname}${url.search}`);
 }
 

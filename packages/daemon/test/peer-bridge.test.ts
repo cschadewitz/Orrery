@@ -15,11 +15,13 @@ import {
   type PeerService,
 } from "@orrery/core";
 import { FakePeerService } from "@orrery/testing";
+import { admitFields, bridgesCollaboration } from "../src/methods.js";
 import {
   PeerCollaborationAdmitSchema,
   createPeerBridge,
   localPeerBridgeEnd,
   takesCollaboration,
+  collaborationToRecord,
   type PeerBridgeEnd,
 } from "../src/delegation/peer-bridge.js";
 
@@ -220,6 +222,111 @@ describe("the delegation bridge (#376)", () => {
     await expect(t.home.send(t.lead, workerHere.participantId, "late")).rejects.toBeInstanceOf(OrreryError);
   });
 
+  it("carries a participant's last words before closing its mirror, in the same pass", async () => {
+    const t = await twoDaemons();
+    await t.bridge.pump();
+    const leadThere = (await t.remote.mirrorOf(t.lead.participantId))!;
+    // The remote agent answers and its step ends before the next poll.
+    await t.remote.send(t.worker, leadThere.participantId, "done: the parser test");
+    await t.remote.service.close({
+      scopeId: t.worker.scopeId,
+      participantId: t.worker.participantId,
+      reason: "step-completed",
+    });
+    await expect(t.bridge.pump()).resolves.toMatchObject({ forwarded: 1, closed: 1 });
+    expect((await t.home.inbox(t.lead)).map((m) => m.body)).toEqual(["done: the parser test"]);
+    expect((await t.home.mirrorOf(t.worker.participantId))?.state).toBe("closed");
+  });
+
+  /** The remote end as this pass reads it, with the worker's grant changed or the worker gone. */
+  const remoteSeeing = (t: Awaited<ReturnType<typeof twoDaemons>>, worker: "regranted" | "missing"): PeerBridgeEnd => {
+    const end = t.remote.end();
+    return {
+      ...end,
+      participants: async () =>
+        (await end.participants()).flatMap((p) =>
+          p.participantId !== t.worker.participantId
+            ? [p]
+            : worker === "missing"
+              ? []
+              : [{ ...p, can: p.can.filter((c) => c !== "receive") }],
+        ),
+    };
+  };
+
+  for (const worker of ["regranted", "missing"] as const)
+    it(`retires a mirror whose origin is ${worker === "regranted" ? "granted differently" : "missing"} before anything is delivered through it`, async () => {
+      const t = await twoDaemons();
+      await t.bridge.pump();
+      const workerHere = (await t.home.mirrorOf(t.worker.participantId))!;
+      const leadThere = (await t.remote.mirrorOf(t.lead.participantId))!;
+      // Waiting both ways when the worker's grant changes (or it is gone): its words to the lead,
+      // and the lead's to it.
+      const fromWorker = await t.remote.send(t.worker, leadThere.participantId, "sent under the old grant");
+      await t.home.send(t.lead, workerHere.participantId, "to the old grant");
+      const bridge = createPeerBridge({ home: t.home.end(), remote: remoteSeeing(t, worker), limits });
+      const pass = await bridge.pump();
+      expect(pass.interrupted).toBeUndefined();
+      expect(pass).toMatchObject({ forwarded: 0, replayed: 0, closed: 1 });
+      expect((await t.home.mirrorOf(t.worker.participantId))?.state).toBe("closed");
+      // Nothing crossed either way: the lead got nothing, and the worker got nothing.
+      expect(await t.home.inbox(t.lead)).toEqual([]);
+      expect(await t.remote.inbox(t.worker)).toEqual([]);
+      // The worker's message is settled at its side, not left pending to be retried.
+      const record = await t.remote.service.message(t.remote.scope.scopeId, fromWorker.messageId);
+      expect(record?.deliveries[leadThere.participantId]?.state).toBe("received");
+      // And it stays that way on the next pass: the mirror never reopens.
+      await expect(bridge.pump()).resolves.toMatchObject({ forwarded: 0, mirrored: 0 });
+      expect(await t.home.inbox(t.lead)).toEqual([]);
+    });
+
+  it("retires a grant-changed mirror even when forwarding fails in the same pass", async () => {
+    const t = await twoDaemons();
+    const helper = await t.remote.join("helper");
+    await t.bridge.pump();
+    const workerHere = (await t.home.mirrorOf(t.worker.participantId))!;
+    await t.home.send(t.lead, workerHere.participantId, "hello");
+    // The helper's grant changed; the worker's did not. Every send to the remote fails.
+    const remoteEnd = t.remote.end();
+    const failing: PeerBridgeEnd = {
+      ...remoteEnd,
+      participants: async () =>
+        (await remoteEnd.participants()).map((p) =>
+          p.participantId === helper.participantId ? { ...p, can: p.can.filter((c) => c !== "receive") } : p,
+        ),
+      send: () => Promise.reject(new Error("connection lost")),
+    };
+    const bridge = createPeerBridge({ home: t.home.end(), remote: failing, limits });
+    const pass = await bridge.pump();
+    expect(pass).toMatchObject({ interrupted: "connection lost", forwarded: 0, closed: 1 });
+    expect((await t.home.mirrorOf(helper.participantId))?.state).toBe("closed");
+    expect((await t.home.mirrorOf(t.worker.participantId))?.state).not.toBe("closed");
+  });
+
+  it("drains a normally closed participant's last words after a failed pass, then closes its mirror", async () => {
+    const t = await twoDaemons();
+    await t.bridge.pump();
+    const leadThere = (await t.remote.mirrorOf(t.lead.participantId))!;
+    await t.remote.send(t.worker, leadThere.participantId, "done: the parser test");
+    await t.remote.service.close({
+      scopeId: t.worker.scopeId,
+      participantId: t.worker.participantId,
+      reason: "step-completed",
+    });
+    const homeEnd = t.home.end();
+    const failing: PeerBridgeEnd = { ...homeEnd, send: () => Promise.reject(new Error("connection lost")) };
+    await expect(createPeerBridge({ home: failing, remote: t.remote.end(), limits }).pump()).resolves.toMatchObject({
+      interrupted: "connection lost",
+      closed: 0,
+    });
+    // Not closed early: the next pass (a recovered session's, nothing in memory) still carries it.
+    expect((await t.home.mirrorOf(t.worker.participantId))?.state).not.toBe("closed");
+    const recovered = createPeerBridge({ home: homeEnd, remote: t.remote.end(), limits });
+    await expect(recovered.pump()).resolves.toMatchObject({ forwarded: 1, closed: 1 });
+    expect((await t.home.inbox(t.lead)).map((m) => m.body)).toEqual(["done: the parser test"]);
+    expect((await t.home.mirrorOf(t.worker.participantId))?.state).toBe("closed");
+  });
+
   it("reconciles from recorded mirrors after a restart: a closed participant's mirror closes", async () => {
     const t = await twoDaemons();
     await t.bridge.pump();
@@ -295,5 +402,33 @@ describe("the collaboration admit field (#376)", () => {
     expect(() =>
       PeerCollaborationAdmitSchema.parse({ group: "Not A Group", workspaceId: "ws", scopeId: "s" }),
     ).toThrow();
+  });
+
+  it("is recorded only by a daemon that takes it, never naming this daemon or another origin", () => {
+    const field = { group: "build", workspaceId: "ws-parent", scopeId: "psc_parent" };
+    const takes = { takes: true, workspaceId: "ws-remote" };
+    expect(collaborationToRecord(undefined, { takes: false, workspaceId: "ws-remote" })).toBeUndefined();
+    expect(() => collaborationToRecord(field, { takes: false, workspaceId: "ws-remote" })).toThrow(
+      expect.objectContaining({ code: "NOT_SUPPORTED" }),
+    );
+    expect(collaborationToRecord(field, { ...takes, origin: { workspaceId: "ws-parent" } })).toEqual(field);
+    // Only the three fields are kept, whatever else the object carried.
+    expect(collaborationToRecord({ ...field, extra: 1 } as typeof field, takes)).toEqual(field);
+    expect(() => collaborationToRecord({ ...field, workspaceId: "ws-remote" }, takes)).toThrow(
+      expect.objectContaining({ code: "AUTH_FORBIDDEN" }),
+    );
+    expect(() => collaborationToRecord(field, { ...takes, origin: { workspaceId: "ws-other" } })).toThrow(
+      expect.objectContaining({ code: "AUTH_FORBIDDEN" }),
+    );
+  });
+
+  it("is listed in hello.admitFields only by a daemon that bridges it", () => {
+    expect(admitFields()).not.toContain("collaboration");
+    expect(
+      admitFields(bridgesCollaboration({ peers: undefined, peerBridge: undefined, control: undefined })),
+    ).not.toContain("collaboration");
+    const ctx = { peers: {}, peerBridge: {}, control: {} } as unknown as Parameters<typeof bridgesCollaboration>[0];
+    expect(admitFields(bridgesCollaboration(ctx))).toContain("collaboration");
+    expect(admitFields(bridgesCollaboration({ ...ctx, control: undefined }))).not.toContain("collaboration");
   });
 });

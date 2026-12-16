@@ -86,6 +86,7 @@ import {
   credentialPeerAuthority,
   loopbackPeerAuthority,
   peerTokenLifecycle,
+  sessionTokenAudit,
   SessionTokenStore,
   peerAuditSink,
   peerLiveAuditSink,
@@ -120,7 +121,7 @@ import {
   formatProtocolVersion,
   isProtocolFault,
 } from "@orrery/protocol";
-import { managedDeployment } from "../managed-deployment.js";
+import { launchDeployment } from "../managed-deployment.js";
 import {
   succeeded,
   toMermaid,
@@ -183,6 +184,7 @@ import { planCommand } from "./plan.js";
 import { MEMORY_HELP, MEMORY_USAGE, memoryCommand } from "./memory.js";
 import { PEERS_HELP, PEERS_USAGE, peersCommand } from "./peers.js";
 import { COORDINATOR_HELP, COORDINATOR_USAGE, coordinatorCommand } from "./coordinator.js";
+import { UI_HELP, UI_USAGE, uiCommand } from "./ui.js";
 import { HOOKS_HELP, HOOKS_USAGE, hooksCommand } from "./hooks.js";
 import { requireTemplatePack, selectionOverrides } from "./selection.js";
 
@@ -725,6 +727,11 @@ export const commands: Record<string, Command> = {
       coordinatorCommand(ctx, typeof ctx.flags.endpoint === "string" ? ctx.flags.endpoint : daemonAddress(ctx)),
   },
 
+  ui: {
+    help: UI_HELP,
+    usage: UI_USAGE,
+    run: (ctx) => uiCommand(ctx, daemonAddress(ctx)),
+  },
   hooks: {
     help: HOOKS_HELP,
     usage: HOOKS_USAGE,
@@ -1385,8 +1392,9 @@ async function serveDaemon(ctx: CommandContext, installedPluginRelease?: Install
   // is driven again. Not built with the flag off or on a read-only daemon; refused on a store that
   // cannot keep a mailbox durably.
   // Session capability tokens for the stdio shim (#1855): in memory, digests only; a participant's
-  // new generation or close revokes its tokens. Served on /session-rpc beside the peer tools.
-  const sessionTokens = new SessionTokenStore();
+  // new generation or close revokes its tokens. Served on /session-rpc beside the peer tools. Each
+  // token's issue, binding and end is audited (`session.token`), by id, never its secret.
+  const sessionTokens = new SessionTokenStore(authDir ? sessionTokenAudit(authDir.audit) : {});
   app.sessionTokens = sessionTokens;
   /** This daemon's loopback URL once it listens, for the shim; set below, after `startDaemon`. */
   const shimAddress: { endpoint?: string | undefined } = {};
@@ -1396,8 +1404,9 @@ async function serveDaemon(ctx: CommandContext, installedPluginRelease?: Install
         onLifecycle: peerTokenLifecycle(sessionTokens),
         // The stdio shim (#1855): `orrery mcp --toolset peers` with a session token for the step's
         // participant, for an ACP agent without MCP over ACP. Offered to such an agent only where
-        // the session factory opts in (`peerStdioFallback`, off by default): the token boundary is
-        // still under review, so nothing launches it yet.
+        // the session factory opts in (`peerStdioFallback`): only on the owner's explicit
+        // `experimental: { peer-stdio-shim: true }`, because the agent can read the token
+        // (docs/peer-collaboration.md, "The stdio shim's credential boundary").
         shim: peerShimLauncher({
           tokens: sessionTokens,
           endpoint: () => shimAddress.endpoint,
@@ -1586,6 +1595,12 @@ async function serveDaemon(ctx: CommandContext, installedPluginRelease?: Install
             service: peerRuntime.service,
             warn: (message: string) => app.logger.warn(message),
           },
+          // A coordinator thread as a principal participant (#1890): the daemon mounts it only with
+          // both flags on and a coordinator service; a group's bound is the live configuration's.
+          peerPrincipalSource: {
+            groupBound: (group: string) =>
+              app.generations.effectiveConfig().collaboration?.groups[group]?.maxParticipants,
+          },
           peerSteer: async (params, principalId) => {
             const outcome = await app.orchestrator.peerOperatorSteer({ ...params, principalId });
             switch (outcome.outcome) {
@@ -1682,6 +1697,8 @@ async function serveDaemon(ctx: CommandContext, installedPluginRelease?: Install
               },
               // A `--read-only` daemon never purges a closed thread past retention (#1906).
               retention: !readOnly,
+              // Nor runs watches or the turns they start (#1895): a read-only daemon writes nothing.
+              watches: !readOnly,
               // Linked daemons (#1898): the remotes enrolled for the coordinator that its
               // configuration names, read with the credential each remote issued.
               linkedDaemons: {
@@ -1777,7 +1794,7 @@ async function serveDaemon(ctx: CommandContext, installedPluginRelease?: Install
     port,
     orreryVersion: ORRERY_VERSION,
     storeDir,
-    deployment: managedDeployment(process.env),
+    deployment: launchDeployment(process.env),
     store: app.storeStatus,
     // With control on - the default - this process is one of the store's writers. It
     // takes each run's single-writer lease before it appends, exactly as a CLI does, and

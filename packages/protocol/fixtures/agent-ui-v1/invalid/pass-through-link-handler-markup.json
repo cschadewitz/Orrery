@@ -1,0 +1,37 @@
+{
+  "spec": {
+    "major": 1,
+    "minor": 0
+  },
+  "title": "Runs",
+  "data": {
+    "runs": {
+      "source": "runs.list"
+    }
+  },
+  "root": {
+    "id": "root",
+    "kind": "stack",
+    "children": [
+      {
+        "id": "runs-table",
+        "kind": "table",
+        "data": "runs",
+        "columns": [
+          {
+            "field": "run",
+            "label": "Run",
+            "href": "https://example.com"
+          },
+          {
+            "field": "status",
+            "label": "Status"
+          }
+        ],
+        "onClick": "alert(1)",
+        "html": "<b>x</b>",
+        "src": "https://example.com/x.png"
+      }
+    ]
+  }
+}

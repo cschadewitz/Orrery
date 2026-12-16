@@ -231,24 +231,23 @@ describe("journal events and reserved kinds", () => {
     expect(() => assertPeerEventSupported(registered)).not.toThrow();
   });
 
+  it("accepts a principal participant bound to a coordinator thread, receiving by pull (#1890)", () => {
+    const principal: PeerEvent = {
+      ...registered,
+      participant: participant({
+        binding: { kind: "principal", principalId: "casey", threadId: "thr_01" },
+        deliveryMode: "pull",
+      }),
+    };
+    expect(PeerEventSchema.safeParse(principal).success).toBe(true);
+    expect(() => assertPeerEventSupported(principal)).not.toThrow();
+  });
+
   it.each<[string, PeerEvent]>([
     ["a workspace scope", { ...opened, scope: { kind: "workspace", scopeId, workspaceId: "ws" } }],
     [
       "a principal-bound participant",
       { ...registered, participant: participant({ binding: { kind: "principal", principalId: "coordinator" } }) },
-    ],
-    ["pull delivery", { ...registered, participant: participant({ deliveryMode: "pull" }) }],
-    [
-      "pull delivery on a new generation",
-      {
-        seq: 2,
-        at,
-        type: "participant.generation",
-        participantId: alice,
-        generation: 2,
-        attempt: { stepRunId: "step_2" },
-        deliveryMode: "pull",
-      },
     ],
   ])("parses but refuses %s as PEER_UNSUPPORTED", (_what, event) => {
     expect(PeerEventSchema.safeParse(event).success).toBe(true);

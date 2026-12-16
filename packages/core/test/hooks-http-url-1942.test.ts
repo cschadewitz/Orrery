@@ -7,6 +7,7 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import {
   CONFIG_HOOKS_VERSION,
+  expandHookWord,
   HookDefinitionSchema,
   hookHttpUrlRefusal,
   hookLoadIssues,
@@ -147,5 +148,30 @@ describe("the allow-list is checked at validation (#1942)", () => {
       { path: "workflows.flow.hooks[1].http.url", message: expect.stringContaining("allowedUrls") },
       { path: "workflows.flow.nodes.work.hooks[0].http.url", message: expect.stringContaining("https") },
     ]);
+  });
+});
+
+describe("hook strings are scanned in linear time (CodeQL polynomial-regex findings)", () => {
+  it("matches an allow-list entry with a fragment and a long run of quotes or hashes quickly", () => {
+    const started = Date.now();
+    const quotes = `http://${'"'.repeat(50_000)}`;
+    const hashes = `https://example.test/x${"#".repeat(50_000)}`;
+    expect(hookHttpUrlRefusal("https://example.test/x", [quotes, hashes])).toBeUndefined();
+    expect(Date.now() - started).toBeLessThan(1_000);
+  });
+
+  it("an entry's fragment is ignored and an entry without a scheme matches nothing", () => {
+    expect(hookHttpUrlRefusal("https://example.test/a", ["https://example.test/a#frag"])).toBeUndefined();
+    expect(hookHttpUrlRefusal("https://example.test/a", ["example.test/a"])).toBe("not-allowed");
+  });
+
+  it("expands ${ORRERY_*} references, leaves an unclosed one, and stays fast on many unclosed ones", () => {
+    const variables = { ORRERY_CONFIG_DIR: "/c", ORRERY_HOOKS_DIR: "/c/hooks" };
+    expect(expandHookWord("${ORRERY_HOOKS_DIR}/a ${ORRERY_CONFIG_DIR}", variables)).toBe("/c/hooks/a /c");
+    expect(expandHookWord("a ${ORRERY_HOOKS_DIR", variables)).toBe("a ${ORRERY_HOOKS_DIR");
+    expect(() => expandHookWord("${HOME}", variables)).toThrow(/not a hook command variable/);
+    const started = Date.now();
+    expect(expandHookWord(`\${{${"${{|".repeat(50_000)}`, variables)).toContain("${{|");
+    expect(Date.now() - started).toBeLessThan(1_000);
   });
 });

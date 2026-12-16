@@ -219,6 +219,12 @@ export class PeerStepParticipant {
   private session: AgentSession | undefined;
   /** The shim launched for the session about to open, if the agent asked for one. */
   private launch: PeerShimLaunch | undefined;
+  /**
+   * The shim bound to the session the step holds now (#1855): its token is revoked when the step
+   * puts that session back or lets go, so it never outlives the session it was issued for, even
+   * while the participant stays registered (a retry, or a run paused at a gate).
+   */
+  private bound: { readonly session: AgentSession; readonly launch: PeerShimLaunch } | undefined;
   /** What the last `servers()` offered the session about to open, enrolled by `opened`. */
   private offered: { enrolled: number | undefined; servers: readonly LocalMcpServer[] } | undefined;
   /** The open session's `orrery-peers` server, once it opened with one. */
@@ -322,7 +328,12 @@ export class PeerStepParticipant {
     this.offered = undefined;
     try {
       const participant = await this.register(session, agentId);
-      if (launch) launch.bind(participant.generation);
+      if (launch) {
+        // One shim per held session: one an earlier open of this step bound is let go now (its
+        // generation is behind already, so the service's advance revoked it too).
+        this.bound?.launch.release();
+        this.bound = launch.bind(participant.generation) ? { session, launch } : undefined;
+      }
       // The servers offered to this open now answer, as this generation only.
       if (offered) {
         offered.enrolled = participant.generation;
@@ -346,6 +357,8 @@ export class PeerStepParticipant {
   /** The step put its session back (to a pool, or closed it): no turn of it is this step's any more. */
   sessionReleased(session: AgentSession): void {
     if (this.session === session) this.session = undefined;
+    // The shim's token ends with the session it was issued for, whatever the participant does next.
+    if (this.bound?.session === session) this.releaseBound();
   }
 
   /** The open session's `orrery-peers` server, while the step holds it. */
@@ -445,7 +458,14 @@ export class PeerStepParticipant {
     this.session = undefined;
     this.launch?.release();
     this.launch = undefined;
+    this.releaseBound();
     if (this.registry.get(this.participantId) === this) this.registry.delete(this.participantId);
+  }
+
+  private releaseBound(): void {
+    const bound = this.bound;
+    this.bound = undefined;
+    bound?.launch.release();
   }
 }
 

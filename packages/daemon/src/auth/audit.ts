@@ -33,7 +33,9 @@ export type AuditEvent =
   /** A peer mailbox fact: a message admitted, refused or cancelled, a participant revoked (#375). */
   | "peer.mailbox"
   /** A call made with a session capability token (#1855): its toolset, subject and outcome. */
-  | "session.tool";
+  | "session.tool"
+  /** A session capability token issued, bound to a generation, or ended, with why (#1855). */
+  | "session.token";
 
 export interface AuditActor {
   principal: string;
@@ -102,6 +104,10 @@ const TARGET_KEYS = [
   "turnId",
   "callId",
   "actionId",
+  // An agent-designed view (#1967): its id, never its title or spec.
+  "viewId",
+  // A comment on one (#1972): its id, never its text.
+  "feedbackId",
   // Hooks (#1944): which hook, which delivery. Ids only.
   "hookRef",
   "deliveryId",

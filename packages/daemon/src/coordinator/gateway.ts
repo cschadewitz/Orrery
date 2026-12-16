@@ -99,6 +99,21 @@
  * `coordinator.use` and the method's permission) and makes it through `execute`, exactly as an
  * approved card's call, with `via.mandate` naming the mandate.
  *
+ * Watches (#1895). `watch_run` and `notify_user` are the coordinator's own tools (never in the shared
+ * registry, so never over MCP), offered while this daemon runs watches, reads are allowed and the
+ * owner's credential holds `coordinator.use` and may read a run (`watchesOffered`). The service makes
+ * them; the gateway answers whether the owner is still in force (`ownerInForce`) and reads a watched
+ * run as the owner, narrowed, through the guarded table (`watchRead`), asking the credential again
+ * after the read. Each read names the owner's grant as it stood across it (`grantKey`), so a fire's
+ * last check, at dispatch, can be synchronous: the credential still in force with that same grant
+ * (`watchGrantHolds`), or the fire is withheld. A watch may name a linked daemon (#1900): it follows
+ * the routing rules below (the owner's own link, approved in the thread, a first use a card and never
+ * one from a watch's turn) and is polled through `LinkedDaemons.session` (`linkedWatchRead`); its
+ * fires are checked against the link as well (`linkedWatchRefusal`). In a turn a watch started
+ * (`watchTurn`), a call that names a linked daemon reads it only under a first-use approval already in
+ * the thread, after the same ownership checks as any routed read; a first use or a routed change is
+ * refused there before any connection is opened, never proposed.
+ *
  * Routing (#1899). With linked daemons configured (`linked`), every operator tool but `list_daemons`
  * takes an optional `daemon`: `here` (the default) or a `coordinator.linkedDaemons` id; `list_runs`
  * and `list_approvals` also take `all`. The model never names a store: the target of a routed call
@@ -132,7 +147,11 @@
  *   the target and the credential again. Answering or revising an input, workflow drafts and
  *   publishing are never routed: the linked daemon cannot yet refuse a coordinator's answer to a
  *   permission ask itself, and ADR 0014 has no authoring on a linked daemon. While the coordinator
- *   credential is read-only there (#1897), its discovery permits no change, so none is proposed.
+ *   credential is read-only there (#1897), its discovery permits no change, so none is proposed,
+ *   but for one: `start_workflow` on an app relay (#1903), which is proposed and approved here like any
+ *   change, then asked of the person again in the app (`LinkedDaemonSession.start`); the app makes it
+ *   with its own credential only if they approve there. Its answer is honest: started (the admission
+ *   receipt), denied, expired or refused in the app (failed, nothing made), or unknown.
  * - Fail closed and honest. A daemon that cannot be reached or whose binding changed is refused with
  *   this daemon's words, and when a change's call was already sent, the outcome is `unknown`, never
  *   `failed`. A fan-out (`all`) answers one group per daemon, each with when it was checked; an
@@ -147,7 +166,9 @@ import {
   COORDINATOR_ACTION_ARGS_MAX,
   COORDINATOR_MANDATE_TOOLS,
   COORDINATOR_REQUEST_MANDATE_TOOL,
+  COORDINATOR_WATCH_TOOL,
   CoordinatorMandateRequestSchema,
+  type CoordinatorWatchEndReason,
   type CoordinatorMandateRequest,
   type CoordinatorVia,
   type MutationActor,
@@ -157,10 +178,14 @@ import {
   isProtocolFault,
   OperatorDiscoverySchema,
   OperatorTargetSchema,
+  OPERATOR_MAX_PAGE_SIZE,
   OPERATOR_MAX_RESULT_BYTES,
   OPERATOR_TOOLS,
+  COORDINATOR_RELAY_ID,
   untargetedOperation,
   COORDINATOR_LIST_DAEMONS_DESCRIPTION,
+  CoordinatorRelayStartAnswerSchema,
+  type CoordinatorRelayStartAnswer,
   CoordinatorDaemonsListResultSchema,
   linkedDaemonsOf,
   type CoordinatorDaemonView,
@@ -183,6 +208,7 @@ import {
   type AnswerRefusal,
 } from "./answers.js";
 import type { Permission } from "../auth/principal.js";
+import { LINKED_WATCH_PAGES_MAX, LINKED_WATCH_RESTARTS_MAX, watchToolViews, type LinkedWatchEvent } from "./watches.js";
 import { agentPublishArgs, publishCheck, publishesDraft, publishReceipt, reviewedFor, withReview } from "./publish.js";
 import { OPERATOR_COLLECTION_PERMISSIONS } from "../operator-read-model.js";
 import { RemoteFault, RemoteUnreachable } from "../delegation/remote-client.js";
@@ -206,6 +232,73 @@ export const COORDINATOR_READ_PERMISSIONS: readonly Permission[] = [
   "plan.read",
   "agents.read",
 ];
+
+/**
+ * A coordinator thread's own participation in peer collaboration (#1890): `peers.participate`, with
+ * which its reads read only the thread's own inbox and its approved actions join and send as the
+ * thread. Within both the reads (narrowed to it) and the actions; nothing else asks for it.
+ */
+export const COORDINATOR_PEER_PERMISSIONS: readonly Permission[] = ["peers.participate"];
+
+/**
+ * The reads a coordinator makes with one of the person's own grants beyond
+ * `COORDINATOR_READ_PERMISSIONS` (#1875), each for that read alone: the person's current credential
+ * must hold the grant, and the read runs narrowed to the coordinator's reads plus exactly that grant.
+ * Each is a pure read of identifiers the person could read themselves:
+ *
+ * - `get_configuration_status` (`operator.config`, `config.read`): the active and saved configuration
+ *   generation and revision ids and their state. Never configuration bodies or secrets.
+ * - `list_launch_choices` (`operator.page` of `choices`, `config.read`): the declared agent, model,
+ *   role, template and template-pack ids, and the item workflows the person may read. Never a
+ *   command, host, prompt or environment value.
+ * - `preflight_launch` (`operator.preflight`, `runs.start`): side-effect free validation (it captures
+ *   and validates, never admits, provisions, contacts an agent or checks out a ref) that answers the
+ *   guards `start_workflow` and `submit_request` take. Run without `config.read`, so the resolved
+ *   step selections (agents, MCP servers, skills) are left out, as for any caller without it.
+ * - `get_admission` (`operator.admission`, `runs.start`): the person's own admission receipt by id
+ *   (another principal's answers as missing); a checkpoint attempt's is refused.
+ * - `get_workflow_draft` (`workflowDrafts.get`, `config.read`): only the draft an approval in this
+ *   thread covers (#1891), and only while it is still that draft and the person's own.
+ *
+ * `get_daemon_resources` (`operator.hostResources`, `host.telemetry.read`) is not among them, and
+ * stays unoffered: it answers the daemon machine's host and boot identity and its processor, memory,
+ * swap and storage, which are host details outside every read the coordinator makes for the person.
+ *
+ * These reads are made on this daemon only: a linked daemon's coordinator credential is bounded by
+ * that daemon's own guard and the strict reads (`withinCoordinatorReads`).
+ */
+const COORDINATOR_SCOPED_READS: Readonly<Record<string, readonly Permission[]>> = {
+  "operator.config": ["config.read"],
+  "operator.page:choices": ["config.read"],
+  "operator.preflight": ["runs.start"],
+  "operator.admission": ["runs.start"],
+  "workflowDrafts.get": ["config.read"],
+};
+
+/** Every grant a scoped read may add: what the gateway's offer-time discovery is made with. */
+export const COORDINATOR_SCOPED_READ_GRANTS: readonly Permission[] = [
+  ...new Set(Object.values(COORDINATOR_SCOPED_READS).flat()),
+];
+
+/** The reads the coordinator never offers, and why: shown nowhere, kept for the record and the tests. */
+export const COORDINATOR_WITHHELD_READS: Readonly<Record<string, string>> = {
+  get_daemon_resources:
+    "answers the daemon machine's host and boot identity and its processor, memory, swap and storage: host telemetry outside the coordinator's reads",
+};
+
+/**
+ * The grants a read of `method` (a page read of `collection`) adds to the coordinator's narrowed
+ * reads (`COORDINATOR_SCOPED_READS`); for `operator.discover`, every one of them (the gateway's
+ * offer-time discovery). Empty for any other read.
+ */
+export function coordinatorReadGrants(method: string, collection?: unknown): readonly Permission[] {
+  if (method === "operator.discover") return COORDINATOR_SCOPED_READ_GRANTS;
+  const key = typeof collection === "string" ? `${method}:${collection}` : method;
+  return COORDINATOR_SCOPED_READS[key] ?? [];
+}
+
+/** The principal participant's methods (#1890): never routed to a linked daemon. */
+const PEER_PRINCIPAL_OPERATIONS: readonly string[] = ["peersJoin", "peersSend", "peersInbox", "peersAck"];
 
 /**
  * What a coordinator action may need beyond the reads, at most: start, control and answer, and the
@@ -293,6 +386,12 @@ export interface CoordinatorCallScope {
    * enrolled its link. Absent: no linked daemon is used.
    */
   owner?: string;
+  /**
+   * The call is made in a turn a watch started (#1895): a linked daemon is read only under a first-use
+   * approval already in the thread, and nothing is proposed for one (no first-use card, no routed
+   * change), so nothing is sent to a daemon the thread has not approved. Absent: a person's turn.
+   */
+  watchTurn?: boolean;
 }
 
 const DRAFT_RECEIPT = /^workflow-draft:([a-z0-9][a-z0-9-]{0,127})@(\S{1,64})$/;
@@ -368,7 +467,19 @@ export type CoordinatorActAuthority = (actor: MutationActor, method: string) => 
  * Calls one daemon method as `actor`'s current credential, narrowed to
  * `COORDINATOR_READ_PERMISSIONS`, through the guarded method table. Throws the method's refusal.
  */
-export type CoordinatorInvoke = (actor: MutationActor, method: string, params: unknown) => Promise<unknown>;
+export type CoordinatorInvoke = (
+  actor: MutationActor,
+  method: string,
+  params: unknown,
+  /** The thread the read is made for (#1890): a principal participant's inbox is that thread's. */
+  thread?: string,
+  /**
+   * A scoped read's added grants (`coordinatorReadGrants` of the method and collection): the read
+   * runs narrowed to the coordinator's reads plus these, never more than the person holds. Any grant
+   * outside that set is refused.
+   */
+  grants?: readonly Permission[],
+) => Promise<unknown>;
 
 export interface CoordinatorApprovals {
   read: "allow" | "deny";
@@ -386,7 +497,12 @@ export interface CoordinatorApprovals {
  * `actor`'s) and, narrowed, may still call `method`. Asked when a read completes, before its result
  * is used. Never throws and writes no audit record.
  */
-export type CoordinatorAuthorityCheck = (actor: MutationActor, method: string) => boolean;
+export type CoordinatorAuthorityCheck = (
+  actor: MutationActor,
+  method: string,
+  /** A scoped read's added grants: the credential must hold every one now, and the read with them. */
+  grants?: readonly Permission[],
+) => boolean;
 
 /** `coordinator.mandates` (#1894): the most actions one mandate may cover and the longest it may last. */
 export interface CoordinatorMandateLimits {
@@ -443,17 +559,33 @@ export interface CoordinatorGatewayOptions {
   linkedDaemons?: (actor: MutationActor) => Promise<CoordinatorDaemonView[]>;
   /** `coordinator.mandates` in force (#1894). Absent or `maxActions: 0`: mandates are off. */
   mandates?: () => CoordinatorMandateLimits | undefined;
+  /**
+   * Whether `actor`'s credential is still in force, still theirs and holds `coordinator.use` (#1895):
+   * asked when a watch is set, at each fire and before a watch's turn. Absent: never (no watches).
+   */
+  ownerInForce?: (actor: MutationActor) => boolean;
+  /** Whether this daemon runs watches (#1895): false on a `--read-only` daemon. Absent: no. */
+  watches?: () => boolean;
+  /**
+   * What decides which runs `actor`'s current credential may read, narrowed, as one string (#1895):
+   * its principal, coordinator read permissions and resource scope. Undefined when the credential
+   * is not in force or not theirs. Synchronous, never cached. Absent: never (no run is readable).
+   */
+  grantKey?: (actor: MutationActor) => string | undefined;
   /** Routing (#1899): the linked daemons a call may name. Absent: every call is on this daemon. */
   linked?: CoordinatorLinkedRoutes;
 }
 
 /** What routing (#1899) needs of the linked daemons (`LinkedDaemons`). */
 export interface CoordinatorLinkedRoutes {
-  /** The ids `coordinator.linkedDaemons` names now. */
-  ids: () => readonly string[];
   /**
-   * The principal who enrolled the link to `id`, as its record names them now; undefined when none is
-   * recorded (`LinkedDaemons.enrolledBy`). Synchronous; sends nothing.
+   * The ids `coordinator.linkedDaemons` names now, then the app relays (#1903) `owner` offered: another
+   * person's relay is never named to them.
+   */
+  ids: (owner: string | undefined) => readonly string[];
+  /**
+   * The principal who enrolled the link to `id`, as its record names them now (for an app relay, who
+   * offered it); undefined when none is recorded (`LinkedDaemons.enrolledBy`). Synchronous; sends nothing.
    */
   enrolledBy: (id: string) => string | undefined;
   /**
@@ -554,6 +686,68 @@ function splitDaemon(args: unknown): { daemon: unknown; rest: unknown } {
   return { daemon, rest };
 }
 
+/** A run as a watch reads it (#1895): whether it finished, and its log's last sequence number. */
+export type WatchRead =
+  /** `grant`: the owner's `grantKey`, the same before and after the read. */
+  | { ok: true; finished: boolean; outcome?: string; lastSeq: number; grant: string }
+  | { ok: false; reason: "authority" | "unreadable"; code: string };
+
+const WatchReadSchema = z.object({
+  run: z.object({ outcome: z.string().optional(), finishedAt: z.string().optional() }),
+  lastSeq: z.number().int().nonnegative(),
+});
+
+/** Why a watch on a linked daemon cannot go on (#1900): the end reasons a poll may find. */
+export type LinkedWatchEnd = Extract<
+  CoordinatorWatchEndReason,
+  "authority" | "unreadable" | "link-changed" | "relay-ended"
+>;
+
+/** A run on a linked daemon as a watch reads it (#1900). */
+export type LinkedWatchRead =
+  /** Its events after the cursor asked, in order, ids only; `grant`: the owner's `grantKey` across the read. */
+  | { ok: true; target: OperatorTarget; events: LinkedWatchEvent[]; lastSeq: number; grant: string }
+  /** No answer now: the watch waits. `lastHeardAt`: when the daemon last answered every check, if ever. */
+  | { ok: false; state: "unreachable"; code: string; lastHeardAt?: string }
+  /**
+   * The read stopped short (`RETRY_CONFLICT`: the log kept moving under its pages past
+   * `LINKED_WATCH_RESTARTS_MAX` restarts): `events` is the part read in order before it stopped, after
+   * the cursor asked, and `lastSeq` the last of them (the cursor asked when none). Not a completed scan
+   * and not a recovery: the watch acts on those events only and reads on from `lastSeq` later.
+   */
+  | {
+      ok: false;
+      state: "incomplete";
+      code: string;
+      target: OperatorTarget;
+      events: LinkedWatchEvent[];
+      lastSeq: number;
+      grant: string;
+    }
+  /** The watch cannot go on as it was set. */
+  | { ok: false; state: "ended"; reason: LinkedWatchEnd; code: string; message: string };
+
+/** Local authority found lost just before a linked watch's page would have been sent (#1900): nothing was sent. */
+class LinkedWatchWithheld extends Error {
+  constructor(
+    readonly reason: LinkedWatchEnd,
+    readonly code: string,
+  ) {
+    super("the linked watch's read was withheld; nothing was sent");
+  }
+}
+
+/** The coordinator's read a watch on a linked daemon polls (#1900): a run's public events. */
+const LINKED_WATCH_TOOL = "get_events";
+
+/** What a poll keeps of an `operator.page` events page. */
+interface LinkedEventsPage {
+  target: OperatorTarget;
+  items: { kind: string; runId?: string; seq?: number; stepRunId?: string }[];
+  nextCursor?: string;
+  restartRequired: boolean;
+}
+
 /** A call the agent asked for that changes something: an action to journal, never made by `call`. */
 export interface GatedCall {
   outcome: "gated";
@@ -611,6 +805,11 @@ export interface GatewayAnswer {
    * coordinator's reads, the default) or `act` (a covered draft call, made as the person).
    */
   authority?: "read" | "act";
+  /**
+   * For a scoped read's `ok` (`COORDINATOR_SCOPED_READS`): the grants it was read with, which the
+   * person's credential must still hold at delivery.
+   */
+  grants?: readonly Permission[];
   /** The executed action whose approval covered this call (a workflow draft's, #1891). */
   coveredBy?: string;
 }
@@ -793,10 +992,32 @@ export function withinCoordinatorReads(tool: OperatorToolDefinition): boolean {
     ...(spec.additionalPermissions ?? []),
     ...(tool.collection ? [OPERATOR_COLLECTION_PERMISSIONS[tool.collection]] : []),
   ];
-  return needs.every((p) => p === null || COORDINATOR_READ_PERMISSIONS.includes(p));
+  return needs.every(
+    (p) => p === null || COORDINATOR_READ_PERMISSIONS.includes(p) || COORDINATOR_PEER_PERMISSIONS.includes(p),
+  );
 }
 
 /** A routed change refused on its connection before it was sent (#1899). */
+/**
+ * Whether `tool` is a start the person approves in the app behind an app relay (#1903): only
+ * `start_workflow`, only on a session that carries start requests (a relay's).
+ */
+function relayStarts(session: LinkedDaemonSession, tool: OperatorToolDefinition): boolean {
+  return session.start !== undefined && tool.operation === "admitRun";
+}
+
+/**
+ * The app's admission receipt (`runs.admit`, on the bundled daemon) as `start_workflow` answers it:
+ * the operation, whether the action's key already had it, and the admission itself.
+ */
+function relayAdmission(
+  admission: Extract<CoordinatorRelayStartAnswer, { decision: "started" }>["admission"],
+  replayed: boolean,
+): unknown {
+  const { operationId, ...result } = admission;
+  return { state: "resolved", operationId, replayed, result };
+}
+
 class RoutedRefusal extends Error {
   constructor(
     readonly code: string,
@@ -862,24 +1083,99 @@ export class CoordinatorGateway {
       (p) =>
         p === null ||
         COORDINATOR_READ_PERMISSIONS.includes(p) ||
+        COORDINATOR_PEER_PERMISSIONS.includes(p) ||
         COORDINATOR_ACTION_PERMISSIONS.includes(p) ||
         (draft && COORDINATOR_DRAFT_PERMISSIONS.includes(p)),
     );
   }
 
-  private offered(discovery: OperatorDiscovery | undefined, actor: MutationActor): OperatorToolDefinition[] {
+  /**
+   * The grants a scoped read `tool` adds to the coordinator's reads (`COORDINATOR_SCOPED_READS`), when
+   * everything it needs is within the reads and them; undefined for any other tool.
+   */
+  private static scopedGrants(tool: OperatorToolDefinition): readonly Permission[] | undefined {
+    if (tool.effect !== "read" || CoordinatorGateway.withinReads(tool)) return undefined;
+    const grants = coordinatorReadGrants(tool.method, tool.collection);
+    const spec = OPERATIONS[tool.method];
+    if (!grants.length || !spec) return undefined;
+    const needs = [
+      spec.permission,
+      ...(spec.additionalPermissions ?? []),
+      ...(tool.collection ? [OPERATOR_COLLECTION_PERMISSIONS[tool.collection]] : []),
+    ];
+    return needs.every((p) => p === null || COORDINATOR_READ_PERMISSIONS.includes(p) || grants.includes(p))
+      ? grants
+      : undefined;
+  }
+
+  /** Whether `name` is a scoped read (`COORDINATOR_SCOPED_READS`): only then is a scoped discovery made. */
+  private static isScoped(name: string): boolean {
+    const tool = OPERATOR_TOOLS.find((t) => t.name === name);
+    return tool !== undefined && CoordinatorGateway.scopedGrants(tool) !== undefined;
+  }
+
+  /**
+   * What `actor` may discover with the coordinator's reads and every scoped read's grant
+   * (`COORDINATOR_SCOPED_READ_GRANTS`), never more than they hold: used only to offer the scoped reads,
+   * never answered to the agent. Undefined when reads are not allowed, or with no current-credential
+   * check to deliver a scoped read under (fail closed).
+   */
+  private async discoverScoped(actor: MutationActor): Promise<OperatorDiscovery | undefined> {
+    if (!this.readAllowed() || !this.options.current) return undefined;
+    let raw: unknown;
+    try {
+      raw = await this.options.invoke(actor, "operator.discover", {}, undefined, COORDINATOR_SCOPED_READ_GRANTS);
+    } catch {
+      return undefined;
+    }
+    const parsed = OperatorDiscoverySchema.safeParse(raw);
+    return parsed.success ? parsed.data : undefined;
+  }
+
+  /**
+   * Whether the draft tools are offered to `actor` now (#1891): `get_workflow_draft` is offered only
+   * beside them, since it reads only a draft one of their approvals covers.
+   */
+  private draftsOffered(actor: MutationActor): boolean {
+    const open = OPERATOR_TOOLS.find((t) => t.operation === "openWorkflowDraft");
+    return (
+      open !== undefined &&
+      open.effect !== "read" &&
+      this.asks(open.effect) &&
+      CoordinatorGateway.withinActions(open) &&
+      this.options.mayAct !== undefined &&
+      this.options.execute !== undefined &&
+      this.options.mayAct(actor, open.method)
+    );
+  }
+
+  private offered(
+    discovery: OperatorDiscovery | undefined,
+    actor: MutationActor,
+    /** The offer-time discovery with the scoped reads' grants (`discoverScoped`); absent: none offered. */
+    scoped?: OperatorDiscovery,
+  ): OperatorToolDefinition[] {
     if (!discovery) return [];
     const methods = discoveredOperations(discovery);
+    const scopedMethods = scoped ? discoveredOperations(scoped) : [];
     const reads = this.readAllowed();
     return OPERATOR_TOOLS.filter((tool) => {
       if (tool.audience !== "all" && tool.audience !== "coordinator") return false;
-      if (tool.effect === "read")
+      if (tool.effect === "read") {
+        if (!reads) return false;
+        if (CoordinatorGateway.withinReads(tool))
+          return methods.includes(tool.method) && (!tool.collection || discovery.collections.includes(tool.collection));
+        // A scoped read: the person's own grant, as their credential holds it now (discovery is made
+        // under the narrowed reads plus the scoped grants, intersected with the person's).
+        const grants = CoordinatorGateway.scopedGrants(tool);
+        if (!grants || !scoped || COORDINATOR_WITHHELD_READS[tool.name] !== undefined) return false;
+        if (tool.operation === "workflowDraft" && !this.draftsOffered(actor)) return false;
         return (
-          reads &&
-          CoordinatorGateway.withinReads(tool) &&
-          methods.includes(tool.method) &&
-          (!tool.collection || discovery.collections.includes(tool.collection))
+          scopedMethods.includes(tool.method) &&
+          (!tool.collection || scoped.collections.includes(tool.collection)) &&
+          (this.options.current?.(actor, tool.method, grants) ?? false)
         );
+      }
       // A change is offered only as an action the owner could approve now.
       return (
         this.asks(tool.effect) &&
@@ -956,15 +1252,386 @@ export class CoordinatorGateway {
    * memory tool asks project memory's own check; `act` (a covered draft call, #1891) asks the
    * person's authority to act on `method`.
    */
-  holds(actor: MutationActor, method: string, authority: "read" | "act" = "read"): boolean {
+  holds(
+    actor: MutationActor,
+    method: string,
+    authority: "read" | "act" = "read",
+    grants?: readonly Permission[],
+  ): boolean {
     if (isCoordinatorMemoryTool(method)) return this.options.memory?.holds(actor, method) ?? false;
     if (authority === "act") return this.options.mayAct?.(actor, method) ?? false;
+    // A scoped read is delivered only under a check that asks for its grants: fail closed without one.
+    if (grants?.length) return this.options.current ? this.options.current(actor, method, grants) : false;
     return this.options.current ? this.options.current(actor, method) : true;
+  }
+
+  // ------------------------------------------------------------------------------- watches
+
+  /** Whether `actor`'s credential is in force, still theirs, with `coordinator.use` (#1895). */
+  ownerInForce(actor: MutationActor): boolean {
+    return this.options.ownerInForce?.(actor) ?? false;
+  }
+
+  /**
+   * Whether `actor` is offered `watch_run` and `notify_user` now (#1895): this daemon runs watches,
+   * reads are allowed, and their credential holds `coordinator.use` and may read a run, narrowed.
+   */
+  watchesOffered(actor: MutationActor): boolean {
+    return (
+      (this.options.watches?.() ?? false) &&
+      this.readAllowed() &&
+      this.ownerInForce(actor) &&
+      (this.options.current ? this.options.current(actor, "runs.get") : false)
+    );
+  }
+
+  /**
+   * Read `runId` as `actor`, narrowed, through the guarded table (every scope and run-visibility
+   * check applies), for a watch (#1895): whether it finished and where its log ends. Asked when a
+   * watch is set and at each fire. Never throws: a refusal is `authority` (the credential or its
+   * permission) or `unreadable` (the run is not visible or not answered); fail closed.
+   */
+  async watchRead(actor: MutationActor, runId: string): Promise<WatchRead> {
+    if (!this.watchesOffered(actor)) return { ok: false, reason: "authority", code: "AUTH_FORBIDDEN" };
+    const grant = this.options.grantKey?.(actor);
+    if (grant === undefined) return { ok: false, reason: "authority", code: "AUTH_INVALID" };
+    let raw: unknown;
+    try {
+      raw = await this.options.invoke(actor, "runs.get", { runId });
+    } catch (error) {
+      const code = errorCode(error);
+      return { ok: false, reason: DENIALS.has(code) ? "authority" : "unreadable", code };
+    }
+    // The credential may have changed while the read ran: asked again, with no await before the answer.
+    if (!this.watchGrantHolds(actor, grant)) return { ok: false, reason: "authority", code: "AUTH_INVALID" };
+    const parsed = WatchReadSchema.safeParse(raw);
+    if (!parsed.success) return { ok: false, reason: "unreadable", code: "PROTOCOL_MESSAGE" };
+    const { run, lastSeq } = parsed.data;
+    return {
+      ok: true,
+      finished: run.finishedAt !== undefined || run.outcome !== undefined,
+      ...(run.outcome !== undefined ? { outcome: run.outcome } : {}),
+      lastSeq,
+      grant,
+    };
+  }
+
+  /**
+   * Whether a run `watchRead` answered under `grant` is still `actor`'s to read, as far as can be
+   * told without reading it again (#1895): watches are still offered to them and their credential's
+   * grant is exactly the one that read saw. Synchronous and never throws, so a watch's turn can ask
+   * it with no await between the answer and the prompt. Any change of the grant answers false: fail
+   * closed.
+   */
+  watchGrantHolds(actor: MutationActor, grant: string | undefined): boolean {
+    try {
+      return grant !== undefined && this.watchesOffered(actor) && this.options.grantKey?.(actor) === grant;
+    } catch {
+      return false;
+    }
+  }
+
+  // ------------------------------------------------------------------------- linked watches (#1900)
+
+  /**
+   * The owner's grant as it stands now (#1900), for a watch on a linked daemon whose fire is about to
+   * wake the thread: the `grantKey` a later `watchGrantHolds` compares with, or undefined when watches
+   * are no longer offered to them. Synchronous; sends nothing.
+   */
+  watchGrant(actor: MutationActor): string | undefined {
+    try {
+      return this.watchesOffered(actor) ? this.options.grantKey?.(actor) : undefined;
+    } catch {
+      return undefined;
+    }
+  }
+
+  /**
+   * Why a watch on linked daemon `daemon` may not go on for a thread owned by `owner` (#1900), as far
+   * as can be told without sending anything: `authority` when the owner's credential, its grant or
+   * the link's ownership no longer hold (ADR 0014), `link-changed` when the daemon is no longer one
+   * the owner may name, `relay-ended` when it was an app relay that is no longer open. Undefined when
+   * it may. Synchronous and never throws: asked under the thread's lock before a fire is recorded,
+   * and again at dispatch with no await before the prompt.
+   */
+  linkedWatchRefusal(
+    actor: MutationActor,
+    daemon: string,
+    owner: string,
+    grant: string | undefined,
+  ): "authority" | "link-changed" | "relay-ended" | undefined {
+    try {
+      if (!this.watchGrantHolds(actor, grant) || actor.principalId !== owner) return "authority";
+      const linked = this.options.linked;
+      if (!linked) return "link-changed";
+      if (!linked.ids(owner).includes(daemon))
+        return COORDINATOR_RELAY_ID.test(daemon) ? "relay-ended" : "link-changed";
+      if (this.linkRefusal(daemon, owner)) return "authority";
+      const tool = CoordinatorGateway.routable(LINKED_WATCH_TOOL);
+      if (!tool || !this.mayRoute(actor, tool)) return "authority";
+      return undefined;
+    } catch {
+      return "authority";
+    }
+  }
+
+  /**
+   * Read a run on linked daemon `daemon` for a watch (#1900): on a verified connection of its own
+   * (`LinkedDaemons.session`, which checks the binding again before each call), never a probe. Before
+   * anything is sent: the owner's credential holds `coordinator.use` and may read runs (narrowed), the
+   * thread's owner enrolled the link (or offered the relay), and the thread approved the daemon
+   * (`approved`); on the connection: the store is the approved one. Then the run's public events after
+   * `after`, in order, kept as ids only.
+   *
+   * The local authority is asked again before each page is sent, synchronously and with nothing
+   * awaited between that and the send (the session's `beforeSend`): the owner's credential and grant,
+   * the link's ownership, and the thread's approval as `approval` says it is now (the poll's own, so a
+   * watch ended or a thread closed meanwhile withdraws it). Once any of them is lost no further page
+   * is sent, even on a connection that still answers, and the read ends for it. After the read, the
+   * owner's grant and the link are asked again with no await before the answer. Never throws.
+   *
+   * `unreachable`: no answer now (the watch waits and says so). `incomplete`: the log kept moving under
+   * the pages; what was read in order before then, and nothing inferred. `ended`: the watch cannot go
+   * on as it was set (`authority`, `unreadable`, `link-changed`, `relay-ended`): fail closed.
+   */
+  async linkedWatchRead(
+    actor: MutationActor,
+    owner: string,
+    daemon: string,
+    runId: string,
+    after: number,
+    approved: CoordinatorDaemonGrant | undefined,
+    approval: () => CoordinatorDaemonGrant | undefined = () => approved,
+  ): Promise<LinkedWatchRead> {
+    const ended = (reason: LinkedWatchEnd, code: string, message: string): LinkedWatchRead => ({
+      ok: false,
+      state: "ended",
+      reason,
+      code,
+      message,
+    });
+    if (!this.watchesOffered(actor)) return ended("authority", "AUTH_FORBIDDEN", "the owner may no longer watch runs");
+    const grant = this.options.grantKey?.(actor);
+    const before = this.linkedWatchRefusal(actor, daemon, owner, grant);
+    if (before === "authority") {
+      const notOwned = this.linkRefusal(daemon, owner);
+      return ended(
+        "authority",
+        notOwned?.code ?? "AUTH_INVALID",
+        notOwned?.message ?? "the owner's credential no longer holds",
+      );
+    }
+    if (before === "relay-ended") return ended(before, "LINKED_DAEMON_UNREACHABLE", `the app relay ${daemon} ended`);
+    if (before) return ended(before, "NOT_SUPPORTED", `${daemon} is no longer a linked daemon this thread may use`);
+    if (!approved || approved.daemon !== daemon)
+      return ended("link-changed", "NOT_APPROVED", `this thread has no approval to use ${daemon}`);
+    const tool = CoordinatorGateway.routable(LINKED_WATCH_TOOL)!;
+    /** The local authority for the next page, as it stands now: synchronous, sends nothing, never throws. */
+    const local = (): LinkedWatchWithheld | undefined => {
+      const why = this.linkedWatchRefusal(actor, daemon, owner, grant);
+      if (why) return new LinkedWatchWithheld(why, why === "authority" ? "AUTH_INVALID" : "LINKED_DAEMON_REFUSED");
+      let now: CoordinatorDaemonGrant | undefined;
+      try {
+        now = approval();
+      } catch {
+        now = undefined;
+      }
+      if (
+        !now ||
+        now.actionId !== approved.actionId ||
+        now.daemon !== daemon ||
+        !sameTarget(now.target, approved.target)
+      )
+        return new LinkedWatchWithheld("link-changed", "NOT_APPROVED");
+      return undefined;
+    };
+    const withheld = (lost: LinkedWatchWithheld): LinkedWatchRead =>
+      ended(
+        lost.reason,
+        lost.code,
+        `the owner's authority, the link to ${daemon} or the thread's approval changed while it was read; nothing more was sent`,
+      );
+    let read: LinkedWatchRead;
+    try {
+      read = await this.options.linked!.session(daemon, owner, async (session): Promise<LinkedWatchRead> => {
+        if (!sameTarget(session.target, approved.target))
+          return ended("link-changed", "TARGET_CHANGED", `${daemon} now serves another store than the one approved`);
+        if (!session.tools.includes(tool.name))
+          return ended("authority", "AUTH_FORBIDDEN", `${daemon} no longer lets the coordinator read a run's events`);
+        const events: LinkedWatchEvent[] = [];
+        let last = after;
+        let cursor: string | undefined;
+        let restarts = 0;
+        for (let pages = 0; ;) {
+          // The local authority before this page: asked here, and again just before it is sent.
+          const lost = local();
+          if (lost) return withheld(lost);
+          let raw: unknown;
+          try {
+            raw = await session.call(
+              tool.method,
+              {
+                target: session.target,
+                collection: tool.collection,
+                runId,
+                limit: OPERATOR_MAX_PAGE_SIZE,
+                ...(cursor !== undefined ? { cursor } : {}),
+              },
+              () => {
+                const gone = local();
+                if (gone) throw gone;
+              },
+            );
+          } catch (error) {
+            if (error instanceof LinkedWatchWithheld) return withheld(error);
+            throw error;
+          }
+          const page = tool.output.safeParse(raw);
+          if (!page.success) return ended("unreadable", "PROTOCOL_MESSAGE", `${daemon} returned an invalid page`);
+          const result = page.data as LinkedEventsPage;
+          if (!sameTarget(result.target, session.target))
+            return ended("link-changed", "TARGET_CHANGED", `${daemon} answered for another store than it discovered`);
+          if (result.restartRequired) {
+            // The log moved while it was paged: read it again from the start; what was read stays read.
+            // Past the budget the read stops short, said so: never a completed scan or a recovery.
+            if (++restarts > LINKED_WATCH_RESTARTS_MAX)
+              return {
+                ok: false,
+                state: "incomplete",
+                code: "RETRY_CONFLICT",
+                target: session.target,
+                events,
+                lastSeq: last,
+                grant: grant!,
+              };
+            cursor = undefined;
+            continue;
+          }
+          for (const row of result.items) {
+            if (row.runId !== runId || row.seq === undefined || row.seq <= last) continue;
+            events.push({
+              seq: row.seq,
+              type: row.kind,
+              ...(row.stepRunId !== undefined ? { stepRunId: row.stepRunId } : {}),
+            });
+            last = row.seq;
+          }
+          if (result.nextCursor === undefined) break;
+          if (++pages >= LINKED_WATCH_PAGES_MAX)
+            return ended(
+              "unreadable",
+              "RESULT_TOO_LARGE",
+              `run ${runId}'s log on ${daemon} is longer than a watch on a linked daemon reads`,
+            );
+          cursor = result.nextCursor;
+        }
+        return { ok: true, target: session.target, events, lastSeq: last, grant: grant! };
+      });
+    } catch (error) {
+      if (error instanceof LinkedWatchWithheld) return withheld(error);
+      if (error instanceof LinkedSessionFailure) {
+        if (error.reason === "unreachable")
+          return {
+            ok: false,
+            state: "unreachable",
+            code: "LINKED_DAEMON_UNREACHABLE",
+            ...(error.lastHeardAt !== undefined ? { lastHeardAt: error.lastHeardAt } : {}),
+          };
+        // Refused before or on the connection: the link is not the one the watch was set through.
+        return ended(
+          error.reason === "not-enrolled" ? "authority" : "link-changed",
+          "LINKED_DAEMON_REFUSED",
+          `${daemon} can no longer be used as it was linked (${error.reason})`,
+        );
+      }
+      if (error instanceof RemoteUnreachable)
+        return { ok: false, state: "unreachable", code: "LINKED_DAEMON_UNREACHABLE" };
+      if (error instanceof RemoteFault) {
+        const code = errorCode(error);
+        return DENIALS.has(code)
+          ? ended("authority", code, `${daemon} refused the read for the coordinator credential`)
+          : ended("unreadable", code, `${daemon} could not answer the read of run ${runId}`);
+      }
+      return ended("unreadable", errorCode(error), `Orrery could not read run ${runId} on ${daemon}`);
+    }
+    if (!read.ok && read.state !== "incomplete") return read;
+    // The owner and the link as they stand now, with no await before the answer.
+    const after_ = this.linkedWatchRefusal(actor, daemon, owner, read.grant);
+    if (after_)
+      return ended(after_, "AUTH_INVALID", `the owner's authority or the link to ${daemon} changed while it was read`);
+    return read;
+  }
+
+  /**
+   * `watch_run` naming linked daemon `daemon` (#1900), in a person's turn: the same ownership and
+   * first-use rules as any routed call. The link must be the thread owner's; without the thread's
+   * approval to use the daemon the call is proposed as a first use (a card), and in a turn a watch
+   * started it is refused instead, with nothing sent. With the approval, the run is read there as a
+   * watch reads it, for its cursor. Never throws.
+   */
+  async linkedWatchStart(
+    actor: MutationActor,
+    daemon: string,
+    runId: string,
+    asked: Record<string, unknown>,
+    scope: CoordinatorCallScope,
+  ): Promise<GatewayAnswer | GatedCall | (LinkedWatchRead & { ok: true })> {
+    const denied = (code: string, message: string): GatewayAnswer => ({ outcome: "denied", code, message, refs: [] });
+    const linked = this.options.linked;
+    const owner = scope.owner !== undefined && scope.owner === actor.principalId ? scope.owner : undefined;
+    if (!linked || !REF.test(daemon) || !linked.ids(owner).includes(daemon))
+      return denied(
+        "NOT_SUPPORTED",
+        `no linked daemon is named ${JSON.stringify(daemon).slice(0, 140)}; list_daemons lists them`,
+      );
+    const notOwned = this.linkRefusal(daemon, owner);
+    if (notOwned) return notOwned;
+    const tool = CoordinatorGateway.routable(LINKED_WATCH_TOOL);
+    if (!tool || !this.mayRoute(actor, tool))
+      return denied("AUTH_FORBIDDEN", `the coordinator may not read runs for the person, here or on ${daemon}`);
+    const approved = scope.daemonGrant?.(daemon);
+    if (!approved || approved.daemon !== daemon) {
+      if (scope.watchTurn)
+        return denied(
+          "WATCH_TURN",
+          `this thread has no approval to use ${daemon}, and a turn a watch started asks for none; nothing was sent to it`,
+        );
+      return this.proposeFirstUse(actor, COORDINATOR_WATCH_TOOL, daemon, asked, owner!);
+    }
+    const read = await this.linkedWatchRead(actor, owner!, daemon, runId, -1, approved, () =>
+      scope.daemonGrant?.(daemon),
+    );
+    if (read.ok) return read;
+    // A watch starts from a complete read only: its cursor is the log's end, never a guess at it.
+    if (read.state === "incomplete")
+      return {
+        outcome: "error",
+        code: read.code,
+        message: `run ${runId}'s log on ${daemon} kept moving while it was read; no watch was set. Try again.`,
+        refs: [],
+      };
+    if (read.state === "unreachable")
+      return CoordinatorGateway.unreachable(
+        new LinkedSessionFailure(
+          "unreachable",
+          `${daemon} could not be reached; no watch was set.`,
+          false,
+          read.lastHeardAt,
+        ),
+      );
+    return {
+      outcome: read.reason === "authority" ? "denied" : "error",
+      code: read.code,
+      message: `${read.message}; no watch was set`,
+      refs: [],
+    };
   }
 
   /** The tools `actor`'s coordinator is offered now. */
   async list(actor: MutationActor): Promise<CoordinatorToolView[]> {
-    const tools: CoordinatorToolView[] = this.offered(await this.discover(actor), actor).map((tool) => ({
+    const discovery = await this.discover(actor);
+    const scoped = discovery ? await this.discoverScoped(actor) : undefined;
+    const tools: CoordinatorToolView[] = this.offered(discovery, actor, scoped).map((tool) => ({
       name: tool.name,
       // The coordinator's `list_daemons` lists its linked daemons too (#1898); the outside MCP tool keeps its own words.
       description: tool.operation === "daemons" ? COORDINATOR_LIST_DAEMONS_DESCRIPTION : tool.description,
@@ -987,6 +1654,7 @@ export class CoordinatorGateway {
           type: "object",
         },
       });
+    if (this.watchesOffered(actor)) tools.push(...watchToolViews(this.options.linked !== undefined));
     return [...tools, ...(this.options.memory?.tools(actor, this.memoryPolicy()) ?? [])];
   }
 
@@ -1008,7 +1676,7 @@ export class CoordinatorGateway {
   private async daemonsFrom(actor: MutationActor, discovery: OperatorDiscovery): Promise<CoordinatorDaemonsListResult> {
     const here = linkedDaemonsOf(discovery).daemons[0]!;
     const tools = [
-      ...this.offered(discovery, actor).map((tool) => tool.name),
+      ...this.offered(discovery, actor, await this.discoverScoped(actor)).map((tool) => tool.name),
       ...(this.options.memory?.tools(actor, this.memoryPolicy()) ?? []).map((tool) => tool.name),
     ];
     const linked = (await this.options.linkedDaemons?.(actor)) ?? [];
@@ -1074,6 +1742,10 @@ export class CoordinatorGateway {
       return `${tool.name} answers only on this daemon: a linked daemon cannot yet refuse a coordinator's answer to a permission ask itself, so the person answers there`;
     if (tool.draftApproval !== undefined || publishesDraft(tool))
       return `${tool.name} works only on this daemon: workflows are not authored on a linked daemon`;
+    if (PEER_PRINCIPAL_OPERATIONS.includes(tool.operation))
+      return `${tool.name} works only on this daemon: a coordinator thread participates only in its own daemon's collaborations`;
+    if (CoordinatorGateway.scopedGrants(tool))
+      return `${tool.name} reads only on this daemon: it needs one of the person's grants beyond the coordinator's reads, which only this daemon checks for the thread's owner`;
     return undefined;
   }
 
@@ -1144,7 +1816,8 @@ export class CoordinatorGateway {
     const tool = CoordinatorGateway.routable(name);
     if (!tool)
       return refuse("denied", "NOT_SUPPORTED", `the coordinator offers no tool ${JSON.stringify(name).slice(0, 140)}`);
-    if (!REF.test(daemon) || !linked.ids().includes(daemon))
+    const caller = scope?.owner !== undefined && scope.owner === actor.principalId ? scope.owner : undefined;
+    if (!REF.test(daemon) || !linked.ids(caller).includes(daemon))
       return refuse(
         "denied",
         "NOT_SUPPORTED",
@@ -1169,6 +1842,22 @@ export class CoordinatorGateway {
     const notOwned = this.linkRefusal(daemon, owner);
     if (notOwned) return notOwned;
     const grant = scope?.daemonGrant?.(daemon);
+    // A watch's turn (#1895) opens no card and proposes nothing on a linked daemon: before any
+    // connection is opened, it reads only a daemon this thread already approved.
+    if (scope?.watchTurn) {
+      if (!grant || grant.daemon !== daemon)
+        return refuse(
+          "denied",
+          "WATCH_TURN",
+          `this thread has no approval to use ${daemon}, and a turn a watch started asks for none; nothing was sent to it`,
+        );
+      if (tool.effect !== "read")
+        return refuse(
+          "denied",
+          "WATCH_TURN",
+          `a turn a watch started makes no change on a linked daemon (${daemon}); nothing was proposed`,
+        );
+    }
     if (!grant || grant.daemon !== daemon) return this.proposeFirstUse(actor, name, daemon, asked, owner!);
     const changed = (target: OperatorTarget) =>
       refuse(
@@ -1180,8 +1869,14 @@ export class CoordinatorGateway {
       return await linked.session(daemon, owner!, async (session): Promise<GatewayAnswer | GatedCall> => {
         if (!sameTarget(session.target, grant.target)) return changed(session.target);
         if (tool.effect !== "read") {
-          // A change is proposed only when that daemon would let the coordinator credential make it.
-          if (!session.methods.includes(tool.method) || !discoveredOperations(session.discovery).includes(tool.method))
+          // A change is proposed only when that daemon would let the coordinator credential make it,
+          // or (#1903) it is a start through an app relay, which the person approves again in the app
+          // and the app makes with its own credential.
+          const inApp = relayStarts(session, tool);
+          if (
+            !inApp &&
+            (!session.methods.includes(tool.method) || !discoveredOperations(session.discovery).includes(tool.method))
+          )
             return refuse(
               "denied",
               "AUTH_FORBIDDEN",
@@ -1371,7 +2066,7 @@ export class CoordinatorGateway {
       };
     };
     const linked = await Promise.all(
-      this.options.linked!.ids().map(async (daemon) => {
+      this.options.linked!.ids(scope?.owner === actor.principalId ? scope.owner : undefined).map(async (daemon) => {
         // Another person's link, or one with no verified owner: refused, never offered for approval,
         // and nothing is sent to it (ADR 0014).
         const owner = scope?.owner !== undefined && scope.owner === actor.principalId ? scope.owner : undefined;
@@ -1430,7 +2125,7 @@ export class CoordinatorGateway {
     );
     if (typeof daemon !== "string" || !target.success)
       return refused("NOT_EXECUTABLE", "the approval names no linked daemon and store; nothing was approved");
-    if (!this.options.linked!.ids().includes(daemon))
+    if (!this.options.linked!.ids(approver.principalId).includes(daemon))
       return refused("NOT_SUPPORTED", `${daemon} is no longer a linked daemon`);
     // The approver owns the thread (the service checks); the link must be theirs too (ADR 0014).
     const notOwned = this.linkRefusal(daemon, approver.principalId);
@@ -1471,6 +2166,7 @@ export class CoordinatorGateway {
     record: Record<string, unknown>,
     due: () => boolean,
     key: string,
+    via: CoordinatorVia,
   ): Promise<ExecutedAnswer> {
     const refused = (code: string, message: string): ExecutedAnswer => ({
       outcome: "failed",
@@ -1481,12 +2177,13 @@ export class CoordinatorGateway {
       message,
     });
     const daemon = routedDaemonOf(record)!;
+    let inApp = false;
     const tool = CoordinatorGateway.routable(name);
     if (!tool || tool.effect === "read" || CoordinatorGateway.notRouted(tool) || !this.options.linked)
       return refused("NOT_EXECUTABLE", "this call is not made on a linked daemon");
     if (!this.mayRoute(approver, tool))
       return refused("AUTH_FORBIDDEN", "the approver may no longer make this call, or it is no longer offered");
-    if (!this.options.linked.ids().includes(daemon))
+    if (!this.options.linked.ids(approver.principalId).includes(daemon))
       return refused("NOT_SUPPORTED", `${daemon} is no longer a linked daemon`);
     // The approver owns the thread (the service checks); the link must be theirs too (ADR 0014).
     const notOwned = this.linkRefusal(daemon, approver.principalId);
@@ -1509,12 +2206,25 @@ export class CoordinatorGateway {
             "TARGET_CHANGED",
             `${daemon} now serves another store than the one the person approved`,
           );
-        if (!session.methods.includes(tool.method) || !discoveredOperations(session.discovery).includes(tool.method))
+        // A start through an app relay (#1903): asked of the person in the app, and made there with
+        // the app's own credential only if they approve; never `call`, never with the relay's.
+        inApp = relayStarts(session, tool);
+        if (
+          !inApp &&
+          (!session.methods.includes(tool.method) || !discoveredOperations(session.discovery).includes(tool.method))
+        )
           throw new RoutedRefusal(
             "AUTH_FORBIDDEN",
             `the coordinator credential may no longer make ${tool.name} on ${daemon}`,
           );
         if (!due()) throw new RoutedRefusal("lapsed", "the approval lapsed before the call was dispatched");
+        if (inApp)
+          return session.start!({
+            thread: via.coordinator,
+            action: via.action,
+            target: target.data,
+            command: (parsed.data as { command: unknown }).command,
+          });
         return session.call(tool.method, input);
       });
     } catch (error) {
@@ -1551,6 +2261,38 @@ export class CoordinatorGateway {
           ? `${daemon} refused the call for the coordinator credential`
           : `${daemon} refused the call`,
       };
+    }
+    if (inApp) {
+      const answer = CoordinatorRelayStartAnswerSchema.safeParse(raw);
+      if (!answer.success)
+        return {
+          outcome: "unknown",
+          made: true,
+          refs: [],
+          receipt: key,
+          code: "receipt-malformed",
+          message: `the app on ${daemon} answered the start in a form Orrery does not read; the outcome is unconfirmed`,
+        };
+      const decided = answer.data;
+      if (decided.decision === "unknown")
+        return {
+          outcome: "unknown",
+          made: true,
+          refs: [],
+          receipt: key,
+          code: "connection-lost",
+          message: `the person approved the start in the app on ${daemon}, then its answer was lost: the outcome is unknown`,
+        };
+      if (decided.decision === "denied")
+        return refused("APP_DENIED", `the person declined the start in the app on ${daemon}; nothing was started`);
+      if (decided.decision === "expired")
+        return refused(
+          "APP_EXPIRED",
+          `nobody approved the start in the app on ${daemon} before it expired; nothing was started`,
+        );
+      if (decided.decision === "refused")
+        return refused("APP_REFUSED", `the app on ${daemon} refused the start (${decided.code}); nothing was started`);
+      raw = relayAdmission(decided.admission, decided.replayed);
     }
     const safe = tool.output.safeParse(raw);
     const named = safe.success ? OperatorTargetSchema.safeParse((safe.data as { target?: unknown }).target) : undefined;
@@ -1707,7 +2449,9 @@ export class CoordinatorGateway {
     }
     try {
       const discovery = await this.discover(actor);
-      const tool = this.offered(discovery, actor).find((t) => t.name === name);
+      // The scoped discovery is made only for a scoped read (`COORDINATOR_SCOPED_READS`).
+      const scoped = discovery && CoordinatorGateway.isScoped(name) ? await this.discoverScoped(actor) : undefined;
+      const tool = this.offered(discovery, actor, scoped).find((t) => t.name === name);
       if (!tool || !discovery)
         return refuse(
           "denied",
@@ -1766,14 +2510,26 @@ export class CoordinatorGateway {
         ...(tool.collection ? { collection: tool.collection } : {}),
         ...(takesTarget(tool) ? { target: discovery.target } : {}),
       };
+      const grants = CoordinatorGateway.scopedGrants(tool);
+      // A workflow draft is read only within the draft rules (#1891): the draft an approval in this
+      // thread covers, still in force. Anything else is refused before the read.
+      const draftGrant = tool.operation === "workflowDraft" ? this.draftReadGrant(parsed.data, scope) : undefined;
+      if (tool.operation === "workflowDraft" && !draftGrant)
+        return refuse(
+          "denied",
+          "AUTH_FORBIDDEN",
+          "no approved draft of this workflow in this thread, or the draft was discarded or replaced since: open_workflow_draft (or create_workflow_draft) asks the person first",
+        );
       const raw =
         tool.operation === "discover"
           ? discovery
           : tool.operation === "daemons"
             ? await this.daemonsFrom(actor, discovery)
-            : await this.options.invoke(actor, tool.method, input);
+            : grants
+              ? await this.options.invoke(actor, tool.method, input, scope?.threadId, grants)
+              : await this.options.invoke(actor, tool.method, input, scope?.threadId);
       // The credential may have been revoked or replaced while the read ran: its result is not used.
-      if (this.options.current && !this.options.current(actor, tool.method))
+      if (this.options.current && !this.options.current(actor, tool.method, ...(grants ? [grants] : [])))
         return refuse(
           "denied",
           "AUTH_INVALID",
@@ -1781,14 +2537,27 @@ export class CoordinatorGateway {
         );
       const safe = (tool.operation === "daemons" ? CoordinatorDaemonsListResultSchema : tool.output).safeParse(raw);
       if (!safe.success) return refuse("error", "PROTOCOL_MESSAGE", "the daemon returned an invalid result");
+      if (draftGrant && !this.isCoveredDraft(actor, safe.data, draftGrant, scope))
+        return {
+          ...refuse(
+            "denied",
+            "AUTH_FORBIDDEN",
+            "the draft is no longer the one this thread's approval covers (discarded, replaced, or not the person's): its content is withheld; open_workflow_draft asks the person first",
+          ),
+          refs: [draftGrant.workflowId],
+        };
       if (Buffer.byteLength(JSON.stringify(safe.data)) > OPERATOR_MAX_RESULT_BYTES)
         return refuse("error", "PROTOCOL_MESSAGE", "the result exceeds the bounded result contract; read by id");
       return {
         outcome: "ok",
         result: safe.data,
         resultDigest: coordinatorDigest(safe.data),
-        refs: resultRefs(safe.data),
+        refs: draftGrant
+          ? [...new Set([draftGrant.workflowId, ...resultRefs(safe.data)])].slice(0, COORDINATOR_REFS_MAX)
+          : resultRefs(safe.data),
         method: tool.method,
+        ...(grants ? { grants } : {}),
+        ...(draftGrant ? { coveredBy: draftGrant.actionId } : {}),
       };
     } catch (error) {
       const code = errorCode(error);
@@ -1796,6 +2565,44 @@ export class CoordinatorGateway {
         ? refuse("denied", code, "Orrery refused the read for the thread's owner")
         : refuse("error", code, "Orrery could not answer the read; refresh and retry");
     }
+  }
+
+  /**
+   * The draft approval in this thread that a `get_workflow_draft` of `args` reads under (#1891): one
+   * for that workflow, still in force. Undefined otherwise: then nothing is read.
+   */
+  private draftReadGrant(args: object, scope: CoordinatorCallScope | undefined): CoordinatorDraftGrant | undefined {
+    const workflowId = (args as { workflowId?: unknown }).workflowId;
+    if (!scope || typeof workflowId !== "string") return undefined;
+    const grant = scope.draftGrant(workflowId);
+    if (!grant || grant.workflowId !== workflowId) return undefined;
+    if (scope.inForce && !scope.inForce(grant)) return undefined;
+    return grant;
+  }
+
+  /**
+   * Whether a draft read answered the very draft `grant` covers, after the read: the approval still in
+   * force, and the draft the person's own, made at the approval's `createdAt`. Anyone else's draft, or
+   * none, is withheld.
+   */
+  private isCoveredDraft(
+    actor: MutationActor,
+    result: unknown,
+    grant: CoordinatorDraftGrant,
+    scope: CoordinatorCallScope | undefined,
+  ): boolean {
+    if (scope?.inForce && !scope.inForce(grant)) return false;
+    const draft = (result as { draft?: unknown } | undefined)?.draft as
+      | { workflowId?: unknown; createdAt?: unknown; owner?: { principalId?: unknown; you?: unknown } }
+      | null
+      | undefined;
+    return (
+      !!draft &&
+      draft.workflowId === grant.workflowId &&
+      draft.createdAt === grant.createdAt &&
+      draft.owner?.you === true &&
+      draft.owner.principalId === actor.principalId
+    );
   }
 
   /**
@@ -2135,7 +2942,7 @@ export class CoordinatorGateway {
     // Routing (#1899): a first-use approval, or a change on a linked daemon.
     const stored = args && typeof args === "object" && !Array.isArray(args) ? (args as Record<string, unknown>) : {};
     if (isFirstUse(stored)) return this.executeUse(approver, stored, due, key);
-    if (routedDaemonOf(stored) !== undefined) return this.executeRouted(approver, name, stored, due, key);
+    if (routedDaemonOf(stored) !== undefined) return this.executeRouted(approver, name, stored, due, key, via);
     // `daemon: "here"` is this daemon: the call as the tool takes it.
     if (Object.hasOwn(stored, "daemon")) args = splitDaemon(stored).rest;
     let made = false;

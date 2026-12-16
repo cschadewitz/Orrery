@@ -1,1 +1,0 @@
-- **Codex app-server: the judge's read lane through Orrery's own read tool (experimental, off by default).** When a session admits Orrery's read tool for Codex, a plain-language read rule can allow one read through it, once, of a file Orrery verified and bound by identity; a hard-linked, linked or swapped file goes to a person. Codex's own shell reads are not judged. (#1186)

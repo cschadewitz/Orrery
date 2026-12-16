@@ -42,6 +42,7 @@ export function reduceRun(events: readonly OrreryEvent[]): RunState {
         : {}),
       ...(first.payload.origin ? { origin: { ...first.payload.origin } } : {}),
       ...(first.payload.coordinator ? { coordinator: { ...first.payload.coordinator } } : {}),
+      ...(first.payload.collaboration ? { collaboration: { ...first.payload.collaboration } } : {}),
       ...(first.payload.dryRun ? { dryRun: { ...first.payload.dryRun } } : {}),
       ...(first.payload.actor ? { startedBy: publicActor(first.payload.actor) } : {}),
     },
@@ -426,6 +427,7 @@ export function runSummary(state: RunState): RunSummary {
     ...(r.checkpoint ? { checkpoint: r.checkpoint } : {}),
     ...(r.origin ? { origin: r.origin } : {}),
     ...(r.coordinator ? { coordinator: r.coordinator } : {}),
+    ...(r.collaboration ? { collaboration: r.collaboration } : {}),
     ...(r.dryRun ? { dryRun: r.dryRun } : {}),
     ...(r.startedBy ? { startedBy: { ...r.startedBy } } : {}),
     ...(r.cancelledBy ? { cancelledBy: { ...r.cancelledBy } } : {}),
@@ -460,6 +462,7 @@ export function reduceRunSummary(events: readonly OrreryEvent[]): RunSummary {
       : {}),
     ...(first.payload.origin ? { origin: { ...first.payload.origin } } : {}),
     ...(first.payload.coordinator ? { coordinator: { ...first.payload.coordinator } } : {}),
+    ...(first.payload.collaboration ? { collaboration: { ...first.payload.collaboration } } : {}),
     ...(first.payload.dryRun ? { dryRun: { ...first.payload.dryRun } } : {}),
     ...(first.payload.actor ? { startedBy: publicActor(first.payload.actor) } : {}),
   };

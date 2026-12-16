@@ -75,6 +75,34 @@ export const PERMISSIONS = [
   /** Feedback trigger mutations (#1852): pause and resume a binding. Nothing answers under it in 2.79. */
   "triggers.manage",
   /**
+   * Agent-designed UI reads (#1965, #1967, #1972; incubating flag `agent-ui`): the catalog, the
+   * validator, and the caller's own views with `ui.changed` and the comments on them. A view's
+   * data is never read under this grant. Never in the bounded client preset.
+   */
+  "ui.read",
+  /**
+   * Agent-designed UI proposals (#1967): `ui.views.save`, which adds a draft or a revision to
+   * the caller's own views and moves nothing a person sees. With `ui.read` it is all a proposer
+   * holds (an outside agent's credential, the coordinator's gateway). Never in the bounded
+   * client preset.
+   */
+  "ui.propose",
+  /**
+   * Agent-designed UI decisions (#1967, #1972): activate, pin, unpin, rename, delete, comment and
+   * resolve a comment. The person's own authority over their views; a save or a comment is
+   * recorded as a person's only on a call that holds it.
+   * Never given to a proposer, and never in the bounded client preset.
+   */
+  "ui.manage",
+  /**
+   * Agent-designed UI data (#1968): `ui.data.query`, which has the daemon resolve the bindings of
+   * a stored revision of the caller's own view. The viewer's authority, apart from `ui.read` on
+   * purpose: reading the catalog, the validator and a view's spec never carries the right to see
+   * what the view shows. Each binding is then read as the caller under the grant its own source
+   * names. Never given to a proposer, and never in the bounded client preset.
+   */
+  "ui.data.read",
+  /**
    * Trusting and revoking hooks (#1934, incubating flag `hooks`): what lets a hook's program run on
    * the daemon's host. Owner preset only, and only with the flag on; never in the bounded client preset.
    */
@@ -86,6 +114,13 @@ export const PERMISSIONS = [
    * service is what asks for it at each operation.
    */
   "peers.use",
+  /**
+   * The principal may itself be a participant in a collaboration scope (#1890, protocol 2.104;
+   * incubating flags `peer-collaboration` and `coordinator`): its coordinator threads may join a
+   * run's collaboration as it, read their inbox and send. Issued and counted only while both flags
+   * are on. A different trust from `peers.use`, which covers the principal's own runs.
+   */
+  "peers.participate",
 ] as const;
 export type Permission = (typeof PERMISSIONS)[number];
 export const PermissionSchema = z.enum(PERMISSIONS);
@@ -113,6 +148,32 @@ export const COORDINATOR_PERMISSIONS: readonly Permission[] = ["coordinator.use"
 export const TRIGGER_PERMISSIONS: readonly Permission[] = ["triggers.read", "triggers.manage"];
 
 /**
+ * Agent-designed UI's grants (#1965). Like the memory grants, a credential gets them with the
+ * owner preset only while the `agent-ui` flag is on, and a record keeps them apart from
+ * `permissions` (`uiPermissions`), so a release from before them still reads the file. Unlike
+ * them they are not workspace-wide: they cover only the caller's own views, and what a view
+ * shows is read as its caller, so a restricted scope may hold them.
+ */
+export const UI_PERMISSION_NAMES = [
+  "ui.read",
+  "ui.propose",
+  "ui.manage",
+  "ui.data.read",
+] as const satisfies readonly Permission[];
+export const UI_PERMISSIONS: readonly Permission[] = UI_PERMISSION_NAMES;
+
+/**
+ * All a proposer holds of the view grants (ADR 0016, "Authority"): read the catalog and the
+ * principal's own views, and add a draft or a revision. A credential issued with these and
+ * without `UI_OWNER_PERMISSIONS` cannot keep, switch, pin, rename or delete a view, or have one's
+ * data resolved, through any method, and what it saves is recorded as an agent's.
+ */
+export const UI_PROPOSER_PERMISSIONS: readonly Permission[] = ["ui.read", "ui.propose"];
+
+/** What only the person's own credential holds: the decisions about a view, and its data. */
+export const UI_OWNER_PERMISSIONS: readonly Permission[] = ["ui.manage", "ui.data.read"];
+
+/**
  * The hooks grant (#1934), like the memory grants: in the owner preset only while the `hooks` flag
  * is on, and stored apart from `permissions` (`hookPermissions`) so a release from before it
  * still reads the credentials file.
@@ -128,24 +189,37 @@ export const HOOK_PERMISSIONS: readonly Permission[] = ["hooks.trust"];
 export const PEER_PERMISSIONS: readonly Permission[] = ["peers.use"];
 
 /**
- * Reserved (#373, ADR 0013 "Compatibility with a daemon-level coordinator"): a principal may itself
- * be a participant. A different trust from `peers.use`; not grantable in this release.
+ * A principal may itself be a participant (#1890; reserved by #373, ADR 0013 "Compatibility with a
+ * daemon-level coordinator"). A different trust from `peers.use`. Kept in a field of its own on a
+ * credential (`participatePermissions`), so a release from before it reads the file and grants
+ * none; issued and counted only while both `peer-collaboration` and `coordinator` are on
+ * (`peerParticipationEnabled`).
  */
 export const PEER_PARTICIPATE_PERMISSION = "peers.participate";
+export const PEER_PARTICIPATE_PERMISSIONS: readonly Permission[] = [PEER_PARTICIPATE_PERMISSION];
 
-/** Grants the owner preset holds only while their flag is on. */
+/** Whether principal participation (#1890) is on: both its flags. */
+export function peerParticipationEnabled(): boolean {
+  return featureEnabled("peer-collaboration") && featureEnabled("coordinator");
+}
+
+/** Grants a flag adds to the owner preset, which `PRESETS.owner` itself therefore leaves out. */
 const FLAGGED_PERMISSIONS: readonly Permission[] = [
   ...MEMORY_PERMISSIONS,
   ...COORDINATOR_PERMISSIONS,
   ...TRIGGER_PERMISSIONS,
+  ...UI_PERMISSIONS,
   ...HOOK_PERMISSIONS,
   ...PEER_PERMISSIONS,
+  ...PEER_PARTICIPATE_PERMISSIONS,
 ];
 
 /**
  * The owner preset's permissions as issued now: the memory grants only with `project-memory` on,
  * the coordinator's only with `coordinator` on, the trigger grants only with `feedback-triggers`
- * on, the hooks grant only with `hooks` on, the peer grant only with `peer-collaboration` on.
+ * on, the view grants only with `agent-ui` on, the hooks grant only with `hooks` on, the peer grant
+ * only with `peer-collaboration` on, and `peers.participate` only with both `peer-collaboration`
+ * and `coordinator` on (#1890).
  */
 export function ownerPresetPermissions(): Permission[] {
   return [
@@ -153,9 +227,21 @@ export function ownerPresetPermissions(): Permission[] {
     ...(featureEnabled("project-memory") ? MEMORY_PERMISSIONS : []),
     ...(featureEnabled("coordinator") ? COORDINATOR_PERMISSIONS : []),
     ...(featureEnabled("feedback-triggers") ? TRIGGER_PERMISSIONS : []),
+    ...(featureEnabled("agent-ui") ? UI_PERMISSIONS : []),
     ...(featureEnabled("hooks") ? HOOK_PERMISSIONS : []),
     ...(featureEnabled("peer-collaboration") ? PEER_PERMISSIONS : []),
+    ...(peerParticipationEnabled() ? PEER_PARTICIPATE_PERMISSIONS : []),
   ];
+}
+
+/**
+ * The coordinator preset's permissions as issued now (#1890): its reads, and `peers.participate`
+ * (which #1853 reserved for it) only with both of its flags on. On the daemon that issues it, the
+ * grant lets nothing participate by itself: a principal participant is only ever a coordinator
+ * thread of that daemon, so a linked daemon's coordinator holding it reaches no peer method there.
+ */
+export function coordinatorPresetPermissions(): Permission[] {
+  return [...PRESETS.coordinator.permissions, ...(peerParticipationEnabled() ? PEER_PARTICIPATE_PERMISSIONS : [])];
 }
 
 /**
@@ -638,9 +724,10 @@ export const PRESETS = {
    * follow-up with the linked-daemon work (#1898, #1899), and under a grant an older release
    * cannot read as a plain write grant.
    *
-   * The peer-collaboration workstream (#1853) reserves `peers.participate` for this preset. When it
-   * lands it is stored apart from `permissions` like `COORDINATOR_PERMISSIONS`, so a release from
-   * before it reads the record as holding none of it rather than refusing the credentials file.
+   * The peer-collaboration workstream (#1853) reserved `peers.participate` for this preset: it
+   * carries it while both its flags are on (`coordinatorPresetPermissions`, #1890), stored apart from
+   * `permissions` (`participatePermissions`), so a release from before it reads the record as
+   * holding none of it rather than refusing the credentials file.
    */
   coordinator: {
     permissions: ["runs.read", "artifacts.read", "workflows.read", "plan.read", "agents.read"],

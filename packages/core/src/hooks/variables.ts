@@ -21,8 +21,18 @@ export function hookCommandVariables(configDir: string, platform: "posix" | "win
 
 /** `word` with each `${ORRERY_*}` reference replaced. A reference to anything else throws. */
 export function expandHookWord(word: string, variables: HookCommandVariables): string {
-  return word.replace(/\$\{([^}]*)\}/g, (_, name: string) => {
+  // A linear scan (no backtracking regular expression): each `${` up to the next `}`.
+  let out = "";
+  let from = 0;
+  for (;;) {
+    const open = word.indexOf("${", from);
+    if (open === -1) break;
+    const close = word.indexOf("}", open + 2);
+    if (close === -1) break;
+    const name = word.slice(open + 2, close);
     if (!Object.hasOwn(variables, name)) throw new Error(`\${${name}} is not a hook command variable`);
-    return variables[name as keyof HookCommandVariables];
-  });
+    out += word.slice(from, open) + variables[name as keyof HookCommandVariables];
+    from = close + 1;
+  }
+  return out + word.slice(from);
 }

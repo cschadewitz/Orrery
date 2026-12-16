@@ -5,7 +5,7 @@ both ends validate at the boundary and the TypeScript types fall out of them. It
 `@orrery/core` for the domain types and on nothing else — a client that depends only on this
 package cannot reach the engine, the stores or the transports (ADR 0008).
 
-Everything below is exported from the package root. Current main speaks protocol **2.106**
+Everything below is exported from the package root. Current main speaks protocol **2.160**
 (`PROTOCOL_VERSION` in [`version.ts`](src/version.ts), which also holds the history of every
 minor), store epoch `operator-journals-v4`.
 Protocol 2.0 requires coordinated client/daemon upgrade: old closed capability/event
@@ -53,6 +53,8 @@ current handshake version. See [release history](../../CHANGELOG.md).
 | 2.87 | the coordinator's run tools and admit field, behind the `coordinator` flag: `start_workflow`, `submit_request`, `cancel_run`, `continue_run`, the reconcile tools and the coordinator-only `resume_run` (over `runs.resume`) as approved actions; an optional `coordinator: { workspaceId, threadId, actionId }` on `runs.admit`, listed as `coordinator` in `hello.admitFields`; recorded on `run.created` and `RunSummaryView.coordinator` with the daemon's `attribution` (`verified` for its own coordinator's approved action, from `via`, or `caller-reported` for a `runs.admit` caller's statement). The public `operator.admitRun` and `operator.submitRequest` commands (and the MCP tools over them) do not take it (#1893) |
 | 2.88 | mandates, behind the `coordinator` flag: `coordinator.mandates.list` and `coordinator.mandates.revoke` under `coordinator.use`; the coordinator-only `request_mandate` tool (always a card, `kind: "mandate"` on its action, approvable `narrow`ed, refusal reason `not-narrower`); the optional `mandates` on a thread summary, `mandateId` on a tool call's answer and `mandate` on `via` (verified actor, run views, audit). A covered call is decided by the mandate and made at once as its approver, rechecked at execution against the approver's current credential and the mandate's state; uncovered, expired, used-up, revoked or excluded calls are ordinary cards. Never publishing, answers, revisions, continuations, drafts or a linked daemon (#1894) |
 | 2.89 | linked daemons, behind the `coordinator` flag: `coordinator.daemons.list` under `coordinator.use` (this daemon and each `coordinator.linkedDaemons` remote enrolled for the coordinator, with link, reachability, last heard, protocol, credential expiry and the tools each offers, reached over the pinned route with the remote's own coordinator credential), and `coordinator` as an enrollment purpose: `purpose: "coordinator"` on `remotes.enroll` (issued by the remote from the `coordinator` preset, read-only, 90-day expiry, never pasted) and `purposes.coordinator` on `remotes.list` rows, both from 2.95's purposes. The outside MCP `list_daemons` is unchanged (#1898); from the coordinator's block, landing after the dashboard block (2.92–2.99): a client finds it by `hello.methods` and a row's `purposes`, never by the minor |
+| 2.90 | the app relay to the bundled daemon, behind the `coordinator` flag: `coordinator.relay.offer` and `coordinator.relay.result` under `coordinator.use`, socket-only, and the `coordinator.relay.call` notification, sent only on the offering connection. The app's connection becomes a linked daemon (`link: "relay"`) usable only by the offering person's coordinator threads while it lasts; it carries only `COORDINATOR_RELAY_METHODS` with a `coordinator` preset credential the bundled daemon issued, checked through the relay on every session. A start goes to the app as a `coordinator.relay.start` request the person approves in the app, which admits it with its own credential; `coordinator.relay.credential` on the bundled daemon issues and revokes the relay's credential. No listener is added (#1903); from the coordinator's block, landing after 2.106: a client finds it by `hello.methods`, never by the minor |
+| 2.91 | watches and notifications on the coordinator thread view, behind the `coordinator` flag: the optional `watches` (run, conditions, state, times, end reason, latest fires as the daemon classified them) and `notifications` (`notify_user`, inert agent text, id-only link) on the thread view, whole and bounded beside every page; the optional `watching` and `lastNotification` on a thread summary; and `coordinator.watches.cancel` under `coordinator.use` (absent on `--read-only`), the owner's cancel of one watch, journaled as `cancelled`. The coordinator's watches minor (#1895), landing after 2.106 like 2.89 and 2.90 |
 | 2.92 | the daemon dashboard's read contract, behind the `daemon-dashboard` flag: the packet envelope and section states (`dashboard.ts`), `dashboard.session` and `dashboard.overview` (#2004). The first of the dashboard block, 2.92–2.99 (#2002): numbered 2.150–2.158 on its feature branch and renumbered when it landed (#2020), above the coordinator's block 2.83–2.90 (2.89 and 2.90 still reserved then) and its watches minor 2.91 |
 | 2.93 | the dashboard's row reads, behind the same flag: `dashboard.runs`, `dashboard.run`, `dashboard.attention` and `dashboard.agents`, the `RATE_LIMITED` refusal, and packet schema minor 1 (#2005) |
 | 2.94 | the dashboard's invalidations, behind the same flag: `dashboard.watch` on the socket, the `dashboard.invalidated` notification and the `WATCH_LIMITED` refusal (#2007) |
@@ -64,9 +66,11 @@ current handshake version. See [release history](../../CHANGELOG.md).
 | 2.100–2.105 | peer collaboration, numbered on the `feature/peer-collaboration` branch, landing after 2.106, behind the `peer-collaboration` flag: the reads `peers.participants.list`, `peers.messages.list`, `peers.messages.get`, the `peers.changed` notification and the `agent.peer.delivered` event (2.100, #377); `peers.messages.cancel` and the peer error codes `PEER_WIRE_ERROR_CODES` (2.101, #377); the delegation bridge's `peers.bridge.*` methods, the `collaboration` admit field and `peers.tool.call` on `/session-rpc` only (2.102, #376, #1855); `peers.steer`, an operator's guidance into a step's running turn (2.103, #1854); 2.104 reserved for the coordinator-agent thread; 2.105 spare |
 | 2.106 | the `dashboard.signin.changed` notification, behind the same flag: the waiting approve-in-app sign-ins changed, so re-read `dashboard.signin.pending`. Store-wide subscriptions, `config.read`, only where `pending` is answered; no code, listener or address. Numbered after 2.100–2.105, which were reserved for peer collaboration and landed after it (#2018) |
 | 2.130–2.135 | hooks, numbered on the held `feature/hooks` branch behind the `hooks` flag (block 2.130–2.139, renumbered above main when it lands): the reads `hooks.list` and `hooks.get` with `HookView`, and the `hooks.changed` notification (2.130, #1938); the `hook.ran` event, `hooks` on an `agent.permission` rule and `context.hook` on a permission ask (2.131, #1938); `hooks.trust`, `hooks.revoke` and the codes `HOOK_UNTRUSTED`, `HOOK_REFUSED`, `HOOK_BLOCKED` (2.132, #1944); `hooks.test` (2.133, #1944; runs the real program, offered only with an authoritative writable-roots check, not by `orrery serve` yet); `hooks.deliveries.list` and `hooks.deliveries.retry` (2.134, #1944); the `hook` variant of `via` (`{ hook, delivery }`) on the verified actor of run events and on `startedBy`/`cancelledBy`, withheld from older readers (`actorForReader`), and `mcp`/`orrery` handler kinds (2.135, #1943). 2.136 is reserved for the relay; 2.137–2.139 spare |
+| 2.140 | agent-designed UI, behind the `agent-ui` flag, numbered on the held `feature/agent-ui` branch in its own block (2.140–2.149, #1963) and landed on main after 2.160 without renumbering: view spec v1 with its component and data-source catalogs, `ui.catalog`, `ui.views.validate` and the permission `ui.read` (2.140, #1965); a person's own views, `ui.views.list`, `get`, `save`, `activate`, `pin`, `unpin`, `rename` and `delete`, the notification `ui.changed` and the permissions `ui.propose` and `ui.manage` (2.141, #1967); `ui.data.query`, a view's data read as its viewer, the permission `ui.data.read` and the error code `UI_RATE_LIMITED` (2.142, #1968); a person's comments on a view, `ui.feedback.list`, `add` and `resolve`, `addresses` on a save and `openFeedback` on a view summary (2.143, #1972); an agent's tools over the same methods in the shared operator registry, with the verified route in a revision's `author.via`, `threadId` on a view summary and as a `ui.views.list` filter (2.144, #1973); view spec 1.1 inside the same methods, with the `timeline`, `workflow-graph` and `dependency-graph` kinds and the sources `runs.countByTime`, `plan.dependencies`, `workflow.nodes` and `workflow.edges` (2.145, #1976) |
+| 2.160 | the `container` kind of `hello.deployment` (`{ kind: "container", image, digest? }`, `ContainerDeploymentSchema`), reported by a daemon in Orrery's server image behind the `docker-images` flag, to a caller holding `config.read`; `deployment` becomes a union on `kind`, and a container deployment is withheld from a client older than 2.160 (`deploymentForReader`) (#1866). Assigned: main jumps from 2.135, 2.136–2.139 stay with the hooks block, and 2.140–2.159 were unused on main then (agent-ui's 2.140–2.145, above, landed after) |
 
 **A minor is not always an order.** 2.83 was numbered while 2.78–2.82 were held for another
-workstream, so a daemon at 2.83 does not by that alone have what those minors add (2.78–2.81 landed after it; ask `hello.admitFields` or `hello.methods`). Likewise the dashboard block (2.92–2.99) landed while 2.89–2.91 were still held for the coordinator, so a daemon at 2.92 or above does not by that alone have them (2.89 landed after it; ask `hello.methods`), and 2.106 was numbered while 2.100–2.105 were held for peer collaboration. The 2.30–2.41 block was numbered on a branch held apart
+workstream, so a daemon at 2.83 does not by that alone have what those minors add (2.78–2.81 landed after it; ask `hello.admitFields` or `hello.methods`). Likewise the dashboard block (2.92–2.99) landed while 2.89–2.91 were still held for the coordinator, so a daemon at 2.92 or above does not by that alone have them (2.89, 2.90 and 2.91 landed after it; ask `hello.methods`, or for 2.91's fields, the thread view), and 2.106 was numbered while 2.100–2.105 were held for peer collaboration. Agent-designed UI (2.140–2.145) landed after 2.160, so a daemon at 2.146–2.160 from before that landing has none of it; ask `hello.methods` for `ui.*`, and `ui.catalog` for the spec version. The 2.30–2.41 block was numbered on a branch held apart
 from main, which went on to 2.74 without it. A daemon at 2.42–2.74 is main from before the
 landing and has none of that block; a client that gates a block feature on the version asks
 for 2.75.
@@ -396,6 +400,12 @@ The conditions use these words:
 | `triggers.list`, `triggers.get` | `triggers.read` | a triggers source (flag `feedback-triggers`); nothing in `orrery serve` supplies one yet |
 | `intake.list`, `intake.get` | `triggers.read` (`intake.get` with `payload` also `artifacts.read`) | an intake source (flag `feedback-triggers`); nothing in `orrery serve` supplies one yet |
 | `triggers.setEnabled` | `triggers.manage` | writable, a triggers control source (flag `feedback-triggers`); nothing in `orrery serve` supplies one yet |
+| `ui.catalog`, `ui.views.validate` | `ui.read` | store, flag `agent-ui` |
+| `ui.views.list`, `ui.views.get` | `ui.read` | store, token, flag `agent-ui` |
+| `ui.data.query` | `ui.data.read` | store, token, flag `agent-ui` |
+| `ui.feedback.list` | `ui.read` | store, token, flag `agent-ui` |
+| `ui.views.save` | `ui.propose` | writable, store, token, flag `agent-ui` |
+| `ui.views.activate`, `ui.views.pin`, `ui.views.unpin`, `ui.views.rename`, `ui.views.delete`, `ui.feedback.add`, `ui.feedback.resolve` | `ui.manage` | writable, store, token, flag `agent-ui` |
 | `operator.discover` | any authenticated principal | operator, or a host-resource source alone |
 | `operator.page` | any authenticated principal; each collection checks its own grant | operator |
 | `operator.config` | `config.read` | operator, a configuration status source |
@@ -978,7 +988,7 @@ result: { stopped }
 
 `runId` absent means every authorized run in the store. `methods` absent or empty
 means every notification method `subscribe` produces, subject to current per-notification
-authority: eighteen of the nineteen, all but `dashboard.invalidated`, which only `dashboard.watch` sends.
+authority: nineteen of the twenty, all but `dashboard.invalidated`, which only `dashboard.watch` sends.
 `since` is a resume cursor and **requires `runId`** — see below. `stopped: false` means the
 id was not live; unsubscribing twice is not an error, and closing the socket ends every
 subscription on it.
@@ -987,7 +997,7 @@ Over `/rpc` these answer `NOT_SUPPORTED` — there is nowhere to push to. When t
 subscription source is installed, they join the method table; authenticated discovery
 and each call still apply current authority. The coarse capability is `runs.subscribe`.
 
-### The nineteen notifications
+### The twenty notifications
 
 Six are derived from a run log. Each carries `subscriptionId` (one connection may hold several),
 `runId`, `seq` — the sequence number, within that run, of the event behind it, and therefore
@@ -1002,10 +1012,12 @@ journal's* sequence number, which is not something `subscribe({ since })` takes,
 `coordinator.changed` and `coordinator.update` are about the caller's own coordinator threads
 and are sent only with the coordinator on, `triggers.changed` is about feedback triggers
 and is sent only with that feature on, `dashboard.signin.changed` is about browsers waiting to
-sign in to the daemon dashboard and is sent only with that feature on, and `hooks.changed` (2.130)
-is about the daemon's hooks and is sent only with the `hooks` flag on. `peers.changed` (2.100, behind `peer-collaboration`)
+sign in to the daemon dashboard and is sent only with that feature on, `hooks.changed` (2.130)
+is about the daemon's hooks and is sent only with the `hooks` flag on, and `ui.changed` (2.141)
+is about one of the subscriber's own agent-designed views and is sent only with the `agent-ui`
+flag on. `peers.changed` (2.100, behind `peer-collaboration`)
 names a run but carries no `seq`: its `mailboxSeq` is the mailbox journal's, not a run cursor.
-Each has its own section below. The nineteenth, `dashboard.invalidated` (2.94), is never produced
+Each has its own section below. The twentieth, `dashboard.invalidated` (2.94), is never produced
 by `subscribe`: only `dashboard.watch` sends it, with the `daemon-dashboard` flag on (see the
 dashboard reads below).
 
@@ -1262,12 +1274,30 @@ at the next call. A thread summary carries its active mandates with `used` and `
 `exhausted`, `revoked`, `stopped`, `thread-closed`). A mandate is never a permission grant and never
 answers anything.
 
+**Watches and notifications on the thread view (2.91, #1895).** A thread read
+(`coordinator.threads.get`, and the thread open and close answer with) carries, whole on every page
+and not paged, the thread's `watches`: every armed one, then the latest ended, at most
+`COORDINATOR_THREAD_WATCHES_MAX`, each with its run, its conditions (`until`), when it was set and
+expires, its `state` (`armed`, `fired`, `withheld`, `expired`, `cancelled` or `ended`; `endReason`
+says exactly why it ended), `fireCount` and its latest fires (`waiting`, `told`, `withheld` or
+`dropped`) as the daemon classified each run-log event, never the log's text. It also carries the
+latest `notifications` the coordinator sent with `notify_user`: the agent's title and body, data shown
+inert, and an id-only link. A thread summary says how many watches are armed (`watching`) and when
+the last notification came (`lastNotification`). `coordinator.watches.cancel` (`coordinator.use`,
+absent on `--read-only`) is the owner's cancel of one watch by its id, durable and idempotent; the
+agent has no such tool. A watch's and a fire's id is on the wire only to be named back: a screen
+shows a watch by its run and conditions. A watch on a linked daemon (#1900) also carries `daemon`
+(the linked daemon its run is on, as the thread names it) and, while its polls do not reach that
+daemon, `link` (`unreachable`, `since`, `lastHeardAt`); it may end `unreachable` (state `ended`, never
+that the run finished), `link-changed` or `relay-ended` (state `withheld`), and a cancel stops its
+polls. Each field is absent when there is nothing to carry, and from a daemon before 2.91.
+
 **Linked daemons (2.89, #1898).** `coordinator.daemons.list` (`coordinator.use`) answers the
 daemons this daemon's coordinator can reach, and is what the coordinator's own `list_daemons` tool
 returns: `here` from the caller's narrowed discovery, then each id in `coordinator.linkedDaemons`, a
 `remotes[]` entry enrolled with `purpose: "coordinator"` (`orrery remote enroll <id> --coordinator`,
 or `remotes.enroll` from Settings). Each row has `id`, `name` (this daemon's name for it), `link`
-(`here`, `dial`; `relay` is reserved for the app relay), `reachable`, `lastHeardAt`, `checkedAt`,
+(`here`, `dial`, or `relay` for the app relay, 2.90 below), `reachable`, `lastHeardAt`, `checkedAt`,
 `target`, `protocol`, `orreryVersion`, `credentialExpiresAt` (set at issue), `tools` (the
 coordinator's read tools that daemon offers now, from its own `hello.methods` and discovery, so a
 daemon one release behind offers fewer) and, when it is not reachable, `problem: { reason, message }`.
@@ -1282,6 +1312,54 @@ workspace stays refused, undialled, until it is enrolled again. What a linked da
 only ids, the protocol, a version-shaped `orreryVersion` and this daemon's own tool names reach the row.
 `remotes.list` rows carry `coordinator`, the coordinator enrollment's own view (with `expiresAt`),
 only with the flag on. The outside MCP `list_daemons` tool still lists this daemon alone.
+
+**The app relay (2.90, #1903).** A coordinator on another daemon reaches the desktop app's bundled
+daemon (loopback only, gone when the app quits) through the open app. On its socket to the
+coordinator's daemon the app calls `coordinator.relay.offer { target, name }` (`coordinator.use`;
+`{ withdraw: true }` takes it back), answered `{ relay: { daemon, principalId } }`: the relay's
+linked-daemon id (`app-` and twelve hex digits of the bundled workspace id) and the principal the
+bundled daemon must have issued the relay's `coordinator` preset credential to. The daemon then sends
+`coordinator.relay.call { relay, call, method, params }` on that connection only, and the app answers
+each with `coordinator.relay.result { relay, call, outcome, result | error }` (`{ accepted }`). Only
+`COORDINATOR_RELAY_METHODS` are ever carried: `hello`, `operator.discover` and the read methods behind
+the coordinator's read tools. The relay is a `link: "relay"` row of `coordinator.daemons.list`, shown
+and usable only for the person who offered it, and routed exactly like a dialled link: before each
+call the relay, its offering credential (still good, still holding `coordinator.use`) and the thread
+owner are checked again, and every session asks `hello` and discovery through it, which must name the
+offered store, `coordinator-<this workspace id>` and exactly the `coordinator` preset's reads. A call
+with no answer in time, or a relay whose connection closes, is lost and said so; the bundled daemon is
+then unreachable, never empty. Both methods are refused over `/rpc`. Off unless the person turns the
+relay on in the app for that remote.
+
+Starting a workflow through the relay is never a relayed call: the relay's credential stays read-only.
+After the person approves a routed `start_workflow` in the coordinator's thread (a mandate never covers
+it), the coordinator's daemon sends a start request on the same notification,
+`coordinator.relay.call { relay, call, method: "coordinator.relay.start", params: { coordinator: {
+workspaceId, threadId, actionId }, target, command, expiresAt } }`, waiting up to
+`COORDINATOR_RELAY_START_WAIT_MS`; the request expires in the app `COORDINATOR_RELAY_START_MARGIN_MS`
+before that. The app keeps its own deadline, fixed at receipt: that `expiresAt`, but never later than
+`COORDINATOR_RELAY_START_WAIT_MS - COORDINATOR_RELAY_START_MARGIN_MS` after the request arrived; it
+answers `expired` at it, whether the request is still waiting its turn or its prompt is open. The app
+shows it to the person with every detail, whole (a request it cannot show whole, such as inputs too
+long for its review, is `refused` with `too-large-to-review` before anything is asked or looked
+up; with no app window to ask in, it is `refused` with `no-window`) and, only if they approve in the
+app what it showed them (an approval of anything else is `refused` with `not-what-was-shown`), admits
+the run on its bundled daemon with its own
+credential: `runs.admit` under
+`relayStartKey(relay, actionId)`, with `coordinator` stated (recorded `caller-reported`). It answers
+`{ decision: "started", replayed, admission }`, `denied`, `expired`, `refused` (an app reason code,
+nothing started) or `unknown` (approved, and the admission's answer lost); an error result is the
+bundled daemon's refusal of the admission. The coordinator's daemon reports `started` as
+`start_workflow`'s receipt, `denied`, `expired` and `refused` as failed with nothing made, and `unknown`
+(or no answer in time) as unknown.
+
+The app obtains the relay's credential from its bundled daemon with `coordinator.relay.credential`
+(`permissions.grant`, `config.write` and `coordinator.use`; flag on; absent on `--read-only`):
+`{ coordinator }` issues a fresh `coordinator` preset credential for `coordinator-<coordinator>` ending
+within `COORDINATOR_RELAY_CREDENTIAL_TTL_MS` and never after the issuer's own, answered `{ issued: {
+token, credentialId, principalId, expiresAt } }` once; `{ revoke }` revokes one the same issuer was
+issued, and nothing else (`{ revoked }`). The app keeps the token in its main process only and revokes it
+when the relay ends.
 
 ### `triggers.changed` — a feedback trigger moved
 
@@ -1446,6 +1524,22 @@ back to `pending` under the same `deliveryId`; it goes on from the attempt it fa
 next attempt is a redelivery. Anything else is `REVISION_STALE`; an unknown delivery, or one in a
 run the caller cannot read, is `HOOK_REFUSED` (`delivery-unknown`). The dispatcher delivers it
 when it next recovers; it is not wired into `orrery serve` yet.
+
+### `ui.changed` — one of your views changed
+
+```ts
+params: { subscriptionId; viewId; seq; at }
+```
+
+Added in **2.141** (#1967), behind the incubating `agent-ui` flag: only a daemon with the flag
+on sends it, only on store-wide subscriptions, and only to a subscriber holding `ui.read` who
+owns the view. A change to another principal's view is not told to them at all. It names the
+view and the last sequence number of its journal (`seq` on the view's summary in
+`ui.views.list`), and carries no title, spec, note or comment. From 2.143 a comment added or
+resolved is such a change too (`ui.feedback.list` has it). `seq` is not a resume cursor and there is
+no replay: a client re-reads `ui.views.list`, where a deleted view is simply absent. Like
+`plan.changed` it hears this process's writes. A 2.140 client drops it as a method it does not
+know.
 
 ## The control methods
 
@@ -2601,6 +2695,292 @@ program settings in the configuration file, and the workflow's `id`, moves the f
 `.layout` sidecar, and applies one generation, putting every file back if activation is refused.
 The renamed workflow keeps its version; past runs keep the old id and read the definition their
 store recorded.
+
+## Agent-designed UI — `ui.*`
+
+Behind the incubating flag `agent-ui` (#1963,
+[ADR 0016](../../docs/adr/0016-agent-designed-ui.md)): a daemon with the flag off lists none of
+these methods. An agent designs a view as a **view spec**: plain JSON that names components
+from a fixed catalog and binds them to a fixed catalog of data sources. A spec carries no
+code, markup, style, URL or image, and it is untrusted wherever it came from: every reader
+runs `validateUiSpec` on it before using it.
+
+| Module | What it holds |
+| --- | --- |
+| [`agent-ui-limits.ts`](src/agent-ui-limits.ts) | `UI_SPEC_VERSION` (1.1), `UI_LIMITS` (64 KiB, 200 nodes, depth 8, 16 bindings, 1000 drawn rows and the rest), the windows a count over time may cover with the bucket each is cut into (`UI_TIME_BUCKETS`), the text rules (`uiTextProblem`: NFC, trimmed, no control, bidirectional, zero-width or private-use characters) and `uiInertText` for drawing a string the rules were never applied to |
+| [`agent-ui-catalog.ts`](src/agent-ui-catalog.ts) | `UI_COMPONENTS`: thirteen kinds (ten of spec 1.0, three of 1.1), each with strict props, whether it takes children and the data shapes it draws. `UI_DATA_SOURCES`: sixteen sources (twelve of 1.0, four of 1.1), each naming the read method and permission it goes through, strict params, and an allowlist of fields with their types |
+| [`agent-ui-spec.ts`](src/agent-ui-spec.ts) | `UiViewSpecSchema` and `validateUiSpec(input, options?)`, which is pure, never throws, and answers `{ ok: true, spec, warnings }` or `{ ok: false, issues }`, each issue `{ path, code, message }` with a code from `UI_SPEC_ISSUE_CODES`. A reader takes any well-formed code from the wire (`UiSpecIssueSchema`; `uiSpecIssueCode` says whether this build knows it), so a later minor can add one. `uiDrawnRows` and `uiNodeDrawnRows` are the render budget: the rows a view, or one node, may draw |
+| [`agent-ui-data.ts`](src/agent-ui-data.ts) | the shapes a binding's data arrives in (`rows`, `record`, `groups`) and the four states it can be in (`ok`, `forbidden`, `not-found`, `unavailable`), and the params and result of `ui.data.query` |
+| [`agent-ui.ts`](src/agent-ui.ts) | the methods below |
+| [`fixtures/agent-ui-v1/`](fixtures/agent-ui-v1/manifest.json) | valid, invalid, limit, newer-minor and hostile (`hostile/`: spoofing, parser and load) specs with the issue codes each must answer, canned data results (one over a store of hostile names), and a canned `ui.feedback.list` result (`feedback/`, with the comments whose anchor is gone from the spec named in the manifest); a second implementation of the validator or a renderer is tested against these |
+
+**Spec 1.1** (#1976, protocol 2.145) added the kinds `timeline`, `workflow-graph` and `dependency-graph` and
+the sources `runs.countByTime`, `plan.dependencies`, `workflow.nodes` and `workflow.edges`,
+each marked `since: 1` in its catalog entry and listed in `UI_SPEC_MINORS`. A spec may use one
+only when it says `spec.minor` 1: a spec that says 1.0 and names one is refused with
+`spec-version`, so the minor a stored spec states is always true and a 1.0 reader meets a 1.1
+kind only in a spec that told it to expect one. Nothing else about a spec changed.
+
+- `runs.countByTime` answers one row a bucket: `start`, `end`, `total` and a count for each of
+  the eight statuses. Its `window` is `P1D` (24 buckets of an hour), `P7D` or `P30D` (buckets
+  of a day), ending at the end of the daemon's current clock hour; `by` is `created` (the
+  default) or `finished`. A spec never chooses a bucket width, an axis or an instant. A bucket
+  is counted in full or not answered: past the scan bound the answer is `truncated` and holds
+  only the buckets that are whole.
+- `workflow.nodes` and `workflow.edges` answer the top-level graph of one workflow as written
+  on disk: a node's id, type and name, an edge's two ends. Never a node's configuration (a
+  prompt, a question, vars), an edge's condition or label, or a nested graph.
+- `plan.dependencies` answers one plan's dependencies as edges: both work items, what kind of
+  target it is, the type, the stored status and the scheduler's live state. No rationale, no
+  resolution, no decision or external key.
+- A `timeline` draws a binding with time buckets; a `workflow-graph` takes a `nodes` and an
+  `edges` binding of one workflow and optionally a `run.steps` binding to overlay; a
+  `dependency-graph` takes `plan.items` and `plan.dependencies` of one plan. The validator
+  checks each slot by the fields it needs (`UI_NEEDED_FIELDS`). A view holds at most four
+  graphs.
+
+A spec's `spec.major` must be 1. A reader given a higher `spec.minor` may pass
+`{ newerMinor: "placeholder" }`: a well-formed node of a kind it does not know becomes a
+`$placeholder` node, and a binding to a source it does not know is kept unresolved, so one
+unknown component costs a placeholder and not the view. Authoring never does this: a save
+refuses what this daemon's catalog does not hold.
+
+### `ui.catalog` — what a view may be made of
+
+```ts
+params: {}
+result: { spec; minors; limits; dataLimits; presentations; idKinds; shapes; windows; countField;
+          components: { kind; since; summary; children; data?; props }[];
+          sources: { id; since; summary; method; permission; params; shapes; refreshOn }[];
+          example; asOf }
+```
+
+Added in **2.140** (#1965), under `ui.read`. The registries as data, with each props and
+params schema as JSON Schema, and one example spec that validates. It is the same for every
+caller and reads no store. `sources[].permission` says what a viewer needs for that source to
+fill in; holding `ui.read` grants none of them.
+
+### `ui.views.validate` — is this a spec
+
+```ts
+params: { spec }                       // any JSON; the validator decides
+result: { valid: true; spec; warnings; asOf } | { valid: false; issues; asOf }
+```
+
+Added in **2.140** (#1965), under `ui.read`. Runs the validator a save runs and writes
+nothing. An invalid spec is an answer, not an error: `issues` holds up to 50,
+and `warnings` is advice (sentence case, no emoji) that refuses nothing. An issue's
+`code` is one of `UI_SPEC_ISSUE_CODES` from this build; read it as an open word, because
+a later minor may add one (a view that may draw more than 1000 rows is `too-many-rows`,
+at `root`).
+
+### `ui.views.*` — a person's own views
+
+Added in **2.141** (#1967). A view is a spec somebody saved, kept by the daemon with its
+revisions. It belongs to the principal whose credential saved it: no params name an owner, and
+a view that is another principal's answers exactly as one that does not exist, on every
+method. Present only on a token daemon, where a caller is a principal.
+
+```ts
+// ui.read
+"ui.views.list"     params: { status?; pinned?; threadId? } result: { views: UiViewSummary[]; quotas; asOf }
+"ui.views.get"      params: { viewId; revision? }          result: { view; revision: { number; digest; author; at; note?; addresses?; spec; issues? }; history; asOf }
+// ui.propose; absent on --read-only
+"ui.views.save"     params: { viewId?; expectedRevision?; spec; note?; addresses? }
+                    result: { view; revision; created; warnings; asOf }
+// ui.manage; absent on --read-only
+"ui.views.activate" params: { viewId; revision }           result: { view; asOf }
+"ui.views.pin"      params: { viewId }                     result: { view; asOf }
+"ui.views.unpin"    params: { viewId }                     result: { view; asOf }
+"ui.views.rename"   params: { viewId; title }              result: { view; asOf }
+"ui.views.delete"   params: { viewId }                     result: { viewId; purged; remains; asOf }
+
+UiViewSummary: { id; title; status: "draft" | "kept"; pinned; currentRevision; latestRevision;
+                 latest: { author; at }; seq; createdAt; updatedAt; expiresAt?; openFeedback?; threadId? }
+```
+
+- **A view is a `draft` until its owner keeps it**, by activating a revision or pinning. A
+  draft nobody kept is removed 14 days after it last changed; `expiresAt` says when.
+- **`save` never changes what the person sees.** Without `viewId` it creates a draft whose
+  first revision is current, titled by the spec's `title`. With `viewId` and
+  `expectedRevision` (the view's latest, as the writer read it) it appends a revision, which
+  waits as `latestRevision` until the person calls `activate`. The spec is validated by
+  `validateUiSpec` first.
+- **Proposing and keeping are different grants** (`UI_METHOD_GRANTS`; ADR 0016, "Authority").
+  `ui.propose` reaches `save` and nothing else that writes. The five decisions need
+  `ui.manage`. A credential issued with `ui.read` and `ui.propose` (an outside agent's, for the
+  person's own principal) can add drafts and revisions to that person's views, and the guard
+  answers `AUTH_FORBIDDEN` for every decision it tries, on any view id.
+- **The author is recorded by the daemon from the call it verified**:
+  `{ kind: "person", principal, credentialId }` when the credential holds `ui.manage` and the
+  call came over HTTP or a socket, and `{ kind: "agent", principal, credentialId }` for every
+  other save. `credentialId` is the public id of the credential the call was authenticated
+  with. No params name an author, a surface or a route, and the strict params refuse a key
+  that tries. Either way the revision does not become current by itself.
+- **`get` answers the current revision's spec**, or the one `revision` names, with every
+  revision the view still holds in `history` (no specs). The spec is validated again on the
+  way out: `issues` is present when this daemon's validator no longer accepts it.
+- **`delete` empties the view's journal** of its title, specs, notes and comments, and says
+  where copies may remain (`backups`, `exported-copies`).
+- **A revision may say which comments it addresses** (2.143): `addresses` on a save that adds a
+  revision, feedback ids of open comments on that view. See `ui.feedback.*` below.
+- **The daemon records how an agent's revision arrived** (2.144, #1973): `author.via`, with a
+  `route` from `UI_VIEW_ROUTES`. `credential` is a call over HTTP or a socket on a credential
+  that may propose and not manage. `coordinator` is the daemon's own coordinator gateway, and
+  only that route carries a `threadId`: the thread whose hosted session made the call, taken
+  from the gateway's session binding. All of it is output. `ui.views.save` takes no `via`,
+  `surface`, `threadId` or `actionId`, from anyone, and refuses the call that sends one.
+- **A view belongs to a thread only by that record.** A view whose newest gateway-saved
+  revision came from a thread carries that `threadId` on its summary, and `ui.views.list`
+  takes `threadId` to answer only those, still only the caller's own. A caller cannot put a
+  view in a thread. The field says where a proposal came from; it is not a record of an
+  approval, and nothing treats it as one.
+- **An agent proposes through the operator tool registry** (2.144):
+  [`operator-tools.ts`](src/operator-tools.ts) holds `get_ui_catalog`, `validate_ui_view`,
+  `list_ui_views`, `get_ui_view` and `propose_ui_view` over the methods here. The last is
+  `ui.views.save` as any caller sends it: its input, `UiProposeViewParamsSchema`, is the
+  save's own fields, and no host adds a marker to the call. A host offers it only to a
+  proposer's credential (`uiProposalOffered`: discovery lists `ui.views.save` and none of
+  `UI_OWNER_ONLY_METHODS`), so a tool never proposes with the person's own authority. No tool
+  calls the other `ui.*` methods (`UI_METHODS_WITHOUT_A_TOOL`): keeping, activating, pinning,
+  renaming and deleting a view, commenting, and reading what a view shows stay a person's,
+  and the daemon's guard refuses each to a proposer whether or not a tool exists. See
+  [docs/mcp-operator.md](../../docs/mcp-operator.md#agent-designed-ui-tools-1973).
+- **Bounds** (`UI_VIEW_QUOTAS`): 100 views and 20 drafts an owner, 50 revisions a view (past
+  it the oldest that is neither current nor latest is dropped).
+
+A refusal is the error `UI_VIEW_INVALID` with `details.reason` (`UI_VIEW_REFUSALS`):
+
+| `reason` | When | Also in `details` |
+| --- | --- | --- |
+| `missing` | no such view for this caller: another principal's, a deleted one, an id never used | `viewId` |
+| `spec` | the spec does not validate; nothing was written | `issues` |
+| `revision-stale` | `expectedRevision` is not the view's latest | `viewId`, `latestRevision`, `currentRevision` |
+| `revision-missing` | the view holds no such revision | `viewId`, `revision` |
+| `quota` | the owner already holds 100 views or 20 drafts | `quota` (`views` or `drafts`), `limit` |
+| `unchanged` | the call would change nothing | `viewId` |
+| `feedback-missing` | 2.143: a save's `addresses` names a comment that is not an open comment of this view; nothing was written | `viewId`, `feedbackId` |
+
+### `ui.feedback.*` — a person's comments on a view
+
+```ts
+// ui.read
+"ui.feedback.list"    params: { viewId; open? }                     result: { view; feedback: UiViewFeedbackItem[]; asOf }
+// ui.manage; absent on --read-only
+"ui.feedback.add"     params: { viewId; revision; nodeId?; text }   result: { feedback; view; asOf }
+"ui.feedback.resolve" params: { viewId; feedbackId }                result: { feedback; view; asOf }
+
+UiViewFeedbackItem: { id; revision; nodeId?; text; author; at; addressedIn?; resolvedAt? }
+```
+
+Added in **2.143** (#1972), on a daemon that keeps views. A comment is the person's own words
+about one of their own views, kept in that view's journal. Another principal's view answers
+`missing` on all three, as on every view method.
+
+- **A comment is anchored** to the revision it was written on (`revision`, which the view must
+  hold) and optionally to one component of it (`nodeId`, a node id of that revision's spec; an
+  id that names none is refused with `node-missing`). Without `nodeId` it is about the whole
+  view. The daemon stores the anchor as written and never moves it: a client drawing another
+  revision shows the comment on the node with the same id when that revision has one, and on
+  the view as a whole when it does not. The revision a comment was written on may since have
+  been dropped by the quota; the comment stays.
+- **`text`** is 1 to 1000 characters under the spec's text rules (`uiText`): NFC, trimmed, at
+  most eight lines broken with `\n`, and no control, bidirectional, zero-width or other
+  invisible character (a variation selector included), so what an agent later reads is what
+  the person saw. A client normalizes and trims before it sends; text that breaks a rule is
+  refused as `PROTOCOL_MESSAGE` and nothing is written.
+- **The author is the person, because only the person's own call writes one.** `add` and
+  `resolve` need `ui.manage`, the grant a proposer never holds: a credential with `ui.read` and
+  `ui.propose` lists a view's comments and is answered `AUTH_FORBIDDEN` for both writes, at the
+  guard and again in the service, before the view is looked for. The daemon records
+  `{ kind: "person", principal, credentialId }` from the call it verified; no params say who
+  wrote a comment.
+- **A proposer reads comments and nominates.** It may name open comments in a save's
+  `addresses`. That is a claim the person checks, never a resolution.
+- **`id`** is minted by the daemon (`vev_…`, the id of the journal event that recorded the
+  comment). It is what `resolve` and a save's `addresses` name.
+- **Open, addressed, resolved.** A comment is open until its owner calls `resolve`
+  (`resolvedAt`). A revision that names it in `addresses` marks it `addressedIn` that revision
+  (the latest one that named it) and leaves it open: the person looks at the revision and
+  resolves the comment, or leaves it open for the next one. Nothing reopens a resolved comment.
+- **`list`** answers oldest first: every comment the view holds, only the open ones
+  (`open: true`), or only the resolved ones (`open: false`). `view` is the view's summary, so
+  one call says where the view stands (`currentRevision`, `latestRevision`, `openFeedback`).
+- **`openFeedback`** on every `UiViewSummary` counts the comments nobody resolved, addressed
+  ones included. A daemon from 2.143 on always sends it.
+- **`ui.changed`** is sent for a comment added or resolved, as for any change to the view.
+- **Bounds** (`UI_VIEW_QUOTAS`): 200 comments a view, open and resolved together. Past it the
+  oldest resolved one is dropped to make room, and when all 200 are open a new one is refused
+  (`quota`). A revision addresses at most 50.
+
+A refusal is `UI_VIEW_INVALID` with `details.reason` from `UI_FEEDBACK_REFUSALS`:
+
+| `reason` | When | Also in `details` |
+| --- | --- | --- |
+| `missing` | no such view for this caller | `viewId` |
+| `revision-missing` | `add`: the view holds no such revision | `viewId`, `revision` |
+| `node-missing` | `add`: that revision's spec has no node with this id | `viewId`, `revision`, `nodeId` |
+| `feedback-missing` | `resolve`: the view holds no such comment | `viewId`, `feedbackId` |
+| `quota` | `add`: the view already holds 200 open comments | `viewId`, `quota: "feedback"`, `limit` |
+| `unchanged` | `resolve`: the comment is already resolved | `viewId` |
+
+### `ui.data.query` — what a view shows, for the person looking
+
+```ts
+params: { viewId; revision; bindings?: string[] }   // binding ids of that revision; all when absent
+result: { viewId; revision; asOf;
+          bindings: Record<string, UiBindingResult> }
+
+UiBindingResult:
+  | { state: "ok"; asOf; refreshOn: string[];
+      rows?:   { fields; items: UiRow[]; total; truncated };
+      record?: { fields; values: UiRow };
+      groups?: { fields; key; items: UiRow[]; truncated } }
+  | { state: "forbidden"; permission? }
+  | { state: "not-found" }
+  | { state: "unavailable" }
+```
+
+Added in **2.142** (#1968), under `ui.data.read`, on a daemon that keeps views (`--read-only`
+included). It is the only way a binding becomes values.
+
+- **Two boundaries.** The outer one is the method's own grant, `ui.data.read`: the viewer's
+  authority, separate from `ui.read`. A credential that may read the catalog and specs and
+  propose (`ui.read`, `ui.propose`: an agent's) is answered `AUTH_FORBIDDEN` here, before a
+  view is looked up or anything is read, and so is any call through the coordinator's gateway.
+  The inner one is each binding's own source, below.
+- **The params name a view, a revision and binding ids, never a source or params.** Only a
+  query that sits in a stored, validated revision of the caller's own view can run. Another
+  principal's view answers `missing`, as on every view method.
+- **Each binding is read as the caller.** The daemon calls the source's method
+  (`sources[].method` in `ui.catalog`) through its own guarded method table with the caller's
+  credential as it stands at that moment, so the permission, the run and plan scope and the
+  list filters are those of the caller's own direct call. Holding `ui.data.read` reads nothing
+  by itself, and nothing in a spec can widen what its viewer may read.
+- **A binding answers on its own.** `forbidden` when the caller lacks the source's permission
+  (`permission` names it), `not-found` for a run, plan or workflow the binding names that the
+  caller cannot see (the same answer as one that does not exist), `unavailable` for a source
+  this daemon does not know or a read that failed. The other bindings still answer.
+- **Values are an allowlist of typed fields** (`fields`, from the source's catalog entry): ids
+  with their object kind, statuses, times, durations, counts, machine text. No event text,
+  agent output, artifact body, launch variable, error message, configuration or secret. Text
+  the engine recorded is one line, without control or invisible characters, at most 200
+  characters. Counts (`runs.countByStatus`, `runs.countByWorkflow`, the schedule's) count only
+  what the caller's own list answers.
+- **Bounds** (`UI_LIMITS`, `UI_DATA_LIMITS`): the binding's `limit`, at most 100 rows and
+  64 KiB a binding, 256 KiB a result. Rows left out are said: `truncated: true`, and `total`
+  is how many matched. A time window (`createdWithin: "P1D"`) is resolved against the
+  daemon's clock, once a call (`asOf`).
+- **`refreshOn`** names the notifications after which a client should ask again. There is no
+  push of data and no cache between calls.
+- **Rate limit**: 60 calls a minute a principal. Past it the error is `UI_RATE_LIMITED` with
+  `details: { retryable: true, retryAfterMs, limit }`, and nothing was read.
+
+A call that is refused whole is `UI_VIEW_INVALID` with `details.reason` from
+`UI_DATA_QUERY_REFUSALS`: `missing`, `revision-missing`, `spec` (the stored spec no longer
+validates on this daemon) or `binding-missing` (a binding id the revision does not declare,
+in `details.binding`). A credential that stops being valid while a view is being answered
+ends the call with the usual `AUTH_*` error.
 
 ## Remaining capability and acceptance work
 
